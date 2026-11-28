@@ -223,7 +223,7 @@ export function StockActivityView() {
 
       {tab === "movements" ? (
         <div {...tabPanelProps("stock-activity", "movements")} className="grid gap-4">
-          <div className="flex items-center gap-2 max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-1 max-sm:[&>*]:shrink-0 sm:flex-wrap">
+          <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" className="max-w-56" onClick={() => setPickerOpen(true)}>
               <Filter aria-hidden className="size-4 shrink-0" />
               <span className="truncate">{selectedVariant?.label ?? "Item / SKU"}</span>

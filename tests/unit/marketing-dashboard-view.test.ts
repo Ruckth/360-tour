@@ -218,8 +218,9 @@ describe("dashboard view", () => {
     expect(document.querySelector('nav[aria-label="Drill-down"]')).toBeNull();
   });
 
-  it("explains in the booked-rate tip that consented direct visits can convert", () => {
+  it("explains that consented direct visits can convert despite an Unknown sales bucket", () => {
     render(ready());
+    expect(text()).toContain("direct visits with tracking consent can count in overall booked rate");
     expect(text()).not.toContain("left out of conversion");
     click(buttons("About booked rate")[0]);
     const tip = document.querySelector('[role="tooltip"]')!;
@@ -254,7 +255,7 @@ describe("dashboard view", () => {
 
   it("asks for a new read when the basis changes", () => {
     render(ready());
-    const finance = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Finance")!;
+    const finance = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "FinanceCash dates")!;
     click(finance);
     expect(calls.request).toEqual([{ ...DEFAULT_REQUEST(FIXTURE_TODAY), basis: "cash" }]);
   });

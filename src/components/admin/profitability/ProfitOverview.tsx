@@ -122,7 +122,7 @@ export function Overview({
             href={href(true, { metric: 'gross', additional: null })}
             className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline underline-offset-2"
           >
-            View transactions
+            Gross profit transactions
             <ArrowUpRight aria-hidden="true" size={16} className="shrink-0" />
           </Link>
         </div>

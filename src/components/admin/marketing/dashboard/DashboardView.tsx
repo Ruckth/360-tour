@@ -329,11 +329,11 @@ export function DashboardView({
       </div>
       <div className="min-w-0 max-sm:col-span-2 max-sm:col-start-1 max-sm:row-start-2 max-sm:mr-14">
         <ToggleGroup variant="segmented" tone="subtle" value={request.basis} onValueChange={(basis) => onRequestChange({ ...request, basis })} aria-label="View" className="w-full">
-          <ToggleGroupItem value="cohort" title="Sales credited to the visit that brought them" className="flex-1 sm:flex-none">
-            Marketing
+          <ToggleGroupItem value="cohort" className="flex-1 py-1 sm:flex-none">
+            <span>Marketing<small className="block font-normal">Sale dates</small></span>
           </ToggleGroupItem>
-          <ToggleGroupItem value="cash" title="Money by payment and refund date" className="flex-1 sm:flex-none">
-            Finance
+          <ToggleGroupItem value="cash" className="flex-1 py-1 sm:flex-none">
+            <span>Finance<small className="block font-normal">Cash dates</small></span>
           </ToggleGroupItem>
         </ToggleGroup>
       </div>

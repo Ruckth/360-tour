@@ -429,7 +429,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
                 update({ from: monthOf(today) + '-01', to: today });
               }}
             >
-              This month
+              Month to date
             </Button>
           </div>
         )}
