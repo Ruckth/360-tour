@@ -12,7 +12,7 @@ Status: design proposal, 2026-11-28. No application code changed.
 
 ## Summary
 
-- **Pages:** `/admin/customers` (directory, 7 saved views), `/admin/customers/$id` (profile: Money + To chase first, then stays, timeline, ledgers, score), `/admin/customers/today` (arrivals / in-house / departures board + To chase queue). Nav entry beside Checkout, gated by the existing but unused `customers` capability.
+- **Pages:** `/admin/customers` (directory, 7 saved views), `/admin/customers/$id` (profile: Money + To chase first, then stays, timeline, ledgers, score), `/admin/customers/today` (arrivals / in-house / departures board + To chase queue). Nav entry beside Checkout, gated by the `customers` capability plus company-wide scope (owners today): branch-scoped managers don't see Customers until customers, orders and bookings carry a branch.
 - **Score:** 0–100 = Revenue 35% · Retention 30% · Margin 20% · Referrals 15%. Capped log scaling (works for a few hundred guests), missing components drop out and the weights rebalance. Stored in a separate `customerMetrics` table, recomputed on settle/refund/merge/booking events plus a nightly cron.
 - **Tier:** Bronze / Silver (฿25k) / Gold (฿75k, VIP) / Platinum (฿200k) on lifetime net spend, never demoted. Score can fall while the tier stays.
 - **Lifecycle:** New · Active (≤180d) · Drifting (181–365d) · Lapsed (366–730d) · Lost (>730d), set for once-a-year resort guests rather than Dr.Ease's monthly clinic cadence. design.md has been updated to match.
