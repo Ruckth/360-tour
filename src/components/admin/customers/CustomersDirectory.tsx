@@ -64,7 +64,7 @@ export function CustomersDirectory({ archived }: { archived: boolean }) {
           </InlineErrorBoundary>
         </section>
         <Dialog open={creating} onOpenChange={setCreating}>
-          <DialogContent>{creating ? <NewCustomer query={query.trim()} onCancel={() => setCreating(false)} /> : null}</DialogContent>
+          <DialogContent>{creating ? <NewCustomerForm query={query.trim()} onCancel={() => setCreating(false)} /> : null}</DialogContent>
         </Dialog>
       </div>
     </CheckoutBackendProvider>
@@ -146,7 +146,7 @@ function RowMoney({ customerId }: { customerId: CustomerId }) {
 }
 
 /** Checkout's form: offers active and archived customers with the same contact before adding one. */
-function NewCustomer({ query, onCancel }: { query: string; onCancel: () => void }) {
+function NewCustomerForm({ query, onCancel }: { query: string; onCancel: () => void }) {
   const router = useRouter();
   const actions = useCheckoutBackend().useActions();
   const open = async (id: CustomerId) => { router.push(customerPath(id)); return null; };

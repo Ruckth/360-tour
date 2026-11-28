@@ -111,7 +111,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
           </div>
         </div>
         {merged ? null : (
-          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          <div className="flex flex-wrap items-center gap-2 max-sm:contents sm:justify-end">
             <Button variant="outline" className="max-sm:hidden" disabled={pending} onClick={() => openDialog("edit")}><Pencil aria-hidden className="size-4" /> Edit profile</Button>
             {canCheckout ? <ButtonLink href={checkoutHref} className="max-sm:hidden"><CreditCard aria-hidden className="size-4" /> Open checkout</ButtonLink> : null}
             <MoreMenu
