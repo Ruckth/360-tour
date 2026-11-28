@@ -661,7 +661,7 @@ export function StockPurchasingHubView() {
                             {po.reference}
                           </Link>
                         </td>
-                        <td data-label="Supplier" className="text-sm">
+                        <td data-label="Supplier" className="text-sm [overflow-wrap:break-word]">
                           {po.supplier.name}
                         </td>
                         <td data-label="Status" className={list.corner}>
@@ -672,12 +672,12 @@ export function StockPurchasingHubView() {
                         </td>
                         <td data-label="Due / Ordered" className="font-mono text-xs tabular-nums text-right">
                           <strong className="text-foreground">{po.dueUnits}</strong> / {po.orderedUnits}
-                          {po.openLineCount > 0 ? ` (${po.openLineCount} open)` : ""}
+                          {po.openLineCount > 0 ? <span className="block text-muted-foreground">{po.openLineCount} open</span> : null}
                         </td>
                         <td data-label="Total" className="whitespace-nowrap font-mono text-xs tabular-nums text-right [overflow-wrap:normal]">
                           {po.totalCost ? formatSatang(po.totalCost) : "—"}
                           {po.phase === "open" && po.outstandingValue !== undefined && po.outstandingValue > 0 ? (
-                            <span className="block text-muted-foreground">Outstanding {formatSatang(po.outstandingValue)}</span>
+                            <span className="block text-muted-foreground" title="Value not yet received">Open {formatSatang(po.outstandingValue)}</span>
                           ) : null}
                           {(po.unpricedLines ?? 0) > 0 ? (
                             <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[11px] font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
