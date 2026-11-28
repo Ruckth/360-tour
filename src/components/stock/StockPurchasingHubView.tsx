@@ -674,7 +674,7 @@ export function StockPurchasingHubView() {
                         </td>
                         <td data-label="Due / Ordered" className="font-mono text-xs tabular-nums text-right">
                           <strong className="text-foreground">{po.dueUnits}</strong> / {po.orderedUnits}
-                          {po.openLineCount > 0 ? <span className="block text-muted-foreground">{po.openLineCount} open {po.openLineCount === 1 ? "line" : "lines"}</span> : null}
+                          {po.openLineCount > 0 ? <span className="block font-sans text-muted-foreground">{po.openLineCount} open {po.openLineCount === 1 ? "line" : "lines"}</span> : null}
                         </td>
                         {/* Amounts never break; the "Unreceived value" label wraps on its own and phone cards give the total the full width. */}
                         <td data-label="Total" className={cn("font-mono text-xs tabular-nums text-right", list.wide)}>
@@ -757,7 +757,7 @@ export function StockPurchasingHubView() {
                         {receipt.orderId ? (
                           <>
                             {" · "}
-                            <Link className="underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" href={detailHref(`orders/${receipt.orderId}`)}>
+                            <Link className="underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:justify-center" href={detailHref(`orders/${receipt.orderId}`)}>
                               {receipt.orderReference ?? "Order"}
                             </Link>
                           </>

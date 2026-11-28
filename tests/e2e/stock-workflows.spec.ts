@@ -289,6 +289,9 @@ test('purchasing searches posted documents and restores filtered queues from det
       }), { message: `amount out of view at ${width}px` }).toBe(true);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    // No other cell makes the list card scroll sideways either.
+    const ordersRegion = page.getByRole('region', { name: 'Purchase orders', exact: true });
+    await expect.poll(() => ordersRegion.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), { message: `orders card scrolls at ${width}px` }).toBe(true);
   }
   // Reference search shows the same long supplier name wrapped inside its result card on a phone.
   await page.setViewportSize({ width: 390, height: 844 });

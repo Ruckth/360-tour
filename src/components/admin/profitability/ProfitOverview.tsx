@@ -47,7 +47,7 @@ export function Overview({
     net: narrowed
       ? 'Shared expenses apply to all services'
       : (financeCoverage ??
-        (s.missingCount ? 'Awaiting service costs' : 'After spend, expenses and tax')),
+        (s.missingCount ? 'Awaiting service costs' : 'After campaign spend, expenses and tax')),
     ltv: s.customerCount
       ? 'Lifetime service revenue ÷ ' +
         s.customerCount +
