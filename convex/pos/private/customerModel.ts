@@ -6,6 +6,8 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import { type MutationCtx, type QueryCtx, requireAdmin } from '../../auth/model';
 import { appendRecordHistory } from '../../settings/model';
 import { assertValidEmail } from '../../shared/validation';
+import { roundMoney } from '../../shared/money';
+import { projectTender } from '../../shared/tenderProjection';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;
@@ -83,13 +85,11 @@ export function pageSize(numItems: number) {
 	if (!Number.isInteger(numItems) || numItems < 1 || numItems > 50) throw new ConvexError('Page size must be 1–50');
 }
 
-/** Exact contact matches and archived name matches are few, so they come back as one page. */
-const MATCH_LIMIT = 50;
-
 /**
- * Active or archived customers for a search: all of them for an empty search, exact phone or email
- * matches, or name matches. Archived state is applied before paging, so no page comes back short
- * while more rows remain.
+ * Active or archived customers for a search, newest first: all of them for an empty search, exact
+ * phone or email matches, or name matches. Archive state is part of each index range, except for
+ * archived name matches: the search index filters only on equal values, so that page is filtered
+ * after reading and can be empty while `isDone` is false.
  */
 export async function findCustomers(ctx: QueryCtx, query: string, archived: boolean, paginationOpts: PaginationOptions) {
 	pageSize(paginationOpts.numItems);
@@ -97,20 +97,63 @@ export async function findCustomers(ctx: QueryCtx, query: string, archived: bool
 	if (raw.length > 200) throw new ConvexError('Search must be at most 200 characters');
 	const customers = ctx.db.query('customers');
 	if (raw.length < 2) {
-		return await customers.withIndex('by_archivedAt', q => archived ? q.gt('archivedAt', 0) : q.eq('archivedAt', undefined)).paginate(paginationOpts);
+		return await customers.withIndex('by_archivedAt', q => archived ? q.gt('archivedAt', 0) : q.eq('archivedAt', undefined)).order('desc').paginate(paginationOpts);
 	}
 	const digits = raw.replace(/\D/g, '');
-	const email = raw.includes('@');
-	const phone = !email && /^[+\d\s()-]+$/.test(raw) && digits.length >= 4;
-	if (!email && !phone && !archived) {
-		return await customers.withSearchIndex('search_name', q => q.search('name', raw).eq('archivedAt', undefined)).paginate(paginationOpts);
+	if (raw.includes('@')) {
+		return await customers.withIndex('by_emailNormalized_and_archivedAt', q => {
+			const email = q.eq('emailNormalized', raw.toLowerCase());
+			return archived ? email.gt('archivedAt', 0) : email.eq('archivedAt', undefined);
+		}).order('desc').paginate(paginationOpts);
 	}
-	const matches = email
-		? await customers.withIndex('by_emailNormalized', q => q.eq('emailNormalized', raw.toLowerCase())).take(MATCH_LIMIT)
-		: phone
-			? await customers.withIndex('by_phoneDigits', q => q.eq('phoneDigits', digits)).take(MATCH_LIMIT)
-			: await customers.withSearchIndex('search_name', q => q.search('name', raw)).take(MATCH_LIMIT);
-	return { page: matches.filter(c => Boolean(c.archivedAt) === archived), isDone: true, continueCursor: '' };
+	if (/^[+\d\s()-]+$/.test(raw) && digits.length >= 4) {
+		return await customers.withIndex('by_phoneDigits_and_archivedAt', q => {
+			const phone = q.eq('phoneDigits', digits);
+			return archived ? phone.gt('archivedAt', 0) : phone.eq('archivedAt', undefined);
+		}).order('desc').paginate(paginationOpts);
+	}
+	if (!archived) return await customers.withSearchIndex('search_name', q => q.search('name', raw).eq('archivedAt', undefined)).paginate(paginationOpts);
+	const result = await customers.withSearchIndex('search_name', q => q.search('name', raw)).paginate(paginationOpts);
+	return { ...result, page: result.page.filter(customer => customer.archivedAt !== undefined) };
+}
+
+/** Rows read per record type for one order's money; more marks the total partial. */
+const NET_ROWS = 20;
+
+/**
+ * One paid order's money in, minus money out, by the marketing report's rule for orders
+ * (marketing/reportRead.ts `order`, shared projectTender): voucher tenders and the stay share the
+ * booking ledger owns are not counted, and mirrored refund rows count once.
+ */
+export async function orderNetPaid(ctx: QueryCtx, order: Doc<'orders'>) {
+	let complete = true;
+	const capped = async <T>(rows: Promise<T[]>) => {
+		const read = await rows;
+		if (read.length > NET_ROWS) complete = false;
+		return read.slice(0, NET_ROWS);
+	};
+	const [tenders, stayRows, receiptRefunds, posRefunds] = await Promise.all([
+		order.amendedTenders ? Promise.resolve([]) : capped(ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
+		capped(ctx.db.query('bookingPayments').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
+		capped(ctx.db.query('appointmentRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
+		capped(ctx.db.query('orderRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
+	]);
+	// An old order that kept its stay money (no stay payment row) also takes the refunds of that money.
+	const stayRefunds = stayRows.length ? [] : (await capped(ctx.db.query('bookingRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1))).filter(row => !row.paymentId);
+	const { collected, refunded } = projectTender({
+		payments: (order.amendedTenders ?? tenders).map(payment => ({ ...payment, date: 0 })),
+		stayPayments: stayRows.filter(payment => payment.status === 'recorded' && payment.origin === 'pos').map(payment => ({ ...payment, date: 0 })),
+		refunds: [...receiptRefunds, ...stayRefunds, ...posRefunds].map(refund => ({ ...refund, date: 0 })),
+		recordedPayoutTotal: order.returnedTotal,
+	});
+	return { amount: roundMoney(collected - refunded), complete };
+}
+
+/** Value Checkout would let this voucher pay today (paymentAttempt.checkFundingVouchers). */
+export function usableVoucherBalance(voucher: Doc<'vouchers'>, now: number) {
+	if (voucher.status !== 'active' || voucher.pause || voucher.pendingReturnId) return 0;
+	if (voucher.effectiveExpiresAt !== null && now >= voucher.effectiveExpiresAt) return 0;
+	return voucher.paidBalance + voucher.goodwillBalance;
 }
 
 export function customerValues(customer: { name: string; phone?: string; email?: string; notes?: string }) {

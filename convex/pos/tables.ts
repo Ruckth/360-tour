@@ -224,8 +224,9 @@ export const posTables = {
 		updatedAt: v.number()
 	})
 		.index('by_mergedInto', ['mergedInto'])
-		.index('by_phoneDigits', ['phoneDigits'])
-		.index('by_emailNormalized', ['emailNormalized'])
+		// Archive state follows the contact, so an active or archived lookup pages without filtering.
+		.index('by_phoneDigits_and_archivedAt', ['phoneDigits', 'archivedAt'])
+		.index('by_emailNormalized_and_archivedAt', ['emailNormalized', 'archivedAt'])
 		.index('by_archivedAt', ['archivedAt'])
 		.searchIndex('search_name', { searchField: 'name', filterFields: ['archivedAt'] }),
 

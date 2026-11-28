@@ -365,9 +365,9 @@ describe('customers', () => {
 		const linkedA = await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId: a, customerId: ann1 });
 		await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId: b, customerId: ann1 });
 		expect(linkedA).toEqual({ orderId: a });
-		const profile = await admin.query(api.pos.customers.getCustomer, { customerId: ann1 });
-		expect(profile?.orders.map((o) => o._id).sort()).toEqual([a, b].sort());
-		expect((await admin.query(api.pos.customers.getCustomer, { customerId: ann2 }))?.orders).toEqual([]);
+		const customerOrders = async (customerId: Id<'customers'>) => (await admin.query(api.pos.customers.listCustomerOrders, { customerId, paginationOpts: { numItems: 20, cursor: null } })).page;
+		expect((await customerOrders(ann1)).map((o) => o._id).sort()).toEqual([a, b].sort());
+		expect(await customerOrders(ann2)).toEqual([]);
 		// Linking a customer first starts an order for them.
 		const { orderId: c } = await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { customerId: ann2 });
 		expect(c).not.toBe(a);

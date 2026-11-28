@@ -6,11 +6,22 @@ import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../settings/model';
-import { cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, pageSize, SEARCH_LIMIT } from './private/customerModel';
+import { cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, pageSize, SEARCH_LIMIT, usableVoucherBalance } from './private/customerModel';
 import { customerContactHint } from '../shared/phone';
 
-/** Paid orders, unpaid orders and vouchers counted on a profile's Money card. */
-const MONEY_ORDER_LIMIT = 200;
+/** Paid orders counted on a profile's Money card; older ones make the total partial. */
+const MONEY_ORDER_LIMIT = 100;
+/** Unpaid orders read for open bills, and merged-away profiles and vouchers read for the voucher balance. */
+const MONEY_ROW_LIMIT = 50;
+const OPEN_BILLS_SHOWN = 10;
+
+/**
+ * Customers, orders and bookings carry no branch yet, so the standalone Customers pages are
+ * company-wide data: only staff with company scope (owners today) may read them.
+ */
+function requireCompanyScope(staff: { companyScope: boolean }) {
+	if (!staff.companyScope) throw new ConvexError('Customers is open to company-wide staff only until customers have branches.');
+}
 
 /** Exact contact search or name search for Checkout, with full contact details. */
 export const browseCustomers = staffQuery({
@@ -23,51 +34,69 @@ export const browseCustomers = staffQuery({
 	}
 });
 
-/** The Customers directory: the same search, with a masked contact instead of the full phone and email. */
+/** The Customers directory: the same search, with a masked contact and the latest order's date instead of full contact details. */
 export const listCustomers = staffQuery({
 	capability: 'customers',
 	args: { query: v.string(), archived: v.boolean(), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
+		requireCompanyScope(ctx.staff);
 		const result = await findCustomers(ctx, args.query, args.archived, args.paginationOpts);
-		return { ...result, page: result.page.map(customer => ({
-			_id: customer._id, name: customer.name, contactHint: customerContactHint(customer.phone, customer.email),
-			archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null
-		})) };
+		const page = await Promise.all(result.page.map(async customer => {
+			// One indexed read per row; merged profiles moved their orders to the kept customer.
+			const last = customer.mergedInto ? null : await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', customer._id)).order('desc').first();
+			return {
+				_id: customer._id, name: customer.name, contactHint: customerContactHint(customer.phone, customer.email),
+				archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null, lastOrderAt: last?.updatedAt ?? null
+			};
+		}));
+		return { ...result, page };
 	}
 });
 
 /**
- * Money on a profile: POS spend (paid orders net of refunds), unpaid orders and active voucher
- * balance. Reads are bounded; `complete` is false when only the latest paid orders were counted.
+ * Money on a profile: POS spend (paid orders net of refunds, by the report's rule), open bills and
+ * the voucher balance Checkout would accept, including vouchers left on merged-away profiles. Reads
+ * are bounded; `complete` is false when only part of the history was counted.
  */
 export const customerMoney = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
-		const byStatus = (status: 'paid' | 'draft') => ctx.db.query('orders').withIndex('by_customerId_and_status', q => q.eq('customerId', customerId).eq('status', status)).order('desc').take(MONEY_ORDER_LIMIT + 1);
-		const [paid, drafts, vouchers] = await Promise.all([
-			byStatus('paid'),
-			byStatus('draft'),
-			ctx.db.query('vouchers').withIndex('by_customerId_and_status', q => q.eq('customerId', customerId).eq('status', 'active')).take(MONEY_ORDER_LIMIT + 1)
+		requireCompanyScope(ctx.staff);
+		const orders = (status: 'paid' | 'draft', limit: number) => ctx.db.query('orders').withIndex('by_customerId_and_status', q => q.eq('customerId', customerId).eq('status', status)).order('desc').take(limit + 1);
+		const [paid, drafts, aliases] = await Promise.all([
+			orders('paid', MONEY_ORDER_LIMIT),
+			orders('draft', MONEY_ROW_LIMIT),
+			ctx.db.query('customers').withIndex('by_mergedInto', q => q.eq('mergedInto', customerId)).take(MONEY_ROW_LIMIT + 1)
 		]);
+		let complete = paid.length <= MONEY_ORDER_LIMIT && drafts.length <= MONEY_ROW_LIMIT && aliases.length <= MONEY_ROW_LIMIT;
 		let posSpend = 0;
 		let lastPaidAt: number | null = null;
 		for (const order of paid.slice(0, MONEY_ORDER_LIMIT)) {
-			posSpend += Math.max(0, order.total - (order.returnedTotal ?? await orderRefundTotal(ctx, order._id)));
+			if (order.currency !== 'THB') { complete = false; continue; }
+			const net = await orderNetPaid(ctx, order);
+			posSpend += net.amount;
+			if (!net.complete) complete = false;
 			const at = order.paymentEffectiveAt ?? order.paidAt ?? null;
 			if (at !== null && (lastPaidAt === null || at > lastPaidAt)) lastPaidAt = at;
 		}
-		const unpaid = drafts.slice(0, MONEY_ORDER_LIMIT).filter(order => order.hasItems);
+		const now = Date.now();
+		let voucherBalance = 0;
+		for (const owner of [customerId, ...aliases.slice(0, MONEY_ROW_LIMIT).map(alias => alias._id)]) {
+			const vouchers = await ctx.db.query('vouchers').withIndex('by_customerId_and_status', q => q.eq('customerId', owner).eq('status', 'active')).take(MONEY_ROW_LIMIT + 1);
+			if (vouchers.length > MONEY_ROW_LIMIT) complete = false;
+			for (const voucher of vouchers.slice(0, MONEY_ROW_LIMIT)) voucherBalance += usableVoucherBalance(voucher, now);
+		}
+		const bills = drafts.slice(0, MONEY_ROW_LIMIT).filter(order => order.hasItems);
 		return {
 			posSpend: roundMoney(posSpend),
 			paidOrders: Math.min(paid.length, MONEY_ORDER_LIMIT),
 			lastPaidAt,
-			unpaidTotal: roundMoney(unpaid.reduce((sum, order) => sum + order.due, 0)),
-			unpaidOrders: unpaid.length,
-			// Open checkout goes straight to the bill when there is exactly one.
-			openOrderId: unpaid.length === 1 ? unpaid[0]._id : null,
-			voucherBalance: vouchers.slice(0, MONEY_ORDER_LIMIT).reduce((sum, voucher) => sum + voucher.paidBalance + voucher.goodwillBalance, 0),
-			complete: paid.length <= MONEY_ORDER_LIMIT && drafts.length <= MONEY_ORDER_LIMIT && vouchers.length <= MONEY_ORDER_LIMIT
+			unpaidTotal: roundMoney(bills.reduce((sum, order) => sum + order.due, 0)),
+			openBillCount: bills.length,
+			openBills: bills.slice(0, OPEN_BILLS_SHOWN).map(order => ({ _id: order._id, title: orderTitle(order.orderNumber), due: order.due, updatedAt: order.updatedAt })),
+			voucherBalance: roundMoney(voucherBalance),
+			complete
 		};
 	}
 });
@@ -82,8 +111,8 @@ export const searchCustomers = staffQuery({
 		const digits = raw.replace(/\D/g, '');
 		const email = raw.toLowerCase();
 		const [byPhone, byEmail, byName] = await Promise.all([
-			digits.length >= 4 ? ctx.db.query('customers').withIndex('by_phoneDigits', (q) => q.eq('phoneDigits', digits)).take(SEARCH_LIMIT) : [],
-			email.includes('@') ? ctx.db.query('customers').withIndex('by_emailNormalized', (q) => q.eq('emailNormalized', email)).take(SEARCH_LIMIT) : [],
+			digits.length >= 4 ? ctx.db.query('customers').withIndex('by_phoneDigits_and_archivedAt', (q) => q.eq('phoneDigits', digits)).take(SEARCH_LIMIT) : [],
+			email.includes('@') ? ctx.db.query('customers').withIndex('by_emailNormalized_and_archivedAt', (q) => q.eq('emailNormalized', email)).take(SEARCH_LIMIT) : [],
 			ctx.db.query('customers').withSearchIndex('search_name', (q) => q.search('name', raw)).take(SEARCH_LIMIT)
 		]);
 		const found = new Map<Id<'customers'>, Doc<'customers'>>();
@@ -93,37 +122,17 @@ export const searchCustomers = staffQuery({
 	}
 });
 
-/** A profile with its most recent orders. */
+/** A profile, with its merge progress. Orders page separately (listCustomerOrders). */
 export const getCustomer = adminQuery({
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, args) => {
 		const customer = await ctx.db.get(args.customerId);
 		if (!customer) return null;
-		const orders = await ctx.db
-			.query('orders')
-			.withIndex('by_customerId_and_updatedAt', (q) => q.eq('customerId', customer._id))
-			.order('desc')
-			.take(11);
-		const refundedByOrder = new Map<Id<'orders'>, number>();
-		for (const order of orders.slice(0, 10)) refundedByOrder.set(order._id, await orderRefundTotal(ctx, order._id));
 		return {
 			...customerCard(customer),
 			notes: customer.notes,
 			mergeEnabled: CUSTOMER_POS_INTEGRATION_ENABLED,
-            mergeProgress: await ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', customer._id)).unique(),
-			ordersHasMore: orders.length > 10,
-			orders: orders.slice(0, 10).map((order) => {
-				const refundAmounts: { refundedAmountSatang?: number } = { refundedAmountSatang: refundedByOrder.get(order._id) };
-				return {
-					_id: order._id,
-					title: orderTitle(order.orderNumber),
-					state: orderState(order),
-					total: Math.max(0, roundMoney(order.total - (refundedByOrder.get(order._id) ?? 0))),
-					...refundAmounts,
-					currency: order.currency,
-					updatedAt: order.updatedAt
-				};
-			})
+			mergeProgress: await ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', customer._id)).unique()
 		};
 	}
 });
@@ -138,7 +147,7 @@ export const listCustomerOrders = adminQuery({
 		for (const order of result.page) {
 			const refundedAmountSatang = await orderRefundTotal(ctx, order._id);
 			const refundAmounts: { refundedAmountSatang?: number } = { refundedAmountSatang };
-			page.push({ _id: order._id, canOpen: canAccessCheckoutOrderBranch(actor, order) && canReadCheckoutOrder(actor, order), title: orderTitle(order.orderNumber), state: orderState(order), total: Math.max(0, roundMoney(order.total - refundedAmountSatang)), ...refundAmounts, currency: order.currency });
+			page.push({ _id: order._id, canOpen: canAccessCheckoutOrderBranch(actor, order) && canReadCheckoutOrder(actor, order), title: orderTitle(order.orderNumber), state: orderState(order), total: Math.max(0, roundMoney(order.total - refundedAmountSatang)), ...refundAmounts, due: order.status === 'draft' && order.hasItems ? order.due : null, currency: order.currency });
 		}
 		return { ...result, page };
 	}
