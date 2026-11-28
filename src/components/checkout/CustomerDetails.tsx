@@ -10,10 +10,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
 import { formatMoney } from "@/components/admin/labels";
 import { canOpenCustomers } from "@/components/admin/admin-access";
-import { customerPath } from "@/components/admin/customers/customer-ui";
+import { contactLabel, customerPath } from "@/components/admin/customers/customer-ui";
+import Link from "@/platform/link";
+import { customerPhoneError, maskContact } from "convex/shared/phone";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { errorText } from "@/lib/staff-bookings";
-import { customerPhoneError } from "convex/shared/phone";
 import { newAttemptKey, useCheckoutBackend, type CheckoutActions, type CustomerDetail, type CustomerId, type CustomerPage, type OrderId, type NewCustomer } from "./backend";
 import { historyTime } from "./OrderHistory";
 import { InlineErrorBoundary } from "./ErrorBoundary";
@@ -116,10 +117,13 @@ function More({ page, label }: { page: CustomerPage<unknown>; label: string }) {
 
 const ORDER_STATE = { unpaid: "Unpaid", paid: "Paid", void: "Void", discarded: "Discarded" } as const;
 
-/** Each order is one 44px row; an order this person may open is a button for the whole row. */
-export function CustomerOrders({ customerId, onOpenOrder }: { customerId: CustomerId; onOpenOrder?: (id: OrderId) => void }) {
+/**
+ * Each order is one 44px row. An order this person may open is a whole-row link (`orderHref`, the
+ * standalone profile) or button (`onOpenOrder`, Checkout's dialog).
+ */
+export function CustomerOrders({ customerId, onOpenOrder, orderHref, headingClassName }: { customerId: CustomerId; onOpenOrder?: (id: OrderId) => void; orderHref?: (id: OrderId) => string; headingClassName?: string }) {
   const page = useCheckoutBackend().useCustomerOrders(customerId);
-  return <section aria-label="Customer orders" className="grid gap-2"><h3 className="font-semibold">Orders</h3>
+  return <section aria-label="Customer orders" className="grid gap-2"><h3 className={`font-semibold ${headingClassName ?? ""}`}>Orders</h3>
     {page.status === "LoadingFirstPage" ? <Spinner label="Loading customer orders" /> : null}
     {page.results.length === 0 && page.status === "Exhausted" ? <p className="text-sm text-muted-foreground">No orders linked to this profile.</p> : null}
     <ul className="divide-y divide-border">{page.results.map(order => {
@@ -128,8 +132,9 @@ export function CustomerOrders({ customerId, onOpenOrder }: { customerId: Custom
         <span className="text-right tabular-nums [overflow-wrap:anywhere]">{order.empty ? <span className="text-muted-foreground">No items</span> : order.due !== null ? <>{formatMoney(order.due, order.currency)} <span className="text-xs text-muted-foreground">due</span></> : formatMoney(order.total, order.currency)}</span>
       </>;
       const row = "flex min-h-11 w-full items-center justify-between gap-3 px-2 py-2 text-left text-sm";
-      return <li key={order._id}>{onOpenOrder && order.canOpen
-        ? <button type="button" className={`${row} rounded-md hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring`} onClick={() => onOpenOrder(order._id)}>{content}</button>
+      const open = `${row} rounded-md hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring`;
+      return <li key={order._id}>{order.canOpen && orderHref ? <Link href={orderHref(order._id)} className={open}>{content}</Link>
+        : order.canOpen && onOpenOrder ? <button type="button" className={open} onClick={() => onOpenOrder(order._id)}>{content}</button>
         : <div className={row}>{content}</div>}</li>;
     })}</ul><More page={page} label="Load more customer orders" />
   </section>;
@@ -171,7 +176,7 @@ export function MergeCustomer({ source, pending, onMerge }: { source: CustomerDe
     <p className="text-sm">“{source.name}” will be archived and its orders moved to the profile you choose. Names and contact matches do not prove these are the same person.</p>
     {!source.mergeEnabled ? <p role="status" className="text-sm text-muted-foreground">Merge submission is awaiting checkout safety integration. You can review the profiles; no records will change.</p> : null}
     <Input aria-label="Find customer to keep" value={query} onChange={e => { setQuery(e.target.value); setDestinationId(null); }} placeholder="Name, exact phone or email" disabled={pending} />
-    <ul className="grid max-h-48 gap-1 overflow-y-auto">{page.results.filter(c => c._id !== source._id && !c.mergedInto).map(c => <li key={c._id}><Button className="h-auto min-h-11 w-full justify-start whitespace-normal text-left" variant={destinationId === c._id ? "secondary" : "outline"} aria-pressed={destinationId === c._id} disabled={pending} onClick={() => setDestinationId(c._id)}>{c.name} · {c.phone || c.email || "No contact details"}</Button></li>)}</ul>
+    <ul className="grid max-h-48 gap-1 overflow-y-auto">{page.results.filter(c => c._id !== source._id && !c.mergedInto).map(c => <li key={c._id}><Button className="h-auto min-h-11 w-full justify-start whitespace-normal text-left" variant={destinationId === c._id ? "secondary" : "outline"} aria-pressed={destinationId === c._id} disabled={pending} onClick={() => setDestinationId(c._id)}>{c.name} · {contactLabel(maskContact(c.phone, c.email))}</Button></li>)}</ul>
     {page.status === "LoadingFirstPage" ? <Spinner label="Finding customers" /> : null}<More page={page} label="Load more merge candidates" />
     {destinationId ? <InlineErrorBoundary resetKey={destinationId} message="Couldn't load the kept customer. Retry before reviewing the merge."><MergeReview key={destinationId} source={source} destinationId={destinationId} pending={pending} onMerge={onMerge} /></InlineErrorBoundary> : null}
   </div>;

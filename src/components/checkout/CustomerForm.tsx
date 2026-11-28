@@ -18,7 +18,7 @@ export type PickFn = (customerId: CustomerId) => Promise<string | null>;
 export type CreateFn = (details: NewCustomer, saved?: CustomerId) => Promise<CreateOutcome>;
 export type SavedCustomer = { customerId: CustomerId; name: string };
 /**
- * Suggestions for the typed contact: `phone` as stored digits (at least four) and `email` (with an @),
+ * Suggestions for the typed contact: `phone` as typed digits (at least four) and `email` (text@text),
  * each "" when not typed. `onPick` uses a match instead of adding a new profile.
  */
 export type MatchesProps = { phone: string; email: string; disabled: boolean; onPick: (id: CustomerId) => void };
@@ -70,7 +70,7 @@ export function CustomerForm({
   const digits = (form.phone ?? "").replace(/\D/g, "");
   const typedEmail = (form.email ?? "").trim();
   const phone = useDeferredValue(digits.length >= 4 ? digits : "");
-  const email = useDeferredValue(typedEmail.includes("@") ? typedEmail : "");
+  const email = useDeferredValue(/.+@.+/.test(typedEmail) ? typedEmail : "");
   const set = (key: keyof NewCustomer) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
 
   async function attempt(task: () => Promise<string | null>) {

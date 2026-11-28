@@ -288,6 +288,10 @@ export const convexCheckoutBackend: CheckoutBackend = {
     return skip ? (NOTHING_TO_LOAD as CustomerPage<(typeof page.results)[number]>) : page;
   },
   useCustomer: (customerId) => useQuery(api.pos.customers.getCustomer, { customerId }),
+  usePayerPreview: (customerId) => {
+    const preview = useQuery(api.pos.customers.payerPreview, customerId ? { customerId } : SKIP);
+    return customerId ? preview : null;
+  },
   useCustomerHistory: (customerId) => usePaginatedQuery(api.pos.customers.customerHistory, { customerId }, { initialNumItems: 20 }),
   useCustomerOrders: (customerId) => usePaginatedQuery(api.pos.customers.listCustomerOrders, { customerId }, { initialNumItems: 20 }),
   useAttachable: ({ orderId, query }) => {
@@ -343,7 +347,6 @@ export const convexCheckoutBackend: CheckoutBackend = {
     const updateCustomer = useMutation(api.pos.customers.updateCustomer);
     const setCustomerArchived = useMutation(api.pos.customers.setCustomerArchived);
     const mergeCustomers = useMutation(api.pos.customers.mergeCustomers);
-    const startCustomerBill = useMutation(api.pos.customers.startCustomerBill);
     const createOrder = useMutation(api.pos.commands.createOrder.createOrder);
     const createApproval = useMutation(api.pos.staffApprovals.create);
     const approveApproval = useMutation(api.pos.staffApprovals.approve);
@@ -352,11 +355,11 @@ export const convexCheckoutBackend: CheckoutBackend = {
     return useMemo(
       () => ({
         noteCouponRefusal, discardOrder, restoreOrder, addAppointmentFee: withSwapOwner(addAppointmentFee), openOrderFor, addItem: withSwapOwner(addItem), attach: withSwapOwner(attach), updateLine: withSwapOwner(updateLine), overrideLinePrice: withSwapOwner(overrideLinePrice), removeLine: withSwapOwner(removeLine), updateSourceLine: withSwapOwner(updateSourceLine),
-        linkCustomer: withSwapOwner(linkCustomer), unlinkCustomer: withSwapOwner(unlinkCustomer), saveOrder: withSwapOwner(saveOrder), clearOrder, settleOrder, amendOrderPayment, voidUnreceivedOrder, resumeCustomerMerge, voidOrder, createCustomer, updateCustomer, setCustomerArchived, mergeCustomers, startCustomerBill,
+        linkCustomer: withSwapOwner(linkCustomer), unlinkCustomer: withSwapOwner(unlinkCustomer), saveOrder: withSwapOwner(saveOrder), clearOrder, settleOrder, amendOrderPayment, voidUnreceivedOrder, resumeCustomerMerge, voidOrder, createCustomer, updateCustomer, setCustomerArchived, mergeCustomers,
         applyOrderCoupon: withSwapOwner(applyOrderCoupon), removeOrderCoupon: withSwapOwner(removeOrderCoupon), recheckOrderCoupon: withSwapOwner(recheckOrderCoupon), linkPaidLine, unlinkPaidLine, refundLine,
         createOrder, createApproval, approveApproval, rejectApproval, cancelApproval,
       }),
-      [createOrder, createApproval, approveApproval, rejectApproval, cancelApproval, noteCouponRefusal, applyOrderCoupon, removeOrderCoupon, recheckOrderCoupon, discardOrder, restoreOrder, addAppointmentFee, openOrderFor, addItem, attach, updateLine, overrideLinePrice, removeLine, updateSourceLine, linkCustomer, unlinkCustomer, saveOrder, clearOrder, settleOrder, amendOrderPayment, voidUnreceivedOrder, resumeCustomerMerge, voidOrder, createCustomer, updateCustomer, setCustomerArchived, mergeCustomers, startCustomerBill, linkPaidLine, unlinkPaidLine, refundLine],
+      [createOrder, createApproval, approveApproval, rejectApproval, cancelApproval, noteCouponRefusal, applyOrderCoupon, removeOrderCoupon, recheckOrderCoupon, discardOrder, restoreOrder, addAppointmentFee, openOrderFor, addItem, attach, updateLine, overrideLinePrice, removeLine, updateSourceLine, linkCustomer, unlinkCustomer, saveOrder, clearOrder, settleOrder, amendOrderPayment, voidUnreceivedOrder, resumeCustomerMerge, voidOrder, createCustomer, updateCustomer, setCustomerArchived, mergeCustomers, linkPaidLine, unlinkPaidLine, refundLine],
     );
   },
 };

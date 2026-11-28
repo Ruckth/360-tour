@@ -18,7 +18,7 @@ import { CustomerDisplayControl } from "@/components/admin/CustomerDisplayDialog
 import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { formatReceiptNumber } from "convex/shared/orderMath";
-import { useCheckoutBackend, type Attachable, type CustomerId, type NewCustomer, type OrderFilter, type OrderId, type OrderView } from "./backend";
+import { useCheckoutBackend, type Attachable, type CustomerId, type NewCustomer, type OrderFilter, type OrderId, type OrderView, type PayerPreview } from "./backend";
 import { orderTime } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { InlineErrorBoundary } from "./ErrorBoundary";
@@ -43,6 +43,7 @@ export function OrderStrip({
   canStartNew = false,
   customerDisplay,
   ordersFilterScope,
+  payer,
 }: {
   view: OrderView | null | undefined;
   title: string;
@@ -53,6 +54,8 @@ export function OrderStrip({
   /** Display pairing opens from More on phones and from its own button on wider screens. */
   customerDisplay?: { orderId: string | null | undefined };
   ordersFilterScope?: string;
+  /** The new sale's ?customer= payer (CheckoutView): shown in place of Customer until the first item links them. */
+  payer?: { preview: PayerPreview | undefined; customerId: CustomerId | undefined; onClear: () => void };
 }) {
   const actions = useCheckoutBackend().useActions();
   // Cashiers get the open orders and today's receipts by number, not the full order lists (an operations area).
@@ -165,7 +168,7 @@ export function OrderStrip({
 
       {/* Each button is its dialog's trigger, so closing the dialog puts focus back on it. On a
           phone, Add booking and New order sit in ⋯, and focus goes back to ⋯. */}
-      <Dialog open={panel === "customer"} onOpenChange={(open) => { if (!customerPending) changePanel(open ? "customer" : null); }}>
+      {payer && !order ? <PendingPayer payer={payer} phone={phone} /> : <Dialog open={panel === "customer"} onOpenChange={(open) => { if (!customerPending) changePanel(open ? "customer" : null); }}>
         <DialogTrigger asChild>
           <Button variant="outline" className={cn(phone ? "max-w-[40vw] shrink-0 px-3" : "max-w-[60vw]")} disabled={order?.state === "discarded"} aria-label={customer ? `Customer: ${customer.name}. Change customer` : "Customer"}>
             {customer ? <UserRound aria-hidden className="size-4" /> : <UserRoundPlus aria-hidden className="size-4" />}
@@ -175,7 +178,7 @@ export function OrderStrip({
         <CheckoutDialogContent className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
           {panel === "customer" ? <CustomerPicker onOpenOrder={(id) => { close(); onOrderChange(id); }} view={view ?? null} onLink={link} onCreate={create} onUnlink={unlink} onPending={setCustomerPending} /> : null}
         </CheckoutDialogContent>
-      </Dialog>
+      </Dialog>}
 
       <Dialog open={panel === "booking"} onOpenChange={(open) => changePanel(open ? "booking" : null)}>
         {phone ? null : (
@@ -186,7 +189,7 @@ export function OrderStrip({
           </DialogTrigger>
         )}
         <CheckoutDialogContent onCloseAutoFocus={phone ? focusMore : undefined} className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
-          {panel === "booking" ? <AttachList orderId={order?._id ?? null} run={run} onDone={close} /> : null}
+          {panel === "booking" ? <AttachList orderId={order?._id ?? null} payerId={payer?.customerId} run={run} onDone={close} /> : null}
         </CheckoutDialogContent>
       </Dialog>
 
@@ -239,6 +242,24 @@ export function OrderStrip({
 }
 
 const MORE_LABEL = "More checkout actions";
+
+/** A ?customer= payer before the first item: their name and when they'll be linked, or why they can't be. */
+function PendingPayer({ payer, phone }: { payer: NonNullable<Parameters<typeof OrderStrip>[0]["payer"]>; phone: boolean }) {
+  const { preview } = payer;
+  return (
+    <div role="group" aria-label="Customer for this sale" className={cn("flex min-w-0 items-center gap-2 rounded-lg border border-border py-1 pr-1 pl-3 text-sm", phone ? "max-w-[50vw] shrink" : "max-w-[60vw]")}>
+      <UserRound aria-hidden className="size-4 shrink-0" />
+      <span className="min-w-0" aria-live="polite">
+        {preview === undefined ? <span className="text-muted-foreground">Loading customer…</span>
+          : preview.problem ? <span className="block text-destructive">{preview.problem}</span>
+          : <><span className="block truncate font-medium">{preview.name}</span><span className="block truncate text-xs text-muted-foreground">Linked when you add the first item</span></>}
+      </span>
+      <Button variant="ghost" size="icon" className="size-9 shrink-0" aria-label="Remove customer from this sale" onClick={payer.onClear}>
+        <X aria-hidden className="size-4" />
+      </Button>
+    </div>
+  );
+}
 
 
 const SEARCH_FAILED = "Couldn't search customers. Check your connection and try again.";
@@ -364,7 +385,7 @@ function CustomerResults({ query, currentId, disabled, onPick, onOpenArchived }:
   );
 }
 
-function AttachList({ orderId, run, onDone }: { orderId: OrderId | null; run: Run; onDone: () => void }) {
+function AttachList({ orderId, payerId, run, onDone }: { orderId: OrderId | null; payerId?: CustomerId; run: Run; onDone: () => void }) {
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
 
@@ -382,14 +403,14 @@ function AttachList({ orderId, run, onDone }: { orderId: OrderId | null; run: Ru
       </div>
       {/* A failed lookup (suggestions or search) stays in this dialog with a retry; the order on screen is untouched. */}
       <InlineErrorBoundary resetKey={deferred.trim()} message="Couldn't load bookings. Check your connection and try again.">
-        <AttachResults orderId={orderId} query={deferred} run={run} onDone={onDone} />
+        <AttachResults orderId={orderId} payerId={payerId} query={deferred} run={run} onDone={onDone} />
       </InlineErrorBoundary>
       <Button variant="outline" onClick={onDone}>Done</Button>
     </>
   );
 }
 
-function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | null; query: string; run: Run; onDone: () => void }) {
+function AttachResults({ orderId, payerId, query, run, onDone }: { orderId: OrderId | null; payerId?: CustomerId; query: string; run: Run; onDone: () => void }) {
   const backend = useCheckoutBackend();
   const actions = backend.useActions();
   const rows = backend.useAttachable({ orderId, query });
@@ -405,7 +426,7 @@ function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | nul
     let reason = "Couldn’t attach this booking or appointment. Try again or choose another result.";
     const ok = await run(async (current) => {
       try {
-        return await actions.attach({ orderId: current, ...target });
+        return await actions.attach({ orderId: current, ...(current || !payerId ? {} : { customerId: payerId }), ...target });
       } catch (err) {
         reason = errorText(err, reason);
         throw err;

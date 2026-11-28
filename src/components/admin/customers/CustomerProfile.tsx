@@ -22,7 +22,6 @@ import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { Toast, useToast } from "@/components/ui/toast";
 import { useIsMobile } from "@/hooks/use-mobile";
 import Link from "@/platform/link";
-import { useRouter } from "@/platform/navigation";
 import { staffDate } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import { Failure } from "./customer-parts";
@@ -34,7 +33,7 @@ const DIALOG_COPY = {
   edit: { title: "Edit profile", description: "Issued receipts keep the details they were issued with." },
   notes: { title: "Notes", description: "For staff only. Issued receipts keep the details they were issued with." },
   merge: { title: "Merge into another profile", description: "Use this when the same person was saved twice." },
-  bills: { title: "Choose open bill", description: "This customer has more than one unpaid bill." },
+  bills: { title: "Choose open bill", description: "Open one of this customer's unpaid bills, or start a new one." },
 } as const;
 
 const CARD = "grid content-start gap-3 rounded-xl border border-border bg-card p-4 sm:p-6";
@@ -91,7 +90,6 @@ function Breadcrumb({ name }: { name?: string }) {
 }
 
 function Profile({ profile }: { profile: CustomerDetail }) {
-  const router = useRouter();
   const actions = useCheckoutBackend().useActions();
   // Below 640px the header's Edit button is hidden, so Edit moves into the menu.
   const phone = useIsMobile(640);
@@ -102,6 +100,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
   const [revealed, setRevealed] = useState(false);
   const focusContact = useRef(false);
   const keptLink = useRef<HTMLAnchorElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [justMerged, setJustMerged] = useState(false);
   const merged = Boolean(profile.mergedInto);
   const archived = Boolean(profile.archivedAt) && !merged;
@@ -121,17 +120,20 @@ function Profile({ profile }: { profile: CustomerDetail }) {
     return done;
   };
   const openDialog = (next: Exclude<Dialogs, null>) => { setError(""); setDialog(next); };
-  const setArchived = (value: boolean) => void run(
-    () => actions.setCustomerArchived({ customerId: profile._id, expectedRevision: profile.revision, archived: value }),
-    value ? "Customer archived." : "Customer restored.",
-  );
+  /** Archive offers Undo in its toast; Restore moves focus to the name, since the Restore button goes away. */
+  async function setArchived(value: boolean, revision = profile.revision) {
+    const done = await write(() => actions.setCustomerArchived({ customerId: profile._id, expectedRevision: revision, archived: value }), "");
+    if (!done) return;
+    if (value) toast.show("Customer archived.", { label: "Undo", run: () => actions.setCustomerArchived({ customerId: profile._id, expectedRevision: revision + 1, archived: false }) });
+    else { toast.show("Customer restored."); heading.current?.focus(); }
+  }
   function contact() {
     if (revealed) return document.getElementById(contactId)?.querySelector<HTMLAnchorElement>("a")?.focus();
     focusContact.current = true;
     setRevealed(true);
   }
   const closeDialog = () => { setError(""); setDialog(null); };
-  const restore = <Button disabled={pending} onClick={() => setArchived(false)}><RotateCcw aria-hidden className="size-4" /> Restore customer</Button>;
+  const restore = <Button disabled={pending} onClick={() => void setArchived(false)}><RotateCcw aria-hidden className="size-4" /> Restore customer</Button>;
   const checkout = <OpenCheckout customerId={profile._id} onChoose={() => openDialog("bills")} />;
 
   return (
@@ -141,7 +143,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
         <span aria-hidden className="grid size-14 place-items-center rounded-full bg-muted text-lg font-semibold sm:size-20 sm:text-2xl">{initials(profile.name)}</span>
         <div className="grid min-w-0 gap-1 max-sm:pr-10">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-2xl font-semibold [overflow-wrap:anywhere]">{profile.name}</h2>
+            <h2 ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none [overflow-wrap:anywhere]">{profile.name}</h2>
             {merged ? <Badge variant="muted">Merged</Badge> : archived ? <Badge variant="muted">Archived</Badge> : null}
           </div>
           <div id={contactId} aria-live="polite" className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
@@ -166,7 +168,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
               className="max-sm:absolute max-sm:top-2 max-sm:right-2"
               items={[
                 { label: "Edit profile", hidden: !phone, onSelect: () => openDialog("edit") },
-                { label: archived ? "Restore customer" : "Archive customer", onSelect: () => setArchived(!archived) },
+                { label: archived ? "Restore customer" : "Archive customer", destructive: !archived, onSelect: () => void setArchived(!archived) },
                 { label: "Merge into another profile…", onSelect: () => openDialog("merge") },
               ]}
             />
@@ -190,7 +192,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
       <div className="grid gap-4 lg:grid-cols-3">
         <section className={cn(CARD, "lg:col-span-2")}>
           <InlineErrorBoundary resetKey={profile._id} message="Couldn't load customer orders. Try again.">
-            <CustomerOrders customerId={profile._id} onOpenOrder={(id) => router.push(orderPath(id))} />
+            <CustomerOrders customerId={profile._id} orderHref={orderPath} headingClassName="text-lg" />
           </InlineErrorBoundary>
         </section>
         <Section title="Notes">
@@ -231,10 +233,10 @@ function Profile({ profile }: { profile: CustomerDetail }) {
   );
 }
 
-function Section({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className={cn(CARD, className)}>
+    <section aria-labelledby={id} className={CARD}>
       <h3 id={id} className="text-lg font-semibold">{title}</h3>
       {children}
     </section>
@@ -253,12 +255,18 @@ function History({ customerId }: { customerId: CustomerId }) {
   </>;
 }
 
-const FIRST_BILLS = { numItems: 2, cursor: null };
+const FIRST_BILL = { numItems: 1, cursor: null };
 
 /**
- * Open checkout from the customer's payable bills: loading → disabled; one → that bill; several →
- * choose; confirmed none → start or resume a bill for them. A failed check offers a retry, never a new bill.
+ * Whether the customer has a payable unpaid bill: undefined while loading. "No" only when the read
+ * is complete; a failed read throws to the nearest boundary, which offers a retry, never a new bill.
  */
+function useHasOpenBills(customerId: CustomerId) {
+  const bills = useQuery(api.pos.customers.customerOpenBills, { customerId, paginationOpts: FIRST_BILL });
+  return bills === undefined ? undefined : bills.page.length > 0 || !bills.isDone;
+}
+
+/** Open checkout: no open bill → a new sale with this customer as payer; any → choose a bill or start a new one. */
 function OpenCheckout({ customerId, onChoose }: { customerId: CustomerId; onChoose: () => void }) {
   return (
     <InlineErrorBoundary resetKey={customerId} message="Couldn't check this customer's bills." retryLabel="Retry checkout">
@@ -268,12 +276,11 @@ function OpenCheckout({ customerId, onChoose }: { customerId: CustomerId; onChoo
 }
 
 function OpenCheckoutButton({ customerId, onChoose }: { customerId: CustomerId; onChoose: () => void }) {
-  const bills = useQuery(api.pos.customers.customerOpenBills, { customerId, paginationOpts: FIRST_BILLS });
+  const hasBills = useHasOpenBills(customerId);
   const icon = <CreditCard aria-hidden className="size-4" />;
-  if (bills === undefined) return <Button disabled>{icon} Open checkout</Button>;
-  if (bills.page.length > 1 || (bills.page.length === 1 && !bills.isDone)) return <Button onClick={onChoose}>{icon} Choose open bill</Button>;
-  const href = bills.page[0] ? orderPath(bills.page[0]._id) : customerCheckoutPath(customerId);
-  return <ButtonLink href={href}>{icon} Open checkout</ButtonLink>;
+  if (hasBills === undefined) return <Button disabled>{icon} Open checkout</Button>;
+  if (hasBills) return <Button onClick={onChoose}>{icon} Open checkout…</Button>;
+  return <ButtonLink href={customerCheckoutPath(customerId)}>{icon} Open checkout</ButtonLink>;
 }
 
 function OpenBills({ customerId }: { customerId: CustomerId }) {
@@ -286,7 +293,7 @@ function OpenBills({ customerId }: { customerId: CustomerId }) {
           <li key={bill._id}>
             <Link href={orderPath(bill._id)} className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-border px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
               <span className="font-medium">{bill.title}</span>
-              <span className="text-right tabular-nums">{formatMoney(bill.due)} <span className="text-xs text-muted-foreground">due · {staffDate(bill.updatedAt)}</span></span>
+              <span className="text-right tabular-nums">{formatMoney(bill.due, bill.currency)} <span className="text-xs text-muted-foreground">due · {staffDate(bill.updatedAt)}</span></span>
             </Link>
           </li>
         ))}
@@ -301,7 +308,7 @@ function MoneyCard({ customerId, onChoose }: { customerId: CustomerId; onChoose:
   const money = useQuery(api.pos.customers.customerMoney, { customerId });
   return (
     <Section title="Money">
-      {money === undefined ? <SkeletonRows label="Loading money" rows={1} /> : <MoneyTiles money={money} customerId={customerId} onChoose={onChoose} />}
+      {money === undefined ? <SkeletonRows label="Loading money" rows={1} /> : <MoneyTiles money={money} onChoose={onChoose} />}
     </Section>
   );
 }
@@ -312,18 +319,18 @@ function partialNote(partial: Money["partial"]) {
     partial.merging && "a merge into this profile is still moving orders",
     partial.olderOrders && "only the latest 100 paid orders (by when they were created) are counted",
     partial.refundRecords && "an order has more refund records than are read",
-    partial.otherCurrency && "orders in other currencies are left out",
+    partial.otherCurrency && "orders and bills in other currencies are left out",
     partial.moreUnpaid && "only the latest 50 unpaid bills are summed",
   ].filter(Boolean);
   return reasons.length ? `Partial: ${reasons.join("; ")}.` : "";
 }
 
-function MoneyTiles({ money, customerId, onChoose }: { money: Money; customerId: CustomerId; onChoose: () => void }) {
+function MoneyTiles({ money, onChoose }: { money: Money; onChoose: () => void }) {
   return <>
     <dl className="grid grid-cols-2 gap-3">
       <MoneyItem label="POS spend" value={formatMoney(money.posSpend)} hint={money.lastPaidAt === null ? "No paid orders" : `${pluralize(money.paidOrders, "paid order")} · last ${staffDate(money.lastPaidAt)}`} />
       <MoneyItem label="Unpaid" value={formatMoney(money.unpaidTotal)} warn={money.unpaidTotal > 0} hint={money.unpaidBills ? pluralize(money.unpaidBills, "open bill") : "Nothing due"}>
-        {money.unpaidBills ? <UnpaidAction customerId={customerId} onChoose={onChoose} /> : null}
+        {money.unpaidBills ? <UnpaidAction onChoose={onChoose} /> : null}
       </MoneyItem>
     </dl>
     <p className="text-xs text-muted-foreground">
@@ -333,10 +340,7 @@ function MoneyTiles({ money, customerId, onChoose }: { money: Money; customerId:
   </>;
 }
 
-function UnpaidAction({ customerId, onChoose }: { customerId: CustomerId; onChoose: () => void }) {
-  const bills = useQuery(api.pos.customers.customerOpenBills, { customerId, paginationOpts: FIRST_BILLS });
-  if (!bills?.page.length) return null;
-  if (bills.page.length === 1 && bills.isDone) return <Link href={orderPath(bills.page[0]._id)} className={cn(TEXT_LINK, "text-sm font-medium")}>Open bill</Link>;
+function UnpaidAction({ onChoose }: { onChoose: () => void }) {
   return <Button variant="link" className={cn("h-auto justify-self-start p-0", TOUCH)} onClick={onChoose}>Choose open bill</Button>;
 }
 

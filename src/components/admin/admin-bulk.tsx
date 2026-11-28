@@ -148,7 +148,7 @@ export function EmptyState({ children, action }: { children: ReactNode; action?:
 }
 
 /** Search field for list toolbars; grows to fill the space left of the filters. */
-export function SearchBox({ value, onChange, label, placeholder = label, className = "", maxLength }: { value: string; onChange: (value: string) => void; label: string; placeholder?: string; className?: string; maxLength?: number }) {
+export function SearchBox({ value, onChange, label, placeholder = label, className = "", maxLength, describedBy }: { value: string; onChange: (value: string) => void; label: string; placeholder?: string; className?: string; maxLength?: number; describedBy?: string }) {
   return (
     <div className={`relative min-w-[14rem] flex-1 ${className}`}>
       <Search
@@ -162,6 +162,7 @@ export function SearchBox({ value, onChange, label, placeholder = label, classNa
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         aria-label={label}
+        aria-describedby={describedBy}
         className="h-9 pl-9"
       />
     </div>

@@ -38,6 +38,8 @@ export type CatalogItem = FunctionArgs<Pos["addItem"]>["item"];
 export type Customer = FunctionReturnType<Customers["searchCustomers"]>[number];
 export type NewCustomer = FunctionArgs<Customers["createCustomer"]>;
 export type CustomerDetail = NonNullable<FunctionReturnType<Customers["getCustomer"]>>;
+/** A ?customer= payer waiting for the sale's first item: their name, or why they can't be linked. */
+export type PayerPreview = FunctionReturnType<Customers["payerPreview"]>;
 export type CustomerHistoryRow = FunctionReturnType<Customers["customerHistory"]>["page"][number];
 export type CustomerOrderRow = FunctionReturnType<Customers["listCustomerOrders"]>["page"][number];
 export type CustomerPage<T> = { results: T[]; status: OrdersPage["status"]; loadMore: (numItems: number) => void };
@@ -72,13 +74,13 @@ type PosAction =
 type ApprovalAction = "create" | "approve" | "reject" | "cancel";
 export type CheckoutActions = { [K in PosAction]: (args: FunctionArgs<Pos[K]>) => Promise<FunctionReturnType<Pos[K]>> } & {
   /** An empty order, for a cashier's first custom item that needs approval (pos.createOrder). */
-  createOrder: (args: Record<string, never>) => Promise<FunctionReturnType<Pos["createOrder"]>>;
+  createOrder: (args: FunctionArgs<Pos["createOrder"]>) => Promise<FunctionReturnType<Pos["createOrder"]>>;
 } & {
   [K in ApprovalAction as `${K}Approval`]: (args: FunctionArgs<Approvals[K]>) => Promise<FunctionReturnType<Approvals[K]>>;
 } & {
   noteCouponRefusal: (args: RefusalNote) => Promise<unknown>;
   createCustomer: (args: NewCustomer) => Promise<CustomerId>;
-} & { [K in "updateCustomer" | "setCustomerArchived" | "mergeCustomers" | "resumeCustomerMerge" | "startCustomerBill"]: (args: FunctionArgs<Customers[K]>) => Promise<FunctionReturnType<Customers[K]>> };
+} & { [K in "updateCustomer" | "setCustomerArchived" | "mergeCustomers" | "resumeCustomerMerge"]: (args: FunctionArgs<Customers[K]>) => Promise<FunctionReturnType<Customers[K]>> };
 
 export type CheckoutBackend = {
   useRestoreCheck(orderId: OrderId): RestoreReview | undefined;
@@ -100,6 +102,8 @@ export type CheckoutBackend = {
   useCustomerSearch(query: string): Customer[] | undefined;
   useCustomerPage(query: string, archived: boolean): CustomerPage<Customer>;
   useCustomer(customerId: CustomerId): CustomerDetail | null | undefined;
+  /** null without a payer; undefined while loading. */
+  usePayerPreview(customerId: string | null): PayerPreview | null | undefined;
   useCustomerHistory(customerId: CustomerId): CustomerPage<CustomerHistoryRow>;
   useCustomerOrders(customerId: CustomerId): CustomerPage<CustomerOrderRow>;
   useAttachable(args: { orderId: OrderId | null; query: string }): Attachable[] | undefined;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
+import { useState } from "react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { CustomerForm, customerFromQuery, type MatchesProps } from "@/components/checkout/CustomerForm";
@@ -37,22 +38,20 @@ export default function NewCustomerForm({ query, onCancel }: { query: string; on
   );
 }
 
-const FIRST = { numItems: 5, cursor: null };
-
-/** Active and archived customers with this phone or email, masked as in the directory. */
+/**
+ * Active, archived and merged customers with this phone or email, masked as in the directory. The
+ * last matches stay on screen while a changed contact is checked.
+ */
 function ContactMatches({ phone, email, disabled, onPick }: MatchesProps) {
-  const lookups = [phone, email].flatMap((contact) => [false, true].map((archived) => (contact ? { query: contact, archived, paginationOpts: FIRST } : "skip" as const)));
-  const results = [
-    useQuery(api.pos.customers.listCustomers, lookups[0]), useQuery(api.pos.customers.listCustomers, lookups[1]),
-    useQuery(api.pos.customers.listCustomers, lookups[2]), useQuery(api.pos.customers.listCustomers, lookups[3]),
-  ];
-  if (results.some((result, index) => result === undefined && lookups[index] !== "skip")) return <Spinner label="Checking existing customers" />;
-  const rows = [...new Map(results.flatMap((result) => result?.page ?? []).map((row) => [row._id, row])).values()];
-  if (!rows.length) return null;
+  const result = useQuery(api.pos.customers.contactMatches, { phone, email });
+  const [shown, setShown] = useState(result);
+  if (result !== undefined && result !== shown) setShown(result);
+  if (shown === undefined) return <Spinner label="Checking existing customers" />;
+  if (!shown.length) return null;
   return (
-    <div className="grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm dark:border-amber-400/40 dark:bg-amber-400/10">
+    <div aria-busy={result === undefined} className="grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm dark:border-amber-400/40 dark:bg-amber-400/10">
       <p className="px-1 text-xs font-medium">Already a customer with this contact? Choose one to open their profile instead.</p>
-      {rows.map((row) => (
+      {shown.map((row) => (
         <button key={row._id} type="button" disabled={disabled} onClick={() => onPick(row.mergedInto ?? row._id)} className="flex min-h-11 items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left hover:bg-amber-100 disabled:opacity-60 dark:hover:bg-amber-400/20">
           <span className="min-w-0">
             <span className="block truncate font-semibold">{row.name}</span>

@@ -167,7 +167,6 @@ export async function createFixtureBackend(
     updateCustomer: api.pos.customers.updateCustomer,
     setCustomerArchived: api.pos.customers.setCustomerArchived,
     mergeCustomers: api.pos.customers.mergeCustomers,
-    startCustomerBill: api.pos.customers.startCustomerBill,
     createOrder: api.pos.commands.createOrder.createOrder,
     createApproval: api.pos.staffApprovals.create,
     approveApproval: api.pos.staffApprovals.approve,
@@ -222,6 +221,10 @@ export async function createFixtureBackend(
       ),
     useCustomer: (id) =>
       useRead(api.pos.customers.getCustomer, { customerId: id }),
+    usePayerPreview: (id) => {
+      const preview = useRead(api.pos.customers.payerPreview, id ? { customerId: id } : "skip");
+      return id ? preview : null;
+    },
     useAttachable: ({ orderId, query }) =>
       useRead(api.pos.sourceReads.listAttachable, {
         orderId: orderId ?? undefined,

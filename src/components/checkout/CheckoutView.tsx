@@ -48,6 +48,11 @@ type CheckoutViewProps = {
   retail?: boolean;
   ordersFilterScope?: string;
   preferredRetailBranchId?: Id<"branches">;
+  /**
+   * Checkout's ?customer= payer for the new sale. Nothing is written for it: the write that starts
+   * the order links them. Switching orders drops it; staff can clear it.
+   */
+  pendingPayer?: { customerId: string; onClear: () => void };
 };
 
 function RetailCheckoutContent(props: CheckoutViewProps) {
@@ -65,6 +70,7 @@ function CheckoutContent({
   retailLabels,
   preferredRetailBranchId,
   ordersFilterScope,
+  pendingPayer,
 }: CheckoutViewProps & { retailLabels?: { products: string; loading: string } }) {
   const { confirmDiscard } = useCheckoutDraft();
   const { discountNotice, setDiscountNotice } = useCheckoutDiscountNotice();
@@ -74,6 +80,10 @@ function CheckoutContent({
   const catalog = backend.useCatalog();
   const view = backend.useOrder(orderId, "checkout");
   const actions = backend.useActions();
+  const payerPreview = backend.usePayerPreview(orderId === null ? pendingPayer?.customerId ?? null : null);
+  // Only a payer who can be linked is sent; a refused one is shown in the strip and never blocks selling.
+  const payerId = payerPreview?.customerId ?? undefined;
+  const payerFor = (id: OrderId | undefined) => (id || !payerId ? {} : { customerId: payerId });
   const { paymentSubmitting } = useCheckoutPaymentSubmitting();
   const [error, setError] = useState("");
   const [earlierError, setEarlierError] = useState("");
@@ -101,14 +111,14 @@ function CheckoutContent({
     }
     void run(async (id) => {
       try {
-        return await actions.addItem({ orderId: id, item });
+        return await actions.addItem({ orderId: id, item, ...(id || !payerId ? {} : { customerId: payerId }) });
       } catch (err) {
         if (!cashier || item.kind !== "extra" || !needsApproval(err)) throw err;
         setAskItem({ name: item.name, price: item.price });
         return null;
       }
     });
-  }, [run, actions, cashier, customNeedsManager]);
+  }, [run, actions, cashier, customNeedsManager, payerId]);
 
   /** Sends the custom item request, starting an empty order first if there is none yet. */
   async function requestItem(item: { name: string; price: number }, reason: string) {
@@ -117,7 +127,7 @@ function CheckoutContent({
       let target = id;
       if (!target) {
         try {
-          target = (await actions.createOrder({})).orderId;
+          target = (await actions.createOrder(payerFor(undefined))).orderId;
         } catch (err) {
           failed = errorText(err, "Couldn’t start an order. Try again.");
           return null;
@@ -239,11 +249,11 @@ function CheckoutContent({
     <div inert={sheetOpen && keepHeader} className={cn("relative isolate flex min-h-0 flex-1 flex-col overflow-y-auto bg-background", TOUCH_TARGETS)}>
       {discountNotice && discountNotice.orderId !== orderId ? <DiscountNoticeTarget orderId={discountNotice.orderId} /> : null}
       <Backdrop src={catalog?.rooms.find((room) => room.imageUrl)?.imageUrl} />
-      <OrderStrip key={ordersFilterScope} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} />
+      <OrderStrip key={ordersFilterScope} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, customerId: payerId, onClear: pendingPayer.onClear } : undefined} />
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">
-        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
+        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} payerId={payerId} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
         {/* An inset glass panel, wider on bigger screens; the catalog's columns adapt to what is left.
             Without backdrop-filter it stays nearly opaque, so the photo behind never thins the text. */}
         {!narrow && !sheetOpen ? <aside

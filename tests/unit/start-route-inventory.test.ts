@@ -62,7 +62,7 @@ const SCOPED_START_ROUTES: Record<string, string> = {
   "admin.tsx": "admin layout (Next src/app/admin/layout.tsx)",
   "admin.index.tsx": "/admin redirect to the first permitted section",
   "admin.today.tsx": "Operational overview for authorized hotel, chat and spa desks",
-  "admin.customers.index.tsx": "Customers directory for owners and managers",
+  "admin.customers.index.tsx": "Customers directory for company-wide staff (owners)",
   "admin.customers.$id.tsx": "Customer profile, money, orders and history",
   "admin.$.tsx": "legacy and unknown /admin sections",
   "admin.marketing.tsx": "marketing layout (Next src/app/admin/marketing/layout.tsx)",

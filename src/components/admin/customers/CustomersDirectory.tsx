@@ -4,7 +4,7 @@ import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { ChevronLeft, ChevronRight, UserRoundPlus } from "lucide-react";
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { EmptyState, SearchBox, SkeletonRows, STACKED_TABLE, useDebounced } from "@/components/admin/admin-bulk";
 import { SegmentedTabs } from "@/components/admin/SegmentedTabs";
 import { useStaffAccess } from "@/components/admin/staff-access";
@@ -41,7 +41,10 @@ export function CustomersDirectory({ archived }: { archived: boolean }) {
   const search = useDebounced(query.trim());
   const key = `${archived}:${search}`;
   const [paging, setPaging] = useState(() => ({ key: `${archived}:${restored?.search ?? ""}`, cursors: restored?.cursors ?? [null] }));
-  const cursors = useMemo(() => (paging.key === key ? paging.cursors : [null]), [paging, key]);
+  // A new search or view starts at page one, so clearing a search never lands back on an old page.
+  if (paging.key !== key) setPaging({ key, cursors: [null] });
+  const cursors = paging.cursors;
+  const hintId = useId();
   useEffect(() => saveDirectoryState({ owner, archived, search, cursors }), [owner, archived, search, cursors]);
   function clearSearch() {
     setQuery("");
@@ -65,8 +68,8 @@ export function CustomersDirectory({ archived }: { archived: boolean }) {
         </Button>
       </div>
       <div ref={searchBox} className="grid gap-1">
-        <SearchBox value={query} onChange={setQuery} label="Name, phone or email" maxLength={200} className="min-w-0" />
-        {query.trim().length === 1 ? <p className="text-xs text-muted-foreground">Type at least 2 characters to search.</p> : null}
+        <SearchBox value={query} onChange={setQuery} label="Name, phone or email" maxLength={200} className="min-w-0" describedBy={query.trim().length === 1 ? hintId : undefined} />
+        {query.trim().length === 1 ? <p id={hintId} className="text-xs text-muted-foreground">Type at least 2 characters to search.</p> : null}
       </div>
       <section id={listId} aria-label={archived ? "Archived customers" : "Customers"} className="overflow-hidden rounded-xl border border-border bg-card">
         <InlineErrorBoundary
@@ -84,7 +87,7 @@ export function CustomersDirectory({ archived }: { archived: boolean }) {
             empty={
               search.length >= 2 ? (
                 <EmptyState action={<div className="flex flex-wrap justify-center gap-2">
-                  {archived ? null : <Button onClick={() => setCreating(search)}>Add “{search}” as new customer</Button>}
+                  {archived ? null : <Button className="h-auto min-h-10 whitespace-normal [overflow-wrap:anywhere]" onClick={() => setCreating(search)}>Add “{search}” as new customer</Button>}
                   <Button variant="outline" onClick={clearSearch}>Clear search</Button>
                 </div>}>
                   {`No ${archived ? "archived " : ""}customers match “${search}”.`}
@@ -138,10 +141,10 @@ function CustomerTable({ query, archived, cursors, onCursors, empty }: {
   const hasNext = !shown.isDone && Boolean(shown.continueCursor);
   if (shown.page.length === 0 && first && !hasNext) return <>{empty}</>;
   return (
-    <div ref={region} role="region" tabIndex={-1} aria-busy={loading} aria-label="Customer list" className={cn("outline-none", loading && "opacity-60")}>
+    <div ref={region} role="group" tabIndex={-1} aria-busy={loading} aria-label="Customer list" className={cn("outline-none", loading && "opacity-60")}>
       {shown.page.length === 0 ? (
         // Archived name pages are filtered after reading, so a page can be empty with more after it.
-        <EmptyState>No matches on this page. Try the next page.</EmptyState>
+        <EmptyState>{hasNext ? "No matches on this page. Try the next page." : "No matches on this page. Go back a page."}</EmptyState>
       ) : (
         <table className={STACKED_TABLE.table}>
           <thead className={STACKED_TABLE.head}>
@@ -169,7 +172,7 @@ function CustomerTable({ query, archived, cursors, onCursors, empty }: {
   );
 }
 
-/** On phones and tablets the whole card opens the profile: the name link stretches over the row. */
+/** The whole row opens the profile: the name link stretches over it. */
 function CustomerRow({ row }: { row: Row }) {
   return (
     <tr className={cn(STACKED_TABLE.row, "relative hover:bg-muted/50")}>
@@ -178,7 +181,7 @@ function CustomerRow({ row }: { row: Row }) {
           <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold">{initials(row.name)}</span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Link href={customerPath(row._id)} className="font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring max-lg:after:absolute max-lg:after:inset-0 max-lg:after:content-['']">{row.name}</Link>
+              <Link href={customerPath(row._id)} className="font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring after:absolute after:inset-0 after:content-['']">{row.name}</Link>
               {row.mergedInto ? <Badge variant="muted">Merged</Badge> : null}
             </div>
             <p className="text-sm text-muted-foreground">{contactLabel(row.contact)}</p>
