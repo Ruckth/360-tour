@@ -4,11 +4,16 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 
+type ListArgs = { query: string; archived: boolean; paginationOpts: { numItems: number; cursor: string | null } };
 const state = vi.hoisted(() => ({
   pages: new Map<string | null, unknown>(),
-  listArgs: [] as { query: string; archived: boolean; paginationOpts: { numItems: number; cursor: string | null } }[],
-  listError: false,
+  listArgs: [] as ListArgs[],
+  listError: null as null | ((args: ListArgs) => boolean),
+  matches: new Map<string, unknown[]>(),
   money: undefined as unknown,
+  bills: undefined as unknown,
+  billsError: false,
+  orders: [] as unknown[],
   profile: undefined as unknown,
   profileError: false,
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
@@ -20,21 +25,30 @@ vi.mock("convex/react", () => ({
     if (args === "skip") return undefined;
     const name = getFunctionName(ref);
     if (name === "pos/customers:listCustomers") {
-      const listArgs = args as (typeof state.listArgs)[number];
-      if (state.listError) throw new Error("offline");
-      // The New customer form's masked contact check.
-      if (listArgs.paginationOpts.numItems === 5) return { page: [], isDone: true, continueCursor: "" };
+      const listArgs = args as ListArgs;
+      if (state.listError?.(listArgs)) throw new Error("offline");
+      // The New customer form's masked contact check asks for five rows.
+      if (listArgs.paginationOpts.numItems === 5) return { page: (state.matches.get(listArgs.query) ?? []).filter((row) => (row as { archived: boolean }).archived === listArgs.archived), isDone: true, continueCursor: "" };
       state.listArgs.push(listArgs);
       return state.pages.get(listArgs.paginationOpts.cursor);
     }
     if (name === "pos/customers:customerMoney") return state.money;
+    if (name === "pos/customers:customerOpenBills") {
+      if (state.billsError) throw new Error("offline");
+      return state.bills;
+    }
     if (name === "pos/customers:getCustomer") {
       if (state.profileError) throw new Error("offline");
       return state.profile;
     }
     return undefined;
   },
-  usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: () => undefined }),
+  usePaginatedQuery: (ref: FunctionReference<"query">) => {
+    const name = getFunctionName(ref);
+    if (name === "pos/customers:customerOpenBills") return { results: (state.bills as { page: unknown[] } | undefined)?.page ?? [], status: "Exhausted", loadMore: () => undefined };
+    if (name === "pos/customers:listCustomerOrders") return { results: state.orders, status: "Exhausted", loadMore: () => undefined };
+    return { results: [], status: "Exhausted", loadMore: () => undefined };
+  },
   useMutation: (ref: FunctionReference<"mutation">) => {
     const name = getFunctionName(ref);
     if (!state.mutations.has(name)) state.mutations.set(name, vi.fn(async () => null));
@@ -51,9 +65,12 @@ vi.mock("@/platform/navigation", () => ({
 import { CustomersDirectory } from "@/components/admin/customers/CustomersDirectory";
 import { CustomerProfile } from "@/components/admin/customers/CustomerProfile";
 
-const row = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ _id: id, name, contactHint: "Phone ending 4821", archived: false, mergedInto: null, lastOrderAt: Date.UTC(2026, 10, 14, 5), ...extra });
+const phoneContact = { kind: "phone", last4: "4821" };
+const row = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ _id: id, name, contact: phoneContact, archived: false, mergedInto: null, lastOrderAt: Date.UTC(2026, 10, 14, 5), ...extra });
 const bill = (id: string) => ({ _id: id, title: `Order #${id}`, due: 850000, updatedAt: Date.UTC(2026, 10, 20) });
-const money = { posSpend: 8640000, paidOrders: 3, lastPaidAt: Date.UTC(2026, 10, 14, 5), unpaidTotal: 850000, openBillCount: 1, openBills: [bill("order_open")], voucherBalance: 200000, complete: true };
+const noPartial = { olderOrders: false, refundRecords: false, otherCurrency: false, moreUnpaid: false, merging: false };
+const money = { posSpend: 8640000, paidOrders: 3, lastPaidAt: Date.UTC(2026, 10, 14, 5), unpaidTotal: 850000, unpaidBills: 1, partial: noPartial };
+const oneBill = { page: [bill("order_open")], isDone: true, continueCursor: "" };
 const profile = { _id: "cust_1", name: "Nicha Sutham", phone: "+66 81 234 4821", email: "nicha@example.com", notes: "", revision: 2, archivedAt: undefined, mergedInto: undefined, mergeEnabled: true, mergeProgress: null };
 
 let root: Root;
@@ -61,7 +78,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   sessionStorage.clear();
-  Object.assign(state, { pages: new Map(), listArgs: [], listError: false, money, profile, profileError: false, mutations: new Map() });
+  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map() });
   state.push.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -75,32 +92,38 @@ afterEach(async () => {
 
 const text = () => document.body.textContent ?? "";
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label);
-const links = (label: string) => [...document.querySelectorAll<HTMLAnchorElement>("a")].filter((a) => a.textContent?.trim() === label);
-const link = (label: string) => links(label)[0];
+const buttons = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === label);
+const link = (label: string) => [...document.querySelectorAll<HTMLAnchorElement>("a")].find((a) => a.textContent?.trim() === label);
 const type = (input: HTMLInputElement | HTMLTextAreaElement, value: string) => act(async () => {
   const proto = input.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
 });
+const searchInput = () => document.querySelector<HTMLInputElement>('input[aria-label="Name, phone or email"]')!;
 
 describe("Customers directory", () => {
   const render = (archived = false) => act(async () => root.render(createElement(CustomersDirectory, { archived })));
   const search = async (value: string) => {
-    await type(document.querySelector<HTMLInputElement>('input[aria-label="Name, phone or email"]')!, value);
+    await type(searchInput(), value);
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   };
+  const openNewCustomer = async (label: string) => {
+    await act(async () => button(label)!.click());
+    // The form is loaded on demand.
+    await act(async () => { await import("@/components/admin/customers/NewCustomerForm"); await vi.advanceTimersByTimeAsync(50); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+  };
 
-  it("lists masked contacts and the last order, with the whole row opening the opaque profile", async () => {
-    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber", { contactHint: "Email d***@weber.com", lastOrderAt: null })], isDone: true, continueCursor: "" });
+  it("lists masked contacts and the last order, each row linking to its opaque profile", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber", { contact: { kind: "email", masked: "d***@weber.com" }, lastOrderAt: null })], isDone: true, continueCursor: "" });
     await render();
-    const name = link("Nicha Sutham");
-    expect(name.getAttribute("href")).toBe("/admin/customers/cust_1");
-    expect(name.className).toContain("after:absolute");
-    expect(name.closest("tr")?.className).toContain("relative");
-    expect(text()).toContain("Last order");
+    expect(link("Nicha Sutham")?.getAttribute("href")).toBe("/admin/customers/cust_1");
+    // One link per row: on phones and tablets it stretches over the whole card.
+    expect(link("Nicha Sutham")?.closest("tr")?.querySelectorAll("a")).toHaveLength(1);
+    expect(text()).toContain("Phone ending 4821");
+    expect(text()).toContain("Email d***@weber.com");
     expect(text()).toContain("14 Nov");
     expect(text()).toContain("No orders");
-    expect(text()).toContain("Email d***@weber.com");
     expect(text()).not.toContain("POS spend");
     expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "true"], ["Archived", "false"]]);
     expect(state.listArgs.at(-1)).toMatchObject({ query: "", archived: false });
@@ -121,7 +144,7 @@ describe("Customers directory", () => {
     await render();
     expect(button("Previous")?.disabled).toBe(true);
     await act(async () => button("Next")!.click());
-    const list = document.querySelector('[aria-label="Customer list"]')!;
+    const list = document.querySelector('[role="region"][aria-label="Customer list"]')!;
     expect(list.getAttribute("aria-busy")).toBe("true");
     expect(text()).toContain("First Page");
     state.pages.set("cursor_2", { page: [row("cust_2", "Second Page")], isDone: true, continueCursor: "" });
@@ -145,7 +168,7 @@ describe("Customers directory", () => {
     state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
     await render();
     expect(text()).toContain("No customers yet");
-    expect(button("New customer")).toBeDefined();
+    expect(buttons("New customer")).toHaveLength(2);
     await search("Z");
     expect(text()).toContain("Type at least 2 characters");
     await search("Zed");
@@ -155,17 +178,35 @@ describe("Customers directory", () => {
     await search("0812");
     expect(text()).toContain("Enter the full phone number");
     await act(async () => button("Clear search")!.click());
-    expect(document.querySelector<HTMLInputElement>('input[aria-label="Name, phone or email"]')!.value).toBe("");
+    expect(searchInput().value).toBe("");
+    expect(document.activeElement).toBe(searchInput());
     expect(state.push).not.toHaveBeenCalled();
   });
 
-  it("returns to the same view, search and page from this tab's session", async () => {
-    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ archived: false, query: "Ann", cursors: [null, "cursor_2"] }));
+  it("returns this person to the same view, applied search and page, but not another person", async () => {
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: false, search: "Ann", cursors: [null, "cursor_2"] }));
     state.pages.set("cursor_2", { page: [row("cust_2", "Ann Second")], isDone: true, continueCursor: "" });
     await render();
     expect(state.listArgs[0]).toMatchObject({ query: "Ann", paginationOpts: { cursor: "cursor_2" } });
-    expect(document.querySelector<HTMLInputElement>('input[aria-label="Name, phone or email"]')!.value).toBe("Ann");
+    expect(searchInput().value).toBe("Ann");
     expect(text()).toContain("Ann Second");
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "someone@else.test", archived: false, search: "Ann", cursors: [null] }));
+    state.listArgs = [];
+    await render();
+    expect(state.listArgs[0]).toMatchObject({ query: "" });
+  });
+
+  it("starts again at page one when a saved page can't load", async () => {
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: false, search: "", cursors: [null, "stale"] }));
+    state.listError = (args) => args.paginationOpts.cursor === "stale";
+    state.pages.set(null, { page: [row("cust_1", "Back Again")], isDone: true, continueCursor: "" });
+    await render();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load customers");
+    await act(async () => button("Try again")!.click());
+    expect(text()).toContain("Back Again");
+    expect(state.listArgs.at(-1)).toMatchObject({ paginationOpts: { cursor: null } });
   });
 
   it("adds a customer from the search, with notes, and opens the new profile", async () => {
@@ -175,10 +216,7 @@ describe("Customers directory", () => {
     state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
     await render();
     await search("Mali Chan");
-    await act(async () => button("Add “Mali Chan” as new customer")!.click());
-    // The form is loaded on demand.
-    await act(async () => { await import("@/components/admin/customers/NewCustomerForm"); await vi.advanceTimersByTimeAsync(50); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    await openNewCustomer("Add “Mali Chan” as new customer");
     const name = document.querySelector<HTMLInputElement>("#customer-name")!;
     expect(name.value).toBe("Mali Chan");
     expect(button("Cancel")).toBeDefined();
@@ -188,15 +226,22 @@ describe("Customers directory", () => {
     expect(state.push).toHaveBeenCalledWith("/admin/customers/cust_new");
   });
 
-  it("keeps a failed list inside a padded retry", async () => {
-    state.listError = true;
+  it("offers existing customers with the same phone or email, masked, and opens the kept one for a merged match", async () => {
+    vi.useFakeTimers();
+    state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
+    state.matches.set("0812345678", [row("cust_a", "Active Match")]);
+    state.matches.set("ann@example.com", [row("cust_old", "Merged Match", { archived: true, mergedInto: "cust_kept", contact: { kind: "email", masked: "a***@example.com" } })]);
     await render();
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load customers");
-    expect(document.querySelector('[role="alert"]')?.className).toContain("p-4");
-    state.listError = false;
-    state.pages.set(null, { page: [row("cust_1", "Back Again")], isDone: true, continueCursor: "" });
-    await act(async () => button("Try again")!.click());
-    expect(text()).toContain("Back Again");
+    await openNewCustomer("New customer");
+    await type(document.querySelector<HTMLInputElement>("#customer-phone")!, "081.234.5678");
+    await type(document.querySelector<HTMLInputElement>("#customer-email")!, "ann@example.com");
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    expect(text()).toContain("Already a customer with this contact?");
+    expect(text()).toContain("Active Match");
+    expect(text()).toContain("Merged · Open kept customer");
+    expect(text()).not.toContain("0812345678");
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Merged Match"))!.click());
+    expect(state.push).toHaveBeenCalledWith("/admin/customers/cust_kept");
   });
 
   it("shows a loading state while the first page loads", async () => {
@@ -216,7 +261,6 @@ describe("Customer profile", () => {
     expect(text()).not.toContain("nicha@example.com");
     const reveal = button("Show contact")!;
     expect(reveal.getAttribute("aria-expanded")).toBe("false");
-    expect(reveal.className).toContain("pointer-coarse:min-h-11");
     await act(async () => reveal.click());
     expect(document.querySelector('a[href="tel:+66 81 234 4821"]')).not.toBeNull();
     expect(document.querySelector('a[href="mailto:nicha@example.com"]')).not.toBeNull();
@@ -227,7 +271,6 @@ describe("Customer profile", () => {
     await render();
     await act(async () => button("Contact")!.click());
     expect(document.activeElement?.getAttribute("href")).toBe("tel:+66 81 234 4821");
-    expect(button("Contact")?.closest(".sm\\:hidden")).not.toBeNull();
   });
 
   it("shows money and opens the one open bill", async () => {
@@ -237,28 +280,47 @@ describe("Customer profile", () => {
     expect(text()).toContain("3 paid orders");
     expect(text()).toContain("Unpaid");
     expect(text()).toContain("฿8,500");
-    expect(text()).toContain("฿2,000");
+    expect(text()).not.toContain("Voucher");
     expect(text()).not.toContain("Partial");
     expect(link("Open bill")?.getAttribute("href")).toBe("/admin/checkout?order=order_open");
     expect(checkoutLinks().map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?order=order_open", "/admin/checkout?order=order_open"]);
   });
 
-  it("starts a new bill for this customer when none is open, and waits for money before offering checkout", async () => {
-    state.money = undefined;
+  it("starts or resumes a bill only once no open bill is confirmed, and says why money is partial", async () => {
+    state.bills = undefined;
     await render();
     expect(button("Open checkout")?.disabled).toBe(true);
-    state.money = { ...money, openBillCount: 0, openBills: [], unpaidTotal: 0, complete: false };
+    state.bills = { page: [], isDone: true, continueCursor: "" };
+    state.money = { ...money, unpaidTotal: 0, unpaidBills: 0, partial: { ...noPartial, olderOrders: true, merging: true } };
     await render();
     expect(checkoutLinks()[0]?.getAttribute("href")).toBe("/admin/checkout?customer=cust_1");
-    expect(text()).toContain("Partial");
+    expect(text()).toContain("Partial: a merge into this profile is still moving orders; only the latest 100 paid orders");
+  });
+
+  it("offers a retry, not a new bill, when the bills can't be checked", async () => {
+    state.billsError = true;
+    await render();
+    expect(checkoutLinks()).toEqual([]);
+    expect(buttons("Retry checkout").length).toBeGreaterThan(0);
   });
 
   it("asks which bill to open when there are several", async () => {
-    state.money = { ...money, openBillCount: 2, openBills: [bill("o1"), bill("o2")] };
+    state.bills = { page: [bill("o1"), bill("o2")], isDone: true, continueCursor: "" };
     await render();
-    await act(async () => button("Choose open bill (2)")!.click());
+    await act(async () => buttons("Choose open bill")[0].click());
     const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector("h2")?.textContent).toBe("Choose open bill");
     expect([...dialog.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?order=o1", "/admin/checkout?order=o2", "/admin/checkout?customer=cust_1"]);
+  });
+
+  it("shows empty orders as Empty and unpaid ones with their amount due", async () => {
+    state.orders = [
+      { _id: "o_empty", canOpen: true, title: "Order #7", state: "unpaid", empty: true, total: 0, due: null, currency: "THB" },
+      { _id: "o_due", canOpen: true, title: "Order #8", state: "unpaid", empty: false, total: 30000, due: 20000, currency: "THB" },
+    ];
+    await render();
+    const rows = [...document.querySelectorAll('[aria-label="Customer orders"] li')].map((li) => li.textContent);
+    expect(rows).toEqual(["Order #7EmptyNo items", "Order #8Unpaid฿200 due"]);
   });
 
   it("offers Restore instead of checkout for an archived customer", async () => {
@@ -266,7 +328,7 @@ describe("Customer profile", () => {
     await render();
     expect(text()).toContain("Archived");
     expect(checkoutLinks()).toEqual([]);
-    const restore = [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === "Restore customer");
+    const restore = buttons("Restore customer");
     expect(restore).toHaveLength(2);
     await act(async () => restore[0].click());
     expect(state.mutations.get("pos/customers:setCustomerArchived")).toHaveBeenCalledWith({ customerId: "cust_1", expectedRevision: 2, archived: false });
@@ -283,9 +345,10 @@ describe("Customer profile", () => {
     expect(document.querySelector('[aria-label="More customer actions"]')).toBeNull();
   });
 
-  it("edits in a dialog with Cancel and Save, and Add notes starts on Notes", async () => {
+  it("edits in a dialog with Cancel and Save; Notes opens titled Notes, starting on the notes field", async () => {
     await render();
     await act(async () => button("Add notes")!.click());
+    expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe("Notes");
     expect(document.activeElement?.id).toBe("customer-edit-notes");
     await act(async () => button("Cancel")!.click());
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -298,10 +361,24 @@ describe("Customer profile", () => {
     expect(text()).toContain("Customer saved.");
   });
 
+  it("clears a failed save's error when the dialog closes", async () => {
+    await render();
+    state.mutations.set("pos/customers:updateCustomer", vi.fn(async () => { throw new Error("This customer changed."); }));
+    await render();
+    await act(async () => button("Edit profile")!.click());
+    const name = document.querySelector<HTMLInputElement>("#customer-edit-name")!;
+    await act(async () => { name.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("changed");
+    await act(async () => button("Cancel")!.click());
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it("starts the merge search with this customer's name", async () => {
     await render();
     await act(async () => button("Merge into another profile…")!.click());
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Choose the profile to keep");
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Choose the profile to keep");
+    expect(dialog.textContent).not.toContain("is archived");
     expect(document.querySelector<HTMLInputElement>('[aria-label="Find customer to keep"]')!.value).toBe("Nicha Sutham");
   });
 
@@ -324,11 +401,12 @@ describe("Customer profile", () => {
     state.profile = null;
     await render();
     expect(text()).toContain("Customer not found");
+    expect(text()).not.toContain("removed");
     expect(link("Back to customers")?.getAttribute("href")).toBe("/admin/customers");
   });
 
   it("returns to the archived view it came from", async () => {
-    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ archived: true, query: "", cursors: [null] }));
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: true, search: "", cursors: [null] }));
     await render();
     expect(document.querySelector('nav[aria-label="Breadcrumb"] a')?.getAttribute("href")).toBe("/admin/customers?view=archived");
   });

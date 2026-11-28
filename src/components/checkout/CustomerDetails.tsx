@@ -124,8 +124,8 @@ export function CustomerOrders({ customerId, onOpenOrder }: { customerId: Custom
     {page.results.length === 0 && page.status === "Exhausted" ? <p className="text-sm text-muted-foreground">No orders linked to this profile.</p> : null}
     <ul className="divide-y divide-border">{page.results.map(order => {
       const content = <>
-        <span className="flex min-w-0 flex-wrap items-center gap-2"><span className="font-medium">{order.title}</span><Badge variant={order.state === "unpaid" ? "outline" : "muted"}>{ORDER_STATE[order.state]}</Badge></span>
-        <span className="text-right tabular-nums [overflow-wrap:anywhere]">{order.due !== null ? <>{formatMoney(order.due, order.currency)} <span className="text-xs text-muted-foreground">due</span></> : formatMoney(order.total, order.currency)}</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-2"><span className="font-medium">{order.title}</span><Badge variant={order.state === "unpaid" && !order.empty ? "outline" : "muted"}>{order.empty ? "Empty" : ORDER_STATE[order.state]}</Badge></span>
+        <span className="text-right tabular-nums [overflow-wrap:anywhere]">{order.empty ? <span className="text-muted-foreground">No items</span> : order.due !== null ? <>{formatMoney(order.due, order.currency)} <span className="text-xs text-muted-foreground">due</span></> : formatMoney(order.total, order.currency)}</span>
       </>;
       const row = "flex min-h-11 w-full items-center justify-between gap-3 px-2 py-2 text-left text-sm";
       return <li key={order._id}>{onOpenOrder && order.canOpen

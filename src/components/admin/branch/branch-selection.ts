@@ -45,16 +45,17 @@ export function branchReadOnlyRoute(pathname: string): boolean {
 }
 
 /**
- * Whose data a route shows. Settings, Marketing and Leads are company-wide: they show "Company"
- * instead of the working branch and never ask a first-time person to choose. Leads link only to
- * villas, which carry no branch, so the server returns every lead to operations staff (D05).
+ * Whose data a route shows. Settings, Marketing, Leads and Customers are company-wide: they show
+ * "Company" instead of the working branch and never ask a first-time person to choose. Leads link
+ * only to villas, which carry no branch, so the server returns every lead to operations staff (D05).
+ * Customers carry no branch yet, so only company-wide staff open them.
  * Chats and Hotel use the legacy resort dataset. Other routes use the working branch.
  */
 export type AdminBranchScope = "company" | "branch" | "resort";
 
 export function branchRouteScope(pathname: string): AdminBranchScope {
   if (/^\/admin\/(chats|hotel)(\/|$)/.test(pathname)) return "resort";
-  return /^\/admin\/(settings|marketing|leads)(\/|$)/.test(pathname) ? "company" : "branch";
+  return /^\/admin\/(settings|marketing|leads|customers)(\/|$)/.test(pathname) ? "company" : "branch";
 }
 
 /**

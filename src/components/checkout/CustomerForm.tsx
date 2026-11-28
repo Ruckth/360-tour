@@ -17,8 +17,11 @@ export type CreateOutcome = { customerId: CustomerId | undefined; error: string 
 export type PickFn = (customerId: CustomerId) => Promise<string | null>;
 export type CreateFn = (details: NewCustomer, saved?: CustomerId) => Promise<CreateOutcome>;
 export type SavedCustomer = { customerId: CustomerId; name: string };
-/** Suggestions for the typed phone or email; `onPick` uses one instead of adding a new profile. */
-export type MatchesProps = { contact: string; disabled: boolean; onPick: (id: CustomerId) => void };
+/**
+ * Suggestions for the typed contact: `phone` as stored digits (at least four) and `email` (with an @),
+ * each "" when not typed. `onPick` uses a match instead of adding a new profile.
+ */
+export type MatchesProps = { phone: string; email: string; disabled: boolean; onPick: (id: CustomerId) => void };
 
 /** Starts the form from a search: digits fill Phone, an @ fills Email, anything else Name. */
 export function customerFromQuery(query: string): NewCustomer {
@@ -63,7 +66,11 @@ export function CustomerForm({
   const [error, setError] = useState("");
   // Set synchronously, so a double tap can't send a second create before the first re-renders.
   const busy = useRef(false);
-  const contact = useDeferredValue((form.phone ?? "").replace(/\D/g, "").length >= 4 ? form.phone ?? "" : (form.email ?? "").includes("@") ? form.email ?? "" : "");
+  // Phone matches the stored digits however it was typed ("081.234.5678"); phone and email are both checked.
+  const digits = (form.phone ?? "").replace(/\D/g, "");
+  const typedEmail = (form.email ?? "").trim();
+  const phone = useDeferredValue(digits.length >= 4 ? digits : "");
+  const email = useDeferredValue(typedEmail.includes("@") ? typedEmail : "");
   const set = (key: keyof NewCustomer) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
 
   async function attempt(task: () => Promise<string | null>) {
@@ -125,8 +132,8 @@ export function CustomerForm({
       ) : null}
       {/* After saving, the new profile itself would match; it isn't offered as a duplicate. */}
       {savedId ? null : (
-        <InlineErrorBoundary resetKey={contact} message="Couldn't check for an existing customer with this contact. You can still add the new customer.">
-          {contact ? <Matches contact={contact} disabled={pending} onPick={(id) => void attempt(() => onPick(id))} /> : null}
+        <InlineErrorBoundary resetKey={`${phone}|${email}`} message="Couldn't check for an existing customer with this contact. You can still add the new customer.">
+          {phone || email ? <Matches phone={phone} email={email} disabled={pending} onPick={(id) => void attempt(() => onPick(id))} /> : null}
         </InlineErrorBoundary>
       )}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
@@ -141,20 +148,27 @@ export function CustomerForm({
   );
 }
 
+/** An exact email lookup that can never match: the page hook has no skip, and this stands in for the contact not typed. */
+const NO_MATCH = "@none";
+
 /** Rendered only once there is a phone or email to match, so it never lists every customer. */
-function ContactMatches({ contact, disabled, onPick }: MatchesProps) {
-  const { results: matches, status, loadMore } = useCheckoutBackend().useCustomerPage(contact, false);
-  if (!matches.length && status === "Exhausted") return null;
+function ContactMatches({ phone, email, disabled, onPick }: MatchesProps) {
+  const backend = useCheckoutBackend();
+  const pages = [backend.useCustomerPage(phone || NO_MATCH, false), backend.useCustomerPage(email || NO_MATCH, false)];
+  const matches = [...new Map(pages.flatMap((page) => page.results).map((customer) => [customer._id, customer])).values()];
+  const loading = pages.some((page) => page.status === "LoadingFirstPage");
+  const more = pages.filter((page) => page.status === "CanLoadMore" || page.status === "LoadingMore");
+  if (!matches.length && !loading && !more.length) return null;
   return (
     <div className="grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm dark:border-amber-400/40 dark:bg-amber-400/10">
       <p className="px-1 text-xs font-medium">Already a customer with this contact?</p>
-      {status === "LoadingFirstPage" ? <Spinner label="Checking existing customers" /> : null}
+      {loading ? <Spinner label="Checking existing customers" /> : null}
       {matches.map((customer) => (
         <button key={customer._id} type="button" disabled={disabled} onClick={() => onPick(customer._id)} className="rounded-md px-2 py-1.5 text-left hover:bg-amber-100 disabled:opacity-60 dark:hover:bg-amber-400/20">
           <CustomerLabel customer={customer} />
         </button>
       ))}
-      {status === "CanLoadMore" || status === "LoadingMore" ? <Button type="button" variant="outline" disabled={disabled || status === "LoadingMore"} onClick={() => loadMore(20)}>Load more contact matches</Button> : null}
+      {more.length ? <Button type="button" variant="outline" disabled={disabled || more.some((page) => page.status === "LoadingMore")} onClick={() => more.forEach((page) => page.loadMore(20))}>Load more contact matches</Button> : null}
     </div>
   );
 }
@@ -166,8 +180,8 @@ export function ArchivedMatches({ query, disabled, onOpen }: { query: string; di
   if (!results.length && !more) return status === "Exhausted" ? <p className="px-3 text-sm text-muted-foreground">No archived customer matches.</p> : null;
   return (
     <>
-    <ul className="grid gap-1" aria-label="Archived customers">
-      {results.slice(0, 5).map((customer) => (
+    <ul className="grid max-h-60 gap-1 overflow-y-auto" aria-label="Archived customers">
+      {results.map((customer) => (
         <li key={customer._id}>
           <button type="button" disabled={disabled} onClick={() => onOpen(customer._id)} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted disabled:opacity-60">
             <CustomerLabel customer={customer} />

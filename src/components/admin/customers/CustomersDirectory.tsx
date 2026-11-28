@@ -7,6 +7,7 @@ import { ChevronLeft, ChevronRight, UserRoundPlus } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { EmptyState, SearchBox, SkeletonRows, STACKED_TABLE, useDebounced } from "@/components/admin/admin-bulk";
 import { SegmentedTabs } from "@/components/admin/SegmentedTabs";
+import { useStaffAccess } from "@/components/admin/staff-access";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,8 @@ import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
 import { staffDate } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
-import { customerPath, directoryPath, initials, readDirectoryState, saveDirectoryState } from "./customer-ui";
+import { Failure } from "./customer-parts";
+import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, saveDirectoryState, TOUCH } from "./customer-ui";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
 
@@ -25,46 +27,53 @@ type Row = Result["page"][number];
 
 const PAGE_SIZE = 20;
 const VIEWS = [{ value: "all", label: "All" }, { value: "archived", label: "Archived" }] as const;
-const TOUCH = "pointer-coarse:min-h-11";
 
 /** The Customers directory: saved views, search, and one page of customers at a time. */
 export function CustomersDirectory({ archived }: { archived: boolean }) {
   const router = useRouter();
   const listId = useId();
-  // Coming back from a profile restores this tab's last search and page for the same view.
-  const [restored] = useState(() => { const state = readDirectoryState(); return state?.archived === archived ? state : null; });
-  const [query, setQuery] = useState(restored?.query ?? "");
+  const owner = useStaffAccess().email ?? "";
+  const searchBox = useRef<HTMLDivElement>(null);
+  // Coming back from a profile restores this person's last applied search and page for the same view.
+  const [restored] = useState(() => { const state = readDirectoryState(owner); return state?.archived === archived ? state : null; });
+  const [query, setQuery] = useState(restored?.search ?? "");
   const [creating, setCreating] = useState<string | null>(null);
   const search = useDebounced(query.trim());
   const key = `${archived}:${search}`;
-  const [paging, setPaging] = useState(() => ({ key: `${archived}:${restored?.query.trim() ?? ""}`, cursors: restored?.cursors ?? [null] }));
+  const [paging, setPaging] = useState(() => ({ key: `${archived}:${restored?.search ?? ""}`, cursors: restored?.cursors ?? [null] }));
   const cursors = useMemo(() => (paging.key === key ? paging.cursors : [null]), [paging, key]);
-  useEffect(() => saveDirectoryState({ archived, query, cursors }), [archived, query, cursors]);
+  useEffect(() => saveDirectoryState({ owner, archived, search, cursors }), [owner, archived, search, cursors]);
+  function clearSearch() {
+    setQuery("");
+    searchBox.current?.querySelector("input")?.focus();
+  }
 
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-4 px-4 py-4 sm:px-6">
       <div className="flex flex-wrap items-end gap-3">
-        <SegmentedTabs
-          label="Saved views"
-          tabs={VIEWS}
-          value={archived ? "archived" : "all"}
-          controls={listId}
-          onValueChange={(view) => router.push(directoryPath(view === "archived"))}
-          className="flex-1"
-        />
-        <Button className={TOUCH} onClick={() => setCreating(query.trim())}>
+        <div className="min-w-0 flex-1">
+          <SegmentedTabs
+            label="Saved views"
+            tabs={VIEWS}
+            value={archived ? "archived" : "all"}
+            controls={listId}
+            onValueChange={(view) => router.push(directoryPath(view === "archived"))}
+          />
+        </div>
+        <Button onClick={() => setCreating(query.trim())}>
           <UserRoundPlus aria-hidden className="size-4" /> New customer
         </Button>
       </div>
-      <div className="grid gap-1">
+      <div ref={searchBox} className="grid gap-1">
         <SearchBox value={query} onChange={setQuery} label="Name, phone or email" maxLength={200} className="min-w-0" />
         {query.trim().length === 1 ? <p className="text-xs text-muted-foreground">Type at least 2 characters to search.</p> : null}
       </div>
       <section id={listId} aria-label={archived ? "Archived customers" : "Customers"} className="overflow-hidden rounded-xl border border-border bg-card">
         <InlineErrorBoundary
           resetKey={key}
-          message="Couldn't load customers. Check your connection and try again."
-          renderFallback={(retry) => <Failure message="Couldn't load customers. Check your connection and try again." retry={retry} />}
+          message="Couldn't load customers."
+          // A stale saved cursor fails too, so a retry starts again at page one.
+          renderFallback={(retry) => <Failure message="Couldn't load customers. Check your connection and try again." retry={() => { setPaging({ key, cursors: [null] }); retry(); }} />}
         >
           <CustomerTable
             key={key}
@@ -75,14 +84,14 @@ export function CustomersDirectory({ archived }: { archived: boolean }) {
             empty={
               search.length >= 2 ? (
                 <EmptyState action={<div className="flex flex-wrap justify-center gap-2">
-                  {archived ? null : <Button className={TOUCH} onClick={() => setCreating(search)}>Add “{search}” as new customer</Button>}
-                  <Button variant="outline" className={TOUCH} onClick={() => setQuery("")}>Clear search</Button>
+                  {archived ? null : <Button onClick={() => setCreating(search)}>Add “{search}” as new customer</Button>}
+                  <Button variant="outline" onClick={clearSearch}>Clear search</Button>
                 </div>}>
                   {`No ${archived ? "archived " : ""}customers match “${search}”.`}
                   {/^[+\d\s()-]+$/.test(search) ? " Enter the full phone number." : ""}
                 </EmptyState>
               ) : archived ? <EmptyState>No archived customers.</EmptyState> : (
-                <EmptyState action={<Button className={TOUCH} onClick={() => setCreating("")}><UserRoundPlus aria-hidden className="size-4" /> New customer</Button>}>
+                <EmptyState action={<Button onClick={() => setCreating("")}><UserRoundPlus aria-hidden className="size-4" /> New customer</Button>}>
                   No customers yet. Add one here, or at Checkout.
                 </EmptyState>
               )
@@ -99,15 +108,6 @@ export function CustomersDirectory({ archived }: { archived: boolean }) {
           ) : null}
         </DialogContent>
       </Dialog>
-    </div>
-  );
-}
-
-function Failure({ message, retry }: { message: string; retry: () => void }) {
-  return (
-    <div role="alert" className="grid justify-items-start gap-3 p-4 text-sm">
-      <p className="text-destructive">{message}</p>
-      <Button variant="outline" onClick={retry}>Try again</Button>
     </div>
   );
 }
@@ -138,7 +138,7 @@ function CustomerTable({ query, archived, cursors, onCursors, empty }: {
   const hasNext = !shown.isDone && Boolean(shown.continueCursor);
   if (shown.page.length === 0 && first && !hasNext) return <>{empty}</>;
   return (
-    <div ref={region} tabIndex={-1} aria-busy={loading} aria-label="Customer list" className={cn("outline-none", loading && "opacity-60")}>
+    <div ref={region} role="region" tabIndex={-1} aria-busy={loading} aria-label="Customer list" className={cn("outline-none", loading && "opacity-60")}>
       {shown.page.length === 0 ? (
         // Archived name pages are filtered after reading, so a page can be empty with more after it.
         <EmptyState>No matches on this page. Try the next page.</EmptyState>
@@ -157,10 +157,10 @@ function CustomerTable({ query, archived, cursors, onCursors, empty }: {
       )}
       {!first || hasNext ? (
         <nav aria-label="Customer pages" className="flex justify-end gap-2 border-t border-border p-3">
-          <Button variant="outline" className={TOUCH} disabled={first || loading} onClick={() => go(cursors.slice(0, -1))}>
+          <Button variant="outline" disabled={first || loading} onClick={() => go(cursors.slice(0, -1))}>
             <ChevronLeft aria-hidden className="size-4" /> Previous
           </Button>
-          <Button variant="outline" className={TOUCH} disabled={!hasNext || loading} onClick={() => go([...cursors, shown.continueCursor])}>
+          <Button variant="outline" disabled={!hasNext || loading} onClick={() => go([...cursors, shown.continueCursor])}>
             Next <ChevronRight aria-hidden className="size-4" />
           </Button>
         </nav>
@@ -169,7 +169,7 @@ function CustomerTable({ query, archived, cursors, onCursors, empty }: {
   );
 }
 
-/** On phones the whole card opens the profile: the name link stretches over the row. */
+/** On phones and tablets the whole card opens the profile: the name link stretches over the row. */
 function CustomerRow({ row }: { row: Row }) {
   return (
     <tr className={cn(STACKED_TABLE.row, "relative hover:bg-muted/50")}>
@@ -178,10 +178,10 @@ function CustomerRow({ row }: { row: Row }) {
           <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold">{initials(row.name)}</span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Link href={customerPath(row._id)} className="font-semibold [overflow-wrap:anywhere] underline-offset-4 after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-2 focus-visible:outline-ring">{row.name}</Link>
+              <Link href={customerPath(row._id)} className="font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring max-lg:after:absolute max-lg:after:inset-0 max-lg:after:content-['']">{row.name}</Link>
               {row.mergedInto ? <Badge variant="muted">Merged</Badge> : null}
             </div>
-            <p className="text-sm text-muted-foreground">{row.contactHint}</p>
+            <p className="text-sm text-muted-foreground">{contactLabel(row.contact)}</p>
             {row.mergedInto ? <Link href={customerPath(row.mergedInto)} className={cn("relative z-10 inline-flex items-center text-sm font-medium underline underline-offset-4", TOUCH)}>Open kept customer</Link> : null}
           </div>
         </div>
