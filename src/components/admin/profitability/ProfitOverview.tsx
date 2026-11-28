@@ -12,13 +12,11 @@ export function Overview({
   report,
   href,
   narrowed,
-  period,
   openMonth,
 }: {
   report: Report;
   href: Href;
   narrowed: boolean;
-  period: string;
   openMonth?: (month: string) => void;
 }) {
   const [sort, setSort] = useState('revenue');
@@ -41,15 +39,15 @@ export function Overview({
         ' with complete costs · ' +
         thb(s.revenue - s.coveredRevenue) +
         ' awaiting costs'
-      : 'Delivered services and fees, after VAT and refunds',
+      : 'After VAT and refunds',
     gross:
       s.gross === null
         ? 'Awaiting service costs'
-        : thb(s.coveredRevenue) + ' revenue less ' + thb(costTotal(s.costs)) + ' service COGS',
+        : thb(s.coveredRevenue) + ' revenue − ' + thb(costTotal(s.costs)) + ' COGS',
     net: narrowed
       ? 'Shared expenses apply to all services'
       : (financeCoverage ??
-        (s.missingCount ? 'Awaiting service costs' : 'After acquisition spend, expenses and tax')),
+        (s.missingCount ? 'Awaiting service costs' : 'After spend, expenses and tax')),
     ltv: s.customerCount
       ? 'Lifetime service revenue ÷ ' +
         s.customerCount +
@@ -114,7 +112,6 @@ export function Overview({
       <section aria-label="Gross margin" className={box + ' grid gap-2 p-3 sm:p-4'}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h2 className="text-sm font-medium">Gross margin</h2>
-          <p className="text-xs text-muted-foreground">{period}</p>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3">
           <div>
@@ -125,7 +122,7 @@ export function Overview({
             href={href(true, { metric: 'gross', additional: null })}
             className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline underline-offset-2"
           >
-            View gross profit transactions
+            View transactions
             <ArrowUpRight aria-hidden="true" size={16} className="shrink-0" />
           </Link>
         </div>

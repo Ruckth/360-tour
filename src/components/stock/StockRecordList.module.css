@@ -72,8 +72,25 @@
 
   .table td[data-label]:not(:first-child)::before {
     content: attr(data-label) " ";
+    font-family: var(--font-sans);
     font-size: 0.75rem;
     color: var(--muted-foreground);
+  }
+
+  /* A status badge reads at a glance beside the reference instead of taking its own labelled row. */
+  .table tbody tr:has(> td.corner) > td:first-child {
+    grid-column: 1;
+  }
+
+  .table td.corner {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    align-self: center;
+  }
+
+  .table td.corner::before {
+    content: none;
   }
 
   .table .rowWithActions {

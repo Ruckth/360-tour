@@ -163,8 +163,7 @@ export function StockExpansionView() {
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="font-serif text-xl font-semibold text-foreground">Transfers, lots & holds</h2>
-          <p className="text-xs text-muted-foreground">{branch.name}</p>
+          <h2 className="font-serif text-xl font-semibold text-foreground">Transfers & Lots</h2>
         </div>
         {returnTo ? <ButtonLink href={returnTo} variant="ghost" size="sm"><ArrowLeft aria-hidden className="size-4" />Back to {stockReturnLabel(returnTo, "Stock")}</ButtonLink> : null}
         {tab === "transfers" && access.requester && otherBranches.length > 0 ? (
@@ -181,9 +180,9 @@ export function StockExpansionView() {
         value={tab}
         onValueChange={(next) => updateSearch({ view: next })}
         tabs={[
-          { value: "transfers", label: "Branch transfers" },
-          { value: "lots", label: "Lots & expiry" },
-          { value: "holds", label: "Holds & reservations" },
+          { value: "transfers", label: "Transfers" },
+          { value: "lots", label: "Lots" },
+          { value: "holds", label: "Holds" },
         ]}
       />
 
@@ -195,8 +194,8 @@ export function StockExpansionView() {
               value={direction}
               onValueChange={setDirection}
               tabs={[
-                { value: "origin", label: `Sending from ${branch.name}` },
-                { value: "destination", label: `Receiving at ${branch.name}` },
+                { value: "origin", label: "Outgoing" },
+                { value: "destination", label: "Incoming" },
               ]}
             />
             <TransferStatusFilter state={state} onChange={setState} />
@@ -214,7 +213,7 @@ export function StockExpansionView() {
               <SheetContent side="bottom" className="gap-4 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
                 <SheetHeader>
                   <SheetTitle>Transfer filters</SheetTitle>
-                  <SheetDescription>Filter transfers for {branch.name}.</SheetDescription>
+                  <SheetDescription className="sr-only">Direction and status</SheetDescription>
                 </SheetHeader>
                 <Select value={direction} onValueChange={(value) => setDirection(value as TransferDirection)}>
                   <SelectTrigger aria-label="Transfer direction" className="w-full"><SelectValue /></SelectTrigger>

@@ -358,13 +358,14 @@ export function StockPurchasingHubView() {
               type="button"
               size="sm"
               variant={tab === "receipts" ? "default" : "ghost"}
+              aria-label="Receive delivery"
               onClick={() => {
                 setReceivePrefill({ lines: [], variantIds: [] });
                 setReceiveOpen(true);
               }}
             >
               <PackageCheck aria-hidden className="hidden size-4 sm:inline" />
-              Receive delivery
+              <span className="sm:hidden">Receive</span><span className="max-sm:hidden">Receive delivery</span>
             </Button>
           ) : null}
           {access.requester ? (
@@ -372,13 +373,14 @@ export function StockPurchasingHubView() {
               type="button"
               size="sm"
               variant={tab === "requests" ? "default" : "ghost"}
+              aria-label="Request stock"
               onClick={() => {
                 setNewRequestPrefill([]);
                 setNewRequestOpen(true);
               }}
             >
               <Plus aria-hidden className="hidden size-4 sm:inline" />
-              Request stock
+              <span className="sm:hidden">Request</span><span className="max-sm:hidden">Request stock</span>
             </Button>
           ) : null}
           {access.directOrder ? (
@@ -414,11 +416,112 @@ export function StockPurchasingHubView() {
       />
 
       {(tab === "requests" || tab === "orders") ? (
-        <Label className="block max-w-sm">
-          <span className="sr-only">Purchase reference</span>
-          <Input type="search" value={purchaseReference} maxLength={64} placeholder="Find a PO or request by reference"
-            onChange={(event) => updateSearch({ reference: event.target.value })} />
-        </Label>
+        <div className="flex flex-wrap items-center gap-3">
+          {/* The search keeps its position so typing never remounts it; the queue filter sits beside it. */}
+          <Label className="block w-full sm:w-72">
+            <span className="sr-only">Purchase reference</span>
+            <Input type="search" value={purchaseReference} maxLength={64} placeholder="Find a PO or request by reference"
+              onChange={(event) => updateSearch({ reference: event.target.value })} />
+          </Label>
+          {searchingPurchases ? null : tab === "requests" ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <Select
+                value={reqFilterMode}
+                onValueChange={(v) => updateSearch({ requestFilter: v })}
+              >
+                <SelectTrigger aria-label="Request filter" className="w-full sm:w-64">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="default">
+                    {access.approver ? "Needs approval (default)" : "My requests (default)"}
+                  </SelectItem>
+                  <SelectItem value="mine">My requests</SelectItem>
+                  <SelectItem value="needs_changes">Needs my changes{changesLabel}</SelectItem>
+                  <SelectItem value="draft">My drafts</SelectItem>
+                  <SelectItem value="declined">My declined requests</SelectItem>
+                  <SelectItem value="closed">My closed requests</SelectItem>
+                  {access.approver || access.buyer || access.lead ? (
+                    <>
+                      <SelectItem value="awaiting_approval">Needs approval</SelectItem>
+                      <SelectItem value="approved">Approved</SelectItem>
+                      <SelectItem value="fully_ordered">Fully ordered</SelectItem>
+                      <SelectItem value="all">All branch requests</SelectItem>
+                    </>
+                  ) : null}
+                  <SelectItem value="item">Filter by item</SelectItem>
+                </SelectContent>
+              </Select>
+
+              {reqFilterMode === "item" ? (
+                <div className="flex items-center gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => setReqItemPickerOpen(true)}>
+                    <Filter aria-hidden className="size-4" />
+                    {filterItemLabel}
+                  </Button>
+                  {queue.requestVariantId ? (
+                    <Button type="button" variant="ghost" size="icon" aria-label="Clear item filter" onClick={() => updateSearch({ requestVariantId: undefined })}>
+                      <X aria-hidden className="size-4" />
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <Select
+                value={orderFilterMode}
+                onValueChange={(v) => updateSearch({ orderFilter: v })}
+              >
+                <SelectTrigger aria-label="Order filter" className="w-52">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="open">Open orders</SelectItem>
+                  <SelectItem value="overdue">Overdue</SelectItem>
+                  <SelectItem value="due_soon">Due this week</SelectItem>
+                  <SelectItem value="awaiting_approval">Awaiting approval</SelectItem>
+                  <SelectItem value="draft">Draft orders</SelectItem>
+                  <SelectItem value="received">Received</SelectItem>
+                  <SelectItem value="closed_short">Closed short</SelectItem>
+                  <SelectItem value="cancelled">Cancelled</SelectItem>
+                  {orderFilterMode === "closed" ? <SelectItem value="closed">Received & closed (all)</SelectItem> : null}
+                  <SelectItem value="supplier">Filter by supplier</SelectItem>
+                  <SelectItem value="item">Filter by item</SelectItem>
+                </SelectContent>
+              </Select>
+
+              {orderFilterMode === "supplier" ? (
+                <div className="w-64">
+                  <SupplierPickerField
+                    branchId={branch.id}
+                    value={filter?.supplier?.id ?? null}
+                    selectedName={filter?.supplier?.name}
+                    onChange={(supplier) => updateSearch({ supplierId: supplier?.id })}
+                  />
+                </div>
+              ) : null}
+
+              {orderFilterMode === "item" ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => setOrderItemPickerOpen(true)}>
+                    <Filter aria-hidden className="size-4" />
+                    {filterItemLabel}
+                  </Button>
+                  <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={orderItemOpenOnly}
+                      onChange={(event) => updateSearch({ allItemOrders: event.target.checked ? undefined : "1" })}
+                      className="size-4 accent-foreground"
+                    />
+                    Open orders only
+                  </label>
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
       ) : null}
 
       {searchingPurchases ? (
@@ -427,7 +530,7 @@ export function StockPurchasingHubView() {
             {purchaseMatch === undefined ? (
               <SkeletonRows label="Looking up purchase reference" rows={1} />
             ) : purchaseMatch.requests.length === 0 && purchaseMatch.orders.length === 0 ? (
-              <EmptyState>No purchase documents match this reference at {branch.name}.</EmptyState>
+              <EmptyState>No request or order has this reference.</EmptyState>
             ) : (
               <ul className="divide-y divide-border">
                 {purchaseMatch.requests.map((request) => (
@@ -454,49 +557,6 @@ export function StockPurchasingHubView() {
         </div>
       ) : tab === "requests" ? (
         <div {...tabPanelProps("purchasing-hub", "requests")} className="grid gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <Select
-              value={reqFilterMode}
-              onValueChange={(v) => updateSearch({ requestFilter: v })}
-            >
-              <SelectTrigger aria-label="Request filter" className="w-full sm:w-64">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="default">
-                  {access.approver ? "Needs approval (default)" : "My requests (default)"}
-                </SelectItem>
-                <SelectItem value="mine">My requests</SelectItem>
-                <SelectItem value="needs_changes">Needs my changes{changesLabel}</SelectItem>
-                <SelectItem value="draft">My drafts</SelectItem>
-                <SelectItem value="declined">My declined requests</SelectItem>
-                <SelectItem value="closed">My closed requests</SelectItem>
-                {access.approver || access.buyer || access.lead ? (
-                  <>
-                    <SelectItem value="awaiting_approval">Needs approval</SelectItem>
-                    <SelectItem value="approved">Approved</SelectItem>
-                    <SelectItem value="fully_ordered">Fully ordered</SelectItem>
-                    <SelectItem value="all">All branch requests</SelectItem>
-                  </>
-                ) : null}
-                <SelectItem value="item">Filter by item</SelectItem>
-              </SelectContent>
-            </Select>
-
-            {reqFilterMode === "item" ? (
-              <div className="flex items-center gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setReqItemPickerOpen(true)}>
-                  <Filter aria-hidden className="size-4" />
-                  {filterItemLabel}
-                </Button>
-                {queue.requestVariantId ? (
-                  <Button type="button" variant="ghost" size="icon" aria-label="Clear item filter" onClick={() => updateSearch({ requestVariantId: undefined })}>
-                    <X aria-hidden className="size-4" />
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
 
           {reqFilterMode === "item" && access.lead && filterVariant ? (
             <RequestReorderPoint key={`${branch.id}:${filterVariant.variantId}`} branchId={branch.id} row={filterVariant}
@@ -542,7 +602,7 @@ export function StockPurchasingHubView() {
                             {req.reference}
                           </Link>
                         </td>
-                        <td data-label="Status">
+                        <td data-label="Status" className={list.corner}>
                           <StatusBadge {...(req.status === "approved" && req.fullyOrdered ? { ...REQUEST_STATUS_META.approved, label: "Fully ordered" } : REQUEST_STATUS_META[req.status])} />
                         </td>
                         <td data-label="Requester" className="text-xs text-muted-foreground">
@@ -574,58 +634,6 @@ export function StockPurchasingHubView() {
         </div>
       ) : tab === "orders" ? (
         <div {...tabPanelProps("purchasing-hub", "orders")} className="grid gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <Select
-              value={orderFilterMode}
-              onValueChange={(v) => updateSearch({ orderFilter: v })}
-            >
-              <SelectTrigger aria-label="Order filter" className="w-52">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="open">Open orders</SelectItem>
-                <SelectItem value="overdue">Overdue</SelectItem>
-                <SelectItem value="due_soon">Due this week</SelectItem>
-                <SelectItem value="awaiting_approval">Awaiting approval</SelectItem>
-                <SelectItem value="draft">Draft orders</SelectItem>
-                <SelectItem value="received">Received</SelectItem>
-                <SelectItem value="closed_short">Closed short</SelectItem>
-                <SelectItem value="cancelled">Cancelled</SelectItem>
-                {orderFilterMode === "closed" ? <SelectItem value="closed">Received & closed (all)</SelectItem> : null}
-                <SelectItem value="supplier">Filter by supplier</SelectItem>
-                <SelectItem value="item">Filter by item</SelectItem>
-              </SelectContent>
-            </Select>
-
-            {orderFilterMode === "supplier" ? (
-              <div className="w-64">
-                <SupplierPickerField
-                  branchId={branch.id}
-                  value={filter?.supplier?.id ?? null}
-                  selectedName={filter?.supplier?.name}
-                  onChange={(supplier) => updateSearch({ supplierId: supplier?.id })}
-                />
-              </div>
-            ) : null}
-
-            {orderFilterMode === "item" ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setOrderItemPickerOpen(true)}>
-                  <Filter aria-hidden className="size-4" />
-                  {filterItemLabel}
-                </Button>
-                <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={orderItemOpenOnly}
-                    onChange={(event) => updateSearch({ allItemOrders: event.target.checked ? undefined : "1" })}
-                    className="size-4 accent-foreground"
-                  />
-                  Open orders only
-                </label>
-              </div>
-            ) : null}
-          </div>
 
           <Card className={cn("overflow-hidden", list.frame)}>
             {filterPending || orderStatus === "LoadingFirstPage" ? (
@@ -658,7 +666,7 @@ export function StockPurchasingHubView() {
                       <td data-label="Supplier" className="text-sm">
                         {po.supplier.name}
                       </td>
-                      <td data-label="Status">
+                      <td data-label="Status" className={list.corner}>
                         <StatusBadge {...ORDER_STATUS_META[po.status]} />
                       </td>
                       <td data-label="Expected" className="text-xs tabular-nums text-muted-foreground">

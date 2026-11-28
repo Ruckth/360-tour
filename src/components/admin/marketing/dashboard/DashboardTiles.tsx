@@ -18,7 +18,7 @@ const HINTS: Record<string, string> = {
   Refunds: "Refunds in this period",
   "First-payment sales": "First paid in this period",
   "Discounts granted": "Coupon savings",
-  "Tracked visits": "Visitors who allowed tracking",
+  "Tracked visits": "With tracking consent",
   "Paid bookings": "From tracked links",
   "Booked rate": "Distinct converted sessions ÷ tracked visits",
 };
@@ -120,10 +120,10 @@ function RoasTile({ roas, eligible, campaignsHref, onAddSpend, inlineDefinitions
       label="Return on ad spend"
       value={roas.kind === "value" ? formatRoas(roas.value) : "—"}
       info={info}
-      hint={roas.kind === "all_properties_only" ? "All properties only" : roas.kind === "missing" ? "No spend entered" : `Net from ${pluralize(roas.campaigns, "campaign")} with spend${roas.missing.length ? `; ${pluralize(roas.missing.length, "sales campaign")} without spend excluded` : ""}`}
+      hint={roas.kind === "all_properties_only" ? "All properties only" : roas.kind === "missing" ? "No spend entered" : `${pluralize(roas.campaigns, "campaign")} with spend${roas.missing.length ? ` · ${roas.missing.length} without` : ""}`}
       inlineDefinitions={inlineDefinitions}
     >
-      {addable.length ? <div className="pt-1"><AddSpendLink onClick={() => onAddSpend(addable)} /></div> : roas.kind === "missing" && capabilities.spend ? <p className="text-xs">Add spend is available for active campaigns. <ButtonLink href={campaignsHref} variant="link" size="sm" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11">Review campaigns</ButtonLink></p> : null}
+      {addable.length ? <div className="pt-1"><AddSpendLink onClick={() => onAddSpend(addable)} /></div> : roas.kind === "missing" && capabilities.spend ? <ButtonLink href={campaignsHref} variant="link" size="sm" className="w-fit pointer-coarse:min-h-11 pointer-coarse:min-w-11">Review campaigns</ButtonLink> : null}
     </SecondaryMetric>
   );
 }
@@ -159,7 +159,7 @@ export function DashboardTiles({ p, totals, onAddSpend, definitionsAction, campa
       <Tile key="cohort-paid" label="Paid bookings" value={tracked.paid.toLocaleString("en-US")} inlineDefinitions={isPhone}>
         Of {all.paid.toLocaleString("en-US")} paid stays, {tracked.paid.toLocaleString("en-US")} came from tracked links; {pluralize(all.paidOther, "checkout order")} {all.paidOther === 1 ? "counts" : "count"} in money only.
       </Tile>
-      <Tile key="cohort-rate" label="Booked rate" hint={totals.trackedSessions === null ? ALL_ONLY : `${pluralize(totals.convertedSessions, "converted session")} ÷ ${pluralize(totals.trackedSessions, "consented visit")}`} value={totals.conv === null ? "—" : formatPercent(totals.conv)} inlineDefinitions={isPhone}>
+      <Tile key="cohort-rate" label="Booked rate" hint={totals.trackedSessions === null ? ALL_ONLY : `${totals.convertedSessions.toLocaleString("en-US")} of ${totals.trackedSessions.toLocaleString("en-US")} visits`} value={totals.conv === null ? "—" : formatPercent(totals.conv)} inlineDefinitions={isPhone}>
         {totals.trackedSessions === null ? ALL_ONLY : "Distinct consented sessions behind paid web stays ÷ consented sessions started in the range, including direct visits."}
       </Tile>
       <Tile key="cohort-discounts" label="Discounts granted" value={thb(tracked.discount)} inlineDefinitions={isPhone}>

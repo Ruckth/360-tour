@@ -43,6 +43,9 @@ export function StockBalanceRow({
   const statusBadges = balanceStatusBadges(row);
   const showCheckbox = mobileSelectMode || checked;
   const showOpenLotsPrimary = row.hasBalance && row.lotTracked && (access.receiver || access.lead);
+  // The phone card's "Record opening stock" button already says the item was never stocked.
+  const neverStockedOnly = !row.hasBalance && access.receiver && !row.lotTracked && statusBadges.length === 1 && statusBadges[0].label === "Never stocked";
+  const hasStatus = (statusBadges.length > 0 || row.lotTracked) && !neverStockedOnly;
 
   return (
     <tr
@@ -120,7 +123,7 @@ export function StockBalanceRow({
       <td
         className={cn(
           "@2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-2 @2xl/balances:align-middle",
-          statusBadges.length > 0 || row.lotTracked
+          hasStatus
             ? row.onOrder > 0
               ? "col-span-full"
               : showCheckbox

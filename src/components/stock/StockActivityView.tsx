@@ -204,7 +204,7 @@ export function StockActivityView() {
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="font-serif text-xl font-semibold text-foreground">Stock activity</h2>
+          <h2 className="font-serif text-xl font-semibold text-foreground">Activity</h2>
         </div>
         {returnTo ? <ButtonLink href={returnTo} variant="outline" size="sm">
           Back to {stockReturnLabel(returnTo, "Balances")}
@@ -274,8 +274,8 @@ export function StockActivityView() {
                 }
               >
                 {movementStatus === "CanLoadMore" || movementStatus === "LoadingMore"
-                  ? "No matches in this page. Older movements are available."
-                  : "No stock movements match the current filters."}
+                  ? "No matches on this page. Load older movements to keep looking."
+                  : "No movements match these filters."}
               </EmptyState>
             ) : (
               <>

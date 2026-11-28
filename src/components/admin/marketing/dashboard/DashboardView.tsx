@@ -329,11 +329,11 @@ export function DashboardView({
       </div>
       <div className="min-w-0 max-sm:col-span-2 max-sm:col-start-1 max-sm:row-start-2 max-sm:mr-14">
         <ToggleGroup variant="segmented" tone="subtle" value={request.basis} onValueChange={(basis) => onRequestChange({ ...request, basis })} aria-label="View" className="w-full">
-          <ToggleGroupItem value="cohort" className="flex-1 py-1.5 sm:flex-none">
-            <span>Marketing<small className="block font-normal">Attributed visits</small></span>
+          <ToggleGroupItem value="cohort" title="Sales credited to the visit that brought them" className="flex-1 sm:flex-none">
+            Marketing
           </ToggleGroupItem>
-          <ToggleGroupItem value="cash" className="flex-1 py-1.5 sm:flex-none">
-            <span>Finance<small className="block font-normal">Payment and refund dates</small></span>
+          <ToggleGroupItem value="cash" title="Money by payment and refund date" className="flex-1 sm:flex-none">
+            Finance
           </ToggleGroupItem>
         </ToggleGroup>
       </div>
@@ -488,8 +488,8 @@ export function DashboardView({
       ) : undefined}
     >
       {capabilities.draft
-        ? "Until then, every sale counts as not tracked. Create a campaign, then a short link or QR code for each place you share it, to see which ones bring paid bookings."
-        : "Until then, every sale counts as not tracked. Ask a manager to set up campaigns and links to see which ones bring paid bookings."}
+        ? "Until then, every sale counts as not tracked. Create a campaign and a link or QR code for each place you share it."
+        : "Until then, every sale counts as not tracked. Ask a manager to set up campaigns and links."}
     </Callout>
   ) : null;
 
@@ -498,12 +498,12 @@ export function DashboardView({
       <h1 className="text-xl font-semibold">Marketing dashboard</h1>
       {toolbar}
       <section aria-label="Report scope" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <p><strong>{formatRange(request.range.from, request.range.to)}</strong> · Bangkok · {request.basis === "cash" ? "Payments, refunds and coupon settlements dated in range" : "Sales made in range, with all their cash to date"}</p>
+        <p><strong>{formatRange(request.range.from, request.range.to)}</strong> · Bangkok · {request.basis === "cash" ? "Money dated in range" : "Sales made in range"}</p>
         <ViewOptions touch={touch} onTouch={setTouch} />
         {p && !emptyRange && !emptyWithoutSetup ? <a href="#marketing-breakdown" onClick={(event) => { event.preventDefault(); document.getElementById("marketing-breakdown")?.focus(); }} className="inline-flex items-center rounded underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11">Jump to breakdown</a> : null}
+        {context}
       </section>
-      {propertyFilter !== "all" ? <p className="text-sm text-muted-foreground">Sales without this property are excluded. Tracked visits, booked rate and ROAS are available for all properties. <button type="button" className="inline-flex items-center underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => setProperty("all")}>Show all properties</button></p> : null}
-      {context}
+      {propertyFilter !== "all" ? <p className="text-sm text-muted-foreground">Showing sales for this property only. Visits, booked rate and ROAS need All properties. <button type="button" className="inline-flex items-center underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => setProperty("all")}>Show all properties</button></p> : null}
       <p role="status" className={drillNotice ? "text-xs text-muted-foreground" : "sr-only"}>{drillNotice}</p>
       {state.status === "ready" && state.refreshError ? (
         <Callout

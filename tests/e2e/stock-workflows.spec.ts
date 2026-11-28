@@ -123,7 +123,7 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   const balances = await owner.query(stock.listBalances, { branchId, search: sku, paginationOpts: firstPage });
   expect(balances.page).toEqual(expect.arrayContaining([expect.objectContaining({ variantId, onHand: 5, onOrder: 2 })]));
   await row.getByRole('link', { name: 'Open lots', exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Lots & expiry' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Lots', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText(`LOT-${token}`, { exact: true })).toBeVisible();
   const lot = page.getByRole('row').filter({ hasText: `LOT-${token}` });
   await page.setViewportSize({ width: 820, height: 1180 });

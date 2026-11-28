@@ -391,14 +391,14 @@ export function StockBalancesView() {
       {!access.read && access.canManageGrants ? (
         <Callout
           tone="info"
-          title="No personal stock grant on this branch yet"
+          title="You have no stock role here yet"
           action={
             <Button type="button" size="sm" onClick={() => setSettingsOpen(true)}>
               Configure grants
             </Button>
           }
         >
-          Assign yourself or branch staff stock roles (Requester, Approver, Buyer, Receiver, Stock lead) and enable direct order/receipt policies if needed.
+          Give yourself or your staff a stock role to start.
         </Callout>
       ) : (
         <>
@@ -444,7 +444,7 @@ export function StockBalancesView() {
               />
             ) : view === "recount" && (results.length > 0 || status === "LoadingFirstPage") ? (
               <p className="text-xs text-muted-foreground">
-                Showing items flagged for recount at {branch.name}. Post a verified count to clear the flag.
+                Post a verified count to clear each flag.
               </p>
             ) : null}
             <div className="flex items-center gap-2 lg:hidden">

@@ -218,9 +218,8 @@ describe("dashboard view", () => {
     expect(document.querySelector('nav[aria-label="Drill-down"]')).toBeNull();
   });
 
-  it("explains that consented direct visits can convert despite an Unknown sales bucket", () => {
+  it("explains in the booked-rate tip that consented direct visits can convert", () => {
     render(ready());
-    expect(text()).toContain("Consented web sessions can also count in overall conversion");
     expect(text()).not.toContain("left out of conversion");
     click(buttons("About booked rate")[0]);
     const tip = document.querySelector('[role="tooltip"]')!;
@@ -239,7 +238,7 @@ describe("dashboard view", () => {
   it("says the coupon tab overlaps the others", () => {
     render(ready());
     click(document.querySelector('[role="tab"][id="breakdown-tab-coupon"]')!);
-    expect(text()).toContain("never add it to the Source table");
+    expect(text()).toContain("don’t add these to other tables");
     expect(text()).toContain("DCNT-F1-20");
     expect(text()).toContain("Paid uses");
   });
@@ -255,7 +254,7 @@ describe("dashboard view", () => {
 
   it("asks for a new read when the basis changes", () => {
     render(ready());
-    const finance = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "FinancePayment and refund dates")!;
+    const finance = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Finance")!;
     click(finance);
     expect(calls.request).toEqual([{ ...DEFAULT_REQUEST(FIXTURE_TODAY), basis: "cash" }]);
   });
@@ -370,7 +369,7 @@ describe("dashboard view", () => {
     const report = dashboardReport({ spend: false });
     render(ready({ ...report, campaigns: report.campaigns.map((campaign) => ({ ...campaign, status: "paused" })) }));
     expect(buttons("Add spend")).toHaveLength(0);
-    expect(text()).toContain("Add spend is available for active campaigns");
+    expect([...document.querySelectorAll("a")].some((a) => a.textContent === "Review campaigns")).toBe(true);
   });
 
   it("previews the CSV in the export dialog", () => {

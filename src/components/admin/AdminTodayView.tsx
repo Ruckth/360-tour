@@ -91,9 +91,9 @@ export function AdminTodayView() {
         <p className="text-sm text-muted-foreground">Bangkok business date <time dateTime={today}>{today}</time></p>
         {canOpenCheckout ? <Link href="/admin/checkout" className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">Open Checkout</Link> : null}
       </div>
-      {!canOpenHotel && !canOpenSpa && !canOpenChats ? <p className="rounded-xl border p-4 text-sm">Your staff access has no Hotel, Spa or Chats queues on Today. Use the navigation to open your available workspaces.</p> : null}
-      {/* Phones and tablets keep every count above the fold: Hotel is one row (or a 2×2 on
-          phones) and Spa and Chats sit side by side; desktop fits all three tiles on one row. */}
+      {!canOpenHotel && !canOpenSpa && !canOpenChats ? <p className="rounded-xl border p-4 text-sm">You have no Hotel, Spa or Chats queue. Use the menu to open your workspaces.</p> : null}
+      {/* Below desktop, Hotel leads at full width so Chats and Spa share the next row instead of
+          each leaving half a row empty; desktop fits all three tiles on one row. */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {canOpenChats ? (
           <Tile title="Chats" icon={MessageCircle} className={soloDesk ? "col-span-2" : undefined}>
@@ -101,7 +101,7 @@ export function AdminTodayView() {
           </Tile>
         ) : null}
         {canOpenHotel ? (
-          <Tile title="Hotel" icon={BedDouble} className="col-span-2">
+          <Tile title="Hotel" icon={BedDouble} className="col-span-2 max-lg:order-first">
             {stays?.complete === false ? <p role="status" className="text-xs text-muted-foreground">Some of today’s stays could not be loaded.</p> : null}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <CountLink href={hotelTodayHref("arriving")} label="Arriving" count={hotelCount("arriving")} />
@@ -113,7 +113,7 @@ export function AdminTodayView() {
         ) : null}
         {canOpenSpa ? (
           <Tile title="Spa" icon={CalendarClock} className={soloDesk ? "col-span-2" : undefined}>
-            <CountLink href={staffCalendarHref({ date: today, openOnly: true })} label="Open appointments today" count={spaFailed ? "Count unavailable" : appointments?.length} />
+            <CountLink href={staffCalendarHref({ date: today, openOnly: true })} label="Open today" count={spaFailed ? "Count unavailable" : appointments?.length} />
           </Tile>
         ) : null}
       </div>

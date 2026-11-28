@@ -140,7 +140,7 @@ export function SkeletonRows({ label, rows = 4 }: { label: string; rows?: number
 /** Empty list message for the active filter, with the one action that helps next. */
 export function EmptyState({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="grid justify-items-center gap-3 px-4 py-10 text-center">
+    <div className="grid justify-items-center gap-2 px-4 py-6 text-center">
       <p className="max-w-md text-sm leading-6 text-muted-foreground">{children}</p>
       {action}
     </div>

@@ -37,11 +37,10 @@ export const VIEWS: { value: BreakdownView; label: string }[] = [
 ];
 
 const NOTES: Record<BreakdownView, string> = {
-  source: "Source is the link’s configured origin: a /f link opened from LINE still counts as facebook.",
-  campaign: "ROAS is the net of a campaign’s sales ÷ its spend for these dates. Without spend it shows Add spend, never ฿0.",
-  link: "One row per short link. Paused and ended links stay listed while they have results.",
-  coupon:
-    "Coupons regroup the same sales by the coupon used, tracked or not, so this table overlaps the others: never add it to the Source table. Sessions don’t apply to coupons.",
+  source: "Source is the link’s configured origin, not where it was opened.",
+  campaign: "ROAS is net sales ÷ spend for these dates.",
+  link: "Paused and ended links stay listed while they have results.",
+  coupon: "The same sales grouped by coupon, so don’t add these to other tables.",
 };
 
 const STATUS_TONE: Record<string, Tone> = { draft: "neutral", paused: "muted", ended: "muted", archived: "muted", expired: "muted" };
@@ -165,7 +164,7 @@ function NameButton({ row, onOpen, card = false }: { row: BreakdownRow; onOpen: 
   );
 }
 
-function Divider({ view, cash, colSpan }: { view: BreakdownView; cash: boolean; colSpan?: number }) {
+function Divider({ view, colSpan }: { view: BreakdownView; colSpan?: number }) {
   const text =
     view === "coupon" ? (
       <>
@@ -173,7 +172,7 @@ function Divider({ view, cash, colSpan }: { view: BreakdownView; cash: boolean; 
       </>
     ) : (
       <>
-        <span className="admin-eyebrow mr-2">Not tracked</span>Counted in business totals{cash ? "" : ". Consented web sessions can also count in overall conversion"}
+        <span className="admin-eyebrow mr-2">Not tracked</span>Counted in business totals
       </>
     );
   return colSpan ? (
@@ -352,7 +351,7 @@ export function DashboardBreakdown({
             </thead>
             <tbody>
               {b.rows.map(tr)}
-              {b.pinned.length ? <Divider view={b.view} cash={p.cash} colSpan={cols.length} /> : null}
+              {b.pinned.length ? <Divider view={b.view} colSpan={cols.length} /> : null}
               {b.pinned.map(tr)}
             </tbody>
             <tfoot className="border-t-2 border-border">{b.totals.map(footRow)}</tfoot>
@@ -390,7 +389,7 @@ export function DashboardBreakdown({
           <ul className="grid gap-px bg-border md:grid-cols-2">
             {b.rows.map(card)}
             {b.rows.length % 2 ? <li aria-hidden className="hidden bg-card md:block" /> : null}
-            {b.pinned.length ? <Divider view={b.view} cash={p.cash} /> : null}
+            {b.pinned.length ? <Divider view={b.view} /> : null}
             {b.pinned.map(card)}
             {b.pinned.length % 2 ? <li aria-hidden className="hidden bg-card md:block" /> : null}
           </ul>
@@ -422,7 +421,6 @@ export function DashboardBreakdown({
           <h2 ref={heading} id="marketing-breakdown" tabIndex={-1} className="text-base font-semibold text-foreground">
             Breakdown{b.path.length ? ` · ${b.path.at(-1)?.level === "source" ? "Campaigns" : "Links"} for ${stepName(p, b.path[b.path.length - 1])}` : ""}
           </h2>
-          <p className="text-xs text-muted-foreground">Select a row to drill down</p>
         </div>
         <SegmentedTabs tabs={VIEWS} value={b.view} onValueChange={onView} label="Breakdown by" id="breakdown" className="-mb-px shadow-none" />
       </div>
@@ -430,7 +428,7 @@ export function DashboardBreakdown({
       <div ref={panel} {...tabPanelProps("breakdown", b.view)}>{body}</div>
       <p className="border-t border-border px-4 py-2.5 text-xs leading-5 text-muted-foreground">
         {NOTES[b.view]}
-        {p.cash && b.view !== "coupon" ? " First paid counts sales receiving their first payment; coupon-only counts checkout settlements with no own cash received. The Finance view hides sessions and conversion: they belong to visits." : ""}
+        {p.cash && b.view !== "coupon" ? " Finance hides sessions and conversion." : ""}
       </p>
     </Card>
   );
