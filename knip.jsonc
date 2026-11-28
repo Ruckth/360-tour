@@ -23,6 +23,5 @@
   // Install-layout pin, never imported: it keeps @clerk/tanstack-react-start and @clerk/react on one shared copy
   // (tests/unit/clerk-shared-dedupe.test.ts explains and enforces it).
   // The Floating UI pin shares the runtime already used by both installed Radix Popper versions.
-  // Lefthook is a CLI run by git hooks (lefthook.yml), never imported.
-  "ignoreDependencies": ["@clerk/shared", "@floating-ui/react-dom", "lefthook"]
+  "ignoreDependencies": ["@clerk/shared", "@floating-ui/react-dom"]
 }

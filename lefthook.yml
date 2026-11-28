@@ -7,7 +7,7 @@ pre-commit:
   commands:
     eslint:
       glob: "*.{ts,tsx,js,mjs}"
-      run: node_modules/.bin/eslint --max-warnings 0 --cache --cache-strategy content --cache-location node_modules/.cache/eslint {staged_files}
+      run: node_modules/.bin/eslint --max-warnings 0 --no-warn-ignored --cache --cache-strategy content --cache-location node_modules/.cache/eslint {staged_files}
     typecheck-app:
       glob: "*.{ts,tsx}"
       run: node node_modules/@typescript/native/bin/tsc --checkers 1 --noEmit -p tsconfig.json

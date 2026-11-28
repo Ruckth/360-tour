@@ -11,6 +11,7 @@
     "dev": "node scripts/local-dev.mjs",
     "dev:convex": "node scripts/cloud-dev.mjs dev",
     "worktree:setup": "node scripts/worktree-setup.mjs",
+    "hooks:install": "lefthook install",
     "dev:full": "bun run dev",
     "build": "node scripts/heavy.mjs vite build --config vite.start.config.ts",
     "preview": "node .output/server/index.mjs",
