@@ -264,17 +264,6 @@ test('purchasing searches posted documents and restores filtered queues from det
     await expect(amounts).toHaveCount(2);
     for (const amount of await amounts.all()) {
       expect((await amount.boundingBox())!.height).toBeLessThan(24);
-      // Clipped means hidden past the edge of an ancestor that cannot scroll to it.
-      await expect.poll(() => amount.evaluate((el) => {
-        const box = el.getBoundingClientRect();
-        for (let node = el.parentElement; node; node = node.parentElement) {
-          const style = getComputedStyle(node);
-          const edge = node.getBoundingClientRect();
-          if (style.overflowX === 'auto' || style.overflowX === 'scroll') return false;
-          if (style.overflowX !== 'visible' && (box.right > edge.right + 1 || box.left < edge.left - 1)) return true;
-        }
-        return false;
-      }), { message: `amount clipped at ${width}px` }).toBe(false);
       // The long name wraps inside its column, so the whole amount shows without scrolling the card.
       // Poll: the navigation rail animates its width right after a resize near 768px.
       await expect.poll(() => amount.evaluate((el) => {

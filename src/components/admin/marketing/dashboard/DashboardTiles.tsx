@@ -109,12 +109,12 @@ export function AddSpendLink({ onClick, label = "Add spend" }: { onClick: () => 
 }
 
 function RoasTile({ roas, eligible, campaignsHref, onAddSpend, inlineDefinitions }: { roas: Roas; eligible: string[]; campaignsHref: string; onAddSpend: (campaignIds: string[]) => void; inlineDefinitions: boolean }) {
+  const { capabilities } = useMarketingAccess();
   const info = roas.kind === "all_properties_only" ? "All properties only: spend isn’t split by property."
-    : roas.kind === "missing" ? "No spend entered for these dates. Record it from Campaigns → Spend."
+    : roas.kind === "missing" ? `No spend entered for these dates.${capabilities.spend ? " Record it from Campaigns → Spend." : ""}`
       : `${thb(Math.round(roas.net))} net ÷ ${thb(Math.round(roas.spend))} spend · ${pluralize(roas.campaigns, "campaign")} with spend${roas.missing.length ? ` · ${pluralize(roas.missing.length, "more campaign")} with sales have no spend` : ""}`;
   const missing = roas.kind === "missing" ? roas.campaignIds : roas.kind === "value" ? roas.missing : [];
   const addable = missing.filter((id) => eligible.includes(id));
-  const { capabilities } = useMarketingAccess();
   return (
     <SecondaryMetric
       label="Return on ad spend"
