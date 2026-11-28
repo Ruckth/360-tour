@@ -6,6 +6,7 @@ import AdminCheckoutPage from "@/components/checkout/AdminCheckoutPage";
 
 const nav = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn(), push: vi.fn(), notice: undefined as string | undefined, orderId: null as string | null, retry: undefined as (() => void) | undefined }));
 const openOrderFor = vi.hoisted(() => vi.fn());
+const linkCustomer = vi.hoisted(() => vi.fn());
 const showOnDisplay = vi.hoisted(() => vi.fn<(orderId: string | null | undefined) => { error: string | null; retry: () => void }>());
 
 vi.mock("@clerk/tanstack-react-start", () => ({ useAuth: () => ({ sessionId: "session-a", userId: "user-a" }) }));
@@ -15,7 +16,7 @@ vi.mock("@/platform/navigation", () => ({
   useSearchParams: () => nav.params,
 }));
 vi.mock("@/components/checkout/convex-backend", () => {
-  const actions = { openOrderFor };
+  const actions = { openOrderFor, linkCustomer };
   return { convexCheckoutBackend: { useActions: () => actions } };
 });
 vi.mock("@/components/admin/useShowOrderOnDisplay", () => ({ useShowOrderOnDisplay: showOnDisplay }));
@@ -39,6 +40,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   nav.replace.mockReset();
   openOrderFor.mockReset();
+  linkCustomer.mockReset();
   showOnDisplay.mockReset();
   showOnDisplay.mockReturnValue({ error: null, retry: () => undefined });
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -62,6 +64,20 @@ describe("checkout page links", () => {
     await show("appointment=k17appoint0001");
     expect(openOrderFor).toHaveBeenCalledWith({ appointmentId: "k17appoint0001" });
     expect(nav.replace).toHaveBeenCalledWith("/admin/checkout?order=order-b");
+  });
+
+  it("starts a new order with a customer linked from ?customer=", async () => {
+    linkCustomer.mockResolvedValue({ orderId: "order-c" });
+    await show("customer=k17customer001");
+    expect(linkCustomer).toHaveBeenCalledWith({ customerId: "k17customer001" });
+    expect(nav.replace).toHaveBeenCalledWith("/admin/checkout?order=order-c");
+  });
+
+  it("explains a customer link that can't start an order", async () => {
+    linkCustomer.mockRejectedValue(new Error("Restore this customer before linking to a new order."));
+    await show("customer=k17customer001");
+    expect(nav.notice).toBe("Restore this customer before linking to a new order.");
+    expect(nav.replace).not.toHaveBeenCalled();
   });
 
   it("stays on the order the cashier opened while the booking link was still loading (C4-08)", async () => {

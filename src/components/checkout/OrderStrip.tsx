@@ -25,7 +25,7 @@ import { InlineErrorBoundary } from "./ErrorBoundary";
 import type { Run } from "./useOrderWrites";
 import { OrderLifecycle } from "./OrderLifecycle";
 import { CustomerDetails } from "./CustomerDetails";
-import { ArchivedMatches, CustomerForm, CustomerLabel, type CreateFn, type CreateOutcome, type PickFn, type SavedCustomer } from "./CustomerForm";
+import { ArchivedMatches, CustomerForm, CustomerLabel, customerFromQuery, type CreateFn, type CreateOutcome, type PickFn, type SavedCustomer } from "./CustomerForm";
 
 type Panel = "customer" | "booking" | "orders" | "display" | null;
 
@@ -240,7 +240,6 @@ export function OrderStrip({
 
 const MORE_LABEL = "More checkout actions";
 
-const EMPTY_FORM: NewCustomer = { name: "", phone: "", email: "" };
 
 const SEARCH_FAILED = "Couldn't search customers. Check your connection and try again.";
 
@@ -287,12 +286,6 @@ function CustomerPicker({
   if (form) return <CustomerForm initial={form} onCancel={() => setForm(null)} onPick={onLink} onCreate={onCreate} onSaved={setSaved} />;
   if (profileId) return <InlineErrorBoundary resetKey={profileId} message="Couldn't load this customer. Check your connection and retry."><CustomerDetails key={profileId} customerId={profileId} onBack={() => setProfileId(null)} onOpen={setProfileId} onOpenOrder={onOpenOrder} onPending={onPending} /></InlineErrorBoundary>;
 
-  const fromQuery = (): NewCustomer => {
-    if (/^[+\d\s()-]+$/.test(typed)) return { ...EMPTY_FORM, phone: typed };
-    if (typed.includes("@")) return { ...EMPTY_FORM, email: typed };
-    return { ...EMPTY_FORM, name: typed };
-  };
-
   return (
     <>
       <DialogHeader>
@@ -325,7 +318,7 @@ function CustomerPicker({
         <CustomerResults query={deferred} currentId={current?._id} disabled={linking} onPick={pick} onOpenArchived={cashier ? undefined : setProfileId} />
       </InlineErrorBoundary>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => setForm(fromQuery())}>
+        <Button variant="outline" onClick={() => setForm(customerFromQuery(typed))}>
           <UserRoundPlus aria-hidden className="size-4" /> New customer
         </Button>
         {source?.guestName ? (

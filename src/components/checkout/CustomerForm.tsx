@@ -1,10 +1,11 @@
 "use client";
 
-import { useDeferredValue, useRef, useState, type FormEvent } from "react";
+import { useDeferredValue, useRef, useState, type ComponentType, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
 import { customerPhoneError } from "convex/shared/phone";
 import { useCheckoutBackend, type Customer, type CustomerId, type NewCustomer } from "./backend";
@@ -16,6 +17,16 @@ export type CreateOutcome = { customerId: CustomerId | undefined; error: string 
 export type PickFn = (customerId: CustomerId) => Promise<string | null>;
 export type CreateFn = (details: NewCustomer, saved?: CustomerId) => Promise<CreateOutcome>;
 export type SavedCustomer = { customerId: CustomerId; name: string };
+/** Suggestions for the typed phone or email; `onPick` uses one instead of adding a new profile. */
+export type MatchesProps = { contact: string; disabled: boolean; onPick: (id: CustomerId) => void };
+
+/** Starts the form from a search: digits fill Phone, an @ fills Email, anything else Name. */
+export function customerFromQuery(query: string): NewCustomer {
+  const typed = query.trim();
+  if (/^[+\d\s()-]+$/.test(typed)) return { name: "", phone: typed, email: "" };
+  if (typed.includes("@")) return { name: "", phone: "", email: typed };
+  return { name: typed, phone: "", email: "" };
+}
 
 /**
  * A new profile. Existing customers with the same phone or email are offered first, so nobody is
@@ -28,19 +39,23 @@ export function CustomerForm({
   onPick,
   onCreate,
   onSaved,
-  onOpenArchived,
+  Matches = ContactMatches,
+  withNotes = false,
   description = "Saved as a reusable profile and linked to this order.",
   submitLabel = "Add and link",
+  cancelLabel = "Back",
 }: {
   initial: NewCustomer;
   onCancel: () => void;
   onPick: PickFn;
   onCreate: CreateFn;
   onSaved?: (customer: SavedCustomer) => void;
-  /** Also offers archived customers with this contact, to open and restore instead. */
-  onOpenArchived?: (id: CustomerId) => void;
+  Matches?: ComponentType<MatchesProps>;
+  /** Notes are for managers; Checkout's cashiers can't add them. */
+  withNotes?: boolean;
   description?: string;
   submitLabel?: string;
+  cancelLabel?: string;
 }) {
   const [form, setForm] = useState(initial);
   const [savedId, setSavedId] = useState<CustomerId | undefined>();
@@ -74,7 +89,7 @@ export function CustomerForm({
       return;
     }
     void attempt(async () => {
-      const details = { name: form.name, phone: form.phone?.trim() || undefined, email: form.email?.trim() || undefined };
+      const details = { name: form.name, phone: form.phone?.trim() || undefined, email: form.email?.trim() || undefined, ...(withNotes && form.notes?.trim() ? { notes: form.notes } : {}) };
       const { customerId, error: failed } = await onCreate(details, savedId);
       if (failed && customerId && !savedId) {
         setSavedId(customerId);
@@ -102,16 +117,21 @@ export function CustomerForm({
         <Label htmlFor="customer-email">Email (optional)</Label>
         <Input id="customer-email" type="email" value={form.email ?? ""} onChange={set("email")} maxLength={200} readOnly={Boolean(savedId)} />
       </div>
+      {withNotes ? (
+        <div className="grid gap-2">
+          <Label htmlFor="customer-notes">Notes (optional)</Label>
+          <Textarea id="customer-notes" value={form.notes ?? ""} onChange={set("notes")} maxLength={1000} readOnly={Boolean(savedId)} />
+        </div>
+      ) : null}
       {/* After saving, the new profile itself would match; it isn't offered as a duplicate. */}
       {savedId ? null : (
         <InlineErrorBoundary resetKey={contact} message="Couldn't check for an existing customer with this contact. You can still add the new customer.">
-          <ContactMatches contact={contact} disabled={pending} onPick={(id) => void attempt(() => onPick(id))} />
-          {onOpenArchived && contact ? <ArchivedMatches query={contact} disabled={pending} onOpen={onOpenArchived} /> : null}
+          {contact ? <Matches contact={contact} disabled={pending} onPick={(id) => void attempt(() => onPick(id))} /> : null}
         </InlineErrorBoundary>
       )}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={pending}>Back</Button>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={pending}>{cancelLabel}</Button>
         <Button type="submit" disabled={pending || !form.name.trim()}>
           {pending ? <Spinner label="Saving customer" className="text-current" /> : null}
           {savedId ? "Link customer" : submitLabel}
@@ -121,9 +141,10 @@ export function CustomerForm({
   );
 }
 
-function ContactMatches({ contact, disabled, onPick }: { contact: string; disabled: boolean; onPick: (id: CustomerId) => void }) {
+/** Rendered only once there is a phone or email to match, so it never lists every customer. */
+function ContactMatches({ contact, disabled, onPick }: MatchesProps) {
   const { results: matches, status, loadMore } = useCheckoutBackend().useCustomerPage(contact, false);
-  if (!contact || (!matches.length && status === "Exhausted")) return null;
+  if (!matches.length && status === "Exhausted") return null;
   return (
     <div className="grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm dark:border-amber-400/40 dark:bg-amber-400/10">
       <p className="px-1 text-xs font-medium">Already a customer with this contact?</p>
@@ -138,10 +159,13 @@ function ContactMatches({ contact, disabled, onPick }: { contact: string; disabl
   );
 }
 
+/** Archived name pages are filtered after reading and can be empty, so more can be asked for. */
 export function ArchivedMatches({ query, disabled, onOpen }: { query: string; disabled: boolean; onOpen: (id: CustomerId) => void }) {
-  const { results } = useCheckoutBackend().useCustomerPage(query, true);
-  if (!results.length) return null;
+  const { results, status, loadMore } = useCheckoutBackend().useCustomerPage(query, true);
+  const more = status === "CanLoadMore" || status === "LoadingMore";
+  if (!results.length && !more) return status === "Exhausted" ? <p className="px-3 text-sm text-muted-foreground">No archived customer matches.</p> : null;
   return (
+    <>
     <ul className="grid gap-1" aria-label="Archived customers">
       {results.slice(0, 5).map((customer) => (
         <li key={customer._id}>
@@ -152,6 +176,8 @@ export function ArchivedMatches({ query, disabled, onOpen }: { query: string; di
         </li>
       ))}
     </ul>
+    {more ? <Button type="button" variant="outline" disabled={disabled || status === "LoadingMore"} onClick={() => loadMore(20)}>Search more archived</Button> : null}
+    </>
   );
 }
 

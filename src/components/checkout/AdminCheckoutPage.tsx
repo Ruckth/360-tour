@@ -31,15 +31,16 @@ function CheckoutPage() {
   const ordersFilterScope = sessionId && userId ? JSON.stringify([sessionId, userId, workingBranch?.id ?? null]) : undefined;
   const params = useSearchParams();
   const source = parseCheckoutSource(params);
-  const { openOrderFor } = convexCheckoutBackend.useActions();
+  const { openOrderFor, linkCustomer } = convexCheckoutBackend.useActions();
   // The refused link's message, shown only while that link is the page's URL.
   const [openError, setOpenError] = useState<{ target: string; message: string } | null>(null);
   const opened = useRef<{ target: string } | null>(null);
   const [retry, setRetry] = useState(0);
 
-  // ?booking= / ?appointment=: open (or reuse) its order, then switch the URL to ?order=.
-  // If the cashier opens another order meanwhile (the URL changes), the late result is dropped.
-  const target = source.kind === "booking" || source.kind === "appointment" ? `${source.kind}:${source.id}` : null;
+  // ?booking= / ?appointment=: open (or reuse) its order; ?customer=: start an order with that
+  // customer linked. Then switch the URL to ?order=. If the cashier opens another order meanwhile
+  // (the URL changes), the late result is dropped.
+  const target = source.kind === "booking" || source.kind === "appointment" || source.kind === "customer" ? `${source.kind}:${source.id}` : null;
   useEffect(() => {
     if (!target) {
       opened.current = null;
@@ -49,12 +50,14 @@ function CheckoutPage() {
     const attempt = { target };
     opened.current = attempt;
     const [kind, id] = target.split(":");
-    const args = kind === "booking" ? { bookingId: id as Id<"bookings"> } : { appointmentId: id as Id<"appointments"> };
-    openOrderFor(args).then(
+    const open = kind === "customer"
+      ? linkCustomer({ customerId: id as Id<"customers"> })
+      : openOrderFor(kind === "booking" ? { bookingId: id as Id<"bookings"> } : { appointmentId: id as Id<"appointments"> });
+    open.then(
       ({ orderId }) => opened.current === attempt && router.replace(orderPath(orderId)),
-      (err: unknown) => opened.current === attempt && setOpenError({ target, message: errorText(err, "Couldn't open that booking at checkout.") }),
+      (err: unknown) => opened.current === attempt && setOpenError({ target, message: errorText(err, kind === "customer" ? "Couldn't start an order for that customer." : "Couldn't open that booking at checkout.") }),
     );
-  }, [target, openOrderFor, router, retry]);
+  }, [target, openOrderFor, linkCustomer, router, retry]);
 
   // Old `?bill=` links (from before orders) open the same order under its new URL.
   const legacyBill = source.kind === "order" && source.legacy ? source.id : null;

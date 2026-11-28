@@ -69,7 +69,7 @@ describe('customer corrections', () => {
   });
 
   it('archives and restores with discoverable paginated access and retains linked orders and receipt snapshots', async () => {
-    const { t, admin, create, profile, history, orders } = await setup();
+    const { t, admin, create, history, orders } = await setup();
     const customerId = await create();
     const [orderId] = await orders(customerId, 1, { status: 'paid', customerSnapshot: { name: 'Issued spelling' }, receiptNumber: 52 });
     await admin.mutation(api.pos.customers.setCustomerArchived, { customerId, archived: true, expectedRevision: 0 });
@@ -157,7 +157,7 @@ describe('customer corrections', () => {
   });
 
   it('paginates order and history readers, with truthful recent-orders metadata', async () => {
-    const { admin, create, orders, profile } = await setup();
+    const { admin, create, orders } = await setup();
     const customerId = await create();
     const ids = await orders(customerId, 12);
     const first = await admin.query(api.pos.customers.listCustomerOrders, { customerId, paginationOpts: { numItems: 10, cursor: null } });

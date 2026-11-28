@@ -1,6 +1,6 @@
 /**
- * What `/admin/checkout` opens with: a new order, one order, or the order for one booking or
- * appointment. `?bill=` is the old name for `?order=`; it still opens the order (`legacy`), and
+ * What `/admin/checkout` opens with: a new order, one order, the order for one booking or
+ * appointment, or a new order for one customer. `?bill=` is the old name for `?order=`; it still opens the order (`legacy`), and
  * the page rewrites the URL.
  */
 export type CheckoutSource =
@@ -8,9 +8,10 @@ export type CheckoutSource =
   | { kind: "order"; id: string; legacy?: true }
   | { kind: "booking"; id: string }
   | { kind: "appointment"; id: string }
+  | { kind: "customer"; id: string }
   | { kind: "invalid"; reason: string };
 
-const KEYS = ["order", "bill", "booking", "appointment"] as const;
+const KEYS = ["order", "bill", "booking", "appointment", "customer"] as const;
 
 /** Strict URL shape only; the backend checks table-specific IDs with db.normalizeId. */
 export function parseCheckoutSource(params: URLSearchParams): CheckoutSource {
@@ -28,3 +29,5 @@ export function parseCheckoutSource(params: URLSearchParams): CheckoutSource {
 
 export const orderPath = (orderId: string) => `/admin/checkout?order=${orderId}`;
 export const receiptPath = (orderId: string) => `/admin/receipt/${orderId}`;
+/** A new order with this customer linked as the payer. */
+export const customerCheckoutPath = (customerId: string) => `/admin/checkout?customer=${customerId}`;
