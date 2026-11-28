@@ -54,7 +54,7 @@ describe('Customers directory access', () => {
 		const { t, manager, cashier, create, list, money } = await setup();
 		const customerId = await create('Nicha Sutham', { phone: '081 234 4821', email: 'nicha@example.com' });
 		const { page: rows } = await list('');
-		expect(rows).toEqual([expect.objectContaining({ name: 'Nicha Sutham', contactHint: 'Phone ending 4821', archived: false, mergedInto: null, lastOrderAt: null })]);
+		expect(rows).toEqual([expect.objectContaining({ name: 'Nicha Sutham', contact: { kind: 'phone', last4: '4821' }, archived: false, mergedInto: null, lastOrderAt: null })]);
 		expect(JSON.stringify(rows)).not.toContain('nicha@example.com');
 		expect(JSON.stringify(rows)).not.toContain('081');
 		expect(await money(customerId)).toMatchObject({ posSpend: 0 });
@@ -108,7 +108,11 @@ describe('Customers directory search', () => {
 		const { t, owner, create, list } = await setup();
 		const source = await create('Dup');
 		const kept = await create('Kept');
-		await t.run(ctx => paidOrder(ctx, kept, { updatedAt: 1234 }));
+		await t.run(async ctx => {
+			await paidOrder(ctx, kept, { createdAt: 1234, updatedAt: 9999 });
+			// Empty orders don't count as the last order.
+			await paidOrder(ctx, kept, { status: 'draft', hasItems: false, itemCount: 0, total: 0, createdAt: 5000 });
+		});
 		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-01' });
 		expect((await list('', true)).page).toEqual([expect.objectContaining({ _id: source, archived: true, mergedInto: kept, lastOrderAt: null })]);
 		expect((await list('', false)).page).toEqual([expect.objectContaining({ _id: kept, lastOrderAt: 1234 })]);
@@ -147,31 +151,101 @@ describe('customer money', () => {
 		});
 		const result = await money(customerId);
 		// (1,000 − 250) + (500 − 100) + (300 − 30)
-		expect(result).toMatchObject({ posSpend: 142000, paidOrders: 3, lastPaidAt: Date.UTC(2026, 10, 2), unpaidTotal: 20000, openBillCount: 1, complete: true });
-		expect(result.openBills).toEqual([expect.objectContaining({ due: 20000 })]);
+		expect(result).toEqual({ posSpend: 142000, paidOrders: 3, lastPaidAt: Date.UTC(2026, 10, 2), unpaidTotal: 20000, unpaidBills: 1,
+			partial: { olderOrders: false, refundRecords: false, otherCurrency: false, moreUnpaid: false, merging: false } });
 	});
 
-	it('sums only vouchers Checkout would accept, including those left on a merged-away profile', async () => {
+	it('says why a total is partial: older orders, capped refunds, other currencies and a running merge', async () => {
 		const { t, owner, create, money } = await setup();
-		const customerId = await create('Holder');
-		const duplicate = await create('Holder copy');
+		const regular = await create('Regular');
+		await t.run(async ctx => { for (let i = 0; i < 101; i++) await paidOrder(ctx, regular, { paidAt: i }); });
+		expect(await money(regular)).toMatchObject({ paidOrders: 100, partial: { olderOrders: true, refundRecords: false } });
+
+		const refunded = await create('Refunded');
+		const traveller = await create('Traveller');
 		await t.run(async ctx => {
-			await voucher(ctx, customerId, {});
-			await voucher(ctx, customerId, { status: 'expired' });
-			await voucher(ctx, customerId, { pause: { startedAt: 1 } });
-			await voucher(ctx, customerId, { effectiveExpiresAt: 1 });
-			await voucher(ctx, duplicate, { paidBalance: 1000, goodwillBalance: 0 });
+			const orderId = await paidOrder(ctx, refunded);
+			await payment(ctx, orderId, 'cash', 100000);
+			const lineId = await insertFixture(ctx, 'orderLines', { orderId, kind: 'service', name: 'Massage', unitPrice: 100000, currency: 'THB', qty: 1, createdAt: 1 });
+			for (let i = 0; i < 21; i++) await ctx.db.insert('orderRefunds', { orderId, lineId, method: 'cash', amount: 100, currency: 'THB', reason: 'Split', idempotencyKey: `refund-${i}`, createdBy: 'owner@example.com', createdByEmail: 'owner@example.com', createdAt: 2, businessDate: '2026-10-01' });
+			await paidOrder(ctx, traveller, { currency: 'SGD' });
 		});
-		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: duplicate, destinationId: customerId, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-02' });
-		expect(await money(customerId)).toMatchObject({ voucherBalance: 6000 });
+		// The 21st refund row isn't read, so the total is marked partial rather than throwing.
+		expect(await money(refunded)).toMatchObject({ posSpend: 98000, partial: { refundRecords: true } });
+		expect(await money(traveller)).toMatchObject({ posSpend: 0, paidOrders: 1, partial: { otherCurrency: true } });
+
+		const kept = await create('Kept');
+		const source = await create('Source');
+		await t.run(async ctx => { for (let i = 0; i < 101; i++) await paidOrder(ctx, source, { status: 'void' }); });
+		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-03' });
+		expect(await money(kept)).toMatchObject({ partial: { merging: true } });
+	});
+});
+
+describe('open bills and Open checkout', () => {
+	it('finds a payable bill behind more than 50 empty orders', async () => {
+		const { t, owner, create } = await setup();
+		const customerId = await create('Guest');
+		const payable = await t.run(async ctx => {
+			const id = await paidOrder(ctx, customerId, { status: 'draft', due: 4500 });
+			for (let i = 0; i < 51; i++) await paidOrder(ctx, customerId, { status: 'draft', hasItems: false, itemCount: 0, total: 0 });
+			return id;
+		});
+		const bills = await owner.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: page(2) });
+		expect(bills).toMatchObject({ isDone: true, page: [{ _id: payable, due: 4500 }] });
+		expect(await owner.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ unpaidTotal: 4500, unpaidBills: 1 });
 	});
 
-	it('says when only the latest 100 paid orders were counted', async () => {
-		const { t, create, money } = await setup();
-		const customerId = await create('Regular');
-		await t.run(async ctx => { for (let i = 0; i < 101; i++) await paidOrder(ctx, customerId, { paidAt: i }); });
-		expect(await money(customerId)).toMatchObject({ paidOrders: 100, complete: false });
+	it('starts one order per attempt and reuses an empty walk-in order', async () => {
+		const { t, owner, cashier, create } = await setup();
+		const customerId = await create('Walk-in');
+		const start = (attemptKey: string, as = owner) => as.mutation(api.pos.customers.startCustomerBill, { customerId, attemptKey });
+		const { orderId } = await start('attempt-0001');
+		expect(await start('attempt-0001')).toEqual({ orderId });
+		expect(await start('attempt-0002', cashier)).toEqual({ orderId });
+		expect(await t.run(ctx => ctx.db.get(orderId))).toMatchObject({ customerId, status: 'draft', hasItems: false, startKey: 'attempt-0001' });
+		// Once the order has items, the same attempt still opens it, and a new attempt starts another.
+		await t.run(ctx => ctx.db.patch(orderId, { hasItems: true, itemCount: 1 }));
+		expect(await start('attempt-0001')).toEqual({ orderId });
+		const next = await start('attempt-0003');
+		expect(next.orderId).not.toBe(orderId);
+		await expect(owner.mutation(api.pos.customers.startCustomerBill, { customerId, attemptKey: 'short' })).rejects.toThrow('Invalid');
 	});
+
+	it("never reuses a booking's empty order, and refuses archived and merged customers", async () => {
+		const { t, owner, create, archive } = await setup();
+		const customerId = await create('Guest');
+		const bookingOrder = await t.run(async ctx => {
+			const propertyId = await ctx.db.insert('properties', {
+				slug: 'villa', name: 'Villa', tagline: '', description: '', pricePerNight: 100000, currency: 'THB', maxGuests: 4,
+				bedrooms: 2, bathrooms: 2, area: 100, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
+			});
+			const bookingId = await insertFixture(ctx, 'bookings', { propertyId, guestName: 'Guest', guestPhone: '123', checkIn: '2026-10-01', checkOut: '2026-10-03', guests: 1, nights: 2, subtotal: 30000, discountAmount: 0, total: 30000, currency: 'THB', paymentStatus: 'pending', status: 'confirmed', createdAt: 0 });
+			return await paidOrder(ctx, customerId, { status: 'draft', hasItems: false, itemCount: 0, total: 0, bookingId });
+		});
+		const { orderId } = await owner.mutation(api.pos.customers.startCustomerBill, { customerId, attemptKey: 'attempt-0001' });
+		expect(orderId).not.toBe(bookingOrder);
+		const archived = await create('Gone');
+		await archive(archived);
+		await expect(owner.mutation(api.pos.customers.startCustomerBill, { customerId: archived, attemptKey: 'attempt-0002' })).rejects.toThrow('Restore this customer');
+		const source = await create('Dup');
+		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: customerId, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-04' });
+		await expect(owner.mutation(api.pos.customers.startCustomerBill, { customerId: source, attemptKey: 'attempt-0003' })).rejects.toThrow('merged');
+	});
+
+	it("shows an unpaid order's amount due only to staff who may open it, and marks empty orders", async () => {
+		const { t, owner, manager, create } = await setup();
+		const customerId = await create('Guest');
+		await t.run(async ctx => {
+			const elsewhere = await seedTestBranch(ctx, 'other-branch');
+			await paidOrder(ctx, customerId, { status: 'draft', due: 7000, stockBranchId: elsewhere });
+			await paidOrder(ctx, customerId, { status: 'draft', hasItems: false, itemCount: 0, total: 0 });
+		});
+		const orders = async (as: typeof owner) => (await as.query(api.pos.customers.listCustomerOrders, { customerId, paginationOpts: page() })).page;
+		expect((await orders(owner)).map(row => [row.due, row.empty])).toEqual([[null, true], [7000, false]]);
+		expect((await orders(manager)).map(row => [row.due, row.empty, row.canOpen])).toEqual([[null, true, true], [null, false, false]]);
+	});
+
 });
 
 async function voucher(ctx: MutationCtx, customerId: Id<'customers'>, fields: Partial<Doc<'vouchers'>>) {

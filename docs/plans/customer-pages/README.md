@@ -19,7 +19,7 @@ Status: design proposal, 2026-11-28. No application code changed.
 
 ## Build order
 
-1. **MVP:** directory + profile on existing `convex/pos/customers.ts` (search, edit, archive, merge, orders, history). POS-spend-only score with Referrals unavailable and Retention marked "Limited data".
+1. **MVP:** directory + profile on existing `convex/pos/customers.ts` (search, edit, archive, merge, orders, history). The MVP Money card shows POS spend and unpaid bills only; voucher and package balances arrive with the Phase 3 ledger, branch-aware and resolved to the canonical (kept) customer. POS-spend-only score with Referrals unavailable and Retention marked "Limited data".
 2. **Linked stays:** `bookings.customerId` with unambiguous phone/email auto-link + staff review, property→branch, Today board.
 3. **History & value:** `customerMetrics`, indexed sorts, timeline, package/voucher ledger, full score, finance gating.
 4. **Follow-ups:** claims/outcomes, consent-aware review/return/birthday flows, conversation and review linking, credit, memberships.

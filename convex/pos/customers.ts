@@ -6,14 +6,19 @@ import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../settings/model';
-import { cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, pageSize, SEARCH_LIMIT, usableVoucherBalance } from './private/customerModel';
-import { customerContactHint } from '../shared/phone';
+import { assertCustomerCanLink, cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, pageSize, SEARCH_LIMIT } from './private/customerModel';
+import { insertOrder } from './private/orderLinks';
+import { maskContact } from '../shared/phone';
 
-/** Paid orders counted on a profile's Money card; older ones make the total partial. */
+/**
+ * Paid orders counted on a profile's Money card: the latest 100 by when the order was created (a
+ * payment-time index isn't worth adding for this); older ones make the total partial.
+ */
 const MONEY_ORDER_LIMIT = 100;
-/** Unpaid orders read for open bills, and merged-away profiles and vouchers read for the voucher balance. */
-const MONEY_ROW_LIMIT = 50;
-const OPEN_BILLS_SHOWN = 10;
+/** Payable unpaid orders summed on the Money card. */
+const UNPAID_LIMIT = 50;
+/** Orders scanned when Open checkout looks for the order an attempt started, or an empty one to reuse. */
+const START_SCAN = 20;
 
 /**
  * Customers, orders and bookings carry no branch yet, so the standalone Customers pages are
@@ -40,13 +45,15 @@ export const listCustomers = staffQuery({
 	args: { query: v.string(), archived: v.boolean(), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
-		const result = await findCustomers(ctx, args.query, args.archived, args.paginationOpts);
+		// Manual Previous/Next paging: an end cursor or row budget could stretch a page past 50 rows.
+		const { numItems, cursor } = args.paginationOpts;
+		const result = await findCustomers(ctx, args.query, args.archived, { numItems, cursor });
 		const page = await Promise.all(result.page.map(async customer => {
-			// One indexed read per row; merged profiles moved their orders to the kept customer.
-			const last = customer.mergedInto ? null : await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', customer._id)).order('desc').first();
+			// One indexed read per row: the newest order with items. Merged profiles moved theirs to the kept customer.
+			const last = customer.mergedInto ? null : await ctx.db.query('orders').withIndex('by_customerId_and_hasItems', q => q.eq('customerId', customer._id).eq('hasItems', true)).order('desc').first();
 			return {
-				_id: customer._id, name: customer.name, contactHint: customerContactHint(customer.phone, customer.email),
-				archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null, lastOrderAt: last?.updatedAt ?? null
+				_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email),
+				archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null, lastOrderAt: last?.createdAt ?? null
 			};
 		}));
 		return { ...result, page };
@@ -54,50 +61,82 @@ export const listCustomers = staffQuery({
 });
 
 /**
- * Money on a profile: POS spend (paid orders net of refunds, by the report's rule), open bills and
- * the voucher balance Checkout would accept, including vouchers left on merged-away profiles. Reads
- * are bounded; `complete` is false when only part of the history was counted.
+ * Money on a profile: POS spend (paid orders net of refunds, by the report's rule) and what payable
+ * unpaid bills still owe. Reads are bounded; `partial` says why a total may be incomplete.
  */
 export const customerMoney = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
 		requireCompanyScope(ctx.staff);
-		const orders = (status: 'paid' | 'draft', limit: number) => ctx.db.query('orders').withIndex('by_customerId_and_status', q => q.eq('customerId', customerId).eq('status', status)).order('desc').take(limit + 1);
-		const [paid, drafts, aliases] = await Promise.all([
-			orders('paid', MONEY_ORDER_LIMIT),
-			orders('draft', MONEY_ROW_LIMIT),
-			ctx.db.query('customers').withIndex('by_mergedInto', q => q.eq('mergedInto', customerId)).take(MONEY_ROW_LIMIT + 1)
+		const bills = (status: 'paid' | 'draft', limit: number) => ctx.db.query('orders')
+			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', status).eq('hasItems', true)).order('desc').take(limit + 1);
+		const [paid, unpaid, merging] = await Promise.all([
+			bills('paid', MONEY_ORDER_LIMIT),
+			bills('draft', UNPAID_LIMIT),
+			ctx.db.query('customerMergeJobs').withIndex('by_destinationId_and_status', q => q.eq('destinationId', customerId).eq('status', 'running')).first()
 		]);
-		let complete = paid.length <= MONEY_ORDER_LIMIT && drafts.length <= MONEY_ROW_LIMIT && aliases.length <= MONEY_ROW_LIMIT;
-		let posSpend = 0;
-		let lastPaidAt: number | null = null;
-		for (const order of paid.slice(0, MONEY_ORDER_LIMIT)) {
-			if (order.currency !== 'THB') { complete = false; continue; }
-			const net = await orderNetPaid(ctx, order);
-			posSpend += net.amount;
-			if (!net.complete) complete = false;
-			const at = order.paymentEffectiveAt ?? order.paidAt ?? null;
-			if (at !== null && (lastPaidAt === null || at > lastPaidAt)) lastPaidAt = at;
-		}
-		const now = Date.now();
-		let voucherBalance = 0;
-		for (const owner of [customerId, ...aliases.slice(0, MONEY_ROW_LIMIT).map(alias => alias._id)]) {
-			const vouchers = await ctx.db.query('vouchers').withIndex('by_customerId_and_status', q => q.eq('customerId', owner).eq('status', 'active')).take(MONEY_ROW_LIMIT + 1);
-			if (vouchers.length > MONEY_ROW_LIMIT) complete = false;
-			for (const voucher of vouchers.slice(0, MONEY_ROW_LIMIT)) voucherBalance += usableVoucherBalance(voucher, now);
-		}
-		const bills = drafts.slice(0, MONEY_ROW_LIMIT).filter(order => order.hasItems);
+		const counted = paid.slice(0, MONEY_ORDER_LIMIT);
+		const thb = counted.filter(order => order.currency === 'THB');
+		const nets = await Promise.all(thb.map(order => orderNetPaid(ctx, order)));
+		const paidTimes = counted.map(order => order.paymentEffectiveAt ?? order.paidAt).filter(at => at !== undefined);
+		const owed = unpaid.slice(0, UNPAID_LIMIT);
 		return {
-			posSpend: roundMoney(posSpend),
-			paidOrders: Math.min(paid.length, MONEY_ORDER_LIMIT),
-			lastPaidAt,
-			unpaidTotal: roundMoney(bills.reduce((sum, order) => sum + order.due, 0)),
-			openBillCount: bills.length,
-			openBills: bills.slice(0, OPEN_BILLS_SHOWN).map(order => ({ _id: order._id, title: orderTitle(order.orderNumber), due: order.due, updatedAt: order.updatedAt })),
-			voucherBalance: roundMoney(voucherBalance),
-			complete
+			posSpend: roundMoney(nets.reduce((sum, net) => sum + net.amount, 0)),
+			paidOrders: counted.length,
+			lastPaidAt: paidTimes.length ? Math.max(...paidTimes) : null,
+			unpaidTotal: roundMoney(owed.reduce((sum, order) => sum + order.due, 0)),
+			unpaidBills: owed.length,
+			partial: {
+				olderOrders: paid.length > MONEY_ORDER_LIMIT,
+				refundRecords: nets.some(net => !net.complete),
+				otherCurrency: thb.length < counted.length,
+				moreUnpaid: unpaid.length > UNPAID_LIMIT,
+				merging: merging !== null
+			}
 		};
+	}
+});
+
+/** A customer's payable unpaid bills (orders with items), newest first, for Open checkout. */
+export const customerOpenBills = staffQuery({
+	capability: 'customers',
+	args: { customerId: v.id('customers'), paginationOpts: paginationOptsValidator },
+	handler: async (ctx, args) => {
+		requireCompanyScope(ctx.staff);
+		pageSize(args.paginationOpts.numItems);
+		const result = await ctx.db.query('orders')
+			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', args.customerId).eq('status', 'draft').eq('hasItems', true))
+			.order('desc').paginate(args.paginationOpts);
+		return { ...result, page: result.page.map(order => ({ _id: order._id, title: orderTitle(order.orderNumber), due: order.due, updatedAt: order.updatedAt })) };
+	}
+});
+
+/**
+ * Opens Checkout for a customer, idempotently: the order this attempt already started, else the
+ * customer's newest empty walk-in order with no payment in progress, else a new order linked to them.
+ */
+export const startCustomerBill = staffMutation({
+	capability: 'checkout',
+	args: { customerId: v.id('customers'), attemptKey: v.string() },
+	handler: async (ctx, { customerId, attemptKey }) => {
+		const staff = ctx.staff;
+		if (attemptKey.length < 8 || attemptKey.length > 100) throw new ConvexError('Invalid checkout attempt');
+		// Refuses missing, archived and merged-away profiles, with a message staff can act on.
+		const customer = assertCustomerCanLink(await ctx.db.get(customerId));
+		const recent = await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', customer._id)).order('desc').take(START_SCAN);
+		const started = recent.find(order => order.startKey === attemptKey);
+		if (started) return { orderId: started._id };
+		const empty = await ctx.db.query('orders')
+			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customer._id).eq('status', 'draft').eq('hasItems', false)).order('desc').take(START_SCAN);
+		// Never reuse a booking's or appointment's order for a walk-in sale.
+		const reusable = empty.find(order => !order.activeAttemptId && !order.bookingId && !order.appointmentId && !order.parentOrderId &&
+			(!order.stockBranchId || staff.companyScope || staff.branchIds.includes(order.stockBranchId)));
+		if (reusable) return { orderId: reusable._id };
+		const order = await insertOrder(ctx, staff.email, { customerId: customer._id });
+		await ctx.db.patch(order._id, { startKey: attemptKey });
+		await ctx.db.insert('orderAudit', { orderId: order._id, at: order.createdAt, actor: staff.email, kind: 'customer_linked', customerId: customer._id, note: customer.name });
+		return { orderId: order._id };
 	}
 });
 
@@ -147,7 +186,11 @@ export const listCustomerOrders = adminQuery({
 		for (const order of result.page) {
 			const refundedAmountSatang = await orderRefundTotal(ctx, order._id);
 			const refundAmounts: { refundedAmountSatang?: number } = { refundedAmountSatang };
-			page.push({ _id: order._id, canOpen: canAccessCheckoutOrderBranch(actor, order) && canReadCheckoutOrder(actor, order), title: orderTitle(order.orderNumber), state: orderState(order), total: Math.max(0, roundMoney(order.total - refundedAmountSatang)), ...refundAmounts, due: order.status === 'draft' && order.hasItems ? order.due : null, currency: order.currency });
+			const canOpen = canAccessCheckoutOrderBranch(actor, order) && canReadCheckoutOrder(actor, order);
+			const open = order.status === 'draft';
+			// What an unpaid bill still owes is shown only to staff who may open that bill.
+			const due = open && order.hasItems && (actor.companyScope || canOpen) ? order.due : null;
+			page.push({ _id: order._id, canOpen, title: orderTitle(order.orderNumber), state: orderState(order), empty: open && !order.hasItems, total: Math.max(0, roundMoney(order.total - refundedAmountSatang)), ...refundAmounts, due, currency: order.currency });
 		}
 		return { ...result, page };
 	}

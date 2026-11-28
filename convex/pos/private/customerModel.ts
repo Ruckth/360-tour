@@ -149,13 +149,6 @@ export async function orderNetPaid(ctx: QueryCtx, order: Doc<'orders'>) {
 	return { amount: roundMoney(collected - refunded), complete };
 }
 
-/** Value Checkout would let this voucher pay today (paymentAttempt.checkFundingVouchers). */
-export function usableVoucherBalance(voucher: Doc<'vouchers'>, now: number) {
-	if (voucher.status !== 'active' || voucher.pause || voucher.pendingReturnId) return 0;
-	if (voucher.effectiveExpiresAt !== null && now >= voucher.effectiveExpiresAt) return 0;
-	return voucher.paidBalance + voucher.goodwillBalance;
-}
-
 export function customerValues(customer: { name: string; phone?: string; email?: string; notes?: string }) {
 	return { name: customer.name, phone: customer.phone, email: customer.email, notes: customer.notes };
 }
