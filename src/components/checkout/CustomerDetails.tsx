@@ -25,28 +25,41 @@ export function CustomerDetails({ customerId, onBack, onOpen, onOpenOrder, onPen
   </>;
 }
 
-function Profile({ profile, onBack, onOpen, onOpenOrder, onPending }: { profile: CustomerDetail; onBack: () => void; onOpen: (id: CustomerId) => void; onOpenOrder?: (id: OrderId) => void; onPending: (pending: boolean) => void }) {
-  const actions = useCheckoutBackend().useActions();
-  const [mode, setMode] = useState<"view" | "edit" | "merge">("view");
+/** One customer write at a time, with its pending, error and success states. Resolves true on success. */
+export function useCustomerWrite(onPending: (pending: boolean) => void = () => {}) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const busy = useRef(false);
   async function write(task: () => Promise<unknown>, success: string) {
-    if (busy.current) return;
+    if (busy.current) return false;
     busy.current = true; setPending(true); onPending(true); setError(""); setNotice("");
-    try { await task(); setMode("view"); setNotice(success); }
-    catch (err) { setError(errorText(err, "Couldn't save this customer. Your details are kept; try again.")); }
+    try { await task(); setNotice(success); return true; }
+    catch (err) { setError(errorText(err, "Couldn't save this customer. Your details are kept; try again.")); return false; }
     finally { busy.current = false; setPending(false); onPending(false); }
   }
+  return { pending, error, notice, setError, write };
+}
+
+/** A merge into or out of this profile: how far it got, and Resume while it runs. */
+export function MergeProgress({ profile, pending, onResume }: { profile: CustomerDetail; pending: boolean; onResume: () => void }) {
+  if (!profile.mergeProgress) return null;
+  return <div role="status" className="grid gap-2 text-sm">
+    <p>{profile.mergeProgress.status === "completed" ? "Merge completed" : "Merge in progress"} · {profile.mergeProgress.movedOrders} order references moved.</p>
+    {profile.mergeProgress.status === "running" ? <><p>The source is frozen. Remaining references will move in bounded batches; issued receipts stay unchanged. If progress stops, resume safely.</p><Button variant="outline" disabled={pending} onClick={onResume}>Resume merge</Button></> : null}
+  </div>;
+}
+
+function Profile({ profile, onBack, onOpen, onOpenOrder, onPending }: { profile: CustomerDetail; onBack: () => void; onOpen: (id: CustomerId) => void; onOpenOrder?: (id: OrderId) => void; onPending: (pending: boolean) => void }) {
+  const actions = useCheckoutBackend().useActions();
+  const [mode, setMode] = useState<"view" | "edit" | "merge">("view");
+  const { pending, error, notice, setError, write: save } = useCustomerWrite(onPending);
+  const write = async (task: () => Promise<unknown>, success: string) => { if (await save(task, success)) setMode("view"); };
   return <div className="grid gap-4" aria-busy={pending}>
     <Button variant="outline" className="justify-self-start" disabled={pending} onClick={mode === "view" ? onBack : () => { setMode("view"); setError(""); }}> {mode === "view" ? "Back to customers" : "Cancel"}</Button>
     {notice ? <p role="status" className="text-sm">{notice}</p> : null}
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-    {profile.mergeProgress ? <div role="status" className="grid gap-2 text-sm">
-      <p>{profile.mergeProgress.status === "completed" ? "Merge completed" : "Merge in progress"} · {profile.mergeProgress.movedOrders} order references moved.</p>
-      {profile.mergeProgress.status === "running" ? <><p>The source is frozen. Remaining references will move in bounded batches; issued receipts stay unchanged. If progress stops, resume safely.</p><Button variant="outline" disabled={pending} onClick={() => void write(() => actions.resumeCustomerMerge({ sourceId: profile._id }), "Merge progress refreshed.")}>Resume merge</Button></> : null}
-    </div> : null}
+    <MergeProgress profile={profile} pending={pending} onResume={() => void write(() => actions.resumeCustomerMerge({ sourceId: profile._id }), "Merge progress refreshed.")} />
     {profile.mergedInto ? <><p className="text-sm">This profile was merged. Its identity and history are retained.</p><Button disabled={pending} onClick={() => onOpen(profile.mergedInto!)}>Open kept customer</Button></> : null}
     {mode === "edit" ? <EditCustomer profile={profile} pending={pending} onSave={(form, expectedRevision) => write(() => actions.updateCustomer({ customerId: profile._id, expectedRevision, ...form }), "Customer saved.")} /> : mode === "merge" ? <MergeCustomer source={profile} pending={pending} onMerge={args => write(() => actions.mergeCustomers(args), "Merge started. Check progress below, then open the kept customer to continue.")} /> : <>
       <div className="grid gap-1 text-sm [overflow-wrap:anywhere]">
@@ -65,7 +78,7 @@ function Profile({ profile, onBack, onOpen, onOpenOrder, onPending }: { profile:
   </div>;
 }
 
-function EditCustomer({ profile, pending, onSave }: { profile: CustomerDetail; pending: boolean; onSave: (form: NewCustomer, expectedRevision: number) => Promise<void> }) {
+export function EditCustomer({ profile, pending, onSave }: { profile: CustomerDetail; pending: boolean; onSave: (form: NewCustomer, expectedRevision: number) => Promise<void> }) {
   const [form, setForm] = useState<NewCustomer>({ name: profile.name, phone: profile.phone ?? "", email: profile.email ?? "", notes: profile.notes ?? "" });
   const revision = useRef(profile.revision);
   const [error, setError] = useState("");
@@ -91,7 +104,7 @@ function More({ page, label }: { page: CustomerPage<unknown>; label: string }) {
   return <Button variant="outline" disabled={page.status === "LoadingMore"} onClick={() => page.loadMore(20)}>{page.status === "LoadingMore" ? "Loading…" : label}</Button>;
 }
 
-function CustomerOrders({ customerId, onOpenOrder }: { customerId: CustomerId; onOpenOrder?: (id: OrderId) => void }) {
+export function CustomerOrders({ customerId, onOpenOrder }: { customerId: CustomerId; onOpenOrder?: (id: OrderId) => void }) {
   const page = useCheckoutBackend().useCustomerOrders(customerId);
   return <section aria-label="Customer orders" className="grid gap-2"><h3 className="font-semibold">Orders</h3>
     {page.status === "LoadingFirstPage" ? <Spinner label="Loading customer orders" /> : null}
@@ -115,7 +128,7 @@ function businessFields(value: unknown, previous?: unknown): string {
   return fields.join(" · ");
 }
 
-function CustomerHistory({ customerId }: { customerId: CustomerId }) {
+export function CustomerHistory({ customerId }: { customerId: CustomerId }) {
   const page = useCheckoutBackend().useCustomerHistory(customerId);
   return <section aria-label="Customer history" className="grid gap-2"><h3 className="font-semibold">History</h3>
     <p className="text-xs text-muted-foreground">History begins when recording was enabled; earlier changes may not be listed.</p>
@@ -125,7 +138,7 @@ function CustomerHistory({ customerId }: { customerId: CustomerId }) {
   </section>;
 }
 
-function MergeCustomer({ source, pending, onMerge }: { source: CustomerDetail; pending: boolean; onMerge: (args: Parameters<CheckoutActions["mergeCustomers"]>[0]) => Promise<void> }) {
+export function MergeCustomer({ source, pending, onMerge }: { source: CustomerDetail; pending: boolean; onMerge: (args: Parameters<CheckoutActions["mergeCustomers"]>[0]) => Promise<void> }) {
   const [query, setQuery] = useState("");
   const [destinationId, setDestinationId] = useState<CustomerId | null>(null);
   const deferred = useDeferredValue(query);
