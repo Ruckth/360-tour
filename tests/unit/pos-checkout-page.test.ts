@@ -4,10 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminCheckoutPage from "@/components/checkout/AdminCheckoutPage";
 
-const nav = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn(), push: vi.fn(), notice: undefined as string | undefined, orderId: null as string | null, retry: undefined as (() => void) | undefined }));
+const nav = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn(), push: vi.fn(), notice: undefined as string | undefined, orderId: null as string | null, retry: undefined as (() => void) | undefined, payer: undefined as { customerId: string; onClear: () => void } | undefined }));
 const openOrderFor = vi.hoisted(() => vi.fn());
-/** api.pos.customers.startCustomerBill. */
-const startCustomerBill = vi.hoisted(() => vi.fn());
 const showOnDisplay = vi.hoisted(() => vi.fn<(orderId: string | null | undefined) => { error: string | null; retry: () => void }>());
 
 vi.mock("@clerk/tanstack-react-start", () => ({ useAuth: () => ({ sessionId: "session-a", userId: "user-a" }) }));
@@ -17,12 +15,13 @@ vi.mock("@/platform/navigation", () => ({
   useSearchParams: () => nav.params,
 }));
 vi.mock("@/components/checkout/convex-backend", () => {
-  const actions = { openOrderFor, startCustomerBill };
+  const actions = { openOrderFor };
   return { convexCheckoutBackend: { useActions: () => actions } };
 });
 vi.mock("@/components/admin/useShowOrderOnDisplay", () => ({ useShowOrderOnDisplay: showOnDisplay }));
 vi.mock("@/components/checkout/CheckoutView", () => ({
-  CheckoutView: ({ notice, orderId, onNoticeRetry }: { notice?: string; orderId: string | null; onNoticeRetry?: () => void }) => {
+  CheckoutView: ({ notice, orderId, onNoticeRetry, pendingPayer }: { notice?: string; orderId: string | null; onNoticeRetry?: () => void; pendingPayer?: { customerId: string; onClear: () => void } }) => {
+    nav.payer = pendingPayer;
     nav.notice = notice;
     nav.retry = onNoticeRetry;
     nav.orderId = orderId;
@@ -41,7 +40,6 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   nav.replace.mockReset();
   openOrderFor.mockReset();
-  startCustomerBill.mockReset();
   showOnDisplay.mockReset();
   showOnDisplay.mockReturnValue({ error: null, retry: () => undefined });
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -67,28 +65,16 @@ describe("checkout page links", () => {
     expect(nav.replace).toHaveBeenCalledWith("/admin/checkout?order=order-b");
   });
 
-  it("starts or resumes a bill for ?customer= with one attempt key, then switches to ?order=", async () => {
-    startCustomerBill.mockResolvedValue({ orderId: "order-c" });
+  it("holds ?customer= as the new sale's payer without writing anything, and clears it to a plain new order", async () => {
     await show("customer=k17customer001");
-    expect(startCustomerBill).toHaveBeenCalledWith({ customerId: "k17customer001", attemptKey: expect.any(String) });
-    expect(nav.replace).toHaveBeenCalledWith("/admin/checkout?order=order-c");
-  });
-
-  it("drops a customer link's result after leaving the page", async () => {
-    let resolve!: (value: { orderId: string }) => void;
-    startCustomerBill.mockReturnValue(new Promise((done) => (resolve = done)));
-    await show("customer=k17customer001");
-    await act(async () => root.unmount());
-    await act(async () => resolve({ orderId: "order-c" }));
+    expect(openOrderFor).not.toHaveBeenCalled();
     expect(nav.replace).not.toHaveBeenCalled();
-    root = createRoot(document.body.appendChild(document.createElement("div")));
-  });
-
-  it("explains a customer link that can't start an order", async () => {
-    startCustomerBill.mockRejectedValue(new Error("Restore this customer before linking to a new order."));
-    await show("customer=k17customer001");
-    expect(nav.notice).toBe("Restore this customer before linking to a new order.");
-    expect(nav.replace).not.toHaveBeenCalled();
+    expect(nav.orderId).toBeNull();
+    expect(nav.payer?.customerId).toBe("k17customer001");
+    await act(async () => nav.payer!.onClear());
+    expect(nav.replace).toHaveBeenCalledWith("/admin/checkout");
+    await show("order=k17orderbb0001");
+    expect(nav.payer).toBeUndefined();
   });
 
   it("stays on the order the cashier opened while the booking link was still loading (C4-08)", async () => {
