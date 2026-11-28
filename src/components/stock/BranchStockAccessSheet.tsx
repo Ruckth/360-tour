@@ -429,7 +429,7 @@ export function BranchStockAccessSheet({
                 rows={4}
               />
             ) : emptyContinuationPaused ? (
-              <EmptyState
+              <EmptyState compact
                 action={
                   <Button
                     type="button"
@@ -449,7 +449,7 @@ export function BranchStockAccessSheet({
                   : "No eligible staff found in the scanned batch yet. More staff records remain."}
               </EmptyState>
             ) : grants.length === 0 ? (
-              <EmptyState>
+              <EmptyState compact>
                 {searchTerm
                   ? `No eligible staff match “${searchTerm}”.`
                   : "No eligible staff members assigned to this branch."}

@@ -391,14 +391,14 @@ export function StockBalancesView() {
       {!access.read && access.canManageGrants ? (
         <Callout
           tone="info"
-          title="No personal stock grant on this branch yet"
+          title="You have no stock role here yet"
           action={
             <Button type="button" size="sm" onClick={() => setSettingsOpen(true)}>
               Configure grants
             </Button>
           }
         >
-          Assign yourself or branch staff stock roles (Requester, Approver, Buyer, Receiver, Stock lead) and enable direct order/receipt policies if needed.
+          Give yourself or your staff a stock role to start.
         </Callout>
       ) : (
         <>
@@ -444,7 +444,7 @@ export function StockBalancesView() {
               />
             ) : view === "recount" && (results.length > 0 || status === "LoadingFirstPage") ? (
               <p className="text-xs text-muted-foreground">
-                Showing items flagged for recount at {branch.name}. Post a verified count to clear the flag.
+                Post a verified count to clear each flag.
               </p>
             ) : null}
             <div className="flex items-center gap-2 lg:hidden">
@@ -565,11 +565,11 @@ export function StockBalancesView() {
                   </Button>
                 </div>
               ) : view === "low-stock" ? (
-                <EmptyState>
+                <EmptyState compact>
                   {status === "Exhausted" ? `No items are low on stock at ${branch.name}.` : "No low-stock items on the loaded pages."}
                 </EmptyState>
               ) : (
-                <EmptyState
+                <EmptyState compact
                   action={
                     search ? (
                       <Button type="button" variant="outline" size="sm" onClick={() => replaceFilters("catalog")}>
@@ -603,7 +603,7 @@ export function StockBalancesView() {
                     <th scope="col" className="px-3 py-2">Item & SKU</th>
                     <th scope="col" className="px-3 py-2 text-right">On hand</th>
                     <th scope="col" className="px-3 py-2 text-right">On order</th>
-                    <th scope="col" className="px-3 py-2">Status</th>
+                    <th scope="col" className="hidden px-3 py-2 @3xl/balances:table-cell">Status</th>
                     <th scope="col" className="px-3 py-2 text-right">Actions</th>
                   </tr>
                 </thead>

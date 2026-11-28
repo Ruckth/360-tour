@@ -119,11 +119,17 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   await expect(row).toBeVisible();
   await expect(row).toContainText('5');
   await expect(row).toContainText('2');
-  await expect(row.getByText('Low', { exact: true })).toBeVisible();
+  await expect(row.getByText('Low', { exact: true }).filter({ visible: true })).toBeVisible();
+  // iPad portrait folds the status under the item name and hides the Status column.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await expect(row.getByText('Low', { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByRole('columnheader', { name: 'Status', exact: true })).toBeHidden();
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await expect(page.getByRole('columnheader', { name: 'Status', exact: true })).toBeVisible();
   const balances = await owner.query(stock.listBalances, { branchId, search: sku, paginationOpts: firstPage });
   expect(balances.page).toEqual(expect.arrayContaining([expect.objectContaining({ variantId, onHand: 5, onOrder: 2 })]));
   await row.getByRole('link', { name: 'Open lots', exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Lots & expiry' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Lots', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText(`LOT-${token}`, { exact: true })).toBeVisible();
   const lot = page.getByRole('row').filter({ hasText: `LOT-${token}` });
   await page.setViewportSize({ width: 820, height: 1180 });
@@ -133,7 +139,7 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   await page.getByRole('link', { name: 'Back to Balances' }).click();
   await page.getByRole('tab', { name: 'Low stock', exact: true }).click();
   await expect(page).toHaveURL(/stock\/balances\?view=low-stock/);
-  await expect(row.getByText('Low', { exact: true })).toBeVisible();
+  await expect(row.getByText('Low', { exact: true }).filter({ visible: true })).toBeVisible();
 });
 
 test('bad adjust shows inline preview error without crashing and balance-to-request prefill consumes URL flags for Back', async ({ page }) => {
@@ -239,6 +245,58 @@ test('purchasing searches posted documents and restores filtered queues from det
   if (!draft.reference || !request.reference || !receipt.reference) throw new Error('Seeded purchasing documents need printable references.');
   const hub = '/admin/stock/purchasing';
 
+  // A seven-digit issued order with a one-word supplier name keeps its total and "To receive" amounts
+  // whole and in view at every width: nothing is clipped and the card never needs a sideways scroll.
+  const wideSupplierId = (await owner.mutation(purchasing.addSupplier, {
+    branchId, name: `Kohsamuiwholesalespasuppliescooperative${token}`, confirmSimilar: true, operationKey: crypto.randomUUID(),
+  })).id as Id<'suppliers'>;
+  const large = await owner.mutation(purchasing.saveOrder, {
+    branchId, supplierId: wideSupplierId, lines: [{ variantId, quantity: 3, unitCost: 41152263 }], operationKey: crypto.randomUUID(),
+  });
+  await owner.mutation(purchasing.issuePurchaseOrder, {
+    orderId: large.id as Id<'purchaseOrders'>, expectedRevision: large.revision!, operationKey: crypto.randomUUID(),
+  });
+  await page.goto(`${hub}?tab=orders&orderFilter=open`);
+  const largeRow = page.getByRole('row').filter({ hasText: large.reference! });
+  for (const [width, height] of [[390, 844], [680, 1000], [784, 1024], [820, 1180]]) {
+    await page.setViewportSize({ width, height });
+    const amounts = largeRow.getByText('฿1,234,567.89', { exact: true });
+    await expect(amounts).toHaveCount(2);
+    for (const amount of await amounts.all()) {
+      expect((await amount.boundingBox())!.height).toBeLessThan(24);
+      // The long name wraps inside its column, so the whole amount shows without scrolling the card.
+      // Poll: the navigation rail animates its width right after a resize near 768px.
+      await expect.poll(() => amount.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        for (let node = el.parentElement; node; node = node.parentElement) {
+          if (getComputedStyle(node).overflowX !== 'visible') {
+            const edge = node.getBoundingClientRect();
+            if (box.left < edge.left - 1 || box.right > edge.right + 1) return false;
+          }
+        }
+        return box.left >= 0 && box.right <= innerWidth + 1;
+      }), { message: `amount out of view at ${width}px` }).toBe(true);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    // No other cell makes the list card scroll sideways either.
+    const ordersRegion = page.getByRole('region', { name: 'Purchase orders', exact: true });
+    await expect.poll(() => ordersRegion.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), { message: `orders card scrolls at ${width}px` }).toBe(true);
+  }
+  // Reference search shows the same long supplier name wrapped inside its result card on a phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('searchbox', { name: 'PO or request reference' }).fill(large.reference!);
+  const longSupplier = page.getByText(`Kohsamuiwholesalespasuppliescooperative${token}`, { exact: true });
+  await expect(longSupplier).toBeVisible();
+  await expect.poll(() => longSupplier.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    for (let node = el.parentElement; node; node = node.parentElement) {
+      if (getComputedStyle(node).overflowX !== 'visible' && box.right > node.getBoundingClientRect().right + 1) return false;
+    }
+    return box.right <= innerWidth + 1;
+  }), { message: 'supplier name clipped in search results' }).toBe(true);
+  await page.getByRole('searchbox', { name: 'PO or request reference' }).fill('');
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   await page.goto(`${hub}?tab=orders&orderFilter=item&variantId=nope`);
   await expect(page.getByRole('button', { name: 'Pick item…' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Order filter' })).toContainText('Filter by item');
@@ -253,10 +311,12 @@ test('purchasing searches posted documents and restores filtered queues from det
   await page.goto(`${hub}?tab=orders&orderFilter=supplier&supplierId=${unusedSupplier.id}`);
   await expect(page.getByRole('button', { name: unusedSupplierName, exact: true })).toBeVisible();
   await expect(page.getByText('No purchase orders match this view.')).toBeVisible();
-  await page.getByRole('searchbox', { name: 'Purchase reference' }).fill(draft.reference);
-  await page.getByRole('link', { name: draft.reference, exact: true }).click();
+  await page.getByRole('searchbox', { name: 'PO or request reference' }).fill(draft.reference);
+  const match = page.getByRole('link', { name: draft.reference, exact: true });
+  expect((await match.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await match.click();
   await page.getByRole('link', { name: 'Orders', exact: true }).click();
-  await page.getByRole('searchbox', { name: 'Purchase reference' }).fill('');
+  await page.getByRole('searchbox', { name: 'PO or request reference' }).fill('');
   await expect(page.getByRole('button', { name: unusedSupplierName, exact: true })).toBeVisible();
 
   await page.goto(`${hub}?tab=requests&requestFilter=mine`);
@@ -264,7 +324,7 @@ test('purchasing searches posted documents and restores filtered queues from det
   await page.getByRole('link', { name: 'Requests', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Request filter' })).toHaveText('My requests');
   await expect(page.getByRole('tab', { name: 'Requests' })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('searchbox', { name: 'Purchase reference' }).fill(draft.reference);
+  await page.getByRole('searchbox', { name: 'PO or request reference' }).fill(draft.reference);
   await expect(page.getByRole('link', { name: draft.reference, exact: true })).toBeVisible();
 
   await page.goto(`${hub}?tab=orders&orderFilter=draft`);
@@ -282,7 +342,8 @@ test('purchasing searches posted documents and restores filtered queues from det
   await owner.mutation(purchasing.issuePurchaseOrder, {
     orderId: draft.id as Id<'purchaseOrders'>, expectedRevision: draft.revision!, operationKey: crypto.randomUUID(),
   });
-  await page.getByRole('button', { name: 'Receive delivery', exact: true }).click();
+  // At phone width the action reads "Receive"; its accessible name matches the visible label.
+  await page.getByRole('button', { name: 'Receive', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: /Receive delivery/ });
   const search = sheet.getByRole('searchbox', { name: 'Search open orders' });
   await search.fill(token);

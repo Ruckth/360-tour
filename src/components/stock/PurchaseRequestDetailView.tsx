@@ -406,7 +406,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
             <h3 className="text-sm font-semibold text-foreground">Linked orders ({orders.length})</h3>
             <Card className="overflow-hidden">
               {orders.length === 0 ? (
-                <EmptyState>No purchase orders have been created from this request yet.</EmptyState>
+                <EmptyState compact>No purchase orders have been created from this request yet.</EmptyState>
               ) : (
                 <ul className="divide-y divide-border">
                   {orders.map((po) => (

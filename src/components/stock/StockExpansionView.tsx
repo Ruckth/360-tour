@@ -163,8 +163,7 @@ export function StockExpansionView() {
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="font-serif text-xl font-semibold text-foreground">Transfers, lots & holds</h2>
-          <p className="text-xs text-muted-foreground">{branch.name}</p>
+          <h2 className="font-serif text-xl font-semibold text-foreground">Transfers & Lots</h2>
         </div>
         {returnTo ? <ButtonLink href={returnTo} variant="ghost" size="sm"><ArrowLeft aria-hidden className="size-4" />Back to {stockReturnLabel(returnTo, "Stock")}</ButtonLink> : null}
         {tab === "transfers" && access.requester && otherBranches.length > 0 ? (
@@ -181,9 +180,9 @@ export function StockExpansionView() {
         value={tab}
         onValueChange={(next) => updateSearch({ view: next })}
         tabs={[
-          { value: "transfers", label: "Branch transfers" },
-          { value: "lots", label: "Lots & expiry" },
-          { value: "holds", label: "Holds & reservations" },
+          { value: "transfers", label: "Transfers" },
+          { value: "lots", label: "Lots" },
+          { value: "holds", label: "Holds" },
         ]}
       />
 
@@ -195,8 +194,8 @@ export function StockExpansionView() {
               value={direction}
               onValueChange={setDirection}
               tabs={[
-                { value: "origin", label: `Sending from ${branch.name}` },
-                { value: "destination", label: `Receiving at ${branch.name}` },
+                { value: "origin", label: "Outgoing" },
+                { value: "destination", label: "Incoming" },
               ]}
             />
             <TransferStatusFilter state={state} onChange={setState} />
@@ -214,7 +213,7 @@ export function StockExpansionView() {
               <SheetContent side="bottom" className="gap-4 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
                 <SheetHeader>
                   <SheetTitle>Transfer filters</SheetTitle>
-                  <SheetDescription>Filter transfers for {branch.name}.</SheetDescription>
+                  <SheetDescription className="sr-only">Direction and status</SheetDescription>
                 </SheetHeader>
                 <Select value={direction} onValueChange={(value) => setDirection(value as TransferDirection)}>
                   <SelectTrigger aria-label="Transfer direction" className="w-full"><SelectValue /></SelectTrigger>
@@ -233,7 +232,7 @@ export function StockExpansionView() {
             {transferStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading branch transfers" rows={4} />
             ) : transfers.length === 0 ? (
-              <EmptyState
+              <EmptyState compact
                 action={
                   direction === "origin" && access.requester && otherBranches.length > 0 ? (
                     <Button type="button" variant="outline" size="sm" onClick={() => setCreateOriginId(branch.id)}>
@@ -312,10 +311,10 @@ export function StockExpansionView() {
             <div className="min-w-0">
               <p className="text-sm font-medium text-foreground">
                 {selectedLotVariant
-                  ? `${selectedLotVariant.productName} · ${selectedLotVariant.label}${selectedLotVariant.sku ? ` (${selectedLotVariant.sku})` : ""} · ${branch.name}`
+                  ? `${selectedLotVariant.productName} · ${selectedLotVariant.label}${selectedLotVariant.sku ? ` (${selectedLotVariant.sku})` : ""}`
                   : urlVariantLoading
                     ? `Loading selected item for ${branch.name}…`
-                    : `Choose a stock item to inspect lot & expiry balances at ${branch.name}`}
+                    : "Select an item to see its lots and expiry"}
               </p>
             </div>
             <Button type="button" variant="outline" size="sm" onClick={() => setLotPickerOpen(true)}>
@@ -351,14 +350,14 @@ export function StockExpansionView() {
         <div {...tabPanelProps("stock-expansion", "holds")} className="grid gap-4">
           <Callout
             tone="info"
-            title="Supplier held goods & stock reservations"
+            title="Held supplier deliveries are in Purchasing"
             action={
               <ButtonLink href="/admin/stock/purchasing?tab=holds" size="sm">
-                Open Purchasing Held Goods
+                Review held deliveries
               </ButtonLink>
             }
           >
-            Review excess or substitute supplier deliveries in the Purchasing Held Goods queue.
+            Excess or substitute deliveries wait there. Reservations below hold stock you already have.
           </Callout>
           <BranchReservations branchId={branch.id} />
         </div>
@@ -415,7 +414,7 @@ function BranchExpiry({ branchId, initiallyOpen, onSelect }: {
   return (
     <Card className="px-3">
       <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary className="cursor-pointer py-2.5 text-sm font-semibold">Branch lot expiry queue</summary>
+        <summary className="cursor-pointer py-2.5 text-sm font-semibold pointer-coarse:min-h-11 pointer-coarse:content-center">Branch lot expiry queue</summary>
         <div className="grid gap-3 border-t pb-3 pt-2">
           <Select value={expiryWindow} onValueChange={(value) => setExpiryWindow(value as typeof expiryWindow)}>
             <SelectTrigger aria-label="Expiry window" className="w-52"><SelectValue /></SelectTrigger>
@@ -427,7 +426,7 @@ function BranchExpiry({ branchId, initiallyOpen, onSelect }: {
             </SelectContent>
           </Select>
           {status === "LoadingFirstPage" ? <SkeletonRows label="Loading expiry queue" rows={2} /> :
-            !results.length ? <EmptyState>No lots with stock expire within this window.</EmptyState> :
+            !results.length ? <EmptyState compact>No lots with stock expire within this window.</EmptyState> :
               <ul className="divide-y divide-border">
                 {results.map((lot) => (
                   <li key={lot._id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
@@ -452,7 +451,7 @@ function BranchReservations({ branchId }: { branchId: Id<"branches"> }) {
     <Card className="grid gap-3 p-4">
       <h3 className="text-sm font-semibold">Active stock reservations</h3>
       {status === "LoadingFirstPage" ? <SkeletonRows label="Loading reservations" rows={2} /> :
-        !results.length ? <EmptyState>No active reservations at this branch.</EmptyState> :
+        !results.length ? <EmptyState compact>No active reservations at this branch.</EmptyState> :
           <ul className="divide-y divide-border">
             {results.map((row) => (
               <li key={row._id} className="grid gap-1 py-2 text-sm sm:grid-cols-2">
@@ -869,7 +868,7 @@ function TransferDetailSheet({
                           {evidence.allocations.map((lot) => <p key={lot.lotId} className="text-muted-foreground">
                             {item?.lots.find((entry) => entry.lotId === lot.lotId)?.code ?? lot.lotId} · {lot.quantity}
                           </p>)}
-                          {ev.actingBranchId === branchId ? <button type="button" className="w-fit underline" onClick={() => setMovementId(evidence.movementId)}>
+                          {ev.actingBranchId === branchId ? <button type="button" className="w-fit underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" onClick={() => setMovementId(evidence.movementId)}>
                             View stock movement
                           </button> : null}
                         </div>;

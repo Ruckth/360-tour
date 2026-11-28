@@ -271,7 +271,7 @@ export function LotDetailPanel({
         <>
           <Card className={cn("overflow-hidden", list.frame)}>
             {balances.lots.length === 0 ? (
-              <EmptyState>No active lots in stock at this branch yet.</EmptyState>
+              <EmptyState compact>No active lots in stock at this branch yet.</EmptyState>
             ) : (
               <table role="table" className={list.table}>
                 <thead className="admin-eyebrow">

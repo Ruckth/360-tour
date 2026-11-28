@@ -138,9 +138,9 @@ export function SkeletonRows({ label, rows = 4 }: { label: string; rows?: number
 }
 
 /** Empty list message for the active filter, with the one action that helps next. */
-export function EmptyState({ children, action }: { children: ReactNode; action?: ReactNode }) {
+export function EmptyState({ children, action, compact = false }: { children: ReactNode; action?: ReactNode; compact?: boolean }) {
   return (
-    <div className="grid justify-items-center gap-3 px-4 py-10 text-center">
+    <div className={compact ? "grid justify-items-center gap-2 px-4 py-6 text-center" : "grid justify-items-center gap-3 px-4 py-10 text-center"}>
       <p className="max-w-md text-sm leading-6 text-muted-foreground">{children}</p>
       {action}
     </div>
