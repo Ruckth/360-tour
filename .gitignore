@@ -67,3 +67,7 @@ output/ui-loop/
 /.output/
 /.nitro/
 /dist/
+
+# Serena (LSP MCP): keep the shared project config, ignore per-checkout cache and memories
+.serena/*
+!.serena/project.yml
