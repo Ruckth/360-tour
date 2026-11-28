@@ -78,7 +78,7 @@ export type CheckoutActions = { [K in PosAction]: (args: FunctionArgs<Pos[K]>) =
 } & {
   noteCouponRefusal: (args: RefusalNote) => Promise<unknown>;
   createCustomer: (args: NewCustomer) => Promise<CustomerId>;
-} & { [K in "updateCustomer" | "setCustomerArchived" | "mergeCustomers" | "resumeCustomerMerge"]: (args: FunctionArgs<Customers[K]>) => Promise<FunctionReturnType<Customers[K]>> };
+} & { [K in "updateCustomer" | "setCustomerArchived" | "mergeCustomers" | "resumeCustomerMerge" | "startCustomerBill"]: (args: FunctionArgs<Customers[K]>) => Promise<FunctionReturnType<Customers[K]>> };
 
 export type CheckoutBackend = {
   useRestoreCheck(orderId: OrderId): RestoreReview | undefined;

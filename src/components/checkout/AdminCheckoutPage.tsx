@@ -1,8 +1,6 @@
 "use client";
 
 import { useAuth } from "@/platform/auth";
-import { useMutation } from "convex/react";
-import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -33,8 +31,7 @@ function CheckoutPage() {
   const ordersFilterScope = sessionId && userId ? JSON.stringify([sessionId, userId, workingBranch?.id ?? null]) : undefined;
   const params = useSearchParams();
   const source = parseCheckoutSource(params);
-  const { openOrderFor } = convexCheckoutBackend.useActions();
-  const startCustomerBill = useMutation(api.pos.customers.startCustomerBill);
+  const { openOrderFor, startCustomerBill } = convexCheckoutBackend.useActions();
   // One attempt key per link opened, so a repeated start (React's double effects) opens the same order.
   const attemptKeys = useRef(new Map<string, string>());
   // The refused link's message, shown only while that link is the page's URL.

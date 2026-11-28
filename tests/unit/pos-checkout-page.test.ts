@@ -10,7 +10,6 @@ const openOrderFor = vi.hoisted(() => vi.fn());
 const startCustomerBill = vi.hoisted(() => vi.fn());
 const showOnDisplay = vi.hoisted(() => vi.fn<(orderId: string | null | undefined) => { error: string | null; retry: () => void }>());
 
-vi.mock("convex/react", () => ({ useMutation: () => startCustomerBill }));
 vi.mock("@clerk/tanstack-react-start", () => ({ useAuth: () => ({ sessionId: "session-a", userId: "user-a" }) }));
 
 vi.mock("@/platform/navigation", () => ({
@@ -18,7 +17,7 @@ vi.mock("@/platform/navigation", () => ({
   useSearchParams: () => nav.params,
 }));
 vi.mock("@/components/checkout/convex-backend", () => {
-  const actions = { openOrderFor };
+  const actions = { openOrderFor, startCustomerBill };
   return { convexCheckoutBackend: { useActions: () => actions } };
 });
 vi.mock("@/components/admin/useShowOrderOnDisplay", () => ({ useShowOrderOnDisplay: showOnDisplay }));

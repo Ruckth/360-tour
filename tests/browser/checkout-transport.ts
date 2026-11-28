@@ -167,6 +167,7 @@ export async function createFixtureBackend(
     updateCustomer: api.pos.customers.updateCustomer,
     setCustomerArchived: api.pos.customers.setCustomerArchived,
     mergeCustomers: api.pos.customers.mergeCustomers,
+    startCustomerBill: api.pos.customers.startCustomerBill,
     createOrder: api.pos.commands.createOrder.createOrder,
     createApproval: api.pos.staffApprovals.create,
     approveApproval: api.pos.staffApprovals.approve,

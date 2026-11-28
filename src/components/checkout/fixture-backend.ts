@@ -101,6 +101,7 @@ export function createFixtureBackend(
     updateCustomer: noWrite,
     setCustomerArchived: noWrite,
     mergeCustomers: noWrite,
+    startCustomerBill: noWrite,
     resumeCustomerMerge: noWrite,
     voidOrder: noWrite,
     createOrder: noWrite,
