@@ -1,8 +1,9 @@
+import type { PaginationOptions } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { customerPhoneError } from '../../shared/phone';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
-import { type MutationCtx, requireAdmin } from '../../auth/model';
+import { type MutationCtx, type QueryCtx, requireAdmin } from '../../auth/model';
 import { appendRecordHistory } from '../../settings/model';
 import { assertValidEmail } from '../../shared/validation';
 
@@ -80,6 +81,36 @@ export function customerCard(customer: Doc<'customers'>) {
 
 export function pageSize(numItems: number) {
 	if (!Number.isInteger(numItems) || numItems < 1 || numItems > 50) throw new ConvexError('Page size must be 1–50');
+}
+
+/** Exact contact matches and archived name matches are few, so they come back as one page. */
+const MATCH_LIMIT = 50;
+
+/**
+ * Active or archived customers for a search: all of them for an empty search, exact phone or email
+ * matches, or name matches. Archived state is applied before paging, so no page comes back short
+ * while more rows remain.
+ */
+export async function findCustomers(ctx: QueryCtx, query: string, archived: boolean, paginationOpts: PaginationOptions) {
+	pageSize(paginationOpts.numItems);
+	const raw = query.trim();
+	if (raw.length > 200) throw new ConvexError('Search must be at most 200 characters');
+	const customers = ctx.db.query('customers');
+	if (raw.length < 2) {
+		return await customers.withIndex('by_archivedAt', q => archived ? q.gt('archivedAt', 0) : q.eq('archivedAt', undefined)).paginate(paginationOpts);
+	}
+	const digits = raw.replace(/\D/g, '');
+	const email = raw.includes('@');
+	const phone = !email && /^[+\d\s()-]+$/.test(raw) && digits.length >= 4;
+	if (!email && !phone && !archived) {
+		return await customers.withSearchIndex('search_name', q => q.search('name', raw).eq('archivedAt', undefined)).paginate(paginationOpts);
+	}
+	const matches = email
+		? await customers.withIndex('by_emailNormalized', q => q.eq('emailNormalized', raw.toLowerCase())).take(MATCH_LIMIT)
+		: phone
+			? await customers.withIndex('by_phoneDigits', q => q.eq('phoneDigits', digits)).take(MATCH_LIMIT)
+			: await customers.withSearchIndex('search_name', q => q.search('name', raw)).take(MATCH_LIMIT);
+	return { page: matches.filter(c => Boolean(c.archivedAt) === archived), isDone: true, continueCursor: '' };
 }
 
 export function customerValues(customer: { name: string; phone?: string; email?: string; notes?: string }) {

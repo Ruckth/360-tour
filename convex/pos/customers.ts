@@ -6,30 +6,69 @@ import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../settings/model';
-import { cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, mergeCustomerRecords, mergeInput, moveMergeBatch, pageSize, SEARCH_LIMIT } from './private/customerModel';
+import { cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, pageSize, SEARCH_LIMIT } from './private/customerModel';
+import { customerContactHint } from '../shared/phone';
 
-/** Exact contact search or name search, with a cursor even when a page contains only hidden rows. */
+/** Paid orders, unpaid orders and vouchers counted on a profile's Money card. */
+const MONEY_ORDER_LIMIT = 200;
+
+/** Exact contact search or name search for Checkout, with full contact details. */
 export const browseCustomers = staffQuery({
   capability: 'checkout',
 	args: { query: v.string(), archived: v.boolean(), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
-		const access = ctx.staff;
-		if (access.role === 'cashier' && (args.archived || args.query.trim().length < 2)) return { page: [], isDone: true, continueCursor: '' };
-		pageSize(args.paginationOpts.numItems);
-		const raw = args.query.trim();
-		if (raw.length > 200) throw new ConvexError('Search must be at most 200 characters');
-		const digits = raw.replace(/\D/g, '');
-		const rows = raw.length < 2
-			? args.archived
-				? ctx.db.query('customers').withIndex('by_archivedAt', q => q.gt('archivedAt', 0))
-				: ctx.db.query('customers').withIndex('by_archivedAt', q => q.eq('archivedAt', undefined))
-			: raw.includes('@')
-				? ctx.db.query('customers').withIndex('by_emailNormalized', q => q.eq('emailNormalized', raw.toLowerCase()))
-				: /^[+\d\s()-]+$/.test(raw) && digits.length >= 4
-					? ctx.db.query('customers').withIndex('by_phoneDigits', q => q.eq('phoneDigits', digits))
-					: ctx.db.query('customers').withSearchIndex('search_name', q => q.search('name', raw));
-		const result = await rows.paginate(args.paginationOpts);
-		return { ...result, page: result.page.filter(c => Boolean(c.archivedAt) === args.archived).map(customerCard) };
+		if (ctx.staff.role === 'cashier' && (args.archived || args.query.trim().length < 2)) return { page: [], isDone: true, continueCursor: '' };
+		const result = await findCustomers(ctx, args.query, args.archived, args.paginationOpts);
+		return { ...result, page: result.page.map(customerCard) };
+	}
+});
+
+/** The Customers directory: the same search, with a masked contact instead of the full phone and email. */
+export const listCustomers = staffQuery({
+	capability: 'customers',
+	args: { query: v.string(), archived: v.boolean(), paginationOpts: paginationOptsValidator },
+	handler: async (ctx, args) => {
+		const result = await findCustomers(ctx, args.query, args.archived, args.paginationOpts);
+		return { ...result, page: result.page.map(customer => ({
+			_id: customer._id, name: customer.name, contactHint: customerContactHint(customer.phone, customer.email),
+			archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null
+		})) };
+	}
+});
+
+/**
+ * Money on a profile: POS spend (paid orders net of refunds), unpaid orders and active voucher
+ * balance. Reads are bounded; `complete` is false when only the latest paid orders were counted.
+ */
+export const customerMoney = staffQuery({
+	capability: 'customers',
+	args: { customerId: v.id('customers') },
+	handler: async (ctx, { customerId }) => {
+		const byStatus = (status: 'paid' | 'draft') => ctx.db.query('orders').withIndex('by_customerId_and_status', q => q.eq('customerId', customerId).eq('status', status)).order('desc').take(MONEY_ORDER_LIMIT + 1);
+		const [paid, drafts, vouchers] = await Promise.all([
+			byStatus('paid'),
+			byStatus('draft'),
+			ctx.db.query('vouchers').withIndex('by_customerId_and_status', q => q.eq('customerId', customerId).eq('status', 'active')).take(MONEY_ORDER_LIMIT + 1)
+		]);
+		let posSpend = 0;
+		let lastPaidAt: number | null = null;
+		for (const order of paid.slice(0, MONEY_ORDER_LIMIT)) {
+			posSpend += Math.max(0, order.total - (order.returnedTotal ?? await orderRefundTotal(ctx, order._id)));
+			const at = order.paymentEffectiveAt ?? order.paidAt ?? null;
+			if (at !== null && (lastPaidAt === null || at > lastPaidAt)) lastPaidAt = at;
+		}
+		const unpaid = drafts.slice(0, MONEY_ORDER_LIMIT).filter(order => order.hasItems);
+		return {
+			posSpend: roundMoney(posSpend),
+			paidOrders: Math.min(paid.length, MONEY_ORDER_LIMIT),
+			lastPaidAt,
+			unpaidTotal: roundMoney(unpaid.reduce((sum, order) => sum + order.due, 0)),
+			unpaidOrders: unpaid.length,
+			// Open checkout goes straight to the bill when there is exactly one.
+			openOrderId: unpaid.length === 1 ? unpaid[0]._id : null,
+			voucherBalance: vouchers.slice(0, MONEY_ORDER_LIMIT).reduce((sum, voucher) => sum + voucher.paidBalance + voucher.goodwillBalance, 0),
+			complete: paid.length <= MONEY_ORDER_LIMIT && drafts.length <= MONEY_ORDER_LIMIT && vouchers.length <= MONEY_ORDER_LIMIT
+		};
 	}
 });
 

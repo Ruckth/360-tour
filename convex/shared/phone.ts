@@ -42,3 +42,12 @@ export function parseGuestPhoneInput(text: string, country: CountryCode): { e164
   if (!parsed || parsed.ext) return {};
   return parsed.isValid() ? { e164: parsed.number, country: parsed.country } : { country: parsed.country };
 }
+
+/** A masked contact for lists and headers: "Phone ending 4821", "Email d***@weber.com". */
+export function customerContactHint(phone: string | undefined, email: string | undefined): string {
+  const digits = phone?.replace(/\D/g, "") ?? "";
+  if (digits.length >= 4) return `Phone ending ${digits.slice(-4)}`;
+  const at = email?.lastIndexOf("@") ?? -1;
+  if (email && at >= 0) return `Email ${email.slice(0, Math.min(at, 1))}***${email.slice(at)}`;
+  return phone?.trim() ? "Phone on file" : "No contact details";
+}
