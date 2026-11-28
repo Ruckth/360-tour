@@ -603,7 +603,7 @@ export function StockBalancesView() {
                     <th scope="col" className="px-3 py-2">Item & SKU</th>
                     <th scope="col" className="px-3 py-2 text-right">On hand</th>
                     <th scope="col" className="px-3 py-2 text-right">On order</th>
-                    <th scope="col" className="px-3 py-2">Status</th>
+                    <th scope="col" className="hidden px-3 py-2 @3xl/balances:table-cell">Status</th>
                     <th scope="col" className="px-3 py-2 text-right">Actions</th>
                   </tr>
                 </thead>

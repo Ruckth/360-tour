@@ -119,7 +119,7 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   await expect(row).toBeVisible();
   await expect(row).toContainText('5');
   await expect(row).toContainText('2');
-  await expect(row.getByText('Low', { exact: true })).toBeVisible();
+  await expect(row.getByText('Low', { exact: true }).filter({ visible: true })).toBeVisible();
   const balances = await owner.query(stock.listBalances, { branchId, search: sku, paginationOpts: firstPage });
   expect(balances.page).toEqual(expect.arrayContaining([expect.objectContaining({ variantId, onHand: 5, onOrder: 2 })]));
   await row.getByRole('link', { name: 'Open lots', exact: true }).click();
@@ -133,7 +133,7 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   await page.getByRole('link', { name: 'Back to Balances' }).click();
   await page.getByRole('tab', { name: 'Low stock', exact: true }).click();
   await expect(page).toHaveURL(/stock\/balances\?view=low-stock/);
-  await expect(row.getByText('Low', { exact: true })).toBeVisible();
+  await expect(row.getByText('Low', { exact: true }).filter({ visible: true })).toBeVisible();
 });
 
 test('bad adjust shows inline preview error without crashing and balance-to-request prefill consumes URL flags for Back', async ({ page }) => {

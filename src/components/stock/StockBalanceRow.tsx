@@ -46,6 +46,16 @@ export function StockBalanceRow({
   // The phone card's "Record opening stock" button already says the item was never stocked.
   const neverStockedOnly = !row.hasBalance && access.receiver && !row.lotTracked && statusBadges.length === 1 && statusBadges[0].label === "Never stocked";
   const hasStatus = (statusBadges.length > 0 || row.lotTracked) && !neverStockedOnly;
+  const statuses = statusBadges.length > 0 || row.lotTracked ? (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {statusBadges.map((badge) => (
+        <StatusBadge key={badge.label} tone={badge.tone} label={badge.label} />
+      ))}
+      {row.lotTracked ? <StatusBadge tone="info" label="Lot-tracked" /> : null}
+    </div>
+  ) : (
+    <span className="sr-only">In stock</span>
+  );
 
   return (
     <tr
@@ -81,6 +91,7 @@ export function StockBalanceRow({
           {row.label}
           {row.sku ? <span className="font-mono"> · {row.sku}</span> : null}
         </span>
+        <div className="mt-1 hidden @2xl/balances:block @3xl/balances:hidden">{statuses}</div>
       </td>
       <td
         className={cn(
@@ -120,28 +131,21 @@ export function StockBalanceRow({
           <span className="text-muted-foreground" aria-label="No units on open orders">—</span>
         )}
       </td>
+      {/* Narrow tables (iPad portrait) fold status under the item name so the actions keep their room;
+          the Status column returns once the table is wide enough. */}
       <td
         className={cn(
-          "@2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-2 @2xl/balances:align-middle",
+          "@2xl/balances:hidden @3xl/balances:table-cell @3xl/balances:px-3 @3xl/balances:py-2 @3xl/balances:align-middle",
           hasStatus
             ? row.onOrder > 0
               ? "col-span-full"
               : showCheckbox
                 ? "col-start-2 col-span-2 row-start-2"
                 : "col-span-full row-start-2"
-            : "hidden @2xl/balances:table-cell",
+            : "hidden",
         )}
       >
-        {statusBadges.length > 0 || row.lotTracked ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {statusBadges.map((badge) => (
-              <StatusBadge key={badge.label} tone={badge.tone} label={badge.label} />
-            ))}
-            {row.lotTracked ? <StatusBadge tone="info" label="Lot-tracked" /> : null}
-          </div>
-        ) : (
-          <span className="sr-only">In stock</span>
-        )}
+        {statuses}
       </td>
       <td className="col-span-full pt-1 @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-1.5 @2xl/balances:text-right @2xl/balances:align-middle">
         <div className="flex flex-wrap items-center gap-1.5 @2xl/balances:flex-nowrap @2xl/balances:justify-end">
