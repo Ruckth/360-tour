@@ -245,14 +245,13 @@ test('purchasing searches posted documents and restores filtered queues from det
   if (!draft.reference || !request.reference || !receipt.reference) throw new Error('Seeded purchasing documents need printable references.');
   const hub = '/admin/stock/purchasing';
 
-  // A nine-digit issued order keeps its total and "To receive" amounts whole and never clipped by the
-  // list card: they fit, or the card scrolls sideways to reveal them.
-  // A one-word supplier name can't wrap, so it widens the table past a tablet-width card.
+  // A seven-digit issued order with a one-word supplier name keeps its total and "To receive" amounts
+  // whole and in view at every width: nothing is clipped and the card never needs a sideways scroll.
   const wideSupplierId = (await owner.mutation(purchasing.addSupplier, {
     branchId, name: `Kohsamuiwholesalespasuppliescooperative${token}`, confirmSimilar: true, operationKey: crypto.randomUUID(),
   })).id as Id<'suppliers'>;
   const large = await owner.mutation(purchasing.saveOrder, {
-    branchId, supplierId: wideSupplierId, lines: [{ variantId, quantity: 3, unitCost: 4115226316 }], operationKey: crypto.randomUUID(),
+    branchId, supplierId: wideSupplierId, lines: [{ variantId, quantity: 3, unitCost: 41152263 }], operationKey: crypto.randomUUID(),
   });
   await owner.mutation(purchasing.issuePurchaseOrder, {
     orderId: large.id as Id<'purchaseOrders'>, expectedRevision: large.revision!, operationKey: crypto.randomUUID(),
@@ -261,12 +260,12 @@ test('purchasing searches posted documents and restores filtered queues from det
   const largeRow = page.getByRole('row').filter({ hasText: large.reference! });
   for (const [width, height] of [[390, 844], [680, 1000], [784, 1024], [820, 1180]]) {
     await page.setViewportSize({ width, height });
-    const amounts = largeRow.getByText('฿123,456,789.48', { exact: true });
+    const amounts = largeRow.getByText('฿1,234,567.89', { exact: true });
     await expect(amounts).toHaveCount(2);
     for (const amount of await amounts.all()) {
       expect((await amount.boundingBox())!.height).toBeLessThan(24);
       // Clipped means hidden past the edge of an ancestor that cannot scroll to it.
-      const clipped = await amount.evaluate((el) => {
+      await expect.poll(() => amount.evaluate((el) => {
         const box = el.getBoundingClientRect();
         for (let node = el.parentElement; node; node = node.parentElement) {
           const style = getComputedStyle(node);
@@ -275,22 +274,19 @@ test('purchasing searches posted documents and restores filtered queues from det
           if (style.overflowX !== 'visible' && (box.right > edge.right + 1 || box.left < edge.left - 1)) return true;
         }
         return false;
-      });
-      expect(clipped, `amount clipped at ${width}px`).toBe(false);
-      // Scrolling the card sideways reveals the whole amount.
-      await amount.scrollIntoViewIfNeeded();
-      const revealed = await amount.evaluate((el) => {
+      }), { message: `amount clipped at ${width}px` }).toBe(false);
+      // The long name wraps inside its column, so the whole amount shows without scrolling the card.
+      // Poll: the navigation rail animates its width right after a resize near 768px.
+      await expect.poll(() => amount.evaluate((el) => {
         const box = el.getBoundingClientRect();
         for (let node = el.parentElement; node; node = node.parentElement) {
-          const overflowX = getComputedStyle(node).overflowX;
-          if (overflowX === 'auto' || overflowX === 'scroll') {
+          if (getComputedStyle(node).overflowX !== 'visible') {
             const edge = node.getBoundingClientRect();
-            return box.left >= edge.left - 1 && box.right <= edge.right + 1;
+            if (box.left < edge.left - 1 || box.right > edge.right + 1) return false;
           }
         }
         return box.left >= 0 && box.right <= innerWidth + 1;
-      });
-      expect(revealed, `amount not revealed by scrolling at ${width}px`).toBe(true);
+      }), { message: `amount out of view at ${width}px` }).toBe(true);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }

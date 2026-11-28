@@ -560,7 +560,7 @@ export function StockPurchasingHubView() {
                 onSaved={(quantity) => show(quantity === undefined ? "Reorder point cleared." : `Reorder point saved at ${quantity}.`, "success")} />
             ) : null}
 
-            <Card className={cn("overflow-x-auto", list.frame)}>
+            <Card role="region" aria-label="Purchase requests" tabIndex={0} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame)}>
               {filterPending || reqStatus === "LoadingFirstPage" ? (
                 <SkeletonRows label="Loading purchase requests" rows={5} />
               ) : requestRows.length === 0 ? (
@@ -632,7 +632,7 @@ export function StockPurchasingHubView() {
           ) : (
             <div className="grid gap-4">
 
-            <Card className={cn("overflow-x-auto", list.frame)}>
+            <Card role="region" aria-label="Purchase orders" tabIndex={0} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame)}>
               {filterPending || orderStatus === "LoadingFirstPage" ? (
                 <SkeletonRows label="Loading purchase orders" rows={5} />
               ) : orderRows.length === 0 ? (
@@ -671,7 +671,7 @@ export function StockPurchasingHubView() {
                         </td>
                         <td data-label="Due / Ordered" className="font-mono text-xs tabular-nums text-right">
                           <strong className="text-foreground">{po.dueUnits}</strong> / {po.orderedUnits}
-                          {po.openLineCount > 0 ? <span className="block text-muted-foreground">{po.openLineCount} open</span> : null}
+                          {po.openLineCount > 0 ? <span className="block text-muted-foreground">{po.openLineCount} open {po.openLineCount === 1 ? "line" : "lines"}</span> : null}
                         </td>
                         {/* Amounts never break; the "To receive" label wraps on its own and phone cards give the total the full width. */}
                         <td data-label="Total" className={cn("font-mono text-xs tabular-nums text-right", list.wide)}>

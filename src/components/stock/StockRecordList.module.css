@@ -17,9 +17,10 @@
   overflow-wrap: anywhere;
 }
 
-/* Names wrap between words; a single over-long word may still break. */
+/* Names get a column wide enough to wrap between ordinary words; only an unusually long word breaks,
+   so one long supplier name can't push the amounts out of the card. */
 .table td.words {
-  overflow-wrap: break-word;
+  min-width: 7rem;
 }
 
 .table th {

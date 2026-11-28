@@ -133,7 +133,7 @@ describe("Today home (D01)", () => {
     await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("cashier") }, createElement(AdminTodayView))));
     expect(host.querySelectorAll("a")).toHaveLength(1);
     expect(linkCount("/admin/checkout")).toBe("Open Checkout");
-    expect(host.textContent).toContain("Use the menu to open your workspaces");
+    expect(host.textContent).toContain("Use the navigation to open a workspace");
     expect(mocks.calls).toHaveLength(0);
   });
 

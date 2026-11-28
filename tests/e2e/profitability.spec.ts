@@ -67,6 +67,10 @@ test('@smoke finance enters historical costs and expenses and reconciles the fil
     await expect(grossMargin).toContainText('Costed records only');
     await page.getByLabel('Through').fill('2024-08-30');
     await expect(page.getByText('Showing 2024-08-01 – 2024-08-31 · Apply to update')).toBeVisible();
+    // An invalid draft still names the applied period beside the figures, without offering to apply.
+    await page.getByLabel('Through').fill('2024-07-01');
+    await expect(page.getByText('Showing 2024-08-01 – 2024-08-31', { exact: true })).toBeVisible();
+    await expect(card('Revenue')).toContainText('฿1,000');
     await page.getByLabel('Through').fill(to);
     const invalid = ['{broken', JSON.stringify({
       join: 'and',

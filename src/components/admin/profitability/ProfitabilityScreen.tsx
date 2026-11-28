@@ -345,8 +345,8 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
       )}
       <section className={box + ' grid gap-3 p-3 sm:flex sm:flex-wrap sm:items-end sm:p-4 [&>*]:min-w-0'} aria-label="Report filters">
         {!detailPage && (
-          <p role="status" className={(dates.start !== from || dates.end !== to) && !draftInvalid ? 'text-sm sm:basis-full' : 'sr-only'}>
-            {(dates.start !== from || dates.end !== to) && !draftInvalid && `Showing ${from} – ${to} · Apply to update`}
+          <p role="status" className={dates.start !== from || dates.end !== to ? 'text-sm sm:basis-full' : 'sr-only'}>
+            {(dates.start !== from || dates.end !== to) && `Showing ${from} – ${to}${draftInvalid ? '' : ' · Apply to update'}`}
           </p>
         )}
         {detailPage ? (
