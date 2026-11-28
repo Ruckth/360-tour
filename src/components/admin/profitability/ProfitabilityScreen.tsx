@@ -317,14 +317,13 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
             <Button
               variant="outline"
               aria-expanded={Boolean(financeEntry)}
-              aria-label="Finance inputs"
               onClick={() => {
                 if (financeEntry) void financeInputs.current?.changeContext(() => setFinanceEntry(null));
                 else setFinanceEntry({ mode: 'cost', date: to });
               }}
             >
               <SlidersHorizontal size={16} />
-              <span className="sm:hidden">Inputs</span><span className="max-sm:hidden">Finance inputs</span>
+              Finance inputs
             </Button>
           )}
         </div>
@@ -346,7 +345,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
       )}
       <section className={box + ' grid gap-3 p-3 sm:flex sm:flex-wrap sm:items-end sm:p-4 [&>*]:min-w-0'} aria-label="Report filters">
         {!detailPage && (
-          <p role="status" className="text-sm empty:hidden sm:basis-full">
+          <p role="status" className={dates.start !== from || dates.end !== to ? 'text-sm sm:basis-full' : 'sr-only'}>
             {(dates.start !== from || dates.end !== to) && `Showing ${from} – ${to} · Apply to update`}
           </p>
         )}
@@ -363,7 +362,8 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
             </span>
           </div>
         ) : (
-          <div className="grid grid-cols-6 items-end gap-2 sm:flex sm:flex-wrap sm:gap-3">
+          // From sm up the date controls join the filter row; tablets break after Apply so presets and Add filter share the second line.
+          <div className="grid grid-cols-6 items-end gap-2 sm:contents">
             <CalendarRange
               aria-hidden="true"
               className="mb-3 hidden text-muted-foreground sm:block"
@@ -405,6 +405,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
                 Choose a valid range of up to {MAX_REPORT_DAYS} days.
               </p>
             )}
+            <span aria-hidden="true" className="hidden sm:block sm:basis-full lg:hidden" />
             <Button
               size="sm"
               variant="outline"
@@ -452,15 +453,17 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
           </div>
         )}
         {!invalidRules && (
-          <RuleEditor
-            group={group}
-            options={options}
-            onChange={(g) =>
-              update({
-                [detailPage ? 'additional' : 'rules']: g.rules.length ? JSON.stringify(g) : null,
-              })
-            }
-          />
+          <div className={group.rules.length ? 'sm:basis-full' : undefined}>
+            <RuleEditor
+              group={group}
+              options={options}
+              onChange={(g) =>
+                update({
+                  [detailPage ? 'additional' : 'rules']: g.rules.length ? JSON.stringify(g) : null,
+                })
+              }
+            />
+          </div>
         )}
       </section>
       {!valid && <p role="alert">Choose a period of 1–92 days.</p>}

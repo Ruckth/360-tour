@@ -164,7 +164,7 @@ function NameButton({ row, onOpen, card = false }: { row: BreakdownRow; onOpen: 
   );
 }
 
-function Divider({ view, colSpan }: { view: BreakdownView; colSpan?: number }) {
+function Divider({ view, cash, colSpan }: { view: BreakdownView; cash: boolean; colSpan?: number }) {
   const text =
     view === "coupon" ? (
       <>
@@ -172,7 +172,7 @@ function Divider({ view, colSpan }: { view: BreakdownView; colSpan?: number }) {
       </>
     ) : (
       <>
-        <span className="admin-eyebrow mr-2">Not tracked</span>Counted in business totals
+        <span className="admin-eyebrow mr-2">Not tracked</span>Counted in business totals{cash ? "" : " · direct visits still count in booked rate"}
       </>
     );
   return colSpan ? (
@@ -351,7 +351,7 @@ export function DashboardBreakdown({
             </thead>
             <tbody>
               {b.rows.map(tr)}
-              {b.pinned.length ? <Divider view={b.view} colSpan={cols.length} /> : null}
+              {b.pinned.length ? <Divider view={b.view} cash={p.cash} colSpan={cols.length} /> : null}
               {b.pinned.map(tr)}
             </tbody>
             <tfoot className="border-t-2 border-border">{b.totals.map(footRow)}</tfoot>
@@ -389,7 +389,7 @@ export function DashboardBreakdown({
           <ul className="grid gap-px bg-border md:grid-cols-2">
             {b.rows.map(card)}
             {b.rows.length % 2 ? <li aria-hidden className="hidden bg-card md:block" /> : null}
-            {b.pinned.length ? <Divider view={b.view} /> : null}
+            {b.pinned.length ? <Divider view={b.view} cash={p.cash} /> : null}
             {b.pinned.map(card)}
             {b.pinned.length % 2 ? <li aria-hidden className="hidden bg-card md:block" /> : null}
           </ul>

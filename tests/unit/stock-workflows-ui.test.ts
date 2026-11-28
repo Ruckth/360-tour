@@ -625,7 +625,7 @@ describe("Stock UI components and workflow regressions", () => {
     await act(async () => root.render(wrap(createElement(StockExpansionView))));
     expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Lots");
     expect([...document.querySelectorAll("a")].find(a => a.textContent?.includes("Back to Balances"))?.getAttribute("href")).toBe(balancesHref);
-    expect(document.body.textContent).toContain("Spa Oil · 250 ml (OIL-250) · Koh Samui");
+    expect(document.body.textContent).toContain("Spa Oil · 250 ml (OIL-250)Change item");
     expect(mockConvex.query).toHaveBeenCalledWith(getFunctionName(api.commerce.stockExpansion.lotBalances), {
       branchId: "branch_1",
       variantId: "var_1",

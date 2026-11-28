@@ -245,7 +245,7 @@ export function StockProductsView() {
         {status === "LoadingFirstPage" ? (
           <SkeletonRows label="Loading products" rows={5} />
         ) : products.length === 0 ? (
-          <EmptyState
+          <EmptyState compact
             action={
               access.canManageProducts && statusFilter === "active" && !debounced ? (
                 <Button type="button" onClick={event => openEditor("new", event.currentTarget)}>
@@ -297,7 +297,7 @@ export function StockProductsView() {
                   <td data-label="VAT" className="text-xs text-muted-foreground">
                     {product.vatProfile === "standard" ? "Standard VAT" : "VAT exempt"}
                   </td>
-                  <td data-label="Status">
+                  <td data-label="Status" className={list.hideCompact}>
                     <StatusBadge {...CATALOGUE_STATUS_META[product.status]} />
                   </td>
                   <td className="lg:text-right">
@@ -509,7 +509,7 @@ function ProductHistorySheet({
           {status === "LoadingFirstPage" ? (
             <SkeletonRows label="Loading product history" rows={4} />
           ) : results.length === 0 ? (
-            <EmptyState>No edit or archive history recorded yet.</EmptyState>
+            <EmptyState compact>No edit or archive history recorded yet.</EmptyState>
           ) : (
             <ol className="divide-y divide-border">
               {results.map((entry) => (

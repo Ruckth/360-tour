@@ -50,27 +50,27 @@ export function StockBalanceRow({
   return (
     <tr
       className={cn(
-        "group grid gap-x-3 gap-y-1.5 border-b border-border px-3.5 py-2.5 last:border-b-0 @2xl/balances:table-row @2xl/balances:p-0",
+        "group grid gap-x-3 gap-y-1.5 border-b border-border px-3.5 py-2.5 last:border-b-0 @3xl/balances:table-row @3xl/balances:p-0",
         showCheckbox ? "grid-cols-[auto_minmax(0,1fr)_auto]" : "grid-cols-[minmax(0,1fr)_auto]",
         checked && "bg-muted/40",
       )}
     >
       <td
         className={cn(
-          "@2xl/balances:table-cell @2xl/balances:w-10 @2xl/balances:px-2 @2xl/balances:py-1.5 @2xl/balances:align-middle",
-          showCheckbox ? "col-start-1 row-start-1 flex items-start" : "hidden @2xl/balances:table-cell",
+          "@3xl/balances:table-cell @3xl/balances:w-10 @3xl/balances:px-2 @3xl/balances:py-1.5 @3xl/balances:align-middle",
+          showCheckbox ? "col-start-1 row-start-1 flex items-start" : "hidden @3xl/balances:table-cell",
         )}
       >
         <SelectCheckbox
           checked={checked}
           onChange={onToggleSelect}
           label={`Select ${row.productName} ${row.label}`}
-          className="@2xl/balances:size-8 pointer-coarse:size-11"
+          className="@3xl/balances:size-8 pointer-coarse:size-11"
         />
       </td>
       <td
         className={cn(
-          "min-w-0 @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-2 @2xl/balances:align-middle",
+          "min-w-0 @3xl/balances:table-cell @3xl/balances:px-3 @3xl/balances:py-2 @3xl/balances:align-middle",
           showCheckbox ? "col-start-2 row-start-1" : "col-start-1 row-start-1",
         )}
       >
@@ -84,7 +84,7 @@ export function StockBalanceRow({
       </td>
       <td
         className={cn(
-          "self-start text-right font-mono tabular-nums @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-2 @2xl/balances:align-middle",
+          "self-start text-right font-mono tabular-nums @3xl/balances:table-cell @3xl/balances:px-3 @3xl/balances:py-2 @3xl/balances:align-middle",
           showCheckbox ? "col-start-3 row-start-1" : "col-start-2 row-start-1",
           row.onHand < 0
             ? "text-destructive"
@@ -93,19 +93,19 @@ export function StockBalanceRow({
               : "text-foreground",
         )}
       >
-        <span className="text-lg font-bold leading-tight @2xl/balances:text-sm @2xl/balances:font-semibold">
+        <span className="text-lg font-bold leading-tight @3xl/balances:text-sm @3xl/balances:font-semibold">
           {row.onHand.toLocaleString("en-US")}
         </span>
-        <span className="block font-sans text-[11px] font-normal leading-tight text-muted-foreground @2xl/balances:hidden">
+        <span className="block font-sans text-[11px] font-normal leading-tight text-muted-foreground @3xl/balances:hidden">
           on hand
         </span>
       </td>
       <td
         className={cn(
-          "font-mono text-xs tabular-nums @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-2 @2xl/balances:text-right @2xl/balances:align-middle",
+          "font-mono text-xs tabular-nums @3xl/balances:table-cell @3xl/balances:px-3 @3xl/balances:py-2 @3xl/balances:text-right @3xl/balances:align-middle",
           row.onOrder > 0
             ? cn("row-start-2", showCheckbox ? "col-start-2" : "col-start-1")
-            : "hidden @2xl/balances:table-cell",
+            : "hidden @3xl/balances:table-cell",
         )}
       >
         {row.onOrder > 0 ? (
@@ -122,14 +122,14 @@ export function StockBalanceRow({
       </td>
       <td
         className={cn(
-          "@2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-2 @2xl/balances:align-middle",
+          "@3xl/balances:table-cell @3xl/balances:px-3 @3xl/balances:py-2 @3xl/balances:align-middle",
           hasStatus
             ? row.onOrder > 0
               ? "col-span-full"
               : showCheckbox
                 ? "col-start-2 col-span-2 row-start-2"
                 : "col-span-full row-start-2"
-            : "hidden @2xl/balances:table-cell",
+            : "hidden @3xl/balances:table-cell",
         )}
       >
         {statusBadges.length > 0 || row.lotTracked ? (
@@ -143,15 +143,15 @@ export function StockBalanceRow({
           <span className="sr-only">In stock</span>
         )}
       </td>
-      <td className="col-span-full pt-1 @2xl/balances:table-cell @2xl/balances:px-3 @2xl/balances:py-1.5 @2xl/balances:text-right @2xl/balances:align-middle">
-        <div className="flex flex-wrap items-center gap-1.5 @2xl/balances:flex-nowrap @2xl/balances:justify-end">
+      <td className="col-span-full pt-1 @3xl/balances:table-cell @3xl/balances:px-3 @3xl/balances:py-1.5 @3xl/balances:text-right @3xl/balances:align-middle">
+        <div className="flex flex-wrap items-center gap-1.5 @3xl/balances:flex-nowrap @3xl/balances:justify-end">
           {!row.hasBalance ? (
             access.receiver ? (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11"
+                className="min-h-11 @3xl/balances:min-h-0 @3xl/balances:h-8 @3xl/balances:px-2.5 @3xl/balances:text-xs pointer-coarse:min-h-11"
                 onClick={onOpenOpening}
               >
                 Record opening stock
@@ -162,7 +162,7 @@ export function StockBalanceRow({
               href={stockLotHref(row.variantId, returnTo)}
               variant="outline"
               size="sm"
-              className="min-h-11 @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-coarse:min-h-11"
+              className="min-h-11 @3xl/balances:min-h-0 @3xl/balances:h-8 @3xl/balances:px-2.5 @3xl/balances:text-xs pointer-coarse:min-h-11"
             >
               Open lots
             </ButtonLink>
@@ -173,7 +173,7 @@ export function StockBalanceRow({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="min-h-11 border border-border @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:border-transparent @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-fine:@2xl/balances:opacity-0 @2xl/balances:transition-opacity @2xl/balances:group-hover:opacity-100 @2xl/balances:group-focus-within:opacity-100 @2xl/balances:focus-visible:opacity-100 pointer-coarse:min-h-11 pointer-coarse:opacity-100"
+                  className="min-h-11 border border-border @3xl/balances:min-h-0 @3xl/balances:h-8 @3xl/balances:border-transparent @3xl/balances:px-2.5 @3xl/balances:text-xs pointer-fine:@3xl/balances:opacity-0 @3xl/balances:transition-opacity @3xl/balances:group-hover:opacity-100 @3xl/balances:group-focus-within:opacity-100 @3xl/balances:focus-visible:opacity-100 pointer-coarse:min-h-11 pointer-coarse:opacity-100"
                   onClick={onOpenCount}
                 >
                   Count
@@ -184,7 +184,7 @@ export function StockBalanceRow({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="min-h-11 border border-border @2xl/balances:min-h-0 @2xl/balances:h-8 @2xl/balances:border-transparent @2xl/balances:px-2.5 @2xl/balances:text-xs pointer-fine:@2xl/balances:opacity-0 @2xl/balances:transition-opacity @2xl/balances:group-hover:opacity-100 @2xl/balances:group-focus-within:opacity-100 @2xl/balances:focus-visible:opacity-100 pointer-coarse:min-h-11 pointer-coarse:opacity-100"
+                  className="min-h-11 border border-border @3xl/balances:min-h-0 @3xl/balances:h-8 @3xl/balances:border-transparent @3xl/balances:px-2.5 @3xl/balances:text-xs pointer-fine:@3xl/balances:opacity-0 @3xl/balances:transition-opacity @3xl/balances:group-hover:opacity-100 @3xl/balances:group-focus-within:opacity-100 @3xl/balances:focus-visible:opacity-100 pointer-coarse:min-h-11 pointer-coarse:opacity-100"
                   onClick={onOpenAdjust}
                 >
                   Adjust
@@ -194,7 +194,7 @@ export function StockBalanceRow({
           )}
           <MoreMenu
             label={`More actions for ${row.productName} ${row.label}`}
-            className="@2xl/balances:size-8 pointer-coarse:size-11"
+            className="@3xl/balances:size-8 pointer-coarse:size-11"
             items={[
               {
                 label: "View bin custody",

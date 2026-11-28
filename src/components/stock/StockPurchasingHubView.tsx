@@ -420,7 +420,7 @@ export function StockPurchasingHubView() {
           {/* The search keeps its position so typing never remounts it; the queue filter sits beside it. */}
           <Label className="block w-full sm:w-72">
             <span className="sr-only">Purchase reference</span>
-            <Input type="search" value={purchaseReference} maxLength={64} placeholder="Find a PO or request by reference"
+            <Input type="search" value={purchaseReference} maxLength={64} placeholder="PO or request reference"
               onChange={(event) => updateSearch({ reference: event.target.value })} />
           </Label>
           {searchingPurchases ? null : tab === "requests" ? (
@@ -508,7 +508,7 @@ export function StockPurchasingHubView() {
                     <Filter aria-hidden className="size-4" />
                     {filterItemLabel}
                   </Button>
-                  <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground pointer-coarse:min-h-11">
                     <input
                       type="checkbox"
                       checked={orderItemOpenOnly}
@@ -530,7 +530,7 @@ export function StockPurchasingHubView() {
             {purchaseMatch === undefined ? (
               <SkeletonRows label="Looking up purchase reference" rows={1} />
             ) : purchaseMatch.requests.length === 0 && purchaseMatch.orders.length === 0 ? (
-              <EmptyState>No request or order has this reference.</EmptyState>
+              <EmptyState compact>No request or order has this reference.</EmptyState>
             ) : (
               <ul className="divide-y divide-border">
                 {purchaseMatch.requests.map((request) => (
@@ -567,7 +567,7 @@ export function StockPurchasingHubView() {
             {filterPending || reqStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading purchase requests" rows={5} />
             ) : requestRows.length === 0 ? (
-              <EmptyState
+              <EmptyState compact
                 action={
                   access.requester ? (
                     <Button type="button" size="sm" onClick={() => setNewRequestOpen(true)}>
@@ -639,7 +639,7 @@ export function StockPurchasingHubView() {
             {filterPending || orderStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading purchase orders" rows={5} />
             ) : orderRows.length === 0 ? (
-              <EmptyState>No purchase orders match this view.</EmptyState>
+              <EmptyState compact>No purchase orders match this view.</EmptyState>
             ) : (
               <table role="table" className={list.table}>
                 <thead className="admin-eyebrow">
@@ -733,7 +733,7 @@ export function StockPurchasingHubView() {
             {receiptsLoading ? (
               <SkeletonRows label="Loading posted receipts" rows={5} />
             ) : receiptRows.length === 0 ? (
-              <EmptyState>{rawSupplier ? "No posted receipts for this supplier at this branch." : searchingReceipts ? "No receipts match this reference." : `No posted receipts at ${branch.name}.`}</EmptyState>
+              <EmptyState compact>{rawSupplier ? "No posted receipts for this supplier at this branch." : searchingReceipts ? "No receipts match this reference." : `No posted receipts at ${branch.name}.`}</EmptyState>
             ) : (
               <ul className="divide-y divide-border">
                 {receiptRows.map((receipt) => (

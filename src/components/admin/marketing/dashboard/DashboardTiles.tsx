@@ -120,7 +120,7 @@ function RoasTile({ roas, eligible, campaignsHref, onAddSpend, inlineDefinitions
       label="Return on ad spend"
       value={roas.kind === "value" ? formatRoas(roas.value) : "—"}
       info={info}
-      hint={roas.kind === "all_properties_only" ? "All properties only" : roas.kind === "missing" ? "No spend entered" : `${pluralize(roas.campaigns, "campaign")} with spend${roas.missing.length ? ` · ${roas.missing.length} without` : ""}`}
+      hint={roas.kind === "all_properties_only" ? "All properties only" : roas.kind === "missing" ? "No spend entered" : `${pluralize(roas.campaigns, "campaign")} included${roas.missing.length ? ` · ${roas.missing.length} excluded (no spend)` : ""}`}
       inlineDefinitions={inlineDefinitions}
     >
       {addable.length ? <div className="pt-1"><AddSpendLink onClick={() => onAddSpend(addable)} /></div> : roas.kind === "missing" && capabilities.spend ? <ButtonLink href={campaignsHref} variant="link" size="sm" className="w-fit pointer-coarse:min-h-11 pointer-coarse:min-w-11">Review campaigns</ButtonLink> : null}

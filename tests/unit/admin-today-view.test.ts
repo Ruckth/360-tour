@@ -65,7 +65,7 @@ describe("Today home (D01)", () => {
     expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2");
     expect(linkCount("/admin/hotel?today=leaving")).toBe("Leaving1");
     expect(linkCount("/admin/hotel?today=balanceDue")).toBe("Balance due1");
-    expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe("Open today1");
+    expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe("Open appointments1");
     expect(linkCount("/admin/chats")).toBe("Needs you3");
     expect(linkCount("/admin/hotel?booking=b")).toContain("due");
     expect(linkCount(`/admin/staff/calendar?date=${today}&appointment=spaA`)).toContain("Massage");
@@ -84,7 +84,7 @@ describe("Today home (D01)", () => {
     await act(async () => root.render(createElement(AdminTodayView)));
     expect(linkCount("/admin/chats")).toBe("Open chat queueCount unavailable");
     expect(linkCount("/admin/hotel?today=arriving")).toBe("Arriving2");
-    expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe("Open today1");
+    expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe("Open appointments1");
   });
 
   it.each(["hotel", "spa"] as const)("isolates an unavailable %s report", async (tile) => {
@@ -92,7 +92,7 @@ describe("Today home (D01)", () => {
     mocks.failSpa = tile === "spa";
     await act(async () => root.render(createElement(AdminTodayView)));
     expect(linkCount("/admin/hotel?today=arriving")).toBe(tile === "hotel" ? "ArrivingCount unavailable" : "Arriving2");
-    expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe(tile === "spa" ? "Open todayCount unavailable" : "Open today1");
+    expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe(tile === "spa" ? "Open appointmentsCount unavailable" : "Open appointments1");
     expect(linkCount("/admin/chats")).toBe("Needs you3");
   });
 
@@ -101,7 +101,7 @@ describe("Today home (D01)", () => {
     expect(mocks.calls.some(([name]) => name === "bookings/admin:listForAdmin")).toBe(false);
     expect(mocks.calls.some(([name]) => name === "messaging/adminChat:queueCounts")).toBe(false);
     expect(host.querySelector('a[href^="/admin/hotel"], a[href="/admin/chats"]')).toBeNull();
-    expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe("Open today1");
+    expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBe("Open appointments1");
   });
 
   it("keeps every desk count on a phone-height grid and widens a lone desk", async () => {
@@ -109,8 +109,9 @@ describe("Today home (D01)", () => {
     const tile = (name: string) => host.querySelector<HTMLElement>(`section[aria-label="${name}"]`)!;
     // Hotel's four counts share one row (2×2 on phones); Spa and Chats sit side by side.
     expect(tile("Hotel").className).toContain("col-span-2");
-    // Hotel leads below desktop so Chats and Spa pair up on the next row.
-    expect(tile("Hotel").className).toContain("max-lg:order-first");
+    // Hotel leads in reading and focus order so Chats and Spa pair up on the next row.
+    const order = [...host.querySelectorAll("section[aria-label]")].map((section) => section.getAttribute("aria-label"));
+    expect(order.slice(0, 3)).toEqual(["Hotel", "Chats", "Spa"]);
     expect(tile("Hotel").querySelector(".grid-cols-2")?.querySelectorAll("a")).toHaveLength(4);
     expect(tile("Spa").className).not.toContain("col-span-2");
     expect(tile("Chats").className).not.toContain("col-span-2");

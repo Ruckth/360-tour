@@ -533,7 +533,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
             {receiptsStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading order receipts" rows={4} />
             ) : receipts.length === 0 ? (
-              <EmptyState>No supplier receipts posted against this order yet.</EmptyState>
+              <EmptyState compact>No supplier receipts posted against this order yet.</EmptyState>
             ) : (
               <ul className="divide-y divide-border">
                 {receipts.map((rec) => (

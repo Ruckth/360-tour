@@ -225,7 +225,7 @@ export function SupplierPickerField({
                 {status === "LoadingFirstPage" ? (
                   <SkeletonRows label="Loading suppliers" rows={4} />
                 ) : results.length === 0 ? (
-                  <EmptyState>
+                  <EmptyState compact>
                     {debounced ? `No active suppliers match “${debounced}”.` : "No active suppliers yet."}
                   </EmptyState>
                 ) : (
@@ -334,7 +334,7 @@ export function SuppliersManagementPanel({
         {status === "LoadingFirstPage" ? (
           <SkeletonRows label="Loading suppliers" rows={4} />
         ) : results.length === 0 ? (
-          <EmptyState>
+          <EmptyState compact>
             {debounced ? `No ${statusFilter === "all" ? "" : statusFilter + " "}suppliers match “${debounced}”.` : `No ${statusFilter === "all" ? "" : statusFilter + " "}suppliers yet.`}
           </EmptyState>
         ) : (
@@ -485,7 +485,7 @@ function SupplierRejectionDialog({ branchId, supplier, onClose }: {
                   </div>
                 ))}
               </dl>
-            ) : <EmptyState>No rejected units in these receipts.</EmptyState>}
+            ) : <EmptyState compact>No rejected units in these receipts.</EmptyState>}
           </div>
         )}
       </DialogContent>

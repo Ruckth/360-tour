@@ -498,7 +498,7 @@ export function DashboardView({
       <h1 className="text-xl font-semibold">Marketing dashboard</h1>
       {toolbar}
       <section aria-label="Report scope" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <p><strong>{formatRange(request.range.from, request.range.to)}</strong> · Bangkok · {request.basis === "cash" ? "Money dated in range" : "Sales made in range"}</p>
+        <p><strong>{formatRange(request.range.from, request.range.to)}</strong> · Bangkok · {request.basis === "cash" ? "Payments, refunds & coupon settlements in range" : "Sales in range · cash to date"}</p>
         <ViewOptions touch={touch} onTouch={setTouch} />
         {p && !emptyRange && !emptyWithoutSetup ? <a href="#marketing-breakdown" onClick={(event) => { event.preventDefault(); document.getElementById("marketing-breakdown")?.focus(); }} className="inline-flex items-center rounded underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11">Jump to breakdown</a> : null}
         {context}

@@ -223,7 +223,7 @@ export function StockActivityView() {
 
       {tab === "movements" ? (
         <div {...tabPanelProps("stock-activity", "movements")} className="grid gap-4">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-1 max-sm:[&>*]:shrink-0 sm:flex-wrap">
             <Button type="button" variant="outline" className="max-w-56" onClick={() => setPickerOpen(true)}>
               <Filter aria-hidden className="size-4 shrink-0" />
               <span className="truncate">{selectedVariant?.label ?? "Item / SKU"}</span>
@@ -260,11 +260,11 @@ export function StockActivityView() {
 
           <Card className="overflow-hidden">
             {dateRangeInvalid ? (
-              <EmptyState>Adjust the date range to load movements.</EmptyState>
+              <EmptyState compact>Adjust the date range to load movements.</EmptyState>
             ) : movementStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading stock movements" rows={6} />
             ) : movements.length === 0 ? (
-              <EmptyState
+              <EmptyState compact
                 action={
                   hasFilters ? (
                     <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
@@ -359,7 +359,7 @@ export function StockActivityView() {
             {reportQueryStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading problem reports" rows={4} />
             ) : reports.length === 0 ? (
-              <EmptyState>
+              <EmptyState compact>
                 {reportStatus === "open"
                   ? "No open stock reports waiting for review in this branch."
                   : "No resolved reports yet."}

@@ -232,7 +232,7 @@ export function StockExpansionView() {
             {transferStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading branch transfers" rows={4} />
             ) : transfers.length === 0 ? (
-              <EmptyState
+              <EmptyState compact
                 action={
                   direction === "origin" && access.requester && otherBranches.length > 0 ? (
                     <Button type="button" variant="outline" size="sm" onClick={() => setCreateOriginId(branch.id)}>
@@ -311,10 +311,10 @@ export function StockExpansionView() {
             <div className="min-w-0">
               <p className="text-sm font-medium text-foreground">
                 {selectedLotVariant
-                  ? `${selectedLotVariant.productName} · ${selectedLotVariant.label}${selectedLotVariant.sku ? ` (${selectedLotVariant.sku})` : ""} · ${branch.name}`
+                  ? `${selectedLotVariant.productName} · ${selectedLotVariant.label}${selectedLotVariant.sku ? ` (${selectedLotVariant.sku})` : ""}`
                   : urlVariantLoading
                     ? `Loading selected item for ${branch.name}…`
-                    : `Choose a stock item to inspect lot & expiry balances at ${branch.name}`}
+                    : "Select an item to see its lots and expiry"}
               </p>
             </div>
             <Button type="button" variant="outline" size="sm" onClick={() => setLotPickerOpen(true)}>
@@ -350,14 +350,14 @@ export function StockExpansionView() {
         <div {...tabPanelProps("stock-expansion", "holds")} className="grid gap-4">
           <Callout
             tone="info"
-            title="Supplier held goods & stock reservations"
+            title="Held supplier deliveries are in Purchasing"
             action={
               <ButtonLink href="/admin/stock/purchasing?tab=holds" size="sm">
-                Open Purchasing Held Goods
+                Review held deliveries
               </ButtonLink>
             }
           >
-            Review excess or substitute supplier deliveries in the Purchasing Held Goods queue.
+            Excess or substitute deliveries wait there. Reservations below hold stock you already have.
           </Callout>
           <BranchReservations branchId={branch.id} />
         </div>
@@ -426,7 +426,7 @@ function BranchExpiry({ branchId, initiallyOpen, onSelect }: {
             </SelectContent>
           </Select>
           {status === "LoadingFirstPage" ? <SkeletonRows label="Loading expiry queue" rows={2} /> :
-            !results.length ? <EmptyState>No lots with stock expire within this window.</EmptyState> :
+            !results.length ? <EmptyState compact>No lots with stock expire within this window.</EmptyState> :
               <ul className="divide-y divide-border">
                 {results.map((lot) => (
                   <li key={lot._id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
@@ -451,7 +451,7 @@ function BranchReservations({ branchId }: { branchId: Id<"branches"> }) {
     <Card className="grid gap-3 p-4">
       <h3 className="text-sm font-semibold">Active stock reservations</h3>
       {status === "LoadingFirstPage" ? <SkeletonRows label="Loading reservations" rows={2} /> :
-        !results.length ? <EmptyState>No active reservations at this branch.</EmptyState> :
+        !results.length ? <EmptyState compact>No active reservations at this branch.</EmptyState> :
           <ul className="divide-y divide-border">
             {results.map((row) => (
               <li key={row._id} className="grid gap-1 py-2 text-sm sm:grid-cols-2">

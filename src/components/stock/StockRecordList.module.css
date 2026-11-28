@@ -89,8 +89,13 @@
     align-self: center;
   }
 
-  .table td.corner::before {
+  .table td.corner[data-label]:not(:first-child)::before {
     content: none;
+  }
+
+  /* Cards inside a single-status tab don't repeat that status on every row. */
+  .table td.hideCompact {
+    display: none;
   }
 
   .table .rowWithActions {

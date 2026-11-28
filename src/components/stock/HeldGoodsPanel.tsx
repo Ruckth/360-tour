@@ -130,7 +130,7 @@ export function HeldGoodsPanel({
         {queryStatus === "LoadingFirstPage" ? (
           <SkeletonRows label="Loading held goods" rows={4} />
         ) : results.length === 0 ? (
-          <EmptyState>
+          <EmptyState compact>
             {filtered
               ? `No ${status === "open" ? "unresolved" : status} holds match ${receiptReference || item?.label} at ${branch.name}.`
               : status === "open"

@@ -565,11 +565,11 @@ export function StockBalancesView() {
                   </Button>
                 </div>
               ) : view === "low-stock" ? (
-                <EmptyState>
+                <EmptyState compact>
                   {status === "Exhausted" ? `No items are low on stock at ${branch.name}.` : "No low-stock items on the loaded pages."}
                 </EmptyState>
               ) : (
-                <EmptyState
+                <EmptyState compact
                   action={
                     search ? (
                       <Button type="button" variant="outline" size="sm" onClick={() => replaceFilters("catalog")}>
@@ -588,8 +588,8 @@ export function StockBalancesView() {
                 </EmptyState>
               )
             ) : (
-              <table className="block w-full text-left text-sm @2xl/balances:table">
-                <thead className="admin-eyebrow hidden border-b border-border bg-muted/40 @2xl/balances:table-header-group">
+              <table className="block w-full text-left text-sm @3xl/balances:table">
+                <thead className="admin-eyebrow hidden border-b border-border bg-muted/40 @3xl/balances:table-header-group">
                   <tr>
                     <th scope="col" className="w-10 px-2 py-2">
                       <SelectCheckbox
@@ -597,7 +597,7 @@ export function StockBalancesView() {
                         indeterminate={selection.someSelected}
                         onChange={selection.toggleAll}
                         label="Select all visible items"
-                        className="@2xl/balances:size-8 pointer-coarse:size-11"
+                        className="@3xl/balances:size-8 pointer-coarse:size-11"
                       />
                     </th>
                     <th scope="col" className="px-3 py-2">Item & SKU</th>
@@ -607,7 +607,7 @@ export function StockBalancesView() {
                     <th scope="col" className="px-3 py-2 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="block @2xl/balances:table-row-group">
+                <tbody className="block @3xl/balances:table-row-group">
                   {results.map((row) => (
                     <StockBalanceRow
                       key={row.variantId}
