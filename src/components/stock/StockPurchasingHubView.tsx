@@ -372,14 +372,13 @@ export function StockPurchasingHubView() {
               type="button"
               size="sm"
               variant={tab === "requests" ? "default" : "ghost"}
-              aria-label="Request stock"
               onClick={() => {
                 setNewRequestPrefill([]);
                 setNewRequestOpen(true);
               }}
             >
               <Plus aria-hidden className="hidden size-4 sm:inline" />
-              <span className="sm:hidden">Request</span><span className="max-sm:hidden">Request stock</span>
+              Request stock
             </Button>
           ) : null}
           {access.directOrder ? (
@@ -533,8 +532,8 @@ export function StockPurchasingHubView() {
               ) : (
                 <ul className="divide-y divide-border">
                   {purchaseMatch.requests.map((request) => (
-                    <li key={request._id} className="flex flex-wrap items-center gap-2 p-4">
-                      <Link className="font-mono underline underline-offset-4" href={detailHref(`requests/${request._id}`)}>
+                    <li key={request._id} className="flex flex-wrap items-center gap-2 px-4 py-1.5">
+                      <Link className="inline-flex min-h-11 items-center font-mono underline underline-offset-4" href={detailHref(`requests/${request._id}`)}>
                         {request.reference}
                       </Link>
                       <span className="text-sm">{request.requesterLabel}</span>
@@ -542,8 +541,8 @@ export function StockPurchasingHubView() {
                     </li>
                   ))}
                   {purchaseMatch.orders.map((order) => (
-                    <li key={order._id} className="flex flex-wrap items-center gap-3 p-4">
-                      <Link className="font-mono underline underline-offset-4" href={detailHref(`orders/${order._id}`)}>
+                    <li key={order._id} className="flex flex-wrap items-center gap-3 px-4 py-1.5">
+                      <Link className="inline-flex min-h-11 items-center font-mono underline underline-offset-4" href={detailHref(`orders/${order._id}`)}>
                         {order.reference}
                       </Link>
                       <span className="text-sm">{order.supplier.name}</span>
@@ -657,7 +656,7 @@ export function StockPurchasingHubView() {
                         <td data-label="Reference">
                           <Link
                             href={detailHref(`orders/${po._id}`)}
-                            className="inline-flex min-h-11 items-center font-mono text-sm font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
+                            className="inline-flex min-h-11 items-center whitespace-nowrap font-mono text-sm font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
                           >
                             {po.reference}
                           </Link>
@@ -675,7 +674,7 @@ export function StockPurchasingHubView() {
                           <strong className="text-foreground">{po.dueUnits}</strong> / {po.orderedUnits}
                           {po.openLineCount > 0 ? ` (${po.openLineCount} open)` : ""}
                         </td>
-                        <td data-label="Total" className="font-mono text-xs tabular-nums text-right">
+                        <td data-label="Total" className="whitespace-nowrap font-mono text-xs tabular-nums text-right [overflow-wrap:normal]">
                           {po.totalCost ? formatSatang(po.totalCost) : "—"}
                           {po.phase === "open" && po.outstandingValue !== undefined && po.outstandingValue > 0 ? (
                             <span className="block text-muted-foreground">Outstanding {formatSatang(po.outstandingValue)}</span>

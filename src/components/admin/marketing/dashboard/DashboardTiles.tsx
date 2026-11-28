@@ -159,7 +159,7 @@ export function DashboardTiles({ p, totals, onAddSpend, definitionsAction, campa
       <Tile key="cohort-paid" label="Paid bookings" value={tracked.paid.toLocaleString("en-US")} inlineDefinitions={isPhone}>
         Of {all.paid.toLocaleString("en-US")} paid stays, {tracked.paid.toLocaleString("en-US")} came from tracked links; {pluralize(all.paidOther, "checkout order")} {all.paidOther === 1 ? "counts" : "count"} in money only.
       </Tile>
-      <Tile key="cohort-rate" label="Booked rate" hint={totals.trackedSessions === null ? ALL_ONLY : `${totals.convertedSessions.toLocaleString("en-US")} of ${totals.trackedSessions.toLocaleString("en-US")} visits`} value={totals.conv === null ? "—" : formatPercent(totals.conv)} inlineDefinitions={isPhone}>
+      <Tile key="cohort-rate" label="Booked rate" hint={totals.trackedSessions === null ? ALL_ONLY : `${totals.convertedSessions.toLocaleString("en-US")} converted sessions / ${totals.trackedSessions.toLocaleString("en-US")} visits`} value={totals.conv === null ? "—" : formatPercent(totals.conv)} inlineDefinitions={isPhone}>
         {totals.trackedSessions === null ? ALL_ONLY : "Distinct consented sessions behind paid web stays ÷ consented sessions started in the range, including direct visits."}
       </Tile>
       <Tile key="cohort-discounts" label="Discounts granted" value={thb(tracked.discount)} inlineDefinitions={isPhone}>

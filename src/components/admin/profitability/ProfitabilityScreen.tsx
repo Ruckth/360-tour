@@ -284,7 +284,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
             {detailPage ? metricNames[metric] + ' transactions' : 'Service profitability'}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            THB excl. VAT · Bangkok time
+            Delivered services and fees · THB excl. VAT · Bangkok time
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

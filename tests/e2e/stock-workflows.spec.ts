@@ -120,6 +120,12 @@ test('staff can receive a partial tracked purchase order on a phone and inspect 
   await expect(row).toContainText('5');
   await expect(row).toContainText('2');
   await expect(row.getByText('Low', { exact: true }).filter({ visible: true })).toBeVisible();
+  // iPad portrait folds the status under the item name and hides the Status column.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await expect(row.getByText('Low', { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByRole('columnheader', { name: 'Status', exact: true })).toBeHidden();
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await expect(page.getByRole('columnheader', { name: 'Status', exact: true })).toBeVisible();
   const balances = await owner.query(stock.listBalances, { branchId, search: sku, paginationOpts: firstPage });
   expect(balances.page).toEqual(expect.arrayContaining([expect.objectContaining({ variantId, onHand: 5, onOrder: 2 })]));
   await row.getByRole('link', { name: 'Open lots', exact: true }).click();
@@ -254,7 +260,9 @@ test('purchasing searches posted documents and restores filtered queues from det
   await expect(page.getByRole('button', { name: unusedSupplierName, exact: true })).toBeVisible();
   await expect(page.getByText('No purchase orders match this view.')).toBeVisible();
   await page.getByRole('searchbox', { name: 'Purchase reference' }).fill(draft.reference);
-  await page.getByRole('link', { name: draft.reference, exact: true }).click();
+  const match = page.getByRole('link', { name: draft.reference, exact: true });
+  expect((await match.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await match.click();
   await page.getByRole('link', { name: 'Orders', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Purchase reference' }).fill('');
   await expect(page.getByRole('button', { name: unusedSupplierName, exact: true })).toBeVisible();

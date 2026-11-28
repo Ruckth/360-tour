@@ -268,7 +268,7 @@ export function StockProductsView() {
                 <th scope="col">Variants</th>
                 <th scope="col">Price range</th>
                 <th scope="col">VAT</th>
-                <th scope="col">Status</th>
+                <th scope="col" className={list.hideCompact}>Status</th>
                 <th scope="col" className="text-right">Actions</th>
               </tr>
             </thead>

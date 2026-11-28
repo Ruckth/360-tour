@@ -94,7 +94,8 @@
   }
 
   /* Cards inside a single-status tab don't repeat that status on every row. */
-  .table td.hideCompact {
+  .table td.hideCompact,
+  .table th.hideCompact {
     display: none;
   }
 
