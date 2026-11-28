@@ -273,7 +273,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
       className="mx-auto grid w-full max-w-7xl gap-5 px-4 py-6 text-foreground sm:px-6"
     >
       {detailPage && (
-        <Link href={href(false, {})} className="inline-flex w-fit items-center gap-2 text-sm font-medium">
+        <Link href={href(false, {})} className="inline-flex w-fit items-center gap-2 text-sm font-medium pointer-coarse:min-h-11">
           <ArrowLeft size={16} />
           Profitability overview
         </Link>
@@ -405,7 +405,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
                 Choose a valid range of up to {MAX_REPORT_DAYS} days.
               </p>
             )}
-            <span aria-hidden="true" className="hidden sm:block sm:basis-full lg:hidden" />
+            <span aria-hidden="true" className="hidden sm:-mt-3 sm:block sm:basis-full lg:hidden" />
             <Button
               size="sm"
               variant="outline"
@@ -539,7 +539,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
         </div>
       )}
       <details className="text-sm text-muted-foreground">
-        <summary className="w-fit cursor-pointer font-medium">How the figures are calculated</summary>
+        <summary className="w-fit cursor-pointer font-medium pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center">How the figures are calculated</summary>
         <div className="mt-2 grid max-w-prose gap-2">
           <p>
             Revenue is earned on the completed appointment’s end date. Prepaid sessions earn their share on

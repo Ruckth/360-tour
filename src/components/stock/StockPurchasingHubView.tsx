@@ -417,7 +417,7 @@ export function StockPurchasingHubView() {
         <div {...tabPanelProps("purchasing-hub", tab)} className="grid gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <Label className="block w-full sm:w-72">
-              <span className="sr-only">Purchase reference</span>
+              <span className="sr-only">PO or request reference</span>
               <Input type="search" value={purchaseReference} maxLength={64} placeholder="PO or request reference"
                 onChange={(event) => updateSearch({ reference: event.target.value })} />
             </Label>
@@ -560,7 +560,7 @@ export function StockPurchasingHubView() {
                 onSaved={(quantity) => show(quantity === undefined ? "Reorder point cleared." : `Reorder point saved at ${quantity}.`, "success")} />
             ) : null}
 
-            <Card className={cn("overflow-hidden", list.frame)}>
+            <Card className={cn("overflow-x-auto", list.frame)}>
               {filterPending || reqStatus === "LoadingFirstPage" ? (
                 <SkeletonRows label="Loading purchase requests" rows={5} />
               ) : requestRows.length === 0 ? (
@@ -632,7 +632,7 @@ export function StockPurchasingHubView() {
           ) : (
             <div className="grid gap-4">
 
-            <Card className={cn("overflow-hidden", list.frame)}>
+            <Card className={cn("overflow-x-auto", list.frame)}>
               {filterPending || orderStatus === "LoadingFirstPage" ? (
                 <SkeletonRows label="Loading purchase orders" rows={5} />
               ) : orderRows.length === 0 ? (
@@ -660,7 +660,7 @@ export function StockPurchasingHubView() {
                             {po.reference}
                           </Link>
                         </td>
-                        <td data-label="Supplier" className="text-sm [overflow-wrap:break-word]">
+                        <td data-label="Supplier" className={cn("text-sm", list.words)}>
                           {po.supplier.name}
                         </td>
                         <td data-label="Status" className={list.corner}>
@@ -674,7 +674,7 @@ export function StockPurchasingHubView() {
                           {po.openLineCount > 0 ? <span className="block text-muted-foreground">{po.openLineCount} open</span> : null}
                         </td>
                         {/* Amounts never break; the "To receive" label wraps on its own and phone cards give the total the full width. */}
-                        <td data-label="Total" className={cn("font-mono text-xs tabular-nums text-right [overflow-wrap:normal]", list.wide)}>
+                        <td data-label="Total" className={cn("font-mono text-xs tabular-nums text-right", list.wide)}>
                           <span className="whitespace-nowrap">{po.totalCost ? formatSatang(po.totalCost) : "—"}</span>
                           {po.phase === "open" && po.outstandingValue !== undefined && po.outstandingValue > 0 ? (
                             <span className="block text-muted-foreground"><span className="font-sans">To receive </span><span className="whitespace-nowrap">{formatSatang(po.outstandingValue)}</span></span>

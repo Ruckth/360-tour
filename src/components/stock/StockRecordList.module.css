@@ -17,6 +17,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Names wrap between words; a single over-long word may still break. */
+.table td.words {
+  overflow-wrap: break-word;
+}
+
 .table th {
   padding-block: 0.5rem;
   overflow-wrap: normal;

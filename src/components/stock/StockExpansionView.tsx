@@ -414,7 +414,7 @@ function BranchExpiry({ branchId, initiallyOpen, onSelect }: {
   return (
     <Card className="px-3">
       <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary className="cursor-pointer py-2.5 text-sm font-semibold">Branch lot expiry queue</summary>
+        <summary className="cursor-pointer py-2.5 text-sm font-semibold pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center">Branch lot expiry queue</summary>
         <div className="grid gap-3 border-t pb-3 pt-2">
           <Select value={expiryWindow} onValueChange={(value) => setExpiryWindow(value as typeof expiryWindow)}>
             <SelectTrigger aria-label="Expiry window" className="w-52"><SelectValue /></SelectTrigger>
