@@ -357,7 +357,6 @@ export function StockPurchasingHubView() {
               type="button"
               size="sm"
               variant={tab === "receipts" ? "default" : "ghost"}
-              aria-label="Receive delivery"
               onClick={() => {
                 setReceivePrefill({ lines: [], variantIds: [] });
                 setReceiveOpen(true);
@@ -674,10 +673,11 @@ export function StockPurchasingHubView() {
                           <strong className="text-foreground">{po.dueUnits}</strong> / {po.orderedUnits}
                           {po.openLineCount > 0 ? <span className="block text-muted-foreground">{po.openLineCount} open</span> : null}
                         </td>
-                        <td data-label="Total" className="whitespace-nowrap font-mono text-xs tabular-nums text-right [overflow-wrap:normal]">
-                          {po.totalCost ? formatSatang(po.totalCost) : "—"}
+                        {/* Amounts never break; the "To receive" label wraps on its own and phone cards give the total the full width. */}
+                        <td data-label="Total" className={cn("font-mono text-xs tabular-nums text-right [overflow-wrap:normal]", list.wide)}>
+                          <span className="whitespace-nowrap">{po.totalCost ? formatSatang(po.totalCost) : "—"}</span>
                           {po.phase === "open" && po.outstandingValue !== undefined && po.outstandingValue > 0 ? (
-                            <span className="block text-muted-foreground" title="Value not yet received">Open {formatSatang(po.outstandingValue)}</span>
+                            <span className="block text-muted-foreground"><span className="font-sans">To receive </span><span className="whitespace-nowrap">{formatSatang(po.outstandingValue)}</span></span>
                           ) : null}
                           {(po.unpricedLines ?? 0) > 0 ? (
                             <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[11px] font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">

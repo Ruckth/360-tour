@@ -126,6 +126,7 @@ export function DashboardChart({ p }: { p: Prepared }) {
         </div>
       </header>
       <div role="group" aria-label="Series (select to hide or show)" className="flex flex-wrap gap-1 px-3 pt-3">
+        <span aria-hidden className="self-center px-1 text-xs text-muted-foreground">Show</span>
         {data.series.map((s) => {
           const on = !hidden.has(s.key);
           return (

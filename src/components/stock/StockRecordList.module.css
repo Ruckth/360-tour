@@ -93,6 +93,10 @@
     content: none;
   }
 
+  .table td.wide {
+    grid-column: 1 / -1;
+  }
+
   /* Cards inside a single-status tab don't repeat that status on every row. */
   .table td.hideCompact,
   .table th.hideCompact {

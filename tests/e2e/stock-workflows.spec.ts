@@ -245,6 +245,23 @@ test('purchasing searches posted documents and restores filtered queues from det
   if (!draft.reference || !request.reference || !receipt.reference) throw new Error('Seeded purchasing documents need printable references.');
   const hub = '/admin/stock/purchasing';
 
+  // A nine-digit total stays whole and inside its row on a phone card and at iPad width.
+  const large = await owner.mutation(purchasing.saveOrder, {
+    branchId, supplierId, lines: [{ variantId, quantity: 3, unitCost: 4115226316 }], operationKey: crypto.randomUUID(),
+  });
+  await page.goto(`${hub}?tab=orders&orderFilter=draft`);
+  const largeRow = page.getByRole('row').filter({ hasText: large.reference! });
+  for (const [width, height] of [[390, 844], [820, 1180]]) {
+    await page.setViewportSize({ width, height });
+    const amount = largeRow.getByText('฿123,456,789.48', { exact: true });
+    await expect(amount).toBeVisible();
+    const [amountBox, rowBox] = await Promise.all([amount.boundingBox(), largeRow.boundingBox()]);
+    expect(amountBox!.height).toBeLessThan(24);
+    expect(amountBox!.x + amountBox!.width).toBeLessThanOrEqual(rowBox!.x + rowBox!.width + 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   await page.goto(`${hub}?tab=orders&orderFilter=item&variantId=nope`);
   await expect(page.getByRole('button', { name: 'Pick item…' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Order filter' })).toContainText('Filter by item');
@@ -290,7 +307,8 @@ test('purchasing searches posted documents and restores filtered queues from det
   await owner.mutation(purchasing.issuePurchaseOrder, {
     orderId: draft.id as Id<'purchaseOrders'>, expectedRevision: draft.revision!, operationKey: crypto.randomUUID(),
   });
-  await page.getByRole('button', { name: 'Receive delivery', exact: true }).click();
+  // At phone width the action reads "Receive"; its accessible name matches the visible label.
+  await page.getByRole('button', { name: 'Receive', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: /Receive delivery/ });
   const search = sheet.getByRole('searchbox', { name: 'Search open orders' });
   await search.fill(token);
