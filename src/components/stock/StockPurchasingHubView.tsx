@@ -527,7 +527,7 @@ export function StockPurchasingHubView() {
               {purchaseMatch === undefined ? (
                 <SkeletonRows label="Looking up purchase reference" rows={1} />
               ) : purchaseMatch.requests.length === 0 && purchaseMatch.orders.length === 0 ? (
-                <EmptyState compact>No request or order has this reference.</EmptyState>
+                <EmptyState compact>No matching purchase documents at {branch.name}.</EmptyState>
               ) : (
                 <ul className="divide-y divide-border">
                   {purchaseMatch.requests.map((request) => (

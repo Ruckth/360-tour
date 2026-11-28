@@ -277,6 +277,20 @@ test('purchasing searches posted documents and restores filtered queues from det
         return false;
       });
       expect(clipped, `amount clipped at ${width}px`).toBe(false);
+      // Scrolling the card sideways reveals the whole amount.
+      await amount.scrollIntoViewIfNeeded();
+      const revealed = await amount.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        for (let node = el.parentElement; node; node = node.parentElement) {
+          const overflowX = getComputedStyle(node).overflowX;
+          if (overflowX === 'auto' || overflowX === 'scroll') {
+            const edge = node.getBoundingClientRect();
+            return box.left >= edge.left - 1 && box.right <= edge.right + 1;
+          }
+        }
+        return box.left >= 0 && box.right <= innerWidth + 1;
+      });
+      expect(revealed, `amount not revealed by scrolling at ${width}px`).toBe(true);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
