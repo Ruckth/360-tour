@@ -1,6 +1,6 @@
 import type { PaginationOptions } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
-import { customerPhoneError } from '../../shared/phone';
+import { customerPhoneError, phoneLookupDigits } from '../../shared/phone';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import { type MutationCtx, type QueryCtx, requireAdmin } from '../../auth/model';
@@ -34,6 +34,15 @@ export function assertCustomerCanLink(customer: Doc<'customers'> | null) {
 	if (customer.mergedInto) throw new ConvexError('This profile was merged. Open and review the kept customer before linking.');
 	if (customer.archivedAt) throw new ConvexError('Restore this customer before linking to a new order.');
 	return customer;
+}
+
+/** Links a checked customer to an editable order as its payer, with the same revision bump and audit row as linkCustomer. */
+export async function linkOrderCustomer(ctx: MutationCtx, order: Doc<'orders'>, customer: Doc<'customers'>, actor: string) {
+	if (order.customerId === customer._id) return order;
+	const now = Date.now();
+	await ctx.db.patch(order._id, { customerId: customer._id, revision: order.revision + 1, updatedAt: now });
+	await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor, kind: 'customer_linked', customerId: customer._id, note: customer.name });
+	return { ...order, customerId: customer._id, revision: order.revision + 1, updatedAt: now };
 }
 
 /** Call in settleOrder after payment replay handling and before any writes; see delivery contract. */
@@ -106,11 +115,14 @@ export async function findCustomers(ctx: QueryCtx, query: string, archived: bool
 			return archived ? email.gt('archivedAt', 0) : email.eq('archivedAt', undefined);
 		}).order('desc').paginate(paginationOpts);
 	}
-	if (/^[+\d\s()-]+$/.test(raw) && digits.length >= 4) {
-		return await customers.withIndex('by_phoneDigits_and_archivedAt', q => {
-			const phone = q.eq('phoneDigits', digits);
+	if (/^[+\d\s().-]+$/.test(raw) && digits.length >= 4) {
+		// A phone can be stored in more than one digit form, so this is one bounded page of exact matches.
+		const forms = await Promise.all(phoneLookupDigits(raw).map(form => customers.withIndex('by_phoneDigits_and_archivedAt', q => {
+			const phone = q.eq('phoneDigits', form);
 			return archived ? phone.gt('archivedAt', 0) : phone.eq('archivedAt', undefined);
-		}).order('desc').paginate(paginationOpts);
+		}).order('desc').take(paginationOpts.numItems)));
+		const matches = [...new Map(forms.flat().map(customer => [customer._id, customer])).values()].sort((a, b) => b._creationTime - a._creationTime);
+		return { page: matches.slice(0, paginationOpts.numItems), isDone: true, continueCursor: '' };
 	}
 	if (!archived) return await customers.withSearchIndex('search_name', q => q.search('name', raw).eq('archivedAt', undefined)).paginate(paginationOpts);
 	const result = await customers.withSearchIndex('search_name', q => q.search('name', raw)).paginate(paginationOpts);

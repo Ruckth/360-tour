@@ -7,8 +7,7 @@ import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../settings/model';
 import { assertCustomerCanLink, cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, pageSize, SEARCH_LIMIT } from './private/customerModel';
-import { insertOrder } from './private/orderLinks';
-import { maskContact } from '../shared/phone';
+import { maskContact, phoneLookupDigits } from '../shared/phone';
 
 /**
  * Paid orders counted on a profile's Money card: the latest 100 by when the order was created (a
@@ -17,8 +16,8 @@ import { maskContact } from '../shared/phone';
 const MONEY_ORDER_LIMIT = 100;
 /** Payable unpaid orders summed on the Money card. */
 const UNPAID_LIMIT = 50;
-/** Orders scanned when Open checkout looks for the order an attempt started, or an empty one to reuse. */
-const START_SCAN = 20;
+/** Matches the New customer form lists for a typed phone or email. */
+const CONTACT_MATCHES = 10;
 
 /**
  * Customers, orders and bookings carry no branch yet, so the standalone Customers pages are
@@ -49,11 +48,14 @@ export const listCustomers = staffQuery({
 		const { numItems, cursor } = args.paginationOpts;
 		const result = await findCustomers(ctx, args.query, args.archived, { numItems, cursor });
 		const page = await Promise.all(result.page.map(async customer => {
-			// One indexed read per row: the newest order with items. Merged profiles moved theirs to the kept customer.
-			const last = customer.mergedInto ? null : await ctx.db.query('orders').withIndex('by_customerId_and_hasItems', q => q.eq('customerId', customer._id).eq('hasItems', true)).order('desc').first();
+			// Two indexed reads per row: the newest paid and unpaid orders with items (void and discarded don't count).
+			// Merged profiles moved their orders to the kept customer.
+			const latest = customer.mergedInto ? [] : await Promise.all((['paid', 'draft'] as const).map(status => ctx.db.query('orders')
+				.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customer._id).eq('status', status).eq('hasItems', true)).order('desc').first()));
+			const createdAt = latest.flatMap(order => (order ? [order.createdAt] : []));
 			return {
 				_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email),
-				archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null, lastOrderAt: last?.createdAt ?? null
+				archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null, lastOrderAt: createdAt.length ? Math.max(...createdAt) : null
 			};
 		}));
 		return { ...result, page };
@@ -69,28 +71,32 @@ export const customerMoney = staffQuery({
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
 		requireCompanyScope(ctx.staff);
-		const bills = (status: 'paid' | 'draft', limit: number) => ctx.db.query('orders')
+		const bills = (status: 'paid' | 'void' | 'draft', limit: number) => ctx.db.query('orders')
 			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', status).eq('hasItems', true)).order('desc').take(limit + 1);
-		const [paid, unpaid, merging] = await Promise.all([
+		const [paid, voided, unpaid, merging] = await Promise.all([
 			bills('paid', MONEY_ORDER_LIMIT),
+			bills('void', MONEY_ORDER_LIMIT),
 			bills('draft', UNPAID_LIMIT),
 			ctx.db.query('customerMergeJobs').withIndex('by_destinationId_and_status', q => q.eq('destinationId', customerId).eq('status', 'running')).first()
 		]);
-		const counted = paid.slice(0, MONEY_ORDER_LIMIT);
+		// As the marketing report: a voided receipt still counts unless the void said no money was received.
+		const receipts = [...paid, ...voided.filter(order => !order.voidUnreceived)].sort((a, b) => b._creationTime - a._creationTime);
+		const counted = receipts.slice(0, MONEY_ORDER_LIMIT);
 		const thb = counted.filter(order => order.currency === 'THB');
 		const nets = await Promise.all(thb.map(order => orderNetPaid(ctx, order)));
 		const paidTimes = counted.map(order => order.paymentEffectiveAt ?? order.paidAt).filter(at => at !== undefined);
-		const owed = unpaid.slice(0, UNPAID_LIMIT);
+		const open = unpaid.slice(0, UNPAID_LIMIT);
+		const owed = open.filter(order => order.currency === 'THB');
 		return {
 			posSpend: roundMoney(nets.reduce((sum, net) => sum + net.amount, 0)),
-			paidOrders: counted.length,
+			paidOrders: counted.filter(order => order.status === 'paid').length,
 			lastPaidAt: paidTimes.length ? Math.max(...paidTimes) : null,
 			unpaidTotal: roundMoney(owed.reduce((sum, order) => sum + order.due, 0)),
 			unpaidBills: owed.length,
 			partial: {
-				olderOrders: paid.length > MONEY_ORDER_LIMIT,
+				olderOrders: receipts.length > MONEY_ORDER_LIMIT,
 				refundRecords: nets.some(net => !net.complete),
-				otherCurrency: thb.length < counted.length,
+				otherCurrency: thb.length < counted.length || owed.length < open.length,
 				moreUnpaid: unpaid.length > UNPAID_LIMIT,
 				merging: merging !== null
 			}
@@ -108,35 +114,41 @@ export const customerOpenBills = staffQuery({
 		const result = await ctx.db.query('orders')
 			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', args.customerId).eq('status', 'draft').eq('hasItems', true))
 			.order('desc').paginate(args.paginationOpts);
-		return { ...result, page: result.page.map(order => ({ _id: order._id, title: orderTitle(order.orderNumber), due: order.due, updatedAt: order.updatedAt })) };
+		return { ...result, page: result.page.map(order => ({ _id: order._id, title: orderTitle(order.orderNumber), due: order.due, currency: order.currency, updatedAt: order.updatedAt })) };
 	}
 });
 
-/**
- * Opens Checkout for a customer, idempotently: the order this attempt already started, else the
- * customer's newest empty walk-in order with no payment in progress, else a new order linked to them.
- */
-export const startCustomerBill = staffMutation({
+/** Checkout's ?customer= payer before the sale's first item: their name, or why they can't be linked. */
+export const payerPreview = staffQuery({
 	capability: 'checkout',
-	args: { customerId: v.id('customers'), attemptKey: v.string() },
-	handler: async (ctx, { customerId, attemptKey }) => {
-		const staff = ctx.staff;
-		if (attemptKey.length < 8 || attemptKey.length > 100) throw new ConvexError('Invalid checkout attempt');
-		// Refuses missing, archived and merged-away profiles, with a message staff can act on.
-		const customer = assertCustomerCanLink(await ctx.db.get(customerId));
-		const recent = await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', customer._id)).order('desc').take(START_SCAN);
-		const started = recent.find(order => order.startKey === attemptKey);
-		if (started) return { orderId: started._id };
-		const empty = await ctx.db.query('orders')
-			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customer._id).eq('status', 'draft').eq('hasItems', false)).order('desc').take(START_SCAN);
-		// Never reuse a booking's or appointment's order for a walk-in sale.
-		const reusable = empty.find(order => !order.activeAttemptId && !order.bookingId && !order.appointmentId && !order.parentOrderId &&
-			(!order.stockBranchId || staff.companyScope || staff.branchIds.includes(order.stockBranchId)));
-		if (reusable) return { orderId: reusable._id };
-		const order = await insertOrder(ctx, staff.email, { customerId: customer._id });
-		await ctx.db.patch(order._id, { startKey: attemptKey });
-		await ctx.db.insert('orderAudit', { orderId: order._id, at: order.createdAt, actor: staff.email, kind: 'customer_linked', customerId: customer._id, note: customer.name });
-		return { orderId: order._id };
+	args: { customerId: v.string() },
+	handler: async (ctx, args) => {
+		const id = ctx.db.normalizeId('customers', args.customerId);
+		try {
+			const customer = assertCustomerCanLink(id ? await ctx.db.get(id) : null);
+			return { customerId: customer._id, name: customer.name, problem: null };
+		} catch (error) {
+			return { customerId: null, name: null, problem: error instanceof ConvexError ? String(error.data) : 'Customer not found' };
+		}
+	}
+});
+
+/** Existing customers with this phone (any stored form) or email, active or archived, masked, for New customer. */
+export const contactMatches = staffQuery({
+	capability: 'customers',
+	args: { phone: v.string(), email: v.string() },
+	handler: async (ctx, args) => {
+		requireCompanyScope(ctx.staff);
+		const email = args.email.trim().toLowerCase();
+		const reads = [
+			...phoneLookupDigits(args.phone).map(digits => ctx.db.query('customers').withIndex('by_phoneDigits_and_archivedAt', q => q.eq('phoneDigits', digits)).take(CONTACT_MATCHES)),
+			...(/.+@.+/.test(email) ? [ctx.db.query('customers').withIndex('by_emailNormalized_and_archivedAt', q => q.eq('emailNormalized', email)).take(CONTACT_MATCHES)] : [])
+		];
+		const found = new Map<Id<'customers'>, Doc<'customers'>>();
+		for (const customer of (await Promise.all(reads)).flat()) found.set(customer._id, customer);
+		return [...found.values()].slice(0, CONTACT_MATCHES).map(customer => ({
+			_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null
+		}));
 	}
 });
 
@@ -147,10 +159,9 @@ export const searchCustomers = staffQuery({
 	handler: async (ctx, args) => {
 		const raw = args.query.trim();
 		if (raw.length < 2) return [];
-		const digits = raw.replace(/\D/g, '');
 		const email = raw.toLowerCase();
 		const [byPhone, byEmail, byName] = await Promise.all([
-			digits.length >= 4 ? ctx.db.query('customers').withIndex('by_phoneDigits_and_archivedAt', (q) => q.eq('phoneDigits', digits)).take(SEARCH_LIMIT) : [],
+			Promise.all(phoneLookupDigits(raw).map(form => ctx.db.query('customers').withIndex('by_phoneDigits_and_archivedAt', (q) => q.eq('phoneDigits', form)).take(SEARCH_LIMIT))).then(rows => rows.flat()),
 			email.includes('@') ? ctx.db.query('customers').withIndex('by_emailNormalized_and_archivedAt', (q) => q.eq('emailNormalized', email)).take(SEARCH_LIMIT) : [],
 			ctx.db.query('customers').withSearchIndex('search_name', (q) => q.search('name', raw)).take(SEARCH_LIMIT)
 		]);

@@ -15,12 +15,12 @@ import { MAX_QTY, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPrice
 import { assertNoPosRefunds } from './orderRefunds';
 import { changeSchedule } from '../../shared/serviceSchedule';
 import { assertCashierDiscount, canReadCheckoutOrder, requireCashierAction, type StaffActor } from '../../auth/model';
-import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, attachArgs, attachTo, bookingLine, cleanText, editableLine, editableOrder, isSourceRow, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, sourceRows, updateLineArgs, updateSourceLineArgs, voidOrderArgs } from './orderModel';
+import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, attachArgs, attachTo, bookingLine, cleanText, editableLine, isSourceRow, orderForWrite, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, sourceRows, updateLineArgs, updateSourceLineArgs, voidOrderArgs } from './orderModel';
 
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addItemArgs>, admin: StaffActor) {
  if (args.item.kind === 'extra') await requireCashierAction(ctx, admin, 'customPrice');
-		const order = await editableOrder(ctx, args.orderId, admin, args.swapOwner);
+		const order = await orderForWrite(ctx, args, admin);
 		const { item } = args;
 		let line: LineFields;
 		if (item.kind === 'service') {
@@ -65,7 +65,7 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 
 export async function executeAttach(ctx: MutationCtx, args: Infer<typeof attachArgs>, admin: StaffActor) {
  const source = oneSource(args);
- const order = await editableOrder(ctx, args.orderId, admin, args.swapOwner);
+ const order = await orderForWrite(ctx, args, admin);
  await attachTo(ctx, order, source, admin);
  return { orderId: order._id };
 }

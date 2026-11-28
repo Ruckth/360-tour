@@ -333,7 +333,8 @@ describe('customers', () => {
 	it('creates, finds, links and unlinks a customer without touching the booking guest', async () => {
 		const { t, admin, bookingId, order } = await setup();
 		const bob = await admin.mutation(api.pos.customers.createCustomer, { name: ' Bob Payer ', phone: '+66 89 111 2222', email: 'Bob@Example.com' });
-		expect(await admin.query(api.pos.customers.searchCustomers, { query: '0891112222' })).toEqual([]);
+		// The local form finds a phone stored in international form (shared phoneLookupDigits).
+		expect(await admin.query(api.pos.customers.searchCustomers, { query: '0891112222' })).toMatchObject([{ _id: bob }]);
 		expect(await admin.query(api.pos.customers.searchCustomers, { query: '66891112222' })).toMatchObject([{ _id: bob, name: 'Bob Payer' }]);
 		expect(await admin.query(api.pos.customers.searchCustomers, { query: 'bob@example.com' })).toMatchObject([{ _id: bob }]);
 		expect(await admin.query(api.pos.customers.searchCustomers, { query: 'Bob' })).toMatchObject([{ _id: bob }]);

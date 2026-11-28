@@ -43,6 +43,23 @@ export function parseGuestPhoneInput(text: string, country: CountryCode): { e164
   return parsed.isValid() ? { e164: parsed.number, country: parsed.country } : { country: parsed.country };
 }
 
+/**
+ * The stored-digit forms a typed phone can match. Profiles keep the digits as typed (no backfill),
+ * so "081.234.5678", "081 234 5678" and "+66 81 234 5678" look up both 0812345678 and 66812345678.
+ * Empty below four digits.
+ */
+export function phoneLookupDigits(raw: string): string[] {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 4) return [];
+  const forms = new Set([digits]);
+  const international = normalizeGuestPhone(raw)?.slice(1);
+  if (international) {
+    forms.add(international);
+    if (international.startsWith("66")) forms.add(`0${international.slice(2)}`);
+  }
+  return [...forms];
+}
+
 /** What a list or header may show of a contact: the last four phone digits or a masked email. Copy lives in the app. */
 export type MaskedContact = { kind: "phone"; last4: string } | { kind: "email"; masked: string } | { kind: "phoneOnFile" } | { kind: "none" };
 

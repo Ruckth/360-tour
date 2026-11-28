@@ -161,8 +161,6 @@ export const posTables = {
 		discardReason: v.optional(v.string()),
 		/** Attempt key of the latest discard or restore, so a retried request returns the first result. */
 		lifecycleKey: v.optional(v.string()),
-		/** Attempt key of the Customers "Open checkout" that started this order, so a repeated request opens the same order. */
-		startKey: v.optional(v.string()),
 		/**
 		 * Marketing release 2b: the order's one coupon (pos.applyOrderCoupon). Its version is frozen when
 		 * applied; the rows carry the split (orderLines.couponDiscount). Nothing is held while unpaid:
@@ -196,9 +194,8 @@ export const posTables = {
 		.index('by_bookingId_and_status', ['bookingId', 'status'])
 		.index('by_appointmentId_and_status', ['appointmentId', 'status'])
 		.index('by_customerId_and_updatedAt', ['customerId', 'updatedAt'])
-		// A customer's bills: payable unpaid orders apart from empty ones, and their latest order with items.
+		// A customer's receipts and bills by status, with empty orders kept apart.
 		.index('by_customerId_and_status_and_hasItems', ['customerId', 'status', 'hasItems'])
-		.index('by_customerId_and_hasItems', ['customerId', 'hasItems'])
 		// Release 3b: settled orders by receipt time, and orders whose payment date was corrected.
 		.index('by_status_and_paidAt', ['status', 'paidAt'])
 		.index('by_paymentEffectiveAt', ['paymentEffectiveAt']),
