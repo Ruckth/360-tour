@@ -127,6 +127,19 @@ describe("redirects by staff role", () => {
     expect(adminPageAllowed("/admin/settings", null, manager.capabilities)).toBe(true);
     expect(adminPageAllowed("/admin/receipt/x", null, cashier.capabilities)).toBe(true);
   });
+
+  it("opens Customers and its profiles with the customers capability, not operations", () => {
+    for (const path of ["/admin/customers", "/admin/customers/k57abc"]) {
+      expect(adminPageAllowed(path, null, manager.capabilities)).toBe(true);
+      expect(adminPageAllowed(path, null, cashier.capabilities)).toBe(false);
+      expect(adminPageAllowed(path, null, { ...manager.capabilities, customers: false })).toBe(false);
+      expect(adminPageAllowed(path, null, { ...cashier.capabilities, customers: true })).toBe(true);
+      expect(adminRedirectPath(path)).toBeNull();
+      expect(adminAccessRedirect(path, null, cashier)).toBe("/admin/checkout");
+    }
+    expect(hrefs(nav("manager"))).toContain("/admin/customers");
+    expect(hrefs(nav("cashier"))).not.toContain("/admin/customers");
+  });
 });
 
 describe("Settings › Team address", () => {

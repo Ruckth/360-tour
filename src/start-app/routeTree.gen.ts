@@ -35,6 +35,8 @@ import { Route as Char123LocaleChar125ServicesRouteImport } from './routes/{-$lo
 import { Route as Char123LocaleChar125TermsRouteImport } from './routes/{-$locale}.terms'
 import { Route as AdminCheckoutIndexRouteImport } from './routes/admin.checkout.index'
 import { Route as AdminCheckoutPreviewRouteImport } from './routes/admin.checkout.preview'
+import { Route as AdminCustomersIndexRouteImport } from './routes/admin.customers.index'
+import { Route as AdminCustomersIdRouteImport } from './routes/admin.customers.$id'
 import { Route as AdminMarketingIndexRouteImport } from './routes/admin.marketing.index'
 import { Route as AdminMarketingAccessRouteImport } from './routes/admin.marketing.access'
 import { Route as AdminMarketingAffiliatesRouteImport } from './routes/admin.marketing.affiliates'
@@ -203,6 +205,16 @@ const AdminCheckoutIndexRoute = AdminCheckoutIndexRouteImport.update({
 const AdminCheckoutPreviewRoute = AdminCheckoutPreviewRouteImport.update({
   id: '/checkout/preview',
   path: '/checkout/preview',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminCustomersIndexRoute = AdminCustomersIndexRouteImport.update({
+  id: '/customers/',
+  path: '/customers/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminCustomersIdRoute = AdminCustomersIdRouteImport.update({
+  id: '/customers/$id',
+  path: '/customers/$id',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminMarketingIndexRoute = AdminMarketingIndexRouteImport.update({
@@ -409,6 +421,7 @@ export interface FileRoutesByFullPath {
   '/admin/': typeof AdminIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/admin/checkout/preview': typeof AdminCheckoutPreviewRoute
+  '/admin/customers/$id': typeof AdminCustomersIdRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
   '/admin/marketing/campaigns': typeof AdminMarketingCampaignsRoute
@@ -428,6 +441,7 @@ export interface FileRoutesByFullPath {
   '/{-$locale}/booking/success': typeof Char123LocaleChar125BookingSuccessRoute
   '/{-$locale}/rooms/$id': typeof Char123LocaleChar125RoomsIdRoute
   '/admin/checkout/': typeof AdminCheckoutIndexRoute
+  '/admin/customers/': typeof AdminCustomersIndexRoute
   '/admin/marketing/': typeof AdminMarketingIndexRoute
   '/admin/properties/': typeof AdminPropertiesIndexRoute
   '/admin/receipt/': typeof AdminReceiptIndexRoute
@@ -466,6 +480,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminIndexRoute
   '/{-$locale}': typeof Char123LocaleChar125IndexRoute
   '/admin/checkout/preview': typeof AdminCheckoutPreviewRoute
+  '/admin/customers/$id': typeof AdminCustomersIdRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
   '/admin/marketing/campaigns': typeof AdminMarketingCampaignsRoute
@@ -485,6 +500,7 @@ export interface FileRoutesByTo {
   '/{-$locale}/booking/success': typeof Char123LocaleChar125BookingSuccessRoute
   '/{-$locale}/rooms/$id': typeof Char123LocaleChar125RoomsIdRoute
   '/admin/checkout': typeof AdminCheckoutIndexRoute
+  '/admin/customers': typeof AdminCustomersIndexRoute
   '/admin/marketing': typeof AdminMarketingIndexRoute
   '/admin/properties': typeof AdminPropertiesIndexRoute
   '/admin/receipt': typeof AdminReceiptIndexRoute
@@ -528,6 +544,7 @@ export interface FileRoutesById {
   '/admin/': typeof AdminIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/admin/checkout/preview': typeof AdminCheckoutPreviewRoute
+  '/admin/customers/$id': typeof AdminCustomersIdRoute
   '/admin/marketing/access': typeof AdminMarketingAccessRoute
   '/admin/marketing/affiliates': typeof AdminMarketingAffiliatesRoute
   '/admin/marketing/campaigns': typeof AdminMarketingCampaignsRoute
@@ -547,6 +564,7 @@ export interface FileRoutesById {
   '/{-$locale}/booking/success': typeof Char123LocaleChar125BookingSuccessRoute
   '/{-$locale}/rooms/$id': typeof Char123LocaleChar125RoomsIdRoute
   '/admin/checkout/': typeof AdminCheckoutIndexRoute
+  '/admin/customers/': typeof AdminCustomersIndexRoute
   '/admin/marketing/': typeof AdminMarketingIndexRoute
   '/admin/properties/': typeof AdminPropertiesIndexRoute
   '/admin/receipt/': typeof AdminReceiptIndexRoute
@@ -591,6 +609,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/{-$locale}/'
     | '/admin/checkout/preview'
+    | '/admin/customers/$id'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
     | '/admin/marketing/campaigns'
@@ -610,6 +629,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/booking/success'
     | '/{-$locale}/rooms/$id'
     | '/admin/checkout/'
+    | '/admin/customers/'
     | '/admin/marketing/'
     | '/admin/properties/'
     | '/admin/receipt/'
@@ -648,6 +668,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/{-$locale}'
     | '/admin/checkout/preview'
+    | '/admin/customers/$id'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
     | '/admin/marketing/campaigns'
@@ -667,6 +688,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/booking/success'
     | '/{-$locale}/rooms/$id'
     | '/admin/checkout'
+    | '/admin/customers'
     | '/admin/marketing'
     | '/admin/properties'
     | '/admin/receipt'
@@ -709,6 +731,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/{-$locale}/'
     | '/admin/checkout/preview'
+    | '/admin/customers/$id'
     | '/admin/marketing/access'
     | '/admin/marketing/affiliates'
     | '/admin/marketing/campaigns'
@@ -728,6 +751,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/booking/success'
     | '/{-$locale}/rooms/$id'
     | '/admin/checkout/'
+    | '/admin/customers/'
     | '/admin/marketing/'
     | '/admin/properties/'
     | '/admin/receipt/'
@@ -951,6 +975,20 @@ declare module '@tanstack/react-router' {
       path: '/checkout/preview'
       fullPath: '/admin/checkout/preview'
       preLoaderRoute: typeof AdminCheckoutPreviewRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/customers/': {
+      id: '/admin/customers/'
+      path: '/customers'
+      fullPath: '/admin/customers/'
+      preLoaderRoute: typeof AdminCustomersIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/customers/$id': {
+      id: '/admin/customers/$id'
+      path: '/customers/$id'
+      fullPath: '/admin/customers/$id'
+      preLoaderRoute: typeof AdminCustomersIdRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/marketing/': {
@@ -1273,9 +1311,11 @@ interface AdminRouteChildren {
   AdminTodayRoute: typeof AdminTodayRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminCheckoutPreviewRoute: typeof AdminCheckoutPreviewRoute
+  AdminCustomersIdRoute: typeof AdminCustomersIdRoute
   AdminPropertiesIdRoute: typeof AdminPropertiesIdRoute
   AdminReceiptOrderIdRoute: typeof AdminReceiptOrderIdRoute
   AdminCheckoutIndexRoute: typeof AdminCheckoutIndexRoute
+  AdminCustomersIndexRoute: typeof AdminCustomersIndexRoute
   AdminPropertiesIndexRoute: typeof AdminPropertiesIndexRoute
   AdminReceiptIndexRoute: typeof AdminReceiptIndexRoute
 }
@@ -1293,9 +1333,11 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminTodayRoute: AdminTodayRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminCheckoutPreviewRoute: AdminCheckoutPreviewRoute,
+  AdminCustomersIdRoute: AdminCustomersIdRoute,
   AdminPropertiesIdRoute: AdminPropertiesIdRoute,
   AdminReceiptOrderIdRoute: AdminReceiptOrderIdRoute,
   AdminCheckoutIndexRoute: AdminCheckoutIndexRoute,
+  AdminCustomersIndexRoute: AdminCustomersIndexRoute,
   AdminPropertiesIndexRoute: AdminPropertiesIndexRoute,
   AdminReceiptIndexRoute: AdminReceiptIndexRoute,
 }

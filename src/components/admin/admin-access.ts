@@ -35,6 +35,7 @@ export function adminPageAllowed(pathname: string, tab: string | null, caps: Sta
   // Unknown paths are redirected by the proxy before they render.
   if (!section) return true;
   if (section === "/admin/checkout") return caps.checkout;
+  if (section === "/admin/customers") return caps.customers;
   if (section === "/admin/chats") return caps.chats;
   if (section === "/admin/hotel") return caps.bookings;
   if (section === "/admin/stock/balances") return caps.operations || caps.stock === true;
