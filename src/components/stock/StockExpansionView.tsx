@@ -868,7 +868,7 @@ function TransferDetailSheet({
                           {evidence.allocations.map((lot) => <p key={lot.lotId} className="text-muted-foreground">
                             {item?.lots.find((entry) => entry.lotId === lot.lotId)?.code ?? lot.lotId} · {lot.quantity}
                           </p>)}
-                          {ev.actingBranchId === branchId ? <button type="button" className="w-fit underline" onClick={() => setMovementId(evidence.movementId)}>
+                          {ev.actingBranchId === branchId ? <button type="button" className="w-fit underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" onClick={() => setMovementId(evidence.movementId)}>
                             View stock movement
                           </button> : null}
                         </div>;

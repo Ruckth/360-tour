@@ -193,7 +193,7 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(document.body.textContent).toContain("Out");
 
     // S10: +7 incoming chip with accessible label and em-dash for 0
-    const incomingLink = document.querySelector<HTMLAnchorElement>('a[aria-label="7 units on open orders"]');
+    const incomingLink = document.querySelector<HTMLAnchorElement>('a[aria-label="+7 incoming, units on open orders"]');
     expect(incomingLink?.textContent).toContain("+7 incoming");
     expect(document.querySelector('[aria-label="No units on open orders"]')?.textContent).toBe("—");
 

@@ -66,6 +66,9 @@ function resolveAutoOpenFromParams(
   return null;
 }
 
+/** A populated list that may scroll sideways for extreme values is a labelled, keyboard-focusable region. */
+const scrollRegion = (label: string) => ({ role: "region", "aria-label": label, tabIndex: 0 }) as const;
+
 export function StockPurchasingHubView() {
   const { current: branch } = useAdminBranch();
   const router = useRouter();
@@ -535,7 +538,7 @@ export function StockPurchasingHubView() {
                       <Link className="inline-flex min-h-11 items-center font-mono underline underline-offset-4" href={detailHref(`requests/${request._id}`)}>
                         {request.reference}
                       </Link>
-                      <span className="text-sm">{request.requesterLabel}</span>
+                      <span className="min-w-0 text-sm wrap-anywhere">{request.requesterLabel}</span>
                       <StatusBadge {...(request.status === "approved" && request.fullyOrdered ? { ...REQUEST_STATUS_META.approved, label: "Fully ordered" } : REQUEST_STATUS_META[request.status])} />
                     </li>
                   ))}
@@ -544,7 +547,7 @@ export function StockPurchasingHubView() {
                       <Link className="inline-flex min-h-11 items-center font-mono underline underline-offset-4" href={detailHref(`orders/${order._id}`)}>
                         {order.reference}
                       </Link>
-                      <span className="text-sm">{order.supplier.name}</span>
+                      <span className="min-w-0 text-sm wrap-anywhere">{order.supplier.name}</span>
                       <StatusBadge {...ORDER_STATUS_META[order.status]} />
                     </li>
                   ))}
@@ -560,7 +563,7 @@ export function StockPurchasingHubView() {
                 onSaved={(quantity) => show(quantity === undefined ? "Reorder point cleared." : `Reorder point saved at ${quantity}.`, "success")} />
             ) : null}
 
-            <Card role="region" aria-label="Purchase requests" tabIndex={0} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame)}>
+            <Card {...(!filterPending && requestRows.length > 0 ? scrollRegion("Purchase requests") : {})} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame)}>
               {filterPending || reqStatus === "LoadingFirstPage" ? (
                 <SkeletonRows label="Loading purchase requests" rows={5} />
               ) : requestRows.length === 0 ? (
@@ -632,7 +635,7 @@ export function StockPurchasingHubView() {
           ) : (
             <div className="grid gap-4">
 
-            <Card role="region" aria-label="Purchase orders" tabIndex={0} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame)}>
+            <Card {...(!filterPending && orderRows.length > 0 ? scrollRegion("Purchase orders") : {})} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame)}>
               {filterPending || orderStatus === "LoadingFirstPage" ? (
                 <SkeletonRows label="Loading purchase orders" rows={5} />
               ) : orderRows.length === 0 ? (
@@ -655,7 +658,7 @@ export function StockPurchasingHubView() {
                         <td data-label="Reference">
                           <Link
                             href={detailHref(`orders/${po._id}`)}
-                            className="inline-flex min-h-11 items-center whitespace-nowrap font-mono text-sm font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
+                            className="inline-flex min-h-11 items-center whitespace-nowrap font-mono text-xs font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
                           >
                             {po.reference}
                           </Link>
@@ -673,11 +676,11 @@ export function StockPurchasingHubView() {
                           <strong className="text-foreground">{po.dueUnits}</strong> / {po.orderedUnits}
                           {po.openLineCount > 0 ? <span className="block text-muted-foreground">{po.openLineCount} open {po.openLineCount === 1 ? "line" : "lines"}</span> : null}
                         </td>
-                        {/* Amounts never break; the "To receive" label wraps on its own and phone cards give the total the full width. */}
+                        {/* Amounts never break; the "Unreceived value" label wraps on its own and phone cards give the total the full width. */}
                         <td data-label="Total" className={cn("font-mono text-xs tabular-nums text-right", list.wide)}>
                           <span className="whitespace-nowrap">{po.totalCost ? formatSatang(po.totalCost) : "—"}</span>
                           {po.phase === "open" && po.outstandingValue !== undefined && po.outstandingValue > 0 ? (
-                            <span className="block text-muted-foreground"><span className="font-sans">To receive </span><span className="whitespace-nowrap">{formatSatang(po.outstandingValue)}</span></span>
+                            <span className="block text-muted-foreground"><span className="font-sans">Unreceived value </span><span className="whitespace-nowrap">{formatSatang(po.outstandingValue)}</span></span>
                           ) : null}
                           {(po.unpricedLines ?? 0) > 0 ? (
                             <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[11px] font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
@@ -739,7 +742,7 @@ export function StockPurchasingHubView() {
                 {receiptRows.map((receipt) => (
                   <li key={receipt._id} className="flex flex-wrap items-start justify-between gap-2 p-4">
                     <div className="grid gap-1">
-                      <Link className="font-mono font-semibold underline-offset-4 hover:underline" href={detailHref(`receipts/${receipt._id}`)}>
+                      <Link className="inline-flex w-fit items-center font-mono font-semibold underline-offset-4 hover:underline pointer-coarse:min-h-11" href={detailHref(`receipts/${receipt._id}`)}>
                         {receipt.reference}
                       </Link>
                       <span className="text-sm">
@@ -754,7 +757,7 @@ export function StockPurchasingHubView() {
                         {receipt.orderId ? (
                           <>
                             {" · "}
-                            <Link className="underline underline-offset-4" href={detailHref(`orders/${receipt.orderId}`)}>
+                            <Link className="underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" href={detailHref(`orders/${receipt.orderId}`)}>
                               {receipt.orderReference ?? "Order"}
                             </Link>
                           </>

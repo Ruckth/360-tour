@@ -122,7 +122,7 @@ export function StockBalanceRow({
         {row.onOrder > 0 ? (
           <Link
             href={`/admin/stock/purchasing?tab=orders&variantId=${row.variantId}&returnTo=${encodeURIComponent(returnTo)}`}
-            aria-label={`${row.onOrder.toLocaleString("en-US")} ${row.onOrder === 1 ? "unit" : "units"} on open orders`}
+            aria-label={`+${row.onOrder.toLocaleString("en-US")} incoming, ${row.onOrder === 1 ? "unit" : "units"} on open orders`}
             className="inline-flex min-h-11 items-center text-xs font-medium text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
           >
             +{row.onOrder.toLocaleString("en-US")} incoming

@@ -290,6 +290,19 @@ test('purchasing searches posted documents and restores filtered queues from det
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
+  // Reference search shows the same long supplier name wrapped inside its result card on a phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('searchbox', { name: 'PO or request reference' }).fill(large.reference!);
+  const longSupplier = page.getByText(`Kohsamuiwholesalespasuppliescooperative${token}`, { exact: true });
+  await expect(longSupplier).toBeVisible();
+  await expect.poll(() => longSupplier.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    for (let node = el.parentElement; node; node = node.parentElement) {
+      if (getComputedStyle(node).overflowX !== 'visible' && box.right > node.getBoundingClientRect().right + 1) return false;
+    }
+    return box.right <= innerWidth + 1;
+  }), { message: 'supplier name clipped in search results' }).toBe(true);
+  await page.getByRole('searchbox', { name: 'PO or request reference' }).fill('');
   await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.goto(`${hub}?tab=orders&orderFilter=item&variantId=nope`);
