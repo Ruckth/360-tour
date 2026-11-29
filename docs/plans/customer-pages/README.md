@@ -45,6 +45,13 @@ Status: plan from 2026-11-28; Phase 1 (directory + profile) is implemented on `f
   - "Show contact" is visual only; the profile query already returns the full contact to company-wide staff.
   - Phone search returns one bounded page of exact matches (a phone can be stored in several digit forms).
 
+## Checkout follow-ups (not blocking)
+
+Pre-existing on main or rare timing cases, from the final review:
+
+- **Approval sends can hide an item-save error.** Sending a custom-item approval runs through `run`, which clears the page error when it starts, so an earlier item-save error that fails while the prompt is open can be hidden behind the modal or cleared (as on main). Fix: keep item-save errors across approval writes and show them inside the prompt.
+- **A stale approval success can close a newer prompt.** Pressing Escape while an approval request is sending, then opening another prompt on the same sale, lets the first request's success close the newer prompt. Fix: guard the close with a prompt instance id as well as `saleId`.
+
 ## Phase 2 notes
 
 - **Payer links:** `openOrderFor` (booking and appointment orders) bypasses `orderForWrite`/`linkOrderCustomer`. Phase 2's booking→payer link must go through the shared helper or decide explicitly why not.
