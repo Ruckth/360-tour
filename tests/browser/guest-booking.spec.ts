@@ -186,6 +186,21 @@ test.describe("after submit", () => {
     await expect(actions(page).getByRole("status")).toHaveText(en.Booking.payLinkReady);
     await expect(page.locator("[data-booking-continue]")).toHaveCount(0);
     await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
+
+    // Clicking it loads the pay page as a real document, not through the router that stalled.
+    const request = page.waitForRequest((sent) => sent.isNavigationRequest() && new URL(sent.url()).pathname === "/booking/pay");
+    await link.click();
+    expect(new URL((await request).url()).searchParams.get("bookingId")).toBe("fixture-booking");
+    await expect(page).toHaveURL(/\/booking\/pay\?bookingId=fixture-booking&token=fixture-token&quoted=1445000$/);
+  });
+
+  test("a coded refusal from the write tells the guest what to change", async ({ page }) => {
+    await open(page, "?minNightsRefusal=1");
+    await toDetails(page);
+    await fillContact(page);
+    await actions(page).getByRole("button", { name: en.Booking.continueToPay }).click();
+    await expect(actions(page).getByRole("alert")).toHaveText(en.Booking.minStayRefused.replace("{count}", "3"));
+    await expect(page.locator("body")).not.toHaveAttribute("data-writes");
   });
 
   test("an unexpected failure shows short localized copy in a readable, unclipped alert", async ({ page }) => {
@@ -258,6 +273,22 @@ test.describe("coupon refused at submit on a small phone (390×568)", () => {
     const pay = actions(page).getByRole("button", { name: `${en.Booking.continueToPay} · ${total}` });
     await expect(pay).toBeEnabled();
     await expect(pay).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("body")).not.toHaveAttribute("data-writes");
+  });
+
+  test("a failed retry after the price rise keeps the new total explained beside Pay", async ({ page }) => {
+    // The first write refuses the code; the retry (no code) then fails unexpectedly.
+    await open(page, "?coupon=SPRING&couponSoldOut=1&createError=1");
+    await toDetails(page);
+    await fillContact(page);
+    await actions(page).getByRole("button", { name: en.Booking.continueToPay, exact: true }).click();
+    const raisedPay = actions(page).getByRole("button", { name: `${en.Booking.continueToPay} · ${total}` });
+    await raisedPay.click();
+
+    const alert = actions(page).getByRole("alert");
+    await expect(alert).toContainText(en.Booking.unableToCreate);
+    await expect(alert.getByTestId("booking-price-notice")).toContainText(en.Coupon.totalChanged.replace("{total}", total));
+    await expect(raisedPay).toBeEnabled();
     await expect(page.locator("body")).not.toHaveAttribute("data-writes");
   });
 });

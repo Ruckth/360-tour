@@ -15,7 +15,7 @@ import { type MarketingCapture } from '../../shared/marketingAttribution';
 import { resortLocalParts } from '../../shared/time';
 import { blockBookingDates } from './availabilityWrites';
 import { appendBookingHistory, bookingSnapshot } from './money';
-import { assertNoBookingOverlap, findBlockingNight, STAY_BLOCKED_ERROR } from './stayOverlap';
+import { assertNoBookingOverlap, findBlockingNight, STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR } from './stayOverlap';
 
 export type BookingSource = 'web' | 'whatsapp' | 'messenger' | 'line' | 'instagram' | 'admin';
 
@@ -53,6 +53,32 @@ type StayPolicy = {
 };
 
 export const PROPERTY_UNAVAILABLE = 'Property is not available for booking';
+
+/** Why a guest's stay can't be booked as asked; the guest can fix it by choosing another stay. */
+export type StayRefusalReason =
+	| { code: 'dates_unavailable' }
+	| { code: 'min_nights'; minNights: number }
+	| { code: 'too_far_ahead'; maxAdvanceDays: number }
+	| { code: 'same_day_closed' };
+
+/** A booking-rule refusal. Its message is unchanged for staff callers; `reason` is for guests. */
+export class StayRefusal extends Error {
+	constructor(message: string, readonly reason: StayRefusalReason) {
+		super(message);
+	}
+}
+
+/**
+ * The public booking form's view of an expected refusal: ConvexError `{ code: 'stay_refused',
+ * reason, message }` so the guest is told what to change. Anything else stays unexpected (null).
+ */
+export function guestStayRefusal(error: unknown): ConvexError<{ code: 'stay_refused'; reason: StayRefusalReason; message: string }> | null {
+	if (error instanceof StayRefusal) return new ConvexError({ code: 'stay_refused', reason: error.reason, message: error.message });
+	if (error instanceof Error && (error.message === STAY_TAKEN_ERROR || error.message === STAY_BLOCKED_ERROR)) {
+		return new ConvexError({ code: 'stay_refused', reason: { code: 'dates_unavailable' }, message: error.message });
+	}
+	return null;
+}
 
 /** Throws unless an archived villa is explicitly allowed for this (historical) stay. */
 export function assertBookableProperty(property: Doc<'properties'>, policy: StayPolicy = {}) {
@@ -149,12 +175,12 @@ export async function quoteBookableStay(ctx: QueryCtx | MutationCtx, input: Stay
 	if (!policy.admin) {
 		const { bookingRules: rules } = await getEffectiveSettings(ctx);
 		const local = resortLocalParts(Date.now());
-		if (input.checkIn < local.date) throw new Error('Check-in date cannot be in the past');
-		if (nights < rules.minNights) throw new Error(`Minimum stay is ${rules.minNights} nights.`);
+		if (input.checkIn < local.date) throw new StayRefusal('Check-in date cannot be in the past', { code: 'dates_unavailable' });
+		if (nights < rules.minNights) throw new StayRefusal(`Minimum stay is ${rules.minNights} nights.`, { code: 'min_nights', minNights: rules.minNights });
 		if (nightsBetween(local.date, input.checkIn) > rules.maxAdvanceDays)
-			throw new Error(`Check-in must be within ${rules.maxAdvanceDays} days.`);
+			throw new StayRefusal(`Check-in must be within ${rules.maxAdvanceDays} days.`, { code: 'too_far_ahead', maxAdvanceDays: rules.maxAdvanceDays });
 		if (input.checkIn === local.date && rules.sameDayCutoff && local.time >= rules.sameDayCutoff)
-			throw new Error(`Same-day check-in closes at ${rules.sameDayCutoff} resort time.`);
+			throw new StayRefusal(`Same-day check-in closes at ${rules.sameDayCutoff} resort time.`, { code: 'same_day_closed' });
 	}
 	await assertStayFree(ctx, property._id, input.checkIn, input.checkOut);
 
