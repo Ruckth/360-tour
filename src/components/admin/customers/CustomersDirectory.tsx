@@ -143,9 +143,9 @@ function CustomerTable({ query, stale, archived, cursors, onCursors, empty }: {
 
   const loading = result === undefined;
   // Nothing worth keeping on screen: show loading rather than an empty state for the old search.
-  // Announces the result once it is in; the skeleton announces loading itself.
+  // One live region, kept in every state (skeleton, empty, list), announcing the result once it is in.
   const status = <p role="status" className="sr-only">{loading || !shown ? "" : pluralize(shown.page.length, "customer") + (shown.isDone ? "" : " on this page")}</p>;
-  if (shown === undefined || (loading && shown.page.length === 0)) return <SkeletonRows label="Loading customers" rows={6} />;
+  if (shown === undefined || (loading && shown.page.length === 0)) return <>{status}<SkeletonRows label="Loading customers" rows={6} /></>;
   const first = cursors.length === 1;
   const hasNext = !shown.isDone && Boolean(shown.continueCursor);
   if (shown.page.length === 0 && first && !hasNext) return <>{status}{empty}</>;

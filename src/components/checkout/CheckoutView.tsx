@@ -20,7 +20,7 @@ import { OrderPanel, usePayState } from "./OrderPanel";
 import { OrderStrip } from "./OrderStrip";
 import { errorText } from "@/lib/staff-bookings";
 import { needsApproval, shownRequest } from "./staff-approvals";
-import { PAYER_LOADING, useOrderWrites } from "./useOrderWrites";
+import { useOrderWrites } from "./useOrderWrites";
 import { useCommerceCopy } from "./commerce-copy";
 
 const CheckoutProducts = lazy(() => import("./CheckoutProducts"));
@@ -111,29 +111,33 @@ function CheckoutContent({
       setAskItem({ name: item.name, price: item.price });
       return;
     }
+    let ask: { name: string; price: number } | null = null;
     void run(async (id, payerArgs) => {
       try {
         return await actions.addItem({ orderId: id, item, ...payerArgs });
       } catch (err) {
         if (!cashier || item.kind !== "extra" || !needsApproval(err)) throw err;
-        setAskItem({ name: item.name, price: item.price });
+        ask = { name: item.name, price: item.price };
         return null;
       }
-    });
+    // A late "needs approval" opens the prompt only if its sale is still on screen, never on the next sale.
+    }, () => { if (ask) setAskItem(ask); });
   }, [run, actions, cashier, customNeedsManager]);
-  // A custom-item request asked for one sale never carries over to another (a changed or removed payer).
-  const [askPayer, setAskPayer] = useState(payerKey);
-  if (askPayer !== payerKey) {
-    setAskPayer(payerKey);
-    setAskItem(null);
+  // Staff changing or removing the ?customer= payer before the order exists starts a new sale: dialogs
+  // and requests opened for the old one reset. The payer turning into the linked one (the order now
+  // exists) is the same sale, so nothing resets then.
+  const pendingId = pendingPayer?.customerId ?? null;
+  const [payerSale, setPayerSale] = useState({ id: pendingId, epoch: 0 });
+  if (payerSale.id !== pendingId) {
+    const restart = orderId === null;
+    setPayerSale({ id: pendingId, epoch: payerSale.epoch + (restart ? 1 : 0) });
+    if (restart) setAskItem(null);
   }
 
   /** Sends the custom item request, starting an empty order first if there is none yet. */
   async function requestItem(item: { name: string; price: number }, reason: string) {
     let failed: string | null = null;
-    let ran = false;
-    const ok = await run(async (id, payerArgs) => {
-      ran = true;
+    await run(async (id, payerArgs) => {
       let target = id;
       if (!target) {
         try {
@@ -145,9 +149,9 @@ function CheckoutContent({
       }
       failed = await send(target, { kind: "customPrice", action: "addCustomItem", name: item.name, price: item.price }, reason);
       return { orderId: target };
-    }, () => { if (!failed) setAskItem(null); });
-    // Refused before it ran (the payer is still loading): say so instead of closing as sent.
-    return !ok && !ran ? PAYER_LOADING : failed;
+    // Refused before it ran (the payer is still loading): said in this dialog, not also on the page.
+    }, () => { if (!failed) setAskItem(null); }, (message) => { failed = message; });
+    return failed;
   }
 
   const changeOrder = useCallback(
@@ -260,11 +264,11 @@ function CheckoutContent({
     <div inert={sheetOpen && keepHeader} className={cn("relative isolate flex min-h-0 flex-1 flex-col overflow-y-auto bg-background", TOUCH_TARGETS)}>
       {discountNotice && discountNotice.orderId !== orderId ? <DiscountNoticeTarget orderId={discountNotice.orderId} /> : null}
       <Backdrop src={catalog?.rooms.find((room) => room.imageUrl)?.imageUrl} />
-      <OrderStrip key={ordersFilterScope} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} payer={pendingPayer && orderId === null ? { key: pendingPayer.customerId, preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
+      <OrderStrip key={ordersFilterScope} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleEpoch={payerSale.epoch} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">
-        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} notice={payerKey !== null ? (payerLoading ? "Loading customer…" : "") : undefined} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
+        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} disabled={payerLoading} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
         {/* An inset glass panel, wider on bigger screens; the catalog's columns adapt to what is left.
             Without backdrop-filter it stays nearly opaque, so the photo behind never thins the text. */}
         {!narrow && !sheetOpen ? <aside

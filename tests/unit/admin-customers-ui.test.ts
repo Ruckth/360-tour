@@ -237,6 +237,21 @@ describe("Customers directory", () => {
     expect(document.querySelector('[aria-label="Customer list"]')!.hasAttribute("inert")).toBe(false);
   });
 
+  it("keeps one live region through loading and announces an empty search's count", async () => {
+    vi.useFakeTimers();
+    await render();
+    const region = () => document.querySelector('p[role="status"].sr-only');
+    const first = region();
+    expect(first).not.toBeNull();
+    expect(text()).toContain("Loading customers");
+    state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
+    await render();
+    await search("Zed");
+    // The same element announces, so a screen reader hears the result after an empty search.
+    expect(region()).toBe(first);
+    expect(region()?.textContent).toBe("0 customers");
+  });
+
   it("treats a dotted phone search as a phone: hint and New customer prefill", async () => {
     vi.useFakeTimers();
     state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
@@ -345,7 +360,7 @@ describe("Customer profile", () => {
   it("shows POS spend and how many bills are open, and with one lets staff open it or start a new one", async () => {
     await render();
     expect(tile("POS spend")).toEqual({ value: "฿86,400", hint: "3 paid orders · last 14 Nov" });
-    expect(tile("Open bills")).toEqual({ value: "1", hint: "Amounts at Checkout" });
+    expect(tile("Open bills")).toEqual({ value: "1", hint: "Open a bill to see what's due" });
     expect(tile("Unpaid").value).toBeUndefined();
     expect(notes()).toEqual([]);
     expect(checkoutLinks()).toEqual([]);

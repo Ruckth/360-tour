@@ -277,7 +277,7 @@ function History({ customerId }: { customerId: CustomerId }) {
 const FIRST_BILL = { numItems: 1, cursor: null };
 
 /**
- * Whether the customer has a payable unpaid bill: undefined while loading. "No" only when the read
+ * Whether the customer has an open bill (an unpaid order with items): undefined while loading. "No" only when the read
  * is complete; a failed read throws to the nearest boundary, which offers a retry, never a new bill.
  */
 function useHasOpenBills(customerId: CustomerId) {
@@ -355,7 +355,7 @@ function MoneyTiles({ money, onChoose }: { money: Money; onChoose: () => void })
   return <>
     <dl className="grid grid-cols-2 gap-3">
       <MoneyItem label="POS spend" value={formatMoney(money.posSpend)} hint={money.lastPaidAt === null ? "No paid orders" : `${pluralize(money.paidOrders, "paid order")} · last ${staffDate(money.lastPaidAt)}`} />
-      <MoneyItem label="Open bills" value={openBills} hint={money.openBills ? "Amounts at Checkout" : "No open bills"}>
+      <MoneyItem label="Open bills" value={openBills} hint={money.openBills ? "Open a bill to see what's due" : "No open bills"}>
         {money.openBills ? <Button variant="link" className={cn("h-auto justify-self-start p-0", TOUCH)} onClick={onChoose}>Choose open bill</Button> : null}
       </MoneyItem>
     </dl>

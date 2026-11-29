@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText } from "@/lib/staff-bookings";
 import type { CustomerId, OrderId } from "./backend";
 
@@ -11,8 +11,13 @@ export type PayerArgs = { customerId?: CustomerId };
  * Runs an order write in order; the task gets its sale's order id (undefined before the first item)
  * and the payer arguments to spread into a write that may start the order.
  * `then` runs after it succeeds, only if that sale is still on screen (e.g. closing the customer dialog after a link).
+ * `onRefused` shows a refusal where the caller asks (a dialog's own message) instead of the page alert.
  */
-export type Run = (task: (orderId: OrderId | undefined, payer: PayerArgs) => Promise<unknown>, then?: () => void) => Promise<boolean>;
+export type Run = (
+  task: (orderId: OrderId | undefined, payer: PayerArgs) => Promise<unknown>,
+  then?: () => void,
+  onRefused?: (message: string) => void,
+) => Promise<boolean>;
 
 /**
  * Checkout's ?customer= payer for a sale with no order yet: `key` is the id from the link,
@@ -48,8 +53,17 @@ export function useOrderWrites(
   const [pending, setPending] = useState(0);
   const sale = useRef<Sale>({ orderId, payerKey: payer.key, payer: payerArgs(payer) });
   const earlierFailure = useRef<{ orderId: OrderId | null; message: string } | null>(null);
+  // Synced before paint, so a tap just after loading ends is never refused as still loading.
   const payerLoading = useRef(Boolean(payer.loading));
-  useEffect(() => { payerLoading.current = Boolean(payer.loading); }, [payer.loading]);
+  const refusedAlert = useRef(false);
+  useLayoutEffect(() => {
+    payerLoading.current = Boolean(payer.loading);
+    // The page's "still loading" alert clears itself once the payer is known.
+    if (!payer.loading && refusedAlert.current) {
+      refusedAlert.current = false;
+      onError("");
+    }
+  }, [payer.loading, onError]);
   useEffect(() => {
     const changed = sale.current.orderId !== orderId || (orderId === null && sale.current.payerKey !== payer.key);
     if (changed) sale.current = { orderId, payerKey: payer.key, payer: payerArgs({ key: payer.key, customerId: payer.customerId }) };
@@ -63,11 +77,16 @@ export function useOrderWrites(
   }, [orderId, payer.key, payer.customerId, onError, onEarlierError]);
 
   const run = useCallback<Run>(
-    (task, then) => {
+    (task, then, onRefused) => {
       const mine = sale.current;
-      // A write that would start the order while its payer is still being checked is refused, not queued.
+      // A write that would start the order while its payer is still being checked is refused, not
+      // queued, and said once: in the caller's own place if it has one, else the page alert.
       if (mine.orderId === null && payerLoading.current) {
-        onError(PAYER_LOADING);
+        if (onRefused) onRefused(PAYER_LOADING);
+        else {
+          refusedAlert.current = true;
+          onError(PAYER_LOADING);
+        }
         return Promise.resolve(false);
       }
       // Captured now: a later payer change belongs to a new sale, never to this write.

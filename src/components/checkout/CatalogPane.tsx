@@ -95,7 +95,7 @@ export function CatalogPane({
   catalog,
   lines,
   onAdd,
-  notice,
+  disabled = false,
   customNeedsManager = false,
   products,
   className,
@@ -103,11 +103,8 @@ export function CatalogPane({
   catalog: Catalog | undefined;
   lines: readonly OrderLine[];
   onAdd: (item: CatalogItem) => void;
-  /**
-   * Why items can't be added right now ("Loading customer…"): tiles, extras and products are disabled
-   * and it's said. "" keeps the line's space, so the grid doesn't jump when it clears; undefined has none.
-   */
-  notice?: string;
+  /** Tiles, extras and products can't be used right now (the payer is loading; the strip says so). */
+  disabled?: boolean;
   /** A cashier whose custom items need a manager: the custom item form asks instead of adding. */
   customNeedsManager?: boolean;
   products?: { label: string; content: ReactNode };
@@ -231,8 +228,7 @@ export function CatalogPane({
         </div> : null}
       </div>
 
-      {notice !== undefined ? <p role="status" className={cn("mx-4 mb-2 min-h-10 rounded-lg border border-border bg-card/70 px-3 py-2 text-sm text-muted-foreground sm:mx-6", !notice && "invisible")}>{notice}</p> : null}
-      <fieldset disabled={Boolean(notice)} className="m-0 flex min-h-0 min-w-0 flex-1 flex-col border-0 p-0">
+      <fieldset disabled={disabled} className="m-0 flex min-h-0 min-w-0 flex-1 flex-col border-0 p-0">
       {tab === "products" ? <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 overflow-y-auto px-4 pb-28 sm:px-6 lg:pb-6">{products?.content}</div> : (
       <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 scroll-pb-28 overflow-y-auto px-4 pt-1 pb-28 sm:px-6 lg:scroll-pb-6 lg:pb-6">
         <p role="status" className="sr-only">{searchStatus}</p>

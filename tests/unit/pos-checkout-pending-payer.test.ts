@@ -7,6 +7,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CheckoutBackendProvider, type CheckoutBackend, type CustomerId, type OrderId } from "@/components/checkout/backend";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend } from "../support/checkout-backend";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
+import { staffAccessFor } from "./admin-shell-convex";
 
 let root: Root;
 /** The admin page's URL state: a new order replaces ?customer= with ?order=, so the pending payer goes. */
@@ -97,22 +99,25 @@ it("disables every control that would start the order while the payer is checked
   const gated: CheckoutBackend = { ...backend, usePayerPreview: (id) => { const preview = backend.usePayerPreview(id); return gate.closed && id ? undefined : preview; } };
   await showPage(gated, customerId);
   await settle();
-  // Said once, in the catalog's banner; the chip and phone bar don't repeat it.
-  expect(byLabel("Customer for this sale")!.textContent).not.toContain("Loading customer");
+  // Said once, in the payer chip, which takes no catalog space: the grid doesn't move when it ends.
+  expect(byLabel("Customer for this sale")!.textContent).toContain("Loading customer…");
   expect(document.body.textContent!.split("Loading customer…").length - 1).toBe(1);
-  // Tiles, extras and products sit in a disabled fieldset, and the catalog says why.
+  expect(byLabel("Catalog")!.textContent).not.toContain("Loading customer");
+  // Tiles, extras and products sit in a disabled fieldset.
   expect(tile().closest("fieldset")!.disabled).toBe(true);
-  expect(byLabel("Catalog")!.textContent).toContain("Loading customer…");
   expect([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Add booking"))?.disabled).toBe(true);
-  // Even a tap that gets through (Enter in search, a stale handler) starts nothing.
+  // Even a tap that gets through (Enter in search, a stale handler) starts nothing, and says why once.
   await act(async () => tile().click());
   await settle();
   expect(shown.orderId).toBeNull();
   expect(shown.payer).toBe(customerId);
+  expect(document.body.textContent!.split("Customer is still loading").length - 1).toBe(1);
   gate.closed = false;
   await showPage(gated, customerId);
   await settle();
   expect(tile().closest("fieldset")!.disabled).toBe(false);
+  // The refusal clears itself once the payer is known.
+  expect(document.body.textContent).not.toContain("Customer is still loading");
   await act(async () => tile().click());
   await settle();
   await settle();
@@ -183,4 +188,74 @@ it("disables Add booking in the phone More menu while the payer is checked", { t
   const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Add booking");
   expect(item).toBeDefined();
   expect(item!.getAttribute("aria-disabled") === "true" || item!.hasAttribute("data-disabled")).toBe(true);
+});
+
+it("opens a late custom-item approval prompt only on the sale it was asked for", { timeout: 30_000 }, async () => {
+  const { backend, customerId } = await setup();
+  // A cashier whose custom items are added directly, until the server says this one needs a manager.
+  const access = staffAccessFor("cashier");
+  const cashier = { ...access, cashierRules: { ...access.cashierRules, customPrice: "cashier" as const } };
+  let reject!: () => void;
+  const late = () => new Promise<never>((_, fail) => { reject = () => fail(Object.assign(new Error("Needs approval"), { data: { code: "NEEDS_APPROVAL", kind: "customPrice" } })); });
+  const asking: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), addItem: late }) };
+  const show = () => act(async () => root.render(createElement(StrictMode, null, createElement(StaffAccessProvider, { access: cashier },
+    createElement(CheckoutBackendProvider, { backend: asking } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { payer: customerId }))))));
+  const water = async () => {
+    const search = byLabel("Search all items") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "Coconut water");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    await act(async () => [...byLabel("Catalog")!.querySelectorAll("button")].find((el) => el.textContent?.includes("Coconut water"))!.click());
+  };
+  const prompt = () => document.querySelector('[role="dialog"]')?.textContent?.includes("Coconut water") ?? false;
+
+  // Same sale: the late answer opens the prompt.
+  await show();
+  await settle();
+  await water();
+  await act(async () => reject());
+  await settle();
+  expect(prompt()).toBe(true);
+
+  // The payer removed while the write is in flight: the late answer belongs to the old sale.
+  await act(async () => root.unmount());
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await show();
+  await settle();
+  await water();
+  await act(async () => (byLabel("Remove customer from this sale") as HTMLButtonElement).click());
+  await act(async () => reject());
+  await settle();
+  expect(prompt()).toBe(false);
+});
+
+it("keeps a custom-item request's prompt and error when its write is what creates the order", { timeout: 30_000 }, async () => {
+  const { backend, customerId } = await setup();
+  // Custom items need a manager: the prompt opens first, and sending it starts the order.
+  const access = staffAccessFor("cashier");
+  const cashier = { ...access, cashierRules: { ...access.cashierRules, customPrice: "manager" as const } };
+  const refusing: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), createApproval: async () => { throw new Error("Approvals are offline"); } }) };
+  await act(async () => root.render(createElement(StrictMode, null, createElement(StaffAccessProvider, { access: cashier },
+    createElement(CheckoutBackendProvider, { backend: refusing } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { payer: customerId }))))));
+  await settle();
+  const search = byLabel("Search all items") as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "Coconut water");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+  await act(async () => [...byLabel("Catalog")!.querySelectorAll("button")].find((el) => el.textContent?.includes("Coconut water"))!.click());
+  const reason = document.querySelector<HTMLTextAreaElement>('[data-approval-form] textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(reason, "Guest asked");
+    reason.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>("[data-approval-form] button")].find((b) => b.textContent?.includes("Send"))!.click());
+  await settle();
+  await settle();
+  // The order now exists (the payer became the linked one): the same sale, so the prompt stays with its error.
+  expect(shown.orderId).not.toBeNull();
+  expect(document.querySelector("[data-approval-form]")?.textContent).toContain("Approvals are offline");
 });

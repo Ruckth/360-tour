@@ -22,7 +22,7 @@ import { useCheckoutBackend, type Attachable, type CustomerId, type NewCustomer,
 import { orderTime } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { InlineErrorBoundary } from "./ErrorBoundary";
-import { PAYER_LOADING, type Run } from "./useOrderWrites";
+import type { Run } from "./useOrderWrites";
 import { OrderLifecycle } from "./OrderLifecycle";
 import { CustomerDetails } from "./CustomerDetails";
 import { ArchivedMatches, CustomerForm, CustomerLabel, customerFromQuery, type CreateFn, type CreateOutcome, type PickFn, type SavedCustomer } from "./CustomerForm";
@@ -44,6 +44,7 @@ export function OrderStrip({
   customerDisplay,
   ordersFilterScope,
   payer,
+  saleEpoch = 0,
 }: {
   view: OrderView | null | undefined;
   title: string;
@@ -55,7 +56,9 @@ export function OrderStrip({
   customerDisplay?: { orderId: string | null | undefined };
   ordersFilterScope?: string;
   /** The new sale's ?customer= payer (CheckoutView): shown in place of Customer until the first item links them. */
-  payer?: { key: string; preview: PayerPreview | undefined; loading: boolean; onClear: () => void };
+  payer?: { preview: PayerPreview | undefined; loading: boolean; onClear: () => void };
+  /** Advances when staff change or remove the ?customer= payer before the order exists: a new sale. */
+  saleEpoch?: number;
 }) {
   const actions = useCheckoutBackend().useActions();
   // Cashiers get the open orders and today's receipts by number, not the full order lists (an operations area).
@@ -89,11 +92,11 @@ export function OrderStrip({
     setPanel(next);
   };
   const close = () => changePanel(null);
-  // A booking dialog opened for one sale closes when the sale changes (another payer, or none).
-  const payerKey = payer?.key ?? null;
-  const [panelPayer, setPanelPayer] = useState(payerKey);
-  if (panelPayer !== payerKey) {
-    setPanelPayer(payerKey);
+  // A booking dialog opened for one sale closes when staff start another (a changed or removed payer);
+  // the order being created by its first attach is the same sale, so it stays open.
+  const [panelSale, setPanelSale] = useState(saleEpoch);
+  if (panelSale !== saleEpoch) {
+    setPanelSale(saleEpoch);
     if (panel === "booking") setPanel(null);
   }
   // Phones keep Orders beside the customer and place occasional actions in More.
@@ -259,7 +262,7 @@ function PendingPayer({ payer, phone }: { payer: NonNullable<Parameters<typeof O
     <div role="group" aria-label="Customer for this sale" className={cn("flex min-w-0 items-center gap-2 rounded-lg border border-border py-1 pr-1 pl-3 text-sm", phone ? "max-w-[50vw] shrink" : "max-w-[60vw]")}>
       <UserRound aria-hidden className="size-4 shrink-0" />
       <span className="min-w-0" aria-live="polite">
-        {preview === undefined ? <span aria-hidden className="block h-4 w-28 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+        {preview === undefined ? <span className="block text-muted-foreground">Loading customer…</span>
           : preview.problem ? <span className="block text-destructive">{preview.problem}</span>
           : <><span className="block truncate font-medium">{preview.name}</span><span className="block truncate text-xs text-muted-foreground">Linked when you add the first item</span></>}
       </span>
@@ -433,18 +436,16 @@ function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | nul
     const more = rows?.some((other) => other.id !== row.id && other.onOrder === null && !other.unavailableReason);
     setAttachError("");
     let reason = "Couldn’t attach this booking or appointment. Try again or choose another result.";
-    let ran = false;
     const ok = await run(async (current, payerArgs) => {
-      ran = true;
       try {
         return await actions.attach({ orderId: current, ...payerArgs, ...target });
       } catch (err) {
         reason = errorText(err, reason);
         throw err;
       }
-    });
-    // Refused before it ran: the ?customer= payer is still loading.
-    if (!ok) setAttachError(ran ? reason : PAYER_LOADING);
+    // Refused before it ran (the payer is still loading): said in this dialog only.
+    }, undefined, (message) => { reason = message; });
+    if (!ok) setAttachError(reason);
     else if (!more) onDone();
   }
 
