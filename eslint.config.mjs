@@ -17,6 +17,7 @@ const config = [
       "src/components/reui/**", // vendored ReUI registry code
       "build/**",
       "output/**", // local evaluation logs, recordings, and generated reports
+      ".semgrep/**", // Semgrep rule fixtures: deliberately unsafe code
       ".local-dev/**", // private checkout-local backend/home; source stays in convex/
     ],
   },

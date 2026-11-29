@@ -162,3 +162,14 @@ describe('held coupon capacity and budget', () => {
     expect(evaluateOffer(input({ ...f1, heldDiscount: 1200000 }))).toMatchObject({ couponStatus: 'applied', couponDiscount: 155000, capped: true, total: 745000 });
   });
 });
+
+describe('limit boundaries', () => {
+  it('accepts an eligible subtotal exactly at the minimum', () => {
+    expect(evaluateOffer(input({ ...f1, minEligibleSubtotal: 900000 })).couponStatus).toBe('applied');
+    expect(evaluateOffer(input({ ...f1, minEligibleSubtotal: 900001 })).problem).toMatchObject({ code: 'min_subtotal' });
+  });
+  it('does not mark a discount exactly at maxSaving as capped', () => {
+    expect(evaluateOffer(input({ ...f1, maxSaving: 180000 }))).toMatchObject({ couponDiscount: 180000, capped: false });
+    expect(evaluateOffer(input({ ...f1, maxSaving: 179999 }))).toMatchObject({ couponDiscount: 179999, capped: true });
+  });
+});
