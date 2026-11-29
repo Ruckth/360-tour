@@ -201,3 +201,17 @@ it("carries the payer on a tap made the moment loading ends, before any passive 
   await show({ key: "k17customer01", customerId: "k17customer01" as never, loading: false });
   expect(sent[0]).toEqual({ customerId: "k17customer01" });
 });
+
+it("starts a new sale on New order even with no order yet, so a late save doesn't bring staff back", async () => {
+  await show(null);
+  const pending = deferred<{ orderId: OrderId }>();
+  let running!: Promise<boolean>;
+  const before = writes.saleId;
+  await act(async () => { running = writes.run(() => pending.promise); });
+  await act(async () => writes.switchTo(null));
+  expect(writes.saleId).toBe(before + 1);
+  await act(async () => { pending.resolve({ orderId: A }); await running; });
+  // The draft got its item (the write finished); the screen stays on the new empty sale.
+  await expect(running).resolves.toBe(true);
+  expect(visible).toBeNull();
+});

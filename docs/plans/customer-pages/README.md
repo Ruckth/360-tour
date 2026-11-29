@@ -37,7 +37,7 @@ Status: plan from 2026-11-28; Phase 1 (directory + profile) is implemented on `f
 - **Unpaid amount deferred to Phase 3; it needs Checkout's live pricing.** The Phase 1 Money card shows POS spend and how many bills are open, not what they owe.
 - **Score, tier and `customerMetrics` move to Phase 3 (needs finance gating).** Phase 1 ships no score or tier.
 - **Phase 1 deviations Phase 3 must account for:**
-  - POS spend follows the marketing report's order rule (`orderNetPaid`, shared `projectTender`): it leaves out the stay share (counted as `bookingPayments`) and voucher tenders.
+  - POS spend follows the marketing report's order rule (`orderNetPaid`, shared `projectTender`): it leaves out the stay share (counted as `bookingPayments`) and voucher tenders. Receipts from before stay payments were itemised (no `bookingPayments` row) may still include stay money.
   - Voided receipts count unless voided as never received (`voidUnreceived`).
   - Voucher-funded returns stay in spend; the voucher holds the value.
   - Only the latest 100 receipts are counted, with partial flags (older receipts, capped refund or stay-payment rows, other currencies, a merge in progress).

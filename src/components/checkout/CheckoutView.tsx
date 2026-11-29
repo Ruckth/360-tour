@@ -108,9 +108,10 @@ function CheckoutContent({
 
   const add = useCallback((item: CatalogItem) => {
     if (customNeedsManager && item.kind === "extra") {
-      // Through run too: refused while the payer loads, and only for the sale on screen.
-      const asked = { name: item.name, price: item.price };
-      void run(async () => null, () => setAskItem(asked));
+      // Opened directly (not through run, which would clear an earlier failed save's error), with
+      // run's own guard: nothing opens while the payer is still being checked. It belongs to this
+      // sale and resets on saleId.
+      if (!payerLoading) setAskItem({ name: item.name, price: item.price });
       return;
     }
     let ask: { name: string; price: number } | null = null;
@@ -124,7 +125,7 @@ function CheckoutContent({
       }
     // A late "needs approval" opens the prompt only if its sale is still on screen, never on the next sale.
     }, () => { if (ask) setAskItem(ask); });
-  }, [run, actions, cashier, customNeedsManager]);
+  }, [run, actions, cashier, customNeedsManager, payerLoading]);
   // A custom-item request belongs to its sale: a new sale (useOrderWrites' saleId) clears it.
   const [askSale, setAskSale] = useState(saleId);
   if (askSale !== saleId) {
@@ -266,7 +267,7 @@ function CheckoutContent({
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">
-        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} disabled={payerLoading} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
+        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
         {/* An inset glass panel, wider on bigger screens; the catalog's columns adapt to what is left.
             Without backdrop-filter it stays nearly opaque, so the photo behind never thins the text. */}
         {!narrow && !sheetOpen ? <aside

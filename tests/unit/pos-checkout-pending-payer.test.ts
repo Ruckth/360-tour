@@ -280,3 +280,52 @@ it("closes dialogs opened for the pending sale when another order opens from out
   expect(document.querySelector('[role="dialog"]')?.textContent ?? "").not.toContain("Add a booking");
   expect(attach).not.toHaveBeenCalled();
 });
+
+it("closes the custom-item editor opened for the pending sale when another order opens from outside", { timeout: 30_000 }, async () => {
+  const { backend, actions, customerId } = await setup();
+  const made = actions.addItem({ item: { kind: "extra", name: "Other sale", price: 10000 } });
+  await vi.advanceTimersByTimeAsync(200);
+  const other = (await made).orderId;
+  const addItem = vi.fn();
+  const createApproval = vi.fn();
+  const watching: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), addItem, createApproval }) };
+  await showPage(watching, customerId);
+  await settle();
+  const search = byLabel("Search all items") as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "Zz custom");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Add as custom item"))!.click());
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  await act(async () => external.go!(other));
+  await settle();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(addItem).not.toHaveBeenCalled();
+  expect(createApproval).not.toHaveBeenCalled();
+});
+
+it("keeps an earlier failed save's error when the manager prompt opens", { timeout: 30_000 }, async () => {
+  const { backend, customerId } = await setup();
+  const access = staffAccessFor("cashier");
+  const cashier = { ...access, cashierRules: { ...access.cashierRules, customPrice: "manager" as const } };
+  let fail!: () => void;
+  const held = new Promise<never>((_, reject) => { fail = () => reject(new Error("Thai massage is off today")); });
+  const failing: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), addItem: () => held }) };
+  await act(async () => root.render(createElement(StrictMode, null, createElement(StaffAccessProvider, { access: cashier },
+    createElement(CheckoutBackendProvider, { backend: failing } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { payer: customerId }))))));
+  await settle();
+  await act(async () => tile().click());
+  const search = byLabel("Search all items") as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "Coconut water");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+  await act(async () => [...byLabel("Catalog")!.querySelectorAll("button")].find((el) => el.textContent?.includes("Coconut water"))!.click());
+  expect(document.querySelector("[data-approval-form]")).not.toBeNull();
+  await act(async () => fail());
+  await settle();
+  expect(document.body.textContent).toContain("Thai massage is off today");
+});

@@ -423,6 +423,10 @@ function AttachList({ orderId, run, onDone }: { orderId: OrderId | null; run: Ru
 }
 
 function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | null; query: string; run: Run; onDone: () => void }) {
+  // A late attach closes only the picker it was made from, never one reopened afterwards.
+  const live = useRef(true);
+  // Set on mount too: StrictMode's rehearsal unmount would otherwise leave it false.
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const backend = useCheckoutBackend();
   const actions = backend.useActions();
   const rows = backend.useAttachable({ orderId, query });
@@ -443,10 +447,10 @@ function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | nul
         reason = errorText(err, reason);
         throw err;
       }
+    // Closes only while its sale is on screen (run's check) and this picker is still the one open.
+    }, () => { if (!more && live.current) onDone(); }, (message) => { reason = message; });
     // Refused before it ran (the payer is still loading): said in this dialog only.
-    }, undefined, (message) => { reason = message; });
-    if (!ok) setAttachError(reason);
-    else if (!more) onDone();
+    if (!ok && live.current) setAttachError(reason);
   }
 
   return (
