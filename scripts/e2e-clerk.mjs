@@ -2,8 +2,38 @@ import { randomUUID } from "node:crypto";
 import { clerkClient as createClerkClient } from "@clerk/tanstack-react-start/server";
 
 /**
- * @typedef {{users: {createUser: (options: {emailAddress: string[], skipPasswordRequirement: boolean, skipLegalChecks: boolean, privateMetadata: {architectureE2E: boolean, runId: string}}) => Promise<{id: string}>, deleteUser: (id: string) => Promise<unknown>}, jwtTemplates: {list: () => Promise<{data: {name: string, claims: {aud?: unknown}}[]}>}}} TestClerkClient
+ * @typedef {{id: string, createdAt: number, privateMetadata?: Record<string, unknown>, emailAddresses?: {emailAddress: string}[]}} ListedTestUser
+ * @typedef {{users: {createUser: (options: {emailAddress: string[], skipPasswordRequirement: boolean, skipLegalChecks: boolean, privateMetadata: {architectureE2E: boolean, runId: string}}) => Promise<{id: string}>, deleteUser: (id: string) => Promise<unknown>, getUserList: (options: {query: string, limit: number}) => Promise<{data: ListedTestUser[]}>}, jwtTemplates: {list: () => Promise<{data: {name: string, claims: {aud?: unknown}}[]}>}}} TestClerkClient
  */
+
+/** Far longer than any CI or local E2E run, so a sweep never touches a run that is still going. */
+export const STALE_TEST_USER_MS = 6 * 60 * 60 * 1000;
+const RUN_USER_EMAIL = /^arch-e2e-(?:owner|cashier|nonstaff)-[0-9a-f]{32}\+clerk_test@example\.com$/;
+
+/**
+ * A run that is cancelled (CI cancels superseded runs) never reaches cleanupSessions, and the
+ * test tenant's 100-user cap then refuses new users with "Forbidden". Delete only accounts this
+ * script created: marked architectureE2E, with a run-user email, and older than any live run.
+ * @param {TestClerkClient} clerk
+ */
+export async function sweepStaleTestUsers(clerk, now = Date.now()) {
+  const { data } = await clerk.users.getUserList({ query: "arch-e2e-", limit: 500 });
+  const stale = data.filter((user) =>
+    user.privateMetadata?.architectureE2E === true &&
+    now - user.createdAt > STALE_TEST_USER_MS &&
+    (user.emailAddresses?.length ?? 0) > 0 &&
+    user.emailAddresses?.every(({ emailAddress }) => RUN_USER_EMAIL.test(emailAddress)));
+  let deleted = 0;
+  for (const user of stale) {
+    try {
+      await clerk.users.deleteUser(user.id);
+      deleted += 1;
+    } catch {
+      // Another run may have swept it first; the cap check below still fails loudly if needed.
+    }
+  }
+  return deleted;
+}
 /**
  * Dedicated users in a test tenant only. No email, invitation, session impersonation or owner reuse.
  * @param {Record<string, string | undefined>} env
@@ -52,6 +82,8 @@ export async function testUsers(env, createClient = createClerkClient) {
     throw new Error(
       "Test tenant requires its convex JWT template (audience convex)",
     );
+  const swept = await sweepStaleTestUsers(clerk);
+  if (swept) console.log(`Removed ${swept} stale E2E Clerk test users left by cancelled runs`);
   const runId = randomUUID();
   /** @type {Record<string, {email: string, id: string}>} */
   const users = {};

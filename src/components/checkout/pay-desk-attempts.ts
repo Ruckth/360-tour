@@ -10,7 +10,7 @@ import { serverTillId, tillId } from "./pay-desk";
 import { claimTabKey } from "./pay-desk-tab";
 
 export { currentTab, subscribeTab } from "./pay-desk-tab";
-import { tillLoad, type AttemptActions, type AttemptCalls, type Fns } from "./pay-desk-backend";
+import type { AttemptActions, AttemptCalls, Fns, tillLoad } from "./pay-desk-backend";
 
 /*
  * The attempt flow over the settle lane's commands (convex/pos/commands), loaded only once a till
@@ -79,7 +79,7 @@ export const staffLabel = (email: string) => email ? email.split("@")[0].replace
 const NEXT = { collect: "collect", finish: "finish", give_back: "giveBack", swap_or_give_back: "swapOrGiveBack" } as const;
 
 /** The attempt commands, each refusal thrown in the client's terms. */
-export function payActions(call: AttemptCalls): AttemptActions {
+export function payActions(call: AttemptCalls, readTillLoad: typeof tillLoad): AttemptActions {
   const till = tillId;
   // Every owner command names this till and this tab; another tab of the same browser is another operator.
   const owner = async (ref: { attemptId: Id<"paymentAttempts">; ownerRevision: number }) =>
@@ -88,7 +88,7 @@ export function payActions(call: AttemptCalls): AttemptActions {
     ({ expectedRevision: args.orderRevision, customers: args.customers, vouchers: args.vouchers });
   return {
     async startAttempt({ clientKey, orderId, orderRevision, due, businessDate, customers, legs, vouchers }) {
-      const result = await call.start({ orderId, tillId: till(), tabKey: await claimTabKey(), clientKey, expectedRevision: orderRevision, expectedDue: due, businessDate, customers, legs, vouchers, ...tillLoad() });
+      const result = await call.start({ orderId, tillId: till(), tabKey: await claimTabKey(), clientKey, expectedRevision: orderRevision, expectedDue: due, businessDate, customers, legs, vouchers, ...readTillLoad() });
       if (result.status === "refused") refuse(result);
       if (result.status === "in_progress_elsewhere") refuse({ status: "refused", code: "in_progress_elsewhere", message: `Payment in progress on ${tillLabelOf(result) || "another till"} · ${ownerName(result)}` });
       return attemptView(result.attempt);
@@ -99,7 +99,7 @@ export function payActions(call: AttemptCalls): AttemptActions {
       return attemptView(result.attempt);
     },
     async armLeg({ legKey, stockInHand, stockReview, tendered, ...ref }) {
-      const result = await call.arm({ ...await owner(ref), ...tillLoad(), legKey, stockInHand, stockReview, tendered });
+      const result = await call.arm({ ...await owner(ref), ...readTillLoad(), legKey, stockInHand, stockReview, tendered });
       if (result.status === "refused") refuse(result);
       if (result.status === "tendered") throw new Error("Unexpected cash tender update");
       if (result.status === "confirm_stock") {
@@ -110,7 +110,7 @@ export function payActions(call: AttemptCalls): AttemptActions {
       return { attempt: attemptView(result.attempt), instructed: result.status === "instruct" };
     },
     async saveCashTendered({ legKey, tendered, ...ref }) {
-      const result = await call.arm({ ...await owner(ref), ...tillLoad(), legKey, tendered, updateTendered: true });
+      const result = await call.arm({ ...await owner(ref), ...readTillLoad(), legKey, tendered, updateTendered: true });
       if (result.status === "refused") refuse(result);
     },
     async recordLeg({ legKey, direction, outcome, received, reference, ...ref }) {
@@ -153,7 +153,7 @@ export function payActions(call: AttemptCalls): AttemptActions {
         return { child: null, instructed: false };
       }
       if (args.action === "giveBack") {
-        const result = await call.giveBack({ ...base, ...tillLoad(), leg: args.leg, cancelSale: args.cancelSale });
+        const result = await call.giveBack({ ...base, ...readTillLoad(), leg: args.leg, cancelSale: args.cancelSale });
         if (result.status === "refused") refuse(result);
         return { child: null, instructed: result.status === "instruct" };
       }
@@ -166,7 +166,7 @@ export function payActions(call: AttemptCalls): AttemptActions {
       if (result.status === "refused") refuse(result);
     },
     async takeOver({ orderId, ownerRevision, stoppedPreviousOperator }) {
-      const result = await call.takeOver({ orderId, tillId: till(), tabKey: await claimTabKey(), ...tillLoad(), expectedOwnerRevision: ownerRevision, stoppedPreviousOperator });
+      const result = await call.takeOver({ orderId, tillId: till(), tabKey: await claimTabKey(), ...readTillLoad(), expectedOwnerRevision: ownerRevision, stoppedPreviousOperator });
       if (result.status === "refused") refuse(result);
       return attemptView(result.attempt);
     },

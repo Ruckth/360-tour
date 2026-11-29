@@ -21,6 +21,11 @@ Read [ARCHITECTURE.md](./ARCHITECTURE.md) before changing application code. It d
 - Never leave a dev server, Vite or Chromium running.
 - Never hand-resolve `convex/_generated` or `bun.lock` conflicts: take either side, then run `bun run convex codegen` / `bun install --lockfile-only`. Only one agent at a time changes dependencies.
 
+## Verification gates
+
+Gitleaks scans staged changes on pre-commit. Madge checks for runtime import cycles on pre-push. CI enforces both checks.
+Run `gitleaks git --redact --log-opts='--branches --remotes --tags'` to scan full branch and tag history while excluding local tool checkpoints.
+
 ## New worktrees
 
 - Run `bun run worktree:setup` (T3 runs it as the worktree setup script). On macOS it clones dependencies when lockfiles match. If the global Bun version differs, `npx --yes bun@1.4.5 run worktree:setup` runs the pinned tool for this checkout. The setup runs a frozen install, copies `.env.local` (frontend keys only, no `CONVEX_DEPLOYMENT`), `.env.dev.local` and `.env.e2e.local` from `~/.config/360-tour/` (mode 600) and assigns this checkout its own dev and booking-UI ports.
@@ -32,3 +37,14 @@ Read [ARCHITECTURE.md](./ARCHITECTURE.md) before changing application code. It d
 - Search text with `rg`. For structural search or rewrites across files, use `ast-grep`. Run `-l ts` and `-l tsx` as separate passes, because a TSX pattern does not match `.ts` files. Example: `ast-grep run -l tsx -p 'staffDate($A, { weekday: true })' -r 'staffWeekdayDate($A)' -U src`.
 - Codex has the Serena MCP server. Use `find_referencing_symbols` or `find_symbol` for "who calls X" questions, especially when two modules export the same name. `.serena/project.yml` is committed, and each checkout builds its own cache (`serena project index`, about 1 min).
 - Lefthook git hooks are installed by `bun install` (or `bun run hooks:install`). Pre-commit runs ESLint on staged files plus the app typecheck (about 4 s). Pre-push runs the tests and Convex typechecks, oxlint and unit tests (about 35 s). Fix failures instead of using `--no-verify`.
+
+Use Sentry MCP to investigate and reproduce real production errors. It requires your Sentry OAuth login. Use Context7 MCP for version-specific TanStack Start, Nitro RC, Vite 8, Clerk and Convex docs.
+
+Add both servers to Codex's `~/.codex/config.toml`.
+
+```toml
+[mcp_servers.sentry]
+url = "https://mcp.sentry.dev/mcp"
+[mcp_servers.context7]
+url = "https://mcp.context7.com/mcp"
+```

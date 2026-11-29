@@ -50,6 +50,7 @@
     "lint:types": "oxlint --type-aware -A all -D typescript/no-floating-promises",
     "lint:fast": "eslint . --max-warnings 0 --cache --cache-strategy content --cache-location node_modules/.cache/eslint",
     "check:fast": "bun run typecheck && bun run lint:types && bun run lint:fast",
+    "check:cycles": "madge --circular --extensions ts,tsx --ts-config tsconfig.json --exclude '(_generated|routeTree\\.gen)' src convex",
     "test:guards": "vitest run --project guards"
   },
   "devDependencies": {
@@ -75,6 +76,7 @@
     "happy-dom": "^20.14.6",
     "knip": "^6.45.1",
     "lefthook": "2.2.4",
+    "madge": "8.0.0",
     "nitro": "3.0.261103-rc",
     "oxlint": "^1.93.0",
     "oxlint-tsgolint": "^7.0.2007",
