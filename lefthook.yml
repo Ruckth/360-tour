@@ -25,7 +25,8 @@ pre-push:
     - run: test -n "$CI"
   commands:
     cycles:
-      run: bun run check:cycles
+      # npm, not bun: the other hooks run without bun on PATH too.
+      run: npm run --silent check:cycles
     typecheck-tests:
       run: node node_modules/@typescript/native/bin/tsc --checkers 1 --noEmit -p tsconfig.tests.json
     typecheck-convex:
