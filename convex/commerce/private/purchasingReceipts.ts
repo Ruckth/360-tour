@@ -381,27 +381,20 @@ export async function receiveOrder(ctx: MutationCtx, staff: StaffActor, args: Re
     const key = deliveryKey(args.deliveryReference);
     const duplicate = await checkDuplicate(ctx, order.branchId, order.supplierId, key, args.confirmDuplicate, undercount);
     const followUp = await checkFollowUp(ctx, order.branchId, args.followUp, sourceAdjustment, { supplierId: order.supplierId, orderId: order._id, lines: plans });
-    const result = await postReceipt(ctx, actor, {
+    // Validated before any write starts below.
+    const header: ReceiptHeader = {
       branchId: order.branchId, kind: 'order', orderId: order._id, orderReference: order.reference, orderRevision: order.issuedRevision,
       supplierId: order.supplierId, supplier: order.supplier, ...(selfReceipt ? { selfReceipt: true } : {}),
       deliveryReference: text(args.deliveryReference, 'Delivery reference', 'reference'), deliveryKey: key,
       ...duplicate, reason: duplicate ? `${duplicate.duplicateReason}${headerReason ? ` · ${headerReason}` : ''}` : headerReason,
       note: text(args.note, 'Note', 'note'), ...invoiceField(args.invoiceTotal),
       ...(overDeliveredUnits ? { overDeliveredUnits } : {}),
-    }, plans, held, followUp, PURCHASING_MOVEMENT_KINDS.receive, undercount, order.expectedDate);
-    if (overDeliveredUnits) {
-      await recordEvent(ctx, actor, {
-        entity: 'order', entityId: order._id, branchId: order.branchId, action: 'over_delivered', relatedId: result.id,
-        reason: `${overDeliveredUnits} over-delivered unit${overDeliveredUnits === 1 ? '' : 's'} accepted within the ${tolerancePct}% tolerance`,
-        changes: overDelivered.slice(0, 20),
-      });
-    }
-
+    };
     reserveWrites(ctx, plans.length + holds.size + 2);
-    const accepted = plans.filter(plan => plan.accepted > 0);
-    // Each plan is a distinct order line and item, so line and On order updates are independent. Accepted value is
-    // kept at this receipt's recorded unit cost (P18); rejections are counted on the line and stay due (P15).
-    await Promise.all(plans.filter(plan => plan.accepted > 0 || plan.rejected > 0).map(async plan => {
+    // Each plan is a distinct order line and item, so line and On order updates are independent of each other and of
+    // the receipt's own lines and movements: they run alongside posting, which keeps this transaction short. Accepted
+    // value is kept at this receipt's recorded unit cost (P18); rejections are counted on the line and stay due (P15).
+    const lineUpdates = Promise.all(plans.filter(plan => plan.accepted > 0 || plan.rejected > 0).map(async plan => {
       const line = orderLines.get(plan.orderLineId!)!;
       const total = line.accepted + plan.accepted;
       const open = lineDue({ ...line, accepted: total }) > 0;
@@ -410,10 +403,28 @@ export async function receiveOrder(ctx: MutationCtx, staff: StaffActor, args: Re
         acceptedValue: lineAcceptedValue(line) + plan.accepted * (plan.unitCost ?? 0),
       };
       orderLines.set(line._id, { ...line, ...patch });
-      await ctx.db.patch(line._id, patch);
-      // On order falls only by units that were due; a tolerated overage was never on order.
-      if (plan.accepted > 0) await adjustIncoming(ctx, order.branchId, line.variantId, -Math.min(plan.accepted, lineDue(line)));
+      await Promise.all([
+        ctx.db.patch(line._id, patch),
+        // On order falls only by units that were due; a tolerated overage was never on order.
+        plan.accepted > 0 ? adjustIncoming(ctx, order.branchId, line.variantId, -Math.min(plan.accepted, lineDue(line))) : undefined,
+      ]);
     }));
+    // Both finish before any refusal propagates, so no write is issued after the transaction ends.
+    const [posted, updated] = await Promise.allSettled([
+      postReceipt(ctx, actor, header, plans, held, followUp, PURCHASING_MOVEMENT_KINDS.receive, undercount, order.expectedDate), lineUpdates,
+    ]);
+    if (posted.status === 'rejected') throw posted.reason;
+    if (updated.status === 'rejected') throw updated.reason;
+    const result = posted.value;
+    if (overDeliveredUnits) {
+      await recordEvent(ctx, actor, {
+        entity: 'order', entityId: order._id, branchId: order.branchId, action: 'over_delivered', relatedId: result.id,
+        reason: `${overDeliveredUnits} over-delivered unit${overDeliveredUnits === 1 ? '' : 's'} accepted within the ${tolerancePct}% tolerance`,
+        changes: overDelivered.slice(0, 20),
+      });
+    }
+
+    const accepted = plans.filter(plan => plan.accepted > 0);
     if (selfReceipt) {
       await recordEvent(ctx, actor, { entity: 'order', entityId: order._id, branchId: order.branchId, action: 'self_received', relatedId: result.id,
         changes: [{ field: 'issuedRevision', before: null, after: order.issuedRevision }] });
