@@ -274,6 +274,19 @@ async function booking(page: Page, getOwner: () => Promise<ConvexHttpClient>) {
     await page.getByRole("button", { name: "Continue to Pay" }).click();
     await page.waitForURL((url) => url.pathname === "/booking/pay" && Boolean(url.searchParams.get("token")));
     await expect(page.getByRole("heading", { name: "Confirm payment" })).toBeVisible();
+    // Only a verified token shows the stay and amount due; an invalid link shows the heading alone.
+    await expect(page.getByTestId("pay-stay-villa")).toHaveText("Mossbell Garden Suite");
+    await expect(page.getByTestId("pay-stay-guests")).toHaveText("2 guests");
+    await expect(page.getByTestId("pay-amount-due")).toBeVisible();
+    const bookingId = new URL(page.url()).searchParams.get("bookingId");
+    const stored = (await (await getOwner()).query(api.bookings.admin.searchBookings, { query: email }))
+      .filter((row) => row.guestEmail === email);
+    assert.equal(stored.length, 1);
+    assert.equal(stored[0]._id, bookingId);
+    assert.equal(stored[0].guestName, "Preview Fixture Guest");
+    assert.equal(stored[0].guestPhone, "+6677111222");
+    assert.equal(stored[0].guests, 2);
+    assert.equal(stored[0].promotion, undefined);
   } finally {
     const owner = await getOwner();
     const owned = (await owner.query(api.bookings.admin.searchBookings, { query: email }))

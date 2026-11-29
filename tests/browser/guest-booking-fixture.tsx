@@ -19,11 +19,22 @@ const villas = [
   ...villa, tagline: "", description: "", bedrooms: 1, bathrooms: 1, area: 60, amenities: [], tourRoomIds: [], currency: "THB",
   images: ['data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="4" height="3"%3E%3Crect width="4" height="3" fill="teal"/%3E%3C/svg%3E'],
 }));
+// The submit-time availability check: `?unavailable` refuses the stay, `?holdAvailability` answers
+// only after the spec dispatches `fixture-release-availability`.
+const released = new Promise<void>((resolve) => window.addEventListener("fixture-release-availability", () => resolve(), { once: true }));
 registerFixtureFunctions({
   queries: {
     "catalog/properties:list": () => villas,
     "catalog/properties:getOtaComparison": () => null,
     "settings/settings:publicProfile": () => ({ bookingRules: BOOKING_RULE_DEFAULTS }),
+    "bookings/calendar/availability:getBlockedDatesByProperty": () => ({}),
+    "bookings/calendar/availability:isAvailable": async () => {
+      if (params.has("holdAvailability")) await released;
+      return !params.has("unavailable");
+    },
+  },
+  mutations: {
+    "bookings/bookings:create": () => ({ bookingId: "fixture-booking", accessToken: "fixture-token" }),
   },
 });
 

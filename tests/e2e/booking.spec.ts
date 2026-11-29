@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { localBackend } from "./backend";
+import { localBackend, signedInBackend } from "./backend";
 import { api } from "../../convex/_generated/api";
 
 
@@ -13,7 +13,7 @@ function isoDaysFromNow(days: number) {
   ].join("-");
 }
 
-test("@smoke booking flow validates steps and persists the booking and reaches payment", async ({ page }) => {
+test("@smoke booking flow validates steps and persists the booking and reaches payment", async ({ page, browser }) => {
   const checkIn = isoDaysFromNow(45);
   await page.goto(`/booking?checkin=${checkIn}&nights=2&adults=2&children=0&unit=garden-suite`);
 
@@ -57,10 +57,32 @@ test("@smoke booking flow validates steps and persists the booking and reaches p
   await expect(page.getByTestId("booking-review-guests")).toHaveText("2 guests");
   await expect(page.getByText(/Mossbell Garden Suite, 2 guests, 2 nights/i)).toHaveCount(0);
   await expect(pay).toBeInViewport();
+  const shownTotal = (await page.getByTestId("booking-actions-total").textContent())!.match(/฿[\d,]+/)![0];
   await pay.click();
 
+  // The pay page verified the new booking's token: its stay and amount due render, not just the heading.
   await expect(page).toHaveURL(/\/booking\/pay\?bookingId=[a-z0-9]+&token=/);
   await expect(page.getByRole("heading", { name: "Confirm payment" })).toBeVisible();
+  await expect(page.getByTestId("pay-stay-villa")).toHaveText("Mossbell Garden Suite");
+  await expect(page.getByTestId("pay-stay-dates")).toContainText("2 nights");
+  await expect(page.getByTestId("pay-stay-guests")).toHaveText("2 guests");
+  await expect(page.getByTestId("pay-amount-due")).toContainText(shownTotal);
+  await expect(page.getByRole("button", { name: "Pay", exact: true })).toBeEnabled();
+
+  // The stored booking carries exactly the contact typed and no coupon.
+  const bookingId = new URL(page.url()).searchParams.get("bookingId")!;
+  const ownerContext = await browser.newContext();
+  try {
+    const owner = await signedInBackend(await ownerContext.newPage());
+    const stored = await owner.query(api.bookings.admin.getForAdmin, { bookingId });
+    expect(stored).toMatchObject({
+      guestName: "Test Guest", guestEmail: "guest@example.com", guestPhone: "+6677111222",
+      guests: 2, checkIn, nights: 2, status: "pending",
+    });
+    expect(stored?.promotion).toBeUndefined();
+  } finally {
+    await ownerContext.close();
+  }
 });
 
 test("booking dates open as a unified start/end range picker", async ({ page }) => {

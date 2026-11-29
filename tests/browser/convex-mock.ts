@@ -29,6 +29,10 @@ let liveBlocked = params.get("blocked");
 window.addEventListener("fixture-availability", ((event: CustomEvent<string | null>) => {
   liveBlocked = event.detail;
 }) as EventListener);
+const availabilityQueries = new Set([
+  "bookings/calendar/availability:getBlockedDates",
+  "bookings/calendar/availability:getAdminBlockedDates",
+]);
 const client = {
   watchQuery(_query: unknown, args: { propertyId: string; startDate: string; endDate: string; excludeBookingId?: string }) {
     let result: string[] | undefined;
@@ -52,9 +56,12 @@ const client = {
     };
   },
   async query(_query: unknown, args: { propertyId: string; startDate: string; endDate: string; excludeBookingId?: string }) {
+    const name = getFunctionName(_query as Parameters<typeof getFunctionName>[0]);
     // A fixture that registers a function answers one-shot client queries too.
-    const registered = queryHandlers.get(getFunctionName(_query as Parameters<typeof getFunctionName>[0]));
+    const registered = queryHandlers.get(name);
     if (registered) return registered(args) as never;
+    // Without registration only the calendar availability reads have a default answer.
+    if (!availabilityQueries.has(name)) throw new Error(`Fixture query ${name} is not registered`);
     const requests = JSON.parse(document.body.dataset.availabilityRequests ?? "[]");
     document.body.dataset.availabilityRequests = JSON.stringify([...requests, args]);
     const key = `${args.propertyId}:${args.startDate}`;
@@ -65,10 +72,18 @@ const client = {
     const blocked = params.get("blocked");
     return blocked && blocked >= args.startDate && blocked <= args.endDate ? [blocked] : [];
   },
-  /** The guest funnel's booking write: recorded on the page, answered with a fixture booking. */
+  /** One-shot client writes: only registered mutations answer; each write is counted on the page. */
   async mutation(_mutation: unknown, args: unknown) {
+    const name = getFunctionName(_mutation as Parameters<typeof getFunctionName>[0]);
+    const handler = mutationHandlers.get(name);
+    if (!handler) throw new Error(`Fixture mutation ${name} is not registered`);
+    document.body.dataset.writes = String(Number(document.body.dataset.writes ?? 0) + 1);
     document.body.dataset.submission = JSON.stringify(args);
-    return { bookingId: "fixture-booking", accessToken: "fixture-token" };
+    try {
+      return await handler(args);
+    } finally {
+      notifyFixtureStore();
+    }
   },
 };
 
