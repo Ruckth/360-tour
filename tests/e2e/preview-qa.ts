@@ -262,7 +262,10 @@ async function checkoutReadOnly(browser: Browser, target: Target) {
 async function booking(page: Page, getOwner: () => Promise<ConvexHttpClient>) {
   const email = `preview-fixture-${randomUUID()}@example.com`;
   try {
-    const day = new Date(Date.now() + 45 * 86400_000).toISOString().slice(0, 10);
+    // Its own stay on every run, so a hold left by an attempt that failed after the write can't block a retry.
+    const offset = 45 + Math.floor(Math.random() * 120);
+    const day = new Date(Date.now() + offset * 86400_000).toISOString().slice(0, 10);
+    const checkOut = new Date(Date.now() + (offset + 2) * 86400_000).toISOString().slice(0, 10);
     await page.goto(`/booking?checkin=${day}&nights=2&adults=2&children=0&unit=garden-suite`);
     await expect(page.getByRole("heading", { name: "Reserve your villa" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Guests", exact: true })).toBeVisible();
@@ -271,13 +274,15 @@ async function booking(page: Page, getOwner: () => Promise<ConvexHttpClient>) {
     await page.getByLabel("Full name").fill("Preview Fixture Guest");
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Phone / WhatsApp").fill("+66 77 111 222");
+    // The whole amount as shown, never a prefix of it (฿7,650 must not accept ฿7,650.01).
+    const shownTotal = (await page.getByTestId("booking-actions-total").textContent())!.match(/Total (฿[\d,]+(?:\.\d+)?)$/)![1];
     await page.getByRole("button", { name: "Continue to Pay" }).click();
     await page.waitForURL((url) => url.pathname === "/booking/pay" && Boolean(url.searchParams.get("token")));
     await expect(page.getByRole("heading", { name: "Confirm payment" })).toBeVisible();
     // Only a verified token shows the stay and amount due; an invalid link shows the heading alone.
     await expect(page.getByTestId("pay-stay-villa")).toHaveText("Mossbell Garden Suite");
     await expect(page.getByTestId("pay-stay-guests")).toHaveText("2 guests");
-    await expect(page.getByTestId("pay-amount-due")).toBeVisible();
+    await expect(page.getByTestId("pay-amount-due")).toHaveText(`Amount due now: ${shownTotal}`);
     const bookingId = new URL(page.url()).searchParams.get("bookingId");
     const stored = (await (await getOwner()).query(api.bookings.admin.searchBookings, { query: email }))
       .filter((row) => row.guestEmail === email);
@@ -286,7 +291,12 @@ async function booking(page: Page, getOwner: () => Promise<ConvexHttpClient>) {
     assert.equal(stored[0].guestName, "Preview Fixture Guest");
     assert.equal(stored[0].guestPhone, "+6677111222");
     assert.equal(stored[0].guests, 2);
+    assert.equal(stored[0].checkIn, day);
+    assert.equal(stored[0].checkOut, checkOut);
     assert.equal(stored[0].promotion, undefined);
+    assert.equal(stored[0].owed, stored[0].total);
+    // Integer satang, shown in baht.
+    assert.equal(`฿${(stored[0].total / 100).toLocaleString("en-US")}`, shownTotal);
   } finally {
     const owner = await getOwner();
     const owned = (await owner.query(api.bookings.admin.searchBookings, { query: email }))

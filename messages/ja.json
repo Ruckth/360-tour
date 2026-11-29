@@ -196,6 +196,7 @@
     "phoneExample": "+66 81 234 5678",
     "phoneError": "選択した国の有効な電話番号またはWhatsApp番号を入力するか、+と国番号を付けてください。",
     "livePaymentNote": "次に日程を仮押さえし、お支払い前にお支払い金額を表示します。",
+    "payLinkReady": "予約は保存され、日程は仮押さえ済みです。お支払いに進んで完了してください。",
     "demoPaymentNote": "デモ決済では実際の予約は作成されません。",
     "datesBlocked": "予約不可の日程",
     "notAvailable": "{propertyName} はこの滞在期間の一部で利用できません。別のヴィラまたは日程を選択してください。",

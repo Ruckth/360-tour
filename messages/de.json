@@ -196,6 +196,7 @@
     "phoneExample": "+66 81 234 5678",
     "phoneError": "Geben Sie eine gültige Telefon- oder WhatsApp-Nummer für das gewählte Land ein oder fügen Sie die Ländervorwahl mit + hinzu.",
     "livePaymentNote": "Als Nächstes reservieren wir Ihre Daten und zeigen den fälligen Betrag, bevor Sie bezahlen.",
+    "payLinkReady": "Ihre Buchung ist gespeichert und Ihre Daten sind reserviert. Fahren Sie mit der Zahlung fort, um abzuschließen.",
     "demoPaymentNote": "Die Demo-Zahlung erstellt keine echte Buchung.",
     "datesBlocked": "Daten gesperrt",
     "notAvailable": "{propertyName} ist für einen Teil dieses Aufenthalts nicht verfügbar. Bitte wählen Sie eine andere Villa oder andere Daten.",

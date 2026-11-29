@@ -5,6 +5,7 @@ import { SiteHeader } from "@/components/global/SiteHeader";
 import { addDaysIso } from "@/lib/booking/dates";
 import { resortTodayIso } from "convex/shared/time";
 import { BOOKING_RULE_DEFAULTS } from "convex/shared/siteSettings";
+import { ConvexError } from "convex/values";
 import { registerFixtureFunctions } from "./convex-mock";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
@@ -34,7 +35,22 @@ registerFixtureFunctions({
     },
   },
   mutations: {
-    "bookings/bookings:create": () => ({ bookingId: "fixture-booking", accessToken: "fixture-token" }),
+    "bookings/bookings:create": () => {
+      // `?couponSoldOut`: the attached code ran out between the quote and the write (nothing booked).
+      if (params.has("couponSoldOut")) throw new ConvexError({ code: "coupon_unavailable", message: "Sold out", problem: { code: "sold_out" } });
+      // `?createError`: an unexpected backend failure with a long, untranslated message.
+      if (params.has("createError")) throw new Error(`[CONVEX M(bookings/bookings:create)] Uncaught Error: ${"internal detail ".repeat(40)}`);
+      return { bookingId: "fixture-booking", accessToken: "fixture-token" };
+    },
+  },
+});
+// `?coupon=SPRING` quotes a code worth ฿5,000 on the two-night Tideglass stay (total ฿12,000).
+if (params.has("coupon")) registerFixtureFunctions({
+  queries: {
+    "marketing/public:previewCoupon": ({ checkIn, checkOut }: { checkIn: string; checkOut: string }) => {
+      const subtotal = 850000 * Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000);
+      return { subtotal, applied: "coupon", couponStatus: "applied", directDiscount: subtotal * 0.15, couponDiscount: 500000, capped: false, discount: 500000, total: subtotal - 500000, allocation: [] };
+    },
   },
 });
 
@@ -48,6 +64,9 @@ createRoot(document.getElementById("root")!).render(
       initialProperty={params.get("unit") ?? "pool-villa"}
       initialCheckIn={params.has("noDates") ? "" : checkIn}
       initialCheckOut={params.has("noDates") ? "" : addDaysIso(checkIn, 2)}
+      initialCoupon={params.get("coupon") ?? ""}
     />
+    {/* `?fixedControl`: a page control fixed beside the action bar, outside the funnel (like the chat launcher). */}
+    {params.has("fixedControl") ? <button type="button" className="fixed bottom-4 right-4 z-50 h-12 rounded-full bg-gold px-4">Fixed control</button> : null}
   </IntlProvider>,
 );

@@ -170,6 +170,98 @@ test.describe("submit", () => {
   });
 });
 
+test.describe("after submit", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("a written booking whose pay page never arrives offers its pay link, without booking again", async ({ page }) => {
+    // The fixture router records navigation but never performs it: the pay page stalls.
+    await open(page);
+    await toDetails(page);
+    await fillContact(page);
+    await actions(page).getByRole("button", { name: en.Booking.continueToPay }).click();
+    const link = actions(page).getByTestId("booking-pay-link");
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", "/booking/pay?bookingId=fixture-booking&token=fixture-token&quoted=1445000");
+    await expect(link).toHaveAccessibleName(en.Booking.continueToPay);
+    await expect(actions(page).getByRole("status")).toHaveText(en.Booking.payLinkReady);
+    await expect(page.locator("[data-booking-continue]")).toHaveCount(0);
+    await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
+  });
+
+  test("an unexpected failure shows short localized copy in a readable, unclipped alert", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 320 });
+    await open(page, "?createError=1");
+    await toDetails(page);
+    await fillContact(page);
+    await actions(page).getByRole("button", { name: en.Booking.continueToPay }).click();
+    const alert = actions(page).getByRole("alert");
+    await expect(alert).toHaveText(en.Booking.unableToCreate);
+    // The whole bar, alert included, fits on screen; the alert box itself is capped.
+    const [bar, box] = await Promise.all([actions(page).boundingBox(), alert.boundingBox()]);
+    expect(bar!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(320);
+    expect(box!.height).toBeLessThanOrEqual(112);
+    // WCAG AA: the message text against its tint as drawn over the bar.
+    const ratio = await alert.locator("p").evaluate((text) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      const paint = (...colors: string[]) => {
+        context.clearRect(0, 0, 1, 1);
+        for (const color of colors) { context.fillStyle = color; context.fillRect(0, 0, 1, 1); }
+        return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      };
+      const bar = getComputedStyle(document.querySelector('[data-testid="booking-actions"]')!).backgroundColor;
+      const tint = getComputedStyle(text.closest('[role="alert"]')!).backgroundColor;
+      const background = paint(bar, tint);
+      const foreground = paint(`rgb(${background.join(",")})`, getComputedStyle(text).color);
+      const luminance = (rgb: number[]) => {
+        const [r, g, b] = rgb.map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const [light, dark] = [luminance(background), luminance(foreground)].sort((a, b) => b - a);
+      return (light + 0.05) / (dark + 0.05);
+    });
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("focusing a page control beside the bar does not scroll the page", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await open(page, "?fixedControl=1");
+    await toDetails(page);
+    await page.evaluate(() => window.scrollTo({ top: 150, behavior: "instant" }));
+    await page.waitForTimeout(150);
+    const before = await page.evaluate(() => window.scrollY);
+    await page.getByRole("button", { name: "Fixed control" }).focus();
+    await page.waitForTimeout(150);
+    expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  });
+});
+
+test.describe("coupon refused at submit on a small phone (390×568)", () => {
+  test.use({ viewport: { width: 390, height: 568 } });
+
+  test("the new total and the reason appear beside Pay, and Pay names the new total", async ({ page }) => {
+    await open(page, "?coupon=SPRING&couponSoldOut=1");
+    const barTotal = page.getByTestId("booking-actions-total");
+    await expect(barTotal).toContainText(`${en.Booking.total} ฿12,000`);
+    await toDetails(page);
+    await fillContact(page);
+    await actions(page).getByRole("button", { name: en.Booking.continueToPay, exact: true }).click();
+
+    const alert = actions(page).getByRole("alert");
+    await expect(alert).toContainText(en.Coupon.ranOutTitle.replace("{code}", "SPRING"));
+    await expect(alert).toContainText(en.Coupon.totalChanged.replace("{total}", `฿${(14450).toLocaleString("en-US")}`));
+    await expect(alert).toBeInViewport();
+    await expect(barTotal).toContainText(`${en.Booking.total} ${total}`);
+    const pay = actions(page).getByRole("button", { name: `${en.Booking.continueToPay} · ${total}` });
+    await expect(pay).toBeEnabled();
+    await expect(pay).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("body")).not.toHaveAttribute("data-writes");
+  });
+});
+
 test("Book in the header keeps the villa of a villa page", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/tests/browser/guest-booking.html?header=1&path=/rooms/pool-villa");

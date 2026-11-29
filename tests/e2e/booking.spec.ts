@@ -1,6 +1,7 @@
 import { expect, test } from "./fixtures";
 import { localBackend, signedInBackend } from "./backend";
 import { api } from "../../convex/_generated/api";
+import { satangToBaht } from "../../convex/shared/money";
 
 
 function isoDaysFromNow(days: number) {
@@ -13,8 +14,11 @@ function isoDaysFromNow(days: number) {
   ].join("-");
 }
 
-test("@smoke booking flow validates steps and persists the booking and reaches payment", async ({ page, browser }) => {
-  const checkIn = isoDaysFromNow(45);
+test("@smoke booking flow validates steps and persists the booking and reaches payment", async ({ page, browser }, testInfo) => {
+  // Each retry books its own stay, so a hold left by a failed attempt can't block the next one.
+  const offset = 45 + 3 * testInfo.retry;
+  const checkIn = isoDaysFromNow(offset);
+  const checkOut = isoDaysFromNow(offset + 2);
   await page.goto(`/booking?checkin=${checkIn}&nights=2&adults=2&children=0&unit=garden-suite`);
 
   await expect(page.getByRole("heading", { name: "Reserve your villa" })).toBeVisible();
@@ -57,7 +61,8 @@ test("@smoke booking flow validates steps and persists the booking and reaches p
   await expect(page.getByTestId("booking-review-guests")).toHaveText("2 guests");
   await expect(page.getByText(/Mossbell Garden Suite, 2 guests, 2 nights/i)).toHaveCount(0);
   await expect(pay).toBeInViewport();
-  const shownTotal = (await page.getByTestId("booking-actions-total").textContent())!.match(/฿[\d,]+/)![0];
+  // The whole amount as shown, never a prefix of it (฿7,650 must not accept ฿7,650.01).
+  const shownTotal = (await page.getByTestId("booking-actions-total").textContent())!.match(/Total (฿[\d,]+(?:\.\d+)?)$/)![1];
   await pay.click();
 
   // The pay page verified the new booking's token: its stay and amount due render, not just the heading.
@@ -66,10 +71,10 @@ test("@smoke booking flow validates steps and persists the booking and reaches p
   await expect(page.getByTestId("pay-stay-villa")).toHaveText("Mossbell Garden Suite");
   await expect(page.getByTestId("pay-stay-dates")).toContainText("2 nights");
   await expect(page.getByTestId("pay-stay-guests")).toHaveText("2 guests");
-  await expect(page.getByTestId("pay-amount-due")).toContainText(shownTotal);
+  await expect(page.getByTestId("pay-amount-due")).toHaveText(`Amount due now: ${shownTotal}`);
   await expect(page.getByRole("button", { name: "Pay", exact: true })).toBeEnabled();
 
-  // The stored booking carries exactly the contact typed and no coupon.
+  // The stored booking carries exactly the stay, contact and amount shown, and no coupon.
   const bookingId = new URL(page.url()).searchParams.get("bookingId")!;
   const ownerContext = await browser.newContext();
   try {
@@ -77,9 +82,11 @@ test("@smoke booking flow validates steps and persists the booking and reaches p
     const stored = await owner.query(api.bookings.admin.getForAdmin, { bookingId });
     expect(stored).toMatchObject({
       guestName: "Test Guest", guestEmail: "guest@example.com", guestPhone: "+6677111222",
-      guests: 2, checkIn, nights: 2, status: "pending",
+      guests: 2, checkIn, checkOut, nights: 2, status: "pending",
     });
     expect(stored?.promotion).toBeUndefined();
+    expect(stored!.owed).toBe(stored!.total);
+    expect(`฿${satangToBaht(stored!.total).toLocaleString("en-US")}`).toBe(shownTotal);
   } finally {
     await ownerContext.close();
   }

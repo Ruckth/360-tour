@@ -19,8 +19,8 @@ import {
 import { BookingStepNav } from "@/components/booking/BookingStepNav";
 import { VillaSelector } from "@/components/booking/VillaSelector";
 import { AnalyticsConsentChoice } from "@/components/global/AnalyticsConsent";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   bookingSteps,
@@ -40,7 +40,6 @@ import {
   couponPhase,
   couponCoversWholeStay,
   couponUnavailableError,
-  guestErrorText,
   stayPrice,
   summaryNote,
 } from "@/lib/booking/coupon";
@@ -82,12 +81,13 @@ function BookingDatePickerSkeleton() {
  * Keeps keyboard focus clear of the sticky action bar. Browsers treat a control under a sticky bar
  * as already in view, so a focused control the bar covers is scrolled up above it.
  */
-function useFocusClearOfStickyBar(bar: RefObject<HTMLElement | null>) {
+function useFocusClearOfStickyBar(root: RefObject<HTMLElement | null>, bar: RefObject<HTMLElement | null>) {
   useEffect(() => {
     let frame = 0;
     function reveal(event: FocusEvent) {
       const target = event.target;
-      if (!(target instanceof HTMLElement)) return;
+      // Only the funnel's own controls; anything else on the page keeps the browser's behaviour.
+      if (!(target instanceof HTMLElement) || !root.current?.contains(target)) return;
       // After the browser's own focus scroll, lift a control the bar still covers above it.
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
@@ -95,6 +95,8 @@ function useFocusClearOfStickyBar(bar: RefObject<HTMLElement | null>) {
         if (!element || element.contains(target) || document.activeElement !== target) return;
         const barRect = element.getBoundingClientRect();
         const rect = target.getBoundingClientRect();
+        const besideBar = rect.right <= barRect.left || rect.left >= barRect.right;
+        if (besideBar) return;
         const underBar = rect.top < barRect.bottom && rect.bottom > barRect.top;
         const belowStuckBar = rect.top >= window.innerHeight && barRect.bottom >= window.innerHeight - 1;
         if (underBar || belowStuckBar) window.scrollBy({ top: rect.bottom - barRect.top + 8, behavior: "instant" });
@@ -105,8 +107,14 @@ function useFocusClearOfStickyBar(bar: RefObject<HTMLElement | null>) {
       cancelAnimationFrame(frame);
       document.removeEventListener("focusin", reveal);
     };
-  }, [bar]);
+  }, [root, bar]);
 }
+
+/** A message written for guests (already localized), safe to show as is. */
+class GuestFacingError extends Error {}
+
+/** How long a completed booking waits for the pay page before offering its link directly. */
+const PAY_LINK_DELAY_MS = 2500;
 
 type FunnelProps = {
   initialCheckIn?: string; initialCheckOut?: string; initialNights?: string;
@@ -169,7 +177,8 @@ function LiveBookingFunnel({
 
   const [step, setStep] = useState<BookingStep>("select");
   const actionsRef = useRef<HTMLDivElement>(null);
-  useFocusClearOfStickyBar(actionsRef);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useFocusClearOfStickyBar(rootRef, actionsRef);
   const [datePickerMounted, setDatePickerMounted] = useState(false);
   const handleDatePickerReady = useCallback(() => setDatePickerMounted(true), []);
   const propertyList = useMemo(() => rows.map(row => localizePropertyLike({ ...row, id: row.slug, source: "live" as const }, messages, locale)), [rows, messages, locale]);
@@ -193,6 +202,16 @@ function LiveBookingFunnel({
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  // The pay page of a booking already written; offered as a link if navigation does not arrive.
+  const [payHref, setPayHref] = useState<string | null>(null);
+  const [payLinkShown, setPayLinkShown] = useState(false);
+  useEffect(() => {
+    if (!payHref) return;
+    const timer = setTimeout(() => setPayLinkShown(true), PAY_LINK_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [payHref]);
+  // A refused coupon raised the price at submit: shown beside Pay until the guest pays the new total.
+  const [priceRaise, setPriceRaise] = useState<{ code: string; detail: string; total: number } | null>(null);
   const [dateWarning, setDateWarning] = useState("");
   // The attached coupon code (null = none), where it came from, and the entry under "Have a code?".
   const [couponCode, setCouponCode] = useState<string | null>(() => couponFromParam(initialCoupon) || null);
@@ -260,6 +279,15 @@ function LiveBookingFunnel({
   const couponNoteMessage = summaryNote(activeCouponCode, phase, couponCopy.problemText);
   const couponNote = couponNoteMessage ? couponCopy.text(couponNoteMessage) : null;
   const couponChecking = phase.kind === "checking";
+  const barNotice = error
+    ? { kind: "error" as const, text: error }
+    : priceRaise && step === "info" && priceRaise.total === price.total
+      ? {
+          kind: "price" as const,
+          code: priceRaise.code,
+          text: `${priceRaise.detail ? `${priceRaise.detail}. ` : ""}${couponT("totalChanged", { total: couponCopy.format.money(price.total) })}`,
+        }
+      : null;
   const infoValid = isValidGuestInfo(guestName, guestEmail, guestPhoneValue ?? "");
   const invalidRange = Boolean(checkIn && checkOut && nights <= 0);
   const selectedStepIndex = bookingSteps.findIndex((item) => item.key === step);
@@ -388,7 +416,10 @@ function LiveBookingFunnel({
   }
 
   async function submitBooking() {
+    // A written booking is never written twice; its pay page is the only way on.
+    if (payHref) return;
     setError("");
+    setPriceRaise(null);
     if (!selectValid || !guestsValid || !infoValid) {
       setError(t("completeBeforePayment"));
       return;
@@ -398,7 +429,7 @@ function LiveBookingFunnel({
     let couponSent: string | undefined;
     try {
       if (!property._id || property.source !== "live") {
-        throw new Error(t("liveBookingUnavailable"));
+        throw new GuestFacingError(t("liveBookingUnavailable"));
       }
 
       const available = await convex.query(api.bookings.calendar.availability.isAvailable, {
@@ -407,7 +438,7 @@ function LiveBookingFunnel({
         checkOut,
       });
       if (!available) {
-        throw new Error(t("datesNoLongerAvailable"));
+        throw new GuestFacingError(t("datesNoLongerAvailable"));
       }
 
       couponSent = couponCodeToSend(activeCouponCode, phase);
@@ -426,12 +457,12 @@ function LiveBookingFunnel({
 
       // `quoted` lets the pay page say so if the booked total isn't the one shown here. The step stays
       // locked (no `setSubmitting(false)`) until the pay page replaces it.
-      router.push(
-        localizeHref(
-          `/booking/pay?bookingId=${encodeURIComponent(result.bookingId)}&token=${encodeURIComponent(result.accessToken)}&quoted=${price.total}`,
-          locale,
-        ),
+      const href = localizeHref(
+        `/booking/pay?bookingId=${encodeURIComponent(result.bookingId)}&token=${encodeURIComponent(result.accessToken)}&quoted=${price.total}`,
+        locale,
       );
+      setPayHref(href);
+      router.push(href);
     } catch (err) {
       setSubmitting(false);
       const refused = couponSent ? couponUnavailableError(err) : null;
@@ -444,18 +475,22 @@ function LiveBookingFunnel({
           : refused.problem
             ? couponCopy.problemText(refused.problem)
             : refused.message ?? couponT("unavailableFallback");
-        setCouponNotice({ kind: "ran_out", code: couponSent, detail: detail.replace(/[.。]\s*$/, "") });
+        const shortDetail = detail.replace(/[.。]\s*$/, "");
+        setCouponNotice({ kind: "ran_out", code: couponSent, detail: shortDetail });
+        // The direct-rate total, quoted exactly as the summary will now show it.
+        setPriceRaise({ code: couponSent, detail: shortDetail, total: stayPrice({ subtotal: quote.subtotal, directDiscount: quote.discountAmount, code: null, offer: null }).total });
         setCouponCode(null);
         setCouponDraft("");
         setCouponOpen(false);
         return;
       }
-      setError(guestErrorText(err, t("unableToCreate")));
+      // Only messages written for guests are shown; anything unexpected gets short localized copy.
+      setError(err instanceof GuestFacingError ? err.message : t("unableToCreate"));
     }
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
+    <div ref={rootRef} className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
       <div className="mb-4 md:mb-8">
         <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold">
           {t("directBooking")}
@@ -596,11 +631,22 @@ function LiveBookingFunnel({
             // One sticky action bar at every size: Pay/Continue stays in the same thumb-reachable place.
             className="sticky bottom-0 z-30 -mx-4 mt-5 rounded-b-xl border-t border-border bg-card px-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pt-3 md:-mx-7 md:mt-8 md:px-7 md:pb-7"
           >
-            {error ? (
-              // Beside the action that failed, so a refused stay never looks like an unresponsive button.
-              <Alert variant="destructive" data-testid="booking-actions-error" className="mb-3">
-                <AlertDescription>{error}</AlertDescription>
+            {barNotice ? (
+              // Beside the action it concerns, so a refused stay or a raised price never hides down the page.
+              // Foreground text keeps AA contrast on the tint; a long message scrolls inside a capped box.
+              <Alert
+                variant={barNotice.kind === "error" ? "destructive" : "warning"}
+                data-testid="booking-actions-error"
+                className="mb-3 max-h-[min(7rem,30vh)] overflow-y-auto text-foreground"
+              >
+                {barNotice.kind === "price" ? (
+                  <AlertTitle className="leading-snug">{couponT("ranOutTitle", { code: barNotice.code })}</AlertTitle>
+                ) : null}
+                <AlertDescription>{barNotice.text}</AlertDescription>
               </Alert>
+            ) : null}
+            {payLinkShown && payHref ? (
+              <p role="status" data-testid="booking-pay-link-status" className="mb-2 text-sm text-foreground">{t("payLinkReady")}</p>
             ) : null}
             {nights > 0 ? (
               // The total already includes discounts, so no undiscounted nightly rate sits beside it.
@@ -618,10 +664,21 @@ function LiveBookingFunnel({
                   {t("back")}
                 </Button>
               )}
-              {step === "info" ? (
+              {step === "info" && payLinkShown && payHref ? (
+                // The booking is written but its pay page never arrived: go there directly, never book again.
+                <ButtonLink href={payHref} data-testid="booking-pay-link" className="min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none">
+                  <CreditCard className="h-4 w-4" />
+                  {t("continueToPay")}
+                </ButtonLink>
+              ) : step === "info" ? (
                 <Button data-booking-continue onClick={submitBooking} disabled={submitting || couponChecking || !currentStepValid()} className="min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none">
                   <CreditCard className="h-4 w-4" />
-                  {submitting || couponChecking ? t("checking") : t("continueToPay")}
+                  {submitting || couponChecking
+                    ? t("checking")
+                    : barNotice?.kind === "price"
+                      // After a price rise, Pay names the new total so it is seen before paying.
+                      ? `${t("continueToPay")} · ${couponCopy.format.money(price.total)}`
+                      : t("continueToPay")}
                 </Button>
               ) : (
                 <Button data-booking-continue onClick={next} disabled={!currentStepValid()} className="min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none">
