@@ -147,9 +147,53 @@ test.describe("desktop preferences under real conditions", () => {
     expect(saved[PLOY].staff).toMatchObject({ hiddenColumns: ["fxstaff000002"] });
   });
 
+  test("a re-created identity with the same email never sees the old identity's cached layout", async ({ page }) => {
+    await openDesk(page, "?view=staff&clerkUser=user_ploy_old");
+    await customise(page).click();
+    await page.getByRole("dialog").getByRole("checkbox", { name: "Ploy" }).uncheck();
+    await expect.poll(() => columns(page)).toEqual(["Nok", "Mali", "Dao"]);
+
+    // Same email (same fixture account), new Clerk user id; that identity's row is still loading
+    // (its own row on the server is a separate concern, held here so only the cache could show).
+    await page.evaluate(() => sessionStorage.removeItem("fixture.calendarPreferences"));
+    await openDesk(page, "?view=staff&clerkUser=user_ploy_new&holdPrefs=1");
+    await expect.poll(() => columns(page)).toEqual(["Nok", "Ploy", "Mali", "Dao"]);
+  });
+
+  test("a fresh account never inherits this browser's old per-device view or hidden staff", async ({ page }) => {
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem("seeded")) return;
+      sessionStorage.setItem("seeded", "1");
+      localStorage.setItem("admin.staff.view", "week");
+      localStorage.setItem("admin.staff.hiddenStaff", JSON.stringify(["fxstaff000002"]));
+    });
+    await openDesk(page, "?view=staff");
+    await expect(page.getByRole("radio", { name: "Day", exact: true })).toHaveAttribute("aria-checked", "true");
+    await expect.poll(() => columns(page)).toEqual(["Nok", "Ploy", "Mali", "Dao"]);
+    await customise(page).click();
+    await pressed(page, "Compact").click();
+    await expect.poll(async () => (await accounts(page))[PLOY]?.staff).toMatchObject({ density: "compact" });
+    const row = (await accounts(page))[PLOY].staff;
+    expect(row).not.toHaveProperty("view");
+    expect(row).not.toHaveProperty("hiddenColumns");
+    expect(await page.evaluate(() => [localStorage.getItem("admin.staff.view"), localStorage.getItem("admin.staff.hiddenStaff")])).toEqual([null, null]);
+  });
+
+  test("while the layout loads, the view switch and staff filter wait with a visible loading state", async ({ page }) => {
+    await openDesk(page, "?view=staff&holdPrefs=1");
+    await expect(page.getByRole("status", { name: "Loading your calendar layout" }).first()).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Week", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /of 4 staff/ })).toBeDisabled();
+    await expect(customise(page)).toBeDisabled();
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-release-prefs")));
+    await expect(page.getByRole("status", { name: "Loading your calendar layout" })).toHaveCount(0);
+    await page.getByRole("radio", { name: "Week", exact: true }).click();
+    await expect(page.getByRole("radio", { name: "Week", exact: true })).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByRole("button", { name: /of 4 staff/ })).toBeEnabled();
+  });
+
   test("a quick second edit keeps the first while both saves are slow", async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem("admin.staff.view", "resource"));
-    await openDesk(page, "?view=staff&slowPrefs=700");
+    await openDesk(page, `?view=staff&slowPrefs=700&prefs=${encodeURIComponent(JSON.stringify({ staff: { calendar: "staff", view: "resource", updatedAt: 1 } }))}`);
     const week = page.getByRole("radio", { name: "Week", exact: true });
     await week.click();
     await customise(page).click();
@@ -158,18 +202,12 @@ test.describe("desktop preferences under real conditions", () => {
     await expect.poll(async () => (await accounts(page))[PLOY]?.staff, { timeout: 5000 }).toMatchObject({ view: "week", density: "compact" });
     await expect(week).toHaveAttribute("aria-checked", "true");
     const writes = (await calls(page)).filter((call) => call.name === "updateCalendarPreferences").map((call) => call.args);
-    expect(writes).toEqual([
-      { calendar: "staff", view: "week", seed: { view: "resource" } },
-      { calendar: "staff", density: "compact", seed: { view: "resource" } },
-    ]);
+    expect(writes).toEqual([{ calendar: "staff", view: "week" }, { calendar: "staff", density: "compact" }]);
   });
 
-  test("an edit right after Reset never brings this device's old view or hidden staff back", async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem("admin.staff.view", "week");
-      localStorage.setItem("admin.staff.hiddenStaff", JSON.stringify(["fxstaff000002"]));
-    });
-    await openDesk(page, "?view=staff&slowPrefs=700");
+  test("an edit right after Reset never brings the old view or hidden staff back", async ({ page }) => {
+    const saved = { staff: { calendar: "staff", view: "week", hiddenColumns: ["fxstaff000002"], updatedAt: 1 } };
+    await openDesk(page, `?view=staff&slowPrefs=700&prefs=${encodeURIComponent(JSON.stringify(saved))}`);
     await expect(page.getByRole("radio", { name: "Week", exact: true })).toHaveAttribute("aria-checked", "true");
     await customise(page).click();
     await pressed(page, "Reset to default").click();

@@ -280,14 +280,13 @@ registerFixtureFunctions({
     "pos/orders:appointmentFees": () => [],
   },
   mutations: {
-    // As the server: `seed` fills the row only when this write creates it.
-    "settings/calendarPreferences:update": ({ calendar, seed, ...changes }: { calendar: string; seed?: Record<string, unknown> } & Record<string, unknown>) =>
-      preferenceWrite("updateCalendarPreferences", { calendar, ...(seed ? { seed } : {}), ...changes }, () => {
-        preferences[calendar] = { ...(preferences[calendar] ?? seed), calendar, ...changes, updatedAt: Date.now() };
+    "settings/calendarPreferences:update": ({ calendar, ...changes }: { calendar: string } & Record<string, unknown>) =>
+      preferenceWrite("updateCalendarPreferences", { calendar, ...changes }, () => {
+        preferences[calendar] = { ...preferences[calendar], calendar, ...changes, updatedAt: Date.now() };
       }),
     "settings/calendarPreferences:reset": ({ calendar }: { calendar: string }) =>
       preferenceWrite("resetCalendarPreferences", { calendar }, () => {
-        preferences[calendar] = { calendar, updatedAt: Date.now() };
+        delete preferences[calendar];
       }),
     "pos/commands/openStayCheckout:openStayCheckout": async ({ bookingId }: { bookingId: Id<"bookings"> }) => {
       write("openStayCheckout", { bookingId });

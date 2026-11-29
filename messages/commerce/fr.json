@@ -909,7 +909,8 @@
         "violet": "Améthyste",
         "slate": "Ardoise"
       },
-      "filteredColumns": "Une seule villa est affichée. Choisissez Toutes les villas pour afficher, masquer ou réordonner les colonnes."
+      "filteredColumns": "Une seule villa est affichée. Choisissez Toutes les villas pour afficher, masquer ou réordonner les colonnes.",
+      "loadingLayout": "Chargement de votre disposition du calendrier"
     }
   }
 }

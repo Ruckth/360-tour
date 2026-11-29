@@ -7,9 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CalendarColorBy, CalendarDensity, CalendarSurface } from "convex/shared/calendarColors";
 import { useStoredState } from "@/lib/use-stored-state";
 import { errorText } from "@/lib/staff-bookings";
-import { useStaffAccess } from "@/components/admin/staff-access";
+import { useAuth } from "@/platform/auth";
 
-type Changes = Omit<FunctionArgs<typeof api.settings.calendarPreferences.update>, "calendar" | "seed">;
+type Changes = Omit<FunctionArgs<typeof api.settings.calendarPreferences.update>, "calendar">;
 export type CalendarPreferences = {
   view?: NonNullable<Changes["view"]>;
   colorBy: CalendarColorBy;
@@ -49,7 +49,7 @@ function parse(json: string) {
   }
 }
 
-/** Strings only, short enough to be ids: legacy device values are untrusted. */
+/** Strings only, short enough to be ids: a cached copy on this device is untrusted. */
 function columnIds(list: unknown) {
   return Array.isArray(list) ? [...new Set(list.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 64))] : undefined;
 }
@@ -62,41 +62,53 @@ export function applyOps(base: Changes, ops: readonly Op[]): Changes {
 }
 
 /**
+ * Values this browser kept before layouts moved to the account (view and hidden staff per device),
+ * plus an earlier email-keyed cache. They are never imported, since the browser can be shared;
+ * they are removed once so they can't linger.
+ */
+const RETIRED_KEYS = [/^admin\.staff\.view$/, /^admin\.staff\.hiddenStaff(:|$)/, /^admin\.hotel\.view$/, /^admin\.calendar\.preferences:(staff|hotel):/];
+export function clearRetiredCalendarKeys() {
+  try {
+    const keys = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index) ?? "");
+    for (const key of keys) if (RETIRED_KEYS.some((pattern) => pattern.test(key))) window.localStorage.removeItem(key);
+  } catch {
+    // Storage blocked: nothing was kept either.
+  }
+}
+
+/**
  * This person's layout for one calendar, saved in Convex so it follows them to every device.
  *
  * - Edits apply at once (optimistically) as an ordered queue over the saved row; each write sends only
  *   the fields it changed, so a quick series never re-sends an older value. A failed write drops out of
  *   the queue, which rolls it back.
- * - Nothing is written until the account's row has loaded (`ready`), so a layout shown from a cache can
- *   never be saved into another account.
- * - A copy of the row, keyed to the signed-in email, paints the last known layout before the query
- *   answers. Another person on the same browser never sees it.
- * - `legacy` is what this device remembered before preferences moved to the account. It shows until the
- *   first save and is sent as a seed that the server applies only when it creates the row.
+ * - Nothing is written, and the controls that write are meant to stay disabled, until the account's
+ *   row has loaded (`ready`).
+ * - A copy of the row paints the last known layout before the query answers. It is keyed to the Clerk
+ *   user id and the Convex deployment, so another person, a re-created identity with the same email, or
+ *   another deployment on this browser never sees it.
  */
-export function useCalendarPreferences(calendar: CalendarSurface, legacy: Changes = {}) {
-  const email = useStaffAccess().email;
+export function useCalendarPreferences(calendar: CalendarSurface) {
+  const { userId } = useAuth();
   const server = useQuery(api.settings.calendarPreferences.get, { calendar });
   const save = useMutation(api.settings.calendarPreferences.update);
   const clear = useMutation(api.settings.calendarPreferences.reset);
-  const [cached, setCached] = useStoredState(`admin.calendar.preferences:${calendar}:${email ?? ""}`, "");
+  const cacheKey = userId ? `admin.calendar.layout:${import.meta.env.VITE_CONVEX_URL ?? ""}:${userId}:${calendar}` : "";
+  const [cached, setCached] = useStoredState(cacheKey || "admin.calendar.layout:none", "");
   const [ops, setOps] = useState<Array<Op & { id: number }>>([]);
   const nextId = useRef(0);
   const [error, setError] = useState("");
 
+  useEffect(clearRetiredCalendarKeys, []);
   const loaded = server === undefined ? undefined : asChanges(server);
   const loadedJson = loaded === undefined ? undefined : loaded ? JSON.stringify(loaded) : "";
   useEffect(() => {
-    if (email && loadedJson !== undefined) setCached(loadedJson);
-  }, [email, loadedJson, setCached]);
+    if (cacheKey && loadedJson !== undefined) setCached(loadedJson);
+  }, [cacheKey, loadedJson, setCached]);
 
-  const legacyJson = JSON.stringify({
-    ...(legacy.view ? { view: legacy.view } : {}),
-    ...(columnIds(legacy.hiddenColumns)?.length ? { hiddenColumns: columnIds(legacy.hiddenColumns) } : {}),
-  });
-  // Saved row, else (still loading) this account's cached copy, else (never saved) this device's old values.
-  const baseJson = loadedJson ?? (email ? cached : "");
-  const base = useMemo(() => (baseJson ? parse(baseJson) : null) ?? (JSON.parse(legacyJson) as Changes), [baseJson, legacyJson]);
+  // Saved row, else (still loading) this identity's cached copy, else the defaults.
+  const baseJson = loadedJson ?? (cacheKey ? cached : "");
+  const base = useMemo(() => (baseJson ? parse(baseJson) : null) ?? {}, [baseJson]);
   const ready = server !== undefined;
 
   const preferences = useMemo<CalendarPreferences>(() => {
@@ -125,14 +137,11 @@ export function useCalendarPreferences(calendar: CalendarSurface, legacy: Change
   }, []);
 
   const update = useCallback((changes: Changes) => {
-    if (!ready) return;
-    const seed = server === null ? (JSON.parse(legacyJson) as Changes) : undefined;
-    void run({ kind: "patch", changes }, () => save({ calendar, ...changes, ...(seed && Object.keys(seed).length ? { seed } : {}) }));
-  }, [calendar, legacyJson, ready, run, save, server]);
+    if (ready) void run({ kind: "patch", changes }, () => save({ calendar, ...changes }));
+  }, [calendar, ready, run, save]);
 
   const reset = useCallback(() => {
-    if (!ready) return;
-    void run({ kind: "reset" }, () => clear({ calendar }));
+    if (ready) void run({ kind: "reset" }, () => clear({ calendar }));
   }, [calendar, clear, ready, run]);
 
   const customised = preferences.view !== undefined || preferences.colorBy !== DEFAULT_CALENDAR_PREFERENCES.colorBy ||

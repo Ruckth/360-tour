@@ -226,14 +226,9 @@ function StaffCalendar() {
   const scopedDay = link.openOnly && link.date !== dismissedScope ? link.date : undefined;
   const openDayStart = scopedDay ? resortMidnight(scopedDay) : undefined;
   const [search, setSearch] = useState("");
-  // The view, colours, zoom and columns follow the signed-in person (useCalendarPreferences); what this
-  // device remembered before is read once as their starting point. The date always starts today.
-  const [legacyView] = useStoredState("admin.staff.view", "auto");
-  const [legacyHiddenStaff] = useStoredSet(branchId ? `admin.staff.hiddenStaff:${branchId}` : "admin.staff.hiddenStaff");
-  const layout = useCalendarPreferences("staff", {
-    ...((STAFF_VIEWS as readonly string[]).includes(legacyView) ? { view: legacyView as (typeof STAFF_VIEWS)[number] } : {}),
-    ...(legacyHiddenStaff.size ? { hiddenColumns: [...legacyHiddenStaff] } : {}),
-  });
+  // The view, colours, zoom and staff columns follow the signed-in person (useCalendarPreferences).
+  // The date always starts today.
+  const layout = useCalendarPreferences("staff");
   const prefs = layout.preferences;
   const setView = (next: CalendarView) => layout.update({ view: next });
   const t = useTranslations("Commerce.calendar");
@@ -651,7 +646,7 @@ function StaffCalendar() {
           renderEvent={renderEvent}
           renderAgendaEvent={renderEvent}
           renderResourceHeader={renderResourceHeader}
-          renderNoEvents={() => <div className="grid justify-items-center gap-3"><p className="text-sm text-muted-foreground">No appointments.</p>{data && !scopedDay && !search.trim() ? <NextAppointmentJump key={`${view}:${date.getTime()}`} from={range.to} filters={{ hiddenStaffIds: [...hiddenStaff].filter((id) => staffById.has(id)) as Id<"staff">[], hiddenServiceIds: [...hiddenServices] as Id<"services">[], hiddenStatuses: [...hiddenStatuses], includeCancelled: showCancelled }} filtered={hiddenStaff.size + filterCount > 0} onOpen={(start) => setDate(new Date(start))} /> : null}<Button disabled={!data || activeServices.length === 0} onClick={() => setDraft({ date: resortIsoDate(range.from) })}>New appointment</Button></div>}
+          renderNoEvents={() => <div className="grid justify-items-center gap-3"><p className="text-sm text-muted-foreground">No appointments.</p>{data && layout.ready && !scopedDay && !search.trim() ? <NextAppointmentJump key={`${view}:${date.getTime()}`} from={range.to} filters={{ hiddenStaffIds: [...hiddenStaff] as Id<"staff">[], hiddenServiceIds: [...hiddenServices] as Id<"services">[], hiddenStatuses: [...hiddenStatuses], includeCancelled: showCancelled }} filtered={hiddenStaff.size + filterCount > 0} onOpen={(start) => setDate(new Date(start))} /> : null}<Button disabled={!data || activeServices.length === 0} onClick={() => setDraft({ date: resortIsoDate(range.from) })}>New appointment</Button></div>}
           canDropEvent={canDropEvent}
           onEventClick={(occurrence) => {
             const eventData = occurrence.event.data;
@@ -716,7 +711,7 @@ function StaffCalendar() {
           scrollMode={view === "agenda" && phone ? "page" : "contained"}
           className={cn(DENSITY_CLASS[prefs.density], view === "agenda" && phone ? "w-full" : "h-[calc(100dvh-10rem)] min-h-96 w-full md:h-auto md:min-h-0 md:flex-1")}
         >
-          <AdminCalendarHeader search={scopedDay ? undefined : <AdminCalendarSearch inline label="Search appointments" placeholder="Guest, service or staff" value={search} onChange={setSearch} />} primaryAction={<DisabledReason reason={data && activeServices.length === 0 && "Add a service first: appointments are for a service."}>
+          <AdminCalendarHeader layoutLoading={!layout.ready} search={scopedDay ? undefined : <AdminCalendarSearch inline label="Search appointments" placeholder="Guest, service or staff" value={search} onChange={setSearch} />} primaryAction={<DisabledReason reason={data && activeServices.length === 0 && "Add a service first: appointments are for a service."}>
                 <Button
                   size="sm"
                   aria-label="New appointment"
@@ -734,6 +729,7 @@ function StaffCalendar() {
             {!scopedDay && (
               <>
                 <StaffCalendarFilter
+                  disabled={!layout.ready}
                   icon={<Users aria-hidden className="size-4" />}
                   label={staffFilterLabel(visibleStaff.length, data?.staff.length ?? 0, hiddenAppointmentCount)}
                   groups={[

@@ -1,4 +1,4 @@
-import { ConvexError, v, type Infer } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
 import type { QueryCtx } from '../_generated/server';
 import { MAX_CALENDAR_COLUMNS, type CalendarSurface } from '../shared/calendarColors';
@@ -18,28 +18,17 @@ const COLUMN_TABLE = { staff: 'staff', hotel: 'properties' } as const;
 /**
  * Column ids, de-duplicated and checked to be ids of the calendar's own table, so a stored list
  * can never break a query that validates them (the staff calendar's next-appointment lookup).
- * `strict` refuses a bad id; a migration seed just drops it.
  */
-function columnIds(ctx: QueryCtx, calendar: CalendarSurface, ids: string[] | undefined, label: string, strict = true) {
+function columnIds(ctx: QueryCtx, calendar: CalendarSurface, ids: string[] | undefined, label: string) {
   if (ids === undefined) return undefined;
   if (ids.length > MAX_CALENDAR_COLUMNS) {
     throw new ConvexError({ code: 'INVALID_CALENDAR_PREFERENCES', message: `${label} lists too many columns.` });
   }
-  const valid = ids.filter(id => id.length <= 64 && ctx.db.normalizeId(COLUMN_TABLE[calendar], id) === id);
-  if (strict && valid.length !== ids.length) {
+  if (ids.some(id => id.length > 64 || ctx.db.normalizeId(COLUMN_TABLE[calendar], id) !== id)) {
     throw new ConvexError({ code: 'INVALID_CALENDAR_PREFERENCES', message: `${label} has an invalid column.` });
   }
-  return [...new Set(valid)];
+  return [...new Set(ids)];
 }
-
-function cleanChanges(ctx: QueryCtx, calendar: CalendarSurface, changes: Infer<typeof changesValidator>, strict = true) {
-  return {
-    ...changes,
-    ...(changes.columnOrder ? { columnOrder: columnIds(ctx, calendar, changes.columnOrder, 'Column order', strict) } : {}),
-    ...(changes.hiddenColumns ? { hiddenColumns: columnIds(ctx, calendar, changes.hiddenColumns, 'Hidden columns', strict) } : {}),
-  };
-}
-const changesValidator = v.object(calendarPreferenceChanges);
 
 export const get = staffQuery({
   capability: 'operations',
@@ -53,36 +42,34 @@ export const get = staffQuery({
   },
 });
 
-/**
- * Merges only the given fields into this person's preferences; omitted fields keep their value.
- * `seed` is what their device remembered before preferences moved to the account: it fills the row
- * only when this write creates it, so a later write can never bring an old value back.
- */
+/** Merges only the given fields into this person's preferences; omitted fields keep their value. */
 export const update = staffMutation({
   capability: 'operations',
-  args: { calendar: calendarSurface, ...calendarPreferenceChanges, seed: v.optional(changesValidator) },
+  args: { calendar: calendarSurface, ...calendarPreferenceChanges },
   returns: v.null(),
-  handler: async (ctx, { calendar, seed, ...changes }) => {
-    const fields = { ...cleanChanges(ctx, calendar, changes), updatedAt: Date.now() };
+  handler: async (ctx, { calendar, ...changes }) => {
+    const fields = {
+      ...changes,
+      ...(changes.columnOrder ? { columnOrder: columnIds(ctx, calendar, changes.columnOrder, 'Column order') } : {}),
+      ...(changes.hiddenColumns ? { hiddenColumns: columnIds(ctx, calendar, changes.hiddenColumns, 'Hidden columns') } : {}),
+      updatedAt: Date.now(),
+    };
     const { tokenIdentifier } = ctx.staff;
     const row = await own(ctx, tokenIdentifier, calendar);
     if (row) await ctx.db.patch(row._id, fields);
-    else await ctx.db.insert('calendarPreferences', { tokenIdentifier, calendar, ...(seed ? cleanChanges(ctx, calendar, seed, false) : {}), ...fields });
+    else await ctx.db.insert('calendarPreferences', { tokenIdentifier, calendar, ...fields });
     return null;
   },
 });
 
-/** Back to the calendar's defaults. The row stays, empty, so what a device remembered before never returns. */
+/** Back to the calendar's defaults. */
 export const reset = staffMutation({
   capability: 'operations',
   args: { calendar: calendarSurface },
   returns: v.null(),
   handler: async (ctx, { calendar }) => {
-    const { tokenIdentifier } = ctx.staff;
-    const row = await own(ctx, tokenIdentifier, calendar);
-    const empty = { tokenIdentifier, calendar, updatedAt: Date.now() };
-    if (row) await ctx.db.replace(row._id, empty);
-    else await ctx.db.insert('calendarPreferences', empty);
+    const row = await own(ctx, ctx.staff.tokenIdentifier, calendar);
+    if (row) await ctx.db.delete(row._id);
     return null;
   },
 });

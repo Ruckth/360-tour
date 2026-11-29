@@ -909,7 +909,8 @@
         "violet": "Viola",
         "slate": "Ardesia"
       },
-      "filteredColumns": "È mostrata una sola villa. Scegli Tutte le ville per mostrare, nascondere o riordinare le colonne."
+      "filteredColumns": "È mostrata una sola villa. Scegli Tutte le ville per mostrare, nascondere o riordinare le colonne.",
+      "loadingLayout": "Caricamento del layout del calendario"
     }
   }
 }

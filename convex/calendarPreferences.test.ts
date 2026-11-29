@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { api } from './_generated/api';
 import schema from './schema';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
+import { MAX_CALENDAR_COLUMNS } from './shared/calendarColors';
 
 const modules = import.meta.glob('./**/*.ts');
 
@@ -62,8 +63,7 @@ describe('calendar preferences', () => {
     await owner.mutation(api.settings.calendarPreferences.update, { calendar: 'hotel', colorBy: 'resource', hiddenColumns: [villa] });
     await manager.mutation(api.settings.calendarPreferences.update, { calendar: 'hotel', density: 'spacious' });
     await owner.mutation(api.settings.calendarPreferences.reset, { calendar: 'hotel' });
-    const reset = await owner.query(api.settings.calendarPreferences.get, { calendar: 'hotel' });
-    expect(reset).toEqual({ calendar: 'hotel', updatedAt: expect.any(Number) });
+    expect(await owner.query(api.settings.calendarPreferences.get, { calendar: 'hotel' })).toBeNull();
     expect(await manager.query(api.settings.calendarPreferences.get, { calendar: 'hotel' })).toMatchObject({ density: 'spacious' });
   });
 
@@ -82,22 +82,17 @@ describe('calendar preferences', () => {
     expect(await owner.query(api.settings.calendarPreferences.get, { calendar: 'staff' })).toBeNull();
   });
 
-  it('apply a migration seed only when the write creates the row, dropping bad seed ids', async () => {
+  it('save a full roster order at the shared column limit', async () => {
     const { owner } = await setup();
-    const [kept] = await staffIds(owner, 1);
-    await owner.mutation(api.settings.calendarPreferences.update, {
-      calendar: 'staff', view: 'week', seed: { view: 'resource', density: 'spacious', hiddenColumns: [kept, 'stale-device-id'] },
+    const ids = await owner.run(async ctx => {
+      const rows = [];
+      for (let i = 0; i < MAX_CALENDAR_COLUMNS; i++) {
+        rows.push(await ctx.db.insert('staff', { name: `P${i}`, role: 'Therapist', color: 'teal', status: 'active', workingHours: [], breaks: [], createdAt: 0, updatedAt: 0 }));
+      }
+      return rows as string[];
     });
-    expect(await owner.query(api.settings.calendarPreferences.get, { calendar: 'staff' })).toMatchObject({ view: 'week', density: 'spacious', hiddenColumns: [kept] });
-    // Later writes never bring a seed value back.
-    await owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', density: 'compact', seed: { view: 'resource', density: 'spacious' } });
-    expect(await owner.query(api.settings.calendarPreferences.get, { calendar: 'staff' })).toMatchObject({ view: 'week', density: 'compact' });
-    // After a reset the row exists (empty), so a seed is ignored too.
-    await owner.mutation(api.settings.calendarPreferences.reset, { calendar: 'staff' });
-    await owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', colorBy: 'service', seed: { view: 'resource' } });
-    const after = await owner.query(api.settings.calendarPreferences.get, { calendar: 'staff' });
-    expect(after).toMatchObject({ colorBy: 'service' });
-    expect(after?.view).toBeUndefined();
+    await owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', columnOrder: [...ids].reverse() });
+    expect((await owner.query(api.settings.calendarPreferences.get, { calendar: 'staff' }))?.columnOrder).toHaveLength(MAX_CALENDAR_COLUMNS);
   });
 });
 

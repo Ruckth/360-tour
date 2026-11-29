@@ -29,6 +29,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Spinner } from "@/components/ui/spinner";
+import { useTranslations } from "@/platform/intl";
 
 /** Phones get date navigation and a compact view picker; tablets share the segmented header. */
 export function AdminCalendarHeader({
@@ -36,11 +38,14 @@ export function AdminCalendarHeader({
   compact = false,
   primaryAction,
   search,
+  layoutLoading = false,
 }: {
   children?: ReactNode;
   compact?: boolean;
   primaryAction?: ReactNode;
   search?: ReactNode;
+  /** The person's saved view is still loading: the view switch waits rather than drop a choice. */
+  layoutLoading?: boolean;
 }) {
   const { view, dayCount, availableViews, setView } = useEventCalendarView();
   const { title, date } = useEventCalendarNavigation();
@@ -59,8 +64,10 @@ export function AdminCalendarHeader({
       <ChevronDown aria-hidden className="size-3 shrink-0" />
     </EventCalendarDatePicker>
   );
+  const t = useTranslations("Commerce.calendar");
+  const loading = layoutLoading ? <Spinner label={t("loadingLayout")} className="shrink-0" /> : null;
   const mobileView = (
-    <Select value={view} onValueChange={(next) => setView(next as typeof view)}>
+    <Select value={view} onValueChange={(next) => setView(next as typeof view)} disabled={layoutLoading}>
       <SelectTrigger
         aria-label="Calendar view"
         className="h-9 w-auto gap-1 rounded-full px-2 text-sm pointer-coarse:min-h-11"
@@ -84,13 +91,15 @@ export function AdminCalendarHeader({
           <EventCalendarNavPrev className="size-9 pointer-coarse:size-11" />
           {picker}
           <EventCalendarNavNext className="size-9 pointer-coarse:size-11" />
+          <span className="ms-auto">{loading}</span>
           <ToggleGroup
             variant="segmented"
             tone="subtle"
             value={view}
             onValueChange={setView}
             aria-label="Calendar view"
-            className="ms-auto p-0.5"
+            disabled={layoutLoading}
+            className="p-0.5"
           >
             {availableViews.map((option) => (
               <ToggleGroupItem key={option} value={option} className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!">
@@ -104,14 +113,14 @@ export function AdminCalendarHeader({
           <EventCalendarNavPrev className="size-9 shrink-0 pointer-coarse:size-11" />
           {picker}
           <EventCalendarNavNext className="size-9 shrink-0 pointer-coarse:size-11" />
-          <div className="ms-auto shrink-0">{compact ? mobileView : primaryAction}</div>
+          <div className="ms-auto flex shrink-0 items-center gap-1">{compact ? <>{loading}{mobileView}</> : primaryAction}</div>
         </div>
         <div className={compact
           ? "flex min-w-0 flex-wrap items-center gap-1.5 px-2 pt-1.5 pb-2 sm:gap-2 sm:border-t sm:border-border sm:px-4 sm:py-2"
           : "flex flex-wrap items-center gap-1.5 border-t border-border px-2 py-2 sm:gap-2 sm:px-4"}>
           {compact ? <div className="shrink-0 sm:hidden">{primaryAction}</div> : null}
           {search}
-          {compact ? null : <div className="sm:hidden">{mobileView}</div>}
+          {compact ? null : <div className="flex items-center gap-1 sm:hidden">{loading}{mobileView}</div>}
           {children}
         </div>
       </TooltipProvider>

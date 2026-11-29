@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALENDAR_COLOR_KEYS, isStoredCalendarColor } from "convex/shared/calendarColors";
+import { CALENDAR_COLOR_KEYS, MAX_CALENDAR_COLUMNS, isStoredCalendarColor } from "convex/shared/calendarColors";
 import { arrangeColumns, automaticColor, colorMap, dropColumn, eventColor, mergeColumnOrder, moveColumn, storedColor } from "@/lib/admin/calendar-colors";
 import { historyChanges } from "@/components/admin/RecordHistoryPanel";
 
@@ -71,6 +71,19 @@ describe("saving a new column order", () => {
   it("keeps the slot of a saved column that isn't loaded (archived, outside this range)", () => {
     // Saved: archived "gone" sits second. Loaded now: nok, mali, kai; mali is moved to the front.
     expect(mergeColumnOrder(["nok", "gone", "mali", "kai"], ["mali", "nok", "kai"])).toEqual(["mali", "gone", "nok", "kai"]);
+  });
+
+  it("keeps every loaded column at the limit, dropping the absent ones furthest down first", () => {
+    const loaded = Array.from({ length: 5 }, (_, i) => `on-${i}`);
+    // Two absent ids sit between loaded ones; the limit leaves room for one.
+    const saved = ["on-0", "gone-a", "on-1", "on-2", "gone-b", "on-3", "on-4"];
+    const reordered = [...loaded].reverse();
+    expect(mergeColumnOrder(saved, reordered, 6)).toEqual(["on-4", "gone-a", "on-3", "on-2", "on-1", "on-0"]);
+    // A roster at the server's own limit plus absent ids still fits it.
+    const roster = Array.from({ length: MAX_CALENDAR_COLUMNS }, (_, i) => `s${i}`);
+    const merged = mergeColumnOrder(["archived-1", ...roster, "archived-2"], [...roster].reverse());
+    expect(merged).toHaveLength(MAX_CALENDAR_COLUMNS);
+    expect(new Set(merged)).toEqual(new Set(roster));
   });
 
   it("adds loaded columns that were never saved after the saved ones", () => {

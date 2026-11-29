@@ -12,11 +12,11 @@ type CheckGroup = {
   onChange: (next: Set<string>) => void;
 };
 
-export function StaffCalendarFilter({ icon, label, count, groups, extra }: { icon: ReactNode; label: string; count?: number; groups: CheckGroup[]; extra?: ReactNode }) {
+export function StaffCalendarFilter({ icon, label, count, groups, extra, disabled }: { icon: ReactNode; label: string; count?: number; groups: CheckGroup[]; extra?: ReactNode; disabled?: boolean }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="outline">
+        <Button size="sm" variant="outline" disabled={disabled}>
           {icon}
           {label}
           {count ? (

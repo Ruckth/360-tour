@@ -909,7 +909,8 @@
         "violet": "Violett",
         "slate": "Schiefer"
       },
-      "filteredColumns": "Es wird eine Villa angezeigt. Wählen Sie Alle Villen, um Spalten ein-, auszublenden oder neu zu ordnen."
+      "filteredColumns": "Es wird eine Villa angezeigt. Wählen Sie Alle Villen, um Spalten ein-, auszublenden oder neu zu ordnen.",
+      "loadingLayout": "Ihr Kalenderlayout wird geladen"
     }
   }
 }

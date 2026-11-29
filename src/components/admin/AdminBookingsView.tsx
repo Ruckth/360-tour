@@ -127,9 +127,8 @@ export function AdminBookingsView() {
 function HotelBookings() {
   const branchId = useAdminBranch().branches.find(branch => branch.key === RESORT_BRANCH_KEY)?.id;
   const [range, setRange] = useState(initialRange);
-  // View, colours, zoom and villa columns follow the signed-in person; this device's old view seeds them.
-  const [legacyView] = useStoredState("admin.hotel.view", "auto");
-  const layout = useCalendarPreferences("hotel", (VIEWS as readonly string[]).includes(legacyView) ? { view: legacyView as HotelView } : {});
+  // View, colours, zoom and villa columns follow the signed-in person.
+  const layout = useCalendarPreferences("hotel");
   const prefs = layout.preferences;
   const setView = (next: CalendarView) => layout.update({ view: next });
   const t = useTranslations("Commerce.calendar");
@@ -419,7 +418,7 @@ function HotelBookings() {
           scrollMode={view === "month" || (phone && view === "agenda") ? "page" : "contained"}
           className={cn(DENSITY_CLASS[prefs.density], view === "month" || (phone && view === "agenda") ? "[--ec-month-bar-h:2.375rem] w-full" : "[--ec-month-bar-h:2.375rem] h-[calc(100dvh-13rem)] min-h-96 w-full")}
         >
-          <AdminCalendarHeader compact primaryAction={<Button size="sm" aria-label="New booking" disabled={!data} onClick={() => setCreating({ propertyId: villa !== "all" ? villa : undefined })}><PlusIcon aria-hidden className="size-4" /><span className="sm:hidden">New</span><span className="hidden sm:inline">New booking</span></Button>}>
+          <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" aria-label="New booking" disabled={!data} onClick={() => setCreating({ propertyId: villa !== "all" ? villa : undefined })}><PlusIcon aria-hidden className="size-4" /><span className="sm:hidden">New</span><span className="hidden sm:inline">New booking</span></Button>}>
             <GuestSearch properties={properties ?? []} onPick={openFromSearch} />
             {phone ? (
               villa !== "all" ? (

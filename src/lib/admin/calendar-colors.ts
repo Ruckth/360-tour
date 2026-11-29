@@ -1,4 +1,4 @@
-import { CALENDAR_COLOR_KEYS, isCalendarColorKey, type CalendarColorBy, type CalendarColorKey } from "convex/shared/calendarColors";
+import { CALENDAR_COLOR_KEYS, MAX_CALENDAR_COLUMNS, isCalendarColorKey, type CalendarColorBy, type CalendarColorKey } from "convex/shared/calendarColors";
 
 /** The CSS colour of a preset; `--calendar-<key>` switches shade with the theme (src/app.css). */
 export const presetColor = (key: CalendarColorKey) => `var(--calendar-${key})`;
@@ -70,13 +70,18 @@ export function dropColumn(ids: readonly string[], id: string, targetId: string)
 }
 
 /**
- * The saved order after the loaded columns were rearranged. Saved ids that aren't loaded now (an
- * archived person, a column outside this date range) keep their slots; the loaded ids fill the
- * remaining slots in their new order, and loaded ids that were never saved follow at the end.
+ * The saved order after the loaded columns were rearranged. Every loaded id is kept, in its new
+ * order. Saved ids that aren't loaded now (an archived person, a column outside this date range)
+ * keep their slots while the list stays within the server's limit; past it, the absent ids furthest
+ * down are dropped first. Loaded ids that were never saved follow at the end.
  */
-export function mergeColumnOrder(saved: readonly string[], loadedOrder: readonly string[]) {
-  const loaded = new Set(loadedOrder);
-  const full = [...saved, ...loadedOrder.filter((id) => !saved.includes(id))];
-  const queue = [...loadedOrder];
-  return full.map((id) => (loaded.has(id) ? queue.shift()! : id));
+export function mergeColumnOrder(saved: readonly string[], loadedOrder: readonly string[], limit = MAX_CALENDAR_COLUMNS) {
+  const loadedIds = loadedOrder.slice(0, limit);
+  const loaded = new Set(loadedIds);
+  const full = [...saved, ...loadedIds.filter((id) => !saved.includes(id))];
+  const queue = [...loadedIds];
+  const merged = full.map((id) => (loaded.has(id) ? queue.shift()! : id));
+  let room = limit - loadedIds.length;
+  const absentKept = new Set(merged.filter((id) => !loaded.has(id) && room-- > 0));
+  return merged.filter((id) => loaded.has(id) || absentKept.has(id));
 }
