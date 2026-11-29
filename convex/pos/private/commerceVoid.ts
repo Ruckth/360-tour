@@ -220,9 +220,9 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
     if (goods.length) {
       const total = goods.reduce((sum, row) => sum + lineNet(row.successorLine), 0);
       reserveWrites(ctx, 2 + goods.length * 2);
-      const orderNumber = await nextCounter(ctx, ORDER_COUNTER);
+      const number = await nextCounter(ctx, ORDER_COUNTER, order.stockBranchId);
       recollectionOrderId = await ctx.db.insert('orders', {
-        status: 'draft', orderNumber, currency: order.currency, itemCount: goods.length, total, due: total,
+        status: 'draft', orderNumber: number.value, ...(number.branchId ? { orderNumberBranchId: number.branchId } : {}), currency: order.currency, itemCount: goods.length, total, due: total,
         parentOrderId: order._id, customerId: order.customerId, hasItems: true, revision: 0,
         createdBy: actor.email, createdAt: now, updatedAt: now,
       });

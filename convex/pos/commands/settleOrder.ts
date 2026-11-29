@@ -144,7 +144,7 @@ async function writeOrderPayment(
 			await ctx.db.insert('orderPayments', { orderId: order._id, ...tender, idempotencyKey: key, createdBy: admin.email, createdAt: now, effectiveAt });
 		}
 		const collected = paidShares?.reduce((sum, amount) => sum + amount, 0) ?? totals.due;
-		const receiptNumber = await nextCounter(ctx, RECEIPT_COUNTER);
+		const { value: receiptNumber, branchId: receiptNumberBranchId } = await nextCounter(ctx, RECEIPT_COUNTER, order.stockBranchId);
 		const linkedBooking = order.bookingId ? await ctx.db.get(order.bookingId) : null;
 		const affiliateProperty = linkedBooking ? await ctx.db.get(linkedBooking.propertyId) : null;
 		const affiliateSnapshot = await captureAffiliateSnapshot(ctx, {linkId: order.promotion?.viaLinkId, couponId: order.promotion?.couponId, propertySlug: affiliateProperty?.slug, guestEmail: customer?.email, staff: true});
@@ -153,7 +153,7 @@ async function writeOrderPayment(
 			? { name: customer.name, phone: customer.phone, email: customer.email }
 			: undefined;
 		await ctx.db.patch(order._id, {
-			status: 'paid', affiliateSnapshot, receiptNumber, settleKey: key, total: collected + totals.deposit, due: 0, customerSnapshot, paidAt: now, paidBy: admin.email, updatedAt: now,
+			status: 'paid', affiliateSnapshot, receiptNumber, ...(receiptNumberBranchId ? { receiptNumberBranchId } : {}), settleKey: key, total: collected + totals.deposit, due: 0, customerSnapshot, paidAt: now, paidBy: admin.email, updatedAt: now,
 			paymentEffectiveAt: effectiveAt, ...(settledRevision !== undefined ? { settledRevision } : {}), ...(paidShares ? { vatVersion: 2, activeAttemptId: undefined } : {}), ...(customer ? { customerRevisionAtPayment: customer.revision ?? 0 } : {})
 		});
 		if (!paidShares) await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);

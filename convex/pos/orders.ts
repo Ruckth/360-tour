@@ -14,7 +14,7 @@ import { couponVersion } from '../marketing/model';
 import { orderLineLinks } from './private/lineLinks';
 import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, orderPaymentRecord, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
 import { orderLines } from './private/orderLines';
-import { activeOrderFor, orderState, ordersForSource } from './private/orderLinks';
+import { activeOrderFor, counterBranch, orderState, ordersForSource } from './private/orderLinks';
 import { isOpenOrder } from './private/orderLinks';
 import { MAX_ORDER_REFUNDS, lineNet, orderTitle, roundMoney } from '../shared/orderMath';
 import { isWalkInLine, orderRefundTotal, orderRefundView, orderRefunds } from './private/orderRefunds';
@@ -362,17 +362,30 @@ export const listOrders = staffQuery({
 	}
 });
 
-/** The order with this number, for "go to order #". */
+/** Other runs a number without a branch is looked up in ("go to order #" has no branch context). */
+const OTHER_RUN_SCAN = 25;
+
+/**
+ * The order with this number, for "go to order #". Each branch has its own number runs (D8). With `branchId`, only
+ * that branch's run; without it the default branch's original run, else another run this staff member can open.
+ */
 export const findOrderByNumber = staffQuery({
   capability: 'checkout',
-	args: { orderNumber: v.number(), receipt: v.optional(v.boolean()) },
+	args: { orderNumber: v.number(), receipt: v.optional(v.boolean()), branchId: v.optional(v.id('branches')) },
 	handler: async (ctx, args) => {
 		const actor = ctx.staff;
-		if (!Number.isSafeInteger(args.orderNumber) || args.orderNumber < 1) return null;
-		const order = await readOrderProjection(ctx, () => args.receipt
-      ? ctx.db.query('orders').withIndex('by_receiptNumber', q => q.eq('receiptNumber', args.orderNumber)).first()
-      : ctx.db.query('orders').withIndex('by_orderNumber', q => q.eq('orderNumber', args.orderNumber)).first());
-    if (!order || !canAccessCheckoutOrderBranch(actor, order)) return null;
+		const { orderNumber: number, receipt } = args;
+		if (!Number.isSafeInteger(number) || number < 1) return null;
+		const inRun = (run: Id<'branches'> | undefined) => readOrderProjection(ctx, () => receipt
+			? ctx.db.query('orders').withIndex('by_receiptNumberBranchId_and_receiptNumber', q => q.eq('receiptNumberBranchId', run).eq('receiptNumber', number)).first()
+			: ctx.db.query('orders').withIndex('by_orderNumberBranchId_and_orderNumber', q => q.eq('orderNumberBranchId', run).eq('orderNumber', number)).first());
+		const visible = (row: Doc<'orders'> | null) => row && canAccessCheckoutOrderBranch(actor, row) ? row : null;
+		const order = args.branchId
+			? visible(await inRun((await counterBranch(ctx, args.branchId))?._id))
+			: visible(await inRun(undefined)) ?? (await readOrderProjection(ctx, () => receipt
+				? ctx.db.query('orders').withIndex('by_receiptNumber', q => q.eq('receiptNumber', number)).take(OTHER_RUN_SCAN)
+				: ctx.db.query('orders').withIndex('by_orderNumber', q => q.eq('orderNumber', number)).take(OTHER_RUN_SCAN))).find(row => visible(row) !== null);
+    if (!order) return null;
     if (canReadCheckoutOrder(actor, order)) return order._id;
     const active = order.status === 'paid' ? await openOrderReturn(ctx, order._id) : null;
     return active?.operator === actor.tokenIdentifier ? order._id : null;
