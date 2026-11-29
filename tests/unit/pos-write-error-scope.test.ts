@@ -71,7 +71,7 @@ it("does not let an old queued write clear the current order's error, but still 
   });
   await act(async () => { writes.switchTo(B); setBanner("Current order needs attention"); });
   await act(async () => { first.resolve({ orderId: A }); await Promise.all([one, two]); });
-  expect(queued).toHaveBeenCalledWith(A);
+  expect(queued).toHaveBeenCalledWith(A, {});
   expect(visible).toBe(B);
   expect(banner).toBe("Current order needs attention");
 });
@@ -92,7 +92,7 @@ it("keeps a queued retry on the original new sale after creation fails and anoth
   await act(async () => { writes.switchTo(B); setBanner("B error"); });
   await act(async () => { first.reject(new Error("Creation failed")); await Promise.all([one, two, three]); });
   expect(retry).toHaveBeenCalledOnce();
-  expect(next).toHaveBeenCalledWith(A);
+  expect(next).toHaveBeenCalledWith(A, {});
   expect(visible).toBe(B);
   expect(banner).toBe("B error");
   expect(earlierBanner).toBe("A change on the previous order did not save: Creation failed");
