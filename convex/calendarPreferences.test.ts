@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { api } from './_generated/api';
 import schema from './schema';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
-import { MAX_CALENDAR_COLUMNS } from './shared/calendarColors';
+import { MAX_ARCHIVED_CALENDAR_STAFF, MAX_CALENDAR_COLUMNS } from './shared/calendarColors';
+import { insertFixture } from './testing/completeFixture.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
 
@@ -71,7 +72,7 @@ describe('calendar preferences', () => {
     const { owner } = await setup();
     const [person] = await staffIds(owner, 1);
     const villa = await owner.mutation(api.catalog.adminProperties.create, { name: 'Lagoon Villa' });
-    const many = Array.from({ length: 201 }, () => person);
+    const many = Array.from({ length: MAX_CALENDAR_COLUMNS + 1 }, () => person);
     await expect(owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', columnOrder: many })).rejects.toThrow('too many');
     await expect(owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', hiddenColumns: [''] })).rejects.toThrow('invalid');
     await expect(owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', hiddenColumns: ['not-an-id'] })).rejects.toThrow('invalid');
@@ -80,6 +81,38 @@ describe('calendar preferences', () => {
     await expect(owner.mutation(api.settings.calendarPreferences.update, { calendar: 'hotel', columnOrder: [person] })).rejects.toThrow('invalid');
     await expect(owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', colorBy: 'rainbow' as never })).rejects.toThrow();
     expect(await owner.query(api.settings.calendarPreferences.get, { calendar: 'staff' })).toBeNull();
+  });
+
+  it('save an order covering every column the staff calendar can show (202 people)', async () => {
+    const { owner } = await setup();
+    const ids = await owner.run(async ctx => {
+      const rows = [];
+      for (let i = 0; i < 202; i++) {
+        rows.push(await ctx.db.insert('staff', { name: `P${i}`, role: 'Therapist', color: 'teal', status: i < 200 ? 'active' : 'archived', workingHours: [], breaks: [], createdAt: 0, updatedAt: 0 }));
+      }
+      return rows as string[];
+    });
+    // The last archived person moved to the top.
+    const order = [ids[201], ...ids.slice(0, 201)];
+    await owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', columnOrder: order });
+    expect((await owner.query(api.settings.calendarPreferences.get, { calendar: 'staff' }))?.columnOrder).toEqual(order);
+  });
+
+  it('bound the staff calendar to the archived people a saved order can hold', async () => {
+    const { owner } = await setup();
+    const from = Date.parse('2026-11-12T00:00:00+07:00');
+    await owner.run(async ctx => {
+      const people = [];
+      for (let i = 0; i <= MAX_ARCHIVED_CALENDAR_STAFF; i++) {
+        people.push(await ctx.db.insert('staff', { name: `A${i}`, role: 'Therapist', color: 'teal', status: 'archived', workingHours: [], breaks: [], createdAt: 0, updatedAt: 0 }));
+      }
+      const serviceId = await ctx.db.insert('services', { slug: 'spa', name: 'Spa', description: '', category: 'spa', durationMin: 60, bufferMin: 0, price: 10000, currency: 'THB', staffIds: people, status: 'active', createdAt: 0, updatedAt: 0 });
+      for (const [i, staffId] of people.entries()) {
+        const start = from + 9 * 3_600_000 + i * 60_000;
+        await insertFixture(ctx, 'appointments', { serviceId, staffId, start, end: start + 3_600_000, blockedUntil: start + 3_600_000, guestName: 'Guest', guestPhone: '123', source: 'admin', status: 'completed', paymentStatus: 'paid', price: 10000, currency: 'THB', confirmationCode: `SPA${i}`, accessToken: 'test', createdAt: 0 });
+      }
+    });
+    await expect(owner.query(api.services.admin.listSchedule, { from, to: from + 86_400_000 })).rejects.toThrow('Narrow the calendar range');
   });
 
   it('save a full roster order at the shared column limit', async () => {

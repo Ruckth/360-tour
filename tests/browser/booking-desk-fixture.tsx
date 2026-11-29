@@ -183,7 +183,9 @@ function openSlots({ serviceId, date, staffId }: { serviceId: Id<"services">; da
 }
 
 /*
- * Calendar layouts saved on "the server", one set per account. Like a real backend they survive a
+ * Calendar layouts saved on "the server", one set per signed-in identity: like the real rows (keyed by
+ * the token identifier), they follow the mock Clerk user id (clerk-mock.tsx: ?clerkUser=, else
+ * user_<?account=>), so a re-created identity with the same email has its own, empty set. Like a real backend they survive a
  * reload (this tab's sessionStorage). ?prefs={"staff":{...}} seeds the signed-in account only while it
  * has nothing saved, as if it was saved on another device. Network conditions:
  *   holdPrefs=1    the layout query stays loading until the "fixture-release-prefs" event
@@ -191,9 +193,10 @@ function openSlots({ serviceId, date, staffId }: { serviceId: Id<"services">; da
  *   failPrefs=1    each layout write fails
  */
 const PREFERENCES_KEY = "fixture.calendarPreferences";
+const IDENTITY = params.get("clerkUser") ?? `user_${params.get("account") ?? "fixture"}`;
 const accounts: Record<string, Record<string, Record<string, unknown>>> = JSON.parse(sessionStorage.getItem(PREFERENCES_KEY) ?? "{}");
-if (!accounts[EMAIL] && params.has("prefs")) accounts[EMAIL] = JSON.parse(params.get("prefs")!);
-const preferences: Record<string, Record<string, unknown>> = (accounts[EMAIL] ??= {});
+if (!accounts[IDENTITY] && params.has("prefs")) accounts[IDENTITY] = JSON.parse(params.get("prefs")!);
+const preferences: Record<string, Record<string, unknown>> = (accounts[IDENTITY] ??= {});
 const savePreferences = () => sessionStorage.setItem(PREFERENCES_KEY, JSON.stringify(accounts));
 let holdPreferences = params.has("holdPrefs");
 window.addEventListener("fixture-release-prefs", () => {

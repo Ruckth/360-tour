@@ -73,6 +73,13 @@ describe("saving a new column order", () => {
     expect(mergeColumnOrder(["nok", "gone", "mali", "kai"], ["mali", "nok", "kai"])).toEqual(["mali", "gone", "nok", "kai"]);
   });
 
+  it("reorders every column of a 202-column staff roster (200 active + 2 archived)", () => {
+    const roster = Array.from({ length: 202 }, (_, i) => `s${i}`);
+    const moved = moveColumn(roster, "s201", -1);
+    expect(mergeColumnOrder(roster, moved)).toEqual(moved);
+    expect(MAX_CALENDAR_COLUMNS).toBeGreaterThanOrEqual(202);
+  });
+
   it("keeps every loaded column at the limit, dropping the absent ones furthest down first", () => {
     const loaded = Array.from({ length: 5 }, (_, i) => `on-${i}`);
     // Two absent ids sit between loaded ones; the limit leaves room for one.

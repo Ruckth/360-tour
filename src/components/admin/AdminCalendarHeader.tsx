@@ -1,7 +1,7 @@
 "use client";
 
 import { format } from "date-fns";
-import { ChevronDown, SearchIcon, X } from "lucide-react";
+import { ChevronDown, Loader2, SearchIcon, X } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import {
   useEventCalendarNavigation,
@@ -29,7 +29,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Spinner } from "@/components/ui/spinner";
 import { useTranslations } from "@/platform/intl";
 
 /** Phones get date navigation and a compact view picker; tablets share the segmented header. */
@@ -65,7 +64,13 @@ export function AdminCalendarHeader({
     </EventCalendarDatePicker>
   );
   const t = useTranslations("Commerce.calendar");
-  const loading = layoutLoading ? <Spinner label={t("loadingLayout")} className="shrink-0" /> : null;
+  // Visible text from `sm` up; on a phone the spinner keeps it as a tooltip and for screen readers.
+  const loading = layoutLoading ? (
+    <span role="status" title={t("loadingLayout")} className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+      <Loader2 aria-hidden className="size-4 animate-spin" />
+      <span className="max-sm:sr-only">{t("loadingLayout")}</span>
+    </span>
+  ) : null;
   const mobileView = (
     <Select value={view} onValueChange={(next) => setView(next as typeof view)} disabled={layoutLoading}>
       <SelectTrigger

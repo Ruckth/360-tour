@@ -118,8 +118,10 @@ test.describe("desktop columns", () => {
  * Audit fixes: shared browsers, slow and failing writes, a fresh device, zoom and scrolling, the
  * villa filter, short screens, drags released outside the list and archived services.
  */
-const PLOY = "ploy@auraliscove.co";
-const BOB = "bob@auraliscove.co";
+// Saved rows are keyed by the mock Clerk user id (booking-desk-fixture.tsx).
+const PLOY = "user_fixture";
+const BOB_EMAIL = "bob@auraliscove.co";
+const BOB = `user_${BOB_EMAIL}`;
 const accounts = (page: Page) => page.evaluate(() => window.desk.preferences());
 const pressed = (page: Page, name: string) => page.getByRole("dialog").getByRole("button", { name, exact: true });
 
@@ -133,7 +135,7 @@ test.describe("desktop preferences under real conditions", () => {
     await expect.poll(() => columns(page)).toEqual(["Nok", "Mali", "Dao"]);
 
     // Bob signs in on the same browser; his saved layout is still loading.
-    await openDesk(page, `?view=staff&account=${BOB}&holdPrefs=1`);
+    await openDesk(page, `?view=staff&account=${BOB_EMAIL}&holdPrefs=1`);
     await expect.poll(() => columns(page)).toEqual(["Nok", "Ploy", "Mali", "Dao"]);
     await expect(customise(page)).toBeDisabled();
     await page.evaluate(() => window.dispatchEvent(new Event("fixture-release-prefs")));
@@ -147,17 +149,23 @@ test.describe("desktop preferences under real conditions", () => {
     expect(saved[PLOY].staff).toMatchObject({ hiddenColumns: ["fxstaff000002"] });
   });
 
-  test("a re-created identity with the same email never sees the old identity's cached layout", async ({ page }) => {
+  test("a re-created identity with the same email never sees the old identity's layout", async ({ page }) => {
     await openDesk(page, "?view=staff&clerkUser=user_ploy_old");
     await customise(page).click();
     await page.getByRole("dialog").getByRole("checkbox", { name: "Ploy" }).uncheck();
     await expect.poll(() => columns(page)).toEqual(["Nok", "Mali", "Dao"]);
 
-    // Same email (same fixture account), new Clerk user id; that identity's row is still loading
-    // (its own row on the server is a separate concern, held here so only the cache could show).
-    await page.evaluate(() => sessionStorage.removeItem("fixture.calendarPreferences"));
+    // Same email (same fixture account), new Clerk user id. While its row loads, only a cache could
+    // leak; once it loads, only a server row keyed by email could.
     await openDesk(page, "?view=staff&clerkUser=user_ploy_new&holdPrefs=1");
     await expect.poll(() => columns(page)).toEqual(["Nok", "Ploy", "Mali", "Dao"]);
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-release-prefs")));
+    await expect(customise(page)).toBeEnabled();
+    await expect.poll(() => columns(page)).toEqual(["Nok", "Ploy", "Mali", "Dao"]);
+    await customise(page).click();
+    await expect(pressed(page, "Reset to default")).toBeDisabled();
+    // The old identity's saved row is still there, untouched.
+    expect((await accounts(page)).user_ploy_old.staff).toMatchObject({ hiddenColumns: ["fxstaff000002"] });
   });
 
   test("a fresh account never inherits this browser's old per-device view or hidden staff", async ({ page }) => {
@@ -181,12 +189,13 @@ test.describe("desktop preferences under real conditions", () => {
 
   test("while the layout loads, the view switch and staff filter wait with a visible loading state", async ({ page }) => {
     await openDesk(page, "?view=staff&holdPrefs=1");
-    await expect(page.getByRole("status", { name: "Loading your calendar layout" }).first()).toBeVisible();
+    // Sighted users read the message, not only a spinner.
+    await expect(page.getByText("Loading your calendar layout", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("radio", { name: "Week", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: /of 4 staff/ })).toBeDisabled();
     await expect(customise(page)).toBeDisabled();
     await page.evaluate(() => window.dispatchEvent(new Event("fixture-release-prefs")));
-    await expect(page.getByRole("status", { name: "Loading your calendar layout" })).toHaveCount(0);
+    await expect(page.getByText("Loading your calendar layout", { exact: true })).toHaveCount(0);
     await page.getByRole("radio", { name: "Week", exact: true }).click();
     await expect(page.getByRole("radio", { name: "Week", exact: true })).toHaveAttribute("aria-checked", "true");
     await expect(page.getByRole("button", { name: /of 4 staff/ })).toBeEnabled();

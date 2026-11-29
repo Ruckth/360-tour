@@ -27,5 +27,12 @@ export type CalendarDensity = (typeof CALENDAR_DENSITIES)[number];
 export const CALENDAR_SURFACES = ['staff', 'hotel'] as const;
 export type CalendarSurface = (typeof CALENDAR_SURFACES)[number];
 
-/** Upper bound for remembered column ids; both calendars show far fewer columns. */
-export const MAX_CALENDAR_COLUMNS = 200;
+/** The staff calendar shows at most this many active people (services/admin.listSchedule)… */
+export const MAX_ACTIVE_CALENDAR_STAFF = 200;
+/** …plus at most this many archived people who still have appointments in the shown range. */
+export const MAX_ARCHIVED_CALENDAR_STAFF = 100;
+/**
+ * Upper bound for remembered column ids. It covers every column either calendar can show (staff:
+ * active + archived; villas: 100), so every visible column can always be reordered and hidden.
+ */
+export const MAX_CALENDAR_COLUMNS = MAX_ACTIVE_CALENDAR_STAFF + MAX_ARCHIVED_CALENDAR_STAFF;
