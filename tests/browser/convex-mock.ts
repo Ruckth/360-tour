@@ -52,6 +52,9 @@ const client = {
     };
   },
   async query(_query: unknown, args: { propertyId: string; startDate: string; endDate: string; excludeBookingId?: string }) {
+    // A fixture that registers a function answers one-shot client queries too.
+    const registered = queryHandlers.get(getFunctionName(_query as Parameters<typeof getFunctionName>[0]));
+    if (registered) return registered(args) as never;
     const requests = JSON.parse(document.body.dataset.availabilityRequests ?? "[]");
     document.body.dataset.availabilityRequests = JSON.stringify([...requests, args]);
     const key = `${args.propertyId}:${args.startDate}`;
@@ -61,6 +64,11 @@ const client = {
     if (params.has("fail") && attempt === 1) throw new Error("Fixture availability unavailable");
     const blocked = params.get("blocked");
     return blocked && blocked >= args.startDate && blocked <= args.endDate ? [blocked] : [];
+  },
+  /** The guest funnel's booking write: recorded on the page, answered with a fixture booking. */
+  async mutation(_mutation: unknown, args: unknown) {
+    document.body.dataset.submission = JSON.stringify(args);
+    return { bookingId: "fixture-booking", accessToken: "fixture-token" };
   },
 };
 
