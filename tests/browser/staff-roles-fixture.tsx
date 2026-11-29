@@ -199,6 +199,8 @@ declare global {
       holdNextPayment: () => void;
       finishPayment: (loseAnswer?: boolean) => void;
       paymentAttempts: () => string[];
+      /** The tenders each settleOrder call sent, in order. */
+      settledTenders: () => unknown[][];
       holdNextDiscountWrite: () => void;
       finishDiscountWrite: (fail?: boolean) => void;
       discountFromAnotherTill: (value: number) => Promise<unknown>;
@@ -224,8 +226,10 @@ const settleOrder = fixtureActions.settleOrder;
 let holdPayment = false;
 let finishPayment: ((loseAnswer?: boolean) => void) | undefined;
 const paymentAttempts: string[] = [];
+const settledTenders: unknown[][] = [];
 fixtureActions.settleOrder = async (args) => {
   paymentAttempts.push(args.idempotencyKey);
+  settledTenders.push(args.tenders);
   if (holdPayment) {
     holdPayment = false;
     await new Promise<void>((resolve, reject) => {
@@ -252,6 +256,7 @@ window.fixture = {
   holdNextPayment: () => { holdPayment = true; },
   finishPayment: (loseAnswer) => { if (!finishPayment) throw new Error("No payment is waiting"); finishPayment(loseAnswer); },
   paymentAttempts: () => paymentAttempts,
+  settledTenders: () => settledTenders,
   holdNextDiscountWrite: () => { holdDiscount = true; },
   finishDiscountWrite: (fail) => { if (!finishDiscount) throw new Error("No discount write is waiting"); finishDiscount(fail); },
   discountFromAnotherTill: (value) => {
