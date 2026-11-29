@@ -276,16 +276,18 @@ describe('customer money within transaction limits', { timeout: 120_000 }, () =>
 			});
 			return await insertFixture(ctx, 'bookings', { propertyId, guestName: 'Guest', guestPhone: '123', checkIn: '2026-10-01', checkOut: '2026-10-03', guests: 1, nights: 2, subtotal: 30000, discountAmount: 0, total: 30000, currency: 'THB', paymentStatus: 'pending', status: 'confirmed', createdAt: 0 });
 		});
-		// 101 receipts, each one past the cap in payments, stay payment records and POS refunds.
+		// 101 receipts, each one past the cap in payments, stay payment records and POS refunds, with
+		// record text near its real maximum, so bytes read are realistic too (16 MiB limit).
+		const long = (label: string, size: number) => `${label} `.padEnd(size, 'x');
 		for (let batch = 0; batch < 101; batch += 10) {
 			await t.run(async ctx => {
 				for (let i = batch; i < Math.min(batch + 10, 101); i++) {
-					const orderId = await paidOrder(ctx, customerId, { paidAt: i });
+					const orderId = await paidOrder(ctx, customerId, { paidAt: i, customerSnapshot: { name: long('Customer', 120), phone: '+66 81 234 5678', email: `${long('guest', 180)}@example.com` } });
 					const lineId = await insertFixture(ctx, 'orderLines', { orderId, kind: 'service', name: 'Massage', unitPrice: 100000, currency: 'THB', qty: 1, createdAt: 1 });
 					for (let row = 0; row < 21; row++) {
 						await ctx.db.insert('orderPayments', { orderId, method: 'cash', amount: 100, idempotencyKey: `${orderId}:${row}`, createdBy: 'seed', createdAt: 1 });
-						await ctx.db.insert('orderRefunds', { orderId, lineId, method: 'cash', amount: 1, currency: 'THB', reason: 'Split', idempotencyKey: `${orderId}:refund:${row}`, createdBy: 'seed', createdByEmail: 'seed', createdAt: 2, businessDate: '2026-10-01' });
-						await ctx.db.insert('bookingPayments', { bookingId, orderId, origin: 'pos', method: 'order', amount: 10, currency: 'THB', effectiveAt: 1, recordedAt: 1, recordedBy: 'seed', refunded: 0, status: 'recorded' });
+						await ctx.db.insert('orderRefunds', { orderId, lineId, method: 'cash', amount: 1, currency: 'THB', reason: long('Split refund', 1000), idempotencyKey: `${orderId}:refund:${row}`, createdBy: 'seed', createdByEmail: 'seed', createdAt: 2, businessDate: '2026-10-01' });
+						await ctx.db.insert('bookingPayments', { bookingId, orderId, origin: 'pos', method: 'order', amount: 10, currency: 'THB', effectiveAt: 1, recordedAt: 1, recordedBy: 'seed', refunded: 0, status: 'recorded', note: long('Stay payment', 1000) });
 					}
 				}
 			});

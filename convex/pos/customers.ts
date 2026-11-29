@@ -15,7 +15,7 @@ import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone'
  */
 const MONEY_ORDER_LIMIT = 100;
 /** Open bills counted on the Money card ("20+" beyond) and listed per chooser page. */
-const UNPAID_LIMIT = 20;
+const OPEN_BILLS_LIMIT = 20;
 /** The largest orders page (pageSize allows 1–50); an end cursor spanning more rows is split. */
 const ORDERS_PAGE_MAX = 50;
 /** Matches the New customer form lists for a typed phone or email. */
@@ -68,10 +68,12 @@ export const listCustomers = staffQuery({
  * Money on a profile: POS spend (receipts net of refunds, by the report's rule) and how many open
  * bills there are. What a bill owes isn't shown: that needs Checkout's live pricing (Phase 3).
  *
- * Fixed read bounds, well inside Convex's per-transaction limits (4,096 ranges, 32,000 documents):
- * 3 order ranges (≤ 101 paid + 101 void + 21 open bills) + 1 merge-job read, then for each of at most
- * 100 receipts 5 ranges of ≤ 21 rows (payments, stay payments, appointment, POS and stay refunds):
- * 504 ranges and ≈ 10,724 documents at worst. `partial` says when a cap hid anything.
+ * Fixed read bounds, well inside Convex's per-transaction limits (4,096 ranges, 32,000 documents,
+ * 16 MiB): 3 order ranges (≤ 101 paid + 101 void + 21 open bills) + 1 merge-job read, then for each
+ * of at most 100 receipts ≤ 5 ranges of ≤ 21 rows. Stay payment rows and legacy stay refunds are
+ * mutually exclusive (refunds are read only when an order has no stay payments), so at most 4 row
+ * types return rows: ≤ 504 ranges and ≈ 8,624 business documents, plus the auth reads.
+ * `partial` says when a cap hid anything.
  */
 export const customerMoney = staffQuery({
 	capability: 'customers',
@@ -83,7 +85,7 @@ export const customerMoney = staffQuery({
 		const [paid, voided, open, merging] = await Promise.all([
 			orders('paid', MONEY_ORDER_LIMIT),
 			orders('void', MONEY_ORDER_LIMIT),
-			orders('draft', UNPAID_LIMIT),
+			orders('draft', OPEN_BILLS_LIMIT),
 			ctx.db.query('customerMergeJobs').withIndex('by_destinationId_and_status', q => q.eq('destinationId', customerId).eq('status', 'running')).first()
 		]);
 		// As the marketing report: a voided receipt still counts unless the void said no money was received.
@@ -97,8 +99,8 @@ export const customerMoney = staffQuery({
 			paidOrders: counted.filter(order => order.status === 'paid').length,
 			lastPaidAt: paidTimes.length ? Math.max(...paidTimes) : null,
 			receiptsCounted: counted.length,
-			openBills: Math.min(open.length, UNPAID_LIMIT),
-			moreOpenBills: open.length > UNPAID_LIMIT,
+			openBills: Math.min(open.length, OPEN_BILLS_LIMIT),
+			moreOpenBills: open.length > OPEN_BILLS_LIMIT,
 			partial: {
 				// Either read hitting its cap can hide older receipts, even when the voids it read don't count.
 				olderOrders: receipts.length > MONEY_ORDER_LIMIT || paid.length > MONEY_ORDER_LIMIT || voided.length > MONEY_ORDER_LIMIT,
@@ -119,7 +121,7 @@ export const customerOpenBills = staffQuery({
 		pageSize(args.paginationOpts.numItems);
 		const result = await ctx.db.query('orders')
 			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', args.customerId).eq('status', 'draft').eq('hasItems', true))
-			.order('desc').paginate(cappedPage(args.paginationOpts, UNPAID_LIMIT));
+			.order('desc').paginate(cappedPage(args.paginationOpts, OPEN_BILLS_LIMIT));
 		return { ...result, page: result.page.map(order => ({ _id: order._id, title: orderTitle(order.orderNumber), total: order.total, currency: order.currency, updatedAt: order.updatedAt })) };
 	}
 });

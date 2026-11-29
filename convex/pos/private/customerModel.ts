@@ -95,9 +95,10 @@ const PAGE_BYTES = 2 * 1024 * 1024;
 
 /**
  * A reactive page within server caps. The client's cursor and end cursor are kept, so pages stay
- * contiguous as rows change (Convex: endCursor stops gaps); rows and bytes read are capped, so an end
- * cursor spanning more than `cap` rows comes back as `SplitRequired` with a `splitCursor`, which
- * usePaginatedQuery splits.
+ * contiguous as rows change (Convex: endCursor stops gaps). Without an end cursor the page holds at
+ * most `cap` rows. With one, convex-test caps rows and bytes read and returns `SplitRequired` with a
+ * `splitCursor` (which usePaginatedQuery splits); production Convex ignores those limits when an end
+ * cursor is set, so a reactive page can still grow (pre-existing, see the plan's Phase 3 risks).
  */
 export function cappedPage(opts: PaginationOptions, cap: number): PaginationOptions {
 	return {

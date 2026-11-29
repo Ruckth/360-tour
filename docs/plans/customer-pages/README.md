@@ -19,7 +19,7 @@ Status: design proposal, 2026-11-28. No application code changed.
 
 ## Build order
 
-1. **MVP:** directory + profile on existing `convex/pos/customers.ts` (search, edit, archive, merge, orders, history). The MVP Money card shows POS spend and unpaid bills only; voucher and package balances arrive with the Phase 3 ledger, branch-aware and resolved to the canonical (kept) customer. POS-spend-only score with Referrals unavailable and Retention marked "Limited data".
+1. **MVP:** directory + profile on existing `convex/pos/customers.ts` (search, edit, archive, merge, orders, history). The MVP Money card shows POS spend and how many bills are open (not what they owe); voucher and package balances arrive with the Phase 3 ledger, branch-aware and resolved to the canonical (kept) customer. POS-spend-only score with Referrals unavailable and Retention marked "Limited data".
 2. **Linked stays:** `bookings.customerId` with unambiguous phone/email auto-link + staff review, property→branch, Today board.
 3. **History & value:** `customerMetrics`, indexed sorts, timeline, package/voucher ledger, full score, finance gating.
 4. **Follow-ups:** claims/outcomes, consent-aware review/return/birthday flows, conversation and review linking, credit, memberships.
@@ -31,7 +31,10 @@ Status: design proposal, 2026-11-28. No application code changed.
 3. **Stay costs:** property-level cost schedules (cleaning, per-night, OTA fee %) or per-booking entry? Until one exists, Margin covers spa/services only.
 4. **Tier clawback:** revert a promotion only on void or a full refund within 30 days?
 5. **Score anchors:** keep fixed (฿300k revenue cap, ฿200k referral cap) or auto-calibrate once there are 100+ customers?
-6. **Unpaid amount deferred to Phase 3; it needs Checkout's live pricing.** The Phase 1 Money card shows POS spend and how many bills are open, not what they owe.
+
+## Decided
+
+- **Unpaid amount deferred to Phase 3; it needs Checkout's live pricing.** The Phase 1 Money card shows POS spend and how many bills are open, not what they owe.
 
 ## Risks
 
@@ -39,3 +42,4 @@ Status: design proposal, 2026-11-28. No application code changed.
 - Bookings, chats and reviews aren't linked to customer records, so Retention and Referrals stay partial until Phase 2.
 - Customers, bookings and orders have no branch field yet, so legacy records are owner-only until then.
 - Merge moves only orders. Totals must follow `mergedInto` until merge covers every linked domain.
+- **Phase 3, pre-existing:** `listCustomerOrders`: Convex ignores maximumRowsRead/maximumBytesRead when an end cursor is set, so a reactive page can grow (e.g. a merge moving many orders into an open profile) and read every row's refunds. Same as main; the Phase 3 timeline should replace it with server-bounded ranges.
