@@ -13,9 +13,11 @@ import { staffAccessFor } from "./admin-shell-convex";
 let root: Root;
 /** The admin page's URL state: a new order replaces ?customer= with ?order=, so the pending payer goes. */
 const shown: { orderId: OrderId | null; payer: string | null } = { orderId: null, payer: null };
+/** Opens another order from outside the checkout, as browser history or a link would. */
+const external: { go?: (orderId: OrderId) => void } = {};
 function Page({ payer }: { payer: string }) {
   const [state, setState] = useState<{ orderId: OrderId | null; payer: string | null }>({ orderId: null, payer });
-  useEffect(() => { Object.assign(shown, state); });
+  useEffect(() => { Object.assign(shown, state); external.go = (orderId) => setState({ orderId, payer: null }); });
   return createElement(CheckoutView, {
     orderId: state.orderId,
     onOrderChange: (orderId) => setState({ orderId, payer: null }),
@@ -160,7 +162,7 @@ function gatedBackend(backend: CheckoutBackend) {
   return { ...backend, usePayerPreview: (id: string | null) => { const preview = backend.usePayerPreview(id); return id ? undefined : preview; } } as CheckoutBackend;
 }
 
-it("refuses Enter in the catalog search while the payer is checked, saying why", { timeout: 30_000 }, async () => {
+it("ignores Enter in the catalog search while the payer is checked: no item, no manager form", { timeout: 30_000 }, async () => {
   const { backend, customerId } = await setup();
   await showPage(gatedBackend(backend), customerId);
   await settle();
@@ -173,7 +175,9 @@ it("refuses Enter in the catalog search while the payer is checked, saying why",
   await act(async () => search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
   await settle();
   expect(shown.orderId).toBeNull();
-  expect(document.body.textContent).toContain("Customer is still loading");
+  expect(document.querySelector("[data-approval-form]")).toBeNull();
+  // The chip already says why; nothing else is shown.
+  expect(document.body.textContent!.split("Loading customer…").length - 1).toBe(1);
 });
 
 it("disables Add booking in the phone More menu while the payer is checked", { timeout: 30_000 }, async () => {
@@ -258,4 +262,21 @@ it("keeps a custom-item request's prompt and error when its write is what create
   // The order now exists (the payer became the linked one): the same sale, so the prompt stays with its error.
   expect(shown.orderId).not.toBeNull();
   expect(document.querySelector("[data-approval-form]")?.textContent).toContain("Approvals are offline");
+});
+
+it("closes dialogs opened for the pending sale when another order opens from outside, and submits nothing to it", { timeout: 30_000 }, async () => {
+  const { backend, actions, customerId } = await setup();
+  const made = actions.addItem({ item: { kind: "extra", name: "Other sale", price: 10000 } });
+  await vi.advanceTimersByTimeAsync(200);
+  const other = (await made).orderId;
+  const attach = vi.fn();
+  const watching: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), attach }) };
+  await showPage(watching, customerId);
+  await settle();
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Add booking"))!.click());
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Add a booking");
+  await act(async () => external.go!(other));
+  await settle();
+  expect(document.querySelector('[role="dialog"]')?.textContent ?? "").not.toContain("Add a booking");
+  expect(attach).not.toHaveBeenCalled();
 });

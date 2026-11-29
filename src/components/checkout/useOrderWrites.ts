@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { errorText } from "@/lib/staff-bookings";
 import type { CustomerId, OrderId } from "./backend";
 
@@ -32,14 +32,23 @@ export const PAYER_LOADING = "Customer is still loading. Try again in a moment."
 const NO_PAYER: SalePayer = { key: null };
 const payerArgs = (payer: SalePayer): PayerArgs => (payer.customerId ? { customerId: payer.customerId } : {});
 
-/** One sale on screen. A write belongs to the sale that was showing when it was tapped, with that sale's payer. */
-type Sale = { orderId: OrderId | null; payerKey: string | null; payer: PayerArgs };
+/**
+ * One sale on screen. A write belongs to the sale that was showing when it was tapped, with that
+ * sale's payer and loading state, which are always updated together.
+ */
+type Sale = { id: number; orderId: OrderId | null; payer: PayerArgs; loading: boolean };
+
+/** What decides the sale identity: `own` is an order this sale's own write just created. */
+type Identity = { id: number; orderId: OrderId | null; payerKey: string | null; own: OrderId | null };
 
 /**
  * Order writes, one after another, so a second tap before the order exists joins the same order.
- * Switching orders, or changing the pending payer before the order exists, starts a new sale: writes
- * tapped earlier still land on their own order, and when they finish they no longer move the screen
- * back to it or take in later writes. A write takes its sale's payer as it was when tapped.
+ *
+ * This hook owns the sale identity. `saleId` changes if and only if a new sale starts: switching to a
+ * different order, the pending payer changing or going while there is no order, or the order on
+ * screen changing from outside (browser history, a link). It doesn't change when this sale's own
+ * write creates the order. Writes tapped earlier still land on their own order; once their sale is
+ * gone they no longer move the screen or open prompts. Dialogs reset on `saleId`.
  */
 export function useOrderWrites(
   orderId: OrderId | null,
@@ -51,37 +60,48 @@ export function useOrderWrites(
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   // Writes queued or running, so controls that must see the settled order (the coupon field) can wait.
   const [pending, setPending] = useState(0);
-  const sale = useRef<Sale>({ orderId, payerKey: payer.key, payer: payerArgs(payer) });
+  const loading = Boolean(payer.loading);
+
+  // The sale identity, derived during render from what is on screen.
+  const [identity, setIdentity] = useState<Identity>({ id: 0, orderId, payerKey: payer.key, own: null });
+  let current = identity;
+  if (orderId !== identity.orderId) {
+    const ownWrite = orderId !== null && orderId === identity.own;
+    current = { id: ownWrite ? identity.id : identity.id + 1, orderId, payerKey: payer.key, own: null };
+  } else if (orderId === null && payer.key !== identity.payerKey) {
+    current = { ...identity, id: identity.id + 1, payerKey: payer.key };
+  }
+  if (current !== identity) setIdentity(current);
+  const saleId = current.id;
+
+  const sale = useRef<Sale>({ id: saleId, orderId, payer: payerArgs(payer), loading });
   const earlierFailure = useRef<{ orderId: OrderId | null; message: string } | null>(null);
-  // Synced before paint, so a tap just after loading ends is never refused as still loading.
-  const payerLoading = useRef(Boolean(payer.loading));
   const refusedAlert = useRef(false);
+  // One effect, before paint, keeps the sale in step: a new sale object when the identity changes,
+  // and the payer arguments and loading flag together, so a tap never sees one without the other.
   useLayoutEffect(() => {
-    payerLoading.current = Boolean(payer.loading);
+    const args = payerArgs({ key: payer.key, customerId: payer.customerId });
+    if (sale.current.id !== saleId) sale.current = { id: saleId, orderId, payer: orderId === null ? args : {}, loading: orderId === null && loading };
+    else if (orderId === null) Object.assign(sale.current, { payer: args, loading });
+    else sale.current.loading = false;
     // The page's "still loading" alert clears itself once the payer is known.
-    if (!payer.loading && refusedAlert.current) {
+    if (!loading && refusedAlert.current) {
       refusedAlert.current = false;
       onError("");
     }
-  }, [payer.loading, onError]);
-  useEffect(() => {
-    const changed = sale.current.orderId !== orderId || (orderId === null && sale.current.payerKey !== payer.key);
-    if (changed) sale.current = { orderId, payerKey: payer.key, payer: payerArgs({ key: payer.key, customerId: payer.customerId }) };
-    // The same payer, now known to be linkable: the sale takes it for writes tapped from now on.
-    else if (orderId === null) sale.current.payer = payerArgs({ key: payer.key, customerId: payer.customerId });
     if (earlierFailure.current?.orderId === orderId) {
       onError(earlierFailure.current.message);
       onEarlierError?.("");
       earlierFailure.current = null;
     }
-  }, [orderId, payer.key, payer.customerId, onError, onEarlierError]);
+  }, [saleId, orderId, payer.key, payer.customerId, loading, onError, onEarlierError]);
 
   const run = useCallback<Run>(
     (task, then, onRefused) => {
       const mine = sale.current;
       // A write that would start the order while its payer is still being checked is refused, not
       // queued, and said once: in the caller's own place if it has one, else the page alert.
-      if (mine.orderId === null && payerLoading.current) {
+      if (mine.orderId === null && mine.loading) {
         if (onRefused) onRefused(PAYER_LOADING);
         else {
           refusedAlert.current = true;
@@ -100,7 +120,11 @@ export function useOrderWrites(
           const created = result && typeof result === "object" && "orderId" in result ? (result.orderId as OrderId) : undefined;
           if (created && created !== mine.orderId) {
             mine.orderId = created;
-            if (sale.current === mine) onOrderChange(created);
+            if (sale.current === mine) {
+              // This sale's own new order: the same sale, so its id stays when the screen moves to it.
+              setIdentity((now) => (now.id === mine.id ? { ...now, own: created } : now));
+              onOrderChange(created);
+            }
           }
           if (then && sale.current === mine) then();
           return true;
@@ -125,11 +149,15 @@ export function useOrderWrites(
 
   const switchTo = useCallback(
     (next: OrderId | null) => {
-      sale.current = { orderId: next, payerKey: null, payer: {} };
+      // Reselecting the order already on screen is the same sale: pending writes keep their prompts.
+      if (next === sale.current.orderId) return;
+      const id = sale.current.id + 1;
+      sale.current = { id, orderId: next, payer: {}, loading: false };
+      setIdentity({ id, orderId: next, payerKey: null, own: null });
       onOrderChange(next);
     },
     [onOrderChange],
   );
 
-  return { run, switchTo, busy: pending > 0 };
+  return { run, switchTo, busy: pending > 0, saleId };
 }

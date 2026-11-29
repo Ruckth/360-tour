@@ -279,8 +279,8 @@ describe('open bills', () => {
 	});
 });
 
-describe('customer money within transaction limits', { timeout: 120_000 }, () => {
-	it('stays under Convex limits at the worst case and marks capped records as partial', async () => {
+describe('customer money within transaction limits (heavy receipts)', { timeout: 120_000 }, () => {
+	it('stays under Convex limits with heavy receipts (three record types at their caps) and marks them partial', async () => {
 		// Default Convex per-transaction limits enforced.
 		const t = convexTest({ schema, modules, transactionLimits: true });
 		const owner = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'issuer|owner' });

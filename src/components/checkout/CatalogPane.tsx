@@ -201,7 +201,8 @@ export function CatalogPane({
                 event.stopPropagation();
                 clearSearch();
               }
-              if (event.key === "Enter" && singleMatch) {
+              // While items are disabled (the payer is loading), Enter adds nothing and opens no form.
+              if (event.key === "Enter" && singleMatch && !disabled) {
                 event.preventDefault();
                 if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
                 if (singleMatch.options) setPicking(singleMatch.key);

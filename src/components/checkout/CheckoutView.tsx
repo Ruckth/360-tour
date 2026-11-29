@@ -93,7 +93,7 @@ function CheckoutContent({
   const narrow = useIsMobile(1024);
   // Set by the phone bar's Cash: the sheet opens on the cash panel instead of the rows.
   const [payOnOpen, setPayOnOpen] = useState<"cash" | undefined>();
-  const { run, switchTo, busy } = useOrderWrites(orderId, onOrderChange, setError, setEarlierError, payer);
+  const { run, switchTo, busy, saleId } = useOrderWrites(orderId, onOrderChange, setError, setEarlierError, payer);
   const reviewLocked = useRef(false);
   useEffect(() => { reviewLocked.current = paymentSubmitting || busy; }, [paymentSubmitting, busy]);
   const access = useStaffAccess();
@@ -108,7 +108,9 @@ function CheckoutContent({
 
   const add = useCallback((item: CatalogItem) => {
     if (customNeedsManager && item.kind === "extra") {
-      setAskItem({ name: item.name, price: item.price });
+      // Through run too: refused while the payer loads, and only for the sale on screen.
+      const asked = { name: item.name, price: item.price };
+      void run(async () => null, () => setAskItem(asked));
       return;
     }
     let ask: { name: string; price: number } | null = null;
@@ -123,15 +125,11 @@ function CheckoutContent({
     // A late "needs approval" opens the prompt only if its sale is still on screen, never on the next sale.
     }, () => { if (ask) setAskItem(ask); });
   }, [run, actions, cashier, customNeedsManager]);
-  // Staff changing or removing the ?customer= payer before the order exists starts a new sale: dialogs
-  // and requests opened for the old one reset. The payer turning into the linked one (the order now
-  // exists) is the same sale, so nothing resets then.
-  const pendingId = pendingPayer?.customerId ?? null;
-  const [payerSale, setPayerSale] = useState({ id: pendingId, epoch: 0 });
-  if (payerSale.id !== pendingId) {
-    const restart = orderId === null;
-    setPayerSale({ id: pendingId, epoch: payerSale.epoch + (restart ? 1 : 0) });
-    if (restart) setAskItem(null);
+  // A custom-item request belongs to its sale: a new sale (useOrderWrites' saleId) clears it.
+  const [askSale, setAskSale] = useState(saleId);
+  if (askSale !== saleId) {
+    setAskSale(saleId);
+    setAskItem(null);
   }
 
   /** Sends the custom item request, starting an empty order first if there is none yet. */
@@ -264,7 +262,7 @@ function CheckoutContent({
     <div inert={sheetOpen && keepHeader} className={cn("relative isolate flex min-h-0 flex-1 flex-col overflow-y-auto bg-background", TOUCH_TARGETS)}>
       {discountNotice && discountNotice.orderId !== orderId ? <DiscountNoticeTarget orderId={discountNotice.orderId} /> : null}
       <Backdrop src={catalog?.rooms.find((room) => room.imageUrl)?.imageUrl} />
-      <OrderStrip key={ordersFilterScope} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleEpoch={payerSale.epoch} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
+      <OrderStrip key={ordersFilterScope} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleId={saleId} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">

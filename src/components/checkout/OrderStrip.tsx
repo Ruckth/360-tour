@@ -44,7 +44,7 @@ export function OrderStrip({
   customerDisplay,
   ordersFilterScope,
   payer,
-  saleEpoch = 0,
+  saleId = 0,
 }: {
   view: OrderView | null | undefined;
   title: string;
@@ -57,8 +57,8 @@ export function OrderStrip({
   ordersFilterScope?: string;
   /** The new sale's ?customer= payer (CheckoutView): shown in place of Customer until the first item links them. */
   payer?: { preview: PayerPreview | undefined; loading: boolean; onClear: () => void };
-  /** Advances when staff change or remove the ?customer= payer before the order exists: a new sale. */
-  saleEpoch?: number;
+  /** The sale on screen (useOrderWrites): changes only when a new sale starts. */
+  saleId?: number;
 }) {
   const actions = useCheckoutBackend().useActions();
   // Cashiers get the open orders and today's receipts by number, not the full order lists (an operations area).
@@ -92,11 +92,11 @@ export function OrderStrip({
     setPanel(next);
   };
   const close = () => changePanel(null);
-  // A booking dialog opened for one sale closes when staff start another (a changed or removed payer);
-  // the order being created by its first attach is the same sale, so it stays open.
-  const [panelSale, setPanelSale] = useState(saleEpoch);
-  if (panelSale !== saleEpoch) {
-    setPanelSale(saleEpoch);
+  // A booking dialog belongs to its sale: it closes when a new sale starts (another payer, another
+  // order from history or a link), and stays open when its own first attach creates the order.
+  const [panelSale, setPanelSale] = useState(saleId);
+  if (panelSale !== saleId) {
+    setPanelSale(saleId);
     if (panel === "booking") setPanel(null);
   }
   // Phones keep Orders beside the customer and place occasional actions in More.

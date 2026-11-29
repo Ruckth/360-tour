@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement, useEffect, useState } from "react";
+import { act, createElement, Fragment, StrictMode, useEffect, useLayoutEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OrderId } from "@/components/checkout/backend";
@@ -146,4 +146,58 @@ it("refuses a write that would start the order while its payer is still loading,
   await act(async () => root.render(createElement(Harness, { initial: null, payer: { key: "k17customer01", customerId: "k17customer01" as never, loading: false } })));
   await act(async () => { result = await writes.run(task); });
   expect(task).toHaveBeenCalledWith(undefined, { customerId: "k17customer01" });
+});
+
+it("keeps one sale identity: reselecting the current order or this sale's own new order keeps it, anything else starts a new sale", async () => {
+  let saleIds: number[] = [];
+  function Ids({ initial }: { initial: OrderId | null }) {
+    const [id, setId] = useState(initial);
+    const current = useOrderWrites(id, setId, () => {});
+    useEffect(() => { writes = current; visible = id; saleIds.push(current.saleId); setBanner = () => setId(B); }, [current, id]);
+    return null;
+  }
+  await act(async () => root.render(createElement(StrictMode, null, createElement(Ids, { initial: null }))));
+  const start = writes.saleId;
+  // This sale's own write creates the order: same sale.
+  await act(async () => { await writes.run(async () => ({ orderId: A })); });
+  expect(visible).toBe(A);
+  expect(writes.saleId).toBe(start);
+  // Reselecting it while a write is pending keeps the sale, so the late completion still runs.
+  const pending = deferred<null>();
+  const then = vi.fn();
+  let running!: Promise<boolean>;
+  await act(async () => { running = writes.run(() => pending.promise, then); });
+  await act(async () => writes.switchTo(A));
+  expect(writes.saleId).toBe(start);
+  await act(async () => { pending.resolve(null); await running; });
+  expect(then).toHaveBeenCalledOnce();
+  // The order changing from outside (history, a link) is a new sale.
+  await act(async () => setBanner(""));
+  expect(visible).toBe(B);
+  expect(writes.saleId).toBe(start + 1);
+  saleIds = [];
+});
+
+it("carries the payer on a tap made the moment loading ends, before any passive effect runs", async () => {
+  // A sibling's layout effect runs after the hook's layout effect and before every passive effect:
+  // exactly the window a tap can land in after the loaded payer is painted.
+  const shared: { run?: ReturnType<typeof useOrderWrites>["run"] } = {};
+  const sent: unknown[] = [];
+  function Owner({ payer }: { payer: SalePayer }) {
+    const [id, setId] = useState<OrderId | null>(null);
+    const current = useOrderWrites(id, setId, () => {}, undefined, payer);
+    useLayoutEffect(() => { shared.run = current.run; });
+    return null;
+  }
+  function Tapper({ loaded }: { loaded: boolean }) {
+    useLayoutEffect(() => {
+      if (loaded) void shared.run!(async (_orderId, payerArgs) => { sent.push(payerArgs); return null; });
+    }, [loaded]);
+    return null;
+  }
+  const show = (payer: SalePayer) => act(async () => root.render(createElement(StrictMode, null, createElement(Fragment, null,
+    createElement(Owner, { payer }), createElement(Tapper, { loaded: !payer.loading })))));
+  await show({ key: "k17customer01", loading: true });
+  await show({ key: "k17customer01", customerId: "k17customer01" as never, loading: false });
+  expect(sent[0]).toEqual({ customerId: "k17customer01" });
 });
