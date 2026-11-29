@@ -104,7 +104,7 @@ it('gives each branch its own number runs: concurrent sales share no counter wri
     'order:phuket': { value: 1 + SALES_PER_BRANCH }, 'receipt:phuket': { value: 1 + SALES_PER_BRANCH },
   });
 
-  // "Go to order #" resolves a number in the requested branch's run; without one, the default run first.
+  // "Go to order #" prefers the working branch's run.
   const find = (orderNumber: number, extra: { receipt?: boolean; branchId?: Id<'branches'> } = {}) =>
     owner.query(api.pos.orders.findOrderByNumber, { orderNumber, ...extra });
   await expect(find(4101)).resolves.toBe(firstPrimary);
@@ -112,5 +112,6 @@ it('gives each branch its own number runs: concurrent sales share no counter wri
   await expect(find(1, { branchId: other })).resolves.toBe(firstOther);
   await expect(find(1, { receipt: true, branchId: other })).resolves.toBe(firstOther);
   await expect(find(1)).resolves.toBe(firstOther);
-  await expect(find(1, { branchId: primary })).resolves.toBeNull();
+  // The working branch has no #1, so the one readable match elsewhere opens.
+  await expect(find(1, { branchId: primary })).resolves.toBe(firstOther);
 });
