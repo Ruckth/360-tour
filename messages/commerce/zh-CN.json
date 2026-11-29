@@ -865,6 +865,52 @@
         "noBalances": "此门店暂无匹配商品。",
         "noActivity": "当前筛选条件下暂无库存流水。"
       }
+    },
+    "calendar": {
+      "customise": "自定义",
+      "title": "自定义日历",
+      "colourBy": "颜色依据",
+      "status": "状态",
+      "service": "服务",
+      "staff": "员工",
+      "villa": "别墅",
+      "zoom": "缩放",
+      "densities": {
+        "compact": "紧凑",
+        "comfortable": "标准",
+        "spacious": "宽松"
+      },
+      "legend": "颜色图例",
+      "staffColumns": "员工列",
+      "villaColumns": "别墅列",
+      "shown": "显示 {count}/{max}",
+      "columnsHint": "拖动手柄或使用箭头调整顺序。取消勾选即可隐藏。",
+      "drag": "调整 {name} 的顺序",
+      "dragKeys": "使用上下方向键移动此列。",
+      "moveUp": "上移 {name}",
+      "moveDown": "下移 {name}",
+      "followsYou": "你的布局会同步到所有设备。",
+      "reset": "恢复默认",
+      "automatic": "自动",
+      "currentColour": "当前颜色",
+      "calendarColour": "日历颜色",
+      "staffColourHelp": "按员工着色时显示在日历上，并显示在此人的头像上。",
+      "villaColourHelp": "按别墅着色时显示在酒店日历上。自动会为你选色。",
+      "saveFailed": "保存失败，请重试。",
+      "colours": {
+        "blue": "蓝色",
+        "teal": "青色",
+        "green": "绿色",
+        "lime": "青柠色",
+        "amber": "琥珀色",
+        "orange": "橙色",
+        "red": "红色",
+        "pink": "粉色",
+        "violet": "紫色",
+        "slate": "石板灰"
+      },
+      "filteredColumns": "正在显示一栋别墅。要显示、隐藏或调整列顺序，请选择全部别墅。",
+      "loadingLayout": "正在加载你的日历布局"
     }
   }
 }

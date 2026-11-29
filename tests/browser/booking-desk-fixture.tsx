@@ -20,6 +20,7 @@ import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { addDaysIso, nightsBetweenIso } from "@/lib/booking/dates";
 import { DAY_MS, resortDateTime, resortIsoDate, resortMidnight } from "@/lib/staff-bookings";
 import en from "../../messages/en.json";
+import commerceEn from "../../messages/commerce/en.json";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
 import "@/app.css";
 
@@ -46,7 +47,8 @@ window.addEventListener("fixture-release-villa", () => {
   heldVilla = null;
   notifyFixtureStore();
 });
-const EMAIL = "ploy@auraliscove.co";
+// ?account= signs in as someone else on this browser (the calendar layout is per account).
+const EMAIL = params.get("account") ?? "ploy@auraliscove.co";
 const now = Date.now();
 const today = resortIsoDate(Date.now());
 const day = (n: number) => addDaysIso(today, n);
@@ -146,6 +148,8 @@ const service = (n: number, name: string, category: string, durationMin: number,
   staffIds: staffIds.map((i) => staff[i - 1]._id), status: "active" as const, createdAt: 0, updatedAt: 0,
 }) as Doc<"services">;
 const services = [service(1, "Thai massage 60", "Massage", 60, 1200, [1, 2, 3]), service(3, "Aroma oil massage 90", "Massage", 90, 1800, [2, 3]), service(5, "Hot stone 60", "Body", 60, 1500, [3, 4]), service(7, "Foot spa 45", "Feet & hands", 45, 600, [1, 2, 3, 4])];
+// ?archivedService=1: Hot stone 60 (Anna's booking today) has since been archived.
+if (params.has("archivedService")) Object.assign(services[2], { status: "archived" as const });
 
 let codes = 10;
 function addAppointment(fields: { _id?: Id<"appointments">; serviceId: Id<"services">; staffId: Id<"staff">; start: number; guestName: string; guestPhone: string; guestEmail?: string; bookingId?: Id<"bookings">; code?: string }) {
@@ -176,6 +180,37 @@ function openSlots({ serviceId, date, staffId }: { serviceId: Id<"services">; da
     .map((time) => at(date, time))
     .filter((start) => start > Date.now() && who.length > 0)
     .map((start) => ({ start, staffIds: who, autoStaffId: who[0] }));
+}
+
+/*
+ * Calendar layouts saved on "the server", one set per signed-in identity: like the real rows (keyed by
+ * the token identifier), they follow the mock Clerk user id (clerk-mock.tsx: ?clerkUser=, else
+ * user_<?account=>), so a re-created identity with the same email has its own, empty set. Like a real backend they survive a
+ * reload (this tab's sessionStorage). ?prefs={"staff":{...}} seeds the signed-in account only while it
+ * has nothing saved, as if it was saved on another device. Network conditions:
+ *   holdPrefs=1    the layout query stays loading until the "fixture-release-prefs" event
+ *   slowPrefs=<ms> each layout write settles after that delay
+ *   failPrefs=1    each layout write fails
+ */
+const PREFERENCES_KEY = "fixture.calendarPreferences";
+const IDENTITY = params.get("clerkUser") ?? `user_${params.get("account") ?? "fixture"}`;
+const accounts: Record<string, Record<string, Record<string, unknown>>> = JSON.parse(sessionStorage.getItem(PREFERENCES_KEY) ?? "{}");
+if (!accounts[IDENTITY] && params.has("prefs")) accounts[IDENTITY] = JSON.parse(params.get("prefs")!);
+const preferences: Record<string, Record<string, unknown>> = (accounts[IDENTITY] ??= {});
+const savePreferences = () => sessionStorage.setItem(PREFERENCES_KEY, JSON.stringify(accounts));
+let holdPreferences = params.has("holdPrefs");
+window.addEventListener("fixture-release-prefs", () => {
+  holdPreferences = false;
+  notifyFixtureStore();
+});
+async function preferenceWrite(name: string, args: Record<string, unknown>, apply: () => void) {
+  write(name, args);
+  const delay = Number(params.get("slowPrefs") ?? 0);
+  if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+  if (params.has("failPrefs")) throw new Error("The network dropped. Try again.");
+  apply();
+  savePreferences();
+  return null;
 }
 
 function write(name: string, args: unknown) {
@@ -224,6 +259,7 @@ registerFixtureFunctions({
       if (!m) return null;
       return { balance: { total: s ? s.total : a!.price, paid: m.net, owed: m.owed, refunded: 0, credit: s ? money(s).credit : 0 }, activeOrder: null, orders: [], discardedOrders: [], refunds: [] };
     },
+    "settings/calendarPreferences:get": ({ calendar }: { calendar: string }) => (holdPreferences ? undefined : preferences[calendar] ?? null),
     "services/admin:listServices": () => services,
     "services/admin:listStaff": () => staff,
     "services/admin:listSchedule": ({ from, to }: { from: number; to: number }) => {
@@ -247,6 +283,14 @@ registerFixtureFunctions({
     "pos/orders:appointmentFees": () => [],
   },
   mutations: {
+    "settings/calendarPreferences:update": ({ calendar, ...changes }: { calendar: string } & Record<string, unknown>) =>
+      preferenceWrite("updateCalendarPreferences", { calendar, ...changes }, () => {
+        preferences[calendar] = { ...preferences[calendar], calendar, ...changes, updatedAt: Date.now() };
+      }),
+    "settings/calendarPreferences:reset": ({ calendar }: { calendar: string }) =>
+      preferenceWrite("resetCalendarPreferences", { calendar }, () => {
+        delete preferences[calendar];
+      }),
     "pos/commands/openStayCheckout:openStayCheckout": async ({ bookingId }: { bookingId: Id<"bookings"> }) => {
       write("openStayCheckout", { bookingId });
       if (!checkout) throw new Error("Checkout is unavailable in the linked-resort fixture");
@@ -371,14 +415,14 @@ function Desk({ checkout }: { checkout: DeskCheckout }) {
 
 declare global {
   interface Window {
-    desk: { calls: () => { name: string; args: unknown }[]; appointments: () => Doc<"appointments">[]; stayReads: () => number };
+    desk: { calls: () => { name: string; args: unknown }[]; appointments: () => Doc<"appointments">[]; stayReads: () => number; preferences: () => typeof accounts };
   }
 }
-window.desk = { calls: () => desk.calls, appointments: () => desk.appointments, stayReads: () => desk.stayReads };
+window.desk = { calls: () => desk.calls, appointments: () => desk.appointments, stayReads: () => desk.stayReads, preferences: () => accounts };
 
 const checkout = directResortLink ? null : await createFixtureBackend({ staff: { role: "manager", email: EMAIL } });
 createRoot(document.getElementById("root")!).render(
-  <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={en}>
+  <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={{ ...en, ...commerceEn }}>
     <StaffAccessProvider access={access}>
       <ConfirmProvider>
         {checkout ? <Desk checkout={checkout} /> : <AdminBranchProvider><StartAdminHotelRoute /></AdminBranchProvider>}

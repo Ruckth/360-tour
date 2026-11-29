@@ -4,6 +4,8 @@ import type { AdminBooking } from './booking-types';
 import { format } from "date-fns";
 import { addDaysIso } from "@/lib/booking/dates";
 import type { CalendarEvent } from "@/components/reui/event-calendar/event-calendar-types";
+import type { CalendarColorBy } from "convex/shared/calendarColors";
+import { eventColor } from "@/lib/admin/calendar-colors";
 import {
   canEditBooking,
   hotelStatusColor,
@@ -70,6 +72,10 @@ export type HotelCalendarInput = {
   checkOutTime: string;
   /** Resolve a villa id to its display name. Defaults to the names in `data`. */
   sourceLabel: (source: string) => string;
+  /** What a booking's colour means; blocks always keep their own colour. Defaults to status. */
+  colorBy?: CalendarColorBy;
+  /** Villa id → colour, used when colouring by villa. */
+  villaColors?: ReadonlyMap<string, string>;
 };
 
 /**
@@ -78,7 +84,7 @@ export type HotelCalendarInput = {
  * the same order the view produced, which the calendar uses for stacking.
  */
 export function buildHotelCalendarEvents(input: HotelCalendarInput): CalendarEvent<HotelEventData>[] {
-  const { data, villa, showCancelled, checkInTime, checkOutTime, sourceLabel } = input;
+  const { data, villa, showCancelled, checkInTime, checkOutTime, sourceLabel, colorBy = "status", villaColors = new Map<string, string>() } = input;
   if (!data) return [];
 
   const names = new Map(data.properties.map((p) => [p._id as string, p.name]));
@@ -92,7 +98,7 @@ export function buildHotelCalendarEvents(input: HotelCalendarInput): CalendarEve
       start: new Date(`${booking.checkIn}T${checkInTime}:00`),
       end: new Date(`${booking.checkOut}T${checkOutTime}:00`),
       resourceId: booking.propertyId,
-      color: hotelStatusColor(statusKey(booking)),
+      color: eventColor(colorBy, { status: hotelStatusColor(statusKey(booking)), resourceId: booking.propertyId, services: new Map(), resources: villaColors }),
       // Drag to move, drag an edge to change dates. Cancelled and refunded bookings stay put.
       readOnly: !canEditBooking(booking),
       data: { kind: "booking", booking },

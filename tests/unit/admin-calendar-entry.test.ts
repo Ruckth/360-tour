@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { act, createElement, type ComponentProps } from "react";
+import { act, createElement, type ComponentProps, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { commerceIntl, withCommerceMessages } from "../support/commerce-intl";
 import { AdminBookingsView } from "@/components/admin/AdminBookingsView";
 import { AdminStaffBookingsView } from "@/components/admin/AdminStaffBookingsView";
 import type { NewBookingDialog } from "@/components/admin/NewBookingDialog";
@@ -14,7 +15,12 @@ type CalendarProps = {
   onSelectSlot: (slot: { start: Date; end: Date; allDay: boolean; resourceId?: string }) => void;
   onSlotClick: (slot: { date: Date; view: string; allDay: boolean; resourceId?: string }) => void;
 };
-const observed = vi.hoisted(() => ({ calendar: null as CalendarProps | null, branch: undefined as string | undefined, draft: null as ComponentProps<typeof NewBookingDialog>["prefill"] | null }));
+const observed = vi.hoisted(() => ({
+  calendar: null as CalendarProps | null, branch: undefined as string | undefined, draft: null as ComponentProps<typeof NewBookingDialog>["prefill"] | null,
+  /** This account's saved staff calendar layout (settings/calendarPreferences:get), and every write and next-appointment lookup. */
+  prefs: null as Record<string, unknown> | null, writes: [] as unknown[], lookups: [] as Record<string, unknown>[],
+}));
+vi.mock("@/platform/auth", () => ({ useAuth: () => ({ userId: "user_test" }) }));
 const villa = { _id: "p1", name: "Garden Villa", slug: "garden-villa", status: "active", pricePerNight: 400000, currency: "THB", maxGuests: 4 };
 const villas = [villa, { ...villa, _id: "p2", name: "Pool Villa", slug: "pool-villa" }];
 const appointmentStart = Date.parse("2026-11-10T10:00:00+07:00");
@@ -39,7 +45,8 @@ vi.mock("@/platform/navigation", () => ({
   usePathname: () => "/admin/staff/calendar",
 }));
 vi.mock("convex/react", () => ({
-  useMutation: () => vi.fn(),
+  useMutation: () => (args: unknown) => { observed.writes.push(args); return Promise.resolve(null); },
+  useConvex: () => ({ query: async (_ref: unknown, args: Record<string, unknown>) => { observed.lookups.push(args); return null; } }),
   useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref);
     if (name.endsWith(":listCalendarProperties") && args !== "skip") return villas;
@@ -48,6 +55,7 @@ vi.mock("convex/react", () => ({
       return appointment ? { id: appointment._id, staffId: appointment.staffId, start: appointment.start } : null;
     }
     if (name.endsWith(":listSchedule")) return schedule;
+    if (name === "settings/calendarPreferences:get") return observed.prefs;
     if (name.endsWith(":listForAdmin")) return { properties: villas, bookings: [], dateBlocks: [], blocks: [], complete: true };
     return undefined;
   },
@@ -72,8 +80,10 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-10T14:32:00+07:00"));
   observed.calendar = null; observed.branch = undefined; observed.draft = null; nav.search = "";
+  observed.prefs = null; observed.writes = []; observed.lookups = [];
   window.localStorage.clear();
   root = createRoot(document.body.appendChild(document.createElement("div")));
+  withCommerceMessages(root);
 });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -114,8 +124,8 @@ it("keeps the resort’s remembered villa filter when switching the working bran
   expect(observed.calendar?.resources?.map((resource) => resource.id)).toEqual(["p1"]);
 });
 
-it("applies remembered staff and service IDs only in their branch", async () => {
-  window.localStorage.setItem("admin.staff.hiddenStaff:samui", '["staff-1"]');
+it("hides staff from the account's layout everywhere, and remembered services only in their branch", async () => {
+  observed.prefs = { calendar: "staff", hiddenColumns: ["staff-1"], updatedAt: 1 };
   window.localStorage.setItem("admin.staff.hiddenServices:samui", '["service-1"]');
   observed.branch = "samui";
   const renderStaff = () => act(async () => root.render(createElement(AdminStaffBookingsView, { tab: "calendar" })));
@@ -125,12 +135,35 @@ it("applies remembered staff and service IDs only in their branch", async () => 
 
   observed.branch = "phuket";
   await renderStaff();
-  expect(observed.calendar?.resources?.map((resource) => resource.id)).toEqual(["staff-1", "staff-2"]);
+  expect(observed.calendar?.resources?.map((resource) => resource.id)).toEqual(["staff-2"]);
   expect(observed.calendar?.events?.map((event) => event.id)).toContain("appointment-1");
 });
 
-it("D23/F12: a calendar deep link opens that date, shows the linked person and opens the appointment", async () => {
+it("never imports this browser's old per-device view or hidden staff, and clears them once", async () => {
+  window.localStorage.setItem("admin.staff.view", "week");
   window.localStorage.setItem("admin.staff.hiddenStaff", '["staff-2"]');
+  window.localStorage.setItem("admin.staff.hiddenStaff:samui", '["staff-2"]');
+  window.localStorage.setItem("admin.hotel.view", "agenda");
+  await act(async () => root.render(createElement(AdminStaffBookingsView, { tab: "calendar" })));
+  expect(observed.calendar?.resources?.map((resource) => resource.id)).toEqual(["staff-1", "staff-2"]);
+  expect((observed.calendar as unknown as { view: string }).view).toBe("resource");
+  expect(["admin.staff.view", "admin.staff.hiddenStaff", "admin.staff.hiddenStaff:samui", "admin.hotel.view"].map((key) => window.localStorage.getItem(key))).toEqual([null, null, null, null]);
+  expect(observed.writes).toEqual([]);
+});
+
+it("asks the next-appointment lookup to skip every hidden person, including one not on this day's schedule", async () => {
+  observed.prefs = { calendar: "staff", hiddenColumns: ["staff-2", "staff-archived"], updatedAt: 1 };
+  await act(async () => root.render(createElement(AdminStaffBookingsView, { tab: "calendar" })));
+  const empty = (observed.calendar as unknown as { renderNoEvents: () => ReactElement }).renderNoEvents();
+  const host = document.body.appendChild(document.createElement("div"));
+  const extra = createRoot(host);
+  await act(async () => extra.render(commerceIntl(empty)));
+  expect(observed.lookups.at(-1)?.hiddenStaffIds).toEqual(["staff-2", "staff-archived"]);
+  await act(async () => extra.unmount());
+});
+
+it("D23/F12: a calendar deep link opens that date, shows the linked person and opens the appointment", async () => {
+  observed.prefs = { calendar: "staff", hiddenColumns: ["staff-2"], updatedAt: 1 };
   nav.search = "date=2026-11-10&staff=staff-2&appointment=appointment-1";
   await act(async () => root.render(createElement(AdminStaffBookingsView, { tab: "calendar" })));
   expect(observed.calendar?.resources?.map((resource) => resource.id)).toEqual(["staff-1", "staff-2"]);
@@ -177,7 +210,7 @@ it("opens a stay from an admin Search link and clears the link on close (D03)", 
 
 it("shows only open appointments starting on the linked resort day despite saved filters", async () => {
   nav.search = "date=2026-11-10&scope=open";
-  window.localStorage.setItem("admin.staff.hiddenStaff", '["staff-2"]');
+  observed.prefs = { calendar: "staff", hiddenColumns: ["staff-2"], updatedAt: 1 };
   window.localStorage.setItem("admin.staff.hiddenServices", '["service-1"]');
   window.localStorage.setItem("admin.staff.hiddenStatuses", '["booked"]');
   const appointment = schedule.appointments[0];
@@ -194,7 +227,8 @@ it("shows only open appointments starting on the linked resort day despite saved
     const exit = [...document.querySelectorAll("button")].find((button) => button.textContent === "Show full calendar")!;
     await act(async () => exit.click());
     expect(ids()).toEqual([]);
-    expect(window.localStorage.getItem("admin.staff.hiddenStaff")).toBe('["staff-2"]');
+    // The scoped view shows everyone without changing the saved layout.
+    expect(observed.writes).toEqual([]);
   } finally {
     schedule.appointments.splice(1);
   }

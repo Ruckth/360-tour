@@ -1,9 +1,13 @@
 import type { Doc } from "convex/_generated/dataModel";
 import { initials } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
+import { isCalendarColorKey } from "convex/shared/calendarColors";
+import { storedColor } from "@/lib/admin/calendar-colors";
 
 /** Initials in white on dark staff colours, navy on light ones, so they stay readable on any colour. */
 export function avatarInk(color: string) {
+  // Presets are 600–700 shades in light mode and 400 shades in dark mode (src/app.css).
+  if (isCalendarColorKey(color)) return "text-white dark:text-slate-950";
   const hex = color.match(/^#([\da-f]{3}|[\da-f]{6})$/i)?.[1];
   if (!hex) return "text-white";
   const full = hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
@@ -29,7 +33,7 @@ export function StaffAvatar({
     <span
       aria-hidden
       className={cn("flex shrink-0 items-center justify-center rounded-full text-xs font-semibold", avatarInk(staff.color), className)}
-      style={{ backgroundColor: staff.color }}
+      style={{ backgroundColor: storedColor(staff.color) ?? staff.color }}
     >
       {initials(staff.name)}
     </span>

@@ -47,6 +47,17 @@
 	--sidebar-border: oklch(0.85 0.008 80);
 	--sidebar-ring: oklch(0.53 0.11 72);
 	--sidebar: var(--sidebar-background);
+	/* Calendar presets (convex/shared/calendarColors.ts): ≥3:1 on cards, see admin-contrast.test.ts. */
+	--calendar-blue: var(--color-blue-600);
+	--calendar-teal: var(--color-teal-700);
+	--calendar-green: var(--color-green-700);
+	--calendar-lime: var(--color-lime-700);
+	--calendar-amber: var(--color-amber-700);
+	--calendar-orange: var(--color-orange-700);
+	--calendar-red: var(--color-red-600);
+	--calendar-pink: var(--color-pink-600);
+	--calendar-violet: var(--color-violet-600);
+	--calendar-slate: var(--color-slate-600);
 }
 
 .dark {
@@ -86,6 +97,17 @@
 	--sidebar-border: oklch(0.36 0.015 260);
 	--sidebar-ring: oklch(0.75 0.12 75);
 	--sidebar: var(--sidebar-background);
+	/* Calendar presets (convex/shared/calendarColors.ts): ≥3:1 on cards, see admin-contrast.test.ts. */
+	--calendar-blue: var(--color-blue-400);
+	--calendar-teal: var(--color-teal-400);
+	--calendar-green: var(--color-green-400);
+	--calendar-lime: var(--color-lime-400);
+	--calendar-amber: var(--color-amber-400);
+	--calendar-orange: var(--color-orange-400);
+	--calendar-red: var(--color-red-400);
+	--calendar-pink: var(--color-pink-400);
+	--calendar-violet: var(--color-violet-400);
+	--calendar-slate: var(--color-slate-400);
 }
 
 @theme inline {

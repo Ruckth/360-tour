@@ -4,6 +4,7 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { withCommerceMessages } from "../support/commerce-intl";
 import { validateAdminPropertySearch } from "@/start-app/admin/admin-route";
 
 const state = vi.hoisted(() => ({
@@ -115,6 +116,7 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
+  withCommerceMessages(root);
 });
 
 afterEach(async () => {

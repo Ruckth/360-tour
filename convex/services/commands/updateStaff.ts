@@ -5,7 +5,7 @@ import { deleteUnreferencedPhoto } from '../private/photos';
 import { initializeWeeklyPattern, writeWeeklyPattern } from '../private/rosterHistory';
 import { APPOINTMENT_LOOKBACK, boundedIntegrityRows, staffBusyRanges } from '../private/serviceSlots';
 import { blocksTime } from '../../shared/schedule';
-import { archiveStaffRecord, attachAvatarUpload, hour, logService, logStaff, required, rest, staffStatus, validateHours } from '../private/administration';
+import { archiveStaffRecord, attachAvatarUpload, hour, logService, logStaff, required, rest, staffColor, staffStatus, validateHours } from '../private/administration';
 
 export const updateStaff = adminMutation({
 	// `avatarStorageId`: an uploaded photo to attach, or null to remove the photo. `avatarUrl` sets an external URL.
@@ -51,7 +51,7 @@ export const updateStaff = adminMutation({
 			...changes,
 			...(changes.name !== undefined ? { name: required(changes.name, 'Name') } : {}),
 			...(changes.role !== undefined ? { role: required(changes.role, 'Role') } : {}),
-			...(changes.color !== undefined ? { color: required(changes.color, 'Color') } : {}),
+			...(changes.color !== undefined ? { color: staffColor(changes.color) } : {}),
 			...photo,
 			updatedAt: Date.now()
 		});

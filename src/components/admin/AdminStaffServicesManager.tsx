@@ -16,6 +16,8 @@ import Link from "@/platform/link";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DisabledReason } from "@/components/admin/DisabledReason";
 import { ServiceThumbZoom } from "@/components/admin/ServicePhoto";
+import { CalendarColorPicker } from "@/components/admin/CalendarColorPicker";
+import { useTranslations } from "@/platform/intl";
 import { StaffAvatarPhotoButton, StaffListPhotoButton } from "@/components/admin/StaffAvatarPhoto";
 import { HistoryDisclosure, RecordHistoryPanel } from "@/components/admin/RecordHistoryPanel";
 import { usePhotoDraft } from "@/components/admin/usePhotoDraft";
@@ -468,6 +470,9 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
   const photo = usePhotoDraft(staff?.avatarUrl);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState("");
+  const calendarT = useTranslations("Commerce.calendar");
+  // Older profiles keep their hex colour until someone picks a preset.
+  const [color, setColor] = useState(staff?.color ?? "green");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -535,16 +540,18 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
           <DialogDescription>Resort time (Bangkok). Breaks and time off block bookings automatically.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_56px] gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <Field label="Name" htmlFor="st-name">
               <Input id="st-name" name="name" defaultValue={staff?.name} required />
             </Field>
             <Field label="Role" htmlFor="st-role">
               <Input id="st-role" name="role" defaultValue={staff?.role} placeholder="Massage therapist" required />
             </Field>
-            <Field label="Color" htmlFor="st-color">
-              <Input id="st-color" name="color" type="color" defaultValue={staff?.color ?? "#8EAB8B"} className="p-1" />
-            </Field>
+          </div>
+          <div className="grid gap-2">
+            <p className="text-sm font-medium">{calendarT("calendarColour")}</p>
+            <CalendarColorPicker label={calendarT("calendarColour")} name="color" value={color} onChange={(next) => next && setColor(next)} disabled={saving} />
+            <p className="text-xs text-muted-foreground">{calendarT("staffColourHelp")}</p>
           </div>
           <div className="grid justify-items-start gap-2">
             <p className="text-sm font-medium">Photo (optional)</p>
@@ -552,7 +559,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
               label
               staff={{
                 name: staff?.name ?? "",
-                color: staff?.color ?? "#8EAB8B",
+                color,
                 avatarUrl: photo.url,
               }}
               avatarClassName="size-14"

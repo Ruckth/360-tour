@@ -10,8 +10,12 @@ export function useUser() {
 // restart effects (including a channel setup check) instead of waiting for Retry.
 const getToken = async () => null;
 const signOut = async () => undefined;
+// The Clerk user id: ?clerkUser= picks one (a re-created identity keeps its email but gets a new id),
+// otherwise it follows ?account= so each fixture account is its own Clerk user.
+const query = new URLSearchParams(location.search);
+const userId = query.get("clerkUser") ?? `user_${query.get("account") ?? "fixture"}`;
 export function useAuth() {
-  return { isLoaded: true, isSignedIn: true, getToken, signOut };
+  return { isLoaded: true, isSignedIn: true, userId, getToken, signOut };
 }
 export function ClerkProvider({ children }: { children?: ReactNode }) {
   return <>{children}</>;

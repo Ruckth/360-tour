@@ -4,9 +4,14 @@ import { cashierRulesFields } from '../shared/staffTypes';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { bookingRulesValidator, chatReplyLimitsValidator } from '../shared/siteSettings';
+import { calendarPreferenceFields } from './validators';
 
 // Owned by settings; assembled only by convex/schema.ts.
 export const settingsTables = {
+ /** One signed-in staff member's layout for one admin calendar; it follows them across devices. */
+ calendarPreferences: defineTable({ tokenIdentifier: v.string(), ...calendarPreferenceFields, updatedAt: v.number() })
+  .index('by_tokenIdentifier_and_calendar', ['tokenIdentifier', 'calendar']),
+
  cashierRules: defineTable({ key: v.literal('default'), ...cashierRulesFields, revision: v.number(), updatedAt: v.number(), updatedByEmail: v.string() }).index('by_key', ['key']),
 
  recordChanges: defineTable({
