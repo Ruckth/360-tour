@@ -9,6 +9,16 @@ concurrency:
   group: verify-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  audit_deps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun run audit:deps
+
   static:
     runs-on: ubuntu-24.04
     steps:
@@ -16,6 +26,7 @@ jobs:
       - uses: ./.github/actions/setup
       - run: bun check
       - run: bun run knip
+      - run: bun run check:cycles
       - run: bun run arch:score --phase "$(cat .arch-phase)"
 
   unit:
@@ -41,6 +52,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Install checksum-verified Gitleaks
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          archive=gitleaks_8.30.1_linux_x64.tar.gz
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/$archive"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $archive" | sha256sum --check
+          mkdir -p gitleaks-bin
+          tar -xzf "$archive" -C gitleaks-bin gitleaks
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
+      - name: Scan commits for secrets
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash .github/scripts/gitleaks-range.sh "$BASE_SHA" "$HEAD_SHA"
       - uses: ./.github/actions/setup
       - name: Serial repository guards (once overall)
         run: bun run test:guards
@@ -124,7 +151,7 @@ jobs:
 
   verify:
     name: verify
-    needs: [static, unit, guards, components, integration_start, devcheck]
+    needs: [static, unit, guards, components, integration_start, devcheck, audit_deps]
     if: always()
     runs-on: ubuntu-24.04
     steps:

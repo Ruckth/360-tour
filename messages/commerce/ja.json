@@ -865,6 +865,52 @@
         "noBalances": "この拠点に一致する商品はありません。",
         "noActivity": "条件に一致する在庫履歴はありません。"
       }
+    },
+    "calendar": {
+      "customise": "カスタマイズ",
+      "title": "カレンダーをカスタマイズ",
+      "colourBy": "色分け",
+      "status": "ステータス",
+      "service": "サービス",
+      "staff": "スタッフ",
+      "villa": "ヴィラ",
+      "zoom": "ズーム",
+      "densities": {
+        "compact": "コンパクト",
+        "comfortable": "標準",
+        "spacious": "大きく"
+      },
+      "legend": "色の凡例",
+      "staffColumns": "スタッフ列",
+      "villaColumns": "ヴィラ列",
+      "shown": "{max}件中{count}件を表示",
+      "columnsHint": "ハンドルをドラッグするか矢印で並べ替えます。チェックを外すと非表示になります。",
+      "drag": "{name}を並べ替え",
+      "dragKeys": "上下の矢印キーでこの列を移動します。",
+      "moveUp": "{name}を上へ",
+      "moveDown": "{name}を下へ",
+      "followsYou": "このレイアウトはすべての端末で使えます。",
+      "reset": "初期設定に戻す",
+      "automatic": "自動",
+      "currentColour": "現在の色",
+      "calendarColour": "カレンダーの色",
+      "staffColourHelp": "スタッフ別の色分け時にカレンダーと、この人のアバターに表示されます。",
+      "villaColourHelp": "ヴィラ別の色分け時にホテルカレンダーに表示されます。自動では色が選ばれます。",
+      "saveFailed": "保存できませんでした。もう一度お試しください。",
+      "colours": {
+        "blue": "青",
+        "teal": "ティール",
+        "green": "緑",
+        "lime": "ライム",
+        "amber": "琥珀",
+        "orange": "オレンジ",
+        "red": "赤",
+        "pink": "ピンク",
+        "violet": "紫",
+        "slate": "スレート"
+      },
+      "filteredColumns": "ヴィラを1件だけ表示中です。列の表示・非表示や並べ替えは「すべてのヴィラ」を選んでください。",
+      "loadingLayout": "カレンダーのレイアウトを読み込み中"
     }
   }
 }

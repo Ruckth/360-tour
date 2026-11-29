@@ -30,6 +30,8 @@ export const propertiesFields = {
 		),
 		// Set when an admin edits name/tagline/description/amenities, so edited English beats bundled i18n copy.
 		contentEditedAt: v.optional(v.number()),
+		/** Preset key from shared/calendarColors for the admin calendar; unset uses an automatic colour. */
+		calendarColor: v.optional(v.string()),
 		revision: v.optional(v.number())
 	};
 

@@ -14,9 +14,9 @@ test.use({ timezoneId: "Asia/Bangkok" });
 const calls = (page: Page) => page.evaluate(() => window.desk.calls());
 const chip = (page: Page, guest: string) => page.locator("[data-slot=event-calendar-event]", { hasText: guest }).first();
 const popover = (page: Page, guest: string) => page.getByRole("dialog", { name: `Booking for ${guest}` });
+/** The hotel calendar with Month saved as this person's view (phones otherwise open the list). */
 async function openDeskWithMonthView(page: Page) {
-  await page.addInitScript(() => localStorage.setItem("admin.hotel.view", "month"));
-  await openDesk(page);
+  await openDesk(page, `?prefs=${encodeURIComponent(JSON.stringify({ hotel: { calendar: "hotel", view: "month", updatedAt: 1 } }))}`);
 }
 /** Visible controls (buttons, fields, comboboxes…) inside `scope`, counted like the click audit. */
 const controls = async (page: Page, scope: Locator) => {

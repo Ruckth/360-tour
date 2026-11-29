@@ -53,6 +53,15 @@ export default defineConfig(({ mode }) => {
   return {
     envPrefix: [],
     define,
+    // Keep the client entry's static closure in one chunk, as Rolldown 1.0.2 did by default.
+    // From 1.0.3 (always-on reduced-atom cycle check, #9441) and further in 1.1, shared modules
+    // stay out of the entry: ~65 extra small chunks and ~18 KB more gzip on every route
+    // (scripts/bench/start-route-js-size.mjs).
+    environments: {
+      client: {
+        build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: "initial", tags: ["$initial"] }] } } } },
+      },
+    },
     // The Start stylesheet only needs app classes. Browser fixtures use their own Vite config.
     css: { postcss: { plugins: [tailwindcss({ base: here("./src") })] } },
     resolve: {

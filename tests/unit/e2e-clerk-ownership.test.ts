@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { testUsers } from "../../scripts/e2e-clerk.mjs";
+import { STALE_TEST_USER_MS, sweepStaleTestUsers, testUsers } from "../../scripts/e2e-clerk.mjs";
 
 const issuer = "https://clerk-tests.example.test";
 const env = {
@@ -11,9 +11,11 @@ const env = {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function testTenant() {
+type Listed = { id: string; createdAt: number; privateMetadata?: Record<string, unknown>; emailAddresses?: { emailAddress: string }[] };
+
+function testTenant(listed: Listed[] = []) {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ issuer })));
-  const activeUsers = new Set<string>(["existing-human"]);
+  const activeUsers = new Set<string>(["existing-human", ...listed.map((user) => user.id)]);
   const created: { id: string; email: string; runId: string }[] = [];
   const deleteUser = vi.fn(async (id: string) => {
     activeUsers.delete(id);
@@ -27,8 +29,9 @@ function testTenant() {
     created.push({ id, email: options.emailAddress[0], runId: options.privateMetadata.runId });
     return { id };
   });
+  const getUserList = vi.fn(async () => ({ data: listed.filter((user) => activeUsers.has(user.id)) }));
   const client = {
-    users: { createUser, deleteUser },
+    users: { createUser, deleteUser, getUserList },
     jwtTemplates: {
       list: async () => ({ data: [{ name: "convex", claims: { aud: "convex" } }] }),
     },
@@ -62,6 +65,34 @@ describe("Clerk test-user ownership", () => {
     }).mockRejectedValueOnce(new Error("Provisioning refused"));
     await expect(testUsers(env, () => tenant.client)).rejects.toThrow("Provisioning refused");
     expect(tenant.deleteUser).toHaveBeenCalledExactlyOnceWith("partial-run");
+    expect([...tenant.activeUsers]).toEqual(["existing-human"]);
+  });
+
+  it("sweeps run users left by cancelled runs, never live runs, humans or look-alikes", async () => {
+    const now = Date.now();
+    const old = now - STALE_TEST_USER_MS - 60_000;
+    const runEmail = (role: string) => ({ emailAddress: `arch-e2e-${role}-${"a".repeat(32)}+clerk_test@example.com` });
+    const tenant = testTenant([
+      { id: "stale-owner", createdAt: old, privateMetadata: { architectureE2E: true }, emailAddresses: [runEmail("owner")] },
+      { id: "stale-cashier", createdAt: old, privateMetadata: { architectureE2E: true }, emailAddresses: [runEmail("cashier")] },
+      { id: "live-run", createdAt: now - 10 * 60_000, privateMetadata: { architectureE2E: true }, emailAddresses: [runEmail("owner")] },
+      { id: "unmarked", createdAt: old, emailAddresses: [runEmail("owner")] },
+      { id: "marked-human-email", createdAt: old, privateMetadata: { architectureE2E: true }, emailAddresses: [{ emailAddress: "arch-e2e-owner@resort.example" }] },
+      { id: "marked-no-email", createdAt: old, privateMetadata: { architectureE2E: true }, emailAddresses: [] },
+    ]);
+    expect(await sweepStaleTestUsers(tenant.client, now)).toBe(2);
+    expect(tenant.deleteUser.mock.calls.map(([id]) => id).sort()).toEqual(["stale-cashier", "stale-owner"]);
+    expect([...tenant.activeUsers].sort()).toEqual(["existing-human", "live-run", "marked-human-email", "marked-no-email", "unmarked"]);
+  });
+
+  it("sweeps stale users before provisioning a run, so the tenant cap frees up", async () => {
+    const old = Date.now() - STALE_TEST_USER_MS - 60_000;
+    const tenant = testTenant([{ id: "stale-owner", createdAt: old, privateMetadata: { architectureE2E: true },
+      emailAddresses: [{ emailAddress: `arch-e2e-owner-${"b".repeat(32)}+clerk_test@example.com` }] }]);
+    const run = await testUsers(env, () => tenant.client);
+    expect(tenant.deleteUser).toHaveBeenCalledExactlyOnceWith("stale-owner");
+    expect(tenant.deleteUser.mock.invocationCallOrder[0]).toBeLessThan(tenant.createUser.mock.invocationCallOrder[0]);
+    await run.cleanupSessions();
     expect([...tenant.activeUsers]).toEqual(["existing-human"]);
   });
 });

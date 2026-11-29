@@ -83,6 +83,11 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   if (name === "bookings/admin:stayAppointments") return { appointments: [], complete: true };
   // Customers Phase 2: a booking with no linked guest profile.
   if (name === "bookings/guestLinks:bookingCustomer") return { customer: null, link: null, state: { customerId: null, source: null, review: false }, candidates: [], guestPhoneHint: null };
+  // The signed-in person's saved calendar layout: ?calendarView= picks a saved view, else none saved.
+  if (name === "settings/calendarPreferences:get") {
+    const view = params.get("calendarView");
+    return view ? { calendar: (args as { calendar: string }).calendar, view, updatedAt: 0 } : null;
+  }
   if (name === "services/admin:listSchedule") return { staff: [], services: [], appointments: [], blocks: [], shifts: [], patternHistory: [] };
   if (name === "pos/orders:ordersForBooking") return {
     balance: { total: 28900, paid: 28900, owed: 0, refunded: 0, credit: 0 },

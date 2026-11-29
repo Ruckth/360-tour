@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import { CALENDAR_TONE_COLORS, TONES, type Tone } from "@/components/admin/status-tones";
+import { CALENDAR_COLOR_KEYS } from "convex/shared/calendarColors";
 
 // Reads the real token values from src/app.css and Tailwind's palette, so nothing here needs syncing.
 const appCss = readFileSync(new URL("../../src/app.css", import.meta.url), "utf8");
@@ -134,6 +135,33 @@ describe("theme token contrast (WCAG AA)", () => {
         const name = value.match(/var\(--(color-[\w-]+)\)/)?.[1] ?? "";
         const chip = over(palette[name], t("background"), 0.3);
         expect(contrast(t("foreground"), chip), tone).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+  }
+});
+
+describe("calendar colour presets", () => {
+  /** `--calendar-<key>: var(--color-<name>)` in one theme block, resolved through Tailwind's palette. */
+  const presets = (selector: string) => Object.fromEntries(
+    [...block(selector).matchAll(/--calendar-([\w-]+):\s*var\(--(color-[\w-]+)\)/g)].map(([, key, name]) => {
+      if (!palette[name]) throw new Error(`Unknown palette colour ${name}`);
+      return [key, palette[name]];
+    }),
+  );
+  const byTheme = { light: presets(":root"), dark: presets(".dark") };
+
+  it("defines every preset key in both themes", () => {
+    for (const theme of ["light", "dark"] as const) expect(Object.keys(byTheme[theme]).sort(), theme).toEqual([...CALENDAR_COLOR_KEYS].sort());
+  });
+
+  for (const theme of ["light", "dark"] as const) {
+    it(`${theme}: each preset is ≥3:1 against cards and the page, keeps chip text ≥4.5:1, and avatar initials ≥4.5:1`, () => {
+      const initials = theme === "light" ? parseOklch("oklch(1 0 0)") : palette["color-slate-950"];
+      for (const [key, color] of Object.entries(byTheme[theme])) {
+        for (const surface of ["card", "background"]) expect(contrast(color, token(theme, surface)), `${key} on ${surface}`).toBeGreaterThanOrEqual(3);
+        const chip = over(color, token(theme, "card"), 0.3);
+        expect(contrast(token(theme, "foreground"), chip), `${key} chip`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(initials, color), `${key} initials`).toBeGreaterThanOrEqual(4.5);
       }
     });
   }

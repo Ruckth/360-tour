@@ -865,6 +865,52 @@
         "noBalances": "Nessun articolo corrispondente in questa sede.",
         "noActivity": "Nessun movimento di magazzino per questo filtro."
       }
+    },
+    "calendar": {
+      "customise": "Personalizza",
+      "title": "Personalizza calendario",
+      "colourBy": "Colore per",
+      "status": "Stato",
+      "service": "Servizio",
+      "staff": "Personale",
+      "villa": "Alloggio",
+      "zoom": "Ingrandimento",
+      "densities": {
+        "compact": "Compatto",
+        "comfortable": "Normale",
+        "spacious": "Grande"
+      },
+      "legend": "Legenda colori",
+      "staffColumns": "Colonne del personale",
+      "villaColumns": "Colonne delle ville",
+      "shown": "{count} di {max} visibili",
+      "columnsHint": "Trascina la maniglia o usa le frecce per riordinare. Togli la spunta per nascondere.",
+      "drag": "Riordina {name}",
+      "dragKeys": "Usa i tasti freccia su e giù per spostare questa colonna.",
+      "moveUp": "Sposta su {name}",
+      "moveDown": "Sposta giù {name}",
+      "followsYou": "Il tuo layout ti segue su ogni dispositivo.",
+      "reset": "Ripristina predefiniti",
+      "automatic": "Automatico",
+      "currentColour": "Colore attuale",
+      "calendarColour": "Colore nel calendario",
+      "staffColourHelp": "Mostrato nel calendario quando è colorato per personale e sull'avatar di questa persona.",
+      "villaColourHelp": "Mostrato nel calendario dell'hotel quando è colorato per villa. Automatico sceglie un colore per te.",
+      "saveFailed": "Salvataggio non riuscito. Riprova.",
+      "colours": {
+        "blue": "Blu",
+        "teal": "Verde acqua",
+        "green": "Verde",
+        "lime": "Verde lime",
+        "amber": "Ambra",
+        "orange": "Arancione",
+        "red": "Rosso",
+        "pink": "Rosa",
+        "violet": "Viola",
+        "slate": "Ardesia"
+      },
+      "filteredColumns": "È mostrata una sola villa. Scegli Tutte le ville per mostrare, nascondere o riordinare le colonne.",
+      "loadingLayout": "Caricamento del layout del calendario"
     }
   }
 }

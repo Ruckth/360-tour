@@ -37,7 +37,8 @@ export function propertySnapshot(p: Doc<'properties'>) {
 		tourRoomIds: p.tourRoomIds,
 		directDiscountPercent: p.directDiscountPercent,
 		status: p.status,
-		...(p.translations ? { translations: p.translations } : {})
+		...(p.translations ? { translations: p.translations } : {}),
+		...(p.calendarColor ? { calendarColor: p.calendarColor } : {})
 	};
 }
 

@@ -11,6 +11,7 @@ import { blocksTime, localDateTimeUtc, localDayRange, planWorking } from '../sha
 import { serviceOptions } from '../shared/serviceOptions';
 import { resortLocalParts } from '../shared/time';
 import { addDays } from '../shared/dates';
+import { MAX_ACTIVE_CALENDAR_STAFF, MAX_ARCHIVED_CALENDAR_STAFF } from '../shared/calendarColors';
 import { DAY, MINUTE, SELECTED_STAFF_READ_LIMIT, ScheduleBlock, adminStarts, assertPageSize, boundedStaff, countUpcoming, loadAppointment } from './private/administration';
 
 export const listStaff = adminQuery({
@@ -195,12 +196,14 @@ export const listSchedule = adminQuery({
 			}
 		}
 		inRange.sort((a, b) => a.start - b.start);
-		const activeRows = await ctx.db.query('staff').withIndex('by_status', q => q.eq('status', 'active')).take(201);
-		if (activeRows.length > 200) throw new Error('Too many staff to show safely. Contact support.');
+		const activeRows = await ctx.db.query('staff').withIndex('by_status', q => q.eq('status', 'active')).take(MAX_ACTIVE_CALENDAR_STAFF + 1);
+		if (activeRows.length > MAX_ACTIVE_CALENDAR_STAFF) throw new Error('Too many staff to show safely. Contact support.');
 		const active = activeRows.filter(person => !selected || selected.has(person._id));
 		// Archived staff appear only when they have appointments in range, so their history stays visible.
 		const activeIds = new Set(active.map((person) => person._id));
 		const archivedIds = [...new Set(inRange.map((appointment) => appointment.staffId))].filter((id) => !activeIds.has(id));
+		// Bounded so every column the calendar shows fits a saved column order (shared/calendarColors).
+		if (archivedIds.length > MAX_ARCHIVED_CALENDAR_STAFF) throw new Error('Too many archived staff with appointments in this range. Narrow the calendar range.');
 		const archived = (await Promise.all(archivedIds.map((id) => ctx.db.get(id)))).filter((person): person is Doc<'staff'> => !!person);
 		const staff = [...active, ...archived];
 		const staffSet = new Set(staff.map((person) => person._id));

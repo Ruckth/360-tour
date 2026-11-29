@@ -13,7 +13,7 @@ import { resortTodayIso } from "convex/shared/time";
 import { returnRefusal } from "./returnable-parts";
 import { canCancel, freshInstruction, payoutStep, type FreshInstruction } from "./returns-desk";
 import { voucherMasks } from "./checkout-ui";
-import { ReplacementSlipList } from "./ReturnItemsEntry";
+import { ReplacementSlipList } from "./ReplacementSlipList";
 import { destinationText, methodName, payoutInstruction, returnRefusalText, returnsCopy } from "./returns-desk-copy";
 
 const { t, money, date, when } = returnsCopy;

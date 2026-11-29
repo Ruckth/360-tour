@@ -39,6 +39,11 @@ import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { hotelPanel } from "@/components/admin/admin-routes";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { useStoredState } from "@/lib/use-stored-state";
+import { arrangeColumns, colorMap, mergeColumnOrder } from "@/lib/admin/calendar-colors";
+import { DENSITY_CLASS, useCalendarPreferences } from "@/lib/admin/use-calendar-preferences";
+import { CalendarCustomize, CalendarLegend, type LegendItem } from "@/components/admin/CalendarCustomize";
+import { useTranslations } from "@/platform/intl";
+import { cn } from "@/lib/utils";
 import { BookingCleanupDialog } from "./BookingCleanupDialog";
 import { NotifyGuestField } from "./BookingMoneyFields";
 import { BookingQuickActions, type QuickAction, type QuickTarget } from "./BookingQuickActions";
@@ -122,7 +127,11 @@ export function AdminBookingsView() {
 function HotelBookings() {
   const branchId = useAdminBranch().branches.find(branch => branch.key === RESORT_BRANCH_KEY)?.id;
   const [range, setRange] = useState(initialRange);
-  const [storedView, setView] = useStoredState("admin.hotel.view", "auto");
+  // View, colours, zoom and villa columns follow the signed-in person.
+  const layout = useCalendarPreferences("hotel");
+  const prefs = layout.preferences;
+  const setView = (next: CalendarView) => layout.update({ view: next });
+  const t = useTranslations("Commerce.calendar");
   const [storedVilla, setVilla] = useStoredState(branchId ? `admin.hotel.villa:${branchId}` : "admin.hotel.villa", "all");
   const [showCancelled, setShowCancelled] = useState(false);
   const [selected, setSelected] = useState<{ id: Id<"bookings">; initialAction?: BookingSheetAction } | null>(null);
@@ -180,7 +189,7 @@ function HotelBookings() {
   const checkOutTime = profile?.checkOutTime ?? DEFAULT_CHECK_OUT;
   const today = resortTodayIso();
 
-  const view: HotelView = (VIEWS as readonly string[]).includes(storedView) ? (storedView as HotelView) : phone ? "agenda" : "month";
+  const view: HotelView = prefs.view && (VIEWS as readonly string[]).includes(prefs.view) ? (prefs.view as HotelView) : phone ? "agenda" : "month";
   const villaName = (id: string) => properties?.find((p) => p._id === id)?.name ?? "Villa";
 
   useEffect(() => {
@@ -189,21 +198,32 @@ function HotelBookings() {
     return () => clearTimeout(id);
   }, [notice]);
 
+  // Every villa (not just a filtered one) in this person's column order, so a villa keeps its automatic
+  // colour and its place whatever the villa filter shows. Colour: the one set on the villa, else automatic.
+  const orderedVillas = useMemo(
+    () => arrangeColumns((properties ?? []).map((p) => ({ ...p, id: p._id as string })), prefs.columnOrder),
+    [properties, prefs.columnOrder],
+  );
+  const villaColors = useMemo(() => colorMap((properties ?? []).map((p) => ({ id: p._id, color: p.calendarColor }))), [properties]);
+  const hiddenVillas = useMemo(() => new Set(prefs.hiddenColumns), [prefs.hiddenColumns]);
   const resources = useMemo<EventCalendarResource[]>(
     () =>
-      (data?.properties ?? [])
-        .filter((p) => villa === "all" || p._id === villa)
-        .map((p) => ({ id: p._id, title: p.name })),
-    [data?.properties, villa],
+      orderedVillas
+        .filter((p) => (villa === "all" ? !hiddenVillas.has(p._id) : p._id === villa))
+        .map((p) => ({ id: p._id, title: p.name, color: villaColors.get(p._id) })),
+    [orderedVillas, villa, hiddenVillas, villaColors],
   );
 
   const events = useMemo<CalendarEvent<EventData>[]>(
-    () => buildHotelCalendarEvents({ data, villa, showCancelled, checkInTime, checkOutTime, sourceLabel }).map(event => {
+    () => buildHotelCalendarEvents({ data, villa, showCancelled, checkInTime, checkOutTime, sourceLabel, colorBy: prefs.colorBy, villaColors }).map(event => {
       const item = event.data;
       return item?.kind === "booking" ? { ...event, title: `${item.booking.guestName}, ${data?.properties.find(p => p._id === item.booking.propertyId)?.name ?? "Villa"}, ${displayDate(item.booking.checkIn)} to ${displayDate(item.booking.checkOut)}, ${hotelStatus(statusKey(item.booking)).label}` } : event;
     }),
-    [data, villa, showCancelled, checkInTime, checkOutTime],
+    [data, villa, showCancelled, checkInTime, checkOutTime, prefs.colorBy, villaColors],
   );
+  const villaLegend: LegendItem[] | null = prefs.colorBy === "resource"
+    ? orderedVillas.filter((p) => villa === "all" || p._id === villa).map((p) => ({ id: p._id, label: p.name, color: villaColors.get(p._id)! }))
+    : null;
 
   function openDetails(id: Id<"bookings">, initialAction?: BookingSheetAction) {
     setSelected({ id, initialAction });
@@ -396,9 +416,9 @@ function HotelBookings() {
           }}
           loading={data === undefined}
           scrollMode={view === "month" || (phone && view === "agenda") ? "page" : "contained"}
-          className={view === "month" || (phone && view === "agenda") ? "[--ec-month-bar-h:2.375rem] w-full" : "[--ec-month-bar-h:2.375rem] h-[calc(100dvh-13rem)] min-h-96 w-full"}
+          className={cn(DENSITY_CLASS[prefs.density], view === "month" || (phone && view === "agenda") ? "[--ec-month-bar-h:2.375rem] w-full" : "[--ec-month-bar-h:2.375rem] h-[calc(100dvh-13rem)] min-h-96 w-full")}
         >
-          <AdminCalendarHeader compact primaryAction={<Button size="sm" aria-label="New booking" disabled={!data} onClick={() => setCreating({ propertyId: villa !== "all" ? villa : undefined })}><PlusIcon aria-hidden className="size-4" /><span className="sm:hidden">New</span><span className="hidden sm:inline">New booking</span></Button>}>
+          <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" aria-label="New booking" disabled={!data} onClick={() => setCreating({ propertyId: villa !== "all" ? villa : undefined })}><PlusIcon aria-hidden className="size-4" /><span className="sm:hidden">New</span><span className="hidden sm:inline">New booking</span></Button>}>
             <GuestSearch properties={properties ?? []} onPick={openFromSearch} />
             {phone ? (
               villa !== "all" ? (
@@ -417,6 +437,24 @@ function HotelBookings() {
             )}
             {data === undefined ? <Spinner label="Loading bookings" /> : null}
             <div className="ms-auto flex items-center gap-2">
+              <CalendarCustomize
+                colorBy={prefs.colorBy}
+                colorByOptions={[{ value: "status", label: t("status") }, { value: "resource", label: t("villa") }]}
+                onColorBy={(colorBy) => layout.update({ colorBy })}
+                density={prefs.density}
+                onDensity={(density) => layout.update({ density })}
+                legend={villaLegend ?? HOTEL_STATUSES.filter((key) => key !== "hostBlock" && key !== "otaBlock").map((key) => ({ id: key, label: hotelStatus(key).label, color: hotelStatusColor(key) }))}
+                columns={orderedVillas.map((p) => ({ id: p._id, label: p.name, color: villaColors.get(p._id)! }))}
+                columnsTitle={t("villaColumns")}
+                hidden={hiddenVillas}
+                onColumns={(next) => layout.update(next.columnOrder ? { columnOrder: mergeColumnOrder(prefs.columnOrder, next.columnOrder) } : next)}
+                lockedVisible={villa !== "all" ? new Set([villa]) : undefined}
+                lockedNote={t("filteredColumns")}
+                disabled={!layout.ready}
+                onReset={layout.reset}
+                customised={layout.customised}
+                error={layout.error}
+              />
               <MoreMenu
                 label="More calendar tools"
                 buttonRef={toolsTrigger}
@@ -455,9 +493,9 @@ function HotelBookings() {
         </EventCalendar>
         <details className="border-t px-4 py-2 text-xs sm:hidden">
           <summary className="min-h-9 cursor-pointer content-center">Key</summary>
-          <HotelLegend />
+          <HotelLegend villas={villaLegend} />
         </details>
-        {view !== "agenda" ? <div className="hidden border-t px-4 py-3 sm:block"><HotelLegend /></div> : null}
+        {view !== "agenda" ? <div className="hidden border-t px-4 py-3 sm:block"><HotelLegend villas={villaLegend} /></div> : null}
         <span role="status" className={notice ? `block px-4 py-2 text-xs ${notice.error ? "text-destructive" : "text-muted-foreground"}` : "sr-only"}>
           {notice?.text}
         </span>
@@ -572,10 +610,11 @@ function HotelBookings() {
   );
 }
 
-function HotelLegend() {
+function HotelLegend({ villas }: { villas: LegendItem[] | null }) {
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
-      {HOTEL_STATUSES.map((key) => {
+      {villas ? <CalendarLegend items={villas} className="contents" /> : null}
+      {HOTEL_STATUSES.filter((key) => !villas || key === "hostBlock" || key === "otaBlock").map((key) => {
         const Icon = key === "paid" ? Check : key === "cancelled" ? Ban : key === "pending" ? CircleDashed : Clock;
         return <span key={key} className="flex items-center gap-1.5">
           {key === "hostBlock" || key === "otaBlock" ? <span aria-hidden className="size-3 rounded-sm bg-muted bg-[repeating-linear-gradient(135deg,transparent_0_3px,color-mix(in_oklab,var(--color-foreground)_20%,transparent)_3px_4px)]" /> : <Icon aria-hidden className="size-3.5" style={{ color: hotelStatusColor(key) }} />}

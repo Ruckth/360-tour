@@ -865,6 +865,52 @@
         "noBalances": "No matching items in this branch.",
         "noActivity": "No stock movements match the current filter."
       }
+    },
+    "calendar": {
+      "customise": "Customise",
+      "title": "Customise calendar",
+      "colourBy": "Colour by",
+      "status": "Status",
+      "service": "Service",
+      "staff": "Staff",
+      "villa": "Villa",
+      "zoom": "Zoom",
+      "densities": {
+        "compact": "Compact",
+        "comfortable": "Normal",
+        "spacious": "Large"
+      },
+      "legend": "Colour key",
+      "staffColumns": "Staff columns",
+      "villaColumns": "Villa columns",
+      "shown": "{count} of {max} shown",
+      "columnsHint": "Drag the handle or use the arrows to reorder. Untick to hide.",
+      "drag": "Reorder {name}",
+      "dragKeys": "Use the up and down arrow keys to move this column.",
+      "moveUp": "Move {name} up",
+      "moveDown": "Move {name} down",
+      "followsYou": "Your layout follows you to every device.",
+      "reset": "Reset to default",
+      "automatic": "Automatic",
+      "currentColour": "Current colour",
+      "calendarColour": "Calendar colour",
+      "staffColourHelp": "Shown on the calendar when it is coloured by staff, and on this person's avatar.",
+      "villaColourHelp": "Shown on the hotel calendar when it is coloured by villa. Automatic picks a colour for you.",
+      "saveFailed": "Could not save. Try again.",
+      "colours": {
+        "blue": "Blue",
+        "teal": "Teal",
+        "green": "Green",
+        "lime": "Lime",
+        "amber": "Amber",
+        "orange": "Orange",
+        "red": "Red",
+        "pink": "Pink",
+        "violet": "Violet",
+        "slate": "Slate"
+      },
+      "filteredColumns": "Showing one villa. Choose All villas to show, hide or reorder columns.",
+      "loadingLayout": "Loading your calendar layout"
     }
   }
 }
