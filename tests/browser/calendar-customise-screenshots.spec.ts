@@ -2,7 +2,7 @@ import { test } from "@playwright/test";
 import { openDesk } from "./helpers/desk-taps";
 
 // CAPTURE_CALENDAR=1 CAPTURE_LABEL=after bun run test:booking-ui calendar-customise-screenshots --workers=1
-// Writes output/calendar-customise/<label>-<state>-<size>.png. States that need the Customise
+// Writes output/flexible-calendar/<label>-<state>-<size>.png. States that need the Customise
 // popover are skipped on a checkout without it, so the same file captures "before" too.
 test.skip(process.env.CAPTURE_CALENDAR !== "1", "Set CAPTURE_CALENDAR=1 to capture the calendar screenshots.");
 test.use({ colorScheme: "light", timezoneId: "Asia/Bangkok" });
@@ -26,7 +26,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await page.mouse.move(0, 0);
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(400);
-      await page.screenshot({ path: `output/calendar-customise/${label}-${state}-${size}.png` });
+      await page.screenshot({ path: `output/flexible-calendar/${label}-${state}-${size}.png` });
     });
   }
 }

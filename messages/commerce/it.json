@@ -908,7 +908,8 @@
         "pink": "Rosa",
         "violet": "Viola",
         "slate": "Ardesia"
-      }
+      },
+      "filteredColumns": "È mostrata una sola villa. Scegli Tutte le ville per mostrare, nascondere o riordinare le colonne."
     }
   }
 }

@@ -39,7 +39,7 @@ import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { hotelPanel } from "@/components/admin/admin-routes";
 import { useRouter, useSearchParams } from "@/platform/navigation";
 import { useStoredState } from "@/lib/use-stored-state";
-import { arrangeColumns, colorMap } from "@/lib/admin/calendar-colors";
+import { arrangeColumns, colorMap, mergeColumnOrder } from "@/lib/admin/calendar-colors";
 import { DENSITY_CLASS, useCalendarPreferences } from "@/lib/admin/use-calendar-preferences";
 import { CalendarCustomize, CalendarLegend, type LegendItem } from "@/components/admin/CalendarCustomize";
 import { useTranslations } from "@/platform/intl";
@@ -199,12 +199,13 @@ function HotelBookings() {
     return () => clearTimeout(id);
   }, [notice]);
 
-  // Villas in this person's column order; each villa's colour is the one set on it, else automatic.
+  // Every villa (not just a filtered one) in this person's column order, so a villa keeps its automatic
+  // colour and its place whatever the villa filter shows. Colour: the one set on the villa, else automatic.
   const orderedVillas = useMemo(
-    () => arrangeColumns((data?.properties ?? []).map((p) => ({ ...p, id: p._id as string })), prefs.columnOrder),
-    [data?.properties, prefs.columnOrder],
+    () => arrangeColumns((properties ?? []).map((p) => ({ ...p, id: p._id as string })), prefs.columnOrder),
+    [properties, prefs.columnOrder],
   );
-  const villaColors = useMemo(() => colorMap((data?.properties ?? []).map((p) => ({ id: p._id, color: p.calendarColor }))), [data?.properties]);
+  const villaColors = useMemo(() => colorMap((properties ?? []).map((p) => ({ id: p._id, color: p.calendarColor }))), [properties]);
   const hiddenVillas = useMemo(() => new Set(prefs.hiddenColumns), [prefs.hiddenColumns]);
   const resources = useMemo<EventCalendarResource[]>(
     () =>
@@ -447,7 +448,10 @@ function HotelBookings() {
                 columns={orderedVillas.map((p) => ({ id: p._id, label: p.name, color: villaColors.get(p._id)! }))}
                 columnsTitle={t("villaColumns")}
                 hidden={hiddenVillas}
-                onColumns={(next) => layout.update(next)}
+                onColumns={(next) => layout.update(next.columnOrder ? { columnOrder: mergeColumnOrder(prefs.columnOrder, next.columnOrder) } : next)}
+                lockedVisible={villa !== "all" ? new Set([villa]) : undefined}
+                lockedNote={t("filteredColumns")}
+                disabled={!layout.ready}
                 onReset={layout.reset}
                 customised={layout.customised}
                 error={layout.error}

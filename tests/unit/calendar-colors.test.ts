@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CALENDAR_COLOR_KEYS, isStoredCalendarColor } from "convex/shared/calendarColors";
-import { arrangeColumns, automaticColor, colorMap, dropColumn, eventColor, moveColumn, storedColor } from "@/lib/admin/calendar-colors";
+import { arrangeColumns, automaticColor, colorMap, dropColumn, eventColor, mergeColumnOrder, moveColumn, storedColor } from "@/lib/admin/calendar-colors";
+import { historyChanges } from "@/components/admin/RecordHistoryPanel";
 
 const services = new Map([["svc-massage", "var(--calendar-teal)"]]);
 const resources = new Map([["staff-nok", "var(--calendar-violet)"]]);
@@ -63,5 +64,25 @@ describe("column order and visibility", () => {
     expect(dropColumn(ids, "kai", "nok")).toEqual(["kai", "nok", "mali", "arun"]);
     expect(dropColumn(ids, "nok", "arun")).toEqual(["mali", "arun", "nok", "kai"]);
     expect(dropColumn(ids, "nok", "missing")).toEqual(ids);
+  });
+});
+
+describe("saving a new column order", () => {
+  it("keeps the slot of a saved column that isn't loaded (archived, outside this range)", () => {
+    // Saved: archived "gone" sits second. Loaded now: nok, mali, kai; mali is moved to the front.
+    expect(mergeColumnOrder(["nok", "gone", "mali", "kai"], ["mali", "nok", "kai"])).toEqual(["mali", "gone", "nok", "kai"]);
+  });
+
+  it("adds loaded columns that were never saved after the saved ones", () => {
+    expect(mergeColumnOrder(["gone", "nok"], ["dao", "nok"])).toEqual(["gone", "dao", "nok"]);
+    expect(mergeColumnOrder([], ["b", "a"])).toEqual(["b", "a"]);
+  });
+});
+
+describe("villa history", () => {
+  it("shows a calendar colour change, with no colour read as Automatic", () => {
+    expect(historyChanges({ before: { name: "Lagoon" }, after: { name: "Lagoon", calendarColor: "teal" } })).toEqual([
+      { field: "calendarColor", label: "Calendar color", before: "Automatic", after: "Teal" },
+    ]);
   });
 });

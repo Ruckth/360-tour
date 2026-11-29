@@ -68,3 +68,15 @@ export function dropColumn(ids: readonly string[], id: string, targetId: string)
   const to = ids.indexOf(targetId);
   return to < 0 || id === targetId ? [...ids] : moveColumn(ids, id, to - ids.indexOf(id));
 }
+
+/**
+ * The saved order after the loaded columns were rearranged. Saved ids that aren't loaded now (an
+ * archived person, a column outside this date range) keep their slots; the loaded ids fill the
+ * remaining slots in their new order, and loaded ids that were never saved follow at the end.
+ */
+export function mergeColumnOrder(saved: readonly string[], loadedOrder: readonly string[]) {
+  const loaded = new Set(loadedOrder);
+  const full = [...saved, ...loadedOrder.filter((id) => !saved.includes(id))];
+  const queue = [...loadedOrder];
+  return full.map((id) => (loaded.has(id) ? queue.shift()! : id));
+}

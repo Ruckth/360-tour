@@ -908,7 +908,8 @@
         "pink": "Rosa",
         "violet": "Violett",
         "slate": "Schiefer"
-      }
+      },
+      "filteredColumns": "Es wird eine Villa angezeigt. Wählen Sie Alle Villen, um Spalten ein-, auszublenden oder neu zu ordnen."
     }
   }
 }

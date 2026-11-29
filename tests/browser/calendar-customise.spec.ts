@@ -113,3 +113,173 @@ test.describe("desktop columns", () => {
     expect(await calls(page)).toContainEqual({ name: "updateCalendarPreferences", args: { calendar: "hotel", colorBy: "resource" } });
   });
 });
+
+/*
+ * Audit fixes: shared browsers, slow and failing writes, a fresh device, zoom and scrolling, the
+ * villa filter, short screens, drags released outside the list and archived services.
+ */
+const PLOY = "ploy@auraliscove.co";
+const BOB = "bob@auraliscove.co";
+const accounts = (page: Page) => page.evaluate(() => window.desk.preferences());
+const pressed = (page: Page, name: string) => page.getByRole("dialog").getByRole("button", { name, exact: true });
+
+test.describe("desktop preferences under real conditions", () => {
+  test.use({ viewport: VIEWPORTS.desktop });
+
+  test("another account on this browser never sees or saves the previous account's layout", async ({ page }) => {
+    await openDesk(page, "?view=staff");
+    await customise(page).click();
+    await page.getByRole("dialog").getByRole("checkbox", { name: "Ploy" }).uncheck();
+    await expect.poll(() => columns(page)).toEqual(["Nok", "Mali", "Dao"]);
+
+    // Bob signs in on the same browser; his saved layout is still loading.
+    await openDesk(page, `?view=staff&account=${BOB}&holdPrefs=1`);
+    await expect.poll(() => columns(page)).toEqual(["Nok", "Ploy", "Mali", "Dao"]);
+    await expect(customise(page)).toBeDisabled();
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-release-prefs")));
+    await expect(customise(page)).toBeEnabled();
+    await customise(page).click();
+    await page.getByRole("dialog").getByRole("checkbox", { name: "Mali" }).uncheck();
+    await expect.poll(() => columns(page)).toEqual(["Nok", "Ploy", "Dao"]);
+
+    const saved = await accounts(page);
+    expect(saved[BOB].staff).toMatchObject({ hiddenColumns: ["fxstaff000003"] });
+    expect(saved[PLOY].staff).toMatchObject({ hiddenColumns: ["fxstaff000002"] });
+  });
+
+  test("a quick second edit keeps the first while both saves are slow", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("admin.staff.view", "resource"));
+    await openDesk(page, "?view=staff&slowPrefs=700");
+    const week = page.getByRole("radio", { name: "Week", exact: true });
+    await week.click();
+    await customise(page).click();
+    await pressed(page, "Compact").click();
+    await expect(week).toHaveAttribute("aria-checked", "true");
+    await expect.poll(async () => (await accounts(page))[PLOY]?.staff, { timeout: 5000 }).toMatchObject({ view: "week", density: "compact" });
+    await expect(week).toHaveAttribute("aria-checked", "true");
+    const writes = (await calls(page)).filter((call) => call.name === "updateCalendarPreferences").map((call) => call.args);
+    expect(writes).toEqual([
+      { calendar: "staff", view: "week", seed: { view: "resource" } },
+      { calendar: "staff", density: "compact", seed: { view: "resource" } },
+    ]);
+  });
+
+  test("an edit right after Reset never brings this device's old view or hidden staff back", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("admin.staff.view", "week");
+      localStorage.setItem("admin.staff.hiddenStaff", JSON.stringify(["fxstaff000002"]));
+    });
+    await openDesk(page, "?view=staff&slowPrefs=700");
+    await expect(page.getByRole("radio", { name: "Week", exact: true })).toHaveAttribute("aria-checked", "true");
+    await customise(page).click();
+    await pressed(page, "Reset to default").click();
+    await pressed(page, "Compact").click();
+    await expect.poll(async () => (await accounts(page))[PLOY]?.staff, { timeout: 5000 }).toMatchObject({ density: "compact" });
+    const row = (await accounts(page))[PLOY].staff;
+    expect(row).not.toHaveProperty("view");
+    expect(row).not.toHaveProperty("hiddenColumns");
+    await expect(page.getByRole("radio", { name: "Day", exact: true })).toHaveAttribute("aria-checked", "true");
+    await expect.poll(() => columns(page)).toEqual(["Nok", "Ploy", "Mali", "Dao"]);
+  });
+
+  test("a failed save rolls the change back and says so", async ({ page }) => {
+    await openDesk(page, "?view=staff&failPrefs=1");
+    await customise(page).click();
+    await pressed(page, "Service").click();
+    await expect(page.getByRole("dialog").getByRole("alert")).toContainText("The network dropped");
+    await expect(pressed(page, "Status")).toHaveAttribute("aria-pressed", "true");
+    await expect(pressed(page, "Service")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("a fresh browser reads the saved row, and a reload keeps later changes", async ({ page, browser }) => {
+    await openDesk(page, "?view=staff");
+    await page.getByRole("radio", { name: "Week", exact: true }).click();
+    await customise(page).click();
+    await pressed(page, "Staff").click();
+    await expect.poll(async () => (await accounts(page))[PLOY]?.staff).toMatchObject({ view: "week", colorBy: "resource" });
+    const row = (await accounts(page))[PLOY];
+
+    const other = await browser.newContext({ viewport: VIEWPORTS.desktop, timezoneId: "Asia/Bangkok" });
+    try {
+      const fresh = await other.newPage();
+      await openDesk(fresh, `?view=staff&prefs=${encodeURIComponent(JSON.stringify(row))}`);
+      await expect(fresh.getByRole("radio", { name: "Week", exact: true })).toHaveAttribute("aria-checked", "true");
+      await customise(fresh).click();
+      await expect(pressed(fresh, "Staff")).toHaveAttribute("aria-pressed", "true");
+      await pressed(fresh, "Large").click();
+      await fresh.reload();
+      await fresh.locator("[data-fixture-ready]").waitFor();
+      await customise(fresh).click();
+      await expect(pressed(fresh, "Large")).toHaveAttribute("aria-pressed", "true");
+    } finally {
+      await other.close();
+    }
+  });
+
+  test("the off-screen appointment jump lands on the appointment after zooming", async ({ page }) => {
+    await openDesk(page, "?view=staff");
+    await customise(page).click();
+    await pressed(page, "Large").click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Show appointment at 16:00" }).click();
+    // The jump puts 16:00 at the top of the scrolling grid, measured at the current zoom.
+    const offset = () => chip(page, "Anna Schmidt").evaluate((el) => {
+      const viewport = el.closest("[data-slot=scroll-area-viewport]")!;
+      return el.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    });
+    await expect.poll(offset).toBeGreaterThanOrEqual(-2);
+    expect(await offset()).toBeLessThan(24);
+  });
+
+  test("the villa filter keeps villa colours and shows the columns it decides", async ({ page }) => {
+    await openDesk(page);
+    await customise(page).click();
+    await pressed(page, "Villa").click();
+    await page.keyboard.press("Escape");
+    const before = await chipColor(page, "Maya Lin");
+    const picker = page.getByRole("button", { name: /^Villa:/ });
+    await picker.click();
+    await page.getByRole("option", { name: /Garden Villa/ }).click();
+    await expect(chip(page, "Anna Schmidt")).toHaveCount(0);
+    await expect.poll(() => chipColor(page, "Maya Lin")).toBe(before);
+
+    await customise(page).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("1 of 4 shown");
+    await expect(dialog).toContainText("Showing one villa");
+    await expect(dialog.getByRole("checkbox", { name: "Garden Villa" })).toBeChecked();
+    await expect(dialog.getByRole("checkbox", { name: "Garden Villa" })).toBeDisabled();
+    await expect(dialog.getByRole("checkbox", { name: "Ocean Suite" })).not.toBeChecked();
+  });
+
+  test("the popover stays on a short screen and scrolls inside", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await openDesk(page, "?view=staff");
+    await customise(page).click();
+    const box = await page.getByRole("dialog").boundingBox();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(420);
+    expect(await page.getByRole("dialog").evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  });
+
+  test("a drag released outside the list moves nothing", async ({ page }) => {
+    await openDesk(page, "?view=staff");
+    await customise(page).click();
+    const dialog = page.getByRole("dialog");
+    const handle = await dialog.getByRole("button", { name: "Reorder Mali" }).boundingBox();
+    const first = await dialog.locator("[data-column-id]").first().boundingBox();
+    await page.mouse.move(handle!.x + handle!.width / 2, handle!.y + handle!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(first!.x + 20, first!.y + first!.height / 2, { steps: 4 });
+    await page.mouse.move(20, 20, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(() => columns(page)).toEqual(["Nok", "Ploy", "Mali", "Dao"]);
+    expect((await calls(page)).map((call) => call.name)).not.toContain("updateCalendarPreferences");
+  });
+
+  test("colouring by service keeps an archived service that is still on screen in the key", async ({ page }) => {
+    await openDesk(page, "?view=staff&archivedService=1");
+    await customise(page).click();
+    await pressed(page, "Service").click();
+    await expect(page.getByRole("dialog").getByRole("list", { name: "Colour key" })).toContainText("Hot stone 60");
+  });
+});

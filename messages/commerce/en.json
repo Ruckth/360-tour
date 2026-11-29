@@ -908,7 +908,8 @@
         "pink": "Pink",
         "violet": "Violet",
         "slate": "Slate"
-      }
+      },
+      "filteredColumns": "Showing one villa. Choose All villas to show, hide or reorder columns."
     }
   }
 }

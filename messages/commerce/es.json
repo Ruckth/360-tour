@@ -908,7 +908,8 @@
         "pink": "Rosa",
         "violet": "Violeta",
         "slate": "Pizarra"
-      }
+      },
+      "filteredColumns": "Se muestra una sola villa. Elige Todas las villas para mostrar, ocultar o reordenar columnas."
     }
   }
 }

@@ -7,8 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CalendarColorBy, CalendarDensity, CalendarSurface } from "convex/shared/calendarColors";
 import { useStoredState } from "@/lib/use-stored-state";
 import { errorText } from "@/lib/staff-bookings";
+import { useStaffAccess } from "@/components/admin/staff-access";
 
-type Changes = Omit<FunctionArgs<typeof api.settings.calendarPreferences.update>, "calendar">;
+type Changes = Omit<FunctionArgs<typeof api.settings.calendarPreferences.update>, "calendar" | "seed">;
 export type CalendarPreferences = {
   view?: NonNullable<Changes["view"]>;
   colorBy: CalendarColorBy;
@@ -30,7 +31,7 @@ export const DENSITY_CLASS: Record<CalendarDensity, string> = {
 function asChanges(value: unknown): Changes | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const { view, colorBy, density, columnOrder, hiddenColumns } = value as Record<string, unknown>;
-  const ids = (list: unknown) => (Array.isArray(list) ? list.filter((id): id is string => typeof id === "string") : undefined);
+  const ids = columnIds;
   return {
     ...(typeof view === "string" ? { view: view as Changes["view"] } : {}),
     ...(typeof colorBy === "string" ? { colorBy: colorBy as CalendarColorBy } : {}),
@@ -48,77 +49,93 @@ function parse(json: string) {
   }
 }
 
+/** Strings only, short enough to be ids: legacy device values are untrusted. */
+function columnIds(list: unknown) {
+  return Array.isArray(list) ? [...new Set(list.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 64))] : undefined;
+}
+
+type Op = { kind: "patch"; changes: Changes } | { kind: "reset" };
+
+/** Pending edits applied in the order they were made over the saved layout. A reset clears all fields. */
+export function applyOps(base: Changes, ops: readonly Op[]): Changes {
+  return ops.reduce<Changes>((state, op) => (op.kind === "reset" ? {} : { ...state, ...op.changes }), base);
+}
+
 /**
  * This person's layout for one calendar, saved in Convex so it follows them to every device.
- * Changes apply at once (optimistically) and roll back if the save fails. A copy kept on this
- * device paints the last known layout before the query answers, so a reload doesn't jump.
- * `legacy` is what this device remembered before preferences moved to the account.
+ *
+ * - Edits apply at once (optimistically) as an ordered queue over the saved row; each write sends only
+ *   the fields it changed, so a quick series never re-sends an older value. A failed write drops out of
+ *   the queue, which rolls it back.
+ * - Nothing is written until the account's row has loaded (`ready`), so a layout shown from a cache can
+ *   never be saved into another account.
+ * - A copy of the row, keyed to the signed-in email, paints the last known layout before the query
+ *   answers. Another person on the same browser never sees it.
+ * - `legacy` is what this device remembered before preferences moved to the account. It shows until the
+ *   first save and is sent as a seed that the server applies only when it creates the row.
  */
 export function useCalendarPreferences(calendar: CalendarSurface, legacy: Changes = {}) {
+  const email = useStaffAccess().email;
   const server = useQuery(api.settings.calendarPreferences.get, { calendar });
   const save = useMutation(api.settings.calendarPreferences.update);
   const clear = useMutation(api.settings.calendarPreferences.reset);
-  const [cached, setCached] = useStoredState(`admin.calendar.preferences:${calendar}`, "");
-  const pendingRef = useRef<Changes | null>(null);
-  const [pending, setPendingState] = useState<Changes | null>(null);
+  const [cached, setCached] = useStoredState(`admin.calendar.preferences:${calendar}:${email ?? ""}`, "");
+  const [ops, setOps] = useState<Array<Op & { id: number }>>([]);
+  const nextId = useRef(0);
   const [error, setError] = useState("");
-  const inFlight = useRef(0);
 
   const loaded = server === undefined ? undefined : asChanges(server);
   const loadedJson = loaded === undefined ? undefined : loaded ? JSON.stringify(loaded) : "";
   useEffect(() => {
-    if (loadedJson !== undefined) setCached(loadedJson);
-  }, [loadedJson, setCached]);
+    if (email && loadedJson !== undefined) setCached(loadedJson);
+  }, [email, loadedJson, setCached]);
 
-  // Server row, else this device's copy of it, else (never saved) what this device used to remember.
-  const baseJson = loadedJson ?? cached;
-  const base = useMemo(() => (baseJson ? parse(baseJson) : null), [baseJson]);
-  const legacyJson = JSON.stringify(legacy);
+  const legacyJson = JSON.stringify({
+    ...(legacy.view ? { view: legacy.view } : {}),
+    ...(columnIds(legacy.hiddenColumns)?.length ? { hiddenColumns: columnIds(legacy.hiddenColumns) } : {}),
+  });
+  // Saved row, else (still loading) this account's cached copy, else (never saved) this device's old values.
+  const baseJson = loadedJson ?? (email ? cached : "");
+  const base = useMemo(() => (baseJson ? parse(baseJson) : null) ?? (JSON.parse(legacyJson) as Changes), [baseJson, legacyJson]);
+  const ready = server !== undefined;
+
   const preferences = useMemo<CalendarPreferences>(() => {
-    const stored = base ?? (JSON.parse(legacyJson) as Changes);
-    // A key present in `pending` wins even when undefined: that is a reset to the default.
-    const value = <K extends keyof Changes>(key: K) => (pending && key in pending ? pending[key] : stored[key]);
+    const state = applyOps(base, ops);
     return {
-      view: value("view"),
-      colorBy: value("colorBy") ?? DEFAULT_CALENDAR_PREFERENCES.colorBy,
-      density: value("density") ?? DEFAULT_CALENDAR_PREFERENCES.density,
-      columnOrder: value("columnOrder") ?? [],
-      hiddenColumns: value("hiddenColumns") ?? [],
+      view: state.view,
+      colorBy: state.colorBy ?? DEFAULT_CALENDAR_PREFERENCES.colorBy,
+      density: state.density ?? DEFAULT_CALENDAR_PREFERENCES.density,
+      columnOrder: columnIds(state.columnOrder) ?? [],
+      hiddenColumns: columnIds(state.hiddenColumns) ?? [],
     };
-  }, [base, legacyJson, pending]);
+  }, [base, ops]);
 
-  const run = useCallback(async (optimistic: Changes, write: () => Promise<unknown>) => {
+  const run = useCallback(async (op: Op, write: () => Promise<unknown>) => {
+    const id = nextId.current++;
     setError("");
-    pendingRef.current = optimistic;
-    setPendingState(optimistic);
-    inFlight.current += 1;
+    setOps((current) => [...current, { ...op, id }]);
     try {
       await write();
     } catch (err) {
       setError(errorText(err, "Could not save your calendar layout. Try again."));
     } finally {
-      inFlight.current -= 1;
-      // The query holds the saved value once the mutation settles. In a quick series, keep the
-      // overrides until the last write settles so the layout never flickers back.
-      if (inFlight.current === 0) {
-        pendingRef.current = null;
-        setPendingState(null);
-      }
+      // The query already holds a saved write when its mutation settles; a failed one simply drops out.
+      setOps((current) => current.filter((item) => item.id !== id));
     }
   }, []);
 
   const update = useCallback((changes: Changes) => {
-    // The first save carries what this device remembered, so nothing it showed is lost.
-    const carried = base ?? (JSON.parse(legacyJson) as Changes);
-    void run({ ...carried, ...pendingRef.current, ...changes }, () => save({ calendar, ...(base ? {} : carried), ...changes }));
-  }, [base, calendar, legacyJson, run, save]);
+    if (!ready) return;
+    const seed = server === null ? (JSON.parse(legacyJson) as Changes) : undefined;
+    void run({ kind: "patch", changes }, () => save({ calendar, ...changes, ...(seed && Object.keys(seed).length ? { seed } : {}) }));
+  }, [calendar, legacyJson, ready, run, save, server]);
 
   const reset = useCallback(() => {
-    // Every field back to its default, explicitly: undefined beats the stored and remembered values.
-    void run({ view: undefined, colorBy: undefined, density: undefined, columnOrder: undefined, hiddenColumns: undefined }, () => clear({ calendar }));
-  }, [calendar, clear, run]);
+    if (!ready) return;
+    void run({ kind: "reset" }, () => clear({ calendar }));
+  }, [calendar, clear, ready, run]);
 
   const customised = preferences.view !== undefined || preferences.colorBy !== DEFAULT_CALENDAR_PREFERENCES.colorBy ||
     preferences.density !== DEFAULT_CALENDAR_PREFERENCES.density || preferences.columnOrder.length > 0 || preferences.hiddenColumns.length > 0;
-  return { preferences, update, reset, error, customised };
+  return { preferences, update, reset, error, customised, ready };
 }

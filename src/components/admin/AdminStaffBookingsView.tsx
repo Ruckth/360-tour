@@ -65,7 +65,7 @@ import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { useStoredState } from "@/lib/use-stored-state";
 import { cn } from "@/lib/utils";
 import { parseStaffCalendarLink, staffRosterHref } from "@/lib/staff-links";
-import { arrangeColumns, colorMap, eventColor } from "@/lib/admin/calendar-colors";
+import { arrangeColumns, colorMap, eventColor, mergeColumnOrder } from "@/lib/admin/calendar-colors";
 import { DENSITY_CLASS, useCalendarPreferences } from "@/lib/admin/use-calendar-preferences";
 import { CalendarCustomize, CalendarLegend } from "@/components/admin/CalendarCustomize";
 import { useTranslations } from "@/platform/intl";
@@ -582,7 +582,9 @@ function StaffCalendar() {
 
   const statusSwatch = (key: (typeof APPOINTMENT_STATUSES)[number]) => (key === "booked" ? "var(--color-slate-700)" : appointmentStatusColor(key));
   const legend = prefs.colorBy === "service"
-    ? activeServices.map((s) => ({ id: s._id, label: s.name, color: serviceColors.get(s._id)! }))
+    // Active services, plus archived ones that still have an appointment on screen.
+    ? (data?.services ?? []).filter((s) => s.status === "active" || appointmentsInRange.some((a) => a.serviceId === s._id))
+        .map((s) => ({ id: s._id, label: s.name, color: serviceColors.get(s._id)! }))
     : prefs.colorBy === "resource"
       ? visibleStaff.map((s) => ({ id: s._id, label: s.name, color: staffColors.get(s._id)! }))
       : APPOINTMENT_STATUSES.map((key) => ({ id: key, label: appointmentStatus(key).label, color: statusSwatch(key) }));
@@ -597,7 +599,8 @@ function StaffCalendar() {
       columns={orderedStaff.map((s) => ({ id: s._id, label: s.name, color: staffColors.get(s._id)! }))}
       columnsTitle={t("staffColumns")}
       hidden={savedHiddenStaff}
-      onColumns={(next) => layout.update(next)}
+      onColumns={(next) => layout.update(next.columnOrder ? { columnOrder: mergeColumnOrder(prefs.columnOrder, next.columnOrder) } : next)}
+      disabled={!layout.ready}
       onReset={layout.reset}
       customised={layout.customised}
       error={layout.error}
@@ -647,7 +650,7 @@ function StaffCalendar() {
           renderEvent={renderEvent}
           renderAgendaEvent={renderEvent}
           renderResourceHeader={renderResourceHeader}
-          renderNoEvents={() => <div className="grid justify-items-center gap-3"><p className="text-sm text-muted-foreground">No appointments.</p>{data && !scopedDay && !search.trim() ? <NextAppointmentJump key={`${view}:${date.getTime()}`} from={range.to} filters={{ hiddenStaffIds: [...hiddenStaff] as Id<"staff">[], hiddenServiceIds: [...hiddenServices] as Id<"services">[], hiddenStatuses: [...hiddenStatuses], includeCancelled: showCancelled }} filtered={hiddenStaff.size + filterCount > 0} onOpen={(start) => setDate(new Date(start))} /> : null}<Button disabled={!data || activeServices.length === 0} onClick={() => setDraft({ date: resortIsoDate(range.from) })}>New appointment</Button></div>}
+          renderNoEvents={() => <div className="grid justify-items-center gap-3"><p className="text-sm text-muted-foreground">No appointments.</p>{data && !scopedDay && !search.trim() ? <NextAppointmentJump key={`${view}:${date.getTime()}`} from={range.to} filters={{ hiddenStaffIds: [...hiddenStaff].filter((id) => staffById.has(id)) as Id<"staff">[], hiddenServiceIds: [...hiddenServices] as Id<"services">[], hiddenStatuses: [...hiddenStatuses], includeCancelled: showCancelled }} filtered={hiddenStaff.size + filterCount > 0} onOpen={(start) => setDate(new Date(start))} /> : null}<Button disabled={!data || activeServices.length === 0} onClick={() => setDraft({ date: resortIsoDate(range.from) })}>New appointment</Button></div>}
           canDropEvent={canDropEvent}
           onEventClick={(occurrence) => {
             const eventData = occurrence.event.data;
@@ -994,7 +997,8 @@ function OffscreenAppointmentCue({ resourceId, appointments }: { resourceId: str
     };
     update();
     viewport.addEventListener('scroll', update, { passive: true });
-    const observer = new ResizeObserver(update); observer.observe(viewport);
+    // The column grows and shrinks with the zoom while the viewport keeps its size.
+    const observer = new ResizeObserver(update); observer.observe(viewport); observer.observe(column);
     return () => { viewport.removeEventListener('scroll', update); observer.disconnect(); };
   }, [resourceId, appointments]);
   const calendar = useEventCalendar();

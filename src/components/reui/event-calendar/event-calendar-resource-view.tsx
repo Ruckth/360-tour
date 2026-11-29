@@ -103,15 +103,17 @@ function EventCalendarResourceView({
     const viewport = el.querySelector<HTMLElement>(
       "[data-slot=scroll-area-viewport]"
     )
-    const slotRow = el.querySelector<HTMLElement>(
-      "[data-slot=event-calendar-time-gutter] > div"
-    )
-    const slotPx = slotRow?.getBoundingClientRect().height || 64
-    const pxPerMinute = slotPx / interval
+    // Measure a rendered slot row at scroll time - the CSS var is in rem, rects
+    // are in px, and the host may zoom the grid (--ec-hour-height-override)
+    // after this effect ran.
+    const pxPerMinute = () =>
+      (el
+        .querySelector<HTMLElement>("[data-slot=event-calendar-time-gutter] > div")
+        ?.getBoundingClientRect().height || 64) / interval
     const scrollTo = (minutes: number) => {
       // Start exactly on the hour, without a sliver of the previous slot.
       viewport?.scrollTo({
-        top: Math.max(0, (minutes - startHour * 60) * pxPerMinute),
+        top: Math.max(0, (minutes - startHour * 60) * pxPerMinute()),
       })
     }
     scrollTo(viewConfig.scrollToHour * 60)

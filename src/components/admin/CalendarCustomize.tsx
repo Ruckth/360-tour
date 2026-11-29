@@ -56,7 +56,7 @@ export function CalendarLegend({ items, className }: { items: LegendItem[]; clas
  * The calendar's layout controls in one popover beside the filters: what colour means, the zoom,
  * and which columns show in which order. Any change is one tap once the popover is open.
  */
-export function CalendarCustomize({ colorBy, colorByOptions, onColorBy, density, onDensity, legend, columns, columnsTitle, hidden, onColumns, onReset, customised, error }: {
+export function CalendarCustomize({ colorBy, colorByOptions, onColorBy, density, onDensity, legend, columns, columnsTitle, hidden, onColumns, onReset, customised, error, disabled, lockedVisible, lockedNote }: {
   colorBy: CalendarColorBy;
   colorByOptions: Array<{ value: CalendarColorBy; label: string }>;
   onColorBy: (value: CalendarColorBy) => void;
@@ -71,12 +71,18 @@ export function CalendarCustomize({ colorBy, colorByOptions, onColorBy, density,
   onReset: () => void;
   customised: boolean;
   error?: string;
+  /** Until this person's saved layout has loaded, nothing can be changed. */
+  disabled?: boolean;
+  /** A filter decides which columns show (one villa): the ticks show it and can't be changed. */
+  lockedVisible?: ReadonlySet<string>;
+  lockedNote?: string;
 }) {
   const t = useTranslations("Commerce.calendar");
   const ids = columns.map((column) => column.id);
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const shown = columns.filter((column) => !hidden.has(column.id)).length;
+  const visible = (id: string) => (lockedVisible ? lockedVisible.has(id) : !hidden.has(id));
+  const shown = columns.filter((column) => visible(column.id)).length;
 
   const move = (id: string, step: number) => onColumns({ columnOrder: moveColumn(ids, id, step) });
   const toggle = (id: string, visible: boolean) => {
@@ -92,13 +98,16 @@ export function CalendarCustomize({ colorBy, colorByOptions, onColorBy, density,
     move(id, step);
   };
   // Pointer drag works for mouse, pen and touch alike; the handle captures the pointer.
+  // The row under the pointer, or null when it is outside the list.
+  const rowAt = (event: PointerEvent) =>
+    document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-column-id]")?.dataset.columnId ?? null;
   const dragMove = (event: PointerEvent) => {
-    if (!dragging) return;
-    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-column-id]");
-    if (row?.dataset.columnId) setOver(row.dataset.columnId);
+    if (dragging) setOver(rowAt(event));
   };
-  const dragEnd = (commit: boolean) => {
-    if (commit && dragging && over && over !== dragging) onColumns({ columnOrder: dropColumn(ids, dragging, over) });
+  // The drop target is resolved where the pointer is released; released outside a row, nothing moves.
+  const dragEnd = (event: PointerEvent | null) => {
+    const target = event ? rowAt(event) : null;
+    if (dragging && target && target !== dragging) onColumns({ columnOrder: dropColumn(ids, dragging, target) });
     setDragging(null);
     setOver(null);
   };
@@ -106,12 +115,12 @@ export function CalendarCustomize({ colorBy, colorByOptions, onColorBy, density,
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="outline" aria-label={t("customise")} data-testid="calendar-customise">
+        <Button size="sm" variant="outline" aria-label={t("customise")} data-testid="calendar-customise" disabled={disabled}>
           <SlidersHorizontal aria-hidden className="size-4" />
           <span className="hidden lg:inline">{t("customise")}</span>
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="grid grid-cols-[minmax(0,1fr)] max-h-[min(40rem,75dvh)] w-[min(21rem,calc(100vw-2rem))] gap-4 overflow-y-auto p-3" aria-label={t("title")}>
+      <PopoverContent align="end" className="grid grid-cols-[minmax(0,1fr)] max-h-[min(40rem,75dvh,var(--radix-popover-content-available-height))] w-[min(21rem,calc(100vw-2rem))] gap-4 overflow-y-auto p-3" aria-label={t("title")}>
         <section className="grid gap-2">
           <h3 className="admin-eyebrow px-1">{t("colourBy")}</h3>
           <PressedChoice label={t("colourBy")} value={colorBy} options={colorByOptions} onChange={onColorBy} />
@@ -132,7 +141,7 @@ export function CalendarCustomize({ colorBy, colorByOptions, onColorBy, density,
               <h3 className="admin-eyebrow">{columnsTitle}</h3>
               <span className="text-xs text-muted-foreground">{t("shown", { count: shown, max: columns.length })}</span>
             </div>
-            <p className="px-1 text-xs text-muted-foreground">{t("columnsHint")}</p>
+            <p className="px-1 text-xs text-muted-foreground">{lockedVisible ? lockedNote : t("columnsHint")}</p>
             <ul aria-label={columnsTitle} className="grid grid-cols-[minmax(0,1fr)]">
               {columns.map((column, index) => (
                 <li
@@ -144,7 +153,8 @@ export function CalendarCustomize({ colorBy, colorByOptions, onColorBy, density,
                     type="button"
                     aria-label={t("drag", { name: column.label })}
                     aria-describedby="calendar-columns-keys"
-                    className="flex size-11 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+                    disabled={Boolean(lockedVisible)}
+                    className="flex size-11 shrink-0 cursor-grab touch-none disabled:cursor-default disabled:opacity-50 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
                     onKeyDown={(event) => handleKey(event, column.id)}
                     onPointerDown={(event) => {
                       event.currentTarget.setPointerCapture(event.pointerId);
@@ -152,8 +162,8 @@ export function CalendarCustomize({ colorBy, colorByOptions, onColorBy, density,
                       setOver(column.id);
                     }}
                     onPointerMove={dragMove}
-                    onPointerUp={() => dragEnd(true)}
-                    onPointerCancel={() => dragEnd(false)}
+                    onPointerUp={dragEnd}
+                    onPointerCancel={() => dragEnd(null)}
                   >
                     <GripVertical aria-hidden className="size-4" />
                   </button>
@@ -161,16 +171,17 @@ export function CalendarCustomize({ colorBy, colorByOptions, onColorBy, density,
                     <input
                       type="checkbox"
                       className="size-4 shrink-0 accent-foreground"
-                      checked={!hidden.has(column.id)}
+                      checked={visible(column.id)}
+                      disabled={Boolean(lockedVisible)}
                       onChange={(event) => toggle(column.id, event.target.checked)}
                     />
                     <span aria-hidden className="size-3 shrink-0 rounded-full" style={{ backgroundColor: column.color }} />
                     <span className="truncate">{column.label}</span>
                   </label>
-                  <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 pointer-coarse:size-11" disabled={index === 0} aria-label={t("moveUp", { name: column.label })} onClick={() => move(column.id, -1)}>
+                  <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 pointer-coarse:size-11" disabled={index === 0 || Boolean(lockedVisible)} aria-label={t("moveUp", { name: column.label })} onClick={() => move(column.id, -1)}>
                     <ArrowUp aria-hidden className="size-4" />
                   </Button>
-                  <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 pointer-coarse:size-11" disabled={index === columns.length - 1} aria-label={t("moveDown", { name: column.label })} onClick={() => move(column.id, 1)}>
+                  <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 pointer-coarse:size-11" disabled={index === columns.length - 1 || Boolean(lockedVisible)} aria-label={t("moveDown", { name: column.label })} onClick={() => move(column.id, 1)}>
                     <ArrowDown aria-hidden className="size-4" />
                   </Button>
                 </li>

@@ -21,6 +21,14 @@ async function setup() {
   return { t, owner, manager: await invite('manager'), cashier: await invite('cashier') };
 }
 
+/** Real staff ids, since column ids must belong to the calendar's own table. */
+async function staffIds(owner: Awaited<ReturnType<typeof setup>>['owner'], count: number) {
+  const base = { role: 'Therapist', color: 'teal', workingHours: [], breaks: [] };
+  const ids = [];
+  for (let i = 0; i < count; i++) ids.push(await owner.mutation(api.services.commands.createStaff.createStaff, { ...base, name: `Person ${i}` }));
+  return ids as string[];
+}
+
 describe('calendar preferences', () => {
   it('need operations access', async () => {
     const { t, cashier } = await setup();
@@ -32,12 +40,13 @@ describe('calendar preferences', () => {
 
   it('keep each person to their own row, per calendar', async () => {
     const { owner, manager } = await setup();
+    const [a, b, c] = await staffIds(owner, 3);
     expect(await owner.query(api.settings.calendarPreferences.get, { calendar: 'staff' })).toBeNull();
-    await owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', view: 'week', colorBy: 'resource', columnOrder: ['b', 'a', 'b'] });
-    await owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', density: 'compact', hiddenColumns: ['c'] });
+    await owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', view: 'week', colorBy: 'resource', columnOrder: [b, a, b] });
+    await owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', density: 'compact', hiddenColumns: [c] });
 
     expect(await owner.query(api.settings.calendarPreferences.get, { calendar: 'staff' })).toMatchObject({
-      calendar: 'staff', view: 'week', colorBy: 'resource', density: 'compact', columnOrder: ['b', 'a'], hiddenColumns: ['c'],
+      calendar: 'staff', view: 'week', colorBy: 'resource', density: 'compact', columnOrder: [b, a], hiddenColumns: [c],
     });
     // The manager sees and changes only their own layout; the owner's hotel layout is separate.
     expect(await manager.query(api.settings.calendarPreferences.get, { calendar: 'staff' })).toBeNull();
@@ -49,7 +58,8 @@ describe('calendar preferences', () => {
 
   it('reset returns every field to its default and only for the caller', async () => {
     const { owner, manager } = await setup();
-    await owner.mutation(api.settings.calendarPreferences.update, { calendar: 'hotel', colorBy: 'resource', hiddenColumns: ['v1'] });
+    const villa = await owner.mutation(api.catalog.adminProperties.create, { name: 'Lagoon Villa' });
+    await owner.mutation(api.settings.calendarPreferences.update, { calendar: 'hotel', colorBy: 'resource', hiddenColumns: [villa] });
     await manager.mutation(api.settings.calendarPreferences.update, { calendar: 'hotel', density: 'spacious' });
     await owner.mutation(api.settings.calendarPreferences.reset, { calendar: 'hotel' });
     const reset = await owner.query(api.settings.calendarPreferences.get, { calendar: 'hotel' });
@@ -57,12 +67,37 @@ describe('calendar preferences', () => {
     expect(await manager.query(api.settings.calendarPreferences.get, { calendar: 'hotel' })).toMatchObject({ density: 'spacious' });
   });
 
-  it('refuse unbounded or invalid column lists and unknown values', async () => {
+  it('refuse unbounded, malformed or wrong-table column ids and unknown values', async () => {
     const { owner } = await setup();
-    const many = Array.from({ length: 201 }, (_, i) => `col-${i}`);
+    const [person] = await staffIds(owner, 1);
+    const villa = await owner.mutation(api.catalog.adminProperties.create, { name: 'Lagoon Villa' });
+    const many = Array.from({ length: 201 }, () => person);
     await expect(owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', columnOrder: many })).rejects.toThrow('too many');
     await expect(owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', hiddenColumns: [''] })).rejects.toThrow('invalid');
+    await expect(owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', hiddenColumns: ['not-an-id'] })).rejects.toThrow('invalid');
+    // A villa id is not a staff column, and the reverse.
+    await expect(owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', hiddenColumns: [villa] })).rejects.toThrow('invalid');
+    await expect(owner.mutation(api.settings.calendarPreferences.update, { calendar: 'hotel', columnOrder: [person] })).rejects.toThrow('invalid');
     await expect(owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', colorBy: 'rainbow' as never })).rejects.toThrow();
+    expect(await owner.query(api.settings.calendarPreferences.get, { calendar: 'staff' })).toBeNull();
+  });
+
+  it('apply a migration seed only when the write creates the row, dropping bad seed ids', async () => {
+    const { owner } = await setup();
+    const [kept] = await staffIds(owner, 1);
+    await owner.mutation(api.settings.calendarPreferences.update, {
+      calendar: 'staff', view: 'week', seed: { view: 'resource', density: 'spacious', hiddenColumns: [kept, 'stale-device-id'] },
+    });
+    expect(await owner.query(api.settings.calendarPreferences.get, { calendar: 'staff' })).toMatchObject({ view: 'week', density: 'spacious', hiddenColumns: [kept] });
+    // Later writes never bring a seed value back.
+    await owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', density: 'compact', seed: { view: 'resource', density: 'spacious' } });
+    expect(await owner.query(api.settings.calendarPreferences.get, { calendar: 'staff' })).toMatchObject({ view: 'week', density: 'compact' });
+    // After a reset the row exists (empty), so a seed is ignored too.
+    await owner.mutation(api.settings.calendarPreferences.reset, { calendar: 'staff' });
+    await owner.mutation(api.settings.calendarPreferences.update, { calendar: 'staff', colorBy: 'service', seed: { view: 'resource' } });
+    const after = await owner.query(api.settings.calendarPreferences.get, { calendar: 'staff' });
+    expect(after).toMatchObject({ colorBy: 'service' });
+    expect(after?.view).toBeUndefined();
   });
 });
 
@@ -76,6 +111,10 @@ describe('business calendar colours', () => {
     await manager.mutation(api.catalog.adminProperties.setCalendarColor, { propertyId, color: 'teal' });
     const villas = await owner.query(api.bookings.admin.listCalendarProperties, {});
     expect(villas.find(villa => villa._id === propertyId)).toMatchObject({ calendarColor: 'teal' });
+
+    // The change shows in villa history.
+    const history = await owner.run(ctx => ctx.db.query('recordChanges').order('desc').take(20));
+    expect(history.some(entry => entry.entityId === propertyId && (entry.after as { calendarColor?: string } | undefined)?.calendarColor === 'teal')).toBe(true);
 
     await owner.mutation(api.catalog.adminProperties.setCalendarColor, { propertyId, color: null });
     const cleared = await owner.query(api.bookings.admin.listCalendarProperties, {});
