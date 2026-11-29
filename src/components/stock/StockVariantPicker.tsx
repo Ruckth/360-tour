@@ -82,7 +82,7 @@ export function StockVariantPickerDialog({
             {status === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading catalog items" rows={4} />
             ) : results.length === 0 ? (
-              <EmptyState>
+              <EmptyState compact>
                 {debounced ? `No active items match “${debounced}”.` : "No active stock items found."}
               </EmptyState>
             ) : (

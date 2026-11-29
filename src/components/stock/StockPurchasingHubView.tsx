@@ -66,6 +66,9 @@ function resolveAutoOpenFromParams(
   return null;
 }
 
+/** A populated list that may scroll sideways for extreme values is a labelled, keyboard-focusable region. */
+const scrollRegion = (label: string) => ({ role: "region", "aria-label": label, tabIndex: 0 }) as const;
+
 export function StockPurchasingHubView() {
   const { current: branch } = useAdminBranch();
   const router = useRouter();
@@ -302,7 +305,6 @@ export function StockPurchasingHubView() {
     { initialNumItems: STOCK_PAGE_SIZE },
   );
 
-
   const purchaseMatch = useQuery(
     api.commerce.purchasing.purchaseReference,
     branch && access?.read && searchingPurchases ? { branchId: branch.id, reference: purchaseReference } : "skip",
@@ -364,7 +366,7 @@ export function StockPurchasingHubView() {
               }}
             >
               <PackageCheck aria-hidden className="hidden size-4 sm:inline" />
-              Receive delivery
+              <span className="sm:hidden">Receive</span><span className="max-sm:hidden">Receive delivery</span>
             </Button>
           ) : null}
           {access.requester ? (
@@ -414,285 +416,294 @@ export function StockPurchasingHubView() {
       />
 
       {(tab === "requests" || tab === "orders") ? (
-        <Label className="block max-w-sm">
-          <span className="sr-only">Purchase reference</span>
-          <Input type="search" value={purchaseReference} maxLength={64} placeholder="Find a PO or request by reference"
-            onChange={(event) => updateSearch({ reference: event.target.value })} />
-        </Label>
-      ) : null}
-
-      {searchingPurchases ? (
-        <div {...tabPanelProps("purchasing-hub", tab)}>
-          <Card className="overflow-hidden">
-            {purchaseMatch === undefined ? (
-              <SkeletonRows label="Looking up purchase reference" rows={1} />
-            ) : purchaseMatch.requests.length === 0 && purchaseMatch.orders.length === 0 ? (
-              <EmptyState>No purchase documents match this reference at {branch.name}.</EmptyState>
-            ) : (
-              <ul className="divide-y divide-border">
-                {purchaseMatch.requests.map((request) => (
-                  <li key={request._id} className="flex flex-wrap items-center gap-2 p-4">
-                    <Link className="font-mono underline underline-offset-4" href={detailHref(`requests/${request._id}`)}>
-                      {request.reference}
-                    </Link>
-                    <span className="text-sm">{request.requesterLabel}</span>
-                    <StatusBadge {...(request.status === "approved" && request.fullyOrdered ? { ...REQUEST_STATUS_META.approved, label: "Fully ordered" } : REQUEST_STATUS_META[request.status])} />
-                  </li>
-                ))}
-                {purchaseMatch.orders.map((order) => (
-                  <li key={order._id} className="flex flex-wrap items-center gap-3 p-4">
-                    <Link className="font-mono underline underline-offset-4" href={detailHref(`orders/${order._id}`)}>
-                      {order.reference}
-                    </Link>
-                    <span className="text-sm">{order.supplier.name}</span>
-                    <StatusBadge {...ORDER_STATUS_META[order.status]} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-        </div>
-      ) : tab === "requests" ? (
-        <div {...tabPanelProps("purchasing-hub", "requests")} className="grid gap-4">
+        // One panel holds the search, the queue filters and the results; the search keeps its position so typing never remounts it.
+        <div {...tabPanelProps("purchasing-hub", tab)} className="grid gap-4">
           <div className="flex flex-wrap items-center gap-3">
-            <Select
-              value={reqFilterMode}
-              onValueChange={(v) => updateSearch({ requestFilter: v })}
-            >
-              <SelectTrigger aria-label="Request filter" className="w-full sm:w-64">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="default">
-                  {access.approver ? "Needs approval (default)" : "My requests (default)"}
-                </SelectItem>
-                <SelectItem value="mine">My requests</SelectItem>
-                <SelectItem value="needs_changes">Needs my changes{changesLabel}</SelectItem>
-                <SelectItem value="draft">My drafts</SelectItem>
-                <SelectItem value="declined">My declined requests</SelectItem>
-                <SelectItem value="closed">My closed requests</SelectItem>
-                {access.approver || access.buyer || access.lead ? (
-                  <>
-                    <SelectItem value="awaiting_approval">Needs approval</SelectItem>
-                    <SelectItem value="approved">Approved</SelectItem>
-                    <SelectItem value="fully_ordered">Fully ordered</SelectItem>
-                    <SelectItem value="all">All branch requests</SelectItem>
-                  </>
-                ) : null}
-                <SelectItem value="item">Filter by item</SelectItem>
-              </SelectContent>
-            </Select>
+            <Label className="block w-full sm:w-72">
+              <span className="sr-only">PO or request reference</span>
+              <Input type="search" value={purchaseReference} maxLength={64} placeholder="PO or request reference"
+                onChange={(event) => updateSearch({ reference: event.target.value })} />
+            </Label>
+            {searchingPurchases ? null : tab === "requests" ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <Select
+                  value={reqFilterMode}
+                  onValueChange={(v) => updateSearch({ requestFilter: v })}
+                >
+                  <SelectTrigger aria-label="Request filter" className="w-full sm:w-64">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="default">
+                      {access.approver ? "Needs approval (default)" : "My requests (default)"}
+                    </SelectItem>
+                    <SelectItem value="mine">My requests</SelectItem>
+                    <SelectItem value="needs_changes">Needs my changes{changesLabel}</SelectItem>
+                    <SelectItem value="draft">My drafts</SelectItem>
+                    <SelectItem value="declined">My declined requests</SelectItem>
+                    <SelectItem value="closed">My closed requests</SelectItem>
+                    {access.approver || access.buyer || access.lead ? (
+                      <>
+                        <SelectItem value="awaiting_approval">Needs approval</SelectItem>
+                        <SelectItem value="approved">Approved</SelectItem>
+                        <SelectItem value="fully_ordered">Fully ordered</SelectItem>
+                        <SelectItem value="all">All branch requests</SelectItem>
+                      </>
+                    ) : null}
+                    <SelectItem value="item">Filter by item</SelectItem>
+                  </SelectContent>
+                </Select>
 
-            {reqFilterMode === "item" ? (
-              <div className="flex items-center gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setReqItemPickerOpen(true)}>
-                  <Filter aria-hidden className="size-4" />
-                  {filterItemLabel}
-                </Button>
-                {queue.requestVariantId ? (
-                  <Button type="button" variant="ghost" size="icon" aria-label="Clear item filter" onClick={() => updateSearch({ requestVariantId: undefined })}>
-                    <X aria-hidden className="size-4" />
-                  </Button>
+                {reqFilterMode === "item" ? (
+                  <div className="flex items-center gap-2">
+                    <Button type="button" variant="outline" size="sm" onClick={() => setReqItemPickerOpen(true)}>
+                      <Filter aria-hidden className="size-4" />
+                      {filterItemLabel}
+                    </Button>
+                    {queue.requestVariantId ? (
+                      <Button type="button" variant="ghost" size="icon" aria-label="Clear item filter" onClick={() => updateSearch({ requestVariantId: undefined })}>
+                        <X aria-hidden className="size-4" />
+                      </Button>
+                    ) : null}
+                  </div>
                 ) : null}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3">
+                <Select
+                  value={orderFilterMode}
+                  onValueChange={(v) => updateSearch({ orderFilter: v })}
+                >
+                  <SelectTrigger aria-label="Order filter" className="w-52">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="open">Open orders</SelectItem>
+                    <SelectItem value="overdue">Overdue</SelectItem>
+                    <SelectItem value="due_soon">Due this week</SelectItem>
+                    <SelectItem value="awaiting_approval">Awaiting approval</SelectItem>
+                    <SelectItem value="draft">Draft orders</SelectItem>
+                    <SelectItem value="received">Received</SelectItem>
+                    <SelectItem value="closed_short">Closed short</SelectItem>
+                    <SelectItem value="cancelled">Cancelled</SelectItem>
+                    {orderFilterMode === "closed" ? <SelectItem value="closed">Received & closed (all)</SelectItem> : null}
+                    <SelectItem value="supplier">Filter by supplier</SelectItem>
+                    <SelectItem value="item">Filter by item</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                {orderFilterMode === "supplier" ? (
+                  <div className="w-64">
+                    <SupplierPickerField
+                      branchId={branch.id}
+                      value={filter?.supplier?.id ?? null}
+                      selectedName={filter?.supplier?.name}
+                      onChange={(supplier) => updateSearch({ supplierId: supplier?.id })}
+                    />
+                  </div>
+                ) : null}
+
+                {orderFilterMode === "item" ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="button" variant="outline" size="sm" onClick={() => setOrderItemPickerOpen(true)}>
+                      <Filter aria-hidden className="size-4" />
+                      {filterItemLabel}
+                    </Button>
+                    <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground pointer-coarse:min-h-11">
+                      <input
+                        type="checkbox"
+                        checked={orderItemOpenOnly}
+                        onChange={(event) => updateSearch({ allItemOrders: event.target.checked ? undefined : "1" })}
+                        className="size-4 accent-foreground"
+                      />
+                      Open orders only
+                    </label>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </div>
+
+          {searchingPurchases ? (
+            <div>
+            <Card className="overflow-hidden">
+              {purchaseMatch === undefined ? (
+                <SkeletonRows label="Looking up purchase reference" rows={1} />
+              ) : purchaseMatch.requests.length === 0 && purchaseMatch.orders.length === 0 ? (
+                <EmptyState compact>No matching purchase documents at {branch.name}.</EmptyState>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {purchaseMatch.requests.map((request) => (
+                    <li key={request._id} className="flex flex-wrap items-center gap-2 px-4 py-1.5">
+                      <Link className="inline-flex min-h-11 items-center font-mono underline underline-offset-4" href={detailHref(`requests/${request._id}`)}>
+                        {request.reference}
+                      </Link>
+                      <span className="min-w-0 text-sm wrap-anywhere">{request.requesterLabel}</span>
+                      <StatusBadge {...(request.status === "approved" && request.fullyOrdered ? { ...REQUEST_STATUS_META.approved, label: "Fully ordered" } : REQUEST_STATUS_META[request.status])} />
+                    </li>
+                  ))}
+                  {purchaseMatch.orders.map((order) => (
+                    <li key={order._id} className="flex flex-wrap items-center gap-3 px-4 py-1.5">
+                      <Link className="inline-flex min-h-11 items-center font-mono underline underline-offset-4" href={detailHref(`orders/${order._id}`)}>
+                        {order.reference}
+                      </Link>
+                      <span className="min-w-0 text-sm wrap-anywhere">{order.supplier.name}</span>
+                      <StatusBadge {...ORDER_STATUS_META[order.status]} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </div>
+        ) : tab === "requests" ? (
+            <div className="grid gap-4">
+
+            {reqFilterMode === "item" && access.lead && filterVariant ? (
+              <RequestReorderPoint key={`${branch.id}:${filterVariant.variantId}`} branchId={branch.id} row={filterVariant}
+                onSaved={(quantity) => show(quantity === undefined ? "Reorder point cleared." : `Reorder point saved at ${quantity}.`, "success")} />
+            ) : null}
+
+            <Card {...(!filterPending && requestRows.length > 0 ? scrollRegion("Purchase requests") : {})} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame)}>
+              {filterPending || reqStatus === "LoadingFirstPage" ? (
+                <SkeletonRows label="Loading purchase requests" rows={5} />
+              ) : requestRows.length === 0 ? (
+                <EmptyState compact
+                  action={
+                    access.requester ? (
+                      <Button type="button" size="sm" onClick={() => setNewRequestOpen(true)}>
+                        New purchase request
+                      </Button>
+                    ) : null
+                  }
+                >
+                  No purchase requests match this view.
+                </EmptyState>
+              ) : (
+                <table role="table" className={list.table}>
+                  <thead className="admin-eyebrow">
+                    <tr>
+                      <th scope="col">Reference</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Requester</th>
+                      <th scope="col">Need by</th>
+                      <th scope="col">Items</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {requestRows.map((req) => {
+                      const due = relativeDate(req.needBy);
+                      return (
+                        <tr key={req._id}>
+                          <td data-label="Reference">
+                            <Link
+                              href={detailHref(`requests/${req._id}`)}
+                              className="inline-flex min-h-11 items-center font-mono text-sm font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
+                            >
+                              {req.reference}
+                            </Link>
+                          </td>
+                          <td data-label="Status" className={list.corner}>
+                            <StatusBadge {...(req.status === "approved" && req.fullyOrdered ? { ...REQUEST_STATUS_META.approved, label: "Fully ordered" } : REQUEST_STATUS_META[req.status])} />
+                          </td>
+                          <td data-label="Requester" className="text-xs text-muted-foreground">
+                            {req.requesterLabel}
+                            {req.mine ? " (you)" : ""}
+                            {req.submittedAt ? <span className="block">Submitted {ageLabel(req.submittedAt)}</span> : null}
+                          </td>
+                          <td data-label="Need by" className="text-xs tabular-nums text-muted-foreground">
+                            {req.needBy ? <time dateTime={req.needBy} title={req.needBy} className={URGENCY_CLASS[due.urgency]}>{due.label}</time> : "—"}
+                          </td>
+                          <td data-label="Items" className="break-words text-xs">
+                            {itemSummaryLabel(req.itemSummary, req.lineCount)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </Card>
+
+            {reqStatus === "CanLoadMore" ? (
+              <div className="flex justify-center">
+                <Button type="button" variant="outline" onClick={() => loadMoreRequests(STOCK_PAGE_SIZE)}>
+                  Load more requests
+                </Button>
               </div>
             ) : null}
           </div>
+          ) : (
+            <div className="grid gap-4">
 
-          {reqFilterMode === "item" && access.lead && filterVariant ? (
-            <RequestReorderPoint key={`${branch.id}:${filterVariant.variantId}`} branchId={branch.id} row={filterVariant}
-              onSaved={(quantity) => show(quantity === undefined ? "Reorder point cleared." : `Reorder point saved at ${quantity}.`, "success")} />
-          ) : null}
-
-          <Card className={cn("overflow-hidden", list.frame)}>
-            {filterPending || reqStatus === "LoadingFirstPage" ? (
-              <SkeletonRows label="Loading purchase requests" rows={5} />
-            ) : requestRows.length === 0 ? (
-              <EmptyState
-                action={
-                  access.requester ? (
-                    <Button type="button" size="sm" onClick={() => setNewRequestOpen(true)}>
-                      New purchase request
-                    </Button>
-                  ) : null
-                }
-              >
-                No purchase requests match this view.
-              </EmptyState>
-            ) : (
-              <table role="table" className={list.table}>
-                <thead className="admin-eyebrow">
-                  <tr>
-                    <th scope="col">Reference</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Requester</th>
-                    <th scope="col">Need by</th>
-                    <th scope="col">Items</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {requestRows.map((req) => {
-                    const due = relativeDate(req.needBy);
-                    return (
-                      <tr key={req._id}>
+            <Card {...(!filterPending && orderRows.length > 0 ? scrollRegion("Purchase orders") : {})} className={cn("overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", list.frame)}>
+              {filterPending || orderStatus === "LoadingFirstPage" ? (
+                <SkeletonRows label="Loading purchase orders" rows={5} />
+              ) : orderRows.length === 0 ? (
+                <EmptyState compact>No purchase orders match this view.</EmptyState>
+              ) : (
+                <table role="table" className={list.table}>
+                  <thead className="admin-eyebrow">
+                    <tr>
+                      <th scope="col">Reference</th>
+                      <th scope="col">Supplier</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Expected</th>
+                      <th scope="col" className="text-right">Due / Ordered</th>
+                      <th scope="col" className="text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {orderRows.map((po) => (
+                      <tr key={po._id}>
                         <td data-label="Reference">
                           <Link
-                            href={detailHref(`requests/${req._id}`)}
-                            className="inline-flex min-h-11 items-center font-mono text-sm font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
+                            href={detailHref(`orders/${po._id}`)}
+                            className="inline-flex min-h-11 items-center whitespace-nowrap font-mono text-xs font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
                           >
-                            {req.reference}
+                            {po.reference}
                           </Link>
                         </td>
-                        <td data-label="Status">
-                          <StatusBadge {...(req.status === "approved" && req.fullyOrdered ? { ...REQUEST_STATUS_META.approved, label: "Fully ordered" } : REQUEST_STATUS_META[req.status])} />
+                        <td data-label="Supplier" className={cn("text-sm", list.words)}>
+                          {po.supplier.name}
                         </td>
-                        <td data-label="Requester" className="text-xs text-muted-foreground">
-                          {req.requesterLabel}
-                          {req.mine ? " (you)" : ""}
-                          {req.submittedAt ? <span className="block">Submitted {ageLabel(req.submittedAt)}</span> : null}
+                        <td data-label="Status" className={list.corner}>
+                          <StatusBadge {...ORDER_STATUS_META[po.status]} />
                         </td>
-                        <td data-label="Need by" className="text-xs tabular-nums text-muted-foreground">
-                          {req.needBy ? <time dateTime={req.needBy} title={req.needBy} className={URGENCY_CLASS[due.urgency]}>{due.label}</time> : "—"}
+                        <td data-label="Expected" className="text-xs tabular-nums text-muted-foreground">
+                          <ExpectedCell expectedDate={po.expectedDate} open={po.phase === "open"} />
                         </td>
-                        <td data-label="Items" className="break-words text-xs">
-                          {itemSummaryLabel(req.itemSummary, req.lineCount)}
+                        <td data-label="Due / Ordered" className="font-mono text-xs tabular-nums text-right">
+                          <strong className="text-foreground">{po.dueUnits}</strong> / {po.orderedUnits}
+                          {po.openLineCount > 0 ? <span className="block font-sans text-muted-foreground">{po.openLineCount} open {po.openLineCount === 1 ? "line" : "lines"}</span> : null}
+                        </td>
+                        {/* Amounts never break; the "Unreceived value" label wraps on its own and phone cards give the total the full width. */}
+                        <td data-label="Total" className={cn("font-mono text-xs tabular-nums text-right", list.wide)}>
+                          <span className="whitespace-nowrap">{po.totalCost ? formatSatang(po.totalCost) : "—"}</span>
+                          {po.phase === "open" && po.outstandingValue !== undefined && po.outstandingValue > 0 ? (
+                            <span className="block text-muted-foreground"><span className="font-sans">Unreceived value </span><span className="whitespace-nowrap">{formatSatang(po.outstandingValue)}</span></span>
+                          ) : null}
+                          {(po.unpricedLines ?? 0) > 0 ? (
+                            <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[11px] font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
+                              Price missing
+                            </span>
+                          ) : null}
                         </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </Card>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </Card>
 
-          {reqStatus === "CanLoadMore" ? (
-            <div className="flex justify-center">
-              <Button type="button" variant="outline" onClick={() => loadMoreRequests(STOCK_PAGE_SIZE)}>
-                Load more requests
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      ) : tab === "orders" ? (
-        <div {...tabPanelProps("purchasing-hub", "orders")} className="grid gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <Select
-              value={orderFilterMode}
-              onValueChange={(v) => updateSearch({ orderFilter: v })}
-            >
-              <SelectTrigger aria-label="Order filter" className="w-52">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="open">Open orders</SelectItem>
-                <SelectItem value="overdue">Overdue</SelectItem>
-                <SelectItem value="due_soon">Due this week</SelectItem>
-                <SelectItem value="awaiting_approval">Awaiting approval</SelectItem>
-                <SelectItem value="draft">Draft orders</SelectItem>
-                <SelectItem value="received">Received</SelectItem>
-                <SelectItem value="closed_short">Closed short</SelectItem>
-                <SelectItem value="cancelled">Cancelled</SelectItem>
-                {orderFilterMode === "closed" ? <SelectItem value="closed">Received & closed (all)</SelectItem> : null}
-                <SelectItem value="supplier">Filter by supplier</SelectItem>
-                <SelectItem value="item">Filter by item</SelectItem>
-              </SelectContent>
-            </Select>
-
-            {orderFilterMode === "supplier" ? (
-              <div className="w-64">
-                <SupplierPickerField
-                  branchId={branch.id}
-                  value={filter?.supplier?.id ?? null}
-                  selectedName={filter?.supplier?.name}
-                  onChange={(supplier) => updateSearch({ supplierId: supplier?.id })}
-                />
-              </div>
-            ) : null}
-
-            {orderFilterMode === "item" ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setOrderItemPickerOpen(true)}>
-                  <Filter aria-hidden className="size-4" />
-                  {filterItemLabel}
+            {orderStatus === "CanLoadMore" ? (
+              <div className="flex justify-center">
+                <Button type="button" variant="outline" onClick={() => loadMoreOrders(STOCK_PAGE_SIZE)}>
+                  Load more orders
                 </Button>
-                <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={orderItemOpenOnly}
-                    onChange={(event) => updateSearch({ allItemOrders: event.target.checked ? undefined : "1" })}
-                    className="size-4 accent-foreground"
-                  />
-                  Open orders only
-                </label>
               </div>
             ) : null}
           </div>
-
-          <Card className={cn("overflow-hidden", list.frame)}>
-            {filterPending || orderStatus === "LoadingFirstPage" ? (
-              <SkeletonRows label="Loading purchase orders" rows={5} />
-            ) : orderRows.length === 0 ? (
-              <EmptyState>No purchase orders match this view.</EmptyState>
-            ) : (
-              <table role="table" className={list.table}>
-                <thead className="admin-eyebrow">
-                  <tr>
-                    <th scope="col">Reference</th>
-                    <th scope="col">Supplier</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Expected</th>
-                    <th scope="col" className="text-right">Due / Ordered</th>
-                    <th scope="col" className="text-right">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {orderRows.map((po) => (
-                    <tr key={po._id}>
-                      <td data-label="Reference">
-                        <Link
-                          href={detailHref(`orders/${po._id}`)}
-                          className="inline-flex min-h-11 items-center font-mono text-sm font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
-                        >
-                          {po.reference}
-                        </Link>
-                      </td>
-                      <td data-label="Supplier" className="text-sm">
-                        {po.supplier.name}
-                      </td>
-                      <td data-label="Status">
-                        <StatusBadge {...ORDER_STATUS_META[po.status]} />
-                      </td>
-                      <td data-label="Expected" className="text-xs tabular-nums text-muted-foreground">
-                        <ExpectedCell expectedDate={po.expectedDate} open={po.phase === "open"} />
-                      </td>
-                      <td data-label="Due / Ordered" className="font-mono text-xs tabular-nums text-right">
-                        <strong className="text-foreground">{po.dueUnits}</strong> / {po.orderedUnits}
-                        {po.openLineCount > 0 ? ` (${po.openLineCount} open)` : ""}
-                      </td>
-                      <td data-label="Total" className="font-mono text-xs tabular-nums text-right">
-                        {po.totalCost ? formatSatang(po.totalCost) : "—"}
-                        {po.phase === "open" && po.outstandingValue !== undefined && po.outstandingValue > 0 ? (
-                          <span className="block text-muted-foreground">Outstanding {formatSatang(po.outstandingValue)}</span>
-                        ) : null}
-                        {(po.unpricedLines ?? 0) > 0 ? (
-                          <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[11px] font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
-                            Price missing
-                          </span>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </Card>
-
-          {orderStatus === "CanLoadMore" ? (
-            <div className="flex justify-center">
-              <Button type="button" variant="outline" onClick={() => loadMoreOrders(STOCK_PAGE_SIZE)}>
-                Load more orders
-              </Button>
-            </div>
-          ) : null}
+          )}
         </div>
       ) : tab === "receipts" ? (
         <div {...tabPanelProps("purchasing-hub", "receipts")} className="grid gap-4">
@@ -725,13 +736,13 @@ export function StockPurchasingHubView() {
             {receiptsLoading ? (
               <SkeletonRows label="Loading posted receipts" rows={5} />
             ) : receiptRows.length === 0 ? (
-              <EmptyState>{rawSupplier ? "No posted receipts for this supplier at this branch." : searchingReceipts ? "No receipts match this reference." : `No posted receipts at ${branch.name}.`}</EmptyState>
+              <EmptyState compact>{rawSupplier ? "No posted receipts for this supplier at this branch." : searchingReceipts ? "No receipts match this reference." : `No posted receipts at ${branch.name}.`}</EmptyState>
             ) : (
               <ul className="divide-y divide-border">
                 {receiptRows.map((receipt) => (
                   <li key={receipt._id} className="flex flex-wrap items-start justify-between gap-2 p-4">
                     <div className="grid gap-1">
-                      <Link className="font-mono font-semibold underline-offset-4 hover:underline" href={detailHref(`receipts/${receipt._id}`)}>
+                      <Link className="inline-flex w-fit items-center font-mono font-semibold underline-offset-4 hover:underline pointer-coarse:min-h-11" href={detailHref(`receipts/${receipt._id}`)}>
                         {receipt.reference}
                       </Link>
                       <span className="text-sm">
@@ -746,7 +757,7 @@ export function StockPurchasingHubView() {
                         {receipt.orderId ? (
                           <>
                             {" · "}
-                            <Link className="underline underline-offset-4" href={detailHref(`orders/${receipt.orderId}`)}>
+                            <Link className="underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:justify-center" href={detailHref(`orders/${receipt.orderId}`)}>
                               {receipt.orderReference ?? "Order"}
                             </Link>
                           </>
@@ -866,7 +877,6 @@ export function StockPurchasingHubView() {
           }}
         />
       ) : null}
-
 
     </div>
   );

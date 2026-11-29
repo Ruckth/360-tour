@@ -204,7 +204,7 @@ export function StockActivityView() {
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="font-serif text-xl font-semibold text-foreground">Stock activity</h2>
+          <h2 className="font-serif text-xl font-semibold text-foreground">Activity</h2>
         </div>
         {returnTo ? <ButtonLink href={returnTo} variant="outline" size="sm">
           Back to {stockReturnLabel(returnTo, "Balances")}
@@ -260,11 +260,11 @@ export function StockActivityView() {
 
           <Card className="overflow-hidden">
             {dateRangeInvalid ? (
-              <EmptyState>Adjust the date range to load movements.</EmptyState>
+              <EmptyState compact>Adjust the date range to load movements.</EmptyState>
             ) : movementStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading stock movements" rows={6} />
             ) : movements.length === 0 ? (
-              <EmptyState
+              <EmptyState compact
                 action={
                   hasFilters ? (
                     <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
@@ -274,8 +274,8 @@ export function StockActivityView() {
                 }
               >
                 {movementStatus === "CanLoadMore" || movementStatus === "LoadingMore"
-                  ? "No matches in this page. Older movements are available."
-                  : "No stock movements match the current filters."}
+                  ? "No matches on this page. Load older movements to keep looking."
+                  : "No movements match these filters."}
               </EmptyState>
             ) : (
               <>
@@ -359,7 +359,7 @@ export function StockActivityView() {
             {reportQueryStatus === "LoadingFirstPage" ? (
               <SkeletonRows label="Loading problem reports" rows={4} />
             ) : reports.length === 0 ? (
-              <EmptyState>
+              <EmptyState compact>
                 {reportStatus === "open"
                   ? "No open stock reports waiting for review in this branch."
                   : "No resolved reports yet."}

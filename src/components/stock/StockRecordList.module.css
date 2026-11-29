@@ -12,9 +12,15 @@
 
 .table th,
 .table td {
-  padding: 0.4rem 0.625rem;
+  padding: 0.4rem 0.45rem;
   vertical-align: middle;
   overflow-wrap: anywhere;
+}
+
+/* Names get a column wide enough to wrap between ordinary words; only an unusually long word breaks,
+   so one long supplier name can't push the amounts out of the card. */
+.table td.words {
+  min-width: 7rem;
 }
 
 .table th {
@@ -71,9 +77,37 @@
   }
 
   .table td[data-label]:not(:first-child)::before {
-    content: attr(data-label) " ";
+    content: attr(data-label);
+    margin-inline-end: 0.25rem;
+    font-family: var(--font-sans);
     font-size: 0.75rem;
     color: var(--muted-foreground);
+  }
+
+  /* A status badge reads at a glance beside the reference instead of taking its own labelled row. */
+  .table tbody tr:has(> td.corner) > td:first-child {
+    grid-column: 1;
+  }
+
+  .table td.corner {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    align-self: center;
+  }
+
+  .table td.corner[data-label]:not(:first-child)::before {
+    content: none;
+  }
+
+  .table td.wide {
+    grid-column: 1 / -1;
+  }
+
+  /* Cards inside a single-status tab don't repeat that status on every row. */
+  .table td.hideCompact,
+  .table th.hideCompact {
+    display: none;
   }
 
   .table .rowWithActions {

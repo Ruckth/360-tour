@@ -273,26 +273,26 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
       className="mx-auto grid w-full max-w-7xl gap-5 px-4 py-6 text-foreground sm:px-6"
     >
       {detailPage && (
-        <Link href={href(false, {})} className="inline-flex w-fit items-center gap-2 text-sm font-medium">
+        <Link href={href(false, {})} className="inline-flex w-fit items-center gap-2 text-sm font-medium pointer-coarse:min-h-11">
           <ArrowLeft size={16} />
           Profitability overview
         </Link>
       )}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             {detailPage ? metricNames[metric] + ' transactions' : 'Service profitability'}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Delivered services and fees · THB excluding VAT · Bangkok time
+            Delivered services and fees · THB excl. VAT · Bangkok time
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span role="status" className="text-xs text-muted-foreground">
             {report && state?.refreshed
-              ? `Report refreshed ${lastStamp}`
+              ? `Refreshed ${lastStamp}`
               : lastStamp
-                ? `Report updated ${lastStamp}`
+                ? `Updated ${lastStamp}`
                 : ''}
           </span>
           {report && (
@@ -310,7 +310,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
                 setRevision(revision + 1);
               }}
             >
-              Refresh report
+              Refresh
             </Button>
           )}
           {!detailPage && canWrite && (
@@ -343,11 +343,10 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
           />
         </section>
       )}
-      <section className={box + ' grid gap-3 p-3 sm:gap-4 sm:p-5'} aria-label="Report filters">
+      <section className={box + ' grid gap-3 p-3 sm:flex sm:flex-wrap sm:items-end sm:p-4 [&>*]:min-w-0'} aria-label="Report filters">
         {!detailPage && (
-          <p role="status" className="text-sm">
-            Applied dates · {from} – {to}
-            {(dates.start !== from || dates.end !== to) && ' · Date edits pending'}
+          <p role="status" className={dates.start !== from || dates.end !== to ? 'text-sm sm:basis-full' : 'sr-only'}>
+            {(dates.start !== from || dates.end !== to) && `Showing ${from} – ${to}${draftInvalid ? '' : ' · Apply to update'}`}
           </p>
         )}
         {detailPage ? (
@@ -363,7 +362,8 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
             </span>
           </div>
         ) : (
-          <div className="grid grid-cols-6 items-end gap-2 sm:flex sm:flex-wrap sm:gap-3">
+          // From sm up the date controls join the filter row; tablets break after Apply so presets and Add filter share the second line.
+          <div className="grid grid-cols-6 items-end gap-2 sm:contents">
             <CalendarRange
               aria-hidden="true"
               className="mb-3 hidden text-muted-foreground sm:block"
@@ -405,6 +405,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
                 Choose a valid range of up to {MAX_REPORT_DAYS} days.
               </p>
             )}
+            <span aria-hidden="true" className="hidden sm:-mt-3 sm:block sm:basis-full lg:hidden" />
             <Button
               size="sm"
               variant="outline"
@@ -433,7 +434,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
           </div>
         )}
         {invalidRules && (
-          <div role="alert" className="grid gap-2 text-sm">
+          <div role="alert" className="grid gap-2 text-sm sm:basis-full">
             <p>This shared link contains invalid filter rules. Clear those rules to run the report.</p>
             <Button
               type="button"
@@ -452,15 +453,17 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
           </div>
         )}
         {!invalidRules && (
-          <RuleEditor
-            group={group}
-            options={options}
-            onChange={(g) =>
-              update({
-                [detailPage ? 'additional' : 'rules']: g.rules.length ? JSON.stringify(g) : null,
-              })
-            }
-          />
+          <div className={group.rules.length ? 'sm:basis-full' : undefined}>
+            <RuleEditor
+              group={group}
+              options={options}
+              onChange={(g) =>
+                update({
+                  [detailPage ? 'additional' : 'rules']: g.rules.length ? JSON.stringify(g) : null,
+                })
+              }
+            />
+          </div>
         )}
       </section>
       {!valid && <p role="alert">Choose a period of 1–92 days.</p>}
@@ -508,7 +511,6 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
               report={shown}
               href={href}
               narrowed={overview.rules.length > 0}
-              period={from === to ? from : `${from} – ${to}`}
               openMonth={
                 canWrite
                   ? (month) => {
@@ -537,7 +539,7 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
         </div>
       )}
       <details className="text-sm text-muted-foreground">
-        <summary className="w-fit cursor-pointer font-medium">How the figures are calculated</summary>
+        <summary className="w-fit cursor-pointer font-medium pointer-coarse:min-h-11 pointer-coarse:content-center">How the figures are calculated</summary>
         <div className="mt-2 grid max-w-prose gap-2">
           <p>
             Revenue is earned on the completed appointment’s end date. Prepaid sessions earn their share on
