@@ -3,9 +3,10 @@ import path from "node:path";
 import { clerk, clerkSetup } from "@clerk/testing/playwright";
 import { expect, test } from "@playwright/test";
 import { settle } from "../../scripts/ui-loop/session";
-import { authStatePath, personas } from "./personas";
+import { authStatePath, personas, privateDirectory } from "./personas";
 
 test("save staff persona sessions", async ({ browser, baseURL }) => {
+  privateDirectory(); // Refuse to sign anyone in without the runner's private directory.
   await clerkSetup({ dotenv: false });
   for (const persona of personas) {
     const emailAddress = process.env[persona.emailEnv];

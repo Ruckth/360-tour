@@ -5,8 +5,8 @@ import { seedStay } from "../seed";
 const [checkout, findBooking, reviewStay, reviewCash, receipt] = cashierBookingCharge.checkpoints;
 
 test("Cashier charges a stay at checkout", { tag: "@wf-cashier-booking-charge" }, async ({ browser, capture }, testInfo) => {
-  const stay = await seedStay(browser, "cashier", testInfo.repeatEachIndex);
-  const { page, step } = await capture();
+  const { page, setup, step } = await capture();
+  const stay = await setup(() => seedStay(browser, "cashier", testInfo.repeatEachIndex));
   const addBooking = page.getByRole("button", { name: "Add booking", exact: true });
   const picker = page.getByRole("dialog", { name: "Add a booking" });
   const match = picker.getByRole("listitem").filter({ hasText: stay.guestName });

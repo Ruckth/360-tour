@@ -37,10 +37,15 @@ export function qaRunDirectory(id: string) {
   return path.resolve("output", "qa", id);
 }
 
+/** Temporary directory outside the checkout for sessions and raw traces; removed when the run ends. */
+export function privateDirectory() {
+  const dir = process.env.QA_PRIVATE_DIR;
+  if (!dir) throw new Error("Run persona QA through bun run qa:personas");
+  return dir;
+}
+
 export function authStatePath(persona: string) {
-  const seed = process.env.E2E_SEED_FILE;
-  if (!seed) throw new Error("Run persona QA through bun run qa:personas");
-  return path.join(path.dirname(seed), "auth", `${persona}.json`);
+  return path.join(privateDirectory(), "auth", `${persona}.json`);
 }
 
 export function captureRun(project: string, tags: readonly string[], repeat: number): CaptureRun {
@@ -56,4 +61,12 @@ export function captureDirectory(root: string, run: CaptureRun) {
 
 export function checkpointStem(name: string, index: number) {
   return `${String(index + 1).padStart(2, "0")}-${name}`;
+}
+
+/** Error category for published files; full messages only reach the (redacted) terminal output. */
+export function errorKind(message: string) {
+  if (/Recording unusable/.test(message)) return "recording";
+  if (/Timeout|timed out/i.test(message)) return "timeout";
+  if (/expect\(|toBe|toHave|toContain/.test(message)) return "assertion";
+  return "error";
 }

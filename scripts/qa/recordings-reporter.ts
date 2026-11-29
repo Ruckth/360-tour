@@ -1,11 +1,13 @@
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { FullConfig, Reporter, Suite, TestCase, TestResult } from "@playwright/test/reporter";
-import { captureDirectory, captureRun } from "../../tests/qa/personas";
+import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestResult } from "@playwright/test/reporter";
+import { captureRun, errorKind, type CaptureRun } from "../../tests/qa/personas";
 
-// The runner merges the browser and test-step traces after fixture teardown.
-// Publish the completed trace even for unsuccessful tests.
+type Outcome = CaptureRun & { status: TestResult["status"]; durationMs: number; error?: ReturnType<typeof errorKind> };
+
+/** Writes the run manifest and a per-workflow summary with error categories (the built-in JSON report stays private). */
 export default class RecordingsReporter implements Reporter {
+  private readonly outcomes: Outcome[] = [];
   constructor(private readonly options: { run: string }) {}
 
   onBegin(_config: FullConfig, suite: Suite) {
@@ -17,10 +19,17 @@ export default class RecordingsReporter implements Reporter {
 
   onTestEnd(test: TestCase, result: TestResult) {
     const project = test.parent.project()!.name;
-    const trace = result.attachments.find((attachment) => attachment.name === "trace")?.path;
-    if (project === "clerk-setup" || !trace) return;
-    const dir = captureDirectory(this.options.run, captureRun(project, test.tags, test.repeatEachIndex + 1));
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    copyFileSync(trace, path.join(dir, "trace.zip"));
+    if (project === "clerk-setup") return;
+    // Published as a category only; the full message appears in the redacted terminal output.
+    const error = result.errors[0]?.message;
+    this.outcomes.push({
+      ...captureRun(project, test.tags, test.repeatEachIndex + 1), status: result.status, durationMs: result.duration,
+      ...(error && { error: errorKind(error) }),
+    });
+  }
+
+  onEnd(result: FullResult) {
+    const summary = { status: result.status, durationMs: Math.round(result.duration), workflows: this.outcomes };
+    writeFileSync(path.join(this.options.run, "summary.json"), JSON.stringify(summary, null, 2), { mode: 0o600 });
   }
 }

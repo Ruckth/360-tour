@@ -5,8 +5,8 @@ import { seedRefundApproval } from "../seed";
 const [approvals, review, approve, receipt] = managerRefundApprove.checkpoints;
 
 test("Manager approves a cashier's refund request", { tag: "@wf-manager-refund-approve" }, async ({ browser, capture }, testInfo) => {
-  const { orderId, reason } = await seedRefundApproval(browser, testInfo.repeatEachIndex);
-  const { page, step } = await capture();
+  const { page, setup, step } = await capture();
+  const { orderId, reason } = await setup(() => seedRefundApproval(browser, testInfo.repeatEachIndex));
   const approvalsButton = page.getByTestId("approvals-button");
   const panel = page.getByRole("dialog", { name: "Approvals" });
   const request = panel.getByTestId("approval-request").filter({ hasText: reason });

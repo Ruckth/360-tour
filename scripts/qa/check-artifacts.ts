@@ -1,6 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import type { TimelineEntry } from "../../tests/qa/capture";
+import { videoDurationMs } from "./video";
 import { captureDirectory, checkpointStem, personas, qaRunDirectory, type CaptureRun } from "../../tests/qa/personas";
 
 async function readJson<T>(file: string): Promise<T> {
@@ -41,7 +42,14 @@ async function main() {
       await missing(`aria/${stem}.yml`);
       await missing(`shots/${stem}.png`);
     }
-    for (const file of ["video.webm", "trace.zip", "console.json", "network.json", "convex.json", "axe.json"]) await missing(file);
+    for (const file of ["video.webm", "video.json", "console.json", "network.json", "convex.json", "axe.json"]) await missing(file);
+    const info = await readJson<{ syncVideoMs?: number; error?: string }>(path.join(dir, "video.json")).catch(() => undefined);
+    if (!info || info.error || !Number.isFinite(info.syncVideoMs)) errors.push(`${label}/video.json has no sync frame: ${info?.error ?? "unreadable"}`);
+    // Timeline times are video times: every marker must fall inside the encoded recording.
+    const duration = await videoDurationMs(path.join(dir, "video.webm")).catch(() => undefined);
+    if (duration === undefined) errors.push(`${label}/video.webm duration could not be read`);
+    else if (Array.isArray(timeline) && timeline.some((entry) => entry.tStartMs < 0 || entry.tEndMs > duration + 100))
+      errors.push(`${label}/timeline.json has markers outside the ${duration} ms video`);
   }
   if (errors.length) throw new Error(errors.join("\n"));
   console.log(`Verified ${checkpoints} checkpoints across ${runs.length} workflow recordings in output/qa/${id}.`);
