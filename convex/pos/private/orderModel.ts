@@ -18,6 +18,7 @@ import { resortLocalParts } from '../../shared/time';
 import { assertCashierDiscount, type StaffActor } from '../../auth/model';
 import { lineDiscountValidator } from '../../shared/staffTypes';
 import { ownsPaymentAttempt, paymentTabArgs } from './tillPayments';
+import { readBudget, type ReadBudget } from '../../lib/readBudget';
 import { assertCustomerCanLink, linkOrderCustomer } from './customerModel';
 
 /**
@@ -528,10 +529,41 @@ export async function sourceRows(ctx: ReadCtx, orderId: Id<'orders'>) {
 	return [...stays, ...appointments].sort((a, b) => a._creationTime - b._creationTime);
 }
 
-/** Whether a stay or appointment row on this order can't be paid as it stands (Checkout's source checks). */
-export async function needsSourceReview(ctx: ReadCtx, orderId: Id<'orders'>, reads: OrderReads = directReads(ctx)) {
-	for (const line of await sourceRows(ctx, orderId)) if (await sourceIssue(ctx, line, reads)) return true;
-	return false;
+/**
+ * Why an unpaid bill isn't counted as owed: a payment in progress (part may already be paid), a
+ * stay, appointment or fee row Checkout must review first (its source checks), or, once this
+ * invocation's read budget is spent, not checked. Null when it can be paid as it stands.
+ */
+export type BillReview = 'payment' | 'source' | 'unchecked' | null;
+
+export async function billReview(ctx: QueryCtx, order: Order, reads: OrderReads): Promise<BillReview> {
+	if (order.activeAttemptId) return 'payment';
+	const budget = readBudget(ctx);
+	if (!budget.range()) return 'unchecked';
+	const lines = await ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(MAX_LINES);
+	for (const line of lines) budget.document(line);
+	const counted = budgetedReads(reads, budget);
+	try {
+		for (const line of lines.filter(isSourceRow)) {
+			if (budget.exhausted) return 'unchecked';
+			if (await sourceIssue(ctx, line, counted, true)) return 'source';
+		}
+	} catch {
+		// A spent budget or an unreadable fee history: leave the bill out rather than guess.
+		return 'unchecked';
+	}
+	return budget.exhausted ? 'unchecked' : null;
+}
+
+/** Source joins that count against the invocation's read budget. */
+function budgetedReads(reads: OrderReads, budget: ReadBudget): OrderReads {
+	const count = <T extends JoinTable>(read: (id: Id<T>) => Promise<Doc<T> | null>) => async (id: Id<T>) => {
+		budget.range();
+		const doc = await read(id);
+		if (doc) budget.document(doc);
+		return doc;
+	};
+	return { booking: count(reads.booking), property: count(reads.property), appointment: count(reads.appointment), service: count(reads.service) };
 }
 
 export async function customerName(ctx: ReadCtx, order: Order) {

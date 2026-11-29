@@ -6,6 +6,8 @@ import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
 import schema from './schema';
 import { insertFixture } from './testing/completeFixture.test-support';
+import { readBudget } from './lib/readBudget';
+import { billReview, orderReads } from './pos/private/orderModel';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -158,8 +160,8 @@ describe('customer money', () => {
 		});
 		const result = await money(customerId);
 		// (1,000 − 250) + (500 − 100) + (300 − 30) + 70 from the voided receipt
-		expect(result).toEqual({ posSpend: 149000, paidOrders: 3, lastPaidAt: Date.UTC(2026, 10, 2), unpaidTotal: 20000, unpaidBills: 1, reviewBills: 0,
-			partial: { olderOrders: false, refundRecords: false, otherCurrency: false, moreUnpaid: false, merging: false } });
+		expect(result).toEqual({ posSpend: 149000, paidOrders: 3, lastPaidAt: Date.UTC(2026, 10, 2), unpaidTotal: 20000, unpaidBills: 1, reviewBills: 0, openBills: 1, receiptsCounted: 4,
+			partial: { olderOrders: false, refundRecords: false, otherCurrency: false, moreUnpaid: false, uncheckedBills: false, merging: false } });
 	});
 
 	it('says why a total is partial: older orders, capped refunds, other currencies and a running merge', async () => {
@@ -228,7 +230,22 @@ describe('open bills', () => {
 		});
 		expect(await owner.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ unpaidTotal: 1000, unpaidBills: 1, reviewBills: 1 });
 		const bills = await owner.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: page() });
-		expect(bills.page.map(bill => [bill._id === stale, bill.needsReview]).sort()).toEqual([[false, false], [true, true]]);
+		expect(bills.page.map(bill => [bill._id === stale, bill.review])).toEqual(expect.arrayContaining([[false, null], [true, 'source']]));
+	});
+
+	it('treats a bill with a payment in progress, or one left unchecked by the read budget, as not owed', async () => {
+		const { t, create } = await setup();
+		const customerId = await create('Guest');
+		const orderId = await t.run(ctx => paidOrder(ctx, customerId, { status: 'draft', due: 1000 }));
+		const review = (prepare: (ctx: MutationCtx) => void, attempt = false) => t.run(async ctx => {
+			prepare(ctx);
+			const order = (await ctx.db.get(orderId))!;
+			// An attempt in progress (part may already be paid) is reviewed at Checkout, never summed.
+			return await billReview(ctx, attempt ? { ...order, activeAttemptId: 'attempt' as Id<'paymentAttempts'> } : order, orderReads(ctx));
+		});
+		expect(await review(() => {})).toBeNull();
+		expect(await review(() => {}, true)).toBe('payment');
+		expect(await review(ctx => { readBudget(ctx).documents = readBudget(ctx).maxDocuments + 1; })).toBe('unchecked');
 	});
 
 	it("flags unpaid bills in other currencies instead of adding them to the baht total", async () => {
@@ -321,6 +338,8 @@ describe('phone lookups', () => {
 			expect((await owner.query(api.pos.customers.contactMatches, { phone: typed, email: '' })).map(row => row._id), typed).toEqual([local]);
 		}
 		expect((await list('0812345679')).page.map(row => row._id)).toEqual([international]);
+		// Text that isn't a phone (an email or name with digits in it) doesn't pull in phone matches.
+		expect(await owner.query(api.pos.customers.searchCustomers, { query: 'guest0812345678@mail.com' })).toEqual([]);
 		const matches = await owner.query(api.pos.customers.contactMatches, { phone: '', email: 'nobody' });
 		expect(matches).toEqual([]);
 	});
