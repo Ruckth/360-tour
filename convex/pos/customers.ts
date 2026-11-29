@@ -148,9 +148,11 @@ export const contactMatches = staffQuery({
 		];
 		const found = new Map<Id<'customers'>, Doc<'customers'>>();
 		for (const customer of (await Promise.all(reads)).flat()) found.set(customer._id, customer);
-		return [...found.values()].slice(0, CONTACT_MATCHES).map(customer => ({
-			_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null
-		}));
+		return await Promise.all([...found.values()].slice(0, CONTACT_MATCHES).map(async customer => ({
+			_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null,
+			// Whether a merged profile's kept customer is archived (linking it would be refused).
+			keptArchived: customer.mergedInto ? Boolean((await ctx.db.get(customer.mergedInto))?.archivedAt) : false
+		})));
 	}
 });
 
@@ -265,6 +267,10 @@ export const setCustomerArchived = adminMutation({
 		if (customer.mergedInto) throw new ConvexError('Merged profiles cannot be restored. Open the kept customer.');
 		expectRevision(customer, args.expectedRevision);
 		if (Boolean(customer.archivedAt) === args.archived) return;
+		// Orders and stays are still moving onto this profile; archiving it now would strand them.
+		if (args.archived && await ctx.db.query('customerMergeJobs').withIndex('by_destinationId_and_status', q => q.eq('destinationId', customer._id).eq('status', 'running')).first()) {
+			throw new ConvexError('Finish the merge into this customer first.');
+		}
 		const archivedAt = args.archived ? Date.now() : undefined;
 		await ctx.db.patch(customer._id, { archivedAt, revision: (customer.revision ?? 0) + 1, updatedAt: Date.now() });
 		await appendRecordHistory(ctx, { entityType: 'customer', entityId: customer._id, actor: admin.email, kind: args.archived ? 'archived' : 'restored', before: { archived: Boolean(customer.archivedAt) }, after: { archived: args.archived } });
@@ -284,7 +290,6 @@ export const resumeCustomerMerge = adminMutation({
         const job = await ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', sourceId)).unique();
         if (!job) throw new ConvexError('No merge to resume');
         await requireStayMergeAccess(ctx, sourceId);
-        if ((await ctx.db.get(job.destinationId))?.archivedAt) throw new ConvexError('Restore the kept customer to finish this merge.');
         await moveMergeBatch(ctx, job._id);
         return null;
     }

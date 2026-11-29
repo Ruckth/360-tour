@@ -58,6 +58,7 @@ function withoutGuestLink(booking: Doc<'bookings'> | null) {
   delete rest.customerId;
   delete rest.customerLink;
   delete rest.customerLinkReview;
+  delete rest.customerLinkChangeId;
   return rest;
 }
 

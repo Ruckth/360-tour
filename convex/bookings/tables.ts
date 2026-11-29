@@ -44,6 +44,8 @@ export const bookingsTables = {
 		customerLink: v.optional(v.object({ source: v.union(v.literal('auto'), v.literal('staff')), at: v.number(), by: v.string() })),
 		/** Set while the guest's contact matches more than one customer (or phone and email disagree). */
 		customerLinkReview: v.optional(v.literal('pending')),
+		/** The latest `bookingCustomer` history row for these link fields; only that change can be undone. */
+		customerLinkChangeId: v.optional(v.id('recordChanges')),
 		checkIn: v.string(),
 		checkOut: v.string(),
 		guests: v.number(),

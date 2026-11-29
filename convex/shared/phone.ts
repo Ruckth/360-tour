@@ -53,6 +53,22 @@ export function canonicalPhone(value: string | undefined): string | undefined {
   return normalizeGuestPhone(value) ?? normalizeGuestPhone(value.replace(/[\s().-]/g, ""));
 }
 
+/**
+ * The canonical E.164 of a field that is wholly a phone number, for identity checks: free text
+ * that only contains a number ("Do not use 0812345678") is not a phone and confirms nobody.
+ */
+export function identityPhone(value: string | undefined): string | undefined {
+  const trimmed = value?.trim() ?? "";
+  return looksLikePhone(trimmed) ? canonicalPhone(trimmed) : undefined;
+}
+
+/** "+66 …5678": an identity phone's country code and last four digits, for comparing two numbers without showing either. */
+export function phoneHint(value: string | undefined): string | null {
+  const e164 = identityPhone(value);
+  const country = e164 ? parsePhoneNumberFromString(e164)?.countryCallingCode : undefined;
+  return e164 && country ? `+${country} …${e164.slice(-4)}` : null;
+}
+
 /** Search text made only of phone characters ("081.234.5678", "+66 (0)81 234 5678"), with at least one digit. */
 export function looksLikePhone(raw: string): boolean {
   const text = raw.trim();

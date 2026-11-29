@@ -5,8 +5,8 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { cappedPage, pageSize, requireCompanyScope } from '../pos/model';
-import { maskContact, phoneLookupDigits } from '../shared/phone';
-import { applyGuestRule, guestCandidates, linkState, linkStateValidator, staffLinkGuest, staffUnlinkGuest, undoGuestLink } from './private/guestLinks';
+import { maskContact, phoneHint, phoneLookupDigits } from '../shared/phone';
+import { applyGuestRule, confirmsGuest, guestCandidates, linkState, linkStateValidator, staffLinkGuest, staffUnlinkGuest, undoGuestLink } from './private/guestLinks';
 
 /**
  * The Customers side of stays: a profile's linked stays, the review queue and staff link/unlink.
@@ -32,6 +32,14 @@ const customerRow = (customer: Customer) => ({
 	_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email),
 	archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null,
 });
+
+/**
+ * A stay's contact matches, each saying whether it confirms the guest (same identity phone or
+ * exact email) and its phone as "+66 …1234", so a near miss (+66 vs +687) is visible.
+ */
+async function candidatesFor(ctx: QueryCtx, booking: Doc<'bookings'>) {
+	return (await guestCandidates(ctx, booking)).map(customer => ({ ...customerRow(customer), confirms: confirmsGuest(customer, booking), phoneHint: phoneHint(customer.phone) }));
+}
 
 /** Villa names for a page of stays, read once per villa. */
 async function villaNames(ctx: QueryCtx, bookings: Doc<'bookings'>[]) {
@@ -113,7 +121,8 @@ export const bookingCustomer = staffQuery({
 			customer: customer ? customerRow(customer) : null,
 			link: booking.customerLink ?? null,
 			state: linkState(booking),
-			candidates: customer ? [] : (await guestCandidates(ctx, booking)).map(customerRow),
+			candidates: customer ? [] : await candidatesFor(ctx, booking),
+			guestPhoneHint: phoneHint(booking.guestPhone),
 		};
 	}
 });
@@ -135,8 +144,8 @@ export const linkReviewQueue = staffQuery({
 		const names = await villaNames(ctx, result.page);
 		const page = await Promise.all(result.page.map(async booking => ({
 			...stayRow(booking, names.get(booking.propertyId)!),
-			guest: { name: booking.guestName, phone: booking.guestPhone, email: booking.guestEmail ?? null },
-			candidates: (await guestCandidates(ctx, booking)).map(customerRow),
+			guest: { name: booking.guestName, phone: booking.guestPhone, email: booking.guestEmail ?? null, phoneHint: phoneHint(booking.guestPhone) },
+			candidates: await candidatesFor(ctx, booking),
 		})));
 		return { page, isDone: result.isDone, continueCursor: result.continueCursor };
 	}

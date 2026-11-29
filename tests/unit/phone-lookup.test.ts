@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { phoneLookupDigits } from "convex/shared/phone";
+import { identityPhone, phoneHint, phoneLookupDigits } from "convex/shared/phone";
 
 describe("phoneLookupDigits", () => {
   it("matches an international number's +, 00 and bare country-code forms in every direction", () => {
@@ -18,5 +18,23 @@ describe("phoneLookupDigits", () => {
   it("adds no forms for an unrecognized number, and none below four digits", () => {
     expect(phoneLookupDigits("02079460958")).toEqual(["02079460958"]);
     expect(phoneLookupDigits("123")).toEqual([]);
+  });
+});
+
+describe("identityPhone", () => {
+  it("reads a field that is wholly a phone, never a number inside free text", () => {
+    expect(identityPhone("081 234 5678")).toBe("+66812345678");
+    expect(identityPhone("+66 81 234 5678")).toBe("+66812345678");
+    expect(identityPhone("0044 20 7946 0958")).toBe("+442079460958");
+    expect(identityPhone("Do not use 0812345678")).toBeUndefined();
+    expect(identityPhone("0812345678 (office)")).toBeUndefined();
+    // Free text still finds candidates, which then go to review.
+    expect(phoneLookupDigits("Do not use 0812345678")).toContain("0812345678");
+  });
+
+  it("hints a number by country code and last four, so +66 and +687 differ", () => {
+    expect(phoneHint("687751234")).toBe("+66 …1234");
+    expect(phoneHint("+687751234")).toBe("+687 …1234");
+    expect(phoneHint("Do not use 0812345678")).toBeNull();
   });
 });

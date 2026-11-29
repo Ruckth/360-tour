@@ -285,25 +285,89 @@ describe('Contact edits', () => {
 	});
 });
 
-describe('Merge pauses on an archived kept customer', () => {
-	it('stops moving, says so on progress, and resumes once restored', async () => {
+describe('Archiving a merge\'s kept customer', () => {
+	it('is refused while a merge into it is running, and allowed once it completes', async () => {
 		const { t, owner, create } = await setup();
 		const source = await create('Dup');
 		const kept = await create('Kept');
 		await t.run(async ctx => {
 			for (let i = 0; i < 101; i++) await insertFixture(ctx, 'orders', { customerId: source, status: 'paid', hasItems: true, itemCount: 1, total: 100, currency: 'THB', revision: 1, createdBy: 'owner@example.com', createdAt: 1, updatedAt: i });
 		});
-		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-pause' });
-		await owner.mutation(api.pos.customers.setCustomerArchived, { customerId: kept, archived: true, expectedRevision: 1 });
+		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-archive' });
+		await expect(owner.mutation(api.pos.customers.setCustomerArchived, { customerId: kept, archived: true, expectedRevision: 1 })).rejects.toThrow('Finish the merge into this customer first.');
 		const jobId = (await owner.query(api.pos.customers.getCustomer, { customerId: source }))!.mergeProgress!._id;
 		await t.mutation(internal.pos.customers.continueMerge, { jobId });
-		expect((await owner.query(api.pos.customers.getCustomer, { customerId: source }))?.mergeProgress).toMatchObject({ status: 'running', movedOrders: 100, paused: 'destination_archived' });
-		await expect(owner.mutation(api.pos.customers.resumeCustomerMerge, { sourceId: source })).rejects.toThrow('Restore the kept customer');
-		await owner.mutation(api.pos.customers.setCustomerArchived, { customerId: kept, archived: false, expectedRevision: 2 });
-		await owner.mutation(api.pos.customers.resumeCustomerMerge, { sourceId: source });
-		const done = (await owner.query(api.pos.customers.getCustomer, { customerId: source }))?.mergeProgress;
-		expect(done).toMatchObject({ status: 'completed', movedOrders: 101 });
-		expect(done?.paused).toBeUndefined();
+		expect((await owner.query(api.pos.customers.getCustomer, { customerId: source }))?.mergeProgress).toMatchObject({ status: 'completed', movedOrders: 101 });
+		await owner.mutation(api.pos.customers.setCustomerArchived, { customerId: kept, archived: true, expectedRevision: 1 });
+	});
+});
+
+describe('Link change pointer and Undo guards', () => {
+	it('points the booking at its latest link change from every writer', async () => {
+		const { t, owner, propertyId, create, book, booking } = await setup();
+		const latest = async (bookingId: Id<'bookings'>) => (await t.run(ctx => ctx.db.query('recordChanges')
+			.withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'bookingCustomer').eq('entityId', bookingId)).order('desc').first()))!._id;
+		const expectPointer = async (bookingId: Id<'bookings'>) => expect((await booking(bookingId)).customerLinkChangeId).toBe(await latest(bookingId));
+		const ann = await create('Ann', { phone: '0812345678' });
+		const kept = await create('Kept');
+		const auto = await book({ guestPhone: '0812345678' });
+		await expectPointer(auto);
+		const unlinked = await owner.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId: auto, expected: st(ann, 'auto') });
+		expect((await booking(auto)).customerLinkChangeId).toBe(unlinked.changeId);
+		const undone = await owner.mutation(api.bookings.guestLinks.undoGuestLinkChange, { bookingId: auto, changeId: unlinked.changeId! });
+		expect(undone.state).toEqual(st(ann, 'auto'));
+		await expectPointer(auto);
+		const linked = await owner.mutation(api.bookings.guestLinks.linkGuestCustomer, { bookingId: auto, customerId: ann, expected: st(ann, 'auto') });
+		expect((await booking(auto)).customerLinkChangeId).toBe(linked.changeId);
+		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: ann, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-pointer' });
+		expect((await booking(auto)).customerId).toBe(kept);
+		await expectPointer(auto);
+		const old = await t.run(ctx => insertFixture(ctx, 'bookings', {
+			propertyId, guestName: 'Old guest', guestPhone: '0899999999', checkIn: '2025-01-01', checkOut: '2025-01-02', guests: 1, nights: 1,
+			subtotal: 1, discountAmount: 0, total: 1, currency: 'THB', paymentStatus: 'paid', status: 'completed', createdAt: 1,
+		}));
+		await create('Old', { phone: '0899999999' });
+		await t.mutation(internal.bookings.guestLinks.linkExistingBookings, { cursor: null });
+		await expectPointer(old);
+	});
+
+	it('refuses Undo once the guest on the stay changed, and names the kept customer of a merged one', async () => {
+		const { owner, create, book, edit } = await setup();
+		const ann = await create('Ann', { phone: '0812345678' });
+		const bookingId = await book({ guestPhone: '0812345678' });
+		const unlinked = await owner.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId, expected: st(ann, 'auto') });
+		// Staff decisions survive a contact edit, so the unlink stays the latest change.
+		await edit(bookingId, { guestPhone: '0822222222' });
+		await expect(owner.mutation(api.bookings.guestLinks.undoGuestLinkChange, { bookingId, changeId: unlinked.changeId! })).rejects.toThrow('The guest on this stay changed since; link it again instead.');
+
+		const bee = await create('Bee', { phone: '0833333333' });
+		const kept = await create('Bee Lee');
+		const second = await book({ guestPhone: '0833333333' });
+		const off = await owner.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId: second, expected: st(bee, 'auto') });
+		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: bee, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-undo-copy' });
+		await expect(owner.mutation(api.bookings.guestLinks.undoGuestLinkChange, { bookingId: second, changeId: off.changeId! })).rejects.toThrow('Bee was merged into Bee Lee; link the stay there instead.');
+	});
+
+	it('rejects an incomplete history snapshot before writing anything', async () => {
+		const { t, owner, create, book, booking } = await setup();
+		const ann = await create('Ann', { phone: '0812345678' });
+		const bookingId = await book({ guestPhone: '0812345678' });
+		const { changeId } = await owner.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId, expected: st(ann, 'auto') });
+		await t.run(ctx => ctx.db.patch(changeId!, { before: { customerId: ann, source: 'auto', review: null, linkedAt: null, linkedBy: null } }));
+		const before = await booking(bookingId);
+		await expect(owner.mutation(api.bookings.guestLinks.undoGuestLinkChange, { bookingId, changeId: changeId! })).rejects.toThrow('can’t be undone');
+		expect(await booking(bookingId)).toEqual(before);
+	});
+});
+
+describe('Free-text phones', () => {
+	it('never confirm identity in either direction: such a match goes to review', async () => {
+		const { t, create, book, link } = await setup();
+		await create('Ann', { phone: '0812345678' });
+		expect(await link(await book({ guestPhone: 'Do not use 0812345678' }))).toEqual({ customerId: null, source: null, review: 'pending' });
+		// An older profile saved before phone validation, with the number inside free text.
+		await t.run(ctx => ctx.db.insert('customers', { name: 'Old profile', phone: 'Do not use 0899999999', phoneDigits: '0899999999', revision: 0, createdBy: 'owner@example.com', createdAt: 1, updatedAt: 1 }));
+		expect(await link(await book({ guestPhone: '0899999999' }))).toEqual({ customerId: null, source: null, review: 'pending' });
 	});
 });
 
