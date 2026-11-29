@@ -9,6 +9,7 @@ import { useDeferredValue, useId, useRef, useState, type FormEvent } from "react
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { postStockWithRetry } from "@/lib/stock-posting";
 import { MAX_QTY } from "convex/shared/orderMath";
 import type { Run } from "./useOrderWrites";
 import { useCommerceCopy } from "./commerce-copy";
@@ -56,7 +57,7 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
       <div className="grid gap-2 @min-[34rem]:grid-cols-2 @min-[60rem]:grid-cols-3">
         {variants.results.map(variant => (
           <ProductTile key={`${selected.branchId}:${variant.variantId}`} variant={variant} busy={busy} add={async (quantity, clientKey) =>
-            await run((orderId, payerArgs) => add({ branchId: selected.branchId, orderId, ...payerArgs, variantId: variant.variantId, expectedPrice: variant.price, quantity, clientKey }))} />
+            await run((orderId, payerArgs) => postStockWithRetry(() => add({ branchId: selected.branchId, orderId, ...payerArgs, variantId: variant.variantId, expectedPrice: variant.price, quantity, clientKey })))} />
         ))}
       </div>
       {variants.status === "CanLoadMore" || variants.status === "LoadingMore" ? <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={variants.status === "LoadingMore"} onClick={() => variants.loadMore(24)}>{t("retail.loadMore")}</Button> : null}
