@@ -13,6 +13,7 @@ Read [ARCHITECTURE.md](./ARCHITECTURE.md) before changing application code. It d
 ## Checks and parallel agents
 
 - Tier 1, every edit: `bun run check:fast` and `bun run vitest run <files>`.
+- Run `bun run audit:deps` after any dependency change.
 - Tier 2, before handoff: `bun run verify` (queues for one of three machine-wide heavy slots).
 - Tier 3, phase gate only: `bun run verify:integration`, `bun run test:booking-ui`, `bun run test:e2e:smoke`.
 - Never run `npx convex dev`, `bun run dev:convex` or `bun run seed` against the cloud deployment; use `bun run dev`.

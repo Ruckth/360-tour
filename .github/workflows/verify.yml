@@ -9,6 +9,9 @@ concurrency:
   group: verify-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  audit_deps:
+    uses: ./.github/workflows/deps-weekly.yml
+
   static:
     runs-on: ubuntu-24.04
     steps:
@@ -124,7 +127,7 @@ jobs:
 
   verify:
     name: verify
-    needs: [static, unit, guards, components, integration_start, devcheck]
+    needs: [static, unit, guards, components, integration_start, devcheck, audit_deps]
     if: always()
     runs-on: ubuntu-24.04
     steps:
