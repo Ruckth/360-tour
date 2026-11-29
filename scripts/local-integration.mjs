@@ -3,13 +3,15 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import net from "node:net";
+import { randomUUID } from "node:crypto";
+import { constants } from "node:fs";
 import { homedir } from "node:os";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
 import { testUsers } from "./e2e-clerk.mjs";
-import { localConvexCache } from './local-convex-cache.mjs';
+import { convexCachePath, localConvexCache } from './local-convex-cache.mjs';
 import {
   disabledServices,
   requireLocalBackend,
@@ -19,6 +21,21 @@ import {
 process.umask(0o077); // Local deployment credentials and authenticated test artifacts stay private.
 const root = process.cwd();
 const supplied = { ...process.env };
+const separator = process.argv.indexOf("--");
+const integrationFlags = process.argv.slice(2, separator < 0 ? undefined : separator);
+const personas = integrationFlags.includes("--personas");
+const qaEnv = Object.fromEntries(
+  ["QA_RUN_ID", "QA_PLANT"].filter((key) => supplied[key] !== undefined).map((key) => [key, supplied[key]]),
+);
+if (personas) {
+  qaEnv.QA_RUN_ID ??= randomUUID();
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(qaEnv.QA_RUN_ID))
+    throw new Error("QA_RUN_ID must be 1–96 letters, digits, hyphens or underscores and start with a letter or digit");
+  const qaOutput = path.join(root, "output", "qa");
+  await fs.mkdir(qaOutput, { recursive: true, mode: 0o700 });
+  await fs.mkdir(path.join(qaOutput, qaEnv.QA_RUN_ID), { mode: 0o700 });
+  console.log(`Persona artifacts: output/qa/${qaEnv.QA_RUN_ID}`);
+}
 // TanStack Start is the only entry; a legacy `--start` flag before `--` is accepted and ignored.
 // Opt-in file contains only Clerk test values, never inherited Convex/provider credentials.
 try {
@@ -58,7 +75,14 @@ await fs.chmod(work, 0o700);
 const home = path.join(work, "home"),
   project = path.join(work, "backend");
 await fs.mkdir(home, { mode: 0o700 });
-await localConvexCache(home);
+if (personas) {
+  const cache = path.join(work, "convex-cache");
+  await fs.cp(convexCachePath(), cache, { recursive: true, mode: constants.COPYFILE_FICLONE })
+    .catch((error) => { if (error.code !== "ENOENT") throw error; });
+  await localConvexCache(home, cache);
+} else {
+  await localConvexCache(home);
+}
 await fs.mkdir(project, { mode: 0o700 });
 // Convex never deploys test files; skipping them keeps the copy small.
 await fs.cp(path.join(root, "convex"), path.join(project, "convex"), {
@@ -89,6 +113,7 @@ const url = requireLocalBackend(`http://127.0.0.1:${cloud}`),
   baseURL = `http://localhost:${app}`;
 const env = {
   ...disabledServices,
+  ...qaEnv,
   PATH: supplied.PATH,
   HOME: home,
   LANG: "en_US.UTF-8",
@@ -209,10 +234,10 @@ for (const signal of ["SIGINT", "SIGTERM"])
 // `bun run test:e2e -- <cmd>` drops the `--`, so accept the command with or without it.
 const passed = process.argv.slice(2);
 const command =
-  passed[0] === "--"
-    ? passed.slice(1)
-    : passed.length > 0
-      ? passed
+  separator >= 0
+    ? process.argv.slice(separator + 1)
+    : (personas ? passed.slice(1) : passed).length > 0
+      ? (personas ? passed.slice(1) : passed)
       : ["bun", "run", "playwright", "test"];
 const requestedProjects = command.flatMap((arg, index) =>
   arg.startsWith("--project=")
@@ -222,19 +247,38 @@ const requestedProjects = command.flatMap((arg, index) =>
       : [],
 );
 const anonOnly =
+  !personas &&
   requestedProjects.length > 0 &&
   requestedProjects.every((name) => name === "e2e-anon");
 // Desk specs sign in only as the owner, so the desk shard needs no cashier or nonstaff user.
 const ownerOnly =
+  !personas &&
   requestedProjects.length > 0 &&
   requestedProjects.every((name) => name === "e2e-anon" || name === "e2e-desk");
+const frontend = personas ? path.join(work, "frontend") : root;
 try {
   // Overlap the TanStack Start build (uses only the already-known local Convex URL) with local
   // Convex startup, seeding and (for authenticated shards) Clerk test-user provisioning.
-  const buildTask = run("bun", ["run", "build"], root, env);
+  const buildTask = (async () => {
+    if (personas) {
+      // Keep the Start build and generated route files inside the private output tree.
+      await fs.mkdir(path.join(frontend, "node_modules"), { recursive: true });
+      await Promise.all([
+        ...["src", "public", "messages", "package.json", "tsconfig.json", "vite.start.config.ts", "scripts"].map((entry) =>
+          fs.cp(path.join(root, entry), path.join(frontend, entry), { recursive: true, mode: constants.COPYFILE_FICLONE }),
+        ),
+        fs.symlink(path.join(project, "convex"), path.join(frontend, "convex"), "dir"),
+        ...(await fs.readdir(path.join(root, "node_modules"))).filter((entry) => !entry.startsWith(".") || entry === ".bin").map((entry) =>
+          fs.symlink(path.join(root, "node_modules", entry), path.join(frontend, "node_modules", entry)),
+        ),
+      ]);
+    }
+    await run("bun", ["run", "build"], frontend, env);
+  })();
   if (!anonOnly) {
     // Acquire external test identities inside the same lifetime that guarantees their cleanup.
-    usersPromise = testUsers(supplied, undefined, ownerOnly ? ["owner"] : undefined).then((provisioned) => {
+    const roles = personas ? ["owner", "cashier", "manager"] : ownerOnly ? ["owner"] : undefined;
+    usersPromise = testUsers(supplied, undefined, roles).then((provisioned) => {
       cleanupSessions = provisioned.cleanupSessions;
       return provisioned;
     });
@@ -328,19 +372,18 @@ try {
     const { branches } = await owner.query(makeFunctionReference("auth/staffAccess:myAccess"), {});
     const samui = branches.find(/** @param {{key: string}} branch */ branch => branch.key === "koh-samui");
     if (!samui) throw new Error("Koh Samui branch was not seeded");
-    if (users.cashier) {
-      const grants = [
-        {
-          email: users.cashier.email,
-          role: "cashier",
-          branchIds: [samui.id],
-          tokenIdentifier: `${issuer}|${users.cashier.id}`,
-          revision: 1,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          updatedByEmail: "system:e2e-seed",
-        },
-      ];
+    const grantRoles = (personas ? ["cashier", "manager"] : ["cashier"]).filter((role) => Boolean(users[role]));
+    if (grantRoles.length > 0) {
+      const grants = grantRoles.map((role) => ({
+        email: users[role].email,
+        role,
+        branchIds: [samui.id],
+        tokenIdentifier: `${issuer}|${users[role].id}`,
+        revision: 1,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        updatedByEmail: "system:e2e-seed",
+      }));
       const grantFile = path.join(work, "staff-grants.json");
       await fs.writeFile(grantFile, JSON.stringify(grants), { mode: 0o600 });
       const seedEnv = path.join(work, "seed.env");
@@ -372,6 +415,7 @@ try {
       E2E_OWNER_EMAIL: users.owner.email,
       E2E_OWNER_ID: users.owner.id,
       ...(users.cashier && { E2E_CASHIER_EMAIL: users.cashier.email, E2E_CASHIER_ID: users.cashier.id }),
+      ...(users.manager && { E2E_MANAGER_EMAIL: users.manager.email, E2E_MANAGER_ID: users.manager.id }),
       ...(users.nonstaff && { E2E_NONSTAFF_EMAIL: users.nonstaff.email, E2E_NONSTAFF_ID: users.nonstaff.id }),
       E2E_CONVEX_ADMIN_KEY: config.adminKey,
       E2E_OWNER_STATE: path.join(work, "owner-state.json"),
@@ -381,7 +425,7 @@ try {
   buildTask.catch(() => {});
   backendTask.catch(() => {});
   const [, runnerAuthEnv] = await Promise.all([buildTask, backendTask]);
-  await launch(process.execPath, [".output/server/index.mjs"], root, {
+  await launch(process.execPath, [".output/server/index.mjs"], frontend, {
     ...env, PORT: String(app), HOST: "127.0.0.1",
     START_VILLA_INVALIDATION_SECRET: "",
     ...(supplied.START_PANNELLUM_TRIAL === "1" && { START_PANNELLUM_TRIAL: "1" }),

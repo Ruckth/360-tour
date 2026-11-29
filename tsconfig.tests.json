@@ -20,6 +20,7 @@
     "convex/**/*.test.ts",
     "scripts/**/*.ts",
     "playwright.config.ts",
+    "playwright.personas.config.ts",
     "vitest.config.ts",
     "scripts/local-integration-config.mjs"
   ],
