@@ -47,6 +47,9 @@ const PRESETS = {
     minSamplesPerPath: 200,
     sessions: 10,
     writePaceMs: 600,
+    // User-approved realistic busy-product Checkout rate (docs/plans/stock-workflows.html): the busiest product at the
+    // pilot branch sells about once a minute at peak; six times that is one sale every 10 s across all tills.
+    hotSalesPerMinute: 6,
     run2x: true,
   },
   // Full 1x & 2x pilot dataset scale, shorter timed load window for staged qualification.
@@ -64,6 +67,7 @@ const PRESETS = {
     minSamplesPerPath: 20,
     sessions: 10,
     writePaceMs: 850,
+    hotSalesPerMinute: 6,
     run2x: true,
   },
   // Fast functional/smoke proof of the entire probe at smaller scale.
@@ -81,6 +85,7 @@ const PRESETS = {
     minSamplesPerPath: 10,
     sessions: 10,
     writePaceMs: 250,
+    hotSalesPerMinute: 6,
     run2x: true,
   },
 };
@@ -370,6 +375,8 @@ function gateReport(report) {
   const scale = (budgets, load, reconcile) => budgets && load && reconcile ? {
     hostLoad: load.hostLoad,
     elapsedSec: load.elapsedSec,
+    hotSales: load.hotSales,
+    hotSalesPerMinute: load.hotSalesPerMinute,
     latency: Object.fromEntries(Object.entries(load.latencySummary).map(([key, value]) => [key, { n: value.n, median: value.median, p95: value.p95, max: value.max }])),
     unrecoveredFailures: load.unrecoveredFailures,
     failureCountsByOp: load.failureCountsByOp,
@@ -383,7 +390,8 @@ function gateReport(report) {
       .map(([fn, value]) => [fn, {
         total: value.total, fresh: value.fresh, errors: value.errors, occRetriesTotal: value.occRetriesTotal, occRetryEvents: value.occRetryEvents,
         executionMsP95: value.executionMs.p95, readDocsMedian: value.readDocs.median, readDocsP95: value.readDocs.p95, writeDocsMedian: value.writeDocs.median,
-        conflictTables: value.conflictTables, conflictWriters: value.conflictWriters,
+        // Totals per table and per writing function, and the ten most conflicted documents (table:id → count).
+        conflictTables: value.conflictTables, conflictWriters: value.conflictWriters, conflictDocuments: value.conflictDocuments,
       }])),
   } : null;
   return {
@@ -967,6 +975,10 @@ async function main() {
         errorCodes: {},
       };
 
+      // Busy-product Checkout sales are paced across both tills at the approved rate; other sales use other items.
+      const hotSaleIntervalMs = 60_000 / config.hotSalesPerMinute;
+      let nextHotSaleAt = 0;
+      let hotSales = 0;
       const startMs = performance.now();
       const loadAverageAtStart = os.loadavg().map(n => Number(n.toFixed(2)));
       const deadline = startMs + config.durationSeconds * 1000;
@@ -1041,9 +1053,9 @@ async function main() {
         const today = resortTodayIso();
         let seq = 0;
         while (shouldContinue()) {
-          const variantId = seq % 2 === 0
-            ? hotVariantId
-            : otherWriterVariantIds[(sessionIdx * 31 + seq) % otherWriterVariantIds.length];
+          const hot = performance.now() >= nextHotSaleAt;
+          if (hot) nextHotSaleAt = performance.now() + hotSaleIntervalMs;
+          const variantId = hot ? hotVariantId : otherWriterVariantIds[(sessionIdx * 31 + seq) % otherWriterVariantIds.length];
           touchedVariants.add(variantId);
           const unitPrice = 25000 + ((variantIds.indexOf(variantId)) % 20) * 1000;
           const opSeq = `${scaleLabel}-${sessionIdx}-${seq++}`;
@@ -1092,6 +1104,7 @@ async function main() {
             if (recorded.status !== 'recorded') throw new Error(`recordPaymentLeg returned ${JSON.stringify(recorded)}`);
             const settled = await postStockWithRetry(() => client.mutation(API.settlePaymentAttempt, attempt));
             if (settled.status !== 'settled') throw new Error(`settlePaymentAttempt returned ${JSON.stringify(settled)}`);
+            if (hot) hotSales++;
             return settled;
           });
           await delay(config.writePaceMs);
@@ -1317,6 +1330,8 @@ async function main() {
         // Host load (1/5/15-minute averages) so timing gates can be read against other work on the machine.
         hostLoad: { cpus: os.cpus().length, atStart: loadAverageAtStart, atEnd: os.loadavg().map(n => Number(n.toFixed(2))) },
         sessions: config.sessions,
+        hotSales,
+        hotSalesPerMinute: Number((hotSales / (elapsedSec / 60)).toFixed(2)),
         latencySummary,
         competing,
         unrelatedBranchIsolation: {
