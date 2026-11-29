@@ -67,7 +67,17 @@ const MATCH_ROW = "flex min-h-11 items-center justify-between gap-3 rounded-md p
 function LinkMatches({ phone, email, disabled, onPick }: MatchesProps) {
   const { shown, checking } = useContactMatches(phone, email);
   if (shown === undefined) return <Spinner label="Checking existing customers" />;
-  const rows = shown.filter((row) => row.mergedInto || !row.archived);
+  // One choice per customer that can be linked: a merged profile stands for its kept customer,
+  // unless that one is archived or is already listed itself.
+  const listed = new Set(shown.filter((row) => !row.mergedInto && !row.archived).map((row) => row._id));
+  const seen = new Set<string>();
+  const rows = shown.filter((row) => {
+    const target = row.mergedInto ?? row._id;
+    if (row.mergedInto ? row.keptArchived || listed.has(row.mergedInto) : row.archived) return false;
+    if (seen.has(target)) return false;
+    seen.add(target);
+    return true;
+  });
   if (!rows.length) return null;
   return (
     <div aria-busy={checking} className={MATCH_BOX}>
@@ -91,7 +101,6 @@ function LinkMatches({ phone, email, disabled, onPick }: MatchesProps) {
  */
 function ContactMatches({ phone, email, disabled, onPick }: MatchesProps) {
   const { shown, checking } = useContactMatches(phone, email);
-  const result = checking ? undefined : shown;
   if (shown === undefined) return <Spinner label="Checking existing customers" />;
   if (!shown.length) return null;
   return (
@@ -99,7 +108,7 @@ function ContactMatches({ phone, email, disabled, onPick }: MatchesProps) {
       <p className="px-1 text-xs font-medium">Already a customer with this contact? Choose one to open their profile instead.</p>
       {shown.map((row) => (
         // While a changed contact is checked, the old matches stay visible but can't be chosen.
-        <button key={row._id} type="button" disabled={disabled || result === undefined} onClick={() => onPick(row.mergedInto ?? row._id)} className={MATCH_ROW}>
+        <button key={row._id} type="button" disabled={disabled || checking} onClick={() => onPick(row.mergedInto ?? row._id)} className={MATCH_ROW}>
           <span className="min-w-0">
             <span className="block truncate font-semibold">{row.name}</span>
             <span className="block truncate text-xs text-muted-foreground">{contactLabel(row.contact)}</span>

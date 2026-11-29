@@ -383,6 +383,12 @@ const clickThen = async (target: () => HTMLElement | null | undefined, update: (
   await act(async () => { await Promise.resolve(); });
 };
 
+/** Dismisses the open dialog with Escape, as the ⋯ menu test does, and lets it close. */
+const pressEscape = async () => {
+  await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+};
+
 describe("Stay timing", () => {
   it("uses recorded check-in and check-out first, then the booked dates; a cancelled stay is never current", () => {
     const base = { status: "confirmed", stayStatus: null } as const;
@@ -484,6 +490,39 @@ describe("Customer stays", () => {
     expect(dialog.contains(document.querySelector('[role="alert"]'))).toBe(true);
   });
 
+  it("shows a stay checked in early under Staying now, though its check-in is still ahead", async () => {
+    state.stays = [stay("b_early", addDaysIso(today, 1), addDaysIso(today, 3), { stayStatus: "checked_in" }), stay("b_next", addDaysIso(today, 10), addDaysIso(today, 12))];
+    await render();
+    const groups = [...section().querySelectorAll("h4")].map((h) => [h.textContent, [...h.parentElement!.querySelectorAll("a")].map((a) => a.getAttribute("href"))]);
+    expect(groups).toEqual([["Staying now", ["/admin/hotel?booking=b_early"]], ["Upcoming", ["/admin/hotel?booking=b_next"]]]);
+  });
+
+  it("after Undo of a Link a stay, focus leaves the gone stay for the next one", async () => {
+    const free = { ...stay("b_free", addDaysIso(today, 5), addDaysIso(today, 6)), link: null, state: st(null), currentCustomer: null };
+    const kept = stay("b_kept", addDaysIso(today, 20), addDaysIso(today, 21));
+    state.suggestions = [free];
+    state.stays = [kept];
+    returns(LINK, changed("change_9"));
+    const undo = returns(UNDO, { state: st(null) });
+    await render();
+    const rerender = () => root.render(createElement(CustomerProfile, { customerId: "cust_1" }));
+    await act(async () => button("Link a stay…")!.click());
+    await clickThen(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Link"), () => { state.stays = [{ ...free, state: st("cust_1", "staff") }, kept]; }, rerender);
+    expect(document.activeElement?.closest("li")?.querySelector("a")?.getAttribute("href")).toBe("/admin/hotel?booking=b_free");
+    await clickThen(() => toastButton("Undo"), () => { state.stays = [kept]; }, rerender);
+    expect(undo).toHaveBeenCalledWith({ bookingId: "b_free", changeId: "change_9" });
+    expect(document.activeElement?.querySelector("a")?.getAttribute("href")).toBe("/admin/hotel?booking=b_kept");
+  });
+
+  it("returns focus to Link a stay when its dialog is dismissed", async () => {
+    await render();
+    await act(async () => button("Link a stay…")!.click());
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    await pressEscape();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Link a stay…");
+  });
+
   it("offers no Link a stay on archived or merged profiles; a merged one keeps its stays read-only", async () => {
     state.profile = { ...profile, archivedAt: 1 };
     await render();
@@ -494,6 +533,10 @@ describe("Customer stays", () => {
     expect(button("Link a stay…")).toBeUndefined();
     expect(button("Unlink")).toBeUndefined();
     expect(link("Open booking")?.getAttribute("href")).toBe("/admin/hotel?booking=b_old");
+    state.stays = [];
+    await render();
+    expect(section().textContent).toContain("No stays on this profile.");
+    expect(section().textContent).not.toContain("moved");
   });
 });
 
@@ -537,6 +580,24 @@ describe("Booking detail customer", () => {
     expect(document.activeElement?.textContent).toBe("Choose customer…");
   });
 
+  it("says why a stay waits: a lone match whose phone differs shows both numbers' country codes", async () => {
+    state.bookingCustomer = { ...unlinkedCard(true), candidates: [{ ...ann, confirms: false, phoneHint: "+66 …1234" }], guestPhoneHint: "+687 …1234" };
+    await render();
+    expect(text()).toContain("Phone doesn't match exactly: guest +687 …1234, customer +66 …1234");
+    state.bookingCustomer = { ...unlinkedCard(true), candidates: [ann, { ...ann, _id: "cust_b", name: "Ann B" }], guestPhoneHint: null };
+    await render();
+    expect(text()).toContain("2 possible customers");
+  });
+
+  it("returns focus to Choose customer when its dialog is dismissed", async () => {
+    state.bookingCustomer = { ...unlinkedCard(), candidates: [] };
+    await render();
+    await act(async () => button("Choose customer…")!.click());
+    await pressEscape();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Choose customer…");
+  });
+
   it("searches with the directory's masked search, pages it, and shows the guest's own masked contact", async () => {
     state.bookingCustomer = { ...unlinkedCard(), candidates: [] };
     state.pages.set(null, { page: [row("cust_x", "Ann"), row("cust_y", "Ann", { contact: { kind: "phone", last4: "9999" } })], isDone: false, continueCursor: "c2" });
@@ -566,6 +627,11 @@ describe("Booking detail customer", () => {
       { _id: "cust_arch", name: "Ann Gone", contact: phoneContact, archived: true, mergedInto: null },
       { _id: "cust_live", name: "Ann Live", contact: phoneContact, archived: false, mergedInto: null },
     ]);
+    // A merged profile whose kept customer is archived can't be linked, and one listed beside its kept customer appears once.
+    state.matches.set("0812344821", [...(state.matches.get("0812344821") ?? []),
+      { _id: "cust_src_archived_kept", name: "Ann Gone Kept", contact: phoneContact, archived: true, mergedInto: "cust_kept_archived", keptArchived: true },
+      { _id: "cust_src_live", name: "Ann Copy", contact: phoneContact, archived: true, mergedInto: "cust_live", keptArchived: false },
+    ]);
     const linkFn = returns(LINK, changed("change_5", { _id: "cust_kept", name: "Ann Kept", contact: phoneContact }));
     vi.useFakeTimers();
     await render();
@@ -575,6 +641,7 @@ describe("Booking detail customer", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).not.toContain("Ann Gone");
+    expect(dialog.textContent).not.toContain("Ann Copy");
     expect(dialog.textContent).not.toContain("Open profile");
     const choices = [...dialog.querySelectorAll<HTMLButtonElement>("button")].filter((b) => /Link (to this|kept) customer/.test(b.textContent ?? ""));
     expect(choices.map((b) => b.textContent)).toEqual(["Ann OldPhone ending 4821Merged · Link kept customer", "Ann LivePhone ending 4821Link to this customer"]);
@@ -660,6 +727,19 @@ describe("Needs review", () => {
     await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.includes("Link to this customer"))!.click());
     expect(linkFn).toHaveBeenCalledWith({ bookingId: "b_review", customerId: "cust_live", expected: st(null, null, true) });
     expect(toastText()).toContain("linked to Ann Live (…4821).");
+  });
+
+  it("keeps its page when staff open a booking and come back, and returns focus on dialog dismissal", async () => {
+    state.review = { page: [reviewRow("b_one", "Ann Lee")], isDone: false, continueCursor: "next-1" };
+    await render();
+    await act(async () => button("Next")!.click());
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await render();
+    expect(state.reviewArgs.at(-1)).toEqual({ paginationOpts: { numItems: 10, cursor: "next-1" } });
+    await act(async () => button("Other or new customer…")!.click());
+    await pressEscape();
+    expect(document.activeElement?.textContent).toBe("Other or new customer…");
   });
 
   it("pages with Previous and Next; an emptied later page offers the first page", async () => {

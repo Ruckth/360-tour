@@ -16,42 +16,11 @@ import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { bookingPath, linkSourceText, stayDates, stayStatusText, stayTiming, type StayRow } from "./customer-stays";
 import { contactLabel, customerPath } from "./customer-ui";
 import { LINK_TARGET, RowError, useGuestLinks } from "./GuestCustomer";
+import { useRowFocus } from "./useRowFocus";
 
 const PAGE = 10;
 type Suggestion = FunctionReturnType<typeof api.bookings.guestLinks.staySuggestions>[number];
 type Write = ReturnType<typeof useGuestLinks>;
-
-/**
- * Moves focus to a stay once it is on screen (after a link or an Undo brings it back), or to the
- * row that took an unlinked stay's place, or to the heading when nothing is left.
- */
-function useStayFocus(order: Id<"bookings">[], heading: { current: HTMLHeadingElement | null }) {
-  const rows = useRef(new Map<Id<"bookings">, HTMLLIElement>());
-  const target = useRef<{ show: Id<"bookings"> } | { leave: Id<"bookings">; index: number } | null>(null);
-  useEffect(() => {
-    const want = target.current;
-    if (!want) return;
-    if ("show" in want) {
-      const row = rows.current.get(want.show);
-      if (!row) return;
-      target.current = null;
-      row.focus();
-      return;
-    }
-    if (order.includes(want.leave)) return;
-    target.current = null;
-    const next = order[Math.min(want.index, order.length - 1)];
-    const row = next ? rows.current.get(next) : undefined;
-    if (row) row.focus();
-    else heading.current?.focus();
-  });
-  return {
-    rowRef: (id: Id<"bookings">) => (node: HTMLLIElement | null) => { if (node) rows.current.set(id, node); else rows.current.delete(id); },
-    show: (id: Id<"bookings">) => { target.current = { show: id }; },
-    leave: (id: Id<"bookings">) => { target.current = { leave: id, index: order.indexOf(id) }; },
-    cancel: () => { target.current = null; },
-  };
-}
 
 /**
  * The stays linked to this customer as the staying guest. Money stays out of this list: POS spend
@@ -64,15 +33,20 @@ export function CustomerStays({ customerId, canLink, readOnly, toast }: {
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const linked = useRef(false);
   const [linking, setLinking] = useState(false);
   const write = useGuestLinks(toast);
   const today = useResortBusinessDate();
   const upcoming = usePaginatedQuery(api.bookings.guestLinks.customerStays, { customerId, range: "upcoming", today }, { initialNumItems: PAGE });
   const earlier = usePaginatedQuery(api.bookings.guestLinks.customerStays, { customerId, range: "earlier", today }, { initialNumItems: PAGE });
-  const now = earlier.results.filter((stay) => stayTiming(stay, today) === "current");
-  const past = earlier.results.filter((stay) => stayTiming(stay, today) !== "current");
-  const order = [...now, ...upcoming.results, ...past].map((stay) => stay._id);
-  const focus = useStayFocus(order, heading);
+  // Recorded attendance decides first in both ranges: a stay checked in early is Staying now.
+  const all = [...upcoming.results, ...earlier.results];
+  const now = all.filter((stay) => stayTiming(stay, today) === "current");
+  const soon = upcoming.results.filter((stay) => stayTiming(stay, today) === "upcoming");
+  const past = [...earlier.results, ...upcoming.results].filter((stay) => stayTiming(stay, today) === "past");
+  const order = [...now, ...soon, ...past].map((stay) => stay._id);
+  const focus = useRowFocus(order, heading);
   const loading = upcoming.status === "LoadingFirstPage" || earlier.status === "LoadingFirstPage";
 
   async function remove(stay: StayRow) {
@@ -82,18 +56,18 @@ export function CustomerStays({ customerId, canLink, readOnly, toast }: {
   }
   const groups = [
     { label: "Staying now", rows: now, more: null },
-    { label: "Upcoming", rows: upcoming.results, more: upcoming },
+    { label: "Upcoming", rows: soon, more: upcoming },
     { label: "Past", rows: past, more: earlier },
   ];
   return (
     <section aria-labelledby={headingId} className="grid content-start gap-3 rounded-xl border border-border bg-card p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 ref={heading} id={headingId} tabIndex={-1} className="text-lg font-semibold outline-none">Stays</h3>
-        {canLink ? <Button variant="outline" onClick={() => setLinking(true)}>Link a stay…</Button> : null}
+        {canLink ? <Button ref={opener} variant="outline" onClick={() => { linked.current = false; setLinking(true); }}>Link a stay…</Button> : null}
       </div>
       {loading ? <SkeletonRows label="Loading stays" rows={2} />
         : order.length === 0 && upcoming.status === "Exhausted" && earlier.status === "Exhausted" ? (
-          <EmptyState compact>{readOnly ? "No stays left on this profile. They moved to the kept customer." : "No stays linked to this customer yet."}</EmptyState>
+          <EmptyState compact>{readOnly ? "No stays on this profile." : "No stays linked to this customer yet."}</EmptyState>
         ) : (
           <div className="grid gap-3">
             {groups.map(({ label, rows, more }) => rows.length || more?.status === "CanLoadMore" ? (
@@ -130,7 +104,8 @@ export function CustomerStays({ customerId, canLink, readOnly, toast }: {
           </div>
         )}
       <Dialog open={linking} onOpenChange={setLinking}>
-        <DialogContent>
+        {/* After a link, focus goes to the stay; dismissing returns it to Link a stay. */}
+        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); if (!linked.current) opener.current?.focus(); }}>
           <DialogHeader>
             <DialogTitle>Link a stay</DialogTitle>
             <DialogDescription>Stays whose guest phone or email matches this customer. Link one when this customer is the staying guest.</DialogDescription>
@@ -138,7 +113,7 @@ export function CustomerStays({ customerId, canLink, readOnly, toast }: {
           {linking ? (
             <InlineErrorBoundary resetKey={customerId} message="Couldn't load matching stays. Try again.">
               <StaySuggestions customerId={customerId} write={write}
-                onLinked={(id) => { focus.show(id); setLinking(false); }} onUndone={(id) => focus.show(id)} />
+                onLinked={(id) => { linked.current = true; focus.show(id); setLinking(false); }} onUndone={(id) => focus.leave(id)} />
             </InlineErrorBoundary>
           ) : null}
         </DialogContent>
@@ -191,7 +166,7 @@ function StaySuggestions({ customerId, write, onLinked, onUndone }: {
                 {other ? (
                   <span className="flex flex-wrap items-center gap-x-1 text-xs text-amber-800 dark:text-amber-200">
                     Linked to {other.name} ·
-                    <a href={customerPath(other._id)} target="_blank" rel="noreferrer" className={LINK_TARGET} aria-label={`View ${other.name} (opens in a new tab)`}>View</a>
+                    <a href={customerPath(other._id)} target="_blank" rel="noreferrer" className={LINK_TARGET} aria-label={`View ${other.name} (opens in a new tab)`}><span className="truncate">View</span></a>
                   </span>
                 ) : null}
               </div>

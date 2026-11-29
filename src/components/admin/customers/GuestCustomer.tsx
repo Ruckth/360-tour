@@ -6,7 +6,7 @@ import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { maskContact, type MaskedContact } from "convex/shared/phone";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
 import { SearchBox, useDebounced } from "@/components/admin/admin-bulk";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -23,14 +23,26 @@ import { contactLabel, customerPath, REVIEW_PATH, TOUCH } from "./customer-ui";
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
 
 export type Guest = { name: string; phone: string; email: string | null };
-type Candidate = { _id: Id<"customers">; name: string; contact: MaskedContact; archived: boolean; mergedInto: Id<"customers"> | null };
+type Candidate = { _id: Id<"customers">; name: string; contact: MaskedContact; archived: boolean; mergedInto: Id<"customers"> | null; confirms?: boolean; phoneHint?: string | null };
 type LinkedCustomer = FunctionReturnType<typeof api.bookings.guestLinks.linkGuestCustomer>["customer"];
 type Toasts = ReturnType<typeof useToast>;
 /** `inline: false` keeps the error out of the row (a dialog shows it); `onUndone` runs after a successful Undo. */
 type WriteOptions = { inline?: boolean; onUndone?: () => void };
 
-/** Customer links and buttons that are real 44px targets on touch screens. */
-export const LINK_TARGET = cn("inline-flex items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH);
+/** Customer links that are real 44px targets on touch screens; wrap long text in a `truncate` span. */
+export const LINK_TARGET = cn("inline-flex min-w-0 max-w-full items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH);
+
+/**
+ * Why a stay waits for review, in staff words: several possible customers, or one whose phone
+ * isn't exactly the guest's (both shown as "+66 …1234", so the difference is visible).
+ */
+export function reviewReason(candidates: Candidate[], guestPhoneHint: string | null) {
+  if (candidates.length > 1) return `${candidates.length} possible customers`;
+  const [only] = candidates;
+  if (!only) return "The customers it matched were archived or changed. Use Other or new customer…, or leave it unlinked.";
+  if (only.confirms) return "1 possible customer";
+  return `Phone doesn't match exactly: guest ${guestPhoneHint ?? "phone isn't a single number"}, customer ${only.phoneHint ?? "phone isn't a single number"}`;
+}
 
 /** "Ann (…4821)": a customer as a toast names them, with the masked contact that tells namesakes apart. */
 export function customerLabel(customer: { name: string; contact: MaskedContact }) {
@@ -94,22 +106,31 @@ export function RowError({ text }: { text: string }) {
   return text ? <p role="alert" className="text-sm text-destructive">{text}</p> : null;
 }
 
-/** Customers the guest's contact matches, each with Link and a View link that opens the profile in a new tab. */
+/** One customer to link: name (opens the profile in a new tab), masked contact, and Link. The same row everywhere. */
+function CustomerChoice({ customer, guestName, disabled, onLink }: {
+  customer: { _id: Id<"customers">; name: string; contact: MaskedContact }; guestName: string; disabled: boolean; onLink: () => void;
+}) {
+  return (
+    <li className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm">
+      <span className="grid min-w-0 flex-1">
+        <a href={customerPath(customer._id)} target="_blank" rel="noreferrer" aria-label={`View ${customer.name} (opens in a new tab)`} className={cn(LINK_TARGET, "font-medium no-underline hover:underline")}>
+          <span className="truncate">{customer.name}</span>
+        </a>
+        <span className="truncate text-xs text-muted-foreground">{contactLabel(customer.contact)}</span>
+      </span>
+      <Button size="sm" variant="outline" disabled={disabled} aria-label={`Link ${guestName} to ${customerLabel(customer)}`} onClick={onLink}>Link</Button>
+    </li>
+  );
+}
+
+/** Customers the guest's contact matches, each a CustomerChoice. */
 export function CandidateList({ candidates, guestName, disabled, onLink }: {
   candidates: Candidate[]; guestName: string; disabled: boolean; onLink: (candidate: Candidate) => void;
 }) {
   if (!candidates.length) return null;
   return (
     <ul aria-label={`Customers with ${guestName}'s contact`} className="grid gap-1">
-      {candidates.map((candidate) => (
-        <li key={candidate._id} className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
-          <span className="grid min-w-0 flex-1">
-            <a href={customerPath(candidate._id)} target="_blank" rel="noreferrer" aria-label={`View ${candidate.name} (opens in a new tab)`} className={cn(LINK_TARGET, "truncate font-medium no-underline hover:underline")}>{candidate.name}</a>
-            <span className="truncate text-xs text-muted-foreground">{contactLabel(candidate.contact)}</span>
-          </span>
-          <Button size="sm" variant="outline" disabled={disabled} aria-label={`Link ${guestName} to ${customerLabel(candidate)}`} onClick={() => onLink(candidate)}>Link</Button>
-        </li>
-      ))}
+      {candidates.map((candidate) => <CustomerChoice key={candidate._id} customer={candidate} guestName={guestName} disabled={disabled} onLink={() => onLink(candidate)} />)}
     </ul>
   );
 }
@@ -123,19 +144,25 @@ function guestContact(guest: Guest) {
  * Find any active customer (the directory's search: masked contact, pages of 10) or add the guest
  * as a new one (with the duplicate check), then link. The link's error shows here, once.
  */
-export function FindCustomerDialog({ open, guest, onClose, onLink }: {
-  open: boolean; guest: Guest; onClose: () => void; onLink: (customerId: Id<"customers">) => Promise<string | null>;
+export function FindCustomerDialog({ open, guest, opener, onClose, onLink }: {
+  open: boolean; guest: Guest; opener: RefObject<HTMLElement | null>; onClose: () => void; onLink: (customerId: Id<"customers">) => Promise<string | null>;
 }) {
   const [creating, setCreating] = useState(false);
+  // After a link the page moves focus itself; dismissing (Escape, ✕, Cancel) returns it to the opener.
+  const linked = useRef(false);
   const close = () => { setCreating(false); onClose(); };
   const linkAndClose = async (customerId: Id<"customers">) => {
     const failed = await onLink(customerId);
-    if (!failed) close();
+    if (!failed) { linked.current = true; close(); }
     return failed;
   };
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={(next) => { if (next) linked.current = false; else close(); }}>
+      <DialogContent onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        if (!linked.current) opener.current?.focus();
+        linked.current = false;
+      }}>
         {creating ? (
           <Suspense fallback={<><DialogTitle className="sr-only">New customer</DialogTitle><Spinner label="Loading form" /></>}>
             <NewCustomerForm query="" initial={{ name: guest.name, phone: guest.phone, email: guest.email ?? "" }} onCancel={() => setCreating(false)} onLink={linkAndClose} />
@@ -184,16 +211,7 @@ function CustomerSearch({ guestName, onLink }: { guestName: string; onLink: (cus
         : results.page.length === 0 && cursors.length === 1 ? <p className="text-sm text-muted-foreground">No active customers match “{search}”.</p>
         : (
           <ul className="grid max-h-72 gap-1 overflow-y-auto">
-            {results.page.map((customer) => (
-              <li key={customer._id} className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm">
-                <span className="grid min-w-0 flex-1">
-                  <span className="truncate font-medium">{customer.name}</span>
-                  <span className="truncate text-xs text-muted-foreground">{contactLabel(customer.contact)}</span>
-                </span>
-                <a href={customerPath(customer._id)} target="_blank" rel="noreferrer" aria-label={`View ${customer.name} (opens in a new tab)`} className={cn(LINK_TARGET, "text-xs")}>View</a>
-                <Button size="sm" variant="outline" disabled={pending} aria-label={`Link ${guestName} to ${customerLabel(customer)}`} onClick={() => void choose(customer._id)}>Link</Button>
-              </li>
-            ))}
+            {results.page.map((customer) => <CustomerChoice key={customer._id} customer={customer} guestName={guestName} disabled={pending} onLink={() => void choose(customer._id)} />)}
           </ul>
         )}
       {hasNext ? <p className="text-xs text-muted-foreground">More customers match. Use Next, or type more of the name, phone or email.</p> : null}
@@ -252,7 +270,7 @@ export function BookingGuestCustomer({ bookingId, guest }: { bookingId: Id<"book
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-muted-foreground">{state.review ? "This guest's contact matches more than one customer, or doesn't confirm a match." : state.source === "staff" ? "Left unlinked by staff." : "Not linked to a customer."}</span>
+          <span className="text-muted-foreground">{state.review ? reviewReason(data.candidates, data.guestPhoneHint) : state.source === "staff" ? "Left unlinked by staff." : "Not linked to a customer."}</span>
           {state.review ? <Link href={REVIEW_PATH} aria-label="Needs review: open the review queue" className={cn("inline-flex items-center rounded-lg focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}><Badge variant="muted">Needs review</Badge></Link> : null}
         </div>
       )}
@@ -265,7 +283,7 @@ export function BookingGuestCustomer({ bookingId, guest }: { bookingId: Id<"book
           onClick={() => void run(() => write.unlink(bookingId, state, `${guest.name} left unlinked.`, { onUndone }))}>Leave unlinked</Button> : null}
       </div>
       <RowError text={write.errorFor(bookingId)} />
-      <FindCustomerDialog open={finding} guest={guest} onClose={() => setFinding(false)} onLink={(customerId) => linkTo(customerId, false)} />
+      <FindCustomerDialog open={finding} guest={guest} opener={choose} onClose={() => setFinding(false)} onLink={(customerId) => linkTo(customerId, false)} />
       <Toast {...write.toast} />
     </div>
   );

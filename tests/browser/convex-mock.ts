@@ -82,7 +82,7 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   if (name === "services/admin:listServices" || name === "services/admin:listStaff") return undefined;
   if (name === "bookings/admin:stayAppointments") return { appointments: [], complete: true };
   // Customers Phase 2: a booking with no linked guest profile.
-  if (name === "bookings/guestLinks:bookingCustomer") return { customer: null, link: null, review: false, candidates: [] };
+  if (name === "bookings/guestLinks:bookingCustomer") return { customer: null, link: null, state: { customerId: null, source: null, review: false }, candidates: [], guestPhoneHint: null };
   if (name === "services/admin:listSchedule") return { staff: [], services: [], appointments: [], blocks: [], shifts: [], patternHistory: [] };
   if (name === "pos/orders:ordersForBooking") return {
     balance: { total: 28900, paid: 28900, owed: 0, refunded: 0, credit: 0 },

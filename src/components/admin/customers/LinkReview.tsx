@@ -10,13 +10,27 @@ import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Toast } from "@/components/ui/toast";
 import { bookingPath, stayDates, stayStatusText } from "./customer-stays";
-import { CandidateList, customerLabel, FindCustomerDialog, RowError, useGuestLinks } from "./GuestCustomer";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { CandidateList, customerLabel, FindCustomerDialog, reviewReason, RowError, useGuestLinks } from "./GuestCustomer";
+import { useRowFocus } from "./useRowFocus";
 
 /** The server serves fixed pages of 10 (its per-row contact reads stay bounded). */
 const PAGE = 10;
 type Result = FunctionReturnType<typeof api.bookings.guestLinks.linkReviewQueue>;
 type Row = Result["page"][number];
-type Focus = { leave: Id<"bookings">; index: number } | { show: Id<"bookings"> };
+/** This tab's review page, kept while staff open a booking and come back; another account starts at page one. */
+const PAGE_KEY = "admin:customers:review";
+function readPage(owner: string): (string | null)[] {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(PAGE_KEY) ?? "null") as { owner: string; cursors: (string | null)[] } | null;
+    return saved?.owner === owner && Array.isArray(saved.cursors) && saved.cursors.length ? saved.cursors : [null];
+  } catch {
+    return [null];
+  }
+}
+function savePage(owner: string, cursors: (string | null)[]) {
+  try { sessionStorage.setItem(PAGE_KEY, JSON.stringify({ owner, cursors })); } catch { /* Blocked storage: page one next time. */ }
+}
 
 /**
  * Needs review: stays whose guest contact matched more than one customer, a phone and an email
@@ -27,37 +41,19 @@ type Focus = { leave: Id<"bookings">; index: number } | { show: Id<"bookings"> }
 export function LinkReview() {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [cursors, setCursors] = useState<(string | null)[]>([null]);
+  const owner = useStaffAccess().email ?? "";
+  const [cursors, setCursors] = useState<(string | null)[]>(() => readPage(owner));
+  useEffect(() => savePage(owner, cursors), [owner, cursors]);
   const result = useQuery(api.bookings.guestLinks.linkReviewQueue, { paginationOpts: { numItems: PAGE, cursor: cursors.at(-1) ?? null } });
   const [shown, setShown] = useState<Result | undefined>(result);
   if (result !== undefined && result !== shown) setShown(result);
   const write = useGuestLinks();
-  const rows = useRef(new Map<Id<"bookings">, HTMLLIElement>());
-  const focusAt = useRef<Focus | null>(null);
-  const ids = shown?.page.map((row) => row._id) ?? [];
-  // A resolved row leaves the list: focus the row that took its place, or the heading once it's
-  // empty. After Undo, the stay comes back: focus it if it is on this page, else the heading.
-  useEffect(() => {
-    const target = focusAt.current;
-    if (!target) return;
-    if ("leave" in target) {
-      if (ids.includes(target.leave)) return;
-      focusAt.current = null;
-      const next = ids[Math.min(target.index, ids.length - 1)];
-      const row = next ? rows.current.get(next) : undefined;
-      if (row) row.focus();
-      else heading.current?.focus();
-      return;
-    }
-    focusAt.current = null;
-    const row = rows.current.get(target.show);
-    if (row) row.focus();
-    else heading.current?.focus();
-  });
+  const focus = useRowFocus(shown?.page.map((row) => row._id) ?? [], heading);
+  // A resolved row leaves the list; Undo puts it back (here, if it is on this page).
   async function resolve(row: Row, task: (onUndone: () => void) => Promise<string | null>) {
-    focusAt.current = { leave: row._id, index: ids.indexOf(row._id) };
-    const failed = await task(() => { focusAt.current = { show: row._id }; });
-    if (failed) focusAt.current = null;
+    focus.leave(row._id);
+    const failed = await task(() => focus.show(row._id));
+    if (failed) focus.cancel();
     return failed;
   }
 
@@ -73,8 +69,7 @@ export function LinkReview() {
         ) : (
           <ul aria-labelledby={headingId} aria-busy={result === undefined} className="grid gap-3">
             {shown.page.map((row) => (
-              <ReviewRow key={row._id} row={row} write={write} resolve={resolve}
-                rowRef={(node) => { if (node) rows.current.set(row._id, node); else rows.current.delete(row._id); }} />
+              <ReviewRow key={row._id} row={row} write={write} resolve={resolve} rowRef={focus.rowRef(row._id)} />
             ))}
           </ul>
         )}
@@ -93,6 +88,7 @@ function ReviewRow({ row, write, resolve, rowRef }: {
   row: Row; write: ReturnType<typeof useGuestLinks>; resolve: (row: Row, task: (onUndone: () => void) => Promise<string | null>) => Promise<string | null>; rowRef: (node: HTMLLIElement | null) => void;
 }) {
   const [finding, setFinding] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const guest = row.guest.name;
   const dates = stayDates(row);
   const label = `${guest}, ${row.propertyName}, ${dates}`;
@@ -108,15 +104,15 @@ function ReviewRow({ row, write, resolve, rowRef }: {
         </div>
         <ButtonLink href={bookingPath(row._id)} size="sm" variant="outline" aria-label={`Open booking: ${label}`}>Open booking</ButtonLink>
       </div>
-      {row.candidates.length ? null : <p className="text-xs text-muted-foreground">The customers it matched were archived or changed. Choose one, add a new customer, or leave it unlinked.</p>}
+      <p className="text-xs font-medium">{reviewReason(row.candidates, row.guest.phoneHint)}</p>
       <CandidateList candidates={row.candidates} guestName={guest} disabled={write.busy} onLink={(candidate) => void linkTo(candidate._id)} />
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" disabled={write.busy} aria-label={`Other or new customer for ${label}`} onClick={() => setFinding(true)}>Other or new customer…</Button>
+        <Button ref={opener} size="sm" variant="outline" disabled={write.busy} aria-label={`Other or new customer for ${label}`} onClick={() => setFinding(true)}>Other or new customer…</Button>
         <Button size="sm" variant="ghost" disabled={write.busy} aria-label={`Leave unlinked: ${label}`}
           onClick={() => void resolve(row, (onUndone) => write.unlink(row._id, row.state, `${guest} (${dates}) left unlinked.`, { onUndone }))}>Leave unlinked</Button>
       </div>
       <RowError text={write.errorFor(row._id)} />
-      <FindCustomerDialog open={finding} guest={row.guest} onClose={() => setFinding(false)} onLink={(customerId) => linkTo(customerId, false)} />
+      <FindCustomerDialog open={finding} guest={row.guest} opener={opener} onClose={() => setFinding(false)} onLink={(customerId) => linkTo(customerId, false)} />
     </li>
   );
 }
