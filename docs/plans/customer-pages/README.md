@@ -1,6 +1,6 @@
 # Customer pages — plan
 
-Status: design proposal, 2026-11-28. No application code changed.
+Status: plan from 2026-11-28; Phase 1 (directory + profile) is implemented on `feat/customers-directory`. Phases 2–4 are still plans.
 
 | Deliverable | Where | Author |
 | --- | --- | --- |
@@ -19,9 +19,9 @@ Status: design proposal, 2026-11-28. No application code changed.
 
 ## Build order
 
-1. **MVP:** directory + profile on existing `convex/pos/customers.ts` (search, edit, archive, merge, orders, history). The MVP Money card shows POS spend and how many bills are open (not what they owe); voucher and package balances arrive with the Phase 3 ledger, branch-aware and resolved to the canonical (kept) customer. POS-spend-only score with Referrals unavailable and Retention marked "Limited data".
+1. **MVP (Phase 1, shipped):** directory + profile on existing `convex/pos/customers.ts` (search, edit, archive, merge, orders, history), company-wide staff only. The Money card shows POS spend and how many bills are open (not what they owe). No score, tier or `customerMetrics` yet; voucher and package balances arrive with the Phase 3 ledger, branch-aware and resolved to the canonical (kept) customer.
 2. **Linked stays:** `bookings.customerId` with unambiguous phone/email auto-link + staff review, property→branch, Today board.
-3. **History & value:** `customerMetrics`, indexed sorts, timeline, package/voucher ledger, full score, finance gating.
+3. **History & value:** `customerMetrics`, score and tier (with finance gating), indexed sorts, timeline, package/voucher ledger, unpaid amounts from Checkout's live pricing.
 4. **Follow-ups:** claims/outcomes, consent-aware review/return/birthday flows, conversation and review linking, credit, memberships.
 
 ## Decisions needed
@@ -35,10 +35,24 @@ Status: design proposal, 2026-11-28. No application code changed.
 ## Decided
 
 - **Unpaid amount deferred to Phase 3; it needs Checkout's live pricing.** The Phase 1 Money card shows POS spend and how many bills are open, not what they owe.
+- **Score, tier and `customerMetrics` move to Phase 3 (needs finance gating).** Phase 1 ships no score or tier.
+- **Phase 1 deviations Phase 3 must account for:**
+  - POS spend follows the marketing report's order rule (`orderNetPaid`, shared `projectTender`): it leaves out the stay share (counted as `bookingPayments`) and voucher tenders.
+  - Voided receipts count unless voided as never received (`voidUnreceived`).
+  - Voucher-funded returns stay in spend; the voucher holds the value.
+  - Only the latest 100 receipts are counted, with partial flags (older receipts, capped refund or stay-payment rows, other currencies, a merge in progress).
+  - The profile's Orders list keeps Checkout's amount rule (total minus `orderRefundTotal`); the Money card is the one net-spend figure.
+  - "Show contact" is visual only; the profile query already returns the full contact to company-wide staff.
+  - Phone search returns one bounded page of exact matches (a phone can be stored in several digit forms).
+
+## Phase 2 notes
+
+- **Payer links:** `openOrderFor` (booking and appointment orders) bypasses `orderForWrite`/`linkOrderCustomer`. Phase 2's booking→payer link must go through the shared helper or decide explicitly why not.
+- **`/admin/customers/today` is branch/desk-scoped,** but `adminPageAllowed`, `adminAccessRedirect` and `branchRouteScope` treat all of `/admin/customers` as company scope. It needs sub-path exceptions in all three, or decide to make it a tab on the existing `/admin/today` instead.
 
 ## Risks
 
-- **`appointments.attendeeId` may never be set in production** (research found only tests writing it). The MVP's service-margin and retention fallback depend on it, so confirm this before Phase 1.
+- **`appointments.attendeeId` may never be set in production** (research found only tests writing it). Phase 3's service margin and retention fallback depend on it, so confirm this before Phase 3.
 - Bookings, chats and reviews aren't linked to customer records, so Retention and Referrals stay partial until Phase 2.
 - Customers, bookings and orders have no branch field yet, so legacy records are owner-only until then.
 - Merge moves only orders. Totals must follow `mergedInto` until merge covers every linked domain.
