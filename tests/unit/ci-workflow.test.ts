@@ -54,7 +54,7 @@ it("requires every parallel job and propagates failure, cancellation and skips t
   const dependencies = gate.match(/^    needs: \[(.*)\]$/m)?.[1].split(", ").sort();
   const jobNames = [...workflow.split("\njobs:\n")[1].matchAll(/^  (\w+):\n    /gm)].map(match => match[1]).filter(name => name !== "verify").sort();
   expect(dependencies).toEqual(jobNames);
-  expect(jobNames).toEqual(["components", "devcheck", "guards", "integration_start", "static", "unit"]);
+  expect(jobNames).toEqual(["audit_deps", "components", "devcheck", "guards", "integration_start", "static", "unit"]);
   const results = Object.fromEntries(jobNames.map(name => [name, { result: "success" }]));
   const script = stepScript("Require every job to succeed");
   expect(run(script, { NEEDS_JSON: JSON.stringify(results) }).status).toBe(0);
