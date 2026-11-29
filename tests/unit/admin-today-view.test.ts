@@ -19,6 +19,7 @@ function readMock(name: string, args: unknown) {
     return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked" }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }] };
   }
   if (name === "messaging/adminChat:queueCounts") return mocks.queue;
+  if (name === "bookings/guestLinks:todayCustomerLinks") return (args as { bookingIds: string[] }).bookingIds.includes("a") ? [{ bookingId: "a", customerId: "cust_a" }] : [];
   return undefined;
 }
 vi.mock("convex/react", () => ({
@@ -169,6 +170,21 @@ describe("Today home (D01)", () => {
     mocks.queue = { waiting: 0, inProgress: 0 };
     await act(async () => root.render(createElement(AdminTodayView)));
     expect(linkCount("/admin/chats")).toBe("Needs you0");
+  });
+
+  it("links company-wide staff to a linked guest's customer profile; managers get no customer reads", async () => {
+    await act(async () => root.render(createElement(AdminTodayView)));
+    expect(linkCount("/admin/customers/cust_a")).toBe("View customer");
+    expect(mocks.calls.filter(([name]) => name === "bookings/guestLinks:todayCustomerLinks").at(-1)?.[1]).toEqual({ bookingIds: ["a", "b"] });
+    mocks.search = "today=arriving";
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    expect(host.querySelectorAll('a[href="/admin/customers/cust_a"]')).toHaveLength(1);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    mocks.calls = [];
+    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
+    expect(mocks.calls.some(([name]) => name.startsWith("bookings/guestLinks"))).toBe(false);
+    expect(host.querySelector('a[href^="/admin/customers/"]')).toBeNull();
   });
 
   it("opens Hotel's Today strip on the linked group", async () => {

@@ -25,6 +25,7 @@ import Link from "@/platform/link";
 import { staffDate } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import { Failure } from "./customer-parts";
+import { CustomerStays } from "./CustomerStays";
 import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, TOUCH } from "./customer-ui";
 
 type Money = FunctionReturnType<typeof api.pos.customers.customerMoney>;
@@ -198,6 +199,8 @@ function Profile({ profile }: { profile: CustomerDetail }) {
           <MoneyCard customerId={profile._id} onChoose={() => openDialog("bills")} />
         </InlineErrorBoundary>
       )}
+
+      <CustomerStays customerId={profile._id} merged={merged} />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <section className={cn(CARD, "lg:col-span-2")}>

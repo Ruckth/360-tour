@@ -20,6 +20,10 @@ const state = vi.hoisted(() => ({
   profileError: false,
   mutations: new Map<string, ReturnType<typeof vi.fn>>(),
   push: vi.fn(),
+  stays: [] as unknown[],
+  suggestions: [] as unknown[],
+  review: [] as unknown[],
+  bookingCustomer: undefined as unknown,
 }));
 
 vi.mock("convex/react", () => ({
@@ -42,6 +46,8 @@ vi.mock("convex/react", () => ({
       if (state.billsError) throw new Error("offline");
       return state.bills;
     }
+    if (name === "bookings/guestLinks:staySuggestions") return state.suggestions;
+    if (name === "bookings/guestLinks:bookingCustomer") return state.bookingCustomer;
     if (name === "pos/customers:getCustomer") {
       if (state.profileError) throw new Error("offline");
       return state.profile;
@@ -54,6 +60,8 @@ vi.mock("convex/react", () => ({
     if (name === "pos/customers:customerOpenBills") return { results: (state.bills as { page: unknown[] } | undefined)?.page ?? [], status: "Exhausted", loadMore: () => undefined };
     if (name === "pos/customers:listCustomerOrders") return { results: state.orders, status: "Exhausted", loadMore: () => undefined };
     if (name === "pos/customers:browseCustomers") return { results: state.candidates, status: "Exhausted", loadMore: () => undefined };
+    if (name === "bookings/guestLinks:customerStays") return { results: state.stays, status: "Exhausted", loadMore: () => undefined };
+    if (name === "bookings/guestLinks:linkReviewQueue") return { results: state.review, status: "Exhausted", loadMore: () => undefined };
     return { results: [], status: "Exhausted", loadMore: () => undefined };
   },
   useMutation: (ref: FunctionReference<"mutation">) => {
@@ -71,6 +79,10 @@ vi.mock("@/platform/navigation", () => ({
 
 import { CustomersDirectory } from "@/components/admin/customers/CustomersDirectory";
 import { CustomerProfile } from "@/components/admin/customers/CustomerProfile";
+import { stayTiming } from "@/components/admin/customers/customer-stays";
+import { BookingGuestCustomer } from "@/components/admin/customers/GuestCustomer";
+import { addDaysIso } from "@/lib/booking/dates";
+import { resortTodayIso } from "convex/shared/time";
 
 const phoneContact = { kind: "phone", last4: "4821" };
 const row = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ _id: id, name, contact: phoneContact, archived: false, mergedInto: null, lastOrderAt: Date.UTC(2026, 10, 14, 5), ...extra });
@@ -92,7 +104,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   sessionStorage.clear();
-  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map() });
+  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: [], bookingCustomer: undefined });
   state.push.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -141,7 +153,7 @@ describe("Customers directory", () => {
     expect(text()).toContain("14 Nov");
     expect(text()).toContain("No orders");
     expect(text()).not.toContain("POS spend");
-    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "true"], ["Archived", "false"]]);
+    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "true"], ["Archived", "false"], ["Needs review", "false"]]);
     expect(state.listArgs.at(-1)).toMatchObject({ query: "", archived: false });
   });
 
@@ -331,6 +343,138 @@ describe("Customers directory", () => {
   it("shows a loading state while the first page loads", async () => {
     await render();
     expect([...document.querySelectorAll('[role="status"]')].map((el) => el.textContent).join(" ")).toContain("Loading customers");
+  });
+});
+
+const today = resortTodayIso();
+const stay = (id: string, checkIn: string, checkOut: string, extra: Record<string, unknown> = {}) => ({
+  _id: id, propertyName: "Pool Villa", checkIn, checkOut, nights: 2, status: "confirmed", stayStatus: null, confirmationCode: null,
+  link: { source: "auto", at: 1, by: "owner@example.com" }, ...extra,
+});
+const mutation = (name: string) => state.mutations.get(name);
+
+describe("Stay timing", () => {
+  it("uses recorded check-in and check-out first, then the booked dates; a cancelled stay is never current", () => {
+    const base = { status: "confirmed", stayStatus: null } as const;
+    expect(stayTiming({ ...base, checkIn: today, checkOut: addDaysIso(today, 2) }, today)).toBe("current");
+    expect(stayTiming({ ...base, checkIn: addDaysIso(today, 1), checkOut: addDaysIso(today, 2) }, today)).toBe("upcoming");
+    expect(stayTiming({ ...base, checkIn: addDaysIso(today, -3), checkOut: today }, today)).toBe("past");
+    expect(stayTiming({ ...base, stayStatus: "checked_in", checkIn: addDaysIso(today, -3), checkOut: addDaysIso(today, -1) }, today)).toBe("current");
+    expect(stayTiming({ ...base, stayStatus: "checked_out", checkIn: today, checkOut: addDaysIso(today, 2) }, today)).toBe("past");
+    expect(stayTiming({ ...base, status: "cancelled", checkIn: today, checkOut: addDaysIso(today, 2) }, today)).toBe("past");
+  });
+});
+
+describe("Customer stays", () => {
+  const render = () => act(async () => root.render(createElement(CustomerProfile, { customerId: "cust_1" })));
+  const section = () => [...document.querySelectorAll("section")].find((el) => el.querySelector("h3")?.textContent === "Stays")!;
+
+  it("groups linked stays into staying now, upcoming and past, with Open booking and Unlink", async () => {
+    state.stays = [
+      stay("b_next", addDaysIso(today, 10), addDaysIso(today, 12)),
+      stay("b_now", addDaysIso(today, -1), addDaysIso(today, 1), { stayStatus: "checked_in", link: { source: "staff", at: 1, by: "owner@example.com" } }),
+      stay("b_old", "2025-01-01", "2025-01-03", { status: "completed" }),
+    ];
+    await render();
+    const groups = [...section().querySelectorAll("h4")].map((h) => h.textContent);
+    expect(groups).toEqual(["Staying now", "Upcoming", "Past"]);
+    expect(section().textContent).toContain("Confirmed · Checked in · Linked by staff");
+    expect(section().textContent).toContain("Linked from matching contact");
+    expect([...section().querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/hotel?booking=b_now", "/admin/hotel?booking=b_next", "/admin/hotel?booking=b_old"]);
+    // Stay money never joins POS spend; this section shows none.
+    expect(section().textContent).not.toContain("฿");
+    await act(async () => [...section().querySelectorAll("button")].filter((b) => b.textContent === "Unlink")[0].click());
+    expect(mutation("bookings/guestLinks:unlinkGuestCustomer")).toHaveBeenCalledWith({ bookingId: "b_now", expectedCustomerId: "cust_1" });
+    expect(section().textContent).toContain("unlinked. Its history keeps the link.");
+  });
+
+  it("links a matching stay from Link a stay, naming the link it replaces", async () => {
+    state.suggestions = [
+      { ...stay("b_free", addDaysIso(today, 5), addDaysIso(today, 6)), guestName: "Nicha", customerId: null, link: null },
+      { ...stay("b_other", addDaysIso(today, 7), addDaysIso(today, 8)), guestName: "Nicha S", customerId: "cust_other" },
+    ];
+    await render();
+    await act(async () => button("Link a stay…")!.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Linked to another customer");
+    await act(async () => [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Move here")!.click());
+    expect(mutation("bookings/guestLinks:linkGuestCustomer")).toHaveBeenCalledWith({ bookingId: "b_other", customerId: "cust_1", expectedCustomerId: "cust_other" });
+    await act(async () => [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Link")!.click());
+    expect(mutation("bookings/guestLinks:linkGuestCustomer")).toHaveBeenLastCalledWith({ bookingId: "b_free", customerId: "cust_1", expectedCustomerId: null });
+  });
+
+  it("shows a merged profile's remaining stays without link actions", async () => {
+    state.profile = { ...profile, archivedAt: 1, mergedInto: "cust_kept" };
+    state.stays = [stay("b_old", "2025-01-01", "2025-01-03")];
+    await render();
+    expect(button("Link a stay…")).toBeUndefined();
+    expect(button("Unlink")).toBeUndefined();
+    expect(link("Open booking")?.getAttribute("href")).toBe("/admin/hotel?booking=b_old");
+  });
+});
+
+describe("Booking detail customer", () => {
+  const render = () => act(async () => root.render(createElement(BookingGuestCustomer, { bookingId: "b1", guest: { name: "Ann", phone: "0812344821", email: null } })));
+
+  it("shows the linked profile with View customer and Unlink", async () => {
+    state.bookingCustomer = { customer: { _id: "cust_a", name: "Ann", contact: phoneContact, archived: false, mergedInto: null }, link: { source: "staff", at: Date.UTC(2026, 10, 14, 5), by: "owner@example.com" }, review: false, candidates: [] };
+    await render();
+    expect(link("View customer")?.getAttribute("href")).toBe("/admin/customers/cust_a");
+    expect(text()).toContain("Phone ending 4821 · Linked by staff");
+    await act(async () => button("Unlink")!.click());
+    expect(mutation("bookings/guestLinks:unlinkGuestCustomer")).toHaveBeenCalledWith({ bookingId: "b1", expectedCustomerId: "cust_a" });
+  });
+
+  it("offers the matches of a stay under review, and Leave unlinked", async () => {
+    state.bookingCustomer = { customer: null, link: null, review: true, candidates: [{ _id: "cust_a", name: "Ann", contact: phoneContact, archived: false, mergedInto: null }] };
+    await render();
+    expect(text()).toContain("Needs review");
+    await act(async () => button("Link")!.click());
+    expect(mutation("bookings/guestLinks:linkGuestCustomer")).toHaveBeenCalledWith({ bookingId: "b1", customerId: "cust_a", expectedCustomerId: null });
+    await act(async () => button("Leave unlinked")!.click());
+    expect(mutation("bookings/guestLinks:unlinkGuestCustomer")).toHaveBeenCalledWith({ bookingId: "b1", expectedCustomerId: null });
+  });
+});
+
+describe("Needs review", () => {
+  const render = () => act(async () => root.render(createElement(CustomersDirectory, { archived: false, review: true })));
+  const candidate = (id: string, name: string) => ({ _id: id, name, contact: phoneContact, archived: false, mergedInto: null });
+
+  it("lists each stay with its guest contact and matches; staff confirm one or leave it unlinked", async () => {
+    state.review = [{ ...stay("b_review", addDaysIso(today, 3), addDaysIso(today, 5)), link: null, guest: { name: "Ann Lee", phone: "0812344821", email: "ann@example.com" }, candidates: [candidate("cust_a", "Ann"), candidate("cust_b", "Ann Lee")] }];
+    await render();
+    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "false"], ["Archived", "false"], ["Needs review", "true"]]);
+    expect(document.querySelector('input[aria-label="Name, phone or email"]')).toBeNull();
+    expect(text()).toContain("0812344821 · ann@example.com");
+    expect(link("Open booking")?.getAttribute("href")).toBe("/admin/hotel?booking=b_review");
+    await act(async () => buttons("Link")[1].click());
+    expect(mutation("bookings/guestLinks:linkGuestCustomer")).toHaveBeenCalledWith({ bookingId: "b_review", customerId: "cust_b", expectedCustomerId: null });
+    await act(async () => button("Leave unlinked")!.click());
+    expect(mutation("bookings/guestLinks:unlinkGuestCustomer")).toHaveBeenCalledWith({ bookingId: "b_review", expectedCustomerId: null });
+  });
+
+  it("adds the guest as a new customer from their details, then links the stay to it", async () => {
+    vi.useFakeTimers();
+    const create = vi.fn(async () => "cust_new");
+    state.mutations.set("pos/customers:createCustomer", create);
+    state.review = [{ ...stay("b_review", addDaysIso(today, 3), addDaysIso(today, 5)), link: null, guest: { name: "Ann Lee", phone: "0812344821", email: null }, candidates: [] }];
+    await render();
+    expect(text()).toContain("The customers it matched were archived or changed.");
+    await act(async () => button("Other or new customer…")!.click());
+    await act(async () => button("New customer from guest details…")!.click());
+    await act(async () => { await import("@/components/admin/customers/NewCustomerForm"); await vi.advanceTimersByTimeAsync(50); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    const name = document.querySelector<HTMLInputElement>("#customer-name")!;
+    expect([name.value, document.querySelector<HTMLInputElement>("#customer-phone")!.value]).toEqual(["Ann Lee", "0812344821"]);
+    await act(async () => { name.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(create).toHaveBeenCalledWith({ name: "Ann Lee", phone: "0812344821", email: undefined });
+    expect(mutation("bookings/guestLinks:linkGuestCustomer")).toHaveBeenCalledWith({ bookingId: "b_review", customerId: "cust_new", expectedCustomerId: null });
+    expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("says when nothing needs review", async () => {
+    await render();
+    expect(text()).toContain("No stays need review.");
   });
 });
 

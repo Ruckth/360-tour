@@ -1,6 +1,6 @@
 # Customer pages — plan
 
-Status: plan from 2026-11-28; Phase 1 (directory + profile) is implemented on `feat/customers-directory`. Phases 2–4 are still plans.
+Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122. Phase 2 (linked stays + Today) is implemented on `feat/customers-stays`. Phases 3–4 are still plans.
 
 | Deliverable | Where | Author |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ Status: plan from 2026-11-28; Phase 1 (directory + profile) is implemented on `f
 ## Build order
 
 1. **MVP (Phase 1, shipped):** directory + profile on existing `convex/pos/customers.ts` (search, edit, archive, merge, orders, history), company-wide staff only. The Money card shows POS spend and how many bills are open (not what they owe). No score, tier or `customerMetrics` yet; voucher and package balances arrive with the Phase 3 ledger, branch-aware and resolved to the canonical (kept) customer.
-2. **Linked stays:** `bookings.customerId` with unambiguous phone/email auto-link + staff review, property→branch, Today board.
+2. **Linked stays (implemented, see Phase 2 notes):** `bookings.customerId` with unambiguous phone/email auto-link + staff review, profile Stays, merge moving stays, Checkout payer default, and the existing Today board linking to profiles. Property→branch is deferred until branch attribution lands.
 3. **History & value:** `customerMetrics`, score and tier (with finance gating), indexed sorts, timeline, package/voucher ledger, unpaid amounts from Checkout's live pricing.
 4. **Follow-ups:** claims/outcomes, consent-aware review/return/birthday flows, conversation and review linking, credit, memberships.
 
@@ -54,13 +54,31 @@ Pre-existing on main or rare timing cases, from the final review:
 
 ## Phase 2 notes
 
-- **Payer links:** `openOrderFor` (booking and appointment orders) bypasses `orderForWrite`/`linkOrderCustomer`. Phase 2's booking→payer link must go through the shared helper or decide explicitly why not.
-- **`/admin/customers/today` is branch/desk-scoped,** but `adminPageAllowed`, `adminAccessRedirect` and `branchRouteScope` treat all of `/admin/customers` as company scope. It needs sub-path exceptions in all three, or decide to make it a tab on the existing `/admin/today` instead.
+What shipped (`convex/bookings/guestLinks.ts`, `convex/bookings/private/guestLinks.ts`):
+
+- **Link fields.** `bookings.customerId` is the staying guest (orders.customerId stays the payer). `customerLink` records the source (`auto` or `staff`), when and by whom; `customerLinkReview: 'pending'` flags stays for review. Indexes: `by_customerId_and_checkIn` (profile stays, merge queue) and `by_customerLinkReview_and_checkIn` (review queue). Link history uses `recordChanges` with entityType `bookingCustomer` (kinds `linked`, `unlinked`, `left_unlinked`, `review`, `merged`), not the booking history, which managers can read.
+- **Contact rule.** Runs when a booking is created and when `editBooking` changes the guest phone or email. It links only when exactly one active customer (not archived or merged) matches the phone (any `phoneLookupDigits` form) or the normalized email. More than one match, including a phone and an email that name different customers, sets review. No match leaves the stay unlinked. A previous auto link follows the new contact. A staff decision (link, unlink, or leave unlinked) is never changed by the rule.
+- **Existing bookings.** `bookings/guestLinks:linkExistingBookings` is an operator command: `npx convex run bookings/guestLinks:linkExistingBookings '{"cursor":null,"chain":true}'`. It checks 100 bookings a batch, oldest first, skips any already decided, and schedules the next batch. Rerunning from any cursor is safe. A stopped chain resumes from its last returned or scheduled cursor. It is not run automatically.
+- **Review surface: a "Needs review" view in the directory** (`/admin/customers?view=review`). This was simpler than a new route, because it needs no new access sub-path. Each stay shows its guest contact and masked matches. Staff can Link a match, use Other or new customer (search, or New customer prefilled from the guest with Phase 1's duplicate check, then link), or Leave unlinked.
+- **Staff link/unlink.** The profile has a Stays section (Staying now / Upcoming / Past, booking and stay status, link source, Open booking, Unlink) and Link a stay (stays matching the profile's phone or email). The booking detail has a Customer card for company-wide staff only: View customer, Unlink, Change/Choose customer and Leave unlinked. Writes send the link the screen showed (`expectedCustomerId`), so a concurrent change is refused instead of overwritten.
+- **Merge.** `moveMergeBatch` moves up to 100 orders per batch, then (once orders are done) up to 100 stays, keeping each link's provenance. The job records `movedBookings`. Each stay is on exactly one customer at all times, so it is never counted twice or lost mid-merge. Archived and merged profiles are refused for new links.
+- **Payer default: done through the shared helper.** When Checkout opens a stay (`openSourceOrder`, used by `openOrderForLink` and `openStayCheckout`), a draft order with no payer, no payment in progress and no earlier `customer_linked`/`customer_unlinked` audit row gets the linked guest as payer via `linkOrderCustomer`, which bumps the revision and writes an audit row. Archived and merged guests are skipped. An existing payer, or one staff removed, is never replaced or restored. If an order has 100+ audit rows, nothing is defaulted. Appointment orders are not defaulted. The payer name then shows on the order as any Checkout payer does, including to cashiers.
+- **Today: extended the existing board, no new route.** `/admin/today` and Hotel's Today strip already cover Arriving, Leaving and In house (from recorded `stayStatus`, otherwise booked dates) with Open booking. Company-wide staff now also get "View customer" for linked guests (`todayCustomerLinks`, at most 200 ids). `/admin/customers/today` is not built, so no branch sub-path exceptions were needed. No new unpaid amounts were added; the existing Balance due tile is unchanged.
+- **Access.** All new endpoints are `staffQuery`/`staffMutation` with `capability: 'customers'` and `requireCompanyScope`. `getForAdmin`, `listForAdmin` and the booking history return no link fields.
+- **Money unchanged.** Stays show no amounts and the Money card is unchanged. There is no Stays count, to keep the reads bounded and simple.
+
+Deferred:
+
+- Branch attribution (property→branch) and branch-scoped manager access: needs the multi-branch foundation.
+- The design's dedicated `/admin/customers/today` board, To chase queue (Phase 4), balance and expiry rows (Phase 3 ledgers), score and tier (Phase 3).
+- Directory views In-house, Arriving and Lapsed: these need indexed per-customer summaries (Phase 3 `customerMetrics`).
+- A visible link-history list per stay: the audit rows exist (`recordChanges`, `bookingCustomer`); the UI shows only the current link's source and time.
+- Multiple staying guests per booking: only the lead guest is linked.
 
 ## Risks
 
 - **`appointments.attendeeId` may never be set in production** (research found only tests writing it). Phase 3's service margin and retention fallback depend on it, so confirm this before Phase 3.
-- Bookings, chats and reviews aren't linked to customer records, so Retention and Referrals stay partial until Phase 2.
+- Bookings link to customers from Phase 2 (lead guest only); chats and reviews still don't, so Referrals stays partial.
 - Customers, bookings and orders have no branch field yet, so legacy records are owner-only until then.
-- Merge moves only orders. Totals must follow `mergedInto` until merge covers every linked domain.
+- Merge moves orders and stays. Vouchers, grants and appointments keep the source id, so totals must follow `mergedInto` until merge covers every linked domain.
 - **Phase 3, pre-existing:** `listCustomerOrders`: Convex ignores maximumRowsRead/maximumBytesRead when an end cursor is set, so a reactive page can grow (e.g. a merge moving many orders into an open profile) and read every row's refunds. Same as main; the Phase 3 timeline should replace it with server-bounded ranges.

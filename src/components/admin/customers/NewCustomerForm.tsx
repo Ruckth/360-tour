@@ -5,34 +5,43 @@ import { useState } from "react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { CustomerForm, customerFromQuery, type MatchesProps } from "@/components/checkout/CustomerForm";
+import type { NewCustomer } from "@/components/checkout/backend";
 import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "@/platform/navigation";
 import { errorText } from "@/lib/staff-bookings";
 import { contactLabel, customerPath } from "./customer-ui";
 
-/** Checkout's new-customer form, offering existing customers (masked) with the same contact first. */
-export default function NewCustomerForm({ query, onCancel }: { query: string; onCancel: () => void }) {
+/**
+ * Checkout's new-customer form, offering existing customers (masked) with the same contact first.
+ * Without `onLink`, saving or choosing a match opens that profile. With it (a stay's guest), the new
+ * or chosen customer is passed to `onLink` instead; it resolves to an error message or null when done.
+ */
+export default function NewCustomerForm({ query, initial, onCancel, onLink }: {
+  query: string; initial?: NewCustomer; onCancel: () => void; onLink?: (customerId: Id<"customers">) => Promise<string | null>;
+}) {
   const router = useRouter();
   const createCustomer = useMutation(api.pos.customers.createCustomer);
   const open = async (id: Id<"customers">) => { router.push(customerPath(id)); return null; };
   return (
     <CustomerForm
-        initial={customerFromQuery(query)}
+        initial={initial ?? customerFromQuery(query)}
         withNotes
-        description="Saved as a reusable profile you can link at Checkout."
-        submitLabel="Add customer"
+        description={onLink ? "Saved as a reusable profile and linked to this stay as its guest." : "Saved as a reusable profile you can link at Checkout."}
+        submitLabel={onLink ? "Add and link" : "Add customer"}
         cancelLabel="Cancel"
         onCancel={onCancel}
-        onPick={open}
+        onPick={onLink ?? open}
         Matches={ContactMatches}
-        onCreate={async (details) => {
+        onCreate={async (details, saved) => {
+          let customerId = saved;
           try {
-            const customerId = await createCustomer(details);
-            router.push(customerPath(customerId));
-            return { customerId, error: null };
+            customerId ??= await createCustomer(details);
           } catch (error) {
             return { customerId: undefined, error: errorText(error, "Couldn't add this customer. Your details are kept; try again.") };
           }
+          if (onLink) return { customerId, error: await onLink(customerId) };
+          router.push(customerPath(customerId));
+          return { customerId, error: null };
         }}
       />
   );

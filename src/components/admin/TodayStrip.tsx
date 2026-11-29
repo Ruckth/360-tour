@@ -15,6 +15,9 @@ import { canEditBooking, paymentText } from "./admin-bookings-shared";
 import { Button } from "@/components/ui/button";
 import { errorText, useResortBusinessDate } from "@/lib/staff-bookings";
 import { useStayCheckout, useStaySpa } from "./stay-spa";
+import Link from "@/platform/link";
+import { customerPath } from "./customers/customer-ui";
+import { useGuestProfiles } from "./customers/useGuestProfiles";
 
 export type TodayGroup = "arriving" | "leaving" | "inHouse" | "balanceDue";
 const GROUPS: { key: TodayGroup; label: string }[] = [
@@ -47,6 +50,8 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
   const bookings = data?.bookings;
   const groups = useMemo(() => bookings ? todayGroups(bookings, today) : null, [bookings, today]);
   const list = open && groups ? groups[open] : [];
+  // Company-wide staff also get each linked guest's profile (Customers Phase 2).
+  const profiles = useGuestProfiles(list.map((booking) => booking._id));
   const totals = new Map<string, number>();
   for (const booking of groups?.balanceDue ?? []) {
     totals.set(booking.currency, (totals.get(booking.currency) ?? 0) + booking.owed);
@@ -94,6 +99,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
                   {villaName(booking.propertyId)} · {paymentText(booking)} · {booking.stayStatus === "checked_in" ? "Checked in" : booking.stayStatus === "checked_out" ? "Checked out" : "Scheduled"}
                 </span>
               </button>
+              {profiles.has(booking._id) ? <Link href={customerPath(profiles.get(booking._id)!)} className="mx-3 mb-1 inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4 sm:min-h-0">View customer</Link> : null}
               {open === "balanceDue" && canEditBooking(booking) && booking.paymentStatus !== "failed" ? <StayPayment booking={booking} /> : null}
             </li>
           ))}

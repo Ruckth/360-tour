@@ -16,6 +16,8 @@ import { formatMoney } from "./labels";
 import { useStaffAccess } from "./staff-access";
 import { todayBookingArgs, todayGroups, type TodayGroup } from "./TodayStrip";
 import { useSafeQueueCounts, waitingBadge } from "./waiting-chats";
+import { customerPath } from "./customers/customer-ui";
+import { useGuestProfiles } from "./customers/useGuestProfiles";
 
 const DAY_MS = 86_400_000;
 
@@ -79,6 +81,8 @@ export function AdminTodayView() {
   const appointments = schedule?.appointments.filter((appointment) => isOpenAppointmentStartingIn(appointment, start, start + DAY_MS));
   const nextAppointments = appointments?.filter(appointment => appointment.end > now).sort((a, b) => a.start - b.start).slice(0, 2) ?? [];
   const nextArrivals = groups?.arriving.slice(0, 2) ?? [];
+  // Company-wide staff also get each linked guest's profile (Customers Phase 2).
+  const profiles = useGuestProfiles(nextArrivals.map(stay => stay._id));
   const waitingText = queue === undefined ? undefined : waitingBadge(queue?.waiting)?.text ?? (queue === null ? "Count unavailable" : "0");
 
   // Spa or Chats alone fills the row instead of leaving an empty half.
@@ -129,6 +133,7 @@ export function AdminTodayView() {
                       <span className="min-w-0 wrap-anywhere font-medium">{stay.guestName}</span>
                       {stay.owed > 0 ? <span className="shrink-0 text-xs text-muted-foreground">{formatMoney(stay.owed, stay.currency)} due</span> : null}
                     </Link>
+                    {profiles.has(stay._id) ? <Link href={customerPath(profiles.get(stay._id)!)} className="inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4">View customer</Link> : null}
                   </li>
                 ))}
               </ul>

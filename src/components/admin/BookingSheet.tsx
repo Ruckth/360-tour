@@ -42,6 +42,10 @@ import { bookingPromotion } from "@/lib/booking/coupon";
 import { CancelStayDialog, ReopenBookingDialog } from "./BookingCorrectionDialogs";
 import { NotifyGuestField } from "./BookingMoneyFields";
 import { BookingOrders } from "./BookingOrders";
+import { canOpenCustomers } from "./admin-access";
+import { BookingGuestCustomer } from "./customers/GuestCustomer";
+import { useStaffAccess } from "./staff-access";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { DisabledReason } from "./DisabledReason";
 import { StatusBadge } from "./StatusBadge";
 import { MoreMenu } from "@/components/ui/more-menu";
@@ -193,6 +197,8 @@ function BookingDetails({
   const [notesError, setNotesError] = useState("");
   const [notesNotice, setNotesNotice] = useState("");
 
+  // Customer profiles are company-wide data until bookings carry a branch (Customers access rule).
+  const showCustomer = canOpenCustomers(useStaffAccess());
   const status = hotelStatus(statusKey(booking));
   const editable = canEditBooking(booking);
   const cancelled = booking.status === "cancelled";
@@ -401,6 +407,15 @@ function BookingDetails({
           </Detail>
         ) : null}
       </dl></Card>
+
+      {showCustomer ? (
+        <Card className="grid gap-2 p-4 shadow-none" aria-label="Customer">
+          <h3 className="text-[13px] text-muted-foreground">Customer (staying guest)</h3>
+          <InlineErrorBoundary resetKey={booking._id} message="Couldn't load this stay's customer. Try again.">
+            <BookingGuestCustomer bookingId={booking._id} guest={{ name: booking.guestName, phone: booking.guestPhone, email: booking.guestEmail ?? null }} />
+          </InlineErrorBoundary>
+        </Card>
+      ) : null}
 
       <Card className="grid gap-2 p-4 shadow-none">
         <Label className="text-[13px] text-muted-foreground" htmlFor="booking-notes">Notes (staff only)</Label>
