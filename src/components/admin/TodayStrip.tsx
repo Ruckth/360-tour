@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { errorText, useResortBusinessDate } from "@/lib/staff-bookings";
 import { useStayCheckout, useStaySpa } from "./stay-spa";
 import Link from "@/platform/link";
-import { customerPath } from "./customers/customer-ui";
+import { customerPath, TOUCH } from "./customers/customer-ui";
 import { useGuestProfiles } from "./customers/useGuestProfiles";
 
 export type TodayGroup = "arriving" | "leaving" | "inHouse" | "balanceDue";
@@ -99,7 +99,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
                   {villaName(booking.propertyId)} · {paymentText(booking)} · {booking.stayStatus === "checked_in" ? "Checked in" : booking.stayStatus === "checked_out" ? "Checked out" : "Scheduled"}
                 </span>
               </button>
-              {profiles.has(booking._id) ? <Link href={customerPath(profiles.get(booking._id)!)} className="mx-3 mb-1 inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4 sm:min-h-0">View customer</Link> : null}
+              {profiles.has(booking._id) ? <Link href={customerPath(profiles.get(booking._id)!)} aria-label={`View customer: ${booking.guestName}`} className={cn("mx-3 mb-1 inline-flex items-center text-xs font-medium underline underline-offset-4", TOUCH)}>View customer</Link> : null}
               {open === "balanceDue" && canEditBooking(booking) && booking.paymentStatus !== "failed" ? <StayPayment booking={booking} /> : null}
             </li>
           ))}

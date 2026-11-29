@@ -28,12 +28,17 @@ type Result = FunctionReturnType<typeof api.pos.customers.listCustomers>;
 type Row = Result["page"][number];
 
 const PAGE_SIZE = 20;
-const VIEWS = [{ value: "all", label: "All" }, { value: "archived", label: "Archived" }, { value: "review", label: "Needs review" }] as const;
+/** "Needs review (3)", "(99+)" from 100 on; just the name while the count loads or is zero. */
+function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | undefined) {
+  if (!count?.count) return "Needs review";
+  return `Needs review (${count.more ? "99+" : count.count})`;
+}
 
 /** The Customers directory: saved views, search, and one page of customers at a time; Needs review lists stays to link. */
 export function CustomersDirectory({ archived, review = false }: { archived: boolean; review?: boolean }) {
   const router = useRouter();
   const listId = useId();
+  const reviewCount = useQuery(api.bookings.guestLinks.linkReviewCount, {});
   const owner = useStaffAccess().email ?? "";
   const searchBox = useRef<HTMLDivElement>(null);
   // Coming back from a profile restores this person's last applied search and page for the same view.
@@ -61,7 +66,7 @@ export function CustomersDirectory({ archived, review = false }: { archived: boo
         <div className="min-w-0 flex-1">
           <SegmentedTabs
             label="Saved views"
-            tabs={VIEWS}
+            tabs={[{ value: "all", label: "All" }, { value: "archived", label: "Archived" }, { value: "review", label: reviewLabel(reviewCount) }]}
             value={review ? "review" : archived ? "archived" : "all"}
             controls={listId}
             onValueChange={(view) => router.replace(view === "review" ? REVIEW_PATH : directoryPath(view === "archived"))}

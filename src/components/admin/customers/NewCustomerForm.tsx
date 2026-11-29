@@ -17,7 +17,9 @@ import { contactLabel, customerPath } from "./customer-ui";
  * or chosen customer is passed to `onLink` instead; it resolves to an error message or null when done.
  */
 export default function NewCustomerForm({ query, initial, onCancel, onLink }: {
-  query: string; initial?: NewCustomer; onCancel: () => void; onLink?: (customerId: Id<"customers">) => Promise<string | null>;
+  query: string; initial?: NewCustomer; onCancel: () => void;
+  /** `details`: the new profile's name, when it was just added (a chosen match has none). */
+  onLink?: (customerId: Id<"customers">, details?: { name: string }) => Promise<string | null>;
 }) {
   const router = useRouter();
   const createCustomer = useMutation(api.pos.customers.createCustomer);
@@ -30,7 +32,7 @@ export default function NewCustomerForm({ query, initial, onCancel, onLink }: {
         submitLabel={onLink ? "Add and link" : "Add customer"}
         cancelLabel="Cancel"
         onCancel={onCancel}
-        onPick={onLink ?? open}
+        onPick={onLink ? (id) => onLink(id) : open}
         Matches={ContactMatches}
         onCreate={async (details, saved) => {
           let customerId = saved;
@@ -39,7 +41,7 @@ export default function NewCustomerForm({ query, initial, onCancel, onLink }: {
           } catch (error) {
             return { customerId: undefined, error: errorText(error, "Couldn't add this customer. Your details are kept; try again.") };
           }
-          if (onLink) return { customerId, error: await onLink(customerId) };
+          if (onLink) return { customerId, error: await onLink(customerId, { name: details.name.trim() }) };
           router.push(customerPath(customerId));
           return { customerId, error: null };
         }}

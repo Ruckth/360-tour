@@ -200,7 +200,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
         </InlineErrorBoundary>
       )}
 
-      <CustomerStays customerId={profile._id} merged={merged} />
+      <CustomerStays customerId={profile._id} canLink={!merged && !archived} readOnly={merged} toast={toast} />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <section className={cn(CARD, "lg:col-span-2")}>

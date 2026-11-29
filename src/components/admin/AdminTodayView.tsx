@@ -133,7 +133,7 @@ export function AdminTodayView() {
                       <span className="min-w-0 wrap-anywhere font-medium">{stay.guestName}</span>
                       {stay.owed > 0 ? <span className="shrink-0 text-xs text-muted-foreground">{formatMoney(stay.owed, stay.currency)} due</span> : null}
                     </Link>
-                    {profiles.has(stay._id) ? <Link href={customerPath(profiles.get(stay._id)!)} className="inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4">View customer</Link> : null}
+                    {profiles.has(stay._id) ? <Link href={customerPath(profiles.get(stay._id)!)} aria-label={`View customer: ${stay.guestName}`} className="inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4">View customer</Link> : null}
                   </li>
                 ))}
               </ul>

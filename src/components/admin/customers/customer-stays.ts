@@ -1,8 +1,11 @@
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
+import { displayDate } from "@/components/admin/admin-bookings-shared";
 import { STATUS_LABELS } from "@/components/admin/labels";
 
 export type StayRow = FunctionReturnType<typeof api.bookings.guestLinks.customerStays>["page"][number];
+/** A stay's link as the server sent it; writes send it back so a change made meanwhile is refused. */
+export type LinkState = StayRow["state"];
 type StayFields = Pick<StayRow, "checkIn" | "checkOut" | "status" | "stayStatus">;
 
 /** Booking detail in Hotel: the stay's own page, by its opaque id. */
@@ -26,7 +29,13 @@ export function stayStatusText(stay: Pick<StayRow, "status" | "stayStatus">) {
   return attendance ? `${status} · ${attendance}` : status;
 }
 
+/** The one wording for who linked a stay (profile Stays, booking detail). */
 export function linkSourceText(link: StayRow["link"]) {
   if (!link) return "Linked";
   return link.source === "auto" ? "Linked from matching contact" : "Linked by staff";
+}
+
+/** Resort days as staff read them: "Sat 14 Nov → Mon 16 Nov". */
+export function stayDates(stay: Pick<StayRow, "checkIn" | "checkOut">) {
+  return `${displayDate(stay.checkIn)} → ${displayDate(stay.checkOut)}`;
 }

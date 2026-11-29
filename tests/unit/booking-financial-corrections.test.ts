@@ -13,6 +13,8 @@ import { BookingFinancials, RecordPaymentDialog } from "@/components/admin/Booki
 import { CancelStayDialog, ReopenBookingDialog } from "@/components/admin/BookingCorrectionDialogs";
 import { BookingHistory } from "@/components/admin/BookingHistory";
 import { BookingSheet, EditBookingDialog } from "@/components/admin/BookingSheet";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
+import { staffAccessFor } from "./admin-shell-convex";
 
 type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.getForAdmin>>;
 type Financials = NonNullable<FunctionReturnType<typeof api.bookings.admin.bookingFinancials>>;
@@ -29,8 +31,11 @@ const mutations = vi.hoisted(() => ({
   editBooking: vi.fn(),
   openStayCheckout: vi.fn(),
   recordStayStatus: vi.fn(),
+  linkGuestCustomer: vi.fn(),
+  unlinkGuestCustomer: vi.fn(),
 }));
-const queries = vi.hoisted(() => ({ bookingFinancials: vi.fn(), getForAdmin: vi.fn(), quoteBookingEdit: vi.fn() }));
+const queries = vi.hoisted(() => ({ bookingFinancials: vi.fn(), getForAdmin: vi.fn(), quoteBookingEdit: vi.fn(),
+  bookingCustomer: vi.fn(() => ({ customer: null, link: null, state: { customerId: null, source: null, review: false }, candidates: [] })) }));
 const pages = vi.hoisted(() => ({ read: vi.fn(), loadMore: vi.fn() }));
 // The edit dialog's availability months: loaded, nothing blocked. One stable client, like ConvexProvider's.
 const client = vi.hoisted(() => ({ watchQuery: () => ({ localQueryResult: () => [], onUpdate: () => () => undefined }) }));
@@ -153,6 +158,19 @@ afterEach(async () => {
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+describe("booking customer card", () => {
+  it("shows the staying guest's customer only to company-wide staff", async () => {
+    queries.getForAdmin.mockReturnValue(booking);
+    const heading = () => [...document.querySelectorAll("h3")].find((h) => h.textContent === "Customer (staying guest)");
+    await render(createElement(StaffAccessProvider, { access: staffAccessFor("owner") }, createElement(BookingSheet, { bookingId: booking._id, properties: [], onClose: vi.fn() })));
+    expect(heading()).toBeDefined();
+    expect(document.body.textContent).toContain("Not linked to a customer.");
+    await render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(BookingSheet, { bookingId: booking._id, properties: [], onClose: vi.fn() })));
+    expect(heading()).toBeUndefined();
+    expect(document.body.textContent).not.toContain("Not linked to a customer.");
+  });
 });
 
 describe("booking payments and refunds", () => {
