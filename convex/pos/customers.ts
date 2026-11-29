@@ -3,8 +3,8 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import { adminMutation, adminQuery, canAccessCheckoutOrderBranch, canReadCheckoutOrder, internalMutation, requireStaff, staffMutation, staffQuery } from '../auth/model';
 import { orderState } from './private/orderLinks';
-import { billReview, orderReads, type BillReview } from './private/orderModel';
 import { orderTitle, roundMoney } from '../shared/orderMath';
+import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../settings/model';
 import { assertCustomerCanLink, cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, pageSize, SEARCH_LIMIT } from './private/customerModel';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
@@ -14,7 +14,7 @@ import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone'
  * payment-time index isn't worth adding for this); older ones make the total partial.
  */
 const MONEY_ORDER_LIMIT = 100;
-/** Unpaid bills checked and summed on the Money card, and the most open bills one chooser page checks. */
+/** Open bills counted on the Money card ("20+" beyond) and listed per chooser page. */
 const UNPAID_LIMIT = 20;
 /** Matches the New customer form lists for a typed phone or email. */
 const CONTACT_MATCHES = 10;
@@ -63,20 +63,25 @@ export const listCustomers = staffQuery({
 });
 
 /**
- * Money on a profile: POS spend (paid orders net of refunds, by the report's rule) and what payable
- * unpaid bills still owe. Reads are bounded; `partial` says why a total may be incomplete.
+ * Money on a profile: POS spend (receipts net of refunds, by the report's rule) and how many open
+ * bills there are. What a bill owes isn't shown: that needs Checkout's live pricing (Phase 3).
+ *
+ * Fixed read bounds, well inside Convex's per-transaction limits (4,096 ranges, 32,000 documents):
+ * 3 order ranges (≤ 101 paid + 101 void + 21 open bills) + 1 merge-job read, then for each of at most
+ * 100 receipts 5 ranges of ≤ 21 rows (payments, stay payments, appointment, POS and stay refunds):
+ * 504 ranges and ≈ 10,724 documents at worst. `partial` says when a cap hid anything.
  */
 export const customerMoney = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
 		requireCompanyScope(ctx.staff);
-		const bills = (status: 'paid' | 'void' | 'draft', limit: number) => ctx.db.query('orders')
+		const orders = (status: 'paid' | 'void' | 'draft', limit: number) => ctx.db.query('orders')
 			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', status).eq('hasItems', true)).order('desc').take(limit + 1);
-		const [paid, voided, unpaid, merging] = await Promise.all([
-			bills('paid', MONEY_ORDER_LIMIT),
-			bills('void', MONEY_ORDER_LIMIT),
-			bills('draft', UNPAID_LIMIT),
+		const [paid, voided, open, merging] = await Promise.all([
+			orders('paid', MONEY_ORDER_LIMIT),
+			orders('void', MONEY_ORDER_LIMIT),
+			orders('draft', UNPAID_LIMIT),
 			ctx.db.query('customerMergeJobs').withIndex('by_destinationId_and_status', q => q.eq('destinationId', customerId).eq('status', 'running')).first()
 		]);
 		// As the marketing report: a voided receipt still counts unless the void said no money was received.
@@ -85,54 +90,37 @@ export const customerMoney = staffQuery({
 		const thb = counted.filter(order => order.currency === 'THB');
 		const nets = await Promise.all(thb.map(order => orderNetPaid(ctx, order)));
 		const paidTimes = counted.map(order => order.paymentEffectiveAt ?? order.paidAt).filter(at => at !== undefined);
-		// A bill with a payment in progress or a row Checkout must review isn't counted as owed; it needs
-		// review. Bills checked after the read budget ran out are left out too, and flagged.
-		const open = unpaid.slice(0, UNPAID_LIMIT);
-		const reads = orderReads(ctx);
-		const review: BillReview[] = [];
-		for (const order of open) review.push(await billReview(ctx, order, reads));
-		const payable = open.filter((_, index) => review[index] === null);
-		const owed = payable.filter(order => order.currency === 'THB');
 		return {
 			posSpend: roundMoney(nets.reduce((sum, net) => sum + net.amount, 0)),
 			paidOrders: counted.filter(order => order.status === 'paid').length,
 			lastPaidAt: paidTimes.length ? Math.max(...paidTimes) : null,
-			unpaidTotal: roundMoney(owed.reduce((sum, order) => sum + order.due, 0)),
-			unpaidBills: owed.length,
-			reviewBills: review.filter(state => state === 'payment' || state === 'source').length,
-			openBills: open.length,
 			receiptsCounted: counted.length,
+			openBills: Math.min(open.length, UNPAID_LIMIT),
+			moreOpenBills: open.length > UNPAID_LIMIT,
 			partial: {
 				// Either read hitting its cap can hide older receipts, even when the voids it read don't count.
 				olderOrders: receipts.length > MONEY_ORDER_LIMIT || paid.length > MONEY_ORDER_LIMIT || voided.length > MONEY_ORDER_LIMIT,
 				refundRecords: nets.some(net => !net.complete),
-				otherCurrency: thb.length < counted.length || owed.length < payable.length,
-				moreUnpaid: unpaid.length > UNPAID_LIMIT,
-				uncheckedBills: review.includes('unchecked'),
+				otherCurrency: thb.length < counted.length,
 				merging: merging !== null
 			}
 		};
 	}
 });
 
-/** A customer's payable unpaid bills (orders with items), newest first, for Open checkout. */
+/** A customer's open bills (unpaid orders with items), newest first, with Checkout's bill total. */
 export const customerOpenBills = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
 		pageSize(args.paginationOpts.numItems);
-		// Each bill is checked like Checkout would, so a page holds at most 20.
-		const paginationOpts = { ...args.paginationOpts, numItems: Math.min(args.paginationOpts.numItems, UNPAID_LIMIT) };
+		// Only these two: a client end cursor or row budget could stretch a page past its size.
+		const paginationOpts = { numItems: Math.min(args.paginationOpts.numItems, UNPAID_LIMIT), cursor: args.paginationOpts.cursor };
 		const result = await ctx.db.query('orders')
 			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', args.customerId).eq('status', 'draft').eq('hasItems', true))
 			.order('desc').paginate(paginationOpts);
-		const reads = orderReads(ctx);
-		const page = [];
-		for (const order of result.page) {
-			page.push({ _id: order._id, title: orderTitle(order.orderNumber), due: order.due, currency: order.currency, updatedAt: order.updatedAt, review: await billReview(ctx, order, reads) });
-		}
-		return { ...result, page };
+		return { ...result, page: result.page.map(order => ({ _id: order._id, title: orderTitle(order.orderNumber), total: order.total, currency: order.currency, updatedAt: order.updatedAt })) };
 	}
 });
 
@@ -210,19 +198,15 @@ export const listCustomerOrders = adminQuery({
 	handler: async (ctx, args) => {
 		pageSize(args.paginationOpts.numItems);
 		const actor = await requireStaff(ctx, 'operations');
-		const result = await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', args.customerId)).order('desc').paginate(args.paginationOpts);
+		// Only these two: a client end cursor or row budget could stretch a page past its size.
+		const { numItems, cursor } = args.paginationOpts;
+		const result = await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', args.customerId)).order('desc').paginate({ numItems, cursor });
 		const page = [];
 		for (const order of result.page) {
-			// Receipts use the Money card's rule (orderNetPaid), so a receipt shows the same net in both places.
-			const receipt = order.status === 'paid' || (order.status === 'void' && !order.voidUnreceived);
-			const net = receipt ? await orderNetPaid(ctx, order) : null;
-			const refundedAmountSatang = net ? net.refunded : 0;
+			// Checkout's orders-list amounts; the Money card is the one net-spend figure.
+			const refundedAmountSatang = await orderRefundTotal(ctx, order._id);
 			const refundAmounts: { refundedAmountSatang?: number } = { refundedAmountSatang };
-			const canOpen = canAccessCheckoutOrderBranch(actor, order) && canReadCheckoutOrder(actor, order);
-			const open = order.status === 'draft';
-			// What an unpaid bill still owes is shown only to staff who may open that bill.
-			const due = open && order.hasItems && (actor.companyScope || canOpen) ? order.due : null;
-			page.push({ _id: order._id, canOpen, title: orderTitle(order.orderNumber), state: orderState(order), empty: open && !order.hasItems, total: net ? net.amount : order.total, ...refundAmounts, due, currency: order.currency });
+			page.push({ _id: order._id, canOpen: canAccessCheckoutOrderBranch(actor, order) && canReadCheckoutOrder(actor, order), title: orderTitle(order.orderNumber), state: orderState(order), empty: order.status === 'draft' && !order.hasItems, total: Math.max(0, roundMoney(order.total - refundedAmountSatang)), ...refundAmounts, currency: order.currency });
 		}
 		return { ...result, page };
 	}

@@ -31,6 +31,7 @@ Status: design proposal, 2026-11-28. No application code changed.
 3. **Stay costs:** property-level cost schedules (cleaning, per-night, OTA fee %) or per-booking entry? Until one exists, Margin covers spa/services only.
 4. **Tier clawback:** revert a promotion only on void or a full refund within 30 days?
 5. **Score anchors:** keep fixed (฿300k revenue cap, ฿200k referral cap) or auto-calibrate once there are 100+ customers?
+6. **Unpaid amount deferred to Phase 3; it needs Checkout's live pricing.** The Phase 1 Money card shows POS spend and how many bills are open, not what they owe.
 
 ## Risks
 

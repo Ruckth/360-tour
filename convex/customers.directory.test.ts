@@ -6,8 +6,6 @@ import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
 import schema from './schema';
 import { insertFixture } from './testing/completeFixture.test-support';
-import { readBudget } from './lib/readBudget';
-import { billReview, orderReads } from './pos/private/orderModel';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -160,8 +158,8 @@ describe('customer money', () => {
 		});
 		const result = await money(customerId);
 		// (1,000 − 250) + (500 − 100) + (300 − 30) + 70 from the voided receipt
-		expect(result).toEqual({ posSpend: 149000, paidOrders: 3, lastPaidAt: Date.UTC(2026, 10, 2), unpaidTotal: 20000, unpaidBills: 1, reviewBills: 0, openBills: 1, receiptsCounted: 4,
-			partial: { olderOrders: false, refundRecords: false, otherCurrency: false, moreUnpaid: false, uncheckedBills: false, merging: false } });
+		expect(result).toEqual({ posSpend: 149000, paidOrders: 3, lastPaidAt: Date.UTC(2026, 10, 2), receiptsCounted: 4, openBills: 1, moreOpenBills: false,
+			partial: { olderOrders: false, refundRecords: false, otherCurrency: false, merging: false } });
 	});
 
 	it('says why a total is partial: older orders, capped refunds, other currencies and a running merge', async () => {
@@ -200,77 +198,77 @@ describe('customer money', () => {
 });
 
 describe('open bills', () => {
-	it('finds a payable bill behind more than 50 empty orders', async () => {
+	it("lists open bills with Checkout's bill total, finds one behind more than 50 empty orders, and counts 20+", async () => {
 		const { t, owner, create } = await setup();
 		const customerId = await create('Guest');
-		const payable = await t.run(async ctx => {
-			const id = await paidOrder(ctx, customerId, { status: 'draft', due: 4500 });
+		const first = await t.run(async ctx => {
+			const id = await paidOrder(ctx, customerId, { status: 'draft', total: 4500, due: 1000 });
 			for (let i = 0; i < 51; i++) await paidOrder(ctx, customerId, { status: 'draft', hasItems: false, itemCount: 0, total: 0 });
 			return id;
 		});
 		const bills = await owner.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: page(2) });
-		expect(bills).toMatchObject({ isDone: true, page: [{ _id: payable, due: 4500 }] });
-		expect(await owner.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ unpaidTotal: 4500, unpaidBills: 1 });
+		expect(bills).toMatchObject({ isDone: true, page: [{ _id: first, total: 4500, currency: 'THB' }] });
+		expect(bills.page[0]).not.toHaveProperty('due');
+		expect(await owner.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ openBills: 1, moreOpenBills: false });
+		await t.run(async ctx => { for (let i = 0; i < 20; i++) await paidOrder(ctx, customerId, { status: 'draft' }); });
+		expect(await owner.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ openBills: 20, moreOpenBills: true });
 	});
 
-	it('leaves bills whose stay was paid elsewhere out of Unpaid and marks them for review', async () => {
+	it('never lets a client end cursor or row budget stretch a page', async () => {
 		const { t, owner, create } = await setup();
 		const customerId = await create('Guest');
-		const stale = await t.run(async ctx => {
-			const propertyId = await ctx.db.insert('properties', {
-				slug: 'villa', name: 'Villa', tagline: '', description: '', pricePerNight: 100000, currency: 'THB', maxGuests: 4,
-				bedrooms: 2, bathrooms: 2, area: 100, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
-			});
-			// The guest paid the stay online after it was added to this bill.
-			const bookingId = await insertFixture(ctx, 'bookings', { propertyId, guestName: 'Guest', guestPhone: '123', checkIn: '2026-10-01', checkOut: '2026-10-03', guests: 1, nights: 2, subtotal: 30000, discountAmount: 0, total: 30000, currency: 'THB', paymentStatus: 'paid', status: 'confirmed', createdAt: 0 });
-			const orderId = await paidOrder(ctx, customerId, { status: 'draft', due: 30000, bookingId });
-			await insertFixture(ctx, 'orderLines', { orderId, kind: 'booking', bookingId, name: 'Villa', unitPrice: 30000, currency: 'THB', qty: 1, createdAt: 1 });
-			await paidOrder(ctx, customerId, { status: 'draft', due: 1000 });
-			return orderId;
-		});
-		expect(await owner.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ unpaidTotal: 1000, unpaidBills: 1, reviewBills: 1 });
-		const bills = await owner.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: page() });
-		expect(bills.page.map(bill => [bill._id === stale, bill.review])).toEqual(expect.arrayContaining([[false, null], [true, 'source']]));
+		await t.run(async ctx => { for (let i = 0; i < 25; i++) await paidOrder(ctx, customerId, { status: 'draft' }); });
+		const all = await owner.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: page(20) });
+		const stretch = { numItems: 1, cursor: null, endCursor: all.continueCursor, maximumRowsRead: 1000 };
+		expect((await owner.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: stretch })).page).toHaveLength(1);
+		expect((await owner.query(api.pos.customers.listCustomerOrders, { customerId, paginationOpts: stretch })).page).toHaveLength(1);
 	});
 
-	it('treats a bill with a payment in progress, or one left unchecked by the read budget, as not owed', async () => {
-		const { t, create } = await setup();
-		const customerId = await create('Guest');
-		const orderId = await t.run(ctx => paidOrder(ctx, customerId, { status: 'draft', due: 1000 }));
-		const review = (prepare: (ctx: MutationCtx) => void, attempt = false) => t.run(async ctx => {
-			prepare(ctx);
-			const order = (await ctx.db.get(orderId))!;
-			// An attempt in progress (part may already be paid) is reviewed at Checkout, never summed.
-			return await billReview(ctx, attempt ? { ...order, activeAttemptId: 'attempt' as Id<'paymentAttempts'> } : order, orderReads(ctx));
-		});
-		expect(await review(() => {})).toBeNull();
-		expect(await review(() => {}, true)).toBe('payment');
-		expect(await review(ctx => { readBudget(ctx).documents = readBudget(ctx).maxDocuments + 1; })).toBe('unchecked');
-	});
-
-	it("flags unpaid bills in other currencies instead of adding them to the baht total", async () => {
-		const { t, owner, create } = await setup();
-		const customerId = await create('Traveller');
-		await t.run(async ctx => {
-			await paidOrder(ctx, customerId, { status: 'draft', due: 1000 });
-			await paidOrder(ctx, customerId, { status: 'draft', due: 5000, currency: 'SGD' });
-		});
-		expect(await owner.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ unpaidTotal: 1000, unpaidBills: 1, partial: { otherCurrency: true } });
-		expect((await owner.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: page() })).page.map(bill => bill.currency).sort()).toEqual(['SGD', 'THB']);
-	});
-	it("shows an unpaid order's amount due only to staff who may open it, and marks empty orders", async () => {
+	it("keeps Checkout's orders-list amounts and marks empty orders", async () => {
 		const { t, owner, manager, create } = await setup();
 		const customerId = await create('Guest');
 		await t.run(async ctx => {
 			const elsewhere = await seedTestBranch(ctx, 'other-branch');
-			await paidOrder(ctx, customerId, { status: 'draft', due: 7000, stockBranchId: elsewhere });
+			await paidOrder(ctx, customerId, { status: 'draft', total: 7000, due: 5000, stockBranchId: elsewhere });
 			await paidOrder(ctx, customerId, { status: 'draft', hasItems: false, itemCount: 0, total: 0 });
 		});
 		const orders = async (as: typeof owner) => (await as.query(api.pos.customers.listCustomerOrders, { customerId, paginationOpts: page() })).page;
-		expect((await orders(owner)).map(row => [row.due, row.empty])).toEqual([[null, true], [7000, false]]);
-		expect((await orders(manager)).map(row => [row.due, row.empty, row.canOpen])).toEqual([[null, true, true], [null, false, false]]);
+		expect((await orders(owner)).map(row => [row.total, row.empty])).toEqual([[0, true], [7000, false]]);
+		expect((await orders(manager)).map(row => [row.empty, row.canOpen])).toEqual([[true, true], [false, false]]);
+		expect((await orders(owner))[0]).not.toHaveProperty('due');
 	});
+});
 
+describe('customer money within transaction limits', { timeout: 120_000 }, () => {
+	it('stays under Convex limits at the worst case and marks capped records as partial', async () => {
+		// Default Convex per-transaction limits enforced.
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		const owner = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'issuer|owner' });
+		const customerId = await owner.mutation(api.pos.customers.createCustomer, { name: 'Heavy' });
+		const bookingId = await t.run(async ctx => {
+			const propertyId = await ctx.db.insert('properties', {
+				slug: 'villa', name: 'Villa', tagline: '', description: '', pricePerNight: 100000, currency: 'THB', maxGuests: 4,
+				bedrooms: 2, bathrooms: 2, area: 100, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
+			});
+			return await insertFixture(ctx, 'bookings', { propertyId, guestName: 'Guest', guestPhone: '123', checkIn: '2026-10-01', checkOut: '2026-10-03', guests: 1, nights: 2, subtotal: 30000, discountAmount: 0, total: 30000, currency: 'THB', paymentStatus: 'pending', status: 'confirmed', createdAt: 0 });
+		});
+		// 101 receipts, each one past the cap in payments, stay payment records and POS refunds.
+		for (let batch = 0; batch < 101; batch += 10) {
+			await t.run(async ctx => {
+				for (let i = batch; i < Math.min(batch + 10, 101); i++) {
+					const orderId = await paidOrder(ctx, customerId, { paidAt: i });
+					const lineId = await insertFixture(ctx, 'orderLines', { orderId, kind: 'service', name: 'Massage', unitPrice: 100000, currency: 'THB', qty: 1, createdAt: 1 });
+					for (let row = 0; row < 21; row++) {
+						await ctx.db.insert('orderPayments', { orderId, method: 'cash', amount: 100, idempotencyKey: `${orderId}:${row}`, createdBy: 'seed', createdAt: 1 });
+						await ctx.db.insert('orderRefunds', { orderId, lineId, method: 'cash', amount: 1, currency: 'THB', reason: 'Split', idempotencyKey: `${orderId}:refund:${row}`, createdBy: 'seed', createdByEmail: 'seed', createdAt: 2, businessDate: '2026-10-01' });
+						await ctx.db.insert('bookingPayments', { bookingId, orderId, origin: 'pos', method: 'order', amount: 10, currency: 'THB', effectiveAt: 1, recordedAt: 1, recordedBy: 'seed', refunded: 0, status: 'recorded' });
+					}
+				}
+			});
+		}
+		const result = await owner.query(api.pos.customers.customerMoney, { customerId });
+		expect(result).toMatchObject({ receiptsCounted: 100, partial: { olderOrders: true, refundRecords: true } });
+	});
 });
 
 // addItem loads most of Checkout, which is slow on a busy machine.

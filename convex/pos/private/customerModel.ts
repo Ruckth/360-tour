@@ -8,7 +8,6 @@ import { appendRecordHistory } from '../../settings/model';
 import { assertValidEmail } from '../../shared/validation';
 import { roundMoney } from '../../shared/money';
 import { projectTender } from '../../shared/tenderProjection';
-import { readBudget } from '../../lib/readBudget';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;
@@ -140,12 +139,9 @@ const NET_ROWS = 20;
  */
 export async function orderNetPaid(ctx: QueryCtx, order: Doc<'orders'>) {
 	let complete = true;
-	// Counted against the invocation's read budget, so a later bill check knows what is left.
-	const budget = readBudget(ctx);
+	// Any capped read that hits its cap (payments, stay payments or a refund record type) marks the net partial.
 	const capped = async <T>(rows: Promise<T[]>) => {
-		budget.range();
 		const read = await rows;
-		for (const row of read) budget.document(row);
 		if (read.length > NET_ROWS) complete = false;
 		return read.slice(0, NET_ROWS);
 	};
@@ -163,7 +159,7 @@ export async function orderNetPaid(ctx: QueryCtx, order: Doc<'orders'>) {
 		refunds: [...receiptRefunds, ...stayRefunds, ...posRefunds].map(refund => ({ ...refund, date: 0 })),
 		recordedPayoutTotal: order.returnedTotal,
 	});
-	return { amount: roundMoney(collected - refunded), refunded, complete };
+	return { amount: roundMoney(collected - refunded), complete };
 }
 
 export function customerValues(customer: { name: string; phone?: string; email?: string; notes?: string }) {

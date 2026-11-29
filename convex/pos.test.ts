@@ -330,35 +330,6 @@ describe('booking relationship', () => {
 });
 
 describe('customers', () => {
-	it("counts a no-show fee whose appointment went back to booked as needing review, not owed", async () => {
-		const { t, admin, appointment } = await setup();
-		const customerId = await admin.mutation(api.pos.customers.createCustomer, { name: 'Eve' });
-		const appointmentId = await appointment({ status: 'no_show' });
-		const { orderId } = await admin.mutation(api.pos.commands.addAppointmentFee.addAppointmentFee, { appointmentId, kind: 'no_show', amount: 10000 });
-		await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId });
-		expect(await admin.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ unpaidTotal: 10000, reviewBills: 0 });
-		// Corrected back to booked: Checkout won't take the fee row as it stands.
-		await t.run(ctx => ctx.db.patch(appointmentId, { status: 'booked' }));
-		expect(await admin.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ unpaidTotal: 0, unpaidBills: 0, reviewBills: 1 });
-		const bills = await admin.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: { numItems: 5, cursor: null } });
-		expect(bills.page).toEqual([expect.objectContaining({ _id: orderId, review: 'source' })]);
-	});
-
-	it('shows a receipt net of appointment refunds in Orders, the same as on the Money card', async () => {
-		const { t, admin, appointment } = await setup();
-		const customerId = await admin.mutation(api.pos.customers.createCustomer, { name: 'Refunded' });
-		const appointmentId = await appointment();
-		const orderId = await t.run(async ctx => {
-			const id = await insertFixture(ctx, 'orders', { customerId, status: 'paid', hasItems: true, itemCount: 1, total: 100000, currency: 'THB', revision: 1, createdBy: 'admin@example.com', createdAt: 1, updatedAt: 1, paidAt: 1 });
-			await ctx.db.insert('orderPayments', { orderId: id, method: 'cash', amount: 100000, idempotencyKey: 'pay-1', createdBy: 'admin@example.com', createdAt: 1 });
-			await ctx.db.insert('appointmentRefunds', { appointmentId, orderId: id, amount: 20000, currency: 'THB', method: 'cash', reason: 'Short session', effectiveAt: 2, recordedAt: 2, recordedBy: 'admin@example.com', idempotencyKey: 'appt-refund', netBefore: 100000, netAfter: 80000 });
-			return id;
-		});
-		const [row] = (await admin.query(api.pos.customers.listCustomerOrders, { customerId, paginationOpts: { numItems: 10, cursor: null } })).page;
-		expect(row).toMatchObject({ _id: orderId, total: 80000, refundedAmountSatang: 20000 });
-		expect(await admin.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ posSpend: 80000 });
-	});
-
 	it('links the payer when attaching a stay starts the order, and refuses archived or merged payers', async () => {
 		const { t, admin, bookingId } = await setup();
 		const customerId = await admin.mutation(api.pos.customers.createCustomer, { name: 'Payer' });
