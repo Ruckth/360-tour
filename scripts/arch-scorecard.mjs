@@ -12,6 +12,7 @@
 import { execSync } from 'node:child_process';
 import ts from 'typescript';
 import { runRequiredSuites } from './lib/scorecard-tests.mjs';
+import { STOCK_LOAD_REPORT, stockLoadGateFailures } from './lib/stock-load-gate.mjs';
 import { inspectArchitecture, SOURCE_EXTENSION, isConvexEntryFile } from './lib/architecture.mjs';
 import { inspectConvexAccess } from './lib/convex-access.mjs';
 import { COMMERCE_TABLE_NAMES, SCHEMA_DOMAINS, inspectSchema, reviewedTableDifferences, schemaSourceReader } from './lib/convex-schema.mjs';
@@ -212,51 +213,14 @@ const missing = missingReturns();
 add('no-login-without-returns', 4, 'No-login public functions without a return validator', missing.length, 0, missing.slice(0, 20));
 suiteMetric(4, 'phase4-tests', 'Required read-budget test files executed and passing');
 
-// Phase 5: the committed Stock mixed-load report must meet the pilot pass criteria at 1x and 2x history.
-// Targets are fixed here (docs/plans/stock-workflows.html "Performance pass criteria"), not read from the report.
-const STOCK_LOAD_REPORT = 'docs/plans/benchmarks/stock-load-gate.json';
-function stockLoadGateFailures() {
+// Phase 5: the committed Stock mixed-load report must meet the pilot criteria at 1x and 2x history, with every path,
+// budget and comparison present (scripts/lib/stock-load-gate.mjs fixes the targets).
+function stockLoadGateReport() {
   const path = join(ROOT, STOCK_LOAD_REPORT);
   if (!existsSync(path)) return [`${STOCK_LOAD_REPORT} is missing`];
-  let report;
-  try { report = JSON.parse(read(path)); } catch (error) { return [`${STOCK_LOAD_REPORT} is not valid JSON: ${error.message}`]; }
-  const failures = [];
-  const need = (ok, message) => { if (!ok) failures.push(message); };
-  const c = report.config ?? {};
-  need(report.preset === 'pilot', `preset is ${report.preset}, not pilot`);
-  need(c.orders1x >= 10_000 && c.orders1x * c.linesPerOrder >= 50_000 && c.movements1x >= 100_000 && c.variants >= 2_000, 'data scale is below the pilot minimum');
-  need(c.durationSeconds >= 300 && c.sessions >= 10, 'load ran for under five minutes or with fewer than ten sessions');
-  const LISTS = ['list_balances', 'list_balances_search', 'list_balances_recount', 'list_balances_20branch', 'list_activity_all',
-    'list_activity_hot_variant', 'list_activity_rare_write_off', 'list_orders_open', 'list_orders_on_order_hot', 'list_requests_hot_item', 'retail_browse'];
-  for (const scale of ['1x', '2x']) {
-    const run = report.scales?.[scale];
-    if (!run) { failures.push(`${scale}: no measurements`); continue; }
-    const p95 = key => run.latency?.[key]?.p95 ?? Infinity;
-    for (const [key, sample] of Object.entries(run.latency ?? {})) need(sample.n >= 200, `${scale} ${key}: ${sample.n} samples < 200`);
-    for (const key of LISTS) need(p95(key) <= 500, `${scale} ${key}: p95 ${p95(key)} ms > 500 ms`);
-    need(p95('receipt_50_lines') <= 1_000, `${scale} receipt_50_lines: p95 ${p95('receipt_50_lines')} ms > 1,000 ms`);
-    need(p95('live_refresh_ms') <= 2_000, `${scale} live refresh: p95 ${p95('live_refresh_ms')} ms > 2,000 ms`);
-    need(run.unrecoveredFailures === 0, `${scale}: ${run.unrecoveredFailures} unrecovered failures for valid work`);
-    need(run.competing?.races > 0 && run.competing.exactOneWinner === run.competing.races && run.competing.unexpectedErrors === 0,
-      `${scale}: competing receipts did not all end with one winner and a clear refusal`);
-    need(run.reconcile?.balanceDriftCount === 0 && run.reconcile?.incomingDriftCount === 0, `${scale}: balance or incoming drift`);
-    need(run.isolated === true, `${scale}: an unrelated branch's live view changed`);
-    for (const [name, budget] of Object.entries(run.listBudgets ?? {})) {
-      need(budget.documents <= 150 && budget.ranges <= 60 && budget.bytes <= 256 * 1024,
-        `${scale} ${name}: ${budget.documents} docs / ${budget.ranges} ranges / ${budget.bytes} B over 150 / 60 / 256 KiB`);
-    }
-    const receipt = run.receiptBudget ?? {};
-    need(receipt.documents <= 350 && receipt.ranges <= 225 && receipt.writes <= 350,
-      `${scale} 50-line receipt: ${receipt.documents} docs / ${receipt.ranges} ranges / ${receipt.writes} writes over 350 / 225 / 350`);
-  }
-  const scaling = Object.entries(report.scaling ?? {});
-  need(scaling.length > 0, 'no 1x to 2x read comparison');
-  for (const [name, row] of scaling) {
-    need(row.docGrowthPct <= 10 && row.rangeGrowthPct <= 10, `${name}: reads grew ${row.docGrowthPct}% docs / ${row.rangeGrowthPct}% ranges from 1x to 2x`);
-  }
-  return failures;
+  try { return stockLoadGateFailures(JSON.parse(read(path))); } catch (error) { return [`${STOCK_LOAD_REPORT} is not valid JSON: ${error.message}`]; }
 }
-const stockLoadFailures = phaseArg === null || phaseArg >= 5 ? stockLoadGateFailures() : [];
+const stockLoadFailures = phaseArg === null || phaseArg >= 5 ? stockLoadGateReport() : [];
 add('stock-load-gate', 5, `Stock mixed-load pilot criteria unmet in ${STOCK_LOAD_REPORT}`, stockLoadFailures.length, 0, stockLoadFailures);
 suiteMetric(5, 'phase5-tests', 'Required two-branch numbering test executed and passing');
 
