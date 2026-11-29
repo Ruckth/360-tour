@@ -1,8 +1,8 @@
-name: Dependency Audit
+name: Weekly Dependency Audit
 on:
-  workflow_call:
   schedule:
     - cron: '23 3 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,3 +18,27 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun run audit:deps
+
+  # A red scheduled run is easy to miss, so failures open (or comment on) one tracking issue.
+  report:
+    needs: scan
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Weekly dependency audit failed"
+          body="The scheduled OSV-Scanner run failed: $RUN_URL. Run \`bun run audit:deps\` locally, then upgrade the package or add an accepted finding with a reason and \`effectiveUntil\` to \`osv-scanner.toml\`."
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
