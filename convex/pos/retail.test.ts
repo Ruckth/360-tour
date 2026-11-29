@@ -414,3 +414,20 @@ it('reads available lots once for twenty packed components sharing one variant',
     ranges.mockRestore();
   }
 }, 20_000);
+
+it('links the payer when a product addition starts the order, and refuses archived or merged payers', { timeout: 30_000 }, async () => {
+  const { t, owner, branchId, variantId } = await stockFixture(8);
+  const customerId = await owner.mutation(api.pos.customers.createCustomer, { name: 'Payer' });
+  const args = { branchId, variantId, quantity: 1, expectedPrice: 30000, customerId, clientKey: 'retail-payer-key-0001' };
+  const { orderId } = await owner.mutation(retail.add, args);
+  expect(await t.run(ctx => ctx.db.get(orderId))).toMatchObject({ customerId });
+  // The same key with a different payer is a different request.
+  await expect(owner.mutation(retail.add, { ...args, customerId: await owner.mutation(api.pos.customers.createCustomer, { name: 'Other' }) })).rejects.toThrow('changed product or quantity');
+  const archived = await owner.mutation(api.pos.customers.createCustomer, { name: 'Gone' });
+  await owner.mutation(api.pos.customers.setCustomerArchived, { customerId: archived, archived: true, expectedRevision: 0 });
+  await expect(owner.mutation(retail.add, { ...args, customerId: archived, clientKey: 'retail-payer-key-0002' })).rejects.toThrow('Restore this customer');
+  const source = await owner.mutation(api.pos.customers.createCustomer, { name: 'Dup' });
+  await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: customerId, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-retail' });
+  await expect(owner.mutation(retail.add, { ...args, customerId: source, clientKey: 'retail-payer-key-0003' })).rejects.toThrow('merged');
+  expect(await t.run(ctx => ctx.db.query('orders').collect())).toHaveLength(1);
+});

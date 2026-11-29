@@ -69,7 +69,8 @@ export const add = staffMutation({
     await requireBranchAccess(ctx, actor, branchId);
     if (!/^[a-zA-Z0-9_-]{16,100}$/.test(clientKey)) retailError('invalid_key', 'Start the product addition again.');
     if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_QTY) retailError('quantity', `Enter a quantity from 1 to ${MAX_QTY}.`);
-    const fingerprint = JSON.stringify([branchId, orderId ?? null, variantId, quantity, expectedPrice]);
+    // The payer counts only when this addition starts the order.
+    const fingerprint = JSON.stringify([branchId, orderId ?? null, orderId ? null : args.customerId ?? null, variantId, quantity, expectedPrice]);
     const previous = await ctx.db.query('retailCartAdds').withIndex('by_actor_and_clientKey', q =>
       q.eq('actor', actor.tokenIdentifier).eq('clientKey', clientKey)).unique();
     if (previous) {

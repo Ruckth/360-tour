@@ -1,6 +1,6 @@
 import type { PaginationOptions } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
-import { customerPhoneError, phoneLookupDigits } from '../../shared/phone';
+import { customerPhoneError, looksLikePhone, phoneLookupDigits } from '../../shared/phone';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import { type MutationCtx, type QueryCtx, requireAdmin } from '../../auth/model';
@@ -115,7 +115,7 @@ export async function findCustomers(ctx: QueryCtx, query: string, archived: bool
 			return archived ? email.gt('archivedAt', 0) : email.eq('archivedAt', undefined);
 		}).order('desc').paginate(paginationOpts);
 	}
-	if (/^[+\d\s().-]+$/.test(raw) && digits.length >= 4) {
+	if (looksLikePhone(raw) && digits.length >= 4) {
 		// A phone can be stored in more than one digit form, so this is one bounded page of exact matches.
 		const forms = await Promise.all(phoneLookupDigits(raw).map(form => customers.withIndex('by_phoneDigits_and_archivedAt', q => {
 			const phone = q.eq('phoneDigits', form);

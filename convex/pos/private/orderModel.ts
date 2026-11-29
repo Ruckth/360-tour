@@ -528,6 +528,12 @@ export async function sourceRows(ctx: ReadCtx, orderId: Id<'orders'>) {
 	return [...stays, ...appointments].sort((a, b) => a._creationTime - b._creationTime);
 }
 
+/** Whether a stay or appointment row on this order can't be paid as it stands (Checkout's source checks). */
+export async function needsSourceReview(ctx: ReadCtx, orderId: Id<'orders'>, reads: OrderReads = directReads(ctx)) {
+	for (const line of await sourceRows(ctx, orderId)) if (await sourceIssue(ctx, line, reads)) return true;
+	return false;
+}
+
 export async function customerName(ctx: ReadCtx, order: Order) {
 	if (order.amendedCustomer !== undefined) return order.amendedCustomer?.name;
 	if (order.customerSnapshot) return order.customerSnapshot.name;

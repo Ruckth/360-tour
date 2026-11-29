@@ -3,6 +3,7 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import { adminMutation, adminQuery, canAccessCheckoutOrderBranch, canReadCheckoutOrder, internalMutation, requireStaff, staffMutation, staffQuery } from '../auth/model';
 import { orderState } from './private/orderLinks';
+import { needsSourceReview, orderReads } from './private/orderModel';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../settings/model';
@@ -85,18 +86,25 @@ export const customerMoney = staffQuery({
 		const thb = counted.filter(order => order.currency === 'THB');
 		const nets = await Promise.all(thb.map(order => orderNetPaid(ctx, order)));
 		const paidTimes = counted.map(order => order.paymentEffectiveAt ?? order.paidAt).filter(at => at !== undefined);
+		// A bill whose stay or appointment changed or was paid elsewhere can't be paid as it stands (Checkout
+		// flags the row), so it isn't counted as owed; it is counted as needing review.
 		const open = unpaid.slice(0, UNPAID_LIMIT);
-		const owed = open.filter(order => order.currency === 'THB');
+		const reads = orderReads(ctx);
+		const review = await Promise.all(open.map(order => needsSourceReview(ctx, order._id, reads)));
+		const payable = open.filter((_, index) => !review[index]);
+		const owed = payable.filter(order => order.currency === 'THB');
 		return {
 			posSpend: roundMoney(nets.reduce((sum, net) => sum + net.amount, 0)),
 			paidOrders: counted.filter(order => order.status === 'paid').length,
 			lastPaidAt: paidTimes.length ? Math.max(...paidTimes) : null,
 			unpaidTotal: roundMoney(owed.reduce((sum, order) => sum + order.due, 0)),
 			unpaidBills: owed.length,
+			reviewBills: review.filter(Boolean).length,
 			partial: {
-				olderOrders: receipts.length > MONEY_ORDER_LIMIT,
+				// Either read hitting its cap can hide older receipts, even when the voids it read don't count.
+				olderOrders: receipts.length > MONEY_ORDER_LIMIT || paid.length > MONEY_ORDER_LIMIT || voided.length > MONEY_ORDER_LIMIT,
 				refundRecords: nets.some(net => !net.complete),
-				otherCurrency: thb.length < counted.length || owed.length < open.length,
+				otherCurrency: thb.length < counted.length || owed.length < payable.length,
 				moreUnpaid: unpaid.length > UNPAID_LIMIT,
 				merging: merging !== null
 			}
@@ -114,7 +122,12 @@ export const customerOpenBills = staffQuery({
 		const result = await ctx.db.query('orders')
 			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', args.customerId).eq('status', 'draft').eq('hasItems', true))
 			.order('desc').paginate(args.paginationOpts);
-		return { ...result, page: result.page.map(order => ({ _id: order._id, title: orderTitle(order.orderNumber), due: order.due, currency: order.currency, updatedAt: order.updatedAt })) };
+		const reads = orderReads(ctx);
+		const page = await Promise.all(result.page.map(async order => ({
+			_id: order._id, title: orderTitle(order.orderNumber), due: order.due, currency: order.currency, updatedAt: order.updatedAt,
+			needsReview: await needsSourceReview(ctx, order._id, reads)
+		})));
+		return { ...result, page };
 	}
 });
 

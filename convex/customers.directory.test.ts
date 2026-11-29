@@ -158,7 +158,7 @@ describe('customer money', () => {
 		});
 		const result = await money(customerId);
 		// (1,000 − 250) + (500 − 100) + (300 − 30) + 70 from the voided receipt
-		expect(result).toEqual({ posSpend: 149000, paidOrders: 3, lastPaidAt: Date.UTC(2026, 10, 2), unpaidTotal: 20000, unpaidBills: 1,
+		expect(result).toEqual({ posSpend: 149000, paidOrders: 3, lastPaidAt: Date.UTC(2026, 10, 2), unpaidTotal: 20000, unpaidBills: 1, reviewBills: 0,
 			partial: { olderOrders: false, refundRecords: false, otherCurrency: false, moreUnpaid: false, merging: false } });
 	});
 
@@ -167,6 +167,14 @@ describe('customer money', () => {
 		const regular = await create('Regular');
 		await t.run(async ctx => { for (let i = 0; i < 101; i++) await paidOrder(ctx, regular, { paidAt: i }); });
 		expect(await money(regular)).toMatchObject({ paidOrders: 100, partial: { olderOrders: true, refundRecords: false } });
+
+		// 101 newer voids where no money came in hide an older void that kept its payment.
+		const voided = await create('Voided');
+		await t.run(async ctx => {
+			await payment(ctx, await paidOrder(ctx, voided, { status: 'void' }), 'cash', 5000);
+			for (let i = 0; i < 101; i++) await paidOrder(ctx, voided, { status: 'void', voidUnreceived: true });
+		});
+		expect(await money(voided)).toMatchObject({ posSpend: 0, partial: { olderOrders: true } });
 
 		const refunded = await create('Refunded');
 		const traveller = await create('Traveller');
@@ -201,6 +209,26 @@ describe('open bills', () => {
 		const bills = await owner.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: page(2) });
 		expect(bills).toMatchObject({ isDone: true, page: [{ _id: payable, due: 4500 }] });
 		expect(await owner.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ unpaidTotal: 4500, unpaidBills: 1 });
+	});
+
+	it('leaves bills whose stay was paid elsewhere out of Unpaid and marks them for review', async () => {
+		const { t, owner, create } = await setup();
+		const customerId = await create('Guest');
+		const stale = await t.run(async ctx => {
+			const propertyId = await ctx.db.insert('properties', {
+				slug: 'villa', name: 'Villa', tagline: '', description: '', pricePerNight: 100000, currency: 'THB', maxGuests: 4,
+				bedrooms: 2, bathrooms: 2, area: 100, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
+			});
+			// The guest paid the stay online after it was added to this bill.
+			const bookingId = await insertFixture(ctx, 'bookings', { propertyId, guestName: 'Guest', guestPhone: '123', checkIn: '2026-10-01', checkOut: '2026-10-03', guests: 1, nights: 2, subtotal: 30000, discountAmount: 0, total: 30000, currency: 'THB', paymentStatus: 'paid', status: 'confirmed', createdAt: 0 });
+			const orderId = await paidOrder(ctx, customerId, { status: 'draft', due: 30000, bookingId });
+			await insertFixture(ctx, 'orderLines', { orderId, kind: 'booking', bookingId, name: 'Villa', unitPrice: 30000, currency: 'THB', qty: 1, createdAt: 1 });
+			await paidOrder(ctx, customerId, { status: 'draft', due: 1000 });
+			return orderId;
+		});
+		expect(await owner.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ unpaidTotal: 1000, unpaidBills: 1, reviewBills: 1 });
+		const bills = await owner.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: page() });
+		expect(bills.page.map(bill => [bill._id === stale, bill.needsReview]).sort()).toEqual([[false, false], [true, true]]);
 	});
 
 	it("flags unpaid bills in other currencies instead of adding them to the baht total", async () => {
@@ -271,6 +299,18 @@ describe("Checkout's ?customer= payer", { timeout: 30_000 }, () => {
 });
 
 describe('phone lookups', () => {
+	it('find a Thai number stored in any common shape from any other shape', async () => {
+		const { owner, list } = await setup();
+		// The same number five ways: local, international, 00 prefix, and with the "(0)" kept.
+		const stored = ['0812345678', '+66 81 234 5678', '0066812345678', '+66 (0)81 234 5678', '00660812345678'];
+		const ids: Id<'customers'>[] = [];
+		for (const [index, phone] of stored.entries()) ids.push(await owner.run(ctx => ctx.db.insert('customers', { name: `Guest ${index}`, phone, phoneDigits: phone.replace(/\D/g, ''), createdBy: 'seed', createdAt: index, updatedAt: index })));
+		for (const typed of [...stored, '081.234.5678']) {
+			expect((await list(typed)).page.map(row => row._id).sort(), typed).toEqual([...ids].sort());
+			expect((await owner.query(api.pos.customers.contactMatches, { phone: typed, email: '' })).map(row => row._id).sort(), typed).toEqual([...ids].sort());
+		}
+	});
+
 	it('match a stored phone however it was typed, in the directory, Checkout and the duplicate check', async () => {
 		const { owner, create, list } = await setup();
 		const local = await create('Local', { phone: '0812345678' });
