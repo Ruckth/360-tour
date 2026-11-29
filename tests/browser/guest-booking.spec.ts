@@ -40,15 +40,11 @@ for (const viewport of viewports) {
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
       await expect(next).toBeInViewport({ ratio: 1 });
       await expect(actions(page).getByRole("button")).toHaveCount(1);
-      // Phones and tablets see the total beside the action; desktop has the summary card.
+      // The total sits beside the action at every size.
       const barTotal = page.getByTestId("booking-actions-total");
-      if (viewport.width < 1024) {
-        await expect(barTotal).toContainText(en.Booking.nightsSelected.replace("{count}", "2"));
-        await expect(barTotal).toContainText(`${en.Booking.total} ${total}`);
-        await expect(barTotal).not.toContainText(en.Villa.perNight);
-      } else {
-        await expect(barTotal).toBeHidden();
-      }
+      await expect(barTotal).toContainText(en.Booking.nightsSelected.replace("{count}", "2"));
+      await expect(barTotal).toContainText(`${en.Booking.total} ${total}`);
+      await expect(barTotal).not.toContainText(en.Villa.perNight);
       await page.getByRole("button", { name: en.Booking.addAdult, exact: true }).click();
       await expect(page.getByRole("status").filter({ hasText: "Total guests" })).toHaveText("Total guests: 2.");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
@@ -83,6 +79,7 @@ for (const viewport of viewports) {
 
       await pay.click();
       await expect(page.locator("body")).toHaveAttribute("data-navigation", `/booking/pay?bookingId=fixture-booking&token=fixture-token&quoted=1445000`);
+      await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
       const submission = JSON.parse((await page.locator("body").getAttribute("data-submission"))!);
       expect(submission).toMatchObject({ propertySlug: "pool-villa", guests: 2, guestName: "Mali Somchai", guestPhone: "+66812345678" });
     });
@@ -100,6 +97,78 @@ for (const viewport of viewports) {
     });
   });
 }
+
+test.describe("short desktop window (1280×600)", () => {
+  test.use({ viewport: { width: 1280, height: 600 } });
+
+  test("keyboard focus never lands behind the sticky action bar", async ({ page }) => {
+    await open(page);
+    await toDetails(page);
+    await page.getByLabel(en.Booking.fullName).focus();
+    for (let step = 0; step < 8; step++) {
+      await page.keyboard.press("Tab");
+      // How far the focused control reaches under the bar (0 when clear, or when it is in the bar).
+      const overlap = () => page.evaluate(() => {
+        const focused = document.activeElement as HTMLElement;
+        const bar = document.querySelector('[data-testid="booking-actions"]')!;
+        if (bar.contains(focused)) return 0;
+        return Math.max(0, focused.getBoundingClientRect().bottom - bar.getBoundingClientRect().top);
+      });
+      const name = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") || document.activeElement?.textContent?.trim() || document.activeElement?.id);
+      await expect.poll(overlap, { message: `${name} is covered by the action bar`, timeout: 1000 }).toBe(0);
+    }
+  });
+
+  test("the total stays beside Pay while the coupon form scrolls", async ({ page }) => {
+    await open(page);
+    await toDetails(page);
+    await page.getByRole("button", { name: en.Coupon.haveCode }).click();
+    await page.mouse.wheel(0, 2000);
+    const barTotal = page.getByTestId("booking-actions-total");
+    await expect(barTotal).toBeInViewport({ ratio: 1 });
+    await expect(barTotal).toContainText(`${en.Booking.total} ${total}`);
+    await expect(actions(page).getByRole("button", { name: en.Booking.continueToPay })).toBeInViewport({ ratio: 1 });
+  });
+});
+
+test.describe("submit", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("a stay refused at the final check explains itself beside Pay and writes nothing", async ({ page }) => {
+    await open(page, "?unavailable=1");
+    await toDetails(page);
+    await fillContact(page);
+    const pay = actions(page).getByRole("button", { name: en.Booking.continueToPay });
+    await pay.click();
+    const alert = actions(page).getByRole("alert");
+    await expect(alert).toHaveText(en.Booking.datesNoLongerAvailable);
+    await expect(alert).toBeInViewport({ ratio: 1 });
+    await expect(pay).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("body")).not.toHaveAttribute("data-writes");
+    await expect(page.locator("body")).not.toHaveAttribute("data-navigation");
+  });
+
+  test("details and stay navigation stay locked while the booking is written", async ({ page }) => {
+    await open(page, "?holdAvailability=1");
+    await toDetails(page);
+    await fillContact(page);
+    const pay = actions(page).getByRole("button", { name: en.Booking.continueToPay });
+    await pay.click();
+    await expect(actions(page).getByRole("button", { name: en.Booking.checking })).toBeDisabled();
+    for (const field of [en.Booking.fullName, en.Booking.email, en.Booking.phone]) await expect(page.getByLabel(field)).toBeDisabled();
+    await expect(page.getByRole("button", { name: en.Booking.editStay })).toBeDisabled();
+    await expect(actions(page).getByRole("button", { name: en.Booking.back })).toBeDisabled();
+    await expect(page.getByRole("button", { name: `${en.Booking.stepCompleted} ${en.Booking.villaDates}` })).toBeDisabled();
+
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-release-availability")));
+    await expect(page.locator("body")).toHaveAttribute("data-navigation", /\/booking\/pay\?bookingId=fixture-booking/);
+    await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
+    expect(JSON.parse((await page.locator("body").getAttribute("data-submission"))!)).toMatchObject({ guestEmail: "mali@example.com" });
+    // Still locked until the pay page replaces the funnel.
+    await expect(actions(page).getByRole("button", { name: en.Booking.checking })).toBeDisabled();
+    await expect(page.getByLabel(en.Booking.email)).toBeDisabled();
+  });
+});
 
 test("Book in the header keeps the villa of a villa page", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });

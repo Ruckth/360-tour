@@ -5,7 +5,7 @@ import dynamic from "@/platform/dynamic";
 import { useRouter } from "@/platform/navigation";
 import { ArrowLeft, CreditCard } from "lucide-react";
 import { useLocale, useTranslations } from "@/platform/intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { BookingPriceSummary, PriceLines } from "@/components/booking/BookingPriceSummary";
 import { CouponField, type CouponNotice, type CouponSource } from "@/components/booking/CouponField";
 import { useCouponCopy } from "@/components/booking/coupon-copy";
@@ -78,6 +78,36 @@ function BookingDatePickerSkeleton() {
   );
 }
 
+/**
+ * Keeps keyboard focus clear of the sticky action bar. Browsers treat a control under a sticky bar
+ * as already in view, so a focused control the bar covers is scrolled up above it.
+ */
+function useFocusClearOfStickyBar(bar: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    let frame = 0;
+    function reveal(event: FocusEvent) {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      // After the browser's own focus scroll, lift a control the bar still covers above it.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const element = bar.current;
+        if (!element || element.contains(target) || document.activeElement !== target) return;
+        const barRect = element.getBoundingClientRect();
+        const rect = target.getBoundingClientRect();
+        const underBar = rect.top < barRect.bottom && rect.bottom > barRect.top;
+        const belowStuckBar = rect.top >= window.innerHeight && barRect.bottom >= window.innerHeight - 1;
+        if (underBar || belowStuckBar) window.scrollBy({ top: rect.bottom - barRect.top + 8, behavior: "instant" });
+      });
+    }
+    document.addEventListener("focusin", reveal);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("focusin", reveal);
+    };
+  }, [bar]);
+}
+
 type FunnelProps = {
   initialCheckIn?: string; initialCheckOut?: string; initialNights?: string;
   initialGuests?: string; initialAdults?: string; initialChildren?: string;
@@ -139,6 +169,7 @@ function LiveBookingFunnel({
 
   const [step, setStep] = useState<BookingStep>("select");
   const actionsRef = useRef<HTMLDivElement>(null);
+  useFocusClearOfStickyBar(actionsRef);
   const [datePickerMounted, setDatePickerMounted] = useState(false);
   const handleDatePickerReady = useCallback(() => setDatePickerMounted(true), []);
   const propertyList = useMemo(() => rows.map(row => localizePropertyLike({ ...row, id: row.slug, source: "live" as const }, messages, locale)), [rows, messages, locale]);
@@ -393,7 +424,8 @@ function LiveBookingFunnel({
         marketing: captureForBooking(),
       });
 
-      // `quoted` lets the pay page say so if the booked total isn't the one shown here.
+      // `quoted` lets the pay page say so if the booked total isn't the one shown here. The step stays
+      // locked (no `setSubmitting(false)`) until the pay page replaces it.
       router.push(
         localizeHref(
           `/booking/pay?bookingId=${encodeURIComponent(result.bookingId)}&token=${encodeURIComponent(result.accessToken)}&quoted=${price.total}`,
@@ -401,6 +433,7 @@ function LiveBookingFunnel({
         ),
       );
     } catch (err) {
+      setSubmitting(false);
       const refused = couponSent ? couponUnavailableError(err) : null;
       if (refused && couponSent) {
         reportRefusal(couponSent, refused.problem?.code);
@@ -418,8 +451,6 @@ function LiveBookingFunnel({
         return;
       }
       setError(guestErrorText(err, t("unableToCreate")));
-    } finally {
-      setSubmitting(false);
     }
   }
 
@@ -441,6 +472,7 @@ function LiveBookingFunnel({
             currentStep={step}
             highestAllowedStepIndex={highestAllowedStepIndex}
             onSelectStep={setStep}
+            disabled={submitting}
           />
 
           {step === "select" ? (
@@ -490,7 +522,8 @@ function LiveBookingFunnel({
           ) : null}
 
           {step === "info" ? (
-            <div className="space-y-6">
+            // While the booking is written, nothing here can change what is being sent.
+            <fieldset disabled={submitting} data-testid="booking-details" className="min-w-0 space-y-6">
               <GuestDetailsPanel
                 guestName={guestName}
                 guestEmail={guestEmail}
@@ -544,13 +577,7 @@ function LiveBookingFunnel({
                   />
                 }
               />
-            </div>
-          ) : null}
-
-          {error ? (
-            <Alert variant="destructive" className="mt-5">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
+            </fieldset>
           ) : null}
 
           <AnalyticsConsentChoice
@@ -569,9 +596,15 @@ function LiveBookingFunnel({
             // One sticky action bar at every size: Pay/Continue stays in the same thumb-reachable place.
             className="sticky bottom-0 z-30 -mx-4 mt-5 rounded-b-xl border-t border-border bg-card px-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pt-3 md:-mx-7 md:mt-8 md:px-7 md:pb-7"
           >
+            {error ? (
+              // Beside the action that failed, so a refused stay never looks like an unresponsive button.
+              <Alert variant="destructive" data-testid="booking-actions-error" className="mb-3">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
             {nights > 0 ? (
               // The total already includes discounts, so no undiscounted nightly rate sits beside it.
-              <div data-testid="booking-actions-total" className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-muted-foreground lg:hidden">
+              <div data-testid="booking-actions-total" className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-muted-foreground md:text-sm">
                 <span>{t("nightsSelected", { count: nights })}</span>
                 <span className="font-semibold tabular-nums text-foreground">
                   {t("total")} {couponCopy.format.money(price.total)}
@@ -579,10 +612,12 @@ function LiveBookingFunnel({
               </div>
             ) : null}
             <div className="flex justify-between gap-2 md:gap-3">
-              <Button variant="outline" onClick={previous} disabled={step === "select"} className="min-h-11 max-w-full whitespace-normal disabled:hidden">
-                <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
-                {t("back")}
-              </Button>
+              {step === "select" ? null : (
+                <Button variant="outline" onClick={previous} disabled={submitting} className="min-h-11 max-w-full whitespace-normal">
+                  <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
+                  {t("back")}
+                </Button>
+              )}
               {step === "info" ? (
                 <Button data-booking-continue onClick={submitBooking} disabled={submitting || couponChecking || !currentStepValid()} className="min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none">
                   <CreditCard className="h-4 w-4" />
