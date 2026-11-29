@@ -33,6 +33,7 @@ const mutations = vi.hoisted(() => ({
   recordStayStatus: vi.fn(),
   linkGuestCustomer: vi.fn(),
   unlinkGuestCustomer: vi.fn(),
+  undoGuestLinkChange: vi.fn(),
 }));
 const queries = vi.hoisted(() => ({ bookingFinancials: vi.fn(), getForAdmin: vi.fn(), quoteBookingEdit: vi.fn(),
   bookingCustomer: vi.fn(() => ({ customer: null, link: null, state: { customerId: null, source: null, review: false }, candidates: [] })) }));

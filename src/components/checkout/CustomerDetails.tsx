@@ -51,6 +51,7 @@ export function MergeProgress({ profile, pending, onResume }: { profile: Custome
   if (!profile.mergeProgress) return null;
   return <div role="status" className="grid gap-2 text-sm">
     <p>{profile.mergeProgress.status === "completed" ? "Merge completed" : "Merge in progress"} · {profile.mergeProgress.movedOrders} order references{profile.mergeProgress.movedBookings ? ` and ${profile.mergeProgress.movedBookings} stays` : ""} moved.</p>
+    {profile.mergeProgress.status === "running" && profile.mergeProgress.paused ? <p className="text-destructive">Paused: the kept customer is archived. Restore it, then resume the merge.</p> : null}
     {profile.mergeProgress.status === "running" ? <><p>The source is frozen. Remaining references will move in bounded batches; issued receipts stay unchanged. If progress stops, resume safely.</p><Button variant="outline" disabled={pending} onClick={onResume}>Resume merge</Button></> : null}
   </div>;
 }

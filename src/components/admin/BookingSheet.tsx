@@ -410,7 +410,7 @@ function BookingDetails({
 
       {showCustomer ? (
         <Card className="grid gap-2 p-4 shadow-none">
-          <h3 id="booking-customer" className="text-[13px] text-muted-foreground">Customer (staying guest)</h3>
+          <h3 className="text-[13px] text-muted-foreground">Customer (staying guest)</h3>
           <InlineErrorBoundary resetKey={booking._id} message="Couldn't load this stay's customer. Try again.">
             <BookingGuestCustomer bookingId={booking._id} guest={{ name: booking.guestName, phone: booking.guestPhone, email: booking.guestEmail ?? null }} />
           </InlineErrorBoundary>
