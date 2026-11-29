@@ -5,7 +5,7 @@ import path from "node:path";
 import net from "node:net";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { ConvexHttpClient } from "convex/browser";
@@ -222,12 +222,19 @@ function finalize() {
       const provisioned = await usersPromise.catch(() => null);
       if (provisioned) cleanupSessions = provisioned.cleanupSessions;
     }
+    // Remove private QA state and Clerk sessions independently; report the first failure afterwards.
+    // The persona frontend copy is a full build tree; drop it with the private directory.
+    const remove = (dir) => fs.rm(dir, { recursive: true, force: true }).then(() => undefined, (error) => error);
+    const removal = personas
+      ? (await Promise.all([qaEnv.QA_PRIVATE_DIR && remove(qaEnv.QA_PRIVATE_DIR), remove(path.join(work, "frontend"))])).find(Boolean)
+      : undefined;
     await cleanupSessions().catch((error) => {
       throw privateError(error);
     });
+    if (removal) throw privateError(removal);
   })());
 }
-for (const signal of ["SIGINT", "SIGTERM"])
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
   process.on(signal, () => {
     void finalize().finally(() => process.exit(1));
   });
@@ -257,6 +264,10 @@ const ownerOnly =
   requestedProjects.every((name) => name === "e2e-anon" || name === "e2e-desk");
 const frontend = personas ? path.join(work, "frontend") : root;
 try {
+  if (personas) {
+    // Sessions and raw Playwright output carry live credentials: keep them outside the checkout (0700), removed by finalize().
+    env.QA_PRIVATE_DIR = qaEnv.QA_PRIVATE_DIR = await fs.mkdtemp(path.join(tmpdir(), "qa-private-"));
+  }
   // Overlap the TanStack Start build (uses only the already-known local Convex URL) with local
   // Convex startup, seeding and (for authenticated shards) Clerk test-user provisioning.
   const buildTask = (async () => {
