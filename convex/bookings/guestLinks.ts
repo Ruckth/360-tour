@@ -6,7 +6,7 @@ import type { QueryCtx } from '../_generated/server';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { cappedPage, pageSize, requireCompanyScope } from '../pos/model';
 import { maskContact, phoneLookupDigits } from '../shared/phone';
-import { applyGuestRule, guestCandidates, linkState, linkStateValidator, staffLinkGuest, staffUnlinkGuest } from './private/guestLinks';
+import { applyGuestRule, guestCandidates, linkState, linkStateValidator, staffLinkGuest, staffUnlinkGuest, undoGuestLink } from './private/guestLinks';
 
 /**
  * The Customers side of stays: a profile's linked stays, the review queue and staff link/unlink.
@@ -46,15 +46,21 @@ const stayRow = (booking: Doc<'bookings'>, villa: string) => ({
 	link: booking.customerLink ?? null, state: linkState(booking),
 });
 
-/** A profile's linked stays, latest check-in first. */
+/**
+ * A profile's linked stays in one of two bounded index ranges: `upcoming` (check-in after `today`,
+ * soonest first) or `earlier` (check-in on or before `today`, latest first: stays in progress, then
+ * past ones). The next arrival is always on the first upcoming page.
+ */
 export const customerStays = staffQuery({
 	capability: 'customers',
-	args: { customerId: v.id('customers'), paginationOpts: paginationOptsValidator },
+	args: { customerId: v.id('customers'), range: v.union(v.literal('upcoming'), v.literal('earlier')), today: v.string(), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
 		pageSize(args.paginationOpts.numItems);
-		const result = await ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', args.customerId))
-			.order('desc').paginate(cappedPage(args.paginationOpts, STAYS_PAGE_MAX));
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(args.today)) throw new ConvexError('Invalid date');
+		const result = await ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => args.range === 'upcoming'
+			? q.eq('customerId', args.customerId).gt('checkIn', args.today) : q.eq('customerId', args.customerId).lte('checkIn', args.today))
+			.order(args.range === 'upcoming' ? 'asc' : 'desc').paginate(cappedPage(args.paginationOpts, STAYS_PAGE_MAX));
 		const names = await villaNames(ctx, result.page);
 		return { ...result, page: result.page.map(booking => stayRow(booking, names.get(booking.propertyId)!)) };
 	}
@@ -62,8 +68,10 @@ export const customerStays = staffQuery({
 
 /**
  * Up to 10 stays whose guest phone or email matches this profile and that aren't linked to it, to
- * link from the profile. Reads ≤ 50 per contact form (≤ 9 forms) before leaving out the profile's own.
- * A stay linked to someone else names that customer, so staff confirm the move.
+ * link from the profile. Reads ≤ 50 per contact form (≤ 9 forms) before leaving out the profile's
+ * own and the stays staff unlinked (an explicit decision; the booking detail can still link them).
+ * A stay linked to someone else names that customer, with their masked contact and who linked it,
+ * so staff confirm the move.
  */
 export const staySuggestions = staffQuery({
 	capability: 'customers',
@@ -78,11 +86,17 @@ export const staySuggestions = staffQuery({
 			...(email ? [ctx.db.query('bookings').withIndex('by_guestEmailNormalized', q => q.eq('guestEmailNormalized', email)).order('desc').take(SUGGESTIONS_PER_FORM)] : []),
 		];
 		const found = new Map<Id<'bookings'>, Doc<'bookings'>>();
-		for (const booking of (await Promise.all(reads)).flat()) if (booking.customerId !== customerId) found.set(booking._id, booking);
+		for (const booking of (await Promise.all(reads)).flat()) {
+			const staffUnlinked = !booking.customerId && booking.customerLink?.source === 'staff';
+			if (booking.customerId !== customerId && !staffUnlinked) found.set(booking._id, booking);
+		}
 		const bookings = [...found.values()].sort((a, b) => b.checkIn.localeCompare(a.checkIn)).slice(0, SUGGESTIONS);
 		const names = await villaNames(ctx, bookings);
 		const owners = await Promise.all(bookings.map(booking => booking.customerId ? ctx.db.get(booking.customerId) : null));
-		return bookings.map((booking, i) => ({ ...stayRow(booking, names.get(booking.propertyId)!), currentCustomer: owners[i] ? { _id: owners[i]._id, name: owners[i].name } : null }));
+		return bookings.map((booking, i) => {
+			const owner = owners[i];
+			return { ...stayRow(booking, names.get(booking.propertyId)!), currentCustomer: owner ? { _id: owner._id, name: owner.name, contact: maskContact(owner.phone, owner.email) } : null };
+		});
 	}
 });
 
@@ -105,8 +119,8 @@ export const bookingCustomer = staffQuery({
 });
 
 /**
- * Stays whose guest contact matched more than one customer, latest check-in first, each with its
- * matches. Manual Previous/Next pages of 10, as the directory: an end cursor could stretch a
+ * Stays awaiting review (several matches, a phone/email conflict, or a match that doesn't confirm),
+ * soonest check-in first, each with its matches. Manual Previous/Next pages of 10, as the directory: an end cursor could stretch a
  * reactive page past its row cap in production (Convex ignores the caps then), multiplying the
  * per-row contact reads.
  */
@@ -117,7 +131,7 @@ export const linkReviewQueue = staffQuery({
 		requireCompanyScope(ctx.staff);
 		pageSize(args.paginationOpts.numItems);
 		const result = await ctx.db.query('bookings').withIndex('by_customerLinkReview_and_checkIn', q => q.eq('customerLinkReview', 'pending'))
-			.order('desc').paginate({ numItems: Math.min(args.paginationOpts.numItems, REVIEW_PAGE), cursor: args.paginationOpts.cursor });
+			.order('asc').paginate({ numItems: Math.min(args.paginationOpts.numItems, REVIEW_PAGE), cursor: args.paginationOpts.cursor });
 		const names = await villaNames(ctx, result.page);
 		const page = await Promise.all(result.page.map(async booking => ({
 			...stayRow(booking, names.get(booking.propertyId)!),
@@ -157,29 +171,52 @@ async function loadBooking(ctx: QueryCtx, bookingId: Id<'bookings'>) {
 	return booking;
 }
 
-/** Staff links a stay's guest to a customer. `expected`: the link state the screen showed. Returns the new state. */
+const maskedContact = v.union(
+	v.object({ kind: v.literal('phone'), last4: v.string() }), v.object({ kind: v.literal('email'), masked: v.string() }),
+	v.object({ kind: v.literal('phoneOnFile') }), v.object({ kind: v.literal('none') }),
+);
+const customerResult = v.object({ _id: v.id('customers'), name: v.string(), contact: maskedContact });
+const changeResult = v.object({ state: linkStateValidator, changeId: v.union(v.id('recordChanges'), v.null()) });
+
+/**
+ * Staff links a stay's guest to a customer. `expected`: the link state the screen showed. Returns
+ * the new state, the change Undo refers to, and the linked customer (name, masked contact) for the toast.
+ */
 export const linkGuestCustomer = staffMutation({
 	capability: 'customers',
 	args: { bookingId: v.id('bookings'), customerId: v.id('customers'), expected: linkStateValidator },
-	returns: linkStateValidator,
+	returns: v.object({ ...changeResult.fields, customer: customerResult }),
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
 		const booking = await loadBooking(ctx, args.bookingId);
-		return await staffLinkGuest(ctx, booking, await ctx.db.get(args.customerId), args.expected, ctx.staff.email);
+		const { state, changeId, customer } = await staffLinkGuest(ctx, booking, await ctx.db.get(args.customerId), args.expected, ctx.staff.email);
+		return { state, changeId, customer: { _id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email) } };
+	}
+});
+
+/** Staff unlinks a stay, or leaves a stay under review unlinked; history keeps the old link. */
+export const unlinkGuestCustomer = staffMutation({
+	capability: 'customers',
+	args: { bookingId: v.id('bookings'), expected: linkStateValidator },
+	returns: changeResult,
+	handler: async (ctx, args) => {
+		requireCompanyScope(ctx.staff);
+		return await staffUnlinkGuest(ctx, await loadBooking(ctx, args.bookingId), args.expected, ctx.staff.email);
 	}
 });
 
 /**
- * Staff unlinks a stay, or leaves a stay under review unlinked; history keeps the old link. With
- * `reopenReview` (Undo of a review decision) the stay goes back to Needs review. Returns the new state.
+ * Undo of one link change (the toast's `changeId`): restores the exact fields from before it, if
+ * it is still the stay's latest change and the earlier customer is still active. Audited.
  */
-export const unlinkGuestCustomer = staffMutation({
+export const undoGuestLinkChange = staffMutation({
 	capability: 'customers',
-	args: { bookingId: v.id('bookings'), expected: linkStateValidator, reopenReview: v.optional(v.boolean()) },
-	returns: linkStateValidator,
+	args: { bookingId: v.id('bookings'), changeId: v.id('recordChanges') },
+	returns: v.object({ state: linkStateValidator }),
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
-		return await staffUnlinkGuest(ctx, await loadBooking(ctx, args.bookingId), args.expected, ctx.staff.email, args.reopenReview ?? false);
+		const { state } = await undoGuestLink(ctx, await loadBooking(ctx, args.bookingId), args.changeId, ctx.staff.email);
+		return { state };
 	}
 });
 

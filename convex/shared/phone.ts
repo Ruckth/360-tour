@@ -43,6 +43,16 @@ export function parseGuestPhoneInput(text: string, country: CountryCode): { e164
   return parsed.isValid() ? { e164: parsed.number, country: parsed.country } : { country: parsed.country };
 }
 
+/**
+ * The one E.164 a stored or typed phone stands for (Thailand when no country is given), with
+ * spacing and punctuation ignored; undefined when it can't be read as one number. Digit-form
+ * lookups only find candidates: two phones are the same person's only when these agree.
+ */
+export function canonicalPhone(value: string | undefined): string | undefined {
+  if (!value?.trim()) return undefined;
+  return normalizeGuestPhone(value) ?? normalizeGuestPhone(value.replace(/[\s().-]/g, ""));
+}
+
 /** Search text made only of phone characters ("081.234.5678", "+66 (0)81 234 5678"), with at least one digit. */
 export function looksLikePhone(raw: string): boolean {
   const text = raw.trim();

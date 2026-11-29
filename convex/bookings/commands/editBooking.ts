@@ -5,7 +5,7 @@ import { blockBookingDates, releaseBookingDates } from '../private/availabilityW
 import { assertBookingRevision, resolveNotify } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
 import { assertCapacity, assertStayDates, assertStayFree, cleanGuestDetails, guestLookupFields } from '../private/bookingWrites';
-import { applyGuestRule } from '../private/guestLinks';
+import { applyGuestRule, guestIdentityChanged } from '../private/guestLinks';
 import { repriceCouponBooking } from '../../marketing/model';
 import { stayDates } from '../../shared/dates';
 import { archivedVillaPolicy, assertBookingEditable, assertReviewedPrice, loadBooking, planBookingEditPricing, priceOverrideInput } from '../private/stays';
@@ -87,9 +87,8 @@ export const editBooking = adminMutation({
 			details: { notifiedGuest: Boolean(guest.guestEmail && notify && guestFacingChange) }
 		});
 
-		// A changed guest contact re-runs the customer rule; staff links are kept (guestLinks.ts).
-		const lookup = guestLookupFields(guest);
-		if (guest.guestPhone !== booking.guestPhone || lookup.guestEmailNormalized !== booking.guestEmailNormalized) {
+		// A different guest (canonical phone or email, not a reformat) re-runs the customer rule; staff links are kept (guestLinks.ts).
+		if (guestIdentityChanged(booking, { guestPhone: guest.guestPhone, ...guestLookupFields(guest) })) {
 			await applyGuestRule(ctx, (await ctx.db.get(booking._id))!, admin.email);
 		}
 

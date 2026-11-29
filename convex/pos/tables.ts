@@ -239,6 +239,8 @@ export const posTables = {
         movedOrders: v.number(),
         /** Stays (bookings.customerId) moved after the orders; absent on merges from before stays were linked. */
         movedBookings: v.optional(v.number()),
+        /** Set while the kept customer is archived: batches stop until it is restored and the merge resumed. */
+        paused: v.optional(v.literal('destination_archived')),
         before: v.object({
             sourceId: v.id('customers'), destinationId: v.id('customers'),
             source: v.object({ name: v.string(), phone: v.optional(v.string()), email: v.optional(v.string()), notes: v.optional(v.string()) }),

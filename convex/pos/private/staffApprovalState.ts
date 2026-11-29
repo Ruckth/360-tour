@@ -47,6 +47,20 @@ export async function requesterFingerprint(ctx: ReadCtx, tokenIdentifier: string
   return { role, branchIds: branches.map(branch => branch._id), fingerprint: canonical({ role, grant }) };
 }
 
+/**
+ * A booking as an approval sees it: the staying guest's customer link (Customers) is not part of
+ * the charge, so linking, unlinking or reviewing a guest never makes a pending approval stale.
+ * Other fields keep their existing fingerprint format.
+ */
+function withoutGuestLink(booking: Doc<'bookings'> | null) {
+  if (!booking) return booking;
+  const rest: Partial<Doc<'bookings'>> = { ...booking };
+  delete rest.customerId;
+  delete rest.customerLink;
+  delete rest.customerLinkReview;
+  return rest;
+}
+
 /** Extra targets matter too: paid-link targets and amended customer revisions are checked before execution. */
 export async function orderFingerprint(
   ctx: ReadCtx, orderId: Id<'orders'>, payload: CheckoutApprovalRequest['payload'], currentOrder?: Doc<'orders'>,
@@ -72,7 +86,7 @@ export async function orderFingerprint(
   const couponHistory = coupon ? await read(() => ctx.db.query('recordChanges')
     .withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'coupon').eq('entityId', coupon._id)).order('desc').first()) : null;
   return canonical({ order, lines, links, refunds: await read(() => orderRefunds(ctx, orderId)), coupon, couponHistoryId: couponHistory?._id, businessDate: resortTodayIso(),
-    bookings: await Promise.all([...bookingIds].sort().map(id => read(() => ctx.db.get(id)))),
+    bookings: (await Promise.all([...bookingIds].sort().map(id => read(() => ctx.db.get(id))))).map(withoutGuestLink),
     appointments: await Promise.all([...appointmentIds].sort().map(id => read(() => ctx.db.get(id)))),
     customer: customerId ? await read(() => ctx.db.get(customerId)) : null,
   });

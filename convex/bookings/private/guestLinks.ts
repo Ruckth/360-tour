@@ -3,16 +3,19 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { assertCustomerCanLink } from '../../pos/model';
 import { appendRecordHistory } from '../../settings/model';
-import { phoneLookupDigits } from '../../shared/phone';
+import { canonicalPhone, phoneLookupDigits } from '../../shared/phone';
 
 /**
  * The staying guest's customer profile (bookings.customerId). The guest and the payer
  * (orders.customerId) can be different people, so nothing here touches orders.
  *
- * The contact rule links a booking only when its guest phone (any stored digit form) or email
- * matches exactly one active customer. More than one match, or a phone and an email that point
- * to different customers, goes to staff review instead. A staff decision (link, unlink, or leave
- * unlinked) is never changed by the rule. Every change appends a `bookingCustomer` history row.
+ * The contact rule finds candidates by any stored digit form of the guest phone, or the
+ * normalized email. It links automatically only when exactly one active customer is found and
+ * that customer's phone is the same number (the same canonical E.164, Thailand by default) or
+ * their email is exactly the guest's. Several candidates, a phone and an email that point to
+ * different customers, or a lone candidate that doesn't confirm, go to staff review. A staff
+ * decision (link, unlink, or leave unlinked) is never changed by the rule. Every change appends
+ * a `bookingCustomer` history row holding the exact fields before and after, which Undo restores.
  */
 
 /** History rows for a booking's customer link: entityType `bookingCustomer`, entityId the booking. */
@@ -23,9 +26,9 @@ const MATCHES_PER_FORM = 5;
 
 type GuestContact = Pick<Doc<'bookings'>, 'guestPhone' | 'guestEmailNormalized'>;
 type LinkFields = Pick<Doc<'bookings'>, 'customerId' | 'customerLink' | 'customerLinkReview'>;
-type LinkKind = 'linked' | 'unlinked' | 'left_unlinked' | 'review' | 'merged';
+type LinkKind = 'linked' | 'unlinked' | 'left_unlinked' | 'review' | 'merged' | 'undone';
 
-/** Active, non-merged customers whose phone or email matches the guest's, newest first. Bounded: ≤ 8 phone forms + 1 email, 5 rows each. */
+/** Active, non-merged customers whose phone (any stored digit form) or email matches the guest's, newest first. Bounded: ≤ 8 phone forms + 1 email, 5 rows each. */
 export async function guestCandidates(ctx: QueryCtx, guest: GuestContact) {
 	const email = guest.guestEmailNormalized;
 	const reads = [
@@ -39,29 +42,59 @@ export async function guestCandidates(ctx: QueryCtx, guest: GuestContact) {
 	return [...found.values()].sort((a, b) => b._creationTime - a._creationTime);
 }
 
-/** What the contact rule decides for a set of matches: one → link, several → review, none → nothing. */
-export function guestRuleOutcome(candidates: readonly { _id: Id<'customers'> }[]): { customerId?: Id<'customers'>; review?: 'pending' } {
-	if (candidates.length === 1) return { customerId: candidates[0]._id };
-	return candidates.length > 1 ? { review: 'pending' } : {};
+/** Whether a customer is this guest by canonical identity: the same E.164 phone, or exactly the same email. */
+export function confirmsGuest(customer: Pick<Doc<'customers'>, 'phone' | 'emailNormalized'>, guest: GuestContact) {
+	if (guest.guestEmailNormalized && customer.emailNormalized === guest.guestEmailNormalized) return true;
+	const phone = canonicalPhone(guest.guestPhone);
+	return phone !== undefined && canonicalPhone(customer.phone) === phone;
 }
 
+/** What the contact rule decides: one confirmed candidate → link; several, or one that doesn't confirm → review; none → nothing. */
+export function guestRuleOutcome(candidates: readonly Doc<'customers'>[], guest: GuestContact): { customerId?: Id<'customers'>; review?: 'pending' } {
+	if (candidates.length === 0) return {};
+	if (candidates.length === 1 && confirmsGuest(candidates[0], guest)) return { customerId: candidates[0]._id };
+	return { review: 'pending' };
+}
+
+/**
+ * Whether a guest contact edit changes who the guest is: the canonical phone (its digits when it
+ * can't be read as one number) or the normalized email. A reformat (0812345678 → +66812345678) doesn't.
+ */
+export function guestIdentityChanged(before: GuestContact, after: GuestContact) {
+	const phone = (contact: GuestContact) => canonicalPhone(contact.guestPhone) ?? contact.guestPhone.replace(/\D/g, '');
+	return phone(before) !== phone(after) || (before.guestEmailNormalized ?? null) !== (after.guestEmailNormalized ?? null);
+}
+
+/** The exact link fields, as stored in each history row's before and after. */
+function snapshot(fields: LinkFields) {
+	return {
+		customerId: fields.customerId ?? null, source: fields.customerLink?.source ?? null, review: fields.customerLinkReview ?? null,
+		linkedAt: fields.customerLink?.at ?? null, linkedBy: fields.customerLink?.by ?? null,
+	};
+}
+type Snapshot = ReturnType<typeof snapshot>;
+
+/** Writes the link fields and their history row; returns the row id (the change Undo refers to). */
 async function writeLink(ctx: MutationCtx, booking: Doc<'bookings'>, next: LinkFields, entry: { actor: string; kind: LinkKind; reason?: string }) {
 	await ctx.db.patch(booking._id, { customerId: next.customerId, customerLink: next.customerLink, customerLinkReview: next.customerLinkReview });
-	const state = (fields: LinkFields) => ({ customerId: fields.customerId ?? null, source: fields.customerLink?.source ?? null, review: fields.customerLinkReview ?? null });
-	await appendRecordHistory(ctx, {
+	return await appendRecordHistory(ctx, {
 		entityType: GUEST_LINK_HISTORY, entityId: booking._id, actor: entry.actor, kind: entry.kind,
-		...(entry.reason ? { reason: entry.reason } : {}), before: state(booking), after: state(next),
+		...(entry.reason ? { reason: entry.reason } : {}), before: snapshot(booking), after: snapshot(next),
 	});
 }
 
 /**
- * Applies the contact rule to a booking created or whose guest contact changed. Leaves staff
- * decisions alone; otherwise the auto link and review flag follow the current contact. Returns
- * what the booking ends up with.
+ * Applies the contact rule to a booking created or whose guest identity changed. Leaves staff
+ * decisions alone, and keeps an auto link whose customer still confirms the new contact;
+ * otherwise the auto link and review flag follow the contact. Returns what the booking ends up with.
  */
 export async function applyGuestRule(ctx: MutationCtx, booking: Doc<'bookings'>, actor: string): Promise<'staff' | 'linked' | 'review' | 'none'> {
 	if (booking.customerLink?.source === 'staff') return 'staff';
-	const outcome = guestRuleOutcome(await guestCandidates(ctx, booking));
+	if (booking.customerId) {
+		const linked = await ctx.db.get(booking.customerId);
+		if (linked && !linked.archivedAt && !linked.mergedInto && confirmsGuest(linked, booking)) return 'linked';
+	}
+	const outcome = guestRuleOutcome(await guestCandidates(ctx, booking), booking);
 	const result = outcome.customerId ? 'linked' : outcome.review ? 'review' : 'none';
 	if (outcome.customerId === booking.customerId && outcome.review === booking.customerLinkReview) return result;
 	await writeLink(ctx, booking, {
@@ -74,8 +107,8 @@ export async function applyGuestRule(ctx: MutationCtx, booking: Doc<'bookings'>,
 
 /**
  * A stay's link as a screen shows it: the customer, who decided it, and whether it awaits review.
- * Staff writes send the state they saw, so a change made meanwhile (another tab linking, leaving it
- * unlinked or reopening review, the contact rule, a merge) is refused instead of overwritten.
+ * Staff writes send the state they saw, so a change made meanwhile (another tab, the contact
+ * rule, a merge) is refused instead of overwritten.
  */
 export const linkStateValidator = v.object({
 	customerId: v.union(v.id('customers'), v.null()),
@@ -95,30 +128,47 @@ function expectLink(booking: Doc<'bookings'>, expected: LinkState) {
 	}
 }
 
-/** Staff links the stay to a customer (refusing archived and merged profiles), replacing any link. Returns the new state. */
-export async function staffLinkGuest(ctx: MutationCtx, booking: Doc<'bookings'>, customer: Doc<'customers'> | null, expected: LinkState, actor: string): Promise<LinkState> {
+/** Staff links the stay to a customer (refusing archived and merged profiles), replacing any link. `changeId` is null when nothing changed. */
+export async function staffLinkGuest(ctx: MutationCtx, booking: Doc<'bookings'>, customer: Doc<'customers'> | null, expected: LinkState, actor: string) {
 	const checked = assertCustomerCanLink(customer);
 	expectLink(booking, expected);
 	const next: LinkFields = { customerId: checked._id, customerLink: { source: 'staff', at: Date.now(), by: actor }, customerLinkReview: undefined };
-	if (booking.customerId === checked._id && booking.customerLink?.source === 'staff' && !booking.customerLinkReview) return linkState(next);
-	await writeLink(ctx, booking, next, { actor, kind: 'linked' });
-	return linkState(next);
+	if (booking.customerId === checked._id && booking.customerLink?.source === 'staff' && !booking.customerLinkReview) return { state: linkState(booking), changeId: null, customer: checked };
+	return { state: linkState(next), changeId: await writeLink(ctx, booking, next, { actor, kind: 'linked' }), customer: checked };
+}
+
+/** Staff unlinks the stay, or leaves a stay under review unlinked; the rule never relinks it. `changeId` is null when nothing changed. */
+export async function staffUnlinkGuest(ctx: MutationCtx, booking: Doc<'bookings'>, expected: LinkState, actor: string) {
+	expectLink(booking, expected);
+	const next: LinkFields = { customerId: undefined, customerLink: { source: 'staff', at: Date.now(), by: actor }, customerLinkReview: undefined };
+	if (!booking.customerId && booking.customerLink?.source === 'staff' && !booking.customerLinkReview) return { state: linkState(booking), changeId: null };
+	return { state: linkState(next), changeId: await writeLink(ctx, booking, next, { actor, kind: booking.customerId ? 'unlinked' : 'left_unlinked' }) };
 }
 
 /**
- * Staff unlinks the stay, or leaves a stay under review unlinked; the rule never relinks it. With
- * `reopenReview` (Undo of a review decision) the stay goes back to review instead. Returns the new state.
+ * Undo of one staff change: restores the exact fields from before it (customer, who linked it and
+ * when, review). Refused unless that change is still the stay's latest, so an older Undo can't
+ * overwrite a newer decision, and refused when the earlier customer was archived or merged since.
+ * Writes its own history row.
  */
-export async function staffUnlinkGuest(ctx: MutationCtx, booking: Doc<'bookings'>, expected: LinkState, actor: string, reopenReview = false): Promise<LinkState> {
-	expectLink(booking, expected);
-	const next: LinkFields = reopenReview
-		? { customerId: undefined, customerLink: undefined, customerLinkReview: 'pending' }
-		: { customerId: undefined, customerLink: { source: 'staff', at: Date.now(), by: actor }, customerLinkReview: undefined };
-	const same = linkState(next);
-	const now = linkState(booking);
-	if (now.customerId === same.customerId && now.source === same.source && now.review === same.review) return same;
-	await writeLink(ctx, booking, next, { actor, kind: reopenReview ? 'review' : booking.customerId ? 'unlinked' : 'left_unlinked' });
-	return same;
+export async function undoGuestLink(ctx: MutationCtx, booking: Doc<'bookings'>, changeId: Id<'recordChanges'>, actor: string) {
+	const change = await ctx.db.get(changeId);
+	if (!change || change.entityType !== GUEST_LINK_HISTORY || change.entityId !== booking._id || !['linked', 'unlinked', 'left_unlinked'].includes(change.kind)) {
+		throw new ConvexError('This change can’t be undone.');
+	}
+	const latest = await ctx.db.query('recordChanges')
+		.withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', GUEST_LINK_HISTORY).eq('entityId', booking._id)).order('desc').first();
+	if (latest?._id !== changeId) throw new ConvexError('This stay changed again since. Review it before changing it.');
+	const before = change.before as Snapshot;
+	const customer = before.customerId ? await ctx.db.get(before.customerId) : null;
+	if (before.customerId && (!customer || customer.archivedAt || customer.mergedInto)) throw new ConvexError(`Restore ${customer?.name ?? 'the earlier customer'} first.`);
+	const restored: LinkFields = {
+		customerId: before.customerId ?? undefined,
+		customerLink: before.source && typeof before.linkedAt === 'number' && typeof before.linkedBy === 'string' ? { source: before.source, at: before.linkedAt, by: before.linkedBy } : undefined,
+		customerLinkReview: before.review ?? undefined,
+	};
+	await writeLink(ctx, booking, restored, { actor, kind: 'undone', reason: `Undo of ${change.kind}` });
+	return { state: linkState(restored), customer };
 }
 
 /**

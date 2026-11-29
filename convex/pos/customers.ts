@@ -284,6 +284,7 @@ export const resumeCustomerMerge = adminMutation({
         const job = await ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', sourceId)).unique();
         if (!job) throw new ConvexError('No merge to resume');
         await requireStayMergeAccess(ctx, sourceId);
+        if ((await ctx.db.get(job.destinationId))?.archivedAt) throw new ConvexError('Restore the kept customer to finish this merge.');
         await moveMergeBatch(ctx, job._id);
         return null;
     }
