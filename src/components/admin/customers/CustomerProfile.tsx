@@ -213,7 +213,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
 
       <Section title="Duplicates & history">
         {merged ? null : <div className="flex flex-wrap items-center gap-3">
-          <p className="flex-1 text-sm text-muted-foreground">Same person saved twice? Merge archives this profile and moves its orders to the one you keep.</p>
+          <p className="flex-1 text-sm text-muted-foreground">Same person saved twice? Merge archives this profile and moves its orders and stays to the one you keep.</p>
           <Button variant="outline" disabled={pending} onClick={() => openDialog("merge")}>Merge into another profile…</Button>
         </div>}
         <History customerId={profile._id} />

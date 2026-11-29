@@ -236,7 +236,10 @@ export const posTables = {
     customerMergeJobs: defineTable({
         sourceId: v.id('customers'), destinationId: v.id('customers'),
         reason: v.string(), actor: v.string(), status: v.union(v.literal('running'), v.literal('completed')),
-        movedOrders: v.number(), before: v.object({
+        movedOrders: v.number(),
+        /** Stays (bookings.customerId) moved after the orders; absent on merges from before stays were linked. */
+        movedBookings: v.optional(v.number()),
+        before: v.object({
             sourceId: v.id('customers'), destinationId: v.id('customers'),
             source: v.object({ name: v.string(), phone: v.optional(v.string()), email: v.optional(v.string()), notes: v.optional(v.string()) }),
             destination: v.object({ name: v.string(), phone: v.optional(v.string()), email: v.optional(v.string()), notes: v.optional(v.string()) })

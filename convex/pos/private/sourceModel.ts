@@ -4,6 +4,7 @@ import type { MutationCtx } from '../../_generated/server';
 import { activeOrderFor, insertOrder, linkedOpenOrder, openOrderCharging, type OrderSource } from './orderLinks';
 import { openShopOrder, readRoomRoute, updateRoomRoute } from './stayPaymentRouting';
 import { paymentGet } from './paymentAttempt';
+import { assertCustomerCanLink, linkOrderCustomer } from './customerModel';
 import { type StaffActor } from '../../auth/model';
 import { ATTACH_SCAN, PAYABLE_LOOKUP_SCAN, ReadCtx, appointmentAttachable, attachTo, bookingClosedReason, bookingPayable, editableOrder, lastPaidOrder } from './orderModel';
 
@@ -118,7 +119,33 @@ export async function findSources(ctx: ReadCtx, order: Doc<'orders'> | null, que
  * order. Otherwise creates the booking's order (following its last paid order, if any) and
  * charges what is still owed. An appointment that is part of a stay goes on the stay's order.
  */
+/** Order audit rows read to see whether staff ever set or removed this order's payer. */
+const PAYER_AUDIT_SCAN = 100;
+
+/**
+ * Checkout opening a stay's order defaults its payer to the stay's linked guest, through the same
+ * link (revision bump, audit row) and archived/merged refusal as linkCustomer. Never replaces a
+ * payer, and never sets one on an order whose payer staff set or removed before: the guest and the
+ * payer can be different people.
+ */
+async function defaultStayPayer(ctx: MutationCtx, orderId: Id<'orders'>, bookingId: Id<'bookings'>, actor: string) {
+	const order = await ctx.db.get(orderId);
+	if (!order || order.status !== 'draft' || order.customerId || order.activeAttemptId) return;
+	const booking = await ctx.db.get(bookingId);
+	const customer = booking?.customerId ? await ctx.db.get(booking.customerId) : null;
+	if (!customer || customer.archivedAt || customer.mergedInto) return;
+	const audit = await ctx.db.query('orderAudit').withIndex('by_orderId_and_at', q => q.eq('orderId', orderId)).take(PAYER_AUDIT_SCAN);
+	if (audit.length >= PAYER_AUDIT_SCAN || audit.some(row => row.kind === 'customer_linked' || row.kind === 'customer_unlinked')) return;
+	await linkOrderCustomer(ctx, order, assertCustomerCanLink(customer), actor);
+}
+
 export async function openSourceOrder(ctx: MutationCtx, source: OrderSource, actor: StaffActor) {
+	const opened = await openOrderForSource(ctx, source, actor);
+	if ('bookingId' in source) await defaultStayPayer(ctx, opened.orderId, source.bookingId, actor.email);
+	return opened;
+}
+
+async function openOrderForSource(ctx: MutationCtx, source: OrderSource, actor: StaffActor) {
   if ('bookingId' in source) {
     const route = await readRoomRoute(ctx, source.bookingId);
     if (route) {

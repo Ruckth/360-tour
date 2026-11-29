@@ -1,0 +1,257 @@
+// @vitest-environment edge-runtime
+import { convexTest } from 'convex-test';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { Id } from './_generated/dataModel';
+import schema from './schema';
+import { insertFixture } from './testing/completeFixture.test-support';
+import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
+
+const modules = import.meta.glob('./**/*.ts');
+const page = (numItems = 20, cursor: string | null = null) => ({ numItems, cursor });
+const isoInDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+afterEach(() => { vi.useRealTimers(); });
+
+async function setup() {
+	const t = convexTest(schema, modules);
+	const propertyId = await t.run(ctx => ctx.db.insert('properties', {
+		slug: 'pool-villa', name: 'Pool Villa', tagline: 'Private stay', description: '', pricePerNight: 1000000, currency: 'THB', maxGuests: 4,
+		bedrooms: 2, bathrooms: 2, area: 180, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
+	}));
+	const owner = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'issuer|owner' });
+	const manager = t.withIdentity({ emailVerified: true, email: 'manager@example.com', tokenIdentifier: 'issuer|manager' });
+	const cashier = t.withIdentity({ emailVerified: true, email: 'cashier@example.com', tokenIdentifier: 'issuer|cashier' });
+	for (const [email, role, client] of [['manager@example.com', 'manager', manager], ['cashier@example.com', 'cashier', cashier]] as const) {
+		await owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email, role, branchIds: [await owner.run(ctx => seedTestBranch(ctx))] });
+		await client.mutation(api.auth.staffAccess.claimInvite, {});
+	}
+	const create = (name: string, contact: { phone?: string; email?: string } = {}) => owner.mutation(api.pos.customers.createCustomer, { name, ...contact });
+	let day = 10;
+	const book = (guest: { guestPhone: string; guestEmail?: string; guestName?: string }) => {
+		day += 5;
+		return owner.mutation(api.bookings.commands.createBooking.createBooking, { propertySlug: 'pool-villa', guestName: 'Guest', checkIn: isoInDays(day), checkOut: isoInDays(day + 2), guests: 2, confirmed: true, notifyGuest: false, ...guest });
+	};
+	const booking = (bookingId: Id<'bookings'>) => t.run(async ctx => (await ctx.db.get(bookingId))!);
+	/** The three link fields, with absent ones as null. */
+	const link = (bookingId: Id<'bookings'>) => booking(bookingId).then(b => ({ customerId: b.customerId ?? null, source: b.customerLink?.source ?? null, review: b.customerLinkReview ?? null }));
+	const history = (bookingId: Id<'bookings'>) => t.run(ctx => ctx.db.query('recordChanges')
+		.withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'bookingCustomer').eq('entityId', bookingId)).collect());
+	const stays = (customerId: Id<'customers'>) => owner.query(api.bookings.guestLinks.customerStays, { customerId, paginationOpts: page() });
+	const edit = (bookingId: Id<'bookings'>, guest: { guestPhone: string; guestEmail?: string }) => booking(bookingId).then(b => owner.mutation(api.bookings.commands.editBooking.editBooking, {
+		bookingId, propertyId: b.propertyId, checkIn: b.checkIn, checkOut: b.checkOut, guests: b.guests, guestName: b.guestName, ...guest,
+	}));
+	return { t, owner, manager, cashier, propertyId, create, book, booking, link, history, stays, edit };
+}
+
+describe('Guest link: the contact rule', () => {
+	it('links a new booking to the one customer whose phone matches in another stored form, with provenance and history', async () => {
+		const { create, book, booking, history, stays } = await setup();
+		const customerId = await create('Nicha', { phone: '081 234 5678' });
+		const bookingId = await book({ guestPhone: '+66812345678' });
+		expect(await booking(bookingId)).toMatchObject({ customerId, customerLink: { source: 'auto', by: 'owner@example.com' } });
+		expect((await booking(bookingId)).customerLinkReview).toBeUndefined();
+		expect(await history(bookingId)).toEqual([expect.objectContaining({ kind: 'linked', before: { customerId: null, source: null, review: null }, after: { customerId, source: 'auto', review: null } })]);
+		expect((await stays(customerId)).page).toEqual([expect.objectContaining({ _id: bookingId, propertyName: 'Pool Villa', status: 'confirmed', stayStatus: null, link: expect.objectContaining({ source: 'auto' }) })]);
+	});
+
+	it('links by email alone, and leaves a booking unlinked with no review when nobody matches', async () => {
+		const { create, book, booking, link, history } = await setup();
+		const customerId = await create('Ann', { email: 'ann@example.com' });
+		const byEmail = await book({ guestPhone: '0899999999', guestEmail: 'ANN@example.com' });
+		expect((await booking(byEmail)).customerId).toBe(customerId);
+		const none = await book({ guestPhone: '0811111111' });
+		expect(await link(none)).toEqual({ customerId: null, source: null, review: null });
+		expect(await history(none)).toEqual([]);
+	});
+
+	it('sends a shared phone, and a phone and email naming different customers, to review instead of linking', async () => {
+		const { create, book, booking, link, owner } = await setup();
+		const first = await create('Ann', { phone: '0812345678' });
+		const second = await create('Ann Lee', { phone: '+66 81 234 5678' });
+		const shared = await book({ guestPhone: '0812345678' });
+		expect(await link(shared)).toEqual({ customerId: null, source: null, review: 'pending' });
+
+		const byPhone = await create('Bee', { phone: '0822222222' });
+		const byEmail = await create('Cee', { email: 'cee@example.com' });
+		const conflict = await book({ guestPhone: '0822222222', guestEmail: 'cee@example.com' });
+		expect(await link(conflict)).toEqual({ customerId: null, source: null, review: 'pending' });
+
+		// Same customer by phone and by email is one match, not a conflict.
+		const both = await create('Dee', { phone: '0833333333', email: 'dee@example.com' });
+		expect((await booking(await book({ guestPhone: '0833333333', guestEmail: 'dee@example.com' }))).customerId).toBe(both);
+
+		const queue = await owner.query(api.bookings.guestLinks.linkReviewQueue, { paginationOpts: page(10) });
+		expect(queue.page.map(row => row._id).sort()).toEqual([shared, conflict].sort());
+		const candidates = (id: Id<'bookings'>) => queue.page.find(row => row._id === id)!.candidates.map(c => c._id).sort();
+		expect(candidates(shared)).toEqual([first, second].sort());
+		expect(candidates(conflict)).toEqual([byPhone, byEmail].sort());
+		expect(JSON.stringify(queue.page[0].candidates)).not.toMatch(/0812345678|cee@example/);
+	});
+
+	it('ignores archived and merged customers', async () => {
+		const { owner, create, book, booking, link } = await setup();
+		const archived = await create('Old', { phone: '0812345678' });
+		await owner.mutation(api.pos.customers.setCustomerArchived, { customerId: archived, archived: true, expectedRevision: 0 });
+		const source = await create('Dup', { phone: '0844444444' });
+		const kept = await create('Kept', { phone: '0812345678' });
+		// No orders or stays to move, so the merge completes at once.
+		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-ignore' });
+		expect((await booking(await book({ guestPhone: '0812345678' }))).customerId).toBe(kept);
+		expect(await link(await book({ guestPhone: '0844444444' }))).toEqual({ customerId: null, source: null, review: null });
+	});
+
+	it('re-runs on a contact change, but never changes a staff link or a staff unlink', async () => {
+		const { owner, create, book, booking, link, history, edit } = await setup();
+		const ann = await create('Ann', { phone: '0812345678' });
+		const bee = await create('Bee', { phone: '0822222222' });
+		const bookingId = await book({ guestPhone: '0812345678' });
+		expect((await booking(bookingId)).customerId).toBe(ann);
+		await edit(bookingId, { guestPhone: '0822222222' });
+		expect(await booking(bookingId)).toMatchObject({ customerId: bee, customerLink: { source: 'auto' } });
+		await edit(bookingId, { guestPhone: '0899999999' });
+		expect((await booking(bookingId)).customerId).toBeUndefined();
+
+		await owner.mutation(api.bookings.guestLinks.linkGuestCustomer, { bookingId, customerId: ann, expectedCustomerId: null });
+		await edit(bookingId, { guestPhone: '0822222222' });
+		expect(await booking(bookingId)).toMatchObject({ customerId: ann, customerLink: { source: 'staff' } });
+
+		await expect(owner.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId, expectedCustomerId: bee })).rejects.toThrow('changed');
+		await owner.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId, expectedCustomerId: ann });
+		await edit(bookingId, { guestPhone: '0812345678' });
+		expect(await link(bookingId)).toEqual({ customerId: null, source: 'staff', review: null });
+		expect((await history(bookingId)).map(row => row.kind)).toEqual(['linked', 'linked', 'unlinked', 'linked', 'unlinked']);
+	});
+
+	it('lets staff resolve a review by confirming a candidate or leaving it unlinked, refusing archived profiles', async () => {
+		const { owner, create, book, link } = await setup();
+		const first = await create('Ann', { phone: '0812345678' });
+		await create('Ann Lee', { phone: '0812345678' });
+		const confirm = await book({ guestPhone: '0812345678' });
+		const leave = await book({ guestPhone: '0812345678' });
+		await owner.mutation(api.bookings.guestLinks.linkGuestCustomer, { bookingId: confirm, customerId: first, expectedCustomerId: null });
+		expect(await link(confirm)).toEqual({ customerId: first, source: 'staff', review: null });
+		await owner.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId: leave, expectedCustomerId: null });
+		expect(await link(leave)).toEqual({ customerId: null, source: 'staff', review: null });
+		expect((await owner.query(api.bookings.guestLinks.linkReviewQueue, { paginationOpts: page(10) })).page).toEqual([]);
+
+		const archived = await create('Gone');
+		await owner.mutation(api.pos.customers.setCustomerArchived, { customerId: archived, archived: true, expectedRevision: 0 });
+		await expect(owner.mutation(api.bookings.guestLinks.linkGuestCustomer, { bookingId: leave, customerId: archived, expectedCustomerId: null })).rejects.toThrow('Restore');
+	});
+});
+
+describe('Guest link access', () => {
+	it('is company-wide staff only, and shared booking endpoints return no link fields', async () => {
+		const { t, owner, manager, cashier, create, book } = await setup();
+		const customerId = await create('Ann', { phone: '0812345678' });
+		const bookingId = await book({ guestPhone: '0812345678' });
+		for (const client of [manager, cashier]) {
+			await expect(client.query(api.bookings.guestLinks.customerStays, { customerId, paginationOpts: page() })).rejects.toThrow(/company-wide|Not authorized/);
+			await expect(client.query(api.bookings.guestLinks.bookingCustomer, { bookingId })).rejects.toThrow(/company-wide|Not authorized/);
+			await expect(client.query(api.bookings.guestLinks.linkReviewQueue, { paginationOpts: page() })).rejects.toThrow(/company-wide|Not authorized/);
+			await expect(client.query(api.bookings.guestLinks.todayCustomerLinks, { bookingIds: [bookingId] })).rejects.toThrow(/company-wide|Not authorized/);
+			await expect(client.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId, expectedCustomerId: customerId })).rejects.toThrow(/company-wide|Not authorized/);
+		}
+		await expect(t.query(api.bookings.guestLinks.bookingCustomer, { bookingId })).rejects.toThrow('Not authenticated');
+		const detail = await owner.query(api.bookings.admin.getForAdmin, { bookingId });
+		expect(Object.keys(detail!).filter(key => key.startsWith('customer'))).toEqual([]);
+		expect(await owner.query(api.bookings.guestLinks.todayCustomerLinks, { bookingIds: [bookingId] })).toEqual([{ bookingId, customerId }]);
+		expect(await owner.query(api.bookings.guestLinks.bookingCustomer, { bookingId })).toMatchObject({ customer: { _id: customerId, contact: { kind: 'phone', last4: '5678' } }, review: false, candidates: [] });
+	});
+});
+
+describe('Linking existing bookings', () => {
+	it('applies the rule in bounded batches, skips decided bookings, and is safe to rerun', async () => {
+		const { t, propertyId, create, booking } = await setup();
+		const ann = await create('Ann', { phone: '0812345678' });
+		await create('Bee', { phone: '0822222222' });
+		await create('Bee Two', { phone: '0822222222' });
+		const insert = (guestPhone: string, extra: Record<string, unknown> = {}) => t.run(ctx => insertFixture(ctx, 'bookings', {
+			propertyId, guestName: 'Old guest', guestPhone, checkIn: '2025-01-01', checkOut: '2025-01-02', guests: 1, nights: 1, subtotal: 1, discountAmount: 0, total: 1,
+			currency: 'THB', paymentStatus: 'paid', status: 'completed', createdAt: 1, ...extra,
+		}));
+		const ids: Id<'bookings'>[] = [];
+		for (let i = 0; i < 101; i++) ids.push(await insert(i === 0 ? '0812345678' : i === 100 ? '0822222222' : `09${String(i).padStart(8, '0')}`));
+		const staffChoice = await insert('0812345678', { customerLink: { source: 'staff', at: 1, by: 'owner@example.com' } });
+
+		const first = await t.mutation(internal.bookings.guestLinks.linkExistingBookings, { cursor: null });
+		expect(first).toMatchObject({ checked: 100, linked: 1, review: 0, isDone: false });
+		expect((await booking(ids[0])).customerId).toBe(ann);
+		const second = await t.mutation(internal.bookings.guestLinks.linkExistingBookings, { cursor: first.continueCursor });
+		expect(second).toMatchObject({ linked: 0, review: 1, isDone: true });
+		expect((await booking(ids[100])).customerLinkReview).toBe('pending');
+		expect((await booking(staffChoice)).customerId).toBeUndefined();
+		// A rerun from the start finds every booking decided or still unmatched, and writes nothing.
+		vi.useFakeTimers();
+		await t.mutation(internal.bookings.guestLinks.linkExistingBookings, { cursor: null, chain: true });
+		await t.finishAllScheduledFunctions(vi.runAllTimers);
+		const rows = await t.run(ctx => ctx.db.query('recordChanges').withIndex('by_entityType_and_recordedAt', q => q.eq('entityType', 'bookingCustomer')).collect());
+		expect(rows).toHaveLength(2);
+	});
+});
+
+describe('Customer merge moves stays', () => {
+	it('moves stays after orders, in bounded resumable batches, never counting a stay twice or losing it', async () => {
+		const { t, owner, create, book, stays, history } = await setup();
+		const source = await create('Dup', { phone: '0812345678' });
+		const kept = await create('Kept', { phone: '0899999999' });
+		const stayIds = [await book({ guestPhone: '0812345678' }), await book({ guestPhone: '0812345678' })];
+		await t.run(async ctx => {
+			for (let i = 0; i < 101; i++) await insertFixture(ctx, 'orders', { customerId: source, status: 'paid', hasItems: true, itemCount: 1, total: 100, currency: 'THB', revision: 1, createdBy: 'owner@example.com', createdAt: 1, updatedAt: i });
+		});
+		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-stays' });
+		// First batch: 100 orders; the stays stay on the source until the orders are done.
+		const during = [(await stays(source)).page.length, (await stays(kept)).page.length];
+		expect(during).toEqual([2, 0]);
+		const jobId = (await owner.query(api.pos.customers.getCustomer, { customerId: source }))!.mergeProgress!._id;
+		await t.mutation(internal.pos.customers.continueMerge, { jobId });
+		expect((await stays(source)).page).toEqual([]);
+		expect((await stays(kept)).page.map(row => row._id).sort()).toEqual([...stayIds].sort());
+		const profile = await owner.query(api.pos.customers.getCustomer, { customerId: source });
+		expect(profile?.mergeProgress).toMatchObject({ status: 'completed', movedOrders: 101, movedBookings: 2 });
+		for (const id of stayIds) expect((await history(id)).map(row => row.kind)).toEqual(['linked', 'merged']);
+		// Merged sources are refused for new links.
+		await expect(owner.mutation(api.bookings.guestLinks.linkGuestCustomer, { bookingId: stayIds[0], customerId: source, expectedCustomerId: kept })).rejects.toThrow('merged');
+	});
+});
+
+describe('Payer default when Checkout opens a stay', () => {
+	it('defaults an empty payer to the linked guest, through the order audit', async () => {
+		const { t, owner, create, book } = await setup();
+		const customerId = await create('Ann', { phone: '0812345678' });
+		const bookingId = await book({ guestPhone: '0812345678' });
+		const { orderId } = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
+		expect((await t.run(ctx => ctx.db.get(orderId)))?.customerId).toBe(customerId);
+		const audit = await t.run(ctx => ctx.db.query('orderAudit').withIndex('by_orderId_and_at', q => q.eq('orderId', orderId)).collect());
+		expect(audit.filter(row => row.kind === 'customer_linked')).toEqual([expect.objectContaining({ customerId, actor: 'owner@example.com' })]);
+	});
+
+	it('never replaces a payer, never restores one staff removed, and skips archived guests', async () => {
+		const { t, owner, create, book } = await setup();
+		const ann = await create('Ann', { phone: '0812345678' });
+		const payer = await create('Company payer');
+		const order = (id: Id<'orders'>) => t.run(async ctx => (await ctx.db.get(id))!);
+
+		// Unlinked when the order first opens, then the guest is linked; the cashier had set another payer.
+		const kept = await book({ guestPhone: '0800000001' });
+		const { orderId } = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: kept });
+		await owner.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId: payer });
+		await owner.mutation(api.bookings.guestLinks.linkGuestCustomer, { bookingId: kept, customerId: ann, expectedCustomerId: null });
+		await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: kept });
+		expect((await order(orderId)).customerId).toBe(payer);
+
+		// Staff removed the defaulted payer: reopening leaves the order without one.
+		const removed = await book({ guestPhone: '0812345678' });
+		const opened = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: removed });
+		expect((await order(opened.orderId)).customerId).toBe(ann);
+		await owner.mutation(api.pos.commands.unlinkCustomer.unlinkCustomer, { orderId: opened.orderId });
+		await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: removed });
+		expect((await order(opened.orderId)).customerId).toBeUndefined();
+
+		// An archived guest profile is never linked as payer.
+		const archivedGuest = await book({ guestPhone: '0812345678' });
+		await owner.mutation(api.pos.customers.setCustomerArchived, { customerId: ann, archived: true, expectedRevision: 0 });
+		const archivedOrder = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: archivedGuest });
+		expect((await order(archivedOrder.orderId)).customerId).toBeUndefined();
+	});
+});

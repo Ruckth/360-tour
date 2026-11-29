@@ -50,7 +50,7 @@ export function useCustomerWrite(onPending: (pending: boolean) => void = () => {
 export function MergeProgress({ profile, pending, onResume }: { profile: CustomerDetail; pending: boolean; onResume: () => void }) {
   if (!profile.mergeProgress) return null;
   return <div role="status" className="grid gap-2 text-sm">
-    <p>{profile.mergeProgress.status === "completed" ? "Merge completed" : "Merge in progress"} · {profile.mergeProgress.movedOrders} order references moved.</p>
+    <p>{profile.mergeProgress.status === "completed" ? "Merge completed" : "Merge in progress"} · {profile.mergeProgress.movedOrders} order references{profile.mergeProgress.movedBookings ? ` and ${profile.mergeProgress.movedBookings} stays` : ""} moved.</p>
     {profile.mergeProgress.status === "running" ? <><p>The source is frozen. Remaining references will move in bounded batches; issued receipts stay unchanged. If progress stops, resume safely.</p><Button variant="outline" disabled={pending} onClick={onResume}>Resume merge</Button></> : null}
   </div>;
 }
@@ -146,7 +146,7 @@ function businessFields(value: unknown, previous?: unknown): string {
   if (previous && typeof previous === "object") for (const key of ["phone", "email", "notes"]) {
     if (key in previous && !Object.hasOwn(record, key)) record[key] = null;
   }
-  const labels: Record<string, string> = { name: "Name", phone: "Phone", email: "Email", notes: "Notes", archived: "Archived", sourceId: "Source reference", destinationId: "Kept reference", movedOrders: "Orders moved" };
+  const labels: Record<string, string> = { name: "Name", phone: "Phone", email: "Email", notes: "Notes", archived: "Archived", sourceId: "Source reference", destinationId: "Kept reference", movedOrders: "Orders moved", movedBookings: "Stays moved" };
   const fields = Object.entries(labels).filter(([key]) => Object.hasOwn(record, key)).map(([key, label]) => `${label}: ${record[key] === null || record[key] === undefined || record[key] === "" ? "Cleared" : typeof record[key] === "boolean" ? record[key] ? "Yes" : "No" : String(record[key])}`);
   for (const [key, label] of [["source", "Source"], ["destination", "Kept customer"]]) {
     const details = businessFields(record[key]);

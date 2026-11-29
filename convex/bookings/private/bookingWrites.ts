@@ -16,6 +16,7 @@ import { resortLocalParts } from '../../shared/time';
 import { blockBookingDates } from './availabilityWrites';
 import { appendBookingHistory, bookingSnapshot } from './money';
 import { assertNoBookingOverlap, findBlockingNight, STAY_BLOCKED_ERROR } from './stayOverlap';
+import { applyGuestRule } from './guestLinks';
 
 export type BookingSource = 'web' | 'whatsapp' | 'messenger' | 'line' | 'instagram' | 'admin';
 
@@ -225,6 +226,8 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	});
 	await ctx.db.patch(bookingId, {affiliateSnapshot});
 	await syncAffiliateCredit(ctx, {bookingId}, actor);
+	// The staying guest's customer profile, when the contact matches exactly one (guestLinks.ts).
+	await applyGuestRule(ctx, (await ctx.db.get(bookingId))!, actor);
 	const created = (await ctx.db.get(bookingId))!;
 	if (input.source !== 'admin') {
 		await blockBookingDates(ctx, created, bookingId);

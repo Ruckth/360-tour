@@ -6,7 +6,7 @@ import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../settings/model';
-import { assertCustomerCanLink, cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, cappedPage, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, pageSize, SEARCH_LIMIT } from './private/customerModel';
+import { assertCustomerCanLink, cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, cappedPage, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, pageSize, requireCompanyScope, SEARCH_LIMIT } from './private/customerModel';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
 
 /**
@@ -20,14 +20,6 @@ const OPEN_BILLS_LIMIT = 20;
 const ORDERS_PAGE_MAX = 50;
 /** Matches the New customer form lists for a typed phone or email. */
 const CONTACT_MATCHES = 10;
-
-/**
- * Customers, orders and bookings carry no branch yet, so the standalone Customers pages are
- * company-wide data: only staff with company scope (owners today) may read them.
- */
-function requireCompanyScope(staff: { companyScope: boolean }) {
-	if (!staff.companyScope) throw new ConvexError('Customers is open to company-wide staff only until customers have branches.');
-}
 
 /** Exact contact search or name search for Checkout, with full contact details. */
 export const browseCustomers = staffQuery({
