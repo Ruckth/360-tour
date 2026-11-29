@@ -21,6 +21,7 @@
     "scripts/**/*.ts",
     "playwright.config.ts",
     "playwright.bench.config.ts",
+    "playwright.personas.config.ts",
     "vitest.config.ts",
     "vitest.bench.config.ts",
     "scripts/local-integration-config.mjs"

@@ -38,8 +38,9 @@ export async function sweepStaleTestUsers(clerk, now = Date.now()) {
  * Dedicated users in a test tenant only. No email, invitation, session impersonation or owner reuse.
  * @param {Record<string, string | undefined>} env
  * @param {(options: {secretKey: string, publishableKey: string}) => TestClerkClient} createClient
+ * @param {{ includeManager?: boolean }} options
  */
-export async function testUsers(env, createClient = createClerkClient) {
+export async function testUsers(env, createClient = createClerkClient, { includeManager = false } = {}) {
   if (
     !env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.startsWith("pk_test_") ||
     !env.CLERK_SECRET_KEY?.startsWith("sk_test_") ||
@@ -104,7 +105,9 @@ export async function testUsers(env, createClient = createClerkClient) {
       throw new Error(`Failed to remove ${failures} run-owned Clerk test users`);
   }
   try {
-    for (const role of ["owner", "cashier", "nonstaff"]) {
+    const roles = ["owner", "cashier", "nonstaff"];
+    if (includeManager) roles.push("manager");
+    for (const role of roles) {
       const email = `arch-e2e-${role}-${runId.replaceAll("-", "")}+clerk_test@example.com`;
       const user = await clerk.users.createUser({
         emailAddress: [email],
