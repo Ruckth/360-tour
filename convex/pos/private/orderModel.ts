@@ -18,7 +18,8 @@ import { resortLocalParts } from '../../shared/time';
 import { assertCashierDiscount, type StaffActor } from '../../auth/model';
 import { lineDiscountValidator } from '../../shared/staffTypes';
 import { ownsPaymentAttempt, paymentTabArgs } from './tillPayments';
-import { assertCustomerCanLink, linkOrderCustomer } from './customerModel';
+import { assertCustomerCanLink } from './customerAccess';
+import { linkOrderCustomer } from './customerModel';
 
 /**
  * Staff POS orders. An order is the persistent commercial record: a permanent order number,

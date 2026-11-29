@@ -5,7 +5,8 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { assertCustomerCanLink, assertCustomerReviewed, mergeCustomerRecords } from './pos/private/customerModel';
+import { assertCustomerReviewed, mergeCustomerRecords } from './pos/private/customerModel';
+import { assertCustomerCanLink } from './pos/private/customerAccess';
 import type { FunctionReturnType } from 'convex/server';
 import schema from './schema';
 

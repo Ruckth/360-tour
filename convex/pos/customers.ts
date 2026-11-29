@@ -6,7 +6,8 @@ import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../settings/model';
-import { assertCustomerCanLink, cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, cappedPage, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, pageSize, requireCompanyScope, SEARCH_LIMIT } from './private/customerModel';
+import { cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
+import { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCompanyScope, withoutStayCounts } from './private/customerAccess';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
 
 /**
@@ -181,11 +182,13 @@ export const getCustomer = adminQuery({
 		const id = ctx.db.normalizeId('customers', args.customerId);
 		const customer = id ? await ctx.db.get(id) : null;
 		if (!customer) return null;
+		const job = await ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', customer._id)).unique();
 		return {
 			...customerCard(customer),
 			notes: customer.notes,
 			mergeEnabled: CUSTOMER_POS_INTEGRATION_ENABLED,
-			mergeProgress: await ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', customer._id)).unique()
+			// Stays are Customers data: staff without company scope don't see how many moved.
+			mergeProgress: canSeeCustomerStays(ctx.operationsAccess) ? job : withoutStayCounts(job)
 		};
 	}
 });
@@ -212,7 +215,9 @@ export const customerHistory = adminQuery({
 	args: { customerId: v.id('customers'), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		pageSize(args.paginationOpts.numItems);
-		return await ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'customer').eq('entityId', args.customerId)).order('desc').paginate(args.paginationOpts);
+		const result = await ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'customer').eq('entityId', args.customerId)).order('desc').paginate(args.paginationOpts);
+		if (canSeeCustomerStays(ctx.operationsAccess)) return result;
+		return { ...result, page: result.page.map(row => ({ ...row, before: withoutStayCounts(row.before), after: withoutStayCounts(row.after) })) };
 	}
 });
 
@@ -278,6 +283,7 @@ export const resumeCustomerMerge = adminMutation({
     handler: async (ctx, { sourceId }) => {
         const job = await ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', sourceId)).unique();
         if (!job) throw new ConvexError('No merge to resume');
+        await requireStayMergeAccess(ctx, sourceId);
         await moveMergeBatch(ctx, job._id);
         return null;
     }

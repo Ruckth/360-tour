@@ -1,4 +1,4 @@
-import { ConvexError } from 'convex/values';
+import { ConvexError, v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { assertCustomerCanLink } from '../../pos/model';
@@ -25,7 +25,7 @@ type GuestContact = Pick<Doc<'bookings'>, 'guestPhone' | 'guestEmailNormalized'>
 type LinkFields = Pick<Doc<'bookings'>, 'customerId' | 'customerLink' | 'customerLinkReview'>;
 type LinkKind = 'linked' | 'unlinked' | 'left_unlinked' | 'review' | 'merged';
 
-/** Active, non-merged customers whose phone or email matches the guest's, newest first. Bounded: ≤ 6 phone forms + 1 email, 5 rows each. */
+/** Active, non-merged customers whose phone or email matches the guest's, newest first. Bounded: ≤ 8 phone forms + 1 email, 5 rows each. */
 export async function guestCandidates(ctx: QueryCtx, guest: GuestContact) {
 	const email = guest.guestEmailNormalized;
 	const reads = [
@@ -72,25 +72,53 @@ export async function applyGuestRule(ctx: MutationCtx, booking: Doc<'bookings'>,
 	return result;
 }
 
-/** The link the UI showed, so a change made meanwhile (another tab, the rule, a merge) isn't overwritten. */
-function expectLink(booking: Doc<'bookings'>, expected: Id<'customers'> | null) {
-	if ((booking.customerId ?? null) !== expected) throw new ConvexError('This stay’s customer changed. Review it again.');
+/**
+ * A stay's link as a screen shows it: the customer, who decided it, and whether it awaits review.
+ * Staff writes send the state they saw, so a change made meanwhile (another tab linking, leaving it
+ * unlinked or reopening review, the contact rule, a merge) is refused instead of overwritten.
+ */
+export const linkStateValidator = v.object({
+	customerId: v.union(v.id('customers'), v.null()),
+	source: v.union(v.literal('auto'), v.literal('staff'), v.null()),
+	review: v.boolean(),
+});
+export type LinkState = Infer<typeof linkStateValidator>;
+
+export function linkState(booking: LinkFields): LinkState {
+	return { customerId: booking.customerId ?? null, source: booking.customerLink?.source ?? null, review: booking.customerLinkReview === 'pending' };
 }
 
-/** Staff links the stay to a customer (refusing archived and merged profiles), replacing any link. */
-export async function staffLinkGuest(ctx: MutationCtx, booking: Doc<'bookings'>, customer: Doc<'customers'> | null, expected: Id<'customers'> | null, actor: string) {
+function expectLink(booking: Doc<'bookings'>, expected: LinkState) {
+	const current = linkState(booking);
+	if (current.customerId !== expected.customerId || current.source !== expected.source || current.review !== expected.review) {
+		throw new ConvexError('This stay’s customer changed. Review it again.');
+	}
+}
+
+/** Staff links the stay to a customer (refusing archived and merged profiles), replacing any link. Returns the new state. */
+export async function staffLinkGuest(ctx: MutationCtx, booking: Doc<'bookings'>, customer: Doc<'customers'> | null, expected: LinkState, actor: string): Promise<LinkState> {
 	const checked = assertCustomerCanLink(customer);
 	expectLink(booking, expected);
-	if (booking.customerId === checked._id && booking.customerLink?.source === 'staff') return;
-	await writeLink(ctx, booking, { customerId: checked._id, customerLink: { source: 'staff', at: Date.now(), by: actor }, customerLinkReview: undefined }, { actor, kind: 'linked' });
+	const next: LinkFields = { customerId: checked._id, customerLink: { source: 'staff', at: Date.now(), by: actor }, customerLinkReview: undefined };
+	if (booking.customerId === checked._id && booking.customerLink?.source === 'staff' && !booking.customerLinkReview) return linkState(next);
+	await writeLink(ctx, booking, next, { actor, kind: 'linked' });
+	return linkState(next);
 }
 
-/** Staff unlinks the stay, or leaves a stay under review unlinked. The rule never relinks it. */
-export async function staffUnlinkGuest(ctx: MutationCtx, booking: Doc<'bookings'>, expected: Id<'customers'> | null, actor: string) {
+/**
+ * Staff unlinks the stay, or leaves a stay under review unlinked; the rule never relinks it. With
+ * `reopenReview` (Undo of a review decision) the stay goes back to review instead. Returns the new state.
+ */
+export async function staffUnlinkGuest(ctx: MutationCtx, booking: Doc<'bookings'>, expected: LinkState, actor: string, reopenReview = false): Promise<LinkState> {
 	expectLink(booking, expected);
-	if (!booking.customerId && booking.customerLink?.source === 'staff' && !booking.customerLinkReview) return;
-	await writeLink(ctx, booking, { customerId: undefined, customerLink: { source: 'staff', at: Date.now(), by: actor }, customerLinkReview: undefined },
-		{ actor, kind: booking.customerId ? 'unlinked' : 'left_unlinked' });
+	const next: LinkFields = reopenReview
+		? { customerId: undefined, customerLink: undefined, customerLinkReview: 'pending' }
+		: { customerId: undefined, customerLink: { source: 'staff', at: Date.now(), by: actor }, customerLinkReview: undefined };
+	const same = linkState(next);
+	const now = linkState(booking);
+	if (now.customerId === same.customerId && now.source === same.source && now.review === same.review) return same;
+	await writeLink(ctx, booking, next, { actor, kind: reopenReview ? 'review' : booking.customerId ? 'unlinked' : 'left_unlinked' });
+	return same;
 }
 
 /**

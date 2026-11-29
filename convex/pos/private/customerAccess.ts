@@ -12,11 +12,27 @@ export function requireCompanyScope(staff: { companyScope: boolean }) {
 	if (!staff.companyScope) throw new ConvexError('Customers is open to company-wide staff only until customers have branches.');
 }
 
+/**
+ * Who may see stays on a customer (linked stays, stay counts moved by a merge): company-wide staff
+ * with the customers capability. Shared Checkout profile, merge progress and history hide them otherwise.
+ */
+export function canSeeCustomerStays(access: { companyScope: boolean; capabilities: { customers: boolean } }) {
+	return access.companyScope && access.capabilities.customers;
+}
+
+/** A merge job or history value without its stay count, for staff who may not see stays. */
+export function withoutStayCounts<T>(value: T): T {
+	if (!value || typeof value !== 'object' || !('movedBookings' in value)) return value;
+	const rest: Record<string, unknown> = { ...value };
+	delete rest.movedBookings;
+	return rest as T;
+}
+
 /** POS integration seam: never silently redirect an explicit customer selection. */
 export function assertCustomerCanLink(customer: Doc<'customers'> | null) {
 	if (!customer) throw new ConvexError('Customer not found');
 	if (customer.mergedInto) throw new ConvexError('This profile was merged. Open and review the kept customer before linking.');
-	if (customer.archivedAt) throw new ConvexError('Restore this customer before linking to a new order.');
+	if (customer.archivedAt) throw new ConvexError('Restore this customer before linking it.');
 	return customer;
 }
 

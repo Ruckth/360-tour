@@ -6,7 +6,7 @@ import type { QueryCtx } from '../_generated/server';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { cappedPage, pageSize, requireCompanyScope } from '../pos/model';
 import { maskContact, phoneLookupDigits } from '../shared/phone';
-import { applyGuestRule, guestCandidates, staffLinkGuest, staffUnlinkGuest } from './private/guestLinks';
+import { applyGuestRule, guestCandidates, linkState, linkStateValidator, staffLinkGuest, staffUnlinkGuest } from './private/guestLinks';
 
 /**
  * The Customers side of stays: a profile's linked stays, the review queue and staff link/unlink.
@@ -15,13 +15,16 @@ import { applyGuestRule, guestCandidates, staffLinkGuest, staffUnlinkGuest } fro
  */
 
 const STAYS_PAGE_MAX = 20;
-const REVIEW_PAGE_MAX = 10;
-/** Bookings read per contact form when suggesting stays to link to a profile. */
-const SUGGESTIONS_PER_FORM = 10;
+/** One fixed review page: each row reads its contact matches (≤ 9 ranges), so a page stays ≤ 90 ranges. */
+const REVIEW_PAGE = 10;
+/** The Needs review tab counts up to this many ("99+" beyond). */
+const REVIEW_COUNT_MAX = 100;
+/** Bookings read per contact form when suggesting stays to link, before leaving out the profile's own. */
+const SUGGESTIONS_PER_FORM = 50;
 const SUGGESTIONS = 10;
 /** The Today board asks about at most this many bookings at once. */
 const TODAY_LINKS_MAX = 200;
-/** Existing bookings checked per batch: ≤ 7 contact reads each stays far inside Convex's 4,096 ranges. */
+/** Existing bookings checked per batch: ≤ 9 contact reads each stays far inside Convex's 4,096 ranges. */
 const LINK_EXISTING_BATCH = 100;
 
 type Customer = Doc<'customers'>;
@@ -38,9 +41,9 @@ async function villaNames(ctx: QueryCtx, bookings: Doc<'bookings'>[]) {
 }
 
 const stayRow = (booking: Doc<'bookings'>, villa: string) => ({
-	_id: booking._id, propertyName: villa, checkIn: booking.checkIn, checkOut: booking.checkOut, nights: booking.nights,
+	_id: booking._id, propertyName: villa, guestName: booking.guestName, checkIn: booking.checkIn, checkOut: booking.checkOut, nights: booking.nights,
 	status: booking.status, stayStatus: booking.stayStatus ?? null, confirmationCode: booking.confirmationCode ?? null,
-	link: booking.customerLink ?? null,
+	link: booking.customerLink ?? null, state: linkState(booking),
 });
 
 /** A profile's linked stays, latest check-in first. */
@@ -57,7 +60,11 @@ export const customerStays = staffQuery({
 	}
 });
 
-/** Stays whose guest phone or email matches this profile and that aren't linked to it, to link from the profile. */
+/**
+ * Up to 10 stays whose guest phone or email matches this profile and that aren't linked to it, to
+ * link from the profile. Reads ≤ 50 per contact form (≤ 9 forms) before leaving out the profile's own.
+ * A stay linked to someone else names that customer, so staff confirm the move.
+ */
 export const staySuggestions = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers') },
@@ -74,7 +81,8 @@ export const staySuggestions = staffQuery({
 		for (const booking of (await Promise.all(reads)).flat()) if (booking.customerId !== customerId) found.set(booking._id, booking);
 		const bookings = [...found.values()].sort((a, b) => b.checkIn.localeCompare(a.checkIn)).slice(0, SUGGESTIONS);
 		const names = await villaNames(ctx, bookings);
-		return bookings.map(booking => ({ ...stayRow(booking, names.get(booking.propertyId)!), guestName: booking.guestName, customerId: booking.customerId ?? null }));
+		const owners = await Promise.all(bookings.map(booking => booking.customerId ? ctx.db.get(booking.customerId) : null));
+		return bookings.map((booking, i) => ({ ...stayRow(booking, names.get(booking.propertyId)!), currentCustomer: owners[i] ? { _id: owners[i]._id, name: owners[i].name } : null }));
 	}
 });
 
@@ -90,13 +98,18 @@ export const bookingCustomer = staffQuery({
 		return {
 			customer: customer ? customerRow(customer) : null,
 			link: booking.customerLink ?? null,
-			review: booking.customerLinkReview === 'pending',
+			state: linkState(booking),
 			candidates: customer ? [] : (await guestCandidates(ctx, booking)).map(customerRow),
 		};
 	}
 });
 
-/** Stays whose guest contact matched more than one customer, latest check-in first, each with its matches. */
+/**
+ * Stays whose guest contact matched more than one customer, latest check-in first, each with its
+ * matches. Manual Previous/Next pages of 10, as the directory: an end cursor could stretch a
+ * reactive page past its row cap in production (Convex ignores the caps then), multiplying the
+ * per-row contact reads.
+ */
 export const linkReviewQueue = staffQuery({
 	capability: 'customers',
 	args: { paginationOpts: paginationOptsValidator },
@@ -104,14 +117,25 @@ export const linkReviewQueue = staffQuery({
 		requireCompanyScope(ctx.staff);
 		pageSize(args.paginationOpts.numItems);
 		const result = await ctx.db.query('bookings').withIndex('by_customerLinkReview_and_checkIn', q => q.eq('customerLinkReview', 'pending'))
-			.order('desc').paginate(cappedPage(args.paginationOpts, REVIEW_PAGE_MAX));
+			.order('desc').paginate({ numItems: Math.min(args.paginationOpts.numItems, REVIEW_PAGE), cursor: args.paginationOpts.cursor });
 		const names = await villaNames(ctx, result.page);
 		const page = await Promise.all(result.page.map(async booking => ({
 			...stayRow(booking, names.get(booking.propertyId)!),
 			guest: { name: booking.guestName, phone: booking.guestPhone, email: booking.guestEmail ?? null },
 			candidates: (await guestCandidates(ctx, booking)).map(customerRow),
 		})));
-		return { ...result, page };
+		return { page, isDone: result.isDone, continueCursor: result.continueCursor };
+	}
+});
+
+/** How many stays await review, up to 100 (the tab shows "99+" beyond 99). */
+export const linkReviewCount = staffQuery({
+	capability: 'customers',
+	args: {},
+	handler: async ctx => {
+		requireCompanyScope(ctx.staff);
+		const rows = await ctx.db.query('bookings').withIndex('by_customerLinkReview_and_checkIn', q => q.eq('customerLinkReview', 'pending')).take(REVIEW_COUNT_MAX);
+		return { count: rows.length, more: rows.length >= REVIEW_COUNT_MAX };
 	}
 });
 
@@ -133,26 +157,29 @@ async function loadBooking(ctx: QueryCtx, bookingId: Id<'bookings'>) {
 	return booking;
 }
 
-/** Staff links a stay's guest to a customer. `expectedCustomerId`: the link the screen showed (null for none). */
+/** Staff links a stay's guest to a customer. `expected`: the link state the screen showed. Returns the new state. */
 export const linkGuestCustomer = staffMutation({
 	capability: 'customers',
-	args: { bookingId: v.id('bookings'), customerId: v.id('customers'), expectedCustomerId: v.union(v.id('customers'), v.null()) },
+	args: { bookingId: v.id('bookings'), customerId: v.id('customers'), expected: linkStateValidator },
+	returns: linkStateValidator,
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
 		const booking = await loadBooking(ctx, args.bookingId);
-		await staffLinkGuest(ctx, booking, await ctx.db.get(args.customerId), args.expectedCustomerId, ctx.staff.email);
-		return null;
+		return await staffLinkGuest(ctx, booking, await ctx.db.get(args.customerId), args.expected, ctx.staff.email);
 	}
 });
 
-/** Staff unlinks a stay, or leaves a stay under review unlinked. History keeps the old link. */
+/**
+ * Staff unlinks a stay, or leaves a stay under review unlinked; history keeps the old link. With
+ * `reopenReview` (Undo of a review decision) the stay goes back to Needs review. Returns the new state.
+ */
 export const unlinkGuestCustomer = staffMutation({
 	capability: 'customers',
-	args: { bookingId: v.id('bookings'), expectedCustomerId: v.union(v.id('customers'), v.null()) },
+	args: { bookingId: v.id('bookings'), expected: linkStateValidator, reopenReview: v.optional(v.boolean()) },
+	returns: linkStateValidator,
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
-		await staffUnlinkGuest(ctx, await loadBooking(ctx, args.bookingId), args.expectedCustomerId, ctx.staff.email);
-		return null;
+		return await staffUnlinkGuest(ctx, await loadBooking(ctx, args.bookingId), args.expected, ctx.staff.email, args.reopenReview ?? false);
 	}
 });
 

@@ -3,15 +3,13 @@ import { ConvexError, v } from 'convex/values';
 import { customerPhoneError, looksLikePhone, phoneLookupDigits } from '../../shared/phone';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
-import { type MutationCtx, type QueryCtx, requireAdmin } from '../../auth/model';
+import { type MutationCtx, type QueryCtx, requireAdmin, requireStaff } from '../../auth/model';
 import { appendRecordHistory } from '../../settings/model';
 import { moveGuestLinks } from '../../bookings/model';
 import { assertValidEmail } from '../../shared/validation';
 import { roundMoney } from '../../shared/money';
 import { projectTender } from '../../shared/tenderProjection';
-import { assertCustomerCanLink, cappedPage, pageSize, requireCompanyScope } from './customerAccess';
-
-export { assertCustomerCanLink, cappedPage, pageSize, requireCompanyScope };
+import { canSeeCustomerStays, pageSize } from './customerAccess';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;
@@ -163,6 +161,17 @@ export function expectRevision(customer: Doc<'customers'>, expectedRevision: num
 	if (expectedRevision !== undefined && expectedRevision !== (customer.revision ?? 0)) throw new ConvexError('This customer changed. Go back and reopen the profile before saving.');
 }
 
+/**
+ * Starting or resuming a merge whose source still has linked stays moves Customers data (staff
+ * links included), so it needs company-wide staff with the customers capability; Checkout's other
+ * merges keep their owner/manager access.
+ */
+export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'customers'>) {
+    const stay = await ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', sourceId)).first();
+    if (!stay) return;
+    if (!canSeeCustomerStays(await requireStaff(ctx, 'customers'))) throw new ConvexError('This profile has linked stays. Only company-wide staff can merge it until stays carry a branch.');
+}
+
 /** The shrinking source index is the durable work queue: no mutable-index cursor can skip a row. */
 export const MERGE_BATCH = 100;
 
@@ -217,6 +226,7 @@ export async function mergeCustomerRecords(ctx: MutationCtx, args: {
     if (destination.archivedAt) throw new ConvexError('Restore the kept customer before merging');
     expectRevision(source, args.sourceRevision);
     expectRevision(destination, args.destinationRevision);
+    await requireStayMergeAccess(ctx, source._id);
     // A destination may accept concurrent merges, but cannot itself move until all inbound work ends.
     const incoming = await ctx.db.query('customerMergeJobs').withIndex('by_destinationId_and_status', q => q.eq('destinationId', source._id).eq('status', 'running')).first();
     if (incoming) throw new ConvexError('Finish the in-progress merge into this customer before moving it into another profile.');
