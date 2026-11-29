@@ -193,7 +193,7 @@ async function postReceipt(
   if (acceptedUnits + rejectedUnits + heldUnits === 0) fail('EMPTY_RECEIPT', 'Enter accepted, rejected or held units.');
   const kind = header.kind === 'order' && acceptedUnits === 0 && heldUnits === 0 ? 'rejected' : header.kind;
   if (kind === 'rejected' && !header.reason && !lines.some(line => line.rejectReason || line.rejectReasonCode)) fail('REASON_REQUIRED', 'Enter why the delivery was rejected.');
-  reserveWrites(ctx, 2 + lines.length * 2 + held.length);
+  reserveWrites(ctx, 2 + lines.length + held.length);
   // Value at each line's recorded unit cost; absent when no accepted line is priced.
   const priced = lines.filter(line => line.accepted > 0 && line.unitCost !== undefined);
   const acceptedValue = priced.length ? priced.reduce((sum, line) => sum + line.accepted * line.unitCost!, 0) : undefined;
@@ -205,17 +205,16 @@ async function postReceipt(
     ...actor, createdAt: now, revision: 1, supplierActivityApplied: true,
   });
   await projectSupplierDelivery(ctx, { ...header, createdAt: now, rejectedUnits, undercountOf: undercount?._id }, issuedExpectedDate);
-  // Each line is a distinct item with a fresh source key (the new line id; retries replay through runOnce), so line
-  // inserts, their movements and per-item balances run concurrently; holds too. Promise.all keeps line order.
+  // Each line is a distinct item with a fresh source key (receipt and item; retries replay through runOnce), so
+  // movements, per-item balances and line inserts run concurrently; holds too. Each line is written once, with its
+  // movement. Promise.all keeps line order.
   const posted = await Promise.all(lines.map(async ({ lot, ...line }) => {
-    const lineId = await ctx.db.insert('supplierReceiptLines', { ...line, receiptId, corrected: 0, returned: 0 });
-    if (line.accepted <= 0) return null;
-    const { movementId } = await writeNewReceiptMovement(ctx, lineId, {
+    const movementId = line.accepted > 0 ? (await writeNewReceiptMovement(ctx, receiptId, {
       branchId: header.branchId, variantId: line.variantId, delta: line.accepted, kind: movementKind,
       actor: actor.actorKey, actorLabel: actor.actorLabel, reason: header.reason, sourceRef: reference, sourceId: receiptId, ...lot,
-    });
-    await ctx.db.patch(lineId, { movementId });
-    return movementId;
+    })).movementId : undefined;
+    await ctx.db.insert('supplierReceiptLines', { ...line, receiptId, corrected: 0, returned: 0, ...(movementId ? { movementId } : {}) });
+    return movementId ?? null;
   }));
   const movementIds = posted.filter((id): id is Id<'stockMovements'> => id !== null);
   await Promise.all(held.map(line => ctx.db.insert('purchaseHolds', {
