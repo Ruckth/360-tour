@@ -26,7 +26,8 @@ function calendarProperty(property: Doc<'properties'>) {
 		status: property.status,
 		pricePerNight: property.pricePerNight,
 		directDiscountPercent: property.directDiscountPercent,
-		currency: property.currency
+		currency: property.currency,
+		...(property.calendarColor ? { calendarColor: property.calendarColor } : {})
 	};
 }
 
@@ -36,7 +37,7 @@ export const listCalendarProperties = adminQuery({
 	returns: v.array(v.object({
 		_id: v.id('properties'), slug: v.string(), name: v.string(), imageUrl: v.optional(v.string()),
 		maxGuests: v.number(), status: v.union(v.literal('active'), v.literal('draft'), v.literal('archived')),
-		pricePerNight: v.number(), directDiscountPercent: v.number(), currency: v.string()
+		pricePerNight: v.number(), directDiscountPercent: v.number(), currency: v.string(), calendarColor: v.optional(v.string())
 	})),
 	handler: async (ctx) => (await ctx.db.query('properties').take(MAX_CALENDAR_VILLAS)).map(calendarProperty)
 });

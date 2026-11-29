@@ -3,6 +3,8 @@
 import { satangToBaht, percentToBasisPoints, basisPointsToPercent } from 'convex/shared/money';
 
 import { useMutation, useQuery } from "convex/react";
+import { CalendarColorPicker } from "@/components/admin/CalendarColorPicker";
+import { useTranslations } from "@/platform/intl";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
 import { ChevronLeft, ExternalLink, Lock } from "lucide-react";
@@ -167,9 +169,12 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
             ) : tab === "reviews" ? (
               <PropertyReviewsEditor propertyId={data.property._id} />
             ) : tab === "calendar" ? (
+              <>
+              <VillaCalendarColor property={data.property} />
               <Section title="Calendar sync" description="Import iCal feeds every 30 minutes and export confirmed bookings to other platforms.">
                 <IcalSourcesPanel propertyId={data.property._id} />
               </Section>
+              </>
             ) : null}
           </div>
           <RecordHistoryPanel entityType="property" entityId={data.property._id} title="Villa history" />
@@ -394,6 +399,36 @@ function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Pro
         </Field>
         <SaveBar save={save} />
       </form>
+    </Section>
+  );
+}
+
+/** The villa's colour on the admin calendar; it saves as soon as a colour is picked. */
+function VillaCalendarColor({ property }: { property: Property }) {
+  const t = useTranslations("Commerce.calendar");
+  const setColor = useMutation(api.catalog.adminProperties.setCalendarColor);
+  const [pending, setPending] = useState<string | null | undefined>(undefined);
+  const [error, setError] = useState("");
+  const value = pending !== undefined ? pending : property.calendarColor ?? null;
+  return (
+    <Section title={t("calendarColour")} description={t("villaColourHelp")}>
+      <CalendarColorPicker
+        label={t("calendarColour")}
+        allowAutomatic
+        value={value}
+        onChange={async (next) => {
+          setPending(next);
+          setError("");
+          try {
+            await setColor({ propertyId: property._id, color: next });
+          } catch (err) {
+            setError(errorText(err, t("saveFailed")));
+          } finally {
+            setPending(undefined);
+          }
+        }}
+      />
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </Section>
   );
 }

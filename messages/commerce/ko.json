@@ -865,6 +865,50 @@
         "noBalances": "이 지점에 일치하는 품목이 없습니다.",
         "noActivity": "현재 필터와 일치하는 재고 내역이 없습니다."
       }
+    },
+    "calendar": {
+      "customise": "사용자 지정",
+      "title": "캘린더 사용자 지정",
+      "colourBy": "색상 기준",
+      "status": "상태",
+      "service": "서비스",
+      "staff": "직원",
+      "villa": "빌라",
+      "zoom": "확대",
+      "densities": {
+        "compact": "좁게",
+        "comfortable": "보통",
+        "spacious": "크게"
+      },
+      "legend": "색상 범례",
+      "staffColumns": "직원 열",
+      "villaColumns": "빌라 열",
+      "shown": "{max}개 중 {count}개 표시",
+      "columnsHint": "핸들을 끌거나 화살표로 순서를 바꾸세요. 체크를 해제하면 숨겨집니다.",
+      "drag": "{name} 순서 변경",
+      "dragKeys": "위아래 화살표 키로 이 열을 옮깁니다.",
+      "moveUp": "{name} 위로",
+      "moveDown": "{name} 아래로",
+      "followsYou": "레이아웃은 모든 기기에서 유지됩니다.",
+      "reset": "기본값으로 재설정",
+      "automatic": "자동",
+      "currentColour": "현재 색상",
+      "calendarColour": "캘린더 색상",
+      "staffColourHelp": "직원별로 색을 표시할 때 캘린더와 이 직원의 아바타에 보입니다.",
+      "villaColourHelp": "빌라별로 색을 표시할 때 호텔 캘린더에 보입니다. 자동은 색을 골라 줍니다.",
+      "saveFailed": "저장하지 못했습니다. 다시 시도하세요.",
+      "colours": {
+        "blue": "파랑",
+        "teal": "청록",
+        "green": "초록",
+        "lime": "라임",
+        "amber": "호박색",
+        "orange": "주황",
+        "red": "빨강",
+        "pink": "분홍",
+        "violet": "보라",
+        "slate": "슬레이트"
+      }
     }
   }
 }

@@ -273,7 +273,8 @@ function EventCalendarTimeGrid({
       viewConfig.classNames?.timeGrid,
       className
     ),
-    style: { "--ec-hour-height": "4rem" } as CSSProperties,
+    // The host app may set --ec-hour-height-override on an ancestor to zoom the grid.
+    style: { "--ec-hour-height": "var(--ec-hour-height-override, 4rem)" } as CSSProperties,
     children: (
       <>
         {/* Day-header row (sticky below the nav in page scroll mode) */}

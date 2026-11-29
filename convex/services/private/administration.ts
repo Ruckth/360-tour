@@ -1,3 +1,4 @@
+import { isStoredCalendarColor } from '../../shared/calendarColors';
 import { assertTimeOffRange } from '../../shared/timeOff';
 import { v } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
@@ -33,6 +34,13 @@ export function required(value: string, label: string): string {
 	const trimmed = value.trim();
 	if (!trimmed) throw new Error(`${label} is required`);
 	return trimmed;
+}
+
+/** A staff colour is a calendar preset key; hex colours saved before the presets stay valid. */
+export function staffColor(value: string) {
+	const color = required(value, 'Color');
+	if (!isStoredCalendarColor(color)) throw new Error('Choose one of the calendar colours');
+	return color;
 }
 
 export function validateHours(rows: Array<{ weekday: number; start: string; end: string; label?: string }>) {

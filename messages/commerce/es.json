@@ -865,6 +865,50 @@
         "noBalances": "No hay artículos que coincidan en esta sucursal.",
         "noActivity": "No hay movimientos de inventario para este filtro."
       }
+    },
+    "calendar": {
+      "customise": "Personalizar",
+      "title": "Personalizar calendario",
+      "colourBy": "Color según",
+      "status": "Estado",
+      "service": "Servicio",
+      "staff": "Personal",
+      "villa": "Alojamiento",
+      "zoom": "Ampliación",
+      "densities": {
+        "compact": "Compacto",
+        "comfortable": "Estándar",
+        "spacious": "Grande"
+      },
+      "legend": "Leyenda de colores",
+      "staffColumns": "Columnas de personal",
+      "villaColumns": "Columnas de villas",
+      "shown": "{count} de {max} visibles",
+      "columnsHint": "Arrastra el asa o usa las flechas para reordenar. Desmarca para ocultar.",
+      "drag": "Reordenar {name}",
+      "dragKeys": "Usa las flechas arriba y abajo para mover esta columna.",
+      "moveUp": "Subir {name}",
+      "moveDown": "Bajar {name}",
+      "followsYou": "Tu diseño te sigue en todos tus dispositivos.",
+      "reset": "Restablecer",
+      "automatic": "Automático",
+      "currentColour": "Color actual",
+      "calendarColour": "Color en el calendario",
+      "staffColourHelp": "Se ve en el calendario cuando se colorea por personal, y en el avatar de esta persona.",
+      "villaColourHelp": "Se ve en el calendario del hotel cuando se colorea por villa. Automático elige un color por ti.",
+      "saveFailed": "No se pudo guardar. Inténtalo de nuevo.",
+      "colours": {
+        "blue": "Azul",
+        "teal": "Verde azulado",
+        "green": "Verde",
+        "lime": "Lima",
+        "amber": "Ámbar",
+        "orange": "Naranja",
+        "red": "Rojo",
+        "pink": "Rosa",
+        "violet": "Violeta",
+        "slate": "Pizarra"
+      }
     }
   }
 }

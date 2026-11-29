@@ -20,6 +20,7 @@ import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { addDaysIso, nightsBetweenIso } from "@/lib/booking/dates";
 import { DAY_MS, resortDateTime, resortIsoDate, resortMidnight } from "@/lib/staff-bookings";
 import en from "../../messages/en.json";
+import commerceEn from "../../messages/commerce/en.json";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
 import "@/app.css";
 
@@ -178,6 +179,12 @@ function openSlots({ serviceId, date, staffId }: { serviceId: Id<"services">; da
     .map((start) => ({ start, staffIds: who, autoStaffId: who[0] }));
 }
 
+// Calendar layouts saved on "the account". Like a real backend they survive a reload (kept in this
+// tab's sessionStorage); ?prefs={"staff":{...}} seeds them as if saved on another device.
+const PREFERENCES_KEY = "fixture.calendarPreferences";
+const preferences: Record<string, Record<string, unknown>> = JSON.parse(params.get("prefs") ?? sessionStorage.getItem(PREFERENCES_KEY) ?? "{}");
+const savePreferences = () => sessionStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
+
 function write(name: string, args: unknown) {
   desk.calls.push({ name, args });
 }
@@ -224,6 +231,7 @@ registerFixtureFunctions({
       if (!m) return null;
       return { balance: { total: s ? s.total : a!.price, paid: m.net, owed: m.owed, refunded: 0, credit: s ? money(s).credit : 0 }, activeOrder: null, orders: [], discardedOrders: [], refunds: [] };
     },
+    "settings/calendarPreferences:get": ({ calendar }: { calendar: string }) => preferences[calendar] ?? null,
     "services/admin:listServices": () => services,
     "services/admin:listStaff": () => staff,
     "services/admin:listSchedule": ({ from, to }: { from: number; to: number }) => {
@@ -247,6 +255,18 @@ registerFixtureFunctions({
     "pos/orders:appointmentFees": () => [],
   },
   mutations: {
+    "settings/calendarPreferences:update": ({ calendar, ...changes }: { calendar: string } & Record<string, unknown>) => {
+      write("updateCalendarPreferences", { calendar, ...changes });
+      preferences[calendar] = { ...preferences[calendar], calendar, ...changes, updatedAt: Date.now() };
+      savePreferences();
+      return null;
+    },
+    "settings/calendarPreferences:reset": ({ calendar }: { calendar: string }) => {
+      write("resetCalendarPreferences", { calendar });
+      preferences[calendar] = { calendar, updatedAt: Date.now() };
+      savePreferences();
+      return null;
+    },
     "pos/commands/openStayCheckout:openStayCheckout": async ({ bookingId }: { bookingId: Id<"bookings"> }) => {
       write("openStayCheckout", { bookingId });
       if (!checkout) throw new Error("Checkout is unavailable in the linked-resort fixture");
@@ -378,7 +398,7 @@ window.desk = { calls: () => desk.calls, appointments: () => desk.appointments, 
 
 const checkout = directResortLink ? null : await createFixtureBackend({ staff: { role: "manager", email: EMAIL } });
 createRoot(document.getElementById("root")!).render(
-  <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={en}>
+  <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={{ ...en, ...commerceEn }}>
     <StaffAccessProvider access={access}>
       <ConfirmProvider>
         {checkout ? <Desk checkout={checkout} /> : <AdminBranchProvider><StartAdminHotelRoute /></AdminBranchProvider>}

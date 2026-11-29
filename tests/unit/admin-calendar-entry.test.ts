@@ -3,6 +3,7 @@ import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { withCommerceMessages } from "../support/commerce-intl";
 import { AdminBookingsView } from "@/components/admin/AdminBookingsView";
 import { AdminStaffBookingsView } from "@/components/admin/AdminStaffBookingsView";
 import type { NewBookingDialog } from "@/components/admin/NewBookingDialog";
@@ -74,6 +75,7 @@ beforeEach(() => {
   observed.calendar = null; observed.branch = undefined; observed.draft = null; nav.search = "";
   window.localStorage.clear();
   root = createRoot(document.body.appendChild(document.createElement("div")));
+  withCommerceMessages(root);
 });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; vi.useRealTimers(); vi.unstubAllGlobals(); });
 

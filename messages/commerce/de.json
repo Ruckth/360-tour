@@ -865,6 +865,50 @@
         "noBalances": "Keine passenden Artikel in dieser Filiale.",
         "noActivity": "Keine Lagerbewegungen für diesen Filter."
       }
+    },
+    "calendar": {
+      "customise": "Anpassen",
+      "title": "Kalender anpassen",
+      "colourBy": "Farbe nach",
+      "status": "Buchungsstatus",
+      "service": "Leistung",
+      "staff": "Personal",
+      "villa": "Unterkunft",
+      "zoom": "Vergrößerung",
+      "densities": {
+        "compact": "Kompakt",
+        "comfortable": "Standard",
+        "spacious": "Groß"
+      },
+      "legend": "Farblegende",
+      "staffColumns": "Personalspalten",
+      "villaColumns": "Villenspalten",
+      "shown": "{count} von {max} sichtbar",
+      "columnsHint": "Zum Sortieren den Griff ziehen oder die Pfeile nutzen. Häkchen entfernen zum Ausblenden.",
+      "drag": "{name} verschieben",
+      "dragKeys": "Mit den Pfeiltasten nach oben und unten verschieben Sie diese Spalte.",
+      "moveUp": "{name} nach oben",
+      "moveDown": "{name} nach unten",
+      "followsYou": "Ihr Layout folgt Ihnen auf jedes Gerät.",
+      "reset": "Auf Standard zurücksetzen",
+      "automatic": "Automatisch",
+      "currentColour": "Aktuelle Farbe",
+      "calendarColour": "Kalenderfarbe",
+      "staffColourHelp": "Im Kalender sichtbar, wenn nach Personal gefärbt wird, und auf dem Avatar dieser Person.",
+      "villaColourHelp": "Im Hotelkalender sichtbar, wenn nach Villa gefärbt wird. Automatisch wählt eine Farbe für Sie.",
+      "saveFailed": "Speichern fehlgeschlagen. Bitte erneut versuchen.",
+      "colours": {
+        "blue": "Blau",
+        "teal": "Petrol",
+        "green": "Grün",
+        "lime": "Limette",
+        "amber": "Bernstein",
+        "orange": "Orangefarben",
+        "red": "Rot",
+        "pink": "Rosa",
+        "violet": "Violett",
+        "slate": "Schiefer"
+      }
     }
   }
 }

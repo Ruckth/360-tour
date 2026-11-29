@@ -1,5 +1,6 @@
 import { type QueryCtx, adminQuery, adminMutation } from '../auth/model';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
+import { isCalendarColorKey } from '../shared/calendarColors';
 import type { Doc, Id } from '../_generated/dataModel';
 import { uploadProblem } from '../shared/imageUploads';
 import { MAX_SLUG_LENGTH, SLUG_PATTERN, slugify } from '../shared/slug';
@@ -206,6 +207,21 @@ export const setSlug = adminMutation({
 		if (await propertySlugTaken(ctx, slug, property._id)) throw new Error(`Slug "${slug}" is already used`);
 		await savePropertyEdit(ctx, property, { slug }, admin.email);
 		return slug;
+	}
+});
+
+/** The villa's admin calendar colour: a preset key, or null for the automatic colour. */
+export const setCalendarColor = adminMutation({
+	args: { propertyId: v.id('properties'), color: v.union(v.string(), v.null()) },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		if (args.color !== null && !isCalendarColorKey(args.color)) {
+			throw new ConvexError({ code: 'INVALID_COLOR', message: 'Choose one of the calendar colours.' });
+		}
+		const property = await getProperty(ctx, args.propertyId);
+		// undefined removes the field: the calendar then picks a colour automatically.
+		await savePropertyEdit(ctx, property, { calendarColor: args.color ?? undefined }, ctx.admin.email);
+		return null;
 	}
 });
 

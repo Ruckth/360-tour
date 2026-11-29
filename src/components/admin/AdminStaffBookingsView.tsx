@@ -65,6 +65,10 @@ import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { useStoredState } from "@/lib/use-stored-state";
 import { cn } from "@/lib/utils";
 import { parseStaffCalendarLink, staffRosterHref } from "@/lib/staff-links";
+import { arrangeColumns, colorMap, eventColor } from "@/lib/admin/calendar-colors";
+import { DENSITY_CLASS, useCalendarPreferences } from "@/lib/admin/use-calendar-preferences";
+import { CalendarCustomize, CalendarLegend } from "@/components/admin/CalendarCustomize";
+import { useTranslations } from "@/platform/intl";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 type Appointment = Doc<"appointments">;
@@ -221,12 +225,22 @@ function StaffCalendar() {
   const scopedDay = link.openOnly && link.date !== dismissedScope ? link.date : undefined;
   const openDayStart = scopedDay ? resortMidnight(scopedDay) : undefined;
   const [search, setSearch] = useState("");
-  // This device remembers the view and filters (rule 5); the date always starts today.
-  const [storedView, setView] = useStoredState("admin.staff.view", "auto");
+  // The view, colours, zoom and columns follow the signed-in person (useCalendarPreferences); what this
+  // device remembered before is read once as their starting point. The date always starts today.
+  const [legacyView] = useStoredState("admin.staff.view", "auto");
+  const [legacyHiddenStaff] = useStoredSet(branchId ? `admin.staff.hiddenStaff:${branchId}` : "admin.staff.hiddenStaff");
+  const layout = useCalendarPreferences("staff", {
+    ...((STAFF_VIEWS as readonly string[]).includes(legacyView) ? { view: legacyView as (typeof STAFF_VIEWS)[number] } : {}),
+    ...(legacyHiddenStaff.size ? { hiddenColumns: [...legacyHiddenStaff] } : {}),
+  });
+  const prefs = layout.preferences;
+  const setView = (next: CalendarView) => layout.update({ view: next });
+  const t = useTranslations("Commerce.calendar");
   const phone = useIsMobile(640);
-  const view: CalendarView = scopedDay ? "agenda" : (STAFF_VIEWS as readonly string[]).includes(storedView) ? (storedView as CalendarView) : phone ? "agenda" : "resource";
+  const view: CalendarView = scopedDay ? "agenda" : prefs.view && (STAFF_VIEWS as readonly string[]).includes(prefs.view) ? prefs.view : phone ? "agenda" : "resource";
   const [date, setDate] = useState(() => (link.date ? new Date(resortMidnight(link.date)) : new Date()));
-  const [savedHiddenStaff, setHiddenStaff] = useStoredSet(branchId ? `admin.staff.hiddenStaff:${branchId}` : "admin.staff.hiddenStaff");
+  const savedHiddenStaff = useMemo(() => new Set(prefs.hiddenColumns), [prefs.hiddenColumns]);
+  const setHiddenStaff = (next: Set<string>) => layout.update({ hiddenColumns: [...next] });
   const [hiddenServices, setHiddenServices] = useStoredSet(branchId ? `admin.staff.hiddenServices:${branchId}` : "admin.staff.hiddenServices");
   const [hiddenStatuses, setHiddenStatuses] = useStoredSet("admin.staff.hiddenStatuses");
   // Cancelled appointments are kept but stay out of the working grid unless asked for.
@@ -282,10 +296,14 @@ function StaffCalendar() {
   const serviceById = useMemo(() => new Map((data?.services ?? []).map((s) => [s._id as string, s])), [data?.services]);
   const activeServices = useMemo(() => (data?.services ?? []).filter((s) => s.status === "active"), [data?.services]);
 
-  const visibleStaff = useMemo(
-    () => (data?.staff ?? []).filter((s) => !hiddenStaff.has(s._id)),
-    [data?.staff, hiddenStaff],
+  // Staff in this person's column order; colours come from each profile, else an automatic preset.
+  const orderedStaff = useMemo(
+    () => arrangeColumns((data?.staff ?? []).map((s) => ({ ...s, id: s._id as string })), prefs.columnOrder),
+    [data?.staff, prefs.columnOrder],
   );
+  const visibleStaff = useMemo(() => orderedStaff.filter((s) => !hiddenStaff.has(s._id)), [orderedStaff, hiddenStaff]);
+  const staffColors = useMemo(() => colorMap((data?.staff ?? []).map((s) => ({ id: s._id, color: s.color }))), [data?.staff]);
+  const serviceColors = useMemo(() => colorMap((data?.services ?? []).map((s) => ({ id: s._id }))), [data?.services]);
 
   function closeAppointment() {
     setSelectedId(null);
@@ -345,8 +363,8 @@ function StaffCalendar() {
   const hiddenAppointmentCount = [...hiddenStaff].reduce((sum, id) => sum + (allCountByStaff.get(id) ?? 0), 0);
 
   const resources = useMemo<EventCalendarResource[]>(
-    () => visibleStaff.map((s) => ({ id: s._id, title: s.name, color: s.color })),
-    [visibleStaff],
+    () => visibleStaff.map((s) => ({ id: s._id, title: s.name, color: staffColors.get(s._id) })),
+    [visibleStaff, staffColors],
   );
 
   const events = useMemo<CalendarEvent<EventData>[]>(() => {
@@ -362,7 +380,13 @@ function StaffCalendar() {
         start: new Date(ghost?.start ?? appointment.start),
         end: new Date(ghost?.end ?? appointment.end),
         resourceId: ghost?.staffId ?? appointment.staffId,
-        color: appointment.status === "booked" ? "var(--color-slate-700)" : appointmentStatusColor(displayStatus(appointment)),
+        color: eventColor(prefs.colorBy, {
+          status: appointment.status === "booked" ? "var(--color-slate-700)" : appointmentStatusColor(displayStatus(appointment)),
+          serviceId: appointment.serviceId,
+          resourceId: ghost?.staffId ?? appointment.staffId,
+          services: serviceColors,
+          resources: staffColors,
+        }),
         readOnly: !canCorrectAppointmentTime(appointment, now),
         // The booked length is kept; a different length is a different service.
         resizable: false,
@@ -437,7 +461,7 @@ function StaffCalendar() {
           })
       : [];
     return [...offEvents, ...blockEvents, ...turnaroundEvents, ...appointmentEvents];
-  }, [data, appointments, proposal, serviceById, staffById, hiddenStaff, now, view, visibleStaff, range, scopedDay]);
+  }, [data, appointments, proposal, serviceById, staffById, hiddenStaff, now, view, visibleStaff, range, scopedDay, prefs.colorBy, serviceColors, staffColors]);
 
   const renderEvent = useCallback(
     ({ occurrence, view: currentView }: { occurrence: { event: CalendarEvent<EventData> }; view: CalendarView }) => {
@@ -556,6 +580,30 @@ function StaffCalendar() {
     setProposal(null);
   }
 
+  const statusSwatch = (key: (typeof APPOINTMENT_STATUSES)[number]) => (key === "booked" ? "var(--color-slate-700)" : appointmentStatusColor(key));
+  const legend = prefs.colorBy === "service"
+    ? activeServices.map((s) => ({ id: s._id, label: s.name, color: serviceColors.get(s._id)! }))
+    : prefs.colorBy === "resource"
+      ? visibleStaff.map((s) => ({ id: s._id, label: s.name, color: staffColors.get(s._id)! }))
+      : APPOINTMENT_STATUSES.map((key) => ({ id: key, label: appointmentStatus(key).label, color: statusSwatch(key) }));
+  const customize = (
+    <CalendarCustomize
+      colorBy={prefs.colorBy}
+      colorByOptions={[{ value: "status", label: t("status") }, { value: "service", label: t("service") }, { value: "resource", label: t("staff") }]}
+      onColorBy={(colorBy) => layout.update({ colorBy })}
+      density={prefs.density}
+      onDensity={(density) => layout.update({ density })}
+      legend={legend}
+      columns={orderedStaff.map((s) => ({ id: s._id, label: s.name, color: staffColors.get(s._id)! }))}
+      columnsTitle={t("staffColumns")}
+      hidden={savedHiddenStaff}
+      onColumns={(next) => layout.update(next)}
+      onReset={layout.reset}
+      customised={layout.customised}
+      error={layout.error}
+    />
+  );
+
   const selected = data?.appointments.find((a) => a._id === (selectedId ?? linked?.id)) ?? null;
   const filterCount = hiddenServices.size + hiddenStatuses.size;
   const proposedAppointment = proposal && proposal.kind !== "break"
@@ -662,7 +710,7 @@ function StaffCalendar() {
           loading={data === undefined}
           // Only the phone list grows with the page; from tablet up the calendar fills a fixed-height card and scrolls inside it.
           scrollMode={view === "agenda" && phone ? "page" : "contained"}
-          className={view === "agenda" && phone ? "w-full" : "h-[calc(100dvh-10rem)] min-h-96 w-full md:h-auto md:min-h-0 md:flex-1"}
+          className={cn(DENSITY_CLASS[prefs.density], view === "agenda" && phone ? "w-full" : "h-[calc(100dvh-10rem)] min-h-96 w-full md:h-auto md:min-h-0 md:flex-1")}
         >
           <AdminCalendarHeader search={scopedDay ? undefined : <AdminCalendarSearch inline label="Search appointments" placeholder="Guest, service or staff" value={search} onChange={setSearch} />} primaryAction={<DisabledReason reason={data && activeServices.length === 0 && "Add a service first: appointments are for a service."}>
                 <Button
@@ -687,7 +735,7 @@ function StaffCalendar() {
                   groups={[
                     {
                       title: "Staff",
-                      items: (data?.staff ?? []).map((s) => ({ id: s._id, label: `${s.name} · ${allCountByStaff.get(s._id) ?? 0}`, detail: s.role })),
+                      items: orderedStaff.map((s) => ({ id: s._id, label: `${s.name} · ${allCountByStaff.get(s._id) ?? 0}`, detail: s.role })),
                       hidden: savedHiddenStaff,
                       onChange: setHiddenStaff,
                     },
@@ -713,6 +761,7 @@ function StaffCalendar() {
                     },
                   ]}
                 />
+                {customize}
               </>
             )}
             {data === undefined ? <Spinner label="Loading appointments" /> : null}
@@ -770,13 +819,13 @@ function StaffCalendar() {
           <EventCalendarContent />
         </EventCalendar>
         <div className={view === "agenda" ? "hidden" : "hidden shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-xs text-muted-foreground sm:flex"}>
-          {APPOINTMENT_STATUSES.map((key) => {
+          {prefs.colorBy === "status" ? APPOINTMENT_STATUSES.map((key) => {
             const StatusIcon = STATUS_ICONS[key];
             return <span key={key} className="flex items-center gap-1.5">
-              <StatusIcon aria-hidden className="size-3" style={{ color: key === "booked" ? "var(--color-slate-700)" : appointmentStatusColor(key) }} />
+              <StatusIcon aria-hidden className="size-3" style={{ color: statusSwatch(key) }} />
               {appointmentStatus(key).label}
             </span>;
-          })}
+          }) : <CalendarLegend items={legend} className="contents" />}
           <span className="flex items-center gap-1.5">
             <Coffee aria-hidden className="size-3" />
             Break or time off

@@ -865,6 +865,50 @@
         "noBalances": "Aucun article correspondant dans cet établissement.",
         "noActivity": "Aucun mouvement de stock ne correspond à ce filtre."
       }
+    },
+    "calendar": {
+      "customise": "Personnaliser",
+      "title": "Personnaliser le calendrier",
+      "colourBy": "Couleur selon",
+      "status": "Statut",
+      "service": "Prestation",
+      "staff": "Personnel",
+      "villa": "Logement",
+      "zoom": "Échelle",
+      "densities": {
+        "compact": "Serré",
+        "comfortable": "Normale",
+        "spacious": "Grand"
+      },
+      "legend": "Légende des couleurs",
+      "staffColumns": "Colonnes du personnel",
+      "villaColumns": "Colonnes des villas",
+      "shown": "{count} sur {max} affichées",
+      "columnsHint": "Faites glisser la poignée ou utilisez les flèches pour réordonner. Décochez pour masquer.",
+      "drag": "Déplacer {name}",
+      "dragKeys": "Utilisez les flèches haut et bas pour déplacer cette colonne.",
+      "moveUp": "Monter {name}",
+      "moveDown": "Descendre {name}",
+      "followsYou": "Votre disposition vous suit sur tous vos appareils.",
+      "reset": "Rétablir par défaut",
+      "automatic": "Automatique",
+      "currentColour": "Couleur actuelle",
+      "calendarColour": "Couleur du calendrier",
+      "staffColourHelp": "Affichée dans le calendrier quand il est coloré par personnel, et sur l'avatar de cette personne.",
+      "villaColourHelp": "Affichée dans le calendrier de l'hôtel quand il est coloré par villa. Automatique choisit une couleur pour vous.",
+      "saveFailed": "Échec de l'enregistrement. Réessayez.",
+      "colours": {
+        "blue": "Bleu",
+        "teal": "Bleu canard",
+        "green": "Vert",
+        "lime": "Citron vert",
+        "amber": "Ambre",
+        "orange": "Orangé",
+        "red": "Rouge",
+        "pink": "Rose",
+        "violet": "Améthyste",
+        "slate": "Ardoise"
+      }
     }
   }
 }
