@@ -80,7 +80,7 @@ const noTab = () => null;
 /** Each attempt command loads the flow on first use; afterwards it runs at once. */
 function lazyAttemptActions(calls: AttemptCalls): AttemptActions {
   let actions: AttemptActions | null = null;
-  const get = async () => (actions ??= (await loadAttempts()).payActions(calls));
+  const get = async () => (actions ??= (await loadAttempts()).payActions(calls, tillLoad));
   return Object.fromEntries(ATTEMPT_ACTIONS.map((name) => [name, async (args: never) => ((await get())[name] as (a: never) => Promise<unknown>)(args)])) as unknown as AttemptActions;
 }
 export type PayDeskTransport = {

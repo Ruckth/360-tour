@@ -4,10 +4,8 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import type { Id } from "convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { lastUsableAt } from "convex/shared/commerce/validity";
-import { cn } from "@/lib/utils";
-import { useReturnsDesk, type OrderLine, type OrderView, type ReturnRecord } from "./backend";
-import { voucherMasks } from "./checkout-ui";
+import { useReturnsDesk, type OrderLine, type OrderView } from "./backend";
+import { ReplacementSlipList } from "./ReplacementSlipList";
 import { useCommerceCopy } from "./commerce-copy";
 import { rowReturnable } from "./returnable-parts";
 
@@ -81,38 +79,6 @@ function ReplacementSlips({ view }: { view: OrderView }) {
   const record = useReturnsDesk()!.useReturn({ orderId: view.order._id, completed: true });
   if (!record?.giftSlips.length) return null;
   return <ReplacementSlipList slips={record.giftSlips} view={view} onReceipt />;
-}
-
-/**
- * Each replacement voucher the guest is handed: its full code, value and last usable day, and the
- * masked code of the voucher it replaces, so two equal ฿500 slips go to the right guests (D8).
- */
-export function ReplacementSlipList({ slips, view, codes, onReceipt = false }: {
-  slips: ReturnRecord["giftSlips"]; view: OrderView; codes?: ReadonlyMap<string, string>; onReceipt?: boolean;
-}) {
-  const { t, money, date } = useCommerceCopy();
-  const masks = voucherMasks(view, codes);
-  return (
-    <section data-screen-only={onReceipt ? "" : undefined} data-replacement-vouchers="" aria-label={t("returns.replacementVouchers")}
-      className={cn("grid gap-1.5 rounded-lg border border-dashed border-border px-3 py-2 font-sans text-sm", onReceipt && "print:hidden")}>
-      <h3 className="font-semibold">{t("returns.replacementVouchers")}</h3>
-      <ul className="grid gap-2">
-        {slips.map((slip) => {
-          const original = masks.get(slip.replaces);
-          return (
-            <li key={slip.voucherId} data-gift-slip="" className="grid gap-0.5 [overflow-wrap:anywhere]">
-              <span data-gift-slip-voucher="">
-                {slip.expiresAt === null
-                  ? t("returns.newVoucherNoExpiry", { code: slip.code, amount: money(slip.amount) })
-                  : t("returns.newVoucher", { code: slip.code, amount: money(slip.amount), date: date(lastUsableAt(slip.expiresAt)) })}
-              </span>
-              {original ? <span data-gift-slip-replaces="" className="text-xs text-muted-foreground">{t("returns.slipReplaces", { code: original })}</span> : null}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
 }
 
 /** "Return in progress · Open the return" on a receipt whose return is still open. */
