@@ -17,6 +17,7 @@ import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
 import { staffDate } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
+import { looksLikePhone } from "convex/shared/phone";
 import { Failure } from "./customer-parts";
 import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, saveDirectoryState, TOUCH } from "./customer-ui";
 
@@ -60,7 +61,7 @@ export function CustomersDirectory({ archived }: { archived: boolean }) {
             tabs={VIEWS}
             value={archived ? "archived" : "all"}
             controls={listId}
-            onValueChange={(view) => router.push(directoryPath(view === "archived"))}
+            onValueChange={(view) => router.replace(directoryPath(view === "archived"))}
           />
         </div>
         <Button onClick={() => setCreating(query.trim())}>
@@ -79,7 +80,8 @@ export function CustomersDirectory({ archived }: { archived: boolean }) {
           renderFallback={(retry) => <Failure message="Couldn't load customers. Check your connection and try again." retry={() => { setPaging({ key, cursors: [null] }); retry(); }} />}
         >
           <CustomerTable
-            key={key}
+            // Not keyed by the search: the last results stay on screen, marked busy, while a new search loads.
+            key={String(archived)}
             query={search}
             archived={archived}
             cursors={cursors}
@@ -91,7 +93,7 @@ export function CustomersDirectory({ archived }: { archived: boolean }) {
                   <Button variant="outline" onClick={clearSearch}>Clear search</Button>
                 </div>}>
                   {`No ${archived ? "archived " : ""}customers match “${search}”.`}
-                  {/^[+\d\s()-]+$/.test(search) ? " Enter the full phone number." : ""}
+                  {looksLikePhone(search) ? " Enter the full phone number." : ""}
                 </EmptyState>
               ) : archived ? <EmptyState>No archived customers.</EmptyState> : (
                 <EmptyState action={<Button onClick={() => setCreating("")}><UserRoundPlus aria-hidden className="size-4" /> New customer</Button>}>
@@ -135,8 +137,9 @@ function CustomerTable({ query, archived, cursors, onCursors, empty }: {
   }, [result]);
   const go = (next: (string | null)[]) => { moved.current = true; onCursors(next); };
 
-  if (shown === undefined) return <SkeletonRows label="Loading customers" rows={6} />;
   const loading = result === undefined;
+  // Nothing worth keeping on screen: show loading rather than an empty state for the old search.
+  if (shown === undefined || (loading && shown.page.length === 0)) return <SkeletonRows label="Loading customers" rows={6} />;
   const first = cursors.length === 1;
   const hasNext = !shown.isDone && Boolean(shown.continueCursor);
   if (shown.page.length === 0 && first && !hasNext) return <>{empty}</>;
@@ -172,20 +175,21 @@ function CustomerTable({ query, archived, cursors, onCursors, empty }: {
   );
 }
 
-/** The whole row opens the profile: the name link stretches over it. */
+/** A customer row: the name opens the profile. */
 function CustomerRow({ row }: { row: Row }) {
   return (
-    <tr className={cn(STACKED_TABLE.row, "relative hover:bg-muted/50")}>
+    // Only the name is a link: a row-wide overlay needs a positioned <tr>, which Safari ignores (WebKit 240961).
+    <tr className={cn(STACKED_TABLE.row, "hover:bg-muted/50")}>
       <td className={STACKED_TABLE.cell}>
         <div className="flex items-center gap-3">
           <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold">{initials(row.name)}</span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Link href={customerPath(row._id)} className="font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring after:absolute after:inset-0 after:content-['']">{row.name}</Link>
+              <Link href={customerPath(row._id)} className={cn("inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{row.name}</Link>
               {row.mergedInto ? <Badge variant="muted">Merged</Badge> : null}
             </div>
             <p className="text-sm text-muted-foreground">{contactLabel(row.contact)}</p>
-            {row.mergedInto ? <Link href={customerPath(row.mergedInto)} className={cn("relative z-10 inline-flex items-center text-sm font-medium underline underline-offset-4", TOUCH)}>Open kept customer</Link> : null}
+            {row.mergedInto ? <Link href={customerPath(row.mergedInto)} className={cn("inline-flex items-center text-sm font-medium underline underline-offset-4", TOUCH)}>Open kept customer</Link> : null}
           </div>
         </div>
       </td>

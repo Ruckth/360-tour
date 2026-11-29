@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
-import { customerPhoneError } from "convex/shared/phone";
+import { customerPhoneError, looksLikePhone } from "convex/shared/phone";
 import { useCheckoutBackend, type Customer, type CustomerId, type NewCustomer } from "./backend";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 
@@ -26,7 +26,7 @@ export type MatchesProps = { phone: string; email: string; disabled: boolean; on
 /** Starts the form from a search: digits fill Phone, an @ fills Email, anything else Name. */
 export function customerFromQuery(query: string): NewCustomer {
   const typed = query.trim();
-  if (/^[+\d\s()-]+$/.test(typed)) return { name: "", phone: typed, email: "" };
+  if (looksLikePhone(typed)) return { name: "", phone: typed, email: "" };
   if (typed.includes("@")) return { name: "", phone: "", email: typed };
   return { name: typed, phone: "", email: "" };
 }

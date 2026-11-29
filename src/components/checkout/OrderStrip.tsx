@@ -55,7 +55,7 @@ export function OrderStrip({
   customerDisplay?: { orderId: string | null | undefined };
   ordersFilterScope?: string;
   /** The new sale's ?customer= payer (CheckoutView): shown in place of Customer until the first item links them. */
-  payer?: { preview: PayerPreview | undefined; customerId: CustomerId | undefined; onClear: () => void };
+  payer?: { preview: PayerPreview | undefined; onClear: () => void };
 }) {
   const actions = useCheckoutBackend().useActions();
   // Cashiers get the open orders and today's receipts by number, not the full order lists (an operations area).
@@ -189,7 +189,7 @@ export function OrderStrip({
           </DialogTrigger>
         )}
         <CheckoutDialogContent onCloseAutoFocus={phone ? focusMore : undefined} className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
-          {panel === "booking" ? <AttachList orderId={order?._id ?? null} payerId={payer?.customerId} run={run} onDone={close} /> : null}
+          {panel === "booking" ? <AttachList orderId={order?._id ?? null} run={run} onDone={close} /> : null}
         </CheckoutDialogContent>
       </Dialog>
 
@@ -385,7 +385,7 @@ function CustomerResults({ query, currentId, disabled, onPick, onOpenArchived }:
   );
 }
 
-function AttachList({ orderId, payerId, run, onDone }: { orderId: OrderId | null; payerId?: CustomerId; run: Run; onDone: () => void }) {
+function AttachList({ orderId, run, onDone }: { orderId: OrderId | null; run: Run; onDone: () => void }) {
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
 
@@ -403,14 +403,14 @@ function AttachList({ orderId, payerId, run, onDone }: { orderId: OrderId | null
       </div>
       {/* A failed lookup (suggestions or search) stays in this dialog with a retry; the order on screen is untouched. */}
       <InlineErrorBoundary resetKey={deferred.trim()} message="Couldn't load bookings. Check your connection and try again.">
-        <AttachResults orderId={orderId} payerId={payerId} query={deferred} run={run} onDone={onDone} />
+        <AttachResults orderId={orderId} query={deferred} run={run} onDone={onDone} />
       </InlineErrorBoundary>
       <Button variant="outline" onClick={onDone}>Done</Button>
     </>
   );
 }
 
-function AttachResults({ orderId, payerId, query, run, onDone }: { orderId: OrderId | null; payerId?: CustomerId; query: string; run: Run; onDone: () => void }) {
+function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | null; query: string; run: Run; onDone: () => void }) {
   const backend = useCheckoutBackend();
   const actions = backend.useActions();
   const rows = backend.useAttachable({ orderId, query });
@@ -424,9 +424,9 @@ function AttachResults({ orderId, payerId, query, run, onDone }: { orderId: Orde
     const more = rows?.some((other) => other.id !== row.id && other.onOrder === null && !other.unavailableReason);
     setAttachError("");
     let reason = "Couldn’t attach this booking or appointment. Try again or choose another result.";
-    const ok = await run(async (current) => {
+    const ok = await run(async (current, payerArgs) => {
       try {
-        return await actions.attach({ orderId: current, ...(current || !payerId ? {} : { customerId: payerId }), ...target });
+        return await actions.attach({ orderId: current, ...payerArgs, ...target });
       } catch (err) {
         reason = errorText(err, reason);
         throw err;

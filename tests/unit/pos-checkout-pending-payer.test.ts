@@ -89,3 +89,53 @@ it("explains a payer who can't be linked and still sells without them", { timeou
   expect(shown.orderId).not.toBeNull();
   expect(byLabel("Customer")).toBeTruthy();
 });
+
+it("holds a first tap while the payer is still being checked, then links them", { timeout: 30_000 }, async () => {
+  const { backend, customerId } = await setup();
+  const gate = { closed: true };
+  const gated: CheckoutBackend = { ...backend, usePayerPreview: (id) => { const preview = backend.usePayerPreview(id); return gate.closed && id ? undefined : preview; } };
+  await showPage(gated, customerId);
+  await settle();
+  expect(byLabel("Customer for this sale")!.textContent).toContain("Loading customer");
+  await act(async () => tile().click());
+  await settle();
+  // Nothing was written yet: the payer and the new sale are still waiting together.
+  expect(shown.orderId).toBeNull();
+  expect(shown.payer).toBe(customerId);
+  gate.closed = false;
+  await showPage(gated, customerId);
+  await settle();
+  await settle();
+  expect(shown.orderId).not.toBeNull();
+  expect(byLabel("Customer: Pending Payer. Change customer")).toBeTruthy();
+});
+
+it("keeps a write tapped for the payer on its own order when the payer is removed while it saves", { timeout: 30_000 }, async () => {
+  const { backend, customerId } = await setup();
+  // The first item's save is held, so the payer is removed while it is still in flight.
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  let first = true;
+  const linked: string[] = [];
+  const slow: CheckoutBackend = { ...backend, useActions: () => {
+    const actions = backend.useActions();
+    return { ...actions, addItem: async (args) => {
+      if (first) { first = false; await held; }
+      if (args.customerId) linked.push(args.customerId);
+      return await actions.addItem(args);
+    } };
+  } };
+  await showPage(slow, customerId);
+  await settle();
+  await act(async () => tile().click());
+  await act(async () => (byLabel("Remove customer from this sale") as HTMLButtonElement).click());
+  await act(async () => tile().click());
+  await act(async () => release());
+  await settle();
+  await settle();
+  // The first item went to the payer's own order; the screen shows the second, walk-in order with one item.
+  expect(linked).toEqual([customerId]);
+  expect(shown.orderId).not.toBeNull();
+  expect(byLabel("Customer")).toBeTruthy();
+  expect(tile().textContent).toContain("1 on the order");
+});

@@ -52,7 +52,8 @@ function ContactMatches({ phone, email, disabled, onPick }: MatchesProps) {
     <div aria-busy={result === undefined} className="grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm dark:border-amber-400/40 dark:bg-amber-400/10">
       <p className="px-1 text-xs font-medium">Already a customer with this contact? Choose one to open their profile instead.</p>
       {shown.map((row) => (
-        <button key={row._id} type="button" disabled={disabled} onClick={() => onPick(row.mergedInto ?? row._id)} className="flex min-h-11 items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left hover:bg-amber-100 disabled:opacity-60 dark:hover:bg-amber-400/20">
+        // While a changed contact is checked, the old matches stay visible but can't be chosen.
+        <button key={row._id} type="button" disabled={disabled || result === undefined} onClick={() => onPick(row.mergedInto ?? row._id)} className="flex min-h-11 items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left hover:bg-amber-100 disabled:opacity-60 dark:hover:bg-amber-400/20">
           <span className="min-w-0">
             <span className="block truncate font-semibold">{row.name}</span>
             <span className="block truncate text-xs text-muted-foreground">{contactLabel(row.contact)}</span>

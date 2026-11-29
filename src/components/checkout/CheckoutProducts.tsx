@@ -15,13 +15,11 @@ import { useCommerceCopy } from "./commerce-copy";
 
 type Variant = FunctionReturnType<typeof api.pos.retail.browse>["page"][number];
 
-export default function CheckoutProducts({ orderBranchId, preferredBranchId, busy, run, payerId }: {
+export default function CheckoutProducts({ orderBranchId, preferredBranchId, busy, run }: {
   orderBranchId?: Id<"branches">;
   preferredBranchId?: Id<"branches">;
   busy: boolean;
   run: Run;
-  /** Checkout's ?customer= payer, linked by the addition that starts the order. */
-  payerId?: Id<"customers">;
 }) {
   const { t } = useCommerceCopy();
   const branches = useQuery(api.pos.retail.branches, {});
@@ -58,7 +56,7 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
       <div className="grid gap-2 @min-[34rem]:grid-cols-2 @min-[60rem]:grid-cols-3">
         {variants.results.map(variant => (
           <ProductTile key={`${selected.branchId}:${variant.variantId}`} variant={variant} busy={busy} add={async (quantity, clientKey) =>
-            await run(orderId => add({ branchId: selected.branchId, orderId, ...(orderId || !payerId ? {} : { customerId: payerId }), variantId: variant.variantId, expectedPrice: variant.price, quantity, clientKey }))} />
+            await run((orderId, payerArgs) => add({ branchId: selected.branchId, orderId, ...payerArgs, variantId: variant.variantId, expectedPrice: variant.price, quantity, clientKey }))} />
         ))}
       </div>
       {variants.status === "CanLoadMore" || variants.status === "LoadingMore" ? <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={variants.status === "LoadingMore"} onClick={() => variants.loadMore(24)}>{t("retail.loadMore")}</Button> : null}

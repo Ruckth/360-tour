@@ -101,6 +101,10 @@ function Profile({ profile }: { profile: CustomerDetail }) {
   const focusContact = useRef(false);
   const keptLink = useRef<HTMLAnchorElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  // Dialogs opened from the ⋯ menu, and Undo, hand focus back to ⋯ (the menu item is gone by then).
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const fromMenu = useRef(false);
+  const openFromMenu = (next: "edit" | "merge") => { fromMenu.current = true; openDialog(next); };
   const [justMerged, setJustMerged] = useState(false);
   const merged = Boolean(profile.mergedInto);
   const archived = Boolean(profile.archivedAt) && !merged;
@@ -124,7 +128,10 @@ function Profile({ profile }: { profile: CustomerDetail }) {
   async function setArchived(value: boolean, revision = profile.revision) {
     const done = await write(() => actions.setCustomerArchived({ customerId: profile._id, expectedRevision: revision, archived: value }), "");
     if (!done) return;
-    if (value) toast.show("Customer archived.", { label: "Undo", run: () => actions.setCustomerArchived({ customerId: profile._id, expectedRevision: revision + 1, archived: false }) });
+    if (value) toast.show("Customer archived.", { label: "Undo", run: async () => {
+      await actions.setCustomerArchived({ customerId: profile._id, expectedRevision: revision + 1, archived: false });
+      moreButton.current?.focus();
+    } });
     else { toast.show("Customer restored."); heading.current?.focus(); }
   }
   function contact() {
@@ -163,13 +170,14 @@ function Profile({ profile }: { profile: CustomerDetail }) {
             <Button variant="outline" className="max-sm:hidden" disabled={pending} onClick={() => openDialog("edit")}><Pencil aria-hidden className="size-4" /> Edit profile</Button>
             {archived ? <span className="max-sm:hidden">{restore}</span> : <span className="max-sm:hidden">{checkout}</span>}
             <MoreMenu
+              buttonRef={moreButton}
               label="More customer actions"
               disabled={pending}
               className="max-sm:absolute max-sm:top-2 max-sm:right-2"
               items={[
-                { label: "Edit profile", hidden: !phone, onSelect: () => openDialog("edit") },
+                { label: "Edit profile", hidden: !phone, onSelect: () => openFromMenu("edit") },
                 { label: archived ? "Restore customer" : "Archive customer", destructive: !archived, onSelect: () => void setArchived(!archived) },
-                { label: "Merge into another profile…", onSelect: () => openDialog("merge") },
+                { label: "Merge into another profile…", onSelect: () => openFromMenu("merge") },
               ]}
             />
           </div>
@@ -217,7 +225,12 @@ function Profile({ profile }: { profile: CustomerDetail }) {
       ) : <div aria-hidden className="h-2 sm:hidden" />}
 
       <Dialog open={dialog !== null} onOpenChange={(open) => { if (!open && !pending) closeDialog(); }}>
-        <DialogContent panel={dialog === "merge"}>
+        <DialogContent panel={dialog === "merge"} onCloseAutoFocus={(event) => {
+          if (!fromMenu.current) return;
+          fromMenu.current = false;
+          event.preventDefault();
+          moreButton.current?.focus();
+        }}>
           <DialogHeader>
             <DialogTitle>{dialog ? DIALOG_COPY[dialog].title : ""}</DialogTitle>
             <DialogDescription>{dialog ? DIALOG_COPY[dialog].description : ""}</DialogDescription>
@@ -225,7 +238,11 @@ function Profile({ profile }: { profile: CustomerDetail }) {
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           {dialog === "edit" || dialog === "notes" ? <EditCustomer profile={profile} pending={pending} focus={dialog === "notes" ? "notes" : undefined} onCancel={closeDialog} onSave={async (form, expectedRevision) => { await run(() => actions.updateCustomer({ customerId: profile._id, expectedRevision, ...form }), "Customer saved."); }} /> : null}
           {dialog === "merge" ? <MergeCustomer source={profile} pending={pending} onMerge={async (args) => { if (await run(() => actions.mergeCustomers(args), "Merge started.")) setJustMerged(true); }} /> : null}
-          {dialog === "bills" ? <OpenBills customerId={profile._id} /> : null}
+          {dialog === "bills" ? (
+            <InlineErrorBoundary resetKey={profile._id} message="Couldn't load this customer's open bills." >
+              <OpenBills customerId={profile._id} canStart={!archived} />
+            </InlineErrorBoundary>
+          ) : null}
         </DialogContent>
       </Dialog>
       <Toast {...toast} />
@@ -283,7 +300,8 @@ function OpenCheckoutButton({ customerId, onChoose }: { customerId: CustomerId; 
   return <ButtonLink href={customerCheckoutPath(customerId)}>{icon} Open checkout</ButtonLink>;
 }
 
-function OpenBills({ customerId }: { customerId: CustomerId }) {
+/** Every open bill, marking ones Checkout must review first; Start a new bill unless the customer is archived. */
+function OpenBills({ customerId, canStart }: { customerId: CustomerId; canStart: boolean }) {
   const { results, status, loadMore } = usePaginatedQuery(api.pos.customers.customerOpenBills, { customerId }, { initialNumItems: 10 });
   if (status === "LoadingFirstPage") return <SkeletonRows label="Loading open bills" rows={2} />;
   return (
@@ -292,14 +310,17 @@ function OpenBills({ customerId }: { customerId: CustomerId }) {
         {results.map((bill) => (
           <li key={bill._id}>
             <Link href={orderPath(bill._id)} className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-border px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
-              <span className="font-medium">{bill.title}</span>
+              <span className="grid">
+                <span className="font-medium">{bill.title}</span>
+                {bill.needsReview ? <span className="text-xs text-amber-700 dark:text-amber-400">Needs review: its stay or appointment changed</span> : null}
+              </span>
               <span className="text-right tabular-nums">{formatMoney(bill.due, bill.currency)} <span className="text-xs text-muted-foreground">due · {staffDate(bill.updatedAt)}</span></span>
             </Link>
           </li>
         ))}
       </ul>
       {status === "CanLoadMore" || status === "LoadingMore" ? <Button variant="outline" disabled={status === "LoadingMore"} onClick={() => loadMore(10)}>Load more bills</Button> : null}
-      <ButtonLink href={customerCheckoutPath(customerId)} variant="outline">Start a new bill</ButtonLink>
+      {canStart ? <ButtonLink href={customerCheckoutPath(customerId)} variant="outline">Start a new bill</ButtonLink> : null}
     </div>
   );
 }
@@ -313,24 +334,26 @@ function MoneyCard({ customerId, onChoose }: { customerId: CustomerId; onChoose:
   );
 }
 
-/** Why a total may be incomplete, in the order staff should read it. */
+/** Why a total may be incomplete, in plain words. */
 function partialNote(partial: Money["partial"]) {
-  const reasons = [
-    partial.merging && "a merge into this profile is still moving orders",
-    partial.olderOrders && "only the latest 100 paid orders (by when they were created) are counted",
-    partial.refundRecords && "an order has more refund records than are read",
-    partial.otherCurrency && "orders and bills in other currencies are left out",
-    partial.moreUnpaid && "only the latest 50 unpaid bills are summed",
-  ].filter(Boolean);
-  return reasons.length ? `Partial: ${reasons.join("; ")}.` : "";
+  return [
+    partial.merging && "A merge into this profile is still moving orders.",
+    partial.olderOrders && "Showing the latest 100 receipts.",
+    partial.refundRecords && "Some refunds on a receipt aren't counted.",
+    partial.otherCurrency && "Includes orders or bills in another currency, not counted.",
+    partial.moreUnpaid && "Showing the latest 50 unpaid bills.",
+  ].filter(Boolean).join(" ");
 }
 
 function MoneyTiles({ money, onChoose }: { money: Money; onChoose: () => void }) {
   return <>
     <dl className="grid grid-cols-2 gap-3">
       <MoneyItem label="POS spend" value={formatMoney(money.posSpend)} hint={money.lastPaidAt === null ? "No paid orders" : `${pluralize(money.paidOrders, "paid order")} · last ${staffDate(money.lastPaidAt)}`} />
-      <MoneyItem label="Unpaid" value={formatMoney(money.unpaidTotal)} warn={money.unpaidTotal > 0} hint={money.unpaidBills ? pluralize(money.unpaidBills, "open bill") : "Nothing due"}>
-        {money.unpaidBills ? <UnpaidAction onChoose={onChoose} /> : null}
+      <MoneyItem label="Unpaid" value={formatMoney(money.unpaidTotal)} warn={money.unpaidTotal > 0} hint={[
+        money.unpaidBills ? pluralize(money.unpaidBills, "open bill") : money.reviewBills ? "" : "Nothing due",
+        money.reviewBills ? `${pluralize(money.reviewBills, "bill")} need${money.reviewBills === 1 ? "s" : ""} review, not counted` : "",
+      ].filter(Boolean).join(" · ")}>
+        {money.unpaidBills || money.reviewBills ? <UnpaidAction onChoose={onChoose} /> : null}
       </MoneyItem>
     </dl>
     <p className="text-xs text-muted-foreground">
