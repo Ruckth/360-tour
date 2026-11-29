@@ -8,12 +8,12 @@ export type BookingProperty = Property & {
   source: "live";
 };
 
-export type BookingStep = "select" | "info" | "review";
+/** Two steps: the stay (villa, dates, party), then contact details with the price and Pay. */
+export type BookingStep = "select" | "info";
 
 export const bookingSteps: { key: BookingStep; label: string }[] = [
-  { key: "select", label: "Villa & Dates" },
-  { key: "info", label: "Guest details" },
-  { key: "review", label: "Pay" },
+  { key: "select", label: "Villa, dates & guests" },
+  { key: "info", label: "Details & pay" },
 ];
 
 export function isValidEmail(email: string): boolean {
@@ -25,18 +25,15 @@ export function isValidGuestInfo(name: string, email: string, phone: string): bo
   return name.trim().length >= 2 && isValidEmail(email) && /^\+[1-9]\d{6,14}$/.test(phone);
 }
 
+/** The details step opens once the stay (villa, dates and party size) is valid. */
 export function getHighestAllowedStepIndex({
   selectValid,
   guestsValid,
-  infoValid,
 }: {
   selectValid: boolean;
   guestsValid: boolean;
-  infoValid: boolean;
 }) {
-  if (!selectValid) return 0;
-  if (!guestsValid || !infoValid) return 1;
-  return 2;
+  return selectValid && guestsValid ? 1 : 0;
 }
 
 /** A whole-number URL count; absent, blank or malformed values are missing (Number("") is 0). */

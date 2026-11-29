@@ -29,12 +29,11 @@ export function BookingStepNav({
   const currentIndex = bookingSteps.findIndex((item) => item.key === currentStep);
   const labels: Record<BookingStep, string> = {
     select: t("villaDates"),
-    info: t("guestDetails"),
-    review: t("pay"),
+    info: t("detailsPay"),
   };
 
   return (
-    <div className="mb-4 grid grid-cols-3 gap-2 md:mb-6">
+    <div className="mb-4 grid grid-cols-2 gap-2 md:mb-6">
       {bookingSteps.map((item, index) => {
         const state = index < currentIndex ? "complete" : index === currentIndex ? "current" : "upcoming";
         return (

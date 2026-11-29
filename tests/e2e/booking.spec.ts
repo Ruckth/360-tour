@@ -18,12 +18,9 @@ test("@smoke booking flow validates steps and persists the booking and reaches p
   await page.goto(`/booking?checkin=${checkIn}&nights=2&adults=2&children=0&unit=garden-suite`);
 
   await expect(page.getByRole("heading", { name: "Reserve your villa" })).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  await expect(page.getByRole("button", { name: "Guest details", exact: true })).toBeFocused();
-  await expect(page.getByRole("heading", { name: "Guests", exact: true })).toBeInViewport();
-  await expect(page.getByRole("heading", { name: "Guest details" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
+  // Party size sits with the villa and dates on the first step.
+  await expect(page.getByRole("heading", { name: "Guests", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Details & pay", exact: true })).toBeEnabled();
 
   const addAdult = page.getByRole("button", { name: "Add adult", exact: true });
   const removeAdult = page.getByRole("button", { name: "Remove adult", exact: true });
@@ -45,19 +42,22 @@ test("@smoke booking flow validates steps and persists the booking and reaches p
   await expect(removeChild).toBeDisabled();
   await addAdult.click();
   await expect(guestTotal).toHaveText("Total guests: 2.");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
 
+  // One step holds the contact fields, the stay summary and Continue to Pay.
+  await expect(page.getByRole("button", { name: "Details & pay", exact: true })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Guest details" })).toBeInViewport();
+  const pay = page.getByRole("button", { name: "Continue to Pay" });
+  await expect(pay).toBeDisabled();
   await page.getByLabel("Full name").fill("Test Guest");
   await page.getByLabel("Email").fill("guest@example.com");
   await page.getByLabel("Phone / WhatsApp").fill("+66 77 111 222");
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  await expect(page.getByRole("button", { name: "Pay", exact: true })).toBeFocused();
-  await expect(page.getByRole("heading", { name: "Review and pay" })).toBeInViewport();
   await expect(page.getByTestId("booking-review-property")).toContainText("Mossbell Garden Suite");
   await expect(page.getByTestId("booking-review-dates")).toContainText("2 nights");
   await expect(page.getByTestId("booking-review-guests")).toHaveText("2 guests");
   await expect(page.getByText(/Mossbell Garden Suite, 2 guests, 2 nights/i)).toHaveCount(0);
-  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(pay).toBeInViewport();
+  await pay.click();
 
   await expect(page).toHaveURL(/\/booking\/pay\?bookingId=[a-z0-9]+&token=/);
   await expect(page.getByRole("heading", { name: "Confirm payment" })).toBeVisible();

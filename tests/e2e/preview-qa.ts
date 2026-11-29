@@ -265,14 +265,12 @@ async function booking(page: Page, getOwner: () => Promise<ConvexHttpClient>) {
     const day = new Date(Date.now() + 45 * 86400_000).toISOString().slice(0, 10);
     await page.goto(`/booking?checkin=${day}&nights=2&adults=2&children=0&unit=garden-suite`);
     await expect(page.getByRole("heading", { name: "Reserve your villa" })).toBeVisible();
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Guests", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Guest details" })).toBeVisible();
     await page.getByLabel("Full name").fill("Preview Fixture Guest");
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Phone / WhatsApp").fill("+66 77 111 222");
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Review and pay" })).toBeVisible();
     await page.getByRole("button", { name: "Continue to Pay" }).click();
     await page.waitForURL((url) => url.pathname === "/booking/pay" && Boolean(url.searchParams.get("token")));
     await expect(page.getByRole("heading", { name: "Confirm payment" })).toBeVisible();
