@@ -90,6 +90,25 @@ export function customerCard(customer: Doc<'customers'>) {
 		revision: customer.revision ?? 0, archivedAt: customer.archivedAt, mergedInto: customer.mergedInto };
 }
 
+/** Bytes one capped page may read (bills and orders are small; this is a safety net). */
+const PAGE_BYTES = 2 * 1024 * 1024;
+
+/**
+ * A reactive page within server caps. The client's cursor and end cursor are kept, so pages stay
+ * contiguous as rows change (Convex: endCursor stops gaps); rows and bytes read are capped, so an end
+ * cursor spanning more than `cap` rows comes back as `SplitRequired` with a `splitCursor`, which
+ * usePaginatedQuery splits.
+ */
+export function cappedPage(opts: PaginationOptions, cap: number): PaginationOptions {
+	return {
+		numItems: Math.min(opts.numItems, cap),
+		cursor: opts.cursor,
+		...(opts.endCursor !== undefined ? { endCursor: opts.endCursor } : {}),
+		maximumRowsRead: Math.min(opts.maximumRowsRead ?? cap, cap),
+		maximumBytesRead: Math.min(opts.maximumBytesRead ?? PAGE_BYTES, PAGE_BYTES),
+	};
+}
+
 export function pageSize(numItems: number) {
 	if (!Number.isInteger(numItems) || numItems < 1 || numItems > 50) throw new ConvexError('Page size must be 1–50');
 }

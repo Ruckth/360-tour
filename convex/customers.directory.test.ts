@@ -214,14 +214,38 @@ describe('open bills', () => {
 		expect(await owner.query(api.pos.customers.customerMoney, { customerId })).toMatchObject({ openBills: 20, moreOpenBills: true });
 	});
 
-	it('never lets a client end cursor or row budget stretch a page', async () => {
+	it('keeps reactive end cursors but caps rows read, splitting a page that spans more than the cap', async () => {
 		const { t, owner, create } = await setup();
 		const customerId = await create('Guest');
-		await t.run(async ctx => { for (let i = 0; i < 25; i++) await paidOrder(ctx, customerId, { status: 'draft' }); });
-		const all = await owner.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: page(20) });
-		const stretch = { numItems: 1, cursor: null, endCursor: all.continueCursor, maximumRowsRead: 1000 };
-		expect((await owner.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: stretch })).page).toHaveLength(1);
-		expect((await owner.query(api.pos.customers.listCustomerOrders, { customerId, paginationOpts: stretch })).page).toHaveLength(1);
+		await t.run(async ctx => { for (let i = 0; i < 25; i++) await paidOrder(ctx, customerId, { status: 'draft', createdAt: i, updatedAt: i }); });
+		const bills = (opts: { numItems: number; cursor: string | null; endCursor?: string; maximumRowsRead?: number }) =>
+			owner.query(api.pos.customers.customerOpenBills, { customerId, paginationOpts: opts });
+		const orders = (opts: { numItems: number; cursor: string | null; endCursor?: string; maximumRowsRead?: number }) =>
+			owner.query(api.pos.customers.listCustomerOrders, { customerId, paginationOpts: opts });
+		// A normal page works as before.
+		const first = await bills(page(10));
+		expect(first.page).toHaveLength(10);
+		expect(first.pageStatus ?? null).toBeNull();
+		// An end cursor within the cap returns exactly that range, so reactive pages stay contiguous.
+		expect((await bills({ numItems: 1, cursor: null, endCursor: first.continueCursor })).page).toHaveLength(10);
+		// An end cursor spanning 24 bills reads at most 20, even when the client asks for more, and asks for a split.
+		const second = await bills({ numItems: 10, cursor: first.continueCursor });
+		const near = await bills({ numItems: 4, cursor: second.continueCursor });
+		const wide = await bills({ numItems: 1, cursor: null, endCursor: near.continueCursor, maximumRowsRead: 1000 });
+		expect(wide.page).toHaveLength(20);
+		expect(wide.pageStatus).toBe('SplitRequired');
+		expect(wide.splitCursor).toBeTruthy();
+
+		// Orders: the same, with its 50-row cap.
+		await t.run(async ctx => { for (let i = 25; i < 55; i++) await paidOrder(ctx, customerId, { status: 'paid', createdAt: i, updatedAt: i }); });
+		const o1 = await orders(page(20));
+		const o2 = await orders({ numItems: 20, cursor: o1.continueCursor });
+		const o3 = await orders({ numItems: 14, cursor: o2.continueCursor });
+		expect(o1.pageStatus ?? null).toBeNull();
+		const spanning = await orders({ numItems: 1, cursor: null, endCursor: o3.continueCursor, maximumRowsRead: 1000 });
+		expect(spanning.page).toHaveLength(50);
+		expect(spanning.pageStatus).toBe('SplitRequired');
+		expect(spanning.splitCursor).toBeTruthy();
 	});
 
 	it("keeps Checkout's orders-list amounts and marks empty orders", async () => {

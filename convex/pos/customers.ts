@@ -6,7 +6,7 @@ import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../settings/model';
-import { assertCustomerCanLink, cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, pageSize, SEARCH_LIMIT } from './private/customerModel';
+import { assertCustomerCanLink, cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, cappedPage, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, pageSize, SEARCH_LIMIT } from './private/customerModel';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
 
 /**
@@ -16,6 +16,8 @@ import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone'
 const MONEY_ORDER_LIMIT = 100;
 /** Open bills counted on the Money card ("20+" beyond) and listed per chooser page. */
 const UNPAID_LIMIT = 20;
+/** The largest orders page (pageSize allows 1–50); an end cursor spanning more rows is split. */
+const ORDERS_PAGE_MAX = 50;
 /** Matches the New customer form lists for a typed phone or email. */
 const CONTACT_MATCHES = 10;
 
@@ -115,11 +117,9 @@ export const customerOpenBills = staffQuery({
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
 		pageSize(args.paginationOpts.numItems);
-		// Only these two: a client end cursor or row budget could stretch a page past its size.
-		const paginationOpts = { numItems: Math.min(args.paginationOpts.numItems, UNPAID_LIMIT), cursor: args.paginationOpts.cursor };
 		const result = await ctx.db.query('orders')
 			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', args.customerId).eq('status', 'draft').eq('hasItems', true))
-			.order('desc').paginate(paginationOpts);
+			.order('desc').paginate(cappedPage(args.paginationOpts, UNPAID_LIMIT));
 		return { ...result, page: result.page.map(order => ({ _id: order._id, title: orderTitle(order.orderNumber), total: order.total, currency: order.currency, updatedAt: order.updatedAt })) };
 	}
 });
@@ -198,9 +198,7 @@ export const listCustomerOrders = adminQuery({
 	handler: async (ctx, args) => {
 		pageSize(args.paginationOpts.numItems);
 		const actor = await requireStaff(ctx, 'operations');
-		// Only these two: a client end cursor or row budget could stretch a page past its size.
-		const { numItems, cursor } = args.paginationOpts;
-		const result = await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', args.customerId)).order('desc').paginate({ numItems, cursor });
+		const result = await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', args.customerId)).order('desc').paginate(cappedPage(args.paginationOpts, ORDERS_PAGE_MAX));
 		const page = [];
 		for (const order of result.page) {
 			// Checkout's orders-list amounts; the Money card is the one net-spend figure.
