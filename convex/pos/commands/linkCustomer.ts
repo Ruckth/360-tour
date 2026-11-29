@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { staffMutation } from '../../auth/model';
-import { assertCustomerCanLink } from '../private/customerModel';
+import { assertCustomerCanLink, linkOrderCustomer } from '../private/customerModel';
 import { swapOwnerArgs, editableOrder } from '../private/orderModel';
 
 /**
@@ -16,10 +16,7 @@ export const linkCustomer = staffMutation({
 		// Refuses missing, archived and merged-away profiles (customers.ts contract); never redirects a merged id.
 		const customer = assertCustomerCanLink(await ctx.db.get(args.customerId));
 		const order = await editableOrder(ctx, args.orderId, admin, args.swapOwner);
-		if (order.customerId === customer._id) return { orderId: order._id };
-		const now = Date.now();
-		await ctx.db.patch(order._id, { customerId: customer._id, revision: order.revision + 1, updatedAt: now });
-		await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor: admin.email, kind: 'customer_linked', customerId: customer._id, note: customer.name });
+		await linkOrderCustomer(ctx, order, customer, admin.email);
 		return { orderId: order._id };
 	}
 });

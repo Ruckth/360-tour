@@ -1,0 +1,582 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName, type FunctionReference } from "convex/server";
+
+type ListArgs = { query: string; archived: boolean; paginationOpts: { numItems: number; cursor: string | null } };
+const state = vi.hoisted(() => ({
+  pages: new Map<string | null, unknown>(),
+  listArgs: [] as ListArgs[],
+  listError: null as null | ((args: ListArgs) => boolean),
+  matches: new Map<string, unknown[]>(),
+  matchArgs: [] as { phone: string; email: string }[],
+  candidates: [] as unknown[],
+  money: undefined as unknown,
+  bills: undefined as unknown,
+  billsError: false,
+  orders: [] as unknown[],
+  profile: undefined as unknown,
+  profileError: false,
+  mutations: new Map<string, ReturnType<typeof vi.fn>>(),
+  push: vi.fn(),
+}));
+
+vi.mock("convex/react", () => ({
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => {
+    if (args === "skip") return undefined;
+    const name = getFunctionName(ref);
+    if (name === "pos/customers:listCustomers") {
+      const listArgs = args as ListArgs;
+      if (state.listError?.(listArgs)) throw new Error("offline");
+      state.listArgs.push(listArgs);
+      return state.pages.get(listArgs.paginationOpts.cursor);
+    }
+    if (name === "pos/customers:contactMatches") {
+      const { phone, email } = args as { phone: string; email: string };
+      state.matchArgs.push({ phone, email });
+      return [...(state.matches.get(phone) ?? []), ...(state.matches.get(email) ?? [])];
+    }
+    if (name === "pos/customers:customerMoney") return state.money;
+    if (name === "pos/customers:customerOpenBills") {
+      if (state.billsError) throw new Error("offline");
+      return state.bills;
+    }
+    if (name === "pos/customers:getCustomer") {
+      if (state.profileError) throw new Error("offline");
+      return state.profile;
+    }
+    return undefined;
+  },
+  usePaginatedQuery: (ref: FunctionReference<"query">) => {
+    const name = getFunctionName(ref);
+    if (name === "pos/customers:customerOpenBills" && state.billsError) throw new Error("offline");
+    if (name === "pos/customers:customerOpenBills") return { results: (state.bills as { page: unknown[] } | undefined)?.page ?? [], status: "Exhausted", loadMore: () => undefined };
+    if (name === "pos/customers:listCustomerOrders") return { results: state.orders, status: "Exhausted", loadMore: () => undefined };
+    if (name === "pos/customers:browseCustomers") return { results: state.candidates, status: "Exhausted", loadMore: () => undefined };
+    return { results: [], status: "Exhausted", loadMore: () => undefined };
+  },
+  useMutation: (ref: FunctionReference<"mutation">) => {
+    const name = getFunctionName(ref);
+    if (!state.mutations.has(name)) state.mutations.set(name, vi.fn(async () => null));
+    return state.mutations.get(name);
+  },
+  useConvex: () => ({}),
+}));
+vi.mock("@/platform/navigation", () => ({
+  useRouter: () => ({ push: state.push, replace: state.push }),
+  usePathname: () => "/admin/customers",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+import { CustomersDirectory } from "@/components/admin/customers/CustomersDirectory";
+import { CustomerProfile } from "@/components/admin/customers/CustomerProfile";
+
+const phoneContact = { kind: "phone", last4: "4821" };
+const row = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ _id: id, name, contact: phoneContact, archived: false, mergedInto: null, lastOrderAt: Date.UTC(2026, 10, 14, 5), ...extra });
+const bill = (id: string, currency = "THB") => ({ _id: id, title: `Order #${id}`, total: 850000, currency, updatedAt: Date.UTC(2026, 10, 20) });
+const noPartial = { olderOrders: false, refundRecords: false, otherCurrency: false, merging: false };
+const money = { posSpend: 8640000, paidOrders: 3, receiptsCounted: 3, lastPaidAt: Date.UTC(2026, 10, 14, 5), openBills: 1, moreOpenBills: false, partial: noPartial };
+/** A Money card tile's value and hint, read by its label (dt). */
+const tile = (label: string) => {
+  const dt = [...document.querySelectorAll("dt")].find((el) => el.textContent === label);
+  const values = dt ? [...dt.parentElement!.querySelectorAll("dd")].map((dd) => dd.textContent) : [];
+  return { value: values[0], hint: values[1] };
+};
+const notes = () => [...document.querySelectorAll('[aria-label="About these totals"] li')].map((li) => li.textContent);
+const oneBill = { page: [bill("order_open")], isDone: true, continueCursor: "" };
+const profile = { _id: "cust_1", name: "Nicha Sutham", phone: "+66 81 234 4821", email: "nicha@example.com", notes: "", revision: 2, archivedAt: undefined, mergedInto: undefined, mergeEnabled: true, mergeProgress: null };
+
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  sessionStorage.clear();
+  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map() });
+  state.push.mockReset();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = "";
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const text = () => document.body.textContent ?? "";
+const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label);
+const buttons = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === label);
+const link = (label: string) => [...document.querySelectorAll<HTMLAnchorElement>("a")].find((a) => a.textContent?.trim() === label);
+const type = (input: HTMLInputElement | HTMLTextAreaElement, value: string) => act(async () => {
+  const proto = input.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const searchInput = () => document.querySelector<HTMLInputElement>('input[aria-label="Name, phone or email"]')!;
+
+describe("Customers directory", () => {
+  const render = (archived = false) => act(async () => root.render(createElement(CustomersDirectory, { archived })));
+  const search = async (value: string) => {
+    await type(searchInput(), value);
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  };
+  const openNewCustomer = async (label: string) => {
+    await act(async () => button(label)!.click());
+    // The form is loaded on demand.
+    await act(async () => { await import("@/components/admin/customers/NewCustomerForm"); await vi.advanceTimersByTimeAsync(50); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+  };
+
+  it("lists masked contacts and the last order, each row linking to its opaque profile", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber", { contact: { kind: "email", masked: "d***@weber.com" }, lastOrderAt: null })], isDone: true, continueCursor: "" });
+    await render();
+    expect(link("Nicha Sutham")?.getAttribute("href")).toBe("/admin/customers/cust_1");
+    // The name and, on wide screens, a chevron cell link to the profile; no overlay covers a real table row.
+    expect([...link("Nicha Sutham")!.closest("tr")!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/customers/cust_1", "/admin/customers/cust_1"]);
+    // The chevron repeats the name's link, so it is skipped by Tab.
+    expect(document.querySelector('a[aria-label="Open Nicha Sutham"]')?.getAttribute("tabindex")).toBe("-1");
+    expect(text()).toContain("Phone ending 4821");
+    expect(text()).toContain("Email d***@weber.com");
+    expect(text()).toContain("14 Nov");
+    expect(text()).toContain("No orders");
+    expect(text()).not.toContain("POS spend");
+    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "true"], ["Archived", "false"]]);
+    expect(state.listArgs.at(-1)).toMatchObject({ query: "", archived: false });
+  });
+
+  it("switches views in the URL and marks merged rows with a link to the kept customer", async () => {
+    state.pages.set(null, { page: [row("cust_old", "Old Copy", { archived: true, mergedInto: "cust_kept", lastOrderAt: null })], isDone: true, continueCursor: "" });
+    await render(true);
+    expect(text()).toContain("Merged");
+    expect(link("Open kept customer")?.getAttribute("href")).toBe("/admin/customers/cust_kept");
+    expect(state.listArgs.at(-1)).toMatchObject({ archived: true });
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === "All")!.click());
+    expect(state.push).toHaveBeenCalledWith("/admin/customers");
+  });
+
+  it("keeps the current page on screen while the next loads, then focuses the list", async () => {
+    state.pages.set(null, { page: [row("cust_1", "First Page")], isDone: false, continueCursor: "cursor_2" });
+    await render();
+    expect(button("Previous")?.disabled).toBe(true);
+    await act(async () => button("Next")!.click());
+    const list = document.querySelector('[role="group"][aria-label="Customer list"]')!;
+    expect(list.getAttribute("aria-busy")).toBe("true");
+    expect(text()).toContain("First Page");
+    state.pages.set("cursor_2", { page: [row("cust_2", "Second Page")], isDone: true, continueCursor: "" });
+    await render();
+    expect(text()).toContain("Second Page");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Customer list");
+    expect(button("Next")?.disabled).toBe(true);
+    await act(async () => button("Previous")!.click());
+    expect(text()).toContain("First Page");
+  });
+
+  it("says when an archived page has no matches, pointing to the next page or back", async () => {
+    state.pages.set(null, { page: [], isDone: false, continueCursor: "cursor_2" });
+    await render(true);
+    expect(text()).toContain("No matches on this page. Try the next page.");
+    expect(button("Next")?.disabled).toBe(false);
+    state.pages.set("cursor_2", { page: [], isDone: true, continueCursor: "" });
+    await act(async () => button("Next")!.click());
+    expect(text()).toContain("No matches on this page. Go back a page.");
+  });
+
+  it("searches from page state, with hints and next steps when nothing matches", async () => {
+    vi.useFakeTimers();
+    state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
+    await render();
+    expect(text()).toContain("No customers yet");
+    expect(buttons("New customer")).toHaveLength(2);
+    await search("Z");
+    expect(text()).toContain("Type at least 2 characters");
+    expect(document.getElementById(searchInput().getAttribute("aria-describedby")!)?.textContent).toContain("at least 2 characters");
+    await search("Zed");
+    expect(state.listArgs.at(-1)).toMatchObject({ query: "Zed" });
+    expect(text()).toContain("No customers match “Zed”.");
+    expect(button("Add “Zed” as new customer")).toBeDefined();
+    await search("0812");
+    expect(text()).toContain("Enter the full phone number");
+    await act(async () => button("Clear search")!.click());
+    expect(searchInput().value).toBe("");
+    expect(document.activeElement).toBe(searchInput());
+    expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("returns this person to the same view, applied search and page, but not another person", async () => {
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: false, search: "Ann", cursors: [null, "cursor_2"] }));
+    state.pages.set("cursor_2", { page: [row("cust_2", "Ann Second")], isDone: true, continueCursor: "" });
+    await render();
+    expect(state.listArgs[0]).toMatchObject({ query: "Ann", paginationOpts: { cursor: "cursor_2" } });
+    expect(searchInput().value).toBe("Ann");
+    expect(text()).toContain("Ann Second");
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "someone@else.test", archived: false, search: "Ann", cursors: [null] }));
+    state.listArgs = [];
+    await render();
+    expect(state.listArgs[0]).toMatchObject({ query: "" });
+  });
+
+  it("keeps the last results on screen while a new search loads", async () => {
+    vi.useFakeTimers();
+    state.pages.set(null, { page: [row("cust_1", "Earlier Result")], isDone: true, continueCursor: "" });
+    await render();
+    state.pages.delete(null);
+    await search("Ann");
+    expect(text()).toContain("Earlier Result");
+    const list = document.querySelector('[aria-label="Customer list"]')!;
+    expect(list.getAttribute("aria-busy")).toBe("true");
+    // The old rows can't be used while the new search loads; only the result is announced.
+    expect(list.hasAttribute("inert")).toBe(true);
+    const statuses = () => [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent).filter(Boolean);
+    expect(statuses()).toEqual([]);
+    state.pages.set(null, { page: [row("cust_2", "Ann Lee"), row("cust_3", "Ann Wu")], isDone: true, continueCursor: "" });
+    await render();
+    expect(statuses()).toEqual(["2 customers"]);
+    expect(document.querySelector('[aria-label="Customer list"]')!.hasAttribute("inert")).toBe(false);
+  });
+
+  it("keeps one live region through loading and announces an empty search's count", async () => {
+    vi.useFakeTimers();
+    await render();
+    const region = () => document.querySelector('p[role="status"].sr-only');
+    const first = region();
+    expect(first).not.toBeNull();
+    expect(text()).toContain("Loading customers");
+    state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
+    await render();
+    await search("Zed");
+    // The same element announces, so a screen reader hears the result after an empty search.
+    expect(region()).toBe(first);
+    expect(region()?.textContent).toBe("0 customers");
+  });
+
+  it("treats a dotted phone search as a phone: hint and New customer prefill", async () => {
+    vi.useFakeTimers();
+    state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
+    await render();
+    await search("081.234.5678");
+    expect(text()).toContain("Enter the full phone number");
+    await openNewCustomer("Add “081.234.5678” as new customer");
+    expect(document.querySelector<HTMLInputElement>("#customer-phone")!.value).toBe("081.234.5678");
+    expect(document.querySelector<HTMLInputElement>("#customer-name")!.value).toBe("");
+  });
+
+  it("starts a cleared search at page one, not the page it was on", async () => {
+    vi.useFakeTimers();
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: false, search: "", cursors: [null, "cursor_2"] }));
+    state.pages.set(null, { page: [row("cust_1", "First Page")], isDone: false, continueCursor: "cursor_2" });
+    state.pages.set("cursor_2", { page: [row("cust_2", "Second Page")], isDone: true, continueCursor: "" });
+    await render();
+    expect(text()).toContain("Second Page");
+    await search("Ann");
+    await search("");
+    expect(state.listArgs.at(-1)).toMatchObject({ query: "", paginationOpts: { cursor: null } });
+    expect(text()).toContain("First Page");
+  });
+
+  it("starts again at page one when a saved page can't load", async () => {
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: false, search: "", cursors: [null, "stale"] }));
+    state.listError = (args) => args.paginationOpts.cursor === "stale";
+    state.pages.set(null, { page: [row("cust_1", "Back Again")], isDone: true, continueCursor: "" });
+    await render();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load customers");
+    await act(async () => button("Try again")!.click());
+    expect(text()).toContain("Back Again");
+    expect(state.listArgs.at(-1)).toMatchObject({ paginationOpts: { cursor: null } });
+  });
+
+  it("adds a customer from the search, with notes, and opens the new profile", async () => {
+    vi.useFakeTimers();
+    const create = vi.fn(async () => "cust_new");
+    state.mutations.set("pos/customers:createCustomer", create);
+    state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
+    await render();
+    await search("Mali Chan");
+    await openNewCustomer("Add “Mali Chan” as new customer");
+    const name = document.querySelector<HTMLInputElement>("#customer-name")!;
+    expect(name.value).toBe("Mali Chan");
+    expect(button("Cancel")).toBeDefined();
+    await type(document.querySelector<HTMLTextAreaElement>("#customer-notes")!, "Allergic to nuts");
+    await act(async () => { name.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(create).toHaveBeenCalledWith({ name: "Mali Chan", phone: undefined, email: undefined, notes: "Allergic to nuts" });
+    expect(state.push).toHaveBeenCalledWith("/admin/customers/cust_new");
+  });
+
+  it("offers existing customers with the same phone or email, masked, and opens the kept one for a merged match", async () => {
+    vi.useFakeTimers();
+    state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
+    state.matches.set("0812345678", [row("cust_a", "Active Match")]);
+    state.matches.set("ann@example.com", [row("cust_old", "Merged Match", { archived: true, mergedInto: "cust_kept", contact: { kind: "email", masked: "a***@example.com" } })]);
+    state.matches.set("ann@", [row("cust_never", "Too Early")]);
+    await render();
+    await openNewCustomer("New customer");
+    await type(document.querySelector<HTMLInputElement>("#customer-phone")!, "081.234.5678");
+    // An email is only checked once it looks like one.
+    await type(document.querySelector<HTMLInputElement>("#customer-email")!, "ann@");
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    expect(text()).not.toContain("Too Early");
+    await type(document.querySelector<HTMLInputElement>("#customer-email")!, "ann@example.com");
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    expect(state.matchArgs.at(-1)).toEqual({ phone: "0812345678", email: "ann@example.com" });
+    expect(text()).toContain("Already a customer with this contact?");
+    expect(text()).toContain("Active Match");
+    expect(text()).toContain("Merged · Open kept customer");
+    expect(text()).not.toContain("0812345678");
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Merged Match"))!.click());
+    expect(state.push).toHaveBeenCalledWith("/admin/customers/cust_kept");
+  });
+
+  it("shows a loading state while the first page loads", async () => {
+    await render();
+    expect([...document.querySelectorAll('[role="status"]')].map((el) => el.textContent).join(" ")).toContain("Loading customers");
+  });
+});
+
+describe("Customer profile", () => {
+  const render = () => act(async () => root.render(createElement(CustomerProfile, { customerId: "cust_1" })));
+  const checkoutLinks = () => [...document.querySelectorAll<HTMLAnchorElement>("a")].filter((a) => a.textContent?.includes("Open checkout"));
+
+  it("masks contact until Show contact, then offers call and email links", async () => {
+    await render();
+    expect(document.querySelector("h2")?.textContent).toBe("Nicha Sutham");
+    expect(text()).toContain("Phone ending 4821");
+    expect(text()).not.toContain("nicha@example.com");
+    const reveal = button("Show contact")!;
+    expect(reveal.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => reveal.click());
+    expect(document.querySelector('a[href="tel:+66 81 234 4821"]')).not.toBeNull();
+    expect(document.querySelector('a[href="mailto:nicha@example.com"]')).not.toBeNull();
+    expect(button("Hide contact")?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("phone Contact reveals the number and focuses the call link", async () => {
+    await render();
+    await act(async () => button("Contact")!.click());
+    expect(document.activeElement?.getAttribute("href")).toBe("tel:+66 81 234 4821");
+  });
+
+  it("shows POS spend and how many bills are open, and with one lets staff open it or start a new one", async () => {
+    await render();
+    expect(tile("POS spend")).toEqual({ value: "฿86,400", hint: "3 paid orders · last 14 Nov" });
+    expect(tile("Open bills")).toEqual({ value: "1", hint: "Open a bill to see what's due" });
+    expect(tile("Unpaid").value).toBeUndefined();
+    expect(notes()).toEqual([]);
+    expect(checkoutLinks()).toEqual([]);
+    await act(async () => buttons("Open checkout…")[0].click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect([...dialog.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?order=order_open", "/admin/checkout?customer=cust_1"]);
+    expect(dialog.textContent).toContain("Start a new bill");
+  });
+
+  it("starts a new sale for the customer only once no open bill is confirmed, and says why money is partial", async () => {
+    state.bills = undefined;
+    await render();
+    expect(button("Open checkout")?.disabled).toBe(true);
+    state.bills = { page: [], isDone: true, continueCursor: "" };
+    state.money = { ...money, openBills: 0, receiptsCounted: 100, partial: { ...noPartial, olderOrders: true, merging: true } };
+    await render();
+    expect(checkoutLinks().map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?customer=cust_1", "/admin/checkout?customer=cust_1"]);
+    expect(notes()).toEqual(["A merge into this profile is still moving orders.", "POS spend counts only the latest 100 receipts."]);
+    expect(tile("Open bills")).toEqual({ value: "0", hint: "No open bills" });
+    expect(buttons("Choose open bill")).toEqual([]);
+  });
+
+  it("offers a retry, not a new bill, when the bills can't be checked", async () => {
+    state.billsError = true;
+    await render();
+    expect(checkoutLinks()).toEqual([]);
+    expect(buttons("Retry checkout").length).toBeGreaterThan(0);
+  });
+
+  it("lists every open bill with Checkout's bill total in its own currency, and counts 20+", async () => {
+    state.bills = { page: [bill("o1"), bill("o2", "SGD")], isDone: true, continueCursor: "" };
+    state.money = { ...money, openBills: 20, moreOpenBills: true, receiptsCounted: 40, partial: { ...noPartial, olderOrders: true, otherCurrency: true } };
+    await render();
+    expect(tile("Open bills").value).toBe("20+");
+    expect(notes()).toEqual(["Older receipts may be missing from this total.", "Orders in other currencies aren't counted."]);
+    await act(async () => buttons("Choose open bill")[0].click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector("h2")?.textContent).toBe("Choose open bill");
+    const links = [...dialog.querySelectorAll("a")];
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?order=o1", "/admin/checkout?order=o2", "/admin/checkout?customer=cust_1"]);
+    expect(links[1].textContent).toContain("Bill total SGD 8,500");
+    expect(links[0].textContent).toContain("Bill total ฿8,500");
+  });
+
+  it("doesn't offer a new bill for an archived customer", async () => {
+    state.profile = { ...profile, archivedAt: 1 };
+    await render();
+    await act(async () => buttons("Choose open bill")[0].click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).not.toContain("Start a new bill");
+    expect(dialog.textContent).not.toContain("or start a new one");
+  });
+
+  it("keeps a failed open-bills list inside its dialog", async () => {
+    await render();
+    await act(async () => buttons("Choose open bill")[0].click());
+    state.billsError = true;
+    await render();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Couldn't load this customer's open bills.");
+    expect(document.querySelector("h2")?.textContent).toBe("Nicha Sutham");
+  });
+
+  it("returns focus to the ⋯ menu after a dialog opened from it closes", async () => {
+    await render();
+    const more = document.querySelector<HTMLButtonElement>('[aria-label="More customer actions"]')!;
+    await act(async () => more.click());
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Merge into another profile…");
+    expect(item).toBeDefined();
+    await act(async () => item!.click());
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("shows empty orders as Empty and an unpaid one with its bill total", async () => {
+    state.orders = [
+      { _id: "o_empty", canOpen: true, title: "Order #7", state: "unpaid", empty: true, total: 0, currency: "THB" },
+      { _id: "o_due", canOpen: true, title: "Order #8", state: "unpaid", empty: false, total: 30000, currency: "THB" },
+    ];
+    await render();
+    const rows = [...document.querySelectorAll('[aria-label="Customer orders"] li')];
+    expect(rows[0].textContent).toContain("Empty");
+    expect(rows[0].textContent).toContain("No items");
+    expect(rows[1].textContent).toContain("Unpaid");
+    expect(rows[1].textContent).toContain("Bill total ฿300");
+    // Real links, so an order can open in a new tab.
+    expect(document.querySelector('[aria-label="Customer orders"] a[href="/admin/checkout?order=o_due"]')).not.toBeNull();
+  });
+
+  it("offers Restore instead of checkout for an archived customer", async () => {
+    state.profile = { ...profile, archivedAt: 1 };
+    await render();
+    expect(text()).toContain("Archived");
+    expect(checkoutLinks()).toEqual([]);
+    const restore = buttons("Restore customer");
+    expect(restore).toHaveLength(2);
+    await act(async () => restore[0].click());
+    expect(state.mutations.get("pos/customers:setCustomerArchived")).toHaveBeenCalledWith({ customerId: "cust_1", expectedRevision: 2, archived: false });
+    expect(text()).toContain("Customer restored.");
+    expect(document.activeElement?.tagName).toBe("H2");
+  });
+
+  it("offers Undo after archiving", async () => {
+    await render();
+    const archive = state.mutations.get("pos/customers:setCustomerArchived") ?? vi.fn(async () => null);
+    state.mutations.set("pos/customers:setCustomerArchived", archive);
+    await render();
+    await act(async () => { await (document.querySelector('[aria-label="More customer actions"]') as HTMLButtonElement).click(); });
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Archive customer");
+    expect(item).toBeDefined();
+    await act(async () => item!.click());
+    expect(archive).toHaveBeenCalledWith({ customerId: "cust_1", expectedRevision: 2, archived: true });
+    expect(text()).toContain("Customer archived.");
+    await act(async () => button("Undo")!.click());
+    expect(archive).toHaveBeenLastCalledWith({ customerId: "cust_1", expectedRevision: 3, archived: false });
+    // The menu item is gone, so focus goes back to ⋯.
+    expect(document.activeElement).toBe(document.querySelector('[aria-label="More customer actions"]'));
+  });
+
+  it("returns focus to the ⋯ menu after Edit opened from it on a phone", async () => {
+    // Phones (below 640px) get Edit in the ⋯ menu instead of a header button.
+    vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+      matches: query.includes("640"), media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {},
+      addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+    }));
+    await render();
+    const more = document.querySelector<HTMLButtonElement>('[aria-label="More customer actions"]')!;
+    await act(async () => more.click());
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Edit profile");
+    expect(item).toBeDefined();
+    await act(async () => item!.click());
+    expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe("Edit profile");
+    await act(async () => button("Cancel")!.click());
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("sends a merged profile to the kept customer and offers no actions", async () => {
+    state.profile = { ...profile, archivedAt: 1, mergedInto: "cust_kept" };
+    await render();
+    expect(link("Open kept customer")?.getAttribute("href")).toBe("/admin/customers/cust_kept");
+    expect(text()).not.toContain("POS spend");
+    expect(button("Edit profile")).toBeUndefined();
+    expect(button("Contact")).toBeUndefined();
+    expect(document.querySelector('[aria-label="More customer actions"]')).toBeNull();
+  });
+
+  it("edits in a dialog with Cancel and Save; Notes opens titled Notes, starting on the notes field", async () => {
+    await render();
+    await act(async () => button("Add notes")!.click());
+    expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe("Notes");
+    expect(document.activeElement?.id).toBe("customer-edit-notes");
+    await act(async () => button("Cancel")!.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => button("Edit profile")!.click());
+    const name = document.querySelector<HTMLInputElement>("#customer-edit-name")!;
+    await type(name, "Nicha S.");
+    await act(async () => { name.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(state.mutations.get("pos/customers:updateCustomer")).toHaveBeenCalledWith(expect.objectContaining({ customerId: "cust_1", expectedRevision: 2, name: "Nicha S." }));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(text()).toContain("Customer saved.");
+  });
+
+  it("clears a failed save's error when the dialog closes", async () => {
+    await render();
+    state.mutations.set("pos/customers:updateCustomer", vi.fn(async () => { throw new Error("This customer changed."); }));
+    await render();
+    await act(async () => button("Edit profile")!.click());
+    const name = document.querySelector<HTMLInputElement>("#customer-edit-name")!;
+    await act(async () => { name.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("changed");
+    await act(async () => button("Cancel")!.click());
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("starts the merge search with this customer's name and masks candidates' contacts", async () => {
+    state.candidates = [{ _id: "cust_2", name: "Nicha Sutham", phone: "+66 81 999 1234", email: undefined, revision: 0, archivedAt: undefined, mergedInto: undefined }];
+    await render();
+    await act(async () => button("Merge into another profile…")!.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Choose the profile to keep");
+    expect(dialog.textContent).not.toContain("is archived");
+    expect(document.querySelector<HTMLInputElement>('[aria-label="Find customer to keep"]')!.value).toBe("Nicha Sutham");
+    expect(dialog.textContent).toContain("Nicha Sutham · Phone ending 1234");
+    expect(dialog.textContent).not.toContain("999");
+  });
+
+  it("keeps history behind Show history", async () => {
+    await render();
+    expect(document.querySelector('[aria-label="Customer history"]')).toBeNull();
+    await act(async () => button("Show history")!.click());
+    expect(document.querySelector('[aria-label="Customer history"] h4')?.textContent).toBe("History");
+  });
+
+  it("keeps the way back when the profile fails, doesn't exist, or is loading", async () => {
+    state.profileError = true;
+    await render();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load this customer");
+    expect(document.querySelector('nav[aria-label="Breadcrumb"] a')?.getAttribute("href")).toBe("/admin/customers");
+    state.profileError = false;
+    state.profile = undefined;
+    await act(async () => button("Try again")!.click());
+    expect(document.querySelector('[role="status"]')?.textContent).toContain("Loading customer");
+    state.profile = null;
+    await render();
+    expect(text()).toContain("Customer not found");
+    expect(text()).not.toContain("removed");
+    expect(link("Back to customers")?.getAttribute("href")).toBe("/admin/customers");
+  });
+
+  it("returns to the archived view it came from", async () => {
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: true, search: "", cursors: [null] }));
+    await render();
+    expect(document.querySelector('nav[aria-label="Breadcrumb"] a')?.getAttribute("href")).toBe("/admin/customers?view=archived");
+  });
+});

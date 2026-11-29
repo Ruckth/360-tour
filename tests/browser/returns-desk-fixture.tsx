@@ -156,6 +156,7 @@ const backend: CheckoutBackend = {
   useCustomerSearch: () => [],
   useCustomerPage: () => nothing,
   useCustomer: () => null,
+  usePayerPreview: () => null,
   useCustomerHistory: () => nothing,
   useCustomerOrders: () => nothing,
   useAttachable: () => [],

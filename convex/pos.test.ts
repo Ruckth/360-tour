@@ -330,10 +330,24 @@ describe('booking relationship', () => {
 });
 
 describe('customers', () => {
+	it('links the payer when attaching a stay starts the order, and refuses archived or merged payers', async () => {
+		const { t, admin, bookingId } = await setup();
+		const customerId = await admin.mutation(api.pos.customers.createCustomer, { name: 'Payer' });
+		const archived = await admin.mutation(api.pos.customers.createCustomer, { name: 'Gone' });
+		await admin.mutation(api.pos.customers.setCustomerArchived, { customerId: archived, archived: true, expectedRevision: 0 });
+		await expect(admin.mutation(api.pos.commands.attach.attach, { bookingId, customerId: archived })).rejects.toThrow('Restore this customer');
+		const source = await admin.mutation(api.pos.customers.createCustomer, { name: 'Dup' });
+		await admin.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: customerId, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-attach' });
+		await expect(admin.mutation(api.pos.commands.attach.attach, { bookingId, customerId: source })).rejects.toThrow('merged');
+		const { orderId } = await admin.mutation(api.pos.commands.attach.attach, { bookingId, customerId });
+		expect(await t.run(ctx => ctx.db.get(orderId))).toMatchObject({ customerId });
+	});
+
 	it('creates, finds, links and unlinks a customer without touching the booking guest', async () => {
 		const { t, admin, bookingId, order } = await setup();
 		const bob = await admin.mutation(api.pos.customers.createCustomer, { name: ' Bob Payer ', phone: '+66 89 111 2222', email: 'Bob@Example.com' });
-		expect(await admin.query(api.pos.customers.searchCustomers, { query: '0891112222' })).toEqual([]);
+		// The local form finds a phone stored in international form (shared phoneLookupDigits).
+		expect(await admin.query(api.pos.customers.searchCustomers, { query: '0891112222' })).toMatchObject([{ _id: bob }]);
 		expect(await admin.query(api.pos.customers.searchCustomers, { query: '66891112222' })).toMatchObject([{ _id: bob, name: 'Bob Payer' }]);
 		expect(await admin.query(api.pos.customers.searchCustomers, { query: 'bob@example.com' })).toMatchObject([{ _id: bob }]);
 		expect(await admin.query(api.pos.customers.searchCustomers, { query: 'Bob' })).toMatchObject([{ _id: bob }]);
@@ -365,9 +379,9 @@ describe('customers', () => {
 		const linkedA = await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId: a, customerId: ann1 });
 		await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId: b, customerId: ann1 });
 		expect(linkedA).toEqual({ orderId: a });
-		const profile = await admin.query(api.pos.customers.getCustomer, { customerId: ann1 });
-		expect(profile?.orders.map((o) => o._id).sort()).toEqual([a, b].sort());
-		expect((await admin.query(api.pos.customers.getCustomer, { customerId: ann2 }))?.orders).toEqual([]);
+		const customerOrders = async (customerId: Id<'customers'>) => (await admin.query(api.pos.customers.listCustomerOrders, { customerId, paginationOpts: { numItems: 20, cursor: null } })).page;
+		expect((await customerOrders(ann1)).map((o) => o._id).sort()).toEqual([a, b].sort());
+		expect(await customerOrders(ann2)).toEqual([]);
 		// Linking a customer first starts an order for them.
 		const { orderId: c } = await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { customerId: ann2 });
 		expect(c).not.toBe(a);

@@ -37,8 +37,8 @@ function CheckoutPage() {
   const opened = useRef<{ target: string } | null>(null);
   const [retry, setRetry] = useState(0);
 
-  // ?booking= / ?appointment=: open (or reuse) its order, then switch the URL to ?order=.
-  // If the cashier opens another order meanwhile (the URL changes), the late result is dropped.
+  // ?booking= / ?appointment=: open (or reuse) its order, then switch the URL to ?order=. If the
+  // cashier opens another order meanwhile (the URL changes) or leaves the page, the late result is dropped.
   const target = source.kind === "booking" || source.kind === "appointment" ? `${source.kind}:${source.id}` : null;
   useEffect(() => {
     if (!target) {
@@ -49,12 +49,12 @@ function CheckoutPage() {
     const attempt = { target };
     opened.current = attempt;
     const [kind, id] = target.split(":");
-    const args = kind === "booking" ? { bookingId: id as Id<"bookings"> } : { appointmentId: id as Id<"appointments"> };
-    openOrderFor(args).then(
+    openOrderFor(kind === "booking" ? { bookingId: id as Id<"bookings"> } : { appointmentId: id as Id<"appointments"> }).then(
       ({ orderId }) => opened.current === attempt && router.replace(orderPath(orderId)),
       (err: unknown) => opened.current === attempt && setOpenError({ target, message: errorText(err, "Couldn't open that booking at checkout.") }),
     );
   }, [target, openOrderFor, router, retry]);
+  useEffect(() => () => { opened.current = null; }, []);
 
   // Old `?bill=` links (from before orders) open the same order under its new URL.
   const legacyBill = source.kind === "order" && source.legacy ? source.id : null;
@@ -90,6 +90,8 @@ function CheckoutPage() {
       } : display.error ? display.retry : undefined}
       notice={source.kind === "invalid" ? source.reason : linkFailed ? openError.message : (display.error ?? undefined)}
       customerDisplay={{ orderId: shownOrder }}
+      // ?customer=: the new sale's payer, linked by its first item; nothing is written before that.
+      pendingPayer={source.kind === "customer" ? { customerId: source.id, onClear: () => router.replace("/admin/checkout") } : undefined}
     />
   );
 }

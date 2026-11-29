@@ -48,6 +48,11 @@ type CheckoutViewProps = {
   retail?: boolean;
   ordersFilterScope?: string;
   preferredRetailBranchId?: Id<"branches">;
+  /**
+   * Checkout's ?customer= payer for the new sale. Nothing is written for it: the write that starts
+   * the order links them. Switching orders drops it; staff can clear it.
+   */
+  pendingPayer?: { customerId: string; onClear: () => void };
 };
 
 function RetailCheckoutContent(props: CheckoutViewProps) {
@@ -65,6 +70,7 @@ function CheckoutContent({
   retailLabels,
   preferredRetailBranchId,
   ordersFilterScope,
+  pendingPayer,
 }: CheckoutViewProps & { retailLabels?: { products: string; loading: string } }) {
   const { confirmDiscard } = useCheckoutDraft();
   const { discountNotice, setDiscountNotice } = useCheckoutDiscountNotice();
@@ -74,6 +80,12 @@ function CheckoutContent({
   const catalog = backend.useCatalog();
   const view = backend.useOrder(orderId, "checkout");
   const actions = backend.useActions();
+  const payerKey = orderId === null ? pendingPayer?.customerId ?? null : null;
+  const payerPreview = backend.usePayerPreview(payerKey);
+  // Only a payer who can be linked is sent; a refused one is shown in the strip and never blocks selling.
+  // While the payer is checked, controls that would start the order are disabled and run refuses such writes.
+  const payerLoading = payerKey !== null && payerPreview === undefined;
+  const payer = { key: payerKey, customerId: payerPreview?.customerId ?? undefined, loading: payerLoading };
   const { paymentSubmitting } = useCheckoutPaymentSubmitting();
   const [error, setError] = useState("");
   const [earlierError, setEarlierError] = useState("");
@@ -81,7 +93,7 @@ function CheckoutContent({
   const narrow = useIsMobile(1024);
   // Set by the phone bar's Cash: the sheet opens on the cash panel instead of the rows.
   const [payOnOpen, setPayOnOpen] = useState<"cash" | undefined>();
-  const { run, switchTo, busy } = useOrderWrites(orderId, onOrderChange, setError, setEarlierError);
+  const { run, switchTo, busy, saleId } = useOrderWrites(orderId, onOrderChange, setError, setEarlierError, payer);
   const reviewLocked = useRef(false);
   useEffect(() => { reviewLocked.current = paymentSubmitting || busy; }, [paymentSubmitting, busy]);
   const access = useStaffAccess();
@@ -96,28 +108,39 @@ function CheckoutContent({
 
   const add = useCallback((item: CatalogItem) => {
     if (customNeedsManager && item.kind === "extra") {
-      setAskItem({ name: item.name, price: item.price });
+      // Opened directly (not through run, which would clear an earlier failed save's error), with
+      // run's own guard: nothing opens while the payer is still being checked. It belongs to this
+      // sale and resets on saleId.
+      if (!payerLoading) setAskItem({ name: item.name, price: item.price });
       return;
     }
-    void run(async (id) => {
+    let ask: { name: string; price: number } | null = null;
+    void run(async (id, payerArgs) => {
       try {
-        return await actions.addItem({ orderId: id, item });
+        return await actions.addItem({ orderId: id, item, ...payerArgs });
       } catch (err) {
         if (!cashier || item.kind !== "extra" || !needsApproval(err)) throw err;
-        setAskItem({ name: item.name, price: item.price });
+        ask = { name: item.name, price: item.price };
         return null;
       }
-    });
-  }, [run, actions, cashier, customNeedsManager]);
+    // A late "needs approval" opens the prompt only if its sale is still on screen, never on the next sale.
+    }, () => { if (ask) setAskItem(ask); });
+  }, [run, actions, cashier, customNeedsManager, payerLoading]);
+  // A custom-item request belongs to its sale: a new sale (useOrderWrites' saleId) clears it.
+  const [askSale, setAskSale] = useState(saleId);
+  if (askSale !== saleId) {
+    setAskSale(saleId);
+    setAskItem(null);
+  }
 
   /** Sends the custom item request, starting an empty order first if there is none yet. */
   async function requestItem(item: { name: string; price: number }, reason: string) {
     let failed: string | null = null;
-    await run(async (id) => {
+    await run(async (id, payerArgs) => {
       let target = id;
       if (!target) {
         try {
-          target = (await actions.createOrder({})).orderId;
+          target = (await actions.createOrder(payerArgs)).orderId;
         } catch (err) {
           failed = errorText(err, "Couldn’t start an order. Try again.");
           return null;
@@ -125,7 +148,8 @@ function CheckoutContent({
       }
       failed = await send(target, { kind: "customPrice", action: "addCustomItem", name: item.name, price: item.price }, reason);
       return { orderId: target };
-    }, () => { if (!failed) setAskItem(null); });
+    // Refused before it ran (the payer is still loading): said in this dialog, not also on the page.
+    }, () => { if (!failed) setAskItem(null); }, (message) => { failed = message; });
     return failed;
   }
 
@@ -239,11 +263,11 @@ function CheckoutContent({
     <div inert={sheetOpen && keepHeader} className={cn("relative isolate flex min-h-0 flex-1 flex-col overflow-y-auto bg-background", TOUCH_TARGETS)}>
       {discountNotice && discountNotice.orderId !== orderId ? <DiscountNoticeTarget orderId={discountNotice.orderId} /> : null}
       <Backdrop src={catalog?.rooms.find((room) => room.imageUrl)?.imageUrl} />
-      <OrderStrip key={ordersFilterScope} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} />
+      <OrderStrip key={ordersFilterScope} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleId={saleId} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">
-        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
+        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
         {/* An inset glass panel, wider on bigger screens; the catalog's columns adapt to what is left.
             Without backdrop-filter it stays nearly opaque, so the photo behind never thins the text. */}
         {!narrow && !sheetOpen ? <aside

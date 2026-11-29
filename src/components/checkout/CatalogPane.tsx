@@ -95,6 +95,8 @@ export function CatalogPane({
   catalog,
   lines,
   onAdd,
+  disabled = false,
+  saleId = 0,
   customNeedsManager = false,
   products,
   className,
@@ -102,6 +104,10 @@ export function CatalogPane({
   catalog: Catalog | undefined;
   lines: readonly OrderLine[];
   onAdd: (item: CatalogItem) => void;
+  /** Tiles, extras and products can't be used right now (the payer is loading; the strip says so). */
+  disabled?: boolean;
+  /** The sale on screen: the custom-item editor belongs to it and closes when a new sale starts. */
+  saleId?: number;
   /** A cashier whose custom items need a manager: the custom item form asks instead of adding. */
   customNeedsManager?: boolean;
   products?: { label: string; content: ReactNode };
@@ -198,7 +204,8 @@ export function CatalogPane({
                 event.stopPropagation();
                 clearSearch();
               }
-              if (event.key === "Enter" && singleMatch) {
+              // While items are disabled (the payer is loading), Enter adds nothing and opens no form.
+              if (event.key === "Enter" && singleMatch && !disabled) {
                 event.preventDefault();
                 if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
                 if (singleMatch.options) setPicking(singleMatch.key);
@@ -207,7 +214,7 @@ export function CatalogPane({
             }}
             placeholder="Search all items"
             aria-label="Search all items"
-            aria-describedby={singleMatch ? `${ids}-search-hint` : undefined}
+            aria-describedby={singleMatch && !disabled ? `${ids}-search-hint` : undefined}
             className="h-11 rounded-xl bg-card/60 pr-12 pl-10 [&::-webkit-search-cancel-button]:hidden"
           />
           {search ? (
@@ -225,10 +232,11 @@ export function CatalogPane({
         </div> : null}
       </div>
 
+      <fieldset disabled={disabled} className="m-0 flex min-h-0 min-w-0 flex-1 flex-col border-0 p-0">
       {tab === "products" ? <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 overflow-y-auto px-4 pb-28 sm:px-6 lg:pb-6">{products?.content}</div> : (
       <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 scroll-pb-28 overflow-y-auto px-4 pt-1 pb-28 sm:px-6 lg:scroll-pb-6 lg:pb-6">
         <p role="status" className="sr-only">{searchStatus}</p>
-        {singleMatch ? <p id={`${ids}-search-hint`} className="mb-2 text-xs text-muted-foreground">Press Enter {singleMatch.options ? "to choose a duration" : "to add this item"}.</p> : null}
+        {singleMatch && !disabled ? <p id={`${ids}-search-hint`} className="mb-2 text-xs text-muted-foreground">Press Enter {singleMatch.options ? "to choose a duration" : "to add this item"}.</p> : null}
         {(searching ? tiles.some((tile) => tile.kind === "room") : tab === "rooms") ? (
           <p className="mb-4 rounded-xl border border-border/70 bg-card/50 p-3 text-sm text-muted-foreground">
             Room items record charges only. To reserve dates, create a booking and add it to the order.
@@ -276,17 +284,18 @@ export function CatalogPane({
             {searching ? (
               <div className="grid justify-items-center gap-3 py-10 text-center text-sm text-muted-foreground">
                 {!tiles.length ? <p>No item matches “{query}”.</p> : null}
-                <CustomItemDialog key={query} onAdd={onAdd} needsManager={customNeedsManager} initialName={query} label="Add as custom item" />
+                <CustomItemDialog key={`${saleId}:${query}`} onAdd={onAdd} needsManager={customNeedsManager} initialName={query} label="Add as custom item" />
               </div>
             ) : null}
             {!searching && !tiles.length && tab !== "extras" ? (
               <p className="py-10 text-center text-sm text-muted-foreground">Nothing to sell here yet.</p>
             ) : null}
-            {tab === "extras" && !searching ? <CustomItemDialog onAdd={onAdd} needsManager={customNeedsManager} /> : null}
+            {tab === "extras" && !searching ? <CustomItemDialog key={saleId} onAdd={onAdd} needsManager={customNeedsManager} /> : null}
           </>
         )}
       </div>
       )}
+      </fieldset>
     </section>
   );
 }
@@ -319,7 +328,7 @@ function CatalogTile({ tile, count, onAdd, picking, onPick, pickerId }: {
         }}
         aria-expanded={options ? picking : undefined}
         aria-controls={options && picking ? pickerId : undefined}
-        className="group grid h-full min-h-[76px] w-full grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border/70 bg-card/70 p-2 text-left @min-[34rem]:min-h-[88px] @min-[34rem]:grid-cols-[4.5rem_minmax(0,1fr)_auto] @min-[53rem]:grid-cols-[5rem_minmax(0,1fr)_auto] transition hover:border-gold/60 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 aria-expanded:border-gold/70"
+        className="group grid h-full min-h-[76px] w-full grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border/70 bg-card/70 p-2 text-left @min-[34rem]:min-h-[88px] @min-[34rem]:grid-cols-[4.5rem_minmax(0,1fr)_auto] @min-[53rem]:grid-cols-[5rem_minmax(0,1fr)_auto] transition hover:border-gold/60 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 aria-expanded:border-gold/70 disabled:pointer-events-none disabled:opacity-60"
       >
         {/* Photo, then name, length and price, then the add control: about 76px tall on a phone. */}
         <span className="relative self-stretch">

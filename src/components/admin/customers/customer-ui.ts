@@ -1,0 +1,50 @@
+import type { MaskedContact } from "convex/shared/phone";
+
+/** Profile links carry the opaque customer id only, never a name or contact. */
+export const customerPath = (customerId: string) => `/admin/customers/${customerId}`;
+
+export const directoryPath = (archived: boolean) => (archived ? "/admin/customers?view=archived" : "/admin/customers");
+
+/** Link-styled buttons and text links get the 44px target on touch screens; buttons already have it. */
+export const TOUCH = "pointer-coarse:min-h-11";
+
+export function contactLabel(contact: MaskedContact) {
+  switch (contact.kind) {
+    case "phone": return `Phone ending ${contact.last4}`;
+    case "email": return `Email ${contact.masked}`;
+    case "phoneOnFile": return "Phone on file";
+    case "none": return "No contact details";
+  }
+}
+
+/** "Nicha Sutham" → "NS"; Thai leading vowels (เ แ โ ใ ไ) are skipped so "โสภา" gives "ส". */
+export function initials(name: string) {
+  return name.trim().split(/\s+/).slice(0, 2).map((part) => part.replace(/^[เ-ไ]/, "")[0] ?? "").join("").toUpperCase();
+}
+
+/**
+ * Where the directory was for this staff member: view, the applied search and its page cursors,
+ * saved together. Kept in this tab's session storage, never the URL. Another account signing in
+ * on the tab replaces it rather than inheriting it. Storage can be unavailable; then nothing is kept.
+ */
+export type DirectoryState = { owner: string; archived: boolean; search: string; cursors: (string | null)[] };
+
+const KEY = "admin:customers:directory";
+
+export function readDirectoryState(owner: string | null): DirectoryState | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as DirectoryState | null;
+    if (!value || value.owner !== owner || typeof value.search !== "string" || !Array.isArray(value.cursors)) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+export function saveDirectoryState(state: DirectoryState) {
+  try {
+    sessionStorage.setItem(KEY, JSON.stringify(state));
+  } catch {
+    // Private windows and blocked storage: returning to page one is fine.
+  }
+}

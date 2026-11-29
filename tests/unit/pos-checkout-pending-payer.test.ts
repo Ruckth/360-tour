@@ -1,0 +1,331 @@
+// @vitest-environment happy-dom
+import { act } from "../support/checkout-act";
+// Checkout's ?customer= payer: nothing is written until the first item, which links them.
+import { createElement, StrictMode, useEffect, useState, type ComponentProps } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CheckoutBackendProvider, type CheckoutBackend, type CustomerId, type OrderId } from "@/components/checkout/backend";
+import { CheckoutView } from "@/components/checkout/CheckoutView";
+import { createFixtureBackend } from "../support/checkout-backend";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
+import { staffAccessFor } from "./admin-shell-convex";
+
+let root: Root;
+/** The admin page's URL state: a new order replaces ?customer= with ?order=, so the pending payer goes. */
+const shown: { orderId: OrderId | null; payer: string | null } = { orderId: null, payer: null };
+/** Opens another order from outside the checkout, as browser history or a link would. */
+const external: { go?: (orderId: OrderId) => void } = {};
+function Page({ payer }: { payer: string }) {
+  const [state, setState] = useState<{ orderId: OrderId | null; payer: string | null }>({ orderId: null, payer });
+  useEffect(() => { Object.assign(shown, state); external.go = (orderId) => setState({ orderId, payer: null }); });
+  return createElement(CheckoutView, {
+    orderId: state.orderId,
+    onOrderChange: (orderId) => setState({ orderId, payer: null }),
+    onPaid: () => {},
+    pendingPayer: state.payer ? { customerId: state.payer, onClear: () => setState({ orderId: null, payer: null }) } : undefined,
+  });
+}
+// StrictMode, as the app renders (src/start-app/client.tsx): effects run twice on mount.
+const showPage = (backend: CheckoutBackend, payer: string) =>
+  act(async () => root.render(createElement(StrictMode, null, createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { payer })))));
+const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(300); });
+const byLabel = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+const tile = () => [...byLabel("Catalog")!.querySelectorAll("button")].find((el) => el.textContent?.includes("Thai massage 60"))!;
+
+async function setup() {
+  const backend = await createFixtureBackend();
+  const actions = backend.useActions();
+  const created = actions.createCustomer({ name: "Pending Payer" });
+  await vi.advanceTimersByTimeAsync(200);
+  return { backend, actions, customerId: await created };
+}
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  Object.assign(shown, { orderId: null, payer: null });
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = "";
+  vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks();
+});
+
+it("shows the payer until the first item, then links them to the one order two quick taps make", { timeout: 30_000 }, async () => {
+  const { backend, customerId } = await setup();
+  await showPage(backend, customerId);
+  await settle();
+  const chip = byLabel("Customer for this sale")!;
+  expect(chip.textContent).toContain("Pending Payer");
+  expect(chip.textContent).toContain("Linked when you add the first item");
+  // Two taps before the first finishes join the same new order.
+  await act(async () => { tile().click(); tile().click(); });
+  await settle();
+  await settle();
+  expect(shown.payer).toBeNull();
+  expect(shown.orderId).not.toBeNull();
+  expect(byLabel("Customer: Pending Payer. Change customer")).toBeTruthy();
+  expect(tile().textContent).toContain("2 on the order");
+});
+
+it("drops the payer when staff clear it, so the first item makes an order without them", { timeout: 30_000 }, async () => {
+  const { backend, customerId } = await setup();
+  await showPage(backend, customerId);
+  await settle();
+  await act(async () => (byLabel("Remove customer from this sale") as HTMLButtonElement).click());
+  expect(byLabel("Customer for this sale")).toBeNull();
+  await act(async () => tile().click());
+  await settle();
+  expect(shown.orderId).not.toBeNull();
+  expect(byLabel("Customer")).toBeTruthy();
+});
+
+it("explains a payer who can't be linked and still sells without them", { timeout: 30_000 }, async () => {
+  const { backend, actions, customerId } = await setup();
+  const archiving = actions.setCustomerArchived({ customerId: customerId as CustomerId, archived: true, expectedRevision: 0 });
+  await vi.advanceTimersByTimeAsync(200);
+  await archiving;
+  await showPage(backend, customerId);
+  await settle();
+  expect(byLabel("Customer for this sale")!.textContent).toContain("Restore this customer");
+  await act(async () => tile().click());
+  await settle();
+  expect(shown.orderId).not.toBeNull();
+  expect(byLabel("Customer")).toBeTruthy();
+});
+
+it("disables every control that would start the order while the payer is checked, then links them on the next tap", { timeout: 30_000 }, async () => {
+  const { backend, customerId } = await setup();
+  const gate = { closed: true };
+  const gated: CheckoutBackend = { ...backend, usePayerPreview: (id) => { const preview = backend.usePayerPreview(id); return gate.closed && id ? undefined : preview; } };
+  await showPage(gated, customerId);
+  await settle();
+  // Said once, in the payer chip, which takes no catalog space: the grid doesn't move when it ends.
+  expect(byLabel("Customer for this sale")!.textContent).toContain("Loading customer…");
+  expect(document.body.textContent!.split("Loading customer…").length - 1).toBe(1);
+  expect(byLabel("Catalog")!.textContent).not.toContain("Loading customer");
+  // Tiles, extras and products sit in a disabled fieldset.
+  expect(tile().closest("fieldset")!.disabled).toBe(true);
+  expect([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Add booking"))?.disabled).toBe(true);
+  // Even a tap that gets through (Enter in search, a stale handler) starts nothing, and says why once.
+  await act(async () => tile().click());
+  await settle();
+  expect(shown.orderId).toBeNull();
+  expect(shown.payer).toBe(customerId);
+  expect(document.body.textContent!.split("Customer is still loading").length - 1).toBe(1);
+  gate.closed = false;
+  await showPage(gated, customerId);
+  await settle();
+  expect(tile().closest("fieldset")!.disabled).toBe(false);
+  // The refusal clears itself once the payer is known.
+  expect(document.body.textContent).not.toContain("Customer is still loading");
+  await act(async () => tile().click());
+  await settle();
+  await settle();
+  expect(shown.orderId).not.toBeNull();
+  expect(byLabel("Customer: Pending Payer. Change customer")).toBeTruthy();
+});
+
+it("keeps a write tapped for the payer on its own order when the payer is removed while it saves", { timeout: 30_000 }, async () => {
+  const { backend, customerId } = await setup();
+  // The first item's save is held, so the payer is removed while it is still in flight.
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  let first = true;
+  const linked: string[] = [];
+  const slow: CheckoutBackend = { ...backend, useActions: () => {
+    const actions = backend.useActions();
+    return { ...actions, addItem: async (args) => {
+      if (first) { first = false; await held; }
+      if (args.customerId) linked.push(args.customerId);
+      return await actions.addItem(args);
+    } };
+  } };
+  await showPage(slow, customerId);
+  await settle();
+  await act(async () => tile().click());
+  await act(async () => (byLabel("Remove customer from this sale") as HTMLButtonElement).click());
+  await act(async () => tile().click());
+  await act(async () => release());
+  await settle();
+  await settle();
+  // The first item went to the payer's own order; the screen shows the second, walk-in order with one item.
+  expect(linked).toEqual([customerId]);
+  expect(shown.orderId).not.toBeNull();
+  expect(byLabel("Customer")).toBeTruthy();
+  expect(tile().textContent).toContain("1 on the order");
+});
+
+/** The payer check held open, so the sale stays in "Loading customer…". */
+function gatedBackend(backend: CheckoutBackend) {
+  return { ...backend, usePayerPreview: (id: string | null) => { const preview = backend.usePayerPreview(id); return id ? undefined : preview; } } as CheckoutBackend;
+}
+
+it("ignores Enter in the catalog search while the payer is checked: no item, no manager form", { timeout: 30_000 }, async () => {
+  const { backend, customerId } = await setup();
+  await showPage(gatedBackend(backend), customerId);
+  await settle();
+  const search = byLabel("Search all items") as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "Thai massage 60");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+  await act(async () => search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await settle();
+  expect(shown.orderId).toBeNull();
+  expect(document.querySelector("[data-approval-form]")).toBeNull();
+  // The chip already says why; nothing else is shown.
+  expect(document.body.textContent!.split("Loading customer…").length - 1).toBe(1);
+});
+
+it("disables Add booking in the phone More menu while the payer is checked", { timeout: 30_000 }, async () => {
+  vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+    matches: query.includes("640"), media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {},
+    addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+  }));
+  const { backend, customerId } = await setup();
+  await showPage(gatedBackend(backend), customerId);
+  await settle();
+  await act(async () => (byLabel("More checkout actions") as HTMLButtonElement).click());
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Add booking");
+  expect(item).toBeDefined();
+  expect(item!.getAttribute("aria-disabled") === "true" || item!.hasAttribute("data-disabled")).toBe(true);
+});
+
+it("opens a late custom-item approval prompt only on the sale it was asked for", { timeout: 30_000 }, async () => {
+  const { backend, customerId } = await setup();
+  // A cashier whose custom items are added directly, until the server says this one needs a manager.
+  const access = staffAccessFor("cashier");
+  const cashier = { ...access, cashierRules: { ...access.cashierRules, customPrice: "cashier" as const } };
+  let reject!: () => void;
+  const late = () => new Promise<never>((_, fail) => { reject = () => fail(Object.assign(new Error("Needs approval"), { data: { code: "NEEDS_APPROVAL", kind: "customPrice" } })); });
+  const asking: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), addItem: late }) };
+  const show = () => act(async () => root.render(createElement(StrictMode, null, createElement(StaffAccessProvider, { access: cashier },
+    createElement(CheckoutBackendProvider, { backend: asking } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { payer: customerId }))))));
+  const water = async () => {
+    const search = byLabel("Search all items") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "Coconut water");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    await act(async () => [...byLabel("Catalog")!.querySelectorAll("button")].find((el) => el.textContent?.includes("Coconut water"))!.click());
+  };
+  const prompt = () => document.querySelector('[role="dialog"]')?.textContent?.includes("Coconut water") ?? false;
+
+  // Same sale: the late answer opens the prompt.
+  await show();
+  await settle();
+  await water();
+  await act(async () => reject());
+  await settle();
+  expect(prompt()).toBe(true);
+
+  // The payer removed while the write is in flight: the late answer belongs to the old sale.
+  await act(async () => root.unmount());
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await show();
+  await settle();
+  await water();
+  await act(async () => (byLabel("Remove customer from this sale") as HTMLButtonElement).click());
+  await act(async () => reject());
+  await settle();
+  expect(prompt()).toBe(false);
+});
+
+it("keeps a custom-item request's prompt and error when its write is what creates the order", { timeout: 30_000 }, async () => {
+  const { backend, customerId } = await setup();
+  // Custom items need a manager: the prompt opens first, and sending it starts the order.
+  const access = staffAccessFor("cashier");
+  const cashier = { ...access, cashierRules: { ...access.cashierRules, customPrice: "manager" as const } };
+  const refusing: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), createApproval: async () => { throw new Error("Approvals are offline"); } }) };
+  await act(async () => root.render(createElement(StrictMode, null, createElement(StaffAccessProvider, { access: cashier },
+    createElement(CheckoutBackendProvider, { backend: refusing } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { payer: customerId }))))));
+  await settle();
+  const search = byLabel("Search all items") as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "Coconut water");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+  await act(async () => [...byLabel("Catalog")!.querySelectorAll("button")].find((el) => el.textContent?.includes("Coconut water"))!.click());
+  const reason = document.querySelector<HTMLTextAreaElement>('[data-approval-form] textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(reason, "Guest asked");
+    reason.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>("[data-approval-form] button")].find((b) => b.textContent?.includes("Send"))!.click());
+  await settle();
+  await settle();
+  // The order now exists (the payer became the linked one): the same sale, so the prompt stays with its error.
+  expect(shown.orderId).not.toBeNull();
+  expect(document.querySelector("[data-approval-form]")?.textContent).toContain("Approvals are offline");
+});
+
+it("closes dialogs opened for the pending sale when another order opens from outside, and submits nothing to it", { timeout: 30_000 }, async () => {
+  const { backend, actions, customerId } = await setup();
+  const made = actions.addItem({ item: { kind: "extra", name: "Other sale", price: 10000 } });
+  await vi.advanceTimersByTimeAsync(200);
+  const other = (await made).orderId;
+  const attach = vi.fn();
+  const watching: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), attach }) };
+  await showPage(watching, customerId);
+  await settle();
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Add booking"))!.click());
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Add a booking");
+  await act(async () => external.go!(other));
+  await settle();
+  expect(document.querySelector('[role="dialog"]')?.textContent ?? "").not.toContain("Add a booking");
+  expect(attach).not.toHaveBeenCalled();
+});
+
+it("closes the custom-item editor opened for the pending sale when another order opens from outside", { timeout: 30_000 }, async () => {
+  const { backend, actions, customerId } = await setup();
+  const made = actions.addItem({ item: { kind: "extra", name: "Other sale", price: 10000 } });
+  await vi.advanceTimersByTimeAsync(200);
+  const other = (await made).orderId;
+  const addItem = vi.fn();
+  const createApproval = vi.fn();
+  const watching: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), addItem, createApproval }) };
+  await showPage(watching, customerId);
+  await settle();
+  const search = byLabel("Search all items") as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "Zz custom");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Add as custom item"))!.click());
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  await act(async () => external.go!(other));
+  await settle();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(addItem).not.toHaveBeenCalled();
+  expect(createApproval).not.toHaveBeenCalled();
+});
+
+it("keeps an earlier failed save's error when the manager prompt opens", { timeout: 30_000 }, async () => {
+  const { backend, customerId } = await setup();
+  const access = staffAccessFor("cashier");
+  const cashier = { ...access, cashierRules: { ...access.cashierRules, customPrice: "manager" as const } };
+  let fail!: () => void;
+  const held = new Promise<never>((_, reject) => { fail = () => reject(new Error("Thai massage is off today")); });
+  const failing: CheckoutBackend = { ...backend, useActions: () => ({ ...backend.useActions(), addItem: () => held }) };
+  await act(async () => root.render(createElement(StrictMode, null, createElement(StaffAccessProvider, { access: cashier },
+    createElement(CheckoutBackendProvider, { backend: failing } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { payer: customerId }))))));
+  await settle();
+  await act(async () => tile().click());
+  const search = byLabel("Search all items") as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "Coconut water");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+  await act(async () => [...byLabel("Catalog")!.querySelectorAll("button")].find((el) => el.textContent?.includes("Coconut water"))!.click());
+  expect(document.querySelector("[data-approval-form]")).not.toBeNull();
+  await act(async () => fail());
+  await settle();
+  expect(document.body.textContent).toContain("Thai massage is off today");
+});

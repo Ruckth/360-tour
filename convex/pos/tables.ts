@@ -194,7 +194,8 @@ export const posTables = {
 		.index('by_bookingId_and_status', ['bookingId', 'status'])
 		.index('by_appointmentId_and_status', ['appointmentId', 'status'])
 		.index('by_customerId_and_updatedAt', ['customerId', 'updatedAt'])
-		.index('by_customerId_and_status', ['customerId', 'status'])
+		// A customer's receipts and bills by status, with empty orders kept apart.
+		.index('by_customerId_and_status_and_hasItems', ['customerId', 'status', 'hasItems'])
 		// Release 3b: settled orders by receipt time, and orders whose payment date was corrected.
 		.index('by_status_and_paidAt', ['status', 'paidAt'])
 		.index('by_paymentEffectiveAt', ['paymentEffectiveAt']),
@@ -224,8 +225,9 @@ export const posTables = {
 		updatedAt: v.number()
 	})
 		.index('by_mergedInto', ['mergedInto'])
-		.index('by_phoneDigits', ['phoneDigits'])
-		.index('by_emailNormalized', ['emailNormalized'])
+		// Archive state follows the contact, so an active or archived lookup pages without filtering.
+		.index('by_phoneDigits_and_archivedAt', ['phoneDigits', 'archivedAt'])
+		.index('by_emailNormalized_and_archivedAt', ['emailNormalized', 'archivedAt'])
 		.index('by_archivedAt', ['archivedAt'])
 		.searchIndex('search_name', { searchField: 'name', filterFields: ['archivedAt'] }),
 

@@ -1,4 +1,4 @@
-import { BedDouble, Boxes, Building2, CalendarClock, HelpCircle, House, Mail, Megaphone, MessageCircle, Settings, ShoppingBag, type LucideIcon } from "lucide-react";
+import { BedDouble, Boxes, Building2, CalendarClock, HelpCircle, House, Mail, Megaphone, MessageCircle, Settings, ShoppingBag, UsersRound, type LucideIcon } from "lucide-react";
 
 /** `keywords` are extra words the sidebar search matches, e.g. the channels a page covers. */
 export type AdminNavLink = { href: string; label: string; keywords?: readonly string[] };
@@ -126,6 +126,7 @@ export const ADMIN_NAV: readonly AdminNavItem[] = [
     })),
   },
   { href: "/admin/checkout", label: "Checkout", icon: ShoppingBag, keywords: ["POS", "pay", "orders", "receipt", "till", "bill"] },
+  { href: "/admin/customers", label: "Customers", icon: UsersRound, keywords: ["guests", "payers", "profiles", "contacts", "duplicates", "merge"] },
   {
     href: adminStockPath(ADMIN_STOCK_DEFAULT),
     label: "Stock",

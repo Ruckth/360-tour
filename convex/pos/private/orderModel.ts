@@ -18,6 +18,7 @@ import { resortLocalParts } from '../../shared/time';
 import { assertCashierDiscount, type StaffActor } from '../../auth/model';
 import { lineDiscountValidator } from '../../shared/staffTypes';
 import { ownsPaymentAttempt, paymentTabArgs } from './tillPayments';
+import { assertCustomerCanLink, linkOrderCustomer } from './customerModel';
 
 /**
  * Staff POS orders. An order is the persistent commercial record: a permanent order number,
@@ -114,6 +115,17 @@ const swapOwner = v.object({ tillId: v.string(), ...paymentTabArgs });
 export const swapOwnerArgs = { swapOwner: v.optional(swapOwner) };
 type SwapOwner = Infer<typeof swapOwner>;
 type EditActor = Pick<StaffActor, 'email'> & Partial<Pick<StaffActor, 'tokenIdentifier' | 'companyScope' | 'branchIds'>>;
+
+/**
+ * The order a first-write command changes. When it starts a new order, `customerId` (Checkout's
+ * ?customer= payer) is checked and linked in the same transaction, as linkCustomer would; a refused
+ * customer creates no order. With an existing order, `customerId` is ignored.
+ */
+export async function orderForWrite(ctx: MutationCtx, args: { orderId?: Id<'orders'>; customerId?: Id<'customers'>; swapOwner?: SwapOwner }, actor: EditActor): Promise<Order> {
+	if (args.orderId || !args.customerId) return await editableOrder(ctx, args.orderId, actor, args.swapOwner);
+	const customer = assertCustomerCanLink(await ctx.db.get(args.customerId));
+	return await linkOrderCustomer(ctx, await insertOrder(ctx, actor.email), customer, actor.email);
+}
 
 /** The order to change, created on first use. Paid and void orders never change. */
 export async function editableOrder(ctx: MutationCtx, orderId: Id<'orders'> | undefined, actor: EditActor, swap?: SwapOwner): Promise<Order> {
@@ -582,10 +594,11 @@ export function discardedField(order: Order): { discarded?: DiscardedInfo | null
 		: {};
 }
 
-export const addItemArgs = v.object({ ...swapOwnerArgs, orderId: v.optional(v.id('orders')), item: itemValidator });
+/** `customerId`: the payer to link when this write starts a new order (see orderForWrite). */
+export const addItemArgs = v.object({ ...swapOwnerArgs, orderId: v.optional(v.id('orders')), customerId: v.optional(v.id('customers')), item: itemValidator });
 
 /** Adds a stay or appointment to the order (a new order if none is given). */
-export const attachArgs = v.object({ ...swapOwnerArgs, orderId: v.optional(v.id('orders')), ...sourceArgs });
+export const attachArgs = v.object({ ...swapOwnerArgs, orderId: v.optional(v.id('orders')), customerId: v.optional(v.id('customers')), ...sourceArgs });
 
 export const updateLineArgs = v.object({
   ...swapOwnerArgs,

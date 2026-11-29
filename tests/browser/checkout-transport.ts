@@ -221,6 +221,10 @@ export async function createFixtureBackend(
       ),
     useCustomer: (id) =>
       useRead(api.pos.customers.getCustomer, { customerId: id }),
+    usePayerPreview: (id) => {
+      const preview = useRead(api.pos.customers.payerPreview, id ? { customerId: id } : "skip");
+      return id ? preview : null;
+    },
     useAttachable: ({ orderId, query }) =>
       useRead(api.pos.sourceReads.listAttachable, {
         orderId: orderId ?? undefined,

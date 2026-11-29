@@ -64,9 +64,9 @@ describe("navigation by staff role", () => {
     expect(adminAccessRedirect("/admin/stock/balances", null, cashier)).toBe("/admin/checkout");
   });
 
-  it("gives a manager every section except Team, and Marketing only with a Marketing grant", () => {
+  it("gives a manager every section except Team and Customers, and Marketing only with a Marketing grant", () => {
     const items = nav("manager");
-    expect(hrefs(items)).toEqual(ADMIN_NAV.map((item) => item.href).filter((href) => !href.startsWith("/admin/marketing")));
+    expect(hrefs(items)).toEqual(ADMIN_NAV.map((item) => item.href).filter((href) => !href.startsWith("/admin/marketing") && href !== "/admin/customers"));
     expect(settingsLinks(items)).toEqual(["Business", "Booking rules", "Checkout rules", "AI assistant", "Email", "Channels"]);
     expect(settingsLinks(nav("owner"))).toContain("Team");
     expect(searchAdminNav("cashier", items)).toEqual([]);
@@ -126,6 +126,25 @@ describe("redirects by staff role", () => {
     expect(adminPageAllowed("/admin/settings", "team", manager.capabilities)).toBe(false);
     expect(adminPageAllowed("/admin/settings", null, manager.capabilities)).toBe(true);
     expect(adminPageAllowed("/admin/receipt/x", null, cashier.capabilities)).toBe(true);
+  });
+
+  it("opens Customers only with the customers capability and company scope", () => {
+    const owner = staffAccessFor("owner");
+    for (const path of ["/admin/customers", "/admin/customers/k57abc"]) {
+      expect(adminPageAllowed(path, null, owner.capabilities, true)).toBe(true);
+      expect(adminPageAllowed(path, null, { ...owner.capabilities, customers: false }, true)).toBe(false);
+      // Managers hold the capability but are branch-scoped until customers carry a branch.
+      expect(adminPageAllowed(path, null, manager.capabilities, manager.companyScope)).toBe(false);
+      expect(adminPageAllowed(path, null, cashier.capabilities, cashier.companyScope)).toBe(false);
+      expect(adminRedirectPath(path)).toBeNull();
+      expect(adminAccessRedirect(path, null, manager)).toBe("/admin/today");
+      expect(adminAccessRedirect(path, null, cashier)).toBe("/admin/checkout");
+      expect(adminAccessRedirect(path, null, owner)).toBeNull();
+    }
+    expect(hrefs(nav("owner"))).toContain("/admin/customers");
+    expect(hrefs(nav("manager"))).not.toContain("/admin/customers");
+    expect(hrefs(nav("cashier"))).not.toContain("/admin/customers");
+    expect(hrefs(adminNavFor({ ...manager, companyScope: true }))).toContain("/admin/customers");
   });
 });
 

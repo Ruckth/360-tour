@@ -1,10 +1,13 @@
+import type { PaginationOptions } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
-import { customerPhoneError } from '../../shared/phone';
+import { customerPhoneError, looksLikePhone, phoneLookupDigits } from '../../shared/phone';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
-import { type MutationCtx, requireAdmin } from '../../auth/model';
+import { type MutationCtx, type QueryCtx, requireAdmin } from '../../auth/model';
 import { appendRecordHistory } from '../../settings/model';
 import { assertValidEmail } from '../../shared/validation';
+import { roundMoney } from '../../shared/money';
+import { projectTender } from '../../shared/tenderProjection';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;
@@ -31,6 +34,15 @@ export function assertCustomerCanLink(customer: Doc<'customers'> | null) {
 	if (customer.mergedInto) throw new ConvexError('This profile was merged. Open and review the kept customer before linking.');
 	if (customer.archivedAt) throw new ConvexError('Restore this customer before linking to a new order.');
 	return customer;
+}
+
+/** Links a checked customer to an editable order as its payer, with the same revision bump and audit row as linkCustomer. */
+export async function linkOrderCustomer(ctx: MutationCtx, order: Doc<'orders'>, customer: Doc<'customers'>, actor: string) {
+	if (order.customerId === customer._id) return order;
+	const now = Date.now();
+	await ctx.db.patch(order._id, { customerId: customer._id, revision: order.revision + 1, updatedAt: now });
+	await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor, kind: 'customer_linked', customerId: customer._id, note: customer.name });
+	return { ...order, customerId: customer._id, revision: order.revision + 1, updatedAt: now };
 }
 
 /** Call in settleOrder after payment replay handling and before any writes; see delivery contract. */
@@ -78,8 +90,96 @@ export function customerCard(customer: Doc<'customers'>) {
 		revision: customer.revision ?? 0, archivedAt: customer.archivedAt, mergedInto: customer.mergedInto };
 }
 
+/** Bytes one capped page may read (bills and orders are small; this is a safety net). */
+const PAGE_BYTES = 2 * 1024 * 1024;
+
+/**
+ * A reactive page within server caps. The client's cursor and end cursor are kept, so pages stay
+ * contiguous as rows change (Convex: endCursor stops gaps). Without an end cursor the page holds at
+ * most `cap` rows. With one, convex-test caps rows and bytes read and returns `SplitRequired` with a
+ * `splitCursor` (which usePaginatedQuery splits); production Convex ignores those limits when an end
+ * cursor is set, so a reactive page can still grow (pre-existing, see the plan's Phase 3 risks).
+ */
+export function cappedPage(opts: PaginationOptions, cap: number): PaginationOptions {
+	return {
+		numItems: Math.min(opts.numItems, cap),
+		cursor: opts.cursor,
+		...(opts.endCursor !== undefined ? { endCursor: opts.endCursor } : {}),
+		maximumRowsRead: Math.min(opts.maximumRowsRead ?? cap, cap),
+		maximumBytesRead: Math.min(opts.maximumBytesRead ?? PAGE_BYTES, PAGE_BYTES),
+	};
+}
+
 export function pageSize(numItems: number) {
 	if (!Number.isInteger(numItems) || numItems < 1 || numItems > 50) throw new ConvexError('Page size must be 1–50');
+}
+
+/**
+ * Active or archived customers for a search, newest first: all of them for an empty search, exact
+ * phone or email matches, or name matches. Archive state is part of each index range, except for
+ * archived name matches: the search index filters only on equal values, so that page is filtered
+ * after reading and can be empty while `isDone` is false.
+ */
+export async function findCustomers(ctx: QueryCtx, query: string, archived: boolean, paginationOpts: PaginationOptions) {
+	pageSize(paginationOpts.numItems);
+	const raw = query.trim();
+	if (raw.length > 200) throw new ConvexError('Search must be at most 200 characters');
+	const customers = ctx.db.query('customers');
+	if (raw.length < 2) {
+		return await customers.withIndex('by_archivedAt', q => archived ? q.gt('archivedAt', 0) : q.eq('archivedAt', undefined)).order('desc').paginate(paginationOpts);
+	}
+	const digits = raw.replace(/\D/g, '');
+	if (raw.includes('@')) {
+		return await customers.withIndex('by_emailNormalized_and_archivedAt', q => {
+			const email = q.eq('emailNormalized', raw.toLowerCase());
+			return archived ? email.gt('archivedAt', 0) : email.eq('archivedAt', undefined);
+		}).order('desc').paginate(paginationOpts);
+	}
+	if (looksLikePhone(raw) && digits.length >= 4) {
+		// A phone can be stored in more than one digit form, so this is one bounded page of exact matches.
+		const forms = await Promise.all(phoneLookupDigits(raw).map(form => customers.withIndex('by_phoneDigits_and_archivedAt', q => {
+			const phone = q.eq('phoneDigits', form);
+			return archived ? phone.gt('archivedAt', 0) : phone.eq('archivedAt', undefined);
+		}).order('desc').take(paginationOpts.numItems)));
+		const matches = [...new Map(forms.flat().map(customer => [customer._id, customer])).values()].sort((a, b) => b._creationTime - a._creationTime);
+		return { page: matches.slice(0, paginationOpts.numItems), isDone: true, continueCursor: '' };
+	}
+	if (!archived) return await customers.withSearchIndex('search_name', q => q.search('name', raw).eq('archivedAt', undefined)).paginate(paginationOpts);
+	const result = await customers.withSearchIndex('search_name', q => q.search('name', raw)).paginate(paginationOpts);
+	return { ...result, page: result.page.filter(customer => customer.archivedAt !== undefined) };
+}
+
+/** Rows read per record type for one order's money; more marks the total partial. */
+const NET_ROWS = 20;
+
+/**
+ * One paid order's money in, minus money out, by the marketing report's rule for orders
+ * (marketing/reportRead.ts `order`, shared projectTender): voucher tenders and the stay share the
+ * booking ledger owns are not counted, and mirrored refund rows count once.
+ */
+export async function orderNetPaid(ctx: QueryCtx, order: Doc<'orders'>) {
+	let complete = true;
+	// Any capped read that hits its cap (payments, stay payments or a refund record type) marks the net partial.
+	const capped = async <T>(rows: Promise<T[]>) => {
+		const read = await rows;
+		if (read.length > NET_ROWS) complete = false;
+		return read.slice(0, NET_ROWS);
+	};
+	const [tenders, stayRows, receiptRefunds, posRefunds] = await Promise.all([
+		order.amendedTenders ? Promise.resolve([]) : capped(ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
+		capped(ctx.db.query('bookingPayments').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
+		capped(ctx.db.query('appointmentRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
+		capped(ctx.db.query('orderRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
+	]);
+	// An old order that kept its stay money (no stay payment row) also takes the refunds of that money.
+	const stayRefunds = stayRows.length ? [] : (await capped(ctx.db.query('bookingRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1))).filter(row => !row.paymentId);
+	const { collected, refunded } = projectTender({
+		payments: (order.amendedTenders ?? tenders).map(payment => ({ ...payment, date: 0 })),
+		stayPayments: stayRows.filter(payment => payment.status === 'recorded' && payment.origin === 'pos').map(payment => ({ ...payment, date: 0 })),
+		refunds: [...receiptRefunds, ...stayRefunds, ...posRefunds].map(refund => ({ ...refund, date: 0 })),
+		recordedPayoutTotal: order.returnedTotal,
+	});
+	return { amount: roundMoney(collected - refunded), complete };
 }
 
 export function customerValues(customer: { name: string; phone?: string; email?: string; notes?: string }) {

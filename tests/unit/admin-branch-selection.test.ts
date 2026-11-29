@@ -63,7 +63,7 @@ describe("working branch selection", () => {
   });
 
   it("distinguishes company, resort desk and working branch routes", () => {
-    for (const path of ["/admin/settings", "/admin/marketing", "/admin/marketing/dashboard", "/admin/leads"]) expect(branchRouteScope(path), path).toBe("company");
+    for (const path of ["/admin/settings", "/admin/marketing", "/admin/marketing/dashboard", "/admin/leads", "/admin/customers", "/admin/customers/k57abc"]) expect(branchRouteScope(path), path).toBe("company");
     for (const path of ["/admin/chats", "/admin/hotel"]) expect(branchRouteScope(path), path).toBe("resort");
     for (const path of ["/admin/checkout", "/admin/settingsx"]) expect(branchRouteScope(path), path).toBe("branch");
   });

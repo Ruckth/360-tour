@@ -16,16 +16,16 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CustomerDisplayControl } from "@/components/admin/CustomerDisplayDialog";
 import { errorText } from "@/lib/staff-bookings";
-import { customerPhoneError } from "convex/shared/phone";
 import { cn } from "@/lib/utils";
 import { formatReceiptNumber } from "convex/shared/orderMath";
-import { useCheckoutBackend, type Attachable, type Customer, type CustomerId, type NewCustomer, type OrderFilter, type OrderId, type OrderView } from "./backend";
+import { useCheckoutBackend, type Attachable, type CustomerId, type NewCustomer, type OrderFilter, type OrderId, type OrderView, type PayerPreview } from "./backend";
 import { orderTime } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { InlineErrorBoundary } from "./ErrorBoundary";
 import type { Run } from "./useOrderWrites";
 import { OrderLifecycle } from "./OrderLifecycle";
 import { CustomerDetails } from "./CustomerDetails";
+import { ArchivedMatches, CustomerForm, CustomerLabel, customerFromQuery, type CreateFn, type CreateOutcome, type PickFn, type SavedCustomer } from "./CustomerForm";
 
 type Panel = "customer" | "booking" | "orders" | "display" | null;
 
@@ -43,6 +43,8 @@ export function OrderStrip({
   canStartNew = false,
   customerDisplay,
   ordersFilterScope,
+  payer,
+  saleId = 0,
 }: {
   view: OrderView | null | undefined;
   title: string;
@@ -53,6 +55,10 @@ export function OrderStrip({
   /** Display pairing opens from More on phones and from its own button on wider screens. */
   customerDisplay?: { orderId: string | null | undefined };
   ordersFilterScope?: string;
+  /** The new sale's ?customer= payer (CheckoutView): shown in place of Customer until the first item links them. */
+  payer?: { preview: PayerPreview | undefined; loading: boolean; onClear: () => void };
+  /** The sale on screen (useOrderWrites): changes only when a new sale starts. */
+  saleId?: number;
 }) {
   const actions = useCheckoutBackend().useActions();
   // Cashiers get the open orders and today's receipts by number, not the full order lists (an operations area).
@@ -72,6 +78,8 @@ export function OrderStrip({
   const source = view?.source ?? null;
   const more = Math.max((view?.sources.length ?? 0) - 1, 0);
   const customer = view?.customer ?? null;
+  // Adding a booking would start the order, so it waits until the ?customer= payer is checked.
+  const payerLoading = Boolean(payer?.loading);
   const dialogSession = useRef(0);
   const changePanel = (next: Panel) => {
     if (next === "orders" && !cashier && filterKey) {
@@ -84,6 +92,13 @@ export function OrderStrip({
     setPanel(next);
   };
   const close = () => changePanel(null);
+  // A booking dialog belongs to its sale: it closes when a new sale starts (another payer, another
+  // order from history or a link), and stays open when its own first attach creates the order.
+  const [panelSale, setPanelSale] = useState(saleId);
+  if (panelSale !== saleId) {
+    setPanelSale(saleId);
+    if (panel === "booking") setPanel(null);
+  }
   // Phones keep Orders beside the customer and place occasional actions in More.
   const phone = useIsMobile(640) === true;
   const strip = useRef<HTMLDivElement>(null);
@@ -165,7 +180,7 @@ export function OrderStrip({
 
       {/* Each button is its dialog's trigger, so closing the dialog puts focus back on it. On a
           phone, Add booking and New order sit in ⋯, and focus goes back to ⋯. */}
-      <Dialog open={panel === "customer"} onOpenChange={(open) => { if (!customerPending) changePanel(open ? "customer" : null); }}>
+      {payer && !order ? <PendingPayer payer={payer} phone={phone} /> : <Dialog open={panel === "customer"} onOpenChange={(open) => { if (!customerPending) changePanel(open ? "customer" : null); }}>
         <DialogTrigger asChild>
           <Button variant="outline" className={cn(phone ? "max-w-[40vw] shrink-0 px-3" : "max-w-[60vw]")} disabled={order?.state === "discarded"} aria-label={customer ? `Customer: ${customer.name}. Change customer` : "Customer"}>
             {customer ? <UserRound aria-hidden className="size-4" /> : <UserRoundPlus aria-hidden className="size-4" />}
@@ -175,12 +190,12 @@ export function OrderStrip({
         <CheckoutDialogContent className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
           {panel === "customer" ? <CustomerPicker onOpenOrder={(id) => { close(); onOrderChange(id); }} view={view ?? null} onLink={link} onCreate={create} onUnlink={unlink} onPending={setCustomerPending} /> : null}
         </CheckoutDialogContent>
-      </Dialog>
+      </Dialog>}
 
       <Dialog open={panel === "booking"} onOpenChange={(open) => changePanel(open ? "booking" : null)}>
         {phone ? null : (
           <DialogTrigger asChild>
-            <Button variant="outline" disabled={order?.state === "discarded"}>
+            <Button variant="outline" disabled={order?.state === "discarded" || payerLoading}>
               <Link2 aria-hidden className="size-4" /> Add booking
             </Button>
           </DialogTrigger>
@@ -222,7 +237,7 @@ export function OrderStrip({
           <MoreMenu
             label={MORE_LABEL}
             items={[
-              { label: "Add booking", disabled: order?.state === "discarded", onSelect: () => changePanel("booking") },
+              { label: "Add booking", disabled: order?.state === "discarded" || payerLoading, onSelect: () => changePanel("booking") },
               { label: "New order", hidden: !order && !canStartNew, onSelect: () => onOrderChange(null) },
               { label: "Customer display", hidden: !customerDisplay, onSelect: () => changePanel("display") },
             ]}
@@ -240,14 +255,24 @@ export function OrderStrip({
 
 const MORE_LABEL = "More checkout actions";
 
-const EMPTY_FORM: NewCustomer = { name: "", phone: "", email: "" };
+/** A ?customer= payer before the first item: their name and when they'll be linked, or why they can't be. */
+function PendingPayer({ payer, phone }: { payer: NonNullable<Parameters<typeof OrderStrip>[0]["payer"]>; phone: boolean }) {
+  const { preview } = payer;
+  return (
+    <div role="group" aria-label="Customer for this sale" className={cn("flex min-w-0 items-center gap-2 rounded-lg border border-border py-1 pr-1 pl-3 text-sm", phone ? "max-w-[50vw] shrink" : "max-w-[60vw]")}>
+      <UserRound aria-hidden className="size-4 shrink-0" />
+      <span className="min-w-0" aria-live="polite">
+        {preview === undefined ? <span className="block text-muted-foreground">Loading customer…</span>
+          : preview.problem ? <span className="block text-destructive">{preview.problem}</span>
+          : <><span className="block truncate font-medium">{preview.name}</span><span className="block truncate text-xs text-muted-foreground">Linked when you add the first item</span></>}
+      </span>
+      <Button variant="ghost" size="icon" className="size-9 shrink-0" aria-label="Remove customer from this sale" onClick={payer.onClear}>
+        <X aria-hidden className="size-4" />
+      </Button>
+    </div>
+  );
+}
 
-/** The result of Add and link: an error to show, and the profile's id once it was saved (even if linking failed). */
-type CreateOutcome = { customerId: CustomerId | undefined; error: string | null };
-/** Resolves to an error message, or null once linked (the dialog then closes). */
-type LinkFn = (customerId: CustomerId) => Promise<string | null>;
-type CreateFn = (details: NewCustomer, saved?: CustomerId) => Promise<CreateOutcome>;
-type SavedCustomer = { customerId: CustomerId; name: string };
 
 const SEARCH_FAILED = "Couldn't search customers. Check your connection and try again.";
 
@@ -260,7 +285,7 @@ function CustomerPicker({
   onPending,
 }: {
   view: OrderView | null;
-  onLink: LinkFn;
+  onLink: PickFn;
   onCreate: CreateFn;
   onUnlink: () => void;
   onOpenOrder: (id: OrderId) => void;
@@ -291,14 +316,8 @@ function CustomerPicker({
     }
   }
 
-  if (form) return <CustomerForm initial={form} onCancel={() => setForm(null)} onLink={onLink} onCreate={onCreate} onSaved={setSaved} />;
+  if (form) return <CustomerForm initial={form} onCancel={() => setForm(null)} onPick={onLink} onCreate={onCreate} onSaved={setSaved} />;
   if (profileId) return <InlineErrorBoundary resetKey={profileId} message="Couldn't load this customer. Check your connection and retry."><CustomerDetails key={profileId} customerId={profileId} onBack={() => setProfileId(null)} onOpen={setProfileId} onOpenOrder={onOpenOrder} onPending={onPending} /></InlineErrorBoundary>;
-
-  const fromQuery = (): NewCustomer => {
-    if (/^[+\d\s()-]+$/.test(typed)) return { ...EMPTY_FORM, phone: typed };
-    if (typed.includes("@")) return { ...EMPTY_FORM, email: typed };
-    return { ...EMPTY_FORM, name: typed };
-  };
 
   return (
     <>
@@ -332,7 +351,7 @@ function CustomerPicker({
         <CustomerResults query={deferred} currentId={current?._id} disabled={linking} onPick={pick} onOpenArchived={cashier ? undefined : setProfileId} />
       </InlineErrorBoundary>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => setForm(fromQuery())}>
+        <Button variant="outline" onClick={() => setForm(customerFromQuery(typed))}>
           <UserRoundPlus aria-hidden className="size-4" /> New customer
         </Button>
         {source?.guestName ? (
@@ -378,145 +397,6 @@ function CustomerResults({ query, currentId, disabled, onPick, onOpenArchived }:
   );
 }
 
-function ArchivedMatches({ query, disabled, onOpen }: { query: string; disabled: boolean; onOpen: (id: CustomerId) => void }) {
-  const { results } = useCheckoutBackend().useCustomerPage(query, true);
-  if (!results.length) return null;
-  return (
-    <ul className="grid gap-1" aria-label="Archived customers">
-      {results.slice(0, 5).map((customer) => (
-        <li key={customer._id}>
-          <button type="button" disabled={disabled} onClick={() => onOpen(customer._id)} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted disabled:opacity-60">
-            <CustomerLabel customer={customer} />
-            <span className="shrink-0 text-xs text-muted-foreground">Archived · Restore…</span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function CustomerLabel({ customer }: { customer: Pick<Customer, "name" | "phone" | "email"> }) {
-  return (
-    <span className="min-w-0">
-      <span className="block truncate text-sm font-semibold">{customer.name}</span>
-      <span className="block truncate text-xs text-muted-foreground">{[customer.phone, customer.email].filter(Boolean).join(" · ") || "No contact details"}</span>
-    </span>
-  );
-}
-
-/**
- * A new profile. Existing customers with the same phone or email are offered first, so nobody is
- * added twice by accident. Stays open, with what was typed, until the profile is saved and linked.
- * Once saved, a retry only links it, and the details are locked to what was saved.
- */
-function CustomerForm({
-  initial,
-  onCancel,
-  onLink,
-  onCreate,
-  onSaved,
-}: {
-  initial: NewCustomer;
-  onCancel: () => void;
-  onLink: LinkFn;
-  onCreate: CreateFn;
-  onSaved: (customer: SavedCustomer) => void;
-}) {
-  const [form, setForm] = useState(initial);
-  const [savedId, setSavedId] = useState<CustomerId | undefined>();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  // Set synchronously, so a double tap can't send a second create before the first re-renders.
-  const busy = useRef(false);
-  const contact = useDeferredValue((form.phone ?? "").replace(/\D/g, "").length >= 4 ? form.phone ?? "" : (form.email ?? "").includes("@") ? form.email ?? "" : "");
-  const set = (key: keyof NewCustomer) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
-
-  async function attempt(task: () => Promise<string | null>) {
-    if (busy.current) return;
-    busy.current = true;
-    setPending(true);
-    setError("");
-    const failed = await task();
-    busy.current = false;
-    // On success the dialog closes; nothing to update.
-    if (failed) {
-      setError(failed);
-      setPending(false);
-    }
-  }
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!form.name.trim()) return;
-    const phoneError = !savedId ? customerPhoneError(form.phone) : undefined;
-    if (phoneError) {
-      setError(phoneError);
-      return;
-    }
-    void attempt(async () => {
-      const details = { name: form.name, phone: form.phone?.trim() || undefined, email: form.email?.trim() || undefined };
-      const { customerId, error: failed } = await onCreate(details, savedId);
-      if (failed && customerId && !savedId) {
-        setSavedId(customerId);
-        onSaved({ customerId, name: details.name.trim() });
-      }
-      return failed;
-    });
-  }
-
-  return (
-    <form onSubmit={submit} className="grid gap-4" aria-busy={pending}>
-      <DialogHeader>
-        <DialogTitle>New customer</DialogTitle>
-        <DialogDescription>Saved as a reusable profile and linked to this order.</DialogDescription>
-      </DialogHeader>
-      <div className="grid gap-2">
-        <Label htmlFor="customer-name">Name</Label>
-        <Input id="customer-name" value={form.name} onChange={set("name")} maxLength={120} required autoFocus readOnly={Boolean(savedId)} />
-      </div>
-      <div className="grid gap-2">
-        <Label htmlFor="customer-phone">Phone (optional)</Label>
-        <Input id="customer-phone" type="tel" value={form.phone ?? ""} onChange={set("phone")} maxLength={40} readOnly={Boolean(savedId)} />
-      </div>
-      <div className="grid gap-2">
-        <Label htmlFor="customer-email">Email (optional)</Label>
-        <Input id="customer-email" type="email" value={form.email ?? ""} onChange={set("email")} maxLength={200} readOnly={Boolean(savedId)} />
-      </div>
-      {/* After saving, the new profile itself would match; it isn't offered as a duplicate. */}
-      {savedId ? null : (
-        <InlineErrorBoundary resetKey={contact} message="Couldn't check for an existing customer with this contact. You can still add the new customer.">
-          <ContactMatches contact={contact} disabled={pending} onPick={(id) => void attempt(() => onLink(id))} />
-        </InlineErrorBoundary>
-      )}
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={pending}>Back</Button>
-        <Button type="submit" disabled={pending || !form.name.trim()}>
-          {pending ? <Spinner label="Saving customer" className="text-current" /> : null}
-          {savedId ? "Link customer" : "Add and link"}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-function ContactMatches({ contact, disabled, onPick }: { contact: string; disabled: boolean; onPick: (id: CustomerId) => void }) {
-  const { results: matches, status, loadMore } = useCheckoutBackend().useCustomerPage(contact, false);
-  if (!contact || (!matches.length && status === "Exhausted")) return null;
-  return (
-    <div className="grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm dark:border-amber-400/40 dark:bg-amber-400/10">
-      <p className="px-1 text-xs font-medium">Already a customer with this contact?</p>
-      {status === "LoadingFirstPage" ? <Spinner label="Checking existing customers" /> : null}
-      {matches.map((customer) => (
-        <button key={customer._id} type="button" disabled={disabled} onClick={() => onPick(customer._id)} className="rounded-md px-2 py-1.5 text-left hover:bg-amber-100 disabled:opacity-60 dark:hover:bg-amber-400/20">
-          <CustomerLabel customer={customer} />
-        </button>
-      ))}
-      {status === "CanLoadMore" || status === "LoadingMore" ? <Button type="button" variant="outline" disabled={disabled || status === "LoadingMore"} onClick={() => loadMore(20)}>Load more contact matches</Button> : null}
-    </div>
-  );
-}
-
 function AttachList({ orderId, run, onDone }: { orderId: OrderId | null; run: Run; onDone: () => void }) {
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
@@ -543,6 +423,10 @@ function AttachList({ orderId, run, onDone }: { orderId: OrderId | null; run: Ru
 }
 
 function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | null; query: string; run: Run; onDone: () => void }) {
+  // A late attach closes only the picker it was made from, never one reopened afterwards.
+  const live = useRef(true);
+  // Set on mount too: StrictMode's rehearsal unmount would otherwise leave it false.
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const backend = useCheckoutBackend();
   const actions = backend.useActions();
   const rows = backend.useAttachable({ orderId, query });
@@ -556,16 +440,17 @@ function AttachResults({ orderId, query, run, onDone }: { orderId: OrderId | nul
     const more = rows?.some((other) => other.id !== row.id && other.onOrder === null && !other.unavailableReason);
     setAttachError("");
     let reason = "Couldn’t attach this booking or appointment. Try again or choose another result.";
-    const ok = await run(async (current) => {
+    const ok = await run(async (current, payerArgs) => {
       try {
-        return await actions.attach({ orderId: current, ...target });
+        return await actions.attach({ orderId: current, ...payerArgs, ...target });
       } catch (err) {
         reason = errorText(err, reason);
         throw err;
       }
-    });
-    if (!ok) setAttachError(reason);
-    else if (!more) onDone();
+    // Closes only while its sale is on screen (run's check) and this picker is still the one open.
+    }, () => { if (!more && live.current) onDone(); }, (message) => { reason = message; });
+    // Refused before it ran (the payer is still loading): said in this dialog only.
+    if (!ok && live.current) setAttachError(reason);
   }
 
   return (

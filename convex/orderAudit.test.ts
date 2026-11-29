@@ -110,7 +110,7 @@ describe('Independent order audit: identity, customer and settlement', () => {
     await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId: c1 });
     await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId: other.orderId, customerId: c1 });
     await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, stale)).rejects.toThrow('changed');
-    expect((await admin.query(api.pos.customers.getCustomer, { customerId: c1 })).orders).toHaveLength(2);
+    expect((await admin.query(api.pos.customers.listCustomerOrders, { customerId: c1, paginationOpts: { numItems: 20, cursor: null } })).page).toHaveLength(2);
     expect((await t.run(ctx => ctx.db.get(bookingId)))?.guestName).toBe('Booking guest');
     const number = (await view(orderId)).order.orderNumber;
     const linkedReview = await review(orderId);

@@ -5,7 +5,7 @@ import { listBranchesForAccess, requireBranchAccess } from '../branches/model';
 import { readCommerceSettings } from '../commerce/model';
 import { readBudget } from '../lib/readBudget';
 import { MAX_QTY } from '../shared/orderMath';
-import { assertRoom, CURRENCY, editableOrder, lineSnapshot, logOrder, refreshOrder } from './private/orderModel';
+import { assertRoom, CURRENCY, lineSnapshot, logOrder, orderForWrite, refreshOrder } from './private/orderModel';
 import { orderLines } from './private/orderLines';
 import { assertRetailQuantity, productsEnabled, requireRetailBranch, retailError, retailProductLines } from './private/retailStock';
 import { assertNoPendingApprovals } from './private/staffApprovalState';
@@ -59,7 +59,8 @@ export const browse = staffQuery({
 
 export const add = staffMutation({
   capability: 'checkout', scope: 'selectedBranch',
-  args: { branchId: v.id('branches'), orderId: v.optional(v.id('orders')), variantId: v.id('productVariants'),
+  // customerId: the payer to link when this addition starts a new order (orderForWrite).
+  args: { branchId: v.id('branches'), orderId: v.optional(v.id('orders')), customerId: v.optional(v.id('customers')), variantId: v.id('productVariants'),
     quantity: v.number(), expectedPrice: v.number(), clientKey: v.string() },
   returns: v.object({ orderId: v.id('orders'), lineId: v.id('orderLines') }),
   handler: async (ctx, args) => {
@@ -68,7 +69,10 @@ export const add = staffMutation({
     await requireBranchAccess(ctx, actor, branchId);
     if (!/^[a-zA-Z0-9_-]{16,100}$/.test(clientKey)) retailError('invalid_key', 'Start the product addition again.');
     if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_QTY) retailError('quantity', `Enter a quantity from 1 to ${MAX_QTY}.`);
-    const fingerprint = JSON.stringify([branchId, orderId ?? null, variantId, quantity, expectedPrice]);
+    // The payer counts only when this addition starts the order; without one the fingerprint keeps its
+    // original five fields, so a retry of a key stored before payers existed still matches.
+    const payer = orderId ? undefined : args.customerId;
+    const fingerprint = JSON.stringify(payer ? [branchId, null, payer, variantId, quantity, expectedPrice] : [branchId, orderId ?? null, variantId, quantity, expectedPrice]);
     const previous = await ctx.db.query('retailCartAdds').withIndex('by_actor_and_clientKey', q =>
       q.eq('actor', actor.tokenIdentifier).eq('clientKey', clientKey)).unique();
     if (previous) {
@@ -76,7 +80,7 @@ export const add = staffMutation({
       return { orderId: previous.orderId, lineId: previous.lineId };
     }
     await requireRetailBranch(ctx, actor, branchId);
-    const order = await editableOrder(ctx, orderId, actor);
+    const order = await orderForWrite(ctx, { orderId, customerId: args.customerId }, actor);
     if (order.stockBranchId && order.stockBranchId !== branchId) retailError('branch_changed', 'This order has products from a different branch.');
     if (orderId && !order.stockBranchId) await assertNoPendingApprovals(ctx, order._id, 'choosing a selling branch');
     const variant = await ctx.db.get('productVariants', variantId);

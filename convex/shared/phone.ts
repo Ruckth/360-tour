@@ -42,3 +42,40 @@ export function parseGuestPhoneInput(text: string, country: CountryCode): { e164
   if (!parsed || parsed.ext) return {};
   return parsed.isValid() ? { e164: parsed.number, country: parsed.country } : { country: parsed.country };
 }
+
+/** Search text made only of phone characters ("081.234.5678", "+66 (0)81 234 5678"), with at least one digit. */
+export function looksLikePhone(raw: string): boolean {
+  const text = raw.trim();
+  return /^[+\d\s().-]+$/.test(text) && /\d/.test(text);
+}
+
+/** Thai numbers are stored in every common shape: 0…, 66…, 0066…, and with the "(0)" kept (660…, 00660…). */
+const THAI_PREFIXES = ["0", "66", "0066", "660", "00660"];
+const THAI_NUMBER = /^(?:00660|0066|660|66|0)([1-9]\d{7,8})$/;
+
+/**
+ * The stored-digit forms a typed phone can match. Profiles keep the digits as typed (no data migration),
+ * so any Thai shape ("081.234.5678", "+66 81 234 5678", "0066 81…", "+66 (0)81…") finds the others.
+ * Empty below four digits.
+ */
+export function phoneLookupDigits(raw: string): string[] {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 4) return [];
+  const forms = new Set([digits]);
+  const international = normalizeGuestPhone(raw)?.slice(1);
+  if (international) forms.add(international);
+  const national = THAI_NUMBER.exec(international ?? "")?.[1] ?? THAI_NUMBER.exec(digits)?.[1];
+  if (national) for (const prefix of THAI_PREFIXES) forms.add(prefix + national);
+  return [...forms];
+}
+
+/** What a list or header may show of a contact: the last four phone digits or a masked email. Copy lives in the app. */
+export type MaskedContact = { kind: "phone"; last4: string } | { kind: "email"; masked: string } | { kind: "phoneOnFile" } | { kind: "none" };
+
+export function maskContact(phone: string | undefined, email: string | undefined): MaskedContact {
+  const digits = phone?.replace(/\D/g, "") ?? "";
+  if (digits.length >= 4) return { kind: "phone", last4: digits.slice(-4) };
+  const at = email?.lastIndexOf("@") ?? -1;
+  if (email && at >= 0) return { kind: "email", masked: `${email.slice(0, Math.min(at, 1))}***${email.slice(at)}` };
+  return phone?.trim() ? { kind: "phoneOnFile" } : { kind: "none" };
+}

@@ -180,6 +180,8 @@ describe("start admin route helpers and server logic", () => {
     ["/admin/chats", null],
     ["/admin/checkout", null],
     ["/admin/checkout/preview", null],
+    ["/admin/customers", null],
+    ["/admin/customers/k57abc", null],
     ["/admin/hotel", null],
     ["/admin/leads", null],
     ["/admin/questions", null],

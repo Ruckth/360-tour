@@ -34,7 +34,7 @@ function Harness({ panel = false }: { panel?: boolean }) {
     if (current) view = current; notice = currentNotice; payment = currentPayment; setMounted = set;
   }, [current, currentNotice, currentPayment, set]);
   if (!current) return null;
-  return panel ? createElement(OrderPanel, { view: current, title: current.order.title, catalog, run: async task => { await task(orderId); return true; }, onPaid: () => {} }) : mounted ? createElement(Editor) : null;
+  return panel ? createElement(OrderPanel, { view: current, title: current.order.title, catalog, run: async task => { await task(orderId, {}); return true; }, onPaid: () => {} }) : mounted ? createElement(Editor) : null;
 }
 const show = async (panel = false) => {
   const providerBackend: CheckoutBackend = backend;

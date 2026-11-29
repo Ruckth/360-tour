@@ -173,7 +173,6 @@ describe('POS line refunds', () => {
     await s.owner.mutation(api.pos.commands.refundLine.refundLine, s.args(orderId, lineId, 25001));
     await s.owner.mutation(api.pos.commands.refundLine.refundLine, s.args(orderId, lineId, 10000, 'second-return'));
     const paginationOpts = { cursor: null, numItems: 10 };
-    expect((await s.owner.query(api.pos.customers.getCustomer, { customerId }))!.orders).toMatchObject([{ total: 64999, refundedAmountSatang: 35001 }]);
     expect((await s.owner.query(api.pos.customers.listCustomerOrders, { customerId, paginationOpts })).page).toMatchObject([{ total: 64999, refundedAmountSatang: 35001 }]);
     expect((await s.owner.query(api.pos.orders.listOrders, { filter: 'paid', paginationOpts })).page).toMatchObject([{ total: 100000, refundedAmountSatang: 35001 }]);
   });

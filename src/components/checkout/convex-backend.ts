@@ -288,6 +288,10 @@ export const convexCheckoutBackend: CheckoutBackend = {
     return skip ? (NOTHING_TO_LOAD as CustomerPage<(typeof page.results)[number]>) : page;
   },
   useCustomer: (customerId) => useQuery(api.pos.customers.getCustomer, { customerId }),
+  usePayerPreview: (customerId) => {
+    const preview = useQuery(api.pos.customers.payerPreview, customerId ? { customerId } : SKIP);
+    return customerId ? preview : null;
+  },
   useCustomerHistory: (customerId) => usePaginatedQuery(api.pos.customers.customerHistory, { customerId }, { initialNumItems: 20 }),
   useCustomerOrders: (customerId) => usePaginatedQuery(api.pos.customers.listCustomerOrders, { customerId }, { initialNumItems: 20 }),
   useAttachable: ({ orderId, query }) => {
