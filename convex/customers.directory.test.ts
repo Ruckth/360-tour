@@ -197,6 +197,22 @@ describe('customer money', () => {
 	});
 });
 
+describe('profile reads', () => {
+	it("dates the last payment from paid orders only, and treats another table's id as not found", async () => {
+		const { t, owner, create, money } = await setup();
+		const customerId = await create('Guest');
+		const orderId = await t.run(async ctx => {
+			await payment(ctx, await paidOrder(ctx, customerId, { paidAt: 100 }), 'cash', 1000);
+			// A later void that kept its money counts in spend, but isn't one of the "paid orders".
+			await payment(ctx, await paidOrder(ctx, customerId, { status: 'void', paidAt: 200 }), 'cash', 500);
+			return await paidOrder(ctx, customerId, { status: 'draft' });
+		});
+		expect(await money(customerId)).toMatchObject({ posSpend: 1500, paidOrders: 1, lastPaidAt: 100 });
+		expect(await owner.query(api.pos.customers.getCustomer, { customerId: orderId })).toBeNull();
+		expect(await owner.query(api.pos.customers.getCustomer, { customerId: 'not-an-id' })).toBeNull();
+	});
+});
+
 describe('open bills', () => {
 	it("lists open bills with Checkout's bill total, finds one behind more than 50 empty orders, and counts 20+", async () => {
 		const { t, owner, create } = await setup();

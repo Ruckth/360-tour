@@ -93,7 +93,8 @@ export const customerMoney = staffQuery({
 		const counted = receipts.slice(0, MONEY_ORDER_LIMIT);
 		const thb = counted.filter(order => order.currency === 'THB');
 		const nets = await Promise.all(thb.map(order => orderNetPaid(ctx, order)));
-		const paidTimes = counted.map(order => order.paymentEffectiveAt ?? order.paidAt).filter(at => at !== undefined);
+		// "N paid orders · last <date>": both from paid orders, so the date is always one of the N.
+		const paidTimes = counted.filter(order => order.status === 'paid').map(order => order.paymentEffectiveAt ?? order.paidAt).filter(at => at !== undefined);
 		return {
 			posSpend: roundMoney(nets.reduce((sum, net) => sum + net.amount, 0)),
 			paidOrders: counted.filter(order => order.status === 'paid').length,
@@ -182,9 +183,11 @@ export const searchCustomers = staffQuery({
 
 /** A profile, with its merge progress. Orders page separately (listCustomerOrders). */
 export const getCustomer = adminQuery({
-	args: { customerId: v.id('customers') },
+	// A string, so a profile URL holding some other id reads as "not found" instead of failing validation.
+	args: { customerId: v.string() },
 	handler: async (ctx, args) => {
-		const customer = await ctx.db.get(args.customerId);
+		const id = ctx.db.normalizeId('customers', args.customerId);
+		const customer = id ? await ctx.db.get(id) : null;
 		if (!customer) return null;
 		return {
 			...customerCard(customer),

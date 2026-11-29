@@ -360,7 +360,7 @@ function MoneyTiles({ money, onChoose }: { money: Money; onChoose: () => void })
       </MoneyItem>
     </dl>
     <p className="text-xs text-muted-foreground">
-      POS spend is what this customer paid at Checkout, minus refunds. Stays paid outside Checkout and vouchers spent aren&apos;t counted here.
+      POS spend is what this customer paid at Checkout, minus refunds. Stays (including stays paid at Checkout) and vouchers spent aren&apos;t counted here; receipts from before stay payments were itemised may still include stay money.
     </p>
     {notes.length ? (
       <ul aria-label="About these totals" className="grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-400/40 dark:bg-amber-400/10 dark:text-amber-200">
