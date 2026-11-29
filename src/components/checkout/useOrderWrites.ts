@@ -150,7 +150,11 @@ export function useOrderWrites(
   const switchTo = useCallback(
     (next: OrderId | null) => {
       // Reselecting the order already on screen is the same sale: pending writes keep their prompts.
-      if (next === sale.current.orderId) return;
+      // The page still hears it (New order from a refused link clears that link).
+      if (next === sale.current.orderId) {
+        onOrderChange(next);
+        return;
+      }
       const id = sale.current.id + 1;
       sale.current = { id, orderId: next, payer: {}, loading: false };
       setIdentity({ id, orderId: next, payerKey: null, own: null });
