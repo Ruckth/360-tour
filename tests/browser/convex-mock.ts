@@ -72,15 +72,17 @@ const client = {
     const blocked = params.get("blocked");
     return blocked && blocked >= args.startDate && blocked <= args.endDate ? [blocked] : [];
   },
-  /** One-shot client writes: only registered mutations answer; each write is counted on the page. */
+  /** One-shot client writes: only registered mutations answer; each accepted write is counted on the page. */
   async mutation(_mutation: unknown, args: unknown) {
     const name = getFunctionName(_mutation as Parameters<typeof getFunctionName>[0]);
     const handler = mutationHandlers.get(name);
     if (!handler) throw new Error(`Fixture mutation ${name} is not registered`);
-    document.body.dataset.writes = String(Number(document.body.dataset.writes ?? 0) + 1);
     document.body.dataset.submission = JSON.stringify(args);
     try {
-      return await handler(args);
+      const result = await handler(args);
+      // Only a write the handler accepted counts; a refused write booked nothing.
+      document.body.dataset.writes = String(Number(document.body.dataset.writes ?? 0) + 1);
+      return result;
     } finally {
       notifyFixtureStore();
     }

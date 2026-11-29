@@ -196,6 +196,7 @@
     "phoneExample": "+66 81 234 5678",
     "phoneError": "请输入所选国家的有效电话或 WhatsApp 号码，或加上 + 和国家代码。",
     "livePaymentNote": "接下来，我们会为您保留日期，并在付款前显示应付金额。",
+    "payLinkReady": "您的预订已保存，日期已为您保留。请继续付款以完成预订。",
     "demoPaymentNote": "演示付款不会创建真实预订。",
     "datesBlocked": "日期不可订",
     "notAvailable": "{propertyName} 在此入住时段的部分日期不可订。请选择其他别墅或日期。",

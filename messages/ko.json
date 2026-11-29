@@ -196,6 +196,7 @@
     "phoneExample": "+66 81 234 5678",
     "phoneError": "선택한 국가의 올바른 전화 또는 WhatsApp 번호를 입력하거나 +와 국가 번호를 포함하세요.",
     "livePaymentNote": "다음 단계에서 날짜를 임시로 확보하고 결제 전에 결제 금액을 보여 드립니다.",
+    "payLinkReady": "예약이 저장되었고 날짜가 확보되었습니다. 결제를 진행해 완료하세요.",
     "demoPaymentNote": "데모 결제는 실제 예약을 생성하지 않습니다.",
     "datesBlocked": "예약 불가 날짜",
     "notAvailable": "{propertyName} 은 이 숙박 기간 중 일부 날짜에 이용할 수 없습니다. 다른 빌라나 날짜를 선택하세요.",

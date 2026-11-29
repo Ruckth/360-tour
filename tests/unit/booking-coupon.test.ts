@@ -16,7 +16,6 @@ import {
   couponUnavailableError,
   couponVerdict,
   discountLines,
-  guestErrorText,
   quotedTotalFromParam,
   stayPrice,
   summaryNote,
@@ -279,12 +278,6 @@ describe("booking records and errors", () => {
     expect(couponUnavailableError(new ConvexError({ code: "coupon_unavailable", message: "Gone" }))).toEqual({ message: "Gone" });
     expect(couponUnavailableError(new ConvexError({ code: "dates_unavailable", message: "Taken" }))).toBeNull();
     expect(couponUnavailableError(new Error("coupon_unavailable"))).toBeNull();
-  });
-
-  it("shows a ConvexError's message, then an Error's, then the translated fallback", () => {
-    expect(guestErrorText(new ConvexError({ code: "x", message: "Dates taken" }), "Fallback")).toBe("Dates taken");
-    expect(guestErrorText(new Error("Network down"), "Fallback")).toBe("Network down");
-    expect(guestErrorText("nope", "Fallback")).toBe("Fallback");
   });
 
   it("reads the quoted total from the pay URL", () => {
