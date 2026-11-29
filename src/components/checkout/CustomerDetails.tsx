@@ -18,6 +18,7 @@ import { errorText } from "@/lib/staff-bookings";
 import { newAttemptKey, useCheckoutBackend, type CheckoutActions, type CustomerDetail, type CustomerId, type CustomerPage, type OrderId, type NewCustomer } from "./backend";
 import { historyTime } from "./OrderHistory";
 import { InlineErrorBoundary } from "./ErrorBoundary";
+import { mergeStoppedMessage } from "convex/shared/customerMerge";
 
 export function CustomerDetails({ customerId, onBack, onOpen, onOpenOrder, onPending }: {
   customerId: CustomerId; onBack: () => void; onOpen: (id: CustomerId) => void; onOpenOrder?: (id: OrderId) => void; onPending: (pending: boolean) => void;
@@ -50,7 +51,10 @@ export function useCustomerWrite(onPending: (pending: boolean) => void = () => {
 export function MergeProgress({ profile, pending, onResume }: { profile: CustomerDetail; pending: boolean; onResume: () => void }) {
   if (!profile.mergeProgress) return null;
   return <div role="status" className="grid gap-2 text-sm">
-    <p>{profile.mergeProgress.status === "completed" ? "Merge completed" : "Merge in progress"} · {profile.mergeProgress.movedOrders} order references{profile.mergeProgress.movedBookings ? ` and ${profile.mergeProgress.movedBookings} stays` : ""} moved.</p>
+    {profile.mergeProgress.status === "running" && profile.mergeProgress.stopped ? (
+      <p className="font-medium text-destructive">{mergeStoppedMessage(profile.mergeProgress.stopped)}</p>
+    ) : null}
+    <p>{profile.mergeProgress.status === "completed" ? "Merge completed" : profile.mergeProgress.stopped ? "Merge stopped" : "Merge in progress"} · {profile.mergeProgress.movedOrders} order references{profile.mergeProgress.movedBookings ? ` and ${profile.mergeProgress.movedBookings} stays` : ""} moved.</p>
     {profile.mergeProgress.status === "running" ? <><p>The source is frozen. Remaining references will move in bounded batches; issued receipts stay unchanged. If progress stops, resume safely.</p><Button variant="outline" disabled={pending} onClick={onResume}>Resume merge</Button></> : null}
   </div>;
 }

@@ -28,6 +28,9 @@ describe("identityPhone", () => {
     expect(identityPhone("0044 20 7946 0958")).toBe("+442079460958");
     expect(identityPhone("Do not use 0812345678")).toBeUndefined();
     expect(identityPhone("0812345678 (office)")).toBeUndefined();
+    // Unicode dashes and spaces read as ASCII before the whole-field check.
+    expect(identityPhone("081\u2011234\u20115678")).toBe("+66812345678");
+    expect(identityPhone("+66\u00a081\u2212234\u30005678")).toBe("+66812345678");
     // Free text still finds candidates, which then go to review.
     expect(phoneLookupDigits("Do not use 0812345678")).toContain("0812345678");
   });
@@ -36,5 +39,7 @@ describe("identityPhone", () => {
     expect(phoneHint("687751234")).toBe("+66 …1234");
     expect(phoneHint("+687751234")).toBe("+687 …1234");
     expect(phoneHint("Do not use 0812345678")).toBeNull();
+    // Four digits are Tokelau's whole national number: no country code, so the hint never spells it out.
+    expect(phoneHint("+690 3101")).toBe("…3101");
   });
 });

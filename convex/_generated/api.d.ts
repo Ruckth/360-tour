@@ -385,6 +385,7 @@ import type * as shared_commerce_validators from "../shared/commerce/validators.
 import type * as shared_commerce_validity from "../shared/commerce/validity.js";
 import type * as shared_commerce_vat from "../shared/commerce/vat.js";
 import type * as shared_conciergeCopy from "../shared/conciergeCopy.js";
+import type * as shared_customerMerge from "../shared/customerMerge.js";
 import type * as shared_dates from "../shared/dates.js";
 import type * as shared_displayLease from "../shared/displayLease.js";
 import type * as shared_displayTokens from "../shared/displayTokens.js";
@@ -817,6 +818,7 @@ declare const fullApi: ApiFromModules<{
   "shared/commerce/validity": typeof shared_commerce_validity;
   "shared/commerce/vat": typeof shared_commerce_vat;
   "shared/conciergeCopy": typeof shared_conciergeCopy;
+  "shared/customerMerge": typeof shared_customerMerge;
   "shared/dates": typeof shared_dates;
   "shared/displayLease": typeof shared_displayLease;
   "shared/displayTokens": typeof shared_displayTokens;

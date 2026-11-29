@@ -34,7 +34,8 @@ export function CustomerStays({ customerId, canLink, readOnly, toast }: {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  const linked = useRef(false);
+  // The stay just linked from the dialog: focused only once the dialog has released its focus trap.
+  const linked = useRef<Id<"bookings"> | null>(null);
   const [linking, setLinking] = useState(false);
   const write = useGuestLinks(toast);
   const today = useResortBusinessDate();
@@ -63,7 +64,7 @@ export function CustomerStays({ customerId, canLink, readOnly, toast }: {
     <section aria-labelledby={headingId} className="grid content-start gap-3 rounded-xl border border-border bg-card p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 ref={heading} id={headingId} tabIndex={-1} className="text-lg font-semibold outline-none">Stays</h3>
-        {canLink ? <Button ref={opener} variant="outline" onClick={() => { linked.current = false; setLinking(true); }}>Link a stay…</Button> : null}
+        {canLink ? <Button ref={opener} variant="outline" onClick={() => { linked.current = null; setLinking(true); }}>Link a stay…</Button> : null}
       </div>
       {loading ? <SkeletonRows label="Loading stays" rows={2} />
         : order.length === 0 && upcoming.status === "Exhausted" && earlier.status === "Exhausted" ? (
@@ -105,7 +106,14 @@ export function CustomerStays({ customerId, canLink, readOnly, toast }: {
         )}
       <Dialog open={linking} onOpenChange={setLinking}>
         {/* After a link, focus goes to the stay; dismissing returns it to Link a stay. */}
-        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); if (!linked.current) opener.current?.focus(); }}>
+        <DialogContent onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const id = linked.current;
+          linked.current = null;
+          if (!id) opener.current?.focus();
+          // The next frame, after the trap is gone; the row may already be on screen.
+          else requestAnimationFrame(() => focus.show(id));
+        }}>
           <DialogHeader>
             <DialogTitle>Link a stay</DialogTitle>
             <DialogDescription>Stays whose guest phone or email matches this customer. Link one when this customer is the staying guest.</DialogDescription>
@@ -113,7 +121,7 @@ export function CustomerStays({ customerId, canLink, readOnly, toast }: {
           {linking ? (
             <InlineErrorBoundary resetKey={customerId} message="Couldn't load matching stays. Try again.">
               <StaySuggestions customerId={customerId} write={write}
-                onLinked={(id) => { linked.current = true; focus.show(id); setLinking(false); }} onUndone={(id) => focus.leave(id)} />
+                onLinked={(id) => { linked.current = id; setLinking(false); }} onUndone={(id) => focus.leave(id)} />
             </InlineErrorBoundary>
           ) : null}
         </DialogContent>

@@ -7,6 +7,7 @@ import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../settings/model';
 import { cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
+import { mergeStoppedMessage } from '../shared/customerMerge';
 import { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCompanyScope, withoutStayCounts } from './private/customerAccess';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
 
@@ -291,6 +292,8 @@ export const resumeCustomerMerge = adminMutation({
         if (!job) throw new ConvexError('No merge to resume');
         await requireStayMergeAccess(ctx, sourceId);
         await moveMergeBatch(ctx, job._id);
+        const after = await ctx.db.get(job._id);
+        if (after?.stopped) throw new ConvexError(mergeStoppedMessage(after.stopped));
         return null;
     }
 });

@@ -200,7 +200,9 @@ function Profile({ profile }: { profile: CustomerDetail }) {
         </InlineErrorBoundary>
       )}
 
-      <CustomerStays customerId={profile._id} canLink={!merged && !archived} readOnly={merged} toast={toast} />
+      <InlineErrorBoundary resetKey={profile._id} message="Couldn't load stays." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's stays." retry={retry} />}>
+        <CustomerStays customerId={profile._id} canLink={!merged && !archived} readOnly={merged} toast={toast} />
+      </InlineErrorBoundary>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <section className={cn(CARD, "lg:col-span-2")}>

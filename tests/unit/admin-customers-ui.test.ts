@@ -26,10 +26,18 @@ const state = vi.hoisted(() => ({
   review: undefined as unknown,
   reviewArgs: [] as unknown[],
   reviewCount: undefined as unknown,
+  reviewCountError: false,
+  staysError: false,
   bookingCustomer: undefined as unknown,
 }));
 
 vi.mock("convex/react", () => ({
+  // The directory's review count reads through useQueries, which reports a failure as an Error.
+  useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) => Object.fromEntries(Object.entries(requests).map(([key, { query }]) => {
+    const name = getFunctionName(query);
+    if (name === "bookings/guestLinks:linkReviewCount") return [key, state.reviewCountError ? new Error("offline") : state.reviewCount];
+    return [key, undefined];
+  })),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;
     const name = getFunctionName(ref);
@@ -52,7 +60,11 @@ vi.mock("convex/react", () => ({
     if (name === "bookings/guestLinks:staySuggestions") return state.suggestions;
     if (name === "bookings/guestLinks:bookingCustomer") return state.bookingCustomer;
     if (name === "bookings/guestLinks:linkReviewCount") return state.reviewCount;
-    if (name === "bookings/guestLinks:linkReviewQueue") { state.reviewArgs.push(args); return state.review ?? { page: [], isDone: true, continueCursor: "" }; }
+    if (name === "bookings/guestLinks:linkReviewQueue") {
+      state.reviewArgs.push(args);
+      if ((args as { paginationOpts: { cursor: string | null } }).paginationOpts.cursor === "stale") throw new Error("InvalidCursor");
+      return state.review ?? { page: [], isDone: true, continueCursor: "" };
+    }
     if (name === "pos/customers:getCustomer") {
       if (state.profileError) throw new Error("offline");
       return state.profile;
@@ -65,6 +77,7 @@ vi.mock("convex/react", () => ({
     if (name === "pos/customers:customerOpenBills") return { results: (state.bills as { page: unknown[] } | undefined)?.page ?? [], status: "Exhausted", loadMore: () => undefined };
     if (name === "pos/customers:listCustomerOrders") return { results: state.orders, status: "Exhausted", loadMore: () => undefined };
     if (name === "pos/customers:browseCustomers") return { results: state.candidates, status: "Exhausted", loadMore: () => undefined };
+    if (name === "bookings/guestLinks:customerStays" && state.staysError) throw new Error("offline");
     if (name === "bookings/guestLinks:customerStays") {
       // As the server: upcoming (check-in after today) soonest first, earlier latest first.
       const rows = (state.stays as { checkIn: string }[]).filter((row) => (args?.range === "upcoming") === (row.checkIn > (args?.today ?? "")));
@@ -113,7 +126,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   sessionStorage.clear();
-  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewArgs: [], reviewCount: undefined, bookingCustomer: undefined });
+  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined });
   state.push.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -383,6 +396,9 @@ const clickThen = async (target: () => HTMLElement | null | undefined, update: (
   await act(async () => { await Promise.resolve(); });
 };
 
+/** Lets a closing dialog release its focus trap and the next frame's queued focus run. */
+const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 20)); await new Promise((done) => requestAnimationFrame(done)); });
+
 /** Dismisses the open dialog with Escape, as the ⋯ menu test does, and lets it close. */
 const pressEscape = async () => {
   await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
@@ -471,6 +487,7 @@ describe("Customer stays", () => {
     dialog = document.querySelector('[role="dialog"]')!;
     await clickThen(() => [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Move stay"),
       () => { state.stays = [{ ...other, state: st("cust_1", "staff") }]; }, () => root.render(createElement(CustomerProfile, { customerId: "cust_1" })));
+    await settle();
     expect(link).toHaveBeenCalledWith({ bookingId: "b_other", customerId: "cust_1", expected: st("cust_other", "auto") });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(toastText()).toContain("moved from Bee");
@@ -508,6 +525,7 @@ describe("Customer stays", () => {
     const rerender = () => root.render(createElement(CustomerProfile, { customerId: "cust_1" }));
     await act(async () => button("Link a stay…")!.click());
     await clickThen(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Link"), () => { state.stays = [{ ...free, state: st("cust_1", "staff") }, kept]; }, rerender);
+    await settle();
     expect(document.activeElement?.closest("li")?.querySelector("a")?.getAttribute("href")).toBe("/admin/hotel?booking=b_free");
     await clickThen(() => toastButton("Undo"), () => { state.stays = [kept]; }, rerender);
     expect(undo).toHaveBeenCalledWith({ bookingId: "b_free", changeId: "change_9" });
@@ -521,6 +539,13 @@ describe("Customer stays", () => {
     await pressEscape();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement?.textContent).toBe("Link a stay…");
+  });
+
+  it("contains a Stays failure to its own card, with a retry, while Money and Orders still show", async () => {
+    state.staysError = true;
+    await render();
+    expect(text()).toContain("Couldn't load this customer's stays.");
+    expect(tile("POS spend").value).toBe("฿86,400");
   });
 
   it("offers no Link a stay on archived or merged profiles; a merged one keeps its stays read-only", async () => {
@@ -671,7 +696,7 @@ describe("Needs review", () => {
     expect(text()).toContain("0812344821 · ann@example.com");
     expect(text()).toMatch(/Ann Lee · .+ → .+/);
     expect(link("Open booking")?.getAttribute("href")).toBe("/admin/hotel?booking=b_review");
-    expect(state.reviewArgs.at(-1)).toEqual({ paginationOpts: { numItems: 10, cursor: null } });
+    expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: null } });
   });
 
   it("links a match with a toast naming both and the dates; focus moves on, and Undo brings it back focused", async () => {
@@ -736,7 +761,7 @@ describe("Needs review", () => {
     await act(async () => root.unmount());
     root = createRoot(document.body.appendChild(document.createElement("div")));
     await render();
-    expect(state.reviewArgs.at(-1)).toEqual({ paginationOpts: { numItems: 10, cursor: "next-1" } });
+    expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: "next-1" } });
     await act(async () => button("Other or new customer…")!.click());
     await pressEscape();
     expect(document.activeElement?.textContent).toBe("Other or new customer…");
@@ -746,12 +771,23 @@ describe("Needs review", () => {
     state.review = { page: [reviewRow("b_one", "Ann Lee")], isDone: false, continueCursor: "next-1" };
     await render();
     await act(async () => button("Next")!.click());
-    expect(state.reviewArgs.at(-1)).toEqual({ paginationOpts: { numItems: 10, cursor: "next-1" } });
+    expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: "next-1" } });
     state.review = page();
     await render();
     expect(text()).toContain("No more stays to review on this page.");
     await act(async () => button("Back to the first page")!.click());
-    expect(state.reviewArgs.at(-1)).toEqual({ paginationOpts: { numItems: 10, cursor: null } });
+    expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: null } });
+  });
+
+  it("keeps the directory working when the review count fails, and Try again reopens a stale page at page one", async () => {
+    state.reviewCountError = true;
+    sessionStorage.setItem("admin:customers:review", JSON.stringify({ owner: "", cursors: [null, "stale"] }));
+    await render();
+    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(["All", "Archived", "Needs review"]);
+    expect(text()).toContain("Couldn't load stays to review.");
+    await act(async () => button("Try again")!.click());
+    expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: null } });
+    expect(text()).toContain("No stays need review.");
   });
 
   it("says when nothing needs review", async () => {

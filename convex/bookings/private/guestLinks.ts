@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { assertCustomerCanLink } from '../../pos/model';
 import { appendRecordHistory } from '../../settings/model';
 import { identityPhone, phoneLookupDigits } from '../../shared/phone';
+import { bookingHoldExpiresAt } from '../../shared/siteSettings';
 
 /**
  * The staying guest's customer profile (bookings.customerId). The guest and the payer
@@ -68,6 +69,15 @@ export function guestRuleOutcome(candidates: readonly Doc<'customers'>[], guest:
  * Whether a guest contact edit changes who the guest is: the canonical phone (its digits when it
  * can't be read as one number) or the normalized email. A reformat (0812345678 → +66812345678) doesn't.
  */
+/**
+ * The guest a change was decided for, as Undo checks it: the contact identity plus the normalized
+ * guest name, so renaming the guest on a shared organizer phone also blocks Undo. The auto-link
+ * rule stays contact-based (guestIdentity).
+ */
+function undoIdentity(booking: Pick<Doc<'bookings'>, 'guestName' | 'guestPhone' | 'guestEmailNormalized'>) {
+	return { ...guestIdentity(booking), name: booking.guestName.trim().toLocaleLowerCase().replace(/\s+/g, ' ') };
+}
+
 export function guestIdentityChanged(before: GuestContact, after: GuestContact) {
 	const a = guestIdentity(before), b = guestIdentity(after);
 	return a.phone !== b.phone || a.email !== b.email;
@@ -100,10 +110,20 @@ function readSnapshot(value: unknown): Snapshot | null {
 async function writeLink(ctx: MutationCtx, booking: Doc<'bookings'>, next: LinkFields, entry: { actor: string; kind: LinkKind; reason?: string }) {
 	const changeId = await appendRecordHistory(ctx, {
 		entityType: GUEST_LINK_HISTORY, entityId: booking._id, actor: entry.actor, kind: entry.kind,
-		...(entry.reason ? { reason: entry.reason } : {}), before: snapshot(booking), after: { ...snapshot(next), guest: guestIdentity(booking) },
+		...(entry.reason ? { reason: entry.reason } : {}), before: snapshot(booking), after: { ...snapshot(next), guest: undoIdentity(booking) },
 	});
 	await ctx.db.patch(booking._id, { customerId: next.customerId, customerLink: next.customerLink, customerLinkReview: next.customerLinkReview, customerLinkChangeId: changeId });
 	return changeId;
+}
+
+/**
+ * Whether the contact rule considers a stay: not cancelled (expired holds are cancelled by
+ * `expireHold`), and not an unpaid online hold already past its deadline but not yet swept.
+ */
+export function linkableStay(booking: Doc<'bookings'>) {
+	if (booking.status === 'cancelled') return false;
+	const lapsedHold = booking.source !== 'admin' && booking.status === 'pending' && booking.paymentStatus !== 'paid' && bookingHoldExpiresAt(booking) <= Date.now();
+	return !lapsedHold;
 }
 
 /**
@@ -113,6 +133,7 @@ async function writeLink(ctx: MutationCtx, booking: Doc<'bookings'>, next: LinkF
  */
 export async function applyGuestRule(ctx: MutationCtx, booking: Doc<'bookings'>, actor: string): Promise<'staff' | 'linked' | 'review' | 'none'> {
 	if (booking.customerLink?.source === 'staff') return 'staff';
+	if (!linkableStay(booking)) return 'none';
 	if (booking.customerId) {
 		const linked = await ctx.db.get(booking.customerId);
 		if (linked && !linked.archivedAt && !linked.mergedInto && confirmsGuest(linked, booking)) return 'linked';
@@ -182,10 +203,10 @@ export async function undoGuestLink(ctx: MutationCtx, booking: Doc<'bookings'>, 
 	if (booking.customerLinkChangeId !== changeId) throw new ConvexError('This stay changed again since. Review it before changing it.');
 	const before = readSnapshot(change.before);
 	const after = readSnapshot(change.after);
-	const guest = (change.after as { guest?: { phone?: unknown; email?: unknown } } | null)?.guest;
-	if (!before || !after || !guest || typeof guest.phone !== 'string' || (guest.email !== null && typeof guest.email !== 'string')) throw new ConvexError('This change can’t be undone.');
-	const now = guestIdentity(booking);
-	if (guest.phone !== now.phone || guest.email !== now.email) throw new ConvexError('The guest on this stay changed since; link it again instead.');
+	const guest = (change.after as { guest?: { phone?: unknown; email?: unknown; name?: unknown } } | null)?.guest;
+	if (!before || !after || !guest || typeof guest.phone !== 'string' || (guest.email !== null && typeof guest.email !== 'string') || typeof guest.name !== 'string') throw new ConvexError('This change can’t be undone.');
+	const now = undoIdentity(booking);
+	if (guest.phone !== now.phone || guest.email !== now.email || guest.name !== now.name) throw new ConvexError('The guest on this stay changed since; link it again instead.');
 	if (before.customerId) {
 		const customer = await ctx.db.get(before.customerId as Id<'customers'>);
 		if (customer?.mergedInto) {

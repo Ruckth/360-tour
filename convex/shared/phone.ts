@@ -49,8 +49,17 @@ export function parseGuestPhoneInput(text: string, country: CountryCode): { e164
  * lookups only find candidates: two phones are the same person's only when these agree.
  */
 export function canonicalPhone(value: string | undefined): string | undefined {
-  if (!value?.trim()) return undefined;
-  return normalizeGuestPhone(value) ?? normalizeGuestPhone(value.replace(/[\s().-]/g, ""));
+  const text = asciiPhoneText(value ?? "").trim();
+  if (!text) return undefined;
+  return normalizeGuestPhone(text) ?? normalizeGuestPhone(text.replace(/[\s().-]/g, ""));
+}
+
+/**
+ * Unicode dashes (U+2010–2015, minus U+2212) and spaces (no-break, U+2000–200B, narrow no-break,
+ * ideographic) as ASCII, so "081‑234‑5678" typed with non-breaking hyphens reads as a phone.
+ */
+function asciiPhoneText(value: string): string {
+  return value.replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[\u00A0\u2000-\u200B\u202F\u3000]/g, " ");
 }
 
 /**
@@ -58,15 +67,20 @@ export function canonicalPhone(value: string | undefined): string | undefined {
  * that only contains a number ("Do not use 0812345678") is not a phone and confirms nobody.
  */
 export function identityPhone(value: string | undefined): string | undefined {
-  const trimmed = value?.trim() ?? "";
+  const trimmed = asciiPhoneText(value ?? "").trim();
   return looksLikePhone(trimmed) ? canonicalPhone(trimmed) : undefined;
 }
 
-/** "+66 …5678": an identity phone's country code and last four digits, for comparing two numbers without showing either. */
+/**
+ * "+66 …5678": an identity phone's country code and last four digits, for comparing two numbers
+ * without showing either. When four digits are the whole national number (+690 3101), the
+ * country code is left out, so the hint never spells out a full number.
+ */
 export function phoneHint(value: string | undefined): string | null {
   const e164 = identityPhone(value);
-  const country = e164 ? parsePhoneNumberFromString(e164)?.countryCallingCode : undefined;
-  return e164 && country ? `+${country} …${e164.slice(-4)}` : null;
+  const parsed = e164 ? parsePhoneNumberFromString(e164) : undefined;
+  if (!e164 || !parsed) return null;
+  return parsed.nationalNumber.length <= 4 ? `…${e164.slice(-4)}` : `+${parsed.countryCallingCode} …${e164.slice(-4)}`;
 }
 
 /** Search text made only of phone characters ("081.234.5678", "+66 (0)81 234 5678"), with at least one digit. */

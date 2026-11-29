@@ -14,15 +14,15 @@ Scoring, tier, lifecycle and Convex aggregation spec for Auralis Customers. Alig
 
 | Component | Window | Exact Inputs (existing table.field) | New Fields / Indexes Needed | Missing-Data Behavior |
 |---|---|---|---|---|
-| **Revenue** | Lifetime | `orderNetPaid` per receipt (paid, plus voids not `voidUnreceived`; as Phase 1's POS spend) + every recorded `bookingPayments` row (online or POS) net of `bookingRefunds`; `appointments` (`attendeeId ?? reportCustomerId`, `currency`), `appointmentPayments`, `appointmentRefunds` (`!orderId`), `orderLines`/`orderLineLinks` (dedupe) | `bookings.customerId` + `by_customerId_and_status`; `properties.branchId`; `orders.branchId` | `0` if customer has any linked stay/order; `Not scored` if zero revenue & zero stays |
+| **Revenue** | Lifetime | `orderNetPaid` per receipt (paid, plus voids not `voidUnreceived`; as Phase 1's POS spend) + every recorded `bookingPayments` row (online or POS) net of `bookingRefunds`; `appointments` (`attendeeId ?? reportCustomerId`, `currency`), `appointmentPayments`, `appointmentRefunds` (`!orderId`), `orderLines`/`orderLineLinks` (dedupe) | `bookings.customerId` + `by_customerId_and_checkIn`; `properties.branchId`; `orders.branchId` | `0` if customer has any linked stay/order; `Not scored` if zero revenue & zero stays |
 | **Margin** (Revenue − Cost) | Lifetime | `appointments.actualCosts` `{staff, materials, tools}` → fallback `appointments.costScheduleId` → `serviceCostSchedules` (`by_serviceId_and_from`), `receiptVatShare`; coupons/overrides already reduce net revenue (do not double-subtract); exclude fixed `serviceFinanceMonths.overhead` & `marketingSpend` | `propertyCostSchedules` (cleaning/stay, variable/night, OTA fee bps) or `bookings.directCostSatang`; `productVariants.unitCostSatang` frozen onto `orderLines.saleSnapshot` | `coverageRatio == 0` → **Unavailable** (`w=0`); `0 < coverage < 0.50` → **Limited data** (`w` scaled by `coverageRatio`) |
 | **Referrals** | Lifetime (referee's first 365d) | `marketingAffiliates`, `affiliateCredits` (`state:'approved'`, `approvedNet`, `bookingId`, `orderId`); `coupons.affiliateId`, `couponRedemptions` (`state:'consumed'`); `bookings.marketingAttribution.first` | `customers.referredByCustomerId` + `by_referredByCustomerId`; `marketingAffiliates.customerId` + `by_customerId`; `coupons.referrerCustomerId`; `affiliateCredits` `by_bookingId`/`by_orderId` | Before referral fields ship → **Unavailable** (`w=0`). Once shipped, `0` referrals is a valid `0` score |
-| **Retention** | Current + Lifetime | `bookings` (`status`, `checkIn`, `checkOut`, `nights`); fallback `appointments` (`status:'completed'`, `end`), paid `orders` (`paidAt`); `grantServices` (`usable`), `vouchers` (`status:'active'`); `reviews.rating` | `bookings.customerId` + `by_customerId_and_checkOut`; `reviews.bookingId`, `reviews.customerId` + `by_customerId` | Pre-booking-link: POS/appointment visit days → **Limited data**. Pre-review-link: rescale rubric from `/90` to `/100` |
+| **Retention** | Current + Lifetime | `bookings` (`status`, `checkIn`, `checkOut`, `nights`); fallback `appointments` (`status:'completed'`, `end`), paid `orders` (`paidAt`); `grantServices` (`usable`), `vouchers` (`status:'active'`); `reviews.rating` | `bookings.customerId` + `by_customerId_and_checkIn`; `reviews.bookingId`, `reviews.customerId` + `by_customerId` | Pre-booking-link: POS/appointment visit days → **Limited data**. Pre-review-link: rescale rubric from `/90` to `/100` |
 
 ```text
 // Revenue (satang)
 netOrderRev(o)   = max(0, o.total - orderRefundTotal(o))              // status=='paid', currency=='THB'
-netStayRev(b)    = max(0, Σ bookingPayments[recorded,!orderId].amount // verified linked bookings
+netStayRev(b)    = max(0, Σ bookingPayments[recorded,!orderId].amount // linked bookings (auto or staff)
                         - Σ bookingRefunds[!orderId].amount + legacyUnitemizedNet(b))
 netApptRev(a)    = max(0, Σ appointmentPayments[recorded].amount      // not covered by POS orderLine/Link
                         - Σ appointmentRefunds[!orderId].amount)
@@ -163,9 +163,9 @@ Review (0..10):
 ```
 
 **Bridging unlinked bookings (respecting `customerModel.ts` — never auto-link by name or assume payer == guest):**
-1. **Schema**: Add `bookings.customerId`, `bookings.customerLinkProvenance` (`'booking_create' | 'staff_verified' | 'backfill_unique_contact' | 'pos_confirmed'`), and indexes `by_customerId_and_status`, `by_customerId_and_checkOut`.
-2. **Forward linking**: On booking create/confirm, query `customers.by_phoneDigits` (E.164 normalized digits) and `customers.by_emailNormalized`. Auto-link only on an **unambiguous single active canonical match**; route conflicts/multi-matches to staff review.
-3. **Historical backfill**: Bounded batch job auto-links exact 1-to-1 normalized phone/email matches; leaves shared family/agent contacts and legacy national-format phones unlinked for manual confirmation.
+1. **Schema (shipped in Phase 2)**: `bookings.customerId`, `bookings.customerLink` (`source: 'auto' | 'staff'`, `at`, `by`; the existing-bookings job writes `by: 'system:link-existing-bookings'`), `customerLinkReview`, `customerLinkChangeId`, and the index `by_customerId_and_checkIn`. **Auto links are unconfirmed:** they come from unverified booking contacts. Only `source: 'staff'` is a staff-confirmed link.
+2. **Forward linking (shipped)**: On booking create, and when a guest edit changes the canonical phone or email, candidates come from `customers.by_phoneDigits_and_archivedAt` (every stored digit form) and `by_emailNormalized_and_archivedAt`. Auto-link only when exactly one active candidate confirms (same E.164 for two whole-field phones, or exact email); conflicts, several candidates and non-confirming matches go to staff review.
+3. **Existing bookings (shipped)**: the bounded `linkExistingBookings` job applies the same rule. National-format phones now auto-link when they parse to the same E.164 as the profile; shared family/agent contacts and non-confirming matches go to review.
 4. **Pre-link fallback**: Compute Retention from paid POS visit days + linked `appointments` (`attendeeId ?? reportCustomerId`) + active `vouchers`/`grantServices`, marked **Limited data** if unlinked contact matches exist.
 
 ---

@@ -187,9 +187,15 @@ export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJ
     if (!job || job.status === 'completed') return;
     const source = await ctx.db.get(job.sourceId);
     const destination = await ctx.db.get(job.destinationId);
-    // Archiving a merge's kept customer is refused while it runs (setCustomerArchived); this guard
-    // only stops a batch if one somehow is, rather than moving orders or stays onto it.
-    if (!source || source.mergedInto !== job.destinationId || !destination || destination.mergedInto || destination.archivedAt) throw new Error('Merge identities changed. Contact an administrator before resuming.');
+    // Archiving a merge's kept customer is refused while it runs (setCustomerArchived); these guards
+    // only stop a batch if one somehow is, or the profiles changed, rather than moving anything.
+    // The reason is kept on the job, so its progress says so and Resume can try again.
+    const stopped = !source || source.mergedInto !== job.destinationId || !destination || destination.mergedInto ? 'identities_changed' as const
+        : destination.archivedAt ? 'kept_archived' as const : undefined;
+    if (stopped) {
+        if (job.stopped !== stopped) await ctx.db.patch(jobId, { stopped, updatedAt: Date.now() });
+        return;
+    }
     const orders = await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', job.sourceId)).take(MERGE_BATCH + 1);
     for (const order of orders.slice(0, MERGE_BATCH)) {
         await ctx.db.patch(order._id, { customerId: job.destinationId, ...(order.status === 'draft' ? { revision: order.revision + 1 } : {}) });
@@ -200,7 +206,7 @@ export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJ
     const stays = ordersDone ? await moveGuestLinks(ctx, job, MERGE_BATCH) : { moved: 0, done: false };
     const movedBookings = (job.movedBookings ?? 0) + stays.moved;
     const completed = ordersDone && stays.done;
-    await ctx.db.patch(jobId, { movedOrders, movedBookings, status: completed ? 'completed' : 'running', updatedAt: Date.now(), ...(completed ? { completedAt: Date.now() } : {}) });
+    await ctx.db.patch(jobId, { movedOrders, movedBookings, stopped: undefined, status: completed ? 'completed' : 'running', updatedAt: Date.now(), ...(completed ? { completedAt: Date.now() } : {}) });
     if (completed) {
         for (const entityId of [job.sourceId, job.destinationId]) await appendRecordHistory(ctx, { entityType: 'customer', entityId, actor: job.actor, kind: 'merged', reason: job.reason, before: job.before, after: { sourceId: job.sourceId, destinationId: job.destinationId, movedOrders, movedBookings } });
     } else {

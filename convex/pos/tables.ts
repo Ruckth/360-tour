@@ -239,6 +239,8 @@ export const posTables = {
         movedOrders: v.number(),
         /** Stays (bookings.customerId) moved after the orders; absent on merges from before stays were linked. */
         movedBookings: v.optional(v.number()),
+        /** Why the last batch stopped without moving anything (cleared when one moves again). */
+        stopped: v.optional(v.union(v.literal('kept_archived'), v.literal('identities_changed'))),
         before: v.object({
             sourceId: v.id('customers'), destinationId: v.id('customers'),
             source: v.object({ name: v.string(), phone: v.optional(v.string()), email: v.optional(v.string()), notes: v.optional(v.string()) }),

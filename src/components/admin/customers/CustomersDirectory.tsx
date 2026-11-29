@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useQueries, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { ChevronLeft, ChevronRight, UserRoundPlus } from "lucide-react";
@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { looksLikePhone } from "convex/shared/phone";
 import { Failure } from "./customer-parts";
 import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, REVIEW_PATH, saveDirectoryState, TOUCH } from "./customer-ui";
-import { LinkReview } from "./LinkReview";
+import { clearReviewPage, LinkReview } from "./LinkReview";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
 
@@ -29,8 +29,10 @@ type Row = Result["page"][number];
 
 const PAGE_SIZE = 20;
 /** "Needs review (3)", "(99+)" from 100 on; just the name while the count loads or is zero. */
-function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | undefined) {
-  if (!count?.count) return "Needs review";
+const REVIEW_COUNT = { count: { query: api.bookings.guestLinks.linkReviewCount, args: {} } };
+
+function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | Error | undefined) {
+  if (!count || count instanceof Error || !count.count) return "Needs review";
   return `Needs review (${count.more ? "99+" : count.count})`;
 }
 
@@ -38,7 +40,8 @@ function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.li
 export function CustomersDirectory({ archived, review = false }: { archived: boolean; review?: boolean }) {
   const router = useRouter();
   const listId = useId();
-  const reviewCount = useQuery(api.bookings.guestLinks.linkReviewCount, {});
+  // A failed count only drops it from the tab; the directory keeps working.
+  const { count: reviewCount } = useQueries(REVIEW_COUNT) as { count?: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | Error };
   const owner = useStaffAccess().email ?? "";
   const searchBox = useRef<HTMLDivElement>(null);
   // Coming back from a profile restores this person's last applied search and page for the same view.
@@ -78,7 +81,7 @@ export function CustomersDirectory({ archived, review = false }: { archived: boo
       </div>
       {review ? (
         <section id={listId} aria-label="Stays that need review" className="overflow-hidden rounded-xl border border-border bg-card">
-          <InlineErrorBoundary resetKey="review" message="Couldn't load stays to review." renderFallback={(retry) => <Failure message="Couldn't load stays to review. Check your connection and try again." retry={retry} />}>
+          <InlineErrorBoundary resetKey="review" message="Couldn't load stays to review." renderFallback={(retry) => <Failure message="Couldn't load stays to review. Check your connection and try again." retry={() => { clearReviewPage(); retry(); }} />}>
             <LinkReview />
           </InlineErrorBoundary>
         </section>

@@ -11,6 +11,8 @@ import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 const modules = import.meta.glob('./**/*.ts');
 const page = (numItems = 20, cursor: string | null = null) => ({ numItems, cursor });
 const isoInDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+/** The resort (UTC+7) business date, as the review queue's caller sends it. */
+const TODAY = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
 type State = { customerId: Id<'customers'> | null; source: 'auto' | 'staff' | null; review: boolean };
 /** A link state as a screen would send it back. */
 const st = (customerId: Id<'customers'> | null, source: State['source'] = null, review = false): State => ({ customerId, source, review });
@@ -91,7 +93,7 @@ describe('Guest link: the contact rule', () => {
 		const both = await create('Dee', { phone: '0833333333', email: 'dee@example.com' });
 		expect((await booking(await book({ guestPhone: '0833333333', guestEmail: 'dee@example.com' }))).customerId).toBe(both);
 
-		const queue = await owner.query(api.bookings.guestLinks.linkReviewQueue, { paginationOpts: page(10) });
+		const queue = await owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page(10) });
 		expect(queue.page.map(row => row._id).sort()).toEqual([shared, conflict].sort());
 		const candidates = (id: Id<'bookings'>) => queue.page.find(row => row._id === id)!.candidates.map(c => c._id).sort();
 		expect(candidates(shared)).toEqual([first, second].sort());
@@ -148,7 +150,7 @@ describe('Guest link: the contact rule', () => {
 		// A stale tab that still shows the review can't link a stay another tab left unlinked.
 		await expect(owner.mutation(api.bookings.guestLinks.linkGuestCustomer, { bookingId: leave, customerId: first, expected: REVIEW })).rejects.toThrow('changed');
 		expect(await link(leave)).toEqual({ customerId: null, source: 'staff', review: null });
-		expect((await owner.query(api.bookings.guestLinks.linkReviewQueue, { paginationOpts: page(10) })).page).toEqual([]);
+		expect((await owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page(10) })).page).toEqual([]);
 
 		const archived = await create('Gone');
 		await owner.mutation(api.pos.customers.setCustomerArchived, { customerId: archived, archived: true, expectedRevision: 0 });
@@ -166,7 +168,7 @@ describe('Guest link: review undo and international phones', () => {
 		expect(linked).toMatchObject({ state: st(ann, 'staff'), customer: { _id: ann, name: 'Ann', contact: { kind: 'phone', last4: '5678' } } });
 		expect(await owner.mutation(api.bookings.guestLinks.undoGuestLinkChange, { bookingId, changeId: linked.changeId! })).toEqual({ state: REVIEW });
 		expect(await link(bookingId)).toEqual({ customerId: null, source: null, review: 'pending' });
-		expect((await owner.query(api.bookings.guestLinks.linkReviewQueue, { paginationOpts: page(10) })).page.map(row => row._id)).toEqual([bookingId]);
+		expect((await owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page(10) })).page.map(row => row._id)).toEqual([bookingId]);
 		expect((await history(bookingId)).map(row => row.kind)).toEqual(['review', 'linked', 'undone']);
 	});
 
@@ -227,11 +229,11 @@ describe('Review queue bounds', () => {
 				subtotal: 1, discountAmount: 0, total: 1, currency: 'THB', paymentStatus: 'pending', status: 'confirmed', createdAt: 1, customerLinkReview: 'pending',
 			});
 		});
-		const first = await owner.query(api.bookings.guestLinks.linkReviewQueue, { paginationOpts: page(50) });
+		const first = await owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page(50) });
 		expect(first.page).toHaveLength(10);
-		const wide = await owner.query(api.bookings.guestLinks.linkReviewQueue, { paginationOpts: { numItems: 50, cursor: null, endCursor: first.continueCursor } });
+		const wide = await owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: { numItems: 50, cursor: null, endCursor: first.continueCursor } });
 		expect(wide.page).toHaveLength(10);
-		const second = await owner.query(api.bookings.guestLinks.linkReviewQueue, { paginationOpts: page(10, first.continueCursor) });
+		const second = await owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page(10, first.continueCursor) });
 		expect(second.page).toHaveLength(10);
 		expect(second.page.some(row => first.page.some(seen => seen._id === row._id))).toBe(false);
 		expect(await owner.query(api.bookings.guestLinks.linkReviewCount, {})).toEqual({ count: 100, more: true });
@@ -360,6 +362,86 @@ describe('Link change pointer and Undo guards', () => {
 	});
 });
 
+describe('Final round guards', () => {
+	it('refuses Undo after the guest is renamed on the same organizer phone', async () => {
+		const { owner, create, book, booking } = await setup();
+		const alice = await create('Alice', { phone: '0812345678' });
+		const bookingId = await book({ guestPhone: '0812345678', guestName: 'Alice' });
+		const { changeId } = await owner.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId, expected: st(alice, 'auto') });
+		const b = await booking(bookingId);
+		await owner.mutation(api.bookings.commands.editBooking.editBooking, { bookingId, propertyId: b.propertyId, checkIn: b.checkIn, checkOut: b.checkOut, guests: b.guests, guestName: '  bob ', guestPhone: b.guestPhone });
+		await expect(owner.mutation(api.bookings.guestLinks.undoGuestLinkChange, { bookingId, changeId: changeId! })).rejects.toThrow('The guest on this stay changed since');
+	});
+
+	it('reads phones typed with Unicode hyphens and spaces: they auto-link, and Undo survives that reformat', async () => {
+		const { owner, create, book, link, edit } = await setup();
+		const ann = await create('Ann', { phone: '0812345678' });
+		expect((await link(await book({ guestPhone: '081\u2011234\u20115678' }))).customerId).toBe(ann);
+		const bookingId = await book({ guestPhone: '0812345678' });
+		const { changeId } = await owner.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId, expected: st(ann, 'auto') });
+		await edit(bookingId, { guestPhone: '081\u2011234\u00a05678' });
+		await owner.mutation(api.bookings.guestLinks.undoGuestLinkChange, { bookingId, changeId: changeId! });
+		expect(await link(bookingId)).toEqual({ customerId: ann, source: 'auto', review: null });
+	});
+
+	it('skips cancelled bookings and lapsed holds, at creation and in the existing-bookings job', async () => {
+		const { t, propertyId, create, link } = await setup();
+		await create('Ann', { phone: '0812345678' });
+		const fixture = (status: 'cancelled' | 'pending' | 'confirmed', extra: Record<string, unknown> = {}) => t.run(ctx => insertFixture(ctx, 'bookings', {
+			propertyId, guestName: 'Ann', guestPhone: '0812345678', checkIn: '2027-01-01', checkOut: '2027-01-02', guests: 1, nights: 1,
+			subtotal: 1, discountAmount: 0, total: 1, currency: 'THB', paymentStatus: 'pending', createdAt: 1, status, ...extra,
+		}));
+		const cancelled = await fixture('cancelled');
+		const lapsed = await fixture('pending', { source: 'web', unpaidHoldExpiresAt: 1 });
+		const live = await fixture('confirmed', { source: 'admin' });
+		await t.mutation(internal.bookings.guestLinks.linkExistingBookings, { cursor: null });
+		expect((await link(cancelled)).customerId).toBeNull();
+		expect((await link(lapsed)).customerId).toBeNull();
+		expect((await link(live)).source).toBe('auto');
+	});
+
+	it('orders the review queue: check-in today or later soonest first, then earlier stays newest first, across pages', async () => {
+		const { t, owner, propertyId } = await setup();
+		const days = [-3, 5, -1, 0, 2];
+		const ids = new Map<number, Id<'bookings'>>();
+		for (const day of days) ids.set(day, await t.run(ctx => insertFixture(ctx, 'bookings', {
+			propertyId, guestName: `Guest ${day}`, guestPhone: '0899999999', checkIn: new Date(Date.parse(TODAY) + day * 86_400_000).toISOString().slice(0, 10), checkOut: '2030-01-01',
+			guests: 1, nights: 1, subtotal: 1, discountAmount: 0, total: 1, currency: 'THB', paymentStatus: 'pending', status: 'confirmed', createdAt: 1, customerLinkReview: 'pending',
+		})));
+		const order: Id<'bookings'>[] = [];
+		let cursor: string | null = null;
+		for (let i = 0; i < 10; i++) {
+			const result: { page: { _id: Id<'bookings'> }[]; isDone: boolean; continueCursor: string } = await owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page(2, cursor) });
+			order.push(...result.page.map(row => row._id));
+			if (result.isDone) break;
+			cursor = result.continueCursor;
+		}
+		expect(order).toEqual([0, 2, 5, -1, -3].map(day => ids.get(day)));
+		await expect(owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page(10, 'not-a-cursor') })).rejects.toThrow('InvalidCursor');
+	});
+
+	it('says why a merge batch stopped, and finishes once the kept customer is restored', async () => {
+		const { t, owner, create } = await setup();
+		const source = await create('Dup');
+		const kept = await create('Kept');
+		await t.run(async ctx => {
+			for (let i = 0; i < 101; i++) await insertFixture(ctx, 'orders', { customerId: source, status: 'paid', hasItems: true, itemCount: 1, total: 100, currency: 'THB', revision: 1, createdBy: 'owner@example.com', createdAt: 1, updatedAt: i });
+		});
+		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-stopped' });
+		// Archived by a manual write despite the refusal: the next batch stops and says why.
+		await t.run(ctx => ctx.db.patch(kept, { archivedAt: 5 }));
+		const jobId = (await owner.query(api.pos.customers.getCustomer, { customerId: source }))!.mergeProgress!._id;
+		await t.mutation(internal.pos.customers.continueMerge, { jobId });
+		expect((await owner.query(api.pos.customers.getCustomer, { customerId: source }))?.mergeProgress).toMatchObject({ status: 'running', movedOrders: 100, stopped: 'kept_archived' });
+		await expect(owner.mutation(api.pos.customers.resumeCustomerMerge, { sourceId: source })).rejects.toThrow('Merge stopped: the kept customer is archived. Restore it, then Resume merge.');
+		await t.run(ctx => ctx.db.patch(kept, { archivedAt: undefined }));
+		await owner.mutation(api.pos.customers.resumeCustomerMerge, { sourceId: source });
+		const done = (await owner.query(api.pos.customers.getCustomer, { customerId: source }))?.mergeProgress;
+		expect(done).toMatchObject({ status: 'completed', movedOrders: 101 });
+		expect(done?.stopped).toBeUndefined();
+	});
+});
+
 describe('Free-text phones', () => {
 	it('never confirm identity in either direction: such a match goes to review', async () => {
 		const { t, create, book, link } = await setup();
@@ -421,7 +503,7 @@ describe('Guest link access', () => {
 		for (const client of [manager, cashier]) {
 			await expect(client.query(api.bookings.guestLinks.customerStays, { customerId, range: 'upcoming', today: '2026-01-01', paginationOpts: page() })).rejects.toThrow(/company-wide|Not authorized/);
 			await expect(client.query(api.bookings.guestLinks.bookingCustomer, { bookingId })).rejects.toThrow(/company-wide|Not authorized/);
-			await expect(client.query(api.bookings.guestLinks.linkReviewQueue, { paginationOpts: page() })).rejects.toThrow(/company-wide|Not authorized/);
+			await expect(client.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page() })).rejects.toThrow(/company-wide|Not authorized/);
 			await expect(client.query(api.bookings.guestLinks.todayCustomerLinks, { bookingIds: [bookingId] })).rejects.toThrow(/company-wide|Not authorized/);
 			await expect(client.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId, expected: st(customerId, 'auto') })).rejects.toThrow(/company-wide|Not authorized/);
 			await expect(client.query(api.bookings.guestLinks.linkReviewCount, {})).rejects.toThrow(/company-wide|Not authorized/);

@@ -6,7 +6,7 @@ import type { QueryCtx } from '../_generated/server';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { cappedPage, pageSize, requireCompanyScope } from '../pos/model';
 import { maskContact, phoneHint, phoneLookupDigits } from '../shared/phone';
-import { applyGuestRule, confirmsGuest, guestCandidates, linkState, linkStateValidator, staffLinkGuest, staffUnlinkGuest, undoGuestLink } from './private/guestLinks';
+import { applyGuestRule, confirmsGuest, guestCandidates, linkableStay, linkState, linkStateValidator, staffLinkGuest, staffUnlinkGuest, undoGuestLink } from './private/guestLinks';
 
 /**
  * The Customers side of stays: a profile's linked stays, the review queue and staff link/unlink.
@@ -127,27 +127,48 @@ export const bookingCustomer = staffQuery({
 	}
 });
 
+/** A review page position: which range (check-in today or later, then earlier) and its own cursor. */
+function reviewCursor(raw: string | null): { range: 'upcoming' | 'past'; cursor: string | null } {
+	if (raw === null) return { range: 'upcoming', cursor: null };
+	try {
+		const parsed = JSON.parse(raw) as { range?: unknown; cursor?: unknown };
+		if ((parsed.range === 'upcoming' || parsed.range === 'past') && (parsed.cursor === null || typeof parsed.cursor === 'string')) return { range: parsed.range, cursor: parsed.cursor };
+	} catch { /* Refused below. */ }
+	throw new ConvexError('InvalidCursor: Reopen the review queue.');
+}
+
 /**
- * Stays awaiting review (several matches, a phone/email conflict, or a match that doesn't confirm),
- * soonest check-in first, each with its matches. Manual Previous/Next pages of 10, as the directory: an end cursor could stretch a
- * reactive page past its row cap in production (Convex ignores the caps then), multiplying the
- * per-row contact reads.
+ * Stays awaiting review (several matches, a phone/email conflict, or a match that doesn't
+ * confirm), each with its matches: check-in today or later first, soonest first, then earlier
+ * stays, newest first. Manual Previous/Next pages of 10, as the directory: an end cursor could
+ * stretch a reactive page past its row cap in production (Convex ignores the caps then),
+ * multiplying the per-row contact reads. The cursor names its range, so pages run on from one
+ * range into the next.
  */
 export const linkReviewQueue = staffQuery({
 	capability: 'customers',
-	args: { paginationOpts: paginationOptsValidator },
+	args: { today: v.string(), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
 		pageSize(args.paginationOpts.numItems);
-		const result = await ctx.db.query('bookings').withIndex('by_customerLinkReview_and_checkIn', q => q.eq('customerLinkReview', 'pending'))
-			.order('asc').paginate({ numItems: Math.min(args.paginationOpts.numItems, REVIEW_PAGE), cursor: args.paginationOpts.cursor });
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(args.today)) throw new ConvexError('Invalid date');
+		const at = reviewCursor(args.paginationOpts.cursor);
+		const pending = ctx.db.query('bookings');
+		const range = (which: 'upcoming' | 'past') => which === 'upcoming'
+			? pending.withIndex('by_customerLinkReview_and_checkIn', q => q.eq('customerLinkReview', 'pending').gte('checkIn', args.today)).order('asc')
+			: pending.withIndex('by_customerLinkReview_and_checkIn', q => q.eq('customerLinkReview', 'pending').lt('checkIn', args.today)).order('desc');
+		const result = await range(at.range).paginate({ numItems: Math.min(args.paginationOpts.numItems, REVIEW_PAGE), cursor: at.cursor });
+		// The upcoming range ran out: the next page starts the earlier range, if it has any stays.
+		const intoPast = at.range === 'upcoming' && result.isDone;
+		const isDone = intoPast ? (await range('past').first()) === null : result.isDone;
+		const next = intoPast ? { range: 'past' as const, cursor: null } : { range: at.range, cursor: result.continueCursor };
 		const names = await villaNames(ctx, result.page);
 		const page = await Promise.all(result.page.map(async booking => ({
 			...stayRow(booking, names.get(booking.propertyId)!),
 			guest: { name: booking.guestName, phone: booking.guestPhone, email: booking.guestEmail ?? null, phoneHint: phoneHint(booking.guestPhone) },
 			candidates: await candidatesFor(ctx, booking),
 		})));
-		return { page, isDone: result.isDone, continueCursor: result.continueCursor };
+		return { page, isDone, continueCursor: JSON.stringify(next) };
 	}
 });
 
@@ -243,7 +264,7 @@ export const linkExistingBookings = internalMutation({
 		const result = await ctx.db.query('bookings').order('asc').paginate({ numItems: LINK_EXISTING_BATCH, cursor });
 		let linked = 0, review = 0;
 		for (const booking of result.page) {
-			if (booking.customerId || booking.customerLink || booking.customerLinkReview) continue;
+			if (booking.customerId || booking.customerLink || booking.customerLinkReview || !linkableStay(booking)) continue;
 			const outcome = await applyGuestRule(ctx, booking, 'system:link-existing-bookings');
 			if (outcome === 'linked') linked++;
 			if (outcome === 'review') review++;

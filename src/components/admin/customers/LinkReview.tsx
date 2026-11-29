@@ -11,6 +11,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Toast } from "@/components/ui/toast";
 import { bookingPath, stayDates, stayStatusText } from "./customer-stays";
 import { useStaffAccess } from "@/components/admin/staff-access";
+import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { CandidateList, customerLabel, FindCustomerDialog, reviewReason, RowError, useGuestLinks } from "./GuestCustomer";
 import { useRowFocus } from "./useRowFocus";
 
@@ -28,13 +29,18 @@ function readPage(owner: string): (string | null)[] {
     return [null];
   }
 }
+/** Forgets the saved page, so a page that can't load (a stale cursor) reopens at page one. */
+export function clearReviewPage() {
+  try { sessionStorage.removeItem(PAGE_KEY); } catch { /* Nothing kept. */ }
+}
 function savePage(owner: string, cursors: (string | null)[]) {
   try { sessionStorage.setItem(PAGE_KEY, JSON.stringify({ owner, cursors })); } catch { /* Blocked storage: page one next time. */ }
 }
 
 /**
  * Needs review: stays whose guest contact matched more than one customer, a phone and an email
- * that name different customers, or a match that doesn't confirm. Soonest check-in first. Link
+ * that name different customers, or a match that doesn't confirm. Check-in today or later first
+ * (soonest first), then earlier stays (newest first). Link
  * one, add the guest as a new customer, or leave it unlinked; each choice shows a toast with Undo,
  * which puts the stay back here. Manual Previous/Next pages, as the directory.
  */
@@ -44,7 +50,8 @@ export function LinkReview() {
   const owner = useStaffAccess().email ?? "";
   const [cursors, setCursors] = useState<(string | null)[]>(() => readPage(owner));
   useEffect(() => savePage(owner, cursors), [owner, cursors]);
-  const result = useQuery(api.bookings.guestLinks.linkReviewQueue, { paginationOpts: { numItems: PAGE, cursor: cursors.at(-1) ?? null } });
+  const today = useResortBusinessDate();
+  const result = useQuery(api.bookings.guestLinks.linkReviewQueue, { today, paginationOpts: { numItems: PAGE, cursor: cursors.at(-1) ?? null } });
   const [shown, setShown] = useState<Result | undefined>(result);
   if (result !== undefined && result !== shown) setShown(result);
   const write = useGuestLinks();
