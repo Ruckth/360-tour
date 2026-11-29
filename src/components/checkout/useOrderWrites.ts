@@ -15,11 +15,14 @@ export type PayerArgs = { customerId?: CustomerId };
 export type Run = (task: (orderId: OrderId | undefined, payer: PayerArgs) => Promise<unknown>, then?: () => void) => Promise<boolean>;
 
 /**
- * Checkout's ?customer= payer for a sale with no order yet: `key` is the id from the link and
- * `customerId` is set once it is known to be linkable. While it is being checked, Checkout disables
- * the controls that would start the order, so a write never has to wait for it.
+ * Checkout's ?customer= payer for a sale with no order yet: `key` is the id from the link,
+ * `customerId` is set once it is known to be linkable, and `loading` while that is being checked.
+ * While it loads, Checkout disables the controls that would start the order, and `run` refuses any
+ * write that would (an already open dialog, Enter in a search), so no sale starts without them.
  */
-export type SalePayer = { key: string | null; customerId?: CustomerId };
+export type SalePayer = { key: string | null; customerId?: CustomerId; loading?: boolean };
+
+export const PAYER_LOADING = "Customer is still loading. Try again in a moment.";
 
 const NO_PAYER: SalePayer = { key: null };
 const payerArgs = (payer: SalePayer): PayerArgs => (payer.customerId ? { customerId: payer.customerId } : {});
@@ -45,6 +48,8 @@ export function useOrderWrites(
   const [pending, setPending] = useState(0);
   const sale = useRef<Sale>({ orderId, payerKey: payer.key, payer: payerArgs(payer) });
   const earlierFailure = useRef<{ orderId: OrderId | null; message: string } | null>(null);
+  const payerLoading = useRef(Boolean(payer.loading));
+  useEffect(() => { payerLoading.current = Boolean(payer.loading); }, [payer.loading]);
   useEffect(() => {
     const changed = sale.current.orderId !== orderId || (orderId === null && sale.current.payerKey !== payer.key);
     if (changed) sale.current = { orderId, payerKey: payer.key, payer: payerArgs({ key: payer.key, customerId: payer.customerId }) };
@@ -60,6 +65,11 @@ export function useOrderWrites(
   const run = useCallback<Run>(
     (task, then) => {
       const mine = sale.current;
+      // A write that would start the order while its payer is still being checked is refused, not queued.
+      if (mine.orderId === null && payerLoading.current) {
+        onError(PAYER_LOADING);
+        return Promise.resolve(false);
+      }
       // Captured now: a later payer change belongs to a new sale, never to this write.
       const tapped = mine.orderId === null ? mine.payer : {};
       setPending((n) => n + 1);

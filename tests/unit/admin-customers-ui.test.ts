@@ -74,9 +74,16 @@ import { CustomerProfile } from "@/components/admin/customers/CustomerProfile";
 
 const phoneContact = { kind: "phone", last4: "4821" };
 const row = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ _id: id, name, contact: phoneContact, archived: false, mergedInto: null, lastOrderAt: Date.UTC(2026, 10, 14, 5), ...extra });
-const bill = (id: string, currency = "THB") => ({ _id: id, title: `Order #${id}`, due: 850000, currency, updatedAt: Date.UTC(2026, 10, 20), review: null as null | "source" | "payment" | "unchecked" });
-const noPartial = { olderOrders: false, refundRecords: false, otherCurrency: false, moreUnpaid: false, uncheckedBills: false, merging: false };
-const money = { posSpend: 8640000, paidOrders: 3, receiptsCounted: 3, lastPaidAt: Date.UTC(2026, 10, 14, 5), unpaidTotal: 850000, unpaidBills: 1, reviewBills: 0, openBills: 1, partial: noPartial };
+const bill = (id: string, currency = "THB") => ({ _id: id, title: `Order #${id}`, total: 850000, currency, updatedAt: Date.UTC(2026, 10, 20) });
+const noPartial = { olderOrders: false, refundRecords: false, otherCurrency: false, merging: false };
+const money = { posSpend: 8640000, paidOrders: 3, receiptsCounted: 3, lastPaidAt: Date.UTC(2026, 10, 14, 5), openBills: 1, moreOpenBills: false, partial: noPartial };
+/** A Money card tile's value and hint, read by its label (dt). */
+const tile = (label: string) => {
+  const dt = [...document.querySelectorAll("dt")].find((el) => el.textContent === label);
+  const values = dt ? [...dt.parentElement!.querySelectorAll("dd")].map((dd) => dd.textContent) : [];
+  return { value: values[0], hint: values[1] };
+};
+const notes = () => [...document.querySelectorAll('[aria-label="About these totals"] li')].map((li) => li.textContent);
 const oneBill = { page: [bill("order_open")], isDone: true, continueCursor: "" };
 const profile = { _id: "cust_1", name: "Nicha Sutham", phone: "+66 81 234 4821", email: "nicha@example.com", notes: "", revision: 2, archivedAt: undefined, mergedInto: undefined, mergeEnabled: true, mergeProgress: null };
 
@@ -127,9 +134,8 @@ describe("Customers directory", () => {
     expect(link("Nicha Sutham")?.getAttribute("href")).toBe("/admin/customers/cust_1");
     // The name and, on wide screens, a chevron cell link to the profile; no overlay covers a real table row.
     expect([...link("Nicha Sutham")!.closest("tr")!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/customers/cust_1", "/admin/customers/cust_1"]);
-    expect(document.querySelector('a[aria-label="Open Nicha Sutham"]')?.closest("td")?.className).toContain("lg:table-cell");
-    expect(link("Nicha Sutham")!.className).toContain("max-lg:after:absolute");
-    expect(link("Nicha Sutham")!.className).not.toMatch(/(^|\s)after:absolute/);
+    // The chevron repeats the name's link, so it is skipped by Tab.
+    expect(document.querySelector('a[aria-label="Open Nicha Sutham"]')?.getAttribute("tabindex")).toBe("-1");
     expect(text()).toContain("Phone ending 4821");
     expect(text()).toContain("Email d***@weber.com");
     expect(text()).toContain("14 Nov");
@@ -221,14 +227,13 @@ describe("Customers directory", () => {
     expect(text()).toContain("Earlier Result");
     const list = document.querySelector('[aria-label="Customer list"]')!;
     expect(list.getAttribute("aria-busy")).toBe("true");
-    // The old rows can't be used while the new search loads, and the change is announced.
+    // The old rows can't be used while the new search loads; only the result is announced.
     expect(list.hasAttribute("inert")).toBe(true);
-    const statuses = () => [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent).join(" ");
-    expect(statuses()).toContain("Searching…");
-    expect(statuses()).not.toContain("Loading customers");
+    const statuses = () => [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent).filter(Boolean);
+    expect(statuses()).toEqual([]);
     state.pages.set(null, { page: [row("cust_2", "Ann Lee"), row("cust_3", "Ann Wu")], isDone: true, continueCursor: "" });
     await render();
-    expect(statuses()).toContain("2 customers");
+    expect(statuses()).toEqual(["2 customers"]);
     expect(document.querySelector('[aria-label="Customer list"]')!.hasAttribute("inert")).toBe(false);
   });
 
@@ -337,15 +342,12 @@ describe("Customer profile", () => {
     expect(document.activeElement?.getAttribute("href")).toBe("tel:+66 81 234 4821");
   });
 
-  it("shows money, and with an open bill lets staff open it or start a new one", async () => {
+  it("shows POS spend and how many bills are open, and with one lets staff open it or start a new one", async () => {
     await render();
-    expect(text()).toContain("POS spend");
-    expect(text()).toContain("฿86,400");
-    expect(text()).toContain("3 paid orders");
-    expect(text()).toContain("Unpaid");
-    expect(text()).toContain("฿8,500");
-    expect(text()).not.toContain("Voucher");
-    expect(text()).not.toContain("Partial");
+    expect(tile("POS spend")).toEqual({ value: "฿86,400", hint: "3 paid orders · last 14 Nov" });
+    expect(tile("Open bills")).toEqual({ value: "1", hint: "Amounts at Checkout" });
+    expect(tile("Unpaid").value).toBeUndefined();
+    expect(notes()).toEqual([]);
     expect(checkoutLinks()).toEqual([]);
     await act(async () => buttons("Open checkout…")[0].click());
     const dialog = document.querySelector('[role="dialog"]')!;
@@ -358,12 +360,12 @@ describe("Customer profile", () => {
     await render();
     expect(button("Open checkout")?.disabled).toBe(true);
     state.bills = { page: [], isDone: true, continueCursor: "" };
-    state.money = { ...money, unpaidTotal: 0, unpaidBills: 0, openBills: 0, receiptsCounted: 100, partial: { ...noPartial, olderOrders: true, merging: true } };
+    state.money = { ...money, openBills: 0, receiptsCounted: 100, partial: { ...noPartial, olderOrders: true, merging: true } };
     await render();
     expect(checkoutLinks().map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?customer=cust_1", "/admin/checkout?customer=cust_1"]);
-    expect(document.querySelector('[aria-label="About these totals"]')?.textContent).toBe("A merge into this profile is still moving orders.POS spend counts only the latest 100 receipts.");
-    expect(text()).toContain("Nothing due");
-    expect(text()).not.toContain("Partial");
+    expect(notes()).toEqual(["A merge into this profile is still moving orders.", "POS spend counts only the latest 100 receipts."]);
+    expect(tile("Open bills")).toEqual({ value: "0", hint: "No open bills" });
+    expect(buttons("Choose open bill")).toEqual([]);
   });
 
   it("offers a retry, not a new bill, when the bills can't be checked", async () => {
@@ -373,27 +375,19 @@ describe("Customer profile", () => {
     expect(buttons("Retry checkout").length).toBeGreaterThan(0);
   });
 
-  it("lists every open bill from the Unpaid tile, with its own currency and any that need review", async () => {
-    state.bills = { page: [bill("o1"), { ...bill("o2", "SGD"), review: "source" }], isDone: true, continueCursor: "" };
-    state.money = { ...money, reviewBills: 1, openBills: 2 };
+  it("lists every open bill with Checkout's bill total in its own currency, and counts 20+", async () => {
+    state.bills = { page: [bill("o1"), bill("o2", "SGD")], isDone: true, continueCursor: "" };
+    state.money = { ...money, openBills: 20, moreOpenBills: true, receiptsCounted: 40, partial: { ...noPartial, olderOrders: true, otherCurrency: true } };
     await render();
-    expect(text()).toContain("1 bill needs review — not in this total");
+    expect(tile("Open bills").value).toBe("20+");
+    expect(notes()).toEqual(["Older receipts may be missing from this total.", "Orders in other currencies aren't counted."]);
     await act(async () => buttons("Choose open bill")[0].click());
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.querySelector("h2")?.textContent).toBe("Choose open bill");
-    expect([...dialog.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?order=o1", "/admin/checkout?order=o2", "/admin/checkout?customer=cust_1"]);
-    expect(dialog.textContent).toContain("SGD 8,500");
-    expect(dialog.textContent).toContain("Needs review at Checkout");
-  });
-
-  it("offers the bills, not Nothing due, when the only open bills need review or are in another currency", async () => {
-    state.money = { ...money, unpaidTotal: 0, unpaidBills: 0, reviewBills: 1, openBills: 1, receiptsCounted: 40, partial: { ...noPartial, olderOrders: true, otherCurrency: true, uncheckedBills: true } };
-    state.bills = { page: [{ ...bill("o1"), review: "payment" }], isDone: true, continueCursor: "" };
-    await render();
-    expect(text()).not.toContain("Nothing due");
-    expect(document.querySelector('[aria-label="About these totals"]')?.textContent).toBe("Older receipts may be missing from this total.Orders or bills in other currencies aren't counted.Some open bills weren't checked.");
-    await act(async () => buttons("Choose open bill")[0].click());
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Payment in progress");
+    const links = [...dialog.querySelectorAll("a")];
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?order=o1", "/admin/checkout?order=o2", "/admin/checkout?customer=cust_1"]);
+    expect(links[1].textContent).toContain("Bill total SGD 8,500");
+    expect(links[0].textContent).toContain("Bill total ฿8,500");
   });
 
   it("doesn't offer a new bill for an archived customer", async () => {
@@ -428,14 +422,17 @@ describe("Customer profile", () => {
     expect(document.activeElement).toBe(more);
   });
 
-  it("shows empty orders as Empty and unpaid ones with their amount due", async () => {
+  it("shows empty orders as Empty and an unpaid one with its bill total", async () => {
     state.orders = [
-      { _id: "o_empty", canOpen: true, title: "Order #7", state: "unpaid", empty: true, total: 0, due: null, currency: "THB" },
-      { _id: "o_due", canOpen: true, title: "Order #8", state: "unpaid", empty: false, total: 30000, due: 20000, currency: "THB" },
+      { _id: "o_empty", canOpen: true, title: "Order #7", state: "unpaid", empty: true, total: 0, currency: "THB" },
+      { _id: "o_due", canOpen: true, title: "Order #8", state: "unpaid", empty: false, total: 30000, currency: "THB" },
     ];
     await render();
-    const rows = [...document.querySelectorAll('[aria-label="Customer orders"] li')].map((li) => li.textContent);
-    expect(rows).toEqual(["Order #7EmptyNo items", "Order #8Unpaid฿200 due"]);
+    const rows = [...document.querySelectorAll('[aria-label="Customer orders"] li')];
+    expect(rows[0].textContent).toContain("Empty");
+    expect(rows[0].textContent).toContain("No items");
+    expect(rows[1].textContent).toContain("Unpaid");
+    expect(rows[1].textContent).toContain("Bill total ฿300");
     // Real links, so an order can open in a new tab.
     expect(document.querySelector('[aria-label="Customer orders"] a[href="/admin/checkout?order=o_due"]')).not.toBeNull();
   });

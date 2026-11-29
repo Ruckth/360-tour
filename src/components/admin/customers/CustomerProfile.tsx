@@ -141,6 +141,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
     setRevealed(true);
   }
   const closeDialog = () => { setError(""); setDialog(null); };
+  const copy = dialog ? DIALOG_COPY[dialog === "bills" && archived ? "archivedBills" : dialog] : null;
   const restore = <Button disabled={pending} onClick={() => void setArchived(false)}><RotateCcw aria-hidden className="size-4" /> Restore customer</Button>;
   const checkout = <OpenCheckout customerId={profile._id} onChoose={() => openDialog("bills")} />;
 
@@ -233,8 +234,8 @@ function Profile({ profile }: { profile: CustomerDetail }) {
           moreButton.current?.focus();
         }}>
           <DialogHeader>
-            <DialogTitle>{dialog ? DIALOG_COPY[dialog === "bills" && archived ? "archivedBills" : dialog].title : ""}</DialogTitle>
-            <DialogDescription>{dialog ? DIALOG_COPY[dialog === "bills" && archived ? "archivedBills" : dialog].description : ""}</DialogDescription>
+            <DialogTitle>{copy?.title ?? ""}</DialogTitle>
+            <DialogDescription>{copy?.description ?? ""}</DialogDescription>
           </DialogHeader>
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           {dialog === "edit" || dialog === "notes" ? <EditCustomer profile={profile} pending={pending} focus={dialog === "notes" ? "notes" : undefined} onCancel={closeDialog} onSave={async (form, expectedRevision) => { await run(() => actions.updateCustomer({ customerId: profile._id, expectedRevision, ...form }), "Customer saved."); }} /> : null}
@@ -301,7 +302,7 @@ function OpenCheckoutButton({ customerId, onChoose }: { customerId: CustomerId; 
   return <ButtonLink href={customerCheckoutPath(customerId)}>{icon} Open checkout</ButtonLink>;
 }
 
-/** Every open bill, marking ones Checkout must review first; Start a new bill unless the customer is archived. */
+/** Every open bill with its bill total as Checkout lists it; Start a new bill unless the customer is archived. */
 function OpenBills({ customerId, canStart }: { customerId: CustomerId; canStart: boolean }) {
   const { results, status, loadMore } = usePaginatedQuery(api.pos.customers.customerOpenBills, { customerId }, { initialNumItems: 10 });
   if (status === "LoadingFirstPage") return <SkeletonRows label="Loading open bills" rows={2} />;
@@ -311,11 +312,8 @@ function OpenBills({ customerId, canStart }: { customerId: CustomerId; canStart:
         {results.map((bill) => (
           <li key={bill._id}>
             <Link href={orderPath(bill._id)} className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-border px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
-              <span className="grid">
-                <span className="font-medium">{bill.title}</span>
-                {bill.review ? <span className="text-xs text-amber-700 dark:text-amber-400">{REVIEW_LABEL[bill.review]}</span> : null}
-              </span>
-              <span className="text-right tabular-nums">{formatMoney(bill.due, bill.currency)} <span className="text-xs text-muted-foreground">due · {staffDate(bill.updatedAt)}</span></span>
+              <span className="font-medium">{bill.title}</span>
+              <span className="text-right tabular-nums"><span className="text-xs text-muted-foreground">Bill total </span>{formatMoney(bill.total, bill.currency)} <span className="text-xs text-muted-foreground">· {staffDate(bill.updatedAt)}</span></span>
             </Link>
           </li>
         ))}
@@ -335,54 +333,48 @@ function MoneyCard({ customerId, onChoose }: { customerId: CustomerId; onChoose:
   );
 }
 
-const REVIEW_LABEL = { source: "Needs review at Checkout", payment: "Payment in progress", unchecked: "Not checked here: open it at Checkout" } as const;
-
-/** Why a total may be incomplete, in plain words. */
+/** Why POS spend may be incomplete, in plain words. */
 function partialNotes(money: Money) {
   const { partial } = money;
   return [
     partial.merging && "A merge into this profile is still moving orders.",
     // At 100 receipts the cap was reached; below it, a capped read of voids may still hide older receipts.
     partial.olderOrders && (money.receiptsCounted >= 100 ? "POS spend counts only the latest 100 receipts." : "Older receipts may be missing from this total."),
-    partial.refundRecords && "Some refunds on a receipt aren't counted.",
-    partial.otherCurrency && "Orders or bills in other currencies aren't counted.",
-    partial.moreUnpaid && "Unpaid counts only the latest 20 bills.",
-    partial.uncheckedBills && "Some open bills weren't checked.",
+    partial.refundRecords && "Some refunds or stay payments on a receipt aren't counted.",
+    partial.otherCurrency && "Orders in other currencies aren't counted.",
   ].filter((note): note is string => Boolean(note));
 }
 
+/**
+ * POS spend, and how many bills are open. What a bill owes isn't shown here: that needs Checkout's
+ * live pricing (coupons, fees, payments in progress) and comes in Phase 3.
+ */
 function MoneyTiles({ money, onChoose }: { money: Money; onChoose: () => void }) {
+  const notes = partialNotes(money);
+  const openBills = money.moreOpenBills ? `${money.openBills}+` : String(money.openBills);
   return <>
     <dl className="grid grid-cols-2 gap-3">
       <MoneyItem label="POS spend" value={formatMoney(money.posSpend)} hint={money.lastPaidAt === null ? "No paid orders" : `${pluralize(money.paidOrders, "paid order")} · last ${staffDate(money.lastPaidAt)}`} />
-      <MoneyItem label="Unpaid" value={formatMoney(money.unpaidTotal)} warn={money.unpaidTotal > 0} hint={[
-        money.unpaidBills ? pluralize(money.unpaidBills, "open bill") : money.openBills ? "" : "Nothing due",
-        money.reviewBills ? `${pluralize(money.reviewBills, "bill")} need${money.reviewBills === 1 ? "s" : ""} review — not in this total` : "",
-      ].filter(Boolean).join(" · ")}>
-        {/* Any open bill can be chosen, including ones in another currency or needing review. */}
-        {money.openBills ? <UnpaidAction onChoose={onChoose} /> : null}
+      <MoneyItem label="Open bills" value={openBills} hint={money.openBills ? "Amounts at Checkout" : "No open bills"}>
+        {money.openBills ? <Button variant="link" className={cn("h-auto justify-self-start p-0", TOUCH)} onClick={onChoose}>Choose open bill</Button> : null}
       </MoneyItem>
     </dl>
     <p className="text-xs text-muted-foreground">
       POS spend is what this customer paid at Checkout, minus refunds. Stays paid outside Checkout and vouchers spent aren&apos;t counted here.
     </p>
-    {partialNotes(money).length ? (
+    {notes.length ? (
       <ul aria-label="About these totals" className="grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-400/40 dark:bg-amber-400/10 dark:text-amber-200">
-        {partialNotes(money).map((note) => <li key={note} className="flex gap-1.5"><TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />{note}</li>)}
+        {notes.map((note) => <li key={note} className="flex gap-1.5"><TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />{note}</li>)}
       </ul>
     ) : null}
   </>;
 }
 
-function UnpaidAction({ onChoose }: { onChoose: () => void }) {
-  return <Button variant="link" className={cn("h-auto justify-self-start p-0", TOUCH)} onClick={onChoose}>Choose open bill</Button>;
-}
-
-function MoneyItem({ label, value, hint, warn = false, children }: { label: string; value: string; hint: string; warn?: boolean; children?: ReactNode }) {
+function MoneyItem({ label, value, hint, children }: { label: string; value: string; hint: string; children?: ReactNode }) {
   return (
     <div className="grid min-w-0 content-start gap-1 rounded-lg border border-border p-3">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className={cn("text-xl font-semibold tabular-nums [overflow-wrap:anywhere] sm:text-2xl", warn && "text-amber-700 dark:text-amber-400")}>{value}</dd>
+      <dd className="text-xl font-semibold tabular-nums [overflow-wrap:anywhere] sm:text-2xl">{value}</dd>
       <dd className="text-xs text-muted-foreground">{hint}</dd>
       {children ? <dd>{children}</dd> : null}
     </div>

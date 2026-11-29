@@ -3,7 +3,7 @@ import { act, createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OrderId } from "@/components/checkout/backend";
-import { useOrderWrites } from "@/components/checkout/useOrderWrites";
+import { PAYER_LOADING, useOrderWrites, type SalePayer } from "@/components/checkout/useOrderWrites";
 
 const A = "order-a" as OrderId;
 const B = "order-b" as OrderId;
@@ -14,11 +14,11 @@ let banner: string;
 let earlierBanner: string;
 let setBanner: (message: string) => void;
 
-function Harness({ initial }: { initial: OrderId | null }) {
+function Harness({ initial, payer }: { initial: OrderId | null; payer?: SalePayer }) {
   const [id, setId] = useState(initial);
   const [error, setError] = useState("");
   const [earlierError, setEarlierError] = useState("");
-  const current = useOrderWrites(id, setId, setError, setEarlierError);
+  const current = useOrderWrites(id, setId, setError, setEarlierError, payer);
   useEffect(() => {
     writes = current;
     visible = id;
@@ -131,4 +131,19 @@ it('shows a late failure as the recalled order’s own error if it is already ba
   await act(async () => { pending.reject(new Error('Recalled order failed')); await running; });
   expect(earlierBanner).toBe('');
   expect(banner).toBe('Recalled order failed');
+});
+
+it("refuses a write that would start the order while its payer is still loading, as from an open dialog", async () => {
+  await act(async () => root.render(createElement(Harness, { initial: null, payer: { key: "k17customer01", loading: true } })));
+  const task = vi.fn(async () => ({ orderId: A }));
+  let result!: boolean;
+  await act(async () => { result = await writes.run(task); });
+  expect(result).toBe(false);
+  expect(task).not.toHaveBeenCalled();
+  expect(visible).toBeNull();
+  expect(banner).toBe(PAYER_LOADING);
+  // Once known, the payer travels with the next write that starts the order.
+  await act(async () => root.render(createElement(Harness, { initial: null, payer: { key: "k17customer01", customerId: "k17customer01" as never, loading: false } })));
+  await act(async () => { result = await writes.run(task); });
+  expect(task).toHaveBeenCalledWith(undefined, { customerId: "k17customer01" });
 });

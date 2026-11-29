@@ -97,7 +97,9 @@ it("disables every control that would start the order while the payer is checked
   const gated: CheckoutBackend = { ...backend, usePayerPreview: (id) => { const preview = backend.usePayerPreview(id); return gate.closed && id ? undefined : preview; } };
   await showPage(gated, customerId);
   await settle();
-  expect(byLabel("Customer for this sale")!.textContent).toContain("Loading customer");
+  // Said once, in the catalog's banner; the chip and phone bar don't repeat it.
+  expect(byLabel("Customer for this sale")!.textContent).not.toContain("Loading customer");
+  expect(document.body.textContent!.split("Loading customer…").length - 1).toBe(1);
   // Tiles, extras and products sit in a disabled fieldset, and the catalog says why.
   expect(tile().closest("fieldset")!.disabled).toBe(true);
   expect(byLabel("Catalog")!.textContent).toContain("Loading customer…");
@@ -146,4 +148,39 @@ it("keeps a write tapped for the payer on its own order when the payer is remove
   expect(shown.orderId).not.toBeNull();
   expect(byLabel("Customer")).toBeTruthy();
   expect(tile().textContent).toContain("1 on the order");
+});
+
+/** The payer check held open, so the sale stays in "Loading customer…". */
+function gatedBackend(backend: CheckoutBackend) {
+  return { ...backend, usePayerPreview: (id: string | null) => { const preview = backend.usePayerPreview(id); return id ? undefined : preview; } } as CheckoutBackend;
+}
+
+it("refuses Enter in the catalog search while the payer is checked, saying why", { timeout: 30_000 }, async () => {
+  const { backend, customerId } = await setup();
+  await showPage(gatedBackend(backend), customerId);
+  await settle();
+  const search = byLabel("Search all items") as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "Thai massage 60");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+  await act(async () => search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await settle();
+  expect(shown.orderId).toBeNull();
+  expect(document.body.textContent).toContain("Customer is still loading");
+});
+
+it("disables Add booking in the phone More menu while the payer is checked", { timeout: 30_000 }, async () => {
+  vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+    matches: query.includes("640"), media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {},
+    addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+  }));
+  const { backend, customerId } = await setup();
+  await showPage(gatedBackend(backend), customerId);
+  await settle();
+  await act(async () => (byLabel("More checkout actions") as HTMLButtonElement).click());
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Add booking");
+  expect(item).toBeDefined();
+  expect(item!.getAttribute("aria-disabled") === "true" || item!.hasAttribute("data-disabled")).toBe(true);
 });

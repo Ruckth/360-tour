@@ -20,7 +20,7 @@ import { OrderPanel, usePayState } from "./OrderPanel";
 import { OrderStrip } from "./OrderStrip";
 import { errorText } from "@/lib/staff-bookings";
 import { needsApproval, shownRequest } from "./staff-approvals";
-import { useOrderWrites } from "./useOrderWrites";
+import { PAYER_LOADING, useOrderWrites } from "./useOrderWrites";
 import { useCommerceCopy } from "./commerce-copy";
 
 const CheckoutProducts = lazy(() => import("./CheckoutProducts"));
@@ -83,9 +83,9 @@ function CheckoutContent({
   const payerKey = orderId === null ? pendingPayer?.customerId ?? null : null;
   const payerPreview = backend.usePayerPreview(payerKey);
   // Only a payer who can be linked is sent; a refused one is shown in the strip and never blocks selling.
-  const payer = { key: payerKey, customerId: payerPreview?.customerId ?? undefined };
-  // While the payer is checked, controls that would start the order are disabled, so nothing starts without them.
+  // While the payer is checked, controls that would start the order are disabled and run refuses such writes.
   const payerLoading = payerKey !== null && payerPreview === undefined;
+  const payer = { key: payerKey, customerId: payerPreview?.customerId ?? undefined, loading: payerLoading };
   const { paymentSubmitting } = useCheckoutPaymentSubmitting();
   const [error, setError] = useState("");
   const [earlierError, setEarlierError] = useState("");
@@ -107,8 +107,6 @@ function CheckoutContent({
   const send = useSendApproval();
 
   const add = useCallback((item: CatalogItem) => {
-    // Also covers Enter in the catalog search, which adds without a tile.
-    if (payerLoading) return;
     if (customNeedsManager && item.kind === "extra") {
       setAskItem({ name: item.name, price: item.price });
       return;
@@ -122,12 +120,20 @@ function CheckoutContent({
         return null;
       }
     });
-  }, [run, actions, cashier, customNeedsManager, payerLoading]);
+  }, [run, actions, cashier, customNeedsManager]);
+  // A custom-item request asked for one sale never carries over to another (a changed or removed payer).
+  const [askPayer, setAskPayer] = useState(payerKey);
+  if (askPayer !== payerKey) {
+    setAskPayer(payerKey);
+    setAskItem(null);
+  }
 
   /** Sends the custom item request, starting an empty order first if there is none yet. */
   async function requestItem(item: { name: string; price: number }, reason: string) {
     let failed: string | null = null;
-    await run(async (id, payerArgs) => {
+    let ran = false;
+    const ok = await run(async (id, payerArgs) => {
+      ran = true;
       let target = id;
       if (!target) {
         try {
@@ -140,7 +146,8 @@ function CheckoutContent({
       failed = await send(target, { kind: "customPrice", action: "addCustomItem", name: item.name, price: item.price }, reason);
       return { orderId: target };
     }, () => { if (!failed) setAskItem(null); });
-    return failed;
+    // Refused before it ran (the payer is still loading): say so instead of closing as sent.
+    return !ok && !ran ? PAYER_LOADING : failed;
   }
 
   const changeOrder = useCallback(
@@ -253,11 +260,11 @@ function CheckoutContent({
     <div inert={sheetOpen && keepHeader} className={cn("relative isolate flex min-h-0 flex-1 flex-col overflow-y-auto bg-background", TOUCH_TARGETS)}>
       {discountNotice && discountNotice.orderId !== orderId ? <DiscountNoticeTarget orderId={discountNotice.orderId} /> : null}
       <Backdrop src={catalog?.rooms.find((room) => room.imageUrl)?.imageUrl} />
-      <OrderStrip key={ordersFilterScope} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, onClear: pendingPayer.onClear } : undefined} />
+      <OrderStrip key={ordersFilterScope} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} payer={pendingPayer && orderId === null ? { key: pendingPayer.customerId, preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">
-        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} disabledReason={payerLoading ? "Loading customer…" : undefined} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
+        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} notice={payerKey !== null ? (payerLoading ? "Loading customer…" : "") : undefined} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
         {/* An inset glass panel, wider on bigger screens; the catalog's columns adapt to what is left.
             Without backdrop-filter it stays nearly opaque, so the photo behind never thins the text. */}
         {!narrow && !sheetOpen ? <aside
@@ -303,7 +310,7 @@ function CheckoutContent({
               {count && !quickCash ? <span className={cn("shrink-0 leading-none font-semibold font-sans whitespace-nowrap tabular-nums", cashAmountSize(formatMoney(due), "text-2xl"))}>{formatMoney(due)}</span> : null}
               <ChevronUp aria-hidden className="size-5 shrink-0" />
             </button>
-          </SheetTrigger> : <p className="flex flex-1 items-center justify-center gap-2 px-4 py-2 text-sm text-muted-foreground"><ReceiptText aria-hidden className="size-5 shrink-0" />{payerLoading ? "Loading customer…" : "No items yet"}</p>}
+          </SheetTrigger> : <p className="flex flex-1 items-center justify-center gap-2 px-4 py-2 text-sm text-muted-foreground"><ReceiptText aria-hidden className="size-5 shrink-0" />No items yet</p>}
           {quickCash ? (
             <button
               type="button"

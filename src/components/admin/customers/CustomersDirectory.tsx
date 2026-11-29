@@ -39,7 +39,9 @@ export function CustomersDirectory({ archived }: { archived: boolean }) {
   const [restored] = useState(() => { const state = readDirectoryState(owner); return state?.archived === archived ? state : null; });
   const [query, setQuery] = useState(restored?.search ?? "");
   const [creating, setCreating] = useState<string | null>(null);
-  const search = useDebounced(query.trim());
+  // Under two characters is no search, here as on the server.
+  const typed = query.trim().length >= 2 ? query.trim() : "";
+  const search = useDebounced(typed);
   const key = `${archived}:${search}`;
   const [paging, setPaging] = useState(() => ({ key: `${archived}:${restored?.search ?? ""}`, cursors: restored?.cursors ?? [null] }));
   // A new search or view starts at page one, so clearing a search never lands back on an old page.
@@ -83,6 +85,7 @@ export function CustomersDirectory({ archived }: { archived: boolean }) {
             // Not keyed by the search: the last results stay on screen, marked busy, while a new search loads.
             key={String(archived)}
             query={search}
+            stale={typed !== search}
             archived={archived}
             cursors={cursors}
             onCursors={(next) => setPaging({ key, cursors: next })}
@@ -121,8 +124,9 @@ export function CustomersDirectory({ archived }: { archived: boolean }) {
  * Previous and Next move through a stack of cursors. The current page stays on screen, marked
  * busy, while the next one loads; then the list takes focus and scrolls to its top.
  */
-function CustomerTable({ query, archived, cursors, onCursors, empty }: {
-  query: string; archived: boolean; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
+function CustomerTable({ query, stale, archived, cursors, onCursors, empty }: {
+  /** `stale`: the typed search differs from `query` (still debouncing), so the rows shown are about to change. */
+  query: string; stale: boolean; archived: boolean; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
 }) {
   const result = useQuery(api.pos.customers.listCustomers, { query, archived, paginationOpts: { numItems: PAGE_SIZE, cursor: cursors.at(-1) ?? null } });
   const [shown, setShown] = useState<Result | undefined>(result);
@@ -139,8 +143,9 @@ function CustomerTable({ query, archived, cursors, onCursors, empty }: {
 
   const loading = result === undefined;
   // Nothing worth keeping on screen: show loading rather than an empty state for the old search.
-  const status = <p role="status" className="sr-only">{loading ? "Searching…" : pluralize(shown?.page.length ?? 0, "customer") + (shown && !shown.isDone ? " on this page" : "")}</p>;
-  if (shown === undefined || (loading && shown.page.length === 0)) return <>{status}<SkeletonRows label="Loading customers" rows={6} /></>;
+  // Announces the result once it is in; the skeleton announces loading itself.
+  const status = <p role="status" className="sr-only">{loading || !shown ? "" : pluralize(shown.page.length, "customer") + (shown.isDone ? "" : " on this page")}</p>;
+  if (shown === undefined || (loading && shown.page.length === 0)) return <SkeletonRows label="Loading customers" rows={6} />;
   const first = cursors.length === 1;
   const hasNext = !shown.isDone && Boolean(shown.continueCursor);
   if (shown.page.length === 0 && first && !hasNext) return <>{status}{empty}</>;
@@ -148,7 +153,7 @@ function CustomerTable({ query, archived, cursors, onCursors, empty }: {
     {/* Outside the list: an inert region is hidden from screen readers, and this must be heard. */}
     {status}
     {/* While the next page or search loads, the old rows stay visible but can't be used. */}
-    <div ref={region} role="group" tabIndex={-1} aria-busy={loading} aria-label="Customer list" inert={loading} className={cn("outline-none", loading && "opacity-60")}>
+    <div ref={region} role="group" tabIndex={-1} aria-busy={loading || stale} aria-label="Customer list" inert={loading || stale} className={cn("outline-none", (loading || stale) && "opacity-60")}>
       {shown.page.length === 0 ? (
         // Archived name pages are filtered after reading, so a page can be empty with more after it.
         <EmptyState>{hasNext ? "No matches on this page. Try the next page." : "No matches on this page. Go back a page."}</EmptyState>
@@ -205,7 +210,8 @@ function CustomerRow({ row }: { row: Row }) {
         {row.mergedInto ? "—" : row.lastOrderAt === null ? <span className="text-muted-foreground">No orders</span> : staffDate(row.lastOrderAt)}
       </td>
       <td className="hidden w-12 px-2 align-middle lg:table-cell">
-        <Link href={customerPath(row._id)} aria-label={`Open ${row.name}`} className="inline-flex size-10 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+        {/* Not a tab stop: the name link before it goes to the same place. */}
+        <Link href={customerPath(row._id)} aria-label={`Open ${row.name}`} tabIndex={-1} className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
           <ChevronRight aria-hidden className="size-4" />
         </Link>
       </td>
