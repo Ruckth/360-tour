@@ -138,3 +138,20 @@ it("keeps an order number through a failed lookup and retries only the result", 
   await act(async () => button("Retry").click());
   expect(onOpen).toHaveBeenCalledExactlyOnceWith(orderId);
 });
+
+it("offers a choice when a number matches orders in several branches", async () => {
+  const { backend, orderId } = await setup();
+  const onOpen = vi.fn();
+  const other = `${orderId}-other` as OrderId;
+  const choosing: CheckoutBackend = { ...backend, useFindOrder: (number) => number === null ? undefined : { choices: [
+    { orderId, branchName: "Koh Samui", status: "paid", at: Date.now() },
+    { orderId: other, branchName: "Phuket", status: "paid", at: Date.now() },
+  ] } };
+  await act(async () => root.render(createElement(CheckoutBackendProvider, { backend: choosing } as ComponentProps<typeof CheckoutBackendProvider>, createElement(OpenOrders, { currentId: orderId, onOpen }))));
+  await act(async () => type(document.querySelector<HTMLInputElement>("#order-lookup")!, "R-000001"));
+  await act(async () => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(document.querySelector('[role="group"]')!.getAttribute("aria-label")).toBe("R-000001 in several branches");
+  expect(onOpen).not.toHaveBeenCalled();
+  await act(async () => [...document.querySelectorAll('[role="group"] button')].find(b => b.textContent?.includes("Phuket"))!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith(other);
+});

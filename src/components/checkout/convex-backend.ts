@@ -313,7 +313,7 @@ export const convexCheckoutBackend: CheckoutBackend = {
   },
   useExpiredApprovals: (open) => useQuery(api.pos.staffApprovals.recentExpired, open ? {} : SKIP),
   useApprovalDetail: (requestId) => useQuery(api.pos.staffApprovals.detail, requestId ? { requestId } : SKIP),
-  useFindOrder: (orderNumber, receipt) => useQuery(api.pos.orders.findOrderByNumber, orderNumber === null ? SKIP : { orderNumber, receipt }),
+  useFindOrder: (orderNumber, receipt, branchId) => useQuery(api.pos.orders.findOrderByNumber, orderNumber === null ? SKIP : { orderNumber, receipt, branchId }),
   commerce: convexCommerce,
   returns: returnsDesk,
   useActions: () => {

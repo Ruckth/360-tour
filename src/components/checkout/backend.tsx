@@ -16,6 +16,8 @@ import { createContext, useContext, useMemo, useCallback, type ReactNode } from 
 
 type PosCommands = typeof api.pos.commands;
 type Pos = { openOrderFor: typeof api.pos.commands.openOrderForLink.openOrderForLink } & typeof api.pos.orders & typeof api.pos.catalog & typeof api.pos.sourceReads & { [K in keyof PosCommands]: PosCommands[K][K & keyof PosCommands[K]] };
+
+export type FindOrderResult = FunctionReturnType<typeof api.pos.orders.findOrderByNumber>;
 export type RestoreReview = FunctionReturnType<Pos["restoreCheck"]>;
 export type AppointmentFee = FunctionReturnType<Pos["appointmentFees"]>[number];
 export type FinancialStream = "corrections" | "audit" | "bookingRefunds" | "appointmentRefunds" | "orderRefunds";
@@ -120,8 +122,11 @@ export type CheckoutBackend = {
   useExpiredApprovals?(open: boolean): ExpiredApprovalQueueRow[] | undefined;
   /** The selected request's detail (staffApprovals.detail); the panel reads one at a time. */
   useApprovalDetail(requestId: ApprovalId | null): ApprovalDetail | null | undefined;
-  /** An order by its number (pos.findOrderByNumber): null when there is none or this role can't open it. */
-  useFindOrder(orderNumber: number | null, receipt?: boolean): OrderId | null | undefined;
+  /**
+   * An order by its number (pos.findOrderByNumber), preferring the working branch's run: null when none this role can
+   * open, or the choices when several branches have one.
+   */
+  useFindOrder(orderNumber: number | null, receipt?: boolean, branchId?: Id<"branches">): FindOrderResult | undefined;
   useActions(): CheckoutActions;
   /** Products, vouchers, packages, attempts, returns and edits. Absent: every sale switch is Off (useCommerce). */
   commerce?: CommerceBackend;
