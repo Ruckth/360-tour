@@ -7,7 +7,7 @@ import { releaseBookingDates } from './private/availabilityWrites';
 import { stayMoney } from '../shared/stayMoney';
 import { writeBooking } from './private/money';
 import { bookingsByPhone } from './private/bookingPhone';
-import { createBookingRecord, loadProperty, type BookingSource } from './private/bookingWrites';
+import { createBookingRecord, guestStayRefusal, loadProperty, type BookingSource } from './private/bookingWrites';
 import { activeGuestCoupon, assertGuestSuppliedCoupon, couponSnapshotIdentity, quoteChatStay } from './private/chatCoupon';
 import type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 import { assertChatWriteAllowed } from '../messaging/model';
@@ -91,7 +91,12 @@ export const create = publicMutation({
 		await enforceRateLimit(ctx, `booking-email:${args.guestEmail.trim().toLowerCase()}`, 5, 60 * 60 * 1000);
 		await enforceRateLimit(ctx, `booking-phone:${args.guestPhone.trim()}`, 5, 60 * 60 * 1000);
 		await enforceRateLimit(ctx, 'booking:global', 100, 60 * 60 * 1000);
-		return await createBookingRecord(ctx, { ...args, source: 'web' });
+		try {
+			return await createBookingRecord(ctx, { ...args, source: 'web' });
+		} catch (error) {
+			// Expected refusals (dates taken, booking rules) carry a code the form can explain.
+			throw guestStayRefusal(error) ?? error;
+		}
 	}
 });
 

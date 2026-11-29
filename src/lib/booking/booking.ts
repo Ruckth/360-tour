@@ -56,3 +56,29 @@ export function initialGuestCounts({ guests, adults, children }: { guests: strin
     children: childCount,
   };
 }
+
+/** Why `bookings.create` refused the stay as asked (ConvexError `{ code: 'stay_refused', reason }`). */
+export type StayRefusal =
+  | { code: "dates_unavailable" }
+  | { code: "min_nights"; minNights: number }
+  | { code: "too_far_ahead"; maxAdvanceDays: number }
+  | { code: "same_day_closed" };
+
+/** The refusal reason of a failed booking write, or null when the failure was unexpected. */
+export function stayRefusal(error: unknown): StayRefusal | null {
+  if (!error || typeof error !== "object" || !("data" in error)) return null;
+  const data = (error as { data?: unknown }).data;
+  if (!data || typeof data !== "object" || (data as { code?: unknown }).code !== "stay_refused") return null;
+  const reason = (data as { reason?: unknown }).reason as Partial<{ code: unknown; minNights: unknown; maxAdvanceDays: unknown }> | undefined;
+  switch (reason?.code) {
+    case "dates_unavailable":
+    case "same_day_closed":
+      return { code: reason.code };
+    case "min_nights":
+      return typeof reason.minNights === "number" ? { code: "min_nights", minNights: reason.minNights } : null;
+    case "too_far_ahead":
+      return typeof reason.maxAdvanceDays === "number" ? { code: "too_far_ahead", maxAdvanceDays: reason.maxAdvanceDays } : null;
+    default:
+      return null;
+  }
+}

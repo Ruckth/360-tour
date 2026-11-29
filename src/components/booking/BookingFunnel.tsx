@@ -20,13 +20,15 @@ import { BookingStepNav } from "@/components/booking/BookingStepNav";
 import { VillaSelector } from "@/components/booking/VillaSelector";
 import { AnalyticsConsentChoice } from "@/components/global/AnalyticsConsent";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import {
   bookingSteps,
   getHighestAllowedStepIndex,
   initialGuestCounts,
   isValidGuestInfo,
+  stayRefusal,
   type BookingProperty,
   type BookingStep,
 } from "@/lib/booking/booking";
@@ -279,15 +281,14 @@ function LiveBookingFunnel({
   const couponNoteMessage = summaryNote(activeCouponCode, phase, couponCopy.problemText);
   const couponNote = couponNoteMessage ? couponCopy.text(couponNoteMessage) : null;
   const couponChecking = phase.kind === "checking";
-  const barNotice = error
-    ? { kind: "error" as const, text: error }
-    : priceRaise && step === "info" && priceRaise.total === price.total
-      ? {
-          kind: "price" as const,
-          code: priceRaise.code,
-          text: `${priceRaise.detail ? `${priceRaise.detail}. ` : ""}${couponT("totalChanged", { total: couponCopy.format.money(price.total) })}`,
-        }
-      : null;
+  // A raised price stays explained beside Pay until the booking succeeds or the stay or code changes,
+  // even through a failed retry (then the error shows with it).
+  const priceNotice = priceRaise && step === "info" && priceRaise.total === price.total
+    ? {
+        code: priceRaise.code,
+        text: `${priceRaise.detail ? `${priceRaise.detail}. ` : ""}${couponT("totalChanged", { total: couponCopy.format.money(price.total) })}`,
+      }
+    : null;
   const infoValid = isValidGuestInfo(guestName, guestEmail, guestPhoneValue ?? "");
   const invalidRange = Boolean(checkIn && checkOut && nights <= 0);
   const selectedStepIndex = bookingSteps.findIndex((item) => item.key === step);
@@ -328,6 +329,7 @@ function LiveBookingFunnel({
   }
 
   function selectProperty(item: BookingProperty) {
+    setPriceRaise(null);
     setError("");
     if (!availablePropertyIds.has(item.slug)) {
       setDateWarning(t("notAvailableShort", { propertyName: item.name }));
@@ -343,6 +345,7 @@ function LiveBookingFunnel({
   }
 
   function updateDateRange(range: { checkIn: string; checkOut: string }) {
+    setPriceRaise(null);
     setError("");
     setCheckIn(range.checkIn);
     setCheckOut(range.checkOut);
@@ -350,6 +353,7 @@ function LiveBookingFunnel({
   }
 
   function applyCoupon() {
+    setPriceRaise(null);
     const code = normalizeCouponCode(couponDraft);
     setCouponDraft(code);
     setCouponNotice(null);
@@ -419,7 +423,6 @@ function LiveBookingFunnel({
     // A written booking is never written twice; its pay page is the only way on.
     if (payHref) return;
     setError("");
-    setPriceRaise(null);
     if (!selectValid || !guestsValid || !infoValid) {
       setError(t("completeBeforePayment"));
       return;
@@ -484,8 +487,17 @@ function LiveBookingFunnel({
         setCouponOpen(false);
         return;
       }
-      // Only messages written for guests are shown; anything unexpected gets short localized copy.
-      setError(err instanceof GuestFacingError ? err.message : t("unableToCreate"));
+      // Only messages written for guests are shown: our own checks, then the write's coded refusals
+      // (what to change); anything unexpected gets short localized copy.
+      const refusal = stayRefusal(err);
+      setError(
+        err instanceof GuestFacingError ? err.message
+          : refusal?.code === "dates_unavailable" ? t("datesNoLongerAvailable")
+            : refusal?.code === "min_nights" ? t("minStayRefused", { count: refusal.minNights })
+              : refusal?.code === "too_far_ahead" ? t("tooFarAheadRefused", { days: refusal.maxAdvanceDays })
+                : refusal?.code === "same_day_closed" ? t("sameDayClosedRefused")
+                  : t("unableToCreate"),
+      );
     }
   }
 
@@ -631,18 +643,21 @@ function LiveBookingFunnel({
             // One sticky action bar at every size: Pay/Continue stays in the same thumb-reachable place.
             className="sticky bottom-0 z-30 -mx-4 mt-5 rounded-b-xl border-t border-border bg-card px-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pt-3 md:-mx-7 md:mt-8 md:px-7 md:pb-7"
           >
-            {barNotice ? (
+            {error || priceNotice ? (
               // Beside the action it concerns, so a refused stay or a raised price never hides down the page.
               // Foreground text keeps AA contrast on the tint; a long message scrolls inside a capped box.
               <Alert
-                variant={barNotice.kind === "error" ? "destructive" : "warning"}
+                variant={error ? "destructive" : "warning"}
                 data-testid="booking-actions-error"
-                className="mb-3 max-h-[min(7rem,30vh)] overflow-y-auto text-foreground"
+                className="mb-3 max-h-[min(7rem,30vh)] space-y-2 overflow-y-auto text-foreground"
               >
-                {barNotice.kind === "price" ? (
-                  <AlertTitle className="leading-snug">{couponT("ranOutTitle", { code: barNotice.code })}</AlertTitle>
+                {error ? <AlertDescription>{error}</AlertDescription> : null}
+                {priceNotice ? (
+                  <div data-testid="booking-price-notice">
+                    <AlertTitle className="leading-snug">{couponT("ranOutTitle", { code: priceNotice.code })}</AlertTitle>
+                    <AlertDescription>{priceNotice.text}</AlertDescription>
+                  </div>
                 ) : null}
-                <AlertDescription>{barNotice.text}</AlertDescription>
               </Alert>
             ) : null}
             {payLinkShown && payHref ? (
@@ -665,17 +680,18 @@ function LiveBookingFunnel({
                 </Button>
               )}
               {step === "info" && payLinkShown && payHref ? (
-                // The booking is written but its pay page never arrived: go there directly, never book again.
-                <ButtonLink href={payHref} data-testid="booking-pay-link" className="min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none">
+                // The booking is written but its pay page never arrived. A plain anchor loads the pay page as a
+                // full document, so it can't depend on the client router that stalled; it never books again.
+                <a href={payHref} data-testid="booking-pay-link" className={cn(buttonVariants(), "min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none")}>
                   <CreditCard className="h-4 w-4" />
                   {t("continueToPay")}
-                </ButtonLink>
+                </a>
               ) : step === "info" ? (
                 <Button data-booking-continue onClick={submitBooking} disabled={submitting || couponChecking || !currentStepValid()} className="min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none">
                   <CreditCard className="h-4 w-4" />
                   {submitting || couponChecking
                     ? t("checking")
-                    : barNotice?.kind === "price"
+                    : priceNotice
                       // After a price rise, Pay names the new total so it is seen before paying.
                       ? `${t("continueToPay")} · ${couponCopy.format.money(price.total)}`
                       : t("continueToPay")}

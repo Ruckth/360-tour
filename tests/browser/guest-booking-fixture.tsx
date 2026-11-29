@@ -35,9 +35,11 @@ registerFixtureFunctions({
     },
   },
   mutations: {
-    "bookings/bookings:create": () => {
+    "bookings/bookings:create": ({ couponCode }: { couponCode?: string }) => {
       // `?couponSoldOut`: the attached code ran out between the quote and the write (nothing booked).
-      if (params.has("couponSoldOut")) throw new ConvexError({ code: "coupon_unavailable", message: "Sold out", problem: { code: "sold_out" } });
+      if (params.has("couponSoldOut") && couponCode) throw new ConvexError({ code: "coupon_unavailable", message: "Sold out", problem: { code: "sold_out" } });
+      // `?minNightsRefusal`: the write's booking rules refuse the stay with a coded reason.
+      if (params.has("minNightsRefusal")) throw new ConvexError({ code: "stay_refused", reason: { code: "min_nights", minNights: 3 }, message: "Minimum stay is 3 nights." });
       // `?createError`: an unexpected backend failure with a long, untranslated message.
       if (params.has("createError")) throw new Error(`[CONVEX M(bookings/bookings:create)] Uncaught Error: ${"internal detail ".repeat(40)}`);
       return { bookingId: "fixture-booking", accessToken: "fixture-token" };
@@ -53,6 +55,9 @@ if (params.has("coupon")) registerFixtureFunctions({
     },
   },
 });
+
+// Links render as in production: a click goes through the (stalled) fixture router.
+window.__fixtureProductionLinks = true;
 
 const checkIn = addDaysIso(resortTodayIso(), 30);
 const locale = params.get("lang") === "th" ? "th" : "en";

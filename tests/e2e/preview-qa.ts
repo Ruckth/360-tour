@@ -259,13 +259,31 @@ async function checkoutReadOnly(browser: Browser, target: Target) {
   }
 }
 
+/**
+ * An available two-night Garden Suite stay inside the booking window, asked of the backend first so a
+ * stay held by another run (or by an attempt that failed after its write) is never chosen.
+ */
+async function freeTwoNights(client: ConvexHttpClient) {
+  const villa = (await client.query(api.catalog.properties.list, {})).find((row) => row.slug === "garden-suite");
+  assert.ok(villa, "Preview catalog has no garden-suite");
+  const { bookingRules } = await client.query(api.settings.settings.publicProfile, {});
+  assert.ok(bookingRules.minNights <= 2, "Preview booking rules require more than two nights");
+  const iso = (days: number) => new Date(Date.now() + days * 86400_000).toISOString().slice(0, 10);
+  // Start somewhere random in the window so concurrent runs spread out, then walk forward.
+  const first = 45, last = Math.max(first, bookingRules.maxAdvanceDays - 3);
+  const start = first + Math.floor(Math.random() * (last - first + 1));
+  for (let step = 0; step <= last - first; step++) {
+    const offset = first + ((start - first + step) % (last - first + 1));
+    const day = iso(offset), checkOut = iso(offset + 2);
+    if (await client.query(api.bookings.calendar.availability.isAvailable, { propertyId: villa._id, checkIn: day, checkOut })) return { day, checkOut };
+  }
+  throw new Error("No free two-night Garden Suite stay in the booking window");
+}
+
 async function booking(page: Page, getOwner: () => Promise<ConvexHttpClient>) {
   const email = `preview-fixture-${randomUUID()}@example.com`;
   try {
-    // Its own stay on every run, so a hold left by an attempt that failed after the write can't block a retry.
-    const offset = 45 + Math.floor(Math.random() * 120);
-    const day = new Date(Date.now() + offset * 86400_000).toISOString().slice(0, 10);
-    const checkOut = new Date(Date.now() + (offset + 2) * 86400_000).toISOString().slice(0, 10);
+    const { day, checkOut } = await freeTwoNights(await getOwner());
     await page.goto(`/booking?checkin=${day}&nights=2&adults=2&children=0&unit=garden-suite`);
     await expect(page.getByRole("heading", { name: "Reserve your villa" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Guests", exact: true })).toBeVisible();
