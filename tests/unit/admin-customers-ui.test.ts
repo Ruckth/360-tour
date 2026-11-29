@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
+import type { Id } from "convex/_generated/dataModel";
 
 type ListArgs = { query: string; archived: boolean; paginationOpts: { numItems: number; cursor: string | null } };
 const state = vi.hoisted(() => ({
@@ -414,7 +415,7 @@ describe("Customer stays", () => {
 });
 
 describe("Booking detail customer", () => {
-  const render = () => act(async () => root.render(createElement(BookingGuestCustomer, { bookingId: "b1", guest: { name: "Ann", phone: "0812344821", email: null } })));
+  const render = () => act(async () => root.render(createElement(BookingGuestCustomer, { bookingId: "b1" as Id<"bookings">, guest: { name: "Ann", phone: "0812344821", email: null } })));
 
   it("shows the linked profile with View customer and Unlink", async () => {
     state.bookingCustomer = { customer: { _id: "cust_a", name: "Ann", contact: phoneContact, archived: false, mergedInto: null }, link: { source: "staff", at: Date.UTC(2026, 10, 14, 5), by: "owner@example.com" }, review: false, candidates: [] };
