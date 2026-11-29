@@ -74,9 +74,9 @@ import { CustomerProfile } from "@/components/admin/customers/CustomerProfile";
 
 const phoneContact = { kind: "phone", last4: "4821" };
 const row = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ _id: id, name, contact: phoneContact, archived: false, mergedInto: null, lastOrderAt: Date.UTC(2026, 10, 14, 5), ...extra });
-const bill = (id: string, currency = "THB") => ({ _id: id, title: `Order #${id}`, due: 850000, currency, updatedAt: Date.UTC(2026, 10, 20) });
-const noPartial = { olderOrders: false, refundRecords: false, otherCurrency: false, moreUnpaid: false, merging: false };
-const money = { posSpend: 8640000, paidOrders: 3, lastPaidAt: Date.UTC(2026, 10, 14, 5), unpaidTotal: 850000, unpaidBills: 1, partial: noPartial };
+const bill = (id: string, currency = "THB") => ({ _id: id, title: `Order #${id}`, due: 850000, currency, updatedAt: Date.UTC(2026, 10, 20), review: null as null | "source" | "payment" | "unchecked" });
+const noPartial = { olderOrders: false, refundRecords: false, otherCurrency: false, moreUnpaid: false, uncheckedBills: false, merging: false };
+const money = { posSpend: 8640000, paidOrders: 3, receiptsCounted: 3, lastPaidAt: Date.UTC(2026, 10, 14, 5), unpaidTotal: 850000, unpaidBills: 1, reviewBills: 0, openBills: 1, partial: noPartial };
 const oneBill = { page: [bill("order_open")], isDone: true, continueCursor: "" };
 const profile = { _id: "cust_1", name: "Nicha Sutham", phone: "+66 81 234 4821", email: "nicha@example.com", notes: "", revision: 2, archivedAt: undefined, mergedInto: undefined, mergeEnabled: true, mergeProgress: null };
 
@@ -125,8 +125,11 @@ describe("Customers directory", () => {
     state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber", { contact: { kind: "email", masked: "d***@weber.com" }, lastOrderAt: null })], isDone: true, continueCursor: "" });
     await render();
     expect(link("Nicha Sutham")?.getAttribute("href")).toBe("/admin/customers/cust_1");
-    // One link per row: on phones and tablets it stretches over the whole card.
-    expect(link("Nicha Sutham")?.closest("tr")?.querySelectorAll("a")).toHaveLength(1);
+    // The name and, on wide screens, a chevron cell link to the profile; no overlay covers a real table row.
+    expect([...link("Nicha Sutham")!.closest("tr")!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/customers/cust_1", "/admin/customers/cust_1"]);
+    expect(document.querySelector('a[aria-label="Open Nicha Sutham"]')?.closest("td")?.className).toContain("lg:table-cell");
+    expect(link("Nicha Sutham")!.className).toContain("max-lg:after:absolute");
+    expect(link("Nicha Sutham")!.className).not.toMatch(/(^|\s)after:absolute/);
     expect(text()).toContain("Phone ending 4821");
     expect(text()).toContain("Email d***@weber.com");
     expect(text()).toContain("14 Nov");
@@ -216,8 +219,17 @@ describe("Customers directory", () => {
     state.pages.delete(null);
     await search("Ann");
     expect(text()).toContain("Earlier Result");
-    expect(document.querySelector('[aria-label="Customer list"]')?.getAttribute("aria-busy")).toBe("true");
-    expect(document.querySelector('[role="status"]')?.textContent ?? "").not.toContain("Loading customers");
+    const list = document.querySelector('[aria-label="Customer list"]')!;
+    expect(list.getAttribute("aria-busy")).toBe("true");
+    // The old rows can't be used while the new search loads, and the change is announced.
+    expect(list.hasAttribute("inert")).toBe(true);
+    const statuses = () => [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent).join(" ");
+    expect(statuses()).toContain("Searching…");
+    expect(statuses()).not.toContain("Loading customers");
+    state.pages.set(null, { page: [row("cust_2", "Ann Lee"), row("cust_3", "Ann Wu")], isDone: true, continueCursor: "" });
+    await render();
+    expect(statuses()).toContain("2 customers");
+    expect(document.querySelector('[aria-label="Customer list"]')!.hasAttribute("inert")).toBe(false);
   });
 
   it("treats a dotted phone search as a phone: hint and New customer prefill", async () => {
@@ -298,7 +310,7 @@ describe("Customers directory", () => {
 
   it("shows a loading state while the first page loads", async () => {
     await render();
-    expect(document.querySelector('[role="status"]')?.textContent).toContain("Loading customers");
+    expect([...document.querySelectorAll('[role="status"]')].map((el) => el.textContent).join(" ")).toContain("Loading customers");
   });
 });
 
@@ -346,10 +358,11 @@ describe("Customer profile", () => {
     await render();
     expect(button("Open checkout")?.disabled).toBe(true);
     state.bills = { page: [], isDone: true, continueCursor: "" };
-    state.money = { ...money, unpaidTotal: 0, unpaidBills: 0, partial: { ...noPartial, olderOrders: true, merging: true } };
+    state.money = { ...money, unpaidTotal: 0, unpaidBills: 0, openBills: 0, receiptsCounted: 100, partial: { ...noPartial, olderOrders: true, merging: true } };
     await render();
     expect(checkoutLinks().map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?customer=cust_1", "/admin/checkout?customer=cust_1"]);
-    expect(text()).toContain("A merge into this profile is still moving orders. Showing the latest 100 receipts.");
+    expect(document.querySelector('[aria-label="About these totals"]')?.textContent).toBe("A merge into this profile is still moving orders.POS spend counts only the latest 100 receipts.");
+    expect(text()).toContain("Nothing due");
     expect(text()).not.toContain("Partial");
   });
 
@@ -361,16 +374,26 @@ describe("Customer profile", () => {
   });
 
   it("lists every open bill from the Unpaid tile, with its own currency and any that need review", async () => {
-    state.bills = { page: [bill("o1"), { ...bill("o2", "SGD"), needsReview: true }], isDone: true, continueCursor: "" };
-    state.money = { ...money, reviewBills: 1 };
+    state.bills = { page: [bill("o1"), { ...bill("o2", "SGD"), review: "source" }], isDone: true, continueCursor: "" };
+    state.money = { ...money, reviewBills: 1, openBills: 2 };
     await render();
-    expect(text()).toContain("1 bill needs review, not counted");
+    expect(text()).toContain("1 bill needs review — not in this total");
     await act(async () => buttons("Choose open bill")[0].click());
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.querySelector("h2")?.textContent).toBe("Choose open bill");
     expect([...dialog.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?order=o1", "/admin/checkout?order=o2", "/admin/checkout?customer=cust_1"]);
     expect(dialog.textContent).toContain("SGD 8,500");
-    expect(dialog.textContent).toContain("Needs review");
+    expect(dialog.textContent).toContain("Needs review at Checkout");
+  });
+
+  it("offers the bills, not Nothing due, when the only open bills need review or are in another currency", async () => {
+    state.money = { ...money, unpaidTotal: 0, unpaidBills: 0, reviewBills: 1, openBills: 1, receiptsCounted: 40, partial: { ...noPartial, olderOrders: true, otherCurrency: true, uncheckedBills: true } };
+    state.bills = { page: [{ ...bill("o1"), review: "payment" }], isDone: true, continueCursor: "" };
+    await render();
+    expect(text()).not.toContain("Nothing due");
+    expect(document.querySelector('[aria-label="About these totals"]')?.textContent).toBe("Older receipts may be missing from this total.Orders or bills in other currencies aren't counted.Some open bills weren't checked.");
+    await act(async () => buttons("Choose open bill")[0].click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Payment in progress");
   });
 
   it("doesn't offer a new bill for an archived customer", async () => {
@@ -379,6 +402,7 @@ describe("Customer profile", () => {
     await act(async () => buttons("Choose open bill")[0].click());
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).not.toContain("Start a new bill");
+    expect(dialog.textContent).not.toContain("or start a new one");
   });
 
   it("keeps a failed open-bills list inside its dialog", async () => {
@@ -442,6 +466,27 @@ describe("Customer profile", () => {
     expect(text()).toContain("Customer archived.");
     await act(async () => button("Undo")!.click());
     expect(archive).toHaveBeenLastCalledWith({ customerId: "cust_1", expectedRevision: 3, archived: false });
+    // The menu item is gone, so focus goes back to ⋯.
+    expect(document.activeElement).toBe(document.querySelector('[aria-label="More customer actions"]'));
+  });
+
+  it("returns focus to the ⋯ menu after Edit opened from it on a phone", async () => {
+    // Phones (below 640px) get Edit in the ⋯ menu instead of a header button.
+    vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+      matches: query.includes("640"), media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {},
+      addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+    }));
+    await render();
+    const more = document.querySelector<HTMLButtonElement>('[aria-label="More customer actions"]')!;
+    await act(async () => more.click());
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Edit profile");
+    expect(item).toBeDefined();
+    await act(async () => item!.click());
+    expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe("Edit profile");
+    await act(async () => button("Cancel")!.click());
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(more);
   });
 
   it("sends a merged profile to the kept customer and offers no actions", async () => {

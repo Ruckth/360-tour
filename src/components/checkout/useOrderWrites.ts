@@ -15,73 +15,59 @@ export type PayerArgs = { customerId?: CustomerId };
 export type Run = (task: (orderId: OrderId | undefined, payer: PayerArgs) => Promise<unknown>, then?: () => void) => Promise<boolean>;
 
 /**
- * Checkout's ?customer= payer for a sale with no order yet: `key` is the id from the link, `customerId`
- * is set once it is known to be linkable, and `loading` while that is being checked.
+ * Checkout's ?customer= payer for a sale with no order yet: `key` is the id from the link and
+ * `customerId` is set once it is known to be linkable. While it is being checked, Checkout disables
+ * the controls that would start the order, so a write never has to wait for it.
  */
-export type PendingPayer = { key: string | null; customerId?: CustomerId; loading: boolean };
+export type SalePayer = { key: string | null; customerId?: CustomerId };
 
-const NO_PAYER: PendingPayer = { key: null, loading: false };
+const NO_PAYER: SalePayer = { key: null };
+const payerArgs = (payer: SalePayer): PayerArgs => (payer.customerId ? { customerId: payer.customerId } : {});
 
 /** One sale on screen. A write belongs to the sale that was showing when it was tapped, with that sale's payer. */
-type Sale = { orderId: OrderId | null; payerKey: string | null };
+type Sale = { orderId: OrderId | null; payerKey: string | null; payer: PayerArgs };
 
 /**
  * Order writes, one after another, so a second tap before the order exists joins the same order.
  * Switching orders, or changing the pending payer before the order exists, starts a new sale: writes
  * tapped earlier still land on their own order, and when they finish they no longer move the screen
- * back to it or take in later writes. A write that would start the order waits while its payer is checked.
+ * back to it or take in later writes. A write takes its sale's payer as it was when tapped.
  */
 export function useOrderWrites(
   orderId: OrderId | null,
   onOrderChange: (orderId: OrderId | null) => void,
   onError: (message: string) => void,
   onEarlierError?: (message: string) => void,
-  payer: PendingPayer = NO_PAYER,
+  payer: SalePayer = NO_PAYER,
 ) {
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   // Writes queued or running, so controls that must see the settled order (the coupon field) can wait.
   const [pending, setPending] = useState(0);
-  const sale = useRef<Sale>({ orderId, payerKey: payer.key });
+  const sale = useRef<Sale>({ orderId, payerKey: payer.key, payer: payerArgs(payer) });
   const earlierFailure = useRef<{ orderId: OrderId | null; message: string } | null>(null);
-  const currentPayer = useRef(payer);
-  // Settles once the payer check finishes, so a first tap made while it loads waits instead of dropping the payer.
-  const checked = useRef<{ promise: Promise<void>; resolve: () => void } | null>(null);
   useEffect(() => {
-    if (sale.current.orderId !== orderId || (orderId === null && sale.current.payerKey !== payer.key)) sale.current = { orderId, payerKey: payer.key };
+    const changed = sale.current.orderId !== orderId || (orderId === null && sale.current.payerKey !== payer.key);
+    if (changed) sale.current = { orderId, payerKey: payer.key, payer: payerArgs({ key: payer.key, customerId: payer.customerId }) };
+    // The same payer, now known to be linkable: the sale takes it for writes tapped from now on.
+    else if (orderId === null) sale.current.payer = payerArgs({ key: payer.key, customerId: payer.customerId });
     if (earlierFailure.current?.orderId === orderId) {
       onError(earlierFailure.current.message);
       onEarlierError?.("");
       earlierFailure.current = null;
     }
-  }, [orderId, payer.key, onError, onEarlierError]);
-  useEffect(() => {
-    currentPayer.current = { key: payer.key, customerId: payer.customerId, loading: payer.loading };
-    if (payer.loading) {
-      if (!checked.current) {
-        let resolve!: () => void;
-        const promise = new Promise<void>((done) => { resolve = done; });
-        checked.current = { promise, resolve };
-      }
-    } else {
-      checked.current?.resolve();
-      checked.current = null;
-    }
-  }, [payer.key, payer.customerId, payer.loading]);
-  // A payer check left waiting when the page goes must not hold the queue.
-  useEffect(() => () => checked.current?.resolve(), []);
+  }, [orderId, payer.key, payer.customerId, onError, onEarlierError]);
 
   const run = useCallback<Run>(
     (task, then) => {
       const mine = sale.current;
+      // Captured now: a later payer change belongs to a new sale, never to this write.
+      const tapped = mine.orderId === null ? mine.payer : {};
       setPending((n) => n + 1);
       const next = queue.current.then(async () => {
         try {
           if (sale.current === mine) onError("");
-          if (mine.orderId === null && mine.payerKey !== null) await checked.current?.promise;
-          // Only a write that starts the order carries the payer, and only the payer this sale was tapped with.
-          const now = currentPayer.current;
-          const payerArgs: PayerArgs = mine.orderId === null && now.key === mine.payerKey && now.customerId ? { customerId: now.customerId } : {};
-          const result = await task(mine.orderId ?? undefined, payerArgs);
+          // Only a write that starts the order carries the payer; once an earlier write made it, none does.
+          const result = await task(mine.orderId ?? undefined, mine.orderId === null ? tapped : {});
           const created = result && typeof result === "object" && "orderId" in result ? (result.orderId as OrderId) : undefined;
           if (created && created !== mine.orderId) {
             mine.orderId = created;
@@ -110,7 +96,7 @@ export function useOrderWrites(
 
   const switchTo = useCallback(
     (next: OrderId | null) => {
-      sale.current = { orderId: next, payerKey: null };
+      sale.current = { orderId: next, payerKey: null, payer: {} };
       onOrderChange(next);
     },
     [onOrderChange],

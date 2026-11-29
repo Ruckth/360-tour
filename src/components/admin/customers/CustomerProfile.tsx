@@ -4,7 +4,7 @@ import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { maskContact } from "convex/shared/phone";
-import { ChevronLeft, CreditCard, Pencil, Phone, RotateCcw } from "lucide-react";
+import { ChevronLeft, CreditCard, Pencil, Phone, RotateCcw, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { EmptyState, pluralize, SkeletonRows } from "@/components/admin/admin-bulk";
 import { formatMoney } from "@/components/admin/labels";
@@ -34,6 +34,7 @@ const DIALOG_COPY = {
   notes: { title: "Notes", description: "For staff only. Issued receipts keep the details they were issued with." },
   merge: { title: "Merge into another profile", description: "Use this when the same person was saved twice." },
   bills: { title: "Choose open bill", description: "Open one of this customer's unpaid bills, or start a new one." },
+  archivedBills: { title: "Choose open bill", description: "Open one of this customer's unpaid bills." },
 } as const;
 
 const CARD = "grid content-start gap-3 rounded-xl border border-border bg-card p-4 sm:p-6";
@@ -232,8 +233,8 @@ function Profile({ profile }: { profile: CustomerDetail }) {
           moreButton.current?.focus();
         }}>
           <DialogHeader>
-            <DialogTitle>{dialog ? DIALOG_COPY[dialog].title : ""}</DialogTitle>
-            <DialogDescription>{dialog ? DIALOG_COPY[dialog].description : ""}</DialogDescription>
+            <DialogTitle>{dialog ? DIALOG_COPY[dialog === "bills" && archived ? "archivedBills" : dialog].title : ""}</DialogTitle>
+            <DialogDescription>{dialog ? DIALOG_COPY[dialog === "bills" && archived ? "archivedBills" : dialog].description : ""}</DialogDescription>
           </DialogHeader>
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           {dialog === "edit" || dialog === "notes" ? <EditCustomer profile={profile} pending={pending} focus={dialog === "notes" ? "notes" : undefined} onCancel={closeDialog} onSave={async (form, expectedRevision) => { await run(() => actions.updateCustomer({ customerId: profile._id, expectedRevision, ...form }), "Customer saved."); }} /> : null}
@@ -312,7 +313,7 @@ function OpenBills({ customerId, canStart }: { customerId: CustomerId; canStart:
             <Link href={orderPath(bill._id)} className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-border px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
               <span className="grid">
                 <span className="font-medium">{bill.title}</span>
-                {bill.needsReview ? <span className="text-xs text-amber-700 dark:text-amber-400">Needs review: its stay or appointment changed</span> : null}
+                {bill.review ? <span className="text-xs text-amber-700 dark:text-amber-400">{REVIEW_LABEL[bill.review]}</span> : null}
               </span>
               <span className="text-right tabular-nums">{formatMoney(bill.due, bill.currency)} <span className="text-xs text-muted-foreground">due · {staffDate(bill.updatedAt)}</span></span>
             </Link>
@@ -334,15 +335,20 @@ function MoneyCard({ customerId, onChoose }: { customerId: CustomerId; onChoose:
   );
 }
 
+const REVIEW_LABEL = { source: "Needs review at Checkout", payment: "Payment in progress", unchecked: "Not checked here: open it at Checkout" } as const;
+
 /** Why a total may be incomplete, in plain words. */
-function partialNote(partial: Money["partial"]) {
+function partialNotes(money: Money) {
+  const { partial } = money;
   return [
     partial.merging && "A merge into this profile is still moving orders.",
-    partial.olderOrders && "Showing the latest 100 receipts.",
+    // At 100 receipts the cap was reached; below it, a capped read of voids may still hide older receipts.
+    partial.olderOrders && (money.receiptsCounted >= 100 ? "POS spend counts only the latest 100 receipts." : "Older receipts may be missing from this total."),
     partial.refundRecords && "Some refunds on a receipt aren't counted.",
-    partial.otherCurrency && "Includes orders or bills in another currency, not counted.",
-    partial.moreUnpaid && "Showing the latest 50 unpaid bills.",
-  ].filter(Boolean).join(" ");
+    partial.otherCurrency && "Orders or bills in other currencies aren't counted.",
+    partial.moreUnpaid && "Unpaid counts only the latest 20 bills.",
+    partial.uncheckedBills && "Some open bills weren't checked.",
+  ].filter((note): note is string => Boolean(note));
 }
 
 function MoneyTiles({ money, onChoose }: { money: Money; onChoose: () => void }) {
@@ -350,16 +356,21 @@ function MoneyTiles({ money, onChoose }: { money: Money; onChoose: () => void })
     <dl className="grid grid-cols-2 gap-3">
       <MoneyItem label="POS spend" value={formatMoney(money.posSpend)} hint={money.lastPaidAt === null ? "No paid orders" : `${pluralize(money.paidOrders, "paid order")} · last ${staffDate(money.lastPaidAt)}`} />
       <MoneyItem label="Unpaid" value={formatMoney(money.unpaidTotal)} warn={money.unpaidTotal > 0} hint={[
-        money.unpaidBills ? pluralize(money.unpaidBills, "open bill") : money.reviewBills ? "" : "Nothing due",
-        money.reviewBills ? `${pluralize(money.reviewBills, "bill")} need${money.reviewBills === 1 ? "s" : ""} review, not counted` : "",
+        money.unpaidBills ? pluralize(money.unpaidBills, "open bill") : money.openBills ? "" : "Nothing due",
+        money.reviewBills ? `${pluralize(money.reviewBills, "bill")} need${money.reviewBills === 1 ? "s" : ""} review — not in this total` : "",
       ].filter(Boolean).join(" · ")}>
-        {money.unpaidBills || money.reviewBills ? <UnpaidAction onChoose={onChoose} /> : null}
+        {/* Any open bill can be chosen, including ones in another currency or needing review. */}
+        {money.openBills ? <UnpaidAction onChoose={onChoose} /> : null}
       </MoneyItem>
     </dl>
     <p className="text-xs text-muted-foreground">
       POS spend is what this customer paid at Checkout, minus refunds. Stays paid outside Checkout and vouchers spent aren&apos;t counted here.
-      {` ${partialNote(money.partial)}`}
     </p>
+    {partialNotes(money).length ? (
+      <ul aria-label="About these totals" className="grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-400/40 dark:bg-amber-400/10 dark:text-amber-200">
+        {partialNotes(money).map((note) => <li key={note} className="flex gap-1.5"><TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />{note}</li>)}
+      </ul>
+    ) : null}
   </>;
 }
 

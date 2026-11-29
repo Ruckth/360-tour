@@ -5,7 +5,7 @@ import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { ChevronLeft, ChevronRight, UserRoundPlus } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { EmptyState, SearchBox, SkeletonRows, STACKED_TABLE, useDebounced } from "@/components/admin/admin-bulk";
+import { EmptyState, pluralize, SearchBox, SkeletonRows, STACKED_TABLE, useDebounced } from "@/components/admin/admin-bulk";
 import { SegmentedTabs } from "@/components/admin/SegmentedTabs";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
@@ -139,12 +139,16 @@ function CustomerTable({ query, archived, cursors, onCursors, empty }: {
 
   const loading = result === undefined;
   // Nothing worth keeping on screen: show loading rather than an empty state for the old search.
-  if (shown === undefined || (loading && shown.page.length === 0)) return <SkeletonRows label="Loading customers" rows={6} />;
+  const status = <p role="status" className="sr-only">{loading ? "Searching…" : pluralize(shown?.page.length ?? 0, "customer") + (shown && !shown.isDone ? " on this page" : "")}</p>;
+  if (shown === undefined || (loading && shown.page.length === 0)) return <>{status}<SkeletonRows label="Loading customers" rows={6} /></>;
   const first = cursors.length === 1;
   const hasNext = !shown.isDone && Boolean(shown.continueCursor);
-  if (shown.page.length === 0 && first && !hasNext) return <>{empty}</>;
-  return (
-    <div ref={region} role="group" tabIndex={-1} aria-busy={loading} aria-label="Customer list" className={cn("outline-none", loading && "opacity-60")}>
+  if (shown.page.length === 0 && first && !hasNext) return <>{status}{empty}</>;
+  return (<>
+    {/* Outside the list: an inert region is hidden from screen readers, and this must be heard. */}
+    {status}
+    {/* While the next page or search loads, the old rows stay visible but can't be used. */}
+    <div ref={region} role="group" tabIndex={-1} aria-busy={loading} aria-label="Customer list" inert={loading} className={cn("outline-none", loading && "opacity-60")}>
       {shown.page.length === 0 ? (
         // Archived name pages are filtered after reading, so a page can be empty with more after it.
         <EmptyState>{hasNext ? "No matches on this page. Try the next page." : "No matches on this page. Go back a page."}</EmptyState>
@@ -154,6 +158,7 @@ function CustomerTable({ query, archived, cursors, onCursors, empty }: {
             <tr>
               <th scope="col" className={STACKED_TABLE.th}>Customer</th>
               <th scope="col" className={STACKED_TABLE.th}>Last order</th>
+              <th scope="col" className={STACKED_TABLE.th}><span className="sr-only">Open</span></th>
             </tr>
           </thead>
           <tbody className={STACKED_TABLE.body}>
@@ -172,29 +177,37 @@ function CustomerTable({ query, archived, cursors, onCursors, empty }: {
         </nav>
       ) : null}
     </div>
-  );
+  </>);
 }
 
-/** A customer row: the name opens the profile. */
+/**
+ * A customer row. Below lg the row is a grid card, so the name link stretches over the whole card;
+ * at lg it is a real table row, which Safari won't position (WebKit 240961), so the name and a
+ * chevron cell are the links and the overlay never applies.
+ */
 function CustomerRow({ row }: { row: Row }) {
   return (
-    // Only the name is a link: a row-wide overlay needs a positioned <tr>, which Safari ignores (WebKit 240961).
-    <tr className={cn(STACKED_TABLE.row, "hover:bg-muted/50")}>
+    <tr className={cn(STACKED_TABLE.row, "hover:bg-muted/50 max-lg:relative")}>
       <td className={STACKED_TABLE.cell}>
         <div className="flex items-center gap-3">
           <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold">{initials(row.name)}</span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Link href={customerPath(row._id)} className={cn("inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{row.name}</Link>
+              <Link href={customerPath(row._id)} className={cn("inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring max-lg:after:absolute max-lg:after:inset-0 max-lg:after:content-['']", TOUCH)}>{row.name}</Link>
               {row.mergedInto ? <Badge variant="muted">Merged</Badge> : null}
             </div>
             <p className="text-sm text-muted-foreground">{contactLabel(row.contact)}</p>
-            {row.mergedInto ? <Link href={customerPath(row.mergedInto)} className={cn("inline-flex items-center text-sm font-medium underline underline-offset-4", TOUCH)}>Open kept customer</Link> : null}
+            {row.mergedInto ? <Link href={customerPath(row.mergedInto)} className={cn("inline-flex items-center text-sm font-medium underline underline-offset-4 max-lg:relative max-lg:z-10", TOUCH)}>Open kept customer</Link> : null}
           </div>
         </div>
       </td>
       <td data-label="Last order" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, row.mergedInto && "max-lg:hidden")}>
         {row.mergedInto ? "—" : row.lastOrderAt === null ? <span className="text-muted-foreground">No orders</span> : staffDate(row.lastOrderAt)}
+      </td>
+      <td className="hidden w-12 px-2 align-middle lg:table-cell">
+        <Link href={customerPath(row._id)} aria-label={`Open ${row.name}`} className="inline-flex size-10 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+          <ChevronRight aria-hidden className="size-4" />
+        </Link>
       </td>
     </tr>
   );

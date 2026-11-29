@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "../support/checkout-act";
 // Checkout's ?customer= payer: nothing is written until the first item, which links them.
-import { createElement, useEffect, useState, type ComponentProps } from "react";
+import { createElement, StrictMode, useEffect, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CheckoutBackendProvider, type CheckoutBackend, type CustomerId, type OrderId } from "@/components/checkout/backend";
@@ -21,8 +21,9 @@ function Page({ payer }: { payer: string }) {
     pendingPayer: state.payer ? { customerId: state.payer, onClear: () => setState({ orderId: null, payer: null }) } : undefined,
   });
 }
+// StrictMode, as the app renders (src/start-app/client.tsx): effects run twice on mount.
 const showPage = (backend: CheckoutBackend, payer: string) =>
-  act(async () => root.render(createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { payer }))));
+  act(async () => root.render(createElement(StrictMode, null, createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(Page, { payer })))));
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(300); });
 const byLabel = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
 const tile = () => [...byLabel("Catalog")!.querySelectorAll("button")].find((el) => el.textContent?.includes("Thai massage 60"))!;
@@ -90,20 +91,27 @@ it("explains a payer who can't be linked and still sells without them", { timeou
   expect(byLabel("Customer")).toBeTruthy();
 });
 
-it("holds a first tap while the payer is still being checked, then links them", { timeout: 30_000 }, async () => {
+it("disables every control that would start the order while the payer is checked, then links them on the next tap", { timeout: 30_000 }, async () => {
   const { backend, customerId } = await setup();
   const gate = { closed: true };
   const gated: CheckoutBackend = { ...backend, usePayerPreview: (id) => { const preview = backend.usePayerPreview(id); return gate.closed && id ? undefined : preview; } };
   await showPage(gated, customerId);
   await settle();
   expect(byLabel("Customer for this sale")!.textContent).toContain("Loading customer");
+  // Tiles, extras and products sit in a disabled fieldset, and the catalog says why.
+  expect(tile().closest("fieldset")!.disabled).toBe(true);
+  expect(byLabel("Catalog")!.textContent).toContain("Loading customer…");
+  expect([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Add booking"))?.disabled).toBe(true);
+  // Even a tap that gets through (Enter in search, a stale handler) starts nothing.
   await act(async () => tile().click());
   await settle();
-  // Nothing was written yet: the payer and the new sale are still waiting together.
   expect(shown.orderId).toBeNull();
   expect(shown.payer).toBe(customerId);
   gate.closed = false;
   await showPage(gated, customerId);
+  await settle();
+  expect(tile().closest("fieldset")!.disabled).toBe(false);
+  await act(async () => tile().click());
   await settle();
   await settle();
   expect(shown.orderId).not.toBeNull();

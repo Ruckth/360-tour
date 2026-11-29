@@ -75,6 +75,8 @@ export function OrderStrip({
   const source = view?.source ?? null;
   const more = Math.max((view?.sources.length ?? 0) - 1, 0);
   const customer = view?.customer ?? null;
+  // Adding a booking would start the order, so it waits until the ?customer= payer is checked.
+  const payerLoading = Boolean(payer && !order && payer.preview === undefined);
   const dialogSession = useRef(0);
   const changePanel = (next: Panel) => {
     if (next === "orders" && !cashier && filterKey) {
@@ -183,7 +185,7 @@ export function OrderStrip({
       <Dialog open={panel === "booking"} onOpenChange={(open) => changePanel(open ? "booking" : null)}>
         {phone ? null : (
           <DialogTrigger asChild>
-            <Button variant="outline" disabled={order?.state === "discarded"}>
+            <Button variant="outline" disabled={order?.state === "discarded" || payerLoading}>
               <Link2 aria-hidden className="size-4" /> Add booking
             </Button>
           </DialogTrigger>
@@ -225,7 +227,7 @@ export function OrderStrip({
           <MoreMenu
             label={MORE_LABEL}
             items={[
-              { label: "Add booking", disabled: order?.state === "discarded", onSelect: () => changePanel("booking") },
+              { label: "Add booking", disabled: order?.state === "discarded" || payerLoading, onSelect: () => changePanel("booking") },
               { label: "New order", hidden: !order && !canStartNew, onSelect: () => onOrderChange(null) },
               { label: "Customer display", hidden: !customerDisplay, onSelect: () => changePanel("display") },
             ]}
