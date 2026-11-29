@@ -21,10 +21,14 @@ type Result = FunctionReturnType<typeof api.bookings.guestLinks.linkReviewQueue>
 type Row = Result["page"][number];
 /** This tab's review page, kept while staff open a booking and come back; another account starts at page one. */
 const PAGE_KEY = "admin:customers:review";
-function readPage(owner: string): (string | null)[] {
+/**
+ * The saved page, for this account on this Bangkok business date only: cursors belong to the date's
+ * two ranges (today or later, earlier), so a new day, or another account, starts at page one.
+ */
+function readPage(owner: string, today: string): (string | null)[] {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(PAGE_KEY) ?? "null") as { owner: string; cursors: (string | null)[] } | null;
-    return saved?.owner === owner && Array.isArray(saved.cursors) && saved.cursors.length ? saved.cursors : [null];
+    const saved = JSON.parse(sessionStorage.getItem(PAGE_KEY) ?? "null") as { owner: string; today: string; cursors: (string | null)[] } | null;
+    return saved?.owner === owner && saved.today === today && Array.isArray(saved.cursors) && saved.cursors.length ? saved.cursors : [null];
   } catch {
     return [null];
   }
@@ -33,8 +37,8 @@ function readPage(owner: string): (string | null)[] {
 export function clearReviewPage() {
   try { sessionStorage.removeItem(PAGE_KEY); } catch { /* Nothing kept. */ }
 }
-function savePage(owner: string, cursors: (string | null)[]) {
-  try { sessionStorage.setItem(PAGE_KEY, JSON.stringify({ owner, cursors })); } catch { /* Blocked storage: page one next time. */ }
+function savePage(owner: string, today: string, cursors: (string | null)[]) {
+  try { sessionStorage.setItem(PAGE_KEY, JSON.stringify({ owner, today, cursors })); } catch { /* Blocked storage: page one next time. */ }
 }
 
 /**
@@ -48,9 +52,13 @@ export function LinkReview() {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const owner = useStaffAccess().email ?? "";
-  const [cursors, setCursors] = useState<(string | null)[]>(() => readPage(owner));
-  useEffect(() => savePage(owner, cursors), [owner, cursors]);
   const today = useResortBusinessDate();
+  const [paging, setPaging] = useState(() => ({ today, cursors: readPage(owner, today) }));
+  // A new business date changes both ranges: start again at page one.
+  if (paging.today !== today) setPaging({ today, cursors: [null] });
+  const cursors = paging.cursors;
+  const setCursors = (next: (string | null)[]) => setPaging({ today, cursors: next });
+  useEffect(() => savePage(owner, paging.today, paging.cursors), [owner, paging]);
   const result = useQuery(api.bookings.guestLinks.linkReviewQueue, { today, paginationOpts: { numItems: PAGE, cursor: cursors.at(-1) ?? null } });
   const [shown, setShown] = useState<Result | undefined>(result);
   if (result !== undefined && result !== shown) setShown(result);

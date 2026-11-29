@@ -188,7 +188,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
       </header>
 
       {error && !dialog ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <MergeProgress profile={profile} pending={pending} onResume={() => void run(() => actions.resumeCustomerMerge({ sourceId: profile._id }), "Merge progress refreshed.")} />
+      <MergeProgress profile={profile} pending={pending} onResume={() => void run(async () => { const { stopped } = await actions.resumeCustomerMerge({ sourceId: profile._id }); if (stopped) throw new Error(stopped); }, "Merge progress refreshed.")} />
       {profile.mergedInto ? (
         <section className={CARD}>
           <p className="text-sm">This profile was merged into another customer. Its details and history stay here.</p>

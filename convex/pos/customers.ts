@@ -284,7 +284,11 @@ export const continueMerge = internalMutation({
     handler: async (ctx, { jobId }) => { await moveMergeBatch(ctx, jobId); return null; }
 });
 
-/** Admin recovery also advances one bounded batch, safely racing an already scheduled invocation. */
+/**
+ * Admin recovery also advances one bounded batch, safely racing an already scheduled invocation.
+ * A batch that can't run records why on the job and returns that message (`stopped`), rather than
+ * throwing, so the reason commits and the caller shows it.
+ */
 export const resumeCustomerMerge = adminMutation({
     args: { sourceId: v.id('customers') },
     handler: async (ctx, { sourceId }) => {
@@ -293,8 +297,7 @@ export const resumeCustomerMerge = adminMutation({
         await requireStayMergeAccess(ctx, sourceId);
         await moveMergeBatch(ctx, job._id);
         const after = await ctx.db.get(job._id);
-        if (after?.stopped) throw new ConvexError(mergeStoppedMessage(after.stopped));
-        return null;
+        return { stopped: after?.stopped ? mergeStoppedMessage(after.stopped) : null };
     }
 });
 

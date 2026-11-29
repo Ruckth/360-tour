@@ -157,11 +157,18 @@ export const linkReviewQueue = staffQuery({
 		const range = (which: 'upcoming' | 'past') => which === 'upcoming'
 			? pending.withIndex('by_customerLinkReview_and_checkIn', q => q.eq('customerLinkReview', 'pending').gte('checkIn', args.today)).order('asc')
 			: pending.withIndex('by_customerLinkReview_and_checkIn', q => q.eq('customerLinkReview', 'pending').lt('checkIn', args.today)).order('desc');
-		const result = await range(at.range).paginate({ numItems: Math.min(args.paginationOpts.numItems, REVIEW_PAGE), cursor: at.cursor });
+		const numItems = Math.min(args.paginationOpts.numItems, REVIEW_PAGE);
+		let current = at.range;
+		let result = await range(current).paginate({ numItems, cursor: at.cursor });
+		// Nothing checks in today or later: the first page is the earlier range's first page, never blank.
+		if (current === 'upcoming' && result.isDone && result.page.length === 0) {
+			current = 'past';
+			result = await range('past').paginate({ numItems, cursor: null });
+		}
 		// The upcoming range ran out: the next page starts the earlier range, if it has any stays.
-		const intoPast = at.range === 'upcoming' && result.isDone;
+		const intoPast = current === 'upcoming' && result.isDone;
 		const isDone = intoPast ? (await range('past').first()) === null : result.isDone;
-		const next = intoPast ? { range: 'past' as const, cursor: null } : { range: at.range, cursor: result.continueCursor };
+		const next = intoPast ? { range: 'past' as const, cursor: null } : { range: current, cursor: result.continueCursor };
 		const names = await villaNames(ctx, result.page);
 		const page = await Promise.all(result.page.map(async booking => ({
 			...stayRow(booking, names.get(booking.propertyId)!),

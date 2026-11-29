@@ -69,7 +69,7 @@ function Profile({ profile, onBack, onOpen, onOpenOrder, onPending }: { profile:
     <Button variant="outline" className="justify-self-start" disabled={pending} onClick={mode === "view" ? onBack : () => { setMode("view"); setError(""); }}> {mode === "view" ? "Back to customers" : "Cancel"}</Button>
     {notice ? <p role="status" className="text-sm">{notice}</p> : null}
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-    <MergeProgress profile={profile} pending={pending} onResume={() => void write(() => actions.resumeCustomerMerge({ sourceId: profile._id }), "Merge progress refreshed.")} />
+    <MergeProgress profile={profile} pending={pending} onResume={() => void write(async () => { const { stopped } = await actions.resumeCustomerMerge({ sourceId: profile._id }); if (stopped) throw new Error(stopped); }, "Merge progress refreshed.")} />
     {profile.mergedInto ? <><p className="text-sm">This profile was merged. Its identity and history are retained.</p><Button disabled={pending} onClick={() => onOpen(profile.mergedInto!)}>Open kept customer</Button></> : null}
     {mode === "edit" ? <EditCustomer profile={profile} pending={pending} onSave={(form, expectedRevision) => write(() => actions.updateCustomer({ customerId: profile._id, expectedRevision, ...form }), "Customer saved.")} /> : mode === "merge" ? <MergeCustomer source={profile} pending={pending} onMerge={args => write(() => actions.mergeCustomers(args), "Merge started. Check progress below, then open the kept customer to continue.")} /> : <>
       <div className="grid gap-1 text-sm [overflow-wrap:anywhere]">

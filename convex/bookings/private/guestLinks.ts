@@ -117,8 +117,9 @@ async function writeLink(ctx: MutationCtx, booking: Doc<'bookings'>, next: LinkF
 }
 
 /**
- * Whether the contact rule considers a stay: not cancelled (expired holds are cancelled by
- * `expireHold`), and not an unpaid online hold already past its deadline but not yet swept.
+ * Whether a stay can carry an automatic link or a pending review: not cancelled (expired holds are
+ * cancelled by `expireHold`), and not an unpaid online hold already past its deadline but not yet
+ * swept. For any other stay the rule's outcome is "no auto link, no review".
  */
 export function linkableStay(booking: Doc<'bookings'>) {
 	if (booking.status === 'cancelled') return false;
@@ -127,18 +128,21 @@ export function linkableStay(booking: Doc<'bookings'>) {
 }
 
 /**
- * Applies the contact rule to a booking created or whose guest identity changed. Leaves staff
- * decisions alone, and keeps an auto link whose customer still confirms the new contact;
- * otherwise the auto link and review flag follow the contact. Returns what the booking ends up with.
+ * The contact rule. Runs when a booking is created, when its guest identity changes, and on every
+ * status change (`writeBooking`: cancel, hold expiry, reopen, payment recovery, confirm). Leaves
+ * staff decisions alone, and keeps an auto link whose customer still confirms the contact;
+ * otherwise the auto link and review flag follow the contact, and a cancelled stay or lapsed hold
+ * gets neither. Returns what the booking ends up with.
  */
 export async function applyGuestRule(ctx: MutationCtx, booking: Doc<'bookings'>, actor: string): Promise<'staff' | 'linked' | 'review' | 'none'> {
 	if (booking.customerLink?.source === 'staff') return 'staff';
-	if (!linkableStay(booking)) return 'none';
-	if (booking.customerId) {
+	const eligible = linkableStay(booking);
+	if (eligible && booking.customerId) {
 		const linked = await ctx.db.get(booking.customerId);
 		if (linked && !linked.archivedAt && !linked.mergedInto && confirmsGuest(linked, booking)) return 'linked';
 	}
-	const outcome = guestRuleOutcome(await guestCandidates(ctx, booking), booking);
+	// A cancelled stay or lapsed hold keeps no auto link and leaves Needs review.
+	const outcome = eligible ? guestRuleOutcome(await guestCandidates(ctx, booking), booking) : {};
 	const result = outcome.customerId ? 'linked' : outcome.review ? 'review' : 'none';
 	if (outcome.customerId === booking.customerId && outcome.review === booking.customerLinkReview) return result;
 	await writeLink(ctx, booking, {

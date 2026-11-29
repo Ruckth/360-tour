@@ -781,13 +781,19 @@ describe("Needs review", () => {
 
   it("keeps the directory working when the review count fails, and Try again reopens a stale page at page one", async () => {
     state.reviewCountError = true;
-    sessionStorage.setItem("admin:customers:review", JSON.stringify({ owner: "", cursors: [null, "stale"] }));
+    sessionStorage.setItem("admin:customers:review", JSON.stringify({ owner: "", today, cursors: [null, "stale"] }));
     await render();
     expect([...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(["All", "Archived", "Needs review"]);
     expect(text()).toContain("Couldn't load stays to review.");
     await act(async () => button("Try again")!.click());
     expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: null } });
     expect(text()).toContain("No stays need review.");
+  });
+
+  it("doesn't reopen a page saved on another business date: its cursors belong to that day's ranges", async () => {
+    sessionStorage.setItem("admin:customers:review", JSON.stringify({ owner: "", today: addDaysIso(today, -1), cursors: [null, '{"range":"past","cursor":null}'] }));
+    await render();
+    expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: null } });
   });
 
   it("says when nothing needs review", async () => {
@@ -961,6 +967,20 @@ describe("Customer profile", () => {
     await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(more);
+  });
+
+  it("says in plain words why a merge stopped, and Resume shows the reason it still can't run", async () => {
+    const stopped = "Merge stopped: the kept customer is archived. Restore it, then Resume merge.";
+    state.profile = { ...profile, archivedAt: 1, mergedInto: "cust_kept", mergeProgress: { _id: "job_1", status: "running", movedOrders: 100, movedBookings: 0, stopped: "kept_archived" } };
+    const resume = vi.fn(async () => ({ stopped }));
+    state.mutations.set("pos/customers:resumeCustomerMerge", resume);
+    await render();
+    expect(text()).toContain(stopped);
+    expect(text()).toContain("Merge stopped · 100 order references moved.");
+    expect(text()).not.toContain("Merge in progress");
+    await act(async () => button("Resume merge")!.click());
+    expect(resume).toHaveBeenCalledWith({ sourceId: "cust_1" });
+    expect([...document.querySelectorAll('[role="alert"]')].map((el) => el.textContent)).toContain(stopped);
   });
 
   it("sends a merged profile to the kept customer and offers no actions", async () => {

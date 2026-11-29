@@ -433,12 +433,76 @@ describe('Final round guards', () => {
 		const jobId = (await owner.query(api.pos.customers.getCustomer, { customerId: source }))!.mergeProgress!._id;
 		await t.mutation(internal.pos.customers.continueMerge, { jobId });
 		expect((await owner.query(api.pos.customers.getCustomer, { customerId: source }))?.mergeProgress).toMatchObject({ status: 'running', movedOrders: 100, stopped: 'kept_archived' });
-		await expect(owner.mutation(api.pos.customers.resumeCustomerMerge, { sourceId: source })).rejects.toThrow('Merge stopped: the kept customer is archived. Restore it, then Resume merge.');
+		expect(await owner.mutation(api.pos.customers.resumeCustomerMerge, { sourceId: source })).toEqual({ stopped: 'Merge stopped: the kept customer is archived. Restore it, then Resume merge.' });
 		await t.run(ctx => ctx.db.patch(kept, { archivedAt: undefined }));
 		await owner.mutation(api.pos.customers.resumeCustomerMerge, { sourceId: source });
 		const done = (await owner.query(api.pos.customers.getCustomer, { customerId: source }))?.mergeProgress;
 		expect(done).toMatchObject({ status: 'completed', movedOrders: 101 });
 		expect(done?.stopped).toBeUndefined();
+	});
+});
+
+describe('Booking lifecycle and the contact rule', () => {
+	const pendingReview = { customerLinkReview: 'pending' as const };
+	it('an online hold under review that expires leaves the queue and the count', async () => {
+		const { t, owner, propertyId, create, link } = await setup();
+		await create('Ann', { phone: '0812345678' });
+		await create('Ann Lee', { phone: '0812345678' });
+		const bookingId = await t.run(ctx => insertFixture(ctx, 'bookings', {
+			propertyId, guestName: 'Ann', guestPhone: '0812345678', checkIn: '2027-03-01', checkOut: '2027-03-02', guests: 1, nights: 1, subtotal: 1, discountAmount: 0, total: 1,
+			currency: 'THB', paymentStatus: 'pending', status: 'pending', source: 'web', unpaidHoldExpiresAt: 1, createdAt: 1, ...pendingReview,
+		}));
+		expect(await owner.query(api.bookings.guestLinks.linkReviewCount, {})).toEqual({ count: 1, more: false });
+		await t.mutation(internal.bookings.maintenance.expireBookingHold, { bookingId, expectedRevision: 0 });
+		expect(await link(bookingId)).toEqual({ customerId: null, source: null, review: null });
+		expect(await owner.query(api.bookings.guestLinks.linkReviewCount, {})).toEqual({ count: 0, more: false });
+		expect((await owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page(10) })).page).toEqual([]);
+	});
+
+	it('a staff cancel clears a pending review and an auto link but keeps a staff link; reopen re-runs the rule', async () => {
+		const { owner, create, book, booking, link, history } = await setup();
+		const cancel = async (bookingId: Id<'bookings'>) => owner.mutation(api.bookings.commands.cancelStay.cancelStay, { bookingId, expectedRevision: (await booking(bookingId)).revision ?? 0, reason: 'Guest cancelled', notifyGuest: false });
+		const ann = await create('Ann', { phone: '0812345678' });
+		const auto = await book({ guestPhone: '0812345678' });
+		const staff = await book({ guestPhone: '0812345678' });
+		await owner.mutation(api.bookings.guestLinks.linkGuestCustomer, { bookingId: staff, customerId: ann, expected: st(ann, 'auto') });
+		await create('Ann Lee', { phone: '0822222222' });
+		await create('Ann Two', { phone: '0822222222' });
+		const review = await book({ guestPhone: '0822222222' });
+		expect((await link(review)).review).toBe('pending');
+		for (const id of [auto, staff, review]) await cancel(id);
+		expect(await link(auto)).toEqual({ customerId: null, source: null, review: null });
+		expect(await link(review)).toEqual({ customerId: null, source: null, review: null });
+		expect(await link(staff)).toEqual({ customerId: ann, source: 'staff', review: null });
+		// History and the change pointer follow the rule's write.
+		const rows = await history(auto);
+		expect((await booking(auto)).customerLinkChangeId).toBe(rows[rows.length - 1]?._id);
+		await owner.mutation(api.bookings.commands.reopenBooking.reopenBooking, { bookingId: auto, expectedRevision: (await booking(auto)).revision ?? 0, confirmed: true, reason: 'Guest is coming after all', notifyGuest: false });
+		expect(await link(auto)).toEqual({ customerId: ann, source: 'auto', review: null });
+	});
+
+	it('a contact edit after the hold deadline leaves no stale auto link', async () => {
+		const { t, propertyId, create, link, edit } = await setup();
+		const ann = await create('Ann', { phone: '0812345678' });
+		await create('Bob', { phone: '0822222222' });
+		const bookingId = await t.run(ctx => insertFixture(ctx, 'bookings', {
+			propertyId, guestName: 'Ann', guestPhone: '0812345678', checkIn: '2027-03-01', checkOut: '2027-03-02', guests: 1, nights: 1, subtotal: 1, discountAmount: 0, total: 1,
+			currency: 'THB', paymentStatus: 'pending', status: 'pending', source: 'web', unpaidHoldExpiresAt: 1, createdAt: 1,
+			customerId: ann, customerLink: { source: 'auto', at: 1, by: 'system:web' },
+		}));
+		await edit(bookingId, { guestPhone: '0822222222' });
+		expect(await link(bookingId)).toEqual({ customerId: null, source: null, review: null });
+	});
+
+	it('starts the review queue on the earlier stays when nothing checks in today or later', async () => {
+		const { t, owner, propertyId } = await setup();
+		const past = await t.run(ctx => insertFixture(ctx, 'bookings', {
+			propertyId, guestName: 'Past', guestPhone: '0899999999', checkIn: '2020-01-01', checkOut: '2020-01-02', guests: 1, nights: 1, subtotal: 1, discountAmount: 0, total: 1,
+			currency: 'THB', paymentStatus: 'paid', status: 'completed', createdAt: 1, customerLinkReview: 'pending',
+		}));
+		const first = await owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page(10) });
+		expect(first.page.map(row => row._id)).toEqual([past]);
+		expect(first.isDone).toBe(true);
 	});
 });
 
