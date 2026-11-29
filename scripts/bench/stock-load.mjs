@@ -977,7 +977,7 @@ async function main() {
 
       // Busy-product Checkout sales are paced across both tills at the approved rate; other sales use other items.
       const hotSaleIntervalMs = 60_000 / config.hotSalesPerMinute;
-      let nextHotSaleAt = 0;
+      let nextHotSaleAt = performance.now();
       let hotSales = 0;
       const startMs = performance.now();
       const loadAverageAtStart = os.loadavg().map(n => Number(n.toFixed(2)));
@@ -1053,8 +1053,9 @@ async function main() {
         const today = resortTodayIso();
         let seq = 0;
         while (shouldContinue()) {
+          // A fixed timeline (catching up at most one late slot) so the rate holds while both tills are busy.
           const hot = performance.now() >= nextHotSaleAt;
-          if (hot) nextHotSaleAt = performance.now() + hotSaleIntervalMs;
+          if (hot) nextHotSaleAt = Math.max(nextHotSaleAt, performance.now() - hotSaleIntervalMs) + hotSaleIntervalMs;
           const variantId = hot ? hotVariantId : otherWriterVariantIds[(sessionIdx * 31 + seq) % otherWriterVariantIds.length];
           touchedVariants.add(variantId);
           const unitPrice = 25000 + ((variantIds.indexOf(variantId)) % 20) * 1000;
