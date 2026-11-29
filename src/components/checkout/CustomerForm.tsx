@@ -177,7 +177,7 @@ function ContactMatches({ phone, email, disabled, onPick }: MatchesProps) {
 export function ArchivedMatches({ query, disabled, onOpen }: { query: string; disabled: boolean; onOpen: (id: CustomerId) => void }) {
   const { results, status, loadMore } = useCheckoutBackend().useCustomerPage(query, true);
   const more = status === "CanLoadMore" || status === "LoadingMore";
-  if (!results.length && !more) return status === "Exhausted" ? <p className="px-3 text-sm text-muted-foreground">No archived customer matches.</p> : null;
+  if (!results.length && !more) return status === "Exhausted" ? <p className="px-3 text-sm text-muted-foreground">No archived matches</p> : null;
   return (
     <>
     <ul className="grid max-h-60 gap-1 overflow-y-auto" aria-label="Archived customers">

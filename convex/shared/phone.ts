@@ -54,7 +54,7 @@ const THAI_PREFIXES = ["0", "66", "0066", "660", "00660"];
 const THAI_NUMBER = /^(?:00660|0066|660|66|0)([1-9]\d{7,8})$/;
 
 /**
- * The stored-digit forms a typed phone can match. Profiles keep the digits as typed (no backfill),
+ * The stored-digit forms a typed phone can match. Profiles keep the digits as typed (no data migration),
  * so any Thai shape ("081.234.5678", "+66 81 234 5678", "0066 81…", "+66 (0)81…") finds the others.
  * Empty below four digits.
  */

@@ -70,7 +70,7 @@ export const listCustomers = staffQuery({
  *
  * Fixed read bounds, well inside Convex's per-transaction limits (4,096 ranges, 32,000 documents,
  * 16 MiB): 3 order ranges (≤ 101 paid + 101 void + 21 open bills) + 1 merge-job read, then for each
- * of at most 100 receipts ≤ 5 ranges of ≤ 21 rows. Stay payment rows and legacy stay refunds are
+ * of at most 100 receipts ≤ 5 ranges of ≤ 21 rows. Stay payment rows and older stay refunds are
  * mutually exclusive (refunds are read only when an order has no stay payments), so at most 4 row
  * types return rows: ≤ 504 ranges and ≈ 8,624 business documents, plus the auth reads.
  * `partial` says when a cap hid anything.
