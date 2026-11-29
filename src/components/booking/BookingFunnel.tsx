@@ -236,11 +236,7 @@ function LiveBookingFunnel({
     property && checkIn && checkOut && nights > 0 && !invalidRange && !conflicts && !stayDatesUnknown,
   );
   const guestsValid = adults >= 1 && children >= 0 && guests >= 1 && guests <= property.maxGuests;
-  const highestAllowedStepIndex = getHighestAllowedStepIndex({
-    selectValid,
-    guestsValid,
-    infoValid,
-  });
+  const highestAllowedStepIndex = getHighestAllowedStepIndex({ selectValid, guestsValid });
   const nightHelperText =
     !checkIn
       ? t("chooseDates")
@@ -346,7 +342,7 @@ function LiveBookingFunnel({
   }
 
   function currentStepValid() {
-    return selectValid && (step === "select" || (guestsValid && infoValid));
+    return selectValid && guestsValid && (step === "select" || infoValid);
   }
 
   function next() {
@@ -440,7 +436,7 @@ function LiveBookingFunnel({
       </div>
 
       <div className="grid gap-5 md:gap-8 lg:grid-cols-[1fr_360px]">
-        <Card className="min-w-0 p-4 pb-0 md:p-7">
+        <Card className="min-w-0 p-4 pb-0 md:p-7 md:pb-0">
           <BookingStepNav
             currentStep={step}
             highestAllowedStepIndex={highestAllowedStepIndex}
@@ -482,11 +478,7 @@ function LiveBookingFunnel({
                 conflicts={conflicts}
                 propertyName={property.name}
               />
-            </div>
-          ) : null}
 
-          {step === "info" ? (
-            <div className="space-y-6">
               <GuestCountsPanel
                 property={property}
                 adults={adults}
@@ -494,6 +486,11 @@ function LiveBookingFunnel({
                 onChangeAdults={setAdults}
                 onChangeChildren={setChildren}
               />
+            </div>
+          ) : null}
+
+          {step === "info" ? (
+            <div className="space-y-6">
               <GuestDetailsPanel
                 guestName={guestName}
                 guestEmail={guestEmail}
@@ -502,29 +499,23 @@ function LiveBookingFunnel({
                 onGuestEmailChange={setGuestEmail}
                 onGuestPhoneChange={setGuestPhone}
               />
-            </div>
-          ) : null}
-
-          {step === "review" ? (
-            <ReviewPanel
-              property={property}
-              guests={guests}
-              nights={nights}
-              checkIn={checkIn}
-              checkOut={checkOut}
-              contact={{ name: guestName.trim(), email: guestEmail.trim(), phone: guestPhoneValue ?? "" }}
-              onEditContact={() => setStep("info")}
-              price={
-                <PriceLines
-                  currency={property.currency}
-                  priceLabel={`${couponCopy.format.money(property.pricePerNight)} ${villaT("perNight")} x ${nights || 0}`}
-                  subtotal={price.subtotal}
-                  lines={price.lines}
-                  total={price.total}
-                />
-              }
-              coupon={
-                (
+              <ReviewPanel
+                property={property}
+                guests={guests}
+                nights={nights}
+                checkIn={checkIn}
+                checkOut={checkOut}
+                onChangeStay={() => setStep("select")}
+                price={
+                  <PriceLines
+                    currency={property.currency}
+                    priceLabel={`${couponCopy.format.money(property.pricePerNight)} ${villaT("perNight")} x ${nights || 0}`}
+                    subtotal={price.subtotal}
+                    lines={price.lines}
+                    total={price.total}
+                  />
+                }
+                coupon={
                   <CouponField
                     code={activeCouponCode}
                     source={couponSource}
@@ -551,9 +542,9 @@ function LiveBookingFunnel({
                     }
                     onChangeStay={() => setStep("select")}
                   />
-                )
-              }
-            />
+                }
+              />
+            </div>
           ) : null}
 
           {error ? (
@@ -575,28 +566,30 @@ function LiveBookingFunnel({
             ref={actionsRef}
             tabIndex={-1}
             data-testid="booking-actions"
-            className="sticky bottom-0 z-30 -mx-4 mt-5 rounded-b-xl border-t border-border bg-card px-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pt-3 md:static md:mx-0 md:mt-8 md:rounded-none md:border-0 md:p-0"
+            // One sticky action bar at every size: Pay/Continue stays in the same thumb-reachable place.
+            className="sticky bottom-0 z-30 -mx-4 mt-5 rounded-b-xl border-t border-border bg-card px-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pt-3 md:-mx-7 md:mt-8 md:px-7 md:pb-7"
           >
             {nights > 0 ? (
-              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-muted-foreground md:hidden">
-                <span>{t("nightsSelected", { count: nights })} · {couponCopy.format.money(property.pricePerNight)} {villaT("perNight")}</span>
+              // The total already includes discounts, so no undiscounted nightly rate sits beside it.
+              <div data-testid="booking-actions-total" className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-muted-foreground lg:hidden">
+                <span>{t("nightsSelected", { count: nights })}</span>
                 <span className="font-semibold tabular-nums text-foreground">
                   {t("total")} {couponCopy.format.money(price.total)}
                 </span>
               </div>
             ) : null}
             <div className="flex justify-between gap-2 md:gap-3">
-              <Button variant="outline" onClick={previous} disabled={step === "select"} className="min-h-11 max-w-full whitespace-normal disabled:max-md:hidden">
+              <Button variant="outline" onClick={previous} disabled={step === "select"} className="min-h-11 max-w-full whitespace-normal disabled:hidden">
                 <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
                 {t("back")}
               </Button>
-              {step === "review" ? (
-                <Button data-booking-continue onClick={submitBooking} disabled={submitting || couponChecking || !currentStepValid()} className="min-h-11 min-w-0 flex-1 whitespace-normal md:flex-none">
+              {step === "info" ? (
+                <Button data-booking-continue onClick={submitBooking} disabled={submitting || couponChecking || !currentStepValid()} className="min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none">
                   <CreditCard className="h-4 w-4" />
                   {submitting || couponChecking ? t("checking") : t("continueToPay")}
                 </Button>
               ) : (
-                <Button data-booking-continue onClick={next} disabled={!currentStepValid()} className="min-h-11 min-w-0 flex-1 whitespace-normal md:flex-none">
+                <Button data-booking-continue onClick={next} disabled={!currentStepValid()} className="min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none">
                   {t("continue")}
                 </Button>
               )}

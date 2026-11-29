@@ -67,76 +67,43 @@ export function GuestCountsPanel({
     onChangeChildren(clampGuestCount(nextChildren, 0, Math.max(0, property.maxGuests - adults)));
   }
 
+  const rows = [
+    { key: "adults", label: t("adults"), age: t("adultsAge"), value: adults, remove: t("removeAdult"), add: t("addAdult"), onRemove: () => updateAdults(adults - 1), onAdd: () => updateAdults(adults + 1), canRemove: adults > 1 },
+    { key: "children", label: t("children"), age: t("childrenAge"), value: childCount, remove: t("removeChild"), add: t("addChild"), onRemove: () => updateChildren(childCount - 1), onAdd: () => updateChildren(childCount + 1), canRemove: childCount > 0 },
+  ];
+
+  // Sits under the dates on the first step, so it stays as compact as the date fields.
   return (
-    <div>
-      <h2 className="text-xl font-semibold text-foreground">{t("guests")}</h2>
-      <p className="mt-2 text-sm text-muted-foreground">
-        {t("guestCapacity", { propertyName: property.name, count: property.maxGuests })}
-      </p>
-      <div className="mt-6 space-y-3">
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4">
-          <div>
-            <p className="text-sm font-semibold text-foreground">{t("adults")}</p>
-            <p className="text-xs text-muted-foreground">{t("adultsAge")}</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={t("removeAdult")}
-              onClick={() => updateAdults(adults - 1)}
-              disabled={adults <= 1}
-            >
-              <Minus className="h-4 w-4" />
-            </Button>
-            <span className="w-8 text-center text-lg font-semibold">{adults}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={t("addAdult")}
-              onClick={() => updateAdults(adults + 1)}
-              disabled={remainingCapacity <= 0}
-            >
-              <Plus className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4">
-          <div>
-            <p className="text-sm font-semibold text-foreground">{t("children")}</p>
-            <p className="text-xs text-muted-foreground">{t("childrenAge")}</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={t("removeChild")}
-              onClick={() => updateChildren(childCount - 1)}
-              disabled={childCount <= 0}
-            >
-              <Minus className="h-4 w-4" />
-            </Button>
-            <span className="w-8 text-center text-lg font-semibold">{childCount}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={t("addChild")}
-              onClick={() => updateChildren(childCount + 1)}
-              disabled={remainingCapacity <= 0}
-            >
-              <Plus className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
+    <section aria-labelledby="booking-guests-title">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <h2 id="booking-guests-title" className="text-sm font-medium text-foreground">{t("guests")}</h2>
+        <p className="text-xs text-muted-foreground">
+          {t("guestCapacity", { propertyName: property.name, count: property.maxGuests })}
+        </p>
       </div>
-      <p role="status" className="mt-3 text-sm text-muted-foreground">
+      <div className="mt-2 divide-y divide-border rounded-lg border border-input bg-background">
+        {rows.map((row) => (
+          <div key={row.key} className="flex items-center justify-between gap-4 px-3 py-1.5">
+            <div>
+              <p className="text-sm font-semibold text-foreground">{row.label}</p>
+              <p className="text-xs text-muted-foreground">{row.age}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="outline" size="icon" className="size-11" aria-label={row.remove} onClick={row.onRemove} disabled={!row.canRemove}>
+                <Minus className="h-4 w-4" />
+              </Button>
+              <span className="w-7 text-center text-lg font-semibold tabular-nums">{row.value}</span>
+              <Button type="button" variant="outline" size="icon" className="size-11" aria-label={row.add} onClick={row.onAdd} disabled={remainingCapacity <= 0}>
+                <Plus className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <p role="status" className="mt-2 text-xs text-muted-foreground">
         {t("totalGuests", { count: totalGuests })}
       </p>
-    </div>
+    </section>
   );
 }
 
@@ -199,7 +166,8 @@ export function GuestDetailsPanel({
       isValid: isValidEmail,
     },
   ];
-  const phoneValid = Boolean(guestPhoneE164(guestPhone));
+  const phoneE164 = guestPhoneE164(guestPhone);
+  const phoneValid = Boolean(phoneE164);
   const phoneTouched = Boolean(touchedFields["booking-guest-phone"]);
   const showPhoneError = phoneTouched && !phoneValid;
   const phoneErrorId = "booking-guest-phone-error";
@@ -224,7 +192,7 @@ export function GuestDetailsPanel({
                 <span className="ml-1 text-gold" aria-hidden="true">
                   *
                 </span>
-                <span className="sr-only"> required</span>
+                <span className="sr-only"> {t("required")}</span>
               </Label>
             </div>
             <div className="relative">
@@ -345,8 +313,9 @@ export function GuestDetailsPanel({
             ) : null}
           </div>
         </div>
-        <p id="booking-guest-phone-hint" className="text-xs leading-5 text-muted-foreground">
-          {t("phoneHint")}
+        <p id="booking-guest-phone-hint" data-testid="booking-phone-hint" className="text-xs leading-5 text-muted-foreground">
+          {/* Once valid, the hint shows the number exactly as it will be booked. */}
+          {phoneE164 ? t("phoneConfirm", { phone: formatGuestPhone(phoneE164) }) : t("phoneHint")}
         </p>
         {showPhoneError ? (
           <p id={phoneErrorId} className="text-xs font-medium leading-5 text-destructive">
@@ -358,14 +327,14 @@ export function GuestDetailsPanel({
   );
 }
 
+/** The stay being paid for, with the price lines (phones) and coupon, under the contact fields. */
 export function ReviewPanel({
   property,
   guests,
   nights,
   checkIn,
   checkOut,
-  contact,
-  onEditContact,
+  onChangeStay,
   price,
   coupon,
 }: {
@@ -374,9 +343,7 @@ export function ReviewPanel({
   nights: number;
   checkIn: string;
   checkOut: string;
-  /** The guest's contact details as they will be booked; `phone` is E.164. */
-  contact: { name: string; email: string; phone: string };
-  onEditContact: () => void;
+  onChangeStay: () => void;
   /** The price lines, shown here on phones where the summary card sits below the step. */
   price?: ReactNode;
   /** "Have a code?" and the attached code. */
@@ -404,10 +371,16 @@ export function ReviewPanel({
   ];
 
   return (
-    <div className="space-y-4">
-      <h2 className="text-xl font-semibold text-foreground">{t("reviewPay")}</h2>
+    <section aria-labelledby="booking-review-title" className="space-y-4">
       <div className="rounded-xl bg-muted p-4">
-        <ul className="space-y-3 text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="booking-review-title" className="text-sm font-semibold text-foreground">{t("staySummary")}</h2>
+          <Button type="button" variant="ghost" size="sm" className="min-h-11 sm:min-h-9" onClick={onChangeStay}>
+            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+            {t("editStay")}
+          </Button>
+        </div>
+        <ul className="mt-2 space-y-3 text-sm text-muted-foreground">
           {reviewDetails.map((item) => {
             const Icon = item.icon;
             return (
@@ -423,30 +396,13 @@ export function ReviewPanel({
           })}
         </ul>
       </div>
-      <section aria-labelledby="booking-review-contact-title" className="rounded-xl border border-border p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 id="booking-review-contact-title" className="text-sm font-semibold text-foreground">{t("guestDetails")}</h3>
-          <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-9" onClick={onEditContact}>
-            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-            {t("editGuestDetails")}
-          </Button>
-        </div>
-        <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-4">
-          <dt className="text-muted-foreground">{t("fullName")}</dt>
-          <dd data-testid="booking-review-name" className="min-w-0 break-words font-medium text-foreground">{contact.name}</dd>
-          <dt className="text-muted-foreground">{t("email")}</dt>
-          <dd data-testid="booking-review-email" className="min-w-0 break-all font-medium text-foreground">{contact.email}</dd>
-          <dt className="text-muted-foreground">{t("phone")}</dt>
-          <dd data-testid="booking-review-phone" className="min-w-0 font-medium text-foreground" dir="ltr">{contact.phone ? formatGuestPhone(contact.phone) : ""}</dd>
-        </dl>
-      </section>
       {price ? <div className="rounded-xl border border-border px-4 py-3 text-xs text-muted-foreground lg:hidden">{price}</div> : null}
       {coupon}
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Shield className="h-4 w-4 text-gold" />
+      <p className="flex items-start gap-2 text-sm text-muted-foreground">
+        <Shield className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden="true" />
         {t("livePaymentNote")}
-      </div>
-    </div>
+      </p>
+    </section>
   );
 }
 

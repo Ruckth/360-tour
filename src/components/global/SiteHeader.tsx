@@ -26,6 +26,12 @@ const navLinks = [
   { href: "/#contact", labelKey: "contact" },
 ] as const;
 
+/** The booking link for a page: villa pages preselect their villa. */
+export function bookingPathFor(path: string) {
+  const villa = /^\/rooms\/([^/?#]+)\/?$/.exec(path)?.[1];
+  return villa ? `/booking?unit=${villa}` : "/booking";
+}
+
 /** `hasReviews` hides the Reviews link while the home page has no reviews section to jump to. */
 export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
   const t = useTranslations("Nav");
@@ -35,7 +41,10 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const isHome = stripLocalePrefix(pathname) === "/";
+  const path = stripLocalePrefix(pathname);
+  const isHome = path === "/";
+  // On a villa page, Book keeps that villa selected instead of starting over.
+  const bookingHref = localizeHref(bookingPathFor(path), locale);
   const solid = scrolled || !isHome || mobileMenuOpen;
   const links = hasReviews ? navLinks : navLinks.filter((link) => link.labelKey !== "reviews");
 
@@ -89,7 +98,7 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
             </Link>
           ))}
           <ButtonLink
-            href={localizeHref("/booking", locale)}
+            href={bookingHref}
             size="nav"
             variant={solid ? "primary" : "glass"}
           >
@@ -101,7 +110,7 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
 
         <div className="flex items-center gap-2 lg:hidden">
           <ButtonLink
-            href={localizeHref("/booking", locale)}
+            href={bookingHref}
             size="nav"
             variant={solid ? "primary" : "glass"}
             className="hidden sm:inline-flex"
@@ -146,7 +155,7 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
               </Link>
             ))}
             <ButtonLink
-              href={localizeHref("/booking", locale)}
+              href={bookingHref}
               size="nav"
               className="mt-2 w-full justify-center sm:hidden"
               onClick={() => setMobileMenuOpen(false)}
