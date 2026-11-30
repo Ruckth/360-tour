@@ -6,7 +6,7 @@ import type { Booking } from '../../shared/stayMoney';
 import { syncAffiliateCredit, syncCouponRedemption } from '../../marketing/model';
 import { appendRecordHistory } from '../../settings/model';
 import { applyGuestEligibility } from './guestLinks';
-import { markCustomerValueStale } from '../../pos/model';
+import { markBookingPayersStale, markCustomerValueStale } from '../../pos/model';
 
 /** Fields kept in the booking history. Secrets (access token, checkout URLs) never are. */
 const HISTORY_FIELDS = [
@@ -63,6 +63,8 @@ export async function writeBooking(ctx: MutationCtx, booking: Booking, patch: Bo
 	await syncAffiliateCredit(ctx, {bookingId: updated._id}, entry.actor, options.paymentUnlinked ? 'payment_unlinked' : undefined);
 	// Only what the guest's value reads (status, attendance, dates, stay money) queues a recompute; notes and evidence don't.
 	if (VALUE_FIELDS.some(field => field in patch && !same(patch[field], booking[field]))) await markCustomerValueStale(ctx, [updated.customerId]);
+	// A status change (cancel, reopen) also changes how the stay counts for the payers of its receipts.
+	if ('status' in patch && patch.status !== booking.status) await markBookingPayersStale(ctx, booking._id);
 	// A status change that changes whether the stay can carry an automatic customer link (cancel,
 	// hold expiry, reopen) updates it; confirm and payment recovery don't touch it (guestLinks.ts).
 	if ('status' in patch && patch.status !== booking.status) {

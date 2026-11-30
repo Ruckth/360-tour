@@ -92,7 +92,7 @@ function ValueFacts({ value }: { value: Value }) {
   return <>
     <dl className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
       <Fact label="Tier" value={value.tier === "none" ? "No tier yet" : <TierBadge tier={value.tier} className="text-sm" />}
-        hint={<>Earned from lifetime spend{value.tierAt ? ` (reached ${staffDate(value.tierAt)})` : ""}. Inactivity and partial refunds don&apos;t lower it; a void or full refund within 30 days of reaching it can.{next ? ` ${formatMoney(Math.max(0, next.from - value.tierSpend))} more to ${next.name}.` : ""}</>} />
+        hint={<>Earned from lifetime spend{value.tierAt ? ` (reached ${staffDate(value.tierAt)})` : ""}. Counts stays once they start. Inactivity and partial refunds don&apos;t lower it; a void or full refund within 30 days of reaching it can.{next ? ` ${formatMoney(Math.max(0, next.from - value.tierSpend))} more to ${next.name}.` : ""}</>} />
       <Fact label="Lifecycle" value={LIFECYCLE[value.lifecycle].label}
         hint={value.lastVisit ? `${LIFECYCLE[value.lifecycle].hint} Last visit ${resortDateLabel(value.lastVisit)}.` : LIFECYCLE[value.lifecycle].hint} />
       <Fact label="Last stay" value={value.lastStay ? resortDateLabel(value.lastStay) : "No completed stay"}

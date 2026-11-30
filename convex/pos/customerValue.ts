@@ -23,6 +23,8 @@ const VIEW_PAGE = 20;
 const VIEW_SCAN = 200;
 /** Customers the operator job queues per batch. */
 const JOB_BATCH = 100;
+/** Delay between chain steps (each starts one recompute). */
+const CLAIM_PACE_MS = 250;
 /** Rows the nightly run also recomputes, least recently computed first (backdated costs, missed triggers). */
 const ROLLING = 100;
 
@@ -134,7 +136,8 @@ export const refreshNext = internalMutation({
 		if (!next) return { refreshed: false };
 		await ctx.db.patch(next._id, { stale: false, refreshOn: addDays(today) });
 		await ctx.scheduler.runAfter(0, internal.pos.customerValue.refreshOne, { customerId: next.customerId });
-		await ctx.scheduler.runAfter(0, internal.pos.customerValue.refreshNext, queued ? { rolling, before, ...(args.after !== undefined ? { after: args.after } : {}) } : { rolling: rolling - 1, before, after: next.computedAt });
+		// Paced, so a run over every customer doesn't start all their recomputes at once.
+		await ctx.scheduler.runAfter(CLAIM_PACE_MS, internal.pos.customerValue.refreshNext, queued ? { rolling, before, ...(args.after !== undefined ? { after: args.after } : {}) } : { rolling: rolling - 1, before, after: next.computedAt });
 		return { refreshed: true, customerId: next.customerId };
 	}
 });

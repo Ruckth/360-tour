@@ -58,8 +58,8 @@ export function nextTier(held: EarnedTier, basis: number, now: number, canLower 
 	if (canLower && rank(supported) < rank(held.tier) && held.tierAt !== undefined && now - held.tierAt <= CLAWBACK_MS) {
 		const floor = held.tierBefore ?? 'none';
 		if (rank(supported) > rank(floor)) return { tier: supported, tierAt: held.tierAt, tierBefore: floor, floorAt: held.floorAt, floorBefore: held.floorBefore };
-		// Back to the floor with the floor's own promotion time, so it too can be taken back inside its window.
-		return { tier: floor, tierAt: held.floorAt, tierBefore: held.floorBefore };
+		// Back to the floor with the floor's own promotion time, and on down while each step is still inside its window.
+		return nextTier({ tier: floor, tierAt: held.floorAt, tierBefore: held.floorBefore }, basis, now, canLower);
 	}
 	return held;
 }
@@ -91,6 +91,12 @@ export function lifecycleFor(lastVisit: string | undefined, booked: boolean, tod
 }
 
 type StayFields = { status: 'pending' | 'confirmed' | 'cancelled' | 'completed'; stayStatus?: 'checked_in' | 'checked_out'; checkIn: string; checkOut: string };
+
+/**
+ * Whether a stay has started (attendance recorded, or its check-in is today or earlier). Its money
+ * counts toward the tier only then: a prepayment months ahead doesn't confer a tier.
+ */
+export const stayStarted = (stay: { stayStatus?: string; checkIn: string }, today: string) => Boolean(stay.stayStatus) || stay.checkIn <= today;
 
 /**
  * One linked stay on `today`. Recorded attendance comes first: a checked-in stay is in house until

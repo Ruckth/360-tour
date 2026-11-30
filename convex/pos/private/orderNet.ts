@@ -5,6 +5,8 @@ import { roundMoney } from '../../shared/money';
 import { lineNet } from '../../shared/orderMath';
 import { projectTender } from '../../shared/tenderProjection';
 import { MAX_LINES } from './orderLines';
+import { stayStarted } from '../../shared/customerValue';
+import { resortTodayIso } from '../../shared/time';
 
 /** Rows read per record type for one order's money; more marks the total partial. */
 const NET_ROWS = 20;
@@ -53,8 +55,11 @@ export async function orderNetPaid(ctx: QueryCtx, order: Doc<'orders'>) {
 	return { amount: roundMoney(collected - refunded), complete: rows.complete };
 }
 
-/** `cancelled`: a stay share for a cancelled booking (its tier basis is its net). */
-export type Bucket = { gross: number; net: number; cancelled?: boolean };
+/**
+ * `cancelled`: a stay share for a cancelled booking (its tier basis is its net). `startsOn`: a stay
+ * share for a stay that hasn't started, with its check-in (it adds nothing to the tier basis until then).
+ */
+export type Bucket = { gross: number; net: number; cancelled?: boolean; startsOn?: string };
 
 /**
  * A receipt's money, classified once at line level (the same rules as orderNetPaid, split up):
@@ -73,13 +78,15 @@ export async function classifyReceipt(ctx: QueryCtx, order: Doc<'orders'>) {
 		const stay = stays.get(payment.bookingId) ?? { gross: 0, net: 0 };
 		stays.set(payment.bookingId, { gross: stay.gross + payment.amount, net: stay.net + payment.amount - payment.refunded });
 	}
-	// Which stays were cancelled (one read each, charged to the budget).
+	// Which stays were cancelled, or haven't started (one read each, charged to the budget).
 	const budget = readBudget(ctx);
+	const today = resortTodayIso();
 	for (const [bookingId, stay] of stays) {
 		const booking = await ctx.db.get(bookingId);
 		budget.range();
 		if (booking) budget.document(booking);
 		if (booking?.status === 'cancelled') stays.set(bookingId, { ...stay, cancelled: true });
+		else if (booking && !stayStarted(booking, today)) stays.set(bookingId, { ...stay, startsOn: booking.checkIn });
 	}
 	const stayGross = rows.stays.reduce((sum, payment) => sum + payment.amount, 0);
 	const roomLines = new Set(rows.roomLines.map(line => line._id));

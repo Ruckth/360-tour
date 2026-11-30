@@ -2,7 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import { visitRecognizedRevenue } from '../../services/model';
-import { isVip, nextTier, scoreToday, stayState, tierBasis, UNTIL_CHECKED_OUT, valueToday } from '../../shared/customerValue';
+import { isVip, nextTier, scoreToday, stayStarted, stayState, tierBasis, UNTIL_CHECKED_OUT, valueToday } from '../../shared/customerValue';
 import { addDays, isCalendarDate } from '../../shared/dates';
 import { roundMoney } from '../../shared/money';
 import { resortTodayIso } from '../../shared/time';
@@ -49,6 +49,8 @@ type Facts = {
 	/** Days with paid activity other than a stay: non-room receipt money, paid or package-covered services. */
 	days: Set<string>;
 	stays: number; autoStays: number; lastStay?: string; held?: Held; nextIn?: string;
+	/** The earliest check-in of a paid stay that hasn't started: its money joins the tier basis that day. */
+	startsOn?: string;
 	serviceRevenue: number; coveredRevenue: number; serviceCost: number;
 };
 
@@ -77,6 +79,8 @@ function budgeted(ctx: QueryCtx, facts: Facts) {
 	};
 }
 
+const startsOn = (facts: Facts, date: string) => { if (!facts.startsOn || date < facts.startsOn) facts.startsOn = date; };
+
 const credit = (facts: Facts, net: number, basis: number) => {
 	facts.spend += net;
 	facts.basis += basis;
@@ -93,8 +97,10 @@ function creditReceipt(facts: Facts, order: Doc<'orders'>, receipt: ClassifiedRe
 	const sum = (rows: readonly Bucket[], value: (bucket: Bucket) => number) => rows.reduce((total, bucket) => total + value(bucket), 0);
 	const live = order.status !== 'void' && sum([...receipt.stays.values(), receipt.unlinkedRoom, receipt.nonRoom], bucket => bucket.net) > 0;
 	if (!receipt.complete) facts.partial = true;
-	// A cancelled stay's share counts at net: money kept under a cancellation policy isn't a stay paid for.
-	credit(facts, sum(buckets, bucket => bucket.net), live && receipt.complete ? sum(buckets, bucket => bucket.cancelled ? Math.max(0, bucket.net) : bucket.gross) : 0);
+	// A cancelled stay's share counts at net (money kept under a cancellation policy isn't a stay paid for);
+	// a stay that hasn't started adds nothing until it does.
+	credit(facts, sum(buckets, bucket => bucket.net), live && receipt.complete ? sum(buckets, bucket => bucket.cancelled ? Math.max(0, bucket.net) : bucket.startsOn ? 0 : bucket.gross) : 0);
+	for (const bucket of buckets) if (bucket.startsOn) startsOn(facts, bucket.startsOn);
 	if (live && buckets.includes(receipt.nonRoom) && receipt.nonRoom.net > 0) facts.days.add(day(order.paymentEffectiveAt ?? order.paidAt ?? order.createdAt));
 }
 
@@ -145,6 +151,8 @@ async function guestStays(ctx: QueryCtx, customerId: Id<'customers'>, today: str
 		let net = 0, basis = 0;
 		// A cancelled stay's money counts at net in the tier basis (what was kept), never at what was paid.
 		const cancelled = booking.status === 'cancelled';
+		// A prepaid stay that hasn't started counts toward spend now, and toward the tier once it starts.
+		const ahead = !cancelled && !stayStarted(booking, today);
 		for (const payment of payments) {
 			if (payment.status !== 'recorded') continue;
 			if (payment.orderId) {
@@ -162,7 +170,8 @@ async function guestStays(ctx: QueryCtx, customerId: Id<'customers'>, today: str
 		}
 		// Refunds of a payment are in its `refunded`; older refunds of the stay itself come off here.
 		for (const refund of refunds) if (!refund.paymentId && !refund.orderId) net -= refund.amount;
-		credit(facts, net, net <= 0 ? 0 : cancelled ? net : basis);
+		credit(facts, net, net <= 0 || ahead ? 0 : cancelled ? net : basis);
+		if (ahead && net > 0) startsOn(facts, booking.checkIn);
 	}
 	for (const { receipt, bookings } of payerless.values()) {
 		read.next();
@@ -263,7 +272,8 @@ function valueFields(facts: Facts, held: Pick<Row, 'tier' | 'tierAt' | 'tierBefo
 		// The next day a date moves the stays on: the day after the held stay ends (a checked-in stay waits for
 		// its check-out), or the day after the next check-in, when `nextIn` moves to the stay after it. Dates
 		// with no representable next day (9999-12-31) are never due.
-		refreshOn: [stay && !stay.checkedIn ? addDays(stay.out) : undefined, facts.nextIn ? addDays(facts.nextIn) : undefined]
+		// Also the day a prepaid stay starts, when its money joins the tier basis.
+		refreshOn: [stay && !stay.checkedIn ? addDays(stay.out) : undefined, facts.nextIn ? addDays(facts.nextIn) : undefined, facts.startsOn]
 			.filter((date): date is string => date !== undefined && isCalendarDate(date)).sort()[0],
 		spend: roundMoney(Math.max(0, facts.spend)), basis, partial: facts.partial, otherCurrency: facts.otherCurrency,
 		tier: tier.tier, tierAt: tier.tierAt, tierBefore: tier.tierBefore, floorAt: tier.floorAt, floorBefore: tier.floorBefore, vip: isVip(tier.tier),

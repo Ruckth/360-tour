@@ -54,6 +54,15 @@ export async function markOrderValueStale(ctx: MutationCtx, order: Doc<'orders'>
 	await markCustomerValueStale(ctx, [order.customerId, ...bookings.map(booking => booking?.customerId)]);
 }
 
+/**
+ * Queues the payers of the receipts that paid this booking (and those receipts' guests): a status
+ * change or check-in changes how a stay share counts toward their tier. Reads at most 21 stay payments.
+ */
+export async function markBookingPayersStale(ctx: MutationCtx, bookingId: Id<'bookings'>) {
+	const rows = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', bookingId)).take(STAY_ROWS);
+	for (const orderId of new Set(rows.flatMap(row => row.orderId ? [row.orderId] : []))) await markOrderValueStale(ctx, await ctx.db.get(orderId));
+}
+
 /** Deletes a merged customer's row, carrying its earned tier to the kept customer and queueing that row. */
 export async function removeValueRow(ctx: MutationCtx, row: Row, keptId: Id<'customers'> | undefined) {
 	await ctx.db.delete(row._id);

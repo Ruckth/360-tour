@@ -3,7 +3,7 @@ import { appendBookingHistory } from '../private/money';
 import { v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
 import { assertBookingRevision, bookingRevision } from '../../shared/bookingMoney';
-import { assertNotOnOpenOrder, markCustomerValueStale } from '../../pos/model';
+import { assertNotOnOpenOrder, markBookingPayersStale, markCustomerValueStale } from '../../pos/model';
 import { cancelStayRecord } from '../private/stayCorrections';
 import { confirmStay, loadBooking, markBookingPaid, stayAttendanceEnabled } from '../private/stays';
 
@@ -77,5 +77,7 @@ export const recordStayStatus = adminMutation({
 		});
 		// Check-in and check-out change the guest's stay status, last stay and lifecycle.
 		await markCustomerValueStale(ctx, [booking.customerId]);
+		// A started stay's money now counts toward the tier for the payers of its receipts too.
+		await markBookingPayersStale(ctx, bookingId);
 	}
 });
