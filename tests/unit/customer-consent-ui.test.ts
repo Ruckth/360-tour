@@ -1,0 +1,188 @@
+// @vitest-environment happy-dom
+import { act, createElement, useState, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import type { Id } from "convex/_generated/dataModel";
+
+const state = vi.hoisted(() => ({
+  consent: undefined as unknown,
+  audiences: undefined as unknown,
+  writes: [] as [string, unknown][],
+  fail: "" as string,
+}));
+
+vi.mock("convex/react", () => ({
+  useQuery: (ref: FunctionReference<"query">) => {
+    const name = getFunctionName(ref);
+    if (name === "pos/customerConsent:customerConsent") return state.consent;
+    if (name === "pos/customerOutreach:audiences") return state.audiences;
+    return undefined;
+  },
+  useMutation: (ref: FunctionReference<"mutation">) => async (args: unknown) => {
+    state.writes.push([getFunctionName(ref), args]);
+    if (state.fail) throw new Error(state.fail);
+    return { changed: 1 };
+  },
+}));
+// Forms sit inside a dialog on screen; Radix needs its context, so render the parts plainly here.
+vi.mock("@/components/ui/dialog", async (original) => ({
+  ...(await original<object>()),
+  DialogHeader: ({ children }: { children: ReactNode }) => createElement("div", null, children),
+  DialogTitle: ({ children }: { children: ReactNode }) => createElement("h2", null, children),
+  DialogDescription: ({ children }: { children: ReactNode }) => createElement("p", null, children),
+}));
+
+import { ConsentCard, RecordConsentForm, WithdrawForm } from "@/components/admin/customers/ConsentCard";
+import { OccasionFields, occasionDraft, occasionsText, readOccasions, type OccasionDraft } from "@/components/admin/customers/Occasions";
+import { AudiencesView } from "@/components/admin/marketing/AudiencesCard";
+import { MARKETING_CONSENT_V1 } from "convex/shared/customerConsent";
+
+const customerId = "cust_1" as Id<"customers">;
+const channel = (name: string, granted: boolean | null, extra: Record<string, unknown> = {}) => ({ channel: name, granted, source: granted === null ? null : "in_person", at: granted === null ? null : Date.UTC(2026, 10, 3), by: granted === null ? null : "Mali", wording: granted === null ? null : "v1", ...extra });
+type ConsentData = Parameters<typeof RecordConsentForm>[0]["consent"];
+const consent = (overrides: Record<string, unknown> = {}): ConsentData => ({
+  channels: [channel("email", true), channel("phone", null), channel("line", false, { source: "guest_message" }), channel("whatsapp", null), channel("messenger", null)],
+  history: [{ key: "1:email", channel: "email", granted: true, source: "in_person", at: Date.UTC(2026, 10, 3), by: "Mali", wording: "v1", wordingText: MARKETING_CONSENT_V1.text }],
+  more: false,
+  wording: { version: MARKETING_CONSENT_V1.version, text: MARKETING_CONSENT_V1.text },
+  ...overrides,
+}) as unknown as ConsentData;
+
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  Object.assign(state, { consent: undefined, audiences: undefined, writes: [], fail: "" });
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
+const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label);
+const input = (selector: string) => document.querySelector<HTMLInputElement>(selector)!;
+const alertText = () => document.querySelector('[role="alert"]')?.textContent;
+
+describe("Marketing consent card", () => {
+  it("shows each channel as Agreed, Withdrawn or Not asked, with how and when, and Withdraw on agreed ones only", async () => {
+    await act(async () => root.render(createElement(ConsentCard, { customerId, canEdit: true, canGrant: true, onSaved: () => {} })));
+    expect(document.body.textContent).toContain("Loading consent");
+    state.consent = consent();
+    await act(async () => root.render(createElement(ConsentCard, { customerId, canEdit: true, canGrant: true, onSaved: () => {} })));
+    const rows = [...document.querySelectorAll('ul[aria-label="Consent by channel"] > li')].map((li) => li.textContent);
+    expect(rows[0]).toContain("Email");
+    expect(rows[0]).toMatch(/Agreed · .* · In person · Mali/);
+    expect(rows[1]).toContain("Not asked");
+    expect(rows[2]).toMatch(/Withdrawn · .* · Message from the guest/);
+    expect(document.querySelectorAll('button[aria-label$="consent"]')).toHaveLength(1);
+    expect(document.querySelector('button[aria-label="Withdraw Email consent"]')).not.toBeNull();
+    expect(document.body.textContent).toContain("Off until the guest agrees.");
+    await act(async () => button("Show consent history")!.click());
+    expect(document.querySelector('ol[aria-label="Consent history"]')?.textContent).toContain("Email · Agreed");
+    expect(document.querySelector('ol[aria-label="Consent history"]')?.textContent).toContain("wording v1");
+  });
+
+  it("offers no actions on a read-only profile, and no Record consent on an archived one", async () => {
+    state.consent = consent();
+    await act(async () => root.render(createElement(ConsentCard, { customerId, canEdit: false, canGrant: false, onSaved: () => {} })));
+    expect(button("Record consent")).toBeUndefined();
+    expect(button("Withdraw")).toBeUndefined();
+    await act(async () => root.render(createElement(ConsentCard, { customerId, canEdit: true, canGrant: false, onSaved: () => {} })));
+    expect(button("Record consent")).toBeUndefined();
+    expect(button("Withdraw")).toBeDefined();
+  });
+});
+
+describe("Record consent dialog", () => {
+  it("shows the wording and its version, keeps agreed channels fixed, and needs channels and a source", async () => {
+    const saved: string[] = [];
+    await act(async () => root.render(createElement(RecordConsentForm, { customerId, consent: consent(), onCancel: () => {}, onSaved: (message: string) => saved.push(message) })));
+    expect(document.querySelector("blockquote")?.textContent).toBe(MARKETING_CONSENT_V1.text);
+    expect(document.body.textContent).toContain("Wording v1");
+    const email = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')][0];
+    expect([email.checked, email.disabled]).toEqual([true, true]);
+    expect(document.body.textContent).toContain("Email · already agreed");
+    await act(async () => button("Record consent")!.click());
+    expect(alertText()).toBe("Choose the channels the guest agreed to.");
+    const box = (label: string) => [...document.querySelectorAll<HTMLLabelElement>("label")].find((l) => l.textContent?.trim() === label)!.querySelector("input")!;
+    await act(async () => box("LINE").click());
+    await act(async () => box("WhatsApp").click());
+    await act(async () => button("Record consent")!.click());
+    expect(alertText()).toBe("Choose how the guest told you.");
+    await act(async () => input('input[name="source"][value="written_form"]').click());
+    await act(async () => button("Record consent")!.click());
+    expect(state.writes).toEqual([["pos/customerConsent:recordConsent", { customerId, channels: ["line", "whatsapp"], source: "written_form" }]]);
+    expect(saved).toEqual(["Consent recorded."]);
+    // Each choice is a 44px target.
+    expect(document.querySelector("label.min-h-11")).not.toBeNull();
+  });
+
+  it("withdraws one channel with its source, and keeps the server's refusal in the dialog", async () => {
+    await act(async () => root.render(createElement(WithdrawForm, { customerId, channel: "email", onCancel: () => {}, onSaved: () => {} })));
+    expect(document.body.textContent).toContain("The withdrawal is recorded and kept.");
+    await act(async () => input('input[name="source"][value="phone_call"]').click());
+    state.fail = "Customer not found";
+    await act(async () => button("Withdraw consent")!.click());
+    expect(alertText()).toBe("Customer not found");
+    expect(state.writes.at(-1)).toEqual(["pos/customerConsent:withdrawConsent", { customerId, channel: "email", source: "phone_call" }]);
+  });
+});
+
+describe("occasions", () => {
+  function Harness({ start }: { start: OccasionDraft }) {
+    const [value, setValue] = useState(start);
+    return createElement("div", null, createElement(OccasionFields, { value, onChange: setValue }), createElement("output", null, JSON.stringify(readOccasions(value))));
+  }
+  const pick = async (label: string, value: string) => {
+    const select = document.querySelector<HTMLSelectElement>(`select[id$="${label}"]`)!;
+    await act(async () => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  };
+
+  it("edits a month and a day each, never a year, and offers 29 Feb", async () => {
+    await act(async () => root.render(createElement(Harness, { start: occasionDraft({ birthday: "01-31", anniversary: null }) })));
+    expect(document.body.textContent).toContain("Month and day only. We never ask for the year.");
+    expect(document.querySelector('select[id$="birthday-month"]')).not.toBeNull();
+    expect(document.querySelectorAll("select")).toHaveLength(4);
+    // February offers 29 days; moving 31 Jan to February clears the day rather than keeping one February lacks.
+    await pick("birthday-month", "2");
+    expect([...document.querySelector<HTMLSelectElement>('select[id$="birthday-day"]')!.options].at(-1)?.value).toBe("29");
+    expect(JSON.parse(document.querySelector("output")!.textContent!)).toEqual({ value: null, problem: "Birthday: choose both a month and a day, or neither." });
+    await pick("birthday-day", "29");
+    expect(JSON.parse(document.querySelector("output")!.textContent!)).toEqual({ value: { birthday: "02-29", anniversary: null }, problem: null });
+  });
+
+  it("reads and words saved occasions", () => {
+    expect(occasionDraft({ birthday: "03-05", anniversary: null })).toEqual({ birthday: { month: "3", day: "5" }, anniversary: { month: "", day: "" } });
+    expect(readOccasions({ birthday: { month: "4", day: "31" }, anniversary: { month: "", day: "" } }).problem).toBe("Birthday: choose a day that exists in that month.");
+    expect(occasionsText({ birthday: "01-05", anniversary: "06-12" })).toBe("Birthday 5 Jan · Anniversary 12 Jun");
+    expect(occasionsText({ birthday: null, anniversary: null })).toBeNull();
+  });
+});
+
+describe("Marketing audiences", () => {
+  const data = {
+    date: "2026-11-30", computedAt: Date.UTC(2026, 10, 29, 17, 35), partial: false,
+    audiences: (["review_request", "return_offer", "birthday", "anniversary", "expiring"] as const).map((audience, i) => ({
+      audience, any: i + 1, channels: (["email", "phone", "line", "whatsapp", "messenger"] as const).map((channel) => ({ channel, count: channel === "email" ? i : 0 })),
+    })),
+  };
+
+  it("shows counts per audience and channel, and nothing that names a guest", async () => {
+    await act(async () => root.render(createElement(AudiencesView, { data })));
+    const rows = [...document.querySelectorAll("tbody tr")].map((tr) => [...tr.children].map((cell) => cell.textContent));
+    expect(rows[0]).toEqual(["Review request (stay ended in the last 14 days)", "1", "0", "0", "0", "0", "0"]);
+    expect(rows[2][0]).toBe("Birthdays in the next 14 days");
+    expect(document.querySelector("thead")?.textContent).toContain("Any channel");
+    expect(document.body.textContent).toContain("Counts only");
+    expect(document.body.textContent).toContain("Nothing is sent automatically.");
+  });
+
+  it("says when counts come and when a run stopped early", async () => {
+    await act(async () => root.render(createElement(AudiencesView, { data: null })));
+    expect(document.body.textContent).toContain("Counts appear after the first nightly run.");
+    await act(async () => root.render(createElement(AudiencesView, { data: { ...data, partial: true } })));
+    expect(document.body.textContent).toContain("some counts may be low");
+  });
+});

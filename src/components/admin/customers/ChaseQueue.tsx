@@ -14,7 +14,7 @@ import { useRouter } from "@/platform/navigation";
 import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { ChaseItemActions } from "./ChaseActions";
-import { chasePath, CHASE_FILTERS, dueText, FILTER_LABELS, lastOutcomeText, nextAction, ownerText, reasonText, type ChaseFilter, type ChaseQueuePage, type ChaseRow } from "./customer-chase";
+import { chasePath, CHASE_FILTERS, dueText, FILTER_LABELS, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseFilter, type ChaseQueuePage, type ChaseRow } from "./customer-chase";
 import { contactLabel, customerPath, initials, TOUCH } from "./customer-ui";
 
 const PAGE_SIZE = 20;
@@ -23,6 +23,7 @@ const EMPTY: Record<ChaseFilter, string> = {
   balances: "No open balances to chase.",
   expiring: "No packages or vouchers end within 14 days.",
   followUps: "No open follow-ups. Add one from a customer’s profile.",
+  outreach: "No outreach due. Review requests, return offers, birthdays and anniversaries show here for guests who agreed to marketing.",
 };
 
 /**
@@ -99,6 +100,7 @@ export function QueueRow({ row, onSaved }: { row: ChaseRow; onSaved: (message: s
   const { item } = row;
   const action = nextAction(item, row.customerId);
   const outcome = lastOutcomeText(item);
+  const consent = outreachNote(item);
   return (
     <tr className={cn(STACKED_TABLE.row, "lg:align-middle")}>
       <td className={STACKED_TABLE.cell}>
@@ -112,6 +114,7 @@ export function QueueRow({ row, onSaved }: { row: ChaseRow; onSaved: (message: s
       </td>
       <td data-label="Reason" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled)}>
         <span className="[overflow-wrap:anywhere]">{reasonText(item)}</span>
+        {consent ? <span className="block text-xs text-muted-foreground">{consent}</span> : null}
         {row.more > 0 ? <span className="block text-xs text-muted-foreground">+{pluralize(row.more, "more item")}</span> : null}
         {outcome ? <span className="block text-xs text-muted-foreground">Last: {outcome}</span> : null}
         {row.updating ? <span className="block text-xs text-muted-foreground">Updating…</span> : null}

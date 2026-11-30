@@ -192,10 +192,10 @@ describe("Today home (D01)", () => {
 
   it("links company-wide staff to To chase with today's due count, on Today and in Hotel's strip; managers get no count read", async () => {
     await act(async () => root.render(createElement(AdminTodayView)));
-    expect(linkCount("/admin/customers?view=chase")).toBe("To chase: 3 due today");
+    expect(linkCount("/admin/customers?view=chase")).toBe("To chase: 3 due now");
     expect(mocks.calls.filter(([name]) => name === "pos/customerFollowUps:chaseDueCount").at(-1)?.[1]).toEqual({ today });
     await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
-    expect(linkCount("/admin/customers?view=chase")).toBe("To chase: 3 due today");
+    expect(linkCount("/admin/customers?view=chase")).toBe("To chase: 3 due now");
     await act(async () => root.unmount());
     root = createRoot(host);
     mocks.calls = [];

@@ -1,6 +1,6 @@
 "use client";
 
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { maskContact } from "convex/shared/phone";
@@ -28,6 +28,8 @@ import { cn } from "@/lib/utils";
 import { Failure } from "./customer-parts";
 import { CustomerLedger } from "./CustomerLedger";
 import { ChaseCard } from "./ChaseCard";
+import { ConsentCard } from "./ConsentCard";
+import { OccasionFields, occasionDraft, occasionsText, readOccasions, type OccasionDraft } from "./Occasions";
 import { CustomerChats, CustomerReviews } from "./CustomerLinks";
 import { CustomerStays } from "./CustomerStays";
 import { CustomerTimeline } from "./CustomerTimeline";
@@ -121,6 +123,12 @@ function Profile({ profile }: { profile: CustomerDetail }) {
   const merged = Boolean(profile.mergedInto);
   const archived = Boolean(profile.archivedAt) && !merged;
   const hasContact = Boolean(profile.phone || profile.email);
+  const occasions = useQuery(api.pos.customerConsent.customerOccasions, { customerId: profile._id });
+  const saveOccasions = useMutation(api.pos.customerConsent.setOccasions);
+  // The Edit dialog's occasions, filled from the saved ones once they have loaded.
+  const [occasionForm, setOccasionForm] = useState<{ loaded: boolean; draft: OccasionDraft }>(() => ({ loaded: false, draft: occasionDraft(null) }));
+  if (!occasionForm.loaded && occasions !== undefined) setOccasionForm({ loaded: true, draft: occasionDraft(occasions) });
+  const occasionLine = occasionsText(occasions);
 
   useEffect(() => {
     if (!revealed || !focusContact.current) return;
@@ -135,7 +143,16 @@ function Profile({ profile }: { profile: CustomerDetail }) {
     if (done) { setDialog(null); toast.show(success); }
     return done;
   };
-  const openDialog = (next: Exclude<Dialogs, null>) => { setError(""); setDialog(next); };
+  const openDialog = (next: Exclude<Dialogs, null>) => { setError(""); if (next === "edit") setOccasionForm({ loaded: occasions !== undefined, draft: occasionDraft(occasions) }); setDialog(next); };
+  /** Edit saves the occasions first (Customers only, no revision), then the details Checkout shares. */
+  async function saveEdit(form: Parameters<typeof actions.updateCustomer>[0], withOccasions: boolean) {
+    const read = withOccasions && occasionForm.loaded ? readOccasions(occasionForm.draft) : null;
+    if (read?.problem) return setError(read.problem);
+    await run(async () => {
+      if (read?.value && occasions && (read.value.birthday !== occasions.birthday || read.value.anniversary !== occasions.anniversary)) await saveOccasions({ customerId: profile._id, ...read.value });
+      await actions.updateCustomer(form);
+    }, "Customer saved.");
+  }
   /** Archive offers Undo in its toast; Restore moves focus to the name, since the Restore button goes away. */
   async function setArchived(value: boolean, revision = profile.revision) {
     const done = await write(() => actions.setCustomerArchived({ customerId: profile._id, expectedRevision: revision, archived: value }), "");
@@ -171,6 +188,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
               {profile.phone ? <a href={`tel:${profile.phone}`} className={cn(TEXT_LINK, "text-foreground [overflow-wrap:anywhere]")}>{profile.phone}</a> : null}
               {profile.email ? <a href={`mailto:${profile.email}`} className={cn(TEXT_LINK, "text-foreground [overflow-wrap:anywhere]")}>{profile.email}</a> : null}
             </> : <span>{contactLabel(maskContact(profile.phone, profile.email))}</span>}
+            {occasionLine ? <span className="basis-full">{occasionLine}</span> : null}
             {hasContact ? (
               <Button variant="link" className={cn("h-auto p-0", TOUCH)} aria-expanded={revealed} onClick={() => setRevealed(!revealed)}>
                 {revealed ? "Hide contact" : "Show contact"}
@@ -229,10 +247,17 @@ function Profile({ profile }: { profile: CustomerDetail }) {
         <InlineErrorBoundary resetKey={profile._id} message="Couldn't load history." renderFallback={(retry) => <Failure className={cn(CARD, "lg:col-span-2")} message="Couldn't load this customer's history." retry={retry} />}>
           <CustomerTimeline key={profile._id} customerId={profile._id} className={cn(CARD, "lg:col-span-2")} />
         </InlineErrorBoundary>
-        <Section title="Notes">
-          <p className={cn("text-sm whitespace-pre-wrap [overflow-wrap:anywhere]", !profile.notes && "text-muted-foreground")}>{profile.notes || "No notes yet."}</p>
-          {merged ? null : <Button variant="link" className={cn("h-auto justify-self-start p-0", TOUCH)} onClick={() => openDialog("notes")}>{profile.notes ? "Edit notes" : "Add notes"}</Button>}
-        </Section>
+        <div className="grid content-start gap-4">
+          <Section title="Notes">
+            <p className={cn("text-sm whitespace-pre-wrap [overflow-wrap:anywhere]", !profile.notes && "text-muted-foreground")}>{profile.notes || "No notes yet."}</p>
+            {merged ? null : <Button variant="link" className={cn("h-auto justify-self-start p-0", TOUCH)} onClick={() => openDialog("notes")}>{profile.notes ? "Edit notes" : "Add notes"}</Button>}
+          </Section>
+          {merged ? null : (
+            <InlineErrorBoundary resetKey={profile._id} message="Couldn't load consent." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's marketing consent." retry={retry} />}>
+              <ConsentCard customerId={profile._id} canEdit={!merged} canGrant={!archived} className={CARD} onSaved={(message) => toast.show(message)} />
+            </InlineErrorBoundary>
+          )}
+        </div>
       </div>
 
       {merged ? null : (
@@ -277,7 +302,12 @@ function Profile({ profile }: { profile: CustomerDetail }) {
             <DialogDescription>{copy?.description ?? ""}</DialogDescription>
           </DialogHeader>
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-          {dialog === "edit" || dialog === "notes" ? <EditCustomer profile={profile} pending={pending} focus={dialog === "notes" ? "notes" : undefined} onCancel={closeDialog} onSave={async (form, expectedRevision) => { await run(() => actions.updateCustomer({ customerId: profile._id, expectedRevision, ...form }), "Customer saved."); }} /> : null}
+          {dialog === "edit" || dialog === "notes" ? (
+            <EditCustomer profile={profile} pending={pending} focus={dialog === "notes" ? "notes" : undefined} onCancel={closeDialog}
+              onSave={(form, expectedRevision) => saveEdit({ customerId: profile._id, expectedRevision, ...form }, dialog === "edit")}>
+              {dialog === "edit" ? <OccasionFields value={occasionForm.draft} onChange={(draft) => setOccasionForm({ loaded: true, draft })} disabled={pending || !occasionForm.loaded} /> : null}
+            </EditCustomer>
+          ) : null}
           {dialog === "merge" ? <MergeCustomer source={profile} pending={pending} onMerge={async (args) => { if (await run(() => actions.mergeCustomers(args), "Merge started.")) setJustMerged(true); }} /> : null}
           {dialog === "bills" ? (
             <InlineErrorBoundary resetKey={profile._id} message="Couldn't load this customer's open bills." >

@@ -1,5 +1,6 @@
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
+import { CHANNEL_LABELS, type ConsentChannel } from "convex/shared/customerConsent";
 import { pluralize } from "@/components/admin/admin-bulk";
 import { formatMoney } from "@/components/admin/labels";
 import { orderPath } from "@/components/checkout/checkout-source";
@@ -11,14 +12,15 @@ export type ChaseRow = ChaseQueuePage["page"][number];
 export type ChaseItem = ChaseRow["item"];
 export type ChaseCardData = NonNullable<FunctionReturnType<typeof api.pos.customerFollowUps.customerChase>>;
 
-export const CHASE_FILTERS = ["all", "balances", "expiring", "followUps"] as const;
+export const CHASE_FILTERS = ["all", "balances", "expiring", "followUps", "outreach"] as const;
 export type ChaseFilter = (typeof CHASE_FILTERS)[number];
-export const FILTER_LABELS: Record<ChaseFilter, string> = { all: "All", balances: "Balances", expiring: "Expiring", followUps: "Follow-ups" };
+export const FILTER_LABELS: Record<ChaseFilter, string> = { all: "All", balances: "Balances", expiring: "Expiring", followUps: "Follow-ups", outreach: "Outreach" };
 
 /** The To chase view in the directory: `?view=chase`, with `&filter=` for one reason. */
 export const chasePath = (filter: ChaseFilter = "all") => (filter === "all" ? "/admin/customers?view=chase" : `/admin/customers?view=chase&filter=${filter}`);
 
 export const OUTCOMES = [
+  { value: "sent", label: "Message sent" },
   { value: "reached", label: "Reached" },
   { value: "no_answer", label: "No answer" },
   { value: "left_message", label: "Left a message" },
@@ -28,6 +30,14 @@ export const OUTCOMES = [
 ] as const;
 export type Outcome = (typeof OUTCOMES)[number]["value"];
 export const outcomeLabel = (value: Outcome) => OUTCOMES.find((outcome) => outcome.value === value)?.label ?? "Other";
+
+/** The outcomes an item offers: outreach is a message staff send (never Paid); the rest are chased, never "sent". */
+export const outcomesFor = (kind: ChaseItem["kind"]) => OUTCOMES.filter((outcome) => (kind === "outreach" ? outcome.value !== "paid" : outcome.value !== "sent"));
+
+/** "Email, LINE", or null for none. */
+export function channelsText(channels: readonly ConsentChannel[] | null) {
+  return channels?.length ? channels.map((channel) => CHANNEL_LABELS[channel]).join(", ") : null;
+}
 
 /** "Overdue · 28 Nov", "Today", "2 Dec". */
 export function dueText(item: Pick<ChaseItem, "due" | "dueState">) {
@@ -45,6 +55,13 @@ export function reasonText(item: Pick<ChaseItem, "kind" | "reason" | "amount" | 
 /** Who has it: "You", their name, or "Unassigned". */
 export const ownerText = (item: Pick<ChaseItem, "owner" | "mine">) => (item.mine ? "You" : item.owner ?? "Unassigned");
 
+/** Outreach: the channels the guest agreed to, or that there are none now. */
+export function outreachNote(item: Pick<ChaseItem, "kind" | "channels">) {
+  if (item.kind !== "outreach") return null;
+  const channels = channelsText(item.channels);
+  return channels ? `Agreed to: ${channels}` : "No channel agreed now. Record consent first.";
+}
+
 /** The one next action a row offers: open the bill, view the ledger, or log what happened. */
 export function nextAction(item: Pick<ChaseItem, "kind" | "billId">, customerId: string): { label: string; href: string } | { label: string; href: null } {
   if (item.kind === "balance") return { label: "Open checkout", href: item.billId ? orderPath(item.billId) : customerPath(customerId) };
@@ -52,15 +69,15 @@ export function nextAction(item: Pick<ChaseItem, "kind" | "billId">, customerId:
   return { label: "Log outcome", href: null };
 }
 
-/** The last outcome in a line: "No answer · Rang twice · Mali". */
+/** The last outcome in a line: "No answer · Rang twice · Mali", "Message sent · LINE · Mali". */
 export function lastOutcomeText(item: Pick<ChaseItem, "lastOutcome">) {
   const last = item.lastOutcome;
   if (!last) return null;
-  return [outcomeLabel(last.kind), last.note, last.by].filter(Boolean).join(" · ");
+  return [outcomeLabel(last.kind), last.channel ? CHANNEL_LABELS[last.channel] : null, last.note, last.by].filter(Boolean).join(" · ");
 }
 
 /** What a chase write sends back: the item, and the task and revision the screen showed (null: no task yet). */
 export function itemRef(item: Pick<ChaseItem, "kind" | "followUpId" | "revision">) {
-  const ref = item.kind === "manual" ? { kind: "manual" as const, followUpId: item.followUpId! } : { kind: item.kind };
+  const ref = item.kind === "manual" || item.kind === "outreach" ? { kind: item.kind, followUpId: item.followUpId! } : { kind: item.kind };
   return { item: ref, expected: item.followUpId && item.revision !== null ? { taskId: item.followUpId, revision: item.revision } : null };
 }

@@ -13,7 +13,7 @@ import Link from "@/platform/link";
 import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { AddFollowUpForm, ChaseItemActions } from "./ChaseActions";
-import { dueText, lastOutcomeText, nextAction, ownerText, reasonText, type ChaseCardData } from "./customer-chase";
+import { dueText, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseCardData } from "./customer-chase";
 import { TOUCH } from "./customer-ui";
 
 /**
@@ -49,11 +49,12 @@ export function ChaseList({ data, customerId, name, onSaved }: { data: ChaseCard
   // No row yet, or not counted yet: say it is updating rather than "nothing to chase".
   if (!data || (!data.counted && data.items.length === 0)) return <p className="text-sm text-muted-foreground">Updating…</p>;
   return <>
-    {data.items.length === 0 ? <p className="text-sm text-muted-foreground">Nothing to chase. Open balances, packages or vouchers ending within 14 days, and follow-ups show here.</p> : (
+    {data.items.length === 0 ? <p className="text-sm text-muted-foreground">Nothing to chase. Open balances, packages or vouchers ending within 14 days, follow-ups and outreach show here.</p> : (
       <ul aria-label={`To chase for ${name}`} className="grid divide-y divide-border">
         {data.items.map((item) => {
           const action = nextAction(item, customerId);
           const outcome = lastOutcomeText(item);
+          const consent = outreachNote(item);
           return (
             <li key={item.key} className="grid gap-2 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
               <div className="grid min-w-0 gap-0.5 text-sm">
@@ -62,6 +63,7 @@ export function ChaseList({ data, customerId, name, onSaved }: { data: ChaseCard
                   <span className={cn(item.dueState === "overdue" && "font-medium text-destructive")}>{dueText(item)}</span> · {ownerText(item)}
                   {item.snoozedUntil ? <Badge variant="muted" className="ml-2">Snoozed</Badge> : null}
                 </span>
+                {consent ? <span className="text-xs text-muted-foreground">{consent}</span> : null}
                 {outcome ? <span className="text-xs text-muted-foreground">Last: {outcome}</span> : null}
               </div>
               <div className="flex flex-wrap items-center gap-2">
