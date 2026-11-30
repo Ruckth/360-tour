@@ -127,9 +127,10 @@ describe('value rules', () => {
 	it('keeps the highest tier reached, except within 30 days of the promotion behind it, never below the tier held before', () => {
 		const now = 1_000 * CLAWBACK_MS;
 		const gold = nextTier({ tier: 'silver', tierAt: 0 }, 8_000_000, now);
-		expect(gold).toEqual({ tier: 'gold', tierAt: now, tierBefore: 'silver' });
+		// The floor keeps its own promotion time.
+		expect(gold).toEqual({ tier: 'gold', tierAt: now, tierBefore: 'silver', floorAt: 0 });
 		// The basis falls (a void, full refund or correction) within 30 days: back to what it supports, not below Silver.
-		expect(nextTier(gold, 0, now + CLAWBACK_MS)).toEqual({ tier: 'silver' });
+		expect(nextTier(gold, 0, now + CLAWBACK_MS)).toEqual({ tier: 'silver', tierAt: 0 });
 		expect(nextTier({ tier: 'platinum', tierAt: now, tierBefore: 'bronze' }, 8_000_000, now + 1)).toEqual({ tier: 'gold', tierAt: now, tierBefore: 'bronze' });
 		// After 30 days the tier stays.
 		expect(nextTier(gold, 0, now + CLAWBACK_MS + 1)).toBe(gold);
@@ -538,16 +539,17 @@ describe('directory views', () => {
 });
 
 describe('nightly refresh and the operator job', () => {
+	/** One chain step: claims a row (no paginate); its recompute is scheduled separately. */
 	const step = (t: ReturnType<typeof convexTest>, args: { rolling?: number; before?: number; after?: number }) => t.run(async ctx => {
 		const calls = countPaginate(ctx);
 		const result = await handler(refreshNext)(ctx, args);
 		vi.restoreAllMocks();
 		expect(calls()).toBe(0);
-		return result.refreshed;
+		return result;
 	});
 
-	it('queues every customer in batches with one paginate each, then refreshes one customer per transaction until none are due', async () => {
-		const { t, create, row } = await setup();
+	it('queues every customer in batches with one paginate each, then claims one customer per step until none are due', async () => {
+		const { t, create, refresh, row } = await setup();
 		const ids = await Promise.all(['A', 'B', 'C'].map(create));
 		// As before the job: no rows yet.
 		await t.run(async ctx => { for (const r of await ctx.db.query('customerMetrics').collect()) await ctx.db.delete(r._id); });
@@ -560,17 +562,35 @@ describe('nightly refresh and the operator job', () => {
 		expect(job).toMatchObject({ calls: 1, result: { queued: 3, isDone: true } });
 		expect((await Promise.all(ids.map(row))).map(r => r?.stale)).toEqual([true, true, true]);
 		for (let i = 0; i < 3; i++) {
-			expect(await step(t, {})).toBe(true);
+			const { refreshed, customerId } = await step(t, {});
+			expect(refreshed).toBe(true);
 			expect((await Promise.all(ids.map(row))).filter(r => r?.stale).length).toBe(2 - i);
+			await refresh(customerId!);
 		}
-		expect(await step(t, {})).toBe(false);
-		// A row whose held stay ended is refreshed too.
+		expect((await step(t, {})).refreshed).toBe(false);
+		// A row whose stays moved on by date is claimed too; its recompute sets its real next date.
 		await t.run(async ctx => {
 			const due = (await ctx.db.query('customerMetrics').withIndex('by_customerId', q => q.eq('customerId', ids[0])).unique())!;
 			await ctx.db.patch(due._id, { refreshOn: TODAY });
 		});
-		expect(await step(t, {})).toBe(true);
+		expect(await step(t, {})).toMatchObject({ refreshed: true, customerId: ids[0] });
+		await refresh(ids[0]);
 		expect((await row(ids[0]))?.refreshOn).toBeUndefined();
+	});
+
+	it('moves past a row whose recompute aborts: the claim and the recompute are separate transactions', async () => {
+		const { t, create, row } = await setup();
+		const [stuck, next] = await Promise.all(['Stuck', 'Next'].map(create));
+		// Both queued. The first claim schedules the recompute and the next step, and marks the row attempted.
+		const first = await step(t, {});
+		expect(first.customerId).toBe(stuck);
+		expect(await row(stuck)).toMatchObject({ stale: false, refreshOn: resortDay(1) });
+		const scheduled = await t.run(async ctx => (await ctx.db.system.query('_scheduled_functions').collect()).filter(job => job.state.kind === 'pending').map(job => job.name));
+		expect(scheduled).toEqual(expect.arrayContaining([expect.stringContaining('refreshOne'), expect.stringContaining('refreshNext')]));
+		// Its recompute never commits (convex-test can't hit the execution time limit, so it simply isn't run):
+		// the chain still goes on to the next row, and the stuck one is tried again tomorrow.
+		expect((await step(t, {})).customerId).toBe(next);
+		expect((await step(t, {})).refreshed).toBe(false);
 	});
 
 	it('also recomputes the least recently computed rows nightly, at most the rolling count, each once', async () => {
@@ -585,14 +605,19 @@ describe('nightly refresh and the operator job', () => {
 		});
 		const before = Date.now();
 		// Each step passes on the computed time of the row it tried (`after`), as the chain does.
-		expect(await step(t, { rolling: 2, before })).toBe(true);
-		expect(await step(t, { rolling: 1, before, after: 1000 })).toBe(true);
-		expect(await step(t, { rolling: 0, before, after: 1001 })).toBe(false);
+		const claim = async (args: { rolling: number; after?: number }) => {
+			const result = await step(t, { ...args, before });
+			if (result.customerId) await refresh(result.customerId);
+			return result.refreshed;
+		};
+		expect(await claim({ rolling: 2 })).toBe(true);
+		expect(await claim({ rolling: 1, after: 1000 })).toBe(true);
+		expect(await claim({ rolling: 0, after: 1001 })).toBe(false);
 		// The two oldest were recomputed; the third waits for another night.
 		expect((await Promise.all(ids.map(row))).map(r => (r?.computedAt ?? 0) >= before)).toEqual([true, true, false]);
 		// With rolling left, rows computed during this run aren't picked again.
-		expect(await step(t, { rolling: 5, before, after: 1001 })).toBe(true);
-		expect(await step(t, { rolling: 4, before, after: 1002 })).toBe(false);
+		expect(await claim({ rolling: 5, after: 1001 })).toBe(true);
+		expect(await claim({ rolling: 4, after: 1002 })).toBe(false);
 	});
 });
 
@@ -875,5 +900,39 @@ describe('audit round 4', () => {
 			return { unlinkedRoom, nonRoom, complete };
 		});
 		expect(classified).toEqual({ unlinkedRoom: { gross: 7_000_000, net: 7_000_000 }, nonRoom: { gross: 50_000, net: 50_000 }, complete: true });
+	});
+});
+
+describe('final review', () => {
+	it('counts a cancelled, mostly refunded stay at what was kept: no tier from money given back', async () => {
+		const { t, create, refresh, row, stay } = await setup();
+		const [guest, payer] = await Promise.all(['Guest', 'Payer'].map(create));
+		await t.run(async ctx => {
+			// ฿100k paid online, the stay cancelled and ฿90k refunded under the cancellation policy.
+			const online = await stay(ctx, guest, { checkIn: resortDay(20), checkOut: resortDay(22), status: 'cancelled', total: 10_000_000 });
+			await stayPayment(ctx, online, 10_000_000, { refunded: 9_000_000 });
+			// The same on a receipt the payer settled.
+			const cancelled = await stay(ctx, undefined, { checkIn: resortDay(20), checkOut: resortDay(22), status: 'cancelled', total: 10_000_000 });
+			const orderId = await receipt(ctx, payer);
+			await tender(ctx, orderId, 10_000_000);
+			await stayPayment(ctx, cancelled, 10_000_000, { origin: 'pos', method: 'order', orderId, refunded: 9_000_000 });
+		});
+		await refresh(guest);
+		await refresh(payer);
+		expect(await row(guest)).toMatchObject({ spend: 1_000_000, basis: 1_000_000, tier: 'bronze', vip: false });
+		expect(await row(payer)).toMatchObject({ spend: 1_000_000, basis: 1_000_000, tier: 'bronze', vip: false });
+	});
+
+	it('keeps the floor\'s own promotion date when a clawback falls back to it, so the floor can be clawed back too', () => {
+		const day = (n: number) => 1_000 * CLAWBACK_MS + n * DAY;
+		const silver = nextTier({ tier: 'none' }, 3_000_000, day(1));
+		const gold = nextTier(silver, 8_000_000, day(5));
+		// Gold voided on day 6: back to Silver, still dated day 1.
+		const back = nextTier(gold, 3_000_000, day(6));
+		expect(back).toEqual({ tier: 'silver', tierAt: day(1), tierBefore: 'none' });
+		// Silver's own money voided on day 7: inside Silver's window, so it goes too.
+		expect(nextTier(back, 0, day(7))).toEqual({ tier: 'none' });
+		// Gold voided straight to nothing on day 6: down to Silver, which keeps its date.
+		expect(nextTier(gold, 0, day(6))).toEqual({ tier: 'silver', tierAt: day(1), tierBefore: 'none' });
 	});
 });
