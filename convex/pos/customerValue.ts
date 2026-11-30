@@ -3,7 +3,7 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { QueryCtx } from '../_generated/server';
 import { internalMutation, marketingAccess, staffQuery } from '../auth/model';
-import { addDays } from '../shared/dates';
+import { addDays, isCalendarDate } from '../shared/dates';
 import { maskContact } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
 import { pageSize, requireCompanyScope } from './private/customerAccess';
@@ -28,7 +28,7 @@ const ROLLING = 100;
 
 const dateArg = v.string();
 function checkDate(today: string) {
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new ConvexError('Invalid date');
+	if (!isCalendarDate(today)) throw new ConvexError('Invalid date');
 }
 
 async function canSeeFinance(ctx: QueryCtx, staff: { companyScope: boolean }) {
@@ -83,7 +83,7 @@ export const listCustomerValues = staffQuery({
 		const result = args.view === 'inHouse'
 			? await rows.withIndex('by_active_and_houseUntil', q => q.eq('active', true).gte('houseUntil', today))
 				.filter(q => q.or(q.eq(q.field('checkedIn'), true), q.lt(q.field('heldIn'), today))).paginate({ ...page, maximumRowsRead: VIEW_SCAN })
-			: args.view === 'arriving' ? await rows.withIndex('by_active_and_heldIn', q => q.eq('active', true).eq('heldIn', today)).filter(q => q.eq(q.field('checkedIn'), false)).paginate(page)
+			: args.view === 'arriving' ? await rows.withIndex('by_active_and_nextIn', q => q.eq('active', true).eq('nextIn', today)).paginate(page)
 			: args.view === 'lapsed' ? await rows.withIndex('by_active_and_quietFrom', q => q.eq('active', true).gt('quietFrom', '').lt('quietFrom', addDays(today, -365))).order('desc').paginate(page)
 			: args.view === 'vip' ? await rows.withIndex('by_active_and_vip_and_spend', q => q.eq('active', true).eq('vip', true)).order('desc').paginate(page)
 			: args.view === 'byLastStay' ? await rows.withIndex('by_active_and_lastStay', q => q.eq('active', true)).order('desc').paginate(page)
@@ -115,10 +115,12 @@ export const refreshOne = internalMutation({
  * up to that many rows computed before this run started, least recently computed first. The rolling
  * part means every row is recomputed within a few days, picking up backdated cost schedules and any
  * change no hook queued. The rows are the work queue: a recompute clears `stale`, moves `refreshOn`
- * past today and sets `computedAt` to now. Runs nightly (crons.ts) and after the operator job.
+ * past today and sets `computedAt` to now. A failed attempt keeps `computedAt` (a row never counted
+ * stays uncounted), and the rolling part moves past it with `after`, the last rolling row's time.
+ * Runs nightly (crons.ts) and after the operator job.
  */
 export const refreshNext = internalMutation({
-	args: { rolling: v.optional(v.number()), before: v.optional(v.number()) },
+	args: { rolling: v.optional(v.number()), before: v.optional(v.number()), after: v.optional(v.number()) },
 	returns: v.object({ refreshed: v.boolean() }),
 	handler: async (ctx, args) => {
 		const now = Date.now();
@@ -126,17 +128,19 @@ export const refreshNext = internalMutation({
 		const before = args.before ?? now;
 		const rolling = args.rolling ?? 0;
 		const queued = await ctx.db.query('customerMetrics').withIndex('by_stale_and_computedAt', q => q.eq('stale', true)).first()
-			?? await ctx.db.query('customerMetrics').withIndex('by_refreshOn', q => q.lte('refreshOn', today)).first();
-		const next = queued ?? (rolling > 0 ? await ctx.db.query('customerMetrics').withIndex('by_computedAt', q => q.lt('computedAt', before)).first() : null);
+			// Rows with no `refreshOn` sort first in the index; '0' starts the range after them.
+			?? await ctx.db.query('customerMetrics').withIndex('by_refreshOn', q => q.gte('refreshOn', '0').lte('refreshOn', today)).first();
+		// Rolling: counted rows (computedAt > 0) from before this run, oldest first, past the last one tried.
+		const next = queued ?? (rolling > 0 ? await ctx.db.query('customerMetrics').withIndex('by_computedAt', q => q.gt('computedAt', args.after ?? 0).lt('computedAt', before)).first() : null);
 		if (!next) return { refreshed: false };
 		try {
 			await refreshCustomerValue(ctx, next.customerId);
 		} catch (error) {
 			// One customer that can't be computed must not stop the queue; it is tried again tomorrow.
 			console.error('Customer value refresh failed', next.customerId, error);
-			await ctx.db.patch(next._id, { stale: false, refreshOn: addDays(today), computedAt: now });
+			await ctx.db.patch(next._id, { stale: false, refreshOn: addDays(today) });
 		}
-		await ctx.scheduler.runAfter(0, internal.pos.customerValue.refreshNext, { rolling: queued ? rolling : rolling - 1, before });
+		await ctx.scheduler.runAfter(0, internal.pos.customerValue.refreshNext, queued ? { rolling, before, ...(args.after !== undefined ? { after: args.after } : {}) } : { rolling: rolling - 1, before, after: next.computedAt });
 		return { refreshed: true };
 	}
 });

@@ -33,8 +33,9 @@ export function tierForSpend(spend: number): Tier {
 export const isVip = (tier: Tier) => rank(tier) >= rank('gold');
 
 /**
- * One payment's (or receipt's) part of the tier basis: what it netted, except that a partly
- * refunded one counts at what was paid. A full refund (or a void) leaves nothing.
+ * One payment's part of the tier basis: what it netted, except that a partly refunded one counts at
+ * what was paid. A full refund (or a void) leaves nothing. A receipt applies this to the whole
+ * receipt: if any of it is still paid, every share credited from it counts at what was paid.
  */
 export const tierBasis = (paid: number, net: number) => (net > 0 && net < paid ? paid : Math.max(0, net));
 
@@ -44,19 +45,28 @@ export type EarnedTier = { tier: Tier; tierAt?: number; tierBefore?: Tier };
  * The earned tier after a recompute: the highest tier the tier basis has reached. Within 30 days of a
  * promotion, if the basis falls below that tier (a void, a full refund, a link or payer correction),
  * the tier returns to what the basis supports, never below the tier held before that promotion.
+ * `canLower: false` (a partial recompute, whose basis may be cut short) never lowers it.
  */
-export function nextTier(held: EarnedTier, basis: number, now: number): EarnedTier {
+export function nextTier(held: EarnedTier, basis: number, now: number, canLower = true): EarnedTier {
 	const supported = tierForSpend(basis);
 	if (rank(supported) > rank(held.tier)) return { tier: supported, tierAt: now, tierBefore: held.tier };
-	if (rank(supported) < rank(held.tier) && held.tierAt !== undefined && now - held.tierAt <= CLAWBACK_MS) {
+	if (canLower && rank(supported) < rank(held.tier) && held.tierAt !== undefined && now - held.tierAt <= CLAWBACK_MS) {
 		const floor = held.tierBefore ?? 'none';
 		return rank(supported) > rank(floor) ? { tier: supported, tierAt: held.tierAt, tierBefore: floor } : { tier: floor };
 	}
 	return held;
 }
 
-/** The higher of two earned tiers (a merge keeps the kept customer's and the merged one's best). */
-export const higherTier = (a: EarnedTier, b: EarnedTier) => (rank(b.tier) > rank(a.tier) ? b : a);
+/**
+ * A merge keeps the higher earned tier. When the merged customer's higher tier can still be taken
+ * back, its floor becomes the higher of the kept customer's own tier and the merged one's floor, so
+ * a clawback never drops the kept customer below what they had earned themselves.
+ */
+export function mergeTiers(kept: EarnedTier, merged: EarnedTier): EarnedTier {
+	if (rank(merged.tier) <= rank(kept.tier)) return kept;
+	const floor = rank(kept.tier) > rank(merged.tierBefore ?? 'none') ? kept.tier : merged.tierBefore ?? 'none';
+	return { tier: merged.tier, tierAt: merged.tierAt, tierBefore: floor };
+}
 
 export function daysBetween(from: string, to: string) {
 	return Math.round((utcMidnightMs(to) - utcMidnightMs(from)) / 86_400_000);
@@ -132,6 +142,8 @@ export type ValueFacts = {
 	stays: number; lastStay?: string; lastActivity?: string; visitDays: number; spend: number;
 	/** The stay in house or next booked when the row was computed, and whether it was checked in. */
 	heldIn?: string; heldOut?: string; checkedIn: boolean;
+	/** The next check-in that hadn't arrived when computed (a same-day transfer's second stay included). */
+	nextIn?: string;
 	coveredRevenue: number; serviceCost: number;
 };
 
@@ -142,14 +154,16 @@ export type ValueFacts = {
 export function valueToday(facts: ValueFacts, today: string) {
 	const { heldIn, heldOut, checkedIn } = facts;
 	const ended = heldIn !== undefined && heldOut !== undefined && !checkedIn && heldOut < today;
-	const stayStatus: StayStatus = heldIn === undefined || heldOut === undefined || ended ? 'none'
+	const held: StayStatus = heldIn === undefined || heldOut === undefined || ended ? 'none'
 		: checkedIn ? 'in_house' : heldIn === today ? 'arriving' : heldIn < today ? 'in_house' : 'upcoming';
+	// Departing today stays first; otherwise a stay checking in today (a same-day transfer) is arriving.
+	const stayStatus: StayStatus = held !== 'in_house' && facts.nextIn === today ? 'arriving' : held;
 	const lastStay = ended && (!facts.lastStay || heldOut > facts.lastStay) ? heldOut : facts.lastStay;
 	const lastVisit = [lastStay, facts.lastActivity].filter((date): date is string => date !== undefined).sort().pop();
 	return {
 		stayStatus, stays: facts.stays + (ended ? 1 : 0), lastStay, lastVisit,
 		/** In house: the check-out date; arriving or upcoming: the check-in. */
-		stayDate: stayStatus === 'none' ? undefined : stayStatus === 'in_house' ? heldOut : heldIn,
+		stayDate: stayStatus === 'none' ? undefined : stayStatus === 'in_house' ? heldOut : stayStatus === 'arriving' ? today : heldIn,
 		lifecycle: lifecycleFor(lastVisit, stayStatus !== 'none', today),
 	};
 }

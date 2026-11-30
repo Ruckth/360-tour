@@ -139,13 +139,14 @@ export async function profitVisitPage(
 /**
  * One completed visit's recognized service revenue before VAT over its whole life, by the profit
  * report's rules (projectVisitFinance): the package use or the paid price net of its tax, later
- * package events, and refunds as they reverse revenue and tax. An unpaid visit with no package use
- * recognizes nothing. Reads count against the invocation's read budget.
+ * package events, and refunds as they reverse revenue and tax (a full refund leaves 0, while the
+ * service was still delivered). Null for a visit never paid and with no package use: it recognizes
+ * nothing. Reads count against the invocation's read budget.
  */
 export async function visitRecognizedRevenue(ctx: QueryCtx, visit: Visit) {
   const receipt = profitReceiptReader(ctx);
   const timeline = await packageTimeline(ctx, visit, receipt);
-  if (!timeline && visit.amountPaid <= 0) return 0;
+  if (!timeline && visit.amountPaid <= 0) return null;
   const tax = (await receipt.visitTax(visit)) ?? includedServiceVat(visit.price);
   let revenue = (timeline?.earned ?? visit.price - tax) + (timeline?.events ?? []).reduce((sum, event) => sum + event.revenue, 0);
   if (visit.amountRefunded <= 0) return revenue;

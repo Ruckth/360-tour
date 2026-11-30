@@ -3,11 +3,11 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import { visitRecognizedRevenue } from '../../services/model';
 import { isVip, nextTier, scoreToday, stayState, tierBasis, UNTIL_CHECKED_OUT, valueToday } from '../../shared/customerValue';
-import { addDays } from '../../shared/dates';
+import { addDays, isCalendarDate } from '../../shared/dates';
 import { roundMoney } from '../../shared/money';
 import { resortTodayIso } from '../../shared/time';
 import { orderNetPaid } from './orderNet';
-import { NEVER, removeValueRow, valueRow } from './customerValueQueue';
+import { removeValueRow, valueRow } from './customerValueQueue';
 
 /**
  * Customer value (README "Decided", metrics.md): one `customerMetrics` row per canonical customer,
@@ -37,6 +37,8 @@ const STAYS = 100;
 const VISITS = 100;
 const ALIASES = 100;
 const ROWS = 20;
+/** Receipt lines read to tell a visit from a room-only receipt. */
+const LINES = 50;
 /** Held stay preference: in house, then arriving today, then the soonest later stay. */
 const HOLD_ORDER = ['in_house', 'arriving', 'upcoming'];
 
@@ -46,7 +48,7 @@ type Facts = {
 	spend: number; basis: number; partial: boolean; otherCurrency: boolean;
 	/** Days with paid activity other than a stay: non-room receipt money, paid or package-covered services. */
 	days: Set<string>;
-	stays: number; autoStays: number; lastStay?: string; held?: Held;
+	stays: number; autoStays: number; lastStay?: string; held?: Held; nextIn?: string;
 	serviceRevenue: number; coveredRevenue: number; serviceCost: number;
 };
 
@@ -80,15 +82,29 @@ const credit = (facts: Facts, net: number, basis: number) => {
 	facts.basis += basis;
 };
 
-/** A receipt's credit: its net paid and, unless `withStay` is false, its stay share. A void counts toward spend but not the tier basis. */
-async function creditReceipt(ctx: QueryCtx, order: Doc<'orders'>, facts: Facts, withStay: boolean) {
-	if (order.currency !== 'THB') { facts.otherCurrency = true; return null; }
+/**
+ * The tier basis rule for a whole receipt: while any of it is still paid (not voided, not fully
+ * refunded), every share credited from it counts at what was paid.
+ */
+const liveReceipt = (order: Doc<'orders'>, net: { amount: number; stay: number }) => order.status !== 'void' && net.amount + net.stay > 0;
+
+/**
+ * A receipt's day counts as its customer's visit only when it has a paid line that isn't a room: a
+ * room sold from the catalog (`room`) or charged to a stay (`booking`) is the stay's, not a visit.
+ */
+async function noteVisit(ctx: QueryCtx, order: Doc<'orders'>, facts: Facts) {
+	const lines = await budgeted(ctx, facts).rows(ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(LINES + 1), LINES);
+	if (lines.some(line => line.kind !== 'room' && line.kind !== 'booking')) facts.days.add(day(order.paymentEffectiveAt ?? order.paidAt ?? order.createdAt));
+}
+
+/** A payer's receipt: its net paid with its stay share. A void counts toward spend but not the tier basis. */
+async function creditReceipt(ctx: QueryCtx, order: Doc<'orders'>, facts: Facts) {
+	if (order.currency !== 'THB') { facts.otherCurrency = true; return; }
 	const net = await orderNetPaid(ctx, order);
 	if (!net.complete) facts.partial = true;
-	const voided = order.status === 'void';
-	credit(facts, net.amount + (withStay ? net.stay : 0), voided ? 0 : tierBasis(net.gross, net.amount) + (withStay ? net.stayBasis : 0));
-	if (!voided && net.amount > 0) facts.days.add(day(order.paymentEffectiveAt ?? order.paidAt ?? order.createdAt));
-	return net;
+	const live = liveReceipt(order, net);
+	credit(facts, net.amount + net.stay, live ? net.gross + net.stayGross : 0);
+	if (live && net.amount > 0) await noteVisit(ctx, order, facts);
 }
 
 /** Receipts this customer paid: the latest 100 paid or voided (not voids where no money was received), as the Money card. */
@@ -100,7 +116,7 @@ async function payerReceipts(ctx: QueryCtx, customerId: Id<'customers'>, facts: 
 	if (all.length > RECEIPTS) facts.partial = true;
 	for (const order of all.slice(0, RECEIPTS)) {
 		read.next();
-		await creditReceipt(ctx, order, facts, true);
+		await creditReceipt(ctx, order, facts);
 	}
 }
 
@@ -110,6 +126,8 @@ async function guestStays(ctx: QueryCtx, customerId: Id<'customers'>, today: str
 	const stays = await read.rows(ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', customerId)).order('desc').take(STAYS + 1), STAYS);
 	const receipts = new Map<Id<'orders'>, Doc<'orders'> | null>();
 	const payerless = new Map<Id<'orders'>, Doc<'orders'>>();
+	/** What this guest's stays were paid on each payerless receipt: their basis follows the receipt (liveReceipt). */
+	const shares = new Map<Id<'orders'>, number>();
 	for (const booking of stays) {
 		read.next();
 		const state = stayState(booking, today);
@@ -118,6 +136,8 @@ async function guestStays(ctx: QueryCtx, customerId: Id<'customers'>, today: str
 			if (booking.customerLink?.source === 'auto') facts.autoStays++;
 			if (!facts.lastStay || booking.checkOut > facts.lastStay) facts.lastStay = booking.checkOut;
 		} else if (state !== 'ignored') {
+			// The next check-in not yet arrived, kept apart from the held stay so a same-day transfer still arrives.
+			if (state !== 'in_house' && (!facts.nextIn || booking.checkIn < facts.nextIn)) facts.nextIn = booking.checkIn;
 			const held = facts.held;
 			const rank = HOLD_ORDER.indexOf(state);
 			if (!held || rank < HOLD_ORDER.indexOf(held.state) || (rank === HOLD_ORDER.indexOf(held.state) && booking.checkIn < held.in)) {
@@ -138,7 +158,12 @@ async function guestStays(ctx: QueryCtx, customerId: Id<'customers'>, today: str
 				const receipt = receipts.get(payment.orderId);
 				// A stay payment on a receipt with a payer is that payer's.
 				if (receipt?.customerId) continue;
-				if (receipt && !receipt.voidUnreceived) payerless.set(receipt._id, receipt);
+				if (receipt) {
+					net += payment.amount - payment.refunded;
+					if (!receipt.voidUnreceived) payerless.set(receipt._id, receipt);
+					shares.set(receipt._id, (shares.get(receipt._id) ?? 0) + payment.amount);
+					continue;
+				}
 			}
 			net += payment.amount - payment.refunded;
 			basis += tierBasis(payment.amount, payment.amount - payment.refunded);
@@ -153,10 +178,10 @@ async function guestStays(ctx: QueryCtx, customerId: Id<'customers'>, today: str
 		const net = await orderNetPaid(ctx, receipt);
 		if (!net.complete) facts.partial = true;
 		// The remainder is this guest's only when the receipt paid this one stay.
-		if (net.stays.length !== 1) continue;
-		const voided = receipt.status === 'void';
-		credit(facts, net.amount, voided ? 0 : tierBasis(net.gross, net.amount));
-		if (!voided && net.amount > 0) facts.days.add(day(receipt.paymentEffectiveAt ?? receipt.paidAt ?? receipt.createdAt));
+		const single = net.stays.length === 1;
+		const live = liveReceipt(receipt, net);
+		credit(facts, single ? net.amount : 0, live ? (shares.get(receipt._id) ?? 0) + (single ? net.gross : 0) : 0);
+		if (single && live && net.amount > 0) await noteVisit(ctx, receipt, facts);
 	}
 }
 
@@ -185,7 +210,7 @@ async function serviceVisits(ctx: QueryCtx, customerId: Id<'customers'>, facts: 
 			}
 		}
 	}
-	const schedules = new Map<Id<'services'>, Doc<'serviceCostSchedules'>[]>();
+	const schedules = new Map<string, Doc<'serviceCostSchedules'> | null>();
 	for (const visit of visits.values()) {
 		read.next();
 		if (visit.currency !== 'THB') { facts.otherCurrency = true; continue; }
@@ -196,15 +221,18 @@ async function serviceVisits(ctx: QueryCtx, customerId: Id<'customers'>, facts: 
 				if (payment.status === 'recorded') credit(facts, payment.amount - payment.refunded, tierBasis(payment.amount, payment.amount - payment.refunded));
 			}
 		}
-		// Margin: recognized revenue before VAT (nothing for an unpaid visit), against its recorded or scheduled direct cost.
+		// Margin: recognized revenue before VAT against the recorded or scheduled direct cost. A visit never
+		// paid adds neither; a fully refunded one was still delivered, so its cost stays.
 		const earned = await visitRecognizedRevenue(ctx, visit);
-		if (earned <= 0) continue;
-		facts.days.add(visitDay);
+		if (earned === null) continue;
+		if (earned > 0) facts.days.add(visitDay);
 		facts.serviceRevenue += earned;
 		let cost = visit.actualCosts ?? (visit.costScheduleId ? await read.get(ctx.db.get(visit.costScheduleId)) : null);
 		if (!cost) {
-			if (!schedules.has(visit.serviceId)) schedules.set(visit.serviceId, await read.rows(ctx.db.query('serviceCostSchedules').withIndex('by_serviceId_and_from', q => q.eq('serviceId', visit.serviceId)).order('desc').take(ROWS), ROWS));
-			cost = schedules.get(visit.serviceId)!.find(rule => rule.from <= visitDay) ?? null;
+			// The schedule in force that day: the latest one starting on or before it.
+			const key = `${visit.serviceId}:${visitDay}`;
+			if (!schedules.has(key)) schedules.set(key, await read.get(ctx.db.query('serviceCostSchedules').withIndex('by_serviceId_and_from', q => q.eq('serviceId', visit.serviceId).lte('from', visitDay)).order('desc').first()));
+			cost = schedules.get(key)!;
 		}
 		if (!cost) continue;
 		facts.coveredRevenue += earned;
@@ -231,19 +259,21 @@ type Fields = Omit<Row, '_id' | '_creationTime' | 'customerId'>;
 /** The row's fields from the facts and the tier it held. Nothing here depends on today except which stay is held. */
 function valueFields(facts: Facts, held: Pick<Row, 'tier' | 'tierAt' | 'tierBefore'> | null, customer: Doc<'customers'>, now: number): Fields {
 	const basis = roundMoney(Math.max(0, facts.basis));
-	const tier = nextTier(held ?? { tier: 'none' }, basis, now);
+	// A partial recompute may have cut the basis short, so it never lowers the tier.
+	const tier = nextTier(held ?? { tier: 'none' }, basis, now, !facts.partial);
 	const latest = (dates: (string | undefined)[]) => dates.filter((date): date is string => date !== undefined).sort().pop();
 	const lastActivity = latest([...facts.days]);
 	const stay = facts.held;
 	const houseUntil = stay ? (stay.checkedIn ? UNTIL_CHECKED_OUT : stay.out) : undefined;
 	return {
 		active: !customer.archivedAt && !customer.mergedInto, stale: false, computedAt: now,
-		// The day after the held stay ends, the next one (if any) is held instead. A checked-in stay waits for its check-out.
-		refreshOn: stay && !stay.checkedIn ? addDays(stay.out) : NEVER,
+		// The day after the held stay ends, the next one (if any) is held instead. A checked-in stay waits for
+		// its check-out, and a stay with no representable next day (9999-12-31) is never due.
+		refreshOn: stay && !stay.checkedIn && isCalendarDate(addDays(stay.out)) ? addDays(stay.out) : undefined,
 		spend: roundMoney(Math.max(0, facts.spend)), basis, partial: facts.partial, otherCurrency: facts.otherCurrency,
 		tier: tier.tier, tierAt: tier.tierAt, tierBefore: tier.tierBefore, vip: isVip(tier.tier),
 		stays: facts.stays, autoStays: facts.autoStays, lastStay: facts.lastStay, lastActivity, visitDays: facts.days.size,
-		heldIn: stay?.in, heldOut: stay?.out, checkedIn: stay?.checkedIn ?? false, houseUntil,
+		heldIn: stay?.in, heldOut: stay?.out, checkedIn: stay?.checkedIn ?? false, houseUntil, nextIn: facts.nextIn,
 		quietFrom: latest([facts.lastStay, lastActivity, houseUntil]),
 		serviceRevenue: facts.serviceRevenue, coveredRevenue: facts.coveredRevenue, serviceCost: facts.serviceCost,
 	};

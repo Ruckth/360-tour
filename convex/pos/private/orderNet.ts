@@ -1,7 +1,6 @@
 import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { readBudget } from '../../lib/readBudget';
-import { tierBasis } from '../../shared/customerValue';
 import { roundMoney } from '../../shared/money';
 import { projectTender } from '../../shared/tenderProjection';
 
@@ -13,7 +12,7 @@ const NET_ROWS = 20;
  * (marketing/reportRead.ts `order`, shared projectTender): voucher tenders and the stay share the
  * booking ledger owns are not counted in `amount` (`gross` is it before refunds), and mirrored
  * refund rows count once. `stay` is that stay share net of its refunds (recorded POS stay payments),
- * `stayBasis` its tier basis (a partly refunded payment at its gross), and `stays` the bookings it paid.
+ * `stayGross` that share before refunds, and `stays` the bookings it paid.
  * Reads count against the invocation's read budget (lib/readBudget), which customer value checks.
  */
 export async function orderNetPaid(ctx: QueryCtx, order: Doc<'orders'>) {
@@ -45,7 +44,7 @@ export async function orderNetPaid(ctx: QueryCtx, order: Doc<'orders'>) {
 	return {
 		amount: roundMoney(collected - refunded), gross: collected, complete,
 		stay: roundMoney(paid.reduce((sum, payment) => sum + payment.amount - payment.refunded, 0)),
-		stayBasis: paid.reduce((sum, payment) => sum + tierBasis(payment.amount, payment.amount - payment.refunded), 0),
+		stayGross: paid.reduce((sum, payment) => sum + payment.amount, 0),
 		stays: [...new Set(paid.map(payment => payment.bookingId))],
 	};
 }

@@ -14,6 +14,7 @@ import { mergeStoppedMessage } from '../shared/customerMerge';
 import { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCompanyScope, withoutStayCounts } from './private/customerAccess';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
+import { isCalendarDate } from '../shared/dates';
 
 /**
  * Paid orders counted on a profile's Money card: the latest 100 by when the order was created (a
@@ -49,7 +50,7 @@ export const listCustomers = staffQuery({
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
 		const today = args.today ?? resortTodayIso();
-		if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new ConvexError('Invalid date');
+		if (!isCalendarDate(today)) throw new ConvexError('Invalid date');
 		// Manual Previous/Next paging: an end cursor or row budget could stretch a page past 50 rows.
 		const { numItems, cursor } = args.paginationOpts;
 		const result = await findCustomers(ctx, args.query, args.archived, { numItems, cursor });

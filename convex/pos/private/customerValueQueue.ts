@@ -1,15 +1,13 @@
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { higherTier, isVip } from '../../shared/customerValue';
+import { isVip, mergeTiers } from '../../shared/customerValue';
 
 /**
  * Queueing customer value recomputes (customerValue.ts computes them). Kept apart from the
  * computation, which reads services' finance helpers, so every hook can import this without a cycle.
  */
 
-/** `refreshOn` when nothing about the row changes by date alone. */
-export const NEVER = '9999-12-31';
 /** Stay payment rows read to find a receipt's stays (one more than orderNetPaid reads). */
 const STAY_ROWS = 21;
 
@@ -22,7 +20,7 @@ export function valueRow(ctx: QueryCtx, customerId: Id<'customers'>) {
 /** A row for a customer nothing has been computed for yet (`computedAt` 0), queued for its first recompute. */
 function placeholder(customerId: Id<'customers'>, customer: Doc<'customers'> | null): Omit<Row, '_id' | '_creationTime'> {
 	return {
-		customerId, active: Boolean(customer && !customer.archivedAt && !customer.mergedInto), stale: true, computedAt: 0, refreshOn: NEVER,
+		customerId, active: Boolean(customer && !customer.archivedAt && !customer.mergedInto), stale: true, computedAt: 0,
 		spend: 0, basis: 0, partial: false, otherCurrency: false, tier: 'none', vip: false, stays: 0, autoStays: 0, visitDays: 0,
 		checkedIn: false, serviceRevenue: 0, coveredRevenue: 0, serviceCost: 0,
 	};
@@ -51,9 +49,13 @@ export async function markCustomerValueStale(ctx: MutationCtx, ids: readonly (Id
 export async function markOrderValueStale(ctx: MutationCtx, order: Doc<'orders'> | null) {
 	if (!order) return;
 	const rows = await ctx.db.query('bookingPayments').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(STAY_ROWS);
-	const bookingIds = new Set([...rows.map(row => row.bookingId), ...(order.bookingId ? [order.bookingId] : [])]);
-	const bookings = await Promise.all([...bookingIds].map(id => ctx.db.get(id)));
-	await markCustomerValueStale(ctx, [order.customerId, ...bookings.map(booking => booking?.customerId)]);
+	await markReceiptValueStale(ctx, order.customerId, [...rows.map(row => row.bookingId), ...(order.bookingId ? [order.bookingId] : [])]);
+}
+
+/** Queues a receipt's payer and the guests of the stays it pays, when the caller already knows them (settle: the cart's stay lines). */
+export async function markReceiptValueStale(ctx: MutationCtx, payerId: Id<'customers'> | undefined, bookingIds: readonly Id<'bookings'>[]) {
+	const bookings = await Promise.all([...new Set(bookingIds)].map(id => ctx.db.get(id)));
+	await markCustomerValueStale(ctx, [payerId, ...bookings.map(booking => booking?.customerId)]);
 }
 
 /** Deletes a merged customer's row, carrying its earned tier to the kept customer and queueing that row. */
@@ -62,7 +64,7 @@ export async function removeValueRow(ctx: MutationCtx, row: Row, keptId: Id<'cus
 	if (!keptId) return;
 	await markCustomerValueStale(ctx, [keptId]);
 	const kept = (await valueRow(ctx, keptId))!;
-	const best = higherTier({ tier: kept.tier, tierAt: kept.tierAt, tierBefore: kept.tierBefore }, { tier: row.tier, tierAt: row.tierAt, tierBefore: row.tierBefore });
+	const best = mergeTiers({ tier: kept.tier, tierAt: kept.tierAt, tierBefore: kept.tierBefore }, { tier: row.tier, tierAt: row.tierAt, tierBefore: row.tierBefore });
 	await ctx.db.patch(kept._id, { tier: best.tier, tierAt: best.tierAt, tierBefore: best.tierBefore, vip: isVip(best.tier) });
 }
 

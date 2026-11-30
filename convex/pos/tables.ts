@@ -263,7 +263,8 @@ export const posTables = {
 		stale: v.boolean(),
 		/** 0 until the first recompute lands. */
 		computedAt: v.number(),
-		refreshOn: v.string(),
+		/** The day the held stay's successor is held; absent when no date change is due. */
+		refreshOn: v.optional(v.string()),
 		/** Lifetime net THB paid (satang): payer receipts, then stay and service money without a payer. */
 		spend: v.number(),
 		/** What the tier is earned on: spend, with partly refunded payments at what was paid. */
@@ -288,6 +289,8 @@ export const posTables = {
 		heldIn: v.optional(v.string()),
 		heldOut: v.optional(v.string()),
 		checkedIn: v.boolean(),
+		/** Arriving view: the next check-in not yet arrived (separate from the held stay, so a same-day transfer arrives). */
+		nextIn: v.optional(v.string()),
 		/** In house view: the held stay's last in-house day (UNTIL_CHECKED_OUT once checked in). */
 		houseUntil: v.optional(v.string()),
 		/** Lapsed view: the last visit, or the held stay's last in-house day while one is held. */
@@ -304,7 +307,7 @@ export const posTables = {
 		.index('by_active_and_spend', ['active', 'spend'])
 		.index('by_active_and_lastStay', ['active', 'lastStay'])
 		.index('by_active_and_houseUntil', ['active', 'houseUntil'])
-		.index('by_active_and_heldIn', ['active', 'heldIn'])
+		.index('by_active_and_nextIn', ['active', 'nextIn'])
 		.index('by_active_and_quietFrom', ['active', 'quietFrom'])
 		.index('by_active_and_vip_and_spend', ['active', 'vip', 'spend']),
 
