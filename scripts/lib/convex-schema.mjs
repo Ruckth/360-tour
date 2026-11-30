@@ -9,6 +9,8 @@ export const SCHEMA_DOMAINS = ['auth', 'branches', 'catalog', 'bookings', 'servi
 export const PROFITABILITY_TABLE_NAMES = ['serviceCostSchedules','serviceFinanceMonths','serviceProfitViews','serviceProfitViewChunks'];
 /** Per-person admin calendar layout (settings), reviewed in the flexible calendar change. */
 export const CALENDAR_TABLE_NAMES = ['calendarPreferences'];
+/** One value row per customer (pos), reviewed in Customers Phase 3a. */
+export const CUSTOMER_TABLE_NAMES = ['customerMetrics'];
 export const COMMERCE_TABLE_NAMES = [
   'branches', 'productCategories', 'products', 'productVariants', 'stockLevels', 'stockMovements',
   'handovers', 'packages', 'packageVersions', 'sessionGrants', 'sessionUses', 'grantServices',
@@ -56,7 +58,7 @@ export const BASE_TABLE_NAMES = [
 export function reviewedTableDifferences(tables) {
   const actual = new Map(tables.map(({ name, source }) => [name, source]));
   const expected = new Set([
-    ...BASE_TABLE_NAMES, ...COMMERCE_TABLE_NAMES, ...PROFITABILITY_TABLE_NAMES, ...CALENDAR_TABLE_NAMES,
+    ...BASE_TABLE_NAMES, ...COMMERCE_TABLE_NAMES, ...PROFITABILITY_TABLE_NAMES, ...CALENDAR_TABLE_NAMES, ...CUSTOMER_TABLE_NAMES,
     ...STOCK_TABLES.map(({ name }) => name),
   ]);
   return [

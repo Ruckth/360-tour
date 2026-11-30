@@ -7,9 +7,8 @@ import { type MutationCtx, type QueryCtx, requireAdmin, requireStaff } from '../
 import { appendRecordHistory } from '../../settings/model';
 import { moveGuestLinks } from '../../bookings/model';
 import { assertValidEmail } from '../../shared/validation';
-import { roundMoney } from '../../shared/money';
-import { projectTender } from '../../shared/tenderProjection';
 import { canSeeCustomerStays, pageSize } from './customerAccess';
+import { markCustomerValueStale, mergeCustomerValue } from './customerValue';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;
@@ -119,39 +118,6 @@ export async function findCustomers(ctx: QueryCtx, query: string, archived: bool
 	return { ...result, page: result.page.filter(customer => customer.archivedAt !== undefined) };
 }
 
-/** Rows read per record type for one order's money; more marks the total partial. */
-const NET_ROWS = 20;
-
-/**
- * One paid order's money in, minus money out, by the marketing report's rule for orders
- * (marketing/reportRead.ts `order`, shared projectTender): voucher tenders and the stay share the
- * booking ledger owns are not counted, and mirrored refund rows count once.
- */
-export async function orderNetPaid(ctx: QueryCtx, order: Doc<'orders'>) {
-	let complete = true;
-	// Any capped read that hits its cap (payments, stay payments or a refund record type) marks the net partial.
-	const capped = async <T>(rows: Promise<T[]>) => {
-		const read = await rows;
-		if (read.length > NET_ROWS) complete = false;
-		return read.slice(0, NET_ROWS);
-	};
-	const [tenders, stayRows, receiptRefunds, posRefunds] = await Promise.all([
-		order.amendedTenders ? Promise.resolve([]) : capped(ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
-		capped(ctx.db.query('bookingPayments').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
-		capped(ctx.db.query('appointmentRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
-		capped(ctx.db.query('orderRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
-	]);
-	// An old order that kept its stay money (no stay payment row) also takes the refunds of that money.
-	const stayRefunds = stayRows.length ? [] : (await capped(ctx.db.query('bookingRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1))).filter(row => !row.paymentId);
-	const { collected, refunded } = projectTender({
-		payments: (order.amendedTenders ?? tenders).map(payment => ({ ...payment, date: 0 })),
-		stayPayments: stayRows.filter(payment => payment.status === 'recorded' && payment.origin === 'pos').map(payment => ({ ...payment, date: 0 })),
-		refunds: [...receiptRefunds, ...stayRefunds, ...posRefunds].map(refund => ({ ...refund, date: 0 })),
-		recordedPayoutTotal: order.returnedTotal,
-	});
-	return { amount: roundMoney(collected - refunded), complete };
-}
-
 export function customerValues(customer: { name: string; phone?: string; email?: string; notes?: string }) {
 	return { name: customer.name, phone: customer.phone, email: customer.email, notes: customer.notes };
 }
@@ -201,6 +167,8 @@ export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJ
         await ctx.db.patch(order._id, { customerId: job.destinationId, ...(order.status === 'draft' ? { revision: order.revision + 1 } : {}) });
         await appendRecordHistory(ctx, { entityType: 'order', entityId: order._id, actor: job.actor, kind: 'customer_merged', reason: job.reason, before: { customerId: job.sourceId }, after: { customerId: job.destinationId } });
     }
+    // The kept customer's value now includes these receipts (moved stays queue it through writeLink).
+    if (orders.length) await markCustomerValueStale(ctx, [job.destinationId]);
     const movedOrders = job.movedOrders + Math.min(orders.length, MERGE_BATCH);
     const ordersDone = orders.length <= MERGE_BATCH;
     const stays = ordersDone ? await moveGuestLinks(ctx, job, MERGE_BATCH) : { moved: 0, done: false };
@@ -245,6 +213,8 @@ export async function mergeCustomerRecords(ctx: MutationCtx, args: {
     await ctx.db.patch(destination._id, { revision: (destination.revision ?? 0) + 1, updatedAt: now });
     const jobId = await ctx.db.insert('customerMergeJobs', { sourceId: source._id, destinationId: destination._id, reason, actor: admin.email, status: 'running', movedOrders: 0, movedBookings: 0, before, createdAt: now, updatedAt: now });
     for (const entityId of [source._id, destination._id]) await appendRecordHistory(ctx, { entityType: 'customer', entityId, actor: admin.email, kind: 'merge_started', reason, before, after: { sourceId: source._id, destinationId: destination._id } });
+    // The merged profile leaves the value views now; its earned tier passes to the kept customer.
+    await mergeCustomerValue(ctx, source._id, destination._id);
     await moveMergeBatch(ctx, jobId);
     return { replayed: false, destinationId: destination._id };
 }
