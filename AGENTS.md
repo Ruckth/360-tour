@@ -26,6 +26,10 @@ Read [ARCHITECTURE.md](./ARCHITECTURE.md) before changing application code. It d
 Gitleaks scans staged changes on pre-commit. Madge checks for runtime import cycles on pre-push. CI enforces both checks.
 Run `gitleaks git --redact --log-opts='--branches --remotes --tags'` to scan full branch and tag history while excluding local tool checkpoints.
 
+- Semgrep: the read-only `semgrep` job in `verify.yml` (fails on ERROR findings and on any scan error beyond the reviewed, counted spans in `.semgrep/known-scan-errors.json`; a whole-file exception is tied to the file's sha256; warnings report-only); `code-scanning.yml` uploads SARIF of complete scans from `main` only. Rules: `.semgrep/html-sinks.yml` (fixtures checked with `semgrep --test`) plus the files pinned in `.semgrep/registry-rules.txt`. Locally `bun run audit:sast` (Docker, or `semgrep`/`pipx`/`uv`, about 2 min). Mark a reviewed sink `nosemgrep: <rule-id> -- <reason>`.
+- StrykerJS: weekly `mutation-weekly.yml` (and manual dispatch) on the money rules in `stryker.config.mjs`. Locally `bun run test:mutation` (heavy slot, about 8 min, incremental after the first run).
+- Lighthouse CI: in `integration_start` after E2E, mobile budgets for `/` and `/rooms/pool-villa` in `lighthouserc.cjs`; a page fails without exactly 3 runs, when any report URL (`finalUrl`, `finalDisplayedUrl`, `mainDocumentUrl`) leaves its route, or when a budget is not judged once on all 3 samples. Locally `bun run test:lighthouse` (heavy slot; builds and serves Start with a fresh local Convex; installed Chrome, or `CHROME_PATH`).
+
 ## New worktrees
 
 - Run `bun run worktree:setup` (T3 runs it as the worktree setup script). On macOS it clones dependencies when lockfiles match. If the global Bun version differs, `npx --yes bun@1.4.5 run worktree:setup` runs the pinned tool for this checkout. The setup runs a frozen install, copies `.env.local` (frontend keys only, no `CONVEX_DEPLOYMENT`), `.env.dev.local` and `.env.e2e.local` from `~/.config/360-tour/` (mode 600) and assigns this checkout its own dev and booking-UI ports.

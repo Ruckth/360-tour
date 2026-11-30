@@ -278,6 +278,7 @@ try {
         throw new Error(`Timed out waiting for ${label}`);
       };
       // The first request loads the server entry, which initializes Sentry.
+      // nosemgrep: react-insecure-request -- loopback proof server started by this script
       await until(async () => { try { await (await fetch(`http://127.0.0.1:${appPort}/terms`)).arrayBuffer(); return true; } catch { return false; } }, 'proof server');
       app.kill('SIGUSR2');
       await until(() => events.some((event) => event.exception), 'server exception event');

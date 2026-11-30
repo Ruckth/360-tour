@@ -49,7 +49,7 @@ export function printQrCard(svg: string, format: QrCardFormat) {
   sheet.className = "qr-print-sheet";
   sheet.dataset.qrPrint = format;
   // Built from escaped text by qrCardSvg, never from raw HTML.
-  sheet.innerHTML = svg;
+  sheet.innerHTML = svg; // nosemgrep: raw-html-sink -- qrCardSvg escapes every text node
   document.head.append(style);
   document.body.append(sheet);
   const cleanup = () => {
@@ -199,6 +199,7 @@ export function QrCardBody({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
           <div className="grid justify-items-center gap-3 rounded-xl border border-border bg-muted/50 p-4 sm:p-6">
+            {/* nosemgrep: raw-html-sink -- qrCardSvg escapes every text node */}
             <div
               className={cn("overflow-hidden rounded-lg bg-white shadow-lg ring-1 ring-black/10 [&_svg]:block [&_svg]:h-auto [&_svg]:w-full", portrait ? "w-full max-w-[22rem]" : "w-full max-w-[32rem]")}
               // Built from escaped text by qrCardSvg, never from raw HTML.

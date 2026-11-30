@@ -162,6 +162,8 @@ const env = {
   E2E_SEED_FILE: path.join(work, "seed.json"),
   VITEST_MAX_WORKERS: supplied.VITEST_MAX_WORKERS ?? "4",
   ...(supplied.HEAVY_HELD === "1" && { HEAVY_HELD: "1" }),
+  // Lighthouse (scripts/lighthouse.mjs) honours a Chrome override; Playwright ignores it.
+  ...(supplied.CHROME_PATH && { CHROME_PATH: supplied.CHROME_PATH }),
 };
 const children = [];
 let cleanupSessions = async () => {};
@@ -430,6 +432,14 @@ try {
     ...(supplied.BENCH_START_WIRE_GZIP === "1" && { BENCH_START_WIRE_GZIP: "1" }),
     ...(villaStudy && { START_VILLA_CACHE_STUDY_CONTROL: villaStudy.controlUrl }),
   });
+  // Lighthouse reuses this production server after E2E; it needs no credentials.
+  if (supplied.E2E_LIGHTHOUSE === "1") {
+    await run(process.execPath, ["scripts/lighthouse.mjs"], root, {
+      PATH: env.PATH, HOME: env.HOME, CI: env.CI, PLAYWRIGHT_BROWSERS_PATH: env.PLAYWRIGHT_BROWSERS_PATH, E2E_BASE_URL: baseURL,
+      ...(env.CHROME_PATH && { CHROME_PATH: env.CHROME_PATH }),
+      ...(supplied.GITHUB_STEP_SUMMARY && { GITHUB_STEP_SUMMARY: supplied.GITHUB_STEP_SUMMARY }),
+    });
+  }
 } finally {
   await finalize();
 }
