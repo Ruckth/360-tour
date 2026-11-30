@@ -258,6 +258,9 @@ Phase 1 shipped the directory and profile without a score: the Money card shows 
 - **Tier & Directory**: Lifetime earned tier (promoted at settle, never demoted) + indexed sorting by `scoreSortKey`, `lifetimeNetRevSatang`, `lastActivityAt` with zero N+1 refund queries.
 
 ### Open Questions
+
+All six were answered on 2026-11-30; see the README's "Decided" section and Phase 3a notes, which take precedence over this spec where they differ.
+
 1. **Desk tier visibility**: Approve exposing **earned tier badge only** to Cashiers/Ops Managers (splitting it from `design.md §B`'s Finance gate)?
 2. **Annual recency cutoffs**: Approve updating `design.md §C1` from `90d/180d` to resort-calibrated `180d / 365d / 730d`?
 3. **Payer ≠ guest attribution**: Confirm POS-settled stays credit **Revenue** to the payer (`orders.customerId`) while **Retention** credits the staying guest (`bookings.customerId`) when they differ?
