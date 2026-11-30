@@ -117,7 +117,7 @@ import { addDaysIso } from "@/lib/booking/dates";
 import { resortTodayIso } from "convex/shared/time";
 
 const phoneContact = { kind: "phone", last4: "4821" };
-const value = (extra: Record<string, unknown> = {}) => ({ tier: "gold", tierAt: null, lifecycle: "active", stays: 2, autoStays: 0, lastStay: "2026-11-14", lastVisit: "2026-11-14", stayStatus: "none", stayDate: null, spend: 8640000, partial: false, otherCurrency: false, updating: false, vip: null, ...extra });
+const value = (extra: Record<string, unknown> = {}) => ({ counted: true, tierSpend: 8640000, tier: "gold", tierAt: null, lifecycle: "active", stays: 2, autoStays: 0, lastStay: "2026-11-14", lastVisit: "2026-11-14", stayStatus: "none", stayDate: null, spend: 8640000, partial: false, otherCurrency: false, updating: false, vip: null, ...extra });
 const row = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ _id: id, name, contact: phoneContact, archived: false, mergedInto: null, value: value(), ...extra });
 const bill = (id: string, currency = "THB") => ({ _id: id, title: `Order #${id}`, total: 850000, currency, updatedAt: Date.UTC(2026, 10, 20) });
 const noPartial = { olderOrders: false, refundRecords: false, otherCurrency: false, merging: false };
@@ -1080,7 +1080,7 @@ describe("Customer profile", () => {
 });
 
 describe("Customer value", () => {
-  const summary = { tier: "gold", tierAt: Date.UTC(2026, 8, 1), lifecycle: "active", stays: 3, autoStays: 2, lastStay: "2026-11-14", lastVisit: "2026-11-20", stayStatus: "none", stayDate: null, spend: 8640000, partial: false, otherCurrency: false, updating: false };
+  const summary = { counted: true, tierSpend: 8640000, tier: "gold", tierAt: Date.UTC(2026, 8, 1), lifecycle: "active", stays: 3, autoStays: 2, lastStay: "2026-11-14", lastVisit: "2026-11-20", stayStatus: "none", stayDate: null, spend: 8640000, partial: false, otherCurrency: false, updating: false };
   const finance = { vip: true, score: 77, revenueScore: 63, retentionScore: 95, marginScore: 93, marginBps: 7600, marginCoverageBps: 1400, serviceRevenue: 1200000, coveredRevenue: 1200000, serviceCost: 288000 };
   const card = () => [...document.querySelectorAll("section")].find((el) => el.querySelector("h2")?.textContent === "Value")!;
   const renderProfile = () => act(async () => root.render(createElement(CustomerProfile, { customerId: "cust_1" })));
@@ -1090,7 +1090,8 @@ describe("Customer value", () => {
     await renderProfile();
     const content = card().textContent ?? "";
     expect(content).toContain("Gold");
-    expect(content).toContain("Earned from lifetime spend and never lowered");
+    expect(content).toContain("Inactivity and partial refunds don't lower it; a void or full refund within 30 days of reaching it can.");
+    expect(content).not.toContain("never lowered");
     expect(content).toContain("Active");
     expect(content).toContain("14 Nov");
     expect(content).toContain("3 completed stays, 2 linked automatically by exact phone or email");
@@ -1112,13 +1113,40 @@ describe("Customer value", () => {
     expect([...card().querySelectorAll("li")].map((li) => li.querySelector(".tabular-nums")?.textContent)).toEqual(["63 / 100", "95 / 100", "93 / 100", "Doesn't count"]);
   });
 
-  it("says Updating… while the value is being counted, and before the first count", async () => {
+  it("says Updating… while the value is being counted, and shows no result before the first count", async () => {
     state.value = { ...summary, updating: true, finance: null };
     await renderProfile();
     expect(card().querySelector('[role="status"]')?.textContent).toBe("Updating…");
-    state.value = null;
-    await renderProfile();
-    expect(card().textContent).toContain("Updating… Value appears here");
+    // A row queued but never counted: no ฿0, New or "No tier yet" beside Updating….
+    for (const first of [null, { ...summary, counted: false, updating: true, tier: "none", lifecycle: "new", spend: 0, stays: 0, lastStay: null, finance: null }]) {
+      state.value = first;
+      await renderProfile();
+      expect(card().querySelector('[role="status"]')?.textContent).toBe("Updating…");
+      expect(card().textContent).toContain("Value appears here once this customer's records are counted.");
+      for (const word of ["฿0", "New", "No tier yet", "Lifetime spend"]) expect(card().textContent).not.toContain(word);
+    }
+  });
+
+  it("shows Updating… in a directory row until its first count lands, not ฿0 or No stay yet", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham", { value: value({ counted: false, updating: true, tier: "none", spend: 0, lastStay: null }) })], isDone: true, continueCursor: "" });
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
+    const cells = link("Nicha Sutham")!.closest("tr")!.textContent ?? "";
+    expect(cells).toContain("Updating…");
+    for (const word of ["฿0", "No stay yet"]) expect(cells).not.toContain(word);
+  });
+
+  it("keeps value view pages for one business date: a page saved yesterday reopens at page one", async () => {
+    const today = resortTodayIso(Date.now());
+    state.valuePage = { page: [row("cust_1", "Nicha Sutham", { value: value({ stayStatus: "in_house", stayDate: today }) })], isDone: false, continueCursor: "c2" };
+    const save = (day: string) => sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: false, search: "", cursors: [null, "c2"], view: "inHouse", today: day }));
+    save(addDaysIso(today, -1));
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "inHouse" })));
+    expect(state.valueArgs.at(-1)).toMatchObject({ today, paginationOpts: { cursor: null } });
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    save(today);
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "inHouse" })));
+    expect(state.valueArgs.at(-1)).toMatchObject({ today, paginationOpts: { cursor: "c2" } });
   });
 
   it("lists value views from the URL without search, labels stay status, and offers VIP to finance only", async () => {
