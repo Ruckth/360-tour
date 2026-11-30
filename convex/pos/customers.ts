@@ -68,7 +68,7 @@ export const listCustomers = staffQuery({
 
 /**
  * Money on a profile: POS spend (receipts net of refunds, by the report's rule) and how many open
- * bills there are. What a bill owes isn't shown: that needs Checkout's live pricing (Phase 3).
+ * bills there are. What the bills owe, priced as Checkout does, is customerHistory.customerUnpaid.
  *
  * Fixed read bounds, well inside Convex's per-transaction limits (4,096 ranges, 32,000 documents,
  * 16 MiB): 3 order ranges (≤ 101 paid + 101 void + 21 open bills) + 1 merge-job read, then for each

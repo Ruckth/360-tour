@@ -1,6 +1,6 @@
 # Customer pages — plan
 
-Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132. Phase 3a (customer value: score, tier, directory views) is implemented on `feat/customers-value`; Phase 3b (timeline, package/voucher ledger, live Unpaid amount) and Phase 4 are still plans.
+Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132, Phase 3a (customer value: score, tier, directory views) in #138. Phase 3b (timeline, package/voucher ledger, live Unpaid amount) is implemented on `feat/customers-history`; Phase 4 is still a plan.
 
 | Deliverable | Where | Author |
 | --- | --- | --- |
@@ -148,6 +148,28 @@ Simplifications, and why:
    It queues 100 customers a batch (adding missing rows), then starts the refresh chain. Until a customer's row is first computed, the directory and profile show "Updating…". Rerunning from any cursor is safe. If the chain stops, run `npx convex run --prod pos/customerValue:refreshNext '{}'` to restart it (the nightly cron also does).
 2. Run it after Phase 2's `linkExistingBookings`, so linked stays count from the first recompute (a later link queues the customer anyway).
 
+## Phase 3b notes
+
+What shipped (`convex/pos/customerHistory.ts` endpoints; `private/customerTimeline.ts`, `customerLedger.ts`, `openBills.ts`, `customerReads.ts`):
+
+- **Timeline** (`customerTimeline`), replacing the profile's Orders list (`listCustomerOrders` stays for Checkout's customer dialog). One list, newest first, grouped by month, for the customer and every profile merged into it (the reverse merge chain, as 3a reads visits):
+  - stays (`bookings.by_customerId_and_checkIn`, at the check-in's resort midnight);
+  - receipts, paid or voided, at their receipt time (new index `orders.by_customerId_and_paidAt`), each with its refunds from the one receipt classification (`classifyReceipt`: money in less what is still paid) or Voided / no money received;
+  - completed and no-show visits (`attendeeId ?? reportCustomerId`, at their end);
+  - package and voucher ledger events (`sessionUses`, `voucherEntries`) of the instruments the profiles own;
+  - stay link changes (`recordChanges` `bookingCustomer`, read for each profile's latest 100 stays) and profile changes (`recordChanges` `customer`: created, edited, archived, restored, merges with the other profile's name and what moved).
+- **Paging:** fixed pages of about 20 with Older / Newer and a server cursor (a time, inclusive or not). Each source is one index range below the cursor, at most 21 rows, read with `.take` (no `.paginate()`, no reactive end cursor). A page holds the events every source that stopped early has passed, so nothing is skipped; events at the same instant stay on one page. Everything counts against one read budget; when it runs out the page is shown with "some events on this page may be missing".
+- **Packages & vouchers** (`customerBalances`): each package grant (`sessionGrants.ownerId`, new index `by_ownerId_and_expiresAt`) and voucher (`vouchers.customerId`) the customer and its merged-in profiles own, at most 50 of each per profile: what is left (the stored balance Checkout spends from, paid plus goodwill), when it ends (valid through the day before its exclusive end), when it was last used (latest `use` / `spend` entry), the selling branch, state (Checkout's rule: paused, else ended at its end time; used up at 0; turned off), and "Ends within 30 days" for usable ones. Usable ones first, soonest end first. The Money card's **Balances** tile sums the usable ones.
+- **Unpaid** (`customerUnpaid`) on the Money card, replacing the Open bills count: "Unpaid ฿X across N open bills" for the latest 20 open bills, each priced exactly as Checkout's order view (`receiptTotals` over the bill's rows: discounts, the coupon's row shares and deposits paid elsewhere), less what a payment in progress has taken (shared `stillToCollect`, which Checkout's still to charge now uses too). Each bill links to Checkout. A bill whose payment stopped collecting (refused or being recovered) is listed as "Check payment" and not added up, as are bills in other currencies; more than 20 bills is said in plain words.
+- **Access:** all three need the `customers` capability plus company scope. None returns finance-only fields (no paid/goodwill split, score, margin or VIP).
+
+Simplifications, and why:
+
+- **Refunds and voids are part of their receipt's row,** not separate rows at their own time: refund rows have no customer index, and a per-customer refund range would need a new index on several refund tables.
+- **Vouchers count only when they carry an owner** (`vouchers.customerId`). Checkout sells vouchers as bearer instruments without an owner today, so most sold vouchers don't show on a profile; package grants always have one (the payer). Linking a voucher to its buyer would be new data, not a projection of existing records.
+- **Stay link changes are read for the profile's latest 100 stays.** A stay since unlinked from the customer is no longer on its index, so its unlink shows only while the stay is on a merged-in profile.
+- **Unpaid covers the customer's own bills**, as the Money card does; during a merge, bills still on the merged profile show there until moved (the card already says a merge is moving orders).
+
 ## Phase 3 notes
 
 Resolved in 3a: (a) by the payer/guest credit rule, (b) auto links count (no Confirm action), (c) `writeLink` queues both customers.
@@ -171,4 +193,4 @@ Resolved in 3a: (a) by the payer/guest credit rule, (b) auto links count (no Con
 - Bookings link to customers from Phase 2 (lead guest only); chats and reviews still don't, so Referrals stays partial.
 - Customers, bookings and orders have no branch field yet, so legacy records are owner-only until then.
 - Merge moves orders and stays. Vouchers, grants and appointments keep the source id, so totals must follow `mergedInto` until merge covers every linked domain.
-- **Phase 3, pre-existing:** `listCustomerOrders`: Convex ignores maximumRowsRead/maximumBytesRead when an end cursor is set, so a reactive page can grow (e.g. a merge moving many orders into an open profile) and read every row's refunds. Same as main; the Phase 3 timeline should replace it with server-bounded ranges.
+- **Phase 3, pre-existing:** `listCustomerOrders`: Convex ignores maximumRowsRead/maximumBytesRead when an end cursor is set, so a reactive page can grow (e.g. a merge moving many orders into an open profile) and read every row's refunds. The profile no longer uses it (Phase 3b's timeline reads bounded ranges); Checkout's customer dialog still does, as on main.

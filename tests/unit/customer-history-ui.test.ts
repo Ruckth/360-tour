@@ -40,9 +40,9 @@ const visit: TimelineEvent = { kind: "visit", key: "v1", at: at(20), from: "Mia 
 const session: TimelineEvent = { kind: "package", key: "u1", at: at(19), from: null, change: "use", label: "Spa 5", before: 4, after: 3 };
 const spend: TimelineEvent = { kind: "voucher", key: "e1", at: at(2, 9), from: null, change: "spend", label: "Birthday gift", before: 300000, after: 120000 };
 const merged: TimelineEvent = { kind: "profile", key: "r1", at: at(1, 8), from: null, change: "merged", other: { id: "cust_0", name: "Mia old", into: false }, movedOrders: 3, movedStays: 1 };
-const ledgerItem = (extra: Partial<LedgerItem>): LedgerItem => ({
+const ledgerItem = (extra: Partial<LedgerItem>) => ({
   kind: "package", id: "g1", label: "Spa 5", branch: "Main", balance: 3, total: 5, state: "active", expiresAt: at(10), validThrough: at(10) - 1, expiringSoon: false, lastUsedAt: at(2), from: null, ...extra,
-});
+}) as LedgerItem;
 
 let root: Root;
 beforeEach(() => {
