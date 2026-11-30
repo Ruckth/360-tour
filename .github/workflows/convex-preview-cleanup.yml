@@ -1,0 +1,37 @@
+name: Convex preview cleanup
+# Deletes the Convex Preview of a branch whose PR merged into main or that was deleted, plus a daily sweep that
+# also covers PRs closed without merging. Runs default-branch code only. Runs are idempotent, so they may overlap.
+on:
+  push:
+    branches: [main]
+  delete:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only report what would be deleted
+        type: boolean
+        default: true
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  cleanup:
+    if: github.event_name != 'delete' || github.event.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: convex-preview-cleanup
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Delete finished branch previews
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONVEX_PREVIEW_CLEANUP_KEY: ${{ secrets.CONVEX_PREVIEW_CLEANUP_KEY }}
+          # push runs read the merged PRs from GITHUB_SHA (github.event.after).
+          DELETED_BRANCH: ${{ github.event_name == 'delete' && github.event.ref || '' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+        run: node scripts/convex-preview-cleanup.mjs
