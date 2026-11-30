@@ -1,16 +1,16 @@
 name: Convex preview cleanup
-# Deletes the Convex Preview deployment of a branch whose PR closed or that was deleted, plus a daily sweep.
-# Runs base-branch code only (pull_request_target checks out the base), never PR head code.
+# Deletes the Convex Preview of a branch whose PR merged into main or that was deleted, plus a daily sweep that
+# also covers PRs closed without merging. Runs default-branch code only. Runs are idempotent, so they may overlap.
 on:
-  pull_request_target:
-    types: [closed]
+  push:
+    branches: [main]
   delete:
   schedule:
     - cron: '17 4 * * *'
   workflow_dispatch:
     inputs:
       branch:
-        description: Clean only this branch (empty = sweep)
+        description: Clean only this exact branch (empty = sweep)
         required: false
         default: ''
       dry_run:
@@ -20,15 +20,9 @@ on:
 permissions:
   contents: read
   pull-requests: read
-concurrency:
-  group: convex-preview-cleanup
-  cancel-in-progress: false
 jobs:
   cleanup:
-    # Same-repository PRs and branch deletions only; fork PRs never reach the key.
-    if: >-
-      (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository) &&
-      (github.event_name != 'delete' || github.event.ref_type == 'branch')
+    if: github.event_name != 'delete' || github.event.ref_type == 'branch'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: convex-preview-cleanup
@@ -41,7 +35,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CONVEX_PREVIEW_CLEANUP_KEY: ${{ secrets.CONVEX_PREVIEW_CLEANUP_KEY }}
-          CLEANUP_BRANCH: ${{ github.event.pull_request.head.ref || (github.event_name == 'delete' && github.event.ref) || inputs.branch }}
-          CLEANUP_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          # push runs read the merged PRs from GITHUB_SHA (github.event.after).
+          CLEANUP_BRANCH: ${{ (github.event_name == 'delete' && github.event.ref) || inputs.branch }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
         run: node scripts/convex-preview-cleanup.mjs
