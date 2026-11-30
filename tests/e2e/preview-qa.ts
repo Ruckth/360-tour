@@ -285,12 +285,22 @@ async function freeTwoNights(client: ConvexHttpClient, skip: Set<string>) {
 
 const DATES_TAKEN = "These dates are no longer available. Please choose different dates.";
 
-/** Opens the funnel for a two-night Garden Suite stay, fills the guest and submits. Returns the total shown. */
+/**
+ * Opens the funnel for a two-night Garden Suite stay, fills the guest and submits. Returns the total
+ * shown, or null when the first step's availability gate already reports the stay taken.
+ */
 async function submitStay(page: Page, day: string, email: string) {
   await page.goto(`/booking?checkin=${day}&nights=2&adults=2&children=0&unit=garden-suite`);
   await expect(page.getByRole("heading", { name: "Reserve your villa" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Guests", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const next = page.getByRole("button", { name: "Continue", exact: true });
+  const open = await expect(next).toBeEnabled({ timeout: 15_000 }).then(() => true, () => false);
+  if (!open) {
+    // Only a real date conflict counts as taken; anything else blocking Continue is a failure.
+    await expect(page.getByText("Dates blocked", { exact: true })).toBeVisible();
+    return null;
+  }
+  await next.click();
   await expect(page.getByRole("heading", { name: "Guest details" })).toBeVisible();
   await page.getByLabel("Full name").fill("Preview Fixture Guest");
   await page.getByLabel("Email").fill(email);
@@ -310,6 +320,10 @@ async function booking(page: Page, getOwner: () => Promise<ConvexHttpClient>) {
     for (let attempt = 0; attempt < 3 && !stay; attempt++) {
       const { day, checkOut } = await freeTwoNights(await getOwner(), lost);
       const shownTotal = await submitStay(page, day, email);
+      if (shownTotal === null) {
+        lost.add(day);
+        continue;
+      }
       const outcome = await Promise.race([
         page.waitForURL((url) => url.pathname === "/booking/pay" && Boolean(url.searchParams.get("token"))).then(() => "pay", () => "timeout"),
         page.getByTestId("booking-actions").getByText(DATES_TAKEN).waitFor().then(() => "taken", () => "timeout"),

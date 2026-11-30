@@ -21,6 +21,15 @@ const villas = [
   images: ['data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="4" height="3"%3E%3Crect width="4" height="3" fill="teal"/%3E%3C/svg%3E'],
 }));
 let catalog = villas;
+// Live catalog changes a spec can dispatch: `fixture-archive` removes the villa in `detail` (or every
+// villa with "*"); `fixture-reprice` changes Tideglass's nightly rate.
+const setCatalog = (next: typeof villas) => { catalog = next; notifyFixtureStore(); };
+window.addEventListener("fixture-archive", ((event: CustomEvent<string>) => {
+  setCatalog(event.detail === "*" ? [] : catalog.filter((villa) => villa.slug !== event.detail));
+}) as EventListener);
+window.addEventListener("fixture-reprice", () => {
+  setCatalog(catalog.map((villa) => villa.slug === "pool-villa" ? { ...villa, pricePerNight: 900000 } : villa));
+});
 // The submit-time availability check: `?unavailable` refuses the stay, `?holdAvailability` answers
 // only after the spec dispatches `fixture-release-availability`.
 const released = new Promise<void>((resolve) => window.addEventListener("fixture-release-availability", () => resolve(), { once: true }));
@@ -44,10 +53,9 @@ registerFixtureFunctions({
       // `?createError`: an unexpected backend failure with a long, untranslated message.
       if (params.has("createError")) throw new Error(`[CONVEX M(bookings/bookings:create)] Uncaught Error: ${"internal detail ".repeat(40)}`);
       // `?shrinkAfterWrite`: a live catalog update right after the write makes the form's party too big.
-      if (params.has("shrinkAfterWrite")) setTimeout(() => {
-        catalog = catalog.map((villa) => villa.slug === "pool-villa" ? { ...villa, maxGuests: 1 } : villa);
-        notifyFixtureStore();
-      }, 0);
+      if (params.has("shrinkAfterWrite")) setTimeout(() => setCatalog(catalog.map((villa) => villa.slug === "pool-villa" ? { ...villa, maxGuests: 1 } : villa)), 0);
+      // `?archiveAllAfterWrite`: staff archive every villa right after the write (empty catalog).
+      if (params.has("archiveAllAfterWrite")) setTimeout(() => setCatalog([]), 0);
       return { bookingId: "fixture-booking", accessToken: "fixture-token" };
     },
   },

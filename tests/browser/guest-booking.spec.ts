@@ -194,6 +194,45 @@ test.describe("after submit", () => {
     await expect(page).toHaveURL(/\/booking\/pay\?bookingId=fixture-booking&token=fixture-token&quoted=1445000$/);
   });
 
+  test("an empty catalog after the write keeps the saved booking's pay link", async ({ page }) => {
+    // Staff archive every villa right after the write: the catalog guard must not discard the booking.
+    await open(page, "?archiveAllAfterWrite=1");
+    await toDetails(page);
+    await fillContact(page);
+    await actions(page).getByRole("button", { name: en.Booking.continueToPay }).click();
+    const saved = page.getByTestId("booking-saved");
+    await expect(saved).toBeVisible();
+    await expect(saved.getByTestId("booking-pay-link")).toHaveAttribute("href", "/booking/pay?bookingId=fixture-booking&token=fixture-token&quoted=1445000");
+    await expect(page.getByText(en.Booking.liveBookingUnavailable)).toHaveCount(0);
+    await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
+  });
+
+  test("archiving the chosen villa never books another one in its place", async ({ page }) => {
+    await open(page, "?unit=garden-suite");
+    await toDetails(page);
+    await fillContact(page);
+    await expect(actions(page).getByRole("button", { name: en.Booking.continueToPay })).toBeEnabled();
+
+    // Staff archive Mossbell while the guest is on Details & pay.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("fixture-archive", { detail: "garden-suite" })));
+    await expect(actions(page).getByTestId("booking-villa-missing")).toHaveText(en.Booking.villaNoLongerAvailable);
+    await expect(actions(page).getByRole("button", { name: en.Booking.continueToPay })).toHaveCount(0);
+    await expect(actions(page).getByRole("button", { name: en.Booking.continue, exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /Tideglass Pool Residence/, pressed: true })).toHaveCount(0);
+    await expect(page.locator("body")).not.toHaveAttribute("data-writes");
+
+    // Choosing another villa on purpose re-enables the way to Pay, with the details kept.
+    await page.getByRole("button", { name: /Tideglass Pool Residence/ }).first().click();
+    await expect(actions(page).getByTestId("booking-villa-missing")).toHaveCount(0);
+    await actions(page).getByRole("button", { name: en.Booking.continue, exact: true }).click();
+    await expect(page.getByLabel(en.Booking.fullName)).toHaveValue("Mali Somchai");
+    const pay = actions(page).getByRole("button", { name: en.Booking.continueToPay });
+    await expect(pay).toBeEnabled();
+    await pay.click();
+    await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
+    expect(JSON.parse((await page.locator("body").getAttribute("data-submission"))!)).toMatchObject({ propertySlug: "pool-villa" });
+  });
+
   test("a live catalog update after the write can't hide the saved booking's pay link", async ({ page }) => {
     // Right after the write, Tideglass drops to one guest: the form (two guests) is no longer valid.
     await open(page, "?shrinkAfterWrite=1");
@@ -304,6 +343,20 @@ test.describe("coupon refused at submit on a small phone (390×568)", () => {
     await expect(alert.getByTestId("booking-price-notice")).toContainText(en.Coupon.totalChanged.replace("{total}", total));
     await expect(raisedPay).toBeEnabled();
     await expect(page.locator("body")).not.toHaveAttribute("data-writes");
+  });
+
+  test("a live rate change keeps the price warning, quoting the current total", async ({ page }) => {
+    await open(page, "?coupon=SPRING&couponSoldOut=1");
+    await toDetails(page);
+    await fillContact(page);
+    await actions(page).getByRole("button", { name: en.Booking.continueToPay, exact: true }).click();
+    await expect(actions(page).getByTestId("booking-price-notice")).toBeVisible();
+    // Tideglass goes from ฿8,500 to ฿9,000 a night: two nights less 15% is ฿15,300.
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-reprice")));
+    const notice = actions(page).getByTestId("booking-price-notice");
+    await expect(notice).toContainText(en.Coupon.totalChanged.replace("{total}", "฿15,300"));
+    await expect(page.getByTestId("booking-actions-total")).toContainText(`${en.Booking.total} ฿15,300`);
+    await expect(actions(page).getByRole("button", { name: `${en.Booking.continueToPay} · ฿15,300` })).toBeEnabled();
   });
 
   test("a blank Apply keeps the price warning; a successful retry leaves only the saved booking", async ({ page }) => {
