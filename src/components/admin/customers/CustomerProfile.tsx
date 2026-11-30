@@ -25,6 +25,7 @@ import Link from "@/platform/link";
 import { staffDate } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import { Failure } from "./customer-parts";
+import { CustomerStays } from "./CustomerStays";
 import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, TOUCH } from "./customer-ui";
 
 type Money = FunctionReturnType<typeof api.pos.customers.customerMoney>;
@@ -187,7 +188,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
       </header>
 
       {error && !dialog ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <MergeProgress profile={profile} pending={pending} onResume={() => void run(() => actions.resumeCustomerMerge({ sourceId: profile._id }), "Merge progress refreshed.")} />
+      <MergeProgress profile={profile} pending={pending} onResume={() => void run(async () => { const { stopped } = await actions.resumeCustomerMerge({ sourceId: profile._id }); if (stopped) throw new Error(stopped); }, "Merge progress refreshed.")} />
       {profile.mergedInto ? (
         <section className={CARD}>
           <p className="text-sm">This profile was merged into another customer. Its details and history stay here.</p>
@@ -198,6 +199,10 @@ function Profile({ profile }: { profile: CustomerDetail }) {
           <MoneyCard customerId={profile._id} onChoose={() => openDialog("bills")} />
         </InlineErrorBoundary>
       )}
+
+      <InlineErrorBoundary resetKey={profile._id} message="Couldn't load stays." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's stays." retry={retry} />}>
+        <CustomerStays customerId={profile._id} canLink={!merged && !archived} readOnly={merged} toast={toast} />
+      </InlineErrorBoundary>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <section className={cn(CARD, "lg:col-span-2")}>
@@ -213,7 +218,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
 
       <Section title="Duplicates & history">
         {merged ? null : <div className="flex flex-wrap items-center gap-3">
-          <p className="flex-1 text-sm text-muted-foreground">Same person saved twice? Merge archives this profile and moves its orders to the one you keep.</p>
+          <p className="flex-1 text-sm text-muted-foreground">Same person saved twice? Merge archives this profile and moves its orders and stays to the one you keep.</p>
           <Button variant="outline" disabled={pending} onClick={() => openDialog("merge")}>Merge into another profile…</Button>
         </div>}
         <History customerId={profile._id} />

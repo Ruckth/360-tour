@@ -32,6 +32,20 @@ export const bookingsTables = {
 			)
 		),
 		chatSessionId: v.optional(v.id('conversations')),
+		/**
+		 * The customer profile of the staying guest (not necessarily the payer: orders.customerId).
+		 * Set automatically only for one unambiguous phone/email match, or by staff; see guestLinks.ts.
+		 */
+		customerId: v.optional(v.id('customers')),
+		/**
+		 * Who decided the current link: `auto` (the contact rule) or `staff`. With no `customerId`, a
+		 * `staff` entry means staff chose to leave the stay unlinked, so the rule never links it again.
+		 */
+		customerLink: v.optional(v.object({ source: v.union(v.literal('auto'), v.literal('staff')), at: v.number(), by: v.string() })),
+		/** Set while the guest's contact matches more than one customer (or phone and email disagree). */
+		customerLinkReview: v.optional(v.literal('pending')),
+		/** The latest `bookingCustomer` history row for these link fields; only that change can be undone. */
+		customerLinkChangeId: v.optional(v.id('recordChanges')),
 		checkIn: v.string(),
 		checkOut: v.string(),
 		guests: v.number(),
@@ -143,6 +157,8 @@ export const bookingsTables = {
 		.index('by_guestPhoneDigits', ['guestPhoneDigits'])
 		.index('by_guestEmailNormalized', ['guestEmailNormalized'])
 		.index('by_confirmationCode', ['confirmationCode'])
+		.index('by_customerId_and_checkIn', ['customerId', 'checkIn'])
+		.index('by_customerLinkReview_and_checkIn', ['customerLinkReview', 'checkIn'])
 		.searchIndex('search_guestName', { searchField: 'guestName' }),
 
 

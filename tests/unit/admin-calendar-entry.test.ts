@@ -47,6 +47,8 @@ vi.mock("@/platform/navigation", () => ({
 vi.mock("convex/react", () => ({
   useMutation: () => (args: unknown) => { observed.writes.push(args); return Promise.resolve(null); },
   useConvex: () => ({ query: async (_ref: unknown, args: Record<string, unknown>) => { observed.lookups.push(args); return null; } }),
+  // Today strip guest-profile links (Customers Phase 2): no linked guests in this fixture.
+  useQueries: () => ({}),
   useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref);
     if (name.endsWith(":listCalendarProperties") && args !== "skip") return villas;

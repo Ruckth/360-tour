@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useQueries, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { ChevronLeft, ChevronRight, UserRoundPlus } from "lucide-react";
@@ -19,7 +19,8 @@ import { staffDate } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import { looksLikePhone } from "convex/shared/phone";
 import { Failure } from "./customer-parts";
-import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, saveDirectoryState, TOUCH } from "./customer-ui";
+import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, REVIEW_PATH, saveDirectoryState, TOUCH } from "./customer-ui";
+import { clearReviewPage, LinkReview } from "./LinkReview";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
 
@@ -27,12 +28,20 @@ type Result = FunctionReturnType<typeof api.pos.customers.listCustomers>;
 type Row = Result["page"][number];
 
 const PAGE_SIZE = 20;
-const VIEWS = [{ value: "all", label: "All" }, { value: "archived", label: "Archived" }] as const;
+/** "Needs review (3)", "(99+)" from 100 on; just the name while the count loads or is zero. */
+const REVIEW_COUNT = { count: { query: api.bookings.guestLinks.linkReviewCount, args: {} } };
 
-/** The Customers directory: saved views, search, and one page of customers at a time. */
-export function CustomersDirectory({ archived }: { archived: boolean }) {
+function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | Error | undefined) {
+  if (!count || count instanceof Error || !count.count) return "Needs review";
+  return `Needs review (${count.more ? "99+" : count.count})`;
+}
+
+/** The Customers directory: saved views, search, and one page of customers at a time; Needs review lists stays to link. */
+export function CustomersDirectory({ archived, review = false }: { archived: boolean; review?: boolean }) {
   const router = useRouter();
   const listId = useId();
+  // A failed count only drops it from the tab; the directory keeps working.
+  const { count: reviewCount } = useQueries(REVIEW_COUNT) as { count?: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | Error };
   const owner = useStaffAccess().email ?? "";
   const searchBox = useRef<HTMLDivElement>(null);
   // Coming back from a profile restores this person's last applied search and page for the same view.
@@ -60,16 +69,23 @@ export function CustomersDirectory({ archived }: { archived: boolean }) {
         <div className="min-w-0 flex-1">
           <SegmentedTabs
             label="Saved views"
-            tabs={VIEWS}
-            value={archived ? "archived" : "all"}
+            tabs={[{ value: "all", label: "All" }, { value: "archived", label: "Archived" }, { value: "review", label: reviewLabel(reviewCount) }]}
+            value={review ? "review" : archived ? "archived" : "all"}
             controls={listId}
-            onValueChange={(view) => router.replace(directoryPath(view === "archived"))}
+            onValueChange={(view) => router.replace(view === "review" ? REVIEW_PATH : directoryPath(view === "archived"))}
           />
         </div>
         <Button onClick={() => setCreating(query.trim())}>
           <UserRoundPlus aria-hidden className="size-4" /> New customer
         </Button>
       </div>
+      {review ? (
+        <section id={listId} aria-label="Stays that need review" className="overflow-hidden rounded-xl border border-border bg-card">
+          <InlineErrorBoundary resetKey="review" message="Couldn't load stays to review." renderFallback={(retry) => <Failure message="Couldn't load stays to review. Check your connection and try again." retry={() => { clearReviewPage(); retry(); }} />}>
+            <LinkReview />
+          </InlineErrorBoundary>
+        </section>
+      ) : <>
       <div ref={searchBox} className="grid gap-1">
         <SearchBox value={query} onChange={setQuery} label="Name, phone or email" maxLength={200} className="min-w-0" describedBy={query.trim().length === 1 ? hintId : undefined} />
         {query.trim().length === 1 ? <p id={hintId} className="text-xs text-muted-foreground">Type at least 2 characters to search.</p> : null}
@@ -107,6 +123,7 @@ export function CustomersDirectory({ archived }: { archived: boolean }) {
           />
         </InlineErrorBoundary>
       </section>
+      </>}
       <Dialog open={creating !== null} onOpenChange={(open) => { if (!open) setCreating(null); }}>
         <DialogContent>
           {creating !== null ? (

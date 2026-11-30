@@ -38,6 +38,7 @@ import type * as bookings_commands_resendBookingEmails from "../bookings/command
 import type * as bookings_commands_updateBooking from "../bookings/commands/updateBooking.js";
 import type * as bookings_commands_updateNotes from "../bookings/commands/updateNotes.js";
 import type * as bookings_emails from "../bookings/emails.js";
+import type * as bookings_guestLinks from "../bookings/guestLinks.js";
 import type * as bookings_maintenance from "../bookings/maintenance.js";
 import type * as bookings_model from "../bookings/model.js";
 import type * as bookings_payments_stripe from "../bookings/payments/stripe.js";
@@ -47,6 +48,7 @@ import type * as bookings_private_bookingWrites from "../bookings/private/bookin
 import type * as bookings_private_chatCoupon from "../bookings/private/chatCoupon.js";
 import type * as bookings_private_chatLinkedStay from "../bookings/private/chatLinkedStay.js";
 import type * as bookings_private_emails from "../bookings/private/emails.js";
+import type * as bookings_private_guestLinks from "../bookings/private/guestLinks.js";
 import type * as bookings_private_maintenance from "../bookings/private/maintenance.js";
 import type * as bookings_private_money from "../bookings/private/money.js";
 import type * as bookings_private_stayCorrections from "../bookings/private/stayCorrections.js";
@@ -260,6 +262,7 @@ import type * as pos_orders from "../pos/orders.js";
 import type * as pos_private_approvalModel from "../pos/private/approvalModel.js";
 import type * as pos_private_attemptPreflight from "../pos/private/attemptPreflight.js";
 import type * as pos_private_commerceVoid from "../pos/private/commerceVoid.js";
+import type * as pos_private_customerAccess from "../pos/private/customerAccess.js";
 import type * as pos_private_customerModel from "../pos/private/customerModel.js";
 import type * as pos_private_directPanels from "../pos/private/directPanels.js";
 import type * as pos_private_displayModel from "../pos/private/displayModel.js";
@@ -384,6 +387,7 @@ import type * as shared_commerce_validators from "../shared/commerce/validators.
 import type * as shared_commerce_validity from "../shared/commerce/validity.js";
 import type * as shared_commerce_vat from "../shared/commerce/vat.js";
 import type * as shared_conciergeCopy from "../shared/conciergeCopy.js";
+import type * as shared_customerMerge from "../shared/customerMerge.js";
 import type * as shared_dates from "../shared/dates.js";
 import type * as shared_displayLease from "../shared/displayLease.js";
 import type * as shared_displayTokens from "../shared/displayTokens.js";
@@ -469,6 +473,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/commands/updateBooking": typeof bookings_commands_updateBooking;
   "bookings/commands/updateNotes": typeof bookings_commands_updateNotes;
   "bookings/emails": typeof bookings_emails;
+  "bookings/guestLinks": typeof bookings_guestLinks;
   "bookings/maintenance": typeof bookings_maintenance;
   "bookings/model": typeof bookings_model;
   "bookings/payments/stripe": typeof bookings_payments_stripe;
@@ -478,6 +483,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/chatCoupon": typeof bookings_private_chatCoupon;
   "bookings/private/chatLinkedStay": typeof bookings_private_chatLinkedStay;
   "bookings/private/emails": typeof bookings_private_emails;
+  "bookings/private/guestLinks": typeof bookings_private_guestLinks;
   "bookings/private/maintenance": typeof bookings_private_maintenance;
   "bookings/private/money": typeof bookings_private_money;
   "bookings/private/stayCorrections": typeof bookings_private_stayCorrections;
@@ -691,6 +697,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/approvalModel": typeof pos_private_approvalModel;
   "pos/private/attemptPreflight": typeof pos_private_attemptPreflight;
   "pos/private/commerceVoid": typeof pos_private_commerceVoid;
+  "pos/private/customerAccess": typeof pos_private_customerAccess;
   "pos/private/customerModel": typeof pos_private_customerModel;
   "pos/private/directPanels": typeof pos_private_directPanels;
   "pos/private/displayModel": typeof pos_private_displayModel;
@@ -815,6 +822,7 @@ declare const fullApi: ApiFromModules<{
   "shared/commerce/validity": typeof shared_commerce_validity;
   "shared/commerce/vat": typeof shared_commerce_vat;
   "shared/conciergeCopy": typeof shared_conciergeCopy;
+  "shared/customerMerge": typeof shared_customerMerge;
   "shared/dates": typeof shared_dates;
   "shared/displayLease": typeof shared_displayLease;
   "shared/displayTokens": typeof shared_displayTokens;

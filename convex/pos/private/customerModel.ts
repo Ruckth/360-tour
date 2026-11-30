@@ -3,11 +3,13 @@ import { ConvexError, v } from 'convex/values';
 import { customerPhoneError, looksLikePhone, phoneLookupDigits } from '../../shared/phone';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
-import { type MutationCtx, type QueryCtx, requireAdmin } from '../../auth/model';
+import { type MutationCtx, type QueryCtx, requireAdmin, requireStaff } from '../../auth/model';
 import { appendRecordHistory } from '../../settings/model';
+import { moveGuestLinks } from '../../bookings/model';
 import { assertValidEmail } from '../../shared/validation';
 import { roundMoney } from '../../shared/money';
 import { projectTender } from '../../shared/tenderProjection';
+import { canSeeCustomerStays, pageSize } from './customerAccess';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;
@@ -27,14 +29,6 @@ export const NOTES_MAX = 1000;
 
 // Checkout sends the revision captured when payment review opens; settlement validates it atomically.
 export const CUSTOMER_POS_INTEGRATION_ENABLED = true;
-
-/** POS integration seam: never silently redirect an explicit customer selection. */
-export function assertCustomerCanLink(customer: Doc<'customers'> | null) {
-	if (!customer) throw new ConvexError('Customer not found');
-	if (customer.mergedInto) throw new ConvexError('This profile was merged. Open and review the kept customer before linking.');
-	if (customer.archivedAt) throw new ConvexError('Restore this customer before linking to a new order.');
-	return customer;
-}
 
 /** Links a checked customer to an editable order as its payer, with the same revision bump and audit row as linkCustomer. */
 export async function linkOrderCustomer(ctx: MutationCtx, order: Doc<'orders'>, customer: Doc<'customers'>, actor: string) {
@@ -88,30 +82,6 @@ export function cleanCustomer(input: { name: string; phone?: string; email?: str
 export function customerCard(customer: Doc<'customers'>) {
 	return { _id: customer._id, name: customer.name, phone: customer.phone, email: customer.email,
 		revision: customer.revision ?? 0, archivedAt: customer.archivedAt, mergedInto: customer.mergedInto };
-}
-
-/** Bytes one capped page may read (bills and orders are small; this is a safety net). */
-const PAGE_BYTES = 2 * 1024 * 1024;
-
-/**
- * A reactive page within server caps. The client's cursor and end cursor are kept, so pages stay
- * contiguous as rows change (Convex: endCursor stops gaps). Without an end cursor the page holds at
- * most `cap` rows. With one, convex-test caps rows and bytes read and returns `SplitRequired` with a
- * `splitCursor` (which usePaginatedQuery splits); production Convex ignores those limits when an end
- * cursor is set, so a reactive page can still grow (pre-existing, see the plan's Phase 3 risks).
- */
-export function cappedPage(opts: PaginationOptions, cap: number): PaginationOptions {
-	return {
-		numItems: Math.min(opts.numItems, cap),
-		cursor: opts.cursor,
-		...(opts.endCursor !== undefined ? { endCursor: opts.endCursor } : {}),
-		maximumRowsRead: Math.min(opts.maximumRowsRead ?? cap, cap),
-		maximumBytesRead: Math.min(opts.maximumBytesRead ?? PAGE_BYTES, PAGE_BYTES),
-	};
-}
-
-export function pageSize(numItems: number) {
-	if (!Number.isInteger(numItems) || numItems < 1 || numItems > 50) throw new ConvexError('Page size must be 1–50');
 }
 
 /**
@@ -191,27 +161,54 @@ export function expectRevision(customer: Doc<'customers'>, expectedRevision: num
 	if (expectedRevision !== undefined && expectedRevision !== (customer.revision ?? 0)) throw new ConvexError('This customer changed. Go back and reopen the profile before saving.');
 }
 
+/**
+ * Starting or resuming a merge whose source still has linked stays moves Customers data (staff
+ * links included), so it needs company-wide staff with the customers capability; Checkout's other
+ * merges keep their owner/manager access.
+ */
+export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'customers'>) {
+    const stay = await ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', sourceId)).first();
+    if (!stay) return;
+    if (!canSeeCustomerStays(await requireStaff(ctx, 'customers'))) throw new ConvexError('This profile has linked stays. Only company-wide staff can merge it until stays carry a branch.');
+}
+
 /** The shrinking source index is the durable work queue: no mutable-index cursor can skip a row. */
 export const MERGE_BATCH = 100;
 
 export const mergeInput = { sourceId: v.id('customers'), destinationId: v.id('customers'), sourceRevision: v.number(), destinationRevision: v.number(), reason: v.string(), idempotencyKey: v.string() };
 
+/**
+ * One bounded merge batch: up to 100 orders, then (once no orders are left) up to 100 stays
+ * (bookings.customerId). Each order and stay is on exactly one customer at any moment, so totals and
+ * stay lists never count one twice or lose it while the merge runs.
+ */
 export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJobs'>) {
     const job = await ctx.db.get(jobId);
     if (!job || job.status === 'completed') return;
     const source = await ctx.db.get(job.sourceId);
     const destination = await ctx.db.get(job.destinationId);
-    if (!source || source.mergedInto !== job.destinationId || !destination || destination.mergedInto) throw new Error('Merge identities changed. Contact an administrator before resuming.');
+    // Archiving a merge's kept customer is refused while it runs (setCustomerArchived); these guards
+    // only stop a batch if one somehow is, or the profiles changed, rather than moving anything.
+    // The reason is kept on the job, so its progress says so and Resume can try again.
+    const stopped = !source || source.mergedInto !== job.destinationId || !destination || destination.mergedInto ? 'identities_changed' as const
+        : destination.archivedAt ? 'kept_archived' as const : undefined;
+    if (stopped) {
+        if (job.stopped !== stopped) await ctx.db.patch(jobId, { stopped, updatedAt: Date.now() });
+        return;
+    }
     const orders = await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', job.sourceId)).take(MERGE_BATCH + 1);
     for (const order of orders.slice(0, MERGE_BATCH)) {
         await ctx.db.patch(order._id, { customerId: job.destinationId, ...(order.status === 'draft' ? { revision: order.revision + 1 } : {}) });
         await appendRecordHistory(ctx, { entityType: 'order', entityId: order._id, actor: job.actor, kind: 'customer_merged', reason: job.reason, before: { customerId: job.sourceId }, after: { customerId: job.destinationId } });
     }
     const movedOrders = job.movedOrders + Math.min(orders.length, MERGE_BATCH);
-    const completed = orders.length <= MERGE_BATCH;
-    await ctx.db.patch(jobId, { movedOrders, status: completed ? 'completed' : 'running', updatedAt: Date.now(), ...(completed ? { completedAt: Date.now() } : {}) });
+    const ordersDone = orders.length <= MERGE_BATCH;
+    const stays = ordersDone ? await moveGuestLinks(ctx, job, MERGE_BATCH) : { moved: 0, done: false };
+    const movedBookings = (job.movedBookings ?? 0) + stays.moved;
+    const completed = ordersDone && stays.done;
+    await ctx.db.patch(jobId, { movedOrders, movedBookings, stopped: undefined, status: completed ? 'completed' : 'running', updatedAt: Date.now(), ...(completed ? { completedAt: Date.now() } : {}) });
     if (completed) {
-        for (const entityId of [job.sourceId, job.destinationId]) await appendRecordHistory(ctx, { entityType: 'customer', entityId, actor: job.actor, kind: 'merged', reason: job.reason, before: job.before, after: { sourceId: job.sourceId, destinationId: job.destinationId, movedOrders } });
+        for (const entityId of [job.sourceId, job.destinationId]) await appendRecordHistory(ctx, { entityType: 'customer', entityId, actor: job.actor, kind: 'merged', reason: job.reason, before: job.before, after: { sourceId: job.sourceId, destinationId: job.destinationId, movedOrders, movedBookings } });
     } else {
         await ctx.scheduler.runAfter(0, internal.pos.customers.continueMerge, { jobId });
     }
@@ -237,6 +234,7 @@ export async function mergeCustomerRecords(ctx: MutationCtx, args: {
     if (destination.archivedAt) throw new ConvexError('Restore the kept customer before merging');
     expectRevision(source, args.sourceRevision);
     expectRevision(destination, args.destinationRevision);
+    await requireStayMergeAccess(ctx, source._id);
     // A destination may accept concurrent merges, but cannot itself move until all inbound work ends.
     const incoming = await ctx.db.query('customerMergeJobs').withIndex('by_destinationId_and_status', q => q.eq('destinationId', source._id).eq('status', 'running')).first();
     if (incoming) throw new ConvexError('Finish the in-progress merge into this customer before moving it into another profile.');
@@ -245,7 +243,7 @@ export async function mergeCustomerRecords(ctx: MutationCtx, args: {
     // Freeze before moving any references. Concurrent links/payment must observe this revision or conflict.
     await ctx.db.patch(source._id, { mergedInto: destination._id, mergedAt: now, mergeKey: args.idempotencyKey, mergeReason: reason, archivedAt: source.archivedAt ?? now, revision: (source.revision ?? 0) + 1, updatedAt: now });
     await ctx.db.patch(destination._id, { revision: (destination.revision ?? 0) + 1, updatedAt: now });
-    const jobId = await ctx.db.insert('customerMergeJobs', { sourceId: source._id, destinationId: destination._id, reason, actor: admin.email, status: 'running', movedOrders: 0, before, createdAt: now, updatedAt: now });
+    const jobId = await ctx.db.insert('customerMergeJobs', { sourceId: source._id, destinationId: destination._id, reason, actor: admin.email, status: 'running', movedOrders: 0, movedBookings: 0, before, createdAt: now, updatedAt: now });
     for (const entityId of [source._id, destination._id]) await appendRecordHistory(ctx, { entityType: 'customer', entityId, actor: admin.email, kind: 'merge_started', reason, before, after: { sourceId: source._id, destinationId: destination._id } });
     await moveMergeBatch(ctx, jobId);
     return { replayed: false, destinationId: destination._id };

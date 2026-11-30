@@ -1,6 +1,6 @@
 # Customer pages — plan
 
-Status: plan from 2026-11-28; Phase 1 (directory + profile) is implemented on `feat/customers-directory`. Phases 2–4 are still plans.
+Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122. Phase 2 (linked stays + Today) is implemented on `feat/customers-stays`. Phases 3–4 are still plans.
 
 | Deliverable | Where | Author |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ Status: plan from 2026-11-28; Phase 1 (directory + profile) is implemented on `f
 ## Build order
 
 1. **MVP (Phase 1, shipped):** directory + profile on existing `convex/pos/customers.ts` (search, edit, archive, merge, orders, history), company-wide staff only. The Money card shows POS spend and how many bills are open (not what they owe). No score, tier or `customerMetrics` yet; voucher and package balances arrive with the Phase 3 ledger, branch-aware and resolved to the canonical (kept) customer.
-2. **Linked stays:** `bookings.customerId` with unambiguous phone/email auto-link + staff review, property→branch, Today board.
+2. **Linked stays (implemented, see Phase 2 notes):** `bookings.customerId` with unambiguous phone/email auto-link + staff review, profile Stays, merge moving stays, and the existing Today board linking to profiles. No Checkout payer default. Property→branch is deferred until branch attribution lands.
 3. **History & value:** `customerMetrics`, score and tier (with finance gating), indexed sorts, timeline, package/voucher ledger, unpaid amounts from Checkout's live pricing.
 4. **Follow-ups:** claims/outcomes, consent-aware review/return/birthday flows, conversation and review linking, credit, memberships.
 
@@ -54,13 +54,67 @@ Pre-existing on main or rare timing cases, from the final review:
 
 ## Phase 2 notes
 
-- **Payer links:** `openOrderFor` (booking and appointment orders) bypasses `orderForWrite`/`linkOrderCustomer`. Phase 2's booking→payer link must go through the shared helper or decide explicitly why not.
-- **`/admin/customers/today` is branch/desk-scoped,** but `adminPageAllowed`, `adminAccessRedirect` and `branchRouteScope` treat all of `/admin/customers` as company scope. It needs sub-path exceptions in all three, or decide to make it a tab on the existing `/admin/today` instead.
+What shipped (`convex/bookings/guestLinks.ts`, `convex/bookings/private/guestLinks.ts`):
+
+- **Link fields.** `bookings.customerId` is the staying guest (orders.customerId stays the payer). `customerLink` records the source (`auto` or `staff`), when and by whom; `customerLinkReview: 'pending'` flags stays for review. Indexes: `by_customerId_and_checkIn` (profile stays, merge queue) and `by_customerLinkReview_and_checkIn` (review queue). Link history uses `recordChanges` with entityType `bookingCustomer` (kinds `linked`, `unlinked`, `left_unlinked`, `review`, `merged`, `undone`), not the booking history, which managers can read.
+- **Contact rule.** Runs when a booking is created, when a stay becomes eligible again (reopen, restore), and when `editBooking` changes who the guest is: the canonical phone (E.164, Thailand by default; its digits when it can't be parsed) or the normalized email. A reformat such as 0812345678 → +66812345678 doesn't re-run it. Candidates are found by any stored digit form of the phone (`phoneLookupDigits`: every Thai shape, and the `+`, `00` and bare country-code forms of international numbers) or the normalized email, among active customers (not archived or merged). For a cancelled booking or an unpaid online hold past its deadline the outcome is "no auto link and no pending review". The status-change hook in `writeBooking` acts on eligibility only:
+  - **Becomes ineligible** (cancel, hold expiry, deadline lapse): any auto link and pending review are cleared, with no customer reads. Staff decisions stay. So a hold that expires, or a stay staff cancel, leaves Needs review.
+  - **Becomes eligible again** (reopen, restore): the contact rule runs normally.
+  - **Stays eligible** (confirm, payment recovery): nothing happens, with no customer reads and no writes, so a confirmation never undoes a completed merge or a staff decision.
+  - **Auto-link needs canonical identity:** exactly one candidate, whose phone parses to the same E.164 as the guest's, or whose email is exactly the guest's. Both phone fields must be wholly a phone number (Unicode dashes and spaces read as ASCII, then `looksLikePhone` on the whole trimmed value, then parse), so free text such as "Do not use 0812345678" on a booking or an older profile confirms nobody. A digit-form match that doesn't confirm goes to review (for example, a Thai profile saved as `687751234` against a New Caledonian `+687751234`).
+  - More than one candidate, including a phone and an email that name different customers, also goes to review. No candidate leaves the stay unlinked.
+  - When the rule re-runs on an auto link and the linked customer still confirms the new contact, the link is kept. A staff decision (link, unlink, or leave unlinked) is never changed by the rule.
+- **Accepted risk: auto links come from unverified booking contacts.** They are marked `auto`, shown only to company-scope staff, and staff can unlink. Phase 3 metrics must treat auto links as unconfirmed where it matters.
+- **Existing bookings.** `bookings/guestLinks:linkExistingBookings` is an operator command. It checks 100 bookings a batch, oldest first, skips any already decided and any cancelled booking or lapsed hold, and schedules the next batch. Rerunning from any cursor is safe. A stopped chain resumes from its last returned or scheduled cursor. It is not run automatically (see the deploy checklist below).
+- **Review surface: a "Needs review" view in the directory** (`/admin/customers?view=review`, tab count up to "99+"). This was simpler than a new route, because it needs no new access sub-path. It lists stays checking in today or later first (soonest first), then earlier stays (newest first; the first page starts there when nothing checks in today or later), and pages with manual Previous/Next and a fixed server page of 10, like the directory, because production Convex ignores row caps with a reactive end cursor and each row reads its contact matches. An emptied later page offers Back to the first page. Each stay shows its dates, guest contact, why it waits ("2 possible customers", or "Phone doesn't match exactly" with both numbers as "+66 …1234" so the difference is visible) and masked matches (with View in a new tab). The page is kept in the tab's session while staff open a booking and come back, for that Bangkok business date only (its cursors belong to that day's ranges). Staff can Link a match, use Other or new customer (the directory's masked search with Previous/Next and the guest's own masked contact for comparison, or New customer prefilled from the guest, whose duplicate check offers "Link to this customer" / "Link kept customer", once per customer, and no archived matches or archived kept customers), or Leave unlinked. Each choice shows a toast with Undo, and focus moves to the next stay (or the list heading); Undo lands back on the restored stay.
+- **Staff link/unlink.** The profile's Stays section reads two bounded index ranges: upcoming (check-in after today, soonest first) and earlier (latest first), so the next arrival is always on the first page. Recorded attendance decides the group first in both ranges, so a stay checked in early shows under Staying now. Each stay shows booking and stay status and link source, with Open booking and Unlink. Link a stay offers up to 10 stays matching the profile's phone or email (read 50 per contact form, leaving out the profile's own and stays staff unlinked). It is hidden for archived and merged profiles. Taking a stay from another customer asks first, naming them with their masked contact and link source. A successful link closes the dialog, so the page toast shows, and focuses the stay; dismissing the dialog returns focus to Link a stay, as Choose customer and Other or new customer return it to their buttons. The booking detail has a Customer card for company-wide staff only: View customer, Unlink, Change/Choose customer, Leave unlinked, and a Needs review badge linking to the queue; focus returns to Choose/Change customer after each change. Writes send the link state the screen showed (customer, source, review), so a change made meanwhile, including another tab's Leave unlinked, is refused instead of overwritten.
+- **Undo is server-side and audited.** Every link change's history row stores the exact fields before and after (customer, source, linked at/by, review) and the guest identity it was decided for (identity phone, normalized email and normalized guest name; the rule itself stays contact-based). Each write also points the booking at its row (`customerLinkChangeId`), in the same transaction, from every writer: the contact rule, staff link/unlink, merge moves, the existing-bookings job and Undo. `undoGuestLinkChange({ bookingId, changeId })` restores the fields from before that change: an auto link comes back auto, and an untouched stay comes back undecided. It is refused:
+  - unless the change was made by staff (link, unlink, leave unlinked, a review resolution); system rows (the contact rule, lifecycle cleanup, merge moves, the existing-bookings job) carry `origin: 'system'` and can't be undone;
+  - unless `changeId` is the booking's `customerLinkChangeId` (so A→B→A can't be overwritten by an old Undo);
+  - when it would put an auto link or pending review back on a cancelled or expired stay;
+  - when the stored snapshot is incomplete;
+  - when the guest changed since ("The guest on this stay changed since; link it again instead.");
+  - when the earlier customer was archived ("Restore <name> first.") or merged ("<name> was merged into <kept>; link the stay there instead.").
+
+  It writes its own `undone` row.
+- **Checkout approvals.** The approval fingerprint leaves out the booking's guest-link fields (other fields keep their format), so resolving a link or running `linkExistingBookings` never makes a pending room-line approval stale.
+- **History access.** `bookingCustomer` history in the generic `settings/recordHistory:list` requires the `customers` capability plus company scope, with or without an entity id.
+- **Merge.** `moveMergeBatch` moves up to 100 orders per batch, then (once orders are done) up to 100 stays, keeping each link's provenance. The job records `movedBookings`. Each stay is on exactly one customer at all times, so it is never counted twice or lost mid-merge. Archived and merged profiles are refused for new links. Archiving a customer is refused while a merge into it is running ("Finish the merge into this customer first."); if the kept customer is somehow archived or a profile changed anyway, the worker stops without moving anything, records why on the job, and the progress says so in plain words (e.g. "Merge stopped: the kept customer is archived. Restore it, then Resume merge."). Resume returns that reason rather than throwing, so the record commits and the profile shows it. Starting or resuming a merge whose source still has linked stays needs the `customers` capability plus company scope. Staff without company scope don't see `movedBookings` in the shared profile's merge progress or in customer history. Accepted: the refusal itself reveals that a source has linked stays.
+- **No payer default from the staying guest:** booking contacts are unverified and drafts can be shared; staff choose the payer. Checkout's payer stays an explicit staff choice, as in Phase 1.
+- **Today: extended the existing board, no new route.** `/admin/today` and Hotel's Today strip already cover Arriving, Leaving and In house (from recorded `stayStatus`, otherwise booked dates) with Open booking. Company-wide staff now also get "View customer" for linked guests (`todayCustomerLinks`, at most 200 ids). `/admin/customers/today` is not built, so no branch sub-path exceptions were needed. No new unpaid amounts were added; the existing Balance due tile is unchanged.
+- **Access.** All new endpoints are `staffQuery`/`staffMutation` with `capability: 'customers'` and `requireCompanyScope`. `getForAdmin`, `listForAdmin` and the booking history return no link fields.
+- **Money unchanged.** Stays show no amounts and the Money card is unchanged. There is no Stays count, to keep the reads bounded and simple.
+
+**Deploy checklist (required):**
+
+1. After the production deploy, run once:
+   ```sh
+   npx convex run --prod bookings/guestLinks:linkExistingBookings '{"cursor":null,"chain":true}'
+   ```
+   **The Needs review queue fills up after it runs:** every existing stay whose contact matches several customers, or whose match doesn't confirm, lands there.
+2. **Rerun it periodically.** The rule runs only when a booking is created or its guest contact changes. A customer profile created later (for example at Checkout) doesn't pick up that guest's earlier stays until the job runs again. Reruns only look at stays that are still undecided.
+
+Deferred:
+
+- Branch attribution (property→branch) and branch-scoped manager access: needs the multi-branch foundation.
+- The design's dedicated `/admin/customers/today` board, To chase queue (Phase 4), balance and expiry rows (Phase 3 ledgers), score and tier (Phase 3).
+- Directory views In-house, Arriving and Lapsed: these need indexed per-customer summaries (Phase 3 `customerMetrics`).
+- A visible link-history list per stay: the audit rows exist (`recordChanges`, `bookingCustomer`); the UI shows only the current link's source and time.
+- Multiple staying guests per booking: only the lead guest is linked.
+- Desk and Service projections (design §B/§E): the pages stay company-wide staff only.
+- The directory's Stay status and Last stay columns: they need Phase 3 per-customer summaries.
+
+## Phase 3 notes
+
+- **(a) Revenue rule conflict.** Within metrics.md, §1 counts every `bookingPayments` row through `bookings.customerId`, the `netStayRev` formula counts only `!orderId` rows, and open question 3 credits the payer. With no payer default, POS stay orders often have no payer. Resolve Decision needed 2 (payer vs guest credit) before Phase 3.
+- **(b) Auto links are unconfirmed.** If Phase 3 excludes them, almost all links drop out. Either add a "Confirm" action that turns an auto link into a staff link, or treat auto-linked stays as **Limited data**.
+- **(c) One hook for staleness.** `writeLink` (bookings/private/guestLinks.ts) is the single place every link change goes through: mark `customerMetrics` stale there for both the before and after customers.
+- **(d) Per-customer timeline.** Link history is keyed by booking, so a customer timeline must start from `bookings.by_customerId_and_checkIn` (or add a new index).
 
 ## Risks
 
 - **`appointments.attendeeId` may never be set in production** (research found only tests writing it). Phase 3's service margin and retention fallback depend on it, so confirm this before Phase 3.
-- Bookings, chats and reviews aren't linked to customer records, so Retention and Referrals stay partial until Phase 2.
+- Bookings link to customers from Phase 2 (lead guest only); chats and reviews still don't, so Referrals stays partial.
 - Customers, bookings and orders have no branch field yet, so legacy records are owner-only until then.
-- Merge moves only orders. Totals must follow `mergedInto` until merge covers every linked domain.
+- Merge moves orders and stays. Vouchers, grants and appointments keep the source id, so totals must follow `mergedInto` until merge covers every linked domain.
 - **Phase 3, pre-existing:** `listCustomerOrders`: Convex ignores maximumRowsRead/maximumBytesRead when an end cursor is set, so a reactive page can grow (e.g. a merge moving many orders into an open profile) and read every row's refunds. Same as main; the Phase 3 timeline should replace it with server-bounded ranges.

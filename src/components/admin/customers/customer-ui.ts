@@ -5,6 +5,9 @@ export const customerPath = (customerId: string) => `/admin/customers/${customer
 
 export const directoryPath = (archived: boolean) => (archived ? "/admin/customers?view=archived" : "/admin/customers");
 
+/** Stays whose guest contact matched more than one customer (Customers › Needs review). */
+export const REVIEW_PATH = "/admin/customers?view=review";
+
 /** Link-styled buttons and text links get the 44px target on touch screens; buttons already have it. */
 export const TOUCH = "pointer-coarse:min-h-11";
 

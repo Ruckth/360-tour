@@ -37,7 +37,7 @@ Staff use Customers to identify the right person, see what they have paid for, a
 | Route | Purpose | Entry points |
 | --- | --- | --- |
 | `/admin/customers` | Directory and saved views. Store tab, branch and sort in the URL; keep contact search text in page state. | **Customers** beside Checkout in `ADMIN_NAV`, with the same entry in the tablet rail and phone Menu. |
-| `/admin/customers/$id` | Full record and role-appropriate actions. `$id` is an opaque customer ID. | Directory, manager’s **View / edit** in Checkout, and **View customer** on a confirmed booking link. |
+| `/admin/customers/$id` | Full record and role-appropriate actions. `$id` is an opaque customer ID. | Directory, manager’s **View / edit** in Checkout, and **View customer** on a stay linked to a customer (auto or staff). |
 | `/admin/customers/today` | Branch/property shift board and To chase queue. | **Today** on the directory, plus a link from the directory’s To chase tab to the queue. |
 
 Register Customers with the TanStack admin routes, `ADMIN_NAV` and `adminPageAllowed`. Use `caps.customers` plus company scope in the shell and `staffQuery`/`staffMutation` with `capability: 'customers'` and a company-scope check for standalone management endpoints. **Until branch attribution ships, the standalone pages are company-wide only (owners today); branch-scoped managers don't get the nav item, route or endpoints.** Checkout's shared customer endpoints keep their existing owner/manager access, a known gap recorded in the access inventory. Apply branch scope and field projection on the server, including deep links and counts. [Current routing and access](../../research/customer-pages-current-state.md#3-admin-navigation-routing-ui-kit-i18n)
@@ -128,7 +128,7 @@ Keep **paid spend**, **still due**, and **usable balance** distinct. Canonical f
 | Queue owner, status, snooze, last outcome and next attempt | New keyed follow-up task/activity data | Management and assigned Desk; approved marketing outreach stays in Marketing |
 | Review / return / birthday / anniversary eligibility | Verified completed stays, new communication permissions, review links and optional guest dates | Management and assigned Desk for approved operational tasks; Marketing gets eligible counts |
 
-The Today view can show authorized bookings with no profile link. **Open booking** remains available. After verified linking, add the profile link alongside it. If actual check-in/out is unavailable, show **Scheduled arrivals** and **Scheduled departures** and omit the In-house count until it has authoritative events.
+The Today view can show authorized bookings with no profile link. **Open booking** remains available. Once a stay is linked (auto or staff), add the profile link alongside it. If actual check-in/out is unavailable, show **Scheduled arrivals** and **Scheduled departures** and omit the In-house count until it has authoritative events.
 
 ## C4. Phone profile
 

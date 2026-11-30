@@ -1,6 +1,7 @@
 import { v } from 'convex/values';
 import { staffMutation } from '../../auth/model';
-import { assertCustomerCanLink, linkOrderCustomer } from '../private/customerModel';
+import { assertCustomerCanLink } from '../private/customerAccess';
+import { linkOrderCustomer } from '../private/customerModel';
 import { swapOwnerArgs, editableOrder } from '../private/orderModel';
 
 /**

@@ -106,6 +106,8 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   // Picker fixtures supply their catalog through the real component's initial props.
   if (name === "services/admin:listServices" || name === "services/admin:listStaff") return undefined;
   if (name === "bookings/admin:stayAppointments") return { appointments: [], complete: true };
+  // Customers Phase 2: a booking with no linked guest profile.
+  if (name === "bookings/guestLinks:bookingCustomer") return { customer: null, link: null, state: { customerId: null, source: null, review: false }, candidates: [], guestPhoneHint: null };
   // The signed-in person's saved calendar layout: ?calendarView= picks a saved view, else none saved.
   if (name === "settings/calendarPreferences:get") {
     const view = params.get("calendarView");

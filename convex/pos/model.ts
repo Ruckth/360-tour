@@ -14,3 +14,4 @@ export {
 } from './private/directPanels';
 export { profitFees } from './private/profitFees';
 export { profitReceiptReader } from './private/profitReceipt';
+export { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCompanyScope, withoutStayCounts } from './private/customerAccess';

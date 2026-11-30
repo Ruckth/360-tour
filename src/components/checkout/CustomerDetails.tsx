@@ -18,6 +18,7 @@ import { errorText } from "@/lib/staff-bookings";
 import { newAttemptKey, useCheckoutBackend, type CheckoutActions, type CustomerDetail, type CustomerId, type CustomerPage, type OrderId, type NewCustomer } from "./backend";
 import { historyTime } from "./OrderHistory";
 import { InlineErrorBoundary } from "./ErrorBoundary";
+import { mergeStoppedMessage } from "convex/shared/customerMerge";
 
 export function CustomerDetails({ customerId, onBack, onOpen, onOpenOrder, onPending }: {
   customerId: CustomerId; onBack: () => void; onOpen: (id: CustomerId) => void; onOpenOrder?: (id: OrderId) => void; onPending: (pending: boolean) => void;
@@ -50,7 +51,10 @@ export function useCustomerWrite(onPending: (pending: boolean) => void = () => {
 export function MergeProgress({ profile, pending, onResume }: { profile: CustomerDetail; pending: boolean; onResume: () => void }) {
   if (!profile.mergeProgress) return null;
   return <div role="status" className="grid gap-2 text-sm">
-    <p>{profile.mergeProgress.status === "completed" ? "Merge completed" : "Merge in progress"} · {profile.mergeProgress.movedOrders} order references moved.</p>
+    {profile.mergeProgress.status === "running" && profile.mergeProgress.stopped ? (
+      <p className="font-medium text-destructive">{mergeStoppedMessage(profile.mergeProgress.stopped)}</p>
+    ) : null}
+    <p>{profile.mergeProgress.status === "completed" ? "Merge completed" : profile.mergeProgress.stopped ? "Merge stopped" : "Merge in progress"} · {profile.mergeProgress.movedOrders} order references{profile.mergeProgress.movedBookings ? ` and ${profile.mergeProgress.movedBookings} stays` : ""} moved.</p>
     {profile.mergeProgress.status === "running" ? <><p>The source is frozen. Remaining references will move in bounded batches; issued receipts stay unchanged. If progress stops, resume safely.</p><Button variant="outline" disabled={pending} onClick={onResume}>Resume merge</Button></> : null}
   </div>;
 }
@@ -65,7 +69,7 @@ function Profile({ profile, onBack, onOpen, onOpenOrder, onPending }: { profile:
     <Button variant="outline" className="justify-self-start" disabled={pending} onClick={mode === "view" ? onBack : () => { setMode("view"); setError(""); }}> {mode === "view" ? "Back to customers" : "Cancel"}</Button>
     {notice ? <p role="status" className="text-sm">{notice}</p> : null}
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-    <MergeProgress profile={profile} pending={pending} onResume={() => void write(() => actions.resumeCustomerMerge({ sourceId: profile._id }), "Merge progress refreshed.")} />
+    <MergeProgress profile={profile} pending={pending} onResume={() => void write(async () => { const { stopped } = await actions.resumeCustomerMerge({ sourceId: profile._id }); if (stopped) throw new Error(stopped); }, "Merge progress refreshed.")} />
     {profile.mergedInto ? <><p className="text-sm">This profile was merged. Its identity and history are retained.</p><Button disabled={pending} onClick={() => onOpen(profile.mergedInto!)}>Open kept customer</Button></> : null}
     {mode === "edit" ? <EditCustomer profile={profile} pending={pending} onSave={(form, expectedRevision) => write(() => actions.updateCustomer({ customerId: profile._id, expectedRevision, ...form }), "Customer saved.")} /> : mode === "merge" ? <MergeCustomer source={profile} pending={pending} onMerge={args => write(() => actions.mergeCustomers(args), "Merge started. Check progress below, then open the kept customer to continue.")} /> : <>
       <div className="grid gap-1 text-sm [overflow-wrap:anywhere]">
@@ -146,7 +150,7 @@ function businessFields(value: unknown, previous?: unknown): string {
   if (previous && typeof previous === "object") for (const key of ["phone", "email", "notes"]) {
     if (key in previous && !Object.hasOwn(record, key)) record[key] = null;
   }
-  const labels: Record<string, string> = { name: "Name", phone: "Phone", email: "Email", notes: "Notes", archived: "Archived", sourceId: "Source reference", destinationId: "Kept reference", movedOrders: "Orders moved" };
+  const labels: Record<string, string> = { name: "Name", phone: "Phone", email: "Email", notes: "Notes", archived: "Archived", sourceId: "Source reference", destinationId: "Kept reference", movedOrders: "Orders moved", movedBookings: "Stays moved" };
   const fields = Object.entries(labels).filter(([key]) => Object.hasOwn(record, key)).map(([key, label]) => `${label}: ${record[key] === null || record[key] === undefined || record[key] === "" ? "Cleared" : typeof record[key] === "boolean" ? record[key] ? "Yes" : "No" : String(record[key])}`);
   for (const [key, label] of [["source", "Source"], ["destination", "Kept customer"]]) {
     const details = businessFields(record[key]);

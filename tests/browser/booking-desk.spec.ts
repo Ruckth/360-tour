@@ -451,7 +451,8 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await t.tap(chip(page, "Anna Schmidt"), "Anna's stay");
       // ฿26,000 left on the stay and her unpaid Hot stone 60 (฿1,500).
       await t.tap(popover(page, "Anna Schmidt").getByRole("button", { name: "Take payment ฿27,500" }), "Take payment ฿27,500");
-      await expect(page.locator("[data-route=order]")).toBeVisible();
+      // A cold Vite-hosted checkout backend loads openStayCheckout's Convex modules on first call; busy CI runners need over 5 s.
+      await expect(page.locator("[data-route=order]")).toBeVisible({ timeout: 15_000 });
       expect(await calls(page)).toEqual([{ name: "openStayCheckout", args: { bookingId: "fxbkg000001" } }]);
       if (size === "phone") await t.tap(page.getByRole("button", { name: /^View order/ }), "View order");
       await expect(page.getByText("Hot stone 60").first()).toBeVisible();

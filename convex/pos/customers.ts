@@ -6,7 +6,9 @@ import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../settings/model';
-import { assertCustomerCanLink, cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, cappedPage, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, pageSize, SEARCH_LIMIT } from './private/customerModel';
+import { cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
+import { mergeStoppedMessage } from '../shared/customerMerge';
+import { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCompanyScope, withoutStayCounts } from './private/customerAccess';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
 
 /**
@@ -20,14 +22,6 @@ const OPEN_BILLS_LIMIT = 20;
 const ORDERS_PAGE_MAX = 50;
 /** Matches the New customer form lists for a typed phone or email. */
 const CONTACT_MATCHES = 10;
-
-/**
- * Customers, orders and bookings carry no branch yet, so the standalone Customers pages are
- * company-wide data: only staff with company scope (owners today) may read them.
- */
-function requireCompanyScope(staff: { companyScope: boolean }) {
-	if (!staff.companyScope) throw new ConvexError('Customers is open to company-wide staff only until customers have branches.');
-}
 
 /** Exact contact search or name search for Checkout, with full contact details. */
 export const browseCustomers = staffQuery({
@@ -155,9 +149,11 @@ export const contactMatches = staffQuery({
 		];
 		const found = new Map<Id<'customers'>, Doc<'customers'>>();
 		for (const customer of (await Promise.all(reads)).flat()) found.set(customer._id, customer);
-		return [...found.values()].slice(0, CONTACT_MATCHES).map(customer => ({
-			_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null
-		}));
+		return await Promise.all([...found.values()].slice(0, CONTACT_MATCHES).map(async customer => ({
+			_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null,
+			// Whether a merged profile's kept customer is archived (linking it would be refused).
+			keptArchived: customer.mergedInto ? Boolean((await ctx.db.get(customer.mergedInto))?.archivedAt) : false
+		})));
 	}
 });
 
@@ -189,11 +185,13 @@ export const getCustomer = adminQuery({
 		const id = ctx.db.normalizeId('customers', args.customerId);
 		const customer = id ? await ctx.db.get(id) : null;
 		if (!customer) return null;
+		const job = await ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', customer._id)).unique();
 		return {
 			...customerCard(customer),
 			notes: customer.notes,
 			mergeEnabled: CUSTOMER_POS_INTEGRATION_ENABLED,
-			mergeProgress: await ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', customer._id)).unique()
+			// Stays are Customers data: staff without company scope don't see how many moved.
+			mergeProgress: canSeeCustomerStays(ctx.operationsAccess) ? job : withoutStayCounts(job)
 		};
 	}
 });
@@ -220,7 +218,9 @@ export const customerHistory = adminQuery({
 	args: { customerId: v.id('customers'), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		pageSize(args.paginationOpts.numItems);
-		return await ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'customer').eq('entityId', args.customerId)).order('desc').paginate(args.paginationOpts);
+		const result = await ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'customer').eq('entityId', args.customerId)).order('desc').paginate(args.paginationOpts);
+		if (canSeeCustomerStays(ctx.operationsAccess)) return result;
+		return { ...result, page: result.page.map(row => ({ ...row, before: withoutStayCounts(row.before), after: withoutStayCounts(row.after) })) };
 	}
 });
 
@@ -268,6 +268,10 @@ export const setCustomerArchived = adminMutation({
 		if (customer.mergedInto) throw new ConvexError('Merged profiles cannot be restored. Open the kept customer.');
 		expectRevision(customer, args.expectedRevision);
 		if (Boolean(customer.archivedAt) === args.archived) return;
+		// Orders and stays are still moving onto this profile; archiving it now would strand them.
+		if (args.archived && await ctx.db.query('customerMergeJobs').withIndex('by_destinationId_and_status', q => q.eq('destinationId', customer._id).eq('status', 'running')).first()) {
+			throw new ConvexError('Finish the merge into this customer first.');
+		}
 		const archivedAt = args.archived ? Date.now() : undefined;
 		await ctx.db.patch(customer._id, { archivedAt, revision: (customer.revision ?? 0) + 1, updatedAt: Date.now() });
 		await appendRecordHistory(ctx, { entityType: 'customer', entityId: customer._id, actor: admin.email, kind: args.archived ? 'archived' : 'restored', before: { archived: Boolean(customer.archivedAt) }, after: { archived: args.archived } });
@@ -280,14 +284,20 @@ export const continueMerge = internalMutation({
     handler: async (ctx, { jobId }) => { await moveMergeBatch(ctx, jobId); return null; }
 });
 
-/** Admin recovery also advances one bounded batch, safely racing an already scheduled invocation. */
+/**
+ * Admin recovery also advances one bounded batch, safely racing an already scheduled invocation.
+ * A batch that can't run records why on the job and returns that message (`stopped`), rather than
+ * throwing, so the reason commits and the caller shows it.
+ */
 export const resumeCustomerMerge = adminMutation({
     args: { sourceId: v.id('customers') },
     handler: async (ctx, { sourceId }) => {
         const job = await ctx.db.query('customerMergeJobs').withIndex('by_sourceId', q => q.eq('sourceId', sourceId)).unique();
         if (!job) throw new ConvexError('No merge to resume');
+        await requireStayMergeAccess(ctx, sourceId);
         await moveMergeBatch(ctx, job._id);
-        return null;
+        const after = await ctx.db.get(job._id);
+        return { stopped: after?.stopped ? mergeStoppedMessage(after.stopped) : null };
     }
 });
 

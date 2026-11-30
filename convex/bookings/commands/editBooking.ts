@@ -5,6 +5,7 @@ import { blockBookingDates, releaseBookingDates } from '../private/availabilityW
 import { assertBookingRevision, resolveNotify } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
 import { assertCapacity, assertStayDates, assertStayFree, cleanGuestDetails, guestLookupFields } from '../private/bookingWrites';
+import { applyGuestRule, guestIdentityChanged } from '../private/guestLinks';
 import { repriceCouponBooking } from '../../marketing/model';
 import { stayDates } from '../../shared/dates';
 import { archivedVillaPolicy, assertBookingEditable, assertReviewedPrice, loadBooking, planBookingEditPricing, priceOverrideInput } from '../private/stays';
@@ -85,6 +86,11 @@ export const editBooking = adminMutation({
 			reason: [priceReason, archivedReason && `Archived villa: ${archivedReason}`].filter(Boolean).join(' · ') || undefined,
 			details: { notifiedGuest: Boolean(guest.guestEmail && notify && guestFacingChange) }
 		});
+
+		// A different guest (canonical phone or email, not a reformat) re-runs the customer rule; staff links are kept (guestLinks.ts).
+		if (guestIdentityChanged(booking, { guestPhone: guest.guestPhone, ...guestLookupFields(guest) })) {
+			await applyGuestRule(ctx, (await ctx.db.get(booking._id))!, admin.email);
+		}
 
 		if (guest.guestEmail && notify && guestFacingChange) {
 			await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingUpdated, { bookingId: booking._id });
