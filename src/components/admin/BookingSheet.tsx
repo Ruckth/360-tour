@@ -417,8 +417,8 @@ function BookingDetails({
           placeholder="Arrival time, requests…"
           aria-keyshortcuts="Control+Enter Meta+Enter"
           onKeyDown={(event) => {
-            // Ctrl/⌘ + Enter saves, so a keyboard needn't leave the note for the button.
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && notesChanged && pending === null) {
+            // Ctrl/⌘ + Enter saves, so a keyboard needn't leave the note for the button; a held key saves once.
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.repeat && notesChanged && pending === null) {
               event.preventDefault();
               void saveNotes();
             }

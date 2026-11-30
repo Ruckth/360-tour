@@ -350,6 +350,10 @@ registerFixtureFunctions({
       const created = addAppointment({ ...args, staffId: args.staffId ?? svc.staffIds[0] });
       return { appointmentId: created._id, staffId: created.staffId, confirmationCode: created.confirmationCode, accessToken: "" };
     },
+    "bookings/commands/updateNotes:updateNotes": (args: { bookingId: string; notes: string }) => {
+      write("updateNotes", args);
+      return null;
+    },
     "services/commands/rescheduleAppointment:rescheduleAppointment": (args: { appointmentId: string; start: number; staffId: Id<"staff"> }) => {
       write("rescheduleAppointment", args);
       const a = desk.appointments.find((row) => row._id === args.appointmentId)! as Doc<"appointments"> & { revision?: number };

@@ -362,14 +362,14 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(at15).toHaveAttribute("aria-pressed", "true");
       await t.type(dialog.getByLabel("Guest name (optional)"), "Lena", "Guest name");
       const staying = dialog.getByRole("list", { name: "Staying guests" });
-      await t.tap(staying.getByRole("button", { name: "Lena Fischer · Tideglass Pool Residence" }), "Lena Fischer");
+      await t.tap(staying.getByRole("button", { name: /^Lena Fischer · Tideglass Pool Residence · confirmed · 11 Nov → 14 Nov · CONF-2026-LENA$/ }), "Lena Fischer");
       await expect(dialog.getByLabel("Guest name (optional)")).toHaveValue("Lena Fischer");
       await expect(dialog.getByText("Attached hotel stay")).toBeVisible();
       await expect(staying).toHaveCount(0);
       await t.tap(dialog.getByRole("button", { name: "Book Foot spa 45 · 15:00" }), "Book");
       await expect.poll(async () => (await calls(page)).find((call) => call.name === "createAppointment")?.args)
         .toMatchObject({ bookingId: "fxbkg000005", guestName: "Lena Fischer", start: DESK_NOW.getTime() + 5 * 3_600_000, ...(size === "phone" ? {} : { staffId: "fxstaff000001" }) });
-      expect(t.summary()).toMatchObject({ taps: size === "phone" ? 5 : 4, typed: 1, scrolls: 0 });
+      expect(t.summary(), t.log.join("\n")).toMatchObject({ taps: size === "phone" ? 5 : 4, typed: 1, scrolls: 0 });
     });
 
     test("edit a stay's guest count: + instead of the keyboard, Save in view", async ({ page }) => {
@@ -386,11 +386,29 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(dialog.getByRole("button", { name: "Remove a guest" })).toBeEnabled();
       await t.tap(dialog.getByRole("button", { name: "Add a guest" }), "+");
       await expect(guests).toHaveValue("3");
+      await expect(dialog.getByRole("button", { name: "Add a guest" })).toBeEnabled();
       const save = dialog.getByRole("button", { name: "Save changes" });
       expect(await inView(save)).toBe(true);
       await t.tap(save, "Save changes");
       expect(t.summary()).toMatchObject({ taps: size === "phone" ? 4 : 5, typed: 0, scrolls: 0 });
       await expect(page.locator("body")).toHaveAttribute("data-submission", /"guests":3/);
+    });
+
+    test("guest counts stay between 1 and the villa's maximum in New and Edit booking", async ({ page }) => {
+      await openDesk(page);
+      await page.getByRole("button", { name: "New booking", exact: true }).first().click();
+      const dialog = page.getByRole("dialog", { name: "New booking" });
+      const guests = dialog.getByLabel(/^Guests/);
+      const add = dialog.getByRole("button", { name: "Add a guest" });
+      const remove = dialog.getByRole("button", { name: "Remove a guest" });
+      // Every fixture villa sleeps 4.
+      await add.click();
+      await add.click();
+      await expect(guests).toHaveValue("4");
+      await expect(add).toBeDisabled();
+      for (let i = 0; i < 3; i++) await remove.click();
+      await expect(guests).toHaveValue("1");
+      await expect(remove).toBeDisabled();
     });
 
     test("Other time… swaps the chips for a time box", async ({ page }) => {
@@ -699,27 +717,57 @@ test("a phone opens a linked resort stay with a secondary working branch, and de
   expect(await page.evaluate(() => window.desk.stayReads())).toBe(0);
 });
 
-test("N opens New booking and New appointment from a keyboard, but not while typing", async ({ page }) => {
+test("N opens New booking and New appointment from a keyboard, but not while typing or with a dialog open", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openDesk(page);
-  await page.getByRole("searchbox", { name: "Search bookings" }).fill("n");
-  await expect(page.getByRole("dialog", { name: "New booking" })).toHaveCount(0);
+  const newBooking = page.getByRole("dialog", { name: "New booking" });
   await expect(page.getByRole("button", { name: "New booking", exact: true }).first()).toHaveAttribute("aria-keyshortcuts", "N");
-  await page.getByRole("searchbox", { name: "Search bookings" }).blur();
+  // Typing an n in the search box is just typing.
+  await page.getByRole("searchbox", { name: "Search bookings" }).pressSequentially("n");
+  await expect(newBooking).toHaveCount(0);
+  await page.getByRole("searchbox", { name: "Search bookings" }).fill("");
+  // An open popover owns the keyboard.
+  await chip(page, "Maya Lin").click();
+  await expect(popover(page, "Maya Lin")).toBeVisible();
   await page.keyboard.press("n");
-  await expect(page.getByRole("dialog", { name: "New booking" })).toBeVisible();
+  await expect(newBooking).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(popover(page, "Maya Lin")).toHaveCount(0);
+  await page.keyboard.press("n");
+  await expect(newBooking).toBeVisible();
+  // Inside the dialog an n goes into the field, and no second form opens.
+  await newBooking.getByLabel("Guest name", { exact: true }).pressSequentially("Nan");
+  await expect(newBooking.getByLabel("Guest name", { exact: true })).toHaveValue("Nan");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
   await openDesk(page, "?view=staff");
   await page.keyboard.press("n");
-  await expect(page.getByRole("dialog", { name: "New appointment" })).toBeVisible();
+  const newAppointment = page.getByRole("dialog", { name: "New appointment" });
+  await expect(newAppointment).toBeVisible();
+  await newAppointment.getByLabel("Guest name (optional)").pressSequentially("n");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
 });
 
-test("Ctrl+Enter saves a stay note", async ({ page }) => {
+test("Ctrl+Enter saves a stay note once, even when the keys are held", async ({ page }) => {
   await page.setViewportSize(DESK_VIEWPORTS.ipad);
   await openDesk(page);
   await chip(page, "Maya Lin").click();
   await popover(page, "Maya Lin").getByRole("button", { name: "Details" }).click();
   const notes = page.getByRole("dialog", { name: "Maya Lin", exact: true }).getByLabel("Notes (staff only)");
+  // A plain n in the note is text, not the New booking shortcut.
   await notes.fill("Late arrival, around 22:00");
-  await notes.press("Control+Enter");
-  await expect(page.locator("body")).toHaveAttribute("data-submission", /Late arrival, around 22:00/);
+  await notes.press("n");
+  await expect(page.getByRole("dialog", { name: "New booking" })).toHaveCount(0);
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Enter");
+  // Holding the keys repeats keydown; only the first one saves.
+  await notes.evaluate((el) => {
+    for (let i = 0; i < 5; i++) el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, repeat: true, bubbles: true }));
+  });
+  await page.keyboard.up("Enter");
+  await page.keyboard.up("Control");
+  await expect.poll(async () => (await calls(page)).filter((call) => call.name === "updateNotes").length).toBe(1);
+  await page.waitForTimeout(300);
+  const saved = (await calls(page)).filter((call) => call.name === "updateNotes");
+  expect(saved).toHaveLength(1);
+  expect(saved[0].args).toMatchObject({ bookingId: "fxbkg000003", notes: "Late arrival, around 22:00n" });
 });

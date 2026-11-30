@@ -914,7 +914,9 @@
       "reschedule": "Reprogrammer",
       "stayingGuests": "Clients en séjour",
       "addGuest": "Ajouter un client",
-      "removeGuest": "Retirer un client"
+      "removeGuest": "Retirer un client",
+      "stayUnlinked": "Séjour dissocié. Choisissez à nouveau le client pour lier son séjour.",
+      "severalStays": "Plusieurs séjours correspondent. Utilisez « Lier à un séjour » pour en choisir un."
     }
   }
 }

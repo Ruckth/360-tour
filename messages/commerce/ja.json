@@ -914,7 +914,9 @@
       "reschedule": "日時を変更",
       "stayingGuests": "滞在中のゲスト",
       "addGuest": "ゲストを追加",
-      "removeGuest": "ゲストを減らす"
+      "removeGuest": "ゲストを減らす",
+      "stayUnlinked": "滞在のリンクを解除しました。滞在をリンクするにはゲストを選び直してください。",
+      "severalStays": "複数の滞在が一致します。「ホテル滞在にリンク」から選んでください。"
     }
   }
 }

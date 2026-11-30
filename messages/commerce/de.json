@@ -914,7 +914,9 @@
       "reschedule": "Verschieben",
       "stayingGuests": "Hausgäste",
       "addGuest": "Gast hinzufügen",
-      "removeGuest": "Gast entfernen"
+      "removeGuest": "Gast entfernen",
+      "stayUnlinked": "Aufenthalt getrennt. Wählen Sie den Gast erneut, um seinen Aufenthalt zu verknüpfen.",
+      "severalStays": "Mehrere Aufenthalte passen. Wählen Sie einen über „Mit Hotelaufenthalt verknüpfen“."
     }
   }
 }
