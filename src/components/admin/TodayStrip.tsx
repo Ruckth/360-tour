@@ -18,6 +18,7 @@ import { useStayCheckout, useStaySpa } from "./stay-spa";
 import Link from "@/platform/link";
 import { customerPath, TOUCH } from "./customers/customer-ui";
 import { useGuestProfiles } from "./customers/useGuestProfiles";
+import { TierBadge } from "./customers/TierBadge";
 
 export type TodayGroup = "arriving" | "leaving" | "inHouse" | "balanceDue";
 const GROUPS: { key: TodayGroup; label: string }[] = [
@@ -99,7 +100,10 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
                   {villaName(booking.propertyId)} · {paymentText(booking)} · {booking.stayStatus === "checked_in" ? "Checked in" : booking.stayStatus === "checked_out" ? "Checked out" : "Scheduled"}
                 </span>
               </button>
-              {profiles.has(booking._id) ? <Link href={customerPath(profiles.get(booking._id)!)} aria-label={`View customer: ${booking.guestName}`} className={cn("mx-3 mb-1 inline-flex items-center text-xs font-medium underline underline-offset-4", TOUCH)}>View customer</Link> : null}
+              {profiles.has(booking._id) ? <span className="mx-3 mb-1 flex items-center gap-2">
+                <Link href={customerPath(profiles.get(booking._id)!.customerId)} aria-label={`View customer: ${booking.guestName}`} className={cn("inline-flex items-center text-xs font-medium underline underline-offset-4", TOUCH)}>View customer</Link>
+                <TierBadge tier={profiles.get(booking._id)!.tier} />
+              </span> : null}
               {open === "balanceDue" && canEditBooking(booking) && booking.paymentStatus !== "failed" ? <StayPayment booking={booking} /> : null}
             </li>
           ))}

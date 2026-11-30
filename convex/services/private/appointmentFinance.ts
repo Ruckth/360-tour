@@ -3,7 +3,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { includedServiceVat } from '../../shared/serviceVat';
 import { attemptKey, cleanReason, effectiveTime } from '../../shared/bookingMoney';
 import { MANUAL_PAYMENT_METHODS } from '../../shared/financeValidators';
-import { sourceLineLinks, assertExistingMoneyFlow, assertNotOnOpenOrder } from '../../pos/model';
+import { sourceLineLinks, assertExistingMoneyFlow, assertNotOnOpenOrder, markOrderValueStale } from '../../pos/model';
 import { lineNet, roundMoney } from '../../shared/orderMath';
 import { assertMoney } from '../../shared/money';
 import { syncAffiliateCredit } from '../../marketing/model';
@@ -128,7 +128,11 @@ export async function recordAppointmentRefund(ctx: MutationCtx, a: Appointment, 
   const netAfter = roundMoney(money.net - amount);
   const refundId = await ctx.db.insert('appointmentRefunds', { appointmentId: a._id, amount, currency: a.currency, method: input.method ?? 'unrecorded', reason, effectiveAt, recordedAt: Date.now(), recordedBy: actor, idempotencyKey: key, ...(paymentId ? { paymentId } : {}), ...(orderId ? { orderId } : {}), netBefore: money.net, netAfter });
   await write(ctx, a, { amountPaid: money.gross, amountRefunded: roundMoney(money.refunded + amount), ...(netAfter === 0 ? { paymentStatus: 'refunded', refundedAt: effectiveAt } : {}) }, actor, reason, effectiveAt, [{ field: 'refundId', from: null, to: refundId }, { field: 'refundMethod', from: null, to: input.method ?? 'unrecorded' }, { field: 'refundAmount', from: null, to: amount }]);
-  if (orderId) await syncAffiliateCredit(ctx, {orderId}, actor);
+  if (orderId) {
+    await syncAffiliateCredit(ctx, {orderId}, actor);
+    // A refund from a receipt comes off its payer's value.
+    await markOrderValueStale(ctx, await ctx.db.get(orderId));
+  }
   return { refundId, replayed: false };
 }
 

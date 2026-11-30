@@ -254,6 +254,7 @@ import type * as pos_commands_updateLine from "../pos/commands/updateLine.js";
 import type * as pos_commands_updateSourceLine from "../pos/commands/updateSourceLine.js";
 import type * as pos_commands_voidOrder from "../pos/commands/voidOrder.js";
 import type * as pos_commands_voidUnreceivedOrder from "../pos/commands/voidUnreceivedOrder.js";
+import type * as pos_customerValue from "../pos/customerValue.js";
 import type * as pos_customers from "../pos/customers.js";
 import type * as pos_displays from "../pos/displays.js";
 import type * as pos_model from "../pos/model.js";
@@ -264,6 +265,8 @@ import type * as pos_private_attemptPreflight from "../pos/private/attemptPrefli
 import type * as pos_private_commerceVoid from "../pos/private/commerceVoid.js";
 import type * as pos_private_customerAccess from "../pos/private/customerAccess.js";
 import type * as pos_private_customerModel from "../pos/private/customerModel.js";
+import type * as pos_private_customerValue from "../pos/private/customerValue.js";
+import type * as pos_private_customerValueQueue from "../pos/private/customerValueQueue.js";
 import type * as pos_private_directPanels from "../pos/private/directPanels.js";
 import type * as pos_private_displayModel from "../pos/private/displayModel.js";
 import type * as pos_private_displayView from "../pos/private/displayView.js";
@@ -275,6 +278,7 @@ import type * as pos_private_orderLifecycle from "../pos/private/orderLifecycle.
 import type * as pos_private_orderLines from "../pos/private/orderLines.js";
 import type * as pos_private_orderLinks from "../pos/private/orderLinks.js";
 import type * as pos_private_orderModel from "../pos/private/orderModel.js";
+import type * as pos_private_orderNet from "../pos/private/orderNet.js";
 import type * as pos_private_orderRefunds from "../pos/private/orderRefunds.js";
 import type * as pos_private_paidLinkModel from "../pos/private/paidLinkModel.js";
 import type * as pos_private_paidLinks from "../pos/private/paidLinks.js";
@@ -388,6 +392,7 @@ import type * as shared_commerce_validity from "../shared/commerce/validity.js";
 import type * as shared_commerce_vat from "../shared/commerce/vat.js";
 import type * as shared_conciergeCopy from "../shared/conciergeCopy.js";
 import type * as shared_customerMerge from "../shared/customerMerge.js";
+import type * as shared_customerValue from "../shared/customerValue.js";
 import type * as shared_dates from "../shared/dates.js";
 import type * as shared_displayLease from "../shared/displayLease.js";
 import type * as shared_displayTokens from "../shared/displayTokens.js";
@@ -689,6 +694,7 @@ declare const fullApi: ApiFromModules<{
   "pos/commands/updateSourceLine": typeof pos_commands_updateSourceLine;
   "pos/commands/voidOrder": typeof pos_commands_voidOrder;
   "pos/commands/voidUnreceivedOrder": typeof pos_commands_voidUnreceivedOrder;
+  "pos/customerValue": typeof pos_customerValue;
   "pos/customers": typeof pos_customers;
   "pos/displays": typeof pos_displays;
   "pos/model": typeof pos_model;
@@ -699,6 +705,8 @@ declare const fullApi: ApiFromModules<{
   "pos/private/commerceVoid": typeof pos_private_commerceVoid;
   "pos/private/customerAccess": typeof pos_private_customerAccess;
   "pos/private/customerModel": typeof pos_private_customerModel;
+  "pos/private/customerValue": typeof pos_private_customerValue;
+  "pos/private/customerValueQueue": typeof pos_private_customerValueQueue;
   "pos/private/directPanels": typeof pos_private_directPanels;
   "pos/private/displayModel": typeof pos_private_displayModel;
   "pos/private/displayView": typeof pos_private_displayView;
@@ -710,6 +718,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/orderLines": typeof pos_private_orderLines;
   "pos/private/orderLinks": typeof pos_private_orderLinks;
   "pos/private/orderModel": typeof pos_private_orderModel;
+  "pos/private/orderNet": typeof pos_private_orderNet;
   "pos/private/orderRefunds": typeof pos_private_orderRefunds;
   "pos/private/paidLinkModel": typeof pos_private_paidLinkModel;
   "pos/private/paidLinks": typeof pos_private_paidLinks;
@@ -823,6 +832,7 @@ declare const fullApi: ApiFromModules<{
   "shared/commerce/vat": typeof shared_commerce_vat;
   "shared/conciergeCopy": typeof shared_conciergeCopy;
   "shared/customerMerge": typeof shared_customerMerge;
+  "shared/customerValue": typeof shared_customerValue;
   "shared/dates": typeof shared_dates;
   "shared/displayLease": typeof shared_displayLease;
   "shared/displayTokens": typeof shared_displayTokens;

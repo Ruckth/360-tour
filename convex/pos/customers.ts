@@ -6,10 +6,15 @@ import { orderState } from './private/orderLinks';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../settings/model';
-import { cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, orderNetPaid, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
+import { cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
+import { orderNetPaid } from './private/orderNet';
+import { valueSummary } from './private/customerValue';
+import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
 import { mergeStoppedMessage } from '../shared/customerMerge';
 import { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCompanyScope, withoutStayCounts } from './private/customerAccess';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
+import { resortTodayIso } from '../shared/time';
+import { isCalendarDate } from '../shared/dates';
 
 /**
  * Paid orders counted on a profile's Money card: the latest 100 by when the order was created (a
@@ -34,24 +39,27 @@ export const browseCustomers = staffQuery({
 	}
 });
 
-/** The Customers directory: the same search, with a masked contact and the latest order's date instead of full contact details. */
+/**
+ * The Customers directory: the same search, with a masked contact instead of full contact details,
+ * and each customer's value summary (tier, stay status, last stay, spend; one indexed read a row).
+ */
 export const listCustomers = staffQuery({
 	capability: 'customers',
-	args: { query: v.string(), archived: v.boolean(), paginationOpts: paginationOptsValidator },
+	// `today`: the resort date stay status and lifecycle are worked out for (the directory sends it).
+	args: { query: v.string(), archived: v.boolean(), today: v.optional(v.string()), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
+		const today = args.today ?? resortTodayIso();
+		if (!isCalendarDate(today)) throw new ConvexError('Invalid date');
 		// Manual Previous/Next paging: an end cursor or row budget could stretch a page past 50 rows.
 		const { numItems, cursor } = args.paginationOpts;
 		const result = await findCustomers(ctx, args.query, args.archived, { numItems, cursor });
 		const page = await Promise.all(result.page.map(async customer => {
-			// Two indexed reads per row: the newest paid and unpaid orders with items (void and discarded don't count).
-			// Merged profiles moved their orders to the kept customer.
-			const latest = customer.mergedInto ? [] : await Promise.all((['paid', 'draft'] as const).map(status => ctx.db.query('orders')
-				.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customer._id).eq('status', status).eq('hasItems', true)).order('desc').first()));
-			const createdAt = latest.flatMap(order => (order ? [order.createdAt] : []));
+			// Merged profiles have no value row: their value moved to the kept customer.
+			const row = customer.mergedInto ? null : await valueRow(ctx, customer._id);
 			return {
 				_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email),
-				archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null, lastOrderAt: createdAt.length ? Math.max(...createdAt) : null
+				archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null, value: row ? { ...valueSummary(row, today), vip: null } : null
 			};
 		}));
 		return { ...result, page };
@@ -234,6 +242,8 @@ export const createCustomer = staffMutation({
 		const profile = cleanCustomer(args);
 		const id = await ctx.db.insert('customers', { ...profile, revision: 0, createdBy: admin.email, createdAt: now, updatedAt: now });
 		await appendRecordHistory(ctx, { entityType: 'customer', entityId: id, actor: admin.email, kind: 'created', after: profile });
+		// Its value row, so the directory's sorted views list the new customer too.
+		await markCustomerValueStale(ctx, [id]);
 		return id;
 	}
 });
@@ -275,6 +285,10 @@ export const setCustomerArchived = adminMutation({
 		const archivedAt = args.archived ? Date.now() : undefined;
 		await ctx.db.patch(customer._id, { archivedAt, revision: (customer.revision ?? 0) + 1, updatedAt: Date.now() });
 		await appendRecordHistory(ctx, { entityType: 'customer', entityId: customer._id, actor: admin.email, kind: args.archived ? 'archived' : 'restored', before: { archived: Boolean(customer.archivedAt) }, after: { archived: args.archived } });
+		// Leaves or rejoins the directory's value views now, not after the recompute.
+		await markCustomerValueStale(ctx, [customer._id]);
+		const row = await valueRow(ctx, customer._id);
+		if (row) await ctx.db.patch(row._id, { active: !args.archived });
 	}
 });
 

@@ -29,6 +29,10 @@ const state = vi.hoisted(() => ({
   reviewCountError: false,
   staysError: false,
   bookingCustomer: undefined as unknown,
+  value: undefined as unknown,
+  valueAccess: undefined as unknown,
+  valuePage: undefined as unknown,
+  valueArgs: [] as unknown[],
 }));
 
 vi.mock("convex/react", () => ({
@@ -36,6 +40,7 @@ vi.mock("convex/react", () => ({
   useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) => Object.fromEntries(Object.entries(requests).map(([key, { query }]) => {
     const name = getFunctionName(query);
     if (name === "bookings/guestLinks:linkReviewCount") return [key, state.reviewCountError ? new Error("offline") : state.reviewCount];
+    if (name === "pos/customerValue:customerValueAccess") return [key, state.valueAccess];
     return [key, undefined];
   })),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => {
@@ -53,6 +58,11 @@ vi.mock("convex/react", () => ({
       return [...(state.matches.get(phone) ?? []), ...(state.matches.get(email) ?? [])];
     }
     if (name === "pos/customers:customerMoney") return state.money;
+    if (name === "pos/customerValue:customerValue") return state.value;
+    if (name === "pos/customerValue:listCustomerValues") {
+      state.valueArgs.push(args);
+      return state.valuePage;
+    }
     if (name === "pos/customers:customerOpenBills") {
       if (state.billsError) throw new Error("offline");
       return state.bills;
@@ -107,7 +117,8 @@ import { addDaysIso } from "@/lib/booking/dates";
 import { resortTodayIso } from "convex/shared/time";
 
 const phoneContact = { kind: "phone", last4: "4821" };
-const row = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ _id: id, name, contact: phoneContact, archived: false, mergedInto: null, lastOrderAt: Date.UTC(2026, 10, 14, 5), ...extra });
+const value = (extra: Record<string, unknown> = {}) => ({ counted: true, tierSpend: 8640000, tier: "gold", tierAt: null, lifecycle: "active", stays: 2, autoStays: 0, lastStay: "2026-11-14", lastVisit: "2026-11-14", stayStatus: "none", stayDate: null, spend: 8640000, partial: false, otherCurrency: false, updating: false, vip: null, ...extra });
+const row = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ _id: id, name, contact: phoneContact, archived: false, mergedInto: null, value: value(), ...extra });
 const bill = (id: string, currency = "THB") => ({ _id: id, title: `Order #${id}`, total: 850000, currency, updatedAt: Date.UTC(2026, 10, 20) });
 const noPartial = { olderOrders: false, refundRecords: false, otherCurrency: false, merging: false };
 const money = { posSpend: 8640000, paidOrders: 3, receiptsCounted: 3, lastPaidAt: Date.UTC(2026, 10, 14, 5), openBills: 1, moreOpenBills: false, partial: noPartial };
@@ -126,7 +137,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   sessionStorage.clear();
-  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined });
+  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, valueAccess: undefined, valuePage: undefined, valueArgs: [] });
   state.push.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -162,8 +173,8 @@ describe("Customers directory", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
   };
 
-  it("lists masked contacts and the last order, each row linking to its opaque profile", async () => {
-    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber", { contact: { kind: "email", masked: "d***@weber.com" }, lastOrderAt: null })], isDone: true, continueCursor: "" });
+  it("lists masked contacts, tier, stay status, last stay and spend, each row linking to its opaque profile", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber", { contact: { kind: "email", masked: "d***@weber.com" }, value: value({ tier: "none", lastStay: null, spend: 0, updating: true }) })], isDone: true, continueCursor: "" });
     await render();
     expect(link("Nicha Sutham")?.getAttribute("href")).toBe("/admin/customers/cust_1");
     // The name and, on wide screens, a chevron cell link to the profile; no overlay covers a real table row.
@@ -173,14 +184,19 @@ describe("Customers directory", () => {
     expect(text()).toContain("Phone ending 4821");
     expect(text()).toContain("Email d***@weber.com");
     expect(text()).toContain("14 Nov");
-    expect(text()).toContain("No orders");
+    expect(text()).toContain("฿86,400");
+    // A tier badge, never the word VIP; a customer still being counted says so.
+    expect(link("Nicha Sutham")!.closest("tr")!.textContent).toContain("Gold");
+    expect(text()).not.toContain("VIP");
+    expect(link("Daniel Weber")!.closest("tr")!.textContent).toContain("No stay yet");
+    expect(link("Daniel Weber")!.closest("td")!.textContent).toContain("Updating…");
     expect(text()).not.toContain("POS spend");
-    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "true"], ["Archived", "false"], ["Needs review", "false"]]);
+    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "true"], ["In house", "false"], ["Arriving", "false"], ["Lapsed", "false"], ["Archived", "false"], ["Needs review", "false"]]);
     expect(state.listArgs.at(-1)).toMatchObject({ query: "", archived: false });
   });
 
   it("switches views in the URL and marks merged rows with a link to the kept customer", async () => {
-    state.pages.set(null, { page: [row("cust_old", "Old Copy", { archived: true, mergedInto: "cust_kept", lastOrderAt: null })], isDone: true, continueCursor: "" });
+    state.pages.set(null, { page: [row("cust_old", "Old Copy", { archived: true, mergedInto: "cust_kept", value: null })], isDone: true, continueCursor: "" });
     await render(true);
     expect(text()).toContain("Merged");
     expect(link("Open kept customer")?.getAttribute("href")).toBe("/admin/customers/cust_kept");
@@ -691,7 +707,7 @@ describe("Needs review", () => {
     state.review = page(reviewRow("b_review", "Ann Lee"));
     state.reviewCount = { count: 100, more: true };
     await render();
-    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "false"], ["Archived", "false"], ["Needs review (99+)", "true"]]);
+    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "false"], ["In house", "false"], ["Arriving", "false"], ["Lapsed", "false"], ["Archived", "false"], ["Needs review (99+)", "true"]]);
     expect(document.querySelector('input[aria-label="Name, phone or email"]')).toBeNull();
     expect(text()).toContain("0812344821 · ann@example.com");
     expect(text()).toMatch(/Ann Lee · .+ → .+/);
@@ -783,7 +799,7 @@ describe("Needs review", () => {
     state.reviewCountError = true;
     sessionStorage.setItem("admin:customers:review", JSON.stringify({ owner: "", today, cursors: [null, "stale"] }));
     await render();
-    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(["All", "Archived", "Needs review"]);
+    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(["All", "In house", "Arriving", "Lapsed", "Archived", "Needs review"]);
     expect(text()).toContain("Couldn't load stays to review.");
     await act(async () => button("Try again")!.click());
     expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: null } });
@@ -1060,5 +1076,147 @@ describe("Customer profile", () => {
     sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: true, search: "", cursors: [null] }));
     await render();
     expect(document.querySelector('nav[aria-label="Breadcrumb"] a')?.getAttribute("href")).toBe("/admin/customers?view=archived");
+  });
+});
+
+describe("Customer value", () => {
+  const summary = { counted: true, tierSpend: 8640000, tier: "gold", tierAt: Date.UTC(2026, 8, 1), lifecycle: "active", stays: 3, autoStays: 2, lastStay: "2026-11-14", lastVisit: "2026-11-20", stayStatus: "none", stayDate: null, spend: 8640000, partial: false, otherCurrency: false, updating: false };
+  const finance = { vip: true, score: 77, revenueScore: 63, retentionScore: 95, marginScore: 93, marginBps: 7600, marginCoverageBps: 1400, serviceRevenue: 1200000, coveredRevenue: 1200000, serviceCost: 288000 };
+  const card = () => [...document.querySelectorAll("section")].find((el) => el.querySelector("h2")?.textContent === "Value")!;
+  const renderProfile = () => act(async () => root.render(createElement(CustomerProfile, { customerId: "cust_1" })));
+
+  it("shows everyone the tier, lifecycle, last stay and spend in plain words, with no score, margin or VIP", async () => {
+    state.value = { ...summary, finance: null };
+    await renderProfile();
+    const content = card().textContent ?? "";
+    expect(content).toContain("Gold");
+    expect(content).toContain("Inactivity and partial refunds don't lower it; a void or full refund within 30 days of reaching it can.");
+    expect(content).not.toContain("never lowered");
+    expect(content).toContain("Active");
+    expect(content).toContain("14 Nov");
+    expect(content).toContain("3 completed stays, 2 linked automatically by exact phone or email");
+    expect(content).toContain("฿86,400");
+    expect(content).toContain("฿113,600 more to Platinum");
+    for (const word of ["Value score", "VIP", "Margin", "score"]) expect(content).not.toContain(word);
+  });
+
+  it("shows finance the score, each part explained, margin as services only, and VIP", async () => {
+    state.value = { ...summary, finance };
+    await renderProfile();
+    const content = card().textContent ?? "";
+    expect(content).toContain("77 / 100");
+    expect(content).toContain("VIP");
+    expect(content).toContain("Margin covers services only: 76%");
+    expect(content).toContain("Referrals aren't recorded yet");
+    expect(content).toContain("Includes 2 stays linked automatically by exact phone or email");
+    // The number carries each part; the bar is decoration.
+    expect([...card().querySelectorAll("li")].map((li) => li.querySelector(".tabular-nums")?.textContent)).toEqual(["63 / 100", "95 / 100", "93 / 100", "Doesn't count"]);
+  });
+
+  it("says Updating… while the value is being counted, and shows no result before the first count", async () => {
+    state.value = { ...summary, updating: true, finance: null };
+    await renderProfile();
+    expect(card().querySelector('[role="status"]')?.textContent).toBe("Updating…");
+    // A row queued but never counted: no ฿0, New or "No tier yet" beside Updating….
+    for (const first of [null, { ...summary, counted: false, updating: true, tier: "none", lifecycle: "new", spend: 0, stays: 0, lastStay: null, finance: null }]) {
+      state.value = first;
+      await renderProfile();
+      expect(card().querySelector('[role="status"]')?.textContent).toBe("Updating…");
+      expect(card().textContent).toContain("Value appears here once this customer's records are counted.");
+      for (const word of ["฿0", "New", "No tier yet", "Lifetime spend"]) expect(card().textContent).not.toContain(word);
+    }
+  });
+
+  it("keeps saying Updating… after a failed first count, until a result exists", async () => {
+    state.value = { ...summary, counted: false, updating: false, finance: null };
+    await renderProfile();
+    expect(card().querySelector('[role="status"]')?.textContent).toBe("Updating…");
+  });
+
+  it("shows All for a VIP link while finance access loads, without asking for the VIP list", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" });
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "vip" })));
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("All");
+    expect(state.valueArgs).toEqual([]);
+    expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("shows Updating… for a customer with no value row yet, not blank figures", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham", { value: null })], isDone: true, continueCursor: "" });
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
+    expect(link("Nicha Sutham")!.closest("td")!.textContent).toContain("Updating…");
+  });
+
+  it("sends a shared VIP link to All when this person has no finance access, so a tab stays selected", async () => {
+    state.valueAccess = { finance: false };
+    state.valuePage = { page: [], isDone: true, continueCursor: "" };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "vip" })));
+    expect(state.push).toHaveBeenCalledWith("/admin/customers");
+  });
+
+  it("shows Updating… in a directory row until its first count lands, not ฿0 or No stay yet", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham", { value: value({ counted: false, updating: true, tier: "none", spend: 0, lastStay: null }) })], isDone: true, continueCursor: "" });
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
+    const cells = link("Nicha Sutham")!.closest("tr")!.textContent ?? "";
+    // In the Customer cell, which stays visible when the row stacks at 360px.
+    expect(link("Nicha Sutham")!.closest("td")!.textContent).toContain("Updating…");
+    for (const word of ["฿0", "No stay yet"]) expect(cells).not.toContain(word);
+  });
+
+  it("keeps value view pages for one business date: a page saved yesterday reopens at page one", async () => {
+    const today = resortTodayIso(Date.now());
+    state.valuePage = { page: [row("cust_1", "Nicha Sutham", { value: value({ stayStatus: "in_house", stayDate: today }) })], isDone: false, continueCursor: "c2" };
+    const save = (day: string) => sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: false, search: "", cursors: [null, "c2"], view: "inHouse", today: day }));
+    save(addDaysIso(today, -1));
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "inHouse" })));
+    expect(state.valueArgs.at(-1)).toMatchObject({ today, paginationOpts: { cursor: null } });
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    save(today);
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "inHouse" })));
+    expect(state.valueArgs.at(-1)).toMatchObject({ today, paginationOpts: { cursor: "c2" } });
+  });
+
+  it("lists value views from the URL without search, labels stay status, and offers VIP to finance only", async () => {
+    const today = resortTodayIso(Date.now());
+    state.valuePage = { page: [row("cust_1", "Nicha Sutham", { value: value({ stayStatus: "in_house", stayDate: today }) }), row("cust_2", "Daniel Weber", { value: value({ stayStatus: "in_house", stayDate: addDaysIso(today, 2) }) })], isDone: true, continueCursor: "" };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "inHouse" })));
+    expect(state.valueArgs.at(-1)).toEqual({ view: "inHouse", today, paginationOpts: { numItems: 20, cursor: null } });
+    expect(link("Nicha Sutham")!.closest("tr")!.textContent).toContain("Departing today");
+    expect(link("Daniel Weber")!.closest("tr")!.textContent).toContain("In house");
+    expect(searchInput()).toBeNull();
+    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).not.toContain("VIP");
+    state.valueAccess = { finance: true };
+    state.valuePage = { page: [], isDone: true, continueCursor: "" };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "arriving" })));
+    expect(text()).toContain("No customers arrive today.");
+    const vip = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === "VIP")!;
+    await act(async () => vip.click());
+    expect(state.push).toHaveBeenCalledWith("/admin/customers?view=vip");
+  });
+
+  it("sorts All by last stay or spend from the URL, and a search uses search order", async () => {
+    vi.useFakeTimers();
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" });
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
+    const select = document.querySelector<HTMLSelectElement>("select")!;
+    expect(document.querySelector(`label[for="${select.id}"]`)?.textContent).toBe("Sort");
+    await act(async () => { select.value = "spend"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(state.push).toHaveBeenCalledWith("/admin/customers?sort=spend");
+    state.valuePage = { page: [row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, sort: "spend" })));
+    expect(state.valueArgs.at(-1)).toMatchObject({ view: "bySpend" });
+    expect(link("Daniel Weber")).toBeDefined();
+    await type(searchInput(), "Nicha");
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(state.listArgs.at(-1)).toMatchObject({ query: "Nicha", archived: false });
+    expect(document.querySelector("select")).toBeNull();
+  });
+
+  it("shows the tier badge, without VIP, on the booking's customer card", async () => {
+    state.bookingCustomer = { customer: { _id: "cust_a", name: "Ann", contact: phoneContact, archived: false, mergedInto: null, tier: "platinum" }, link: { source: "auto", at: 1, by: "system" }, state: { customerId: "cust_a", source: "auto", review: false }, candidates: [] };
+    await act(async () => root.render(createElement(BookingGuestCustomer, { bookingId: "b1" as Id<"bookings">, guest: { name: "Ann", phone: "0812344821", email: "ann@example.com" } })));
+    expect(document.querySelector('[title="Platinum tier"]')?.textContent).toBe("Platinum");
+    expect(text()).not.toContain("VIP");
   });
 });

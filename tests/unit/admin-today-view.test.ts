@@ -19,7 +19,7 @@ function readMock(name: string, args: unknown) {
     return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked" }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }] };
   }
   if (name === "messaging/adminChat:queueCounts") return mocks.queue;
-  if (name === "bookings/guestLinks:todayCustomerLinks") return (args as { bookingIds: string[] }).bookingIds.includes("a") ? [{ bookingId: "a", customerId: "cust_a" }] : [];
+  if (name === "bookings/guestLinks:todayCustomerLinks") return (args as { bookingIds: string[] }).bookingIds.includes("a") ? [{ bookingId: "a", customerId: "cust_a", tier: "gold" }] : [];
   return undefined;
 }
 vi.mock("convex/react", () => ({
@@ -175,6 +175,8 @@ describe("Today home (D01)", () => {
   it("links company-wide staff to a linked guest's customer profile; managers get no customer reads", async () => {
     await act(async () => root.render(createElement(AdminTodayView)));
     expect(linkCount("/admin/customers/cust_a")).toBe("View customer");
+    // The earned tier sits beside the link (no VIP word).
+    expect(host.querySelector('a[href="/admin/customers/cust_a"]')?.parentElement?.querySelector('[title="Gold tier"]')?.textContent).toBe("Gold");
     expect(mocks.calls.filter(([name]) => name === "bookings/guestLinks:todayCustomerLinks").at(-1)?.[1]).toEqual({ bookingIds: ["a", "b"] });
     mocks.search = "today=arriving";
     await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));

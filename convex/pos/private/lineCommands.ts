@@ -13,6 +13,7 @@ import { orderLines } from './orderLines';
 import { assertRetailQuantity, requireRetailBranch, retailError, retailProductLines } from './retailStock';
 import { MAX_QTY, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, roundMoney } from '../../shared/orderMath';
 import { assertNoPosRefunds } from './orderRefunds';
+import { markOrderValueStale } from './customerValueQueue';
 import { changeSchedule } from '../../shared/serviceSchedule';
 import { assertCashierDiscount, canReadCheckoutOrder, requireCashierAction, type StaffActor } from '../../auth/model';
 import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, attachArgs, attachTo, bookingLine, cleanText, editableLine, isSourceRow, orderForWrite, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, sourceRows, updateLineArgs, updateSourceLineArgs, voidOrderArgs } from './orderModel';
@@ -198,6 +199,7 @@ export async function executeVoidOrder(ctx: MutationCtx, args: Infer<typeof void
 		const now = Date.now();
 		await syncOrderCouponRedemption(ctx, order._id, 'reversed');
 		await ctx.db.patch(order._id, { status: 'void', voidedAt: now, voidedBy: admin.email, voidReason: reason, updatedAt: now });
+		await markOrderValueStale(ctx, order);
 		await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
 		await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor: admin.email, kind: 'void', note: reason });
 		// Stays charged at checkout or linked later; their payments are kept.

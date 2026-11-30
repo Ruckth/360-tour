@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { linkSourceText, type LinkState } from "./customer-stays";
 import { contactLabel, customerPath, REVIEW_PATH, TOUCH } from "./customer-ui";
+import { TierBadge } from "./TierBadge";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
 
@@ -261,7 +262,10 @@ export function BookingGuestCustomer({ bookingId, guest }: { bookingId: Id<"book
       {linked ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="grid min-w-0 flex-1">
-            <span className="font-medium [overflow-wrap:anywhere]">{linked.name}{linked.mergedInto ? " (merged)" : ""}</span>
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="font-medium [overflow-wrap:anywhere]">{linked.name}{linked.mergedInto ? " (merged)" : ""}</span>
+              <TierBadge tier={linked.tier} />
+            </span>
             <span className="text-xs text-muted-foreground">
               {contactLabel(linked.contact)}{data.link ? ` · ${linkSourceText(data.link)} ${staffDateTime(data.link.at)}` : ""}
             </span>

@@ -1,6 +1,6 @@
 # Customer pages — plan
 
-Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122. Phase 2 (linked stays + Today) is implemented on `feat/customers-stays`. Phases 3–4 are still plans.
+Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132. Phase 3a (customer value: score, tier, directory views) is implemented on `feat/customers-value`; Phase 3b (timeline, package/voucher ledger, live Unpaid amount) and Phase 4 are still plans.
 
 | Deliverable | Where | Author |
 | --- | --- | --- |
@@ -24,15 +24,20 @@ Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122. Pha
 3. **History & value:** `customerMetrics`, score and tier (with finance gating), indexed sorts, timeline, package/voucher ledger, unpaid amounts from Checkout's live pricing.
 4. **Follow-ups:** claims/outcomes, consent-aware review/return/birthday flows, conversation and review linking, credit, memberships.
 
-## Decisions needed
-
-1. **Tier badge for front desk / ops managers?** design.md hides tier behind finance access, while metrics.md says it is spend-only, reveals no margin, and helps VIP hospitality at check-in. *Recommend: show it.*
-2. **Who gets the credit when payer ≠ guest?** Revenue to the payer (`orders.customerId`), Retention to the staying guest (`bookings.customerId`)?
-3. **Stay costs:** property-level cost schedules (cleaning, per-night, OTA fee %) or per-booking entry? Until one exists, Margin covers spa/services only.
-4. **Tier clawback:** revert a promotion only on void or a full refund within 30 days?
-5. **Score anchors:** keep fixed (฿300k revenue cap, ฿200k referral cap) or auto-calibrate once there are 100+ customers?
-
 ## Decided
+
+- **Customer value (Phase 3a), decided 2026-11-30:**
+  - **Score 0–100:** Revenue 35, Retention 30, Margin 20, Referrals 15, with capped log scaling on **fixed anchors** (Revenue full at ฿300k from a ฿15k scale; Referrals would cap at ฿200k). Components without data drop out and the rest are re-weighted. Referrals aren't recorded yet, so they always drop out today. No auto-calibration.
+  - **Revenue goes to the payer** (`orders.customerId`), including the receipt's stay share. Money with no payer goes to the staying guest (`bookings.customerId`): a `bookingPayments` row without `orderId`, and a stay payment on a receipt with no payer. A receipt is resolved to its stays through its `bookingPayments` rows (`orderId`), not the order header, which can be unset. Every receipt is classified once at line level (`orderNet` `classifyReceipt`) into stay shares by booking, room money no stay payment covers (a villa sold from the catalog and not linked yet), and non-room money, each net of its own refunds. Room lines are read through their own `by_orderId_and_kind` ranges, up to Checkout's 100-line limit, so a line cap can never turn room money into non-room money; a room line's money is its paid share, else its price less the deposit paid before (as the booking ledger's receipt charge); every rule below comes from that. A payerless receipt's non-room money goes to the guest only when it paid exactly one stay; with several stays it stays unattributed (counted once, for nobody), and its uncovered room money always does. Direct service payments go to the visit customer whatever the visit's status (a payment for a visit later marked no-show still counts); delivery only gates visit days and margin. Each payment counts once.
+  - **Retention goes to the staying guest.** A stay share never counts toward the payer's retention or lifecycle. A receipt counts as its customer's visit only when the non-room money credited to them is still paid (above 0 net), so a villa sold at Checkout, or one beside a fully refunded extra, isn't a visit. Completed paid services count too.
+  - **Auto links count.** They are made only on an exact E.164 phone or exact email match; there is no Confirm action. The score explanation says how many counted stays were linked automatically.
+  - **Visit attribution is `attendeeId ?? reportCustomerId`.** Nothing in production writes `attendeeId`; no capture is added for it.
+  - **Margin covers services only**, from recognized service revenue and tax as the service finance projection works them out (`services` `visitRecognizedRevenue`: package use or the paid price, later package events, refunds), against recorded or scheduled direct costs (the schedule in force that day: the latest one starting on or before it, one indexed read). A visit never paid contributes nothing; a fully refunded visit was still delivered, so its cost stays. Stay cost schedules are a later step. Margin counts in proportion to the share of spend it covers.
+  - **Tier:** Bronze / Silver ฿25k / Gold ฿75k (VIP) / Platinum ฿200k on the **tier basis**: lifetime net spend, except that a partly refunded payment counts at what was paid. For a receipt the rule applies to the whole receipt: while any of it is still paid, every share credited from it (stay or extras, to the payer or a guest) counts at what was paid. A receipt whose records weren't all read (a capped read) counts toward spend at its known net and adds nothing to the tier basis, so a refund that wasn't read can't raise the tier. **A booking's money counts toward the tier only once the stay has started** (attendance recorded, or check-in today or earlier), for the guest's payments and a receipt's stay share alike: a prepayment months ahead doesn't confer a tier, and spend still shows it. The row is recomputed on the check-in day, and check-in, cancel and reopen also queue the payers of the booking's receipts. **A cancelled booking's money counts at net, never at gross** (the guest's own payments and a receipt's stay share for it alike): money kept under a cancellation policy isn't a stay paid for, so a ฿100k payment with ฿90k refunded on cancellation adds ฿10k. Voids, full refunds and link or payer corrections lower the basis; partial refunds don't. The tier is the highest reached. Within 30 days of a promotion, if the basis falls below that tier, it returns to the tier the basis supports, never below the tier held before that promotion. Falling back to that earlier tier restores its own promotion date and floor, and the clawback continues down while each step is still inside its own window, in one recompute. A partial recompute (read cap or budget reached) never lowers the tier.
+  - **Merging tiers:** the kept customer keeps the higher tier. When the merged customer's higher tier can still be taken back, its floor becomes the higher of the kept customer's own tier and the merged one's floor. Between equal tiers, the stronger protection stays: the one whose window has expired, or else the older promotion.
+  - **Lifecycle:** New (no completed stay or paid visit yet), Active ≤180 days (or staying, or a stay booked), Drifting 181–365, Lapsed 366–730, Lost >730, from the later of the last completed stay and the last paid non-room visit. A checked-in stay is in house until its check-out is recorded, even past its check-out date (recorded attendance first, as in Phase 2).
+  - **One currency (THB).** Other currencies are left out and flagged, as on the Phase 1 Money card.
+  - **Access:** everyone who can see the booking Customer card or Today's View customer link (company-wide staff with `customers`) sees the tier badge, without the word VIP. VIP, the score, its components and margin need company scope plus service finance (`marketingAccess` `serviceFinance`); the server returns them to no one else.
 
 - **Unpaid amount deferred to Phase 3; it needs Checkout's live pricing.** The Phase 1 Money card shows POS spend and how many bills are open, not what they owe.
 - **Score, tier and `customerMetrics` move to Phase 3 (needs finance gating).** Phase 1 ships no score or tier.
@@ -104,7 +109,48 @@ Deferred:
 - Desk and Service projections (design §B/§E): the pages stay company-wide staff only.
 - The directory's Stay status and Last stay columns: they need Phase 3 per-customer summaries.
 
+## Phase 3a notes
+
+What shipped (`convex/shared/customerValue.ts` rules, `convex/pos/private/customerValue.ts` computation, `customerValueQueue.ts` queueing, `convex/pos/customerValue.ts` endpoints):
+
+- **`customerMetrics` stores facts, not results:** spend and the tier basis, the earned tier, completed stays and the last one, the last day with paid non-room activity, the stay in house or next booked when computed (the *held* stay), and the margin inputs. Stay status, lifecycle, recency and the score depend on today, so they are worked out when read, for the caller's resort date; none of them goes stale. A held stay that has ended since counts as completed when read. One row per canonical customer (merged customers have none), recomputed from the source records, never adjusted by deltas, and kept off `customers` so a recompute never bumps the revision Checkout reviews.
+- **One read budget per recompute.** Every read (receipts, stays, their payments and receipts, the merge chain, visits and their service finance) counts against one shared budget (`lib/readBudget`, about half of Convex's limits). When it runs out, the recompute stops and marks the row partial ("Counts the latest 100 receipts, stays and visits only."); it doesn't continue in another transaction. Single ranges are still capped as on the Money card. A test with Convex's transaction limits enforced checks this.
+- **Merge chains:** visits (which keep their profile id after a merge) are read for the customer and every profile merged into it, however long the chain (A→B→C), as the profit report's history does.
+- **Queueing a recompute:** a change marks the affected rows `stale` and schedules one recompute each (nothing more while a row is already queued). A receipt queues its payer and the guests of the stays it paid, found through its stay payment rows: both voids, line refunds, payment corrections (both payers), linking or unlinking a paid line, return payouts, appointment refunds from a receipt, and stay refunds of receipt money. Settle queues only the payer (each stay's guest is queued by its stay payment, through `writeBooking`). `writeBooking` queues the guest only when a field the value reads changes (status, attendance, dates, currency, stay money), so notes and refund evidence don't; recorded check-in/out queues the guest; `writeLink` queues the customers before and after; appointment changes queue the visit customer; create, archive and restore queue the customer (archive also leaves the views at once). Merge start removes the merged customer's row, carries its earned tier to the kept customer and queues it; each merge batch that moves receipts queues the kept customer again.
+- **Nightly refresh** (cron 00:15 resort time, `refreshNightly` then `refreshNext`): each step claims one row (marks it attempted: not queued, due again tomorrow) and schedules its recompute (`refreshOne`) apart from the next step (paced 250 ms apart, so a run over every customer doesn't start all their recomputes at once), so a recompute that fails or aborts can't hold up the rows behind it. First queued rows, then rows whose stays moved on by date (`refreshOn`: the earlier of the day after the held stay's check-out, unless it is checked in and waits for its recorded check-out, and the day after the next check-in, when `nextIn` moves to the stay after it; unset when neither is a calendar date), then the **100 least recently computed rows** (`by_computedAt`). That rolling part recomputes every row within a few days, which picks up backdated cost schedules and any change no hook queued. A customer whose recompute fails is tried again the next night; it keeps its last computed time, so a customer never counted still shows only "Updating…".
+- **Arriving uses its own field** (`nextIn`, the next check-in not yet arrived), separate from the held stay, so a guest moving villas on the same day is both departing (In house) and arriving.
+- **Directory:**
+  - Views: In house (soonest check-out first; checked-in guests stay until their check-out is recorded, overdue ones included), Arriving (today), Lapsed (most recent visit first) and, for finance, VIP (highest spend first). All can be sorted by Last stay or Lifetime spend.
+  - Each view is one `customerMetrics` index range compared with today (In house scans at most 200 rows a page, so a page can come back short), with fixed manual Previous/Next pages of 20 and the view in the URL (`?view=inHouse`, `?sort=spend`).
+  - Paging and saved cursors are keyed by business date, so a page from before midnight reopens at page one.
+  - A text search keeps search order and hides the sort.
+  - A VIP link shows All until finance access is confirmed (no refused VIP query is sent); without access it switches to All in the URL too.
+  - A customer with no value row yet shows "Updating…", like one not yet counted.
+  - Columns: Customer (with the tier badge), Stay status (Departing today, In house, Arriving today, Arriving <date>), Last stay and Lifetime spend. The Phase 1 Last order column (two order reads a row) is gone.
+  - A row being recomputed shows "Updating…", and a row never counted yet shows only that.
+- **Profile:** a Value card under Money: tier (with how much more to the next), lifecycle with the last visit, last stay with how many stays were linked automatically, and lifetime spend, each with a plain-words line. Finance also sees the score, each part with what it means for this customer, VIP, and "Margin covers services only". Until the first calculation lands the card shows only that it is updating.
+- **Tier badge** on the booking Customer card and beside Today's View customer link.
+
+Simplifications, and why:
+
+- **One customer per recompute transaction:** with the read budget at about half of Convex's limits, two heavy customers in one transaction could pass them. The rows themselves are the work queue, as in the merge job.
+- **A budget, not chained pages:** a customer whose records don't fit one recompute is marked partial rather than paged across transactions. Tiers keep their highest level outside the clawback window, so a partial recompute can't demote anyone after 30 days.
+- **Clawback by basis, not by receipt:** within 30 days of a promotion, the tier follows the basis down; the receipt behind the promotion isn't traced.
+- **Retention's Commitment counts booked stays only** (not upcoming appointments or active vouchers), and Reviews aren't linked, so Retention's 90 available points scale to 100.
+- **Refunds with no payment and no receipt** come off the guest; a refund recorded on a receipt but not against a payment follows the receipt's own rule (Money card).
+
+**Deploy checklist (required):**
+
+1. After the production deploy, write the rows for existing customers once:
+   ```sh
+   npx convex run --prod pos/customerValue:writeCustomerValues '{"cursor":null,"chain":true}'
+   ```
+   It queues 100 customers a batch (adding missing rows), then starts the refresh chain. Until a customer's row is first computed, the directory and profile show "Updating…". Rerunning from any cursor is safe. If the chain stops, run `npx convex run --prod pos/customerValue:refreshNext '{}'` to restart it (the nightly cron also does).
+2. Run it after Phase 2's `linkExistingBookings`, so linked stays count from the first recompute (a later link queues the customer anyway).
+
 ## Phase 3 notes
+
+Resolved in 3a: (a) by the payer/guest credit rule, (b) auto links count (no Confirm action), (c) `writeLink` queues both customers.
 
 - **(a) Revenue rule conflict.** Within metrics.md, §1 counts every `bookingPayments` row through `bookings.customerId`, the `netStayRev` formula counts only `!orderId` rows, and open question 3 credits the payer. With no payer default, POS stay orders often have no payer. Resolve Decision needed 2 (payer vs guest credit) before Phase 3.
 - **(b) Auto links are unconfirmed.** If Phase 3 excludes them, almost all links drop out. Either add a "Confirm" action that turns an auto link into a staff link, or treat auto-linked stays as **Limited data**.
@@ -113,7 +159,15 @@ Deferred:
 
 ## Risks
 
-- **`appointments.attendeeId` may never be set in production** (research found only tests writing it). Phase 3's service margin and retention fallback depend on it, so confirm this before Phase 3.
+- **`appointments.attendeeId` is never set in production** (only tests write it), so visits count through `reportCustomerId`. Decided in 3a: no capture is added.
+- **Tiers never drop after 30 days**, so a stay auto-linked to the wrong customer and unlinked later leaves its tier behind. Spend, the score and the views do follow the unlink.
+- **Cost schedule edits reach margins within a few days**, through the rolling refresh, not at once.
+- **A return that refunds only a catalog room** is charged wholly to non-room money. Checkout doesn't offer such a return today.
+- **During a multi-batch merge,** a recompute between batches can claw back a tier (the kept customer's basis is low until every receipt has moved), and the final recompute awards it again with a new date.
+- **Rolling ties:** the rolling refresh moves past a row by its computed time, so rows computed at exactly the same millisecond as one it has passed wait until the next night.
+- **In house sorts checked-in guests last.** A checked-in stay's index key is "until checked out" so overdue departures stay in the view; sorting by the actual check-out date would need a second range, so it isn't done.
+- **Value is partial for very heavy customers** (over 100 receipts or stays, or more records than one recompute's read budget): spend may be low, and the card says so.
+- **A guest's next stay is held from 00:15 the day after the current one ends.** Between that midnight and the refresh, a guest with back-to-back stays shows their ended stay as completed and the next one isn't in the Arriving view yet.
 - Bookings link to customers from Phase 2 (lead guest only); chats and reviews still don't, so Referrals stays partial.
 - Customers, bookings and orders have no branch field yet, so legacy records are owner-only until then.
 - Merge moves orders and stays. Vouchers, grants and appointments keep the source id, so totals must follow `mergedInto` until merge covers every linked domain.

@@ -5,6 +5,19 @@ export const customerPath = (customerId: string) => `/admin/customers/${customer
 
 export const directoryPath = (archived: boolean) => (archived ? "/admin/customers?view=archived" : "/admin/customers");
 
+/** Directory views read from each customer's value: who is in house or arriving today, lapsed guests, and VIP (finance only). */
+export const VALUE_VIEWS = ["inHouse", "arriving", "lapsed", "vip"] as const;
+export type ValueView = (typeof VALUE_VIEWS)[number];
+/** All customers newest first (no sort), or by last stay or lifetime spend. */
+export const DIRECTORY_SORTS = ["lastStay", "spend"] as const;
+export type DirectorySort = (typeof DIRECTORY_SORTS)[number];
+
+/** A directory view in the URL: `?view=inHouse`, or the All view with `?sort=spend`. */
+export function viewPath(view: ValueView | "all", sort?: DirectorySort) {
+  if (view !== "all") return `/admin/customers?view=${view}`;
+  return sort ? `/admin/customers?sort=${sort}` : "/admin/customers";
+}
+
 /** Stays whose guest contact matched more than one customer (Customers › Needs review). */
 export const REVIEW_PATH = "/admin/customers?view=review";
 
@@ -30,7 +43,7 @@ export function initials(name: string) {
  * saved together. Kept in this tab's session storage, never the URL. Another account signing in
  * on the tab replaces it rather than inheriting it. Storage can be unavailable; then nothing is kept.
  */
-export type DirectoryState = { owner: string; archived: boolean; search: string; cursors: (string | null)[] };
+export type DirectoryState = { owner: string; archived: boolean; search: string; cursors: (string | null)[]; view?: ValueView; sort?: DirectorySort; today?: string };
 
 const KEY = "admin:customers:directory";
 

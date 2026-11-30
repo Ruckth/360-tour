@@ -4,7 +4,7 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
-import { cappedPage, pageSize, requireCompanyScope } from '../pos/model';
+import { cappedPage, customerTiers, pageSize, requireCompanyScope } from '../pos/model';
 import { maskContact, phoneHint, phoneLookupDigits } from '../shared/phone';
 import { applyGuestRule, confirmsGuest, guestCandidates, linkableStay, linkState, linkStateValidator, staffLinkGuest, staffUnlinkGuest, undoGuestLink } from './private/guestLinks';
 
@@ -117,8 +117,10 @@ export const bookingCustomer = staffQuery({
 		const booking = await ctx.db.get(bookingId);
 		if (!booking) return null;
 		const customer = booking.customerId ? await ctx.db.get(booking.customerId) : null;
+		// The earned tier only (no VIP flag or money), for hospitality at the desk.
+		const tier = customer ? (await customerTiers(ctx, [customer._id])).get(customer._id)! : null;
 		return {
-			customer: customer ? customerRow(customer) : null,
+			customer: customer ? { ...customerRow(customer), tier } : null,
 			link: booking.customerLink ?? null,
 			state: linkState(booking),
 			candidates: customer ? [] : await candidatesFor(ctx, booking),
@@ -187,7 +189,7 @@ export const linkReviewCount = staffQuery({
 	}
 });
 
-/** Which of these bookings have a linked guest profile, for the Today board's "View customer". */
+/** Which of these bookings have a linked guest profile, with its earned tier, for the Today board's "View customer". */
 export const todayCustomerLinks = staffQuery({
 	capability: 'customers',
 	args: { bookingIds: v.array(v.id('bookings')) },
@@ -195,7 +197,9 @@ export const todayCustomerLinks = staffQuery({
 		requireCompanyScope(ctx.staff);
 		if (bookingIds.length > TODAY_LINKS_MAX) throw new ConvexError(`Ask about at most ${TODAY_LINKS_MAX} stays at once.`);
 		const bookings = await Promise.all(bookingIds.map(id => ctx.db.get(id)));
-		return bookings.flatMap(booking => booking?.customerId ? [{ bookingId: booking._id, customerId: booking.customerId }] : []);
+		const linked = bookings.flatMap(booking => booking?.customerId ? [{ bookingId: booking._id, customerId: booking.customerId }] : []);
+		const tiers = await customerTiers(ctx, linked.map(link => link.customerId));
+		return linked.map(link => ({ ...link, tier: tiers.get(link.customerId)! }));
 	}
 });
 

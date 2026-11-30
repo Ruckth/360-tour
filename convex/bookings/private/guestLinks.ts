@@ -1,7 +1,7 @@
 import { ConvexError, v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { assertCustomerCanLink } from '../../pos/model';
+import { assertCustomerCanLink, markCustomerValueStale } from '../../pos/model';
 import { appendRecordHistory } from '../../settings/model';
 import { identityPhone, phoneLookupDigits } from '../../shared/phone';
 import { bookingHoldExpiresAt } from '../../shared/siteSettings';
@@ -115,6 +115,8 @@ async function writeLink(ctx: MutationCtx, booking: Doc<'bookings'>, next: LinkF
 		...(entry.reason ? { reason: entry.reason } : {}), before: snapshot(booking), after: { ...snapshot(next), guest: undoIdentity(booking), origin: entry.origin },
 	});
 	await ctx.db.patch(booking._id, { customerId: next.customerId, customerLink: next.customerLink, customerLinkReview: next.customerLinkReview, customerLinkChangeId: changeId });
+	// Every link change goes through here: the stay leaves one customer's value and joins another's.
+	await markCustomerValueStale(ctx, [booking.customerId, next.customerId]);
 	return changeId;
 }
 

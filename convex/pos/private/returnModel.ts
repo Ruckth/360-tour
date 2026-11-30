@@ -14,6 +14,7 @@ import { sha256 } from '../../shared/displayTokens';
 import { assertMoney } from '../../shared/money';
 import { APPROVAL_TTL_MS } from '../../shared/staffTypes';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
+import { markOrderValueStale } from './customerValueQueue';
 import { openOrderReturn, readOrderProjection, voucherCodeMask } from './orderLifecycle';
 import { readAttemptByKey } from './paymentAttempt';
 import {
@@ -665,6 +666,8 @@ export async function recordReturnPayout(ctx: MutationCtx, actor: StaffActor, ar
       // Every row was read above, so this is the exact receipt total after the snapshots below are written.
       rowReturnedTotal: rowsReturned(lines) + (finishing ? returnedDelta(planned.rows) : 0),
     });
+    // The payout is money back: the receipt's value is recomputed for its payer (or its stay's guest).
+    await markOrderValueStale(ctx, order);
     if (order.affiliateSnapshot?.candidates.length) {
       // Partner credit follows external money from credit-earning rows only (vouchers and packages don't earn).
       const credited = planned.rows.reduce((sum, item, rowIndex) => excludesAffiliateCredit(item.line.kind) ? sum : sum + shares[rowIndex], 0);

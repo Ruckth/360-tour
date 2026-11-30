@@ -8,6 +8,7 @@ import { appointmentRevision } from '../../shared/appointmentWindow';
 import { appendRecordHistory } from '../../settings/model';
 import { appointmentLookupFields } from './serviceSlots';
 import { assertVisitReturnAvailable } from './visitReturnGuard';
+import { markCustomerValueStale } from '../../pos/model';
 
 /**
  * Shared recording for calendar edits and guest cancellations. Each tracked change
@@ -34,6 +35,12 @@ const TRACKED = [
 type Tracked = (typeof TRACKED)[number];
 
 export type AppointmentPatch = Partial<Pick<Appointment, Tracked | 'receiptVatShare' | 'actualCosts' | 'coverage' | 'pendingReturn' | 'restoredCoverageAt'>>;
+
+/** Fields customer value reads (pos/private/customerValue.ts): only a change to one queues a recompute. */
+const VALUE_FIELDS = [
+	'reportCustomerId', 'serviceId', 'end', 'price', 'currency', 'amountPaid', 'amountRefunded', 'financialRevision', 'status', 'paymentStatus',
+	'receiptVatShare', 'actualCosts', 'coverage', 'restoredCoverageAt',
+] as const satisfies readonly (keyof AppointmentPatch)[];
 
 export type ChangeEntry = { actor: string; kind: ChangeKind; reason?: string; effectiveAt?: number; warnings?: string[]; details?: Array<{ field: string; from: string | number | null; to: string | number | null }> };
 
@@ -72,6 +79,10 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 			? await deliveryCostVersion(ctx, patch.serviceId ?? appointment.serviceId, patch.end ?? appointment.end) : {})}
 		: {};
 	await ctx.db.patch(appointment._id, { ...patch, ...lookup, ...schedule, ...(patch.paymentStatus === 'unpaid' && {receiptVatShare: undefined}), revision: appointmentRevision(appointment) + 1 });
+	// Completion, payments, refunds and costs feed the visit customer's value (attendee, else the report customer); notes don't.
+	if (VALUE_FIELDS.some(field => field in patch && JSON.stringify(patch[field] ?? null) !== JSON.stringify(appointment[field] ?? null))) {
+		await markCustomerValueStale(ctx, [appointment.attendeeId ?? appointment.reportCustomerId, appointment.attendeeId ?? patch.reportCustomerId]);
+	}
 	const audit = {
 		appointmentId: appointment._id, at: Date.now(), actor: entry.actor, kind: entry.kind,
 		currencyBefore: appointment.currency, currencyAfter: patch.currency ?? appointment.currency,

@@ -4,6 +4,7 @@ import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { correctedTender, receiptCustomer, tenderMethod } from '../shared/financeValidators';
 import { posCouponProblemValidator } from '../shared/posCoupons';
+import { tierValidator } from '../shared/customerValue';
 import { tillPaymentRollout } from './private/tillPayments';
 import { directPanelFields } from './private/directPanels';
 
@@ -247,6 +248,71 @@ export const posTables = {
             destination: v.object({ name: v.string(), phone: v.optional(v.string()), email: v.optional(v.string()), notes: v.optional(v.string()) })
         }), createdAt: v.number(), updatedAt: v.number(), completedAt: v.optional(v.number())
     }).index('by_sourceId', ['sourceId']).index('by_destinationId_and_status', ['destinationId', 'status']),
+
+	/**
+	 * One row per canonical customer: the facts their value is worked out from, recomputed from the
+	 * source records (pos/private/customerValue.ts), never adjusted by deltas. Stay status,
+	 * lifecycle and the score depend on today, so they are worked out when read (shared/customerValue).
+	 * Kept off `customers` so recomputes don't bump the revision Checkout reviews. `stale` rows are
+	 * queued for a recompute; `refreshOn` is the day after the held stay ends, when the next one is held.
+	 */
+	customerMetrics: defineTable({
+		customerId: v.id('customers'),
+		/** Not archived and not merged; the directory views list active rows only. */
+		active: v.boolean(),
+		stale: v.boolean(),
+		/** 0 until the first recompute lands. */
+		computedAt: v.number(),
+		/** The day the held stay's successor is held; absent when no date change is due. */
+		refreshOn: v.optional(v.string()),
+		/** Lifetime net THB paid (satang): payer receipts, then stay and service money without a payer. */
+		spend: v.number(),
+		/** What the tier is earned on: spend, with partly refunded payments at what was paid. */
+		basis: v.number(),
+		/** The read budget or a read cap ran out, so spend may be low. */
+		partial: v.boolean(),
+		/** Records in other currencies were left out. */
+		otherCurrency: v.boolean(),
+		tier: tierValidator,
+		/** When the tier was last promoted, and the tier before it (for the 30-day clawback). */
+		tierAt: v.optional(v.number()),
+		tierBefore: v.optional(tierValidator),
+		/** The floor's own promotion time and floor, so a clawback to the floor can itself be clawed back. */
+		floorAt: v.optional(v.number()),
+		floorBefore: v.optional(tierValidator),
+		vip: v.boolean(),
+		/** Completed linked stays when computed, how many were linked automatically, and the last one's check-out. */
+		stays: v.number(),
+		autoStays: v.number(),
+		lastStay: v.optional(v.string()),
+		/** The last day with paid activity other than a stay (receipt or service), and how many such days. */
+		lastActivity: v.optional(v.string()),
+		visitDays: v.number(),
+		/** The stay in house (or the next one booked) when computed, and whether it was checked in. */
+		heldIn: v.optional(v.string()),
+		heldOut: v.optional(v.string()),
+		checkedIn: v.boolean(),
+		/** Arriving view: the next check-in not yet arrived (separate from the held stay, so a same-day transfer arrives). */
+		nextIn: v.optional(v.string()),
+		/** In house view: the held stay's last in-house day (UNTIL_CHECKED_OUT once checked in). */
+		houseUntil: v.optional(v.string()),
+		/** Lapsed view: the last visit, or the held stay's last in-house day while one is held. */
+		quietFrom: v.optional(v.string()),
+		/** Finance only: recognized service revenue before VAT, the part with a known cost, and that cost. */
+		serviceRevenue: v.number(),
+		coveredRevenue: v.number(),
+		serviceCost: v.number(),
+	})
+		.index('by_customerId', ['customerId'])
+		.index('by_stale_and_computedAt', ['stale', 'computedAt'])
+		.index('by_refreshOn', ['refreshOn'])
+		.index('by_computedAt', ['computedAt'])
+		.index('by_active_and_spend', ['active', 'spend'])
+		.index('by_active_and_lastStay', ['active', 'lastStay'])
+		.index('by_active_and_houseUntil', ['active', 'houseUntil'])
+		.index('by_active_and_nextIn', ['active', 'nextIn'])
+		.index('by_active_and_quietFrom', ['active', 'quietFrom'])
+		.index('by_active_and_vip_and_spend', ['active', 'vip', 'spend']),
 
 
 	/** A retry of a product add must return the same order and line, even from a new-order screen. */

@@ -11,6 +11,7 @@ import { readCommerceReceiptStatus, readOrderProjection } from './orderLifecycle
 import { orderLines } from './orderLines';
 import { assertNoOpenReturn } from './returnGuards';
 import { activeLineLink } from './lineLinks';
+import { markOrderValueStale } from './customerValueQueue';
 
 type ReadCtx = QueryCtx | MutationCtx;
 
@@ -127,5 +128,6 @@ export async function executeOrderRefund(ctx: MutationCtx, input: OrderRefundInp
   await appendRecordHistory(ctx, { entityType: 'order', entityId: order._id, actor: actor.email, kind: 'refund', reason: args.reason,
     after: { refundId, lineId: args.lineId, amount: args.amount, currency: args.currency, method: args.method, businessDate: resortTodayIso(now) } });
   await syncAffiliateCredit(ctx, { orderId: order._id }, actor.email);
+  await markOrderValueStale(ctx, order);
   return { refund: orderRefundView((await ctx.db.get(refundId))!), replayed: false };
 }
