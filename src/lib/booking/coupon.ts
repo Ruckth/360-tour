@@ -194,19 +194,6 @@ export function bookedPriceView(booking: { discountAmount?: number; customPrice?
 
 export type CouponUnavailable = { message?: string; problem?: CouponProblem };
 
-/**
- * The message to show a guest for a failed Convex call: a ConvexError's `data.message`, then a
- * plain Error's message, then the translated `fallback`.
- */
-export function guestErrorText(error: unknown, fallback: string): string {
-  if (error && typeof error === "object" && "data" in error) {
-    const message = (error as { data?: { message?: unknown } }).data?.message;
-    if (typeof message === "string" && message) return message;
-  }
-  if (error instanceof Error && error.message) return error.message;
-  return fallback;
-}
-
 function isProblem(value: unknown): value is CouponProblem {
   return Boolean(value) && typeof value === "object" && typeof (value as { code?: unknown }).code === "string";
 }

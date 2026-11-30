@@ -275,7 +275,7 @@ test("mobile home pairs Chat with Book and booking keeps Continue clear", async 
   await expect(page.getByRole("link", { name: chatName, exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: chatName, exact: true })).toHaveCount(0);
   await continueButton.click();
-  await expect(page.getByRole("button", { name: "Guest details", exact: true })).toHaveAttribute("aria-current", "step");
+  await expect(page.getByRole("button", { name: "Details & pay", exact: true })).toHaveAttribute("aria-current", "step");
 });
 
 test("mobile chat page keeps the composer visible while typing", async ({ page }) => {

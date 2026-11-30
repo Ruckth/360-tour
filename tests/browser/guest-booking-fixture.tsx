@@ -1,0 +1,91 @@
+import { createRoot } from "react-dom/client";
+import { IntlProvider } from "@/platform/intl";
+import { BookingFunnel } from "@/components/booking/BookingFunnel";
+import { SiteHeader } from "@/components/global/SiteHeader";
+import { addDaysIso } from "@/lib/booking/dates";
+import { resortTodayIso } from "convex/shared/time";
+import { BOOKING_RULE_DEFAULTS } from "convex/shared/siteSettings";
+import { ConvexError } from "convex/values";
+import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
+import en from "../../messages/en.json";
+import th from "../../messages/th.json";
+import "@/app.css";
+
+// The guest booking funnel against an in-memory villa list; availability comes from convex-mock.
+const params = new URLSearchParams(location.search);
+const villas = [
+  { _id: "pool-id", slug: "pool-villa", name: "Tideglass Pool Residence", maxGuests: 4, pricePerNight: 850000, directDiscountPercent: 1500 },
+  { _id: "garden-id", slug: "garden-suite", name: "Mossbell Garden Suite", maxGuests: 2, pricePerNight: 450000, directDiscountPercent: 1500 },
+].map((villa) => ({
+  ...villa, tagline: "", description: "", bedrooms: 1, bathrooms: 1, area: 60, amenities: [], tourRoomIds: [], currency: "THB",
+  images: ['data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="4" height="3"%3E%3Crect width="4" height="3" fill="teal"/%3E%3C/svg%3E'],
+}));
+let catalog = villas;
+// Live catalog changes a spec can dispatch: `fixture-archive` removes the villa in `detail` (or every
+// villa with "*"); `fixture-reprice` changes Tideglass's nightly rate.
+const setCatalog = (next: typeof villas) => { catalog = next; notifyFixtureStore(); };
+window.addEventListener("fixture-archive", ((event: CustomEvent<string>) => {
+  setCatalog(event.detail === "*" ? [] : catalog.filter((villa) => villa.slug !== event.detail));
+}) as EventListener);
+window.addEventListener("fixture-reprice", () => {
+  setCatalog(catalog.map((villa) => villa.slug === "pool-villa" ? { ...villa, pricePerNight: 900000 } : villa));
+});
+// The submit-time availability check: `?unavailable` refuses the stay, `?holdAvailability` answers
+// only after the spec dispatches `fixture-release-availability`.
+const released = new Promise<void>((resolve) => window.addEventListener("fixture-release-availability", () => resolve(), { once: true }));
+registerFixtureFunctions({
+  queries: {
+    "catalog/properties:list": () => catalog,
+    "catalog/properties:getOtaComparison": () => null,
+    "settings/settings:publicProfile": () => ({ bookingRules: BOOKING_RULE_DEFAULTS }),
+    "bookings/calendar/availability:getBlockedDatesByProperty": () => ({}),
+    "bookings/calendar/availability:isAvailable": async () => {
+      if (params.has("holdAvailability")) await released;
+      return !params.has("unavailable");
+    },
+  },
+  mutations: {
+    "bookings/bookings:create": ({ couponCode }: { couponCode?: string }) => {
+      // `?couponSoldOut`: the attached code ran out between the quote and the write (nothing booked).
+      if (params.has("couponSoldOut") && couponCode) throw new ConvexError({ code: "coupon_unavailable", message: "Sold out", problem: { code: "sold_out" } });
+      // `?minNightsRefusal`: the write's booking rules refuse the stay with a coded reason.
+      if (params.has("minNightsRefusal")) throw new ConvexError({ code: "stay_refused", reason: { code: "min_nights", minNights: 3 }, message: "Minimum stay is 3 nights." });
+      // `?createError`: an unexpected backend failure with a long, untranslated message.
+      if (params.has("createError")) throw new Error(`[CONVEX M(bookings/bookings:create)] Uncaught Error: ${"internal detail ".repeat(40)}`);
+      // `?shrinkAfterWrite`: a live catalog update right after the write makes the form's party too big.
+      if (params.has("shrinkAfterWrite")) setTimeout(() => setCatalog(catalog.map((villa) => villa.slug === "pool-villa" ? { ...villa, maxGuests: 1 } : villa)), 0);
+      // `?archiveAllAfterWrite`: staff archive every villa right after the write (empty catalog).
+      if (params.has("archiveAllAfterWrite")) setTimeout(() => setCatalog([]), 0);
+      return { bookingId: "fixture-booking", accessToken: "fixture-token" };
+    },
+  },
+});
+// `?coupon=SPRING` quotes a code worth ฿5,000 on the two-night Tideglass stay (total ฿12,000).
+if (params.has("coupon")) registerFixtureFunctions({
+  queries: {
+    "marketing/public:previewCoupon": ({ checkIn, checkOut }: { checkIn: string; checkOut: string }) => {
+      const subtotal = 850000 * Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000);
+      return { subtotal, applied: "coupon", couponStatus: "applied", directDiscount: subtotal * 0.15, couponDiscount: 500000, capped: false, discount: 500000, total: subtotal - 500000, allocation: [] };
+    },
+  },
+});
+
+// Links render as in production: a click goes through the (stalled) fixture router.
+window.__fixtureProductionLinks = true;
+
+const checkIn = addDaysIso(resortTodayIso(), 30);
+const locale = params.get("lang") === "th" ? "th" : "en";
+
+createRoot(document.getElementById("root")!).render(
+  <IntlProvider locale={locale} timeZone="Asia/Bangkok" messages={locale === "th" ? th : en}>
+    {params.has("header") ? <SiteHeader /> : null}
+    <BookingFunnel
+      initialProperty={params.get("unit") ?? "pool-villa"}
+      initialCheckIn={params.has("noDates") ? "" : checkIn}
+      initialCheckOut={params.has("noDates") ? "" : addDaysIso(checkIn, 2)}
+      initialCoupon={params.get("coupon") ?? ""}
+    />
+    {/* `?fixedControl`: a page control fixed beside the action bar, outside the funnel (like the chat launcher). */}
+    {params.has("fixedControl") ? <button type="button" className="fixed bottom-4 right-4 z-50 h-12 rounded-full bg-gold px-4">Fixed control</button> : null}
+  </IntlProvider>,
+);

@@ -11,10 +11,13 @@ export function BookingStepNav({
   currentStep,
   highestAllowedStepIndex,
   onSelectStep,
+  disabled = false,
 }: {
   currentStep: BookingStep;
   highestAllowedStepIndex: number;
   onSelectStep: (step: BookingStep) => void;
+  /** Locks every step while a booking is being written. */
+  disabled?: boolean;
 }) {
   const t = useTranslations("Booking");
   const activeStep = useRef<HTMLButtonElement>(null);
@@ -29,12 +32,11 @@ export function BookingStepNav({
   const currentIndex = bookingSteps.findIndex((item) => item.key === currentStep);
   const labels: Record<BookingStep, string> = {
     select: t("villaDates"),
-    info: t("guestDetails"),
-    review: t("pay"),
+    info: t("detailsPay"),
   };
 
   return (
-    <div className="mb-4 grid grid-cols-3 gap-2 md:mb-6">
+    <div className="mb-4 grid grid-cols-2 gap-2 md:mb-6">
       {bookingSteps.map((item, index) => {
         const state = index < currentIndex ? "complete" : index === currentIndex ? "current" : "upcoming";
         return (
@@ -45,7 +47,7 @@ export function BookingStepNav({
             ref={state === "current" ? activeStep : undefined}
             aria-current={state === "current" ? "step" : undefined}
             data-step-state={state}
-            disabled={index > highestAllowedStepIndex}
+            disabled={disabled || index > highestAllowedStepIndex}
             onClick={() => onSelectStep(item.key)}
             className={cn(
               "min-h-11 scroll-mt-24 gap-1.5 whitespace-normal px-2 py-2 text-xs md:text-sm",

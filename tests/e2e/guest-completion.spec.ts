@@ -105,7 +105,7 @@ consentTest.describe("reference booking on phones", () => {
       await expect(consent).toHaveCount(0);
       await expect(next).toBeFocused();
       await next.click();
-      await expect(page.getByRole("button", { name: en.Booking.guestDetails, exact: true })).toHaveAttribute("aria-current", "step");
+      await expect(page.getByRole("button", { name: en.Booking.detailsPay, exact: true })).toHaveAttribute("aria-current", "step");
     });
   }
 });
@@ -113,7 +113,7 @@ consentTest.describe("reference booking on phones", () => {
 test("G35 step bar shows one current step and a completed mark", async ({ page }) => {
   await page.goto(`/booking?checkin=${isoDaysFromNow(126)}&nights=2&adults=2&children=0&unit=garden-suite`);
   await page.getByRole("button", { name: en.Booking.continue, exact: true }).click();
-  const current = page.getByRole("button", { name: en.Booking.guestDetails, exact: true });
+  const current = page.getByRole("button", { name: en.Booking.detailsPay, exact: true });
   await expect(current).toBeFocused();
   await expect(current).toHaveAttribute("aria-current", "step");
   const done = page.getByRole("button", { name: `${en.Booking.stepCompleted} ${en.Booking.villaDates}`, exact: true });
@@ -121,7 +121,7 @@ test("G35 step bar shows one current step and a completed mark", async ({ page }
   await expect(done.locator("svg")).toBeVisible();
   expect(await done.evaluate((node) => getComputedStyle(node).backgroundColor))
     .not.toBe(await current.evaluate((node) => getComputedStyle(node).backgroundColor));
-  await expect(page.getByRole("button", { name: en.Booking.pay, exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: en.Booking.continueToPay })).toBeDisabled();
   await done.press("Enter");
   await expect(page.getByRole("button", { name: en.Booking.villaDates, exact: true })).toHaveAttribute("aria-current", "step");
 });
@@ -218,7 +218,7 @@ test("G28 the date picker shows the stay rule and a three-entry key at phone wid
   await expect(page.getByTestId("booking-check-out")).toBeFocused();
 });
 
-test("G26 + G27 international phones keep their prefix; Review shows contact and edits in place", async ({ page }) => {
+test("G26 + G27 international phones keep their prefix; the pay step confirms contact and keeps it across Change stay", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/booking?checkin=${isoDaysFromNow(48)}&nights=2&adults=2&children=0&unit=garden-suite`);
   await page.getByRole("button", { name: en.Booking.continue, exact: true }).click();
@@ -226,7 +226,7 @@ test("G26 + G27 international phones keep their prefix; Review shows contact and
   await page.getByLabel(en.Booking.email).fill("guest@example.com");
   const phone = page.getByLabel(en.Booking.phone);
   const country = page.getByTestId("booking-phone-country");
-  const next = page.getByRole("button", { name: en.Booking.continue, exact: true });
+  const next = page.getByRole("button", { name: en.Booking.continueToPay });
 
   await phone.pressSequentially("+91 98765 43210");
   await expect(phone).toHaveValue("+91 98765 43210");
@@ -245,20 +245,18 @@ test("G26 + G27 international phones keep their prefix; Review shows contact and
   await expect(next).toBeDisabled();
 
   await phone.fill("+39 06 1234 5678");
-  await next.click();
-  await expect(page.getByTestId("booking-review-name")).toHaveText("Test Guest");
-  await expect(page.getByTestId("booking-review-email")).toHaveText("guest@example.com");
-  await expect(page.getByTestId("booking-review-phone")).toHaveText("+39 06 1234 5678");
+  // The number is confirmed exactly as it will be booked, beside Continue to Pay.
+  await expect(page.getByTestId("booking-phone-hint")).toHaveText(en.Booking.phoneConfirm.replace("{phone}", "+39 06 1234 5678"));
+  await expect(next).toBeEnabled();
   await expect(page).not.toHaveURL(/guest%40example|Test%20Guest|390612345678/);
 
-  await page.getByRole("button", { name: en.Booking.editGuestDetails }).click();
-  await expect(page.getByRole("button", { name: en.Booking.guestDetails, exact: true })).toHaveAttribute("aria-current", "step");
+  await page.getByRole("button", { name: en.Booking.editStay }).click();
+  await expect(page.getByRole("button", { name: en.Booking.villaDates, exact: true })).toHaveAttribute("aria-current", "step");
+  await page.getByRole("button", { name: en.Booking.continue, exact: true }).click();
   await expect(phone).toHaveValue("+39 06 1234 5678");
-  await page.getByLabel(en.Booking.email).fill("guest2@example.com");
-  await next.click();
-  await expect(page.getByTestId("booking-review-email")).toHaveText("guest2@example.com");
+  await expect(page.getByLabel(en.Booking.email)).toHaveValue("guest@example.com");
   await expect(page.getByTestId("booking-review-dates")).toContainText("2 nights");
-  await expect(page.getByRole("button", { name: en.Booking.continueToPay })).toHaveCount(1);
+  await expect(next).toHaveCount(1);
 });
 
 test.describe("G30 + G31 pay summary and confirmation states", () => {

@@ -13,7 +13,7 @@ const fixture = vi.hoisted(() => ({
   t: (key: string) => key,
   coupon: null as null | { code: string | null; source: string },
   phone: { country: "TH", text: "+66812345678" } as { country: string; text: string },
-  review: null as null | { contact: { name: string; email: string; phone: string }; onEditContact: () => void },
+  review: null as null | { onChangeStay: () => void },
   queryInventory: vi.fn(({ includeSlug }: { includeSlug?: string }) => {
     const villa = {
       _id: "p1", slug: "pool-villa", name: "Pool villa", tagline: "", description: "", pricePerNight: 500000, maxGuests: 4,
@@ -69,7 +69,7 @@ vi.mock("@/components/booking/BookingPanels", () => ({
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
     return null;
   },
-  ReviewPanel: ({ coupon, ...props }: { coupon: unknown; contact: { name: string; email: string; phone: string }; onEditContact: () => void }) => {
+  ReviewPanel: ({ coupon, ...props }: { coupon: unknown; onChangeStay: () => void }) => {
     fixture.review = props;
     return coupon;
   },
@@ -87,7 +87,7 @@ async function openBookingLink(initialProperty: string, coupon = "") {
 
 async function book(initialCoupon = "", initialProperty = "pool-villa") {
   await openBookingLink(initialProperty, initialCoupon);
-  for (let step = 0; step < 2; step++) await act(async () => button("continue").click());
+  await act(async () => button("continue").click());
   await act(async () => button("continueToPay").click());
 }
 
@@ -147,7 +147,7 @@ describe("direct villa booking links", () => {
   it("keeps the guest details and selected villa when the initially linked villa is retired mid-booking", async () => {
     await openBookingLink("villa-101");
     await act(async () => button("pool-villa").click());
-    for (let step = 0; step < 2; step++) await act(async () => button("continue").click());
+    await act(async () => button("continue").click());
     const remaining = fixture.queryInventory({});
     await fixture.queryInventory.withImplementation(() => remaining, async () => {
       await openBookingLink("villa-101");
@@ -158,14 +158,13 @@ describe("direct villa booking links", () => {
     }));
   });
 
-  it("G26/G27: submits the normalized E.164 phone shown on Review, and Edit guest details keeps the stay", async () => {
+  it("G26/G27: submits the normalized E.164 phone, and Change stay keeps the guest details", async () => {
     fixture.phone = { country: "TH", text: "+39 06 1234 5678" };
     await openBookingLink("pool-villa");
-    for (let step = 0; step < 2; step++) await act(async () => button("continue").click());
-    expect(fixture.review?.contact).toEqual({ name: "Anna Lee", email: "anna@example.com", phone: "+390612345678" });
-    await act(async () => fixture.review!.onEditContact());
+    await act(async () => button("continue").click());
+    await act(async () => fixture.review!.onChangeStay());
     expect(button("continueToPay")).toBeUndefined();
-    // Back on Guest details, the step's data is intact and Review is one Continue away.
+    // Back on the stay step, the typed details are intact and Pay is one Continue away.
     await act(async () => button("continue").click());
     await act(async () => button("continueToPay").click());
     expect(fixture.createBooking).toHaveBeenCalledTimes(1);
@@ -179,7 +178,7 @@ describe("direct villa booking links", () => {
     fixture.phone = { country: "TH", text: "12345" };
     await openBookingLink("pool-villa");
     await act(async () => button("continue").click());
-    expect(button("continue").disabled).toBe(true);
+    expect(button("continueToPay").disabled).toBe(true);
     expect(fixture.createBooking).not.toHaveBeenCalled();
   });
 
