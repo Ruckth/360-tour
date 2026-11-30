@@ -63,7 +63,9 @@ export function nextTier(held: EarnedTier, basis: number, now: number, canLower 
  * a clawback never drops the kept customer below what they had earned themselves.
  */
 export function mergeTiers(kept: EarnedTier, merged: EarnedTier): EarnedTier {
-	if (rank(merged.tier) <= rank(kept.tier)) return kept;
+	// Equal tiers: keep the stronger protection, the expired window (no promotion time) or the older promotion.
+	if (rank(merged.tier) === rank(kept.tier)) return kept.tierAt === undefined || (merged.tierAt !== undefined && kept.tierAt <= merged.tierAt) ? kept : merged;
+	if (rank(merged.tier) < rank(kept.tier)) return kept;
 	const floor = rank(kept.tier) > rank(merged.tierBefore ?? 'none') ? kept.tier : merged.tierBefore ?? 'none';
 	return { tier: merged.tier, tierAt: merged.tierAt, tierBefore: floor };
 }

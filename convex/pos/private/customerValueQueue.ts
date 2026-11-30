@@ -49,13 +49,9 @@ export async function markCustomerValueStale(ctx: MutationCtx, ids: readonly (Id
 export async function markOrderValueStale(ctx: MutationCtx, order: Doc<'orders'> | null) {
 	if (!order) return;
 	const rows = await ctx.db.query('bookingPayments').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(STAY_ROWS);
-	await markReceiptValueStale(ctx, order.customerId, [...rows.map(row => row.bookingId), ...(order.bookingId ? [order.bookingId] : [])]);
-}
-
-/** Queues a receipt's payer and the guests of the stays it pays, when the caller already knows them (settle: the cart's stay lines). */
-export async function markReceiptValueStale(ctx: MutationCtx, payerId: Id<'customers'> | undefined, bookingIds: readonly Id<'bookings'>[]) {
-	const bookings = await Promise.all([...new Set(bookingIds)].map(id => ctx.db.get(id)));
-	await markCustomerValueStale(ctx, [payerId, ...bookings.map(booking => booking?.customerId)]);
+	const bookingIds = new Set([...rows.map(row => row.bookingId), ...(order.bookingId ? [order.bookingId] : [])]);
+	const bookings = await Promise.all([...bookingIds].map(id => ctx.db.get(id)));
+	await markCustomerValueStale(ctx, [order.customerId, ...bookings.map(booking => booking?.customerId)]);
 }
 
 /** Deletes a merged customer's row, carrying its earned tier to the kept customer and queueing that row. */
