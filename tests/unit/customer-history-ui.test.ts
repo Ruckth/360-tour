@@ -77,6 +77,7 @@ describe("Timeline", () => {
     expect(rows[5]).toContain("Mia old merged into this profile");
     expect(rows[5]).toContain("3 orders and 1 stay moved");
     expect(rows[6]).toContain("Voided · no money received");
+    expect(eventText(receipt("14", 1, { refunded: null })).detail).toBe("Paid · refunds couldn't be read here");
     const links = [...document.querySelectorAll("a")];
     expect(links.map((a) => [a.getAttribute("aria-label"), a.getAttribute("href")])).toEqual([
       ["Open receipt: Receipt R-000012", "/admin/checkout?order=12"],
@@ -185,9 +186,11 @@ describe("Checkout header while paying", () => {
   const view = (attempt: Record<string, unknown> | null) => ({ totals: { due: 50000 }, paymentAttempt: attempt }) as unknown as Parameters<typeof headerDue>[0];
   it("shows one remainder with Checkout's pay panel and the Customers Unpaid amount: vouchers and taken parts off", () => {
     // ฿500 bill, ฿125.01 from a voucher, ฿100 already taken by card: ฿274.99 left, not ฿400.
-    const attempt = { status: "collecting", due: 50000, vouchers: [{ voucherId: "v", paid: 12501, goodwill: 0 }], legs: [{ key: "a", method: "card", amount: 10000, state: "taken" }, { key: "b", method: "cash", amount: 27499, state: "planned" }] };
+    // getOrder sends the vouchers' total only; the pay panel (its owning till) has each voucher.
+    const attempt = { status: "collecting", due: 50000, voucherAmount: 12501, legs: [{ key: "a", method: "card", amount: 10000, state: "taken" }, { key: "b", method: "cash", amount: 27499, state: "planned" }] };
     expect(headerDue(view(attempt))).toEqual({ due: 27499, part: true });
-    expect(headerDue(view(attempt)).due).toBe(stillToCharge({ ...attempt, legs: attempt.legs.map((leg) => ({ ...leg, direction: "collect" })) } as unknown as PaymentAttemptView, 50000));
+    const panel = { ...attempt, vouchers: [{ voucherId: "v", maskedCode: "", paid: 12501, goodwill: 0 }], legs: attempt.legs.map((leg) => ({ ...leg, direction: "collect" })) };
+    expect(headerDue(view(attempt)).due).toBe(stillToCharge(panel as unknown as PaymentAttemptView, 50000));
     expect(headerDue(view(null))).toEqual({ due: 50000, part: false });
     expect(headerDue(view({ ...attempt, status: "recovering" }))).toEqual({ due: 50000, part: false });
   });

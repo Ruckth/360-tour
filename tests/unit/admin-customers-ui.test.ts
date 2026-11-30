@@ -137,7 +137,7 @@ const tile = (label: string) => {
 const notes = () => [...document.querySelectorAll('[aria-label="About these totals"] li')].map((li) => li.textContent);
 const oneBill = { page: [bill("order_open")], isDone: true, continueCursor: "" };
 const unpaidBill = (id: string, due: number, extra: Record<string, unknown> = {}) => ({ _id: id, title: `Order #${id}`, due, currency: "THB", state: "due", updatedAt: Date.UTC(2026, 10, 20), ...extra });
-const oneUnpaid = { total: 850000, counted: 1, bills: [unpaidBill("order_open", 850000)], moreBills: false, otherCurrency: false, checkPayment: 0, reviewRows: 0, unchecked: 0 };
+const oneUnpaid = { total: 850000, counted: 1, bills: [unpaidBill("order_open", 850000)], moreBills: false, otherCurrency: false, checkPayment: 0, awaitingApproval: 0, couponReview: 0, reviewRows: 0, unchecked: 0 };
 const noBalances = { items: [], summary: { voucherBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false }, partial: false };
 const noHistory = { events: [], next: null, partial: false };
 const profile = { _id: "cust_1", name: "Nicha Sutham", phone: "+66 81 234 4821", email: "nicha@example.com", notes: "", revision: 2, archivedAt: undefined, mergedInto: undefined, mergeEnabled: true, mergeProgress: null };
@@ -904,22 +904,32 @@ describe("Customer profile", () => {
 
   it("lists each open bill with what it still owes, linking to it in Checkout; bills to check, review or not checked aren't added up", async () => {
     state.unpaid = {
-      total: 1250000, counted: 2, moreBills: false, otherCurrency: false, checkPayment: 1, reviewRows: 1, unchecked: 1,
+      total: 1250000, counted: 2, moreBills: false, otherCurrency: false, checkPayment: 1, awaitingApproval: 1, couponReview: 1, reviewRows: 1, unchecked: 1,
       bills: [unpaidBill("o1", 850000), unpaidBill("o2", 400000, { state: "paying" }), unpaidBill("o3", 99000, { state: "checkPayment" }),
-        unpaidBill("o4", 50000, { state: "reviewRows" }), unpaidBill("o5", 50000, { state: "unchecked" })],
+        unpaidBill("o4", 50000, { state: "reviewRows" }), unpaidBill("o5", 50000, { state: "unchecked" }),
+        unpaidBill("o6", 50000, { state: "awaitingApproval" }), unpaidBill("o7", 50000, { state: "couponReview" })],
     };
     state.balances = { ...noBalances, summary: { voucherBalance: 170000, sessions: 6, instruments: 4, expiringSoon: 1, incomplete: false } };
     await render();
-    expect(tile("Unpaid")).toMatchObject({ value: "฿12,500", hint: "Across 5 open bills" });
+    expect(tile("Unpaid")).toMatchObject({ value: "฿12,500", hint: "Across 2 open bills, 5 more to check" });
     const bills = [...document.querySelectorAll<HTMLAnchorElement>('[aria-label="Open bills"] a')];
-    expect(bills.map((a) => a.getAttribute("href"))).toEqual(["o1", "o2", "o3", "o4", "o5"].map((id) => `/admin/checkout?order=${id}`));
-    expect(bills.map((a) => a.textContent)).toEqual(["Order #o1฿8,500", "Order #o2 · Paying฿4,000", "Order #o3 · Check paymentIn Checkout", "Order #o4 · Rows changedIn Checkout", "Order #o5 · Not checkedIn Checkout"]);
+    expect(bills.map((a) => a.getAttribute("href"))).toEqual(["o1", "o2", "o3", "o4", "o5", "o6", "o7"].map((id) => `/admin/checkout?order=${id}`));
+    expect(bills.map((a) => a.textContent)).toEqual(["Order #o1฿8,500", "Order #o2 · Paying฿4,000", "Order #o3 · Check paymentIn Checkout", "Order #o4 · Rows changedIn Checkout",
+      "Order #o5 · Not checkedIn Checkout", "Order #o6 · Waiting for approvalIn Checkout", "Order #o7 · Coupon needs reviewIn Checkout"]);
     expect(notes()).toEqual([
       "1 bill has a payment to check in Checkout, so it isn't added up.",
+      "1 bill is waiting for a manager's approval, so it isn't added up.",
+      "1 bill has a coupon to check in Checkout, so it isn't added up.",
       "1 bill has a stay or appointment that changed since it was added. Update it in Checkout; until then it isn't added up.",
       "1 bill couldn't be checked here, so it isn't added up.",
     ]);
     expect(tile("Balances")).toEqual({ value: "฿1,700 in vouchers · 6 sessions", hint: "1 ends within 30 days" });
+  });
+
+  it("says how many bills need checking instead of ฿0 when none can be added up", async () => {
+    state.unpaid = { ...oneUnpaid, total: 0, counted: 0, checkPayment: 1, bills: [unpaidBill("o3", 99000, { state: "checkPayment" })] };
+    await render();
+    expect(tile("Unpaid")).toMatchObject({ value: "To check", hint: "1 open bill needs checking in Checkout" });
   });
 
   it("says when Balances may be more than shown", async () => {

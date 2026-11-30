@@ -125,7 +125,7 @@ async function setup(options: { transactionLimits?: boolean } = {}) {
 		}
 		return events;
 	};
-	const balances = (customerId: Id<'customers'>, today?: string) => owner.query(api.pos.customerHistory.customerBalances, { customerId, ...(today ? { today } : {}) });
+	const balances = (customerId: Id<'customers'>, today = resortDay(0)) => owner.query(api.pos.customerHistory.customerBalances, { customerId, today });
 	return { t, owner, manager, branchId, propertyId, create, timeline, allEvents, merge, stay, receipt, tender, service, visit, grant, voucher, balances };
 }
 
@@ -184,6 +184,20 @@ describe('timeline', () => {
 		const result = await s.timeline(customerId);
 		expect(result.events.find(event => event.key === split)).toMatchObject({ refunded: 60000 });
 		expect(result.events.find(event => event.key === voucherOnly)).toMatchObject({ refunded: 20000 });
+
+		// A split return still open: ฿30 paid out, a second ฿20 payout pending, rows not written yet.
+		const open = await s.t.run(async ctx => {
+			const orderId = await s.receipt(ctx, customerId, now - 3 * DAY, { total: 60000, returnedTotal: 3000 });
+			await s.tender(ctx, orderId, 60000);
+			await insertFixture(ctx, 'orderLines', { orderId, kind: 'product', name: 'Spa oil', qty: 1, unitPrice: 60000, currency: 'THB', createdAt: 1, saleSnapshot: snapshot(0) });
+			await ctx.db.insert('orderReturns', {
+				orderId, key: `return:${orderId}`, fingerprint: 'f', parts: [], effectsApplied: [], voucherCredits: [], status: 'authorized',
+				claims: [{ key: 'a', method: 'cash', amount: 3000, state: 'given', dueAt: 1, operator: 'owner' }, { key: 'b', method: 'transfer', amount: 2000, state: 'owed', dueAt: 1, operator: 'owner' }],
+				operator: 'owner', tillId: 'till', operatorRevision: 1, reason: 'Changed mind', createdAt: now - 3 * DAY,
+			});
+			return orderId;
+		});
+		expect((await s.timeline(customerId)).events.find(event => event.key === open)).toMatchObject({ refunded: 3000 });
 	});
 
 	it('pages with fixed manual pages and no paginate, showing every event once in order', async () => {
@@ -309,6 +323,16 @@ describe('timeline', () => {
 		const result = await s.timeline(root);
 		expect(result.partial).toBe(true);
 		expect(result.events.length).toBeGreaterThan(0);
+		// A newer receipt never empties the page: its refunds are read from the kept part of the budget, or marked unknown.
+		const receiptId = await s.t.run(async ctx => {
+			const orderId = await s.receipt(ctx, root, Date.now(), { receiptNumber: 99 });
+			await s.tender(ctx, orderId, 100000);
+			return orderId;
+		});
+		const after = await s.timeline(root);
+		expect(after.partial).toBe(true);
+		expect(after.events.length).toBeGreaterThanOrEqual(result.events.length);
+		expect(after.events.find(event => event.key === receiptId)).toMatchObject({ kind: 'receipt', title: 'Receipt R-000099' });
 	});
 
 	it('is for company-wide staff with the customers capability only', async () => {
@@ -316,10 +340,14 @@ describe('timeline', () => {
 		const customerId = await s.create('Mia');
 		const refused = 'Customers is open to company-wide staff only until customers have branches.';
 		await expect(s.manager.query(api.pos.customerHistory.customerTimeline, { customerId, cursor: null })).rejects.toThrow(refused);
-		await expect(s.manager.query(api.pos.customerHistory.customerBalances, { customerId })).rejects.toThrow(refused);
+		await expect(s.manager.query(api.pos.customerHistory.customerBalances, { customerId, today: resortDay(0) })).rejects.toThrow(refused);
 		await expect(s.manager.query(api.pos.customerHistory.customerUnpaid, { customerId })).rejects.toThrow(refused);
 		await expect(s.t.query(api.pos.customerHistory.customerTimeline, { customerId, cursor: null })).rejects.toThrow();
 		await expect(s.timeline(customerId, 'not-a-cursor')).rejects.toThrow('This page link is out of date');
+		// A forged cursor is refused before any range is built from it.
+		for (const forged of ['[1e100,1,"c-receipt:abc"]', '[1,1,"x"]', '[-1,1,"c-receipt:abc"]', '[1,1e100,"c-receipt:abc"]']) {
+			await expect(s.timeline(customerId, forged)).rejects.toThrow('This page link is out of date');
+		}
 	});
 });
 
@@ -482,6 +510,49 @@ describe('unpaid', () => {
 		expect(await s.unpaid()).toMatchObject({ total: 0, counted: 0, checkPayment: 1, bills: [expect.objectContaining({ state: 'checkPayment' })] });
 	});
 
+	it("never sends the ids of vouchers funding a payment in getOrder, only their total", async () => {
+		const s = await bills();
+		const { orderId } = await s.add({ kind: 'extra', name: 'Tea', price: 60000 });
+		const voucherId = await s.t.run(async ctx => {
+			const voucherId = await s.voucher(ctx, s.customerId, { face: 20000, left: 20000, expiresAt: null, issuedAt: Date.now() - DAY });
+			const order = (await ctx.db.get(orderId))!;
+			const attemptId = await ctx.db.insert('paymentAttempts', {
+				orderId, key: 'attempt-v', fingerprint: 'f', status: 'collecting', owner: 'issuer|owner', tillId: 'till', ownerRevision: 0, createdAt: 1, updatedAt: 1,
+				reviewedRequest: { revision: order.revision, due: 60000, customers: [], vouchers: [{ voucherId, paid: 12501, goodwill: 1000 }], businessDate: resortTodayIso(), settingsRevision: 0 },
+				legs: [{ key: 'card-1', method: 'card', amount: 46499, state: 'planned' }],
+			});
+			await ctx.db.patch(orderId, { activeAttemptId: attemptId });
+			return voucherId;
+		});
+		const view = await s.owner.query(api.pos.orders.getOrder, { orderId });
+		expect(view?.paymentAttempt).toMatchObject({ voucherAmount: 13501 });
+		expect(JSON.stringify(view)).not.toContain(voucherId);
+	});
+
+	it("leaves out a bill waiting for a manager's approval or whose coupon no longer fits, as Checkout refuses both", async () => {
+		const s = await bills();
+		const cashier = s.t.withIdentity({ emailVerified: true, email: 'cashier@example.com', tokenIdentifier: 'issuer|cashier' });
+		await s.owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email: 'cashier@example.com', role: 'cashier', branchIds: [s.branchId] });
+		await cashier.mutation(api.auth.staffAccess.claimInvite, {});
+		const { orderId: approval, lineId } = await s.add({ kind: 'extra', name: 'Tea', price: 60000 });
+		await s.link(approval);
+		await cashier.mutation(api.pos.staffApprovals.create, { orderId: approval, reason: 'Regular guest', payload: { kind: 'discount', lineId, discount: { type: 'percent', value: 2000 } } });
+		const { orderId: coupon } = await s.add({ kind: 'service', serviceId: s.serviceId });
+		await s.add({ kind: 'service', serviceId: s.serviceId }, coupon);
+		await s.owner.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId: coupon, code: 'spa-500' });
+		await s.link(coupon);
+		const before = await s.unpaid();
+		expect(before.bills.find(bill => bill._id === approval)).toMatchObject({ state: 'awaitingApproval' });
+		expect(before.bills.find(bill => bill._id === coupon)).toMatchObject({ state: 'due' });
+		// The marketer pauses the coupon: payment would now refuse it, though the order still stores no problem.
+		const couponId = (await s.t.run(ctx => ctx.db.get(coupon)))!.promotion!.couponId;
+		await s.owner.mutation(api.marketing.commands.setCouponStatus.setCouponStatus, { couponId, status: 'paused' });
+		expect((await s.t.run(ctx => ctx.db.get(coupon)))!.promotion!.problem).toBeUndefined();
+		const after = await s.unpaid();
+		expect(after.bills.find(bill => bill._id === coupon)).toMatchObject({ state: 'couponReview' });
+		expect(after).toMatchObject({ total: 0, counted: 0, awaitingApproval: 1, couponReview: 1 });
+	});
+
 	it('leaves out a bill whose direct pay panel may already have been paid, once the payments cutover started', async () => {
 		const s = await bills();
 		const { orderId } = await s.add({ kind: 'extra', name: 'Tea', price: 60000 });
@@ -493,6 +564,12 @@ describe('unpaid', () => {
 			await ctx.db.insert('directPaymentPanels', { tillId, panelKey: 'panel-1', orderId, actor: 'issuer|owner', openedAt: 1, instruction: { revision: order.revision, due: 60000, tenders: [{ method: 'card', amount: 60000 }], at: 1 } });
 		});
 		expect(await s.unpaid()).toMatchObject({ total: 0, checkPayment: 1, bills: [expect.objectContaining({ state: 'checkPayment' })] });
+		// A panel reopened after the cutover is checked first even with no saved instruction (openDirectPanel's previous.check).
+		await s.t.run(async ctx => {
+			const panel = (await ctx.db.query('directPaymentPanels').first())!;
+			await ctx.db.replace(panel._id, { tillId: panel.tillId, panelKey: panel.panelKey, orderId: panel.orderId, actor: panel.actor, openedAt: panel.openedAt, checking: true });
+		});
+		expect(await s.unpaid()).toMatchObject({ total: 0, checkPayment: 1 });
 		// Before the cutover a direct payment is one step, so the bill is priced as usual.
 		await s.t.run(ctx => ctx.db.patch(settingsId, { cutoverStartedAt: undefined }));
 		expect(await s.unpaid()).toMatchObject({ total: 60000, checkPayment: 0, bills: [expect.objectContaining({ state: 'due' })] });
@@ -527,7 +604,7 @@ describe('balances read bounds', () => {
 		await s.t.run(async ctx => { for (let i = 0; i < 51; i++) await s.voucher(ctx, customerId, { face: 1000, left: 1000, expiresAt: now + (i + 40) * DAY, issuedAt: now - i }); });
 		const result = await s.owner.run(async ctx => {
 			const calls = countPaginate(ctx);
-			const value = await handler(customerBalances)(ctx, { customerId });
+			const value = await handler(customerBalances)(ctx, { customerId, today: resortDay(0) });
 			vi.restoreAllMocks();
 			expect(calls()).toBe(0);
 			return value;
