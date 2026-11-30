@@ -85,15 +85,15 @@ const credit = (facts: Facts, net: number, basis: number) => {
 /**
  * Credits these buckets of one classified receipt (orderNet classifyReceipt). Spend is their net.
  * Tier basis, per receipt: nothing for a void or a receipt with nothing left paid; while any of it is
- * still paid, every credited bucket at what was paid; with records missing (a capped read), only the
- * known net, so a refund that wasn't read can't raise the tier. The day is a visit only when the
+ * still paid, every credited bucket at what was paid; with records missing (a capped read), nothing,
+ * so a refund that wasn't read can't raise the tier (spend still takes the known net). The day is a visit only when the
  * customer is credited non-room money still paid.
  */
 function creditReceipt(facts: Facts, order: Doc<'orders'>, receipt: ClassifiedReceipt, buckets: readonly Bucket[]) {
 	const sum = (rows: readonly Bucket[], value: (bucket: Bucket) => number) => rows.reduce((total, bucket) => total + value(bucket), 0);
 	const live = order.status !== 'void' && sum([...receipt.stays.values(), receipt.unlinkedRoom, receipt.nonRoom], bucket => bucket.net) > 0;
 	if (!receipt.complete) facts.partial = true;
-	credit(facts, sum(buckets, bucket => bucket.net), !live ? 0 : receipt.complete ? sum(buckets, bucket => bucket.gross) : sum(buckets, bucket => Math.max(0, bucket.net)));
+	credit(facts, sum(buckets, bucket => bucket.net), live && receipt.complete ? sum(buckets, bucket => bucket.gross) : 0);
 	if (live && buckets.includes(receipt.nonRoom) && receipt.nonRoom.net > 0) facts.days.add(day(order.paymentEffectiveAt ?? order.paidAt ?? order.createdAt));
 }
 

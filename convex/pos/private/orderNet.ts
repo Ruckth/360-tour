@@ -4,16 +4,15 @@ import { readBudget } from '../../lib/readBudget';
 import { roundMoney } from '../../shared/money';
 import { lineNet } from '../../shared/orderMath';
 import { projectTender } from '../../shared/tenderProjection';
+import { MAX_LINES } from './orderLines';
 
 /** Rows read per record type for one order's money; more marks the total partial. */
 const NET_ROWS = 20;
-/** Receipt lines read to classify its money. */
-const LINES = 50;
 /** Room lines: a villa sold from the catalog, and a stay charged to its booking. */
-const ROOM_KINDS = new Set(['room', 'booking']);
+const ROOM_KINDS = ['room', 'booking'] as const;
 
 /** The records one receipt's money is read from, each capped; `complete` is false when a cap was hit. Reads count against the read budget. */
-async function receiptRows(ctx: QueryCtx, order: Doc<'orders'>, withLines: boolean) {
+async function receiptRows(ctx: QueryCtx, order: Doc<'orders'>, withRooms: boolean) {
 	let complete = true;
 	const budget = readBudget(ctx);
 	const capped = async <T>(rows: Promise<T[]>, cap = NET_ROWS) => {
@@ -23,18 +22,19 @@ async function receiptRows(ctx: QueryCtx, order: Doc<'orders'>, withLines: boole
 		if (read.length > cap) complete = false;
 		return read.slice(0, cap);
 	};
-	const [tenders, stayRows, receiptRefunds, posRefunds, lines] = await Promise.all([
+	const [tenders, stayRows, receiptRefunds, posRefunds, ...roomRanges] = await Promise.all([
 		order.amendedTenders ? Promise.resolve([]) : capped(ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
 		capped(ctx.db.query('bookingPayments').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
 		capped(ctx.db.query('appointmentRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
 		capped(ctx.db.query('orderRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1)),
-		withLines ? capped(ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(LINES + 1), LINES) : Promise.resolve([]),
+		// Room lines only, each kind its own range: an order holds at most MAX_LINES rows, so nothing is cut off.
+		...(withRooms ? ROOM_KINDS : []).map(kind => capped(ctx.db.query('orderLines').withIndex('by_orderId_and_kind', q => q.eq('orderId', order._id).eq('kind', kind)).take(MAX_LINES), MAX_LINES)),
 	]);
 	// An old order that kept its stay money (no stay payment row) also takes the refunds of that money.
 	const stayRefunds = stayRows.length ? [] : (await capped(ctx.db.query('bookingRefunds').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(NET_ROWS + 1))).filter(row => !row.paymentId);
 	const payments = (order.amendedTenders ?? tenders).map(payment => ({ ...payment, date: 0 }));
 	const stays = stayRows.filter(payment => payment.status === 'recorded' && payment.origin === 'pos');
-	return { complete, payments, stays, receiptRefunds, posRefunds, stayRefunds, lines };
+	return { complete, payments, stays, receiptRefunds, posRefunds, stayRefunds, roomLines: roomRanges.flat() };
 }
 
 /**
@@ -73,8 +73,9 @@ export async function classifyReceipt(ctx: QueryCtx, order: Doc<'orders'>) {
 		stays.set(payment.bookingId, { gross: stay.gross + payment.amount, net: stay.net + payment.amount - payment.refunded });
 	}
 	const stayGross = rows.stays.reduce((sum, payment) => sum + payment.amount, 0);
-	const roomLines = new Set(rows.lines.filter(line => ROOM_KINDS.has(line.kind)).map(line => line._id));
-	const roomMoney = rows.lines.reduce((sum, line) => sum + (roomLines.has(line._id) ? line.saleSnapshot?.paidShare ?? lineNet(line) : 0), 0);
+	const roomLines = new Set(rows.roomLines.map(line => line._id));
+	// What each room line collected: its paid share, else its price less the deposit paid before (as the booking ledger's receipt charge).
+	const roomMoney = rows.roomLines.reduce((sum, line) => sum + (line.saleSnapshot?.paidShare ?? roundMoney(lineNet(line) - (line.deposit ?? 0))), 0);
 	const rest = Math.max(0, collected - stayGross);
 	const unlinkedGross = Math.min(rest, Math.max(0, roomMoney - stayGross));
 	// Money out, as projectTender counts it: not voucher refunds, nor a commerce return's owner mirrors (its payouts count).
