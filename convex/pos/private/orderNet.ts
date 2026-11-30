@@ -53,7 +53,8 @@ export async function orderNetPaid(ctx: QueryCtx, order: Doc<'orders'>) {
 	return { amount: roundMoney(collected - refunded), complete: rows.complete };
 }
 
-export type Bucket = { gross: number; net: number };
+/** `cancelled`: a stay share for a cancelled booking (its tier basis is its net). */
+export type Bucket = { gross: number; net: number; cancelled?: boolean };
 
 /**
  * A receipt's money, classified once at line level (the same rules as orderNetPaid, split up):
@@ -71,6 +72,14 @@ export async function classifyReceipt(ctx: QueryCtx, order: Doc<'orders'>) {
 	for (const payment of rows.stays) {
 		const stay = stays.get(payment.bookingId) ?? { gross: 0, net: 0 };
 		stays.set(payment.bookingId, { gross: stay.gross + payment.amount, net: stay.net + payment.amount - payment.refunded });
+	}
+	// Which stays were cancelled (one read each, charged to the budget).
+	const budget = readBudget(ctx);
+	for (const [bookingId, stay] of stays) {
+		const booking = await ctx.db.get(bookingId);
+		budget.range();
+		if (booking) budget.document(booking);
+		if (booking?.status === 'cancelled') stays.set(bookingId, { ...stay, cancelled: true });
 	}
 	const stayGross = rows.stays.reduce((sum, payment) => sum + payment.amount, 0);
 	const roomLines = new Set(rows.roomLines.map(line => line._id));

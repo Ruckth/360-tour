@@ -93,7 +93,8 @@ function creditReceipt(facts: Facts, order: Doc<'orders'>, receipt: ClassifiedRe
 	const sum = (rows: readonly Bucket[], value: (bucket: Bucket) => number) => rows.reduce((total, bucket) => total + value(bucket), 0);
 	const live = order.status !== 'void' && sum([...receipt.stays.values(), receipt.unlinkedRoom, receipt.nonRoom], bucket => bucket.net) > 0;
 	if (!receipt.complete) facts.partial = true;
-	credit(facts, sum(buckets, bucket => bucket.net), live && receipt.complete ? sum(buckets, bucket => bucket.gross) : 0);
+	// A cancelled stay's share counts at net: money kept under a cancellation policy isn't a stay paid for.
+	credit(facts, sum(buckets, bucket => bucket.net), live && receipt.complete ? sum(buckets, bucket => bucket.cancelled ? Math.max(0, bucket.net) : bucket.gross) : 0);
 	if (live && buckets.includes(receipt.nonRoom) && receipt.nonRoom.net > 0) facts.days.add(day(order.paymentEffectiveAt ?? order.paidAt ?? order.createdAt));
 }
 
@@ -142,6 +143,8 @@ async function guestStays(ctx: QueryCtx, customerId: Id<'customers'>, today: str
 		const payments = booking.amountPaid > 0 ? await read.rows(ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(ROWS + 1), ROWS) : [];
 		const refunds = booking.amountRefunded > 0 ? await read.rows(ctx.db.query('bookingRefunds').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(ROWS + 1), ROWS) : [];
 		let net = 0, basis = 0;
+		// A cancelled stay's money counts at net in the tier basis (what was kept), never at what was paid.
+		const cancelled = booking.status === 'cancelled';
 		for (const payment of payments) {
 			if (payment.status !== 'recorded') continue;
 			if (payment.orderId) {
@@ -159,7 +162,7 @@ async function guestStays(ctx: QueryCtx, customerId: Id<'customers'>, today: str
 		}
 		// Refunds of a payment are in its `refunded`; older refunds of the stay itself come off here.
 		for (const refund of refunds) if (!refund.paymentId && !refund.orderId) net -= refund.amount;
-		credit(facts, net, net > 0 ? basis : 0);
+		credit(facts, net, net <= 0 ? 0 : cancelled ? net : basis);
 	}
 	for (const { receipt, bookings } of payerless.values()) {
 		read.next();
@@ -247,10 +250,10 @@ async function readFacts(ctx: QueryCtx, customerId: Id<'customers'>, today: stri
 type Fields = Omit<Row, '_id' | '_creationTime' | 'customerId'>;
 
 /** The row's fields from the facts and the tier it held. Nothing here depends on today except which stay is held. */
-function valueFields(facts: Facts, held: Pick<Row, 'tier' | 'tierAt' | 'tierBefore'> | null, customer: Doc<'customers'>, now: number): Fields {
+function valueFields(facts: Facts, held: Pick<Row, 'tier' | 'tierAt' | 'tierBefore' | 'floorAt' | 'floorBefore'> | null, customer: Doc<'customers'>, now: number): Fields {
 	const basis = roundMoney(Math.max(0, facts.basis));
 	// A partial recompute may have cut the basis short, so it never lowers the tier.
-	const tier = nextTier(held ?? { tier: 'none' }, basis, now, !facts.partial);
+	const tier = nextTier(held ? { tier: held.tier, tierAt: held.tierAt, tierBefore: held.tierBefore, floorAt: held.floorAt, floorBefore: held.floorBefore } : { tier: 'none' }, basis, now, !facts.partial);
 	const latest = (dates: (string | undefined)[]) => dates.filter((date): date is string => date !== undefined).sort().pop();
 	const lastActivity = latest([...facts.days]);
 	const stay = facts.held;
@@ -263,7 +266,7 @@ function valueFields(facts: Facts, held: Pick<Row, 'tier' | 'tierAt' | 'tierBefo
 		refreshOn: [stay && !stay.checkedIn ? addDays(stay.out) : undefined, facts.nextIn ? addDays(facts.nextIn) : undefined]
 			.filter((date): date is string => date !== undefined && isCalendarDate(date)).sort()[0],
 		spend: roundMoney(Math.max(0, facts.spend)), basis, partial: facts.partial, otherCurrency: facts.otherCurrency,
-		tier: tier.tier, tierAt: tier.tierAt, tierBefore: tier.tierBefore, vip: isVip(tier.tier),
+		tier: tier.tier, tierAt: tier.tierAt, tierBefore: tier.tierBefore, floorAt: tier.floorAt, floorBefore: tier.floorBefore, vip: isVip(tier.tier),
 		stays: facts.stays, autoStays: facts.autoStays, lastStay: facts.lastStay, lastActivity, visitDays: facts.days.size,
 		heldIn: stay?.in, heldOut: stay?.out, checkedIn: stay?.checkedIn ?? false, houseUntil, nextIn: facts.nextIn,
 		quietFrom: latest([facts.lastStay, lastActivity, houseUntil]),

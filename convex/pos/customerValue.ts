@@ -110,18 +110,17 @@ export const refreshOne = internalMutation({
 });
 
 /**
- * Recomputes the next row due, one customer per transaction, then schedules itself until none are
- * left: queued (`stale`) rows, then rows whose held stay ended (`refreshOn`), then, with `rolling`,
- * up to that many rows computed before this run started, least recently computed first. The rolling
- * part means every row is recomputed within a few days, picking up backdated cost schedules and any
- * change no hook queued. The rows are the work queue: a recompute clears `stale`, moves `refreshOn`
- * past today and sets `computedAt` to now. A failed attempt keeps `computedAt` (a row never counted
- * stays uncounted), and the rolling part moves past it with `after`, the last rolling row's time.
- * Runs nightly (crons.ts) and after the operator job.
+ * One step of the nightly chain: claims the next row due and schedules its recompute (`refreshOne`)
+ * apart from the next step, so a recompute that fails or aborts (say, at the execution time limit)
+ * can't hold up the rows behind it. Order: queued (`stale`) rows, then rows whose stays moved on by
+ * date (`refreshOn`), then, with `rolling`, up to that many rows computed before this run started,
+ * least recently computed first, moving past each with `after`. Claiming marks the row attempted
+ * (not queued, due again tomorrow); a recompute that succeeds sets its real `refreshOn` and
+ * `computedAt`, one that doesn't leaves it for tomorrow's run. Runs nightly and after the operator job.
  */
 export const refreshNext = internalMutation({
 	args: { rolling: v.optional(v.number()), before: v.optional(v.number()), after: v.optional(v.number()) },
-	returns: v.object({ refreshed: v.boolean() }),
+	returns: v.object({ refreshed: v.boolean(), customerId: v.optional(v.id('customers')) }),
 	handler: async (ctx, args) => {
 		const now = Date.now();
 		const today = resortTodayIso(now);
@@ -133,15 +132,10 @@ export const refreshNext = internalMutation({
 		// Rolling: counted rows (computedAt > 0) from before this run, oldest first, past the last one tried.
 		const next = queued ?? (rolling > 0 ? await ctx.db.query('customerMetrics').withIndex('by_computedAt', q => q.gt('computedAt', args.after ?? 0).lt('computedAt', before)).first() : null);
 		if (!next) return { refreshed: false };
-		try {
-			await refreshCustomerValue(ctx, next.customerId);
-		} catch (error) {
-			// One customer that can't be computed must not stop the queue; it is tried again tomorrow.
-			console.error('Customer value refresh failed', next.customerId, error);
-			await ctx.db.patch(next._id, { stale: false, refreshOn: addDays(today) });
-		}
+		await ctx.db.patch(next._id, { stale: false, refreshOn: addDays(today) });
+		await ctx.scheduler.runAfter(0, internal.pos.customerValue.refreshOne, { customerId: next.customerId });
 		await ctx.scheduler.runAfter(0, internal.pos.customerValue.refreshNext, queued ? { rolling, before, ...(args.after !== undefined ? { after: args.after } : {}) } : { rolling: rolling - 1, before, after: next.computedAt });
-		return { refreshed: true };
+		return { refreshed: true, customerId: next.customerId };
 	}
 });
 

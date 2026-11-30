@@ -39,7 +39,12 @@ export const isVip = (tier: Tier) => rank(tier) >= rank('gold');
  */
 export const tierBasis = (paid: number, net: number) => (net > 0 && net < paid ? paid : Math.max(0, net));
 
-export type EarnedTier = { tier: Tier; tierAt?: number; tierBefore?: Tier };
+/**
+ * An earned tier: when it was last promoted (`tierAt`) and the tier held before that promotion
+ * (`tierBefore`, the clawback floor), with the floor's own promotion time and floor (`floorAt`,
+ * `floorBefore`) so a clawback to the floor can itself still be clawed back inside its window.
+ */
+export type EarnedTier = { tier: Tier; tierAt?: number; tierBefore?: Tier; floorAt?: number; floorBefore?: Tier };
 
 /**
  * The earned tier after a recompute: the highest tier the tier basis has reached. Within 30 days of a
@@ -49,10 +54,12 @@ export type EarnedTier = { tier: Tier; tierAt?: number; tierBefore?: Tier };
  */
 export function nextTier(held: EarnedTier, basis: number, now: number, canLower = true): EarnedTier {
 	const supported = tierForSpend(basis);
-	if (rank(supported) > rank(held.tier)) return { tier: supported, tierAt: now, tierBefore: held.tier };
+	if (rank(supported) > rank(held.tier)) return { tier: supported, tierAt: now, tierBefore: held.tier, floorAt: held.tierAt, floorBefore: held.tierBefore };
 	if (canLower && rank(supported) < rank(held.tier) && held.tierAt !== undefined && now - held.tierAt <= CLAWBACK_MS) {
 		const floor = held.tierBefore ?? 'none';
-		return rank(supported) > rank(floor) ? { tier: supported, tierAt: held.tierAt, tierBefore: floor } : { tier: floor };
+		if (rank(supported) > rank(floor)) return { tier: supported, tierAt: held.tierAt, tierBefore: floor, floorAt: held.floorAt, floorBefore: held.floorBefore };
+		// Back to the floor with the floor's own promotion time, so it too can be taken back inside its window.
+		return { tier: floor, tierAt: held.floorAt, tierBefore: held.floorBefore };
 	}
 	return held;
 }
@@ -66,8 +73,9 @@ export function mergeTiers(kept: EarnedTier, merged: EarnedTier): EarnedTier {
 	// Equal tiers: keep the stronger protection, the expired window (no promotion time) or the older promotion.
 	if (rank(merged.tier) === rank(kept.tier)) return kept.tierAt === undefined || (merged.tierAt !== undefined && kept.tierAt <= merged.tierAt) ? kept : merged;
 	if (rank(merged.tier) < rank(kept.tier)) return kept;
-	const floor = rank(kept.tier) > rank(merged.tierBefore ?? 'none') ? kept.tier : merged.tierBefore ?? 'none';
-	return { tier: merged.tier, tierAt: merged.tierAt, tierBefore: floor };
+	return rank(kept.tier) > rank(merged.tierBefore ?? 'none')
+		? { tier: merged.tier, tierAt: merged.tierAt, tierBefore: kept.tier, floorAt: kept.tierAt, floorBefore: kept.tierBefore }
+		: merged;
 }
 
 export function daysBetween(from: string, to: string) {

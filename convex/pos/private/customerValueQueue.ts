@@ -60,8 +60,9 @@ export async function removeValueRow(ctx: MutationCtx, row: Row, keptId: Id<'cus
 	if (!keptId) return;
 	await markCustomerValueStale(ctx, [keptId]);
 	const kept = (await valueRow(ctx, keptId))!;
-	const best = mergeTiers({ tier: kept.tier, tierAt: kept.tierAt, tierBefore: kept.tierBefore }, { tier: row.tier, tierAt: row.tierAt, tierBefore: row.tierBefore });
-	await ctx.db.patch(kept._id, { tier: best.tier, tierAt: best.tierAt, tierBefore: best.tierBefore, vip: isVip(best.tier) });
+	const earned = (r: Row) => ({ tier: r.tier, tierAt: r.tierAt, tierBefore: r.tierBefore, floorAt: r.floorAt, floorBefore: r.floorBefore });
+	const best = mergeTiers(earned(kept), earned(row));
+	await ctx.db.patch(kept._id, { ...best, vip: isVip(best.tier) });
 }
 
 /** At merge start: the merged customer's row goes (its tier passes to the kept customer, which is queued). */

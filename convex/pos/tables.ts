@@ -277,6 +277,9 @@ export const posTables = {
 		/** When the tier was last promoted, and the tier before it (for the 30-day clawback). */
 		tierAt: v.optional(v.number()),
 		tierBefore: v.optional(tierValidator),
+		/** The floor's own promotion time and floor, so a clawback to the floor can itself be clawed back. */
+		floorAt: v.optional(v.number()),
+		floorBefore: v.optional(tierValidator),
 		vip: v.boolean(),
 		/** Completed linked stays when computed, how many were linked automatically, and the last one's check-out. */
 		stays: v.number(),
