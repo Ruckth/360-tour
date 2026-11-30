@@ -920,7 +920,7 @@ describe("Customer profile", () => {
       "1 bill has a payment to check in Checkout, so it isn't added up.",
       "1 bill is waiting for a manager's approval, so it isn't added up.",
       "1 bill has a coupon to check in Checkout, so it isn't added up.",
-      "1 bill has a stay or appointment that changed since it was added. Update it in Checkout; until then it isn't added up.",
+      "1 bill has an item that changed since it was added (a stay, appointment, product or package). Update it in Checkout; until then it isn't added up.",
       "1 bill couldn't be checked here, so it isn't added up.",
     ]);
     expect(tile("Balances")).toEqual({ value: "฿1,700 in vouchers · 6 sessions", hint: "1 ends within 30 days" });

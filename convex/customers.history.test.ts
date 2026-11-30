@@ -198,6 +198,20 @@ describe('timeline', () => {
 			return orderId;
 		});
 		expect((await s.timeline(customerId)).events.find(event => event.key === open)).toMatchObject({ refunded: 3000 });
+
+		// 21 refunds: the capped read can't see them all, so the refunds show as unknown rather than too low.
+		const many = await s.t.run(async ctx => {
+			const orderId = await s.receipt(ctx, customerId, now - 4 * DAY, { total: 210000 });
+			await s.tender(ctx, orderId, 210000);
+			const lineId = await insertFixture(ctx, 'orderLines', { orderId, kind: 'extra', name: 'Water', qty: 21, unitPrice: 10000, currency: 'THB', createdAt: 1 });
+			for (let i = 0; i < 21; i++) {
+				await ctx.db.insert('orderRefunds', { orderId, lineId, method: 'cash', amount: 1000, currency: 'THB', reason: 'Refund', idempotencyKey: `refund-${i}`, createdBy: 'owner@example.com', createdByEmail: 'owner@example.com', createdAt: now - 4 * DAY + i, businessDate: resortDay(-4) });
+			}
+			return orderId;
+		});
+		const truncated = await s.timeline(customerId);
+		expect(truncated.events.find(event => event.key === many)).toMatchObject({ refunded: null });
+		expect(truncated.partial).toBe(true);
 	});
 
 	it('pages with fixed manual pages and no paginate, showing every event once in order', async () => {
@@ -335,17 +349,37 @@ describe('timeline', () => {
 		expect(after.events.find(event => event.key === receiptId)).toMatchObject({ kind: 'receipt', title: 'Receipt R-000099' });
 	});
 
+	it("reads the kept profile's own rows first, so a merge tree that uses up the budget still shows its receipts", async () => {
+		const s = await setup();
+		const root = await s.create('Kept');
+		const receiptId = await s.t.run(async ctx => {
+			const orderId = await s.receipt(ctx, root, Date.now() - DAY, { receiptNumber: 7 });
+			await s.tender(ctx, orderId, 100000);
+			// 150 merged profiles carrying large notes: discovering them alone passes the budget.
+			const notes = 'x'.repeat(60_000);
+			const alias = (into: Id<'customers'>, i: number) => ctx.db.insert('customers', { name: `Alias ${i}`, notes, revision: 1, mergedInto: into, mergedAt: 1, archivedAt: 1, createdBy: 'owner@example.com', createdAt: 1, updatedAt: 1 });
+			const first = await alias(root, 0);
+			for (let i = 1; i < 75; i++) await alias(root, i);
+			for (let i = 75; i < 150; i++) await alias(first, i);
+			return orderId;
+		});
+		const result = await s.timeline(root);
+		expect(result.partial).toBe(true);
+		expect(result.events.find(event => event.key === receiptId)).toMatchObject({ kind: 'receipt', title: 'Receipt R-000007' });
+	});
+
 	it('is for company-wide staff with the customers capability only', async () => {
 		const s = await setup();
 		const customerId = await s.create('Mia');
 		const refused = 'Customers is open to company-wide staff only until customers have branches.';
 		await expect(s.manager.query(api.pos.customerHistory.customerTimeline, { customerId, cursor: null })).rejects.toThrow(refused);
 		await expect(s.manager.query(api.pos.customerHistory.customerBalances, { customerId, today: resortDay(0) })).rejects.toThrow(refused);
-		await expect(s.manager.query(api.pos.customerHistory.customerUnpaid, { customerId })).rejects.toThrow(refused);
+		await expect(s.manager.query(api.pos.customerHistory.customerUnpaid, { customerId, today: resortDay(0) })).rejects.toThrow(refused);
 		await expect(s.t.query(api.pos.customerHistory.customerTimeline, { customerId, cursor: null })).rejects.toThrow();
 		await expect(s.timeline(customerId, 'not-a-cursor')).rejects.toThrow('This page link is out of date');
 		// A forged cursor is refused before any range is built from it.
-		for (const forged of ['[1e100,1,"c-receipt:abc"]', '[1,1,"x"]', '[-1,1,"c-receipt:abc"]', '[1,1e100,"c-receipt:abc"]']) {
+		// Only the exact source kinds the server emits, and visit sources only for the statuses it reads.
+		for (const forged of ['[1e100,1,"c-receipt:abc"]', '[1,1,"x"]', '[-1,1,"c-receipt:abc"]', '[1,1e100,"c-receipt:abc"]', '[1,1,"z-other:abc"]', '[1,1,"d-report:booked:abc"]', '[1,1,"c-receipt:ABC!"]']) {
 			await expect(s.timeline(customerId, forged)).rejects.toThrow('This page link is out of date');
 		}
 	});
@@ -430,7 +464,7 @@ describe('unpaid', () => {
 		const add = (item: FunctionArgs<typeof api.pos.commands.addItem.addItem>['item'], orderId?: Id<'orders'>) => s.owner.mutation(api.pos.commands.addItem.addItem, { orderId, item });
 		const link = (orderId: Id<'orders'>) => s.owner.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId, customerId });
 		const view = async (orderId: Id<'orders'>) => (await s.owner.query(api.pos.orders.getOrder, { orderId, view: 'checkout' }))!;
-		const unpaid = () => s.owner.query(api.pos.customerHistory.customerUnpaid, { customerId });
+		const unpaid = (today = resortDay(0)) => s.owner.query(api.pos.customerHistory.customerUnpaid, { customerId, today });
 		return { ...s, customerId, serviceId, add, link, view, unpaid };
 	}
 
@@ -553,6 +587,37 @@ describe('unpaid', () => {
 		expect(after).toMatchObject({ total: 0, counted: 0, awaitingApproval: 1, couponReview: 1 });
 	});
 
+	it("leaves out a bill whose product no longer matches the catalogue, but still counts one only blocked by the checkout pause", async () => {
+		const s = await bills();
+		const variantId = await s.t.run(async ctx => {
+			await ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts',
+				saleSwitches: { products: 'everyone', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off' }, cutover: { pausedAt: Date.now(), actor: 'owner@example.com' } });
+			const categoryId = await ctx.db.insert('productCategories', { name: 'Spa', sort: 0 });
+			const productId = await ctx.db.insert('products', { categoryId, name: 'Spa oil', status: 'active', vatProfile: 'standard', options: [], minPrice: 50000, maxPrice: 50000, variantCount: 1, sort: 0, revision: 0 });
+			const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: 'Spa oil', price: 50000, status: 'active', revision: 0 });
+			const orderId = await insertFixture(ctx, 'orders', { customerId: s.customerId, status: 'draft', hasItems: true, itemCount: 1, total: 50000, due: 50000, currency: 'THB', revision: 1, createdBy: 'owner@example.com', createdAt: 1, updatedAt: 1 });
+			await insertFixture(ctx, 'orderLines', { orderId, kind: 'product', name: 'Spa oil', qty: 1, unitPrice: 50000, catalogUnitPrice: 50000, variantId, currency: 'THB', createdAt: 1 });
+			return variantId;
+		});
+		// Paused for the payments cutover: payment waits, but the ฿500 is still owed.
+		expect(await s.unpaid()).toMatchObject({ total: 50000, counted: 1, bills: [expect.objectContaining({ state: 'due' })] });
+		// The variant is no longer sold: starting a payment would refuse it (catalogue_changed), so the amount isn't known.
+		await s.t.run(ctx => ctx.db.patch(variantId, { status: 'archived' }));
+		expect(await s.unpaid()).toMatchObject({ total: 0, counted: 0, reviewRows: 1, bills: [expect.objectContaining({ state: 'reviewRows' })] });
+	});
+
+	it("checks a coupon's dates for the caller's resort day, so one ending today is flagged from midnight", async () => {
+		const s = await bills();
+		const { couponId } = await s.owner.mutation(api.marketing.commands.saveCoupon.saveCoupon, { code: 'LAST-DAY', benefit: { kind: 'fixed', amount: 10000 }, scope: 'services', bookTo: resortDay(0), terms: 'Today only.' });
+		await s.owner.mutation(api.marketing.commands.setCouponStatus.setCouponStatus, { couponId, status: 'active' });
+		const { orderId } = await s.add({ kind: 'service', serviceId: s.serviceId });
+		await s.owner.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code: 'last-day' });
+		await s.link(orderId);
+		expect(await s.unpaid(resortDay(0))).toMatchObject({ couponReview: 0, bills: [expect.objectContaining({ state: 'due' })] });
+		expect(await s.unpaid(resortDay(1))).toMatchObject({ couponReview: 1, bills: [expect.objectContaining({ state: 'couponReview' })] });
+		await expect(s.unpaid('not-a-date')).rejects.toThrow('Invalid date');
+	});
+
 	it('leaves out a bill whose direct pay panel may already have been paid, once the payments cutover started', async () => {
 		const s = await bills();
 		const { orderId } = await s.add({ kind: 'extra', name: 'Tea', price: 60000 });
@@ -585,7 +650,7 @@ describe('unpaid', () => {
 		});
 		const result = await s.owner.run(async ctx => {
 			const calls = countPaginate(ctx);
-			const value = await handler(customerUnpaid)(ctx, { customerId: s.customerId });
+			const value = await handler(customerUnpaid)(ctx, { customerId: s.customerId, today: resortDay(0) });
 			vi.restoreAllMocks();
 			expect(calls()).toBe(0);
 			return value;

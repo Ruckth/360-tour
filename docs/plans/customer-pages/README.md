@@ -39,6 +39,7 @@ Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Pha
   - **One currency (THB).** Other currencies are left out and flagged, as on the Phase 1 Money card.
   - **Access:** everyone who can see the booking Customer card or Today's View customer link (company-wide staff with `customers`) sees the tier badge, without the word VIP. VIP, the score, its components and margin need company scope plus service finance (`marketingAccess` `serviceFinance`); the server returns them to no one else.
 
+- **What Unpaid counts (Phase 3b), decided 2026-11-30:** Unpaid is the live amount still owed on open bills. A bill is left out only when **its amount is uncertain**: a payment in flight or needing a check, rows changed (a stay, appointment, product or package that no longer matches), a coupon needing review, or a pending manager approval. A bill that is only **blocked from collection right now** (the payments cutover pause, a branch or stock problem, a row limit) still counts, because the money is still owed.
 - **Unpaid amount deferred to Phase 3; it needs Checkout's live pricing.** The Phase 1 Money card shows POS spend and how many bills are open, not what they owe.
 - **Score, tier and `customerMetrics` move to Phase 3 (needs finance gating).** Phase 1 ships no score or tier.
 - **Phase 1 deviations Phase 3 must account for:**
@@ -54,6 +55,7 @@ Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Pha
 
 Pre-existing on main or rare timing cases, from the final review:
 
+- **The header shows Balance due during a payment recovery.** While a payment is being recovered, the order header shows the bill's Balance due, but the recovery panel asks for the smaller remainder kept aside. Pre-existing on main (found in the Customers Phase 3b review).
 - **Approval sends can hide an item-save error.** Sending a custom-item approval runs through `run`, which clears the page error when it starts, so an earlier item-save error that fails while the prompt is open can be hidden behind the modal or cleared (as on main). Fix: keep item-save errors across approval writes and show them inside the prompt.
 - **A stale approval success can close a newer prompt.** Pressing Escape while an approval request is sending, then opening another prompt on the same sale, lets the first request's success close the newer prompt. Fix: guard the close with a prompt instance id as well as `saleId`.
 
@@ -163,8 +165,8 @@ What shipped (`convex/pos/customerHistory.ts` endpoints; `private/customerTimeli
 - **Unpaid** (`customerUnpaid`) on the Money card, replacing the Open bills count: "Unpaid ฿X across N open bills" for the latest 20 open bills, each priced exactly as Checkout's order view (`receiptTotals` over the bill's rows: discounts, the coupon's row shares and deposits paid elsewhere), less what a payment in progress has taken (shared `stillToCollect`, which Checkout's pay panel and now its order header use too). Each bill links to Checkout. Only bills Checkout would take payment on as they stand are added up; the rest are listed with why:
   - **Check payment:** Checkout would ask staff to check or recover a payment first: a part whose outcome isn't known (`needsPaymentCheck`), a refused or recovering payment, or, once the payments cutover started, any registered direct pay panel (`directPanelsHold`, the rule `openDirectPanel` uses for `previous.check`).
   - **Waiting for approval:** a manager request is still pending (`pendingApproval`, which Checkout's `assertNoPendingApprovals` now calls).
-  - **Coupon needs review:** the coupon no longer fits or its saving changed (`couponCheck`, which Checkout's payment check now calls), or the order stores a coupon problem.
-  - **Rows changed:** a stay, appointment or fee row changed since it was added (Checkout's `sourceIssue`, through budgeted reads), so the bill's total is an old quote.
+  - **Coupon needs review:** the coupon no longer fits or its saving changed (`couponCheck`, which Checkout's payment check now calls), or the order stores a coupon problem. Its dates are checked for the caller's resort day (`today`, required and validated, as Balances), so a coupon ending tonight is flagged from midnight.
+  - **Rows changed:** a stay, appointment or fee row changed since it was added (Checkout's `sourceIssue`, through budgeted reads), or, in attempts mode, a product, package or voucher row no longer matches the catalogue: the sale review that starts a payment (`prepareCommercePayment`, planning, read-only) refuses it with a row refusal (`catalogue_changed`, `handover_changed`, `package_review_required`, `sale_disabled`, `voucher_face_value`). Its other refusals only block collection, so the bill still counts.
   - **Not checked:** the read budget ran out first. Bills in other currencies aren't added up either; more than 20 bills is said in plain words.
 - **Access:** all three need the `customers` capability plus company scope. None returns finance-only fields (no paid/goodwill split, score, margin or VIP).
 
@@ -175,7 +177,7 @@ Simplifications, and why:
 - **Stay link changes are read for the profile's latest 100 stays.** A stay since unlinked from the customer is no longer on its index, so its unlink shows only while the stay is on a merged-in profile.
 - **Unpaid covers the customer's own bills**, as the Money card does; during a merge, bills still on the merged profile show there until moved (the card already says a merge is moving orders).
 - **getOrder shows a payment's vouchers as one amount** (`voucherAmount`): voucher ids authorize spending, so only the owning till's resume sees each voucher.
-- **The timeline keeps a quarter of its read budget to show the page it found:** finding rows stops at three quarters. A receipt whose refunds can't be read within the budget still shows, with "refunds couldn't be read here".
+- **The timeline keeps a quarter of its read budget to show the page it found:** finding rows stops at three quarters, alias and instrument discovery included (keeping what they found), and the kept profile's own rows are read before any merged-in profile. A receipt whose refunds can't all be read (a capped read, or the budget) still shows, with "refunds couldn't be read here".
 - **Spendable ignores the branch:** Checkout also requires the selling branch; the profile is company-wide, so each row names its branch instead.
 
 Risks:
