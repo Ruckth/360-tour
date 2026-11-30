@@ -63,7 +63,7 @@ function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.li
  * The Customers directory: saved views, search, sorts, and one page of customers at a time.
  * In house, Arriving, Lapsed and VIP list customers by their value row; Needs review lists stays to link.
  */
-export function CustomersDirectory({ archived, review = false, view, sort }: { archived: boolean; review?: boolean; view?: ValueView; sort?: DirectorySort }) {
+export function CustomersDirectory({ archived, review = false, view: requested, sort }: { archived: boolean; review?: boolean; view?: ValueView; sort?: DirectorySort }) {
   const router = useRouter();
   const listId = useId();
   const sortId = useId();
@@ -73,8 +73,10 @@ export function CustomersDirectory({ archived, review = false, view, sort }: { a
     access?: FunctionReturnType<typeof api.pos.customerValue.customerValueAccess> | Error;
   };
   const finance = Boolean(access && !(access instanceof Error) && access.finance);
-  // A shared VIP link opened without finance access would leave no tab selected: go to All once access is known.
-  const noVip = view === "vip" && access !== undefined && !finance;
+  // VIP shows only once finance access is confirmed; until then the page is All, so a tab is selected and no
+  // query is sent that the server would refuse. Without access, a shared VIP link goes to All.
+  const view = requested === "vip" && !finance ? undefined : requested;
+  const noVip = requested === "vip" && access !== undefined && !finance;
   useEffect(() => { if (noVip) router.replace(viewPath("all")); }, [noVip, router]);
   const owner = useStaffAccess().email ?? "";
   const searchBox = useRef<HTMLDivElement>(null);
@@ -274,9 +276,10 @@ function CustomerTable({ source, stale, today, cursors, onCursors, empty }: {
  * chevron cell are the links and the overlay never applies.
  */
 function CustomerRow({ row, today }: { row: Row; today: string }) {
-  // Before the first calculation lands there is nothing to show yet, not ฿0 and no stay.
+  // Before the first calculation lands (or before the customer has a value row at all) there is nothing to
+  // show yet, not ฿0 and no stay. Merged profiles have no value of their own.
   const value = row.value?.counted ? row.value : null;
-  const counting = Boolean(row.value && !row.value.counted);
+  const counting = !row.mergedInto && !value;
   const status = stayStatusLabel(value, today);
   return (
     <tr className={cn(STACKED_TABLE.row, "hover:bg-muted/50 max-lg:relative")}>

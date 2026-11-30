@@ -1133,6 +1133,20 @@ describe("Customer value", () => {
     expect(card().querySelector('[role="status"]')?.textContent).toBe("Updating…");
   });
 
+  it("shows All for a VIP link while finance access loads, without asking for the VIP list", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" });
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "vip" })));
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("All");
+    expect(state.valueArgs).toEqual([]);
+    expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("shows Updating… for a customer with no value row yet, not blank figures", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham", { value: null })], isDone: true, continueCursor: "" });
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
+    expect(link("Nicha Sutham")!.closest("td")!.textContent).toContain("Updating…");
+  });
+
   it("sends a shared VIP link to All when this person has no finance access, so a tab stays selected", async () => {
     state.valueAccess = { finance: false };
     state.valuePage = { page: [], isDone: true, continueCursor: "" };

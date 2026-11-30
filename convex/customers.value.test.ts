@@ -781,7 +781,7 @@ describe('audit round 3', () => {
 		expect(await row(payer)).toMatchObject({ spend: 7_000_000, visitDays: 0 });
 	});
 
-	it('counts a receipt with unread refund records at its known net, so it can\'t promote', async () => {
+	it('counts a receipt with unread refund records toward spend at its known net, and nothing toward the tier', async () => {
 		const { t, create, refresh, row } = await setup();
 		const payer = await create('Payer');
 		await t.run(async ctx => {
@@ -792,8 +792,8 @@ describe('audit round 3', () => {
 			for (let i = 0; i < 21; i++) await ctx.db.insert('orderRefunds', { orderId, lineId, method: 'cash', amount: 380_000, currency: 'THB', reason: 'Refund', idempotencyKey: `refund:${i}`, createdBy: 'owner@example.com', createdByEmail: 'owner@example.com', createdAt: 2, businessDate: TODAY });
 		});
 		await refresh(payer);
-		// Known net ฿4,000 (80,000 - 20 × 3,800), not the ฿80,000 paid: Bronze, not Gold.
-		expect(await row(payer)).toMatchObject({ partial: true, basis: 400_000, tier: 'bronze' });
+		// Spend takes the known net ฿4,000 (80,000 - 20 × 3,800); the tier basis takes nothing from it.
+		expect(await row(payer)).toMatchObject({ partial: true, spend: 400_000, basis: 0, tier: 'none' });
 	});
 
 	it('moves the next check-in on the day after it, even while an overdue stay is still checked in', async () => {
@@ -827,5 +827,53 @@ describe('audit round 3', () => {
 		expect(mergeTiers({ tier: 'gold', tierAt: now, tierBefore: 'none' }, { tier: 'gold' })).toEqual({ tier: 'gold' });
 		expect(mergeTiers({ tier: 'gold', tierAt: now, tierBefore: 'none' }, { tier: 'gold', tierAt: now - DAY, tierBefore: 'silver' })).toEqual({ tier: 'gold', tierAt: now - DAY, tierBefore: 'silver' });
 		expect(mergeTiers({ tier: 'gold' }, { tier: 'gold', tierAt: now, tierBefore: 'none' })).toEqual({ tier: 'gold' });
+	});
+});
+
+describe('audit round 4', () => {
+	it('keeps a payerless checkout\'s extras when the stay had a deposit (room money is the stay price less the deposit)', async () => {
+		const { t, create, refresh, row, stay } = await setup();
+		const guest = await create('Guest');
+		await t.run(async ctx => {
+			const bookingId = await stay(ctx, guest, { checkIn: resortDay(-10), checkOut: resortDay(-8), total: 2_000_000 });
+			// ฿20k stay with ฿5k paid before as a deposit, and ฿2k of extras: the receipt collects ฿17k.
+			const orderId = await receipt(ctx, undefined);
+			await tender(ctx, orderId, 1_700_000);
+			await insertFixture(ctx, 'orderLines', { orderId, kind: 'booking', bookingId, name: 'Stay', unitPrice: 2_000_000, deposit: 500_000, currency: 'THB', qty: 1, createdAt: 1 });
+			await insertFixture(ctx, 'orderLines', { orderId, kind: 'extra', name: 'Dinner', unitPrice: 200_000, currency: 'THB', qty: 1, createdAt: 1 });
+			await stayPayment(ctx, bookingId, 1_500_000, { origin: 'pos', method: 'order', orderId });
+		});
+		await refresh(guest);
+		expect(await row(guest)).toMatchObject({ spend: 1_700_000, visitDays: 1 });
+	});
+
+	it('gives the tier nothing from a receipt whose refunds weren\'t all read, even when the known net would promote', async () => {
+		const { t, create, refresh, row } = await setup();
+		const payer = await create('Payer');
+		await t.run(async ctx => {
+			const orderId = await receipt(ctx, payer);
+			await tender(ctx, orderId, 8_000_000);
+			const lineId = await insertFixture(ctx, 'orderLines', { orderId, kind: 'service', name: 'Massage', unitPrice: 8_000_000, currency: 'THB', qty: 1, createdAt: 1 });
+			// Twenty ฿10 refunds are read; the ฿79,800 refund after them isn't.
+			for (let i = 0; i < 21; i++) await ctx.db.insert('orderRefunds', { orderId, lineId, method: 'cash', amount: i < 20 ? 1_000 : 7_980_000, currency: 'THB', reason: 'Refund', idempotencyKey: `refund:${i}`, createdBy: 'owner@example.com', createdByEmail: 'owner@example.com', createdAt: 2, businessDate: TODAY });
+		});
+		await refresh(payer);
+		expect(await row(payer)).toMatchObject({ partial: true, spend: 7_980_000, basis: 0, tier: 'none' });
+	});
+
+	it('finds a catalog room on a receipt\'s 51st line, so its money stays room money', async () => {
+		const { t, propertyId } = await setup();
+		const orderId = await t.run(async ctx => {
+			const id = await receipt(ctx, undefined);
+			await tender(ctx, id, 7_050_000);
+			for (let i = 0; i < 50; i++) await insertFixture(ctx, 'orderLines', { orderId: id, kind: 'extra', name: `Extra ${i}`, unitPrice: 1_000, currency: 'THB', qty: 1, createdAt: 1 });
+			await insertFixture(ctx, 'orderLines', { orderId: id, kind: 'room', propertyId, name: 'Pool Villa', unitPrice: 7_000_000, currency: 'THB', qty: 1, createdAt: 1 });
+			return id;
+		});
+		const classified = await t.run(async ctx => {
+			const { unlinkedRoom, nonRoom, complete } = await classifyReceipt(ctx, (await ctx.db.get(orderId))!);
+			return { unlinkedRoom, nonRoom, complete };
+		});
+		expect(classified).toEqual({ unlinkedRoom: { gross: 7_000_000, net: 7_000_000 }, nonRoom: { gross: 50_000, net: 50_000 }, complete: true });
 	});
 });
