@@ -255,6 +255,7 @@ import type * as pos_commands_updateSourceLine from "../pos/commands/updateSourc
 import type * as pos_commands_voidOrder from "../pos/commands/voidOrder.js";
 import type * as pos_commands_voidUnreceivedOrder from "../pos/commands/voidUnreceivedOrder.js";
 import type * as pos_customerConsent from "../pos/customerConsent.js";
+import type * as pos_customerCredit from "../pos/customerCredit.js";
 import type * as pos_customerFollowUps from "../pos/customerFollowUps.js";
 import type * as pos_customerHistory from "../pos/customerHistory.js";
 import type * as pos_customerLinks from "../pos/customerLinks.js";
@@ -270,6 +271,7 @@ import type * as pos_private_attemptPreflight from "../pos/private/attemptPrefli
 import type * as pos_private_commerceVoid from "../pos/private/commerceVoid.js";
 import type * as pos_private_customerAccess from "../pos/private/customerAccess.js";
 import type * as pos_private_consentModel from "../pos/private/consentModel.js";
+import type * as pos_private_customerCredit from "../pos/private/customerCredit.js";
 import type * as pos_private_customerChase from "../pos/private/customerChase.js";
 import type * as pos_private_customerChaseQueue from "../pos/private/customerChaseQueue.js";
 import type * as pos_private_customerLedger from "../pos/private/customerLedger.js";
@@ -395,6 +397,7 @@ import type * as shared_chatWriteGuard from "../shared/chatWriteGuard.js";
 import type * as shared_codes from "../shared/codes.js";
 import type * as shared_commerce_allocation from "../shared/commerce/allocation.js";
 import type * as shared_commerce_caps from "../shared/commerce/caps.js";
+import type * as shared_commerce_credit from "../shared/commerce/credit.js";
 import type * as shared_commerce_eligibility from "../shared/commerce/eligibility.js";
 import type * as shared_commerce_index from "../shared/commerce/index.js";
 import type * as shared_commerce_pricing from "../shared/commerce/pricing.js";
@@ -710,6 +713,7 @@ declare const fullApi: ApiFromModules<{
   "pos/commands/voidOrder": typeof pos_commands_voidOrder;
   "pos/commands/voidUnreceivedOrder": typeof pos_commands_voidUnreceivedOrder;
   "pos/customerConsent": typeof pos_customerConsent;
+  "pos/customerCredit": typeof pos_customerCredit;
   "pos/customerFollowUps": typeof pos_customerFollowUps;
   "pos/customerHistory": typeof pos_customerHistory;
   "pos/customerLinks": typeof pos_customerLinks;
@@ -725,6 +729,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/commerceVoid": typeof pos_private_commerceVoid;
   "pos/private/customerAccess": typeof pos_private_customerAccess;
   "pos/private/consentModel": typeof pos_private_consentModel;
+  "pos/private/customerCredit": typeof pos_private_customerCredit;
   "pos/private/customerChase": typeof pos_private_customerChase;
   "pos/private/customerChaseQueue": typeof pos_private_customerChaseQueue;
   "pos/private/customerLedger": typeof pos_private_customerLedger;
@@ -850,6 +855,7 @@ declare const fullApi: ApiFromModules<{
   "shared/codes": typeof shared_codes;
   "shared/commerce/allocation": typeof shared_commerce_allocation;
   "shared/commerce/caps": typeof shared_commerce_caps;
+  "shared/commerce/credit": typeof shared_commerce_credit;
   "shared/commerce/eligibility": typeof shared_commerce_eligibility;
   "shared/commerce/index": typeof shared_commerce_index;
   "shared/commerce/pricing": typeof shared_commerce_pricing;

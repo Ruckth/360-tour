@@ -434,7 +434,7 @@ describe('packages & vouchers', () => {
 		for (const id of Object.values(ids)) expect(shown).not.toContain(id);
 		expect(pages.length).toBeGreaterThan(1);
 		// Balances add up only what Checkout could spend now.
-		expect(ledger.summary).toEqual({ voucherBalance: 170000, sessions: 3, instruments: 3, expiringSoon: 1, incomplete: false });
+		expect(ledger.summary).toEqual({ voucherBalance: 170000, creditBalance: 0, sessions: 3, instruments: 3, expiringSoon: 1, incomplete: false });
 		// The merged profile's timeline events follow it too.
 		const history = { events: await s.allEvents(kept) };
 		expect(history.events.filter(event => event.kind === 'package' && event.from === 'Mia old').map(event => 'change' in event && event.change)).toEqual(['use', 'issue']);

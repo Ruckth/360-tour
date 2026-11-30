@@ -2,6 +2,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
+import { isCredit } from '../../shared/commerce';
 import { isCalendarDate } from '../../shared/dates';
 import { formatReceiptNumber, orderTitle, roundMoney } from '../../shared/orderMath';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
@@ -275,9 +276,11 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 		for (const { voucher } of owned.vouchers) {
 			await source(`g-voucher:${instrumentKey(voucher)}`, bound => ctx.db.query('voucherEntries').withIndex('by_voucherId_and_createdAt', q =>
 				within(q.eq('voucherId', voucher._id), 'createdAt', bound)).order('desc').take(TIMELINE_PAGE + 1), entry => entry.createdAt, entry => async () => ({
-				kind: 'voucher' as const, key: entry._id, at: entry.createdAt, from, change: entry.kind,
-				label: await voucherLabel(ctx, voucher).catch(error => { if (error instanceof ReadBudgetExceeded) return voucher.name ?? 'Gift voucher'; throw error; }),
-				before: balance(entry.before), after: balance(entry.after),
+				...isCredit(voucher)
+					// Prepaid credit (Phase 4c): named by its branch, with an adjustment's reason.
+					? { kind: 'credit' as const, label: `Credit · ${await names(voucher.branchId) ?? 'Branch'}`, reason: entry.reasonText ?? null }
+					: { kind: 'voucher' as const, label: await voucherLabel(ctx, voucher).catch(error => { if (error instanceof ReadBudgetExceeded) return voucher.name ?? 'Gift voucher'; throw error; }) },
+				key: entry._id, at: entry.createdAt, from, change: entry.kind, before: balance(entry.before), after: balance(entry.after),
 			}));
 		}
 	};
@@ -360,6 +363,7 @@ export type TimelineEvent =
 	| { kind: 'receipt'; key: string; at: number; from: string | null; orderId: Id<'orders'>; title: string; total: number; currency: string; refunded: number | null; voided: boolean; noMoneyReceived: boolean }
 	| { kind: 'visit'; key: string; at: number; from: string | null; service: string; staff: string; status: Doc<'appointments'>['status'] }
 	| { kind: 'package' | 'voucher'; key: string; at: number; from: string | null; change: string; label: string; before: number; after: number }
+	| { kind: 'credit'; key: string; at: number; from: string | null; change: string; label: string; before: number; after: number; reason: string | null }
 	| { kind: 'link'; key: string; at: number; from: string | null; change: string; linkedHere: boolean; source: 'auto' | 'staff' | null; bookingId: Id<'bookings'>; property: string; checkIn: string; checkOut: string }
 	| { kind: 'chat'; key: string; at: number; from: string | null; conversationId: Id<'conversations'>; channel: Doc<'conversations'>['channel']; name: string | null; source: 'staff' | null }
 	| { kind: 'review'; key: string; at: number; from: string | null; rating: number; title: string; property: string; verified: boolean };

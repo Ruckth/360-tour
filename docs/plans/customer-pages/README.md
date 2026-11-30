@@ -1,6 +1,6 @@
 # Customer pages — plan
 
-Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132, Phase 3a (customer value: score, tier, directory views) in #138, Phase 3b (timeline, package/voucher ledger, live Unpaid amount) in #139. Phase 4 ships as four PRs: 4a (To chase, follow-ups, Today link, chat and review linking) shipped in #141; 4b (consent, occasions, outreach) is implemented on `feat/customers-consent`; 4c (prepaid credit) and 4d (memberships, accepted terms) follow the Phase 4 defaults below.
+Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132, Phase 3a (customer value: score, tier, directory views) in #138, Phase 3b (timeline, package/voucher ledger, live Unpaid amount) in #139. Phase 4 ships as four PRs: 4a (To chase, follow-ups, Today link, chat and review linking) shipped in #141; 4b (consent, occasions, outreach) shipped in #142; 4c (prepaid credit) ships as two PRs: 4c-a (ledger, adjustments, merge, profile) is implemented on `feat/customers-credit`, 4c-b (Checkout top-up and Credit tender) follows; 4d (memberships, accepted terms) follows the Phase 4 defaults below.
 
 | Deliverable | Where | Author |
 | --- | --- | --- |
@@ -217,6 +217,31 @@ Risks:
 - **Rows of one source with exactly the same `_creationTime` (for example from an import) can drop out of paging:** the cursor resumes strictly after the last shown row's `_creationTime`. Likewise two packages (or two vouchers) with the same creation time would share a source name in the cursor.
 
 **Deploy checklist (Phase 3b):** the new indexes (`orders.by_customerId_and_paidAt`, `vouchers.by_customerId_and_status_and_effectiveExpiresAt`, `sessionGrants.by_ownerId_and_expiresAt`) are built at deploy. If `convex deploy` asks to confirm a synchronous index build on a large table, confirm it. Nothing needs running afterwards.
+
+## Phase 4c-a notes
+
+What shipped (`convex/pos/customerCredit.ts`; `private/customerCredit.ts`; `shared/commerce/credit.ts`):
+
+- **Credit is a kind of voucher.** A `vouchers` row with source `{ kind: 'credit' }`, one per customer and selling branch (new index `vouchers.by_customerId_and_sourceKind_and_branchId`): no code, no end (`effectiveExpiresAt: null`), `paidBalance` for credit bought at Checkout (4c-b) and `goodwillBalance` for credit added by adjustment. Checkout spends goodwill first, as for vouchers, so spending, returns, reports and the ledger reuse the voucher machinery (design note in the 4c-a PR).
+- **Never spent by id.** `checkFundingVouchers` refuses a credit account passed as a funding voucher, so a leaked id can't authorize spending. 4c-b resolves the payer's own account on the server. No account id reaches a Customers screen (ledger rows stay keyed by place, `credit:0`).
+- **Voucher-only paths refuse credit** (`isCredit`): funding by id; the credit writer accepts only add and remove (no transfer, reissue, extend, rename or disable); code, gift slip and issued-voucher paths require an issuing line, which credit has none of (`'lineId' in source`). Sites that bumped the issuing order's revision skip credit (`addIssuingOrder`); existing vouchers behave as before.
+- **Adjustments:** Adjust credit on the profile's Packages, vouchers & credit card. Add or remove, amount, branch (when there is more than one), a reason from Checkout's edit reasons and a required description. It runs through Checkout's adjustment engine (`adjust`, audited in `commerceAdjustments` as `addGoodwill` / `removeGoodwill`, its `voucherEntries` row on the account). Only adjusted credit can be removed; bought credit leaves through a refund at Checkout (4c-b). The first addition opens the account. The same request key replays.
+- **Access:** customers capability, company scope and `approve`: a manager or owner (owners today), so an adjustment is manager-approved as made. Cashiers can't reach Customers, so no approval request is made from here.
+- **Merge:** after consent events, each credit account on the merged profile moves to the kept customer. If the kept customer already has one at that branch, the balance is folded into it (a `transfer` out and in); the emptied account moves too and stays open.
+- **Profile:** the ledger lists credit as "Credit · ฿X available" with its branch (accounts at ฿0 aren't listed); Balances adds "฿X credit"; the timeline names credit rows "Credit · Branch" with what happened (bought, used, added or removed with its reason, refunded, moved by a merge).
+
+Simplifications, and why:
+
+- **Adjustments add goodwill, not paid credit.** Goodwill is a discount when spent, so it never counts as customer spend (3a), and it can be taken back by a manager; paid credit is money the guest gave.
+- **The marketing report counts credit adjustments with voucher goodwill** (`goodwillByDay`, target `voucher`). Nothing shows that figure today.
+- **Remove takes from one account.** After a merge leaves two accounts at a branch, removing more than either holds is refused (rare; remove twice).
+
+Risks:
+
+- **Two accounts at one branch after a return.** A merge folds the balance into the kept account, but a later return to credit (4c-b) refills the emptied account, so the customer briefly holds two accounts at that branch. Checkout's Credit tender (4c-b) must draw from up to two (the existing two-funding-voucher limit).
+- **An account held by a return in progress moves without folding** (none can be held until 4c-b).
+
+**Deploy checklist (Phase 4c-a):** the new index `vouchers.by_customerId_and_sourceKind_and_branchId` is built at deploy (confirm a synchronous build if asked). No data changes; nothing needs running. Checkout behaviour doesn't change.
 
 ## Phase 4b notes
 

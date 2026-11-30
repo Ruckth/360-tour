@@ -1,0 +1,147 @@
+import { validate } from 'convex-helpers/validators';
+import { ConvexError, v } from 'convex/values';
+import type { Doc, Id } from '../../_generated/dataModel';
+import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { commerceTermsOf, readCommerceSettings, type AdjustmentWriter } from '../../commerce/model';
+import { readBudget, reserveWrites } from '../../lib/readBudget';
+import { isCredit } from '../../shared/commerce';
+import { assertMoney } from '../../shared/money';
+
+/**
+ * Prepaid guest credit (Customers Phase 4c): a `vouchers` row with source `{ kind: 'credit' }`, one per
+ * customer and selling branch. `paidBalance` is credit bought at Checkout (4c-b), `goodwillBalance`
+ * credit added by a manager's adjustment; Checkout spends goodwill first, as for vouchers. It has no
+ * code and no end, and it is never spent by id (paymentAttempt `checkFundingVouchers` refuses it).
+ */
+
+/** Credit accounts read for one customer and branch; a merge can leave more than one. */
+export const CREDIT_ACCOUNTS = 4;
+/** Credit accounts read for one customer across branches (the adjustment dialog). */
+export const CREDIT_ACCOUNTS_ALL = 50;
+/** Credit accounts a merge batch moves. */
+export const CREDIT_MERGE_BATCH = 20;
+
+type ReadCtx = QueryCtx | MutationCtx;
+
+async function metered<T extends object>(ctx: ReadCtx, rows: Promise<T[]>) {
+	const budget = readBudget(ctx);
+	budget.range();
+	budget.assert();
+	const read = await rows;
+	for (const row of read) budget.document(row);
+	budget.assert();
+	return read;
+}
+
+/** The customer's credit accounts at a branch, oldest first (at most four). */
+export function creditAccountsAt(ctx: ReadCtx, customerId: Id<'customers'>, branchId: Id<'branches'>) {
+	return metered(ctx, ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q =>
+		q.eq('customerId', customerId).eq('source.kind', 'credit').eq('branchId', branchId)).take(CREDIT_ACCOUNTS));
+}
+
+/** The customer's credit accounts at every branch (at most 51: more marks the list cut). */
+export function creditAccounts(ctx: ReadCtx, customerId: Id<'customers'>) {
+	return metered(ctx, ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q =>
+		q.eq('customerId', customerId).eq('source.kind', 'credit')).take(CREDIT_ACCOUNTS_ALL + 1));
+}
+
+/** A new, empty credit account for the customer at the branch, under the current commerce terms. */
+export async function openCreditAccount(ctx: MutationCtx, customerId: Id<'customers'>, branchId: Id<'branches'>) {
+	const settings = await readCommerceSettings(ctx);
+	reserveWrites(ctx, 1);
+	const id = await ctx.db.insert('vouchers', {
+		faceValue: 0, paidBalance: 0, goodwillBalance: 0, issuedExpiresAt: null, effectiveExpiresAt: null,
+		status: 'active', branchId, customerId, source: { kind: 'credit' }, revision: 0,
+		settingsRevision: settings.revision, terms: commerceTermsOf(settings),
+	});
+	return (await ctx.db.get(id))!;
+}
+
+function refuse(code: string, message: string): never {
+	throw new ConvexError({ code, message });
+}
+
+const amountInput = v.object({ amount: v.number() });
+
+/**
+ * The adjustment writer for a credit account (commerce `adjust`): add or remove adjusted credit with a
+ * reason. Only adjusted (goodwill) credit can be removed; bought credit leaves through a Checkout refund.
+ * Every other edit (voucher-only: transfer, reissue, extend, rename, disable) is refused.
+ */
+export const creditWriter: AdjustmentWriter = {
+	assertScope: async (ctx, actor, { target, kind }) => {
+		if (!actor.companyScope || !actor.capabilities.approve) refuse('ADJUSTMENT_FORBIDDEN', 'Adjusting credit needs a manager with company-wide access.');
+		if (target.targetType !== 'voucher' || (kind !== 'addGoodwill' && kind !== 'removeGoodwill')) {
+			refuse('ADJUSTMENT_UNSUPPORTED', 'This edit is unavailable for credit.');
+		}
+		const [account] = await metered(ctx, ctx.db.get(target.targetId).then(row => row ? [row] : []));
+		if (!account || !isCredit(account)) refuse('ADJUSTMENT_UNSUPPORTED', 'This edit is unavailable for the selected target.');
+	},
+	prepare: async (ctx, actor, { target, kind, input }) => {
+		if (target.targetType !== 'voucher' || !validate(amountInput, input)) refuse('INVALID_ADJUSTMENT_INPUT', 'Enter an amount.');
+		const [account] = await metered(ctx, ctx.db.get(target.targetId).then(row => row ? [row] : []));
+		if (!account || !isCredit(account)) refuse('ADJUSTMENT_UNSUPPORTED', 'This edit is unavailable for the selected target.');
+		assertMoney(input.amount, 'Amount');
+		const sign = kind === 'addGoodwill' ? 1 : -1;
+		if (sign < 0 && input.amount > account.goodwillBalance) {
+			refuse('CREDIT_REMOVE_TOO_MUCH', 'Only credit added by an adjustment can be removed. Refund bought credit at Checkout.');
+		}
+		const before = { paid: account.paidBalance, goodwill: account.goodwillBalance };
+		const after = { paid: before.paid, goodwill: before.goodwill + sign * input.amount };
+		assertMoney(after.goodwill, 'Credit balance', { allowZero: true });
+		return {
+			before: { goodwill: before.goodwill }, after: { goodwill: after.goodwill },
+			goodwillFaceValueDelta: sign * input.amount,
+			apply: async ({ revisionAfter, recordedAt, sourceKey, reasonCode, reasonText }) => {
+				reserveWrites(ctx, 2);
+				await ctx.db.patch(account._id, { goodwillBalance: after.goodwill, revision: revisionAfter });
+				const id = await ctx.db.insert('voucherEntries', {
+					voucherId: account._id, kind: 'edit', sourceKey, before, after, actor: actor.email, createdAt: recordedAt,
+					guestFact: { key: sign > 0 ? 'goodwillAdded' : 'goodwillRemoved' }, reasonCode, reasonText,
+				});
+				return [{ kind: 'voucherEntry' as const, id }];
+			},
+		};
+	},
+};
+
+/**
+ * One merge batch's credit: each account on the merged profile moves to the kept customer. When the
+ * kept customer already has an account at that branch, the balance is folded into it (a transfer out
+ * and a transfer in), so Checkout spends from one account; the emptied account moves too, and stays
+ * open for a later refund to it. An account held by a return in progress moves without folding.
+ * The source index shrinks as accounts move, so it is the work queue.
+ */
+export async function moveCredit(ctx: MutationCtx, job: Pick<Doc<'customerMergeJobs'>, '_id' | 'sourceId' | 'destinationId' | 'actor'>, limit = CREDIT_MERGE_BATCH) {
+	const accounts = await ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q =>
+		q.eq('customerId', job.sourceId).eq('source.kind', 'credit')).take(limit + 1);
+	const now = Date.now();
+	for (const account of accounts.slice(0, limit)) {
+		const balance = { paid: account.paidBalance, goodwill: account.goodwillBalance };
+		const [kept] = balance.paid + balance.goodwill > 0 && !account.pendingReturnId
+			? await ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q =>
+				q.eq('customerId', job.destinationId).eq('source.kind', 'credit').eq('branchId', account.branchId)).take(1)
+			: [];
+		const into = kept && !kept.pendingReturnId ? kept : undefined;
+		const after = into ? { paid: 0, goodwill: 0 } : balance;
+		await ctx.db.patch(account._id, {
+			customerId: job.destinationId, paidBalance: after.paid, goodwillBalance: after.goodwill, revision: account.revision + 1,
+		});
+		await ctx.db.insert('voucherEntries', {
+			voucherId: account._id, kind: 'transfer', sourceKey: `merge:${job._id}:${account._id}`, before: balance, after,
+			guestFact: { key: 'transferredOut' }, actor: job.actor, createdAt: now,
+		});
+		if (into) {
+			const before = { paid: into.paidBalance, goodwill: into.goodwillBalance };
+			const total = { paid: before.paid + balance.paid, goodwill: before.goodwill + balance.goodwill };
+			await ctx.db.patch(into._id, {
+				paidBalance: total.paid, goodwillBalance: total.goodwill, faceValue: into.faceValue + balance.paid, revision: into.revision + 1,
+			});
+			await ctx.db.insert('voucherEntries', {
+				voucherId: into._id, kind: 'transfer', sourceKey: `merge:${job._id}:${account._id}:in`, before, after: total,
+				guestFact: { key: 'transferredIn' }, actor: job.actor, createdAt: now,
+			});
+		}
+	}
+	return { moved: Math.min(accounts.length, limit), done: accounts.length <= limit };
+}

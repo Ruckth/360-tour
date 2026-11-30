@@ -3,7 +3,7 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { BedDouble, Link2, MessageCircle, Package, Receipt, Sparkles, Star, Ticket, TriangleAlert, UserRound } from "lucide-react";
+import { BedDouble, Link2, MessageCircle, Package, Receipt, Sparkles, Star, Ticket, TriangleAlert, UserRound, Wallet } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import { orderPath } from "@/components/checkout/checkout-source";
@@ -17,7 +17,7 @@ import { byMonth, eventText, type TimelineEvent } from "./customer-history";
 import { bookingPath } from "./customer-stays";
 import { chatPath, TOUCH } from "./customer-ui";
 
-const ICONS = { stay: BedDouble, receipt: Receipt, visit: Sparkles, package: Package, voucher: Ticket, link: Link2, profile: UserRound, chat: MessageCircle, review: Star } as const;
+const ICONS = { stay: BedDouble, receipt: Receipt, visit: Sparkles, package: Package, voucher: Ticket, credit: Wallet, link: Link2, profile: UserRound, chat: MessageCircle, review: Star } as const;
 
 /** Where a row opens, if anywhere: its booking or its receipt in Checkout. */
 function eventLink(event: TimelineEvent) {

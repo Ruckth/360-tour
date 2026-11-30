@@ -12,6 +12,7 @@ import { markCustomerValueStale, mergeCustomerValue } from './customerValueQueue
 import { markChaseStale } from './customerChaseQueue';
 import { moveFollowUps, removeChaseRow } from './followUpModel';
 import { moveConsent } from './consentModel';
+import { moveCredit } from './customerCredit';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;
@@ -158,7 +159,7 @@ export const mergeInput = { sourceId: v.id('customers'), destinationId: v.id('cu
 
 /**
  * One bounded merge batch: up to 100 orders, then (once no orders are left) up to 100 stays
- * (bookings.customerId), then up to 100 follow-ups. Each order and stay is on exactly one customer at any moment, so totals and
+ * (bookings.customerId), then up to 100 follow-ups, consent events, then up to 20 credit accounts. Each order and stay is on exactly one customer at any moment, so totals and
  * stay lists never count one twice or lose it while the merge runs.
  */
 export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJobs'>) {
@@ -190,7 +191,9 @@ export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJ
     const tasks = ordersDone && stays.done ? await moveFollowUps(ctx, job, MERGE_BATCH) : { moved: 0, done: false };
     // Then consent events (Phase 4b): each channel's state is then its latest event across both profiles.
     const consent = ordersDone && stays.done && tasks.done ? await moveConsent(ctx, job, MERGE_BATCH) : { moved: 0, done: false };
-    const completed = ordersDone && stays.done && tasks.done && consent.done;
+    // Then prepaid credit (Phase 4c): each account moves to the kept customer, its balance folded into theirs at that branch.
+    const credit = ordersDone && stays.done && tasks.done && consent.done ? await moveCredit(ctx, job) : { moved: 0, done: false };
+    const completed = ordersDone && stays.done && tasks.done && consent.done && credit.done;
     await ctx.db.patch(jobId, { movedOrders, movedBookings, stopped: undefined, status: completed ? 'completed' : 'running', updatedAt: Date.now(), ...(completed ? { completedAt: Date.now() } : {}) });
     if (completed) {
         // Outreach was held while records moved: work it out again against the final consent and stays.

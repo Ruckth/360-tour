@@ -13,7 +13,7 @@ async function issuedVoucherMasks(ctx: QueryCtx, lines: readonly Doc<'orderLines
 	const masks = await Promise.all([...ids].slice(0, COMMERCE_LIMITS.sale.voucherIssuances).map(async voucherId => {
 		const voucher = await readOrderProjection(ctx, () => ctx.db.get(voucherId));
 		const source = voucher?.source;
-		if (!voucher || !source || source.kind === 'refund_credit' || !lines.some(line => line._id === source.lineId)) return null;
+		if (!voucher || !source || !('lineId' in source) || !lines.some(line => line._id === source.lineId)) return null;
 		return voucherCodeMask(ctx, voucher);
 	}));
 	return masks.filter(mask => mask !== null);

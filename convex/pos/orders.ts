@@ -91,7 +91,7 @@ async function readIssuedBenefits(ctx: QueryCtx, lines: readonly Doc<'orderLines
 		}),
 		...vouchers.map(async ({ lineId, contentKey, voucherId }) => {
 			const voucher = await readOrderProjection(ctx, () => ctx.db.get(voucherId));
-			if (!voucher || voucher.source.kind === 'refund_credit' || voucher.source.lineId !== lineId) return null;
+			if (!voucher || !('lineId' in voucher.source) || voucher.source.lineId !== lineId) return null;
 			if (voucher.source.kind === 'package' && voucher.source.contentKey !== contentKey) return null;
 			const codeMask = await voucherCodeMask(ctx, voucher);
 			return { lineId, contentKey, issuedExpiresAt: voucher.issuedExpiresAt, ...(codeMask ? { codeMask } : {}),

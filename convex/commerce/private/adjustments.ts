@@ -7,6 +7,7 @@ import { staffCapabilities, type StaffActor } from '../../auth/model';
 import { listAssignedBranches } from '../../branches/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { cashierRules } from '../../settings/model';
+import { addIssuingOrder } from '../../shared/commerce/credit';
 import { editReasons, stockReasons } from '../../shared/commerce/reasons';
 import { sha256 } from '../../shared/displayTokens';
 import { assertSatang } from '../../shared/money';
@@ -170,7 +171,7 @@ async function assertRevisions(ctx: MutationCtx, command: AdjustmentCommand) {
       refuse('ADJUSTMENT_RETURN_PENDING', 'Finish the open return before editing this record.');
     }
     if ('orderNumber' in row) orderIds.add(row._id);
-    if ('effectiveExpiresAt' in row) orderIds.add(row.source.orderId);
+    if ('effectiveExpiresAt' in row) addIssuingOrder(orderIds, row);
     if ('grantServiceIds' in row) orderIds.add(row.orderId);
     if ('withGuest' in row) {
       handoverIds.push(row._id);

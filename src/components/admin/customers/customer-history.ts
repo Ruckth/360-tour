@@ -19,6 +19,9 @@ const VOUCHER_CHANGES: Record<string, string> = {
   issue: "Voucher bought", spend: "Voucher used", refund_credit: "Refund added", revoke: "Voucher revoked", disable: "Voucher turned off",
   reissue: "New code issued", expire: "Voucher ended", edit: "Voucher changed", transfer: "Transferred",
 };
+const CREDIT_CHANGES: Record<string, string> = {
+  issue: "Credit bought", spend: "Credit used", refund_credit: "Refund added to credit", revoke: "Credit reversed", transfer: "Moved by a merge",
+};
 const PROFILE_CHANGES: Record<string, string> = { created: "Profile created", edited: "Profile edited", archived: "Profile archived", restored: "Profile restored" };
 
 const sessions = (count: number) => pluralize(count, "session");
@@ -41,6 +44,10 @@ export function eventText(event: TimelineEvent): { title: string; detail: string
       return { title: event.label, detail: `${SESSION_CHANGES[event.change] ?? "Changed"} · ${event.before} → ${sessions(event.after)} left`, amount: null };
     case "voucher":
       return { title: event.label, detail: `${VOUCHER_CHANGES[event.change] ?? "Voucher changed"} · ${formatMoney(event.before)} → ${formatMoney(event.after)} left`, amount: null };
+    case "credit": {
+      const change = event.change === "edit" ? (event.after >= event.before ? "Credit added" : "Credit removed") : CREDIT_CHANGES[event.change] ?? "Credit changed";
+      return { title: event.label, detail: [`${change} · ${formatMoney(event.before)} → ${formatMoney(event.after)} left`, event.reason].filter(Boolean).join(" · "), amount: null };
+    }
     case "link": {
       const how = event.source === "auto" ? " from matching contact" : event.source === "staff" ? " by staff" : "";
       const title = !event.linkedHere ? "Stay unlinked" : event.change === "merged" ? "Stay moved here by a merge" : `Stay linked${how}`;
@@ -93,15 +100,19 @@ const STATE_LABELS: Record<LedgerItem["state"], string> = { active: "Active", pa
 
 /** A ledger row in plain words: what is left, when it ends, and when it was last used. */
 export function ledgerText(item: LedgerItem) {
-  const left = item.kind === "voucher" ? `${formatMoney(item.balance)} of ${formatMoney(item.total)} left` : `${item.balance} of ${sessions(item.total)} left`;
+  const left = item.kind === "credit" ? `${formatMoney(item.balance)} available` : item.kind === "voucher" ? `${formatMoney(item.balance)} of ${formatMoney(item.total)} left` : `${item.balance} of ${sessions(item.total)} left`;
   const ends = item.validThrough === null ? "No end date" : `${item.state === "expired" ? "Ended" : "Valid through"} ${staffDate(item.validThrough)}`;
   const used = item.lastUsedAt === null ? "Not used yet" : `Last used ${staffDate(item.lastUsedAt)}`;
   return { left, ends, used, state: STATE_LABELS[item.state] };
 }
 
-/** The Money card's Balances line: "฿1,700 in vouchers · 6 sessions", or null when nothing is usable. */
+/** The Money card's Balances line: "฿1,700 in vouchers · ฿500 credit · 6 sessions", or null when nothing is usable. */
 export function balancesText(summary: Balances["summary"]) {
-  const parts = [summary.voucherBalance ? `${formatMoney(summary.voucherBalance)} in vouchers` : "", summary.sessions ? sessions(summary.sessions) : ""].filter(Boolean);
+  const parts = [
+    summary.voucherBalance ? `${formatMoney(summary.voucherBalance)} in vouchers` : "",
+    summary.creditBalance ? `${formatMoney(summary.creditBalance)} credit` : "",
+    summary.sessions ? sessions(summary.sessions) : "",
+  ].filter(Boolean);
   return parts.length ? parts.join(" · ") : null;
 }
 
