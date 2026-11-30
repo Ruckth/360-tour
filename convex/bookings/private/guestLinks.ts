@@ -104,13 +104,15 @@ function readSnapshot(value: unknown): Snapshot | null {
 }
 
 /**
- * Writes the link fields, their history row (with the guest identity they were decided for) and
- * the booking's pointer to that row, in one transaction. Returns the row id (the change Undo refers to).
+ * Writes the link fields, their history row (with the guest identity they were decided for and
+ * who made the change: `staff`, or `system` for the contact rule, lifecycle cleanup, merge moves
+ * and the existing-bookings job) and the booking's pointer to that row, in one transaction.
+ * Returns the row id (the change Undo refers to; only staff rows can be undone).
  */
-async function writeLink(ctx: MutationCtx, booking: Doc<'bookings'>, next: LinkFields, entry: { actor: string; kind: LinkKind; reason?: string }) {
+async function writeLink(ctx: MutationCtx, booking: Doc<'bookings'>, next: LinkFields, entry: { actor: string; kind: LinkKind; origin: 'staff' | 'system'; reason?: string }) {
 	const changeId = await appendRecordHistory(ctx, {
 		entityType: GUEST_LINK_HISTORY, entityId: booking._id, actor: entry.actor, kind: entry.kind,
-		...(entry.reason ? { reason: entry.reason } : {}), before: snapshot(booking), after: { ...snapshot(next), guest: undoIdentity(booking) },
+		...(entry.reason ? { reason: entry.reason } : {}), before: snapshot(booking), after: { ...snapshot(next), guest: undoIdentity(booking), origin: entry.origin },
 	});
 	await ctx.db.patch(booking._id, { customerId: next.customerId, customerLink: next.customerLink, customerLinkReview: next.customerLinkReview, customerLinkChangeId: changeId });
 	return changeId;
@@ -127,29 +129,47 @@ export function linkableStay(booking: Doc<'bookings'>) {
 	return !lapsedHold;
 }
 
+/** Clears an auto link or pending review from a stay that can't carry one; staff decisions stay. No customer reads. */
+async function clearAutoDecision(ctx: MutationCtx, booking: Doc<'bookings'>, actor: string) {
+	if (booking.customerLink?.source === 'staff' || (!booking.customerId && !booking.customerLinkReview)) return;
+	await writeLink(ctx, booking, { customerId: undefined, customerLink: undefined, customerLinkReview: undefined }, { actor, kind: booking.customerId ? 'unlinked' : 'review', origin: 'system' });
+}
+
 /**
- * The contact rule. Runs when a booking is created, when its guest identity changes, and on every
- * status change (`writeBooking`: cancel, hold expiry, reopen, payment recovery, confirm). Leaves
- * staff decisions alone, and keeps an auto link whose customer still confirms the contact;
- * otherwise the auto link and review flag follow the contact, and a cancelled stay or lapsed hold
- * gets neither. Returns what the booking ends up with.
+ * The status-change hook (`writeBooking`), acting on eligibility only:
+ * - a stay that can't carry an automatic decision now (cancelled, expired or lapsed hold) loses
+ *   its auto link and pending review; staff decisions stay;
+ * - a stay that becomes eligible again (reopen, restore) gets the contact rule;
+ * - eligible to eligible (confirm, payment recovery) does nothing: no customer reads, no writes,
+ *   so a confirmation never undoes a merge or a staff decision.
+ */
+export async function applyGuestEligibility(ctx: MutationCtx, before: Doc<'bookings'>, after: Doc<'bookings'>, actor: string) {
+	if (!linkableStay(after)) return await clearAutoDecision(ctx, after, actor);
+	if (!linkableStay(before)) await applyGuestRule(ctx, after, actor);
+}
+
+/**
+ * The contact rule. Runs when a booking is created, when its guest identity changes, and when a
+ * stay becomes eligible again (`applyGuestEligibility`). Leaves staff decisions alone, and keeps
+ * an auto link whose customer still confirms the contact; otherwise the auto link and review flag
+ * follow the contact, and a cancelled stay or lapsed hold gets neither. Returns what the booking ends up with.
  */
 export async function applyGuestRule(ctx: MutationCtx, booking: Doc<'bookings'>, actor: string): Promise<'staff' | 'linked' | 'review' | 'none'> {
 	if (booking.customerLink?.source === 'staff') return 'staff';
-	const eligible = linkableStay(booking);
-	if (eligible && booking.customerId) {
+	// A cancelled stay or lapsed hold keeps no auto link and leaves Needs review.
+	if (!linkableStay(booking)) { await clearAutoDecision(ctx, booking, actor); return 'none'; }
+	if (booking.customerId) {
 		const linked = await ctx.db.get(booking.customerId);
 		if (linked && !linked.archivedAt && !linked.mergedInto && confirmsGuest(linked, booking)) return 'linked';
 	}
-	// A cancelled stay or lapsed hold keeps no auto link and leaves Needs review.
-	const outcome = eligible ? guestRuleOutcome(await guestCandidates(ctx, booking), booking) : {};
+	const outcome = guestRuleOutcome(await guestCandidates(ctx, booking), booking);
 	const result = outcome.customerId ? 'linked' : outcome.review ? 'review' : 'none';
 	if (outcome.customerId === booking.customerId && outcome.review === booking.customerLinkReview) return result;
 	await writeLink(ctx, booking, {
 		customerId: outcome.customerId,
 		customerLink: outcome.customerId ? { source: 'auto', at: Date.now(), by: actor } : undefined,
 		customerLinkReview: outcome.review,
-	}, { actor, kind: outcome.customerId ? 'linked' : outcome.review ? 'review' : 'unlinked' });
+	}, { actor, kind: outcome.customerId ? 'linked' : outcome.review ? 'review' : 'unlinked', origin: 'system' });
 	return result;
 }
 
@@ -182,7 +202,7 @@ export async function staffLinkGuest(ctx: MutationCtx, booking: Doc<'bookings'>,
 	expectLink(booking, expected);
 	const next: LinkFields = { customerId: checked._id, customerLink: { source: 'staff', at: Date.now(), by: actor }, customerLinkReview: undefined };
 	if (booking.customerId === checked._id && booking.customerLink?.source === 'staff' && !booking.customerLinkReview) return { state: linkState(booking), changeId: null, customer: checked };
-	return { state: linkState(next), changeId: await writeLink(ctx, booking, next, { actor, kind: 'linked' }), customer: checked };
+	return { state: linkState(next), changeId: await writeLink(ctx, booking, next, { actor, kind: 'linked', origin: 'staff' }), customer: checked };
 }
 
 /** Staff unlinks the stay, or leaves a stay under review unlinked; the rule never relinks it. `changeId` is null when nothing changed. */
@@ -190,14 +210,17 @@ export async function staffUnlinkGuest(ctx: MutationCtx, booking: Doc<'bookings'
 	expectLink(booking, expected);
 	const next: LinkFields = { customerId: undefined, customerLink: { source: 'staff', at: Date.now(), by: actor }, customerLinkReview: undefined };
 	if (!booking.customerId && booking.customerLink?.source === 'staff' && !booking.customerLinkReview) return { state: linkState(booking), changeId: null };
-	return { state: linkState(next), changeId: await writeLink(ctx, booking, next, { actor, kind: booking.customerId ? 'unlinked' : 'left_unlinked' }) };
+	return { state: linkState(next), changeId: await writeLink(ctx, booking, next, { actor, kind: booking.customerId ? 'unlinked' : 'left_unlinked', origin: 'staff' }) };
 }
 
 /**
- * Undo of one staff change: restores the exact fields from before it (customer, who linked it and
- * when, review). Refused unless it is still the stay's latest link change (the booking points at
- * it), so an older Undo can't overwrite a newer decision; refused when the guest changed since;
- * and refused when the earlier customer was archived or merged since. Writes its own history row.
+ * Undo of one staff change (link, unlink, leave unlinked, a review resolution): restores the exact
+ * fields from before it (customer, who linked it and when, review). System rows (the contact rule,
+ * lifecycle cleanup, merge moves, the existing-bookings job) can't be undone. Refused unless it is
+ * still the stay's latest link change (the booking points at it), so an older Undo can't overwrite
+ * a newer decision; when the guest changed since; when the earlier customer was archived or merged
+ * since; and when it would put an auto link or pending review back on a cancelled or expired stay.
+ * Writes its own history row.
  */
 export async function undoGuestLink(ctx: MutationCtx, booking: Doc<'bookings'>, changeId: Id<'recordChanges'>, actor: string) {
 	const change = await ctx.db.get(changeId);
@@ -210,7 +233,9 @@ export async function undoGuestLink(ctx: MutationCtx, booking: Doc<'bookings'>, 
 	const guest = (change.after as { guest?: { phone?: unknown; email?: unknown; name?: unknown } } | null)?.guest;
 	if (!before || !after || !guest || typeof guest.phone !== 'string' || (guest.email !== null && typeof guest.email !== 'string') || typeof guest.name !== 'string') throw new ConvexError('This change can’t be undone.');
 	const now = undoIdentity(booking);
+	if ((change.after as { origin?: unknown }).origin !== 'staff') throw new ConvexError('This change can’t be undone.');
 	if (guest.phone !== now.phone || guest.email !== now.email || guest.name !== now.name) throw new ConvexError('The guest on this stay changed since; link it again instead.');
+	if ((before.source === 'auto' || before.review) && !linkableStay(booking)) throw new ConvexError('This stay was cancelled or its hold expired; link it again instead.');
 	if (before.customerId) {
 		const customer = await ctx.db.get(before.customerId as Id<'customers'>);
 		if (customer?.mergedInto) {
@@ -224,7 +249,7 @@ export async function undoGuestLink(ctx: MutationCtx, booking: Doc<'bookings'>, 
 		customerLink: before.source && before.linkedAt !== null && before.linkedBy !== null ? { source: before.source, at: before.linkedAt, by: before.linkedBy } : undefined,
 		customerLinkReview: before.review ?? undefined,
 	};
-	await writeLink(ctx, booking, restored, { actor, kind: 'undone', reason: `Undo of ${change.kind}` });
+	await writeLink(ctx, booking, restored, { actor, kind: 'undone', origin: 'staff', reason: `Undo of ${change.kind}` });
 	return { state: linkState(restored) };
 }
 
@@ -235,7 +260,7 @@ export async function undoGuestLink(ctx: MutationCtx, booking: Doc<'bookings'>, 
 export async function moveGuestLinks(ctx: MutationCtx, job: { sourceId: Id<'customers'>; destinationId: Id<'customers'>; actor: string; reason: string }, limit: number) {
 	const rows = await ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', job.sourceId)).take(limit + 1);
 	for (const booking of rows.slice(0, limit)) {
-		await writeLink(ctx, booking, { customerId: job.destinationId, customerLink: booking.customerLink, customerLinkReview: undefined }, { actor: job.actor, kind: 'merged', reason: job.reason });
+		await writeLink(ctx, booking, { customerId: job.destinationId, customerLink: booking.customerLink, customerLinkReview: undefined }, { actor: job.actor, kind: 'merged', origin: 'system', reason: job.reason });
 	}
 	return { moved: Math.min(rows.length, limit), done: rows.length <= limit };
 }

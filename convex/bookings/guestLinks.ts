@@ -158,13 +158,10 @@ export const linkReviewQueue = staffQuery({
 			? pending.withIndex('by_customerLinkReview_and_checkIn', q => q.eq('customerLinkReview', 'pending').gte('checkIn', args.today)).order('asc')
 			: pending.withIndex('by_customerLinkReview_and_checkIn', q => q.eq('customerLinkReview', 'pending').lt('checkIn', args.today)).order('desc');
 		const numItems = Math.min(args.paginationOpts.numItems, REVIEW_PAGE);
-		let current = at.range;
-		let result = await range(current).paginate({ numItems, cursor: at.cursor });
-		// Nothing checks in today or later: the first page is the earlier range's first page, never blank.
-		if (current === 'upcoming' && result.isDone && result.page.length === 0) {
-			current = 'past';
-			result = await range('past').paginate({ numItems, cursor: null });
-		}
+		// Nothing checks in today or later: the first page is the earlier range's first page, never
+		// blank. Decided with first(), because a Convex query may paginate only once.
+		const current = at.range === 'upcoming' && at.cursor === null && (await range('upcoming').first()) === null ? 'past' : at.range;
+		const result = await range(current).paginate({ numItems, cursor: at.cursor });
 		// The upcoming range ran out: the next page starts the earlier range, if it has any stays.
 		const intoPast = current === 'upcoming' && result.isDone;
 		const isDone = intoPast ? (await range('past').first()) === null : result.isDone;

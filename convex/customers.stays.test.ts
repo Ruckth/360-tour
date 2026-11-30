@@ -6,6 +6,34 @@ import type { Id } from './_generated/dataModel';
 import schema from './schema';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { orderFingerprint } from './pos/private/staffApprovalState';
+import { linkReviewQueue } from './bookings/guestLinks';
+import { markBookingPaid } from './bookings/private/stays';
+import type { RegisteredQuery } from 'convex/server';
+import type { MutationCtx, QueryCtx } from './_generated/server';
+
+// Convex hides _handler from its public declaration; tests call it with a real local DB to watch its reads.
+function handler<A extends Record<string, unknown>, R>(fn: RegisteredQuery<'public', A, R>): (ctx: QueryCtx, args: A) => R {
+	return Reflect.get(fn, '_handler');
+}
+
+/** Counts paginate() calls through any query chain built from ctx.db.query: production Convex allows one per query function. */
+function countPaginate(ctx: QueryCtx) {
+	let calls = 0;
+	const query = ctx.db.query.bind(ctx.db);
+	const wrap = <T extends object>(target: T): T => new Proxy(target, {
+		get(object, property, receiver) {
+			const value = Reflect.get(object, property, receiver);
+			if (typeof value !== 'function') return value;
+			return (...args: unknown[]) => {
+				if (property === 'paginate') calls++;
+				const out = value.apply(object, args);
+				return out && typeof out === 'object' && typeof (out as { then?: unknown }).then !== 'function' ? wrap(out) : out;
+			};
+		},
+	});
+	vi.spyOn(ctx.db, 'query').mockImplementation(((table: Parameters<typeof query>[0]) => wrap(query(table))) as typeof ctx.db.query);
+	return () => calls;
+}
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -503,6 +531,76 @@ describe('Booking lifecycle and the contact rule', () => {
 		const first = await owner.query(api.bookings.guestLinks.linkReviewQueue, { today: TODAY, paginationOpts: page(10) });
 		expect(first.page.map(row => row._id)).toEqual([past]);
 		expect(first.isDone).toBe(true);
+	});
+});
+
+describe('Round 6 guards', () => {
+	it('paginates the review queue exactly once per call: empty, past-only and upcoming queues', async () => {
+		const { t, owner, propertyId } = await setup();
+		const pages = async () => owner.run(async ctx => {
+			const paginateCalls = countPaginate(ctx);
+			const result = await handler(linkReviewQueue)(ctx, { today: TODAY, paginationOpts: { numItems: 10, cursor: null } });
+			vi.restoreAllMocks();
+			return { calls: paginateCalls(), rows: result.page.length };
+		});
+		expect(await pages()).toEqual({ calls: 1, rows: 0 });
+		const pending = (checkIn: string) => t.run(ctx => insertFixture(ctx, 'bookings', {
+			propertyId, guestName: 'Guest', guestPhone: '0899999999', checkIn, checkOut: '2031-01-01', guests: 1, nights: 1, subtotal: 1, discountAmount: 0, total: 1,
+			currency: 'THB', paymentStatus: 'pending', status: 'confirmed', createdAt: 1, customerLinkReview: 'pending',
+		}));
+		await pending('2020-01-01');
+		expect(await pages()).toEqual({ calls: 1, rows: 1 });
+		await pending('2030-01-01');
+		expect(await pages()).toEqual({ calls: 1, rows: 1 });
+	});
+
+	it('confirming a pending stay after a merge keeps it on the kept profile, with no history row', async () => {
+		const { owner, create, booking, history } = await setup();
+		const source = await create('Dup', { phone: '0812345678' });
+		const kept = await create('Kept', { phone: '0899999999' });
+		const bookingId = await owner.mutation(api.bookings.commands.createBooking.createBooking, { propertySlug: 'pool-villa', guestName: 'Guest', guestPhone: '0812345678', checkIn: isoInDays(40), checkOut: isoInDays(42), guests: 2, notifyGuest: false });
+		expect((await booking(bookingId)).customerId).toBe(source);
+		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-confirm' });
+		await owner.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId, action: 'confirm', expectedRevision: (await booking(bookingId)).revision ?? 0 });
+		expect(await booking(bookingId)).toMatchObject({ status: 'confirmed', customerId: kept, customerLink: { source: 'auto' } });
+		expect((await history(bookingId)).map(row => row.kind)).toEqual(['linked', 'merged']);
+	});
+
+	it('a payment confirmation reads no customers and writes no link', async () => {
+		const { t, create, book, history } = await setup();
+		await create('Ann', { phone: '0812345678' });
+		const bookingId = await book({ guestPhone: '0812345678' });
+		const before = (await history(bookingId)).length;
+		const customerReads = await t.run(async (ctx: MutationCtx) => {
+			const queries = vi.spyOn(ctx.db, 'query');
+			const gets = vi.spyOn(ctx.db, 'get');
+			await markBookingPaid(ctx, bookingId, 'admin', { actor: 'owner@example.com', amount: 2000000 });
+			const reads = queries.mock.calls.filter(([table]) => table === 'customers').length
+				+ gets.mock.calls.filter(args => String(args[args.length - 1]).endsWith('customers')).length;
+			vi.restoreAllMocks();
+			return reads;
+		});
+		expect(customerReads).toBe(0);
+		expect((await history(bookingId)).length).toBe(before);
+	});
+
+	it('Undo refuses system rows, and never puts an auto link or review back on a cancelled stay', async () => {
+		const { owner, create, book, booking, link } = await setup();
+		const ann = await create('Ann', { phone: '0812345678' });
+		const auto = await book({ guestPhone: '0812345678' });
+		// The contact rule's own row (the auto link) is a system row.
+		await expect(owner.mutation(api.bookings.guestLinks.undoGuestLinkChange, { bookingId: auto, changeId: (await booking(auto)).customerLinkChangeId! })).rejects.toThrow('can’t be undone');
+		// Cancelling clears the auto link with a system row: not undoable either.
+		await owner.mutation(api.bookings.commands.cancelStay.cancelStay, { bookingId: auto, expectedRevision: (await booking(auto)).revision ?? 0, reason: 'Guest cancelled', notifyGuest: false });
+		await expect(owner.mutation(api.bookings.guestLinks.undoGuestLinkChange, { bookingId: auto, changeId: (await booking(auto)).customerLinkChangeId! })).rejects.toThrow('can’t be undone');
+		expect(await link(auto)).toEqual({ customerId: null, source: null, review: null });
+
+		// A staff unlink made before the cancel can't restore an auto link onto the cancelled stay.
+		const second = await book({ guestPhone: '0812345678' });
+		const { changeId } = await owner.mutation(api.bookings.guestLinks.unlinkGuestCustomer, { bookingId: second, expected: st(ann, 'auto') });
+		await owner.mutation(api.bookings.commands.cancelStay.cancelStay, { bookingId: second, expectedRevision: (await booking(second)).revision ?? 0, reason: 'Guest cancelled', notifyGuest: false });
+		expect((await booking(second)).customerLinkChangeId).toBe(changeId);
+		await expect(owner.mutation(api.bookings.guestLinks.undoGuestLinkChange, { bookingId: second, changeId: changeId! })).rejects.toThrow('This stay was cancelled or its hold expired; link it again instead.');
 	});
 });
 
