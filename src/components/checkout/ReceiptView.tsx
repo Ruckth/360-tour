@@ -357,7 +357,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
           {/* While Correct payment or Void… is open, the toolbar is only its Close. */}
           {shownTask ? null : (
             <>
-              <Button variant="outline" className="px-2 sm:px-4" aria-label="Print" onClick={() => { beforePrint(); window.print(); }} aria-describedby="receipt-print-help"><Printer aria-hidden className="size-4" /><span><span className="max-sm:sr-only">Print · </span>{paper} mm</span></Button>
+              <Button variant="outline" className="px-2 sm:px-4" aria-label="Print" onClick={() => { beforePrint(); window.print(); }} aria-describedby="receipt-print-help"><Printer aria-hidden className="size-4" /><span>Print<span className="max-sm:sr-only"> · {paper} mm</span></span></Button>
               <span id="receipt-print-help" className="sr-only">Prints {paper} mm wide, as long as the receipt.</span>
               <Button className="px-3 max-sm:h-12 max-sm:flex-1 sm:px-4" disabled={refundBusy} onClick={() => { void confirmDiscard().then((discard) => { if (discard) onNewSale(); }); }}><Plus aria-hidden className="size-4" /> New sale</Button>
             </>
