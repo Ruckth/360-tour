@@ -8,6 +8,9 @@ import type { MutationCtx, QueryCtx } from './_generated/server';
 import schema from './schema';
 import { resolveCommerceSettings } from './commerce/model';
 import { customerBalances, customerTimeline, customerUnpaid } from './pos/customerHistory';
+import { countedReads, openBillDue } from './pos/private/openBills';
+import { requireStaff } from './auth/model';
+import { readCommerceSettings } from './commerce/model';
 import { mergePage, TIMELINE_PAGE } from './pos/private/customerTimeline';
 import { stillToCollect } from './shared/orderMath';
 import { resortMidnight, resortTodayIso } from './shared/time';
@@ -81,14 +84,15 @@ async function setup(options: { transactionLimits?: boolean } = {}) {
 		paymentStatus: 'paid', price: 107000, currency: 'THB', confirmationCode: `APPT-${end}`, accessToken: 'test-only', createdAt: 1, serviceNameSnapshot: 'Thai massage', staffNameSnapshot: 'Nok', ...fields,
 	});
 	/** A package grant owned by `ownerId` with `left` of `total` sessions, ending `expiresAt`, issued at `issuedAt`. */
-	const grant = async (ctx: MutationCtx, ownerId: Id<'customers'>, fields: { total: number; left: number; expiresAt: number; issuedAt: number; usedAt?: number; pause?: boolean }) => {
+	const grant = async (ctx: MutationCtx, ownerId: Id<'customers'>, fields: { total: number; left: number; expiresAt: number; issuedAt: number; usedAt?: number; pause?: boolean; name?: string; serviceIds?: Id<'services'>[] }) => {
+		const name = fields.name ?? 'Spa 5';
 		const orderId = await receipt(ctx, ownerId, fields.issuedAt - 1000);
-		const lineId = await insertFixture(ctx, 'orderLines', { orderId, kind: 'package', name: 'Spa 5', qty: 1, unitPrice: 500000, currency: 'THB', createdAt: fields.issuedAt });
-		const packageId = await ctx.db.insert('packages', { name: 'Spa 5', status: 'active', sort: 0, revision: 0 });
-		const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name: 'Spa 5', price: 500000, validityDays: 180, allowTransfer: true, contents: [], estimatedSplit: [] });
+		const lineId = await insertFixture(ctx, 'orderLines', { orderId, kind: 'package', name, qty: 1, unitPrice: 500000, currency: 'THB', createdAt: fields.issuedAt });
+		const packageId = await ctx.db.insert('packages', { name, status: 'active', sort: 0, revision: 0 });
+		const packageVersionId = await ctx.db.insert('packageVersions', { packageId, version: 1, name, price: 500000, validityDays: 180, allowTransfer: true, contents: [], estimatedSplit: [] });
 		const grantId = await ctx.db.insert('sessionGrants', {
 			ownerId, packageVersionId, branchId, orderId, lineId, contentKey: 'massage', total: fields.total, used: fields.total - fields.left, paidUnits: fields.left, goodwillUnits: 0,
-			paidShare: 500000, returnedUnits: 0, expiresAt: fields.expiresAt, issuedTerms: { expiresAt: fields.expiresAt, serviceIds: [], allowTransfer: true },
+			paidShare: 500000, returnedUnits: 0, expiresAt: fields.expiresAt, issuedTerms: { expiresAt: fields.expiresAt, serviceIds: fields.serviceIds ?? [], allowTransfer: true },
 			settingsRevision, terms, revision: 1, grantServiceIds: [], ...(fields.pause ? { pause: { startedAt: fields.issuedAt } } : {}),
 		});
 		await ctx.db.insert('sessionUses', { grantId, kind: 'issue', sourceKey: `issue:${grantId}`, createdAt: fields.issuedAt, actor: 'owner', guestFact: 'Sessions purchased', before: { paid: 0, goodwill: 0 }, after: { paid: fields.total, goodwill: 0 } });
@@ -393,30 +397,42 @@ describe('packages & vouchers', () => {
 		const ids = await s.t.run(async ctx => ({
 			soon: await s.grant(ctx, source, { total: 5, left: 3, expiresAt: now + 10 * DAY, issuedAt: now - 30 * DAY, usedAt: now - 2 * DAY }),
 			later: await s.voucher(ctx, source, { face: 300000, left: 120000, expiresAt: now + 200 * DAY, issuedAt: now - 10 * DAY, spentAt: now - DAY, name: 'Birthday gift' }),
-			used: await s.grant(ctx, kept, { total: 2, left: 0, expiresAt: now + 50 * DAY, issuedAt: now - 5 * DAY }),
-			ended: await s.voucher(ctx, kept, { face: 100000, left: 100000, expiresAt: now - DAY, issuedAt: now - 400 * DAY }),
-			paused: await s.grant(ctx, kept, { total: 3, left: 3, expiresAt: now + 5 * DAY, issuedAt: now - 5 * DAY, pause: true }),
-			open: await s.voucher(ctx, kept, { face: 50000, left: 50000, expiresAt: null, issuedAt: now - 3 * DAY }),
+			used: await s.grant(ctx, kept, { total: 2, left: 0, expiresAt: now + 50 * DAY, issuedAt: now - 5 * DAY, name: 'Used pack' }),
+			ended: await s.voucher(ctx, kept, { face: 100000, left: 100000, expiresAt: now - DAY, issuedAt: now - 400 * DAY, name: 'Ended gift' }),
+			paused: await s.grant(ctx, kept, { total: 3, left: 3, expiresAt: now + 5 * DAY, issuedAt: now - 5 * DAY, pause: true, name: 'Paused pack' }),
+			open: await s.voucher(ctx, kept, { face: 50000, left: 50000, expiresAt: null, issuedAt: now - 3 * DAY, name: 'Open gift' }),
 			// Checkout can't spend these now: one paused, one held by a return in progress.
-			pausedVoucher: await s.voucher(ctx, kept, { face: 40000, left: 40000, expiresAt: now + 300 * DAY, issuedAt: now - 3 * DAY, pause: true }),
-			held: await s.voucher(ctx, kept, { face: 30000, left: 30000, expiresAt: now + 20 * DAY, issuedAt: now - 3 * DAY, held: true }),
+			pausedVoucher: await s.voucher(ctx, kept, { face: 40000, left: 40000, expiresAt: now + 300 * DAY, issuedAt: now - 3 * DAY, pause: true, name: 'Paused gift' }),
+			held: await s.voucher(ctx, kept, { face: 30000, left: 30000, expiresAt: now + 20 * DAY, issuedAt: now - 3 * DAY, held: true, name: 'Held gift' }),
 		}));
 		await s.merge(source, kept);
 		const ledger = await s.balances(kept);
 		expect(ledger.partial).toBe(false);
-		// Spendable first, soonest end first (no end last); then paused or held; then the rest.
-		expect(ledger.items.map(item => item.id)).toEqual([ids.soon, ids.later, ids.open, ids.paused, ids.held, ids.pausedVoucher, ids.used, ids.ended]);
-		const item = (id: string) => ledger.items.find(row => row.id === id)!;
-		expect(item(ids.soon)).toMatchObject({ kind: 'package', label: 'Spa 5', balance: 3, total: 5, state: 'active', expiringSoon: true, lastUsedAt: now - 2 * DAY, from: 'Mia old', branch: expect.any(String) });
-		expect(item(ids.soon).validThrough).toBe(now + 10 * DAY - 1);
-		expect(item(ids.later)).toMatchObject({ kind: 'voucher', label: 'Birthday gift', balance: 120000, state: 'active', expiringSoon: false, lastUsedAt: now - DAY, from: 'Mia old' });
+		// Spendable first, soonest end first (no end last); then paused or held; then the rest. Each row is keyed by its place, never an id.
+		expect(ledger.items.map(item => item.label)).toEqual(['Spa 5', 'Birthday gift', 'Open gift', 'Paused pack', 'Held gift', 'Paused gift', 'Used pack', 'Ended gift']);
+		expect(ledger.items.map(item => item.id)).toEqual(['package:0', 'voucher:1', 'voucher:2', 'package:3', 'voucher:4', 'voucher:5', 'package:6', 'voucher:7']);
+		const item = (label: string) => ledger.items.find(row => row.label === label)!;
+		expect(item('Spa 5')).toMatchObject({ kind: 'package', balance: 3, total: 5, state: 'active', expiringSoon: true, lastUsedAt: now - 2 * DAY, from: 'Mia old', branch: expect.any(String) });
+		expect(item('Spa 5').validThrough).toBe(now + 10 * DAY - 1);
+		expect(item('Birthday gift')).toMatchObject({ kind: 'voucher', balance: 120000, state: 'active', expiringSoon: false, lastUsedAt: now - DAY, from: 'Mia old' });
 		// A paused package's end doesn't run out while paused, so it isn't flagged.
-		expect(item(ids.paused)).toMatchObject({ state: 'paused', expiringSoon: false });
-		expect(item(ids.used)).toMatchObject({ state: 'used', balance: 0, expiringSoon: false, lastUsedAt: null, from: null });
-		expect(item(ids.ended)).toMatchObject({ state: 'expired', expiringSoon: false });
-		expect(item(ids.open)).toMatchObject({ validThrough: null, expiringSoon: false });
-		expect(item(ids.pausedVoucher)).toMatchObject({ state: 'paused', balance: 40000 });
-		expect(item(ids.held)).toMatchObject({ state: 'held', balance: 30000, expiringSoon: false });
+		expect(item('Paused pack')).toMatchObject({ state: 'paused', expiringSoon: false });
+		expect(item('Used pack')).toMatchObject({ state: 'used', balance: 0, expiringSoon: false, lastUsedAt: null, from: null });
+		expect(item('Ended gift')).toMatchObject({ state: 'expired', expiringSoon: false });
+		expect(item('Open gift')).toMatchObject({ validThrough: null, expiringSoon: false });
+		expect(item('Paused gift')).toMatchObject({ state: 'paused', balance: 40000 });
+		expect(item('Held gift')).toMatchObject({ state: 'held', balance: 30000, expiringSoon: false });
+		// No voucher or package id reaches the screen: not in the ledger, the timeline, or any page's cursor.
+		const pages: unknown[] = [];
+		let cursor: string | null = null;
+		do {
+			const page: Awaited<ReturnType<typeof s.timeline>> = await s.timeline(kept, cursor);
+			pages.push(page);
+			cursor = page.next;
+		} while (cursor !== null && pages.length < 20);
+		const shown = JSON.stringify([ledger, pages]);
+		for (const id of Object.values(ids)) expect(shown).not.toContain(id);
+		expect(pages.length).toBeGreaterThan(1);
 		// Balances add up only what Checkout could spend now.
 		expect(ledger.summary).toEqual({ voucherBalance: 170000, sessions: 3, instruments: 3, expiringSoon: 1, incomplete: false });
 		// The merged profile's timeline events follow it too.
@@ -429,23 +445,38 @@ describe('packages & vouchers', () => {
 		const s = await setup();
 		const customerId = await s.create('Mia');
 		const now = Date.now();
-		const usable = await s.t.run(async ctx => {
+		await s.t.run(async ctx => {
 			// 51 old vouchers whose stored status is still active but which have ended.
 			for (let i = 0; i < 51; i++) await s.voucher(ctx, customerId, { face: 1000, left: 1000, expiresAt: now - (i + 2) * DAY, issuedAt: now - 400 * DAY - i });
-			return await s.voucher(ctx, customerId, { face: 5000, left: 5000, expiresAt: now + 100 * DAY, issuedAt: now - DAY });
+			await s.voucher(ctx, customerId, { face: 5000, left: 5000, expiresAt: now + 100 * DAY, issuedAt: now - DAY, name: 'Usable gift' });
 		});
 		const ledger = await s.balances(customerId);
-		expect(ledger.items[0]).toMatchObject({ id: usable, state: 'active' });
+		expect(ledger.items[0]).toMatchObject({ label: 'Usable gift', state: 'active' });
 		expect(ledger.summary).toMatchObject({ voucherBalance: 5000, incomplete: false });
 		expect(ledger.partial).toBe(true);
+	});
+
+	it('still lists the packages and vouchers it read when the read budget runs out', async () => {
+		const s = await setup();
+		const customerId = await s.create('Mia');
+		const now = Date.now();
+		await s.t.run(async ctx => {
+			// Vouchers with very long names: reading 51 live and 51 ended ones passes the read budget.
+			for (let i = 0; i < 55; i++) await s.voucher(ctx, customerId, { face: 1000, left: 1000, expiresAt: now + (i + 40) * DAY, issuedAt: now - i, name: `Live ${i} ${'x'.repeat(70_000)}` });
+			for (let i = 0; i < 55; i++) await s.voucher(ctx, customerId, { face: 1000, left: 1000, expiresAt: now - (i + 2) * DAY, issuedAt: now - 400 * DAY - i, name: `Old ${i} ${'x'.repeat(70_000)}` });
+		});
+		const ledger = await s.balances(customerId);
+		expect(ledger.partial).toBe(true);
+		expect(ledger.items.length).toBeGreaterThan(0);
+		expect(ledger.summary.voucherBalance).toBeGreaterThan(0);
 	});
 
 	it("works out ends for the caller's resort day, so a voucher ends at midnight without a refresh", async () => {
 		const s = await setup();
 		const customerId = await s.create('Mia');
-		const voucherId = await s.t.run(ctx => s.voucher(ctx, customerId, { face: 5000, left: 5000, expiresAt: resortMidnight(resortDay(1)), issuedAt: Date.now() - DAY }));
-		expect((await s.balances(customerId, resortDay(0))).items).toEqual([expect.objectContaining({ id: voucherId, state: 'active', expiringSoon: true })]);
-		expect((await s.balances(customerId, resortDay(1))).items).toEqual([expect.objectContaining({ id: voucherId, state: 'expired', expiringSoon: false })]);
+		await s.t.run(ctx => s.voucher(ctx, customerId, { face: 5000, left: 5000, expiresAt: resortMidnight(resortDay(1)), issuedAt: Date.now() - DAY, name: 'Tonight gift' }));
+		expect((await s.balances(customerId, resortDay(0))).items).toEqual([expect.objectContaining({ label: 'Tonight gift', state: 'active', expiringSoon: true })]);
+		expect((await s.balances(customerId, resortDay(1))).items).toEqual([expect.objectContaining({ label: 'Tonight gift', state: 'expired', expiringSoon: false })]);
 		await expect(s.balances(customerId, 'not-a-date')).rejects.toThrow('Invalid date');
 	});
 });
@@ -585,6 +616,17 @@ describe('unpaid', () => {
 		const after = await s.unpaid();
 		expect(after.bills.find(bill => bill._id === coupon)).toMatchObject({ state: 'couponReview' });
 		expect(after).toMatchObject({ total: 0, counted: 0, awaitingApproval: 1, couponReview: 1 });
+		// Once a payment is collecting, its amount was fixed when it started: the coupon isn't checked again.
+		const view = (await s.view(coupon)).order;
+		await s.t.run(async ctx => {
+			const attemptId = await ctx.db.insert('paymentAttempts', {
+				orderId: coupon, key: 'attempt-coupon', fingerprint: 'f', status: 'collecting', owner: 'issuer|owner', tillId: 'till', ownerRevision: 0, createdAt: 1, updatedAt: 1,
+				reviewedRequest: { revision: view.revision, due: view.due, customers: [], vouchers: [], businessDate: resortTodayIso(), settingsRevision: 0 },
+				legs: [{ key: 'card-1', method: 'card', amount: view.due, state: 'planned' }],
+			});
+			await ctx.db.patch(coupon, { activeAttemptId: attemptId });
+		});
+		expect((await s.unpaid()).bills.find(bill => bill._id === coupon)).toMatchObject({ state: 'paying', due: view.due });
 	});
 
 	it("leaves out a bill whose product no longer matches the catalogue, but still counts one only blocked by the checkout pause", async () => {
@@ -616,6 +658,52 @@ describe('unpaid', () => {
 		expect(await s.unpaid(resortDay(0))).toMatchObject({ couponReview: 0, bills: [expect.objectContaining({ state: 'due' })] });
 		expect(await s.unpaid(resortDay(1))).toMatchObject({ couponReview: 1, bills: [expect.objectContaining({ state: 'couponReview' })] });
 		await expect(s.unpaid('not-a-date')).rejects.toThrow('Invalid date');
+	});
+
+	it('leaves out a bill whose package session no longer covers the visit (coverage_changed)', async () => {
+		const s = await bills();
+		const { grantId } = await s.t.run(async ctx => {
+			await ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts' });
+			const staffId = (await ctx.db.query('staff').first())!._id;
+			const start = Date.now() + 3 * 3_600_000;
+			const appointmentId = await insertFixture(ctx, 'appointments', {
+				serviceId: s.serviceId, staffId, start, end: start + 3_600_000, blockedUntil: start + 4_500_000, guestName: 'Mia', guestPhone: '+66 82 000 1111', attendeeId: s.customerId,
+				source: 'admin', status: 'booked', paymentStatus: 'unpaid', price: 120000, currency: 'THB', confirmationCode: 'SVC-COVER', accessToken: 'tok', createdAt: Date.now(),
+			});
+			const grantId = await s.grant(ctx, s.customerId, { total: 5, left: 5, expiresAt: Date.now() + 100 * DAY, issuedAt: Date.now() - DAY, serviceIds: [s.serviceId] });
+			const orderId = await insertFixture(ctx, 'orders', { customerId: s.customerId, status: 'draft', hasItems: true, itemCount: 1, total: 0, due: 0, currency: 'THB', revision: 1, createdBy: 'owner@example.com', createdAt: 1, updatedAt: 1 });
+			await insertFixture(ctx, 'orderLines', {
+				orderId, kind: 'appointment', name: 'Thai massage', qty: 1, unitPrice: 0, currency: 'THB', createdAt: 1, appointmentId, serviceId: s.serviceId, staffId, startAt: start, durationMin: 60,
+				coverage: { grantId, attendeeId: s.customerId, priceBefore: 120000 },
+			});
+			return { grantId };
+		});
+		expect(await s.unpaid()).toMatchObject({ reviewRows: 0, bills: [expect.objectContaining({ state: 'due', due: 0 })] });
+		// The package is paused: starting a payment refuses the covered visit, so the bill's amount isn't known.
+		await s.t.run(ctx => ctx.db.patch(grantId, { pause: { startedAt: Date.now() } }));
+		expect(await s.unpaid()).toMatchObject({ reviewRows: 1, counted: 0, bills: [expect.objectContaining({ state: 'reviewRows' })] });
+	});
+
+	it('plans the sale review the same whoever is looking: a switch open to managers only still counts', async () => {
+		const s = await bills();
+		const orderId = await s.t.run(async ctx => {
+			await ctx.db.insert('commerceSettings', { key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts', saleSwitches: { products: 'managers', vouchers: 'off', sessionPackages: 'off', mixedPackages: 'off' } });
+			const categoryId = await ctx.db.insert('productCategories', { name: 'Spa', sort: 0 });
+			const productId = await ctx.db.insert('products', { categoryId, name: 'Spa oil', status: 'active', vatProfile: 'standard', options: [], minPrice: 50000, maxPrice: 50000, variantCount: 1, sort: 0, revision: 0 });
+			const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: 'Spa oil', price: 50000, status: 'active', revision: 0 });
+			const orderId = await insertFixture(ctx, 'orders', { customerId: s.customerId, status: 'draft', hasItems: true, itemCount: 1, total: 50000, due: 50000, currency: 'THB', revision: 1, createdBy: 'owner@example.com', createdAt: 1, updatedAt: 1 });
+			await insertFixture(ctx, 'orderLines', { orderId, kind: 'product', name: 'Spa oil', qty: 1, unitPrice: 50000, catalogUnitPrice: 50000, variantId, currency: 'THB', createdAt: 1 });
+			return orderId;
+		});
+		const states = await s.owner.run(async ctx => {
+			const viewer = await requireStaff(ctx, 'customers');
+			const order = (await ctx.db.get(orderId))!;
+			const commerce = await readCommerceSettings(ctx);
+			const stateFor = async (role: 'cashier' | 'manager' | 'owner') => (await openBillDue(ctx, order, countedReads(ctx), { commerce, cutover: true, attempts: true, actor: { ...viewer, role }, today: resortDay(0) })).state;
+			return [await stateFor('cashier'), await stateFor('manager'), await stateFor('owner')];
+		});
+		// Who may collect only blocks collection: a cashier and a manager see the same Unpaid.
+		expect(states).toEqual(['due', 'due', 'due']);
 	});
 
 	it('leaves out a bill whose direct pay panel may already have been paid, once the payments cutover started', async () => {

@@ -166,7 +166,7 @@ What shipped (`convex/pos/customerHistory.ts` endpoints; `private/customerTimeli
   - **Check payment:** Checkout would ask staff to check or recover a payment first: a part whose outcome isn't known (`needsPaymentCheck`), a refused or recovering payment, or, once the payments cutover started, any registered direct pay panel (`directPanelsHold`, the rule `openDirectPanel` uses for `previous.check`).
   - **Waiting for approval:** a manager request is still pending (`pendingApproval`, which Checkout's `assertNoPendingApprovals` now calls).
   - **Coupon needs review:** the coupon no longer fits or its saving changed (`couponCheck`, which Checkout's payment check now calls), or the order stores a coupon problem. Its dates are checked for the caller's resort day (`today`, required and validated, as Balances), so a coupon ending tonight is flagged from midnight.
-  - **Rows changed:** a stay, appointment or fee row changed since it was added (Checkout's `sourceIssue`, through budgeted reads), or, in attempts mode, a product, package or voucher row no longer matches the catalogue: the sale review that starts a payment (`prepareCommercePayment`, planning, read-only) refuses it with a row refusal (`catalogue_changed`, `handover_changed`, `package_review_required`, `sale_disabled`, `voucher_face_value`). Its other refusals only block collection, so the bill still counts.
+  - **Rows changed:** a stay, appointment or fee row changed since it was added (Checkout's `sourceIssue`, through budgeted reads), or, in attempts mode, a product, package or voucher row no longer matches the catalogue: the sale review that starts a payment (`prepareCommercePayment`, planning, read-only) refuses it with a row refusal (`catalogue_changed`, `handover_changed`, `package_review_required`, `sale_disabled`, `voucher_face_value`, `coverage_changed`). Its other refusals only block collection, so the bill still counts.
   - **Not checked:** the read budget ran out first. Bills in other currencies aren't added up either; more than 20 bills is said in plain words.
 - **Access:** all three need the `customers` capability plus company scope. None returns finance-only fields (no paid/goodwill split, score, margin or VIP).
 
@@ -177,6 +177,11 @@ Simplifications, and why:
 - **Stay link changes are read for the profile's latest 100 stays.** A stay since unlinked from the customer is no longer on its index, so its unlink shows only while the stay is on a merged-in profile.
 - **Unpaid covers the customer's own bills**, as the Money card does; during a merge, bills still on the merged profile show there until moved (the card already says a merge is moving orders).
 - **getOrder shows a payment's vouchers as one amount** (`voucherAmount`): voucher ids authorize spending, so only the owning till's resume sees each voucher.
+- **No voucher or package id reaches a Customers screen:** ledger rows are keyed by their place (`voucher:0`), and timeline cursors name a package or voucher source by its creation time in base 36.
+- **A payment already collecting counts at what it still has to collect:** its amount was fixed when it started, so only a pending manager request holds it; the coupon and the sale review aren't run again.
+- **The sale review plans as the viewer at manager level,** so who is looking never changes Unpaid: a switch open to managers only, or a cashier limit, only blocks collection. `coverage_changed` (a package session that no longer covers its visit) is a row refusal too.
+- **The ledger lists what it read when the budget runs out:** rows for instruments already read are kept (without their branch, last use and masked code once the budget is spent), and the list says "Not every package or voucher could be read."
+
 - **The timeline keeps a quarter of its read budget to show the page it found:** finding rows stops at three quarters, alias and instrument discovery included (keeping what they found), and the kept profile's own rows are read before any merged-in profile. A receipt whose refunds can't all be read (a capped read, or the budget) still shows, with "refunds couldn't be read here".
 - **Spendable ignores the branch:** Checkout also requires the selling branch; the profile is company-wide, so each row names its branch instead.
 
@@ -184,7 +189,7 @@ Risks:
 
 - **An unlink drops off the former customer's timeline once the stay moves:** link changes are read per stay from the customer's stays. A real fix needs an index on link changes by customer (a later step).
 - **A stay whose check-in is moved across a page boundary between page loads can show twice** (or not at all): its position is its check-in.
-- **Rows of one source with exactly the same `_creationTime` (for example from an import) can drop out of paging:** the cursor resumes strictly after the last shown row's `_creationTime`.
+- **Rows of one source with exactly the same `_creationTime` (for example from an import) can drop out of paging:** the cursor resumes strictly after the last shown row's `_creationTime`. Likewise two packages (or two vouchers) with the same creation time would share a source name in the cursor.
 
 **Deploy checklist (Phase 3b):** the new indexes (`orders.by_customerId_and_paidAt`, `vouchers.by_customerId_and_status_and_effectiveExpiresAt`, `sessionGrants.by_ownerId_and_expiresAt`) are built at deploy. If `convex deploy` asks to confirm a synchronous index build on a large table, confirm it. Nothing needs running afterwards.
 
