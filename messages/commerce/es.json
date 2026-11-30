@@ -910,7 +910,13 @@
         "slate": "Pizarra"
       },
       "filteredColumns": "Se muestra una sola villa. Elige Todas las villas para mostrar, ocultar o reordenar columnas.",
-      "loadingLayout": "Cargando el diseño de tu calendario"
+      "loadingLayout": "Cargando el diseño de tu calendario",
+      "reschedule": "Reprogramar",
+      "stayingGuests": "Huéspedes alojados",
+      "addGuest": "Añadir un huésped",
+      "removeGuest": "Quitar un huésped",
+      "stayUnlinked": "Estancia desvinculada. Vuelve a elegir al huésped para vincular su estancia.",
+      "severalStays": "Coinciden varias estancias. Usa «Vincular a una estancia» para elegir una."
     }
   }
 }

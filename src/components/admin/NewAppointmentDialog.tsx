@@ -7,7 +7,9 @@ import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { staffDate } from "@/lib/staff-time";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { BedDouble } from "lucide-react";
+import { useTranslations } from "@/platform/intl";
 import { appointmentEntrySlot, appointmentEntryStatus, isPastEntry } from "@/components/admin/appointment-entry";
 import { ServicePicker } from "@/components/admin/ServicePicker";
 import { formatMoney } from "@/components/admin/labels";
@@ -108,6 +110,7 @@ export function NewAppointmentDialog({
   onClose: () => void;
   onCreated: (id: Id<"appointments">, start: number) => void;
 }) {
+  const t = useTranslations("Commerce.calendar");
   const createAppointment = useMutation(api.services.commands.createAppointment.createAppointment);
   const { rebook, stay } = draft;
   const linked = useQuery(api.bookings.admin.stayAppointments, stay ? { bookingId: stay.bookingId } : "skip");
@@ -139,6 +142,8 @@ export function NewAppointmentDialog({
     setStart(null);
     setStartChange(null);
   };
+  /** Another service keeps the tapped or chosen time when it is open, else shows the next open one. */
+  const keepStart = () => setStartChange(null);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const [error, setError] = useState("");
@@ -152,6 +157,38 @@ export function NewAppointmentDialog({
   const [historicalReason, setHistoricalReason] = useState("");
   // D19: an explicit stay attachment, separate from the guest contact fields and from any payment.
   const [attachedStay, setAttachedStay] = useState<AttachableStay | null>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const [guestName, setGuestName] = useState(rebook?.guestName ?? "");
+  /** The stay came from a guest-name suggestion, so it belongs to whoever that name says. */
+  const [linkedByName, setLinkedByName] = useState(false);
+  const [unlinked, setUnlinked] = useState(false);
+  const setName = (value: string) => {
+    if (nameInput.current) nameInput.current.value = value;
+    setGuestName(value);
+  };
+  /** A guest-name suggestion names the guest and links their stay. */
+  const pickStayingGuest = (next: AttachableStay) => {
+    setAttachedStay(next);
+    setLinkedByName(true);
+    setUnlinked(false);
+    setName(next.guestName);
+  };
+  /** The manual stay picker links a stay (a companion can book on it) and fills only an empty name. */
+  const pickStay = (next: AttachableStay | null) => {
+    setAttachedStay(next);
+    setLinkedByName(false);
+    setUnlinked(false);
+    if (next && !nameInput.current?.value.trim()) setName(next.guestName);
+  };
+  const changeName = (value: string) => {
+    setGuestName(value);
+    // Renaming a suggested guest means someone else: their stay must be picked again.
+    if (linkedByName && attachedStay && value.trim() !== attachedStay.guestName) {
+      setAttachedStay(null);
+      setLinkedByName(false);
+      setUnlinked(true);
+    }
+  };
   const stayOutsideDate = attachedStay !== null && (date < attachedStay.checkIn || date > attachedStay.checkOut);
   const pickable = services.filter(s => historicalDate || s.status === "active").map(s => s.status === "archived" ? { ...s, name: `${s.name} (archived)` } : s);
 
@@ -305,7 +342,7 @@ export function NewAppointmentDialog({
                           onClick={() => {
                             setServiceId(s._id);
                             setDuration(undefined);
-                            clearStart();
+                            keepStart();
                           }}
                         >
                           {s.name} · {priceFrom(s, (amount) => formatMoney(amount, s.currency))}
@@ -325,7 +362,7 @@ export function NewAppointmentDialog({
                       onChange={(value) => {
                         setServiceId(value);
                         setDuration(undefined);
-                        clearStart();
+                        keepStart();
                       }}
                     />
                   </>
@@ -485,10 +522,12 @@ export function NewAppointmentDialog({
               {review?.needsReason ? <div className="grid gap-2"><Label htmlFor="na-reason">Reason for the historical overlap</Label><Input id="na-reason" required maxLength={500} value={historicalReason} onChange={event => setHistoricalReason(event.target.value)} /></div> : null}
               {stay ? null : (
                 <>
-                  <StayAttachPicker date={date} value={attachedStay} onChange={setAttachedStay} />
+                  <StayAttachPicker date={date} value={attachedStay} onChange={pickStay} />
                   <div className="grid gap-2">
                     <Label htmlFor="na-name">Guest name (optional)</Label>
-                    <Input id="na-name" name="guestName" defaultValue={rebook?.guestName} />
+                    <Input ref={nameInput} id="na-name" name="guestName" autoComplete="off" defaultValue={rebook?.guestName} onChange={(event) => changeName(event.target.value)} />
+                    {unlinked ? <p role="status" className="text-xs text-muted-foreground">{t("stayUnlinked")}</p> : null}
+                    {attachedStay ? null : <StayingGuestSuggestions date={date} name={guestName} onPick={pickStayingGuest} />}
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="grid gap-2">
@@ -548,11 +587,61 @@ export function NextOpenTime({ args, onChoose }: {
 
 type AttachableStay = FunctionReturnType<typeof api.bookings.admin.searchAttachableStays>["stays"][number];
 
+/**
+ * Up to three staying guests whose name starts like the one being typed (after a short pause), so
+ * an in-house guest is picked, named and put on their stay with one tap instead of a second search.
+ */
+function StayingGuestSuggestions({ date, name, onPick }: { date: string; name: string; onPick: (stay: AttachableStay) => void }) {
+  const t = useTranslations("Commerce.calendar");
+  const typed = name.trim();
+  const [query, setQuery] = useState(typed);
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(typed), 250);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  const found = useQuery(api.bookings.admin.searchAttachableStays, query.length >= 2 && query === typed ? { query, date } : "skip");
+  const all = (found?.stays ?? []).filter((stay) => stay.guestName.toLowerCase() !== typed.toLowerCase());
+  // Stays that would read the same can't be told apart with one tap; the stay picker shows more.
+  const count = new Map<string, number>();
+  for (const stay of all) count.set(stayLabel(stay), (count.get(stayLabel(stay)) ?? 0) + 1);
+  const matches = all.filter((stay) => count.get(stayLabel(stay)) === 1).slice(0, 3);
+  const ambiguous = matches.length < Math.min(all.length, 3);
+  // When suggestions appear, bring them into view inside the dialog (a phone keyboard can hide them).
+  const shown = matches.length > 0 || ambiguous;
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (shown) list.current?.scrollIntoView({ block: "nearest" });
+  }, [shown]);
+  if (!shown) return null;
+  return (
+    <div ref={list} className="grid gap-1">
+      {matches.length ? (
+        <ul aria-label={t("stayingGuests")} className="grid gap-1">
+          {matches.map((stay) => (
+            <li key={stay._id}>
+              <Button type="button" variant="outline" size="sm" className="h-auto w-full justify-start whitespace-normal py-2 text-start" onClick={() => onPick(stay)}>
+                <BedDouble aria-hidden className="size-4 text-muted-foreground" />
+                <span className="min-w-0">{stayLabel(stay)}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {ambiguous ? <p role="status" className="text-xs text-muted-foreground">{t("severalStays")}</p> : null}
+    </div>
+  );
+}
+
+/** Guest, villa, status, dates and code: enough to tell two stays with the same guest name apart. */
+function stayLabel(stay: AttachableStay) {
+  return `${stay.guestName} · ${stay.villaName} · ${stay.status.replaceAll("_", " ")} · ${staffDate(resortMidnight(stay.checkIn))} → ${staffDate(resortMidnight(stay.checkOut))}${stay.confirmationCode ? ` · ${stay.confirmationCode}` : ""}`;
+}
+
 export function StayAttachPicker({ date, value, onChange }: { date: string; value: AttachableStay | null; onChange: (stay: AttachableStay | null) => void }) {
   const [query, setQuery] = useState("");
   const found = useQuery(api.bookings.admin.searchAttachableStays, query.trim().length >= 2 && !value ? { query: query.trim(), date } : "skip");
   const eligible = found?.stays ?? [];
-  const label = (stay: AttachableStay) => `${stay.guestName} · ${stay.villaName} · ${stay.status.replaceAll("_", " ")} · ${staffDate(resortMidnight(stay.checkIn))} → ${staffDate(resortMidnight(stay.checkOut))}${stay.confirmationCode ? ` · ${stay.confirmationCode}` : ""}`;
+  const label = stayLabel;
   if (value) {
     return (
       <div className="grid gap-1 rounded-lg border border-border px-3 py-2 text-sm">

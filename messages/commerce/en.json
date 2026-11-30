@@ -910,7 +910,13 @@
         "slate": "Slate"
       },
       "filteredColumns": "Showing one villa. Choose All villas to show, hide or reorder columns.",
-      "loadingLayout": "Loading your calendar layout"
+      "loadingLayout": "Loading your calendar layout",
+      "reschedule": "Reschedule",
+      "stayingGuests": "Staying guests",
+      "addGuest": "Add a guest",
+      "removeGuest": "Remove a guest",
+      "stayUnlinked": "Stay unlinked. Pick the guest again to link their stay.",
+      "severalStays": "Several stays match. Use Attach to a hotel stay to choose one."
     }
   }
 }

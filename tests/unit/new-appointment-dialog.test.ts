@@ -260,3 +260,24 @@ it("D20 keeps the choices after a submit-time slot conflict and lets staff choos
   }));
   expect(onCreated).toHaveBeenCalledOnce();
 });
+
+it("keeps the tapped slot's time across a service change, and moves to the next open time when it no longer fits", async () => {
+  const facial = { ...service, _id: 'facial1', name: 'Facial', durationMin: 90 } as Doc<'services'>;
+  // Massage is open at 15:00; the longer Facial only from 16:30.
+  mocks.query.mockImplementation((name: string, args: { serviceId?: string }) => name.endsWith(':listServices') ? [service, facial] : name.endsWith(':listStaff') ? [staff]
+    : name.endsWith(':findOpenSlots') ? (args.serviceId === facial._id ? ['16:30'] : ['14:00', '15:00', '16:30']).map(slotAt) : { warnings: [], needsReason: false, problem: null });
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, {
+    draft: { date: '2026-11-01', staffId: staff._id, start: slotAt('15:00').start }, services: [service, facial], staff: [staff], onClose: vi.fn(), onCreated: vi.fn(),
+  }))));
+  const chip = (name: string) => [...document.querySelectorAll('button')].find(b => b.textContent?.startsWith(`${name} ·`)) as HTMLButtonElement;
+  await act(async () => chip('Massage').click());
+  expect(timeButton('15:00')?.getAttribute('aria-pressed')).toBe('true');
+  await act(async () => chip('Facial').click());
+  expect(document.body.textContent).toContain("That time isn't open. Showing the next open time.");
+  expect(timeButton('16:30')?.getAttribute('aria-pressed')).toBe('true');
+  await act(async () => chip('Massage').click());
+  // Back on Massage the tapped 15:00 is still the wanted time.
+  expect(timeButton('15:00')?.getAttribute('aria-pressed')).toBe('true');
+  await act(async () => (document.querySelector('form') as HTMLFormElement).requestSubmit());
+  expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({ serviceId: service._id, start: slotAt('15:00').start }));
+});

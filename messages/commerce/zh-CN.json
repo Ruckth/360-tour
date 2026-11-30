@@ -910,7 +910,13 @@
         "slate": "石板灰"
       },
       "filteredColumns": "正在显示一栋别墅。要显示、隐藏或调整列顺序，请选择全部别墅。",
-      "loadingLayout": "正在加载你的日历布局"
+      "loadingLayout": "正在加载你的日历布局",
+      "reschedule": "改期",
+      "stayingGuests": "在住客人",
+      "addGuest": "增加一位客人",
+      "removeGuest": "减少一位客人",
+      "stayUnlinked": "已取消关联住宿。请重新选择客人以关联其住宿。",
+      "severalStays": "有多个住宿匹配。请通过“关联酒店住宿”选择一个。"
     }
   }
 }
