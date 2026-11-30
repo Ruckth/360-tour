@@ -59,7 +59,8 @@ export type StayRefusalReason =
 	| { code: 'dates_unavailable' }
 	| { code: 'min_nights'; minNights: number }
 	| { code: 'too_far_ahead'; maxAdvanceDays: number }
-	| { code: 'same_day_closed' };
+	| { code: 'same_day_closed' }
+	| { code: 'villa_unavailable' };
 
 /** A booking-rule refusal. Its message is unchanged for staff callers; `reason` is for guests. */
 export class StayRefusal extends Error {
@@ -74,8 +75,9 @@ export class StayRefusal extends Error {
  */
 export function guestStayRefusal(error: unknown): ConvexError<{ code: 'stay_refused'; reason: StayRefusalReason; message: string }> | null {
 	if (error instanceof StayRefusal) return new ConvexError({ code: 'stay_refused', reason: error.reason, message: error.message });
+	// A held stay and a confirmed one look the same to the public: one message, so occupancy can't be told apart.
 	if (error instanceof Error && (error.message === STAY_TAKEN_ERROR || error.message === STAY_BLOCKED_ERROR)) {
-		return new ConvexError({ code: 'stay_refused', reason: { code: 'dates_unavailable' }, message: error.message });
+		return new ConvexError({ code: 'stay_refused', reason: { code: 'dates_unavailable' }, message: STAY_TAKEN_ERROR });
 	}
 	return null;
 }
@@ -84,7 +86,7 @@ export function guestStayRefusal(error: unknown): ConvexError<{ code: 'stay_refu
 export function assertBookableProperty(property: Doc<'properties'>, policy: StayPolicy = {}) {
 	if (property.status === 'active') return;
 	if (property.status === 'archived' && policy.allowArchivedProperty) return;
-	throw new Error(PROPERTY_UNAVAILABLE);
+	throw new StayRefusal(PROPERTY_UNAVAILABLE, { code: 'villa_unavailable' });
 }
 
 export async function loadProperty(
@@ -124,7 +126,8 @@ export function assertStayDates(checkIn: string, checkOut: string, { allowPastCh
 	assertValidIsoDate(checkIn, 'Check-in date');
 	assertValidIsoDate(checkOut, 'Check-out date');
 	if (!allowPastCheckIn && checkIn < resortTodayIso()) {
-		throw new Error('Check-in date cannot be in the past');
+		// Also reached when a guest's check-in rolls past Bangkok midnight while they book.
+		throw new StayRefusal('Check-in date cannot be in the past', { code: 'dates_unavailable' });
 	}
 	if (checkOut <= checkIn) {
 		throw new Error('Check-out must be after check-in');

@@ -6,7 +6,7 @@ import { addDaysIso } from "@/lib/booking/dates";
 import { resortTodayIso } from "convex/shared/time";
 import { BOOKING_RULE_DEFAULTS } from "convex/shared/siteSettings";
 import { ConvexError } from "convex/values";
-import { registerFixtureFunctions } from "./convex-mock";
+import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 import "@/app.css";
@@ -20,12 +20,13 @@ const villas = [
   ...villa, tagline: "", description: "", bedrooms: 1, bathrooms: 1, area: 60, amenities: [], tourRoomIds: [], currency: "THB",
   images: ['data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="4" height="3"%3E%3Crect width="4" height="3" fill="teal"/%3E%3C/svg%3E'],
 }));
+let catalog = villas;
 // The submit-time availability check: `?unavailable` refuses the stay, `?holdAvailability` answers
 // only after the spec dispatches `fixture-release-availability`.
 const released = new Promise<void>((resolve) => window.addEventListener("fixture-release-availability", () => resolve(), { once: true }));
 registerFixtureFunctions({
   queries: {
-    "catalog/properties:list": () => villas,
+    "catalog/properties:list": () => catalog,
     "catalog/properties:getOtaComparison": () => null,
     "settings/settings:publicProfile": () => ({ bookingRules: BOOKING_RULE_DEFAULTS }),
     "bookings/calendar/availability:getBlockedDatesByProperty": () => ({}),
@@ -42,6 +43,11 @@ registerFixtureFunctions({
       if (params.has("minNightsRefusal")) throw new ConvexError({ code: "stay_refused", reason: { code: "min_nights", minNights: 3 }, message: "Minimum stay is 3 nights." });
       // `?createError`: an unexpected backend failure with a long, untranslated message.
       if (params.has("createError")) throw new Error(`[CONVEX M(bookings/bookings:create)] Uncaught Error: ${"internal detail ".repeat(40)}`);
+      // `?shrinkAfterWrite`: a live catalog update right after the write makes the form's party too big.
+      if (params.has("shrinkAfterWrite")) setTimeout(() => {
+        catalog = catalog.map((villa) => villa.slug === "pool-villa" ? { ...villa, maxGuests: 1 } : villa);
+        notifyFixtureStore();
+      }, 0);
       return { bookingId: "fixture-booking", accessToken: "fixture-token" };
     },
   },

@@ -329,12 +329,13 @@ function LiveBookingFunnel({
   }
 
   function selectProperty(item: BookingProperty) {
-    setPriceRaise(null);
     setError("");
     if (!availablePropertyIds.has(item.slug)) {
       setDateWarning(t("notAvailableShort", { propertyName: item.name }));
       return;
     }
+    // The price warning ends only with a real change to the stay.
+    if (item.slug !== selectedId) setPriceRaise(null);
     if (item.slug !== selectedId) selectionPending.current = true;
     setSelectedId(item.slug);
     const nextTotal = Math.min(Math.max(1, guests), item.maxGuests);
@@ -345,7 +346,7 @@ function LiveBookingFunnel({
   }
 
   function updateDateRange(range: { checkIn: string; checkOut: string }) {
-    setPriceRaise(null);
+    if (range.checkIn !== checkIn || range.checkOut !== checkOut) setPriceRaise(null);
     setError("");
     setCheckIn(range.checkIn);
     setCheckOut(range.checkOut);
@@ -353,7 +354,6 @@ function LiveBookingFunnel({
   }
 
   function applyCoupon() {
-    setPriceRaise(null);
     const code = normalizeCouponCode(couponDraft);
     setCouponDraft(code);
     setCouponNotice(null);
@@ -363,6 +363,8 @@ function LiveBookingFunnel({
       return;
     }
     setCouponEntryError(null);
+    // A newly applied code re-prices the stay, which ends the price warning; a blank Apply does not.
+    if (code !== couponCode) setPriceRaise(null);
     setCouponCode(code);
     setCouponSource("typed");
     setCouponOpen(false);
@@ -464,6 +466,7 @@ function LiveBookingFunnel({
         `/booking/pay?bookingId=${encodeURIComponent(result.bookingId)}&token=${encodeURIComponent(result.accessToken)}&quoted=${price.total}`,
         locale,
       );
+      setPriceRaise(null);
       setPayHref(href);
       router.push(href);
     } catch (err) {
@@ -496,9 +499,31 @@ function LiveBookingFunnel({
             : refusal?.code === "min_nights" ? t("minStayRefused", { count: refusal.minNights })
               : refusal?.code === "too_far_ahead" ? t("tooFarAheadRefused", { days: refusal.maxAdvanceDays })
                 : refusal?.code === "same_day_closed" ? t("sameDayClosedRefused")
+                  : refusal?.code === "villa_unavailable" ? t("villaUnavailableRefused")
                   : t("unableToCreate"),
       );
     }
+  }
+
+  // The booking is written but its pay page never arrived. From here the saved booking is all that
+  // matters, so it stands alone: no step, catalog update or form check can hide its pay link.
+  if (payLinkShown && payHref) {
+    return (
+      <div ref={rootRef} className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
+        <div className="mb-4 md:mb-8">
+          <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold">{t("directBooking")}</p>
+          <h1 className="mt-2 font-serif text-4xl font-semibold text-foreground md:mt-3">{t("reserveTitle")}</h1>
+        </div>
+        <Card data-testid="booking-saved" className="max-w-xl space-y-4 p-5 md:p-7">
+          <p role="status" data-testid="booking-pay-link-status" className="text-base text-foreground">{t("payLinkReady")}</p>
+          {/* A plain anchor loads the pay page as a full document, not through the client router that stalled. */}
+          <a href={payHref} data-testid="booking-pay-link" className={cn(buttonVariants(), "min-h-11 w-full whitespace-normal sm:w-auto")}>
+            <CreditCard className="h-4 w-4" />
+            {t("continueToPay")}
+          </a>
+        </Card>
+      </div>
+    );
   }
 
   return (
@@ -660,9 +685,6 @@ function LiveBookingFunnel({
                 ) : null}
               </Alert>
             ) : null}
-            {payLinkShown && payHref ? (
-              <p role="status" data-testid="booking-pay-link-status" className="mb-2 text-sm text-foreground">{t("payLinkReady")}</p>
-            ) : null}
             {nights > 0 ? (
               // The total already includes discounts, so no undiscounted nightly rate sits beside it.
               <div data-testid="booking-actions-total" className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-muted-foreground md:text-sm">
@@ -679,14 +701,7 @@ function LiveBookingFunnel({
                   {t("back")}
                 </Button>
               )}
-              {step === "info" && payLinkShown && payHref ? (
-                // The booking is written but its pay page never arrived. A plain anchor loads the pay page as a
-                // full document, so it can't depend on the client router that stalled; it never books again.
-                <a href={payHref} data-testid="booking-pay-link" className={cn(buttonVariants(), "min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none")}>
-                  <CreditCard className="h-4 w-4" />
-                  {t("continueToPay")}
-                </a>
-              ) : step === "info" ? (
+              {step === "info" ? (
                 <Button data-booking-continue onClick={submitBooking} disabled={submitting || couponChecking || !currentStepValid()} className="min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none">
                   <CreditCard className="h-4 w-4" />
                   {submitting || couponChecking

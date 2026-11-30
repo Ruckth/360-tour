@@ -218,6 +218,7 @@
     "minStayRefused": "此次入住至少需要 {count} 晚。请修改入住信息并增加晚数。",
     "tooFarAheadRefused": "入住日期须在今天起 {days} 天内。请修改入住信息并选择更早的日期。",
     "sameDayClosedRefused": "今天的当日入住已截止。请修改入住信息并选择之后的入住日期。",
+    "villaUnavailableRefused": "该别墅已无法在线预订。请修改入住信息并选择其他别墅。",
     "unableToCreate": "无法创建预订。请重试。",
     "reviewSummary": "{propertyName}，{guests} 位住客，{nights} 晚，{checkIn} 至 {checkOut}。",
     "backToTour": "返回导览",

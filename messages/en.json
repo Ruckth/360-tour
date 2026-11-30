@@ -218,6 +218,7 @@
     "minStayRefused": "This stay needs at least {count} nights. Change stay and add nights.",
     "tooFarAheadRefused": "Check-in must be within {days} days from today. Change stay and pick earlier dates.",
     "sameDayClosedRefused": "Same-day check-in has closed for today. Change stay and pick a later check-in date.",
+    "villaUnavailableRefused": "This villa can no longer be booked online. Change stay and choose another villa.",
     "unableToCreate": "Unable to create booking. Please try again.",
     "reviewSummary": "{propertyName}, {guests} guests, {nights} nights, {checkIn} to {checkOut}.",
     "backToTour": "Back to tour",
