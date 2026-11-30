@@ -1,19 +1,19 @@
 import { v, type Infer } from 'convex/values';
-import { addDays, utcMidnightMs } from './dates';
+import { utcMidnightMs } from './dates';
 
 /**
  * Customer value rules (docs/plans/customer-pages/metrics.md, README "Decided"): earned tier,
  * lifecycle, stay state and the 0–100 score. Pure: the pos domain reads the records and stores
- * the result in `customerMetrics`. Money is integer satang (THB only), dates are resort dates.
+ * facts in `customerMetrics`; everything that depends on today (stay status, lifecycle, the score)
+ * is worked out from those facts when read (`valueToday`, `scoreToday`), so none of it goes stale.
+ * Money is integer satang (THB only), dates are resort dates.
  */
 
 export const tierValidator = v.union(v.literal('none'), v.literal('bronze'), v.literal('silver'), v.literal('gold'), v.literal('platinum'));
 export type Tier = Infer<typeof tierValidator>;
-export const lifecycleValidator = v.union(v.literal('new'), v.literal('active'), v.literal('drifting'), v.literal('lapsed'), v.literal('lost'));
-export type Lifecycle = Infer<typeof lifecycleValidator>;
+export type Lifecycle = 'new' | 'active' | 'drifting' | 'lapsed' | 'lost';
 /** Where the guest is now: staying (departing today included), arriving today, booked later, or none of these. */
-export const stayStatusValidator = v.union(v.literal('in_house'), v.literal('arriving'), v.literal('upcoming'), v.literal('none'));
-export type StayStatus = Infer<typeof stayStatusValidator>;
+export type StayStatus = 'in_house' | 'arriving' | 'upcoming' | 'none';
 
 const TIERS: readonly Tier[] = ['none', 'bronze', 'silver', 'gold', 'platinum'];
 /** Lifetime net spend (satang) where each tier starts: Silver ฿25k, Gold ฿75k (VIP), Platinum ฿200k. */
@@ -32,15 +32,21 @@ export function tierForSpend(spend: number): Tier {
 
 export const isVip = (tier: Tier) => rank(tier) >= rank('gold');
 
+/**
+ * One payment's (or receipt's) part of the tier basis: what it netted, except that a partly
+ * refunded one counts at what was paid. A full refund (or a void) leaves nothing.
+ */
+export const tierBasis = (paid: number, net: number) => (net > 0 && net < paid ? paid : Math.max(0, net));
+
 export type EarnedTier = { tier: Tier; tierAt?: number; tierBefore?: Tier };
 
 /**
- * The earned tier after a recompute. It rises with spend and never falls, except within 30 days of
- * a promotion: if voids or refunds take spend back below the new tier in that window, the tier
- * returns to what spend supports, never below the tier held before that promotion.
+ * The earned tier after a recompute: the highest tier the tier basis has reached. Within 30 days of a
+ * promotion, if the basis falls below that tier (a void, a full refund, a link or payer correction),
+ * the tier returns to what the basis supports, never below the tier held before that promotion.
  */
-export function nextTier(held: EarnedTier, spend: number, now: number): EarnedTier {
-	const supported = tierForSpend(spend);
+export function nextTier(held: EarnedTier, basis: number, now: number): EarnedTier {
+	const supported = tierForSpend(basis);
 	if (rank(supported) > rank(held.tier)) return { tier: supported, tierAt: now, tierBefore: held.tier };
 	if (rank(supported) < rank(held.tier) && held.tierAt !== undefined && now - held.tierAt <= CLAWBACK_MS) {
 		const floor = held.tierBefore ?? 'none';
@@ -64,27 +70,22 @@ export function lifecycleFor(lastVisit: string | undefined, booked: boolean, tod
 	return days <= 180 ? 'active' : days <= 365 ? 'drifting' : days <= 730 ? 'lapsed' : 'lost';
 }
 
-/** The days after `lastVisit` on which its lifecycle changes, for the nightly refresh. */
-export const lifecycleChanges = (lastVisit: string) => [181, 366, 731].map(days => addDays(lastVisit, days));
-
 type StayFields = { status: 'pending' | 'confirmed' | 'cancelled' | 'completed'; stayStatus?: 'checked_in' | 'checked_out'; checkIn: string; checkOut: string };
 
 /**
- * One linked stay on `today`. Recorded check-in and check-out come first, then the booked dates.
- * Cancelled stays and unconfirmed holds don't count (`ignored`). A stay checking out today is still in house.
+ * One linked stay on `today`. Recorded attendance comes first: a checked-in stay is in house until
+ * its check-out is recorded, even past its check-out date. Otherwise the booked dates decide, and a
+ * stay checking out today is still in house. Cancelled stays and unconfirmed holds don't count (`ignored`).
  */
 export function stayState(stay: StayFields, today: string): 'ignored' | 'completed' | StayStatus {
 	if (stay.status === 'cancelled') return 'ignored';
 	if (stay.stayStatus === 'checked_out') return 'completed';
-	if (stay.stayStatus === 'checked_in') return stay.checkOut < today ? 'completed' : 'in_house';
+	if (stay.stayStatus === 'checked_in') return 'in_house';
 	if (stay.status === 'pending') return 'ignored';
 	if (stay.checkOut < today) return 'completed';
 	if (stay.checkIn === today) return 'arriving';
 	return stay.checkIn < today ? 'in_house' : 'upcoming';
 }
-
-/** The next days on which a stay's state can change by date alone (arrival, the day after, after check-out). */
-export const stayChanges = (stay: Pick<StayFields, 'checkIn' | 'checkOut'>) => [stay.checkIn, addDays(stay.checkIn), addDays(stay.checkOut)];
 
 /** Score weights (percent). Referrals drop out until referrals are recorded; Margin scales with its coverage. */
 export const SCORE_WEIGHTS = { revenue: 35, retention: 30, margin: 20, referrals: 15 } as const;
@@ -125,3 +126,48 @@ export function valueScore(input: { spend: number; stays: number; booked: boolea
 	const total = SCORE_WEIGHTS.revenue * input.revenue + SCORE_WEIGHTS.retention * input.retention + marginWeight * (input.margin ?? 0);
 	return clamp(total / (SCORE_WEIGHTS.revenue + SCORE_WEIGHTS.retention + marginWeight));
 }
+
+/** The stored facts read-time values are worked out from (a `customerMetrics` row). */
+export type ValueFacts = {
+	stays: number; lastStay?: string; lastActivity?: string; visitDays: number; spend: number;
+	/** The stay in house or next booked when the row was computed, and whether it was checked in. */
+	heldIn?: string; heldOut?: string; checkedIn: boolean;
+	coveredRevenue: number; serviceCost: number;
+};
+
+/**
+ * Today's view of the stored facts: where the held stay is now (a stay that ended since the row was
+ * computed counts as completed), the last visit (stay or paid non-stay activity) and the lifecycle.
+ */
+export function valueToday(facts: ValueFacts, today: string) {
+	const { heldIn, heldOut, checkedIn } = facts;
+	const ended = heldIn !== undefined && heldOut !== undefined && !checkedIn && heldOut < today;
+	const stayStatus: StayStatus = heldIn === undefined || heldOut === undefined || ended ? 'none'
+		: checkedIn ? 'in_house' : heldIn === today ? 'arriving' : heldIn < today ? 'in_house' : 'upcoming';
+	const lastStay = ended && (!facts.lastStay || heldOut > facts.lastStay) ? heldOut : facts.lastStay;
+	const lastVisit = [lastStay, facts.lastActivity].filter((date): date is string => date !== undefined).sort().pop();
+	return {
+		stayStatus, stays: facts.stays + (ended ? 1 : 0), lastStay, lastVisit,
+		/** In house: the check-out date; arriving or upcoming: the check-in. */
+		stayDate: stayStatus === 'none' ? undefined : stayStatus === 'in_house' ? heldOut : heldIn,
+		lifecycle: lifecycleFor(lastVisit, stayStatus !== 'none', today),
+	};
+}
+
+/** The score and its parts on `today` (finance only). */
+export function scoreToday(facts: ValueFacts, today: string) {
+	const now = valueToday(facts, today);
+	const booked = now.stayStatus !== 'none';
+	const marginBps = facts.coveredRevenue > 0 ? Math.round((facts.coveredRevenue - facts.serviceCost) * 10_000 / facts.coveredRevenue) : undefined;
+	const marginCoverageBps = facts.spend > 0 ? Math.min(10_000, Math.round(facts.coveredRevenue * 10_000 / facts.spend)) : 0;
+	const revenue = revenueScore(facts.spend);
+	const retention = retentionScore({ daysSinceVisit: now.lastVisit ? daysBetween(now.lastVisit, today) : null, booked, stays: now.stays, visitDays: facts.visitDays });
+	const margin = marginBps === undefined ? undefined : marginScore(marginBps);
+	return {
+		score: valueScore({ spend: facts.spend, stays: now.stays, booked, revenue, retention, margin, marginCoverageBps }),
+		revenue, retention, margin, marginBps, marginCoverageBps,
+	};
+}
+
+/** The last day a held stay keeps its guest in house (checked in: until check-out is recorded). For the In house view's index. */
+export const UNTIL_CHECKED_OUT = '9999-12-31';

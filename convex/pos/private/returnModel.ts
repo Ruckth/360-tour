@@ -14,7 +14,7 @@ import { sha256 } from '../../shared/displayTokens';
 import { assertMoney } from '../../shared/money';
 import { APPROVAL_TTL_MS } from '../../shared/staffTypes';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
-import { markOrderValueStale } from './customerValue';
+import { markOrderValueStale } from './customerValueQueue';
 import { openOrderReturn, readOrderProjection, voucherCodeMask } from './orderLifecycle';
 import { readAttemptByKey } from './paymentAttempt';
 import {

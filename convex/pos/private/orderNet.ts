@@ -1,5 +1,7 @@
 import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
+import { readBudget } from '../../lib/readBudget';
+import { tierBasis } from '../../shared/customerValue';
 import { roundMoney } from '../../shared/money';
 import { projectTender } from '../../shared/tenderProjection';
 
@@ -9,14 +11,19 @@ const NET_ROWS = 20;
 /**
  * One paid order's money in, minus money out, by the marketing report's rule for orders
  * (marketing/reportRead.ts `order`, shared projectTender): voucher tenders and the stay share the
- * booking ledger owns are not counted in `amount`, and mirrored refund rows count once. `stay` is
- * that stay share net of its refunds (recorded POS stay payments), for crediting it to the payer.
+ * booking ledger owns are not counted in `amount` (`gross` is it before refunds), and mirrored
+ * refund rows count once. `stay` is that stay share net of its refunds (recorded POS stay payments),
+ * `stayBasis` its tier basis (a partly refunded payment at its gross), and `stays` the bookings it paid.
+ * Reads count against the invocation's read budget (lib/readBudget), which customer value checks.
  */
 export async function orderNetPaid(ctx: QueryCtx, order: Doc<'orders'>) {
 	let complete = true;
+	const budget = readBudget(ctx);
 	// Any capped read that hits its cap (payments, stay payments or a refund record type) marks the net partial.
 	const capped = async <T>(rows: Promise<T[]>) => {
 		const read = await rows;
+		budget.range();
+		for (const row of read) budget.document(row);
 		if (read.length > NET_ROWS) complete = false;
 		return read.slice(0, NET_ROWS);
 	};
@@ -34,6 +41,11 @@ export async function orderNetPaid(ctx: QueryCtx, order: Doc<'orders'>) {
 		refunds: [...receiptRefunds, ...stayRefunds, ...posRefunds].map(refund => ({ ...refund, date: 0 })),
 		recordedPayoutTotal: order.returnedTotal,
 	});
-	const stay = stayRows.filter(payment => payment.status === 'recorded' && payment.origin === 'pos').reduce((sum, payment) => sum + payment.amount - payment.refunded, 0);
-	return { amount: roundMoney(collected - refunded), stay: roundMoney(stay), complete };
+	const paid = stayRows.filter(payment => payment.status === 'recorded' && payment.origin === 'pos');
+	return {
+		amount: roundMoney(collected - refunded), gross: collected, complete,
+		stay: roundMoney(paid.reduce((sum, payment) => sum + payment.amount - payment.refunded, 0)),
+		stayBasis: paid.reduce((sum, payment) => sum + tierBasis(payment.amount, payment.amount - payment.refunded), 0),
+		stays: [...new Set(paid.map(payment => payment.bookingId))],
+	};
 }

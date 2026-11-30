@@ -8,7 +8,7 @@ import { appendRecordHistory } from '../../settings/model';
 import { moveGuestLinks } from '../../bookings/model';
 import { assertValidEmail } from '../../shared/validation';
 import { canSeeCustomerStays, pageSize } from './customerAccess';
-import { markCustomerValueStale, mergeCustomerValue } from './customerValue';
+import { markCustomerValueStale, mergeCustomerValue } from './customerValueQueue';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;

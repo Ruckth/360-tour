@@ -136,6 +136,32 @@ export async function profitVisitPage(
   return { ...await projectVisitFinance(ctx, start, end, visits, true), cursor: isDone ? null : continueCursor };
 }
 
+/**
+ * One completed visit's recognized service revenue before VAT over its whole life, by the profit
+ * report's rules (projectVisitFinance): the package use or the paid price net of its tax, later
+ * package events, and refunds as they reverse revenue and tax. An unpaid visit with no package use
+ * recognizes nothing. Reads count against the invocation's read budget.
+ */
+export async function visitRecognizedRevenue(ctx: QueryCtx, visit: Visit) {
+  const receipt = profitReceiptReader(ctx);
+  const timeline = await packageTimeline(ctx, visit, receipt);
+  if (!timeline && visit.amountPaid <= 0) return 0;
+  const tax = (await receipt.visitTax(visit)) ?? includedServiceVat(visit.price);
+  let revenue = (timeline?.earned ?? visit.price - tax) + (timeline?.events ?? []).reduce((sum, event) => sum + event.revenue, 0);
+  if (visit.amountRefunded <= 0) return revenue;
+  const refunds = await readRangeWithinBudget(ctx, ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', (q) => q.eq('appointmentId', visit._id)));
+  const events = refunds.map((row) => ({ id: String(row._id), at: row.effectiveAt, amount: row.amount }));
+  const unitemized = visit.amountRefunded - events.reduce((sum, row) => sum + row.amount, 0);
+  if (unitemized > 0) events.push({ id: 'unitemized-refund-' + visit._id, at: visit.refundedAt ?? visit.end, amount: unitemized });
+  events.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  let balance = visit.price;
+  for (const event of events) {
+    revenue += revenueRemaining(balance - event.amount, visit.price, tax) - revenueRemaining(balance, visit.price, tax);
+    balance -= event.amount;
+  }
+  return revenue;
+}
+
 function budgetedGet(ctx: QueryCtx) {
   const budget = readBudget(ctx);
   return async function get<

@@ -11,7 +11,7 @@ import { readCommerceReceiptStatus, readOrderProjection } from './orderLifecycle
 import { orderLines } from './orderLines';
 import { assertNoOpenReturn } from './returnGuards';
 import { activeLineLink } from './lineLinks';
-import { markOrderValueStale } from './customerValue';
+import { markOrderValueStale } from './customerValueQueue';
 
 type ReadCtx = QueryCtx | MutationCtx;
 

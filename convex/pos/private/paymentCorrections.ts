@@ -23,7 +23,7 @@ import { assertNoPosRefunds } from './orderRefunds';
 import { canReadCheckoutOrder, requireCashierAction, type StaffActor } from '../../auth/model';
 import { assertCustomerCanLink } from './customerAccess';
 import { assertCustomerReviewed } from './customerModel';
-import { markCustomerValueStale, markOrderValueStale } from './customerValue';
+import { markCustomerValueStale, markOrderValueStale } from './customerValueQueue';
 import { Line, MISSING_PAYMENT_EVIDENCE, Order, amendOrderPaymentArgs, assertCorrectionRevision, cleanTender, correctionReplay, sourceRows, voidUnreceivedOrderArgs } from './orderModel';
 import { linkReversal } from './paidLinkModel';
 import { readOrderProjection } from './orderLifecycle';

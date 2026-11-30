@@ -8,10 +8,12 @@ import { orderRefundTotal } from './private/orderRefunds';
 import { appendRecordHistory } from '../settings/model';
 import { cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
 import { orderNetPaid } from './private/orderNet';
-import { markCustomerValueStale, valueRow, valueSummary } from './private/customerValue';
+import { valueSummary } from './private/customerValue';
+import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
 import { mergeStoppedMessage } from '../shared/customerMerge';
 import { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCompanyScope, withoutStayCounts } from './private/customerAccess';
 import { looksLikePhone, maskContact, phoneLookupDigits } from '../shared/phone';
+import { resortTodayIso } from '../shared/time';
 
 /**
  * Paid orders counted on a profile's Money card: the latest 100 by when the order was created (a
@@ -42,9 +44,12 @@ export const browseCustomers = staffQuery({
  */
 export const listCustomers = staffQuery({
 	capability: 'customers',
-	args: { query: v.string(), archived: v.boolean(), paginationOpts: paginationOptsValidator },
+	// `today`: the resort date stay status and lifecycle are worked out for (the directory sends it).
+	args: { query: v.string(), archived: v.boolean(), today: v.optional(v.string()), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
+		const today = args.today ?? resortTodayIso();
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new ConvexError('Invalid date');
 		// Manual Previous/Next paging: an end cursor or row budget could stretch a page past 50 rows.
 		const { numItems, cursor } = args.paginationOpts;
 		const result = await findCustomers(ctx, args.query, args.archived, { numItems, cursor });
@@ -53,7 +58,7 @@ export const listCustomers = staffQuery({
 			const row = customer.mergedInto ? null : await valueRow(ctx, customer._id);
 			return {
 				_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email),
-				archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null, value: row ? { ...valueSummary(row), vip: null } : null
+				archived: Boolean(customer.archivedAt), mergedInto: customer.mergedInto ?? null, value: row ? { ...valueSummary(row, today), vip: null } : null
 			};
 		}));
 		return { ...result, page };

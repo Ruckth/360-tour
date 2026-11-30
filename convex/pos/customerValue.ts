@@ -7,18 +7,29 @@ import { addDays } from '../shared/dates';
 import { maskContact } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
 import { pageSize, requireCompanyScope } from './private/customerAccess';
-import { markCustomerValueStale, refreshCustomerValue, valueFinance, valueRow, valueSummary } from './private/customerValue';
+import { refreshCustomerValue, valueFinance, valueSummary } from './private/customerValue';
+import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
 
 /**
  * Customer value for the Customers pages (company-wide staff, as the rest of Customers): earned
  * tier, lifecycle and stays for everyone; VIP, the score, its components and margin only for staff
  * with company scope and service finance access (marketingAccess `serviceFinance`), enforced here.
+ * Anything that depends on the day is worked out for the caller's resort date (`today`).
  */
 
 /** One fixed directory page, paged with manual Previous/Next (no reactive end cursor, as listCustomers). */
 const VIEW_PAGE = 20;
+/** Rows the In house page may scan past (guests whose held stay is still ahead) before returning a short page. */
+const VIEW_SCAN = 200;
 /** Customers the operator job queues per batch. */
 const JOB_BATCH = 100;
+/** Rows the nightly run also recomputes, least recently computed first (backdated costs, missed triggers). */
+const ROLLING = 100;
+
+const dateArg = v.string();
+function checkDate(today: string) {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new ConvexError('Invalid date');
+}
 
 async function canSeeFinance(ctx: QueryCtx, staff: { companyScope: boolean }) {
 	return staff.companyScope && (await marketingAccess(ctx)).capabilities.serviceFinance;
@@ -37,52 +48,58 @@ export const customerValueAccess = staffQuery({
 /** A profile's Value card: null until the customer's first recompute. Finance fields only for finance. */
 export const customerValue = staffQuery({
 	capability: 'customers',
-	args: { customerId: v.id('customers') },
-	handler: async (ctx, { customerId }) => {
+	args: { customerId: v.id('customers'), today: dateArg },
+	handler: async (ctx, { customerId, today }) => {
 		requireCompanyScope(ctx.staff);
+		checkDate(today);
 		const row = await valueRow(ctx, customerId);
 		if (!row) return null;
-		return { ...valueSummary(row), finance: await canSeeFinance(ctx, ctx.staff) ? valueFinance(row) : null };
+		return { ...valueSummary(row, today), finance: row.computedAt > 0 && await canSeeFinance(ctx, ctx.staff) ? valueFinance(row, today) : null };
 	}
 });
 
 const viewValidator = v.union(v.literal('inHouse'), v.literal('arriving'), v.literal('lapsed'), v.literal('vip'), v.literal('byLastStay'), v.literal('bySpend'));
 
 /**
- * The directory's value views and sorts over active customers, each one index range:
- * In house (soonest check-out first), Arriving today, Lapsed (most recent visit first), VIP
- * (finance only, highest spend first), and All sorted by last stay or by spend (newest or highest
- * first; customers with no stay last). `today` is the resort date; date-based fields are refreshed
- * nightly, and the In house and Arriving ranges start at `today` so a departed guest never shows.
+ * The directory's value views and sorts over active customers, each one index range compared with
+ * `today`: In house (held stay's last in-house day from today on, soonest first; checked-in guests
+ * stay until their check-out is recorded), Arriving (held stay checking in today), Lapsed (last
+ * visit over a year ago and nothing booked, most recent first), VIP (finance only, highest spend
+ * first), and All by last stay or by spend (customers with no stay last). In house scans at most
+ * 200 rows a page, so a page can come back short with more after it.
  */
 export const listCustomerValues = staffQuery({
 	capability: 'customers',
-	args: { view: viewValidator, today: v.string(), paginationOpts: paginationOptsValidator },
+	args: { view: viewValidator, today: dateArg, paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
 		pageSize(args.paginationOpts.numItems);
-		if (!/^\d{4}-\d{2}-\d{2}$/.test(args.today)) throw new ConvexError('Invalid date');
+		checkDate(args.today);
 		const finance = await canSeeFinance(ctx, ctx.staff);
 		if (args.view === 'vip' && !finance) throw new ConvexError('The VIP view needs finance access.');
 		const rows = ctx.db.query('customerMetrics');
 		const { today } = args;
-		const range = args.view === 'inHouse' ? rows.withIndex('by_active_and_stayStatus_and_stayDate', q => q.eq('active', true).eq('stayStatus', 'in_house').gte('stayDate', today)).order('asc')
-			: args.view === 'arriving' ? rows.withIndex('by_active_and_stayStatus_and_stayDate', q => q.eq('active', true).eq('stayStatus', 'arriving').eq('stayDate', today))
-			: args.view === 'lapsed' ? rows.withIndex('by_active_and_lapsed_and_lastVisit', q => q.eq('active', true).eq('lapsed', true)).order('desc')
-			: args.view === 'vip' ? rows.withIndex('by_active_and_vip_and_spend', q => q.eq('active', true).eq('vip', true)).order('desc')
-			: args.view === 'byLastStay' ? rows.withIndex('by_active_and_lastStay', q => q.eq('active', true)).order('desc')
-			: rows.withIndex('by_active_and_spend', q => q.eq('active', true)).order('desc');
-		const result = await range.paginate({ numItems: Math.min(args.paginationOpts.numItems, VIEW_PAGE), cursor: args.paginationOpts.cursor });
+		const page = { numItems: Math.min(args.paginationOpts.numItems, VIEW_PAGE), cursor: args.paginationOpts.cursor };
+		const result = args.view === 'inHouse'
+			? await rows.withIndex('by_active_and_houseUntil', q => q.eq('active', true).gte('houseUntil', today))
+				.filter(q => q.or(q.eq(q.field('checkedIn'), true), q.lt(q.field('heldIn'), today))).paginate({ ...page, maximumRowsRead: VIEW_SCAN })
+			: args.view === 'arriving' ? await rows.withIndex('by_active_and_heldIn', q => q.eq('active', true).eq('heldIn', today)).filter(q => q.eq(q.field('checkedIn'), false)).paginate(page)
+			: args.view === 'lapsed' ? await rows.withIndex('by_active_and_quietFrom', q => q.eq('active', true).gt('quietFrom', '').lt('quietFrom', addDays(today, -365))).order('desc').paginate(page)
+			: args.view === 'vip' ? await rows.withIndex('by_active_and_vip_and_spend', q => q.eq('active', true).eq('vip', true)).order('desc').paginate(page)
+			: args.view === 'byLastStay' ? await rows.withIndex('by_active_and_lastStay', q => q.eq('active', true)).order('desc').paginate(page)
+			: await rows.withIndex('by_active_and_spend', q => q.eq('active', true)).order('desc').paginate(page);
 		const customers = await Promise.all(result.page.map(row => ctx.db.get(row.customerId)));
-		const page = result.page.flatMap((row, i) => {
-			const customer = customers[i];
-			if (!customer) return [];
-			return [{
-				_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), archived: false, mergedInto: null,
-				value: { ...valueSummary(row), vip: finance ? row.vip : null },
-			}];
-		});
-		return { ...result, page };
+		return {
+			...result,
+			page: result.page.flatMap((row, i) => {
+				const customer = customers[i];
+				if (!customer) return [];
+				return [{
+					_id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), archived: false, mergedInto: null,
+					value: { ...valueSummary(row, today), vip: finance ? row.vip : null },
+				}];
+			}),
+		};
 	}
 });
 
@@ -93,29 +110,41 @@ export const refreshOne = internalMutation({
 });
 
 /**
- * Recomputes the next queued row (stale first, then rows whose date-based fields changed by today),
- * one customer per transaction, then schedules itself until none are left. The rows are the work
- * queue: each recompute clears `stale` and moves `refreshOn` past today. Runs nightly (crons.ts)
- * and after the operator job.
+ * Recomputes the next row due, one customer per transaction, then schedules itself until none are
+ * left: queued (`stale`) rows, then rows whose held stay ended (`refreshOn`), then, with `rolling`,
+ * up to that many rows computed before this run started, least recently computed first. The rolling
+ * part means every row is recomputed within a few days, picking up backdated cost schedules and any
+ * change no hook queued. The rows are the work queue: a recompute clears `stale`, moves `refreshOn`
+ * past today and sets `computedAt` to now. Runs nightly (crons.ts) and after the operator job.
  */
 export const refreshNext = internalMutation({
-	args: {},
+	args: { rolling: v.optional(v.number()), before: v.optional(v.number()) },
 	returns: v.object({ refreshed: v.boolean() }),
-	handler: async ctx => {
-		const today = resortTodayIso();
-		const next = await ctx.db.query('customerMetrics').withIndex('by_stale_and_computedAt', q => q.eq('stale', true)).first()
+	handler: async (ctx, args) => {
+		const now = Date.now();
+		const today = resortTodayIso(now);
+		const before = args.before ?? now;
+		const rolling = args.rolling ?? 0;
+		const queued = await ctx.db.query('customerMetrics').withIndex('by_stale_and_computedAt', q => q.eq('stale', true)).first()
 			?? await ctx.db.query('customerMetrics').withIndex('by_refreshOn', q => q.lte('refreshOn', today)).first();
+		const next = queued ?? (rolling > 0 ? await ctx.db.query('customerMetrics').withIndex('by_computedAt', q => q.lt('computedAt', before)).first() : null);
 		if (!next) return { refreshed: false };
 		try {
 			await refreshCustomerValue(ctx, next.customerId);
 		} catch (error) {
 			// One customer that can't be computed must not stop the queue; it is tried again tomorrow.
 			console.error('Customer value refresh failed', next.customerId, error);
-			await ctx.db.patch(next._id, { stale: false, refreshOn: addDays(today) });
+			await ctx.db.patch(next._id, { stale: false, refreshOn: addDays(today), computedAt: now });
 		}
-		await ctx.scheduler.runAfter(0, internal.pos.customerValue.refreshNext, {});
+		await ctx.scheduler.runAfter(0, internal.pos.customerValue.refreshNext, { rolling: queued ? rolling : rolling - 1, before });
 		return { refreshed: true };
 	}
+});
+
+/** The nightly run: queued and due rows, plus the 100 least recently computed. */
+export const refreshNightly = internalMutation({
+	args: {},
+	handler: async ctx => { await ctx.scheduler.runAfter(0, internal.pos.customerValue.refreshNext, { rolling: ROLLING, before: Date.now() }); return null; }
 });
 
 /**

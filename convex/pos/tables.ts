@@ -4,7 +4,7 @@ import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { correctedTender, receiptCustomer, tenderMethod } from '../shared/financeValidators';
 import { posCouponProblemValidator } from '../shared/posCoupons';
-import { lifecycleValidator, stayStatusValidator, tierValidator } from '../shared/customerValue';
+import { tierValidator } from '../shared/customerValue';
 import { tillPaymentRollout } from './private/tillPayments';
 import { directPanelFields } from './private/directPanels';
 
@@ -250,21 +250,25 @@ export const posTables = {
     }).index('by_sourceId', ['sourceId']).index('by_destinationId_and_status', ['destinationId', 'status']),
 
 	/**
-	 * One row per canonical customer: what they are worth, recomputed from the source records
-	 * (pos/private/customerValue.ts), never adjusted by deltas. Kept off `customers` so recomputes
-	 * don't bump the revision Checkout reviews. `stale` rows are queued for a recompute; `refreshOn`
-	 * is the resort date the date-based fields (stay status, lifecycle) next change.
+	 * One row per canonical customer: the facts their value is worked out from, recomputed from the
+	 * source records (pos/private/customerValue.ts), never adjusted by deltas. Stay status,
+	 * lifecycle and the score depend on today, so they are worked out when read (shared/customerValue).
+	 * Kept off `customers` so recomputes don't bump the revision Checkout reviews. `stale` rows are
+	 * queued for a recompute; `refreshOn` is the day after the held stay ends, when the next one is held.
 	 */
 	customerMetrics: defineTable({
 		customerId: v.id('customers'),
 		/** Not archived and not merged; the directory views list active rows only. */
 		active: v.boolean(),
 		stale: v.boolean(),
+		/** 0 until the first recompute lands. */
 		computedAt: v.number(),
 		refreshOn: v.string(),
 		/** Lifetime net THB paid (satang): payer receipts, then stay and service money without a payer. */
 		spend: v.number(),
-		/** A read cap was reached (latest 100 receipts, stays or visits), so spend may be low. */
+		/** What the tier is earned on: spend, with partly refunded payments at what was paid. */
+		basis: v.number(),
+		/** The read budget or a read cap ran out, so spend may be low. */
 		partial: v.boolean(),
 		/** Records in other currencies were left out. */
 		otherCurrency: v.boolean(),
@@ -273,37 +277,35 @@ export const posTables = {
 		tierAt: v.optional(v.number()),
 		tierBefore: v.optional(tierValidator),
 		vip: v.boolean(),
-		/** Completed linked stays, and how many of them were linked automatically. */
+		/** Completed linked stays when computed, how many were linked automatically, and the last one's check-out. */
 		stays: v.number(),
 		autoStays: v.number(),
 		lastStay: v.optional(v.string()),
-		/** The later of the last completed stay and the last paid visit (receipt or service). */
-		lastVisit: v.optional(v.string()),
+		/** The last day with paid activity other than a stay (receipt or service), and how many such days. */
+		lastActivity: v.optional(v.string()),
 		visitDays: v.number(),
-		stayStatus: stayStatusValidator,
-		/** In house: the check-out date; arriving or upcoming: the next check-in. */
-		stayDate: v.optional(v.string()),
-		lifecycle: lifecycleValidator,
-		/** Lifecycle Lapsed or Lost. */
-		lapsed: v.boolean(),
-		/** Finance only: the score (absent = not scored), its components and service margin. */
-		score: v.optional(v.number()),
-		revenueScore: v.number(),
-		retentionScore: v.number(),
-		marginScore: v.optional(v.number()),
+		/** The stay in house (or the next one booked) when computed, and whether it was checked in. */
+		heldIn: v.optional(v.string()),
+		heldOut: v.optional(v.string()),
+		checkedIn: v.boolean(),
+		/** In house view: the held stay's last in-house day (UNTIL_CHECKED_OUT once checked in). */
+		houseUntil: v.optional(v.string()),
+		/** Lapsed view: the last visit, or the held stay's last in-house day while one is held. */
+		quietFrom: v.optional(v.string()),
+		/** Finance only: recognized service revenue before VAT, the part with a known cost, and that cost. */
 		serviceRevenue: v.number(),
 		coveredRevenue: v.number(),
 		serviceCost: v.number(),
-		marginBps: v.optional(v.number()),
-		marginCoverageBps: v.number(),
 	})
 		.index('by_customerId', ['customerId'])
 		.index('by_stale_and_computedAt', ['stale', 'computedAt'])
 		.index('by_refreshOn', ['refreshOn'])
+		.index('by_computedAt', ['computedAt'])
 		.index('by_active_and_spend', ['active', 'spend'])
 		.index('by_active_and_lastStay', ['active', 'lastStay'])
-		.index('by_active_and_stayStatus_and_stayDate', ['active', 'stayStatus', 'stayDate'])
-		.index('by_active_and_lapsed_and_lastVisit', ['active', 'lapsed', 'lastVisit'])
+		.index('by_active_and_houseUntil', ['active', 'houseUntil'])
+		.index('by_active_and_heldIn', ['active', 'heldIn'])
+		.index('by_active_and_quietFrom', ['active', 'quietFrom'])
 		.index('by_active_and_vip_and_spend', ['active', 'vip', 'spend']),
 
 

@@ -16,7 +16,7 @@ import { appendRecordHistory } from '../../settings/model';
 import { isSourceRow, sourceIssue, tenderValidator } from '../private/orderModel';
 import { assertNoPendingApprovals } from '../private/staffApprovalState';
 import { assertCustomerReviewed, CUSTOMER_POS_INTEGRATION_ENABLED } from '../private/customerModel';
-import { markOrderValueStale } from '../private/customerValue';
+import { markOrderValueStale } from '../private/customerValueQueue';
 import { closeSettledDirectPanel } from '../private/directPanels';
 import { assertCurrentPaymentSource, checkPaymentCart, checkPaymentTotals, isCommerceLine } from '../private/paymentReview';
 import { paymentEvidence } from '../private/paymentRecovery';

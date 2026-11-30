@@ -14,6 +14,7 @@ import { assertLineHasNoPosRefunds } from './orderRefunds';
 import { canReadCheckoutOrder, requireCashierAction, type StaffActor } from '../../auth/model';
 import { assertCorrectionRevision, correctionReplay, linkPaidLineArgs, oneSource, unlinkPaidLineArgs } from './orderModel';
 import { appointmentLinkProblem, bookingLinkProblem, linkReversal, linkableRow } from './paidLinkModel';
+import { markOrderValueStale } from './customerValueQueue';
 
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeLinkPaidLine(ctx: MutationCtx, args: Infer<typeof linkPaidLineArgs>, admin: StaffActor) {
@@ -78,6 +79,8 @@ export async function executeLinkPaidLine(ctx: MutationCtx, args: Infer<typeof l
 		});
 		await ctx.db.patch(order._id, { correctionRevision: sequence, updatedAt: now });
 		await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
+		// The receipt's stays changed, so who its money is credited to may have (payer, guests before and after).
+		await markOrderValueStale(ctx, order);
 		return { sequence, linkId, replayed: false };
 }
 
@@ -110,5 +113,6 @@ export async function executeUnlinkPaidLine(ctx: MutationCtx, args: Infer<typeof
 		});
 		await ctx.db.patch(order._id, { correctionRevision: sequence, updatedAt: now });
 		await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email, 'payment_unlinked');
+		await markOrderValueStale(ctx, order);
 		return { sequence, replayed: false };
 }
