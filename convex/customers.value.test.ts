@@ -932,7 +932,77 @@ describe('final review', () => {
 		expect(back).toEqual({ tier: 'silver', tierAt: day(1), tierBefore: 'none' });
 		// Silver's own money voided on day 7: inside Silver's window, so it goes too.
 		expect(nextTier(back, 0, day(7))).toEqual({ tier: 'none' });
-		// Gold voided straight to nothing on day 6: down to Silver, which keeps its date.
-		expect(nextTier(gold, 0, day(6))).toEqual({ tier: 'silver', tierAt: day(1), tierBefore: 'none' });
+		// Gold voided straight to nothing on day 6: past Silver (still inside its window) in one recompute.
+		expect(nextTier(gold, 0, day(6))).toEqual({ tier: 'none' });
+		// Silver's window over by then: it stops at Silver.
+		expect(nextTier(gold, 0, day(1) + CLAWBACK_MS + 1)).toEqual({ tier: 'silver', tierAt: day(1), tierBefore: 'none' });
+	});
+});
+
+describe('advance payments and pre-merge round', () => {
+	it('counts a prepaid stay toward spend now and toward the tier once it starts', async () => {
+		const { t, create, refresh, row, stay } = await setup();
+		const [guest, payer] = await Promise.all(['Guest', 'Payer'].map(create));
+		const checkIn = resortDay(30);
+		await t.run(async ctx => {
+			const online = await stay(ctx, guest, { checkIn, checkOut: resortDay(32), total: 8_000_000 });
+			await stayPayment(ctx, online, 8_000_000);
+			// The same prepayment on a receipt the payer settled.
+			const other = await stay(ctx, undefined, { checkIn, checkOut: resortDay(32), total: 8_000_000 });
+			const orderId = await receipt(ctx, payer);
+			await tender(ctx, orderId, 8_000_000);
+			await stayPayment(ctx, other, 8_000_000, { origin: 'pos', method: 'order', orderId });
+		});
+		for (const id of [guest, payer]) await refresh(id);
+		// Paid, not yet a tier: both are recomputed the day the stay starts.
+		for (const id of [guest, payer]) expect(await row(id)).toMatchObject({ spend: 8_000_000, basis: 0, tier: 'none', refreshOn: checkIn });
+		const now = Date.now();
+		vi.spyOn(Date, 'now').mockReturnValue(now + 30 * DAY);
+		for (const id of [guest, payer]) await refresh(id);
+		for (const id of [guest, payer]) expect(await row(id)).toMatchObject({ spend: 8_000_000, basis: 8_000_000, tier: 'gold' });
+	});
+
+	it('never makes a prepaid then cancelled stay Gold: only the ฿10k fee kept counts', async () => {
+		const { t, create, refresh, row, stay } = await setup();
+		const guest = await create('Guest');
+		await t.run(async ctx => {
+			const bookingId = await stay(ctx, guest, { checkIn: resortDay(90), checkOut: resortDay(92), total: 8_000_000, status: 'cancelled' });
+			await stayPayment(ctx, bookingId, 8_000_000, { refunded: 7_000_000 });
+		});
+		await refresh(guest);
+		expect(await row(guest)).toMatchObject({ spend: 1_000_000, basis: 1_000_000, tier: 'bronze' });
+	});
+
+	it('queues the payers of a booking\'s receipts when its status changes', async () => {
+		const { t, create, refresh, row, stay } = await setup();
+		const payer = await create('Payer');
+		const bookingId = await t.run(async ctx => {
+			const id = await stay(ctx, undefined, { checkIn: resortDay(30), checkOut: resortDay(32) });
+			const orderId = await receipt(ctx, payer);
+			await tender(ctx, orderId, 400_000);
+			await stayPayment(ctx, id, 400_000, { origin: 'pos', method: 'order', orderId });
+			return id;
+		});
+		await refresh(payer);
+		expect((await row(payer))?.stale).toBe(false);
+		await t.run(async ctx => { await writeBooking(ctx, (await ctx.db.get(bookingId))!, { status: 'cancelled' }, { actor: 'owner@example.com', kind: 'cancelled' }); });
+		expect((await row(payer))?.stale).toBe(true);
+	});
+
+	it('merges a revertible higher tier onto the kept customer\'s dated tier, keeping that date as the floor\'s', async () => {
+		const now = 1_000 * CLAWBACK_MS;
+		expect(mergeTiers({ tier: 'silver', tierAt: now - DAY, tierBefore: 'bronze' }, { tier: 'platinum', tierAt: now, tierBefore: 'none' }))
+			.toEqual({ tier: 'platinum', tierAt: now, tierBefore: 'silver', floorAt: now - DAY, floorBefore: 'bronze' });
+		const { t, owner, create, refresh, row } = await setup();
+		const [source, kept] = await Promise.all(['Dup', 'Kept'].map(create));
+		await t.run(async ctx => {
+			await tender(ctx, await receipt(ctx, source), 20_000_000);
+			await tender(ctx, await receipt(ctx, kept), 3_000_000);
+		});
+		await refresh(source);
+		await refresh(kept);
+		const keptBefore = (await row(kept))!;
+		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-dated' });
+		expect(await row(kept)).toMatchObject({ tier: 'platinum', tierBefore: 'silver', floorAt: keptBefore.tierAt, floorBefore: 'none' });
 	});
 });
