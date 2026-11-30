@@ -1,4 +1,5 @@
 import { ConvexError, v, type Infer } from 'convex/values';
+import { markOrderChaseStale } from './customerChaseQueue';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { isDocumentedLiveRefund } from '../../bookings/model';
@@ -146,6 +147,8 @@ export async function editableOrder(ctx: MutationCtx, orderId: Id<'orders'> | un
       throw new ConvexError({ code: 'payment_in_progress', message: 'Resolve the payment in progress before changing this order.' });
     }
   }
+	// Every draft edit comes through here: the payer's To chase balance may change (a failed edit rolls this back).
+	await markOrderChaseStale(ctx, order);
 	return order;
 }
 

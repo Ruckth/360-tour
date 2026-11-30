@@ -1,4 +1,5 @@
 import { assertNoActivePayment } from '../private/paymentAttempt';
+import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { assertHandoverEditable } from '../private/handoverCustody';
 import { ConvexError, v } from 'convex/values';
 import { canAccessCheckoutOrderBranch, staffMutation } from '../../auth/model';
@@ -41,6 +42,7 @@ export const discardOrder = staffMutation({
 			throw new ConvexError('This order has payments recorded, so it can’t be discarded.');
 		}
 		const now = Date.now();
+		await markOrderChaseStale(ctx, order);
 		await ctx.db.patch(order._id, {
 			status: 'discarded', discardedAt: now, discardedBy: admin.email, discardReason: reason, lifecycleKey: key,
 			revision: order.revision + 1, updatedAt: now

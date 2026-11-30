@@ -3,6 +3,9 @@ import type { MaskedContact } from "convex/shared/phone";
 /** Profile links carry the opaque customer id only, never a name or contact. */
 export const customerPath = (customerId: string) => `/admin/customers/${customerId}`;
 
+/** A chat in Chats, which checks its own access. */
+export const chatPath = (conversationId: string) => `/admin/chats?session=${encodeURIComponent(conversationId)}`;
+
 export const directoryPath = (archived: boolean) => (archived ? "/admin/customers?view=archived" : "/admin/customers");
 
 /** Directory views read from each customer's value: who is in house or arriving today, lapsed guests, and VIP (finance only). */

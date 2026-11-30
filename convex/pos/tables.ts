@@ -316,6 +316,79 @@ export const posTables = {
 		.index('by_active_and_quietFrom', ['active', 'quietFrom'])
 		.index('by_active_and_vip_and_spend', ['active', 'vip', 'spend']),
 
+	/**
+	 * Customers Phase 4a: what is due to chase for one canonical customer (pos/private/customerChase.ts).
+	 * Balances and expiring instruments are worked out from the source records (openBills, the ledger);
+	 * the due fields are set only while their reason applies, so each To chase filter is one index range,
+	 * earliest due first (overdue, then today, then upcoming). `stale` rows are queued for a recompute.
+	 */
+	customerChase: defineTable({
+		customerId: v.id('customers'),
+		/** Not archived and not merged; the queue lists active rows only. */
+		active: v.boolean(),
+		stale: v.boolean(),
+		/** 0 until the first recompute lands. */
+		computedAt: v.number(),
+		/** The day an expiring instrument enters the 14-day window or the soonest one has ended. */
+		refreshOn: v.optional(v.string()),
+		/** The read budget or a cap ran out, so a balance or an expiring instrument may be missing. */
+		partial: v.boolean(),
+		/** The open bill to open first, what counted bills still owe (THB) and how many; `balanceFrom`: when it is due. */
+		billId: v.optional(v.id('orders')),
+		balance: v.number(),
+		bills: v.number(),
+		balanceFrom: v.optional(v.string()),
+		/** The soonest usable instrument ending within 14 days (its last valid day), its name and how many end in that window. */
+		expiringFrom: v.optional(v.string()),
+		expiringLabel: v.optional(v.string()),
+		expiring: v.number(),
+		/** Open manual follow-ups and the earliest one's due date (snoozed ones from their snooze date). */
+		followUps: v.number(),
+		/** Due dates as the queue sorts them: a snoozed balance or expiry is due when the snooze ends. */
+		balanceDue: v.optional(v.string()),
+		expiringDue: v.optional(v.string()),
+		followUpDue: v.optional(v.string()),
+		/** The earliest of the three: the All filter. */
+		due: v.optional(v.string()),
+	})
+		.index('by_customerId', ['customerId'])
+		.index('by_stale_and_computedAt', ['stale', 'computedAt'])
+		.index('by_refreshOn', ['refreshOn'])
+		.index('by_active_and_due', ['active', 'due'])
+		.index('by_active_and_balanceDue', ['active', 'balanceDue'])
+		.index('by_active_and_expiringDue', ['active', 'expiringDue'])
+		.index('by_active_and_followUpDue', ['active', 'followUpDue']),
+
+	/**
+	 * Follow-up tasks (Customers Phase 4a): a manual task added from the profile, or the staff state of a
+	 * derived To chase item (`balance`, `expiring`), kept against its source key so claims, snoozes and
+	 * outcomes stay with it. A derived task closes itself when its reason clears. Each change appends a
+	 * `customerFollowUp` row to recordChanges (the outcome history); `revision` refuses stale writes.
+	 */
+	followUps: defineTable({
+		customerId: v.id('customers'),
+		kind: v.union(v.literal('manual'), v.literal('balance'), v.literal('expiring')),
+		/** Manual tasks: what to do. */
+		title: v.optional(v.string()),
+		status: v.union(v.literal('open'), v.literal('snoozed'), v.literal('done')),
+		ownerEmail: v.optional(v.string()),
+		ownerName: v.optional(v.string()),
+		/** Manual tasks: the resort date it is due. */
+		due: v.optional(v.string()),
+		snoozeUntil: v.optional(v.string()),
+		lastOutcome: v.optional(v.object({
+			kind: v.union(v.literal('reached'), v.literal('no_answer'), v.literal('left_message'), v.literal('paid'), v.literal('not_interested'), v.literal('other')),
+			note: v.optional(v.string()), at: v.number(), by: v.string(),
+		})),
+		revision: v.number(),
+		createdAt: v.number(),
+		createdBy: v.string(),
+		doneAt: v.optional(v.number()),
+		doneBy: v.optional(v.string()),
+	})
+		.index('by_customerId_and_status', ['customerId', 'status'])
+		.index('by_customerId_and_kind_and_status', ['customerId', 'kind', 'status']),
+
 
 	/** A retry of a product add must return the same order and line, even from a new-order screen. */
 	retailCartAdds: defineTable({

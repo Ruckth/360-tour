@@ -9,6 +9,8 @@ import { moveGuestLinks } from '../../bookings/model';
 import { assertValidEmail } from '../../shared/validation';
 import { canSeeCustomerStays, pageSize } from './customerAccess';
 import { markCustomerValueStale, mergeCustomerValue } from './customerValueQueue';
+import { markChaseStale } from './customerChaseQueue';
+import { moveFollowUps, removeChaseRow } from './customerChase';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;
@@ -35,6 +37,7 @@ export async function linkOrderCustomer(ctx: MutationCtx, order: Doc<'orders'>, 
 	const now = Date.now();
 	await ctx.db.patch(order._id, { customerId: customer._id, revision: order.revision + 1, updatedAt: now });
 	await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor, kind: 'customer_linked', customerId: customer._id, note: customer.name });
+	await markChaseStale(ctx, [order.customerId, customer._id]);
 	return { ...order, customerId: customer._id, revision: order.revision + 1, updatedAt: now };
 }
 
@@ -145,7 +148,7 @@ export const mergeInput = { sourceId: v.id('customers'), destinationId: v.id('cu
 
 /**
  * One bounded merge batch: up to 100 orders, then (once no orders are left) up to 100 stays
- * (bookings.customerId). Each order and stay is on exactly one customer at any moment, so totals and
+ * (bookings.customerId), then up to 100 follow-ups. Each order and stay is on exactly one customer at any moment, so totals and
  * stay lists never count one twice or lose it while the merge runs.
  */
 export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJobs'>) {
@@ -173,7 +176,9 @@ export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJ
     const ordersDone = orders.length <= MERGE_BATCH;
     const stays = ordersDone ? await moveGuestLinks(ctx, job, MERGE_BATCH) : { moved: 0, done: false };
     const movedBookings = (job.movedBookings ?? 0) + stays.moved;
-    const completed = ordersDone && stays.done;
+    // Then follow-ups (Customers Phase 4a), so the kept customer's To chase has them.
+    const tasks = ordersDone && stays.done ? await moveFollowUps(ctx, job, MERGE_BATCH) : { moved: 0, done: false };
+    const completed = ordersDone && stays.done && tasks.done;
     await ctx.db.patch(jobId, { movedOrders, movedBookings, stopped: undefined, status: completed ? 'completed' : 'running', updatedAt: Date.now(), ...(completed ? { completedAt: Date.now() } : {}) });
     if (completed) {
         for (const entityId of [job.sourceId, job.destinationId]) await appendRecordHistory(ctx, { entityType: 'customer', entityId, actor: job.actor, kind: 'merged', reason: job.reason, before: job.before, after: { sourceId: job.sourceId, destinationId: job.destinationId, movedOrders, movedBookings } });
@@ -215,6 +220,8 @@ export async function mergeCustomerRecords(ctx: MutationCtx, args: {
     for (const entityId of [source._id, destination._id]) await appendRecordHistory(ctx, { entityType: 'customer', entityId, actor: admin.email, kind: 'merge_started', reason, before, after: { sourceId: source._id, destinationId: destination._id } });
     // The merged profile leaves the value views now; its earned tier passes to the kept customer.
     await mergeCustomerValue(ctx, source._id, destination._id);
+    // Its To chase row goes too: its bills and follow-ups move to the kept customer, whose row is queued.
+    await removeChaseRow(ctx, source._id);
     await moveMergeBatch(ctx, jobId);
     return { replayed: false, destinationId: destination._id };
 }

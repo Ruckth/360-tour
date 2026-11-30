@@ -1,4 +1,5 @@
 import { paginationOptsValidator } from 'convex/server';
+import { markOrderChaseStale } from './private/customerChaseQueue';
 import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { QueryCtx } from '../_generated/server';
@@ -42,6 +43,8 @@ function requestView(request: CheckoutApprovalRequest, status: CheckoutApprovalR
 
 async function resolve(ctx: MutationCtx, request: CheckoutApprovalRequest, status: CheckoutApprovalRequest['status'], actor: string, reason?: string) {
   await ctx.db.patch(request._id, { status, resolvedAt: Date.now(), ...(reason ? { resolutionReason: reason } : {}) });
+  // A pending request holds the bill out of Unpaid; resolving it may put it back (To chase).
+  await markOrderChaseStale(ctx, await ctx.db.get(request.orderId));
   await appendRecordHistory(ctx, { entityType: 'staffApproval', entityId: request.orderId, actor, kind: status, reason: reason ?? request.reason,
     after: { requestId: request._id, kind: request.kind, requesterEmail: request.requesterEmail, payload: request.payload } });
 }
@@ -71,6 +74,7 @@ export const create = staffMutation({
     orderFingerprint: await orderFingerprint(ctx, order._id, args.payload), orderRevision: order.revision, rulesRevision: rules.revision, rulesFingerprint: rulesFingerprint(rules),
     status: 'pending', createdAt, expiresAt: createdAt + APPROVAL_TTL_MS, ...preview,
   });
+  await markOrderChaseStale(ctx, order);
   await appendRecordHistory(ctx, { entityType: 'staffApproval', entityId: order._id, actor: actor.email, kind: 'requested', reason,
     after: { requestId, payload: args.payload, ...preview } });
   await ctx.scheduler.runAfter(APPROVAL_TTL_MS, internal.pos.staffApprovals.expire, { requestId });

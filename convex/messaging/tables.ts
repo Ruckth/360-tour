@@ -154,8 +154,15 @@ export const messagingTables = {
 				createdAt: v.number()
 			})
 		),
+		/**
+		 * Customers Phase 4a: the customer this chat is with. `auto` only from an exact verified channel
+		 * identity (a WhatsApp number); otherwise staff link it. Changes are audited (`conversationCustomer`).
+		 */
+		customerId: v.optional(v.id('customers')),
+		customerLink: v.optional(v.object({ source: v.union(v.literal('auto'), v.literal('staff')), at: v.number(), by: v.string() })),
 		createdAt: v.number()
 	})
+		.index('by_customerId_and_createdAt', ['customerId', 'createdAt'])
 		.index('by_property', ['propertyId'])
 		.index('by_last_seen', ['lastSeenAt'])
 		.index('by_property_last_seen', ['propertyId', 'lastSeenAt'])

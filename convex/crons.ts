@@ -16,4 +16,6 @@ crons.cron('queue review emails', '0 2 * * *', internal.bookings.maintenance.que
 crons.interval('recover messaging turns', { minutes: 1 }, internal.messaging.worker.recover, {});
 // 00:15 Asia/Bangkok: queued customer value rows, rows whose held stay ended, and the 100 least recently computed.
 crons.cron('refresh customer value', '15 17 * * *', internal.pos.customerValue.refreshNightly, {});
+// 00:20 Asia/Bangkok: queued To chase rows, and rows whose package or voucher entered the 14-day window or ended.
+crons.cron('refresh to chase', '20 17 * * *', internal.pos.customerFollowUps.refreshChaseNext, {});
 export default crons;

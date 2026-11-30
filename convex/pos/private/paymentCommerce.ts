@@ -1,4 +1,5 @@
 import { v, type Infer } from 'convex/values';
+import { markChaseStale } from './customerChaseQueue';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
@@ -480,12 +481,15 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
       ...(packageUnusedPaid === undefined ? {} : { packageUnusedPaid }) });
     await ctx.db.insert('voucherEntries', { voucherId: voucher._id, kind: 'spend', sourceKey: `sale:${rows[0].line.orderId}:${voucher._id}`,
       before, after, guestFact: 'Used at checkout', actor, createdAt: now });
+    // Its owner may not be this bill's payer: their expiring balance changes.
+    await markChaseStale(ctx, [voucher.customerId]);
   }
   const coverage = new Map<Id<'orderLines'>, Line['coverage']>();
   for (const { grant, paid, goodwill, uses } of usedGrants.values()) {
     changedOrders.add(grant.orderId);
     reserveWrites(ctx, 1 + uses.length * 3 + (paid + goodwill === 0 ? grant.grantServiceIds.length : 0));
     await ctx.db.patch(grant._id, { paidUnits: paid, goodwillUnits: goodwill, used: grant.used + uses.length, revision: grant.revision + 1 });
+    await markChaseStale(ctx, [grant.ownerId]);
     if (paid + goodwill === 0) {
       for (const id of grant.grantServiceIds) await ctx.db.patch(id, { usable: false });
     }

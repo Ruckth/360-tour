@@ -3,7 +3,7 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { BedDouble, Link2, Package, Receipt, Sparkles, Ticket, TriangleAlert, UserRound } from "lucide-react";
+import { BedDouble, Link2, MessageCircle, Package, Receipt, Sparkles, Star, Ticket, TriangleAlert, UserRound } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import { orderPath } from "@/components/checkout/checkout-source";
@@ -11,24 +11,26 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import Link from "@/platform/link";
 import { displayDate } from "@/components/admin/admin-bookings-shared";
-import { staffDateTime } from "@/lib/staff-time";
+import { staffDate, staffDateTime } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import { byMonth, eventText, type TimelineEvent } from "./customer-history";
 import { bookingPath } from "./customer-stays";
-import { TOUCH } from "./customer-ui";
+import { chatPath, TOUCH } from "./customer-ui";
 
-const ICONS = { stay: BedDouble, receipt: Receipt, visit: Sparkles, package: Package, voucher: Ticket, link: Link2, profile: UserRound } as const;
+const ICONS = { stay: BedDouble, receipt: Receipt, visit: Sparkles, package: Package, voucher: Ticket, link: Link2, profile: UserRound, chat: MessageCircle, review: Star } as const;
 
 /** Where a row opens, if anywhere: its booking or its receipt in Checkout. */
 function eventLink(event: TimelineEvent) {
   if (event.kind === "stay" || event.kind === "link") return { href: bookingPath(event.bookingId), label: "Open booking" };
   if (event.kind === "receipt") return { href: orderPath(event.orderId), label: "Open receipt" };
+  // Chats checks its own access when it opens.
+  if (event.kind === "chat") return { href: chatPath(event.conversationId), label: "Open chat" };
   return null;
 }
 
 /**
  * A customer's history, newest first, grouped by month: stays, receipts, visits, packages and
- * vouchers, stay links and profile changes, including profiles merged into this one. Fixed pages of
+ * vouchers, stay links, profile changes, linked chats and reviews, including profiles merged into this one. Fixed pages of
  * about 20 with Previous and Next; each page is its own server read below a cursor.
  */
 export function CustomerTimeline({ customerId, className }: { customerId: Id<"customers">; className?: string }) {
@@ -87,7 +89,7 @@ function TimelineRow({ event }: { event: TimelineEvent }) {
   const Icon = ICONS[event.kind];
   const text = eventText(event);
   const link = eventLink(event);
-  const when = event.kind === "stay" ? displayDate(event.checkIn) : staffDateTime(event.at);
+  const when = event.kind === "stay" ? displayDate(event.checkIn) : event.kind === "review" ? staffDate(event.at) : staffDateTime(event.at);
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 py-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto]">
       <Icon aria-hidden className="mt-0.5 size-4 text-muted-foreground" />

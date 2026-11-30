@@ -1,4 +1,5 @@
 import { ConvexError, v, type Infer, type ObjectType } from 'convex/values';
+import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { staffMutation, type StaffActor } from '../../auth/model';
 import { releaseCheckoutHolds } from '../../commerce/model';
 import type { MutationCtx } from '../../_generated/server';
@@ -135,6 +136,7 @@ export const startPaymentRecovery = staffMutation({
         updatedAt: now,
       });
       await ctx.db.patch(order._id, { activeAttemptId: id });
+      await markOrderChaseStale(ctx, order);
       return { status: 'ready' as const, attempt: attemptView({ ...fields, _id: id, _creationTime: now }), replayed: false,
         stockShortages: sale.stockShortages };
     } catch (error) {

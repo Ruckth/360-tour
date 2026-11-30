@@ -1,4 +1,5 @@
 import { ConvexError, v } from 'convex/values';
+import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { canAccessCheckoutOrderBranch, staffMutation } from '../../auth/model';
 import { attemptKey } from '../../shared/bookingMoney';
 import { orderLines } from '../private/orderLines';
@@ -47,6 +48,7 @@ export const restoreOrder = staffMutation({
 			removed.push({ lineId: line._id, name: line.name, reason: conflict.message });
 		}
 		const before = discardedInfo(order);
+		await markOrderChaseStale(ctx, order);
 		await ctx.db.patch(order._id, { status: 'draft', discardedAt: undefined, discardedBy: undefined, discardReason: undefined, lifecycleKey: key });
 		// Totals follow the rows that came back; the revision moves, so a payment reviewed earlier is refused.
 		await refreshOrder(ctx, order._id);

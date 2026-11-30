@@ -1,4 +1,5 @@
 import { ConvexError } from 'convex/values';
+import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { releaseCheckoutHolds } from '../../commerce/model';
 import { staffMutation } from '../../auth/model';
 import { reserveWrites } from '../../lib/readBudget';
@@ -20,6 +21,7 @@ export const cancelPaymentAttempt = staffMutation({
       reserveWrites(ctx, 2);
       await ctx.db.patch(attempt._id, { status: 'cancelled', updatedAt: Date.now() });
       await ctx.db.patch(order._id, { activeAttemptId: undefined, hasItems: order.itemCount > 0 });
+      await markOrderChaseStale(ctx, order);
       return { status: 'cancelled' as const, replayed: false };
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;
