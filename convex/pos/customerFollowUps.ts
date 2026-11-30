@@ -100,7 +100,8 @@ export const chaseDueCount = staffQuery({
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
 		checkDate(args.today);
-		const rows = await ctx.db.query('customerChase').withIndex('by_active_and_due', q => q.eq('active', true).gte('due', '0').lte('due', args.today)).take(COUNT_CAP + 1);
+		// Operational items only: outreach is marketing and doesn't count toward Today.
+		const rows = await ctx.db.query('customerChase').withIndex('by_active_and_opsDue', q => q.eq('active', true).gte('opsDue', '0').lte('opsDue', args.today)).take(COUNT_CAP + 1);
 		return { count: Math.min(rows.length, COUNT_CAP), more: rows.length > COUNT_CAP };
 	}
 });

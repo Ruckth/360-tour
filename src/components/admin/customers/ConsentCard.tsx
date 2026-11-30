@@ -42,12 +42,15 @@ export function ConsentCard({ customerId, canEdit, canGrant, className, onSaved 
   const [dialog, setDialog] = useState<Dialogs>(null);
   const [history, setHistory] = useState(false);
   const opener = useRef<HTMLButtonElement | null>(null);
-  const open = (next: Exclude<Dialogs, null>, from: HTMLButtonElement) => { opener.current = from; setDialog(next); };
+  const heading = useRef<HTMLHeadingElement>(null);
+  // After a withdrawal its Withdraw button is gone, so focus lands on the card heading instead.
+  const toHeading = useRef(false);
+  const open = (next: Exclude<Dialogs, null>, from: HTMLButtonElement) => { opener.current = from; toHeading.current = false; setDialog(next); };
   const saved = (message: string) => { setDialog(null); onSaved(message); };
   return (
     <section aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={headingId} className="text-lg font-semibold">Marketing consent</h3>
+        <h3 ref={heading} id={headingId} tabIndex={-1} className="text-lg font-semibold outline-none">Marketing consent</h3>
         {canEdit && canGrant ? <Button variant="outline" onClick={(event) => open({ kind: "record" }, event.currentTarget)}>Record consent</Button> : null}
       </div>
       <p className="text-xs text-muted-foreground">Off until the guest agrees. Review requests, return offers and occasion messages need it; messages about a booking or bill they already have don&apos;t.</p>
@@ -90,9 +93,9 @@ export function ConsentCard({ customerId, canEdit, canGrant, className, onSaved 
         ) : null}
       </>}
       <Dialog open={dialog !== null} onOpenChange={(next) => { if (!next) setDialog(null); }}>
-        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); opener.current?.focus(); }}>
+        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); (toHeading.current ? heading.current : opener.current)?.focus(); }}>
           {dialog?.kind === "record" && consent ? <RecordConsentForm customerId={customerId} consent={consent} onCancel={() => setDialog(null)} onSaved={saved} /> : null}
-          {dialog?.kind === "withdraw" ? <WithdrawForm customerId={customerId} channel={dialog.channel} onCancel={() => setDialog(null)} onSaved={saved} /> : null}
+          {dialog?.kind === "withdraw" && consent ? <WithdrawForm customerId={customerId} channel={dialog.channel} wording={consent.withdrawal} onCancel={() => setDialog(null)} onSaved={(message) => { toHeading.current = true; saved(message); }} /> : null}
         </DialogContent>
       </Dialog>
     </section>
@@ -188,21 +191,28 @@ export function RecordConsentForm({ customerId, consent, onCancel, onSaved }: {
 }
 
 /** Withdraw one channel: recorded with how the guest asked, and kept. */
-export function WithdrawForm({ customerId, channel, onCancel, onSaved }: { customerId: Id<"customers">; channel: ConsentChannel; onCancel: () => void; onSaved: (message: string) => void }) {
+export function WithdrawForm({ customerId, channel, wording, onCancel, onSaved }: {
+  customerId: Id<"customers">; channel: ConsentChannel; wording: Consent["withdrawal"]; onCancel: () => void; onSaved: (message: string) => void;
+}) {
   const withdraw = useMutation(api.pos.customerConsent.withdrawConsent);
   const { pending, error, setError, run } = useWrite(onSaved);
   const [source, setSource] = useState<ConsentSource | null>(null);
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!source) return setError("Choose how the guest told you.");
-    void run(() => withdraw({ customerId, channel, source }), "Consent withdrawn.");
+    // The withdrawal wording version this dialog showed: the server refuses it once it has changed.
+    void run(() => withdraw({ customerId, channel, source, wording: wording.version }), "Consent withdrawn.");
   }
   return (
     <form onSubmit={submit} className="grid gap-4">
       <DialogHeader>
         <DialogTitle>Withdraw {CHANNEL_LABELS[channel]} consent</DialogTitle>
-        <DialogDescription>The guest won&apos;t get marketing by {CHANNEL_LABELS[channel]}. The withdrawal is recorded and kept. If no channel is left, their open outreach in To chase closes.</DialogDescription>
+        <DialogDescription>Confirm this with the guest. The withdrawal is recorded and kept; with no channel left, their outreach leaves To chase.</DialogDescription>
       </DialogHeader>
+      <figure className="grid gap-1 rounded-md border border-border bg-muted/40 p-3">
+        <blockquote className="text-sm">{wording.text}</blockquote>
+        <figcaption className="text-xs text-muted-foreground">Wording {wording.version}</figcaption>
+      </figure>
       <SourceField value={source} onChange={setSource} label="How did the guest tell you?" />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">

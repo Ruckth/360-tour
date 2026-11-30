@@ -1,7 +1,7 @@
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { CONSENT_CHANNELS, CONSENT_WORDING, type ConsentChannel, type ConsentSource } from '../../shared/customerConsent';
+import { CONSENT_CHANNELS, CONSENT_WORDING, WITHDRAWAL_WORDING, type ConsentChannel, type ConsentSource } from '../../shared/customerConsent';
 import { syncChase } from './followUpModel';
 import { chaseRow, markChaseStale } from './customerChaseQueue';
 
@@ -35,10 +35,11 @@ export function consentCustomer(customer: Doc<'customers'> | null) {
 
 /**
  * Records a grant or withdrawal for each channel, with the source, who recorded it, when, and the
- * wording version current now (a grant names the version the screen showed, refused once it is not
- * current). A channel already in that state gets no event. Outreach follows at once: the To chase row
- * takes the new channels (none left: its outreach goes), and a recompute is queued.
- * Returns how many channels changed.
+ * version of the wording shown (the consent wording for a grant, the withdrawal wording for a
+ * withdrawal; the screen names it, and it is refused once it is not current). A grant on a channel
+ * already agreed adds nothing; a withdrawal is always recorded, so a newer grant a merge brings in
+ * later can't outrank it. Outreach follows at once: the To chase row takes the new channels (none
+ * left: its outreach goes), and a recompute is queued. Returns how many events were recorded.
  */
 export async function recordConsent(ctx: MutationCtx, staff: { email: string; name: string }, args: {
 	customerId: Id<'customers'>; channels: readonly ConsentChannel[]; granted: boolean; source: ConsentSource; wording?: string;
@@ -46,16 +47,17 @@ export async function recordConsent(ctx: MutationCtx, staff: { email: string; na
 	const customer = consentCustomer(await ctx.db.get(args.customerId));
 	const channels = [...new Set(args.channels)];
 	if (!channels.length) throw new ConvexError('Choose at least one channel.');
-	if (args.granted && args.wording !== CONSENT_WORDING.version) throw new ConvexError('The consent wording changed. Reopen it.');
+	const wording = args.granted ? CONSENT_WORDING.version : WITHDRAWAL_WORDING.version;
+	if (args.wording !== wording) throw new ConvexError('The consent wording changed. Reopen it.');
 	if (args.granted && customer.archivedAt) throw new ConvexError('Restore this customer before recording consent.');
 	const before = await consentState(ctx, customer._id);
 	const at = Date.now();
 	let changed = 0;
 	for (const channel of channels) {
 		const current = before.find(entry => entry.channel === channel)?.event;
-		// A withdrawal of a channel never agreed to is still recorded: the guest said no.
-		if (args.granted ? current?.granted : current && !current.granted) continue;
-		await ctx.db.insert('customerConsents', { customerId: customer._id, channel, granted: args.granted, source: args.source, wording: CONSENT_WORDING.version, at, by: staff.email, byName: staff.name });
+		// A withdrawal is always recorded (even of a channel never agreed to: the guest said no).
+		if (args.granted && current?.granted) continue;
+		await ctx.db.insert('customerConsents', { customerId: customer._id, channel, granted: args.granted, source: args.source, wording, at, by: staff.email, byName: staff.name });
 		changed++;
 	}
 	if (changed) await consentChanged(ctx, customer._id);

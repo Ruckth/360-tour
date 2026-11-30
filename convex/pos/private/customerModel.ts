@@ -132,25 +132,23 @@ export function expectRevision(customer: Doc<'customers'>, expectedRevision: num
 	if (expectedRevision !== undefined && expectedRevision !== (customer.revision ?? 0)) throw new ConvexError('This customer changed. Go back and reopen the profile before saving.');
 }
 
-/**
- * Starting or resuming a merge whose source still has linked stays moves Customers data (staff
- * links included), so it needs company-wide staff with the customers capability; Checkout's other
- * merges keep their owner/manager access.
- */
+/** One refusal for every protected kind, so staff without access can't tell which the profile holds. */
+export const MERGE_NEEDS_OWNER = 'This merge needs an owner.';
+
 /**
  * Merging a profile that holds Customers data (linked stays, marketing consent or occasions) moves it,
- * so it needs the same access as reading it: company-wide staff with Customers.
+ * so it needs the same access as reading it: company-wide staff with Customers. Their access is
+ * checked first: they never look at which data the profile holds; anyone else gets one refusal
+ * whatever kind is present. Checkout's other merges keep their owner/manager access.
  */
 export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'customers'>) {
-    const stay = await ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', sourceId)).first();
-    if (stay) {
-        if (!canSeeCustomerStays(await requireStaff(ctx, 'customers'))) throw new ConvexError('This profile has linked stays. Only company-wide staff can merge it until stays carry a branch.');
-        return;
-    }
-    const source = await ctx.db.get(sourceId);
-    const consent = await ctx.db.query('customerConsents').withIndex('by_customerId_and_at', q => q.eq('customerId', sourceId)).first();
-    if (!consent && !source?.birthday && !source?.anniversary) return;
-    if (!canSeeCustomerStays(await requireStaff(ctx, 'customers'))) throw new ConvexError('This profile has marketing consent or occasions. Only company-wide staff with Customers can merge it.');
+    if (canSeeCustomerStays(await requireStaff(ctx, 'operations'))) return;
+    const [stay, consent, source] = await Promise.all([
+        ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', sourceId)).first(),
+        ctx.db.query('customerConsents').withIndex('by_customerId_and_at', q => q.eq('customerId', sourceId)).first(),
+        ctx.db.get(sourceId),
+    ]);
+    if (stay || consent || source?.birthday || source?.anniversary) throw new ConvexError(MERGE_NEEDS_OWNER);
 }
 
 /** The shrinking source index is the durable work queue: no mutable-index cursor can skip a row. */

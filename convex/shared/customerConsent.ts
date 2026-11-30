@@ -24,8 +24,14 @@ export const MARKETING_CONSENT_V1 = {
 	text: 'May we contact you with news and offers, such as a review request after your stay, a return offer, or a birthday or anniversary greeting? We will only use the channels you agree to. You can ask us to stop at any time, and we will record it straight away. Messages about a booking or bill you already have are not affected.',
 } as const;
 export const CONSENT_WORDING = MARKETING_CONSENT_V1;
+/** What staff confirm with the guest when recording a withdrawal; its version is kept on the event. */
+export const MARKETING_WITHDRAWAL_V1 = {
+	version: 'withdrawal-v1',
+	text: 'We will stop sending you news and offers on this channel. Messages about a booking or bill you already have are not affected.',
+} as const;
+export const WITHDRAWAL_WORDING = MARKETING_WITHDRAWAL_V1;
 /** Every version ever shown, so history can still show the words behind an old event. */
-export const CONSENT_WORDINGS: Record<string, string> = { [MARKETING_CONSENT_V1.version]: MARKETING_CONSENT_V1.text };
+export const CONSENT_WORDINGS: Record<string, string> = { [MARKETING_CONSENT_V1.version]: MARKETING_CONSENT_V1.text, [MARKETING_WITHDRAWAL_V1.version]: MARKETING_WITHDRAWAL_V1.text };
 
 /** Outreach task triggers (To chase, Outreach filter). */
 export const outreachTrigger = v.union(v.literal('review_request'), v.literal('return_offer'), v.literal('birthday'), v.literal('anniversary'));

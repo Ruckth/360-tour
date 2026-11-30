@@ -12,7 +12,8 @@ import { ledgerRows, ownedBenefits, ownedList, type LedgerRow, type Owner } from
 import { budgetedReads, mergedProfiles } from './customerReads';
 import { chaseRow } from './customerChaseQueue';
 import { blockedBill, countsTowardUnpaid, readUnpaid } from './openBills';
-import { deriveOutreach, mergingInto } from './outreachModel';
+import { clientKey, deriveOutreach, mergingInto } from './outreachModel';
+import { valueRow } from './customerValueQueue';
 import { consentChannel, CHANNEL_LABELS, monthDayLabel, type ConsentChannel, type OutreachTrigger } from '../../shared/customerConsent';
 
 /**
@@ -126,9 +127,20 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 	const refreshOn = [facts.refreshOn, outreach.refreshOn].filter((date): date is string => Boolean(date)).sort()[0];
 	if (refreshOn) facts.refreshOn = refreshOn;
 	const tasks = await openTasks(ctx, customerId, outreach.items);
-	// A stay relinked to this customer brings its review request's staff state with it.
-	for (const entry of tasks.outreach) if (entry.task && entry.task.customerId !== customerId) await writeTask(ctx, entry.task, { customerId }, { actor: 'system', kind: 'relinked' });
-	await closeEndedOutreach(ctx, customerId, today);
+	for (const entry of tasks.outreach) {
+		const task = entry.task;
+		if (!task) continue;
+		// A stay relinked to this customer brings its review request's staff state with it; a corrected
+		// occasion moves the item's last day, so its task takes the new one and a snooze stays within it.
+		const patch: Partial<Task> = {
+			...(task.customerId !== customerId ? { customerId } : {}),
+			...(task.outreachUntil !== entry.item.until ? { outreachUntil: entry.item.until } : {}),
+			...(task.status === 'snoozed' && task.snoozeUntil && task.snoozeUntil > entry.item.until ? { snoozeUntil: entry.item.until } : {}),
+		};
+		if (Object.keys(patch).length) entry.task = { ...task, ...patch, revision: await writeTask(ctx, task, patch, { actor: 'system', kind: patch.customerId ? 'relinked' : 'deadline' }) };
+	}
+	// Then staff state for items no longer due whose last day has passed closes.
+	await closeEndedOutreach(ctx, customerId, today, new Set(outreach.items.map(item => item.key)));
 	for (const kind of ['balance', 'expiring'] as const) {
 		const task = tasks[kind];
 		// A task closes only once its item is known to be over; while blocked it keeps its owner and comes back with it.
@@ -144,11 +156,14 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 	else await ctx.db.insert('customerChase', fields);
 }
 
-/** Open outreach staff state whose item has passed its last useful day closes (at most 20 a recompute). */
-async function closeEndedOutreach(ctx: MutationCtx, customerId: Id<'customers'>, today: string) {
+/**
+ * Open outreach staff state whose item is no longer due and has passed its last useful day closes (at
+ * most 20 a recompute). An item still due keeps its task: its last day was just brought up to date.
+ */
+async function closeEndedOutreach(ctx: MutationCtx, customerId: Id<'customers'>, today: string, due: ReadonlySet<string>) {
 	for (const status of ['open', 'snoozed'] as const) {
 		const rows = await ctx.db.query('followUps').withIndex('by_customerId_and_kind_and_status', q => q.eq('customerId', customerId).eq('kind', 'outreach').eq('status', status)).take(20);
-		for (const task of rows) if (task.outreachUntil && task.outreachUntil < today) await closeTask(ctx, task, 'expired');
+		for (const task of rows) if (task.outreachUntil && task.outreachUntil < today && !(task.sourceKey && due.has(task.sourceKey))) await closeTask(ctx, task, 'expired');
 	}
 }
 
@@ -216,10 +231,12 @@ export async function changeChaseItem(ctx: MutationCtx, staff: Staff, args: {
 	} else if (item.kind === 'outreach') {
 		if (await mergingInto(ctx, customer._id)) throw new ConvexError('A merge into this customer is still running. Try again when it finishes.');
 		const live = await deriveOutreach(ctx, customer, today);
-		outreach = live.items.find(entry => entry.key === item.key) ?? null;
+		outreach = live.items.find(entry => clientKey(entry) === item.key) ?? null;
 		if (!outreach) throw new ConvexError(live.channels.length ? 'This is no longer due.' : "This guest hasn't agreed to marketing on any channel now.");
+		// A return offer rests on the lifecycle: not while the customer's visits are being worked out again.
+		if (outreach.trigger === 'return_offer' && action.type === 'outcome' && (await valueRow(ctx, customer._id))?.stale) throw new ConvexError("This guest's visits are being updated. Try again in a moment.");
 		channels = live.channels;
-		task = (await outreachTask(ctx, customer._id, item.key)).task;
+		task = (await outreachTask(ctx, customer._id, outreach.key)).task;
 	} else task = await currentTask(ctx, customer._id, item.kind);
 	// The screen names the task it showed and its revision: a write meant for a task since closed never lands on its replacement.
 	const expected = args.expected;
@@ -344,7 +361,7 @@ export function chaseItems(row: Doc<'customerChase'>, tasks: Tasks, today: strin
 		}),
 		...tasks.outreach.map(({ item, task }) => {
 			const due = taskDue(task, item.from);
-			return { key: item.key, kind: 'outreach' as const, followUpId: task?._id ?? null, reason: outreachReason(item), amount: null, date: item.aboutDate, count: 1,
+			return { key: clientKey(item), kind: 'outreach' as const, followUpId: task?._id ?? null, reason: outreachReason(item), amount: null, date: item.aboutDate, count: 1,
 				billId: null, due, dueState: dueState(due, today), ...state(task), trigger: item.trigger, channels: [...(row.channels ?? [])], until: item.until };
 		}),
 	];

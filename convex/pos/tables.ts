@@ -294,6 +294,8 @@ export const posTables = {
 		lastStay: v.optional(v.string()),
 		/** The last day with paid activity other than a stay (receipt or service), and how many such days. */
 		lastActivity: v.optional(v.string()),
+		/** The id of the record behind the last visit (a stay, receipt or visit); server-only, it keys a return offer (Phase 4b). */
+		lastVisitRef: v.optional(v.string()),
 		visitDays: v.number(),
 		/** The stay in house (or the next one booked) when computed, and whether it was checked in. */
 		heldIn: v.optional(v.string()),
@@ -366,6 +368,10 @@ export const posTables = {
 		channels: v.optional(v.array(consentChannel)),
 		outreach: v.optional(v.number()),
 		outreachDue: v.optional(v.string()),
+		/** Outreach not done, with its due date after any snooze, kept in step with every follow-up write: Marketing's audience input. */
+		outreachOpen: v.optional(v.array(v.object({ trigger: outreachTrigger, due: v.string() }))),
+		/** The earliest operational due date (balance, expiry, follow-up; not outreach): Today's "due now" count. */
+		opsDue: v.optional(v.string()),
 		/** The earliest of these: the All filter. */
 		due: v.optional(v.string()),
 		/** When a hook last marked the row stale (0: for the refresh chain at once), so the chain leaves a scheduled recompute to run. */
@@ -380,6 +386,7 @@ export const posTables = {
 		.index('by_active_and_expiringDue', ['active', 'expiringDue'])
 		.index('by_active_and_followUpDue', ['active', 'followUpDue'])
 		.index('by_active_and_outreachDue', ['active', 'outreachDue'])
+		.index('by_active_and_opsDue', ['active', 'opsDue'])
 		.index('by_stale_and_staleAt', ['stale', 'staleAt']),
 
 	/**
@@ -460,7 +467,7 @@ export const posTables = {
 		partial: v.boolean(),
 		counts: v.record(v.string(), v.record(v.string(), v.number())),
 		/** Where the run resumes: its stage, that stage's cursor, and the calls the stage has used. */
-		stage: v.optional(v.union(v.literal('outreach'), v.literal('expiring'))),
+		stage: v.optional(v.literal('rows')),
 		cursor: v.optional(v.union(v.string(), v.null())),
 		stageCalls: v.optional(v.number()),
 	}).index('by_status_and_date', ['status', 'date']),

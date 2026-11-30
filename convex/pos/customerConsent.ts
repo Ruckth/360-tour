@@ -1,7 +1,7 @@
 import { ConvexError, v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
 import { appendRecordHistory } from '../settings/model';
-import { consentChannel, consentSource, CONSENT_WORDING, CONSENT_WORDINGS, isMonthDay } from '../shared/customerConsent';
+import { consentChannel, consentSource, CONSENT_WORDING, CONSENT_WORDINGS, isMonthDay, WITHDRAWAL_WORDING } from '../shared/customerConsent';
 import { requireCompanyScope } from './private/customerAccess';
 import { staffName } from './private/customerChase';
 import { consentCustomer, consentHistory, consentState, recordConsent as writeConsent } from './private/consentModel';
@@ -32,6 +32,7 @@ export const customerConsent = staffQuery({
 			history: history.rows.map(event => ({ key: `${event.at}:${event.channel}`, channel: event.channel, ...view(event), wordingText: CONSENT_WORDINGS[event.wording] ?? null })),
 			more: history.more,
 			wording: { version: CONSENT_WORDING.version, text: CONSENT_WORDING.text },
+			withdrawal: { version: WITHDRAWAL_WORDING.version, text: WITHDRAWAL_WORDING.text },
 		};
 	}
 });
@@ -52,10 +53,10 @@ export const recordConsent = staffMutation({
 /** The guest withdrew consent for one channel. Recorded, never deleted; with no channel left, the customer's outreach goes at once. */
 export const withdrawConsent = staffMutation({
 	capability: 'customers',
-	args: { customerId: v.id('customers'), channel: consentChannel, source: consentSource },
+	args: { customerId: v.id('customers'), channel: consentChannel, source: consentSource, wording: v.string() },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
-		return { changed: await writeConsent(ctx, await staffName(ctx, ctx.staff.email), { customerId: args.customerId, channels: [args.channel], granted: false, source: args.source }) };
+		return { changed: await writeConsent(ctx, await staffName(ctx, ctx.staff.email), { customerId: args.customerId, channels: [args.channel], granted: false, source: args.source, wording: args.wording }) };
 	}
 });
 

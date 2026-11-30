@@ -36,7 +36,7 @@ vi.mock("@/components/ui/dialog", async (original) => ({
 import { ConsentCard, RecordConsentForm, WithdrawForm } from "@/components/admin/customers/ConsentCard";
 import { OccasionFields, OccasionsForm, occasionDraft, occasionsText, readOccasions, type OccasionDraft } from "@/components/admin/customers/Occasions";
 import { AudiencesView } from "@/components/admin/marketing/AudiencesCard";
-import { MARKETING_CONSENT_V1 } from "convex/shared/customerConsent";
+import { MARKETING_CONSENT_V1, MARKETING_WITHDRAWAL_V1 } from "convex/shared/customerConsent";
 
 const customerId = "cust_1" as Id<"customers">;
 const channel = (name: string, granted: boolean | null, extra: Record<string, unknown> = {}) => ({ channel: name, granted, source: granted === null ? null : "in_person", at: granted === null ? null : Date.UTC(2026, 10, 3), by: granted === null ? null : "Mali", wording: granted === null ? null : "v1", ...extra });
@@ -46,6 +46,7 @@ const consent = (overrides: Record<string, unknown> = {}): ConsentData => ({
   history: [{ key: "1:email", channel: "email", granted: true, source: "in_person", at: Date.UTC(2026, 10, 3), by: "Mali", wording: "v1", wordingText: MARKETING_CONSENT_V1.text }],
   more: false,
   wording: { version: MARKETING_CONSENT_V1.version, text: MARKETING_CONSENT_V1.text },
+  withdrawal: { version: MARKETING_WITHDRAWAL_V1.version, text: MARKETING_WITHDRAWAL_V1.text },
   ...overrides,
 }) as unknown as ConsentData;
 
@@ -95,6 +96,18 @@ describe("Marketing consent card", () => {
   });
 });
 
+describe("focus after a withdrawal", () => {
+  it("moves focus to the card heading, since the Withdraw button is gone", async () => {
+    state.consent = consent();
+    await act(async () => root.render(createElement(ConsentCard, { customerId, canEdit: true, canGrant: true, onSaved: () => {} })));
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Withdraw Email consent"]')!.click());
+    await act(async () => input('input[name="source"][value="in_person"]').click());
+    await act(async () => button("Withdraw consent")!.click());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(document.activeElement?.textContent).toBe("Marketing consent");
+  });
+});
+
 describe("Record consent dialog", () => {
   it("shows the wording and its version, keeps agreed channels fixed, and needs channels and a source", async () => {
     const saved: string[] = [];
@@ -121,13 +134,16 @@ describe("Record consent dialog", () => {
   });
 
   it("withdraws one channel with its source, and keeps the server's refusal in the dialog", async () => {
-    await act(async () => root.render(createElement(WithdrawForm, { customerId, channel: "email", onCancel: () => {}, onSaved: () => {} })));
-    expect(document.body.textContent).toContain("The withdrawal is recorded and kept.");
+    await act(async () => root.render(createElement(WithdrawForm, { customerId, channel: "email", wording: { version: MARKETING_WITHDRAWAL_V1.version, text: MARKETING_WITHDRAWAL_V1.text }, onCancel: () => {}, onSaved: () => {} })));
+    // The withdrawal's own wording and version, not the grant's.
+    expect(document.querySelector("blockquote")?.textContent).toBe(MARKETING_WITHDRAWAL_V1.text);
+    expect(document.body.textContent).toContain("Wording withdrawal-v1");
+    expect(document.body.textContent).toContain("The withdrawal is recorded and kept");
     await act(async () => input('input[name="source"][value="phone_call"]').click());
     state.fail = "Customer not found";
     await act(async () => button("Withdraw consent")!.click());
     expect(alertText()).toBe("Customer not found");
-    expect(state.writes.at(-1)).toEqual(["pos/customerConsent:withdrawConsent", { customerId, channel: "email", source: "phone_call" }]);
+    expect(state.writes.at(-1)).toEqual(["pos/customerConsent:withdrawConsent", { customerId, channel: "email", source: "phone_call", wording: "withdrawal-v1" }]);
   });
 });
 
@@ -179,7 +195,7 @@ describe("Marketing audiences", () => {
     date: "2026-11-30", computedAt: Date.UTC(2026, 10, 29, 17, 35), partial: false,
     audiences: (["review_request", "return_offer", "birthday", "anniversary", "expiring"] as const).map((audience, i) => ({
       audience,
-      any: i === 0 ? { kind: "count" as const, value: 12 } : i === 1 ? { kind: "withheld" as const } : { kind: "fewer" as const },
+      any: i === 0 ? { kind: "count" as const, value: 12 } : { kind: "withheld" as const },
       channels: (["email", "phone", "line", "whatsapp", "messenger"] as const).map((channel) => ({ channel, count: channel === "email" && i < 2 ? { kind: "count" as const, value: 12 } : channel === "line" && i === 1 ? { kind: "fewer" as const } : { kind: "count" as const, value: 0 } })),
     })),
   };
@@ -190,7 +206,7 @@ describe("Marketing audiences", () => {
     expect(rows[0]).toEqual(["Review request (stay ended in the last 14 days)", "12", "12", "0", "0", "0", "0"]);
     // Small counts never show exactly, and a total that could reveal one is hidden.
     expect(rows[1]).toEqual(["Return offer (lapsed in the last 30 days)", "Hidden", "12", "0", "Fewer than 5", "0", "0"]);
-    expect(rows[2]).toContain("Fewer than 5");
+    expect(rows[2][1]).toBe("Hidden");
     expect(rows[2][0]).toBe("Birthdays in the next 14 days");
     expect(document.querySelector("thead")?.textContent).toContain("Any channel");
     expect(document.body.textContent).toContain("Counts only");

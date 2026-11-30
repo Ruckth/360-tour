@@ -65,7 +65,7 @@ export function AudiencesView({ data }: { data: Audiences | null | undefined }) 
             </table>
           </div>
           <p className="text-xs text-muted-foreground">
-            As of {formatStamp(data.computedAt)}. A guest counts once per channel they agreed to. Counts under 5 aren&apos;t shown, so no guest can be singled out; a total is hidden when it could reveal one.{data.partial ? " The run stopped early, so some counts may be low." : ""}
+            As of {formatStamp(data.computedAt)}. A guest counts once per channel they agreed to. Counts under 5 are hidden, and so is a row&apos;s total when any of its counts is.{data.partial ? " The run stopped early, so some counts may be low." : ""}
           </p>
         </>}
     </section>

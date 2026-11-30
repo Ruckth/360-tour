@@ -20,8 +20,14 @@ import { valueRow } from './customerValueQueue';
 
 /** Recent started stays read for review requests, newest first. */
 const STAYS = 10;
-/** Items a customer can have at once (a few stays, a return offer, two occasions). */
-const MAX_ITEMS = 6;
+/** Stays still to come read for the next booked check-out (past a few cancelled ones). */
+const UPCOMING = 5;
+
+/**
+ * The key staff state is kept under. A return offer's stored key names the record behind the last
+ * visit (a stay or a receipt), which stays on the server: the screen addresses it as `return`.
+ */
+export const clientKey = (item: Pick<OutreachItem, 'key' | 'trigger'>) => (item.trigger === 'return_offer' ? 'return' : item.key);
 
 export type Outreach = {
 	items: OutreachItem[];
@@ -46,10 +52,14 @@ export async function deriveOutreach(ctx: QueryCtx, customer: Doc<'customers'>, 
 
 	// Review requests: stays started by today, newest first; a completed one in the last 14 days is due.
 	const stays = await ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', customer._id).lte('checkIn', today)).order('desc').take(STAYS);
+	// The next stay still to come: its review is due the day after its booked check-out, recorded or not.
+	const upcoming = await ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', customer._id).gt('checkIn', today)).take(UPCOMING);
+	const next = upcoming.find(stay => stayState(stay, today) === 'upcoming');
+	if (next) changes.push(addDays(next.checkOut));
 	for (const stay of stays) {
 		const state = stayState(stay, today);
-		// A stay in house is due once it has ended by date (a recorded check-out queues the customer anyway).
-		if (state === 'in_house') changes.push(addDays(stay.checkOut > today ? stay.checkOut : today));
+		// A stay in house or arriving today is due the day after its booked check-out (a recorded check-out queues the customer sooner).
+		if (state === 'in_house' || state === 'arriving') changes.push(addDays(stay.checkOut > today ? stay.checkOut : today));
 		if (state !== 'completed') continue;
 		const until = addDays(stay.checkOut, OUTREACH_DAYS);
 		if (until < today) continue;
@@ -65,8 +75,10 @@ export async function deriveOutreach(ctx: QueryCtx, customer: Doc<'customers'>, 
 		if (now.lastVisit && now.stayStatus === 'none') {
 			const start = addDays(now.lastVisit, 366);
 			const last = addDays(start, RETURN_OFFER_DAYS - 1);
-			if (now.lifecycle === 'lapsed' && start <= today && today <= last) {
-				candidates.push({ key: `return:${start}`, trigger: 'return_offer', aboutDate: start, from: start, until: last });
+			// Keyed by the record behind the last visit, so correcting that stay's dates keeps the same offer.
+			// A row computed before it was kept has none: no offer until its next recompute.
+			if (now.lifecycle === 'lapsed' && start <= today && today <= last && metrics.lastVisitRef) {
+				candidates.push({ key: `return:${metrics.lastVisitRef}`, trigger: 'return_offer', aboutDate: start, from: start, until: last });
 				changes.push(addDays(last));
 			} else if (today < start) changes.push(start);
 		}
@@ -86,5 +98,6 @@ export async function deriveOutreach(ctx: QueryCtx, customer: Doc<'customers'>, 
 	// A done key never comes back.
 	const open = [];
 	for (const item of candidates) if (!(await outreachTask(ctx, customer._id, item.key)).done) open.push(item);
-	return { items: open.sort((a, b) => a.from.localeCompare(b.from)).slice(0, MAX_ITEMS), channels, merging, refreshOn: changes.sort()[0] };
+	// Not capped: the source reads are (10 stays, one value row, two occasions).
+	return { items: open.sort((a, b) => a.from.localeCompare(b.from)), channels, merging, refreshOn: changes.sort()[0] };
 }

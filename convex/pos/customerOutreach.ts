@@ -10,12 +10,14 @@ import { resortTodayIso } from '../shared/time';
  * Marketing's count-only outreach audiences (Customers Phase 4b). Outreach itself is worked out on
  * each customer's To chase row (private/outreachModel.ts) and never sent automatically; this nightly
  * run (00:30 resort time) only counts those rows: per audience, customers per channel they agreed to,
- * each customer once. It reads To chase rows, never customers or consent, in bounded pages, and keeps
- * where it is on the snapshot so a failed call resumes there.
+ * each customer once. Outreach counts when it is not done and due on the snapshot's date (not snoozed
+ * past it). It reads To chase rows, never customers or consent, in pages of a fixed order (customer
+ * id, which never changes, so a row can't move between pages), and keeps its cursor on the snapshot
+ * so a failed call resumes there.
  */
 
 const PAGE = 100;
-/** Calls each stage may use (20,000 customers); past it the snapshot is marked partial. */
+/** Calls the run may use (20,000 customers); past it the snapshot is marked partial. */
 const STAGE_CALLS = 200;
 /** Counts from 1 to 4 are returned as "fewer than 5", so a cell can't single out a guest. */
 export const SMALL_COHORT = 5;
@@ -23,7 +25,6 @@ export const SMALL_COHORT = 5;
 export const AUDIENCES = ['review_request', 'return_offer', 'birthday', 'anniversary', 'expiring'] as const;
 type Audience = (typeof AUDIENCES)[number];
 type Counts = Record<string, Record<string, number>>;
-type Stage = 'outreach' | 'expiring';
 
 const emptyCounts = (): Counts => Object.fromEntries(AUDIENCES.map(audience => [audience, Object.fromEntries([...CONSENT_CHANNELS, 'any'].map(key => [key, 0]))]));
 
@@ -35,12 +36,13 @@ function count(counts: Counts, audience: Audience, channels: readonly ConsentCha
 	row.any = (row.any ?? 0) + 1;
 }
 
-/** One page of one stage's To chase rows. */
-async function readStage(ctx: MutationCtx, stage: Stage, cursor: string | null) {
-	const rows = ctx.db.query('customerChase');
-	return stage === 'outreach'
-		? await rows.withIndex('by_active_and_outreachDue', q => q.eq('active', true).gte('outreachDue', '0')).paginate({ numItems: PAGE, cursor })
-		: await rows.withIndex('by_active_and_expiringDue', q => q.eq('active', true).gte('expiringDue', '0')).paginate({ numItems: PAGE, cursor });
+/** Counts one To chase row in every audience it is in on `date`. */
+function countRow(counts: Counts, row: Doc<'customerChase'>, date: string) {
+	const channels = row.channels ?? [];
+	if (!row.active || !channels.length) return;
+	// Each customer once per audience, however many stays or occasions they have in it.
+	for (const trigger of new Set((row.outreachOpen ?? []).filter(entry => entry.due <= date).map(entry => entry.trigger))) count(counts, trigger, channels);
+	if (row.expiringFrom) count(counts, 'expiring', channels);
 }
 
 /** Marks the snapshot ready (the one Marketing reads) and removes older ones. */
@@ -58,24 +60,16 @@ export const audiencesStep = internalMutation({
 	handler: async (ctx, { snapshotId }) => {
 		const snapshot = await ctx.db.get(snapshotId);
 		if (!snapshot || snapshot.status === 'ready') return null;
-		const stage = snapshot.stage ?? 'outreach';
 		const calls = snapshot.stageCalls ?? 0;
 		const counts = structuredClone(snapshot.counts);
 		let partial = snapshot.partial;
-		let next: { stage: Stage; cursor: string | null; stageCalls: number } | null;
-		if (calls >= STAGE_CALLS) {
-			// This stage used its calls: count what was read, and move on.
-			partial = true;
-			next = stage === 'outreach' ? { stage: 'expiring', cursor: null, stageCalls: 0 } : null;
-		} else {
-			const page = await readStage(ctx, stage, snapshot.cursor ?? null);
-			for (const row of page.page) {
-				const channels = row.channels ?? [];
-				// Each customer once per audience, however many stays or occasions they have in it.
-				if (stage === 'outreach') for (const trigger of new Set((row.outreachItems ?? []).map(item => item.trigger))) count(counts, trigger, channels);
-				else count(counts, 'expiring', channels);
-			}
-			next = !page.isDone ? { stage, cursor: page.continueCursor, stageCalls: calls + 1 } : stage === 'outreach' ? { stage: 'expiring', cursor: null, stageCalls: 0 } : null;
+		let next: { stage: 'rows'; cursor: string | null; stageCalls: number } | null = null;
+		// Past its calls, the run counts what it read and stops, marked partial.
+		if (calls >= STAGE_CALLS) partial = true;
+		else {
+			const page = await ctx.db.query('customerChase').withIndex('by_customerId').paginate({ numItems: PAGE, cursor: snapshot.cursor ?? null });
+			for (const row of page.page) countRow(counts, row, snapshot.date);
+			if (!page.isDone) next = { stage: 'rows', cursor: page.continueCursor, stageCalls: calls + 1 };
 		}
 		await ctx.db.patch(snapshot._id, { counts, partial, ...(next ?? {}) });
 		if (!next) await finish(ctx, (await ctx.db.get(snapshot._id))!, partial);
@@ -88,7 +82,7 @@ export const audiencesStep = internalMutation({
 export const audiencesNightly = internalMutation({
 	args: {},
 	handler: async ctx => {
-		const snapshotId = await ctx.db.insert('outreachAudiences', { date: resortTodayIso(), status: 'building', startedAt: Date.now(), partial: false, counts: emptyCounts(), stage: 'outreach', cursor: null, stageCalls: 0 });
+		const snapshotId = await ctx.db.insert('outreachAudiences', { date: resortTodayIso(), status: 'building', startedAt: Date.now(), partial: false, counts: emptyCounts(), stage: 'rows', cursor: null, stageCalls: 0 });
 		await ctx.scheduler.runAfter(0, internal.pos.customerOutreach.audiencesStep, { snapshotId });
 		return null;
 	}
@@ -101,8 +95,8 @@ const cell = (value: number): AudienceCell => (value > 0 && value < SMALL_COHORT
 /**
  * Marketing's audiences: how many customers each outreach audience has per channel they agreed to,
  * from the last nightly snapshot. Counts only: no names, contacts or ids. Counts from 1 to 4 come back
- * as "fewer than 5"; a row's any-channel total is withheld when one of its channel counts is, so it
- * can't help recover one. Null before the first run.
+ * as "fewer than 5"; a row's any-channel total is withheld whenever one of its channel counts is
+ * hidden, so it can't help recover one. Null before the first run.
  */
 export const audiences = marketingQuery({
 	permission: 'view',
@@ -117,7 +111,7 @@ export const audiences = marketingQuery({
 				const channels = CONSENT_CHANNELS.map(channel => ({ channel, count: cell(row[channel] ?? 0) }));
 				const total = cell(row.any ?? 0);
 				const hidden = channels.some(entry => entry.count.kind === 'fewer');
-				return { audience, any: hidden && total.kind === 'count' ? { kind: 'withheld' as const } : total, channels };
+				return { audience, any: hidden ? { kind: 'withheld' as const } : total, channels };
 			}),
 		};
 	}

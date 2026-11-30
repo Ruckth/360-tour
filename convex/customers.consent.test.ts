@@ -38,7 +38,7 @@ async function setup() {
 	}));
 	const create = (name: string) => owner.mutation(api.pos.customers.createCustomer, { name });
 	const agree = (customerId: Id<'customers'>, channels: Channel[]) => owner.mutation(api.pos.customerConsent.recordConsent, { customerId, channels, source: 'in_person', wording: 'v1' });
-	const withdraw = (customerId: Id<'customers'>, channel: Channel) => owner.mutation(api.pos.customerConsent.withdrawConsent, { customerId, channel, source: 'guest_message' });
+	const withdraw = (customerId: Id<'customers'>, channel: Channel) => owner.mutation(api.pos.customerConsent.withdrawConsent, { customerId, channel, source: 'guest_message', wording: 'withdrawal-v1' });
 	const consent = (customerId: Id<'customers'>) => owner.query(api.pos.customerConsent.customerConsent, { customerId });
 	const events = () => t.run(ctx => ctx.db.query('customerConsents').collect());
 	const tasks = (customerId?: Id<'customers'>) => t.run(async ctx => (await ctx.db.query('followUps').collect()).filter(task => task.kind === 'outreach' && (!customerId || task.customerId === customerId)));
@@ -66,10 +66,10 @@ async function setup() {
 		currency: 'THB', paymentStatus: 'paid', status: 'confirmed', createdAt: 0, ...(customerId ? { customerId, customerLink: { source: 'staff', at: 1, by: 'owner@example.com' } } : {}), ...fields,
 	});
 	/** A computed value row whose last visit was `daysAgo` days ago (366–730: Lapsed). */
-	const lastVisit = async (ctx: MutationCtx, customerId: Id<'customers'>, daysAgo: number) => {
+	const lastVisit = async (ctx: MutationCtx, customerId: Id<'customers'>, daysAgo: number, ref = `stay-${customerId}`) => {
 		const fields = {
 			customerId, active: true, stale: false, computedAt: 1, spend: 0, basis: 0, partial: false, otherCurrency: false, tier: 'none' as const, vip: false,
-			stays: 1, autoStays: 0, lastStay: day(-daysAgo), quietFrom: day(-daysAgo), visitDays: 0, checkedIn: false, serviceRevenue: 0, coveredRevenue: 0, serviceCost: 0,
+			stays: 1, autoStays: 0, lastStay: day(-daysAgo), quietFrom: day(-daysAgo), lastVisitRef: ref, visitDays: 0, checkedIn: false, serviceRevenue: 0, coveredRevenue: 0, serviceCost: 0,
 		};
 		// Creating a customer queues its value row; this one stands in for its computed result.
 		const row = await ctx.db.query('customerMetrics').withIndex('by_customerId', q => q.eq('customerId', customerId)).unique();
@@ -95,7 +95,7 @@ describe('marketing consent', () => {
 		// Append-only: earlier events are unchanged.
 		for (const event of before) expect(after.find(row => row._id === event._id)).toEqual(event);
 		expect(after.map(row => [row.channel, row.granted, row.source, row.wording, row.byName])).toEqual([
-			['email', true, 'in_person', 'v1', 'Mali'], ['line', true, 'in_person', 'v1', 'Mali'], ['email', false, 'guest_message', 'v1', 'Mali'], ['email', true, 'in_person', 'v1', 'Mali'],
+			['email', true, 'in_person', 'v1', 'Mali'], ['line', true, 'in_person', 'v1', 'Mali'], ['email', false, 'guest_message', 'withdrawal-v1', 'Mali'], ['email', true, 'in_person', 'v1', 'Mali'],
 		]);
 		const card = await s.consent(mia);
 		expect(card.channels.find(entry => entry.channel === 'email')).toMatchObject({ granted: true, source: 'in_person', by: 'Mali', wording: 'v1' });
@@ -250,7 +250,9 @@ describe('outreach, worked out from the source records', () => {
 			await s.lastVisit(ctx, drifting, 360);
 		});
 		for (const id of [lapsed, late, drifting]) await s.refresh(id);
-		expect((await s.outreach(lapsed)).map(item => [item.key, item.due, item.until])).toEqual([[`return:${day(-4)}`, day(-4), day(25)]]);
+		// Addressed as `return`: the record behind the last visit stays on the server.
+		expect((await s.outreach(lapsed)).map(item => [item.key, item.due, item.until])).toEqual([['return', day(-4), day(25)]]);
+		expect(JSON.stringify(await s.outreach(lapsed))).not.toContain(`stay-${lapsed}`);
 		expect(await s.outreach(late)).toEqual([]);
 		expect(await s.outreach(drifting)).toEqual([]);
 		expect((await s.t.run(ctx => chaseRow(ctx, drifting)))?.refreshOn).toBe(day(6));
@@ -359,17 +361,143 @@ describe('outreach, worked out from the source records', () => {
 		expect((await s.outreach(kept)).map(item => item.key)).toEqual([`review:${stay}`]);
 	});
 
-	it('needs company-wide Customers access to merge a profile holding consent or occasions', async () => {
+	it('refuses branch staff one way whether the profile holds stays, consent or occasions', async () => {
 		const s = await setup();
-		const [mia, kept, ben] = [await s.create('Mia'), await s.create('Kept'), await s.create('Ben')];
+		const [mia, kept, ben, cai, dee] = [await s.create('Mia'), await s.create('Kept'), await s.create('Ben'), await s.create('Cai'), await s.create('Dee')];
 		await s.agree(mia, ['email']);
 		await s.setOccasions(ben, '01-02');
-		for (const sourceId of [mia, ben]) {
-			await expect(s.manager.mutation(api.pos.customers.mergeCustomers, { sourceId, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: `merge-${sourceId}` }))
-				.rejects.toThrow('Only company-wide staff with Customers can merge it.');
-		}
-		await s.owner.mutation(api.pos.customers.mergeCustomers, { sourceId: mia, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-mia-owner' });
+		await s.t.run(ctx => s.stay(ctx, cai, { checkIn: day(-5), checkOut: day(-2) }));
+		const revision = async (id: Id<'customers'>) => (await s.t.run(ctx => ctx.db.get(id)))?.revision ?? 0;
+		const merge = async (sourceId: Id<'customers'>) => s.manager.mutation(api.pos.customers.mergeCustomers, { sourceId, destinationId: kept, sourceRevision: await revision(sourceId), destinationRevision: await revision(kept), reason: 'Same guest', idempotencyKey: `merge-${sourceId}` });
+		const refusals = [];
+		for (const sourceId of [mia, ben, cai]) refusals.push(await merge(sourceId).then(() => 'merged', (error: Error) => error.message));
+		// The same words for all three: nothing tells branch staff which kind the profile holds.
+		expect(new Set(refusals.map(message => message.replace(/^.*?(This merge)/s, '$1').split('\n')[0])).size).toBe(1);
+		for (const message of refusals) expect(message).toContain('This merge needs an owner.');
+		// A profile with none of them merges as before.
+		await merge(dee);
+		// Company-wide staff with Customers merge it.
+		await s.owner.mutation(api.pos.customers.mergeCustomers, { sourceId: mia, destinationId: kept, sourceRevision: await revision(mia), destinationRevision: await revision(kept), reason: 'Same guest', idempotencyKey: 'merge-mia-owner' });
 		await expect(s.manager.mutation(api.pos.customers.resumeCustomerMerge, { sourceId: ben })).rejects.toThrow();
+	});
+
+	it('comes back the day after a booked check-out, for the next stay and one arriving today', async () => {
+		const s = await setup();
+		const [mia, ben] = [await s.create('Mia'), await s.create('Ben')];
+		for (const id of [mia, ben]) await s.agree(id, ['email']);
+		await s.t.run(async ctx => {
+			await s.stay(ctx, mia, { checkIn: day(3), checkOut: day(6) });
+			await s.stay(ctx, mia, { checkIn: day(20), checkOut: day(22) });
+			await s.stay(ctx, ben, { checkIn: day(0), checkOut: day(2) });
+		});
+		await s.refresh(mia);
+		await s.refresh(ben);
+		expect((await s.t.run(ctx => chaseRow(ctx, mia)))?.refreshOn).toBe(day(7));
+		expect((await s.t.run(ctx => chaseRow(ctx, ben)))?.refreshOn).toBe(day(3));
+	});
+
+	it('lists every eligible review (no cap): 7 recent stays and 2 occasions', async () => {
+		const s = await setup();
+		const mia = await s.create('Mia');
+		await s.agree(mia, ['email']);
+		await s.t.run(async ctx => { for (let n = 0; n < 7; n++) await s.stay(ctx, mia, { checkIn: day(-3 - n), checkOut: day(-2 - n) }); });
+		await s.setOccasions(mia, day(5).slice(5), day(9).slice(5));
+		await s.refresh(mia);
+		const items = await s.outreach(mia);
+		expect(items.filter(item => item.trigger === 'review_request')).toHaveLength(7);
+		expect(items.filter(item => item.trigger === 'birthday' || item.trigger === 'anniversary')).toHaveLength(2);
+	});
+
+	it("moves a corrected occasion's deadline instead of expiring it on the old date, and keeps a snooze within it", async () => {
+		const s = await setup();
+		const mia = await s.create('Mia');
+		await s.agree(mia, ['email']);
+		const md = (offset: number) => day(offset).slice(5);
+		await s.setOccasions(mia, md(2));
+		await s.refresh(mia);
+		const [item] = await s.outreach(mia);
+		await s.act(mia, item.key, { type: 'claim' });
+		// As if 2 March had passed: the task still carries that deadline when the date is corrected to 8 March.
+		const [task] = await s.tasks(mia);
+		await s.t.run(ctx => ctx.db.patch(task._id, { outreachUntil: day(-1) }));
+		await s.setOccasions(mia, md(8));
+		await s.refresh(mia);
+		expect(await s.t.run(ctx => ctx.db.get(task._id))).toMatchObject({ status: 'open', outreachUntil: day(8) });
+		expect((await s.outreach(mia)).map(entry => [entry.key, entry.until, entry.owner])).toEqual([[item.key, day(8), 'Mali']]);
+		// Corrected earlier than a snooze: the snooze is brought back to the new last day.
+		await s.act(mia, item.key, { type: 'snooze', until: day(7) });
+		await s.setOccasions(mia, md(4));
+		await s.refresh(mia);
+		expect(await s.t.run(ctx => ctx.db.get(task._id))).toMatchObject({ status: 'snoozed', snoozeUntil: day(4), outreachUntil: day(4) });
+	});
+
+	it('keeps a key done when a merge brings an open task for it, with both histories', async () => {
+		const s = await setup();
+		const [old, kept] = [await s.create('Old'), await s.create('Kept')];
+		const birthday = day(5).slice(5);
+		for (const id of [old, kept]) { await s.agree(id, ['email']); await s.setOccasions(id, birthday); await s.refresh(id); }
+		const key = (await s.outreach(old))[0].key;
+		await s.act(old, key, { type: 'done' });
+		await s.act(kept, key, { type: 'claim' });
+		const revision = async (id: Id<'customers'>) => (await s.t.run(ctx => ctx.db.get(id)))?.revision ?? 0;
+		await s.owner.mutation(api.pos.customers.mergeCustomers, { sourceId: old, destinationId: kept, sourceRevision: await revision(old), destinationRevision: await revision(kept), reason: 'Same guest', idempotencyKey: 'merge-done-key' });
+		await s.refresh(kept);
+		expect(await s.outreach(kept)).toEqual([]);
+		const tasks = await s.tasks(kept);
+		expect(tasks).toHaveLength(2);
+		for (const task of tasks) {
+			const history = await s.owner.query(api.settings.recordHistory.list, { entityType: 'customerFollowUp', entityId: task._id, paginationOpts: { numItems: 10, cursor: null } });
+			expect(history.page.length).toBeGreaterThan(0);
+		}
+	});
+
+	it("keeps a return offer when the last stay's dates are corrected, and refuses its outcome while visits are being recomputed", async () => {
+		const s = await setup();
+		const mia = await s.create('Mia');
+		await s.agree(mia, ['email']);
+		await s.t.run(ctx => s.lastVisit(ctx, mia, 370, 'stay-a'));
+		await s.refresh(mia);
+		await s.act(mia, 'return', { type: 'claim' });
+		// The stay's check-out corrected two days earlier: same record, same offer, same owner.
+		await s.t.run(ctx => s.lastVisit(ctx, mia, 372, 'stay-a'));
+		await s.refresh(mia);
+		expect((await s.outreach(mia)).map(item => [item.key, item.owner])).toEqual([['return', 'Mali']]);
+		expect((await s.tasks(mia)).map(task => task.sourceKey)).toEqual(['return:stay-a']);
+		await s.t.run(async ctx => { const row = await ctx.db.query('customerMetrics').withIndex('by_customerId', q => q.eq('customerId', mia)).unique(); await ctx.db.patch(row!._id, { stale: true }); });
+		await expect(s.act(mia, 'return', { type: 'outcome', outcome: 'sent', channel: 'email' })).rejects.toThrow("visits are being updated");
+	});
+
+	it('requeues To chase when a value recompute changes the last visit', async () => {
+		const s = await setup();
+		const mia = await s.create('Mia');
+		await s.refresh(mia);
+		await s.t.mutation(internal.pos.customerValue.refreshOne, { customerId: mia });
+		await s.refresh(mia);
+		expect((await s.t.run(ctx => chaseRow(ctx, mia)))?.stale).toBe(false);
+		await s.t.run(ctx => s.stay(ctx, mia, { checkIn: day(-9), checkOut: day(-6) }));
+		await s.t.mutation(internal.pos.customerValue.refreshOne, { customerId: mia });
+		expect((await s.t.run(ctx => chaseRow(ctx, mia)))?.stale).toBe(true);
+	});
+
+	it("keeps outreach out of Today's due-now count", async () => {
+		const s = await setup();
+		const mia = await s.create('Mia');
+		await s.agree(mia, ['email']);
+		await s.t.run(ctx => s.stay(ctx, mia, { checkIn: day(-5), checkOut: day(-1) }));
+		await s.refresh(mia);
+		expect(await s.outreach(mia)).toHaveLength(1);
+		expect(await s.owner.query(api.pos.customerFollowUps.chaseDueCount, { today: today() })).toEqual({ count: 0, more: false });
+		await s.owner.mutation(api.pos.customerFollowUps.addFollowUp, { customerId: mia, title: 'Call back', due: today(), assignToMe: false });
+		expect(await s.owner.query(api.pos.customerFollowUps.chaseDueCount, { today: today() })).toEqual({ count: 1, more: false });
+	});
+
+	it('always records a withdrawal, so a newer grant a merge brings later cannot outrank it', async () => {
+		const s = await setup();
+		const mia = await s.create('Mia');
+		expect(await s.withdraw(mia, 'email')).toEqual({ changed: 1 });
+		expect(await s.withdraw(mia, 'email')).toEqual({ changed: 1 });
+		expect((await s.events()).map(event => [event.granted, event.wording])).toEqual([[false, 'withdrawal-v1'], [false, 'withdrawal-v1']]);
+		await expect(s.owner.mutation(api.pos.customerConsent.withdrawConsent, { customerId: mia, channel: 'email', source: 'in_person', wording: 'v1' })).rejects.toThrow('The consent wording changed. Reopen it.');
 	});
 });
 
@@ -378,6 +506,7 @@ describe('audiences and access', () => {
 	const row = (ctx: MutationCtx, customerId: Id<'customers'>, triggers: ('review_request' | 'birthday')[], channels: Channel[], expiring = false) => ctx.db.insert('customerChase', {
 		customerId, active: true, stale: false, computedAt: 1, partial: false, balance: 0, bills: 0, expiring: expiring ? 1 : 0, followUps: 0, channels,
 		outreachItems: triggers.map((trigger, n) => ({ key: `${trigger}:${n}`, trigger, aboutDate: day(0), from: day(0), until: day(5) })),
+		outreachOpen: triggers.length ? triggers.map(trigger => ({ trigger, due: day(0) })) : undefined,
 		outreachDue: triggers.length ? day(0) : undefined, ...(expiring ? { expiringFrom: day(3), expiringDue: day(3) } : {}),
 	});
 
@@ -398,12 +527,29 @@ describe('audiences and access', () => {
 		expect(byAudience.review_request.channels.find(cell => cell.channel === 'email')?.count).toEqual({ kind: 'count', value: 5 });
 		expect(byAudience.review_request.channels.find(cell => cell.channel === 'line')?.count).toEqual({ kind: 'count', value: 6 });
 		expect(byAudience.review_request.channels.find(cell => cell.channel === 'whatsapp')?.count).toEqual({ kind: 'count', value: 0 });
-		// Fewer than 5: never an exact small count, and no total that could recover one.
-		expect(byAudience.birthday.any).toEqual({ kind: 'fewer' });
-		expect(byAudience.expiring.any).toEqual({ kind: 'fewer' });
+		// Fewer than 5: never an exact small count, and no total beside it.
+		expect(byAudience.birthday.channels.find(cell => cell.channel === 'line')?.count).toEqual({ kind: 'fewer' });
+		expect(byAudience.birthday.any).toEqual({ kind: 'withheld' });
+		expect(byAudience.expiring.any).toEqual({ kind: 'withheld' });
 		const text = JSON.stringify(result);
 		for (const secret of [...ids, 'Secret', 'example.com']) expect(text).not.toContain(secret);
 		expect(Object.keys(result).sort()).toEqual(['audiences', 'computedAt', 'date', 'partial']);
+	});
+
+	it('counts outreach not done and due on the snapshot date, in step with staff state', async () => {
+		const s = await setup();
+		const [mia, ben, cai] = [await s.create('Mia'), await s.create('Ben'), await s.create('Cai')];
+		for (const id of [mia, ben, cai]) {
+			await s.agree(id, ['email']);
+			await s.t.run(ctx => s.stay(ctx, id, { checkIn: day(-5), checkOut: day(-1) }));
+			await s.refresh(id);
+		}
+		// Ben's is done, Cai's snoozed past tonight: only Mia's counts.
+		await s.act(ben, (await s.outreach(ben))[0].key, { type: 'done' });
+		await s.act(cai, (await s.outreach(cai))[0].key, { type: 'snooze', until: day(3) });
+		await s.nightly();
+		const counts = (await s.t.run(ctx => ctx.db.query('outreachAudiences').collect()))[0].counts;
+		expect(counts.review_request).toMatchObject({ any: 1, email: 1 });
 	});
 
 	it('withholds a total whenever one of its channel counts is under 5', async () => {
@@ -431,16 +577,15 @@ describe('audiences and access', () => {
 			await s.t.mutation(internal.pos.customerOutreach.audiencesStep, job.args[0] as { snapshotId: Id<'outreachAudiences'> });
 		};
 		await step();
-		// One page of 100 counted; the cursor is kept on the snapshot.
-		expect(await snapshot()).toMatchObject({ status: 'building', stage: 'outreach', stageCalls: 1 });
+		// One page of 100 rows in customer order counted; the cursor is kept on the snapshot.
+		expect(await snapshot()).toMatchObject({ status: 'building', stage: 'rows', stageCalls: 1 });
 		expect((await snapshot()).cursor).toBeTruthy();
 		expect((await snapshot()).counts.review_request.email).toBe(100);
-		await step();
 		await step();
 		expect(await snapshot()).toMatchObject({ status: 'ready', partial: false });
 		expect((await snapshot()).counts.review_request.email).toBe(150);
 		// A stage that used its calls moves on, and the snapshot says it may be low.
-		const id = await s.t.run(ctx => ctx.db.insert('outreachAudiences', { date: day(1), status: 'building', startedAt: 1, partial: false, counts: {}, stage: 'expiring', cursor: null, stageCalls: 200 }));
+		const id = await s.t.run(ctx => ctx.db.insert('outreachAudiences', { date: day(1), status: 'building', startedAt: 1, partial: false, counts: {}, stage: 'rows', cursor: null, stageCalls: 200 }));
 		await s.t.mutation(internal.pos.customerOutreach.audiencesStep, { snapshotId: id });
 		expect(await s.t.run(ctx => ctx.db.get(id))).toMatchObject({ status: 'ready', partial: true });
 	});
@@ -459,7 +604,7 @@ describe('audiences and access', () => {
 		await expect(s.manager.query(api.pos.customerConsent.customerConsent, { customerId: mia })).rejects.toThrow();
 		await expect(s.manager.query(api.pos.customerConsent.customerOccasions, { customerId: mia })).rejects.toThrow();
 		await expect(s.manager.mutation(api.pos.customerConsent.recordConsent, { customerId: mia, channels: ['email'], source: 'in_person', wording: 'v1' })).rejects.toThrow();
-		await expect(s.manager.mutation(api.pos.customerConsent.withdrawConsent, { customerId: mia, channel: 'email', source: 'in_person' })).rejects.toThrow();
+		await expect(s.manager.mutation(api.pos.customerConsent.withdrawConsent, { customerId: mia, channel: 'email', source: 'in_person', wording: 'withdrawal-v1' })).rejects.toThrow();
 		await expect(s.manager.mutation(api.pos.customerConsent.setOccasions, { customerId: mia, expectedRevision: 0, birthday: '01-01', anniversary: null })).rejects.toThrow();
 		await expect(s.manager.query(api.settings.recordHistory.list, { entityType: 'customerOccasions', entityId: mia, paginationOpts: { numItems: 10, cursor: null } })).rejects.toThrow();
 		// Checkout's shared customer read never carries them.

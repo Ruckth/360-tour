@@ -18,13 +18,15 @@ type Facts = Pick<Doc<'customerChase'>, 'balanceFrom' | 'expiringFrom'>;
 
 /**
  * An outreach key's staff state: its open or snoozed task, and whether the key is done (a done key
- * never comes back). A stay's review request is keyed by the stay alone, so its state follows the stay
- * to whichever customer it is linked to; other keys belong to the customer.
+ * never comes back). Done by staff takes precedence: when a merge brings two tasks for one key, one
+ * marked done keeps the key done (both keep their outcome history). Closed by the system (expired,
+ * merged into a twin) is not done by staff. A stay's review request is keyed by the stay alone, so its
+ * state follows the stay to whichever customer it is linked to; other keys belong to the customer.
  */
 export async function outreachTask(ctx: QueryCtx, customerId: Id<'customers'>, key: string) {
 	const rows = await ctx.db.query('followUps').withIndex('by_sourceKey_and_customerId', q => key.startsWith('review:') ? q.eq('sourceKey', key) : q.eq('sourceKey', key).eq('customerId', customerId)).take(10);
-	const task = rows.find(row => row.status !== 'done') ?? null;
-	return { task, done: !task && rows.length > 0 };
+	const done = rows.some(row => row.status === 'done' && row.doneBy !== 'system');
+	return { task: done ? null : rows.find(row => row.status !== 'done') ?? null, done };
 }
 
 /** The open or snoozed task of a derived item (`balance`, `expiring`): its staff state. */
@@ -67,9 +69,16 @@ export function dueFields(facts: Facts, tasks: Tasks) {
 	const expiringDue = facts.expiringFrom ? taskDue(tasks.expiring, facts.expiringFrom) : undefined;
 	// Read in due order, so the first is the soonest.
 	const followUpDue = tasks.manual[0]?.openDue;
-	const outreachDue = tasks.outreach.map(({ item, task }) => taskDue(task, item.from)).sort()[0];
-	const due = [balanceDue, expiringDue, followUpDue, outreachDue].filter((date): date is string => Boolean(date)).sort()[0];
-	return { balanceDue, expiringDue, followUpDue, outreachDue, due, followUps: tasks.manual.length, outreach: tasks.outreach.length };
+	// Outreach still to do (not done), each with its due date after any snooze: Marketing's audiences count these.
+	const outreachOpen = tasks.outreach.map(({ item, task }) => ({ trigger: item.trigger, due: taskDue(task, item.from) }));
+	const outreachDue = outreachOpen.map(entry => entry.due).sort()[0];
+	const earliest = (dates: (string | undefined)[]) => dates.filter((date): date is string => Boolean(date)).sort()[0];
+	return {
+		balanceDue, expiringDue, followUpDue, outreachDue, due: earliest([balanceDue, expiringDue, followUpDue, outreachDue]),
+		// Operational only (balances, expiries, follow-ups): Today's count leaves marketing outreach out.
+		opsDue: earliest([balanceDue, expiringDue, followUpDue]),
+		followUps: tasks.manual.length, outreach: tasks.outreach.length, outreachOpen: outreachOpen.length ? outreachOpen : undefined,
+	};
 }
 
 /** Writes a task change and its history row (the outcome history: append-only `customerFollowUp` rows). */
