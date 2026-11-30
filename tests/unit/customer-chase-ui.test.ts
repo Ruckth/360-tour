@@ -39,7 +39,7 @@ import { dueText, reasonText, type ChaseItem } from "@/components/admin/customer
 const customerId = "cust_1" as Id<"customers">;
 const item = (extra: Partial<ChaseItem>): ChaseItem => ({
   key: "balance", kind: "balance", followUpId: null, reason: "Checkout balance", amount: 850000, date: null, count: 1, billId: "order_1" as Id<"orders">,
-  due: "2026-11-30", dueState: "today", owner: null, mine: false, snoozedUntil: null, lastOutcome: null, revision: null, trigger: null, channels: null, ...extra,
+  due: "2026-11-30", dueState: "today", owner: null, mine: false, snoozedUntil: null, lastOutcome: null, revision: null, trigger: null, channels: null, until: null, ...extra,
 }) as ChaseItem;
 const row = (name: string, extra: Partial<ChaseItem>, more = 0) => ({ customerId: `cust_${name}` as Id<"customers">, name, contact: { kind: "phone" as const, last4: "4821" }, item: item(extra), more, updating: false });
 
@@ -103,8 +103,8 @@ describe("outreach in To chase", () => {
   it("shows the reason, the channels the guest agreed to, Log outcome and Mark done", async () => {
     state.queue = {
       page: [
-        row("Mia", { key: "o1", kind: "outreach", followUpId: "o1" as Id<"followUps">, reason: "Review request · Pool Villa 04", billId: null, amount: null, trigger: "review_request", channels: ["email", "line"], revision: 0 }),
-        row("Ben", { key: "o2", kind: "outreach", followUpId: "o2" as Id<"followUps">, reason: "Birthday · 5 Jan", billId: null, amount: null, trigger: "birthday", channels: [], revision: 0, lastOutcome: { kind: "sent", at: 1, by: "Mali", channel: "line" } }),
+        row("Mia", { key: "review:stay_1", kind: "outreach", followUpId: null, reason: "Review request · Pool Villa 04", billId: null, amount: null, trigger: "review_request", channels: ["email", "line"], revision: null, until: "2026-12-12" }),
+        row("Ben", { key: "occasion:birthday:2027", kind: "outreach", followUpId: "o2" as Id<"followUps">, reason: "Birthday · 5 Jan", billId: null, amount: null, trigger: "birthday", channels: [], revision: 0, until: "2027-01-05", lastOutcome: { kind: "sent", at: 1, by: "Mali", channel: "line" } }),
       ],
       isDone: true, continueCursor: "",
     };
@@ -118,7 +118,18 @@ describe("outreach in To chase", () => {
     await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="More actions: Review request · Pool Villa 04, Mia"]')!.click());
     const done = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Mark done");
     await act(async () => done!.click());
-    expect(state.writes.at(-1)).toEqual(["pos/customerFollowUps:updateChaseItem", { customerId: "cust_Mia", item: { kind: "outreach", followUpId: "o1" }, expected: { taskId: "o1", revision: 0 }, action: { type: "done" } }]);
+    // Addressed by what it is about; no task yet, so nothing expected.
+    expect(state.writes.at(-1)).toEqual(["pos/customerFollowUps:updateChaseItem", { customerId: "cust_Mia", item: { kind: "outreach", key: "review:stay_1" }, expected: null, action: { type: "done" } }]);
+  });
+
+  it("caps a snooze at the item's last useful day and says so", async () => {
+    state.card = { items: [item({ key: "review:stay_1", kind: "outreach", followUpId: null, reason: "Review request · Pool Villa 04", billId: null, amount: null, trigger: "review_request", channels: ["email"], due: "2026-11-30", until: "2026-12-05" })], more: 0, moreCapped: false, updating: false, counted: true, partial: false };
+    await act(async () => root.render(createElement(ChaseCard, { customerId, name: "Mia", canAdd: true, onSaved: () => {} })));
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label^="More actions"]')!.click());
+    const snooze = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Snooze…");
+    await act(async () => snooze!.click());
+    expect(document.querySelector<HTMLInputElement>('input[type="date"]')?.max).toBe("2026-12-05");
+    expect(document.body.textContent).toContain("Last useful day: ");
   });
 
   it("says what outreach shows when nothing is due", async () => {

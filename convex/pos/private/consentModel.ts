@@ -2,7 +2,8 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { CONSENT_CHANNELS, CONSENT_WORDING, type ConsentChannel, type ConsentSource } from '../../shared/customerConsent';
-import { closeTask, MAX_OUTREACH, openOutreach, syncChase } from './followUpModel';
+import { syncChase } from './followUpModel';
+import { chaseRow, markChaseStale } from './customerChaseQueue';
 
 /**
  * Marketing consent (Customers Phase 4b, PDPA). `customerConsents` is append-only: each grant or
@@ -34,16 +35,18 @@ export function consentCustomer(customer: Doc<'customers'> | null) {
 
 /**
  * Records a grant or withdrawal for each channel, with the source, who recorded it, when, and the
- * wording version current now. A channel already in that state gets no event. After a withdrawal
- * that leaves no channel agreed, the customer's open outreach tasks close (nothing left to send them by).
+ * wording version current now (a grant names the version the screen showed, refused once it is not
+ * current). A channel already in that state gets no event. Outreach follows at once: the To chase row
+ * takes the new channels (none left: its outreach goes), and a recompute is queued.
  * Returns how many channels changed.
  */
 export async function recordConsent(ctx: MutationCtx, staff: { email: string; name: string }, args: {
-	customerId: Id<'customers'>; channels: readonly ConsentChannel[]; granted: boolean; source: ConsentSource;
+	customerId: Id<'customers'>; channels: readonly ConsentChannel[]; granted: boolean; source: ConsentSource; wording?: string;
 }) {
 	const customer = consentCustomer(await ctx.db.get(args.customerId));
 	const channels = [...new Set(args.channels)];
 	if (!channels.length) throw new ConvexError('Choose at least one channel.');
+	if (args.granted && args.wording !== CONSENT_WORDING.version) throw new ConvexError('The consent wording changed. Reopen it.');
 	if (args.granted && customer.archivedAt) throw new ConvexError('Restore this customer before recording consent.');
 	const before = await consentState(ctx, customer._id);
 	const at = Date.now();
@@ -55,16 +58,20 @@ export async function recordConsent(ctx: MutationCtx, staff: { email: string; na
 		await ctx.db.insert('customerConsents', { customerId: customer._id, channel, granted: args.granted, source: args.source, wording: CONSENT_WORDING.version, at, by: staff.email, byName: staff.name });
 		changed++;
 	}
-	if (!args.granted && changed && (await activeChannels(ctx, customer._id)).length === 0) await closeOutreach(ctx, customer._id);
+	if (changed) await consentChanged(ctx, customer._id);
 	return changed;
 }
 
-/** Closes a customer's open outreach tasks (at most 20 are open) once no channel is agreed, then updates their To chase row. */
-async function closeOutreach(ctx: MutationCtx, customerId: Id<'customers'>) {
-	const tasks = await openOutreach(ctx, customerId, MAX_OUTREACH);
-	for (const task of tasks) await closeTask(ctx, task, 'consent_withdrawn');
-	if (tasks.length) await syncChase(ctx, customerId);
-	return tasks.length;
+/**
+ * After a consent change: the To chase row shows the agreed channels now, and with none left its
+ * outreach goes at once (however many items there were); the recompute queued works out the rest.
+ */
+async function consentChanged(ctx: MutationCtx, customerId: Id<'customers'>) {
+	const channels = await activeChannels(ctx, customerId);
+	const row = await chaseRow(ctx, customerId);
+	if (row) await ctx.db.patch(row._id, { channels, ...(channels.length ? {} : { outreachItems: undefined }) });
+	await syncChase(ctx, customerId);
+	await markChaseStale(ctx, [customerId]);
 }
 
 /** History for the Consent card, newest first. */

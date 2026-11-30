@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useDeferredValue, useRef, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -90,8 +90,7 @@ function Profile({ profile, onBack, onOpen, onOpenOrder, onPending }: { profile:
 }
 
 /** `onCancel` adds Cancel beside Save; `focus` starts on Notes, for "Add notes". */
-/** `children`: more fields the caller saves itself (the Customers profile's occasions), shown before the buttons. */
-export function EditCustomer({ profile, pending, onSave, onCancel, focus, children }: { profile: CustomerDetail; pending: boolean; onSave: (form: NewCustomer, expectedRevision: number) => Promise<void>; onCancel?: () => void; focus?: "notes"; children?: ReactNode }) {
+export function EditCustomer({ profile, pending, onSave, onCancel, focus }: { profile: CustomerDetail; pending: boolean; onSave: (form: NewCustomer, expectedRevision: number) => Promise<void>; onCancel?: () => void; focus?: "notes" }) {
   const [form, setForm] = useState<NewCustomer>({ name: profile.name, phone: profile.phone ?? "", email: profile.email ?? "", notes: profile.notes ?? "" });
   const revision = useRef(profile.revision);
   const [error, setError] = useState("");
@@ -107,7 +106,6 @@ export function EditCustomer({ profile, pending, onSave, onCancel, focus, childr
     <div className="grid gap-2"><Label htmlFor="customer-edit-phone">Phone (optional)</Label><Input id="customer-edit-phone" type="tel" maxLength={40} value={form.phone} onChange={e => set("phone", e.target.value)} disabled={pending} /></div>
     <div className="grid gap-2"><Label htmlFor="customer-edit-email">Email (optional)</Label><Input id="customer-edit-email" type="email" maxLength={200} value={form.email} onChange={e => set("email", e.target.value)} disabled={pending} /></div>
     <div className="grid gap-2"><Label htmlFor="customer-edit-notes">Notes (optional)</Label><Textarea id="customer-edit-notes" maxLength={1000} value={form.notes} onChange={e => set("notes", e.target.value)} disabled={pending} autoFocus={focus === "notes"} /></div>
-    {children}
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     <div className={onCancel ? "flex justify-end gap-2" : "grid"}>
       {onCancel ? <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button> : null}

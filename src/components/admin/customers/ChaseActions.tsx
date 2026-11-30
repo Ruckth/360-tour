@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useResortBusinessDate, errorText } from "@/lib/staff-bookings";
 import { CHANNEL_LABELS, type ConsentChannel } from "convex/shared/customerConsent";
 import { itemRef, outcomesFor, type ChaseItem, type Outcome } from "./customer-chase";
+import { resortDateLabel } from "./customer-value";
 
 type Dialogs = "outcome" | "snooze" | null;
 
@@ -85,7 +86,7 @@ export function ChaseItemActions({ customerId, item, name, onSaved, outcomeButto
             <OutcomeForm item={item} name={name} pending={pending} error={error} onCancel={close}
               onSave={(outcome, note, channel) => void done(send({ type: "outcome", outcome, ...(note ? { note } : {}), ...(channel ? { channel } : {}) }, "Outcome saved.", shown))} />
           ) : dialog === "snooze" ? (
-            <SnoozeForm name={name} due={item.due} pending={pending} error={error} onCancel={close} onSave={(until) => void done(send({ type: "snooze", until }, "Due date moved.", shown))} />
+            <SnoozeForm name={name} due={item.due} until={item.until} pending={pending} error={error} onCancel={close} onSave={(until) => void done(send({ type: "snooze", until }, "Due date moved.", shown))} />
           ) : null}
         </DialogContent>
       </Dialog>
@@ -166,12 +167,25 @@ export function OutcomeForm({ item, name, pending, error, onCancel, onSave }: {
   );
 }
 
-function SnoozeForm({ name, due, pending, error, onCancel, onSave }: { name: string; due: string; pending: boolean; error: string; onCancel: () => void; onSave: (until: string) => void }) {
+/** `until`: outreach's last useful day (the review window, the occasion, the return offer's 30 days); a snooze can't pass it. */
+export function SnoozeForm({ name, due, until: lastDay, pending, error, onCancel, onSave }: { name: string; due: string; until: string | null; pending: boolean; error: string; onCancel: () => void; onSave: (until: string) => void }) {
   const today = useResortBusinessDate();
   // After today and after the current due date: a snooze only moves the due date later (the server checks it too).
   const earliest = addDays(due > today ? due : today, 1);
+  const yearAhead = addDays(today, 365);
+  const latest = lastDay && lastDay < yearAhead ? lastDay : yearAhead;
   const [until, setUntil] = useState(earliest);
   const id = useId();
+  const hintId = useId();
+  if (earliest > latest) return (
+    <div className="grid gap-4">
+      <DialogHeader>
+        <DialogTitle>Snooze</DialogTitle>
+        <DialogDescription>This can&apos;t be snoozed: its last useful day is {resortDateLabel(latest)}.</DialogDescription>
+      </DialogHeader>
+      <div className="flex justify-end"><Button type="button" variant="outline" onClick={onCancel}>Close</Button></div>
+    </div>
+  );
   return (
     <form onSubmit={(event) => { event.preventDefault(); onSave(until); }} className="grid gap-4">
       <DialogHeader>
@@ -180,7 +194,8 @@ function SnoozeForm({ name, due, pending, error, onCancel, onSave }: { name: str
       </DialogHeader>
       <div className="grid gap-1">
         <Label htmlFor={id}>New due date</Label>
-        <Input id={id} type="date" required min={earliest} max={addDays(today, 365)} value={until} onChange={(event) => setUntil(event.target.value)} className="h-11" />
+        <Input id={id} type="date" required min={earliest} max={latest} value={until} aria-describedby={lastDay ? hintId : undefined} onChange={(event) => setUntil(event.target.value)} className="h-11" />
+        {lastDay ? <p id={hintId} className="text-xs text-muted-foreground">Last useful day: {resortDateLabel(lastDay)}. It closes after that.</p> : null}
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">

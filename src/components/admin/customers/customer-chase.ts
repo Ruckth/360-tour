@@ -77,7 +77,8 @@ export function lastOutcomeText(item: Pick<ChaseItem, "lastOutcome">) {
 }
 
 /** What a chase write sends back: the item, and the task and revision the screen showed (null: no task yet). */
-export function itemRef(item: Pick<ChaseItem, "kind" | "followUpId" | "revision">) {
-  const ref = item.kind === "manual" || item.kind === "outreach" ? { kind: item.kind, followUpId: item.followUpId! } : { kind: item.kind };
+export function itemRef(item: Pick<ChaseItem, "kind" | "key" | "followUpId" | "revision">) {
+  // Outreach is addressed by what it is about (its key), as balances and expiries by their kind.
+  const ref = item.kind === "manual" ? { kind: "manual" as const, followUpId: item.followUpId! } : item.kind === "outreach" ? { kind: "outreach" as const, key: item.key } : { kind: item.kind };
   return { item: ref, expected: item.followUpId && item.revision !== null ? { taskId: item.followUpId, revision: item.revision } : null };
 }

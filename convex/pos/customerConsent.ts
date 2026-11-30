@@ -5,6 +5,7 @@ import { consentChannel, consentSource, CONSENT_WORDING, CONSENT_WORDINGS, isMon
 import { requireCompanyScope } from './private/customerAccess';
 import { staffName } from './private/customerChase';
 import { consentCustomer, consentHistory, consentState, recordConsent as writeConsent } from './private/consentModel';
+import { markChaseStale } from './private/customerChaseQueue';
 
 /**
  * Marketing consent and occasions on the customer profile (Customers Phase 4b). Company-wide staff
@@ -35,17 +36,20 @@ export const customerConsent = staffQuery({
 	}
 });
 
-/** The guest agreed to marketing on these channels, after being shown the current wording. */
+/**
+ * The guest agreed to marketing on these channels, after being shown the wording `wording` names (the
+ * version the screen showed); refused when that is no longer the current wording.
+ */
 export const recordConsent = staffMutation({
 	capability: 'customers',
-	args: { customerId: v.id('customers'), channels: v.array(consentChannel), source: consentSource },
+	args: { customerId: v.id('customers'), channels: v.array(consentChannel), source: consentSource, wording: v.string() },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
 		return { changed: await writeConsent(ctx, await staffName(ctx, ctx.staff.email), { ...args, granted: true }) };
 	}
 });
 
-/** The guest withdrew consent for one channel. Recorded, never deleted; open outreach closes when no channel is left. */
+/** The guest withdrew consent for one channel. Recorded, never deleted; with no channel left, the customer's outreach goes at once. */
 export const withdrawConsent = staffMutation({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), channel: consentChannel, source: consentSource },
@@ -55,36 +59,40 @@ export const withdrawConsent = staffMutation({
 	}
 });
 
-/** Birthday and anniversary as month and day (`MM-DD`), or null when not known. */
+/** Birthday and anniversary as month and day (`MM-DD`), or null when not known, with their revision for the edit form. */
 export const customerOccasions = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers') },
 	handler: async (ctx, { customerId }) => {
 		requireCompanyScope(ctx.staff);
 		const customer = await ctx.db.get(customerId);
-		return customer ? { birthday: customer.birthday ?? null, anniversary: customer.anniversary ?? null } : null;
+		return customer ? { birthday: customer.birthday ?? null, anniversary: customer.anniversary ?? null, revision: customer.occasionsRevision ?? 0 } : null;
 	}
 });
 
 const occasionArg = v.union(v.string(), v.null());
 
 /**
- * Sets or clears the occasions (month and day only, never a year). Kept off `updateCustomer`, which
- * Checkout shares with staff outside Customers, and off the revision Checkout's edits check.
- * Audited as `customerOccasions`.
+ * Sets or clears the occasions (month and day only, never a year), checked against the revision the
+ * form opened on, so two edits never overwrite each other. Kept off `updateCustomer`, which Checkout
+ * shares with staff outside Customers, and off the revision Checkout's edits check. Audited as
+ * `customerOccasions`; the customer's outreach is recomputed.
  */
 export const setOccasions = staffMutation({
 	capability: 'customers',
-	args: { customerId: v.id('customers'), birthday: occasionArg, anniversary: occasionArg },
+	args: { customerId: v.id('customers'), expectedRevision: v.number(), birthday: occasionArg, anniversary: occasionArg },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
 		const customer = consentCustomer(await ctx.db.get(args.customerId));
+		const revision = customer.occasionsRevision ?? 0;
+		if (args.expectedRevision !== revision) throw new ConvexError('Someone changed this. Review it again.');
 		for (const value of [args.birthday, args.anniversary]) if (value !== null && !isMonthDay(value)) throw new ConvexError('Choose a month and a day that exists.');
 		const before = { birthday: customer.birthday ?? null, anniversary: customer.anniversary ?? null };
 		const after = { birthday: args.birthday, anniversary: args.anniversary };
-		if (before.birthday === after.birthday && before.anniversary === after.anniversary) return null;
-		await ctx.db.patch(customer._id, { birthday: args.birthday ?? undefined, anniversary: args.anniversary ?? undefined });
+		if (before.birthday === after.birthday && before.anniversary === after.anniversary) return { revision };
+		await ctx.db.patch(customer._id, { birthday: args.birthday ?? undefined, anniversary: args.anniversary ?? undefined, occasionsRevision: revision + 1 });
 		await appendRecordHistory(ctx, { entityType: 'customerOccasions', entityId: customer._id, actor: ctx.staff.email, kind: 'edited', before, after });
-		return null;
+		await markChaseStale(ctx, [customer._id]);
+		return { revision: revision + 1 };
 	}
 });

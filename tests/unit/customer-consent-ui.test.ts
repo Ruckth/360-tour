@@ -34,7 +34,7 @@ vi.mock("@/components/ui/dialog", async (original) => ({
 }));
 
 import { ConsentCard, RecordConsentForm, WithdrawForm } from "@/components/admin/customers/ConsentCard";
-import { OccasionFields, occasionDraft, occasionsText, readOccasions, type OccasionDraft } from "@/components/admin/customers/Occasions";
+import { OccasionFields, OccasionsForm, occasionDraft, occasionsText, readOccasions, type OccasionDraft } from "@/components/admin/customers/Occasions";
 import { AudiencesView } from "@/components/admin/marketing/AudiencesCard";
 import { MARKETING_CONSENT_V1 } from "convex/shared/customerConsent";
 
@@ -113,7 +113,8 @@ describe("Record consent dialog", () => {
     expect(alertText()).toBe("Choose how the guest told you.");
     await act(async () => input('input[name="source"][value="written_form"]').click());
     await act(async () => button("Record consent")!.click());
-    expect(state.writes).toEqual([["pos/customerConsent:recordConsent", { customerId, channels: ["line", "whatsapp"], source: "written_form" }]]);
+    // It names the wording version it showed, so the server can refuse a changed one.
+    expect(state.writes).toEqual([["pos/customerConsent:recordConsent", { customerId, channels: ["line", "whatsapp"], source: "written_form", wording: "v1" }]]);
     expect(saved).toEqual(["Consent recorded."]);
     // Each choice is a 44px target.
     expect(document.querySelector("label.min-h-11")).not.toBeNull();
@@ -153,6 +154,18 @@ describe("occasions", () => {
     expect(JSON.parse(document.querySelector("output")!.textContent!)).toEqual({ value: { birthday: "02-29", anniversary: null }, problem: null });
   });
 
+  it("saves against the revision the form opened on, and keeps the server's refusal in the form", async () => {
+    const saved: string[] = [];
+    await act(async () => root.render(createElement(OccasionsForm, { customerId, saved: { birthday: "05-01", anniversary: null, revision: 3 }, onCancel: () => {}, onSaved: (message: string) => saved.push(message) })));
+    // The saved values change underneath the open form: it still sends revision 3.
+    await act(async () => root.render(createElement(OccasionsForm, { customerId, saved: { birthday: "06-01", anniversary: null, revision: 4 }, onCancel: () => {}, onSaved: (message: string) => saved.push(message) })));
+    state.fail = "Someone changed this. Review it again.";
+    await act(async () => button("Save occasions")!.click());
+    expect(alertText()).toBe("Someone changed this. Review it again.");
+    expect(state.writes.at(-1)).toEqual(["pos/customerConsent:setOccasions", { customerId, expectedRevision: 3, birthday: "05-01", anniversary: null }]);
+    expect(saved).toEqual([]);
+  });
+
   it("reads and words saved occasions", () => {
     expect(occasionDraft({ birthday: "03-05", anniversary: null })).toEqual({ birthday: { month: "3", day: "5" }, anniversary: { month: "", day: "" } });
     expect(readOccasions({ birthday: { month: "4", day: "31" }, anniversary: { month: "", day: "" } }).problem).toBe("Birthday: choose a day that exists in that month.");
@@ -165,14 +178,19 @@ describe("Marketing audiences", () => {
   const data = {
     date: "2026-11-30", computedAt: Date.UTC(2026, 10, 29, 17, 35), partial: false,
     audiences: (["review_request", "return_offer", "birthday", "anniversary", "expiring"] as const).map((audience, i) => ({
-      audience, any: i + 1, channels: (["email", "phone", "line", "whatsapp", "messenger"] as const).map((channel) => ({ channel, count: channel === "email" ? i : 0 })),
+      audience,
+      any: i === 0 ? { kind: "count" as const, value: 12 } : i === 1 ? { kind: "withheld" as const } : { kind: "fewer" as const },
+      channels: (["email", "phone", "line", "whatsapp", "messenger"] as const).map((channel) => ({ channel, count: channel === "email" && i < 2 ? { kind: "count" as const, value: 12 } : channel === "line" && i === 1 ? { kind: "fewer" as const } : { kind: "count" as const, value: 0 } })),
     })),
   };
 
   it("shows counts per audience and channel, and nothing that names a guest", async () => {
     await act(async () => root.render(createElement(AudiencesView, { data })));
     const rows = [...document.querySelectorAll("tbody tr")].map((tr) => [...tr.children].map((cell) => cell.textContent));
-    expect(rows[0]).toEqual(["Review request (stay ended in the last 14 days)", "1", "0", "0", "0", "0", "0"]);
+    expect(rows[0]).toEqual(["Review request (stay ended in the last 14 days)", "12", "12", "0", "0", "0", "0"]);
+    // Small counts never show exactly, and a total that could reveal one is hidden.
+    expect(rows[1]).toEqual(["Return offer (lapsed in the last 30 days)", "Hidden", "12", "0", "Fewer than 5", "0", "0"]);
+    expect(rows[2]).toContain("Fewer than 5");
     expect(rows[2][0]).toBe("Birthdays in the next 14 days");
     expect(document.querySelector("thead")?.textContent).toContain("Any channel");
     expect(document.body.textContent).toContain("Counts only");

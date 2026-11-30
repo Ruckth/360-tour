@@ -293,6 +293,7 @@ import type * as pos_private_orderLinks from "../pos/private/orderLinks.js";
 import type * as pos_private_orderModel from "../pos/private/orderModel.js";
 import type * as pos_private_orderNet from "../pos/private/orderNet.js";
 import type * as pos_private_orderRefunds from "../pos/private/orderRefunds.js";
+import type * as pos_private_outreachModel from "../pos/private/outreachModel.js";
 import type * as pos_private_paidLinkModel from "../pos/private/paidLinkModel.js";
 import type * as pos_private_paidLinks from "../pos/private/paidLinks.js";
 import type * as pos_private_paymentAttempt from "../pos/private/paymentAttempt.js";
@@ -747,6 +748,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/orderModel": typeof pos_private_orderModel;
   "pos/private/orderNet": typeof pos_private_orderNet;
   "pos/private/orderRefunds": typeof pos_private_orderRefunds;
+  "pos/private/outreachModel": typeof pos_private_outreachModel;
   "pos/private/paidLinkModel": typeof pos_private_paidLinkModel;
   "pos/private/paidLinks": typeof pos_private_paidLinks;
   "pos/private/paymentAttempt": typeof pos_private_paymentAttempt;

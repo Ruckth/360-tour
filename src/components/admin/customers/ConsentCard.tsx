@@ -149,7 +149,8 @@ export function RecordConsentForm({ customerId, consent, onCancel, onSaved }: {
     event.preventDefault();
     if (!channels.length) return setError("Choose the channels the guest agreed to.");
     if (!source) return setError("Choose how the guest told you.");
-    void run(() => record({ customerId, channels, source }), "Consent recorded.");
+    // The wording version this dialog showed: the server refuses it once the wording has changed.
+    void run(() => record({ customerId, channels, source, wording: consent.wording.version }), "Consent recorded.");
   }
   const toggle = (channel: ConsentChannel, on: boolean) => setChannels(on ? [...channels, channel] : channels.filter((value) => value !== channel));
   return (

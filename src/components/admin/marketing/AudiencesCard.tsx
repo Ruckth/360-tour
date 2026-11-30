@@ -10,10 +10,14 @@ import { formatStamp } from "./marketing-format";
 
 type Audiences = NonNullable<FunctionReturnType<typeof api.pos.customerOutreach.audiences>>;
 type Audience = Audiences["audiences"][number]["audience"];
+type Cell = Audiences["audiences"][number]["any"];
+
+/** "12", "Fewer than 5", or "Hidden" (a total that could reveal a small count). */
+export const cellText = (cell: Cell) => (cell.kind === "count" ? String(cell.value) : cell.kind === "fewer" ? "Fewer than 5" : "Hidden");
 
 export const AUDIENCE_LABELS: Record<Audience, string> = {
   review_request: "Review request (stay ended in the last 14 days)",
-  return_offer: "Return offer (lapsed guests)",
+  return_offer: "Return offer (lapsed in the last 30 days)",
   birthday: "Birthdays in the next 14 days",
   anniversary: "Anniversaries in the next 14 days",
   expiring: "Packages or vouchers ending within 14 days",
@@ -53,15 +57,15 @@ export function AudiencesView({ data }: { data: Audiences | null | undefined }) 
                 {data.audiences.map((row) => (
                   <tr key={row.audience}>
                     <th scope="row" className="py-2 pr-3 text-left font-normal">{AUDIENCE_LABELS[row.audience]}</th>
-                    <td className="px-2 py-2 text-right font-semibold tabular-nums">{row.any}</td>
-                    {row.channels.map((cell) => <td key={cell.channel} className="px-2 py-2 text-right tabular-nums">{cell.count}</td>)}
+                    <td className="px-2 py-2 text-right font-semibold tabular-nums">{cellText(row.any)}</td>
+                    {row.channels.map((cell) => <td key={cell.channel} className="px-2 py-2 text-right tabular-nums">{cellText(cell.count)}</td>)}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <p className="text-xs text-muted-foreground">
-            As of {formatStamp(data.computedAt)}. A guest counts once per channel they agreed to.{data.partial ? " The run stopped early, so some counts may be low." : ""}
+            As of {formatStamp(data.computedAt)}. A guest counts once per channel they agreed to. Counts under 5 aren&apos;t shown, so no guest can be singled out; a total is hidden when it could reveal one.{data.partial ? " The run stopped early, so some counts may be low." : ""}
           </p>
         </>}
     </section>

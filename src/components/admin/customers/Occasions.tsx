@@ -1,8 +1,16 @@
 "use client";
 
+import { useMutation, useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
 import { daysInMonth, isMonthDay, monthDay, monthDayLabel } from "convex/shared/customerConsent";
-import { useId } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { SkeletonRows } from "@/components/admin/admin-bulk";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { errorText } from "@/lib/staff-bookings";
+import { cn } from "@/lib/utils";
 
 /** Birthday and anniversary as stored (`MM-DD`) or null. */
 export type Occasions = { birthday: string | null; anniversary: string | null };
@@ -73,5 +81,72 @@ export function OccasionFields({ value, onChange, disabled }: { value: OccasionD
         );
       })}
     </fieldset>
+  );
+}
+
+/**
+ * The profile's Occasions: birthday and anniversary, with their own Edit (not the profile's), saved
+ * against the revision the form opened on, so two edits never overwrite each other.
+ */
+export function OccasionsCard({ customerId, canEdit, className, onSaved }: { customerId: Id<"customers">; canEdit: boolean; className?: string; onSaved: (message: string) => void }) {
+  const occasions = useQuery(api.pos.customerConsent.customerOccasions, { customerId });
+  const headingId = useId();
+  const [editing, setEditing] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const text = occasionsText(occasions);
+  return (
+    <section aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={headingId} className="text-lg font-semibold">Occasions</h3>
+        {canEdit && occasions ? <Button ref={editButton} variant="outline" onClick={() => setEditing(true)}>Edit occasions</Button> : null}
+      </div>
+      {occasions === undefined ? <SkeletonRows label="Loading occasions" rows={1} /> : <p className={cn("text-sm", !text && "text-muted-foreground")}>{text ?? "No birthday or anniversary yet."}</p>}
+      <Dialog open={editing} onOpenChange={setEditing}>
+        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); editButton.current?.focus(); }}>
+          {editing && occasions ? <OccasionsForm customerId={customerId} saved={occasions} onCancel={() => setEditing(false)} onSaved={(message) => { setEditing(false); onSaved(message); }} /> : null}
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
+
+/** Edit occasions: opened on the saved values and their revision; a change made meanwhile is refused, not overwritten. */
+export function OccasionsForm({ customerId, saved, onCancel, onSaved }: {
+  customerId: Id<"customers">; saved: Occasions & { revision: number }; onCancel: () => void; onSaved: (message: string) => void;
+}) {
+  const save = useMutation(api.pos.customerConsent.setOccasions);
+  // The revision this form opened on, kept while the saved values change underneath it.
+  const [opened] = useState(saved.revision);
+  const [draft, setDraft] = useState(() => occasionDraft(saved));
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const read = readOccasions(draft);
+    if (read.problem !== null) return setError(read.problem);
+    setPending(true);
+    setError("");
+    try {
+      await save({ customerId, expectedRevision: opened, ...read.value });
+      onSaved("Occasions saved.");
+    } catch (err) {
+      setError(errorText(err, "Couldn't save the occasions. Try again."));
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <form onSubmit={(event) => void submit(event)} className="grid gap-4">
+      <DialogHeader>
+        <DialogTitle>Edit occasions</DialogTitle>
+        <DialogDescription>Staff can prepare a greeting 14 days before, for guests who agreed to marketing.</DialogDescription>
+      </DialogHeader>
+      <OccasionFields value={draft} onChange={setDraft} disabled={pending} />
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
+        <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save occasions"}</Button>
+      </div>
+    </form>
   );
 }

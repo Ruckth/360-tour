@@ -224,16 +224,15 @@ export const posTables = {
 		/** Trimmed, lower-case `email`, for exact lookup. */
 		emailNormalized: v.optional(v.string()),
 		notes: v.optional(v.string()),
-		/** Customers Phase 4b: optional occasions as `MM-DD` (month and day only, never a year). */
+		/** Customers Phase 4b: optional occasions as `MM-DD` (month and day only, never a year), with their own revision (not Checkout's). */
 		birthday: v.optional(v.string()),
 		anniversary: v.optional(v.string()),
+		occasionsRevision: v.optional(v.number()),
 		createdBy: v.string(),
 		createdAt: v.number(),
 		updatedAt: v.number()
 	})
 		.index('by_mergedInto', ['mergedInto'])
-		.index('by_birthday', ['birthday'])
-		.index('by_anniversary', ['anniversary'])
 		// Archive state follows the contact, so an active or archived lookup pages without filtering.
 		.index('by_phoneDigits_and_archivedAt', ['phoneDigits', 'archivedAt'])
 		.index('by_emailNormalized_and_archivedAt', ['emailNormalized', 'archivedAt'])
@@ -354,7 +353,17 @@ export const posTables = {
 		balanceDue: v.optional(v.string()),
 		expiringDue: v.optional(v.string()),
 		followUpDue: v.optional(v.string()),
-		/** Customers Phase 4b: open outreach tasks and the earliest one's due date. */
+		/**
+		 * Customers Phase 4b: outreach due now, worked out from the source records (completed stays, the
+		 * lifecycle, occasions) for a customer with an agreed channel, keyed by what each is about; done keys
+		 * are left out. `channels`: the channels agreed to when computed. `outreachDue`: the earliest due.
+		 */
+		outreachItems: v.optional(v.array(v.object({
+			key: v.string(), trigger: outreachTrigger, label: v.optional(v.string()), aboutDate: v.string(),
+			/** Due from (snoozes move it later) and the last day it is useful. */
+			from: v.string(), until: v.string(),
+		}))),
+		channels: v.optional(v.array(consentChannel)),
 		outreach: v.optional(v.number()),
 		outreachDue: v.optional(v.string()),
 		/** The earliest of these: the All filter. */
@@ -382,14 +391,16 @@ export const posTables = {
 	followUps: defineTable({
 		customerId: v.id('customers'),
 		kind: v.union(v.literal('manual'), v.literal('balance'), v.literal('expiring'), v.literal('outreach')),
-		/** Manual tasks: what to do. Outreach tasks: what it is about ("Pool Villa 04"). */
+		/** Manual tasks: what to do. */
 		title: v.optional(v.string()),
-		/** Outreach tasks (Customers Phase 4b): why, and what it was made for, once per key (`review_request:<stay>`, `birthday:<date>`). */
+		/**
+		 * Outreach (Customers Phase 4b): the staff state of a derived outreach item, keyed by what it is about
+		 * (`review:<stay>`, `return:<lapse start>`, `occasion:<birthday|anniversary>:<year>`). A done key never comes back.
+		 */
 		trigger: v.optional(outreachTrigger),
 		sourceKey: v.optional(v.string()),
-		/** Outreach tasks: the stay's check-out, the last visit, or the occasion's date. */
+		/** Outreach: the stay's check-out, the lapse start, or the occasion's date; and the last day it is useful. */
 		aboutDate: v.optional(v.string()),
-		/** Outreach tasks while open or snoozed: the last day it is useful; the nightly run closes it after. */
 		outreachUntil: v.optional(v.string()),
 		status: v.union(v.literal('open'), v.literal('snoozed'), v.literal('done')),
 		ownerEmail: v.optional(v.string()),
@@ -414,8 +425,7 @@ export const posTables = {
 		.index('by_customerId_and_status', ['customerId', 'status'])
 		.index('by_customerId_and_kind_and_status', ['customerId', 'kind', 'status'])
 		.index('by_customerId_and_kind_and_openDue', ['customerId', 'kind', 'openDue'])
-		.index('by_customerId_and_sourceKey', ['customerId', 'sourceKey'])
-		.index('by_outreachUntil', ['outreachUntil']),
+		.index('by_sourceKey_and_customerId', ['sourceKey', 'customerId']),
 
 	/**
 	 * Customers Phase 4b: marketing consent (PDPA), append-only. One event per channel each time staff
@@ -446,9 +456,13 @@ export const posTables = {
 		status: v.union(v.literal('building'), v.literal('ready')),
 		startedAt: v.number(),
 		computedAt: v.optional(v.number()),
-		/** The run stopped at its call limit, so counts may be low. */
+		/** A stage stopped at its call limit, so counts may be low. */
 		partial: v.boolean(),
 		counts: v.record(v.string(), v.record(v.string(), v.number())),
+		/** Where the run resumes: its stage, that stage's cursor, and the calls the stage has used. */
+		stage: v.optional(v.union(v.literal('outreach'), v.literal('expiring'))),
+		cursor: v.optional(v.union(v.string(), v.null())),
+		stageCalls: v.optional(v.number()),
 	}).index('by_status_and_date', ['status', 'date']),
 
 

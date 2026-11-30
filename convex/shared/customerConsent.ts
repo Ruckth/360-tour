@@ -1,5 +1,4 @@
 import { v, type Infer } from 'convex/values';
-import { addDays } from './dates';
 
 /**
  * Marketing consent and occasions (Customers Phase 4b), shared by the server and the screens. Pure.
@@ -34,7 +33,7 @@ export type OutreachTrigger = Infer<typeof outreachTrigger>;
 
 /** Days after a completed stay a review request may be made, and before an occasion its task is due. */
 export const OUTREACH_DAYS = 14;
-/** How long a return offer stays in To chase before it closes by itself. */
+/** Days a return offer is due, counting the day the customer became Lapsed. */
 export const RETURN_OFFER_DAYS = 30;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -72,17 +71,4 @@ export function nextOccasion(value: string, today: string) {
 	const year = Number(today.slice(0, 4));
 	const thisYear = occasionIn(value, year);
 	return thisYear >= today ? thisYear : occasionIn(value, year + 1);
-}
-
-/**
- * The stored month-day ranges an occasion must fall in to happen within `days` days of `today`
- * (inclusive), as index ranges: one, or two across New Year. 29 Feb counts when 28 Feb does in a
- * year without it.
- */
-export function occasionRanges(today: string, days = OUTREACH_DAYS): { from: string; to: string }[] {
-	const end = addDays(today, days);
-	const from = today.slice(5);
-	let to = end.slice(5);
-	if (to === '02-28' && !isLeap(Number(end.slice(0, 4)))) to = '02-29';
-	return from <= to ? [{ from, to }] : [{ from, to: '12-31' }, { from: '01-01', to }];
 }

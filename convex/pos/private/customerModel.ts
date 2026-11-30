@@ -137,10 +137,20 @@ export function expectRevision(customer: Doc<'customers'>, expectedRevision: num
  * links included), so it needs company-wide staff with the customers capability; Checkout's other
  * merges keep their owner/manager access.
  */
+/**
+ * Merging a profile that holds Customers data (linked stays, marketing consent or occasions) moves it,
+ * so it needs the same access as reading it: company-wide staff with Customers.
+ */
 export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'customers'>) {
     const stay = await ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', sourceId)).first();
-    if (!stay) return;
-    if (!canSeeCustomerStays(await requireStaff(ctx, 'customers'))) throw new ConvexError('This profile has linked stays. Only company-wide staff can merge it until stays carry a branch.');
+    if (stay) {
+        if (!canSeeCustomerStays(await requireStaff(ctx, 'customers'))) throw new ConvexError('This profile has linked stays. Only company-wide staff can merge it until stays carry a branch.');
+        return;
+    }
+    const source = await ctx.db.get(sourceId);
+    const consent = await ctx.db.query('customerConsents').withIndex('by_customerId_and_at', q => q.eq('customerId', sourceId)).first();
+    if (!consent && !source?.birthday && !source?.anniversary) return;
+    if (!canSeeCustomerStays(await requireStaff(ctx, 'customers'))) throw new ConvexError('This profile has marketing consent or occasions. Only company-wide staff with Customers can merge it.');
 }
 
 /** The shrinking source index is the durable work queue: no mutable-index cursor can skip a row. */
@@ -185,6 +195,8 @@ export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJ
     const completed = ordersDone && stays.done && tasks.done && consent.done;
     await ctx.db.patch(jobId, { movedOrders, movedBookings, stopped: undefined, status: completed ? 'completed' : 'running', updatedAt: Date.now(), ...(completed ? { completedAt: Date.now() } : {}) });
     if (completed) {
+        // Outreach was held while records moved: work it out again against the final consent and stays.
+        await markChaseStale(ctx, [job.destinationId]);
         for (const entityId of [job.sourceId, job.destinationId]) await appendRecordHistory(ctx, { entityType: 'customer', entityId, actor: job.actor, kind: 'merged', reason: job.reason, before: job.before, after: { sourceId: job.sourceId, destinationId: job.destinationId, movedOrders, movedBookings } });
     } else {
         await ctx.scheduler.runAfter(0, internal.pos.customers.continueMerge, { jobId });
@@ -221,6 +233,7 @@ export async function mergeCustomerRecords(ctx: MutationCtx, args: {
     await ctx.db.patch(source._id, { mergedInto: destination._id, mergedAt: now, mergeKey: args.idempotencyKey, mergeReason: reason, archivedAt: source.archivedAt ?? now, revision: (source.revision ?? 0) + 1, updatedAt: now });
     // Occasions the kept customer doesn't have yet come from the merged profile (Phase 4b).
     const occasions = { ...(!destination.birthday && source.birthday ? { birthday: source.birthday } : {}), ...(!destination.anniversary && source.anniversary ? { anniversary: source.anniversary } : {}) };
+    if (Object.keys(occasions).length) Object.assign(occasions, { occasionsRevision: (destination.occasionsRevision ?? 0) + 1 });
     await ctx.db.patch(destination._id, { ...occasions, revision: (destination.revision ?? 0) + 1, updatedAt: now });
     const jobId = await ctx.db.insert('customerMergeJobs', { sourceId: source._id, destinationId: destination._id, reason, actor: admin.email, status: 'running', movedOrders: 0, movedBookings: 0, before, createdAt: now, updatedAt: now });
     for (const entityId of [source._id, destination._id]) await appendRecordHistory(ctx, { entityType: 'customer', entityId, actor: admin.email, kind: 'merge_started', reason, before, after: { sourceId: source._id, destinationId: destination._id } });
