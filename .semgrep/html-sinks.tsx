@@ -87,14 +87,22 @@ export function domSinks() {
 }
 
 export function plainObjects() {
-  // A plain object with an innerHTML field is not a DOM element.
+  // An innerHTML field on an object is still treated as a sink: the variable may later hold an element.
   const draft = { innerHTML: "", outerHTML: "" };
-  // ok: raw-html-sink
+  // ruleid: raw-html-sink
   draft.innerHTML = userInput;
-  // ok: raw-html-sink
+  // ruleid: raw-html-sink
   draft["outerHTML"] = userInput;
   let typed: { innerHTML: string } = { innerHTML: "" };
-  // ok: raw-html-sink
+  // ruleid: raw-html-sink
   typed.innerHTML = userInput;
   return [draft, typed];
+}
+
+export function reassignedToElement(element: HTMLElement) {
+  let target: { innerHTML: string } = { innerHTML: "" };
+  target = element;
+  // ruleid: raw-html-sink
+  target.innerHTML = userInput;
+  return target;
 }

@@ -30,7 +30,8 @@ done < <(grep -v -E '^(#|commit |$)' .semgrep/registry-rules.txt)
 semgrep() {
   if docker info >/dev/null 2>&1; then
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src "$IMAGE" semgrep "$@"
-  elif type -P semgrep >/dev/null; then command semgrep "$@"
+  # A local semgrep only if it is the pinned version: the scan-error baseline is version-sensitive.
+  elif type -P semgrep >/dev/null && [ "$(command semgrep --version 2>/dev/null)" = "$VERSION" ]; then command semgrep "$@"
   elif command -v pipx >/dev/null; then pipx run "semgrep==$VERSION" "$@"
   elif command -v uvx >/dev/null; then uvx "semgrep@$VERSION" "$@"
   else echo "audit:sast needs Docker, semgrep, pipx or uv" >&2; exit 2

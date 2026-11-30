@@ -24,31 +24,18 @@ rules:
           - pattern: document.writeln(..., $V, ...)
           - pattern: document["write"](..., $V, ...)
           - pattern: document["writeln"](..., $V, ...)
-          # DOM sinks in dot and bracket notation, unless $EL is a plain object literal in scope.
-          - patterns:
-              - pattern-either:
-                  - pattern: $EL.innerHTML = $V
-                  - pattern: $EL["innerHTML"] = $V
-                  - pattern: $EL.innerHTML += $V
-                  - pattern: $EL["innerHTML"] += $V
-                  - pattern: $EL.outerHTML = $V
-                  - pattern: $EL["outerHTML"] = $V
-                  - pattern: $EL.outerHTML += $V
-                  - pattern: $EL["outerHTML"] += $V
-                  - pattern: $EL.insertAdjacentHTML($POS, $V)
-                  - pattern: $EL["insertAdjacentHTML"]($POS, $V)
-              - pattern-not-inside: |
-                  const $EL = {...};
-                  ...
-              - pattern-not-inside: |
-                  let $EL = {...};
-                  ...
-              - pattern-not-inside: |
-                  const $EL: $TYPE = {...};
-                  ...
-              - pattern-not-inside: |
-                  let $EL: $TYPE = {...};
-                  ...
+          # DOM sinks in dot and bracket notation. No plain-object exemption: a variable that starts as
+          # an object can be reassigned to an element, so any receiver counts (reviewed nosemgrep if safe).
+          - pattern: $EL.innerHTML = $V
+          - pattern: $EL["innerHTML"] = $V
+          - pattern: $EL.innerHTML += $V
+          - pattern: $EL["innerHTML"] += $V
+          - pattern: $EL.outerHTML = $V
+          - pattern: $EL["outerHTML"] = $V
+          - pattern: $EL.outerHTML += $V
+          - pattern: $EL["outerHTML"] += $V
+          - pattern: $EL.insertAdjacentHTML($POS, $V)
+          - pattern: $EL["insertAdjacentHTML"]($POS, $V)
       # Only a static string, or {__html: "static string"}, is safe without review. No sanitizer is exempt:
       # a sanitized sink still gets a reviewed nosemgrep line.
       - metavariable-pattern:

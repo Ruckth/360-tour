@@ -28,6 +28,11 @@ const lines = (/** @type {string} */ file) => {
   return /** @type {string[]} */ (sources.get(file));
 };
 const sha256 = (/** @type {string} */ file) => existsSync(file) ? createHash("sha256").update(readFileSync(file)).digest("hex") : "missing";
+/**
+ * Baseline keys depend on the pinned Semgrep version and on the exact source a parser error skips:
+ * reformatting a listed span, or any byte change (including CRLF) to a sha256-bound file, needs a
+ * re-review and a baseline update in .semgrep/known-scan-errors.json. .gitattributes keeps that file LF.
+ */
 /** The skipped source text, whitespace-collapsed. Semgrep's offsets are unreliable; lines and columns are not. */
 function spanText(/** @type {string} */ file, /** @type {any} */ span) {
   const picked = lines(file).slice(span.start.line - 1, span.end.line);
