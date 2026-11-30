@@ -10,6 +10,7 @@ export function headerDue(view: Pick<OrderView, "totals" | "paymentAttempt"> | n
   const due = view?.totals.due ?? 0;
   const attempt = view?.paymentAttempt;
   if (attempt?.status !== "collecting") return { due, part: false };
-  const still = stillToCollect(attempt.due, attempt.vouchers ?? [], attempt.legs);
+  // getOrder sends the vouchers as one amount (their ids stay with the owning till).
+  const still = stillToCollect(attempt.due, [{ paid: attempt.voucherAmount, goodwill: 0 }], attempt.legs);
   return { due: still, part: still !== due };
 }
