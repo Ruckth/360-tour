@@ -29,7 +29,7 @@ import { Failure } from "./customer-parts";
 import { CustomerLedger } from "./CustomerLedger";
 import { CustomerStays } from "./CustomerStays";
 import { CustomerTimeline } from "./CustomerTimeline";
-import { balancesText, billText, unpaidNotes, type Balances, type Unpaid } from "./customer-history";
+import { balancesText, billText, unpaidHeadline, unpaidNotes, type Balances, type Unpaid } from "./customer-history";
 import { ValueCard } from "./customer-value";
 import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, TOUCH, viewPath } from "./customer-ui";
 
@@ -379,7 +379,7 @@ function MoneyTiles({ money, unpaid, balances, onChoose }: { money: Money; unpai
   return <>
     <dl className="grid gap-3 sm:grid-cols-3">
       <MoneyItem label="POS spend" value={formatMoney(money.posSpend)} hint={money.lastPaidAt === null ? "No paid orders" : `${pluralize(money.paidOrders, "paid order")} · last ${staffDate(money.lastPaidAt)}`} />
-      <MoneyItem label="Unpaid" value={unpaid ? formatMoney(unpaid.total) : "…"} hint={unpaid === undefined ? "Loading open bills" : unpaid.bills.length ? `Across ${pluralize(unpaid.bills.length, "open bill")}${unpaid.moreBills ? " (latest 20)" : ""}` : "No open bills"}>
+      <MoneyItem label="Unpaid" value={unpaid ? unpaidHeadline(unpaid).value : "…"} hint={unpaid ? unpaidHeadline(unpaid).hint : "Loading open bills"}>
         {unpaid?.bills.length ? <UnpaidBills unpaid={unpaid} onChoose={onChoose} /> : null}
       </MoneyItem>
       <MoneyItem label="Balances" value={balances === undefined ? "…" : balance ?? "None"}

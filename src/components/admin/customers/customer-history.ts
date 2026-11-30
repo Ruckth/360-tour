@@ -31,7 +31,8 @@ export function eventText(event: TimelineEvent): { title: string; detail: string
     case "receipt":
       return {
         title: event.title,
-        detail: event.voided ? (event.noMoneyReceived ? "Voided · no money received" : "Voided") : event.refunded > 0 ? `Paid · ${formatMoney(event.refunded, event.currency)} refunded` : "Paid",
+        detail: event.voided ? (event.noMoneyReceived ? "Voided · no money received" : "Voided")
+          : event.refunded === null ? "Paid · refunds couldn't be read here" : event.refunded > 0 ? `Paid · ${formatMoney(event.refunded, event.currency)} refunded` : "Paid",
         amount: formatMoney(event.total, event.currency),
       };
     case "visit":
@@ -101,6 +102,8 @@ export function unpaidNotes(unpaid: Unpaid) {
   return [
     unpaid.moreBills && "Only the latest 20 open bills are added up.",
     unpaid.checkPayment && `${pluralize(unpaid.checkPayment, "bill has", "bills have")} a payment to check in Checkout, so ${notAdded(unpaid.checkPayment)} added up.`,
+    unpaid.awaitingApproval && `${pluralize(unpaid.awaitingApproval, "bill is", "bills are")} waiting for a manager's approval, so ${notAdded(unpaid.awaitingApproval)} added up.`,
+    unpaid.couponReview && `${pluralize(unpaid.couponReview, "bill has", "bills have")} a coupon to check in Checkout, so ${notAdded(unpaid.couponReview)} added up.`,
     unpaid.reviewRows && `${pluralize(unpaid.reviewRows, "bill has", "bills have")} a stay or appointment that changed since it was added. Update ${unpaid.reviewRows === 1 ? "it" : "them"} in Checkout; until then ${notAdded(unpaid.reviewRows)} added up.`,
     unpaid.unchecked && `${pluralize(unpaid.unchecked, "bill", "bills")} couldn't be checked here, so ${notAdded(unpaid.unchecked)} added up.`,
     unpaid.otherCurrency && "Bills in other currencies aren't added up.",
@@ -109,10 +112,24 @@ export function unpaidNotes(unpaid: Unpaid) {
 
 type Bill = Unpaid["bills"][number];
 
+/**
+ * The Unpaid tile's figure and line: what the bills that can be paid as they stand owe, across how
+ * many; when none can, how many need checking instead of "฿0".
+ */
+export function unpaidHeadline(unpaid: Unpaid) {
+  const toCheck = unpaid.checkPayment + unpaid.awaitingApproval + unpaid.couponReview + unpaid.reviewRows + unpaid.unchecked;
+  if (!unpaid.bills.length) return { value: formatMoney(0), hint: "No open bills" };
+  if (!unpaid.counted && toCheck) return { value: "To check", hint: `${pluralize(toCheck, "open bill needs", "open bills need")} checking in Checkout` };
+  const latest = unpaid.moreBills ? " (latest 20)" : "";
+  return { value: formatMoney(unpaid.total), hint: `Across ${pluralize(unpaid.counted, "open bill")}${toCheck ? `, ${toCheck} more to check` : ""}${latest}` };
+}
+
 /** A bill's line on the Money card: why it isn't added up, or what it owes. */
 export function billText(bill: Bill) {
   switch (bill.state) {
     case "checkPayment": return { note: "Check payment", amount: "In Checkout" };
+    case "awaitingApproval": return { note: "Waiting for approval", amount: "In Checkout" };
+    case "couponReview": return { note: "Coupon needs review", amount: "In Checkout" };
     case "reviewRows": return { note: "Rows changed", amount: "In Checkout" };
     case "unchecked": return { note: "Not checked", amount: "In Checkout" };
     case "paying": return { note: "Paying", amount: formatMoney(bill.due, bill.currency) };

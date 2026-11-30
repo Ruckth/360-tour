@@ -3,7 +3,7 @@ import type { Id } from '../_generated/dataModel';
 import { staffQuery } from '../auth/model';
 import { cutoverStarted, readCommerceSettings } from '../commerce/model';
 import { isCalendarDate } from '../shared/dates';
-import { resortMidnight, resortTodayIso } from '../shared/time';
+import { resortMidnight } from '../shared/time';
 import { ReadBudgetExceeded } from '../lib/readBudget';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { requireCompanyScope } from './private/customerAccess';
@@ -34,11 +34,10 @@ export const customerTimeline = staffQuery({
 	}
 });
 
-/** Start of the caller's resort day: instruments end at resort midnights, so this is exact and updates at midnight. */
-function startOfDay(today: string | undefined) {
-	const day = today ?? resortTodayIso();
-	if (!isCalendarDate(day)) throw new ConvexError('Invalid date');
-	return resortMidnight(day);
+/** Start of the caller's resort day: instruments end at resort midnights, so this is exact and moves on at midnight with the caller's date. */
+function startOfDay(today: string) {
+	if (!isCalendarDate(today)) throw new ConvexError('Invalid date');
+	return resortMidnight(today);
 }
 
 /**
@@ -49,7 +48,7 @@ function startOfDay(today: string | undefined) {
  */
 export const customerBalances = staffQuery({
 	capability: 'customers',
-	args: { customerId: v.id('customers'), today: v.optional(v.string()) },
+	args: { customerId: v.id('customers'), today: v.string() },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
 		const now = startOfDay(args.today);
@@ -92,11 +91,12 @@ export const customerUnpaid = staffQuery({
 		requireCompanyScope(ctx.staff);
 		const open = await ctx.db.query('orders')
 			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', 'draft').eq('hasItems', true)).order('desc').take(UNPAID_BILLS + 1);
-		const cutover = cutoverStarted(await readCommerceSettings(ctx));
+		const commerce = await readCommerceSettings(ctx);
+		const settings = { cutover: cutoverStarted(commerce), attempts: commerce.paymentsMode === 'attempts' };
 		const reads = countedReads(ctx);
 		const bills: { _id: Id<'orders'>; title: string; due: number; currency: string; state: BillState; updatedAt: number }[] = [];
 		for (const order of open.slice(0, UNPAID_BILLS)) {
-			const { due, state } = await openBillDue(ctx, order, reads, cutover);
+			const { due, state } = await openBillDue(ctx, order, reads, settings);
 			bills.push({ _id: order._id, title: orderTitle(order.orderNumber), due, currency: order.currency, state, updatedAt: order.updatedAt });
 		}
 		const priced = (bill: (typeof bills)[number]) => bill.state === 'due' || bill.state === 'paying';
@@ -109,6 +109,8 @@ export const customerUnpaid = staffQuery({
 			moreBills: open.length > UNPAID_BILLS,
 			otherCurrency: bills.some(bill => bill.currency !== 'THB' && priced(bill)),
 			checkPayment: count('checkPayment'),
+			awaitingApproval: count('awaitingApproval'),
+			couponReview: count('couponReview'),
 			reviewRows: count('reviewRows'),
 			unchecked: count('unchecked'),
 		};

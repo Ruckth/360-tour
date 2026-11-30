@@ -7,7 +7,7 @@ import { formatReceiptNumber, orderTitle, roundMoney } from '../../shared/orderM
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { nameReader, ownedBenefits, voucherLabel, type Owner } from './customerLedger';
 import { budgetedReads, mergedProfiles } from './customerReads';
-import { readCommerceReceiptStatus } from './orderLifecycle';
+import { openOrderReturn, readCommerceReceiptStatus, readOrderProjection } from './orderLifecycle';
 import { orderLines } from './orderLines';
 import { classifyReceipt } from './orderNet';
 import { rowsReturned } from './returnPlan';
@@ -44,6 +44,12 @@ export function comparePositions(a: Position, b: Position) {
 }
 
 const STALE_CURSOR = 'This page link is out of date. Go back to the first page.';
+/** 9999-12-31T23:59:59.999Z: the latest time a resort date can be read from. */
+const MAX_TIME = 253_402_300_799_999;
+/** Source names as `source` below builds them: a letter and kind, then the profile, stay, package or voucher (and visit status). */
+const SOURCE_NAME = /^[a-g]-[a-z]+:[a-z_]*:?[A-Za-z0-9]{1,64}$/;
+/** Finding the page's rows may use this share of the read budget; the rest is kept to show the page. */
+const SOURCES_SHARE = 0.75;
 
 export function parseCursor(value: string | null): Position | null {
 	if (value === null) return null;
@@ -51,9 +57,9 @@ export function parseCursor(value: string | null): Position | null {
 	try { parsed = JSON.parse(value); } catch { throw new ConvexError(STALE_CURSOR); }
 	if (!Array.isArray(parsed) || parsed.length !== 3) throw new ConvexError(STALE_CURSOR);
 	const [at, ct, source] = parsed as unknown[];
-	if (typeof at !== 'number' || !Number.isFinite(at) || typeof ct !== 'number' || !Number.isFinite(ct) || typeof source !== 'string' || source.length > 200) {
-		throw new ConvexError(STALE_CURSOR);
-	}
+	// A time a date can hold (up to the year 9999), and a source name this reader makes.
+	const time = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_TIME;
+	if (!time(at) || !time(ct) || typeof source !== 'string' || !SOURCE_NAME.test(source)) throw new ConvexError(STALE_CURSOR);
 	return { at, ct, source };
 }
 
@@ -152,7 +158,7 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 		const found: T[] = [];
 		for (const bound of boundsAfter(cursor, name, day)) {
 			if (found.length > TIMELINE_PAGE) break;
-			read.next();
+			reserve();
 			found.push(...await read.rows(query(bound), TIMELINE_PAGE + 1));
 		}
 		const rows = found.slice(0, TIMELINE_PAGE + 1);
@@ -163,6 +169,11 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 				return { position: { at: at(row), source: name, ct: row._creationTime }, event: build ? { key: row._id, build } : null };
 			}),
 		});
+	};
+	/** Stops finding rows once they used their share of the budget, so the page found so far can still be shown. */
+	const budget = readBudget(ctx);
+	const reserve = () => {
+		if (budget.documents > budget.maxDocuments * SOURCES_SHARE || budget.ranges > budget.maxRanges * SOURCES_SHARE || budget.bytes > budget.maxBytes * SOURCES_SHARE) throw new ReadBudgetExceeded();
 	};
 	const stayAt = (booking: Doc<'bookings'>) => isCalendarDate(booking.checkIn) ? resortMidnight(booking.checkIn) : booking._creationTime;
 
@@ -214,7 +225,7 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 			}
 
 			// Link changes are kept per stay, so they are read for the profile's latest stays.
-			read.next();
+			reserve();
 			for (const booking of await read.rows(ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', owner._id)).order('desc').take(LINKED_STAYS + 1), LINKED_STAYS)) {
 				await source(`e-link:${booking._id}`, bound => ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q =>
 					within(q.eq('entityType', STAY_LINKS).eq('entityId', booking._id), 'recordedAt', bound)).order('desc').take(TIMELINE_PAGE + 1), row => row.recordedAt, row => {
@@ -243,7 +254,8 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 			await source(`g-voucher:${voucher._id}`, bound => ctx.db.query('voucherEntries').withIndex('by_voucherId_and_createdAt', q =>
 				within(q.eq('voucherId', voucher._id), 'createdAt', bound)).order('desc').take(TIMELINE_PAGE + 1), entry => entry.createdAt, entry => async () => ({
 				kind: 'voucher' as const, key: entry._id, at: entry.createdAt, from: owner.merged ? owner.name : null, change: entry.kind,
-				label: await voucherLabel(ctx, voucher), before: balance(entry.before), after: balance(entry.after),
+				label: await voucherLabel(ctx, voucher).catch(error => { if (error instanceof ReadBudgetExceeded) return voucher.name ?? 'Gift voucher'; throw error; }),
+				before: balance(entry.before), after: balance(entry.after),
 			}));
 		}
 	} catch (error) {
@@ -273,25 +285,33 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 
 /**
  * What a receipt gave back: its refunds by the one receipt classification (money paid in less what is
- * still paid), with a commerce receipt's returns at their recorded value (returnPlan rowsReturned,
- * voucher credits included) in place of the cash they paid out (`returnedTotal`), as Checkout shows them.
+ * still paid), with a commerce receipt's returns at their recorded value in place of the cash they
+ * paid out (`returnedTotal`): finished returns from their rows (returnPlan rowsReturned, voucher
+ * credits included) and an unfinished return's payouts already given. Null when those records
+ * couldn't be read within the budget: the receipt still shows, with its refunds unknown.
  */
-async function receiptRefunded(ctx: QueryCtx, order: Doc<'orders'>, incomplete: () => void) {
-	const money = await classifyReceipt(ctx, order);
-	if (!money.complete) incomplete();
-	const refunds = [...money.stays.values(), money.unlinkedRoom, money.nonRoom].reduce((sum, bucket) => sum + bucket.gross - bucket.net, 0);
-	const budget = readBudget(ctx);
-	budget.range();
-	const lines = await orderLines(ctx, order._id);
-	for (const line of lines) budget.document(line);
-	if (!await readCommerceReceiptStatus(ctx, order, lines)) return roundMoney(refunds);
-	return roundMoney(refunds - (order.returnedTotal ?? 0) + rowsReturned(lines));
+async function receiptRefunded(ctx: QueryCtx, order: Doc<'orders'>, incomplete: () => void): Promise<number | null> {
+	try {
+		const money = await classifyReceipt(ctx, order);
+		if (!money.complete) incomplete();
+		const refunds = [...money.stays.values(), money.unlinkedRoom, money.nonRoom].reduce((sum, bucket) => sum + bucket.gross - bucket.net, 0);
+		const lines = await readOrderProjection(ctx, () => orderLines(ctx, order._id));
+		if (!await readCommerceReceiptStatus(ctx, order, lines)) return roundMoney(refunds);
+		// A split return's payouts update `returnedTotal` as each is given; its rows only once all are.
+		const open = await openOrderReturn(ctx, order._id);
+		const given = open ? open.claims.reduce((sum, claim) => sum + (claim.state === 'given' ? claim.amount : 0), 0) : 0;
+		return roundMoney(refunds - (order.returnedTotal ?? 0) + rowsReturned(lines) + given);
+	} catch (error) {
+		if (!(error instanceof ReadBudgetExceeded)) throw error;
+		incomplete();
+		return null;
+	}
 }
 
 export type TimelineEvent =
 	| { kind: 'profile'; key: string; at: number; from: string | null; change: string; other: { id: string; name: string; into: boolean } | null; movedOrders: number | null; movedStays: number | null }
 	| { kind: 'stay'; key: string; at: number; from: string | null; bookingId: Id<'bookings'>; property: string; checkIn: string; checkOut: string; nights: number; status: Doc<'bookings'>['status']; stayStatus: NonNullable<Doc<'bookings'>['stayStatus']> | null }
-	| { kind: 'receipt'; key: string; at: number; from: string | null; orderId: Id<'orders'>; title: string; total: number; currency: string; refunded: number; voided: boolean; noMoneyReceived: boolean }
+	| { kind: 'receipt'; key: string; at: number; from: string | null; orderId: Id<'orders'>; title: string; total: number; currency: string; refunded: number | null; voided: boolean; noMoneyReceived: boolean }
 	| { kind: 'visit'; key: string; at: number; from: string | null; service: string; staff: string; status: Doc<'appointments'>['status'] }
 	| { kind: 'package' | 'voucher'; key: string; at: number; from: string | null; change: string; label: string; before: number; after: number }
 	| { kind: 'link'; key: string; at: number; from: string | null; change: string; linkedHere: boolean; source: 'auto' | 'staff' | null; bookingId: Id<'bookings'>; property: string; checkIn: string; checkOut: string };
