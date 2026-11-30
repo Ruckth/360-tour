@@ -389,7 +389,8 @@ export function StaffRosterView() {
   return (
     <section className="border border-border bg-card">
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-        <div className="flex items-center gap-1">
+        {/* A long week label wraps under the arrows (truncating only past a full line) instead of widening the page. */}
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
           <Button size="icon" variant="ghost" className="size-9" aria-label="Previous week" onClick={() => goToWeek(addDays(weekStart, -7))}>
             <ChevronLeft aria-hidden className="size-4" />
           </Button>
@@ -515,7 +516,8 @@ export function StaffRosterView() {
       ) : null}
 
       {dayView && data ? (
-        <div className="grid gap-3 px-4 py-3">
+        // grid-cols-1 (minmax(0, 1fr)) here and on the list: a long name truncates instead of widening the phone layout.
+        <div className="grid grid-cols-1 gap-3 px-4 py-3">
           <div role="group" aria-label="Day to edit" className="grid grid-cols-7 gap-1">
             {dates.map((date, col) => {
               const count = selectedOnDate(date);
@@ -537,7 +539,7 @@ export function StaffRosterView() {
               );
             })}
           </div>
-          <ul aria-label={`Roster for ${dates[dayCol] ? fullDay.format(dates[dayCol]) : ""}`} className="grid gap-2">
+          <ul aria-label={`Roster for ${dates[dayCol] ? fullDay.format(dates[dayCol]) : ""}`} className="grid grid-cols-1 gap-2">
             {staff.map((person) => {
               const date = dates[dayCol];
               const key = cellKey(person._id, date);
