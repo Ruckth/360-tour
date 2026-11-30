@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { census } from "./helpers/screen-census";
 import { expectAtMostSentences } from "./helpers/sentence-budget";
-import { DESK_VIEWPORTS, Taps, openDesk } from "./helpers/desk-taps";
+import { DESK_NOW, DESK_VIEWPORTS, Taps, openDesk } from "./helpers/desk-taps";
 
 /*
  * P5 bookings and the round-2 desk pass: the desk journeys, counted on the desk fixture
@@ -304,6 +304,111 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       // Taking payment from her stay now takes the spa too.
       await chip(page, "Maya Lin").click();
       await expect(popover(page, "Maya Lin").getByRole("button", { name: "Take payment ฿10,000" })).toBeVisible();
+    });
+
+    test("reschedule from the appointment sheet: 4 taps, time chips, no Correct step", async ({ page }) => {
+      await openDesk(page, "?view=staff");
+      const t = new Taps(page);
+      await t.tap(chip(page, "Anna Schmidt"), "Anna's appointment");
+      const sheet = page.getByRole("dialog", { name: /Appointment · Anna Schmidt/ });
+      // An upcoming booking moves from its time; corrections stay in ⋯.
+      await t.tap(sheet.getByRole("button", { name: "Reschedule", exact: true }), "Reschedule");
+      const dialog = page.getByRole("dialog", { name: "Reschedule Anna Schmidt — Hot stone 60?" });
+      await expect(page.getByRole("dialog", { name: "Correct" })).toHaveCount(0);
+      await expectAtMostSentences(dialog, 3);
+      const times = dialog.getByRole("group", { name: "Time" });
+      // The booked 16:00 stays selected among the open times, without a "not open" flag.
+      await expect(times.getByRole("button")).toHaveText(["10:30", "12:00", "13:30", "15:00", "16:00", "16:30", "18:00"]);
+      await expect(times.getByRole("button", { name: "16:00", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await expect(dialog.getByRole("combobox", { name: "Time" })).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "Confirm reschedule" })).toBeDisabled();
+      await t.tap(times.getByRole("button", { name: "16:30", exact: true }), "16:30");
+      await t.tap(dialog.getByRole("button", { name: "Confirm reschedule" }), "Confirm reschedule");
+      await expect(dialog).toHaveCount(0);
+      expect(t.summary()).toMatchObject({ taps: 4, typed: 0 });
+      expect((await calls(page)).find((call) => call.name === "rescheduleAppointment")?.args)
+        .toMatchObject({ appointmentId: "fxappt000001", staffId: "fxstaff000003", start: DESK_NOW.getTime() + 6.5 * 3_600_000 });
+    });
+
+    test("spa for a staying guest from the staff calendar: the guest from Guest name, typed once", async ({ page }) => {
+      await openDesk(page, "?view=staff");
+      const t = new Taps(page);
+      if (size === "phone") {
+        await t.tap(page.getByRole("button", { name: "New appointment" }).first(), "New appointment");
+      } else {
+        // Nok's column at 15:00.
+        const column = page.locator("[data-slot=event-calendar-day-column][data-ec-resource=fxstaff000001]");
+        const y = await column.evaluate((el) => {
+          const start = Number(el.getAttribute("data-ec-bounds-start"));
+          const end = Number(el.getAttribute("data-ec-bounds-end"));
+          const offset = ((15 * 60 - start) / (end - start)) * el.getBoundingClientRect().height;
+          for (let node = el.parentElement; node; node = node.parentElement) {
+            if (/(auto|scroll)/.test(getComputedStyle(node).overflowY)) {
+              node.scrollTop += el.getBoundingClientRect().top + offset - node.getBoundingClientRect().top - node.clientHeight / 2;
+              break;
+            }
+          }
+          return el.getBoundingClientRect().top + offset;
+        });
+        const box = (await column.boundingBox())!;
+        await page.mouse.click(box.x + box.width / 2, y + 4);
+        t.taps += 1;
+      }
+      const dialog = page.getByRole("dialog", { name: "New appointment" });
+      await t.tap(dialog.getByRole("button", { name: /^Foot spa 45/ }), "Foot spa 45");
+      const at15 = dialog.getByRole("button", { name: "15:00", exact: true });
+      // The tapped slot's time survives choosing the service.
+      if (size === "phone") await t.tap(at15, "15:00");
+      await expect(at15).toHaveAttribute("aria-pressed", "true");
+      await t.type(dialog.getByLabel("Guest name (optional)"), "Lena", "Guest name");
+      const staying = dialog.getByRole("list", { name: "Staying guests" });
+      await t.tap(staying.getByRole("button", { name: /^Lena Fischer · Tideglass Pool Residence · confirmed · 11 Nov → 14 Nov · CONF-2026-LENA$/ }), "Lena Fischer");
+      await expect(dialog.getByLabel("Guest name (optional)")).toHaveValue("Lena Fischer");
+      await expect(dialog.getByText("Attached hotel stay")).toBeVisible();
+      await expect(staying).toHaveCount(0);
+      await t.tap(dialog.getByRole("button", { name: "Book Foot spa 45 · 15:00" }), "Book");
+      await expect.poll(async () => (await calls(page)).find((call) => call.name === "createAppointment")?.args)
+        .toMatchObject({ bookingId: "fxbkg000005", guestName: "Lena Fischer", start: DESK_NOW.getTime() + 5 * 3_600_000, ...(size === "phone" ? {} : { staffId: "fxstaff000001" }) });
+      expect(t.summary(), t.log.join("\n")).toMatchObject({ taps: size === "phone" ? 5 : 4, typed: 1, scrolls: 0 });
+    });
+
+    test("edit a stay's guest count: + instead of the keyboard, Save in view", async ({ page }) => {
+      // A phone opens the stay from its agenda row; iPad from the month popover's Details.
+      if (size === "phone") await openDesk(page);
+      else await openDeskWithMonthView(page);
+      const t = new Taps(page);
+      await t.tap(chip(page, "Maya Lin"), "Maya's stay");
+      if (size !== "phone") await t.tap(popover(page, "Maya Lin").getByRole("button", { name: "Details" }), "Details");
+      await t.tap(page.getByRole("dialog", { name: "Maya Lin", exact: true }).getByRole("button", { name: "Edit stay" }), "Edit stay");
+      const dialog = page.getByRole("dialog", { name: "Edit booking" });
+      const guests = dialog.getByLabel("Guests", { exact: true });
+      await expect(guests).toHaveValue("2");
+      await expect(dialog.getByRole("button", { name: "Remove a guest" })).toBeEnabled();
+      await t.tap(dialog.getByRole("button", { name: "Add a guest" }), "+");
+      await expect(guests).toHaveValue("3");
+      await expect(dialog.getByRole("button", { name: "Add a guest" })).toBeEnabled();
+      const save = dialog.getByRole("button", { name: "Save changes" });
+      expect(await inView(save)).toBe(true);
+      await t.tap(save, "Save changes");
+      expect(t.summary()).toMatchObject({ taps: size === "phone" ? 4 : 5, typed: 0, scrolls: 0 });
+      await expect(page.locator("body")).toHaveAttribute("data-submission", /"guests":3/);
+    });
+
+    test("guest counts stay between 1 and the villa's maximum in New and Edit booking", async ({ page }) => {
+      await openDesk(page);
+      await page.getByRole("button", { name: "New booking", exact: true }).first().click();
+      const dialog = page.getByRole("dialog", { name: "New booking" });
+      const guests = dialog.getByLabel(/^Guests/);
+      const add = dialog.getByRole("button", { name: "Add a guest" });
+      const remove = dialog.getByRole("button", { name: "Remove a guest" });
+      // Every fixture villa sleeps 4.
+      await add.click();
+      await add.click();
+      await expect(guests).toHaveValue("4");
+      await expect(add).toBeDisabled();
+      for (let i = 0; i < 3; i++) await remove.click();
+      await expect(guests).toHaveValue("1");
+      await expect(remove).toBeDisabled();
     });
 
     test("Other time… swaps the chips for a time box", async ({ page }) => {
@@ -610,4 +715,59 @@ test("a phone opens a linked resort stay with a secondary working branch, and de
   await expect(page.getByRole("status")).toHaveText("You don’t have access to this resort desk.");
   await expect(page.getByRole("dialog", { name: "Anna Schmidt" })).toHaveCount(0);
   expect(await page.evaluate(() => window.desk.stayReads())).toBe(0);
+});
+
+test("N opens New booking and New appointment from a keyboard, but not while typing or with a dialog open", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openDesk(page);
+  const newBooking = page.getByRole("dialog", { name: "New booking" });
+  await expect(page.getByRole("button", { name: "New booking", exact: true }).first()).toHaveAttribute("aria-keyshortcuts", "N");
+  // Typing an n in the search box is just typing.
+  await page.getByRole("searchbox", { name: "Search bookings" }).pressSequentially("n");
+  await expect(newBooking).toHaveCount(0);
+  await page.getByRole("searchbox", { name: "Search bookings" }).fill("");
+  // An open popover owns the keyboard.
+  await chip(page, "Maya Lin").click();
+  await expect(popover(page, "Maya Lin")).toBeVisible();
+  await page.keyboard.press("n");
+  await expect(newBooking).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(popover(page, "Maya Lin")).toHaveCount(0);
+  await page.keyboard.press("n");
+  await expect(newBooking).toBeVisible();
+  // Inside the dialog an n goes into the field, and no second form opens.
+  await newBooking.getByLabel("Guest name", { exact: true }).pressSequentially("Nan");
+  await expect(newBooking.getByLabel("Guest name", { exact: true })).toHaveValue("Nan");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await openDesk(page, "?view=staff");
+  await page.keyboard.press("n");
+  const newAppointment = page.getByRole("dialog", { name: "New appointment" });
+  await expect(newAppointment).toBeVisible();
+  await newAppointment.getByLabel("Guest name (optional)").pressSequentially("n");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+});
+
+test("Ctrl+Enter saves a stay note once, even when the keys are held", async ({ page }) => {
+  await page.setViewportSize(DESK_VIEWPORTS.ipad);
+  await openDesk(page);
+  await chip(page, "Maya Lin").click();
+  await popover(page, "Maya Lin").getByRole("button", { name: "Details" }).click();
+  const notes = page.getByRole("dialog", { name: "Maya Lin", exact: true }).getByLabel("Notes (staff only)");
+  // A plain n in the note is text, not the New booking shortcut.
+  await notes.fill("Late arrival, around 22:00");
+  await notes.press("n");
+  await expect(page.getByRole("dialog", { name: "New booking" })).toHaveCount(0);
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Enter");
+  // Holding the keys repeats keydown; only the first one saves.
+  await notes.evaluate((el) => {
+    for (let i = 0; i < 5; i++) el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, repeat: true, bubbles: true }));
+  });
+  await page.keyboard.up("Enter");
+  await page.keyboard.up("Control");
+  await expect.poll(async () => (await calls(page)).filter((call) => call.name === "updateNotes").length).toBe(1);
+  await page.waitForTimeout(300);
+  const saved = (await calls(page)).filter((call) => call.name === "updateNotes");
+  expect(saved).toHaveLength(1);
+  expect(saved[0].args).toMatchObject({ bookingId: "fxbkg000003", notes: "Late arrival, around 22:00n" });
 });

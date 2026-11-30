@@ -274,6 +274,20 @@ registerFixtureFunctions({
       };
     },
     "services/admin:findOpenSlots": openSlots,
+    // Moving an appointment: the same open starts for its service, everyone who performs it.
+    "services/admin:rescheduleOptions": ({ appointmentId, date }: { appointmentId: string; date: string }) => {
+      const a = desk.appointments.find((row) => row._id === appointmentId)!;
+      const svc = services.find((s) => s._id === a.serviceId)!;
+      return { staff: staff.filter((p) => svc.staffIds.includes(p._id)).map(({ _id, name }) => ({ _id, name })), slots: openSlots({ serviceId: svc._id, date }) };
+    },
+    "services/admin:findNextOpenSlot": () => ({ slot: null, from: now, through: now + 13 * DAY_MS }),
+    "bookings/admin:searchAttachableStays": ({ query, date }: { query: string; date: string }) => ({
+      limited: false,
+      stays: desk.stays.filter((s) => s.status !== "cancelled" && s.checkIn <= date && s.checkOut >= date && s.guestName.toLowerCase().includes(query.trim().toLowerCase())).map((s) => ({
+        _id: s._id, guestName: s.guestName, villaName: properties.find((p) => p._id === s.propertyId)!.name,
+        checkIn: s.checkIn, checkOut: s.checkOut, status: s.status, confirmationCode: s.confirmationCode,
+      })),
+    }),
     "services/admin:previewAppointmentTime": () => ({ warnings: [], needsReason: false, problem: null }),
     "services/admin:getAppointmentReference": () => null,
     "services/admin:getAppointmentFinancials": ({ appointmentId }: { appointmentId: string }) => {
@@ -335,6 +349,17 @@ registerFixtureFunctions({
       const svc = services.find((s) => s._id === args.serviceId)!;
       const created = addAppointment({ ...args, staffId: args.staffId ?? svc.staffIds[0] });
       return { appointmentId: created._id, staffId: created.staffId, confirmationCode: created.confirmationCode, accessToken: "" };
+    },
+    "bookings/commands/updateNotes:updateNotes": (args: { bookingId: string; notes: string }) => {
+      write("updateNotes", args);
+      return null;
+    },
+    "services/commands/rescheduleAppointment:rescheduleAppointment": (args: { appointmentId: string; start: number; staffId: Id<"staff"> }) => {
+      write("rescheduleAppointment", args);
+      const a = desk.appointments.find((row) => row._id === args.appointmentId)! as Doc<"appointments"> & { revision?: number };
+      const shift = args.start - a.start;
+      Object.assign(a, { start: a.start + shift, end: a.end + shift, blockedUntil: a.blockedUntil + shift, staffId: args.staffId, revision: (a.revision ?? 0) + 1 });
+      return null;
     },
     "services/commands/updateAppointmentStatus:updateAppointmentStatus": (args: { appointmentId: string; status: Doc<"appointments">["status"] }) => {
       write("updateAppointmentStatus", args);

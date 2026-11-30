@@ -8,9 +8,11 @@ import {
   canBookAgain,
   canEditTurnaround,
   canCorrectAppointmentTime,
+  canReschedule,
   turnaroundMinutes,
 } from "convex/shared/appointmentWindow";
-import { ChevronRight, Pencil, Repeat, X } from "lucide-react";
+import { CalendarClock, ChevronRight, Pencil, Repeat, X } from "lucide-react";
+import { useTranslations } from "@/platform/intl";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { AppointmentCorrectionDialog } from "@/components/admin/AppointmentCorrectionDialog";
 import { AppointmentFeeAction } from "@/components/admin/AppointmentFeeAction";
@@ -103,6 +105,7 @@ export function AppointmentSheet({
   onBookAgain: (appointment: Appointment) => void;
   onClose: () => void;
 }) {
+  const t = useTranslations("Commerce.calendar");
   const updateStatus = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
   const originalReference = useQuery(api.services.admin.getAppointmentReference, appointment?.rebookedFromId ? { appointmentId: appointment.rebookedFromId } : "skip");
   const [feePending, setFeePending] = useState(false);
@@ -239,9 +242,20 @@ export function AppointmentSheet({
                     )}
                   </Detail>
                   <Detail label="When">
-                    {staffDate(appointment.start, { weekday: true })}, {timeRange(appointment.start, appointment.end)}
-                    <span className="block text-muted-foreground">
-                      {turnaround ? `Room ready ${endTime(appointment.start, appointment.blockedUntil)}` : "No turnaround"}
+                    <span className="flex items-start justify-between gap-2">
+                      <span className="min-w-0">
+                        {staffDate(appointment.start, { weekday: true })}, {timeRange(appointment.start, appointment.end)}
+                        <span className="block text-muted-foreground">
+                          {turnaround ? `Room ready ${endTime(appointment.start, appointment.blockedUntil)}` : "No turnaround"}
+                        </span>
+                      </span>
+                      {/* Moving an upcoming booking is everyday work, so it sits on the time itself; corrections stay in ⋯. */}
+                      {canReschedule(appointment, now) ? (
+                        <Button size="sm" variant="ghost" className="-my-2 shrink-0" disabled={feePending || pending !== null} onClick={() => setDialog("reschedule")}>
+                          <CalendarClock aria-hidden className="size-4" />
+                          {t("reschedule")}
+                        </Button>
+                      ) : null}
                     </span>
                   </Detail>
                   {appointment.cancelledAt ? (

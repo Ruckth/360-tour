@@ -25,6 +25,7 @@ import { ADMIN_STAFF_TABS, ADMIN_STAFF_TAB_LABELS, adminStaffTabPath, isAdminSta
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DisabledReason } from "@/components/admin/DisabledReason";
 import { NewAppointmentDialog, type AppointmentDraft } from "@/components/admin/NewAppointmentDialog";
+import { useNewShortcut } from "@/components/admin/use-new-shortcut";
 import { RescheduleDialog } from "@/components/admin/RescheduleDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { OffscreenAppointmentCue } from "@/components/admin/OffscreenAppointmentCue";
@@ -608,6 +609,8 @@ function StaffCalendar() {
   const proposedAppointment = proposal && proposal.kind !== "break"
     ? proposal.appointment
     : undefined;
+  const startNew = () => setDraft({ date: resortIsoDate(Math.max(range.from, Date.now())) });
+  useNewShortcut(startNew, Boolean(data) && activeServices.length > 0);
 
   return (
     <>
@@ -715,8 +718,10 @@ function StaffCalendar() {
                 <Button
                   size="sm"
                   aria-label="New appointment"
+                  aria-keyshortcuts="N"
+                  title="New appointment (N)"
                   disabled={!data || activeServices.length === 0}
-                  onClick={() => setDraft({ date: resortIsoDate(Math.max(range.from, Date.now())) })}
+                  onClick={startNew}
                 >
                   <PlusIcon aria-hidden className="size-4" />
                   <span className="sm:hidden">New</span><span className="hidden sm:inline">New appointment</span>
