@@ -16,6 +16,7 @@ import { appendRecordHistory } from '../../settings/model';
 import { isSourceRow, sourceIssue, tenderValidator } from '../private/orderModel';
 import { assertNoPendingApprovals } from '../private/staffApprovalState';
 import { assertCustomerReviewed, CUSTOMER_POS_INTEGRATION_ENABLED } from '../private/customerModel';
+import { markOrderValueStale } from '../private/customerValue';
 import { closeSettledDirectPanel } from '../private/directPanels';
 import { assertCurrentPaymentSource, checkPaymentCart, checkPaymentTotals, isCommerceLine } from '../private/paymentReview';
 import { paymentEvidence } from '../private/paymentRecovery';
@@ -158,6 +159,8 @@ async function writeOrderPayment(
 		});
 		if (!paidShares) await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
 		await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor: admin.email, kind: 'paid', toPrice: collected });
+		// The payer's value, or the stay guest's when there is no payer, is recomputed after this transaction.
+		await markOrderValueStale(ctx, order);
 		// A fee is noted on its appointment's history; the appointment itself (status, payment) is unchanged.
 		for (const line of lines) {
 			if (!line.fee || !line.feeAppointmentId) continue;

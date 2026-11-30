@@ -8,6 +8,7 @@ import { appointmentRevision } from '../../shared/appointmentWindow';
 import { appendRecordHistory } from '../../settings/model';
 import { appointmentLookupFields } from './serviceSlots';
 import { assertVisitReturnAvailable } from './visitReturnGuard';
+import { markCustomerValueStale } from '../../pos/model';
 
 /**
  * Shared recording for calendar edits and guest cancellations. Each tracked change
@@ -72,6 +73,8 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 			? await deliveryCostVersion(ctx, patch.serviceId ?? appointment.serviceId, patch.end ?? appointment.end) : {})}
 		: {};
 	await ctx.db.patch(appointment._id, { ...patch, ...lookup, ...schedule, ...(patch.paymentStatus === 'unpaid' && {receiptVatShare: undefined}), revision: appointmentRevision(appointment) + 1 });
+	// Completion, payments, refunds and costs feed the visit customer's value (attendee, else the report customer).
+	await markCustomerValueStale(ctx, [appointment.attendeeId ?? appointment.reportCustomerId, appointment.attendeeId ?? patch.reportCustomerId]);
 	const audit = {
 		appointmentId: appointment._id, at: Date.now(), actor: entry.actor, kind: entry.kind,
 		currencyBefore: appointment.currency, currencyAfter: patch.currency ?? appointment.currency,
