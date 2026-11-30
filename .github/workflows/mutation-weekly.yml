@@ -1,0 +1,38 @@
+name: Mutation (weekly)
+# StrykerJS on the pure money rules (stryker.config.mjs). Too slow for every PR; fails below thresholds.break.
+on:
+  schedule:
+    - cron: '23 2 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mutation-weekly
+  cancel-in-progress: false
+jobs:
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      VITEST_MAX_WORKERS: '2'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/setup
+      - name: Restore incremental mutation results
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: output/stryker/incremental.json
+          key: stryker-${{ github.sha }}
+          restore-keys: stryker-
+      - name: Mutation test the money rules
+        run: bun run test:mutation
+      # Source code and test names only: no secrets, no auth state.
+      - name: Upload the mutation report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mutation-report
+          path: |
+            output/stryker/mutation.html
+            output/stryker/mutation.json
+          retention-days: 30

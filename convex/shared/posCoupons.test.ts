@@ -104,3 +104,24 @@ it('keeps a remaining half-baht budget spendable', () => {
   const nearlySpent = { ...spa500, discountBudget: 750000, discountGranted: 749950 };
   expect(evaluateOrderCoupon({ lines: [massage, footSpa], coupon: nearlySpent, today })).toMatchObject({ ok: true, discount: 50, capped: true, allocation: [{ lineId: 'massage', discount: 33 }, { lineId: 'foot', discount: 17 }] });
 });
+
+describe('refuses rather than gives a zero or oversized discount', () => {
+  it('refuses a stays-only coupon at the desk before any other check', () => {
+    const expiredStays: CouponRules = { ...l10, scope: 'accommodation', bookTo: '2026-01-01' };
+    expect(evaluateOrderCoupon({ lines: [massage], coupon: expiredStays, today })).toEqual({ ok: false, problem: { code: 'nothing_eligible' } });
+  });
+
+  it('refuses an order above the quote limit', () => {
+    const huge: PosCouponLine = { id: 'huge', kind: 'service', unitPrice: 9_000_000_001, qty: 1 };
+    expect(evaluateOrderCoupon({ lines: [huge], coupon: l10, today })).toEqual({ ok: false, problem: { code: 'order_too_large' } });
+    const limit: PosCouponLine = { id: 'limit', kind: 'service', unitPrice: 9_000_000_000, qty: 1 };
+    expect(evaluateOrderCoupon({ lines: [limit], coupon: l10, today })).toMatchObject({ ok: true });
+  });
+
+  it('refuses a discount that rounds to nothing, naming a spent cap as the budget', () => {
+    const tiny: CouponRules = { ...l10, benefit: { kind: 'percent', percent: 1 } };
+    const cheap: PosCouponLine = { id: 'cheap', kind: 'service', unitPrice: 4999, qty: 1 };
+    expect(evaluateOrderCoupon({ lines: [cheap], coupon: tiny, today })).toEqual({ ok: false, problem: { code: 'nothing_eligible' } });
+    expect(evaluateOrderCoupon({ lines: [massage], coupon: { ...spa500, maxSaving: 0, minEligibleSubtotal: 0 }, today })).toEqual({ ok: false, problem: { code: 'budget_used' } });
+  });
+});

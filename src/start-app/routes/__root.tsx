@@ -191,7 +191,9 @@ function Document({ children }: { children: ReactNode }) {
   return (
     <html lang={data?.locale ?? defaultLocale} suppressHydrationWarning data-scroll-behavior="smooth">
       <head>
+        {/* nosemgrep: raw-html-sink -- themeInitScript is a build-time constant */}
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        {/* nosemgrep: raw-html-sink -- JSON with "<" escaped, so it cannot close the script */}
         {data && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
           "@context": "https://schema.org", "@type": "WebSite", name: data.resort, url: data.site,
         }).replace(/</g, "\\u003c") }} />}

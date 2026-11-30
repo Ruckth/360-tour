@@ -1,0 +1,36 @@
+# Registry rules for scripts/audit-sast.sh, read from semgrep/semgrep-rules at this commit (git verifies the
+# content), so an identical repo commit always scans with identical rules. Never the live registry.
+# Picked from p/typescript, p/react and p/owasp-top-ten (2026-11-29), keeping only rules for this stack:
+# React, browser and Node JS/TS, secrets, shell and GitHub Actions. Dropped: Express (22 of the 24 rule
+# timeouts; no Express here), AWS Lambda/CDK, Angular, Deno, Sequelize, unused JWT libraries, nginx,
+# Visualforce, Kubernetes, Argo, docker-compose, OpenAPI and every language this repo has no files in.
+# To update: bump the commit, rerun `bun run audit:sast`, review the new findings and scan errors.
+commit a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2
+generic/ci/security/bash-reverse-shell.yaml
+generic/secrets/security/detected-stripe-restricted-api-key.yaml
+generic/secrets/security/detected-username-and-password-in-uri.yaml
+generic/secrets/security/google-maps-apikeyleak.yaml
+javascript/browser/security/open-redirect.yaml
+javascript/browser/security/raw-html-concat.yaml
+javascript/browser/security/wildcard-postmessage-configuration.yaml
+javascript/lang/security/audit/code-string-concat.yaml
+javascript/lang/security/audit/sqli/node-knex-sqli.yaml
+javascript/lang/security/detect-eval-with-expression.yaml
+javascript/node-crypto/security/aead-no-final.yaml
+javascript/node-crypto/security/create-de-cipher-no-iv.yaml
+javascript/node-crypto/security/gcm-no-tag-length.yaml
+problem-based-packs/insecure-transport/js-node/bypass-tls-verification.yaml
+typescript/react/security/audit/react-dangerouslysetinnerhtml.yaml
+typescript/react/security/audit/react-unsanitized-method.yaml
+typescript/react/security/audit/react-unsanitized-property.yaml
+typescript/react/security/react-insecure-request.yaml
+yaml/github-actions/security/allowed-unsecure-commands.yaml
+yaml/github-actions/security/detect-shai-hulud-backdoor.yaml
+yaml/github-actions/security/gha-curl-pipe-shell.yaml
+yaml/github-actions/security/gha-workflow-env-secret.yaml
+yaml/github-actions/security/github-actions-mutable-action-tag.yaml
+yaml/github-actions/security/github-script-injection.yaml
+yaml/github-actions/security/pull-request-target-code-checkout.yaml
+yaml/github-actions/security/run-shell-injection.yaml
+yaml/github-actions/security/secrets-inherit.yaml
+yaml/github-actions/security/workflow-run-target-code-checkout.yaml
