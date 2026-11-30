@@ -19,6 +19,7 @@ import Link from "@/platform/link";
 import { customerPath, TOUCH } from "./customers/customer-ui";
 import { useGuestProfiles } from "./customers/useGuestProfiles";
 import { TierBadge } from "./customers/TierBadge";
+import { ChaseDueLink } from "./customers/ChaseDueLink";
 
 export type TodayGroup = "arriving" | "leaving" | "inHouse" | "balanceDue";
 const GROUPS: { key: TodayGroup; label: string }[] = [
@@ -63,6 +64,7 @@ export function TodayStrip({ villaName, onOpen }: { villaName: (id: string) => s
   return (
     <section aria-label="Today" className="grid shrink-0 gap-2">
       {data?.complete === false ? <p role="status" className="text-xs text-muted-foreground">Some of today’s stays could not be loaded.</p> : null}
+      <ChaseDueLink className="justify-self-end text-xs" />
       <div className="grid grid-cols-[1fr_1fr_1fr_1.7fr] gap-1.5 sm:grid-cols-4 sm:gap-3">
         {GROUPS.map(({ key, label }) => (
           <button

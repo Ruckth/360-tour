@@ -19,6 +19,7 @@ function readMock(name: string, args: unknown) {
     return mocks.failSpa ? new Error("Spa unavailable") : { appointments: [{ _id: "spaA", start: start + 82_800_000, end: start + 86_400_000, guestName: "Spa guest", serviceNameSnapshot: "Massage", status: "booked" }, { start: start + 7_200_000, status: "cancelled" }, { start: start - 3_600_000, status: "booked" }] };
   }
   if (name === "messaging/adminChat:queueCounts") return mocks.queue;
+  if (name === "pos/customerFollowUps:chaseDueCount") return { count: 3, more: false };
   if (name === "bookings/guestLinks:todayCustomerLinks") return (args as { bookingIds: string[] }).bookingIds.includes("a") ? [{ bookingId: "a", customerId: "cust_a", tier: "gold" }] : [];
   return undefined;
 }
@@ -187,6 +188,20 @@ describe("Today home (D01)", () => {
     await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
     expect(mocks.calls.some(([name]) => name.startsWith("bookings/guestLinks"))).toBe(false);
     expect(host.querySelector('a[href^="/admin/customers/"]')).toBeNull();
+  });
+
+  it("links company-wide staff to To chase with today's due count, on Today and in Hotel's strip; managers get no count read", async () => {
+    await act(async () => root.render(createElement(AdminTodayView)));
+    expect(linkCount("/admin/customers?view=chase")).toBe("To chase: 3 due today");
+    expect(mocks.calls.filter(([name]) => name === "pos/customerFollowUps:chaseDueCount").at(-1)?.[1]).toEqual({ today });
+    await act(async () => root.render(createElement(TodayStrip, { villaName: () => "Villa", onOpen: () => {} })));
+    expect(linkCount("/admin/customers?view=chase")).toBe("To chase: 3 due today");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    mocks.calls = [];
+    await act(async () => root.render(createElement(StaffAccessProvider, { access: staffAccessFor("manager") }, createElement(AdminTodayView))));
+    expect(mocks.calls.some(([name]) => name === "pos/customerFollowUps:chaseDueCount")).toBe(false);
+    expect(host.querySelector('a[href="/admin/customers?view=chase"]')).toBeNull();
   });
 
   it("opens Hotel's Today strip on the linked group", async () => {

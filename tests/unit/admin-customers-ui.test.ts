@@ -201,7 +201,7 @@ describe("Customers directory", () => {
     expect(link("Daniel Weber")!.closest("tr")!.textContent).toContain("No stay yet");
     expect(link("Daniel Weber")!.closest("td")!.textContent).toContain("Updating…");
     expect(text()).not.toContain("POS spend");
-    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "true"], ["In house", "false"], ["Arriving", "false"], ["Lapsed", "false"], ["Archived", "false"], ["Needs review", "false"]]);
+    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "true"], ["In house", "false"], ["Arriving", "false"], ["Lapsed", "false"], ["To chase", "false"], ["Archived", "false"], ["Needs review", "false"]]);
     expect(state.listArgs.at(-1)).toMatchObject({ query: "", archived: false });
   });
 
@@ -717,7 +717,7 @@ describe("Needs review", () => {
     state.review = page(reviewRow("b_review", "Ann Lee"));
     state.reviewCount = { count: 100, more: true };
     await render();
-    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "false"], ["In house", "false"], ["Arriving", "false"], ["Lapsed", "false"], ["Archived", "false"], ["Needs review (99+)", "true"]]);
+    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "false"], ["In house", "false"], ["Arriving", "false"], ["Lapsed", "false"], ["To chase", "false"], ["Archived", "false"], ["Needs review (99+)", "true"]]);
     expect(document.querySelector('input[aria-label="Name, phone or email"]')).toBeNull();
     expect(text()).toContain("0812344821 · ann@example.com");
     expect(text()).toMatch(/Ann Lee · .+ → .+/);
@@ -809,7 +809,7 @@ describe("Needs review", () => {
     state.reviewCountError = true;
     sessionStorage.setItem("admin:customers:review", JSON.stringify({ owner: "", today, cursors: [null, "stale"] }));
     await render();
-    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(["All", "In house", "Arriving", "Lapsed", "Archived", "Needs review"]);
+    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(["All", "In house", "Arriving", "Lapsed", "To chase", "Archived", "Needs review"]);
     expect(text()).toContain("Couldn't load stays to review.");
     await act(async () => button("Try again")!.click());
     expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: null } });

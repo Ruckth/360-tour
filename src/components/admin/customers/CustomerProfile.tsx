@@ -27,6 +27,8 @@ import { staffDate } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import { Failure } from "./customer-parts";
 import { CustomerLedger } from "./CustomerLedger";
+import { ChaseCard } from "./ChaseCard";
+import { CustomerChats, CustomerReviews } from "./CustomerLinks";
 import { CustomerStays } from "./CustomerStays";
 import { CustomerTimeline } from "./CustomerTimeline";
 import { balancesText, billText, unpaidHeadline, unpaidNotes, type Balances, type Unpaid } from "./customer-history";
@@ -204,9 +206,15 @@ function Profile({ profile }: { profile: CustomerDetail }) {
         </section>
       ) : (
         <>
-          <InlineErrorBoundary resetKey={profile._id} message="Couldn't load money." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load money for this customer." retry={retry} />}>
-            <MoneyCard customerId={profile._id} onChoose={() => openDialog("bills")} />
-          </InlineErrorBoundary>
+          {/* Money and To chase side by side (design §C2), stacked on narrow screens. */}
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+            <InlineErrorBoundary resetKey={profile._id} message="Couldn't load money." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load money for this customer." retry={retry} />}>
+              <MoneyCard customerId={profile._id} onChoose={() => openDialog("bills")} />
+            </InlineErrorBoundary>
+            <InlineErrorBoundary resetKey={profile._id} message="Couldn't load To chase." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load what to chase for this customer." retry={retry} />}>
+              <ChaseCard customerId={profile._id} name={profile.name} canAdd={!archived} className={CARD} onSaved={(message) => toast.show(message)} />
+            </InlineErrorBoundary>
+          </div>
           <InlineErrorBoundary resetKey={profile._id} message="Couldn't load value." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's value." retry={retry} />}>
             <ValueCard customerId={profile._id} className={CARD} />
           </InlineErrorBoundary>
@@ -232,6 +240,15 @@ function Profile({ profile }: { profile: CustomerDetail }) {
           <CustomerLedger customerId={profile._id} className={CARD} />
         </InlineErrorBoundary>
       )}
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <InlineErrorBoundary resetKey={profile._id} message="Couldn't load chats." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's chats." retry={retry} />}>
+          <CustomerChats customerId={profile._id} canLink={!merged && !archived} className={CARD} onSaved={(message) => toast.show(message)} />
+        </InlineErrorBoundary>
+        <InlineErrorBoundary resetKey={profile._id} message="Couldn't load reviews." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's reviews." retry={retry} />}>
+          <CustomerReviews customerId={profile._id} canLink={!merged && !archived} className={CARD} onSaved={(message) => toast.show(message)} />
+        </InlineErrorBoundary>
+      </div>
 
       <Section title="Duplicates & history">
         {merged ? null : <div className="flex flex-wrap items-center gap-3">

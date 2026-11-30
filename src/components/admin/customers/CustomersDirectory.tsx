@@ -24,6 +24,8 @@ import { contactLabel, customerPath, directoryPath, initials, readDirectoryState
 import { resortDateLabel, stayStatusLabel } from "./customer-value";
 import { TierBadge } from "./TierBadge";
 import { clearReviewPage, LinkReview } from "./LinkReview";
+import { ChaseQueue } from "./ChaseQueue";
+import { chasePath, type ChaseFilter } from "./customer-chase";
 
 const NewCustomerForm = lazy(() => import("./NewCustomerForm"));
 
@@ -63,7 +65,7 @@ function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.li
  * The Customers directory: saved views, search, sorts, and one page of customers at a time.
  * In house, Arriving, Lapsed and VIP list customers by their value row; Needs review lists stays to link.
  */
-export function CustomersDirectory({ archived, review = false, view: requested, sort }: { archived: boolean; review?: boolean; view?: ValueView; sort?: DirectorySort }) {
+export function CustomersDirectory({ archived, review = false, chase, view: requested, sort }: { archived: boolean; review?: boolean; chase?: ChaseFilter; view?: ValueView; sort?: DirectorySort }) {
   const router = useRouter();
   const listId = useId();
   const sortId = useId();
@@ -106,7 +108,7 @@ export function CustomersDirectory({ archived, review = false, view: requested, 
     : !archived && sort && !search ? { kind: "value", view: sort === "spend" ? "bySpend" : "byLastStay" }
     : { kind: "search", query: search, archived };
   const tabs = [
-    { value: "all", label: "All" }, ...VIEW_TABS, ...(finance ? [{ value: "vip", label: "VIP" }] : []),
+    { value: "all", label: "All" }, ...VIEW_TABS, { value: "chase", label: "To chase" }, ...(finance ? [{ value: "vip", label: "VIP" }] : []),
     { value: "archived", label: "Archived" }, { value: "review", label: reviewLabel(reviewCount) },
   ];
   function clearSearch() {
@@ -121,16 +123,22 @@ export function CustomersDirectory({ archived, review = false, view: requested, 
           <SegmentedTabs
             label="Saved views"
             tabs={tabs}
-            value={review ? "review" : archived ? "archived" : view ?? "all"}
+            value={review ? "review" : chase ? "chase" : archived ? "archived" : view ?? "all"}
             controls={listId}
-            onValueChange={(next) => router.replace(next === "review" ? REVIEW_PATH : next === "archived" ? directoryPath(true) : viewPath(next as ValueView | "all"))}
+            onValueChange={(next) => router.replace(next === "review" ? REVIEW_PATH : next === "chase" ? chasePath() : next === "archived" ? directoryPath(true) : viewPath(next as ValueView | "all"))}
           />
         </div>
         <Button onClick={() => setCreating(query.trim())}>
           <UserRoundPlus aria-hidden className="size-4" /> New customer
         </Button>
       </div>
-      {review ? (
+      {chase ? (
+        <div id={listId}>
+          <InlineErrorBoundary resetKey={chase} message="Couldn't load To chase." renderFallback={(retry) => <Failure message="Couldn't load To chase. Check your connection and try again." retry={retry} />}>
+            <ChaseQueue filter={chase} />
+          </InlineErrorBoundary>
+        </div>
+      ) : review ? (
         <section id={listId} aria-label="Stays that need review" className="overflow-hidden rounded-xl border border-border bg-card">
           <InlineErrorBoundary resetKey="review" message="Couldn't load stays to review." renderFallback={(retry) => <Failure message="Couldn't load stays to review. Check your connection and try again." retry={() => { clearReviewPage(); retry(); }} />}>
             <LinkReview />

@@ -20,7 +20,7 @@ export function CustomerLedger({ customerId, className }: { customerId: Id<"cust
   const headingId = useId();
   const balances = useQuery(api.pos.customerHistory.customerBalances, { customerId, today: useResortBusinessDate() });
   return (
-    <section aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
+    <section id="packages" aria-labelledby={headingId} className={cn("grid scroll-mt-4 content-start gap-3", className)}>
       <h3 id={headingId} className="text-lg font-semibold">Packages &amp; vouchers</h3>
       {balances === undefined ? <SkeletonRows label="Loading packages and vouchers" rows={2} />
         : balances.items.length === 0 ? <EmptyState compact>No packages or vouchers on this profile.</EmptyState>
