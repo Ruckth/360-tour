@@ -354,6 +354,7 @@ export const posTables = {
 		.index('by_customerId', ['customerId'])
 		.index('by_stale_and_computedAt', ['stale', 'computedAt'])
 		.index('by_refreshOn', ['refreshOn'])
+		.index('by_computedAt', ['computedAt'])
 		.index('by_active_and_due', ['active', 'due'])
 		.index('by_active_and_balanceDue', ['active', 'balanceDue'])
 		.index('by_active_and_expiringDue', ['active', 'expiringDue'])
@@ -375,6 +376,8 @@ export const posTables = {
 		ownerName: v.optional(v.string()),
 		/** Manual tasks: the resort date it is due. */
 		due: v.optional(v.string()),
+		/** Manual tasks while open or snoozed: when due (the due date, or the snooze date when later), so they read soonest first. */
+		openDue: v.optional(v.string()),
 		snoozeUntil: v.optional(v.string()),
 		lastOutcome: v.optional(v.object({
 			kind: v.union(v.literal('reached'), v.literal('no_answer'), v.literal('left_message'), v.literal('paid'), v.literal('not_interested'), v.literal('other')),
@@ -387,7 +390,8 @@ export const posTables = {
 		doneBy: v.optional(v.string()),
 	})
 		.index('by_customerId_and_status', ['customerId', 'status'])
-		.index('by_customerId_and_kind_and_status', ['customerId', 'kind', 'status']),
+		.index('by_customerId_and_kind_and_status', ['customerId', 'kind', 'status'])
+		.index('by_customerId_and_kind_and_openDue', ['customerId', 'kind', 'openDue']),
 
 
 	/** A retry of a product add must return the same order and line, even from a new-order screen. */

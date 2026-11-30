@@ -73,6 +73,7 @@ export function ChaseList({ data, customerId, name, onSaved }: { data: ChaseCard
         })}
       </ul>
     )}
+    {data.more > 0 ? <p className="text-xs text-muted-foreground">{data.more}{data.moreCapped ? "+" : ""} more {data.more === 1 && !data.moreCapped ? "follow-up" : "follow-ups"} due later.</p> : null}
     {data.updating && data.counted ? <p className="text-xs text-muted-foreground">Updating…</p> : null}
     {data.partial ? (
       <p className="flex gap-1.5 text-xs text-amber-900 dark:text-amber-200"><TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />Some bills, packages or vouchers couldn’t all be read, so something may be missing.</p>

@@ -1,5 +1,5 @@
 import { ConvexError } from 'convex/values';
-import { markAttemptChaseStale } from '../private/customerChaseQueue';
+import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { staffMutation } from '../../auth/model';
 import { reserveWrites } from '../../lib/readBudget';
 import {
@@ -38,7 +38,7 @@ export const changePaymentPlan = staffMutation({
       const legs = [...protectedLegs, ...args.legs.map(leg => ({ ...leg, state: 'planned' as const }))];
       reserveWrites(ctx, 1);
       await ctx.db.patch(attempt._id, { legs, updatedAt: Date.now() });
-      await markAttemptChaseStale(ctx, attempt);
+      await markOrderChaseStale(ctx, order);
       return { status: 'updated' as const, attempt: attemptView({ ...attempt, legs }) };
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;

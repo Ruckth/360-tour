@@ -1,4 +1,5 @@
 import { ConvexError } from 'convex/values';
+import { markOrderChaseStale } from './customerChaseQueue';
 import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import type { CommerceSettings } from '../../commerce/model';
@@ -35,6 +36,7 @@ export async function preflightAttempt(
       const { status, code, message } = paymentRefusal(error);
       reserveWrites(ctx, 1);
       await ctx.db.patch(attempt._id, { status, refusal: { code, message }, updatedAt: now });
+      await markOrderChaseStale(ctx, order);
     }
     throw error;
   }

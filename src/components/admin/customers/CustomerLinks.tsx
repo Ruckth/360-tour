@@ -49,24 +49,36 @@ function Section({ title, action, children, className }: { title: string; action
 }
 
 /**
- * Chats linked to this customer, each opening in Chats, with Unlink. A WhatsApp chat links itself
- * when its number is exactly this customer's phone; staff link others here or from the chat.
+ * Chats linked to this customer, each opening in Chats, with Unlink. WhatsApp chats whose number is
+ * exactly this customer's phone are suggested for a one-tap Link; staff link others here or from the chat.
  */
 export function CustomerChats({ customerId, canLink, className, onSaved }: { customerId: Id<"customers">; canLink: boolean; className?: string; onSaved: (message: string) => void }) {
   const chats = useQuery(api.pos.customerLinks.customerConversations, { customerId });
+  const suggestions = useQuery(api.pos.customerLinks.chatSuggestions, canLink ? { customerId } : "skip");
   const unlink = useMutation(api.pos.customerLinks.unlinkConversation);
+  const link = useMutation(api.pos.customerLinks.linkConversation);
   const { pending, error, run } = useLinkWrite(onSaved);
   const [choosing, setChoosing] = useState(false);
   const linkButton = useRef<HTMLButtonElement>(null);
   return (
     <Section title="Chats" className={className} action={canLink ? <Button ref={linkButton} variant="outline" onClick={() => setChoosing(true)}>Link a chat</Button> : null}>
+      {suggestions?.length ? (
+        <ul aria-label="Suggested chats" className="grid gap-1">
+          {suggestions.map((chat) => (
+            <li key={chat._id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2 text-sm">
+              <span>Phone matches this {CHANNELS[chat.channel]} chat{chat.name ? ` · ${chat.name}` : ""} <span className="text-xs text-muted-foreground">· last message {staffDate(chat.lastAt)}</span></span>
+              <Button disabled={pending} onClick={() => void run(() => link({ conversationId: chat._id, customerId, expected: chat.link }), "Chat linked.")}>Link</Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {chats === undefined ? <SkeletonRows label="Loading chats" rows={2} /> : chats.items.length === 0 ? <EmptyState compact>No chats linked yet.</EmptyState> : (
         <ul className="grid divide-y divide-border">
           {chats.items.map((chat) => (
             <li key={chat._id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
               <div className="grid min-w-0 gap-0.5">
                 <span className="font-medium">{CHANNELS[chat.channel]}{chat.name ? ` · ${chat.name}` : ""}</span>
-                <span className="text-xs text-muted-foreground">Last message {staffDateTime(chat.lastAt)} · {chat.link.source === "auto" ? "Linked from the WhatsApp number" : "Linked by staff"}</span>
+                <span className="text-xs text-muted-foreground">Last message {staffDateTime(chat.lastAt)}</span>
               </div>
               <div className="flex items-center gap-3">
                 <Link href={chatPath(chat._id)} className={TEXT_LINK}>Open chat</Link>

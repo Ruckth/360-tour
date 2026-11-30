@@ -49,7 +49,7 @@ export function eventText(event: TimelineEvent): { title: string; detail: string
     case "profile":
       return { title: profileTitle(event), detail: event.change === "merged" && event.movedOrders !== null ? movedText(event.movedOrders, event.movedStays) : "", amount: null };
     case "chat":
-      return { title: `${CHANNELS[event.channel]} chat started`, detail: [event.name, event.source === "auto" ? "Linked from the WhatsApp number" : "Linked by staff"].filter(Boolean).join(" · "), amount: null };
+      return { title: `${CHANNELS[event.channel]} chat started`, detail: [event.name, "Linked by staff"].filter(Boolean).join(" · "), amount: null };
     case "review":
       return { title: `Review: ${ratingText(event.rating)}`, detail: [event.title, event.property, event.verified ? "Verified stay" : "Not verified"].filter(Boolean).join(" · "), amount: null };
   }

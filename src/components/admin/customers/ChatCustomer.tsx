@@ -18,8 +18,9 @@ import { contactLabel, customerPath, TOUCH } from "./customer-ui";
 const RESULTS = 5;
 
 /**
- * The chat's customer, in the chat details: View customer and Unlink when linked (a WhatsApp chat
- * links itself when its number is exactly one customer's phone), else Link to customer from a search.
+ * The chat's customer, in the chat details: View customer and Unlink when linked; otherwise a one-tap
+ * "Phone matches …" suggestion when the WhatsApp number is exactly one customer's phone, and Link to
+ * customer from a search. Every link is a staff action.
  * Company-wide staff with Customers only; nobody else gets it or its reads.
  */
 export function ChatCustomer({ conversationId }: { conversationId: Id<"conversations"> }) {
@@ -50,8 +51,13 @@ function ChatCustomerPanel({ conversationId }: { conversationId: Id<"conversatio
       {customer ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Link href={customerPath(customer.mergedInto ?? customer._id)} className={cn("inline-flex items-center underline underline-offset-4", TOUCH)}>View customer: {customer.name}</Link>
-          <span className="text-xs text-muted-foreground">{data.link.source === "auto" ? "Linked from the WhatsApp number" : "Linked by staff"}</span>
           <Button variant="link" className={cn("h-auto p-0", TOUCH)} disabled={pending} onClick={() => void run(() => unlink({ conversationId, expected: data.link }))}>Unlink</Button>
+        </div>
+      ) : data.suggestion ? (
+        // One tap writes a normal staff link; nothing links on its own.
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span>Phone matches {data.suggestion.name} <span className="text-xs text-muted-foreground">({contactLabel(data.suggestion.contact)})</span></span>
+          <Button disabled={pending} onClick={() => { const id = data.suggestion!._id; void run(() => link({ conversationId, customerId: id, expected: data.link })); }}>Link</Button>
         </div>
       ) : <p className="text-muted-foreground">Not linked to a customer.</p>}
       {choosing ? <CustomerSearch disabled={pending} onPick={(customerId) => void run(() => link({ conversationId, customerId, expected: data.link }))} onCancel={() => setChoosing(false)} />

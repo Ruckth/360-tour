@@ -92,11 +92,17 @@ async function saleRowsChanged(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'
 	}
 }
 
-export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: OrderReads, settings: BillSettings): Promise<{ due: number; state: BillState }> {
+export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: OrderReads, settings: BillSettings): Promise<{ due: number; state: BillState; stays: Id<'bookings'>[] }> {
 	const budget = readBudget(ctx);
 	budget.range();
 	const lines = await orderLines(ctx, order._id);
 	for (const line of lines) budget.document(line);
+	// The stays this bill charges: its header's, and every stay row's (an attached stay leaves the header unset).
+	const stays = [...new Set([order.bookingId, ...lines.map(line => line.bookingId)].filter((id): id is Id<'bookings'> => Boolean(id)))];
+	return { ...await billState(ctx, order, lines, reads, settings, budget), stays };
+}
+
+async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], reads: OrderReads, settings: BillSettings, budget: ReturnType<typeof readBudget>): Promise<{ due: number; state: BillState }> {
 	const due = receiptTotals(order, lines).due;
 	let still = due;
 	// A payment started but nothing instructed yet: staff can still cancel it, so the bill's own checks apply.
@@ -138,10 +144,12 @@ export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: Or
 /** Open bills priced for Unpaid; more makes it partial ("20+ open bills"). */
 export const UNPAID_BILLS = 20;
 
-export type UnpaidBill = { _id: Id<'orders'>; title: string; due: number; currency: string; state: BillState; updatedAt: number; createdAt: number; bookingId: Id<'bookings'> | null };
+export type UnpaidBill = { _id: Id<'orders'>; title: string; due: number; currency: string; state: BillState; updatedAt: number; createdAt: number; stays: Id<'bookings'>[] };
 
 /** Whether Unpaid adds a bill up: Checkout would take payment on it as it stands, in THB. */
 export const countsTowardUnpaid = (bill: Pick<UnpaidBill, 'currency' | 'state'>) => bill.currency === 'THB' && (bill.state === 'due' || bill.state === 'paying');
+/** A bill whose amount isn't known right now (a payment to check, an approval, a coupon or rows to review, not checked). */
+export const blockedBill = (bill: Pick<UnpaidBill, 'state'>) => bill.state !== 'due' && bill.state !== 'paying';
 
 /**
  * The customer's latest 20 open bills, each priced and checked as Checkout would (openBillDue), for
@@ -157,8 +165,8 @@ export async function readUnpaid(ctx: QueryCtx, customerId: Id<'customers'>, act
 	const reads = countedReads(ctx);
 	const bills: UnpaidBill[] = [];
 	for (const order of open.slice(0, UNPAID_BILLS)) {
-		const { due, state } = await openBillDue(ctx, order, reads, settings);
-		bills.push({ _id: order._id, title: orderTitle(order.orderNumber), due, currency: order.currency, state, updatedAt: order.updatedAt, createdAt: order.createdAt, bookingId: order.bookingId ?? null });
+		const { due, state, stays } = await openBillDue(ctx, order, reads, settings);
+		bills.push({ _id: order._id, title: orderTitle(order.orderNumber), due, currency: order.currency, state, updatedAt: order.updatedAt, createdAt: order.createdAt, stays });
 	}
 	return { bills, more: open.length > UNPAID_BILLS, reads };
 }

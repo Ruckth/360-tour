@@ -155,11 +155,11 @@ export const messagingTables = {
 			})
 		),
 		/**
-		 * Customers Phase 4a: the customer this chat is with. `auto` only from an exact verified channel
-		 * identity (a WhatsApp number); otherwise staff link it. Changes are audited (`conversationCustomer`).
+		 * Customers Phase 4a: the customer this chat is with, linked by staff only (a WhatsApp number that
+		 * is exactly one customer's phone is offered as a one-tap suggestion). Audited (`conversationCustomer`).
 		 */
 		customerId: v.optional(v.id('customers')),
-		customerLink: v.optional(v.object({ source: v.union(v.literal('auto'), v.literal('staff')), at: v.number(), by: v.string() })),
+		customerLink: v.optional(v.object({ source: v.literal('staff'), at: v.number(), by: v.string() })),
 		createdAt: v.number()
 	})
 		.index('by_customerId_and_createdAt', ['customerId', 'createdAt'])

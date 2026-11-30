@@ -11,7 +11,7 @@ import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { ledgerRows, ownedBenefits, ownedList, type LedgerRow, type Owner } from './customerLedger';
 import { budgetedReads, mergedProfiles } from './customerReads';
 import { chaseRow } from './customerChaseQueue';
-import { countsTowardUnpaid, readUnpaid } from './openBills';
+import { blockedBill, countsTowardUnpaid, readUnpaid } from './openBills';
 
 /**
  * To chase (Customers Phase 4a). Each customer's row says what is due: a **balance** (bills Unpaid
@@ -56,19 +56,28 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 	const today = resortTodayIso(now);
 	let partial = false;
 	const facts: Omit<Doc<'customerChase'>, '_id' | '_creationTime' | 'customerId' | 'active' | 'stale' | 'computedAt' | 'partial' | 'followUps'> = { balance: 0, bills: 0, expiring: 0 };
+	// Whether each derived item is known to be over (so its task may close): not while a bill is only
+	// blocked for now (a pending approval, a payment to check, not checked) or a read was cut short.
+	let balanceSettled = false;
+	let expiringSettled = false;
 
 	try {
 		const { bills, more, reads } = await readUnpaid(ctx, customerId, systemActor(), today);
 		if (more || bills.some(bill => bill.state === 'unchecked')) partial = true;
-		const counted = bills.filter(countsTowardUnpaid);
+		// A bill comped to nothing owes nothing: it isn't to chase.
+		const counted = bills.filter(bill => countsTowardUnpaid(bill) && bill.due > 0);
 		for (const bill of counted) {
-			const opened = resortTodayIso(bill.createdAt);
-			const stay = bill.bookingId ? await reads.booking(bill.bookingId) : null;
-			const from = stay && isCalendarDate(stay.checkOut) && stay.checkOut > opened ? stay.checkOut : opened;
+			// Due from the day the bill opened, or the latest check-out of the stays it charges when later.
+			let from = resortTodayIso(bill.createdAt);
+			for (const id of bill.stays) {
+				const stay = await reads.booking(id);
+				if (stay && isCalendarDate(stay.checkOut) && stay.checkOut > from) from = stay.checkOut;
+			}
 			if (!facts.balanceFrom || from < facts.balanceFrom) Object.assign(facts, { balanceFrom: from, billId: bill._id });
 		}
 		facts.balance = roundMoney(counted.reduce((sum, bill) => sum + bill.due, 0));
 		facts.bills = counted.length;
+		balanceSettled = !more && counted.length === 0 && !bills.some(blockedBill);
 	} catch (error) {
 		if (!(error instanceof ReadBudgetExceeded)) throw error;
 		partial = true;
@@ -76,7 +85,8 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 
 	// Ends are resort midnights, worked out for the start of today as on the profile's ledger.
 	const start = resortMidnight(today);
-	const read = budgetedReads(ctx, () => { partial = true; });
+	let instrumentsCut = false;
+	const read = budgetedReads(ctx, () => { instrumentsCut = true; });
 	const aliases: Doc<'customers'>[] = [];
 	const owned = ownedList();
 	try {
@@ -85,13 +95,15 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 		await ownedBenefits(ctx, owners, read, start, owned);
 	} catch (error) {
 		if (!(error instanceof ReadBudgetExceeded)) throw error;
-		partial = true;
+		instrumentsCut = true;
 	}
-	if (owned.liveCut) partial = true;
+	if (owned.liveCut) instrumentsCut = true;
+	if (instrumentsCut) partial = true;
 	const rows: LedgerRow[] = [];
 	// Only instruments not ended yet can be to chase; the ended ones need no rows.
 	const live = { grants: owned.grants.filter(item => item.grant.expiresAt > start), vouchers: owned.vouchers.filter(item => item.voucher.effectiveExpiresAt !== null && item.voucher.effectiveExpiresAt > start) };
-	if (await ledgerRows(ctx, live, read, start, rows)) partial = true;
+	const ledgerCut = await ledgerRows(ctx, live, read, start, rows);
+	if (ledgerCut) partial = true;
 	const ending = rows.filter(item => item.state === 'active' && item.validThrough !== null)
 		.map(item => ({ label: item.label, last: resortTodayIso(item.validThrough!) })).sort((a, b) => a.last.localeCompare(b.last));
 	const windowEnd = addDays(today, CHASE_DAYS);
@@ -101,11 +113,13 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 	// Again the day after the soonest one ends (the next takes its place), or when the next one enters the window.
 	const refresh = [inWindow[0] && addDays(inWindow[0].last), later && addDays(later.last, -CHASE_DAYS)].filter((date): date is string => Boolean(date)).sort()[0];
 	if (refresh) facts.refreshOn = refresh;
+	expiringSettled = !instrumentsCut && !ledgerCut && inWindow.length === 0;
 
 	const tasks = await openTasks(ctx, customerId);
 	for (const kind of ['balance', 'expiring'] as const) {
 		const task = tasks[kind];
-		if (task && !(kind === 'balance' ? facts.balanceFrom : facts.expiringFrom)) {
+		// A task closes only once its item is known to be over; while blocked it keeps its owner and comes back with it.
+		if (task && (kind === 'balance' ? balanceSettled : expiringSettled)) {
 			await closeTask(ctx, task, 'cleared');
 			tasks[kind] = null;
 		}
@@ -130,7 +144,7 @@ export const chaseActionArg = v.union(
 	v.object({ type: v.literal('done') }),
 );
 
-const CHANGED = 'This item changed since you opened it. Check it and try again.';
+const CHANGED = 'Someone changed this. Review it again.';
 
 /** A staff member as a follow-up shows them: their name, else their email's first part. */
 export type Staff = { email: string; name: string };
@@ -210,7 +224,7 @@ export async function addManualFollowUp(ctx: MutationCtx, staff: Staff, args: { 
 	const open = await openTasks(ctx, customer._id);
 	if (open.manual.length >= MAX_FOLLOW_UPS) throw new ConvexError(`This customer has ${MAX_FOLLOW_UPS} open follow-ups. Finish some first.`);
 	const id = await ctx.db.insert('followUps', {
-		customerId: customer._id, kind: 'manual', title, status: 'open', due, revision: 0, createdAt: Date.now(), createdBy: staff.email,
+		customerId: customer._id, kind: 'manual', title, status: 'open', due, openDue: due, revision: 0, createdAt: Date.now(), createdBy: staff.email,
 		...(args.assignToMe ? { ownerEmail: staff.email, ownerName: staff.name } : {}),
 	});
 	await appendRecordHistory(ctx, { entityType: 'customerFollowUp', entityId: id, actor: staff.email, kind: 'created', after: { title, due, ownerEmail: args.assignToMe ? staff.email : null, customerId: customer._id } });

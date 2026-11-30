@@ -41,12 +41,7 @@ export async function markChaseStale(ctx: MutationCtx, ids: readonly (Id<'custom
 	}
 }
 
-/** A payment attempt on an open bill changed (a part instructed, taken or replanned): its payer's balance may have. */
-export async function markAttemptChaseStale(ctx: MutationCtx, attempt: Pick<Doc<'paymentAttempts'>, 'orderId'>) {
-	await markOrderChaseStale(ctx, await ctx.db.get(attempt.orderId));
-}
-
-/** An open bill changed (rows, payer, payment, approval): its payer's balance may have. */
+/** An open bill changed (rows, payer, payment or its status, approval): its payer's balance may have. Takes the order the caller already read. */
 export async function markOrderChaseStale(ctx: MutationCtx, order: Pick<Doc<'orders'>, 'customerId'> | null) {
 	if (order?.customerId) await markChaseStale(ctx, [order.customerId]);
 }

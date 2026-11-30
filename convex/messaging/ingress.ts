@@ -31,8 +31,6 @@ export const accept = internalMutation({
           ...(channel === 'whatsapp' ? { visitorPhone: event.recipient } : {}), ...(event.profileName ? { visitorName: event.profileName?.trim() } : {}),
           lastSeenAt: now, createdAt: now, messageCount: 0, adminSortAt: now, adminSearchText: buildAdminSearchText({ channel, visitorId, visitorName: event.profileName?.trim() }),
         });
-        // A new WhatsApp chat carries the sender's own number: link it to the customer with exactly that phone (Customers Phase 4a).
-        if (!session && channel === 'whatsapp') await ctx.scheduler.runAfter(0, internal.pos.customerLinks.autoLinkConversation, { conversationId: sessionId });
       }
       let userMessageId;
       if (sessionId && event.messageText) userMessageId = await recordGuest(ctx, sessionId, event.messageText.slice(0, 2000), event.eventTimestamp ?? now);

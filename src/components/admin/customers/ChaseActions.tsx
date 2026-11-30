@@ -42,7 +42,7 @@ function useChaseWrite(onSaved: (message: string) => void) {
 }
 
 /**
- * A To chase item's actions: Claim (assign to me), Snooze until a date, Log outcome, and Mark done
+ * A To chase item's actions: Claim (assign to me), Snooze (move the due date), Log outcome, and Mark done
  * (manual follow-ups only; balances and expiries clear when paid, used or ended). Each write sends the
  * state the screen showed, so a change made meanwhile is refused with a message to check again.
  * `outcomeButton`: show Log outcome as a button (the row's single next action) as well as in the menu.
@@ -56,9 +56,10 @@ export function ChaseItemActions({ customerId, item, name, onSaved, outcomeButto
   const menuButton = useRef<HTMLButtonElement>(null);
   const outcomeRef = useRef<HTMLButtonElement>(null);
   const opener = useRef<RefObject<HTMLButtonElement | null>>(menuButton);
-  const ref = itemRef(item);
-  const send = (action: Parameters<typeof update>[0]["action"], success: string) => run(() => update({ customerId, ...ref, action }), success);
-  const open = (next: Exclude<Dialogs, null>, from: RefObject<HTMLButtonElement | null>) => { opener.current = from; setError(""); setDialog(next); };
+  // A dialog sends the item and revision it was opened on, so a change made while it is open is refused, not overwritten.
+  const [shown, setShown] = useState(() => itemRef(item));
+  const send = (action: Parameters<typeof update>[0]["action"], success: string, ref = itemRef(item)) => run(() => update({ customerId, ...ref, action }), success);
+  const open = (next: Exclude<Dialogs, null>, from: RefObject<HTMLButtonElement | null>) => { opener.current = from; setShown(itemRef(item)); setError(""); setDialog(next); };
   const close = () => { if (!pending) setDialog(null); };
   const done = async (task: Promise<boolean>) => { if (await task) setDialog(null); };
 
@@ -81,9 +82,9 @@ export function ChaseItemActions({ customerId, item, name, onSaved, outcomeButto
         <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); opener.current.current?.focus(); }}>
           {dialog === "outcome" ? (
             <OutcomeForm item={item} name={name} pending={pending} error={error} onCancel={close}
-              onSave={(outcome, note) => void done(send({ type: "outcome", outcome, ...(note ? { note } : {}) }, "Outcome saved."))} />
+              onSave={(outcome, note) => void done(send({ type: "outcome", outcome, ...(note ? { note } : {}) }, "Outcome saved.", shown))} />
           ) : dialog === "snooze" ? (
-            <SnoozeForm name={name} pending={pending} error={error} onCancel={close} onSave={(until) => void done(send({ type: "snooze", until }, "Snoozed."))} />
+            <SnoozeForm name={name} pending={pending} error={error} onCancel={close} onSave={(until) => void done(send({ type: "snooze", until }, "Due date moved.", shown))} />
           ) : null}
         </DialogContent>
       </Dialog>
@@ -146,16 +147,16 @@ function SnoozeForm({ name, pending, error, onCancel, onSave }: { name: string; 
     <form onSubmit={(event) => { event.preventDefault(); onSave(until); }} className="grid gap-4">
       <DialogHeader>
         <DialogTitle>Snooze</DialogTitle>
-        <DialogDescription>Hide this for {name} until the day you choose. It comes back on that day.</DialogDescription>
+        <DialogDescription>Moves the due date for {name} to the day you choose. It stays in To chase under Upcoming until then.</DialogDescription>
       </DialogHeader>
       <div className="grid gap-1">
-        <Label htmlFor={id}>Snooze until</Label>
+        <Label htmlFor={id}>New due date</Label>
         <Input id={id} type="date" required min={addDays(today, 1)} max={addDays(today, 365)} value={until} onChange={(event) => setUntil(event.target.value)} className="h-11" />
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
-        <Button type="submit" disabled={pending || !until}>{pending ? "Saving…" : "Snooze"}</Button>
+        <Button type="submit" disabled={pending || !until}>{pending ? "Saving…" : "Move due date"}</Button>
       </div>
     </form>
   );

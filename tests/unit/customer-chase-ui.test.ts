@@ -106,7 +106,7 @@ describe("profile To chase card", () => {
     state.card = null;
     await act(async () => root.render(createElement(ChaseCard, { customerId, name: "Nicha", canAdd: true, onSaved: () => {} })));
     expect(document.body.textContent).toContain("Updating…");
-    state.card = { items: [item({}), item({ key: "f1", kind: "manual", followUpId: "f1" as Id<"followUps">, reason: "Send the villa photos", billId: null, amount: null, dueState: "upcoming", due: "2026-12-02", revision: 0 })], updating: false, counted: true, partial: true };
+    state.card = { items: [item({}), item({ key: "f1", kind: "manual", followUpId: "f1" as Id<"followUps">, reason: "Send the villa photos", billId: null, amount: null, dueState: "upcoming", due: "2026-12-02", revision: 0 })], more: 0, moreCapped: false, updating: false, counted: true, partial: true };
     await act(async () => root.render(createElement(ChaseCard, { customerId, name: "Nicha", canAdd: true, onSaved: () => {} })));
     const items = [...document.querySelectorAll('ul[aria-label="To chase for Nicha"] > li')].map((li) => li.textContent);
     expect(items[0]).toContain("Checkout balance · ฿8,500");
@@ -114,26 +114,56 @@ describe("profile To chase card", () => {
     expect(links()).toContainEqual(["Open checkout", "/admin/checkout?order=order_1"]);
     expect(button("Add follow-up")).toBeDefined();
     expect(document.body.textContent).toContain("something may be missing");
-    state.card = { items: [], updating: false, counted: true, partial: false };
+    state.card = { items: [], more: 0, moreCapped: false, updating: false, counted: true, partial: false };
     await act(async () => root.render(createElement(ChaseCard, { customerId, name: "Nicha", canAdd: false, onSaved: () => {} })));
     expect(document.body.textContent).toContain("Nothing to chase.");
     expect(button("Add follow-up")).toBeUndefined();
   });
 
   it("sends the state the screen showed when logging an outcome, and keeps the dialog open with the server's refusal", async () => {
-    state.card = { items: [item({ key: "f1", kind: "manual", followUpId: "f1" as Id<"followUps">, reason: "Send the villa photos", billId: null, amount: null, revision: 3 })], updating: false, counted: true, partial: false };
+    state.card = { items: [item({ key: "f1", kind: "manual", followUpId: "f1" as Id<"followUps">, reason: "Send the villa photos", billId: null, amount: null, revision: 3 })], more: 0, moreCapped: false, updating: false, counted: true, partial: false };
     const saved: string[] = [];
     await act(async () => root.render(createElement(ChaseCard, { customerId, name: "Nicha", canAdd: true, onSaved: (message: string) => saved.push(message) })));
     await act(async () => button("Log outcome")!.click());
     const radio = (label: string) => [...document.querySelectorAll<HTMLLabelElement>("label")].find((l) => l.textContent?.trim() === label)!.querySelector("input")!;
     await act(async () => radio("Left a message").click());
-    state.fail = "This item changed since you opened it. Check it and try again.";
+    state.fail = "Someone changed this. Review it again.";
     await act(async () => button("Save outcome")!.click());
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe("This item changed since you opened it. Check it and try again.");
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("Someone changed this. Review it again.");
     expect(state.writes.at(-1)).toEqual(["pos/customerFollowUps:updateChaseItem", { customerId, item: { kind: "manual", followUpId: "f1" }, expected: 3, action: { type: "outcome", outcome: "left_message" } }]);
     state.fail = "";
     await act(async () => button("Save outcome")!.click());
     expect(saved).toEqual(["Outcome saved."]);
+  });
+});
+
+describe("item dialogs", () => {
+  const manual = (revision: number) => item({ key: "f1", kind: "manual", followUpId: "f1" as Id<"followUps">, reason: "Send the villa photos", billId: null, amount: null, revision });
+  const render = () => act(async () => root.render(createElement(ChaseCard, { customerId, name: "Nicha", canAdd: true, onSaved: () => {} })));
+
+  it("submits the revision the dialog opened on, even after the item changed underneath it, so the server can refuse it", async () => {
+    state.card = { items: [manual(3)], more: 0, moreCapped: false, updating: false, counted: true, partial: false };
+    await render();
+    await act(async () => button("Log outcome")!.click());
+    // Someone else logs an outcome while this dialog is open: the item now shows revision 4.
+    state.card = { items: [manual(4)], more: 0, moreCapped: false, updating: false, counted: true, partial: false };
+    await render();
+    const reached = [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((input) => input.value === "reached")!;
+    await act(async () => reached.click());
+    await act(async () => button("Save outcome")!.click());
+    expect(state.writes.at(-1)?.[1]).toMatchObject({ item: { kind: "manual", followUpId: "f1" }, expected: 3 });
+  });
+
+  it("says a snooze moves the due date, and lists how many follow-ups are not shown", async () => {
+    state.card = { items: [manual(0)], more: 12, moreCapped: false, updating: false, counted: true, partial: false };
+    await render();
+    expect(document.body.textContent).toContain("12 more follow-ups due later.");
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label^="More actions"]')!.click());
+    const snooze = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Snooze…");
+    expect(snooze).toBeDefined();
+    await act(async () => snooze!.click());
+    expect(document.body.textContent).toContain("Moves the due date for Nicha to the day you choose. It stays in To chase under Upcoming until then.");
+    expect(button("Move due date")).toBeDefined();
   });
 });
 

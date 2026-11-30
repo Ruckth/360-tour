@@ -22,8 +22,12 @@ import { chaseRow, markChaseStale } from './private/customerChaseQueue';
 const QUEUE_PAGE = 20;
 /** Today's "N due" counts up to this many, then says "99+". */
 const COUNT_CAP = 99;
+/** Follow-ups the profile card lists, soonest first; the rest are counted. */
+const CARD_FOLLOW_UPS = 10;
 const JOB_BATCH = 100;
 const CLAIM_PACE_MS = 250;
+/** Rows the nightly run also recomputes, least recently computed first (time-based changes, missed hooks). */
+const ROLLING = 100;
 
 const filterArg = v.union(v.literal('all'), v.literal('balances'), v.literal('expiring'), v.literal('followUps'));
 const FILTER_KIND = { balances: 'balance', expiring: 'expiring', followUps: 'manual' } as const;
@@ -70,7 +74,11 @@ export const chaseQueue = staffQuery({
 	}
 });
 
-/** The profile's To chase card: every item due for this customer, earliest first. Null until the customer has a row. */
+/**
+ * The profile's To chase card: the balance and expiry items and the 10 soonest follow-ups, earliest
+ * first, with how many more follow-ups there are (`moreCapped`: at least that many). Null until the
+ * customer has a row.
+ */
 export const customerChase = staffQuery({
 	capability: 'customers',
 	args: { customerId: v.id('customers'), today: v.string() },
@@ -79,8 +87,10 @@ export const customerChase = staffQuery({
 		checkDate(args.today);
 		const row = await chaseRow(ctx, args.customerId);
 		if (!row) return null;
+		const tasks = await openTasks(ctx, args.customerId);
 		return {
-			items: chaseItems(row, await openTasks(ctx, args.customerId), args.today, ctx.staff.email ?? ''),
+			items: chaseItems(row, { ...tasks, manual: tasks.manual.slice(0, CARD_FOLLOW_UPS) }, args.today, ctx.staff.email ?? ''),
+			more: Math.max(0, tasks.manual.length - CARD_FOLLOW_UPS), moreCapped: tasks.moreManual,
 			updating: row.stale || row.computedAt === 0, counted: row.computedAt > 0, partial: row.partial,
 		};
 	}
@@ -126,24 +136,40 @@ export const refreshChaseOne = internalMutation({
 });
 
 /**
- * One step of the nightly chain, as 3a's: claims the next queued row, then rows whose expiry window
- * moved on by date (`refreshOn`), and schedules its recompute apart from the next step, so one that
- * fails can't hold up the rest. Claiming marks the row not queued and due again tomorrow.
+ * One step of the nightly chain, as 3a's `refreshNext`: claims the next queued row, then a row whose
+ * expiry window moved on by date (`refreshOn`), then, with `rolling`, up to that many rows computed
+ * before this run started, least recently computed first, moving past each with `after`. That rolling
+ * part picks up time-based changes no hook sees (a coupon ending at midnight) and any missed hook.
+ * Each step schedules its recompute apart from the next step, so one that fails can't hold up the rest;
+ * claiming marks the row not queued and due again tomorrow.
  */
 export const refreshChaseNext = internalMutation({
-	args: {},
+	args: { rolling: v.optional(v.number()), before: v.optional(v.number()), after: v.optional(v.number()) },
 	returns: v.object({ refreshed: v.boolean() }),
-	handler: async ctx => {
-		const today = resortTodayIso();
-		const next: Doc<'customerChase'> | null = await ctx.db.query('customerChase').withIndex('by_stale_and_computedAt', q => q.eq('stale', true)).first()
+	handler: async (ctx, args) => {
+		const now = Date.now();
+		const today = resortTodayIso(now);
+		const before = args.before ?? now;
+		const rolling = args.rolling ?? 0;
+		const queued: Doc<'customerChase'> | null = await ctx.db.query('customerChase').withIndex('by_stale_and_computedAt', q => q.eq('stale', true)).first()
 			// Rows with no `refreshOn` sort first in the index; '0' starts the range after them.
 			?? await ctx.db.query('customerChase').withIndex('by_refreshOn', q => q.gte('refreshOn', '0').lte('refreshOn', today)).first();
+		// Rolling: counted rows (computedAt > 0) from before this run, oldest first, past the last one tried.
+		const next = queued ?? (rolling > 0 ? await ctx.db.query('customerChase').withIndex('by_computedAt', q => q.gt('computedAt', args.after ?? 0).lt('computedAt', before)).first() : null);
 		if (!next) return { refreshed: false };
 		await ctx.db.patch(next._id, { stale: false, refreshOn: addDays(today) });
 		await ctx.scheduler.runAfter(0, internal.pos.customerFollowUps.refreshChaseOne, { customerId: next.customerId });
-		await ctx.scheduler.runAfter(CLAIM_PACE_MS, internal.pos.customerFollowUps.refreshChaseNext, {});
+		await ctx.scheduler.runAfter(CLAIM_PACE_MS, internal.pos.customerFollowUps.refreshChaseNext, queued
+			? { rolling, before, ...(args.after !== undefined ? { after: args.after } : {}) }
+			: { rolling: rolling - 1, before, after: next.computedAt });
 		return { refreshed: true };
 	}
+});
+
+/** The nightly run: queued and date-due rows, plus the 100 least recently computed. */
+export const refreshChaseNightly = internalMutation({
+	args: {},
+	handler: async ctx => { await ctx.scheduler.runAfter(0, internal.pos.customerFollowUps.refreshChaseNext, { rolling: ROLLING, before: Date.now() }); return null; }
 });
 
 /**

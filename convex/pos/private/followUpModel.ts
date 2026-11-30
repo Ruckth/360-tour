@@ -21,16 +21,27 @@ export async function currentTask(ctx: QueryCtx, customerId: Id<'customers'>, ki
 	return open ?? await ctx.db.query('followUps').withIndex('by_customerId_and_kind_and_status', q => q.eq('customerId', customerId).eq('kind', kind).eq('status', 'snoozed')).first();
 }
 
-/** A customer's open work: the derived items' tasks and every open or snoozed manual follow-up (at most 50 of each status). */
+/**
+ * A customer's open work: the derived items' tasks, and the open or snoozed manual follow-ups in the
+ * order they are due (`openDue`: the due date, or the snooze date when later), at most 50, so a cap
+ * (a merge can bring more) never hides the soonest. `moreManual`: there are others after them.
+ */
 export async function openTasks(ctx: QueryCtx, customerId: Id<'customers'>) {
-	const manual = async (status: 'open' | 'snoozed') => ctx.db.query('followUps').withIndex('by_customerId_and_kind_and_status', q => q.eq('customerId', customerId).eq('kind', 'manual').eq('status', status)).take(MAX_FOLLOW_UPS + 1);
-	const [balance, expiring, open, snoozed] = await Promise.all([currentTask(ctx, customerId, 'balance'), currentTask(ctx, customerId, 'expiring'), manual('open'), manual('snoozed')]);
-	return { balance, expiring, manual: [...open.slice(0, MAX_FOLLOW_UPS), ...snoozed.slice(0, MAX_FOLLOW_UPS)] };
+	const [balance, expiring, manual] = await Promise.all([
+		currentTask(ctx, customerId, 'balance'), currentTask(ctx, customerId, 'expiring'),
+		ctx.db.query('followUps').withIndex('by_customerId_and_kind_and_openDue', q => q.eq('customerId', customerId).eq('kind', 'manual').gte('openDue', '0')).take(MAX_FOLLOW_UPS + 1),
+	]);
+	return { balance, expiring, manual: manual.slice(0, MAX_FOLLOW_UPS), moreManual: manual.length > MAX_FOLLOW_UPS };
+}
+
+/** A manual task's place in the open order: its effective due date while open or snoozed, none once done. */
+export function openDue(task: Pick<Task, 'kind' | 'status' | 'due' | 'snoozeUntil'>) {
+	return task.kind === 'manual' && task.status !== 'done' ? taskDue(task, task.due ?? '') : undefined;
 }
 export type Tasks = Awaited<ReturnType<typeof openTasks>>;
 
 /** When a task is due: its own date (or the source's), unless a snooze moves it later. */
-export function taskDue(task: Task | null, from: string) {
+export function taskDue(task: Pick<Task, 'status' | 'snoozeUntil'> | null, from: string) {
 	return task?.status === 'snoozed' && task.snoozeUntil && task.snoozeUntil > from ? task.snoozeUntil : from;
 }
 
@@ -38,7 +49,8 @@ export function taskDue(task: Task | null, from: string) {
 export function dueFields(facts: Facts, tasks: Tasks) {
 	const balanceDue = facts.balanceFrom ? taskDue(tasks.balance, facts.balanceFrom) : undefined;
 	const expiringDue = facts.expiringFrom ? taskDue(tasks.expiring, facts.expiringFrom) : undefined;
-	const followUpDue = tasks.manual.map(task => taskDue(task, task.due ?? '')).sort()[0];
+	// Read in due order, so the first is the soonest.
+	const followUpDue = tasks.manual[0]?.openDue;
 	const due = [balanceDue, expiringDue, followUpDue].filter((date): date is string => Boolean(date)).sort()[0];
 	return { balanceDue, expiringDue, followUpDue, due, followUps: tasks.manual.length };
 }
@@ -46,7 +58,7 @@ export function dueFields(facts: Facts, tasks: Tasks) {
 /** Writes a task change and its history row (the outcome history: append-only `customerFollowUp` rows). */
 export async function writeTask(ctx: MutationCtx, task: Task, patch: Partial<Task>, entry: { actor: string; kind: string; reason?: string }) {
 	const next = { ...patch, revision: task.revision + 1 };
-	await ctx.db.patch(task._id, next);
+	await ctx.db.patch(task._id, { ...next, openDue: openDue({ ...task, ...next }) });
 	await appendRecordHistory(ctx, {
 		entityType: 'customerFollowUp', entityId: task._id, actor: entry.actor, kind: entry.kind, ...(entry.reason ? { reason: entry.reason } : {}),
 		before: { status: task.status, ownerEmail: task.ownerEmail ?? null, snoozeUntil: task.snoozeUntil ?? null, customerId: task.customerId },

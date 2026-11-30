@@ -2,16 +2,16 @@ import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { internalMutation, staffMutation, staffQuery } from '../auth/model';
-import { guestCandidates } from '../bookings/model';
+import { staffMutation, staffQuery } from '../auth/model';
 import { appendRecordHistory } from '../settings/model';
-import { identityPhone, maskContact, phoneLookupDigits } from '../shared/phone';
+import { identityPhone, maskContact, phoneLookupDigits, phoneMatchDigits } from '../shared/phone';
 import { assertCustomerCanLink, pageSize, requireCompanyScope } from './private/customerAccess';
 
 /**
- * Chats and reviews linked to a customer (Customers Phase 4a). A WhatsApp chat links itself only when
- * the number WhatsApp gives is exactly one active customer's phone (the same E.164); every other link
- * is a staff action, from the chat or the profile. A review is linked by staff only, never by its
+ * Chats and reviews linked to a customer (Customers Phase 4a). Every link is a staff action, from the
+ * chat or the profile; nothing links itself. A WhatsApp chat whose number (the sender's own, from
+ * WhatsApp) is exactly one active customer's phone, with no other profile holding it in any stored
+ * form, shows that customer as a one-tap suggestion. A review is linked by staff only, never by its
  * author's name. Every change writes a history row (`conversationCustomer`, `reviewCustomer`) with the
  * link before and after; writes send the link the screen showed, so a change made meanwhile is refused.
  */
@@ -24,9 +24,11 @@ const CHOICES = 10;
 export const CHAT_LINKS = 'conversationCustomer';
 export const REVIEW_LINKS = 'reviewCustomer';
 
-const linkArg = v.object({ customerId: v.union(v.id('customers'), v.null()), source: v.union(v.literal('auto'), v.literal('staff'), v.null()) });
-type Link = { customerId: Id<'customers'> | null; source: 'auto' | 'staff' | null };
-type Linked = { customerId?: Id<'customers'>; customerLink?: { source: 'auto' | 'staff'; at: number; by: string } };
+const linkArg = v.object({ customerId: v.union(v.id('customers'), v.null()), source: v.union(v.literal('staff'), v.null()) });
+type Link = { customerId: Id<'customers'> | null; source: 'staff' | null };
+type Linked = { customerId?: Id<'customers'>; customerLink?: { source: 'staff'; at: number; by: string } };
+/** Active profiles read per stored phone form; two already rule a suggestion out. */
+const MATCHES_PER_FORM = 2;
 
 const linkOf = (doc: Linked): Link => ({ customerId: doc.customerId ?? null, source: doc.customerLink?.source ?? null });
 
@@ -36,16 +38,38 @@ function expectLink(doc: Linked, expected: Link, what: string) {
 }
 
 /** Writes a chat's or review's link and its history row, and returns the new link. Reviews are only ever linked by staff. */
-async function writeLink(ctx: MutationCtx, target: { table: 'conversations'; doc: Doc<'conversations'> } | { table: 'reviews'; doc: Doc<'reviews'> }, customerId: Id<'customers'> | null, source: 'auto' | 'staff', actor: string) {
+async function writeLink(ctx: MutationCtx, target: { table: 'conversations'; doc: Doc<'conversations'> } | { table: 'reviews'; doc: Doc<'reviews'> }, customerId: Id<'customers'> | null, actor: string) {
 	const before = linkOf(target.doc);
-	const at = Date.now();
-	if (target.table === 'conversations') await ctx.db.patch(target.doc._id, { customerId: customerId ?? undefined, customerLink: { source, at, by: actor } });
-	else await ctx.db.patch(target.doc._id, { customerId: customerId ?? undefined, customerLink: { source: 'staff', at, by: actor } });
+	const fields = { customerId: customerId ?? undefined, customerLink: { source: 'staff' as const, at: Date.now(), by: actor } };
+	if (target.table === 'conversations') await ctx.db.patch(target.doc._id, fields);
+	else await ctx.db.patch(target.doc._id, fields);
 	await appendRecordHistory(ctx, {
 		entityType: target.table === 'conversations' ? CHAT_LINKS : REVIEW_LINKS, entityId: target.doc._id, actor, kind: customerId ? 'linked' : 'unlinked',
-		before, after: { customerId, source, origin: source === 'auto' ? 'system' : 'staff' },
+		before, after: { customerId, source: 'staff' },
 	});
-	return { customerId, source };
+	return { customerId, source: 'staff' as const };
+}
+
+/**
+ * Who a WhatsApp chat's number suggests, if anyone: only for a chat no one has decided yet (never
+ * linked or unlinked), and only when exactly one active customer has that number in any stored form
+ * (phoneMatchDigits) and that customer's phone is the same E.164. Never a link: staff confirm it.
+ */
+async function phoneSuggestion(ctx: QueryCtx, chat: Doc<'conversations'>) {
+	if (chat.channel !== 'whatsapp' || chat.customerLink) return null;
+	const digits = chat.visitorPhone?.trim() ?? '';
+	// WhatsApp ids are the full international number in digits.
+	const e164 = /^\d{6,15}$/.test(digits) ? identityPhone(`+${digits}`) : undefined;
+	if (!e164) return null;
+	const found = new Map<string, Doc<'customers'>>();
+	for (const form of phoneMatchDigits(e164)) {
+		for (const customer of await ctx.db.query('customers').withIndex('by_phoneDigits_and_archivedAt', q => q.eq('phoneDigits', form).eq('archivedAt', undefined)).take(MATCHES_PER_FORM)) {
+			if (!customer.mergedInto) found.set(customer._id, customer);
+		}
+		if (found.size > 1) return null;
+	}
+	const [only] = found.values();
+	return only && identityPhone(only.phone) === e164 ? only : null;
 }
 
 async function customerNames(ctx: QueryCtx, ids: readonly (Id<'customers'> | undefined)[]) {
@@ -110,9 +134,11 @@ export const conversationCustomer = staffQuery({
 		const chat = await ctx.db.get(conversationId);
 		if (!chat) return null;
 		const customer = chat.customerId ? await ctx.db.get(chat.customerId) : null;
+		const suggested = customer ? null : await phoneSuggestion(ctx, chat);
 		return {
 			link: linkOf(chat), linkedAt: chat.customerLink?.at ?? null,
 			customer: customer ? { _id: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), mergedInto: customer.mergedInto ?? null } : null,
+			suggestion: suggested ? { _id: suggested._id, name: suggested.name, contact: maskContact(suggested.phone, suggested.email) } : null,
 		};
 	}
 });
@@ -128,7 +154,7 @@ export const linkConversation = staffMutation({
 		const customer = assertCustomerCanLink(await ctx.db.get(args.customerId));
 		expectLink(chat, args.expected, 'chat');
 		if (chat.customerId === customer._id && chat.customerLink?.source === 'staff') return linkOf(chat);
-		return await writeLink(ctx, { table: 'conversations', doc: chat }, customer._id, 'staff', ctx.staff.email);
+		return await writeLink(ctx, { table: 'conversations', doc: chat }, customer._id, ctx.staff.email);
 	}
 });
 
@@ -142,28 +168,31 @@ export const unlinkConversation = staffMutation({
 		if (!chat) throw new ConvexError('Chat not found');
 		expectLink(chat, args.expected, 'chat');
 		if (!chat.customerId) return linkOf(chat);
-		return await writeLink(ctx, { table: 'conversations', doc: chat }, null, 'staff', ctx.staff.email);
+		return await writeLink(ctx, { table: 'conversations', doc: chat }, null, ctx.staff.email);
 	}
 });
 
 /**
- * Links a new WhatsApp chat to its customer when the number WhatsApp gives (the sender's own
- * number, not anything typed) is exactly one active customer's phone, by canonical E.164. Several
- * matches, or one whose phone isn't the same number, leave it for staff. A staff decision stays.
+ * WhatsApp chats whose number suggests this customer (phoneSuggestion), for a one-tap Link on the
+ * profile: found by the profile phone's digit forms (exact `visitorId` reads), at most 5.
  */
-export const autoLinkConversation = internalMutation({
-	args: { conversationId: v.id('conversations') },
-	handler: async (ctx, { conversationId }) => {
-		const chat = await ctx.db.get(conversationId);
-		if (!chat || chat.channel !== 'whatsapp' || chat.customerLink) return null;
-		const digits = chat.visitorPhone?.trim() ?? '';
-		// WhatsApp ids are the full international number in digits.
-		const e164 = /^\d{6,15}$/.test(digits) ? identityPhone(`+${digits}`) : undefined;
-		if (!e164) return null;
-		const candidates = await guestCandidates(ctx, { guestPhone: e164, guestEmailNormalized: undefined });
-		if (candidates.length !== 1 || identityPhone(candidates[0].phone) !== e164) return null;
-		await writeLink(ctx, { table: 'conversations', doc: chat }, candidates[0]._id, 'auto', 'system');
-		return null;
+export const chatSuggestions = staffQuery({
+	capability: 'customers',
+	args: { customerId: v.id('customers') },
+	handler: async (ctx, { customerId }) => {
+		requireCompanyScope(ctx.staff);
+		const customer = await ctx.db.get(customerId);
+		if (!customer?.phone || customer.archivedAt || customer.mergedInto) return [];
+		const chats = new Map<string, Doc<'conversations'>>();
+		for (const digits of phoneLookupDigits(customer.phone).slice(0, 9)) {
+			for (const chat of await ctx.db.query('conversations').withIndex('by_visitor', q => q.eq('visitorId', `whatsapp:${digits}`)).take(CHOICES_PER_FORM)) chats.set(chat._id, chat);
+		}
+		const suggested = [];
+		for (const chat of chats.values()) {
+			if ((await phoneSuggestion(ctx, chat))?._id === customerId) suggested.push({ ...chatView(chat), link: linkOf(chat) });
+			if (suggested.length >= CHOICES_PER_FORM) break;
+		}
+		return suggested;
 	}
 });
 
@@ -210,7 +239,7 @@ export const linkReview = staffMutation({
 		const customer = assertCustomerCanLink(await ctx.db.get(args.customerId));
 		expectLink(review, args.expected, 'review');
 		if (review.customerId === customer._id) return linkOf(review);
-		return await writeLink(ctx, { table: 'reviews', doc: review }, customer._id, 'staff', ctx.staff.email);
+		return await writeLink(ctx, { table: 'reviews', doc: review }, customer._id, ctx.staff.email);
 	}
 });
 
@@ -223,6 +252,6 @@ export const unlinkReview = staffMutation({
 		if (!review) throw new ConvexError('Review not found');
 		expectLink(review, args.expected, 'review');
 		if (!review.customerId) return linkOf(review);
-		return await writeLink(ctx, { table: 'reviews', doc: review }, null, 'staff', ctx.staff.email);
+		return await writeLink(ctx, { table: 'reviews', doc: review }, null, ctx.staff.email);
 	}
 });
