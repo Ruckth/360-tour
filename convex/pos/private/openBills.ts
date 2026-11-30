@@ -41,7 +41,16 @@ export type BillSettings = { commerce: CommerceSettings; cutover: boolean; attem
  * known yet. Its other refusals (a branch, a stock hold, a row limit) block taking payment now, but
  * the amount stays owed, so the bill still counts.
  */
-const ROW_REFUSALS = new Set(['catalogue_changed', 'handover_changed', 'package_review_required', 'sale_disabled', 'voucher_face_value']);
+const ROW_REFUSALS = new Set(['catalogue_changed', 'handover_changed', 'package_review_required', 'sale_disabled', 'voucher_face_value', 'coverage_changed']);
+
+/**
+ * The staff member the sale review plans as: the viewer at manager level, so who is looking never
+ * changes Unpaid. A switch open to managers only, or a cashier limit, decides who may collect, which
+ * only blocks collection; a switch turned off for everyone still means the row must go.
+ */
+export function planningActor(viewer: StaffActor): StaffActor {
+	return { ...viewer, role: 'manager' };
+}
 
 /** Source joins counted against the read budget, sharing one cache across the bills of a call. */
 export function countedReads(ctx: QueryCtx): OrderReads {
@@ -72,7 +81,7 @@ export function countedReads(ctx: QueryCtx): OrderReads {
 async function saleRowsChanged(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], settings: BillSettings, due: number) {
 	try {
 		await prepareCommercePayment(ctx, {
-			order, lines, settings: settings.commerce, actor: settings.actor, vouchers: [], planning: true, now: resortMidnight(settings.today),
+			order, lines, settings: settings.commerce, actor: planningActor(settings.actor), vouchers: [], planning: true, now: resortMidnight(settings.today),
 			tenders: due > 0 ? [{ method: 'cash', amount: due }] : [], appointment: id => ctx.db.get(id),
 		});
 		return false;
@@ -89,7 +98,6 @@ export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: Or
 	const lines = await orderLines(ctx, order._id);
 	for (const line of lines) budget.document(line);
 	const due = receiptTotals(order, lines).due;
-	let state: BillState = 'due';
 	let still = due;
 	try {
 		const attempt = order.activeAttemptId ? await ctx.db.get(order.activeAttemptId) : null;
@@ -100,7 +108,9 @@ export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: Or
 			// Checkout's desk asks to check any part whose outcome isn't known, and recovers anything but collecting.
 			if (attempt.status !== 'collecting' || attempt.legs.some(needsPaymentCheck)) return { due, state: 'checkPayment' };
 			still = stillToCollect(attempt.reviewedRequest.due, attempt.reviewedRequest.vouchers, attempt.legs);
-			state = 'paying';
+			// Its amount was fixed when the payment started (rows, coupon and catalogue were reviewed then), so
+			// only a manager request still waiting can hold it.
+			return { due: still, state: await pendingApproval(ctx, order._id) ? 'awaitingApproval' : 'paying' };
 		} else if (settings.cutover && directPanelsHold(true, await orderDirectPanels(ctx, order._id))) {
 			return { due, state: 'checkPayment' };
 		}
@@ -119,5 +129,5 @@ export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: Or
 		// A spent budget (the payment reads refuse past it) or an unreadable fee history: leave the bill out rather than guess.
 		return { due: still, state: 'unchecked' };
 	}
-	return { due: still, state: budget.exhausted ? 'unchecked' : state };
+	return { due: still, state: budget.exhausted ? 'unchecked' : 'due' };
 }
