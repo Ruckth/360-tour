@@ -26,7 +26,8 @@ import { staffDate } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import { Failure } from "./customer-parts";
 import { CustomerStays } from "./CustomerStays";
-import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, TOUCH } from "./customer-ui";
+import { ValueCard } from "./customer-value";
+import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, TOUCH, viewPath } from "./customer-ui";
 
 type Money = FunctionReturnType<typeof api.pos.customers.customerMoney>;
 type Dialogs = "edit" | "notes" | "merge" | "bills" | null;
@@ -67,7 +68,10 @@ function ProfileLoader({ customerId }: { customerId: CustomerId }) {
 /** Back to the directory view this person came from in this tab. */
 function useBackHref() {
   const owner = useStaffAccess().email ?? "";
-  const [href] = useState(() => directoryPath(readDirectoryState(owner)?.archived ?? false));
+  const [href] = useState(() => {
+    const state = readDirectoryState(owner);
+    return state?.archived ? directoryPath(true) : viewPath(state?.view ?? "all", state?.sort);
+  });
   return href;
 }
 
@@ -195,9 +199,14 @@ function Profile({ profile }: { profile: CustomerDetail }) {
           <Link ref={keptLink} href={customerPath(profile.mergedInto)} className={cn(buttonVariants(), "justify-self-start")}>Open kept customer</Link>
         </section>
       ) : (
-        <InlineErrorBoundary resetKey={profile._id} message="Couldn't load money." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load money for this customer." retry={retry} />}>
-          <MoneyCard customerId={profile._id} onChoose={() => openDialog("bills")} />
-        </InlineErrorBoundary>
+        <>
+          <InlineErrorBoundary resetKey={profile._id} message="Couldn't load money." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load money for this customer." retry={retry} />}>
+            <MoneyCard customerId={profile._id} onChoose={() => openDialog("bills")} />
+          </InlineErrorBoundary>
+          <InlineErrorBoundary resetKey={profile._id} message="Couldn't load value." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's value." retry={retry} />}>
+            <ValueCard customerId={profile._id} className={CARD} />
+          </InlineErrorBoundary>
+        </>
       )}
 
       <InlineErrorBoundary resetKey={profile._id} message="Couldn't load stays." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's stays." retry={retry} />}>

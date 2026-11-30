@@ -3,6 +3,7 @@
 import { useQueries, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
+import type { Tier } from "convex/shared/customerValue";
 import type { FunctionReturnType } from "convex/server";
 import { useMemo } from "react";
 import { canOpenCustomers } from "../admin-access";
@@ -13,10 +14,10 @@ const MAX_IDS = 200;
 type Links = FunctionReturnType<typeof api.bookings.guestLinks.todayCustomerLinks>;
 
 /**
- * Booking id → linked guest profile, for company-wide staff (others get an empty map and no read).
- * A failed read only hides the "View customer" links; the board itself keeps working.
+ * Booking id → linked guest profile and its earned tier, for company-wide staff (others get an
+ * empty map and no read). A failed read only hides the "View customer" links; the board keeps working.
  */
-export function useGuestProfiles(bookingIds: readonly Id<"bookings">[] | undefined): Map<string, Id<"customers">> {
+export function useGuestProfiles(bookingIds: readonly Id<"bookings">[] | undefined): Map<string, { customerId: Id<"customers">; tier: Tier }> {
   const allowed = canOpenCustomers(useStaffAccess());
   const key = allowed && bookingIds?.length ? bookingIds.slice(0, MAX_IDS).join(",") : "";
   const requests = useMemo(() => {
@@ -25,5 +26,5 @@ export function useGuestProfiles(bookingIds: readonly Id<"bookings">[] | undefin
     return all;
   }, [key]);
   const { links } = useQueries(requests) as { links?: Links | Error };
-  return useMemo(() => new Map(Array.isArray(links) ? links.map(link => [link.bookingId as string, link.customerId]) : []), [links]);
+  return useMemo(() => new Map(Array.isArray(links) ? links.map(link => [link.bookingId as string, { customerId: link.customerId, tier: link.tier }]) : []), [links]);
 }

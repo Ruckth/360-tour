@@ -18,6 +18,7 @@ import { todayBookingArgs, todayGroups, type TodayGroup } from "./TodayStrip";
 import { useSafeQueueCounts, waitingBadge } from "./waiting-chats";
 import { customerPath } from "./customers/customer-ui";
 import { useGuestProfiles } from "./customers/useGuestProfiles";
+import { TierBadge } from "./customers/TierBadge";
 
 const DAY_MS = 86_400_000;
 
@@ -133,7 +134,10 @@ export function AdminTodayView() {
                       <span className="min-w-0 wrap-anywhere font-medium">{stay.guestName}</span>
                       {stay.owed > 0 ? <span className="shrink-0 text-xs text-muted-foreground">{formatMoney(stay.owed, stay.currency)} due</span> : null}
                     </Link>
-                    {profiles.has(stay._id) ? <Link href={customerPath(profiles.get(stay._id)!)} aria-label={`View customer: ${stay.guestName}`} className="inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4">View customer</Link> : null}
+                    {profiles.has(stay._id) ? <span className="flex items-center gap-2">
+                      <Link href={customerPath(profiles.get(stay._id)!.customerId)} aria-label={`View customer: ${stay.guestName}`} className="inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4">View customer</Link>
+                      <TierBadge tier={profiles.get(stay._id)!.tier} />
+                    </span> : null}
                   </li>
                 ))}
               </ul>
