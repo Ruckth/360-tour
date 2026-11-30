@@ -1,4 +1,5 @@
 import type { Doc, Id } from '../../_generated/dataModel';
+import { isCredit } from '../../shared/commerce';
 import { assertMoney } from '../../shared/money';
 import { MAX_TENDERS, type Tender, type TenderMethod } from '../../shared/orderMath';
 import { voucherSpendable } from './benefitUse';
@@ -70,6 +71,8 @@ export async function availableRecoveryVouchers(
 ) {
   const current = await Promise.all(vouchers.map(async funding => {
     const voucher = await paymentGet(ctx, funding.voucherId);
+    // Prepaid credit is never funding by id (as checkFundingVouchers): refused before any balance is worked out.
+    if (voucher && isCredit(voucher)) paymentError('voucher_changed', 'A funding voucher is no longer available for the reviewed amount.');
     return voucher && voucher.branchId === branch && voucherSpendable(voucher, now) && voucher.paidBalance >= funding.paid &&
       voucher.goodwillBalance >= funding.goodwill ? funding : null;
   }));

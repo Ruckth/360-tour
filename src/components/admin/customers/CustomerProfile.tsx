@@ -416,7 +416,10 @@ function MoneyTiles({ money, unpaid, balances, onChoose }: { money: Money; unpai
       </MoneyItem>
       <MoneyItem label="Balances" value={balances === undefined ? "…" : balance ?? "None"}
         hint={balances === undefined ? "Loading packages and vouchers" : balances.summary.incomplete ? "May be more: not every package or voucher could be read"
-          : balances.summary.expiringSoon ? `${pluralize(balances.summary.expiringSoon, "ends", "end")} within 30 days` : balance ? "Vouchers, credit and package sessions that can be used now" : "No packages, vouchers or credit that can be used now"} />
+          : balances.summary.expiringSoon ? `${pluralize(balances.summary.expiringSoon, "ends", "end")} within 30 days`
+          // Credit is recorded in Phase 4c-a; the Checkout tender (4c-b) will change this line.
+          : balances.summary.creditBalance ? "Recorded credit. It can't be used at Checkout yet."
+          : balance ? "Vouchers and package sessions that can be used now" : "No packages, vouchers or credit that can be used now"} />
     </dl>
     <p className="text-xs text-muted-foreground">
       POS spend is what this customer paid at Checkout, minus refunds. Stays (including stays paid at Checkout) and vouchers spent aren&apos;t counted here; receipts from before stay payments were itemised may still include stay money.

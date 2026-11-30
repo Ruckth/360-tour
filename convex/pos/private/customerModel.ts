@@ -137,19 +137,21 @@ export function expectRevision(customer: Doc<'customers'>, expectedRevision: num
 export const MERGE_NEEDS_OWNER = 'This merge needs an owner.';
 
 /**
- * Merging a profile that holds Customers data (linked stays, marketing consent or occasions) moves it,
+ * Merging a profile that holds Customers data (linked stays, marketing consent, occasions or prepaid credit) moves it,
  * so it needs the same access as reading it: company-wide staff with Customers. Their access is
  * checked first: they never look at which data the profile holds; anyone else gets one refusal
  * whatever kind is present. Checkout's other merges keep their owner/manager access.
  */
 export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'customers'>) {
     if (canSeeCustomerStays(await requireStaff(ctx, 'operations'))) return;
-    const [stay, consent, source] = await Promise.all([
+    const [stay, consent, credit, source] = await Promise.all([
         ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', sourceId)).first(),
         ctx.db.query('customerConsents').withIndex('by_customerId_and_at', q => q.eq('customerId', sourceId)).first(),
+        // A credit account, emptied or not, moves with the merge (Phase 4c): the same access as adjusting it.
+        ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q => q.eq('customerId', sourceId).eq('source.kind', 'credit')).first(),
         ctx.db.get(sourceId),
     ]);
-    if (stay || consent || source?.birthday || source?.anniversary) throw new ConvexError(MERGE_NEEDS_OWNER);
+    if (stay || consent || credit || source?.birthday || source?.anniversary) throw new ConvexError(MERGE_NEEDS_OWNER);
 }
 
 /** The shrinking source index is the durable work queue: no mutable-index cursor can skip a row. */

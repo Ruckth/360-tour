@@ -182,7 +182,7 @@ describe("Packages & vouchers", () => {
     await render();
     const row = document.querySelector("li")?.textContent ?? "";
     expect(row).toContain("Credit");
-    expect(row).toContain("฿700 available");
+    expect(row).toContain("฿700 recorded");
     expect(row).toContain("No end date · Not used yet · Koh Samui");
     expect(balancesText({ voucherBalance: 120000, creditBalance: 70000, sessions: 3, instruments: 3, expiringSoon: 0, incomplete: false })).toBe("฿1,200 in vouchers · ฿700 credit · 3 sessions");
   });
@@ -205,12 +205,14 @@ describe("Credit", () => {
 
   it("adds credit from the dialog with a reason, sending the branch but no account id", async () => {
     state.balances = { items: [], summary: { voucherBalance: 0, creditBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false }, partial: false };
-    state.options = { branches: [{ branchId: "b1", name: "Koh Samui", balance: 70000, removable: 70000 }], partial: false };
+    state.options = { branches: [{ branchId: "b1", name: "Koh Samui", balance: 70000 }], selected: { branchId: "b1", balance: 70000, removable: 70000, partial: false }, partial: false };
     const saved = vi.fn();
     await act(async () => root.render(createElement(CustomerLedger, { customerId, canAdjust: true, onSaved: saved })));
     const open = [...document.querySelectorAll("button")].find((button) => button.textContent === "Adjust credit")!;
     await act(async () => open.click());
-    expect(document.body.textContent).toContain("฿700 available at Koh Samui");
+    expect(document.body.textContent).toContain("฿700 recorded at Koh Samui");
+    expect(document.body.textContent).toContain("It can't be used at Checkout yet.");
+    expect(document.body.textContent).not.toContain("Not every credit account could be read");
     const type = async (label: string, value: string) => {
       const field = [...document.querySelectorAll("label")].find((item) => item.textContent === label)!;
       const input = document.getElementById(field.htmlFor) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -225,7 +227,17 @@ describe("Credit", () => {
     expect(state.adjust).toHaveBeenCalledWith(expect.objectContaining({
       customerId, branchId: "b1", change: "add", amount: 50000, reasonCode: "guestRequest", reasonText: "Birthday treat",
     }));
-    expect(saved).toHaveBeenCalledWith("Credit added. ฿1,200 available at Koh Samui.");
+    expect(saved).toHaveBeenCalledWith("Credit added. ฿1,200 recorded at Koh Samui.");
+  });
+
+  it("says when a credit balance may be low, and offers removal only up to what the server allows", async () => {
+    state.balances = { items: [], summary: { voucherBalance: 0, creditBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false }, partial: false };
+    state.options = { branches: [{ branchId: "b1", name: "Koh Samui", balance: 90000 }], selected: { branchId: "b1", balance: 90000, removable: 10000, partial: true }, partial: false };
+    await act(async () => root.render(createElement(CustomerLedger, { customerId, canAdjust: true })));
+    await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent === "Adjust credit")!.click());
+    await act(async () => (document.querySelector('input[value="remove"]') as HTMLInputElement).click());
+    expect(document.body.textContent).toContain("฿900 recorded at Koh Samui · ฿100 added by adjustments can be removed");
+    expect(document.body.textContent).toContain("Not every credit account could be read, so a balance shown here may be low.");
   });
 
   it("checks the adjustment before sending it", () => {
@@ -234,7 +246,7 @@ describe("Credit", () => {
     expect(readCreditDraft({ ...draft, branchId: "" }, 0).problem).toBe("Choose a branch.");
     expect(readCreditDraft({ ...draft, amount: "0" }, 0).problem).toMatch(/^Enter an amount/);
     expect(readCreditDraft({ ...draft, amount: "abc" }, 0).problem).toMatch(/^Enter an amount/);
-    expect(readCreditDraft({ ...draft, change: "remove" }, 20000).problem).toMatch(/^Only ฿200 added by adjustments can be removed/);
+    expect(readCreditDraft({ ...draft, change: "remove" }, 20000).problem).toBe("Only ฿200 added by adjustments can be removed at this branch.");
     expect(readCreditDraft({ ...draft, reason: "" }, 0).problem).toBe("Choose a reason.");
     expect(readCreditDraft({ ...draft, note: " " }, 0).problem).toBe("Describe why, for the record.");
   });

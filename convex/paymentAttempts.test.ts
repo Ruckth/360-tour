@@ -1013,3 +1013,29 @@ it('keeps the booking email choice on the attempt across a reload and a handover
   expect(booking.paymentStatus).toBe('paid');
   expect(booking.confirmationEmailsQueuedAt).toBeDefined();
 }, 30000);
+
+it('refuses prepaid credit passed by id in a recovery review, so it never becomes an overpayment to give back', async () => {
+  const { t, owner, request } = await fixture();
+  const attempt = await claim(owner, request);
+  await owner.mutation(arm, { ...attempt, load: request.load, legKey: 'card-1' });
+  await owner.mutation(record, { ...attempt, legKey: 'card-1', outcome: 'taken' });
+  await owner.mutation(api.pos.commands.recoverPaymentAttempt.beginPaymentSwap, { ...attempt, expectedRevision: request.expectedRevision });
+  // A credit account (Customers Phase 4c) whose id reached the browser.
+  const creditId = await t.run(async ctx => {
+    const branchId = (await ctx.db.query('branches').first())?._id ?? await seedTestBranch(ctx);
+    const customerId = await ctx.db.insert('customers', { name: 'Mia', createdBy: 'owner@example.com', createdAt: 1, updatedAt: 1 });
+    const { saleSwitches: _s, paymentsMode: _p, revision, cutover: _c, cutoverStartedAt: _a, ...terms } = resolveCommerceSettings(null);
+    void _s; void _p; void _c; void _a;
+    return await ctx.db.insert('vouchers', {
+      faceValue: 0, paidBalance: 0, goodwillBalance: 30000, status: 'active', branchId, customerId, source: { kind: 'credit' },
+      issuedExpiresAt: null, effectiveExpiresAt: null, revision: 0, settingsRevision: revision, terms,
+    });
+  });
+  const review = { ...attempt, expectedRevision: request.expectedRevision, customers: [], vouchers: [{ voucherId: creditId, paid: 0, goodwill: 30000 }] };
+  await expect(owner.mutation(previewPaymentRecovery, review)).resolves.toMatchObject({ status: 'refused', code: 'voucher_changed' });
+  await expect(owner.mutation(armPaymentGiveBack, { ...review, leg: { key: 'back-1', method: 'card' as const, amount: 30000 }, load: request.load }))
+    .resolves.toMatchObject({ status: 'refused', code: 'voucher_changed' });
+  const stored = await t.run(async ctx => ({ attempt: await ctx.db.get(attempt.attemptId), credit: await ctx.db.get(creditId) }));
+  expect(stored.attempt?.resolution?.giveBackLegs ?? []).toHaveLength(0);
+  expect(stored.credit).toMatchObject({ goodwillBalance: 30000, revision: 0 });
+}, 30000);

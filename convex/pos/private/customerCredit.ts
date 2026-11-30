@@ -33,10 +33,23 @@ async function metered<T extends object>(ctx: ReadCtx, rows: Promise<T[]>) {
 	return read;
 }
 
-/** The customer's credit accounts at a branch, oldest first (at most four). */
-export function creditAccountsAt(ctx: ReadCtx, customerId: Id<'customers'>, branchId: Id<'branches'>) {
-	return metered(ctx, ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q =>
-		q.eq('customerId', customerId).eq('source.kind', 'credit').eq('branchId', branchId)).take(CREDIT_ACCOUNTS));
+/**
+ * The customer's credit at a branch, read on its own (one range of at most five accounts, oldest first).
+ * `primary`: the oldest account, the one adjustments add to and remove from (a merge folds into it);
+ * any other is an emptied one kept for refund history. `balance`: what every account there holds;
+ * `removable`: the adjusted credit on the primary account, all an adjustment may remove; `partial`:
+ * more than four accounts, so the balance may be low.
+ */
+export async function creditAt(ctx: ReadCtx, customerId: Id<'customers'>, branchId: Id<'branches'>) {
+	const accounts = await metered(ctx, ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q =>
+		q.eq('customerId', customerId).eq('source.kind', 'credit').eq('branchId', branchId)).take(CREDIT_ACCOUNTS + 1));
+	const read = accounts.slice(0, CREDIT_ACCOUNTS);
+	const primary = read[0] ?? null;
+	return {
+		primary, partial: accounts.length > CREDIT_ACCOUNTS,
+		balance: read.reduce((sum, account) => sum + account.paidBalance + account.goodwillBalance, 0),
+		removable: primary?.goodwillBalance ?? 0,
+	};
 }
 
 /** The customer's credit accounts at every branch (at most 51: more marks the list cut). */
@@ -84,7 +97,7 @@ export const creditWriter: AdjustmentWriter = {
 		assertMoney(input.amount, 'Amount');
 		const sign = kind === 'addGoodwill' ? 1 : -1;
 		if (sign < 0 && input.amount > account.goodwillBalance) {
-			refuse('CREDIT_REMOVE_TOO_MUCH', 'Only credit added by an adjustment can be removed. Refund bought credit at Checkout.');
+			refuse('CREDIT_REMOVE_TOO_MUCH', 'Only credit added by an adjustment can be removed.');
 		}
 		const before = { paid: account.paidBalance, goodwill: account.goodwillBalance };
 		const after = { paid: before.paid, goodwill: before.goodwill + sign * input.amount };
@@ -107,41 +120,46 @@ export const creditWriter: AdjustmentWriter = {
 
 /**
  * One merge batch's credit: each account on the merged profile moves to the kept customer. When the
- * kept customer already has an account at that branch, the balance is folded into it (a transfer out
- * and a transfer in), so Checkout spends from one account; the emptied account moves too, and stays
- * open for a later refund to it. An account held by a return in progress moves without folding.
- * The source index shrinks as accounts move, so it is the work queue.
+ * kept customer already has an account at that branch, both balances end on the older of the two
+ * (a transfer out of one, a transfer in to the other), so the primary account (the oldest, see
+ * `creditAt`) holds the credit; the emptied account stays only for refund history. An account held by
+ * a return in progress moves without folding. The source index shrinks as accounts move, so it is the
+ * work queue.
  */
 export async function moveCredit(ctx: MutationCtx, job: Pick<Doc<'customerMergeJobs'>, '_id' | 'sourceId' | 'destinationId' | 'actor'>, limit = CREDIT_MERGE_BATCH) {
 	const accounts = await ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q =>
 		q.eq('customerId', job.sourceId).eq('source.kind', 'credit')).take(limit + 1);
 	const now = Date.now();
+	const balanceOf = (account: Doc<'vouchers'>) => ({ paid: account.paidBalance, goodwill: account.goodwillBalance });
 	for (const account of accounts.slice(0, limit)) {
-		const balance = { paid: account.paidBalance, goodwill: account.goodwillBalance };
-		const [kept] = balance.paid + balance.goodwill > 0 && !account.pendingReturnId
-			? await ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q =>
-				q.eq('customerId', job.destinationId).eq('source.kind', 'credit').eq('branchId', account.branchId)).take(1)
-			: [];
-		const into = kept && !kept.pendingReturnId ? kept : undefined;
-		const after = into ? { paid: 0, goodwill: 0 } : balance;
-		await ctx.db.patch(account._id, {
-			customerId: job.destinationId, paidBalance: after.paid, goodwillBalance: after.goodwill, revision: account.revision + 1,
-		});
+		const [kept] = await ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q =>
+			q.eq('customerId', job.destinationId).eq('source.kind', 'credit').eq('branchId', account.branchId)).take(1);
+		const moved = { customerId: job.destinationId };
+		if (!kept || kept.pendingReturnId || account.pendingReturnId) {
+			await ctx.db.patch(account._id, { ...moved, revision: account.revision + 1 });
+			await ctx.db.insert('voucherEntries', {
+				voucherId: account._id, kind: 'transfer', sourceKey: `merge:${job._id}:${account._id}`, before: balanceOf(account), after: balanceOf(account),
+				guestFact: { key: 'transferredOut' }, actor: job.actor, createdAt: now,
+			});
+			continue;
+		}
+		// The older account stays primary and takes both balances.
+		const [primary, emptied] = account._creationTime < kept._creationTime ? [account, kept] : [kept, account];
+		const from = balanceOf(emptied);
+		const before = balanceOf(primary);
+		const total = { paid: before.paid + from.paid, goodwill: before.goodwill + from.goodwill };
+		await ctx.db.patch(emptied._id, { ...moved, paidBalance: 0, goodwillBalance: 0, revision: emptied.revision + 1 });
 		await ctx.db.insert('voucherEntries', {
-			voucherId: account._id, kind: 'transfer', sourceKey: `merge:${job._id}:${account._id}`, before: balance, after,
+			voucherId: emptied._id, kind: 'transfer', sourceKey: `merge:${job._id}:${account._id}:out`, before: from, after: { paid: 0, goodwill: 0 },
 			guestFact: { key: 'transferredOut' }, actor: job.actor, createdAt: now,
 		});
-		if (into) {
-			const before = { paid: into.paidBalance, goodwill: into.goodwillBalance };
-			const total = { paid: before.paid + balance.paid, goodwill: before.goodwill + balance.goodwill };
-			await ctx.db.patch(into._id, {
-				paidBalance: total.paid, goodwillBalance: total.goodwill, faceValue: into.faceValue + balance.paid, revision: into.revision + 1,
-			});
-			await ctx.db.insert('voucherEntries', {
-				voucherId: into._id, kind: 'transfer', sourceKey: `merge:${job._id}:${account._id}:in`, before, after: total,
-				guestFact: { key: 'transferredIn' }, actor: job.actor, createdAt: now,
-			});
-		}
+		await ctx.db.patch(primary._id, {
+			...moved, paidBalance: total.paid, goodwillBalance: total.goodwill, faceValue: primary.faceValue + from.paid, revision: primary.revision + 1,
+		});
+		await ctx.db.insert('voucherEntries', {
+			voucherId: primary._id, kind: 'transfer', sourceKey: `merge:${job._id}:${account._id}:in`, before, after: total,
+			guestFact: { key: 'transferredIn' }, actor: job.actor, createdAt: now,
+		});
 	}
 	return { moved: Math.min(accounts.length, limit), done: accounts.length <= limit };
 }

@@ -4,7 +4,8 @@ import { listBranchesForAccess } from '../branches/model';
 import { adjust } from '../commerce/model';
 import { editReasons } from '../shared/commerce/reasons';
 import { requireCompanyScope } from './private/customerAccess';
-import { creditAccounts, creditAccountsAt, creditWriter, openCreditAccount } from './private/customerCredit';
+import { maskVoucherCodes } from '../shared/voucherCode';
+import { CREDIT_ACCOUNTS_ALL, creditAccounts, creditAt, creditWriter, openCreditAccount } from './private/customerCredit';
 
 /**
  * Prepaid guest credit on the customer profile (Customers Phase 4c-a): what each branch holds and a
@@ -19,35 +20,39 @@ function requireAdjuster(staff: { companyScope: boolean; capabilities: { approve
 }
 
 /**
- * The adjustment dialog: each branch credit can be held at (every branch that isn't archived), with
- * the customer's balance there and how much of it came from adjustments (only that can be removed).
- * Reads: the branch list (at most 500) and one range of at most 51 credit accounts.
+ * The adjustment dialog: each branch credit can be held at (every branch that isn't archived) with the
+ * customer's credit there, from one range of at most 51 accounts (`partial` when there are more, so a
+ * branch's figure may be low). `branchId`: the chosen branch, read on its own (`selected`): its exact
+ * balance and the adjusted credit on its primary account, which is all a removal may take.
+ * Reads: the branch list (at most 500), that range, and at most five accounts for the chosen branch.
  */
 export const creditOptions = staffQuery({
 	capability: 'customers',
-	args: { customerId: v.id('customers') },
-	handler: async (ctx, { customerId }) => {
+	args: { customerId: v.id('customers'), branchId: v.optional(v.id('branches')) },
+	handler: async (ctx, { customerId, branchId }) => {
 		requireAdjuster(ctx.staff);
 		const [branches, accounts] = await Promise.all([listBranchesForAccess(ctx, ctx.staff), creditAccounts(ctx, customerId)]);
+		const chosen = branchId && branches.some(branch => branch._id === branchId) ? branchId : branches.length === 1 ? branches[0]._id : null;
+		const selected = chosen ? await creditAt(ctx, customerId, chosen) : null;
 		return {
-			branches: branches.map(branch => {
-				const held = accounts.filter(account => account.branchId === branch._id);
-				return {
-					branchId: branch._id, name: branch.name,
-					balance: held.reduce((sum, account) => sum + account.paidBalance + account.goodwillBalance, 0),
-					removable: held.reduce((sum, account) => sum + account.goodwillBalance, 0),
-				};
-			}),
-			partial: accounts.length > 50,
+			branches: branches.map(branch => ({
+				branchId: branch._id, name: branch.name,
+				balance: accounts.slice(0, CREDIT_ACCOUNTS_ALL).filter(account => account.branchId === branch._id)
+					.reduce((sum, account) => sum + account.paidBalance + account.goodwillBalance, 0),
+			})),
+			selected: chosen && selected ? { branchId: chosen, balance: selected.balance, removable: selected.removable, partial: selected.partial } : null,
+			partial: accounts.length > CREDIT_ACCOUNTS_ALL,
 		};
 	}
 });
 
 /**
- * Adds or removes adjusted credit for the customer at a branch, with a reason and a description, through Checkout's
- * adjustment engine (audited in `commerceAdjustments`, its ledger entry on the account). The first
- * addition opens the account. Removal takes only adjusted credit, from the oldest account that holds it.
- * `clientKey` makes a retry replay the first result.
+ * Adds or removes adjusted credit for the customer at a branch, with a reason and a description,
+ * through Checkout's adjustment engine (audited in `commerceAdjustments`, its ledger entry on the
+ * account). Every adjustment is on the branch's primary account (the oldest; the first addition opens
+ * it), and a removal takes only the adjusted credit on it. Returns the branch's balance.
+ * `clientKey`: the same request again returns the balance now; the key with a different change,
+ * amount, branch or reason is refused.
  */
 export const adjustCredit = staffMutation({
 	capability: 'customers',
@@ -63,30 +68,31 @@ export const adjustCredit = staffMutation({
 		if (!customer) throw new ConvexError('Customer not found.');
 		if (customer.mergedInto) throw new ConvexError('This profile was merged. Adjust credit on the profile it was merged into.');
 		if (customer.archivedAt) throw new ConvexError('Restore this profile before adjusting its credit.');
-		// A retry of an applied adjustment returns the balance now; the engine would see the account's newer revision.
+		const kind = args.change === 'add' ? 'addGoodwill' as const : 'removeGoodwill' as const;
+		// A retry of an applied adjustment is checked against the recorded one here: the engine would see the account's newer revision.
 		const applied = await ctx.db.query('commerceAdjustments').withIndex('by_requesterKey_and_clientKey', q =>
 			q.eq('requesterKey', ctx.staff.tokenIdentifier).eq('clientKey', args.clientKey)).unique();
 		if (applied) {
 			const accountId = ctx.db.normalizeId('vouchers', applied.targetId);
 			const account = accountId ? await ctx.db.get(accountId) : null;
-			if (!account || account.customerId !== customer._id || account.branchId !== args.branchId) throw new ConvexError('This request key was used for a different edit.');
-			return { balance: account.paidBalance + account.goodwillBalance };
+			const same = account?.customerId === customer._id && account.branchId === args.branchId && applied.kind === kind &&
+				applied.goodwillFaceValueDelta === (kind === 'addGoodwill' ? args.amount : -args.amount) &&
+				applied.reasonCode === args.reasonCode && applied.reasonText === maskVoucherCodes(reasonText);
+			if (!same) throw new ConvexError({ code: 'ADJUSTMENT_KEY_CONFLICT', message: 'This request key was used for a different edit.' });
+			return { balance: (await creditAt(ctx, customer._id, args.branchId)).balance };
 		}
 		const branch = await ctx.db.get(args.branchId);
 		if (!branch || branch.state === 'archived') throw new ConvexError('Choose a branch.');
-		const accounts = await creditAccountsAt(ctx, customer._id, branch._id);
-		const account = args.change === 'remove'
-			? accounts.find(row => row.goodwillBalance >= args.amount) ?? accounts[0]
-			: accounts[0] ?? await openCreditAccount(ctx, customer._id, branch._id);
+		const { primary } = await creditAt(ctx, customer._id, branch._id);
+		const account = primary ?? (kind === 'addGoodwill' ? await openCreditAccount(ctx, customer._id, branch._id) : null);
 		if (!account) throw new ConvexError({ code: 'CREDIT_REMOVE_TOO_MUCH', message: 'There is no adjusted credit to remove at this branch.' });
 		const result = await adjust(ctx, ctx.staff, {
-			target: { targetType: 'voucher', targetId: account._id }, kind: args.change === 'add' ? 'addGoodwill' : 'removeGoodwill',
+			target: { targetType: 'voucher', targetId: account._id }, kind,
 			input: { amount: args.amount }, expectedRevision: account.revision, clientKey: args.clientKey,
 			reasonCode: args.reasonCode, reasonText,
 		}, creditWriter);
 		// Company-wide managers and owners apply directly; a request for approval is never made here.
 		if (result.status !== 'applied') throw new Error('A credit adjustment must apply directly.');
-		const after = await ctx.db.get(account._id);
-		return { balance: after ? after.paidBalance + after.goodwillBalance : 0 };
+		return { balance: (await creditAt(ctx, customer._id, branch._id)).balance };
 	}
 });

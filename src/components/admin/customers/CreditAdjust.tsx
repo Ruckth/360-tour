@@ -33,7 +33,7 @@ export function readCreditDraft(draft: CreditDraft, removable: number | null): {
   const amount = parseMoneyInput(draft.amount);
   if (!Number.isFinite(amount) || amount <= 0) return { problem: "Enter an amount in baht, for example 500 or 500.50." };
   if (draft.change === "remove" && removable !== null && amount > removable) {
-    return { problem: `Only ${formatMoney(removable)} added by adjustments can be removed at this branch. Refund bought credit at Checkout.` };
+    return { problem: `Only ${formatMoney(removable)} added by adjustments can be removed at this branch.` };
   }
   if (!draft.reason) return { problem: "Choose a reason." };
   if (!draft.note.trim()) return { problem: "Describe why, for the record." };
@@ -49,15 +49,17 @@ const SELECT = "h-11 min-w-0 rounded-md border border-input bg-background px-3 t
  */
 export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId: Id<"customers">; onCancel: () => void; onSaved: (message: string) => void }) {
   const id = useId();
-  const options = useQuery(api.pos.customerCredit.creditOptions, { customerId });
+  const [draft, setDraft] = useState<CreditDraft>({ change: "add", branchId: "", amount: "", reason: "", note: "" });
+  // The chosen branch is read on its own, so its balance and what can be removed are exact.
+  const options = useQuery(api.pos.customerCredit.creditOptions, { customerId, ...(draft.branchId ? { branchId: draft.branchId as Id<"branches"> } : {}) });
   const adjust = useMutation(api.pos.customerCredit.adjustCredit);
   const [clientKey] = useState(() => crypto.randomUUID());
-  const [draft, setDraft] = useState<CreditDraft>({ change: "add", branchId: "", amount: "", reason: "", note: "" });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const branches = options?.branches ?? [];
   const branchId = draft.branchId || (branches.length === 1 ? branches[0].branchId : "");
-  const branch = branches.find((item) => item.branchId === branchId) ?? null;
+  const name = branches.find((item) => item.branchId === branchId)?.name ?? null;
+  const branch = name && options?.selected?.branchId === branchId ? { name, ...options.selected } : null;
   const set = (next: Partial<CreditDraft>) => setDraft((current) => ({ ...current, ...next }));
 
   async function submit(event: FormEvent) {
@@ -71,7 +73,7 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
         customerId, branchId: branchId as Id<"branches">, change: draft.change, amount: read.amount,
         reasonCode: draft.reason, reasonText: draft.note.trim(), clientKey,
       });
-      onSaved(`Credit ${draft.change === "add" ? "added" : "removed"}. ${formatMoney(balance)} available${branch ? ` at ${branch.name}` : ""}.`);
+      onSaved(`Credit ${draft.change === "add" ? "added" : "removed"}. ${formatMoney(balance)} recorded${name ? ` at ${name}` : ""}.`);
     } catch (err) {
       setError(errorText(err, "Couldn't adjust the credit. Try again."));
     } finally {
@@ -83,7 +85,7 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
     <form onSubmit={(event) => void submit(event)} className="grid gap-4">
       <DialogHeader>
         <DialogTitle>Adjust credit</DialogTitle>
-        <DialogDescription>Credit is held at one branch and spent there at Checkout. It never expires.</DialogDescription>
+        <DialogDescription>Recorded credit. It can&apos;t be used at Checkout yet. It&apos;s held at one branch and never expires.</DialogDescription>
       </DialogHeader>
       {options === undefined ? <SkeletonRows label="Loading branches" rows={2} /> : <>
         <fieldset className="grid gap-2">
@@ -108,8 +110,11 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
         ) : null}
         {branch ? (
           <p className="text-sm text-muted-foreground">
-            {formatMoney(branch.balance)} available at {branch.name}{draft.change === "remove" ? ` · ${formatMoney(branch.removable)} added by adjustments can be removed` : ""}
+            {formatMoney(branch.balance)} recorded at {branch.name}{draft.change === "remove" ? ` · ${formatMoney(branch.removable)} added by adjustments can be removed` : ""}
           </p>
+        ) : null}
+        {options.partial || branch?.partial ? (
+          <p role="note" className="text-xs text-amber-900 dark:text-amber-200">Not every credit account could be read, so a balance shown here may be low.</p>
         ) : null}
         <div className="grid gap-1">
           <Label htmlFor={`${id}-amount`}>Amount (฿)</Label>

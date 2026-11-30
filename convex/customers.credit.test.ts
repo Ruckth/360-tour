@@ -6,6 +6,7 @@ import type { Id } from './_generated/dataModel';
 import schema from './schema';
 import { resolveCommerceSettings } from './commerce/model';
 import { checkFundingVouchers } from './pos/private/paymentAttempt';
+import { availableRecoveryVouchers } from './pos/private/paymentRecovery';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import { resortTodayIso } from './shared/time';
@@ -94,9 +95,20 @@ describe('credit adjustments', () => {
 		await expect(s.adjust(customerId, 'remove', 30001)).rejects.toThrow(/Only credit added by an adjustment/);
 		expect(await s.adjust(customerId, 'remove', 30000)).toEqual({ balance: 100000 });
 		const options = await s.owner.query(api.pos.customerCredit.creditOptions, { customerId });
-		expect(options).toEqual({ branches: [{ branchId: s.branchId, name: 'Koh Samui', balance: 100000, removable: 0 }], partial: false });
+		expect(options).toEqual({ branches: [{ branchId: s.branchId, name: 'Koh Samui', balance: 100000 }], selected: { branchId: s.branchId, balance: 100000, removable: 0, partial: false }, partial: false });
 		await expect(s.adjust(customerId, 'add', 0)).rejects.toThrow();
 		await expect(s.adjust(customerId, 'add', 100, { reasonText: '  ' })).rejects.toThrow(/describe/);
+	});
+
+	it('replays an exact retry and refuses the same key with a different change, amount or reason', async () => {
+		const s = await setup();
+		const customerId = await s.create('Mia');
+		await s.adjust(customerId, 'add', 50000, { clientKey: 'k1' });
+		expect(await s.adjust(customerId, 'add', 50000, { clientKey: 'k1' })).toEqual({ balance: 50000 });
+		await expect(s.adjust(customerId, 'add', 60000, { clientKey: 'k1' })).rejects.toMatchObject({ data: { code: 'ADJUSTMENT_KEY_CONFLICT' } });
+		await expect(s.adjust(customerId, 'remove', 50000, { clientKey: 'k1' })).rejects.toMatchObject({ data: { code: 'ADJUSTMENT_KEY_CONFLICT' } });
+		await expect(s.adjust(customerId, 'add', 50000, { clientKey: 'k1', reasonText: 'Something else' })).rejects.toMatchObject({ data: { code: 'ADJUSTMENT_KEY_CONFLICT' } });
+		expect((await s.accounts(customerId))[0].goodwillBalance).toBe(50000);
 	});
 
 	it('is for company-wide managers and owners only, on a live profile', async () => {
@@ -145,8 +157,90 @@ describe('credit and merges', () => {
 	});
 });
 
+describe('credit primary account', () => {
+	const options = (s: Awaited<ReturnType<typeof setup>>, customerId: Id<'customers'>) =>
+		s.owner.query(api.pos.customerCredit.creditOptions, { customerId, branchId: s.branchId });
+
+	it('adds to the primary after a merge folds ฿300 into ฿500, and the dialog and server agree on what can be removed', async () => {
+		const s = await setup();
+		const kept = await s.create('Mia');
+		const source = await s.create('Mia old');
+		await s.adjust(kept, 'add', 50000);
+		await s.adjust(source, 'add', 30000);
+		await s.merge(source, kept);
+		expect(await s.adjust(kept, 'add', 10000)).toEqual({ balance: 90000 });
+		const [primary, emptied] = await s.accounts(kept);
+		expect([primary.goodwillBalance, emptied.goodwillBalance]).toEqual([90000, 0]);
+		expect((await options(s, kept)).selected).toEqual({ branchId: s.branchId, balance: 90000, removable: 90000, partial: false });
+
+		// A later refund to the emptied account (4c-b) counts in the branch total but adjustments stay on the primary.
+		await s.t.run(ctx => ctx.db.patch(emptied._id, { goodwillBalance: 20000 }));
+		expect((await options(s, kept)).selected).toEqual({ branchId: s.branchId, balance: 110000, removable: 90000, partial: false });
+		await expect(s.adjust(kept, 'remove', 90001)).rejects.toThrow(/Only credit added by an adjustment/);
+		expect(await s.adjust(kept, 'remove', 90000)).toEqual({ balance: 20000 });
+		expect((await s.accounts(kept)).map(account => account.goodwillBalance)).toEqual([0, 20000]);
+	});
+
+	it("keeps the older account primary when the merged profile's account is older", async () => {
+		const s = await setup();
+		const kept = await s.create('Mia');
+		const source = await s.create('Mia old');
+		await s.adjust(source, 'add', 30000);
+		await s.adjust(kept, 'add', 50000);
+		const [older] = await s.accounts(source);
+		await s.merge(source, kept);
+		const [primary, emptied] = await s.accounts(kept);
+		expect(primary._id).toBe(older._id);
+		expect([primary.goodwillBalance, emptied.goodwillBalance]).toEqual([80000, 0]);
+		expect(await s.adjust(kept, 'add', 10000)).toEqual({ balance: 90000 });
+		expect((await s.accounts(kept))[0].goodwillBalance).toBe(90000);
+	});
+});
+
+describe('credit merge access', () => {
+	it('needs an owner (company-wide Customers access) to merge a profile holding credit', async () => {
+		const s = await setup();
+		const kept = await s.create('Mia');
+		const source = await s.create('Mia old');
+		const plain = await s.create('Mia spare');
+		await s.adjust(source, 'add', 30000);
+		const merge = (from: Id<'customers'>) => s.manager.mutation(api.pos.customers.mergeCustomers, {
+			sourceId: from, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: `merge-${from}`,
+		});
+		await expect(merge(source)).rejects.toThrow('This merge needs an owner.');
+		expect(await s.accounts(source)).toHaveLength(1);
+		// A profile without credit (or other Customers data) still merges at Checkout's access.
+		await expect(merge(plain)).resolves.toMatchObject({ replayed: false });
+	});
+});
+
+describe('credit in Checkout history', () => {
+	it("opens no Checkout History for credit (staff or guest), while a gift voucher's still opens", async () => {
+		const s = await setup();
+		const customerId = await s.create('Mia');
+		await s.adjust(customerId, 'add', 50000);
+		const [credit] = await s.accounts(customerId);
+		const voucherId = await s.t.run(async ctx => {
+			const orderId = await insertFixture(ctx, 'orders', { customerId, status: 'paid', hasItems: true, itemCount: 1, total: 50000, currency: 'THB', revision: 1, createdBy: 'owner@example.com', createdAt: 1, updatedAt: 1, paidAt: 1 });
+			const lineId = await insertFixture(ctx, 'orderLines', { orderId, kind: 'voucher', name: 'Gift voucher', qty: 1, unitPrice: 50000, currency: 'THB', createdAt: 1 });
+			const id = await ctx.db.insert('vouchers', {
+				faceValue: 50000, paidBalance: 50000, goodwillBalance: 0, status: 'active', branchId: s.branchId,
+				source: { kind: 'sale', orderId, lineId }, issuedExpiresAt: null, effectiveExpiresAt: null, revision: 0, settingsRevision, terms,
+			});
+			await ctx.db.insert('voucherEntries', { voucherId: id, kind: 'issue', sourceKey: `issue:${id}`, createdAt: 1, actor: 'owner', guestFact: 'Voucher purchased', before: { paid: 0, goodwill: 0 }, after: { paid: 50000, goodwill: 0 } });
+			return id;
+		});
+		const paginationOpts = { numItems: 10, cursor: null };
+		for (const who of [s.owner, s.cashier]) {
+			expect(await who.query(api.commerce.history.staffPage, { target: { targetType: 'voucher', targetId: credit._id }, paginationOpts })).toMatchObject({ page: [], isDone: true });
+			expect(await who.query(api.commerce.history.guestPage, { target: { targetType: 'voucher', targetId: credit._id }, paginationOpts })).toMatchObject({ page: [], isDone: true });
+		}
+		expect((await s.cashier.query(api.commerce.history.staffPage, { target: { targetType: 'voucher', targetId: voucherId }, paginationOpts })).page).toHaveLength(1);
+	});
+});
+
 describe('credit spend safety', () => {
-	it("refuses a credit account given by id as a funding voucher, while an ordinary voucher still funds", async () => {
+	it("refuses a credit account given by id as funding, at start and in recovery, while an ordinary voucher still funds", async () => {
 		const s = await setup();
 		const customerId = await s.create('Mia');
 		await s.adjust(customerId, 'add', 50000);
@@ -164,6 +258,10 @@ describe('credit spend safety', () => {
 			const now = Date.now();
 			await expect(checkFundingVouchers(ctx, order, lines, [{ voucherId, paid: 10000, goodwill: 0 }], false, now, branch)).resolves.toHaveLength(1);
 			await expect(checkFundingVouchers(ctx, order, lines, [{ voucherId: credit._id, paid: 0, goodwill: 10000 }], false, now, branch))
+				.rejects.toMatchObject({ data: { code: 'voucher_changed' } });
+			// Recovery works out its balance from the vouchers it finds still available: credit is refused first, never counted.
+			await expect(availableRecoveryVouchers(ctx, [{ voucherId, paid: 10000, goodwill: 0 }], s.branchId, now)).resolves.toHaveLength(1);
+			await expect(availableRecoveryVouchers(ctx, [{ voucherId, paid: 10000, goodwill: 0 }, { voucherId: credit._id, paid: 0, goodwill: 30000 }], s.branchId, now))
 				.rejects.toMatchObject({ data: { code: 'voucher_changed' } });
 		});
 	});

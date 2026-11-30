@@ -100,7 +100,7 @@ const STATE_LABELS: Record<LedgerItem["state"], string> = { active: "Active", pa
 
 /** A ledger row in plain words: what is left, when it ends, and when it was last used. */
 export function ledgerText(item: LedgerItem) {
-  const left = item.kind === "credit" ? `${formatMoney(item.balance)} available` : item.kind === "voucher" ? `${formatMoney(item.balance)} of ${formatMoney(item.total)} left` : `${item.balance} of ${sessions(item.total)} left`;
+  const left = item.kind === "credit" ? `${formatMoney(item.balance)} recorded` : item.kind === "voucher" ? `${formatMoney(item.balance)} of ${formatMoney(item.total)} left` : `${item.balance} of ${sessions(item.total)} left`;
   const ends = item.validThrough === null ? "No end date" : `${item.state === "expired" ? "Ended" : "Valid through"} ${staffDate(item.validThrough)}`;
   const used = item.lastUsedAt === null ? "Not used yet" : `Last used ${staffDate(item.lastUsedAt)}`;
   return { left, ends, used, state: STATE_LABELS[item.state] };

@@ -4,6 +4,7 @@ import type { Id, TableNames } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { canReadCheckoutOrder, staffQuery, type StaffActor } from '../auth/model';
 import { readBudget } from '../lib/readBudget';
+import { isCredit } from '../shared/commerce/credit';
 import type { AdjustmentTarget } from './private/adjustments';
 import { assertPageBytes, listGuestCommerceHistory, listStaffCommerceHistory } from './private/history';
 import { staffHistoryEntry, type HistoryEntryView } from './private/historyView';
@@ -39,7 +40,11 @@ async function canReadHistory(ctx: QueryCtx, actor: StaffActor, target: Adjustme
       const handover = await get(ctx, target.targetId);
       return !!handover && canReadCheckoutOrder(actor, await get(ctx, handover.orderId));
     }
-    case 'voucher':
+    // Prepaid credit's history is the company-scoped Customers timeline only (Phase 4c), never Checkout's.
+    case 'voucher': {
+      const voucher = await get(ctx, target.targetId);
+      return !voucher || !isCredit(voucher);
+    }
     case 'grant': return true;
     case 'stock': {
       const stock = await get(ctx, target.targetId);
