@@ -54,7 +54,7 @@ describe('Customers directory access', () => {
 		const { t, manager, cashier, create, list, money } = await setup();
 		const customerId = await create('Nicha Sutham', { phone: '081 234 4821', email: 'nicha@example.com' });
 		const { page: rows } = await list('');
-		expect(rows).toEqual([expect.objectContaining({ name: 'Nicha Sutham', contact: { kind: 'phone', last4: '4821' }, archived: false, mergedInto: null, lastOrderAt: null })]);
+		expect(rows).toEqual([expect.objectContaining({ name: 'Nicha Sutham', contact: { kind: 'phone', last4: '4821' }, archived: false, mergedInto: null, value: expect.objectContaining({ tier: 'none', updating: true, vip: null }) })]);
 		expect(JSON.stringify(rows)).not.toContain('nicha@example.com');
 		expect(JSON.stringify(rows)).not.toContain('081');
 		expect(await money(customerId)).toMatchObject({ posSpend: 0 });
@@ -107,7 +107,7 @@ describe('Customers directory search', () => {
 		expect(browse.page.map(row => row._id)).toEqual([archived]);
 	});
 
-	it('marks merged profiles and shows the latest order date for the rest', async () => {
+	it('marks merged profiles, which have no value row; the kept customer keeps one', async () => {
 		const { t, owner, create, list } = await setup();
 		const source = await create('Dup');
 		const kept = await create('Kept');
@@ -119,8 +119,8 @@ describe('Customers directory search', () => {
 			await paidOrder(ctx, kept, { status: 'discarded', createdAt: 7000 });
 		});
 		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-01' });
-		expect((await list('', true)).page).toEqual([expect.objectContaining({ _id: source, archived: true, mergedInto: kept, lastOrderAt: null })]);
-		expect((await list('', false)).page).toEqual([expect.objectContaining({ _id: kept, lastOrderAt: 1234 })]);
+		expect((await list('', true)).page).toEqual([expect.objectContaining({ _id: source, archived: true, mergedInto: kept, value: null })]);
+		expect((await list('', false)).page).toEqual([expect.objectContaining({ _id: kept, value: expect.objectContaining({ tier: 'none' }) })]);
 	});
 });
 

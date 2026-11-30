@@ -676,7 +676,7 @@ describe('Guest link access', () => {
 		await expect(t.query(api.bookings.guestLinks.bookingCustomer, { bookingId })).rejects.toThrow('Not authenticated');
 		const detail = await owner.query(api.bookings.admin.getForAdmin, { bookingId });
 		expect(Object.keys(detail!).filter(key => key.startsWith('customer'))).toEqual([]);
-		expect(await owner.query(api.bookings.guestLinks.todayCustomerLinks, { bookingIds: [bookingId] })).toEqual([{ bookingId, customerId }]);
+		expect(await owner.query(api.bookings.guestLinks.todayCustomerLinks, { bookingIds: [bookingId] })).toEqual([{ bookingId, customerId, tier: 'none' }]);
 		expect(await owner.query(api.bookings.guestLinks.bookingCustomer, { bookingId })).toMatchObject({ customer: { _id: customerId, contact: { kind: 'phone', last4: '5678' } }, state: st(customerId, 'auto'), candidates: [] });
 		expect((await owner.query(api.settings.recordHistory.list, { entityType: 'bookingCustomer', paginationOpts: page() })).page).toHaveLength(1);
 	});
