@@ -130,7 +130,7 @@ describe("profile To chase card", () => {
     state.fail = "Someone changed this. Review it again.";
     await act(async () => button("Save outcome")!.click());
     expect(document.querySelector('[role="alert"]')?.textContent).toBe("Someone changed this. Review it again.");
-    expect(state.writes.at(-1)).toEqual(["pos/customerFollowUps:updateChaseItem", { customerId, item: { kind: "manual", followUpId: "f1" }, expected: 3, action: { type: "outcome", outcome: "left_message" } }]);
+    expect(state.writes.at(-1)).toEqual(["pos/customerFollowUps:updateChaseItem", { customerId, item: { kind: "manual", followUpId: "f1" }, expected: { taskId: "f1", revision: 3 }, action: { type: "outcome", outcome: "left_message" } }]);
     state.fail = "";
     await act(async () => button("Save outcome")!.click());
     expect(saved).toEqual(["Outcome saved."]);
@@ -151,7 +151,7 @@ describe("item dialogs", () => {
     const reached = [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((input) => input.value === "reached")!;
     await act(async () => reached.click());
     await act(async () => button("Save outcome")!.click());
-    expect(state.writes.at(-1)?.[1]).toMatchObject({ item: { kind: "manual", followUpId: "f1" }, expected: 3 });
+    expect(state.writes.at(-1)?.[1]).toMatchObject({ item: { kind: "manual", followUpId: "f1" }, expected: { taskId: "f1", revision: 3 } });
   });
 
   it("says a snooze moves the due date, and lists how many follow-ups are not shown", async () => {

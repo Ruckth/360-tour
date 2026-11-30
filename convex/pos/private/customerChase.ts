@@ -77,7 +77,8 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 		}
 		facts.balance = roundMoney(counted.reduce((sum, bill) => sum + bill.due, 0));
 		facts.bills = counted.length;
-		balanceSettled = !more && counted.length === 0 && !bills.some(blockedBill);
+		// A payment still collecting (even with nothing left to take) isn't settled yet.
+		balanceSettled = !more && counted.length === 0 && !bills.some(bill => blockedBill(bill) || bill.state === 'paying');
 	} catch (error) {
 		if (!(error instanceof ReadBudgetExceeded)) throw error;
 		partial = true;
@@ -113,7 +114,9 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 	// Again the day after the soonest one ends (the next takes its place), or when the next one enters the window.
 	const refresh = [inWindow[0] && addDays(inWindow[0].last), later && addDays(later.last, -CHASE_DAYS)].filter((date): date is string => Boolean(date)).sort()[0];
 	if (refresh) facts.refreshOn = refresh;
-	expiringSettled = !instrumentsCut && !ledgerCut && inWindow.length === 0;
+	// A paused instrument, or one held by a return in progress, can come back: its task stays open with its owner.
+	const onHold = rows.some(item => (item.state === 'paused' || item.state === 'held') && item.balance > 0);
+	expiringSettled = !instrumentsCut && !ledgerCut && inWindow.length === 0 && !onHold;
 
 	const tasks = await openTasks(ctx, customerId);
 	for (const kind of ['balance', 'expiring'] as const) {
@@ -137,6 +140,8 @@ export const chaseItemArg = v.union(
 	v.object({ kind: v.literal('expiring') }),
 	v.object({ kind: v.literal('manual'), followUpId: v.id('followUps') }),
 );
+/** The task the screen showed and its revision; null when it showed no task yet (a balance nobody has touched). */
+export const chaseExpectedArg = v.union(v.null(), v.object({ taskId: v.id('followUps'), revision: v.number() }));
 export const chaseActionArg = v.union(
 	v.object({ type: v.literal('claim') }),
 	v.object({ type: v.literal('snooze'), until: v.string() }),
@@ -168,7 +173,7 @@ function customerOpen(customer: Doc<'customers'> | null) {
  * while its reason applies; it can't be marked done (it clears when paid, used or ended).
  */
 export async function changeChaseItem(ctx: MutationCtx, staff: Staff, args: {
-	customerId: Id<'customers'>; item: Infer<typeof chaseItemArg>; expected: number | null; action: Infer<typeof chaseActionArg>;
+	customerId: Id<'customers'>; item: Infer<typeof chaseItemArg>; expected: { taskId: Id<'followUps'>; revision: number } | null; action: Infer<typeof chaseActionArg>;
 }) {
 	const customer = customerOpen(await ctx.db.get(args.customerId));
 	const today = resortTodayIso();
@@ -179,7 +184,9 @@ export async function changeChaseItem(ctx: MutationCtx, staff: Staff, args: {
 		if (!task || task.customerId !== customer._id || task.kind !== 'manual') throw new ConvexError('Follow-up not found');
 		if (task.status === 'done') throw new ConvexError('This follow-up is already done.');
 	} else task = await currentTask(ctx, customer._id, item.kind);
-	if ((task?.revision ?? null) !== args.expected) throw new ConvexError(CHANGED);
+	// The screen names the task it showed and its revision: a write meant for a task since closed never lands on its replacement.
+	const expected = args.expected;
+	if (expected === null ? task !== null : !task || task._id !== expected.taskId || task.revision !== expected.revision) throw new ConvexError(CHANGED);
 	if (action.type === 'done' && item.kind !== 'manual') throw new ConvexError('This clears itself once it is paid, used or ended.');
 	if (!task) {
 		const row = await chaseRow(ctx, customer._id);
@@ -192,7 +199,10 @@ export async function changeChaseItem(ctx: MutationCtx, staff: Staff, args: {
 		case 'claim': patch = { ownerEmail: staff.email, ownerName: staff.name }; break;
 		case 'snooze': {
 			const until = futureDate(action.until, today, 'snooze date');
-			if (until <= today) throw new ConvexError('Choose a snooze date after today.');
+			// Later than today and than when it is due now (a snooze only ever moves the due date later).
+			const row = item.kind === 'manual' ? null : await chaseRow(ctx, customer._id);
+			const dueNow = item.kind === 'manual' ? taskDue(task, task.due ?? today) : (item.kind === 'balance' ? row?.balanceDue : row?.expiringDue) ?? today;
+			if (until <= today || until <= dueNow) throw new ConvexError('Choose a date after the current due date.');
 			patch = { status: 'snoozed', snoozeUntil: until };
 			break;
 		}
@@ -249,11 +259,11 @@ export function chaseItems(row: Doc<'customerChase'>, tasks: Tasks, today: strin
 	});
 	const items = [
 		...(row.balanceDue ? [{
-			key: 'balance', kind: 'balance' as const, followUpId: null, reason: 'Checkout balance', amount: row.balance, date: null, count: row.bills,
+			key: 'balance', kind: 'balance' as const, followUpId: tasks.balance?._id ?? null, reason: 'Checkout balance', amount: row.balance, date: null, count: row.bills,
 			billId: row.billId ?? null, due: row.balanceDue, dueState: dueState(row.balanceDue, today), ...state(tasks.balance),
 		}] : []),
 		...(row.expiringDue && row.expiringFrom ? [{
-			key: 'expiring', kind: 'expiring' as const, followUpId: null, reason: `${row.expiringLabel ?? 'Package or voucher'} ends`, amount: null, date: row.expiringFrom, count: row.expiring,
+			key: 'expiring', kind: 'expiring' as const, followUpId: tasks.expiring?._id ?? null, reason: `${row.expiringLabel ?? 'Package or voucher'} ends`, amount: null, date: row.expiringFrom, count: row.expiring,
 			billId: null, due: row.expiringDue, dueState: dueState(row.expiringDue, today), ...state(tasks.expiring),
 		}] : []),
 		...tasks.manual.map(task => {

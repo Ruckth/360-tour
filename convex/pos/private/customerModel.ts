@@ -37,7 +37,8 @@ export async function linkOrderCustomer(ctx: MutationCtx, order: Doc<'orders'>, 
 	const now = Date.now();
 	await ctx.db.patch(order._id, { customerId: customer._id, revision: order.revision + 1, updatedAt: now });
 	await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor, kind: 'customer_linked', customerId: customer._id, note: customer.name });
-	await markChaseStale(ctx, [order.customerId, customer._id]);
+	// The old payer was marked by editableOrder, which every caller passes through first: only the new one here.
+	await markChaseStale(ctx, [customer._id]);
 	return { ...order, customerId: customer._id, revision: order.revision + 1, updatedAt: now };
 }
 

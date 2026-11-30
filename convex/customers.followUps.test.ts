@@ -11,6 +11,7 @@ import { bumpOrderCommerceRevision } from './commerce/private/orderRevision';
 import { chaseQueue } from './pos/customerFollowUps';
 import { ledgerRows, ownedBenefits, ownedList, LEDGER_ROWS, type LedgerRow } from './pos/private/customerLedger';
 import { budgetedReads } from './pos/private/customerReads';
+import { deleteDirectPanel, registerDirectPanel } from './pos/private/directPanels';
 import { markCustomerValueStale } from './pos/private/customerValueQueue';
 import { parseCursor } from './pos/private/customerTimeline';
 import { readBudget, ReadBudgetExceeded } from './lib/readBudget';
@@ -62,9 +63,15 @@ async function setup() {
 			source: { kind: 'sale', orderId, lineId }, issuedExpiresAt: end, effectiveExpiresAt: end, revision: 1, settingsRevision, terms,
 		});
 	};
-	const update = (customerId: Id<'customers'>, item: { kind: 'balance' } | { kind: 'expiring' } | { kind: 'manual'; followUpId: Id<'followUps'> }, expected: number | null,
+	const update = async (customerId: Id<'customers'>, item: { kind: 'balance' } | { kind: 'expiring' } | { kind: 'manual'; followUpId: Id<'followUps'> }, expected: number | null,
 		action: { type: 'claim' } | { type: 'snooze'; until: string } | { type: 'outcome'; outcome: 'reached' | 'no_answer' | 'left_message' | 'paid' | 'not_interested' | 'other'; note?: string } | { type: 'done' }) =>
-		owner.mutation(api.pos.customerFollowUps.updateChaseItem, { customerId, item, expected, action });
+		owner.mutation(api.pos.customerFollowUps.updateChaseItem, { customerId, item, action, expected: expected === null ? null : { taskId: await currentTaskId(customerId, item), revision: expected } });
+	/** The task a screen showing this item would name: the manual one, else the derived item's open or snoozed task. */
+	const currentTaskId = async (customerId: Id<'customers'>, item: { kind: 'balance' } | { kind: 'expiring' } | { kind: 'manual'; followUpId: Id<'followUps'> }) => {
+		if (item.kind === 'manual') return item.followUpId;
+		const task = await t.run(async ctx => (await ctx.db.query('followUps').collect()).find(row => row.customerId === customerId && row.kind === item.kind && row.status !== 'done'));
+		return task!._id;
+	};
 	return { t, owner, manager, branchId, create, refresh, queue, card, row, settle, bill, voucher, update };
 }
 
@@ -472,5 +479,129 @@ describe('Phase 4a audit fixes', () => {
 		expect(card).toMatchObject({ more: 40, moreCapped: true });
 		expect((await s.queue('followUps')).page[0].item).toMatchObject({ reason: 'Call before check-in', dueState: 'today' });
 		expect((await s.row(kept))?.followUpDue).toBe(today());
+	});
+});
+
+describe('Phase 4a audit fixes, round 2', () => {
+	const linkedChat = async (s: Awaited<ReturnType<typeof setup>>, customerId: Id<'customers'>) => {
+		const id = await s.t.run(ctx => ctx.db.insert('conversations', {
+			channel: 'web', visitorName: 'Mia', createdAt: 1, messageCount: 1, latestMessageAt: 2_000, adminSortAt: 2_000, lastSeenAt: 2_000, adminSearchText: 'mia',
+		}));
+		await s.owner.mutation(api.pos.customerLinks.linkConversation, { conversationId: id, customerId, expected: { customerId: null, source: null } });
+		return id;
+	};
+
+	it("keeps a chat's customer link out of Chats' inbox and chat detail for a branch manager", async () => {
+		const s = await setup();
+		const mia = await s.create('Mia');
+		const sessionId = await linkedChat(s, mia);
+		const list = await s.manager.query(api.messaging.adminChat.listSessions, { status: 'all', paginationOpts: { numItems: 10, cursor: null } });
+		expect(list.sessions.map(session => session._id)).toContain(sessionId);
+		const detail = await s.manager.query(api.messaging.adminChat.getSessionDetail, { sessionId });
+		for (const payload of [list, detail]) {
+			const text = JSON.stringify(payload);
+			expect(text).not.toContain('customerLink');
+			expect(text).not.toContain(mia);
+			expect(text).not.toContain('owner@example.com');
+		}
+	});
+
+	it('pages review choices with fixed cursors, so a newer review added while browsing never drops a row', async () => {
+		const s = await setup();
+		const propertyId = await s.t.run(ctx => ctx.db.insert('properties', {
+			slug: 'pool-villa', name: 'Pool Villa', tagline: '', description: '', pricePerNight: 1, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 1, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active',
+		}));
+		const review = (ctx: MutationCtx, n: number, date: string) => ctx.db.insert('reviews', { propertyId, authorName: `Guest ${n}`, authorCity: '', authorCountry: '', authorAvatarUrl: '', rating: 5, title: `Review ${n}`, body: '', date, verified: true });
+		await s.t.run(async ctx => { for (let n = 0; n < 15; n++) await review(ctx, n, `2026-10-${String(n + 1).padStart(2, '0')}`); });
+		const choices = (cursor: string | null) => s.owner.query(api.pos.customerLinks.reviewChoices, { cursor });
+		const first = await choices(null);
+		expect(first.page).toHaveLength(10);
+		// A newer review arrives while staff look at page one; Older then follows that page's own cursor.
+		await s.t.run(ctx => review(ctx, 99, '2026-11-25'));
+		const firstAgain = await choices(null);
+		const second = await choices(firstAgain.continueCursor);
+		const seen = [...firstAgain.page, ...second.page].map(row => row.title);
+		expect(new Set(seen).size).toBe(16);
+		// The page staff already moved to keeps its rows: nothing slides off it.
+		expect((await choices(first.continueCursor)).page.map(row => row.title)).toEqual(['Review 4', 'Review 3', 'Review 2', 'Review 1', 'Review 0']);
+	});
+
+	it('keeps a claimed expiry with its owner while the voucher is paused, and brings it back when resumed', async () => {
+		const s = await setup();
+		const mia = await s.create('Mia');
+		const voucherId = await s.t.run(ctx => s.voucher(ctx, mia, day(5)));
+		await s.refresh(mia);
+		await s.update(mia, { kind: 'expiring' }, null, { type: 'claim' });
+		await s.t.run(ctx => ctx.db.patch(voucherId, { pause: { startedAt: Date.now() } }));
+		await s.refresh(mia);
+		expect((await s.card(mia))!.items).toEqual([]);
+		const task = await s.t.run(async ctx => (await ctx.db.query('followUps').collect()).find(row => row.kind === 'expiring')!);
+		expect(task).toMatchObject({ status: 'open', ownerName: 'Mali' });
+		await s.t.run(ctx => ctx.db.patch(voucherId, { pause: undefined }));
+		await s.refresh(mia);
+		expect((await s.card(mia))!.items).toMatchObject([{ kind: 'expiring', owner: 'Mali', mine: true, followUpId: task._id }]);
+	});
+
+	it("marks the payer's row stale when a direct pay panel is registered or reconciled away", async () => {
+		const s = await setup();
+		const mia = await s.create('Mia');
+		const orderId = await s.bill(mia);
+		await s.refresh(mia);
+		const tillId = await s.t.run(ctx => ctx.db.insert('tills', { key: 'payment' }));
+		const panel = { tillId, panelKey: 'card-1', orderId, actor: 'issuer|owner', openedAt: 1 };
+		await s.t.run(ctx => registerDirectPanel(ctx, panel));
+		expect((await s.row(mia))?.stale).toBe(true);
+		await s.refresh(mia);
+		// reconcileDirectPanel ("Nothing taken", paymentCutover.ts) removes the panel through deleteDirectPanel.
+		await s.t.run(async ctx => deleteDirectPanel(ctx, (await ctx.db.query('directPaymentPanels').first())!));
+		expect((await s.row(mia))?.stale).toBe(true);
+	});
+
+	it('refuses a write meant for a task since replaced, a snooze before the current due date, and a suggestion that no longer matches', async () => {
+		const s = await setup();
+		const mia = await s.create('Mia', { phone: '081 234 5678' });
+		const orderId = await s.bill(mia);
+		await s.refresh(mia);
+		await s.update(mia, { kind: 'balance' }, null, { type: 'claim' });
+		const old = await s.t.run(async ctx => (await ctx.db.query('followUps').collect())[0]);
+		// The bill goes, the task closes; a new bill brings a new task at the same revision.
+		const order = (await s.t.run(ctx => ctx.db.get(orderId)))!;
+		await s.owner.mutation(api.pos.commands.discardOrder.discardOrder, { orderId, expectedRevision: order.revision, idempotencyKey: 'discard-r2' });
+		await s.refresh(mia);
+		await s.bill(mia);
+		await s.refresh(mia);
+		await s.update(mia, { kind: 'balance' }, null, { type: 'claim' });
+		const outcome = { type: 'outcome' as const, outcome: 'reached' as const };
+		await expect(s.owner.mutation(api.pos.customerFollowUps.updateChaseItem, { customerId: mia, item: { kind: 'balance' }, expected: { taskId: old._id, revision: 1 }, action: outcome }))
+			.rejects.toThrow('Someone changed this. Review it again.');
+		// Snooze: after today and after when it is due now.
+		await s.update(mia, { kind: 'balance' }, 1, { type: 'snooze', until: day(3) });
+		await expect(s.update(mia, { kind: 'balance' }, 2, { type: 'snooze', until: day(2) })).rejects.toThrow('after the current due date');
+		// A suggestion tapped after a second profile took the same number links nobody.
+		const chat = await s.t.run(ctx => ctx.db.insert('conversations', { channel: 'whatsapp', visitorId: 'whatsapp:66812345678', visitorPhone: '66812345678', createdAt: 1, adminSearchText: '' }));
+		expect((await s.owner.query(api.pos.customerLinks.conversationCustomer, { conversationId: chat }))?.suggestion?._id).toBe(mia);
+		await s.create('Mia (work)', { phone: '+66 81 234 5678' });
+		await expect(s.owner.mutation(api.pos.customerLinks.confirmChatSuggestion, { conversationId: chat, customerId: mia })).rejects.toThrow('This match changed');
+		expect((await s.t.run(ctx => ctx.db.get(chat)))?.customerId).toBeUndefined();
+	});
+
+	it('keeps a balance claim open while a payment is still collecting with nothing left to take', async () => {
+		const s = await setup();
+		const mia = await s.create('Mia');
+		const orderId = await s.bill(mia);
+		await s.refresh(mia);
+		await s.update(mia, { kind: 'balance' }, null, { type: 'claim' });
+		const order = (await s.t.run(ctx => ctx.db.get(orderId)))!;
+		await s.t.run(async ctx => {
+			const id = await ctx.db.insert('paymentAttempts', {
+				orderId, key: 'attempt-zero', fingerprint: 'f', status: 'collecting', owner: 'o', tillId: 'till', ownerRevision: 0, createdAt: 1, updatedAt: 1,
+				reviewedRequest: { revision: order.revision, due: 60000, customers: [], vouchers: [], businessDate: today(), settingsRevision: 0 },
+				legs: [{ key: 'cash-1', method: 'cash', amount: 60000, state: 'taken' }],
+			});
+			await ctx.db.patch(orderId, { activeAttemptId: id });
+		});
+		await s.refresh(mia);
+		expect((await s.card(mia))!.items).toEqual([]);
+		expect(await s.t.run(async ctx => (await ctx.db.query('followUps').collect())[0])).toMatchObject({ status: 'open', ownerName: 'Mali' });
 	});
 });

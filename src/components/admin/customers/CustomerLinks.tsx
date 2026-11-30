@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useId, useRef, useState, type ReactNode } from "react";
@@ -56,7 +56,7 @@ export function CustomerChats({ customerId, canLink, className, onSaved }: { cus
   const chats = useQuery(api.pos.customerLinks.customerConversations, { customerId });
   const suggestions = useQuery(api.pos.customerLinks.chatSuggestions, canLink ? { customerId } : "skip");
   const unlink = useMutation(api.pos.customerLinks.unlinkConversation);
-  const link = useMutation(api.pos.customerLinks.linkConversation);
+  const confirm = useMutation(api.pos.customerLinks.confirmChatSuggestion);
   const { pending, error, run } = useLinkWrite(onSaved);
   const [choosing, setChoosing] = useState(false);
   const linkButton = useRef<HTMLButtonElement>(null);
@@ -67,7 +67,7 @@ export function CustomerChats({ customerId, canLink, className, onSaved }: { cus
           {suggestions.map((chat) => (
             <li key={chat._id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2 text-sm">
               <span>Phone matches this {CHANNELS[chat.channel]} chat{chat.name ? ` · ${chat.name}` : ""} <span className="text-xs text-muted-foreground">· last message {staffDate(chat.lastAt)}</span></span>
-              <Button disabled={pending} onClick={() => void run(() => link({ conversationId: chat._id, customerId, expected: chat.link }), "Chat linked.")}>Link</Button>
+              <Button disabled={pending} onClick={() => void run(() => confirm({ conversationId: chat._id, customerId }), "Chat linked.")}>Link</Button>
             </li>
           ))}
         </ul>
@@ -176,13 +176,17 @@ export function CustomerReviews({ customerId, canLink, className, onSaved }: { c
 const ReviewStatus = ({ status }: { status: "verified" | "unverified" }) => <>{status === "verified" ? "Verified stay" : "Not verified"}</>;
 
 function ReviewChoices({ customerId, onLinked }: { customerId: Id<"customers">; onLinked: (message: string) => void }) {
-  const { results, status, loadMore } = usePaginatedQuery(api.pos.customerLinks.reviewChoices, {}, { initialNumItems: 10 });
+  // Fixed pages with Previous and Next (each page's own cursor), so a review added meanwhile never drops a row.
+  const [cursors, setCursors] = useState<(string | null)[]>([null]);
+  const page = useQuery(api.pos.customerLinks.reviewChoices, { cursor: cursors.at(-1) ?? null });
   const link = useMutation(api.pos.customerLinks.linkReview);
   const { pending, error, run } = useLinkWrite(onLinked);
-  if (status === "LoadingFirstPage") return <SkeletonRows label="Loading reviews" rows={3} />;
+  if (page === undefined) return <SkeletonRows label="Loading reviews" rows={3} />;
+  const results = page.page;
+  const hasNext = !page.isDone && Boolean(page.continueCursor);
   return (
     <div className="grid gap-2">
-      {results.length === 0 ? <EmptyState compact>No reviews yet.</EmptyState> : (
+      {results.length === 0 ? <EmptyState compact>{cursors.length > 1 ? "No more reviews." : "No reviews yet."}</EmptyState> : (
         <ul className="grid max-h-80 gap-1 overflow-y-auto">
           {results.map((review) => {
             const here = review.link.customerId === customerId;
@@ -201,7 +205,12 @@ function ReviewChoices({ customerId, onLinked }: { customerId: Id<"customers">; 
           })}
         </ul>
       )}
-      {status === "CanLoadMore" || status === "LoadingMore" ? <Button variant="outline" disabled={status === "LoadingMore"} onClick={() => loadMore(10)}>Show older reviews</Button> : null}
+      {cursors.length > 1 || hasNext ? (
+        <nav aria-label="Review pages" className="flex justify-end gap-2">
+          <Button variant="outline" disabled={cursors.length === 1} onClick={() => setCursors(cursors.slice(0, -1))}>Newer</Button>
+          <Button variant="outline" disabled={!hasNext} onClick={() => setCursors([...cursors, page.continueCursor])}>Older</Button>
+        </nav>
+      ) : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </div>
   );

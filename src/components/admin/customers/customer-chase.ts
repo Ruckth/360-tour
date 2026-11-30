@@ -59,8 +59,8 @@ export function lastOutcomeText(item: Pick<ChaseItem, "lastOutcome">) {
   return [outcomeLabel(last.kind), last.note, last.by].filter(Boolean).join(" · ");
 }
 
-/** What a chase write sends back: the item and the state the screen showed. */
+/** What a chase write sends back: the item, and the task and revision the screen showed (null: no task yet). */
 export function itemRef(item: Pick<ChaseItem, "kind" | "followUpId" | "revision">) {
   const ref = item.kind === "manual" ? { kind: "manual" as const, followUpId: item.followUpId! } : { kind: item.kind };
-  return { item: ref, expected: item.revision };
+  return { item: ref, expected: item.followUpId && item.revision !== null ? { taskId: item.followUpId, revision: item.revision } : null };
 }

@@ -84,7 +84,7 @@ export function ChaseItemActions({ customerId, item, name, onSaved, outcomeButto
             <OutcomeForm item={item} name={name} pending={pending} error={error} onCancel={close}
               onSave={(outcome, note) => void done(send({ type: "outcome", outcome, ...(note ? { note } : {}) }, "Outcome saved.", shown))} />
           ) : dialog === "snooze" ? (
-            <SnoozeForm name={name} pending={pending} error={error} onCancel={close} onSave={(until) => void done(send({ type: "snooze", until }, "Due date moved.", shown))} />
+            <SnoozeForm name={name} due={item.due} pending={pending} error={error} onCancel={close} onSave={(until) => void done(send({ type: "snooze", until }, "Due date moved.", shown))} />
           ) : null}
         </DialogContent>
       </Dialog>
@@ -139,9 +139,11 @@ export function OutcomeForm({ item, name, pending, error, onCancel, onSave }: {
   );
 }
 
-function SnoozeForm({ name, pending, error, onCancel, onSave }: { name: string; pending: boolean; error: string; onCancel: () => void; onSave: (until: string) => void }) {
+function SnoozeForm({ name, due, pending, error, onCancel, onSave }: { name: string; due: string; pending: boolean; error: string; onCancel: () => void; onSave: (until: string) => void }) {
   const today = useResortBusinessDate();
-  const [until, setUntil] = useState(() => addDays(today, 1));
+  // After today and after the current due date: a snooze only moves the due date later (the server checks it too).
+  const earliest = addDays(due > today ? due : today, 1);
+  const [until, setUntil] = useState(earliest);
   const id = useId();
   return (
     <form onSubmit={(event) => { event.preventDefault(); onSave(until); }} className="grid gap-4">
@@ -151,7 +153,7 @@ function SnoozeForm({ name, pending, error, onCancel, onSave }: { name: string; 
       </DialogHeader>
       <div className="grid gap-1">
         <Label htmlFor={id}>New due date</Label>
-        <Input id={id} type="date" required min={addDays(today, 1)} max={addDays(today, 365)} value={until} onChange={(event) => setUntil(event.target.value)} className="h-11" />
+        <Input id={id} type="date" required min={earliest} max={addDays(today, 365)} value={until} onChange={(event) => setUntil(event.target.value)} className="h-11" />
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">

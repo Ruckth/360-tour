@@ -1,11 +1,10 @@
-import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { staffMutation, staffQuery } from '../auth/model';
 import { appendRecordHistory } from '../settings/model';
 import { identityPhone, maskContact, phoneLookupDigits, phoneMatchDigits } from '../shared/phone';
-import { assertCustomerCanLink, pageSize, requireCompanyScope } from './private/customerAccess';
+import { assertCustomerCanLink, requireCompanyScope } from './private/customerAccess';
 
 /**
  * Chats and reviews linked to a customer (Customers Phase 4a). Every link is a staff action, from the
@@ -158,7 +157,26 @@ export const linkConversation = staffMutation({
 	}
 });
 
-/** Staff unlink a chat. The automatic link never comes back: the staff decision stays. */
+/**
+ * Staff confirm a chat's "Phone matches …" suggestion. The match is checked again here (the chat is
+ * still undecided, and its number still suggests exactly this customer, confirmed by E.164), so a tap
+ * on a suggestion that has since changed links nobody. Writes a normal staff link.
+ */
+export const confirmChatSuggestion = staffMutation({
+	capability: 'customers',
+	args: { conversationId: v.id('conversations'), customerId: v.id('customers') },
+	handler: async (ctx, args) => {
+		requireCompanyScope(ctx.staff);
+		const chat = await ctx.db.get(args.conversationId);
+		if (!chat) throw new ConvexError('Chat not found');
+		const suggested = await phoneSuggestion(ctx, chat);
+		if (suggested?._id !== args.customerId) throw new ConvexError('This match changed. Check the chat again.');
+		assertCustomerCanLink(suggested);
+		return await writeLink(ctx, { table: 'conversations', doc: chat }, suggested._id, ctx.staff.email);
+	}
+});
+
+/** Staff unlink a chat; it is then decided, so its number no longer suggests anyone. */
 export const unlinkConversation = staffMutation({
 	capability: 'customers',
 	args: { conversationId: v.id('conversations'), expected: linkArg },
@@ -215,14 +233,18 @@ export const customerReviews = staffQuery({
 	}
 });
 
-/** Reviews to link from a profile, latest first, a page at a time; each says who it is linked to now. */
+/**
+ * Reviews to link from a profile, latest first, one fixed page of 10 at a time after `cursor` (the
+ * `continueCursor` of the page before; null for the first), paged with manual Previous/Next as the
+ * To chase queue: no reactive end cursor, so a review added while staff browse never drops a row.
+ * Each says who it is linked to now.
+ */
 export const reviewChoices = staffQuery({
 	capability: 'customers',
-	args: { paginationOpts: paginationOptsValidator },
+	args: { cursor: v.union(v.string(), v.null()) },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
-		pageSize(args.paginationOpts.numItems);
-		const result = await ctx.db.query('reviews').withIndex('by_date').order('desc').paginate({ numItems: Math.min(args.paginationOpts.numItems, CHOICES), cursor: args.paginationOpts.cursor });
+		const result = await ctx.db.query('reviews').withIndex('by_date').order('desc').paginate({ numItems: CHOICES, cursor: args.cursor });
 		const names = await customerNames(ctx, result.page.map(review => review.customerId));
 		return { ...result, page: await Promise.all(result.page.map(async review => ({ ...await reviewView(ctx, review), linkedTo: review.customerId ? names.get(review.customerId) ?? null : null }))) };
 	}

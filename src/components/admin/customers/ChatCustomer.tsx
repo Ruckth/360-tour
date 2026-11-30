@@ -31,6 +31,8 @@ export function ChatCustomer({ conversationId }: { conversationId: Id<"conversat
 function ChatCustomerPanel({ conversationId }: { conversationId: Id<"conversations"> }) {
   const data = useQuery(api.pos.customerLinks.conversationCustomer, { conversationId });
   const link = useMutation(api.pos.customerLinks.linkConversation);
+  // A suggestion is confirmed through its own mutation, which checks the match again before linking.
+  const confirm = useMutation(api.pos.customerLinks.confirmChatSuggestion);
   const unlink = useMutation(api.pos.customerLinks.unlinkConversation);
   const [choosing, setChoosing] = useState(false);
   const [pending, setPending] = useState(false);
@@ -57,7 +59,7 @@ function ChatCustomerPanel({ conversationId }: { conversationId: Id<"conversatio
         // One tap writes a normal staff link; nothing links on its own.
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>Phone matches {data.suggestion.name} <span className="text-xs text-muted-foreground">({contactLabel(data.suggestion.contact)})</span></span>
-          <Button disabled={pending} onClick={() => { const id = data.suggestion!._id; void run(() => link({ conversationId, customerId: id, expected: data.link })); }}>Link</Button>
+          <Button disabled={pending} onClick={() => { const id = data.suggestion!._id; void run(() => confirm({ conversationId, customerId: id })); }}>Link</Button>
         </div>
       ) : <p className="text-muted-foreground">Not linked to a customer.</p>}
       {choosing ? <CustomerSearch disabled={pending} onPick={(customerId) => void run(() => link({ conversationId, customerId, expected: data.link }))} onCancel={() => setChoosing(false)} />

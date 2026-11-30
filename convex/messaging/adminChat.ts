@@ -319,12 +319,15 @@ async function filterMatchingSessions(
 	return sessions.filter((_, index) => matches[index]);
 }
 
-/** Cached heads are internal storage, never additional browser response fields. */
+/**
+ * Cached heads are internal storage, never additional browser response fields. A chat's customer link
+ * (who linked it and when) is Customers data for company-wide staff only (pos/customerLinks), never Chats'.
+ */
 function adminSessionMetadata(session: Doc<'conversations'>) {
   const { pendingBookingQuote, pendingCancellation, pendingServiceQuote, pendingServiceCancellation,
-    guestTokenHash, ...metadata } = session;
+    guestTokenHash, customerId, customerLink, ...metadata } = session;
   void pendingBookingQuote; void pendingCancellation; void pendingServiceQuote;
-  void pendingServiceCancellation; void guestTokenHash;
+  void pendingServiceCancellation; void guestTokenHash; void customerId; void customerLink;
   delete metadata.lastMessagePreview;
   delete metadata.lastDeliveryStatus;
   delete metadata.inboxProjectionVersion;

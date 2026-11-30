@@ -8,7 +8,7 @@ import { addDays, isCalendarDate } from '../shared/dates';
 import { maskContact } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
 import { pageSize, requireCompanyScope } from './private/customerAccess';
-import { addManualFollowUp, chaseActionArg, chaseItemArg, chaseItems, changeChaseItem, refreshChase, type Staff } from './private/customerChase';
+import { addManualFollowUp, chaseActionArg, chaseExpectedArg, chaseItemArg, chaseItems, changeChaseItem, refreshChase, type Staff } from './private/customerChase';
 import { openTasks } from './private/followUpModel';
 import { chaseRow, markChaseStale } from './private/customerChaseQueue';
 
@@ -111,7 +111,7 @@ export const chaseDueCount = staffQuery({
 /** Claim, snooze, log an outcome or mark done (manual follow-ups only), checked against the state the screen showed. */
 export const updateChaseItem = staffMutation({
 	capability: 'customers',
-	args: { customerId: v.id('customers'), item: chaseItemArg, expected: v.union(v.number(), v.null()), action: chaseActionArg },
+	args: { customerId: v.id('customers'), item: chaseItemArg, expected: chaseExpectedArg, action: chaseActionArg },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
 		return await changeChaseItem(ctx, await staffName(ctx, ctx.staff.email), args);
@@ -144,7 +144,7 @@ export const refreshChaseOne = internalMutation({
  * claiming marks the row not queued and due again tomorrow.
  */
 export const refreshChaseNext = internalMutation({
-	args: { rolling: v.optional(v.number()), before: v.optional(v.number()), after: v.optional(v.number()) },
+	args: { rolling: v.optional(v.number()), before: v.optional(v.number()), after: v.optional(v.number()), afterCt: v.optional(v.number()) },
 	returns: v.object({ refreshed: v.boolean() }),
 	handler: async (ctx, args) => {
 		const now = Date.now();
@@ -155,13 +155,17 @@ export const refreshChaseNext = internalMutation({
 			// Rows with no `refreshOn` sort first in the index; '0' starts the range after them.
 			?? await ctx.db.query('customerChase').withIndex('by_refreshOn', q => q.gte('refreshOn', '0').lte('refreshOn', today)).first();
 		// Rolling: counted rows (computedAt > 0) from before this run, oldest first, past the last one tried.
-		const next = queued ?? (rolling > 0 ? await ctx.db.query('customerChase').withIndex('by_computedAt', q => q.gt('computedAt', args.after ?? 0).lt('computedAt', before)).first() : null);
+		// Past the last row tried by (computedAt, _creationTime), so rows computed in the same millisecond are each taken once.
+		const after = args.after ?? 0;
+		const tied = rolling > 0 && args.afterCt !== undefined
+			? await ctx.db.query('customerChase').withIndex('by_computedAt', q => q.eq('computedAt', after).gt('_creationTime', args.afterCt!)).first() : null;
+		const next = queued ?? tied ?? (rolling > 0 ? await ctx.db.query('customerChase').withIndex('by_computedAt', q => q.gt('computedAt', after).lt('computedAt', before)).first() : null);
 		if (!next) return { refreshed: false };
 		await ctx.db.patch(next._id, { stale: false, refreshOn: addDays(today) });
 		await ctx.scheduler.runAfter(0, internal.pos.customerFollowUps.refreshChaseOne, { customerId: next.customerId });
 		await ctx.scheduler.runAfter(CLAIM_PACE_MS, internal.pos.customerFollowUps.refreshChaseNext, queued
-			? { rolling, before, ...(args.after !== undefined ? { after: args.after } : {}) }
-			: { rolling: rolling - 1, before, after: next.computedAt });
+			? { rolling, before, ...(args.after !== undefined ? { after: args.after } : {}), ...(args.afterCt !== undefined ? { afterCt: args.afterCt } : {}) }
+			: { rolling: rolling - 1, before, after: next.computedAt, afterCt: next._creationTime });
 		return { refreshed: true };
 	}
 });
