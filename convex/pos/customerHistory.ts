@@ -1,0 +1,88 @@
+import { v } from 'convex/values';
+import { staffQuery } from '../auth/model';
+import { ReadBudgetExceeded } from '../lib/readBudget';
+import { orderTitle, roundMoney } from '../shared/orderMath';
+import { requireCompanyScope } from './private/customerAccess';
+import { ledgerItems, ledgerSummary, ownedBenefits, type LedgerItem, type Owner } from './private/customerLedger';
+import { budgetedReads, mergedProfiles } from './private/customerReads';
+import { parseCursor, readTimeline } from './private/customerTimeline';
+import { openBillDue } from './private/openBills';
+
+/**
+ * A profile's history and balances (Customers Phase 3b): the timeline, the packages & vouchers
+ * ledger, and what open bills still owe. Company-wide staff with the customers capability, as the
+ * rest of the Customers pages; nothing here is finance-only (no score, margin or VIP).
+ */
+
+/** Open bills priced on the Money card; more makes Unpaid partial ("20+ open bills"). */
+const UNPAID_BILLS = 20;
+
+/** One page of the timeline, newest first. `cursor`: the `next` of the page before (null for the latest). */
+export const customerTimeline = staffQuery({
+	capability: 'customers',
+	args: { customerId: v.id('customers'), cursor: v.union(v.string(), v.null()) },
+	handler: async (ctx, args) => {
+		requireCompanyScope(ctx.staff);
+		const cursor = parseCursor(args.cursor);
+		const customer = await ctx.db.get(args.customerId);
+		if (!customer) return { events: [], next: null, partial: false };
+		return await readTimeline(ctx, customer, cursor);
+	}
+});
+
+/**
+ * Packages & vouchers the customer owns, with each one's balance, end date and last use, plus the
+ * Money card's Balances line. Includes what profiles merged into it own (merge leaves them there).
+ */
+export const customerBalances = staffQuery({
+	capability: 'customers',
+	args: { customerId: v.id('customers') },
+	handler: async (ctx, args) => {
+		requireCompanyScope(ctx.staff);
+		const customer = await ctx.db.get(args.customerId);
+		let partial = false;
+		let items: LedgerItem[] = [];
+		if (customer) {
+			const read = budgetedReads(ctx, () => { partial = true; });
+			try {
+				const owners: Owner[] = [{ _id: customer._id, name: customer.name, merged: false },
+					...(await mergedProfiles(ctx, customer._id, read)).map(alias => ({ _id: alias._id, name: alias.name, merged: true }))];
+				items = await ledgerItems(ctx, await ownedBenefits(ctx, owners, read), read, Date.now());
+			} catch (error) {
+				if (!(error instanceof ReadBudgetExceeded)) throw error;
+				partial = true;
+			}
+		}
+		return { items, summary: ledgerSummary(items), partial };
+	}
+});
+
+/**
+ * What the customer's open bills still owe, each priced as Checkout shows it (openBillDue): the
+ * latest 20 open bills. A bill whose payment needs checking in Checkout, or in another currency, is
+ * listed but not added up; the flags say so.
+ * Reads: one range of at most 21 bills, then per bill one range of at most 100 rows and one get.
+ */
+export const customerUnpaid = staffQuery({
+	capability: 'customers',
+	args: { customerId: v.id('customers') },
+	handler: async (ctx, { customerId }) => {
+		requireCompanyScope(ctx.staff);
+		const open = await ctx.db.query('orders')
+			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', 'draft').eq('hasItems', true)).order('desc').take(UNPAID_BILLS + 1);
+		const bills = [];
+		for (const order of open.slice(0, UNPAID_BILLS)) {
+			const { due, paying, check } = await openBillDue(ctx, order);
+			bills.push({ _id: order._id, title: orderTitle(order.orderNumber), due, currency: order.currency, paying, check, updatedAt: order.updatedAt });
+		}
+		const counted = bills.filter(bill => bill.currency === 'THB' && !bill.check);
+		return {
+			total: roundMoney(counted.reduce((sum, bill) => sum + bill.due, 0)),
+			counted: counted.length,
+			bills,
+			moreBills: open.length > UNPAID_BILLS,
+			otherCurrency: bills.some(bill => bill.currency !== 'THB'),
+			needsCheck: bills.filter(bill => bill.check).length,
+		};
+	}
+});

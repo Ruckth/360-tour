@@ -169,7 +169,9 @@ export const commerceTables = {
     grantServiceIds: v.array(v.id('grantServices')),
     pendingReturnId: v.optional(v.id('orderReturns')),
     revision: v.number(),
-  }).index('by_lineId_and_contentKey', ['lineId', 'contentKey']),
+  }).index('by_lineId_and_contentKey', ['lineId', 'contentKey'])
+    // A customer's packages, latest expiry first (the profile's Packages & vouchers and timeline).
+    .index('by_ownerId_and_expiresAt', ['ownerId', 'expiresAt']),
 
   sessionUses: defineTable({
     grantId: v.id('sessionGrants'),

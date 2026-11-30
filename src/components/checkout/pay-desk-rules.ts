@@ -1,4 +1,4 @@
-import { MAX_TENDERS } from "convex/shared/orderMath";
+import { MAX_TENDERS, stillToCollect } from "convex/shared/orderMath";
 import { resortIsoDate } from "@/lib/staff-bookings";
 import type { ExternalMethod, OrderView, PaymentAttemptView, PaymentLeg, ReviewedCustomer } from "./backend";
 
@@ -73,6 +73,5 @@ export function stillToCharge(attempt: PaymentAttemptView | null, due: number) {
   if (!attempt) return due;
   const parts = collected(attempt.legs);
   if (attempt.status === "recovering") return parts.filter((leg) => leg.state === "declined").at(-1)?.amount ?? 0;
-  const vouchers = attempt.vouchers.reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
-  return attempt.due - vouchers - parts.filter((leg) => leg.state === "taken").reduce((sum, leg) => sum + leg.amount, 0);
+  return stillToCollect(attempt.due, attempt.vouchers, parts);
 }
