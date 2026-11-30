@@ -1,6 +1,6 @@
 # Customer pages — plan
 
-Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132, Phase 3a (customer value: score, tier, directory views) in #138, Phase 3b (timeline, package/voucher ledger, live Unpaid amount) in #139. Phase 4 ships as four PRs: 4a (To chase, follow-ups, Today link, chat and review linking) is implemented on `feat/customers-follow-ups`; 4b (consent, occasions, outreach), 4c (prepaid credit) and 4d (memberships, accepted terms) follow the Phase 4 defaults below.
+Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132, Phase 3a (customer value: score, tier, directory views) in #138, Phase 3b (timeline, package/voucher ledger, live Unpaid amount) in #139. Phase 4 ships as four PRs: 4a (To chase, follow-ups, Today link, chat and review linking) shipped in #141; 4b (consent, occasions, outreach) is implemented on `feat/customers-consent`; 4c (prepaid credit) and 4d (memberships, accepted terms) follow the Phase 4 defaults below.
 
 | Deliverable | Where | Author |
 | --- | --- | --- |
@@ -217,6 +217,37 @@ Risks:
 - **Rows of one source with exactly the same `_creationTime` (for example from an import) can drop out of paging:** the cursor resumes strictly after the last shown row's `_creationTime`. Likewise two packages (or two vouchers) with the same creation time would share a source name in the cursor.
 
 **Deploy checklist (Phase 3b):** the new indexes (`orders.by_customerId_and_paidAt`, `vouchers.by_customerId_and_status_and_effectiveExpiresAt`, `sessionGrants.by_ownerId_and_expiresAt`) are built at deploy. If `convex deploy` asks to confirm a synchronous index build on a large table, confirm it. Nothing needs running afterwards.
+
+## Phase 4b notes
+
+What shipped (`convex/pos/customerConsent.ts`, `convex/pos/customerOutreach.ts`; `private/consentModel.ts`; `shared/customerConsent.ts` for the channels, sources, wording and occasion dates):
+
+- **Consent (PDPA).** `customerConsents` is append-only: one event per channel each time staff record a grant or a withdrawal, with the source (in person, phone call, written form, message from the guest), the staff member, the time and the wording version shown (`MARKETING_CONSENT_V1`, shown in the dialog). A channel's state is its latest event; with none it is Not asked, which is off. Recording a channel already in that state adds nothing. Withdrawals are recorded, never deleted. A merge re-points the merged profile's events to the kept customer (their content never changes), so each channel's state is the latest event across both. The profile's Marketing consent card shows each channel's state, when, how and by whom, Record consent, Withdraw (agreed channels only) and the latest 20 events.
+- **Occasions.** `customers.birthday` and `customers.anniversary` as `MM-DD` (29 Feb allowed; it falls on 28 Feb in other years), edited in the profile's Edit dialog and shown under the contact line. Written by `setOccasions` (Customers plus company scope, audited as `customerOccasions`), not Checkout's shared `updateCustomer`, so they never reach Checkout's customer screens and don't move the revision Checkout's edits check. A merge fills occasions the kept customer lacks.
+- **Outreach tasks.** Nothing is ever sent. A nightly run (00:30 resort time) makes `followUps` tasks of the new kind `outreach` (with a `trigger`), once per `sourceKey`, only for a customer with at least one agreed channel: a review request for each stay completed in the last 14 days (`review_request:<stay>`, until 14 days after check-out); a return offer for a Lapsed customer (`return_offer:<last visit>`, so once per lapse; open 30 days); a birthday or anniversary 14 days ahead (`birthday:<date>`, once a year; open until the day). They show in To chase under a new **Outreach** filter (and All) and on the profile card, with the channels the guest agrees to now. Log outcome asks for the channel used and refuses one without active consent at that moment; outreach offers "Message sent" instead of "Paid", and can be marked done. A withdrawal that leaves no agreed channel closes the customer's open outreach. The nightly run first closes outreach past its last day.
+- **Audiences (Marketing, count-only).** The same run counts, per channel with active consent and for any channel: review-request eligible, return-offer eligible (Lapsed), birthdays and anniversaries in the next 14 days, and packages or vouchers ending within 14 days. Stored in `outreachAudiences`; `pos/customerOutreach.audiences` (Marketing `view`) reads only the latest ready snapshot and returns no names, contacts or ids. Shown as an Audiences card below the Marketing dashboard.
+- **Bounds.** The run is a chain of calls, each one page of at most 50 source rows (one `.paginate()`), five consent reads per customer, at most 400 calls (then the snapshot is marked partial). Task creation updates that customer's To chase row at once.
+- **4a leftovers.** `markCustomerValueStale` marks To chase only when it schedules, so a rerun of `writeCustomerValues` can't leave rows stale with nothing queued. To chase rows record `staleAt`; the refresh chain claims only rows marked more than 10 s ago (or by the operator job, `staleAt` 0), so it doesn't race a recompute a hook just scheduled. The review picker filters by villa (`by_property_date`). Today's link reads "To chase: N due now".
+
+Decisions and deviations:
+
+- **No guest-facing consent capture.** Staff record consent; a checkbox in the multilingual guest booking flow is left for later.
+- **No review-request token link.** The app has no guest review submission path (reviews are added by staff; the post-stay email asks the guest to reply), so per the brief none was built: a review request task records its outcome, and review linking stays staff-only.
+- **One task kind with a trigger**, not four kinds: To chase keeps one index range for outreach per customer and per queue filter.
+- **Allowed channels are read live**, not stored on the task, so a later grant or withdrawal shows at once. Consent recorded today makes a task the next night.
+- **Return offers cover every Lapsed customer once per lapse**, not only those who became Lapsed that night, so a guest who agrees to marketing while Lapsed gets one. They close after 30 days if not done.
+- **Audiences count customers**, not stays: a guest with two stays in the review window counts once.
+
+Risks:
+
+- **The existing post-stay email** (`queue review emails`, sent when guest emails are on) asks the guest to reply about their stay without checking marketing consent. It is a booking lifecycle message, unchanged here; decide whether it needs consent.
+- **Small audiences can single out a guest** (a count of 1 for a channel). Marketing sees counts only, but no minimum is applied.
+- **A merged profile's consent moves in the merge's last batches**, after orders, stays and follow-ups; until it has moved, the kept customer's channels may show Not asked.
+
+**Deploy checklist (Phase 4b):**
+
+1. The new tables and indexes (`customerConsents`, `outreachAudiences`, `customers.by_birthday`, `customers.by_anniversary`, `customerChase.by_active_and_outreachDue`, `customerChase.by_stale_and_staleAt`, `followUps.by_customerId_and_sourceKey`, `followUps.by_outreachUntil`) are built at deploy. Confirm a synchronous index build on `customers` if `convex deploy` asks.
+2. Nothing to run once: no customer has consent at deploy, so the first nightly run (00:30 resort time) makes no tasks and writes the first audience snapshot. To see the card before then: `npx convex run --prod pos/customerOutreach:outreachNightly '{}'`.
 
 ## Phase 4a notes
 
