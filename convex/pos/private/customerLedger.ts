@@ -2,6 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { lastUsableAt } from '../../shared/commerce';
 import { grantUsable, voucherSpendable } from './benefitUse';
+import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import type { BudgetedReads } from './customerReads';
 import { voucherCodeMask } from './orderLifecycle';
 
@@ -94,45 +95,66 @@ const RANK: Record<LedgerState, number> = { active: 0, paused: 1, held: 1, used:
  * units or money), when it ends, whether it ends within 30 days, and when it was last used. Whether
  * it can be spent is Checkout's own rule (benefitUse); a paused or held balance stays on its row.
  */
-export async function ledgerItems(ctx: QueryCtx, owned: { grants: readonly OwnedGrant[]; vouchers: readonly OwnedVoucher[] }, read: BudgetedReads, now: number) {
+export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedGrant[]; vouchers: readonly OwnedVoucher[] }, read: BudgetedReads, now: number, rows: LedgerRow[]) {
+	const budget = readBudget(ctx);
+	// Once the budget is spent, each instrument already read still gets its row, without the reads for its
+	// name, branch and last use; `true` says some rows were shown that way.
+	let cut = false;
 	const name = nameReader(ctx, read);
 	const timing = (expiresAt: number | null, itemState: LedgerState) => ({
 		validThrough: expiresAt === null ? null : lastUsableAt(expiresAt),
 		expiringSoon: itemState === 'active' && expiresAt !== null && expiresAt - now <= EXPIRING_DAYS * DAY,
 	});
-	const items = [];
 	for (const { grant, owner } of owned.grants) {
-		read.next();
-		const lastUse = await read.get(ctx.db.query('sessionUses').withIndex('by_grantId_and_kind_and_createdAt', q => q.eq('grantId', grant._id).eq('kind', 'use')).order('desc').first());
+		const spent = budget.exhausted;
+		if (spent) cut = true;
+		const lastUse = spent ? null : await read.get(ctx.db.query('sessionUses').withIndex('by_grantId_and_kind_and_createdAt', q => q.eq('grantId', grant._id).eq('kind', 'use')).order('desc').first());
 		const balance = grant.paidUnits + grant.goodwillUnits;
 		const itemState = ledgerState(grantUsable(grant, now), balance, { ended: now >= grant.expiresAt, pendingReturnId: grant.pendingReturnId, pause: grant.pause });
-		items.push({
-			kind: 'package' as const, id: grant._id as string, label: await name(grant.packageVersionId) ?? 'Package', branch: await name(grant.branchId),
-			balance, total: grant.total, state: itemState, expiresAt: grant.expiresAt as number | null, ...timing(grant.expiresAt, itemState),
+		rows.push({
+			kind: 'package', label: (spent ? null : await name(grant.packageVersionId)) ?? 'Package', branch: spent ? null : await name(grant.branchId),
+			balance, total: grant.total, state: itemState, expiresAt: grant.expiresAt, ...timing(grant.expiresAt, itemState),
 			lastUsedAt: lastUse?.createdAt ?? null, from: owner.merged ? owner.name : null,
 		});
 	}
 	for (const { voucher, owner } of owned.vouchers) {
-		read.next();
-		const lastSpend = await read.get(ctx.db.query('voucherEntries').withIndex('by_voucherId_and_kind', q => q.eq('voucherId', voucher._id).eq('kind', 'spend')).order('desc').first());
+		const spent = budget.exhausted;
+		if (spent) cut = true;
+		const lastSpend = spent ? null : await read.get(ctx.db.query('voucherEntries').withIndex('by_voucherId_and_kind', q => q.eq('voucherId', voucher._id).eq('kind', 'spend')).order('desc').first());
 		const balance = voucher.paidBalance + voucher.goodwillBalance;
 		const ended = voucher.effectiveExpiresAt !== null && now >= voucher.effectiveExpiresAt;
 		const itemState = ledgerState(voucherSpendable(voucher, now), balance, { ended, closed: voucher.status, pendingReturnId: voucher.pendingReturnId, pause: voucher.pause });
-		items.push({
-			kind: 'voucher' as const, id: voucher._id as string, label: await voucherLabel(ctx, voucher), branch: await name(voucher.branchId),
+		rows.push({
+			kind: 'voucher', branch: spent ? null : await name(voucher.branchId),
+			// The masked code read refuses once the budget runs out mid-row: the row keeps its name instead.
+			label: spent ? voucher.name ?? 'Gift voucher' : await voucherLabel(ctx, voucher).catch(error => { if (error instanceof ReadBudgetExceeded) return voucher.name ?? 'Gift voucher'; throw error; }),
 			balance, total: voucher.faceValue, state: itemState, expiresAt: voucher.effectiveExpiresAt, ...timing(voucher.effectiveExpiresAt, itemState),
 			lastUsedAt: lastSpend?.createdAt ?? null, from: owner.merged ? owner.name : null,
 		});
 	}
-	const end = (item: { expiresAt: number | null }) => item.expiresAt ?? Number.MAX_SAFE_INTEGER;
-	items.sort((a, b) => RANK[a.state] - RANK[b.state] || (RANK[a.state] < 2 ? end(a) - end(b) : end(b) - end(a)));
-	return items;
+	return cut;
 }
 
-export type LedgerItem = Awaited<ReturnType<typeof ledgerItems>>[number];
+/** A ledger row as read; `ledgerList` orders them and keys them for the screen. */
+export type LedgerRow = {
+	kind: 'package' | 'voucher'; label: string; branch: string | null; balance: number; total: number; state: LedgerState;
+	expiresAt: number | null; validThrough: number | null; expiringSoon: boolean; lastUsedAt: number | null; from: string | null;
+};
+
+/**
+ * The rows in ledger order, each keyed by its place (`voucher:0`). Never the instrument's id: Checkout
+ * spends a voucher by id, so ids stay off every Customers screen.
+ */
+export function ledgerList(rows: readonly LedgerRow[]) {
+	const end = (item: { expiresAt: number | null }) => item.expiresAt ?? Number.MAX_SAFE_INTEGER;
+	const ordered = [...rows].sort((a, b) => RANK[a.state] - RANK[b.state] || (RANK[a.state] < 2 ? end(a) - end(b) : end(b) - end(a)));
+	return ordered.map((row, index) => ({ ...row, id: `${row.kind}:${index}` }));
+}
+
+export type LedgerItem = ReturnType<typeof ledgerList>[number];
 
 /** The Money card's Balances line: what can be spent now (vouchers and package sessions), and how many end within 30 days. */
-export function ledgerSummary(items: readonly LedgerItem[]) {
+export function ledgerSummary(items: readonly LedgerRow[]) {
 	const open = items.filter(item => item.state === 'active');
 	return {
 		voucherBalance: open.filter(item => item.kind === 'voucher').reduce((sum, item) => sum + item.balance, 0),

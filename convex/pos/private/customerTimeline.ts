@@ -47,7 +47,14 @@ const STALE_CURSOR = 'This page link is out of date. Go back to the first page.'
 /** 9999-12-31T23:59:59.999Z: the latest time a resort date can be read from. */
 const MAX_TIME = 253_402_300_799_999;
 /** Exactly the source names `readTimeline` builds: its kinds (visit ones with a visit status they read), then a document id. */
-const SOURCE_NAME = new RegExp(`^(?:a-profile|b-stay|c-receipt|d-(?:attendee|report):(?:${VISIT_STATUSES.join('|')})|e-link|f-package|g-voucher):[a-z0-9]{1,64}$`);
+const SOURCE_NAME = new RegExp(`^(?:(?:a-profile|b-stay|c-receipt|d-(?:attendee|report):(?:${VISIT_STATUSES.join('|')})|e-link):[a-z0-9]{1,64}|(?:f-package|g-voucher):[a-z0-9.]{1,32})$`);
+
+/**
+ * A package's or voucher's source name in a cursor: its creation time in base 36, never its id
+ * (Checkout spends a voucher by id, so ids stay off every Customers screen and link). Stable; two
+ * instruments of one kind with the same creation time would share a source name (README Risks).
+ */
+const instrumentKey = (doc: { _creationTime: number }) => doc._creationTime.toString(36);
 /** Finding the page's rows may use this share of the read budget; the rest is kept to show the page. */
 const SOURCES_SHARE = 0.75;
 
@@ -244,14 +251,14 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 		const owned = await ownedBenefits(ctx, [owner], discovery, Number.MAX_SAFE_INTEGER);
 		if (owned.historyCut || owned.liveCut) partial = true;
 		for (const { grant } of owned.grants) {
-			await source(`f-package:${grant._id}`, bound => ctx.db.query('sessionUses').withIndex('by_grantId_and_createdAt', q =>
+			await source(`f-package:${instrumentKey(grant)}`, bound => ctx.db.query('sessionUses').withIndex('by_grantId_and_createdAt', q =>
 				within(q.eq('grantId', grant._id), 'createdAt', bound)).order('desc').take(TIMELINE_PAGE + 1), use => use.createdAt, use => async () => ({
 				kind: 'package' as const, key: use._id, at: use.createdAt, from, change: use.kind,
 				label: await names(grant.packageVersionId) ?? 'Package', before: balance(use.before), after: balance(use.after),
 			}));
 		}
 		for (const { voucher } of owned.vouchers) {
-			await source(`g-voucher:${voucher._id}`, bound => ctx.db.query('voucherEntries').withIndex('by_voucherId_and_createdAt', q =>
+			await source(`g-voucher:${instrumentKey(voucher)}`, bound => ctx.db.query('voucherEntries').withIndex('by_voucherId_and_createdAt', q =>
 				within(q.eq('voucherId', voucher._id), 'createdAt', bound)).order('desc').take(TIMELINE_PAGE + 1), entry => entry.createdAt, entry => async () => ({
 				kind: 'voucher' as const, key: entry._id, at: entry.createdAt, from, change: entry.kind,
 				label: await voucherLabel(ctx, voucher).catch(error => { if (error instanceof ReadBudgetExceeded) return voucher.name ?? 'Gift voucher'; throw error; }),

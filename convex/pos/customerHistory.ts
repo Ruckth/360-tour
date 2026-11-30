@@ -7,7 +7,7 @@ import { resortMidnight } from '../shared/time';
 import { ReadBudgetExceeded } from '../lib/readBudget';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { requireCompanyScope } from './private/customerAccess';
-import { ledgerItems, ledgerSummary, ownedBenefits, type LedgerItem, type Owner } from './private/customerLedger';
+import { ledgerList, ledgerRows, ledgerSummary, ownedBenefits, type LedgerRow, type Owner } from './private/customerLedger';
 import { budgetedReads, mergedProfiles } from './private/customerReads';
 import { parseCursor, readTimeline } from './private/customerTimeline';
 import { countedReads, openBillDue, type BillState } from './private/openBills';
@@ -55,7 +55,8 @@ export const customerBalances = staffQuery({
 		const customer = await ctx.db.get(args.customerId);
 		let partial = false;
 		let balanceIncomplete = false;
-		let items: LedgerItem[] = [];
+		// Filled as rows are built, so a read the budget cuts off still shows what it read.
+		const rows: LedgerRow[] = [];
 		if (customer) {
 			// A merge chain cut short may hide a profile's instruments, spendable ones too.
 			const read = budgetedReads(ctx, () => { partial = balanceIncomplete = true; });
@@ -65,13 +66,13 @@ export const customerBalances = staffQuery({
 				const owned = await ownedBenefits(ctx, owners, read, now);
 				if (owned.liveCut) balanceIncomplete = true;
 				if (owned.liveCut || owned.historyCut) partial = true;
-				items = await ledgerItems(ctx, owned, read, now);
+				if (await ledgerRows(ctx, owned, read, now, rows)) partial = true;
 			} catch (error) {
 				if (!(error instanceof ReadBudgetExceeded)) throw error;
 				partial = balanceIncomplete = true;
 			}
 		}
-		return { items, summary: { ...ledgerSummary(items), incomplete: balanceIncomplete }, partial };
+		return { items: ledgerList(rows), summary: { ...ledgerSummary(rows), incomplete: balanceIncomplete }, partial };
 	}
 });
 

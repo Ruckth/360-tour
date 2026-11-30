@@ -28,7 +28,7 @@ export function CustomerLedger({ customerId, className }: { customerId: Id<"cust
       {balances?.partial ? (
         <p className="flex gap-1.5 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-400/40 dark:bg-amber-400/10 dark:text-amber-200">
           <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
-          Not every package or voucher could be read: this list shows up to 50 that can still be used and 50 ended ones of each kind per profile.
+          Not every package or voucher could be read.
         </p>
       ) : null}
     </section>
