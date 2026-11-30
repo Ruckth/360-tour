@@ -233,20 +233,27 @@ export const customerReviews = staffQuery({
 	}
 });
 
+/** Villas the review picker can filter by (a resort has a handful). */
+const VILLAS = 50;
+
 /**
  * Reviews to link from a profile, latest first, one fixed page of 10 at a time after `cursor` (the
  * `continueCursor` of the page before; null for the first), paged with manual Previous/Next as the
  * To chase queue: no reactive end cursor, so a review added while staff browse never drops a row.
- * Each says who it is linked to now.
+ * Each says who it is linked to now. `propertyId` keeps one villa's reviews (`by_property_date`);
+ * `villas` lists the villas to choose from.
  */
 export const reviewChoices = staffQuery({
 	capability: 'customers',
-	args: { cursor: v.union(v.string(), v.null()) },
+	args: { cursor: v.union(v.string(), v.null()), propertyId: v.optional(v.union(v.id('properties'), v.null())) },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
-		const result = await ctx.db.query('reviews').withIndex('by_date').order('desc').paginate({ numItems: CHOICES, cursor: args.cursor });
+		const propertyId = args.propertyId ?? null;
+		const reviews = propertyId ? ctx.db.query('reviews').withIndex('by_property_date', q => q.eq('propertyId', propertyId)) : ctx.db.query('reviews').withIndex('by_date');
+		const result = await reviews.order('desc').paginate({ numItems: CHOICES, cursor: args.cursor });
 		const names = await customerNames(ctx, result.page.map(review => review.customerId));
-		return { ...result, page: await Promise.all(result.page.map(async review => ({ ...await reviewView(ctx, review), linkedTo: review.customerId ? names.get(review.customerId) ?? null : null }))) };
+		const villas = (await ctx.db.query('properties').take(VILLAS)).map(property => ({ _id: property._id, name: property.name })).sort((a, b) => a.name.localeCompare(b.name));
+		return { ...result, villas, page: await Promise.all(result.page.map(async review => ({ ...await reviewView(ctx, review), linkedTo: review.customerId ? names.get(review.customerId) ?? null : null }))) };
 	}
 });
 

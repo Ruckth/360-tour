@@ -638,7 +638,7 @@ describe('Merges that move stays', () => {
 		const kept = await create('Kept');
 		await book({ guestPhone: '0812345678' });
 		const args = (sourceId: Id<'customers'>, key: string) => ({ sourceId, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: key });
-		await expect(manager.mutation(api.pos.customers.mergeCustomers, args(withStays, 'merge-key-mgr-01'))).rejects.toThrow('linked stays');
+		await expect(manager.mutation(api.pos.customers.mergeCustomers, args(withStays, 'merge-key-mgr-01'))).rejects.toThrow('This merge needs an owner.');
 		const noStays = await create('Other dup');
 		await manager.mutation(api.pos.customers.mergeCustomers, args(noStays, 'merge-key-mgr-02'));
 		await owner.mutation(api.pos.customers.mergeCustomers, { ...args(withStays, 'merge-key-own-01'), destinationRevision: 1 });

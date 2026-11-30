@@ -4,7 +4,7 @@ import type { MutationCtx } from '../../_generated/server';
 import { staffCapabilities, type StaffActor } from '../../auth/model';
 import { ReadBudgetExceeded } from '../../lib/readBudget';
 import { appendRecordHistory } from '../../settings/model';
-import { closeTask, currentTask, dueFields, MAX_FOLLOW_UPS, openTasks, syncChase, taskDue, writeTask, type Tasks } from './followUpModel';
+import { closeTask, currentTask, dueFields, MAX_FOLLOW_UPS, openTasks, outreachTask, syncChase, taskDue, writeTask, type OutreachItem, type Tasks } from './followUpModel';
 import { addDays, isCalendarDate } from '../../shared/dates';
 import { roundMoney } from '../../shared/orderMath';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
@@ -12,6 +12,9 @@ import { ledgerRows, ownedBenefits, ownedList, type LedgerRow, type Owner } from
 import { budgetedReads, mergedProfiles } from './customerReads';
 import { chaseRow } from './customerChaseQueue';
 import { blockedBill, countsTowardUnpaid, readUnpaid } from './openBills';
+import { clientKey, deriveOutreach, mergingInto } from './outreachModel';
+import { valueRow } from './customerValueQueue';
+import { consentChannel, CHANNEL_LABELS, monthDayLabel, type ConsentChannel, type OutreachTrigger } from '../../shared/customerConsent';
 
 /**
  * To chase (Customers Phase 4a). Each customer's row says what is due: a **balance** (bills Unpaid
@@ -118,7 +121,26 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 	const onHold = rows.some(item => (item.state === 'paused' || item.state === 'held') && item.balance > 0);
 	expiringSettled = !instrumentsCut && !ledgerCut && inWindow.length === 0 && !onHold;
 
-	const tasks = await openTasks(ctx, customerId);
+	// Outreach due now, from the source records; its date changes join the row's refresh day.
+	const outreach = await deriveOutreach(ctx, customer, today);
+	Object.assign(facts, { channels: outreach.channels, outreachItems: outreach.items.length ? outreach.items : undefined });
+	const refreshOn = [facts.refreshOn, outreach.refreshOn].filter((date): date is string => Boolean(date)).sort()[0];
+	if (refreshOn) facts.refreshOn = refreshOn;
+	const tasks = await openTasks(ctx, customerId, outreach.items);
+	for (const entry of tasks.outreach) {
+		const task = entry.task;
+		if (!task) continue;
+		// A stay relinked to this customer brings its review request's staff state with it; a corrected
+		// occasion moves the item's last day, so its task takes the new one and a snooze stays within it.
+		const patch: Partial<Task> = {
+			...(task.customerId !== customerId ? { customerId } : {}),
+			...(task.outreachUntil !== entry.item.until ? { outreachUntil: entry.item.until } : {}),
+			...(task.status === 'snoozed' && task.snoozeUntil && task.snoozeUntil > entry.item.until ? { snoozeUntil: entry.item.until } : {}),
+		};
+		if (Object.keys(patch).length) entry.task = { ...task, ...patch, revision: await writeTask(ctx, task, patch, { actor: 'system', kind: patch.customerId ? 'relinked' : 'deadline' }) };
+	}
+	// Then staff state for items no longer due whose last day has passed closes.
+	await closeEndedOutreach(ctx, customerId, today, new Set(outreach.items.map(item => item.key)));
 	for (const kind of ['balance', 'expiring'] as const) {
 		const task = tasks[kind];
 		// A task closes only once its item is known to be over; while blocked it keeps its owner and comes back with it.
@@ -134,18 +156,32 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 	else await ctx.db.insert('customerChase', fields);
 }
 
-export const outcomeKind = v.union(v.literal('reached'), v.literal('no_answer'), v.literal('left_message'), v.literal('paid'), v.literal('not_interested'), v.literal('other'));
+/**
+ * Open outreach staff state whose item is no longer due and has passed its last useful day closes (at
+ * most 20 a recompute). An item still due keeps its task: its last day was just brought up to date.
+ */
+async function closeEndedOutreach(ctx: MutationCtx, customerId: Id<'customers'>, today: string, due: ReadonlySet<string>) {
+	for (const status of ['open', 'snoozed'] as const) {
+		const rows = await ctx.db.query('followUps').withIndex('by_customerId_and_kind_and_status', q => q.eq('customerId', customerId).eq('kind', 'outreach').eq('status', status)).take(20);
+		for (const task of rows) if (task.outreachUntil && task.outreachUntil < today && !(task.sourceKey && due.has(task.sourceKey))) await closeTask(ctx, task, 'expired');
+	}
+}
+
+export const outcomeKind = v.union(v.literal('reached'), v.literal('no_answer'), v.literal('left_message'), v.literal('paid'), v.literal('not_interested'), v.literal('other'), v.literal('sent'));
 export const chaseItemArg = v.union(
 	v.object({ kind: v.literal('balance') }),
 	v.object({ kind: v.literal('expiring') }),
 	v.object({ kind: v.literal('manual'), followUpId: v.id('followUps') }),
+	/** Outreach is addressed by its key (what it is about), as balances and expiries by their kind. */
+	v.object({ kind: v.literal('outreach'), key: v.string() }),
 );
 /** The task the screen showed and its revision; null when it showed no task yet (a balance nobody has touched). */
 export const chaseExpectedArg = v.union(v.null(), v.object({ taskId: v.id('followUps'), revision: v.number() }));
 export const chaseActionArg = v.union(
 	v.object({ type: v.literal('claim') }),
 	v.object({ type: v.literal('snooze'), until: v.string() }),
-	v.object({ type: v.literal('outcome'), outcome: outcomeKind, note: v.optional(v.string()) }),
+	/** `channel`: outreach only, the channel used; it must have active consent now. */
+	v.object({ type: v.literal('outcome'), outcome: outcomeKind, note: v.optional(v.string()), channel: v.optional(consentChannel) }),
 	v.object({ type: v.literal('done') }),
 );
 
@@ -153,6 +189,12 @@ const CHANGED = 'Someone changed this. Review it again.';
 
 /** A staff member as a follow-up shows them: their name, else their email's first part. */
 export type Staff = { email: string; name: string };
+
+/** Who is acting, named from their sign-in name when they act (so a later rename doesn't change past rows). */
+export async function staffName(ctx: MutationCtx, email: string): Promise<Staff> {
+	const identity = await ctx.auth.getUserIdentity();
+	return { email, name: identity?.name?.trim() || email.split('@')[0] };
+}
 
 function futureDate(value: string, today: string, label: string) {
 	if (!isCalendarDate(value)) throw new ConvexError(`Choose a ${label}.`);
@@ -179,42 +221,72 @@ export async function changeChaseItem(ctx: MutationCtx, staff: Staff, args: {
 	const today = resortTodayIso();
 	const { item, action } = args;
 	let task: Task | null;
+	// Outreach: checked live against the source records and consent now, not the row the screen showed.
+	let outreach: OutreachItem | null = null;
+	let channels: ConsentChannel[] = [];
 	if (item.kind === 'manual') {
 		task = await ctx.db.get(item.followUpId);
 		if (!task || task.customerId !== customer._id || task.kind !== 'manual') throw new ConvexError('Follow-up not found');
 		if (task.status === 'done') throw new ConvexError('This follow-up is already done.');
+	} else if (item.kind === 'outreach') {
+		if (await mergingInto(ctx, customer._id)) throw new ConvexError('A merge into this customer is still running. Try again when it finishes.');
+		const live = await deriveOutreach(ctx, customer, today);
+		outreach = live.items.find(entry => clientKey(entry) === item.key) ?? null;
+		if (!outreach) throw new ConvexError(live.channels.length ? 'This is no longer due.' : "This guest hasn't agreed to marketing on any channel now.");
+		// A return offer rests on the lifecycle: not while the customer's visits are being worked out again.
+		if (outreach.trigger === 'return_offer' && action.type === 'outcome' && (await valueRow(ctx, customer._id))?.stale) throw new ConvexError("This guest's visits are being updated. Try again in a moment.");
+		channels = live.channels;
+		task = (await outreachTask(ctx, customer._id, outreach.key)).task;
 	} else task = await currentTask(ctx, customer._id, item.kind);
 	// The screen names the task it showed and its revision: a write meant for a task since closed never lands on its replacement.
 	const expected = args.expected;
 	if (expected === null ? task !== null : !task || task._id !== expected.taskId || task.revision !== expected.revision) throw new ConvexError(CHANGED);
-	if (action.type === 'done' && item.kind !== 'manual') throw new ConvexError('This clears itself once it is paid, used or ended.');
-	if (!task) {
+	if (action.type === 'done' && item.kind !== 'manual' && item.kind !== 'outreach') throw new ConvexError('This clears itself once it is paid, used or ended.');
+	if (!task && outreach) {
+		const id = await ctx.db.insert('followUps', {
+			customerId: customer._id, kind: 'outreach', trigger: outreach.trigger, sourceKey: outreach.key, aboutDate: outreach.aboutDate, outreachUntil: outreach.until,
+			status: 'open', revision: 0, createdAt: Date.now(), createdBy: staff.email,
+		});
+		task = (await ctx.db.get(id))!;
+	} else if (!task) {
 		const row = await chaseRow(ctx, customer._id);
 		if (!(item.kind === 'balance' ? row?.balanceFrom : row?.expiringFrom)) throw new ConvexError('Nothing is due here any more.');
 		const id = await ctx.db.insert('followUps', { customerId: customer._id, kind: item.kind, status: 'open', revision: 0, createdAt: Date.now(), createdBy: staff.email });
 		task = (await ctx.db.get(id))!;
 	}
-	let patch: Partial<Task>;
+	if (!task) throw new ConvexError(CHANGED);
+	// A review request's state follows its stay: one still on the customer it was linked to before moves here.
+	let patch: Partial<Task> = task.customerId === customer._id ? {} : { customerId: customer._id };
 	switch (action.type) {
-		case 'claim': patch = { ownerEmail: staff.email, ownerName: staff.name }; break;
+		case 'claim': patch = { ...patch, ownerEmail: staff.email, ownerName: staff.name }; break;
 		case 'snooze': {
 			const until = futureDate(action.until, today, 'snooze date');
 			// Later than today and than when it is due now (a snooze only ever moves the due date later).
-			const row = item.kind === 'manual' ? null : await chaseRow(ctx, customer._id);
-			const dueNow = item.kind === 'manual' ? taskDue(task, task.due ?? today) : (item.kind === 'balance' ? row?.balanceDue : row?.expiringDue) ?? today;
+			const row = item.kind === 'balance' || item.kind === 'expiring' ? await chaseRow(ctx, customer._id) : null;
+			const dueNow = outreach ? taskDue(task, outreach.from) : item.kind === 'manual' ? taskDue(task, task.due ?? today) : (item.kind === 'balance' ? row?.balanceDue : row?.expiringDue) ?? today;
 			if (until <= today || until <= dueNow) throw new ConvexError('Choose a date after the current due date.');
-			patch = { status: 'snoozed', snoozeUntil: until };
+			// Outreach is useful only until its last day (the review window, the occasion, the return offer's 30 days).
+			if (outreach && until > outreach.until) throw new ConvexError(`Choose ${resortDateText(outreach.until)} or earlier: it isn't useful after that.`);
+			patch = { ...patch, status: 'snoozed', snoozeUntil: until };
 			break;
 		}
 		case 'outcome': {
 			const note = action.note?.trim();
 			if (note && note.length > NOTE_MAX) throw new ConvexError(`Keep the note under ${NOTE_MAX} characters.`);
 			if (action.outcome === 'other' && !note) throw new ConvexError('Add a note saying what happened.');
+			// Outreach is marketing: it says which channel was used, and only one the guest agreed to, checked now.
+			let channel: ConsentChannel | undefined;
+			if (outreach) {
+				if (!action.channel) throw new ConvexError('Choose the channel you used.');
+				if (!channels.includes(action.channel)) throw new ConvexError(`This guest hasn't agreed to marketing by ${CHANNEL_LABELS[action.channel]}. Use a channel they agreed to, or record their consent first.`);
+				if (action.outcome === 'paid') throw new ConvexError('Choose what happened.');
+				channel = action.channel;
+			} else if (action.channel || action.outcome === 'sent') throw new ConvexError('Choose what happened.');
 			// Logging an outcome wakes a snoozed item: it was dealt with now.
-			patch = { status: 'open', snoozeUntil: undefined, lastOutcome: { kind: action.outcome, ...(note ? { note } : {}), at: Date.now(), by: staff.name } };
+			patch = { ...patch, status: 'open', snoozeUntil: undefined, lastOutcome: { kind: action.outcome, ...(note ? { note } : {}), at: Date.now(), by: staff.name, ...(channel ? { channel } : {}) } };
 			break;
 		}
-		case 'done': patch = { status: 'done', doneAt: Date.now(), doneBy: staff.email }; break;
+		case 'done': patch = { ...patch, status: 'done', doneAt: Date.now(), doneBy: staff.email }; break;
 	}
 	const revision = await writeTask(ctx, task, patch, { actor: staff.email, kind: action.type === 'outcome' ? `outcome:${action.outcome}` : action.type });
 	await syncChase(ctx, customer._id);
@@ -245,17 +317,33 @@ export async function addManualFollowUp(ctx: MutationCtx, staff: Staff, args: { 
 export type DueState = 'overdue' | 'today' | 'upcoming';
 const dueState = (due: string, today: string): DueState => due < today ? 'overdue' : due === today ? 'today' : 'upcoming';
 
+const TRIGGER_REASON: Record<OutreachTrigger, string> = { review_request: 'Review request', return_offer: 'Return offer', birthday: 'Birthday', anniversary: 'Anniversary' };
+
+/** An outreach item's reason: "Review request · Pool Villa 04", "Birthday · 5 Jan". */
+function outreachReason(item: OutreachItem) {
+	const reason = TRIGGER_REASON[item.trigger];
+	const about = item.trigger === 'birthday' || item.trigger === 'anniversary' ? monthDayLabel(item.aboutDate.slice(5)) : item.label;
+	return about ? `${reason} · ${about}` : reason;
+}
+
+/** "5 Dec 2026", for refusals. */
+function resortDateText(date: string) {
+	return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
 /**
  * A customer's To chase items for the screen, earliest due first. No instrument or grant id: a
- * derived item is addressed by its kind, a manual one by its own follow-up id. `revision` is the
- * state to send back (null: no task yet). The balance names the bill to open first (an order id,
- * which Checkout already shows).
+ * derived item is addressed by its kind, a manual or outreach one by its own follow-up id. `revision`
+ * is the state to send back (null: no task yet). The balance names the bill to open first (an order
+ * id, which Checkout already shows). Outreach items carry the channels the guest agreed to now
+ * (`channels`, read by the caller only when there is one), and the day they are about.
  */
 export function chaseItems(row: Doc<'customerChase'>, tasks: Tasks, today: string, staffEmail: string) {
 	const state = (task: Task | null) => ({
 		owner: task?.ownerName ?? null, mine: Boolean(task?.ownerEmail && task.ownerEmail === staffEmail),
 		snoozedUntil: task?.status === 'snoozed' && task.snoozeUntil && task.snoozeUntil > today ? task.snoozeUntil : null,
 		lastOutcome: task?.lastOutcome ?? null, revision: task?.revision ?? null,
+		trigger: null as OutreachTrigger | null, channels: null as ConsentChannel[] | null, until: null as string | null,
 	});
 	const items = [
 		...(row.balanceDue ? [{
@@ -271,9 +359,14 @@ export function chaseItems(row: Doc<'customerChase'>, tasks: Tasks, today: strin
 			return { key: task._id as string, kind: 'manual' as const, followUpId: task._id, reason: task.title ?? 'Follow up', amount: null, date: null, count: 1,
 				billId: null, due, dueState: dueState(due, today), ...state(task) };
 		}),
+		...tasks.outreach.map(({ item, task }) => {
+			const due = taskDue(task, item.from);
+			return { key: clientKey(item), kind: 'outreach' as const, followUpId: task?._id ?? null, reason: outreachReason(item), amount: null, date: item.aboutDate, count: 1,
+				billId: null, due, dueState: dueState(due, today), ...state(task), trigger: item.trigger, channels: [...(row.channels ?? [])], until: item.until };
+		}),
 	];
-	// Earliest due first; on one day a balance, then follow-ups, then an expiry.
-	const rank = { balance: 0, manual: 1, expiring: 2 };
+	// Earliest due first; on one day a balance, then follow-ups, then an expiry, then outreach.
+	const rank = { balance: 0, manual: 1, expiring: 2, outreach: 3 };
 	return items.sort((a, b) => a.due.localeCompare(b.due) || rank[a.kind] - rank[b.kind]);
 }
 export type ChaseItem = ReturnType<typeof chaseItems>[number];

@@ -178,15 +178,32 @@ const ReviewStatus = ({ status }: { status: "verified" | "unverified" }) => <>{s
 function ReviewChoices({ customerId, onLinked }: { customerId: Id<"customers">; onLinked: (message: string) => void }) {
   // Fixed pages with Previous and Next (each page's own cursor), so a review added meanwhile never drops a row.
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
-  const page = useQuery(api.pos.customerLinks.reviewChoices, { cursor: cursors.at(-1) ?? null });
+  const [villa, setVilla] = useState<Id<"properties"> | null>(null);
+  const page = useQuery(api.pos.customerLinks.reviewChoices, { cursor: cursors.at(-1) ?? null, propertyId: villa });
+  // The last page's villas stay listed while a new page loads, so the filter doesn't jump.
+  const [shown, setShown] = useState(page);
+  if (page !== undefined && page !== shown) setShown(page);
+  const villas = shown?.villas ?? [];
   const link = useMutation(api.pos.customerLinks.linkReview);
   const { pending, error, run } = useLinkWrite(onLinked);
-  if (page === undefined) return <SkeletonRows label="Loading reviews" rows={3} />;
+  const villaId = useId();
+  const filter = villas.length > 1 ? (
+    <div className="grid gap-1">
+      <Label htmlFor={villaId}>Villa</Label>
+      <select id={villaId} value={villa ?? ""} onChange={(event) => { setVilla((event.target.value || null) as Id<"properties"> | null); setCursors([null]); }}
+        className="h-11 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring">
+        <option value="">All villas</option>
+        {villas.map((option) => <option key={option._id} value={option._id}>{option.name}</option>)}
+      </select>
+    </div>
+  ) : null;
+  if (page === undefined) return <div className="grid gap-2">{filter}<SkeletonRows label="Loading reviews" rows={3} /></div>;
   const results = page.page;
   const hasNext = !page.isDone && Boolean(page.continueCursor);
   return (
     <div className="grid gap-2">
-      {results.length === 0 ? <EmptyState compact>{cursors.length > 1 ? "No more reviews." : "No reviews yet."}</EmptyState> : (
+      {filter}
+      {results.length === 0 ? <EmptyState compact>{cursors.length > 1 ? "No more reviews." : villa ? "No reviews for this villa yet." : "No reviews yet."}</EmptyState> : (
         <ul className="grid max-h-80 gap-1 overflow-y-auto">
           {results.map((review) => {
             const here = review.link.customerId === customerId;

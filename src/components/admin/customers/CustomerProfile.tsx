@@ -28,6 +28,8 @@ import { cn } from "@/lib/utils";
 import { Failure } from "./customer-parts";
 import { CustomerLedger } from "./CustomerLedger";
 import { ChaseCard } from "./ChaseCard";
+import { ConsentCard } from "./ConsentCard";
+import { OccasionsCard } from "./Occasions";
 import { CustomerChats, CustomerReviews } from "./CustomerLinks";
 import { CustomerStays } from "./CustomerStays";
 import { CustomerTimeline } from "./CustomerTimeline";
@@ -229,10 +231,20 @@ function Profile({ profile }: { profile: CustomerDetail }) {
         <InlineErrorBoundary resetKey={profile._id} message="Couldn't load history." renderFallback={(retry) => <Failure className={cn(CARD, "lg:col-span-2")} message="Couldn't load this customer's history." retry={retry} />}>
           <CustomerTimeline key={profile._id} customerId={profile._id} className={cn(CARD, "lg:col-span-2")} />
         </InlineErrorBoundary>
-        <Section title="Notes">
-          <p className={cn("text-sm whitespace-pre-wrap [overflow-wrap:anywhere]", !profile.notes && "text-muted-foreground")}>{profile.notes || "No notes yet."}</p>
-          {merged ? null : <Button variant="link" className={cn("h-auto justify-self-start p-0", TOUCH)} onClick={() => openDialog("notes")}>{profile.notes ? "Edit notes" : "Add notes"}</Button>}
-        </Section>
+        <div className="grid content-start gap-4">
+          <Section title="Notes">
+            <p className={cn("text-sm whitespace-pre-wrap [overflow-wrap:anywhere]", !profile.notes && "text-muted-foreground")}>{profile.notes || "No notes yet."}</p>
+            {merged ? null : <Button variant="link" className={cn("h-auto justify-self-start p-0", TOUCH)} onClick={() => openDialog("notes")}>{profile.notes ? "Edit notes" : "Add notes"}</Button>}
+          </Section>
+          {merged ? null : <>
+            <InlineErrorBoundary resetKey={profile._id} message="Couldn't load occasions." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's occasions." retry={retry} />}>
+              <OccasionsCard customerId={profile._id} canEdit className={CARD} onSaved={(message) => toast.show(message)} />
+            </InlineErrorBoundary>
+            <InlineErrorBoundary resetKey={profile._id} message="Couldn't load consent." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's marketing consent." retry={retry} />}>
+              <ConsentCard customerId={profile._id} canEdit canGrant={!archived} className={CARD} onSaved={(message) => toast.show(message)} />
+            </InlineErrorBoundary>
+          </>}
+        </div>
       </div>
 
       {merged ? null : (

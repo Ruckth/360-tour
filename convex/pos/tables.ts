@@ -5,6 +5,7 @@ import { v } from 'convex/values';
 import { correctedTender, receiptCustomer, tenderMethod } from '../shared/financeValidators';
 import { posCouponProblemValidator } from '../shared/posCoupons';
 import { tierValidator } from '../shared/customerValue';
+import { consentChannel, consentSource, outreachTrigger } from '../shared/customerConsent';
 import { tillPaymentRollout } from './private/tillPayments';
 import { directPanelFields } from './private/directPanels';
 
@@ -223,6 +224,10 @@ export const posTables = {
 		/** Trimmed, lower-case `email`, for exact lookup. */
 		emailNormalized: v.optional(v.string()),
 		notes: v.optional(v.string()),
+		/** Customers Phase 4b: optional occasions as `MM-DD` (month and day only, never a year), with their own revision (not Checkout's). */
+		birthday: v.optional(v.string()),
+		anniversary: v.optional(v.string()),
+		occasionsRevision: v.optional(v.number()),
 		createdBy: v.string(),
 		createdAt: v.number(),
 		updatedAt: v.number()
@@ -289,6 +294,8 @@ export const posTables = {
 		lastStay: v.optional(v.string()),
 		/** The last day with paid activity other than a stay (receipt or service), and how many such days. */
 		lastActivity: v.optional(v.string()),
+		/** The id of the record behind the last visit (a stay, receipt or visit); server-only, it keys a return offer (Phase 4b). */
+		lastVisitRef: v.optional(v.string()),
 		visitDays: v.number(),
 		/** The stay in house (or the next one booked) when computed, and whether it was checked in. */
 		heldIn: v.optional(v.string()),
@@ -348,8 +355,26 @@ export const posTables = {
 		balanceDue: v.optional(v.string()),
 		expiringDue: v.optional(v.string()),
 		followUpDue: v.optional(v.string()),
-		/** The earliest of the three: the All filter. */
+		/**
+		 * Customers Phase 4b: outreach due now, worked out from the source records (completed stays, the
+		 * lifecycle, occasions) for a customer with an agreed channel, keyed by what each is about; done keys
+		 * are left out. `channels`: the channels agreed to when computed. `outreachDue`: the earliest due.
+		 */
+		outreachItems: v.optional(v.array(v.object({
+			key: v.string(), trigger: outreachTrigger, label: v.optional(v.string()), aboutDate: v.string(),
+			/** Due from (snoozes move it later) and the last day it is useful. */
+			from: v.string(), until: v.string(),
+		}))),
+		channels: v.optional(v.array(consentChannel)),
+		outreachDue: v.optional(v.string()),
+		/** Outreach not done, with its due date after any snooze, kept in step with every follow-up write: Marketing's audience input. */
+		outreachOpen: v.optional(v.array(v.object({ trigger: outreachTrigger, due: v.string() }))),
+		/** The earliest operational due date (balance, expiry, follow-up; not outreach): Today's "due now" count. */
+		opsDue: v.optional(v.string()),
+		/** The earliest of these: the All filter. */
 		due: v.optional(v.string()),
+		/** When a hook last marked the row stale (0: for the refresh chain at once), so the chain leaves a scheduled recompute to run. */
+		staleAt: v.optional(v.number()),
 	})
 		.index('by_customerId', ['customerId'])
 		.index('by_stale_and_computedAt', ['stale', 'computedAt'])
@@ -358,7 +383,10 @@ export const posTables = {
 		.index('by_active_and_due', ['active', 'due'])
 		.index('by_active_and_balanceDue', ['active', 'balanceDue'])
 		.index('by_active_and_expiringDue', ['active', 'expiringDue'])
-		.index('by_active_and_followUpDue', ['active', 'followUpDue']),
+		.index('by_active_and_followUpDue', ['active', 'followUpDue'])
+		.index('by_active_and_outreachDue', ['active', 'outreachDue'])
+		.index('by_active_and_opsDue', ['active', 'opsDue'])
+		.index('by_stale_and_staleAt', ['stale', 'staleAt']),
 
 	/**
 	 * Follow-up tasks (Customers Phase 4a): a manual task added from the profile, or the staff state of a
@@ -368,9 +396,18 @@ export const posTables = {
 	 */
 	followUps: defineTable({
 		customerId: v.id('customers'),
-		kind: v.union(v.literal('manual'), v.literal('balance'), v.literal('expiring')),
+		kind: v.union(v.literal('manual'), v.literal('balance'), v.literal('expiring'), v.literal('outreach')),
 		/** Manual tasks: what to do. */
 		title: v.optional(v.string()),
+		/**
+		 * Outreach (Customers Phase 4b): the staff state of a derived outreach item, keyed by what it is about
+		 * (`review:<stay>`, `return:<lapse start>`, `occasion:<birthday|anniversary>:<year>`). A done key never comes back.
+		 */
+		trigger: v.optional(outreachTrigger),
+		sourceKey: v.optional(v.string()),
+		/** Outreach: the stay's check-out, the lapse start, or the occasion's date; and the last day it is useful. */
+		aboutDate: v.optional(v.string()),
+		outreachUntil: v.optional(v.string()),
 		status: v.union(v.literal('open'), v.literal('snoozed'), v.literal('done')),
 		ownerEmail: v.optional(v.string()),
 		ownerName: v.optional(v.string()),
@@ -380,8 +417,10 @@ export const posTables = {
 		openDue: v.optional(v.string()),
 		snoozeUntil: v.optional(v.string()),
 		lastOutcome: v.optional(v.object({
-			kind: v.union(v.literal('reached'), v.literal('no_answer'), v.literal('left_message'), v.literal('paid'), v.literal('not_interested'), v.literal('other')),
+			kind: v.union(v.literal('reached'), v.literal('no_answer'), v.literal('left_message'), v.literal('paid'), v.literal('not_interested'), v.literal('other'), v.literal('sent')),
 			note: v.optional(v.string()), at: v.number(), by: v.string(),
+			/** Outreach outcomes: the channel used (it had active consent then). */
+			channel: v.optional(consentChannel),
 		})),
 		revision: v.number(),
 		createdAt: v.number(),
@@ -391,7 +430,46 @@ export const posTables = {
 	})
 		.index('by_customerId_and_status', ['customerId', 'status'])
 		.index('by_customerId_and_kind_and_status', ['customerId', 'kind', 'status'])
-		.index('by_customerId_and_kind_and_openDue', ['customerId', 'kind', 'openDue']),
+		.index('by_customerId_and_kind_and_openDue', ['customerId', 'kind', 'openDue'])
+		.index('by_sourceKey_and_customerId', ['sourceKey', 'customerId']),
+
+	/**
+	 * Customers Phase 4b: marketing consent (PDPA), append-only. One event per channel each time staff
+	 * record a grant or a withdrawal; a channel's state is its latest event (none: Not asked, off).
+	 * Events are never edited or deleted; a merge re-points them to the kept customer.
+	 */
+	customerConsents: defineTable({
+		customerId: v.id('customers'),
+		channel: consentChannel,
+		granted: v.boolean(),
+		source: consentSource,
+		/** The consent wording version shown (shared/customerConsent). */
+		wording: v.string(),
+		at: v.number(),
+		by: v.string(),
+		byName: v.string(),
+	})
+		.index('by_customerId_and_channel_and_at', ['customerId', 'channel', 'at'])
+		.index('by_customerId_and_at', ['customerId', 'at']),
+
+	/**
+	 * Customers Phase 4b: count-only marketing audiences, worked out by the nightly outreach run. Each
+	 * audience counts customers per channel with active consent (`any`: at least one channel). No names,
+	 * contacts or ids. The latest `ready` snapshot is the one read.
+	 */
+	outreachAudiences: defineTable({
+		date: v.string(),
+		status: v.union(v.literal('building'), v.literal('ready')),
+		startedAt: v.number(),
+		computedAt: v.optional(v.number()),
+		/** A stage stopped at its call limit, so counts may be low. */
+		partial: v.boolean(),
+		counts: v.record(v.string(), v.record(v.string(), v.number())),
+		/** Where the run resumes: its stage, that stage's cursor, and the calls the stage has used. */
+		stage: v.optional(v.literal('rows')),
+		cursor: v.optional(v.union(v.string(), v.null())),
+		stageCalls: v.optional(v.number()),
+	}).index('by_status_and_date', ['status', 'date']),
 
 
 	/** A retry of a product add must return the same order and line, even from a new-order screen. */

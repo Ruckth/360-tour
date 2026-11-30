@@ -12,7 +12,9 @@ import { Label } from "@/components/ui/label";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { useResortBusinessDate, errorText } from "@/lib/staff-bookings";
-import { itemRef, OUTCOMES, type ChaseItem, type Outcome } from "./customer-chase";
+import { CHANNEL_LABELS, type ConsentChannel } from "convex/shared/customerConsent";
+import { itemRef, outcomesFor, type ChaseItem, type Outcome } from "./customer-chase";
+import { resortDateLabel } from "./customer-value";
 
 type Dialogs = "outcome" | "snooze" | null;
 
@@ -43,7 +45,7 @@ function useChaseWrite(onSaved: (message: string) => void) {
 
 /**
  * A To chase item's actions: Claim (assign to me), Snooze (move the due date), Log outcome, and Mark done
- * (manual follow-ups only; balances and expiries clear when paid, used or ended). Each write sends the
+ * (manual follow-ups and outreach; balances and expiries clear when paid, used or ended). Each write sends the
  * state the screen showed, so a change made meanwhile is refused with a message to check again.
  * `outcomeButton`: show Log outcome as a button (the row's single next action) as well as in the menu.
  */
@@ -74,7 +76,7 @@ export function ChaseItemActions({ customerId, item, name, onSaved, outcomeButto
           { label: "Assign to me", hidden: item.mine, onSelect: () => void send({ type: "claim" }, "Assigned to you.") },
           { label: "Snooze…", onSelect: () => open("snooze", menuButton) },
           { label: "Log outcome…", onSelect: () => open("outcome", menuButton) },
-          { label: "Mark done", hidden: item.kind !== "manual", onSelect: () => void send({ type: "done" }, "Follow-up done.") },
+          { label: "Mark done", hidden: item.kind !== "manual" && item.kind !== "outreach", onSelect: () => void send({ type: "done" }, item.kind === "outreach" ? "Outreach done." : "Follow-up done.") },
         ]}
       />
       {error && !dialog ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
@@ -82,9 +84,9 @@ export function ChaseItemActions({ customerId, item, name, onSaved, outcomeButto
         <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); opener.current.current?.focus(); }}>
           {dialog === "outcome" ? (
             <OutcomeForm item={item} name={name} pending={pending} error={error} onCancel={close}
-              onSave={(outcome, note) => void done(send({ type: "outcome", outcome, ...(note ? { note } : {}) }, "Outcome saved.", shown))} />
+              onSave={(outcome, note, channel) => void done(send({ type: "outcome", outcome, ...(note ? { note } : {}), ...(channel ? { channel } : {}) }, "Outcome saved.", shown))} />
           ) : dialog === "snooze" ? (
-            <SnoozeForm name={name} due={item.due} pending={pending} error={error} onCancel={close} onSave={(until) => void done(send({ type: "snooze", until }, "Due date moved.", shown))} />
+            <SnoozeForm name={name} due={item.due} until={item.until} pending={pending} error={error} onCancel={close} onSave={(until) => void done(send({ type: "snooze", until }, "Due date moved.", shown))} />
           ) : null}
         </DialogContent>
       </Dialog>
@@ -92,21 +94,31 @@ export function ChaseItemActions({ customerId, item, name, onSaved, outcomeButto
   );
 }
 
-/** What happened when staff followed up: one outcome, and a note (required for Other). */
+/**
+ * What happened when staff followed up: one outcome, and a note (required for Other). Outreach also
+ * says which channel was used, from the ones the guest agreed to (the server checks consent again).
+ */
 export function OutcomeForm({ item, name, pending, error, onCancel, onSave }: {
-  item: Pick<ChaseItem, "reason">; name: string; pending: boolean; error: string; onCancel: () => void; onSave: (outcome: Outcome, note: string) => void;
+  item: Pick<ChaseItem, "reason" | "kind" | "channels">; name: string; pending: boolean; error: string; onCancel: () => void;
+  onSave: (outcome: Outcome, note: string, channel: ConsentChannel | null) => void;
 }) {
+  const outreach = item.kind === "outreach";
+  const channels = outreach ? item.channels ?? [] : [];
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [channel, setChannel] = useState<ConsentChannel | null>(channels.length === 1 ? channels[0] : null);
   const [note, setNote] = useState("");
   const [problem, setProblem] = useState("");
   const noteId = useId();
   const legendId = useId();
+  const channelLegendId = useId();
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (outreach && !channels.length) return setProblem("This guest hasn't agreed to any channel. Record their consent first.");
+    if (outreach && !channel) return setProblem("Choose the channel you used.");
     if (!outcome) return setProblem("Choose what happened.");
     if (outcome === "other" && !note.trim()) return setProblem("Add a note saying what happened.");
     setProblem("");
-    onSave(outcome, note.trim());
+    onSave(outcome, note.trim(), outreach ? channel : null);
   }
   const shown = problem || error;
   return (
@@ -115,10 +127,26 @@ export function OutcomeForm({ item, name, pending, error, onCancel, onSave }: {
         <DialogTitle>Log outcome</DialogTitle>
         <DialogDescription>{item.reason} · {name}</DialogDescription>
       </DialogHeader>
+      {outreach ? (
+        channels.length ? (
+          <fieldset aria-labelledby={channelLegendId} className="grid gap-2">
+            <legend id={channelLegendId} className="text-sm font-medium">Channel used</legend>
+            <p className="text-xs text-muted-foreground">Only channels this guest agreed to for marketing.</p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {channels.map((option) => (
+                <label key={option} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-3 text-sm has-[:checked]:border-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
+                  <input type="radio" name="channel" value={option} checked={channel === option} onChange={() => setChannel(option)} className="size-4" />
+                  {CHANNEL_LABELS[option]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : <p className="text-sm text-muted-foreground">This guest hasn&apos;t agreed to marketing on any channel now. Record their consent on the profile before contacting them.</p>
+      ) : null}
       <fieldset aria-labelledby={legendId} className="grid gap-2">
         <legend id={legendId} className="text-sm font-medium">What happened?</legend>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {OUTCOMES.map((option) => (
+          {outcomesFor(item.kind).map((option) => (
             <label key={option.value} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-3 text-sm has-[:checked]:border-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
               <input type="radio" name="outcome" value={option.value} checked={outcome === option.value} onChange={() => setOutcome(option.value)} className="size-4" />
               {option.label}
@@ -139,12 +167,25 @@ export function OutcomeForm({ item, name, pending, error, onCancel, onSave }: {
   );
 }
 
-function SnoozeForm({ name, due, pending, error, onCancel, onSave }: { name: string; due: string; pending: boolean; error: string; onCancel: () => void; onSave: (until: string) => void }) {
+/** `until`: outreach's last useful day (the review window, the occasion, the return offer's 30 days); a snooze can't pass it. */
+export function SnoozeForm({ name, due, until: lastDay, pending, error, onCancel, onSave }: { name: string; due: string; until: string | null; pending: boolean; error: string; onCancel: () => void; onSave: (until: string) => void }) {
   const today = useResortBusinessDate();
   // After today and after the current due date: a snooze only moves the due date later (the server checks it too).
   const earliest = addDays(due > today ? due : today, 1);
+  const yearAhead = addDays(today, 365);
+  const latest = lastDay && lastDay < yearAhead ? lastDay : yearAhead;
   const [until, setUntil] = useState(earliest);
   const id = useId();
+  const hintId = useId();
+  if (earliest > latest) return (
+    <div className="grid gap-4">
+      <DialogHeader>
+        <DialogTitle>Snooze</DialogTitle>
+        <DialogDescription>This can&apos;t be snoozed: its last useful day is {resortDateLabel(latest)}.</DialogDescription>
+      </DialogHeader>
+      <div className="flex justify-end"><Button type="button" variant="outline" onClick={onCancel}>Close</Button></div>
+    </div>
+  );
   return (
     <form onSubmit={(event) => { event.preventDefault(); onSave(until); }} className="grid gap-4">
       <DialogHeader>
@@ -153,7 +194,8 @@ function SnoozeForm({ name, due, pending, error, onCancel, onSave }: { name: str
       </DialogHeader>
       <div className="grid gap-1">
         <Label htmlFor={id}>New due date</Label>
-        <Input id={id} type="date" required min={earliest} max={addDays(today, 365)} value={until} onChange={(event) => setUntil(event.target.value)} className="h-11" />
+        <Input id={id} type="date" required min={earliest} max={latest} value={until} aria-describedby={lastDay ? hintId : undefined} onChange={(event) => setUntil(event.target.value)} className="h-11" />
+        {lastDay ? <p id={hintId} className="text-xs text-muted-foreground">Last useful day: {resortDateLabel(lastDay)}. It closes after that.</p> : null}
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">

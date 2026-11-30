@@ -9,6 +9,7 @@ import { roundMoney } from '../../shared/money';
 import { resortTodayIso } from '../../shared/time';
 import { classifyReceipt, type Bucket, type ClassifiedReceipt } from './orderNet';
 import { removeValueRow, valueRow } from './customerValueQueue';
+import { markChaseStale } from './customerChaseQueue';
 
 /**
  * Customer value (README "Decided", metrics.md): one `customerMetrics` row per canonical customer,
@@ -43,12 +44,21 @@ const ROWS = 20;
 const HOLD_ORDER = ['in_house', 'arriving', 'upcoming'];
 
 type Row = Doc<'customerMetrics'>;
+
+/** A day with paid activity other than a stay, and its record (the smallest id that day). */
+function addDay(facts: Facts, date: string, ref: string) {
+	facts.days.add(date);
+	const held = facts.dayRefs.get(date);
+	if (!held || ref < held) facts.dayRefs.set(date, ref);
+}
 type Held = { in: string; out: string; checkedIn: boolean; state: string };
 type Facts = {
 	spend: number; basis: number; partial: boolean; otherCurrency: boolean;
 	/** Days with paid activity other than a stay: non-room receipt money, paid or package-covered services. */
 	days: Set<string>;
-	stays: number; autoStays: number; lastStay?: string; held?: Held; nextIn?: string;
+	/** Each such day's record (the smallest id, so a recompute picks the same one), and the last stay's. */
+	dayRefs: Map<string, string>;
+	stays: number; autoStays: number; lastStay?: string; lastStayRef?: string; held?: Held; nextIn?: string;
 	/** The earliest check-in of a paid stay that hasn't started: its money joins the tier basis that day. */
 	startsOn?: string;
 	serviceRevenue: number; coveredRevenue: number; serviceCost: number;
@@ -81,7 +91,7 @@ function creditReceipt(facts: Facts, order: Doc<'orders'>, receipt: ClassifiedRe
 	// a stay that hasn't started adds nothing until it does.
 	credit(facts, sum(buckets, bucket => bucket.net), live && receipt.complete ? sum(buckets, bucket => bucket.cancelled ? Math.max(0, bucket.net) : bucket.startsOn ? 0 : bucket.gross) : 0);
 	for (const bucket of buckets) if (bucket.startsOn) startsOn(facts, bucket.startsOn);
-	if (live && buckets.includes(receipt.nonRoom) && receipt.nonRoom.net > 0) facts.days.add(day(order.paymentEffectiveAt ?? order.paidAt ?? order.createdAt));
+	if (live && buckets.includes(receipt.nonRoom) && receipt.nonRoom.net > 0) addDay(facts, day(order.paymentEffectiveAt ?? order.paidAt ?? order.createdAt), order._id);
 }
 
 /** Receipts this customer paid: the latest 100 paid or voided (not voids where no money was received), as the Money card. */
@@ -112,7 +122,7 @@ async function guestStays(ctx: QueryCtx, customerId: Id<'customers'>, today: str
 		if (state === 'completed') {
 			facts.stays++;
 			if (booking.customerLink?.source === 'auto') facts.autoStays++;
-			if (!facts.lastStay || booking.checkOut > facts.lastStay) facts.lastStay = booking.checkOut;
+			if (!facts.lastStay || booking.checkOut > facts.lastStay || (booking.checkOut === facts.lastStay && booking._id < (facts.lastStayRef ?? ''))) Object.assign(facts, { lastStay: booking.checkOut, lastStayRef: booking._id });
 		} else if (state !== 'ignored') {
 			// The next check-in not yet arrived, kept apart from the held stay so a same-day transfer still arrives.
 			if (state !== 'in_house' && (!facts.nextIn || booking.checkIn < facts.nextIn)) facts.nextIn = booking.checkIn;
@@ -203,7 +213,7 @@ async function serviceVisits(ctx: QueryCtx, customerId: Id<'customers'>, facts: 
 		// paid adds neither; a fully refunded one was still delivered, so its cost stays.
 		const earned = await visitRecognizedRevenue(ctx, visit);
 		if (earned === null) continue;
-		if (earned > 0) facts.days.add(visitDay);
+		if (earned > 0) addDay(facts, visitDay, visit._id);
 		facts.serviceRevenue += earned;
 		let cost = visit.actualCosts ?? (visit.costScheduleId ? await read.get(ctx.db.get(visit.costScheduleId)) : null);
 		if (!cost) {
@@ -220,7 +230,7 @@ async function serviceVisits(ctx: QueryCtx, customerId: Id<'customers'>, facts: 
 
 /** Reads everything one customer's row is computed from, within one read budget (see the file comment). */
 async function readFacts(ctx: QueryCtx, customerId: Id<'customers'>, today: string): Promise<Facts> {
-	const facts: Facts = { spend: 0, basis: 0, partial: false, otherCurrency: false, days: new Set(), stays: 0, autoStays: 0, serviceRevenue: 0, coveredRevenue: 0, serviceCost: 0 };
+	const facts: Facts = { spend: 0, basis: 0, partial: false, otherCurrency: false, days: new Set(), dayRefs: new Map(), stays: 0, autoStays: 0, serviceRevenue: 0, coveredRevenue: 0, serviceCost: 0 };
 	try {
 		await payerReceipts(ctx, customerId, facts);
 		await guestStays(ctx, customerId, today, facts);
@@ -241,6 +251,8 @@ function valueFields(facts: Facts, held: Pick<Row, 'tier' | 'tierAt' | 'tierBefo
 	const tier = nextTier(held ? { tier: held.tier, tierAt: held.tierAt, tierBefore: held.tierBefore, floorAt: held.floorAt, floorBefore: held.floorBefore } : { tier: 'none' }, basis, now, !facts.partial);
 	const latest = (dates: (string | undefined)[]) => dates.filter((date): date is string => date !== undefined).sort().pop();
 	const lastActivity = latest([...facts.days]);
+	// The record behind the last visit (a stay first on the same day), as valueToday picks the last visit.
+	const lastVisitRef = facts.lastStay && (!lastActivity || facts.lastStay >= lastActivity) ? facts.lastStayRef : lastActivity ? facts.dayRefs.get(lastActivity) : undefined;
 	const stay = facts.held;
 	const houseUntil = stay ? (stay.checkedIn ? UNTIL_CHECKED_OUT : stay.out) : undefined;
 	return {
@@ -253,7 +265,7 @@ function valueFields(facts: Facts, held: Pick<Row, 'tier' | 'tierAt' | 'tierBefo
 			.filter((date): date is string => date !== undefined && isCalendarDate(date)).sort()[0],
 		spend: roundMoney(Math.max(0, facts.spend)), basis, partial: facts.partial, otherCurrency: facts.otherCurrency,
 		tier: tier.tier, tierAt: tier.tierAt, tierBefore: tier.tierBefore, floorAt: tier.floorAt, floorBefore: tier.floorBefore, vip: isVip(tier.tier),
-		stays: facts.stays, autoStays: facts.autoStays, lastStay: facts.lastStay, lastActivity, visitDays: facts.days.size,
+		stays: facts.stays, autoStays: facts.autoStays, lastStay: facts.lastStay, lastActivity, lastVisitRef, visitDays: facts.days.size,
 		heldIn: stay?.in, heldOut: stay?.out, checkedIn: stay?.checkedIn ?? false, houseUntil, nextIn: facts.nextIn,
 		quietFrom: latest([facts.lastStay, lastActivity, houseUntil]),
 		serviceRevenue: facts.serviceRevenue, coveredRevenue: facts.coveredRevenue, serviceCost: facts.serviceCost,
@@ -274,6 +286,8 @@ export async function refreshCustomerValue(ctx: MutationCtx, customerId: Id<'cus
 	const fields = valueFields(await readFacts(ctx, customerId, resortTodayIso(now)), row, customer, now);
 	if (row) await ctx.db.replace(row._id, { customerId, ...fields });
 	else await ctx.db.insert('customerMetrics', { customerId, ...fields });
+	// A return offer follows the lifecycle: when the last visit or the held stay changed, To chase works it out again.
+	if (!row || row.lastVisitRef !== fields.lastVisitRef || row.quietFrom !== fields.quietFrom) await markChaseStale(ctx, [customerId]);
 }
 
 /**

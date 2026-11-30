@@ -62,6 +62,20 @@ function withoutGuestLink(booking: Doc<'bookings'> | null) {
   return rest;
 }
 
+/**
+ * A customer as an approval sees it: the occasions (Customers Phase 4b) are not part of the charge, so
+ * editing a birthday or anniversary never makes a pending approval stale. Other fields keep their
+ * existing fingerprint format.
+ */
+function withoutOccasions(customer: Doc<'customers'> | null) {
+	if (!customer) return customer;
+	const rest: Partial<Doc<'customers'>> = { ...customer };
+	delete rest.birthday;
+	delete rest.anniversary;
+	delete rest.occasionsRevision;
+	return rest;
+}
+
 /** Extra targets matter too: paid-link targets and amended customer revisions are checked before execution. */
 export async function orderFingerprint(
   ctx: ReadCtx, orderId: Id<'orders'>, payload: CheckoutApprovalRequest['payload'], currentOrder?: Doc<'orders'>,
@@ -89,7 +103,7 @@ export async function orderFingerprint(
   return canonical({ order, lines, links, refunds: await read(() => orderRefunds(ctx, orderId)), coupon, couponHistoryId: couponHistory?._id, businessDate: resortTodayIso(),
     bookings: (await Promise.all([...bookingIds].sort().map(id => read(() => ctx.db.get(id))))).map(withoutGuestLink),
     appointments: await Promise.all([...appointmentIds].sort().map(id => read(() => ctx.db.get(id)))),
-    customer: customerId ? await read(() => ctx.db.get(customerId)) : null,
+    customer: customerId ? withoutOccasions(await read(() => ctx.db.get(customerId))) : null,
   });
 }
 

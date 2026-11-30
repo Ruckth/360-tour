@@ -14,10 +14,10 @@ import { TOUCH } from "./customer-ui";
 
 type Count = FunctionReturnType<typeof api.pos.customerFollowUps.chaseDueCount>;
 
-/** "To chase: 3 due today", "99+", or just "To chase" while the count loads or if it fails. */
+/** "To chase: 3 due now" (due today or overdue), "99+", or just "To chase" while the count loads or if it fails. */
 export function chaseDueText(count: Count | Error | undefined) {
   if (!count || count instanceof Error) return "To chase";
-  return `To chase: ${count.more ? "99+" : count.count} due today`;
+  return `To chase: ${count.more ? "99+" : count.count} due now`;
 }
 
 /**
@@ -35,7 +35,8 @@ export function ChaseDueLink({ className }: { className?: string }) {
   const { count } = useQueries(requests) as { count?: Count | Error };
   if (!allowed) return null;
   return (
-    <Link href={chasePath()} className={cn("inline-flex items-center text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH, className)}>
+    // The Due now view lists exactly what this counts: operational items due today or overdue, never outreach.
+    <Link href={chasePath("dueNow")} className={cn("inline-flex items-center text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH, className)}>
       {chaseDueText(count)}
     </Link>
   );

@@ -2,15 +2,14 @@ import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
-import type { MutationCtx } from '../_generated/server';
 import { internalMutation, staffMutation, staffQuery } from '../auth/model';
 import { addDays, isCalendarDate } from '../shared/dates';
 import { maskContact } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
 import { pageSize, requireCompanyScope } from './private/customerAccess';
-import { addManualFollowUp, chaseActionArg, chaseExpectedArg, chaseItemArg, chaseItems, changeChaseItem, refreshChase, type Staff } from './private/customerChase';
+import { addManualFollowUp, chaseActionArg, chaseExpectedArg, chaseItemArg, chaseItems, changeChaseItem, refreshChase, staffName } from './private/customerChase';
 import { openTasks } from './private/followUpModel';
-import { chaseRow, markChaseStale } from './private/customerChaseQueue';
+import { CHASE_CLAIM_AFTER_MS, chaseRow, markChaseStale } from './private/customerChaseQueue';
 
 /**
  * To chase and follow-ups (Customers Phase 4a): the directory's To chase view, the profile's To chase
@@ -26,19 +25,17 @@ const COUNT_CAP = 99;
 const CARD_FOLLOW_UPS = 10;
 const JOB_BATCH = 100;
 const CLAIM_PACE_MS = 250;
+/** Rows each claim path looks at to skip ones a hook marked moments ago. */
+const CLAIM_SCAN = 10;
 /** Rows the nightly run also recomputes, least recently computed first (time-based changes, missed hooks). */
 const ROLLING = 100;
 
-const filterArg = v.union(v.literal('all'), v.literal('balances'), v.literal('expiring'), v.literal('followUps'));
-const FILTER_KIND = { balances: 'balance', expiring: 'expiring', followUps: 'manual' } as const;
+/** `dueNow`: operational items (balance, expiry, follow-up) due today or overdue, as Today's link counts them. */
+const filterArg = v.union(v.literal('all'), v.literal('dueNow'), v.literal('balances'), v.literal('expiring'), v.literal('followUps'), v.literal('outreach'));
+const FILTER_KIND = { balances: 'balance', expiring: 'expiring', followUps: 'manual', outreach: 'outreach' } as const;
 
 function checkDate(today: string) {
 	if (!isCalendarDate(today)) throw new ConvexError('Invalid date');
-}
-
-async function staffName(ctx: MutationCtx, email: string): Promise<Staff> {
-	const identity = await ctx.auth.getUserIdentity();
-	return { email, name: identity?.name?.trim() || email.split('@')[0] };
 }
 
 /**
@@ -59,14 +56,17 @@ export const chaseQueue = staffQuery({
 		const result = args.filter === 'balances' ? await rows.withIndex('by_active_and_balanceDue', q => q.eq('active', true).gte('balanceDue', '0')).paginate(page)
 			: args.filter === 'expiring' ? await rows.withIndex('by_active_and_expiringDue', q => q.eq('active', true).gte('expiringDue', '0')).paginate(page)
 			: args.filter === 'followUps' ? await rows.withIndex('by_active_and_followUpDue', q => q.eq('active', true).gte('followUpDue', '0')).paginate(page)
+			: args.filter === 'outreach' ? await rows.withIndex('by_active_and_outreachDue', q => q.eq('active', true).gte('outreachDue', '0')).paginate(page)
+			: args.filter === 'dueNow' ? await rows.withIndex('by_active_and_opsDue', q => q.eq('active', true).gte('opsDue', '0').lte('opsDue', args.today)).paginate(page)
 			: await rows.withIndex('by_active_and_due', q => q.eq('active', true).gte('due', '0')).paginate(page);
 		const email = ctx.staff.email ?? '';
-		const kind = args.filter === 'all' ? null : FILTER_KIND[args.filter];
+		const kind = args.filter === 'all' || args.filter === 'dueNow' ? null : FILTER_KIND[args.filter];
 		const built = await Promise.all(result.page.map(async row => {
 			const customer = await ctx.db.get(row.customerId);
 			if (!customer) return null;
-			const items = chaseItems(row, await openTasks(ctx, row.customerId), args.today, email);
-			const item = kind ? items.find(entry => entry.kind === kind) : items[0];
+			const items = chaseItems(row, await openTasks(ctx, row.customerId, row.outreachItems), args.today, email);
+			// Due now shows the most urgent operational item: never outreach, which Today doesn't count.
+			const item = args.filter === 'dueNow' ? items.find(entry => entry.kind !== 'outreach') : kind ? items.find(entry => entry.kind === kind) : items[0];
 			if (!item) return null;
 			return { customerId: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), item, more: items.length - 1, updating: row.stale };
 		}));
@@ -87,7 +87,7 @@ export const customerChase = staffQuery({
 		checkDate(args.today);
 		const row = await chaseRow(ctx, args.customerId);
 		if (!row) return null;
-		const tasks = await openTasks(ctx, args.customerId);
+		const tasks = await openTasks(ctx, args.customerId, row.outreachItems);
 		return {
 			items: chaseItems(row, { ...tasks, manual: tasks.manual.slice(0, CARD_FOLLOW_UPS) }, args.today, ctx.staff.email ?? ''),
 			more: Math.max(0, tasks.manual.length - CARD_FOLLOW_UPS), moreCapped: tasks.moreManual,
@@ -103,7 +103,8 @@ export const chaseDueCount = staffQuery({
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
 		checkDate(args.today);
-		const rows = await ctx.db.query('customerChase').withIndex('by_active_and_due', q => q.eq('active', true).gte('due', '0').lte('due', args.today)).take(COUNT_CAP + 1);
+		// Operational items only: outreach is marketing and doesn't count toward Today.
+		const rows = await ctx.db.query('customerChase').withIndex('by_active_and_opsDue', q => q.eq('active', true).gte('opsDue', '0').lte('opsDue', args.today)).take(COUNT_CAP + 1);
 		return { count: Math.min(rows.length, COUNT_CAP), more: rows.length > COUNT_CAP };
 	}
 });
@@ -151,16 +152,26 @@ export const refreshChaseNext = internalMutation({
 		const today = resortTodayIso(now);
 		const before = args.before ?? now;
 		const rolling = args.rolling ?? 0;
-		const queued: Doc<'customerChase'> | null = await ctx.db.query('customerChase').withIndex('by_stale_and_computedAt', q => q.eq('stale', true)).first()
+		// Every claim path leaves a row a hook marked under 10 s ago to the recompute that hook scheduled.
+		const ready = now - CHASE_CLAIM_AFTER_MS;
+		const fresh = (row: Doc<'customerChase'>) => row.stale && (row.staleAt ?? 0) >= ready;
+		const firstReady = (rows: Doc<'customerChase'>[]) => rows.find(row => !fresh(row)) ?? null;
+		// Stale rows marked over 10 s ago (or for the chain: staleAt 0 or unset).
+		const queued: Doc<'customerChase'> | null = await ctx.db.query('customerChase').withIndex('by_stale_and_staleAt', q => q.eq('stale', true).lt('staleAt', ready)).first()
 			// Rows with no `refreshOn` sort first in the index; '0' starts the range after them.
-			?? await ctx.db.query('customerChase').withIndex('by_refreshOn', q => q.gte('refreshOn', '0').lte('refreshOn', today)).first();
+			?? firstReady(await ctx.db.query('customerChase').withIndex('by_refreshOn', q => q.gte('refreshOn', '0').lte('refreshOn', today)).take(CLAIM_SCAN));
 		// Rolling: counted rows (computedAt > 0) from before this run, oldest first, past the last one tried.
 		// Past the last row tried by (computedAt, _creationTime), so rows computed in the same millisecond are each taken once.
 		const after = args.after ?? 0;
 		const tied = rolling > 0 && args.afterCt !== undefined
-			? await ctx.db.query('customerChase').withIndex('by_computedAt', q => q.eq('computedAt', after).gt('_creationTime', args.afterCt!)).first() : null;
-		const next = queued ?? tied ?? (rolling > 0 ? await ctx.db.query('customerChase').withIndex('by_computedAt', q => q.gt('computedAt', after).lt('computedAt', before)).first() : null);
-		if (!next) return { refreshed: false };
+			? firstReady(await ctx.db.query('customerChase').withIndex('by_computedAt', q => q.eq('computedAt', after).gt('_creationTime', args.afterCt!)).take(CLAIM_SCAN)) : null;
+		const next = queued ?? tied ?? (rolling > 0 ? firstReady(await ctx.db.query('customerChase').withIndex('by_computedAt', q => q.gt('computedAt', after).lt('computedAt', before)).take(CLAIM_SCAN)) : null);
+		if (!next) {
+			// Only rows marked moments ago are left: come back once they can be claimed (their own recompute usually lands first).
+			const waiting = await ctx.db.query('customerChase').withIndex('by_stale_and_staleAt', q => q.eq('stale', true).gte('staleAt', ready)).first();
+			if (waiting) await ctx.scheduler.runAfter((waiting.staleAt ?? 0) + CHASE_CLAIM_AFTER_MS - now + 1, internal.pos.customerFollowUps.refreshChaseNext, args);
+			return { refreshed: false };
+		}
 		await ctx.db.patch(next._id, { stale: false, refreshOn: addDays(today) });
 		await ctx.scheduler.runAfter(0, internal.pos.customerFollowUps.refreshChaseOne, { customerId: next.customerId });
 		await ctx.scheduler.runAfter(CLAIM_PACE_MS, internal.pos.customerFollowUps.refreshChaseNext, queued

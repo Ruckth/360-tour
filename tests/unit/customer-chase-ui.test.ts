@@ -39,7 +39,7 @@ import { dueText, reasonText, type ChaseItem } from "@/components/admin/customer
 const customerId = "cust_1" as Id<"customers">;
 const item = (extra: Partial<ChaseItem>): ChaseItem => ({
   key: "balance", kind: "balance", followUpId: null, reason: "Checkout balance", amount: 850000, date: null, count: 1, billId: "order_1" as Id<"orders">,
-  due: "2026-11-30", dueState: "today", owner: null, mine: false, snoozedUntil: null, lastOutcome: null, revision: null, ...extra,
+  due: "2026-11-30", dueState: "today", owner: null, mine: false, snoozedUntil: null, lastOutcome: null, revision: null, trigger: null, channels: null, until: null, ...extra,
 }) as ChaseItem;
 const row = (name: string, extra: Partial<ChaseItem>, more = 0) => ({ customerId: `cust_${name}` as Id<"customers">, name, contact: { kind: "phone" as const, last4: "4821" }, item: item(extra), more, updating: false });
 
@@ -96,6 +96,46 @@ describe("To chase queue", () => {
   it("shows loading rows before the first page arrives", async () => {
     await act(async () => root.render(createElement(ChaseQueue, { filter: "all" })));
     expect(document.body.textContent).toContain("Loading To chase");
+  });
+});
+
+describe("outreach in To chase", () => {
+  it("shows the reason, the channels the guest agreed to, Log outcome and Mark done", async () => {
+    state.queue = {
+      page: [
+        row("Mia", { key: "review:stay_1", kind: "outreach", followUpId: null, reason: "Review request · Pool Villa 04", billId: null, amount: null, trigger: "review_request", channels: ["email", "line"], revision: null, until: "2026-12-12" }),
+        row("Ben", { key: "occasion:birthday:2027", kind: "outreach", followUpId: "o2" as Id<"followUps">, reason: "Birthday · 5 Jan", billId: null, amount: null, trigger: "birthday", channels: [], revision: 0, until: "2027-01-05", lastOutcome: { kind: "sent", at: 1, by: "Mali", channel: "line" } }),
+      ],
+      isDone: true, continueCursor: "",
+    };
+    await act(async () => root.render(createElement(ChaseQueue, { filter: "outreach" })));
+    const rows = [...document.querySelectorAll("tbody tr")].map((tr) => tr.textContent);
+    expect(rows[0]).toContain("Review request · Pool Villa 04");
+    expect(rows[0]).toContain("Agreed to: Email, LINE");
+    expect(rows[1]).toContain("No channel agreed now. Record consent first.");
+    expect(rows[1]).toContain("Last: Message sent · LINE · Mali");
+    expect(button("Outreach")?.getAttribute("aria-selected")).toBe("true");
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="More actions: Review request · Pool Villa 04, Mia"]')!.click());
+    const done = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Mark done");
+    await act(async () => done!.click());
+    // Addressed by what it is about; no task yet, so nothing expected.
+    expect(state.writes.at(-1)).toEqual(["pos/customerFollowUps:updateChaseItem", { customerId: "cust_Mia", item: { kind: "outreach", key: "review:stay_1" }, expected: null, action: { type: "done" } }]);
+  });
+
+  it("caps a snooze at the item's last useful day and says so", async () => {
+    state.card = { items: [item({ key: "review:stay_1", kind: "outreach", followUpId: null, reason: "Review request · Pool Villa 04", billId: null, amount: null, trigger: "review_request", channels: ["email"], due: "2026-11-30", until: "2026-12-05" })], more: 0, moreCapped: false, updating: false, counted: true, partial: false };
+    await act(async () => root.render(createElement(ChaseCard, { customerId, name: "Mia", canAdd: true, onSaved: () => {} })));
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label^="More actions"]')!.click());
+    const snooze = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Snooze…");
+    await act(async () => snooze!.click());
+    expect(document.querySelector<HTMLInputElement>('input[type="date"]')?.max).toBe("2026-12-05");
+    expect(document.body.textContent).toContain("Last useful day: ");
+  });
+
+  it("says what outreach shows when nothing is due", async () => {
+    state.queue = { page: [], isDone: true, continueCursor: "" };
+    await act(async () => root.render(createElement(ChaseQueue, { filter: "outreach" })));
+    expect(document.body.textContent).toContain("No outreach due.");
   });
 });
 
@@ -168,8 +208,9 @@ describe("item dialogs", () => {
 });
 
 describe("outcome dialog", () => {
-  function Harness({ onSave }: { onSave: (outcome: string, note: string) => void }) {
-    return createElement(OutcomeForm, { item: { reason: "Checkout balance" }, name: "Nicha", pending: false, error: "", onCancel: () => {}, onSave });
+  function Harness({ onSave, outreach }: { onSave: (outcome: string, note: string, channel: string | null) => void; outreach?: ChaseItem["channels"] }) {
+    const shown = outreach === undefined ? { reason: "Checkout balance", kind: "balance" as const, channels: null } : { reason: "Review request · Pool Villa 04", kind: "outreach" as const, channels: outreach };
+    return createElement(OutcomeForm, { item: shown, name: "Nicha", pending: false, error: "", onCancel: () => {}, onSave });
   }
   // The form sits inside a dialog on screen; Radix needs its context, so render the form alone here.
   vi.mock("@/components/ui/dialog", async (original) => ({ ...(await original<object>()), DialogHeader: ({ children }: { children: ReactNode }) => createElement("div", null, children), DialogTitle: ({ children }: { children: ReactNode }) => createElement("h2", null, children), DialogDescription: ({ children }: { children: ReactNode }) => createElement("p", null, children) }));
@@ -193,6 +234,28 @@ describe("outcome dialog", () => {
     // Six outcomes, each a 44px target.
     expect([...document.querySelectorAll('input[type="radio"]')].map((input) => (input as HTMLInputElement).value)).toEqual(["reached", "no_answer", "left_message", "paid", "not_interested", "other"]);
     expect(document.querySelector('label.min-h-11')).not.toBeNull();
+  });
+
+  it("asks outreach for the channel used, from the channels the guest agreed to only, and offers Message sent instead of Paid", async () => {
+    const saves: [string, string, string | null][] = [];
+    await act(async () => root.render(createElement(Harness, { outreach: ["email", "line"], onSave: (outcome, note, channel) => saves.push([outcome, note, channel]) })));
+    const values = (name: string) => [...document.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)].map((input) => input.value);
+    expect(values("channel")).toEqual(["email", "line"]);
+    expect(values("outcome")).toEqual(["sent", "reached", "no_answer", "left_message", "not_interested", "other"]);
+    const pick = (name: string, value: string) => act(async () => document.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`)!.click());
+    await pick("outcome", "sent");
+    await act(async () => button("Save outcome")!.click());
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("Choose the channel you used.");
+    await pick("channel", "line");
+    await act(async () => button("Save outcome")!.click());
+    expect(saves).toEqual([["sent", "", "line"]]);
+  });
+
+  it("tells staff to record consent first when the guest agreed to no channel now", async () => {
+    await act(async () => root.render(createElement(Harness, { outreach: [], onSave: () => {} })));
+    expect(document.body.textContent).toContain("hasn't agreed to marketing on any channel now");
+    await act(async () => button("Save outcome")!.click());
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("This guest hasn't agreed to any channel. Record their consent first.");
   });
 
   it("words due dates and reasons plainly", () => {

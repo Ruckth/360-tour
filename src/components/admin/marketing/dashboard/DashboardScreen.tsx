@@ -9,6 +9,7 @@ import { receiptPath } from "@/components/checkout/checkout-source";
 import type { AdminProperty } from "../../admin-bookings-shared";
 import { adminMarketingPath } from "../../admin-routes";
 import { BookingSheet } from "../../BookingSheet";
+import { AudiencesCard } from "../AudiencesCard";
 import { useMarketingAccess } from "../MarketingAccess";
 import { bangkokToday, marketingErrorText } from "../marketing-format";
 import { DashboardView, DEFAULT_REQUEST, initialRequest, type ReportRequest, type ReportState } from "./DashboardView";
@@ -134,6 +135,8 @@ function DashboardRead({ search, onScopeChange }: DashboardScreenProps) {
           setNonce((n) => n + 1);
         }}
       />
+      {/* Customers Phase 4b: count-only outreach audiences, below the report. */}
+      <div className="mx-auto w-full min-w-0 max-w-7xl px-4 pb-4 sm:px-6"><AudiencesCard /></div>
       {/* Hotel bookings has no deep link, so a stay opens the same booking sheet here. */}
       {access.role === "admin" ? <BookingSheet bookingId={stay} properties={sheetProperties} onClose={() => setStay(null)} /> : null}
     </>

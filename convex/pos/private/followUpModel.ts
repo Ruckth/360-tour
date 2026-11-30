@@ -13,7 +13,21 @@ export const MAX_FOLLOW_UPS = 50;
 
 type Task = Doc<'followUps'>;
 export type TaskKind = Task['kind'];
+export type OutreachItem = NonNullable<Doc<'customerChase'>['outreachItems']>[number];
 type Facts = Pick<Doc<'customerChase'>, 'balanceFrom' | 'expiringFrom'>;
+
+/**
+ * An outreach key's staff state: its open or snoozed task, and whether the key is done (a done key
+ * never comes back). Done by staff takes precedence: when a merge brings two tasks for one key, one
+ * marked done keeps the key done (both keep their outcome history). Closed by the system (expired,
+ * merged into a twin) is not done by staff. A stay's review request is keyed by the stay alone, so its
+ * state follows the stay to whichever customer it is linked to; other keys belong to the customer.
+ */
+export async function outreachTask(ctx: QueryCtx, customerId: Id<'customers'>, key: string) {
+	const rows = await ctx.db.query('followUps').withIndex('by_sourceKey_and_customerId', q => key.startsWith('review:') ? q.eq('sourceKey', key) : q.eq('sourceKey', key).eq('customerId', customerId)).take(10);
+	const done = rows.some(row => row.status === 'done' && row.doneBy !== 'system');
+	return { task: done ? null : rows.find(row => row.status !== 'done') ?? null, done };
+}
 
 /** The open or snoozed task of a derived item (`balance`, `expiring`): its staff state. */
 export async function currentTask(ctx: QueryCtx, customerId: Id<'customers'>, kind: 'balance' | 'expiring') {
@@ -26,12 +40,16 @@ export async function currentTask(ctx: QueryCtx, customerId: Id<'customers'>, ki
  * order they are due (`openDue`: the due date, or the snooze date when later), at most 50, so a cap
  * (a merge can bring more) never hides the soonest. `moreManual`: there are others after them.
  */
-export async function openTasks(ctx: QueryCtx, customerId: Id<'customers'>) {
-	const [balance, expiring, manual] = await Promise.all([
+export async function openTasks(ctx: QueryCtx, customerId: Id<'customers'>, items: readonly OutreachItem[] = []) {
+	const [balance, expiring, manual, outreach] = await Promise.all([
 		currentTask(ctx, customerId, 'balance'), currentTask(ctx, customerId, 'expiring'),
 		ctx.db.query('followUps').withIndex('by_customerId_and_kind_and_openDue', q => q.eq('customerId', customerId).eq('kind', 'manual').gte('openDue', '0')).take(MAX_FOLLOW_UPS + 1),
+		// The outreach due now (the row's derived items, at most a handful), each with its staff state.
+		Promise.all(items.map(async item => ({ item, ...await outreachTask(ctx, customerId, item.key) }))),
 	]);
-	return { balance, expiring, manual: manual.slice(0, MAX_FOLLOW_UPS), moreManual: manual.length > MAX_FOLLOW_UPS };
+	// A key marked done since the row was computed is gone at once, not at the next recompute.
+	const due = outreach.filter(entry => !entry.done).map(({ item, task }) => ({ item, task }));
+	return { balance, expiring, manual: manual.slice(0, MAX_FOLLOW_UPS), moreManual: manual.length > MAX_FOLLOW_UPS, outreach: due };
 }
 
 /** A manual task's place in the open order: its effective due date while open or snoozed, none once done. */
@@ -51,8 +69,16 @@ export function dueFields(facts: Facts, tasks: Tasks) {
 	const expiringDue = facts.expiringFrom ? taskDue(tasks.expiring, facts.expiringFrom) : undefined;
 	// Read in due order, so the first is the soonest.
 	const followUpDue = tasks.manual[0]?.openDue;
-	const due = [balanceDue, expiringDue, followUpDue].filter((date): date is string => Boolean(date)).sort()[0];
-	return { balanceDue, expiringDue, followUpDue, due, followUps: tasks.manual.length };
+	// Outreach still to do (not done), each with its due date after any snooze: Marketing's audiences count these.
+	const outreachOpen = tasks.outreach.map(({ item, task }) => ({ trigger: item.trigger, due: taskDue(task, item.from) }));
+	const outreachDue = outreachOpen.map(entry => entry.due).sort()[0];
+	const earliest = (dates: (string | undefined)[]) => dates.filter((date): date is string => Boolean(date)).sort()[0];
+	return {
+		balanceDue, expiringDue, followUpDue, outreachDue, due: earliest([balanceDue, expiringDue, followUpDue, outreachDue]),
+		// Operational only (balances, expiries, follow-ups): Today's count leaves marketing outreach out.
+		opsDue: earliest([balanceDue, expiringDue, followUpDue]),
+		followUps: tasks.manual.length, outreachOpen: outreachOpen.length ? outreachOpen : undefined,
+	};
 }
 
 /** Writes a task change and its history row (the outcome history: append-only `customerFollowUp` rows). */
@@ -63,13 +89,16 @@ export async function writeTask(ctx: MutationCtx, task: Task, patch: Partial<Tas
 		entityType: 'customerFollowUp', entityId: task._id, actor: entry.actor, kind: entry.kind, ...(entry.reason ? { reason: entry.reason } : {}),
 		before: { status: task.status, ownerEmail: task.ownerEmail ?? null, snoozeUntil: task.snoozeUntil ?? null, customerId: task.customerId },
 		after: { status: next.status ?? task.status, ownerEmail: (next.ownerEmail ?? task.ownerEmail) ?? null, snoozeUntil: ('snoozeUntil' in next ? next.snoozeUntil : task.snoozeUntil) ?? null,
-			customerId: next.customerId ?? task.customerId, ...(next.lastOutcome ? { outcome: next.lastOutcome.kind, note: next.lastOutcome.note ?? null } : {}) },
+			customerId: next.customerId ?? task.customerId, ...(next.lastOutcome ? { outcome: next.lastOutcome.kind, note: next.lastOutcome.note ?? null, ...(next.lastOutcome.channel ? { channel: next.lastOutcome.channel } : {}) } : {}) },
 	});
 	return next.revision;
 }
 
-/** Closes a derived task whose reason is gone (paid, used, ended), or one merged into a customer that has its own. */
-export async function closeTask(ctx: MutationCtx, task: Task, kind: 'cleared' | 'merged', patch: Partial<Task> = {}) {
+/**
+ * Closes a derived task whose reason is gone (paid, used, ended), one merged into a customer that has
+ * its own, or an outreach task past its last useful day.
+ */
+export async function closeTask(ctx: MutationCtx, task: Task, kind: 'cleared' | 'merged' | 'expired', patch: Partial<Task> = {}) {
 	await writeTask(ctx, task, { ...patch, status: 'done', doneAt: Date.now(), doneBy: 'system' }, { actor: 'system', kind });
 }
 
@@ -81,7 +110,7 @@ export async function syncChase(ctx: MutationCtx, customerId: Id<'customers'>) {
 		row = await chaseRow(ctx, customerId);
 		if (!row) return;
 	}
-	const fields = dueFields(row, await openTasks(ctx, customerId));
+	const fields = dueFields(row, await openTasks(ctx, customerId, row.outreachItems));
 	// Patching a field to undefined removes it, so a cleared due date leaves its index range.
 	await ctx.db.patch(row._id, fields);
 }
@@ -92,15 +121,25 @@ export async function removeChaseRow(ctx: MutationCtx, customerId: Id<'customers
 	if (row) await ctx.db.delete(row._id);
 }
 
+/** The kept customer's own open task for the same item: a derived kind, or an outreach task with the same key. */
+async function keptTwin(ctx: QueryCtx, task: Task, destinationId: Id<'customers'>) {
+	if (task.status === 'done' || task.kind === 'manual') return null;
+	if (task.kind !== 'outreach') return await currentTask(ctx, destinationId, task.kind);
+	if (!task.sourceKey) return null;
+	const twin = await ctx.db.query('followUps').withIndex('by_sourceKey_and_customerId', q => q.eq('sourceKey', task.sourceKey).eq('customerId', destinationId)).first();
+	return twin && twin.status !== 'done' ? twin : null;
+}
+
 /**
  * One merge batch: moves up to `limit` follow-ups (any status) to the kept customer. A derived task
- * (`balance`, `expiring`) the kept customer already has its own of is closed as merged; its history
- * stays with it. The shrinking source index is the work queue.
+ * (`balance`, `expiring`), or an outreach task for the same stay, lapse or occasion, that the kept
+ * customer already has its own of is closed as merged; its history stays with it. The shrinking
+ * source index is the work queue.
  */
 export async function moveFollowUps(ctx: MutationCtx, job: { sourceId: Id<'customers'>; destinationId: Id<'customers'> }, limit: number) {
 	const rows = await ctx.db.query('followUps').withIndex('by_customerId_and_status', q => q.eq('customerId', job.sourceId)).take(limit + 1);
 	for (const task of rows.slice(0, limit)) {
-		const kept = task.kind !== 'manual' && task.status !== 'done' ? await currentTask(ctx, job.destinationId, task.kind) : null;
+		const kept = await keptTwin(ctx, task, job.destinationId);
 		if (kept) await closeTask(ctx, task, 'merged', { customerId: job.destinationId });
 		else await writeTask(ctx, task, { customerId: job.destinationId }, { actor: 'system', kind: 'merged' });
 	}
