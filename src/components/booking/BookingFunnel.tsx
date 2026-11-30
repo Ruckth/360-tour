@@ -137,13 +137,44 @@ export function BookingFunnel(props: FunnelProps) {
   const initialProperty = props.initialProperty;
   const rows = useQuery(api.catalog.properties.list, initialProperty ? { includeSlug: initialProperty } : {});
   const t = useTranslations("Booking");
+  // The pay page of a booking already written. It lives here, above the catalog guard, so no catalog
+  // change (even an empty one) can discard it; it is offered directly if navigation does not arrive.
+  const [savedHref, setSavedHref] = useState<string | null>(null);
+  const [savedShown, setSavedShown] = useState(false);
+  useEffect(() => {
+    if (!savedHref) return;
+    const timer = setTimeout(() => setSavedShown(true), PAY_LINK_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [savedHref]);
+  if (savedHref && savedShown) return <SavedBooking href={savedHref} />;
   if (!rows?.length) {
     return <div className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
       <p role={rows ? "alert" : "status"}>{t(rows ? "liveBookingUnavailable" : "loadingInventory")}</p>
       <AnalyticsConsentChoice inline className="mt-4 max-w-lg" />
     </div>;
   }
-  return <LiveBookingFunnel key={initialProperty} {...props} rows={rows} record={record} />;
+  return <LiveBookingFunnel key={initialProperty} {...props} rows={rows} record={record} savedHref={savedHref} onSaved={setSavedHref} />;
+}
+
+/** The booking is written but its pay page never arrived: only the saved booking and its pay link remain. */
+function SavedBooking({ href }: { href: string }) {
+  const t = useTranslations("Booking");
+  return (
+    <div className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
+      <div className="mb-4 md:mb-8">
+        <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold">{t("directBooking")}</p>
+        <h1 className="mt-2 font-serif text-4xl font-semibold text-foreground md:mt-3">{t("reserveTitle")}</h1>
+      </div>
+      <Card data-testid="booking-saved" className="max-w-xl space-y-4 p-5 md:p-7">
+        <p role="status" data-testid="booking-pay-link-status" className="text-base text-foreground">{t("payLinkReady")}</p>
+        {/* A plain anchor loads the pay page as a full document, not through the client router that stalled. */}
+        <a href={href} data-testid="booking-pay-link" className={cn(buttonVariants(), "min-h-11 w-full whitespace-normal sm:w-auto")}>
+          <CreditCard className="h-4 w-4" />
+          {t("continueToPay")}
+        </a>
+      </Card>
+    </div>
+  );
 }
 function LiveBookingFunnel({
   initialCheckIn = "",
@@ -156,7 +187,15 @@ function LiveBookingFunnel({
   initialCoupon = "",
   rows,
   record,
-}: FunnelProps & { rows: FunctionReturnType<typeof api.catalog.properties.list>; record: (metric: BookingMetric) => void }) {
+  savedHref,
+  onSaved,
+}: FunnelProps & {
+  rows: FunctionReturnType<typeof api.catalog.properties.list>;
+  record: (metric: BookingMetric) => void;
+  /** Set once this booking is written; a second write is never sent. */
+  savedHref: string | null;
+  onSaved: (href: string) => void;
+}) {
   const router = useRouter();
   const locale = useLocale();
   const messages = usePublicMessages();
@@ -204,16 +243,8 @@ function LiveBookingFunnel({
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  // The pay page of a booking already written; offered as a link if navigation does not arrive.
-  const [payHref, setPayHref] = useState<string | null>(null);
-  const [payLinkShown, setPayLinkShown] = useState(false);
-  useEffect(() => {
-    if (!payHref) return;
-    const timer = setTimeout(() => setPayLinkShown(true), PAY_LINK_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [payHref]);
   // A refused coupon raised the price at submit: shown beside Pay until the guest pays the new total.
-  const [priceRaise, setPriceRaise] = useState<{ code: string; detail: string; total: number } | null>(null);
+  const [priceRaise, setPriceRaise] = useState<{ code: string; detail: string } | null>(null);
   const [dateWarning, setDateWarning] = useState("");
   // The attached coupon code (null = none), where it came from, and the entry under "Have a code?".
   const [couponCode, setCouponCode] = useState<string | null>(() => couponFromParam(initialCoupon) || null);
@@ -234,7 +265,12 @@ function LiveBookingFunnel({
     setCouponDraft(carried);
   }, [initialCoupon]);
 
-  const property = propertyList.find((item) => item.slug === selectedId) ?? propertyList[0];
+  // The guest's villa. If staff remove it while the guest books, nothing else is ever booked in its
+  // place: the selection is invalid until the guest picks a villa (the first one only stands in for
+  // the page's calculations and is never shown as chosen or sent).
+  const chosen = propertyList.find((item) => item.slug === selectedId);
+  const villaMissing = !chosen;
+  const property = chosen ?? propertyList[0];
   const liveClient = convex;
   const livePropertyIds = useMemo(
     () => propertyList.flatMap((item) => (item.source === "live" && item._id ? [item._id] : [])),
@@ -281,9 +317,9 @@ function LiveBookingFunnel({
   const couponNoteMessage = summaryNote(activeCouponCode, phase, couponCopy.problemText);
   const couponNote = couponNoteMessage ? couponCopy.text(couponNoteMessage) : null;
   const couponChecking = phase.kind === "checking";
-  // A raised price stays explained beside Pay until the booking succeeds or the stay or code changes,
-  // even through a failed retry (then the error shows with it).
-  const priceNotice = priceRaise && step === "info" && priceRaise.total === price.total
+  // A raised price stays explained beside Pay, always with the current total (a live rate change
+  // re-quotes it), until the booking succeeds or the stay or code changes, even through a failed retry.
+  const priceNotice = priceRaise && step === "info"
     ? {
         code: priceRaise.code,
         text: `${priceRaise.detail ? `${priceRaise.detail}. ` : ""}${couponT("totalChanged", { total: couponCopy.format.money(price.total) })}`,
@@ -293,7 +329,7 @@ function LiveBookingFunnel({
   const invalidRange = Boolean(checkIn && checkOut && nights <= 0);
   const selectedStepIndex = bookingSteps.findIndex((item) => item.key === step);
   const selectValid = Boolean(
-    property && checkIn && checkOut && nights > 0 && !invalidRange && !conflicts && !stayDatesUnknown,
+    !villaMissing && checkIn && checkOut && nights > 0 && !invalidRange && !conflicts && !stayDatesUnknown,
   );
   const guestsValid = adults >= 1 && children >= 0 && guests >= 1 && guests <= property.maxGuests;
   const highestAllowedStepIndex = getHighestAllowedStepIndex({ selectValid, guestsValid });
@@ -423,7 +459,7 @@ function LiveBookingFunnel({
 
   async function submitBooking() {
     // A written booking is never written twice; its pay page is the only way on.
-    if (payHref) return;
+    if (savedHref) return;
     setError("");
     if (!selectValid || !guestsValid || !infoValid) {
       setError(t("completeBeforePayment"));
@@ -467,7 +503,7 @@ function LiveBookingFunnel({
         locale,
       );
       setPriceRaise(null);
-      setPayHref(href);
+      onSaved(href);
       router.push(href);
     } catch (err) {
       setSubmitting(false);
@@ -483,8 +519,7 @@ function LiveBookingFunnel({
             : refused.message ?? couponT("unavailableFallback");
         const shortDetail = detail.replace(/[.。]\s*$/, "");
         setCouponNotice({ kind: "ran_out", code: couponSent, detail: shortDetail });
-        // The direct-rate total, quoted exactly as the summary will now show it.
-        setPriceRaise({ code: couponSent, detail: shortDetail, total: stayPrice({ subtotal: quote.subtotal, directDiscount: quote.discountAmount, code: null, offer: null }).total });
+        setPriceRaise({ code: couponSent, detail: shortDetail });
         setCouponCode(null);
         setCouponDraft("");
         setCouponOpen(false);
@@ -503,27 +538,6 @@ function LiveBookingFunnel({
                   : t("unableToCreate"),
       );
     }
-  }
-
-  // The booking is written but its pay page never arrived. From here the saved booking is all that
-  // matters, so it stands alone: no step, catalog update or form check can hide its pay link.
-  if (payLinkShown && payHref) {
-    return (
-      <div ref={rootRef} className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
-        <div className="mb-4 md:mb-8">
-          <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold">{t("directBooking")}</p>
-          <h1 className="mt-2 font-serif text-4xl font-semibold text-foreground md:mt-3">{t("reserveTitle")}</h1>
-        </div>
-        <Card data-testid="booking-saved" className="max-w-xl space-y-4 p-5 md:p-7">
-          <p role="status" data-testid="booking-pay-link-status" className="text-base text-foreground">{t("payLinkReady")}</p>
-          {/* A plain anchor loads the pay page as a full document, not through the client router that stalled. */}
-          <a href={payHref} data-testid="booking-pay-link" className={cn(buttonVariants(), "min-h-11 w-full whitespace-normal sm:w-auto")}>
-            <CreditCard className="h-4 w-4" />
-            {t("continueToPay")}
-          </a>
-        </Card>
-      </div>
-    );
   }
 
   return (
@@ -551,7 +565,7 @@ function LiveBookingFunnel({
             <div className="space-y-4 md:space-y-5">
               <VillaSelector
                 properties={propertyList}
-                selectedId={property.slug}
+                selectedId={villaMissing ? "" : property.slug}
                 availablePropertyIds={availablePropertyIds}
                 onSelect={selectProperty}
               />
@@ -668,6 +682,11 @@ function LiveBookingFunnel({
             // One sticky action bar at every size: Pay/Continue stays in the same thumb-reachable place.
             className="sticky bottom-0 z-30 -mx-4 mt-5 rounded-b-xl border-t border-border bg-card px-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pt-3 md:-mx-7 md:mt-8 md:px-7 md:pb-7"
           >
+            {villaMissing ? (
+              <Alert variant="destructive" data-testid="booking-villa-missing" className="mb-3 text-foreground">
+                <AlertDescription>{t("villaNoLongerAvailable")}</AlertDescription>
+              </Alert>
+            ) : null}
             {error || priceNotice ? (
               // Beside the action it concerns, so a refused stay or a raised price never hides down the page.
               // Foreground text keeps AA contrast on the tint; a long message scrolls inside a capped box.
@@ -685,7 +704,7 @@ function LiveBookingFunnel({
                 ) : null}
               </Alert>
             ) : null}
-            {nights > 0 ? (
+            {nights > 0 && !villaMissing ? (
               // The total already includes discounts, so no undiscounted nightly rate sits beside it.
               <div data-testid="booking-actions-total" className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-muted-foreground md:text-sm">
                 <span>{t("nightsSelected", { count: nights })}</span>
@@ -720,14 +739,14 @@ function LiveBookingFunnel({
           </div>
         </Card>
 
-        <BookingPriceSummary
+        {villaMissing ? null : <BookingPriceSummary
           property={property}
           nights={nights}
           subtotal={price.subtotal}
           lines={price.lines}
           total={price.total}
           note={couponNote}
-        />
+        />}
       </div>
     </div>
   );

@@ -219,6 +219,7 @@
     "tooFarAheadRefused": "Il check-in deve essere entro {days} giorni da oggi. Modifica il soggiorno e scegli date più vicine.",
     "sameDayClosedRefused": "Il check-in in giornata è chiuso per oggi. Modifica il soggiorno e scegli una data di check-in successiva.",
     "villaUnavailableRefused": "Questa villa non è più prenotabile online. Modifica il soggiorno e scegli un’altra villa.",
+    "villaNoLongerAvailable": "La villa scelta non è più disponibile. Scegli un’altra villa per continuare; i tuoi dati restano salvati.",
     "unableToCreate": "Impossibile creare la prenotazione. Riprova.",
     "reviewSummary": "{propertyName}, {guests} ospiti, {nights} notti, dal {checkIn} al {checkOut}.",
     "backToTour": "Torna al tour",

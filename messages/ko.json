@@ -219,6 +219,7 @@
     "tooFarAheadRefused": "체크인은 오늘부터 {days}일 이내여야 합니다. 숙박을 변경해 더 이른 날짜를 선택해 주세요.",
     "sameDayClosedRefused": "오늘 당일 체크인은 마감되었습니다. 숙박을 변경해 이후 체크인 날짜를 선택해 주세요.",
     "villaUnavailableRefused": "이 빌라는 더 이상 온라인으로 예약할 수 없습니다. 숙박을 변경해 다른 빌라를 선택해 주세요.",
+    "villaNoLongerAvailable": "선택한 빌라는 더 이상 예약할 수 없습니다. 계속하려면 다른 빌라를 선택하세요. 입력한 정보는 유지됩니다.",
     "unableToCreate": "예약을 생성할 수 없습니다. 다시 시도하세요.",
     "reviewSummary": "{propertyName}, 게스트 {guests}명, {nights}박, {checkIn}부터 {checkOut}까지.",
     "backToTour": "투어로 돌아가기",
