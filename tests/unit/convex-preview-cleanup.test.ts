@@ -7,7 +7,7 @@ const repository = 'Ruckth/360-tour', fork = 'fork/360-tour', projectId = 194209
 const sha = (c: string) => c.repeat(40), key = 'preview:rugby-personal-2026:360-tour|S3CRETvalue';
 type Pull = { headRefName: string, headRepository: string, closedAt?: string | null, headSha?: string, mergeCommitSha?: string | null, mergedAt?: string | null };
 const base = { repository, defaultBranch: 'main', now, merged: [], open: [], closed: [], branches: [] };
-const closedPull = (headRefName: string, closedAt: string, headRepository = repository): Pull => ({ headRefName, headRepository, closedAt });
+const closedPull = (headRefName: string, closedAt: string, headRepository = repository, headSha = sha('e')): Pull => ({ headRefName, headRepository, closedAt, headSha });
 const mergedPull = (headRefName: string, extra: Partial<Pull> = {}): Pull => ({ headRefName, headRepository: repository, headSha: sha('a'), mergeCommitSha: sha('f'), mergedAt: hours(0), ...extra });
 const names = (plan: { branch: string }[]) => plan.map(row => row.branch);
 
@@ -23,9 +23,11 @@ describe('Convex preview cleanup planner', () => {
 
   it('plans deleted and requested branches, validating the raw name', () => {
     expect(cleanupPlan({ ...base, event: 'deleted', branch: 'feature/b' })).toEqual([{ branch: 'feature/b', reason: 'branch deleted', head: null }]);
-    expect(cleanupPlan({ ...base, event: 'manual', branch: 'feature/c' })).toEqual([{ branch: 'feature/c', reason: 'requested', head: undefined }]);
+    // A requested branch carries the head read at plan time (null when missing) into the final re-check.
+    expect(cleanupPlan({ ...base, event: 'manual', branch: 'feature/c', head: sha('c') })).toEqual([{ branch: 'feature/c', reason: 'requested', head: sha('c') }]);
+    expect(cleanupPlan({ ...base, event: 'manual', branch: 'feature/c' })).toEqual([{ branch: 'feature/c', reason: 'requested', head: null }]);
     expect(cleanupPlan({ ...base, event: 'manual', branch: 'feature/c', open: [{ headRefName: 'feature/c', headRepository: repository }] })).toEqual([]);
-    for (const branch of ['main', 'master', 'default', 'production', 'prod', 'dev', 'trunk', '', ' ', 'feature/c ', ' feature/c', 'feature/c\n', 'bad branch', 'bad/../branch', 'trailing/', '-flag']) {
+    for (const branch of ['main', 'master', 'default', 'production', 'prod', 'dev', 'trunk', '', ' ', 'feature/c\u00a0', ' feature/c', 'feature/c\n', 'bad branch', 'bad/../branch', 'trailing/', '-flag']) {
       for (const event of ['deleted', 'manual'] as const) expect(cleanupPlan({ ...base, defaultBranch: 'trunk', event, branch })).toEqual([]);
     }
   });
@@ -38,13 +40,17 @@ describe('Convex preview cleanup planner', () => {
     expect(cleanupPlan(sweep)).toEqual([{ branch: 'merged', reason: 'pull request closed in the last 6 days', head: null }, { branch: 'shared-name', reason: 'pull request closed in the last 6 days', head: null }]);
   });
 
-  it('leaves a branch with commits after its PR closed to the 48-hour rule', () => {
-    const reused = { ...base, event: 'sweep' as const, closed: [closedPull('reused', hours(72))] };
-    const plan = (age: number | string) => cleanupPlan({ ...reused, branches: [{ name: 'reused', oid: sha('c'), committedAt: typeof age === 'number' ? hours(age) : age }] });
-    expect(plan(24)).toEqual([]);
-    expect(plan(49)).toEqual([{ branch: 'reused', reason: 'no open pull request, last commit 2-6 days old', head: sha('c') }]);
-    expect(plan(80)).toEqual([{ branch: 'reused', reason: 'pull request closed in the last 6 days', head: sha('c') }]);
-    expect(plan('unknown')).toEqual([]);
+  it('applies the closed-PR rule only while the branch head is still the closed PR head', () => {
+    const reused = { ...base, event: 'sweep' as const, closed: [closedPull('reused', hours(72), repository, sha('c'))] };
+    const plan = (oid: string, age: number | string) => cleanupPlan({ ...reused, branches: [{ name: 'reused', oid, committedAt: typeof age === 'number' ? hours(age) : age }] });
+    expect(plan(sha('c'), 80)).toEqual([{ branch: 'reused', reason: 'pull request closed in the last 6 days', head: sha('c') }]);
+    // Same head even though the commit date looks recent: still the closed PR's work.
+    expect(plan(sha('c'), 1)).toEqual([{ branch: 'reused', reason: 'pull request closed in the last 6 days', head: sha('c') }]);
+    // A moved head (even to an older-dated commit) falls to the idle-branch rule.
+    expect(plan(sha('d'), 80)).toEqual([{ branch: 'reused', reason: 'no open pull request, last commit 2-6 days old', head: sha('d'), idle: true }]);
+    expect(plan(sha('d'), 24)).toEqual([]);
+    expect(plan(sha('d'), 'unknown')).toEqual([]);
+    expect(cleanupPlan({ ...reused, closed: [closedPull('reused', hours(72), repository, '')], branches: [{ name: 'reused', oid: sha('c'), committedAt: hours(24) }] })).toEqual([]);
   });
 
   it('sweeps branches without an open PR only between 48 hours and 6 days after their last commit', () => {
@@ -74,23 +80,22 @@ it('adds a recovery hint only for a full Convex deployment quota', () => {
 describe('Convex preview cleanup runner', () => {
   type World = {
     event: string, branch?: string, dryRun?: boolean, refs?: Record<string, { oid: string, at: string }>, liveRefs?: Record<string, { oid: string, at: string }>,
-    open?: Pull[], closed?: Pull[], merged?: Pull[], previews?: Record<string, string>, deployments?: Record<string, { deploymentType: string, projectId: number }>,
+    open?: Pull[], liveOpen?: Pull[], closed?: Pull[], merged?: Pull[], previews?: Record<string, string>, deployments?: Record<string, { deploymentType: string, projectId: number, createTime?: unknown, lastDeployTime?: number }>,
     deleteStatus?: number, ghError?: string, cliError?: string,
   };
   async function run(world: World) {
     const calls: string[] = [];
     let written = '', planned = false;
-    const pull = (p: Pull) => ({ headRefName: p.headRefName, headRepository: { nameWithOwner: p.headRepository } });
+    const rest = (p: Pull) => ({ head: { ref: p.headRefName, sha: p.headSha, repo: { full_name: p.headRepository } }, merge_commit_sha: p.mergeCommitSha, merged_at: p.mergedAt });
     const gh = async (args: string[]) => {
-      calls.push(args[0] === 'api' && args[1] === 'graphql' ? `graphql ${args.some(arg => arg.startsWith('ref=')) ? 'branch' : 'refs'}` : args.slice(0, 2).join(' '));
-      if (world.ghError) throw new Error(world.ghError);
       const field = (name: string) => args.find(arg => arg.startsWith(`${name}=`))?.slice(name.length + 1);
-      const branch = field('branch');
-      if (branch !== undefined) {
-        // Plan-time reads see refs; the re-check right before deleting sees liveRefs when given.
-        const refs = (planned && world.liveRefs) || world.refs || {};
-        return JSON.stringify({ data: { repository: { defaultBranchRef: { name: 'main' }, ref: refs[branch] ? { target: { oid: refs[branch].oid } } : null, pullRequests: { nodes: (world.open ?? []).filter(p => p.headRefName === branch).map(pull) } } } });
-      }
+      calls.push(args[1] === 'graphql' ? `graphql ${field('ref') ? 'branch' : 'refs'}` : args[1] === `repos/${repository}/pulls` ? `open ${args.slice(2).join(' ')}` : args.slice(0, 2).join(' '));
+      if (world.ghError) throw new Error(world.ghError);
+      // Plan-time reads see refs/open; the re-check right before deleting sees liveRefs/liveOpen when given.
+      const ref = field('ref')?.replace('refs/heads/', ''), refs = (planned && world.liveRefs) || world.refs || {};
+      if (ref !== undefined) return JSON.stringify({ data: { repository: { defaultBranchRef: { name: 'main' }, ref: refs[ref] ? { target: { oid: refs[ref].oid } } : null } } });
+      // GitHub's exact head filter: owner:branch, so a fork's same-named branch never matches.
+      if (field('head')) return JSON.stringify(((planned && world.liveOpen) || world.open || []).filter(p => `${p.headRepository.split('/')[0]}:${p.headRefName}` === field('head')).map(rest));
       if (args[1] === 'graphql') {
         // Two refs per page, so pagination is exercised.
         const refs = Object.entries(world.refs ?? {}), start = Number(field('after') ?? 0);
@@ -98,9 +103,9 @@ describe('Convex preview cleanup runner', () => {
       }
       if (args[0] === 'pr') {
         const rows = args.includes('open') ? world.open ?? [] : world.closed ?? [];
-        return JSON.stringify(rows.map(p => ({ headRefName: p.headRefName, closedAt: p.closedAt ?? null, headRepository: { name: p.headRepository.split('/')[1] }, headRepositoryOwner: { login: p.headRepository.split('/')[0] } })));
+        return JSON.stringify(rows.map(p => ({ headRefName: p.headRefName, headRefOid: p.headSha, closedAt: p.closedAt ?? null, headRepository: { name: p.headRepository.split('/')[1] }, headRepositoryOwner: { login: p.headRepository.split('/')[0] } })));
       }
-      return JSON.stringify((world.merged ?? []).map(p => ({ head: { ref: p.headRefName, sha: p.headSha, repo: { full_name: p.headRepository } }, merge_commit_sha: p.mergeCommitSha, merged_at: p.mergedAt })));
+      return JSON.stringify((world.merged ?? []).map(rest));
     };
     const io = {
       now, write: (text: string) => { written += text; },
@@ -123,12 +128,14 @@ describe('Convex preview cleanup runner', () => {
     const code = await runCleanup(env, io);
     return { code, calls, lines: written.trim().split('\n'), written, deletes: calls.filter(call => call.startsWith('POST')) };
   }
-  const preview = { deploymentType: 'preview', projectId };
+  const preview = { deploymentType: 'preview', projectId, createTime: now - 7 * 24 * 3600000 };
+  const open = (branch: string) => `open --method GET -f state=open -f head=Ruckth:${branch}`;
 
   it('deletes the Preview of a PR merged by the push, after a live re-check', async () => {
-    const result = await run({ event: 'push', merged: [mergedPull('feature/a')], refs: { 'feature/a': { oid: sha('a'), at: hours(1) } }, previews: { 'feature/a': 'happy-otter-123' }, deployments: { 'happy-otter-123': preview } });
+    // Deployed an hour ago: the recent-deploy guard is only for idle branches, not merged PRs.
+    const result = await run({ event: 'push', merged: [mergedPull('feature/a')], refs: { 'feature/a': { oid: sha('a'), at: hours(1) } }, previews: { 'feature/a': 'happy-otter-123' }, deployments: { 'happy-otter-123': { ...preview, createTime: now - 3600000 } } });
     expect(result.code).toBe(0);
-    expect(result.calls).toEqual(['api repos/Ruckth/360-tour/commits/ffffffffffffffffffffffffffffffffffffffff/pulls', 'graphql branch', 'cli dashboard --no-open --preview-name feature/a', 'GET /v1/deployments/happy-otter-123', 'graphql branch', 'POST /v1/deployments/happy-otter-123/delete']);
+    expect(result.calls).toEqual(['api repos/Ruckth/360-tour/commits/ffffffffffffffffffffffffffffffffffffffff/pulls', 'graphql branch', open('feature/a'), 'cli dashboard --no-open --preview-name feature/a', 'GET /v1/deployments/happy-otter-123', 'graphql branch', open('feature/a'), 'POST /v1/deployments/happy-otter-123/delete']);
     expect(result.lines).toEqual(['merged: 1 branch(es) planned', 'feature/a -> happy-otter-123: deleted (pull request merged)']);
   });
 
@@ -144,10 +151,36 @@ describe('Convex preview cleanup runner', () => {
   it('refuses a manual run for a branch with an open same-repository PR, and never normalizes input', async () => {
     const busy = await run({ event: 'workflow_dispatch', branch: 'feature/c', open: [{ headRefName: 'feature/c', headRepository: repository }], previews: { 'feature/c': 'happy-otter-123' }, deployments: { 'happy-otter-123': preview } });
     expect([busy.code, busy.lines, busy.calls.some(call => call.startsWith('cli'))]).toEqual([0, ['manual: 0 branch(es) planned', '"feature/c": kept (protected or invalid name, or an open pull request)'], false]);
-    const spaced = await run({ event: 'workflow_dispatch', branch: 'feature/c ', previews: { 'feature/c': 'happy-otter-123' }, deployments: { 'happy-otter-123': preview } });
+    const spaced = await run({ event: 'workflow_dispatch', branch: 'feature/c\u00a0', previews: { 'feature/c': 'happy-otter-123' }, deployments: { 'happy-otter-123': preview } });
     expect([spaced.lines[0], spaced.calls.some(call => call.startsWith('cli'))]).toEqual(['manual: 0 branch(es) planned', false]);
     const forkOnly = await run({ event: 'workflow_dispatch', branch: 'feature/c', open: [{ headRefName: 'feature/c', headRepository: fork }], previews: { 'feature/c': 'happy-otter-123' }, deployments: { 'happy-otter-123': preview } });
     expect(forkOnly.deletes).toEqual(['POST /v1/deployments/happy-otter-123/delete']);
+    const opened = await run({ event: 'workflow_dispatch', branch: 'feature/c', liveOpen: [{ headRefName: 'feature/c', headRepository: repository }], previews: { 'feature/c': 'happy-otter-123' }, deployments: { 'happy-otter-123': preview } });
+    expect([opened.deletes, opened.lines[1], opened.calls.filter(call => call.startsWith('open'))]).toEqual([[], 'feature/c -> happy-otter-123: kept: an open pull request uses it', [open('feature/c'), open('feature/c')]]);
+  });
+
+  it('keeps a requested branch whose head moves or that reappears during the run', async () => {
+    const world = { event: 'workflow_dispatch', branch: 'feature/c', previews: { 'feature/c': 'happy-otter-123' }, deployments: { 'happy-otter-123': preview } };
+    const moved = await run({ ...world, refs: { 'feature/c': { oid: sha('1'), at: hours(1) } }, liveRefs: { 'feature/c': { oid: sha('2'), at: hours(0) } } });
+    expect([moved.code, moved.deletes, moved.lines[1]]).toEqual([0, [], 'feature/c -> happy-otter-123: kept: branch has new commits']);
+    const reappeared = await run({ ...world, liveRefs: { 'feature/c': { oid: sha('2'), at: hours(0) } } });
+    expect([reappeared.code, reappeared.deletes, reappeared.lines[1]]).toEqual([0, [], 'feature/c -> happy-otter-123: kept: branch exists again']);
+    const steady = await run({ ...world, refs: { 'feature/c': { oid: sha('1'), at: hours(1) } } });
+    expect(steady.deletes).toEqual(['POST /v1/deployments/happy-otter-123/delete']);
+  });
+
+  it('keeps an idle branch Preview created or deployed in the last 48 hours, and refuses one without createTime', async () => {
+    const world = { event: 'schedule', refs: { 'old-commit': { oid: sha('1'), at: hours(72) } }, previews: { 'old-commit': 'happy-otter-123' } };
+    const created = await run({ ...world, deployments: { 'happy-otter-123': { ...preview, createTime: now - 2 * 3600000 } } });
+    expect([created.code, created.deletes, created.lines[1]]).toEqual([0, [], 'old-commit -> happy-otter-123: kept: deployed 2h ago']);
+    const redeployed = await run({ ...world, deployments: { 'happy-otter-123': { ...preview, lastDeployTime: now - 5 * 3600000 } } });
+    expect([redeployed.code, redeployed.deletes, redeployed.lines[1]]).toEqual([0, [], 'old-commit -> happy-otter-123: kept: deployed 5h ago']);
+    const idle = await run({ ...world, deployments: { 'happy-otter-123': { ...preview, lastDeployTime: now - 49 * 3600000 } } });
+    expect(idle.deletes).toEqual(['POST /v1/deployments/happy-otter-123/delete']);
+    for (const createTime of [undefined, '1764500000000', Number.NaN]) {
+      const result = await run({ ...world, deployments: { 'happy-otter-123': { deploymentType: 'preview', projectId, createTime } } });
+      expect([result.code, result.deletes, result.lines[1]]).toEqual([1, [], 'old-commit -> happy-otter-123: failed: deployment has no createTime']);
+    }
   });
 
   it('pages through every branch and treats missing or already deleted Previews as success', async () => {
@@ -171,7 +204,8 @@ describe('Convex preview cleanup runner', () => {
     const result = await run({
       event: 'schedule', closed: ['prod', 'dev', 'type', 'project', 'ok'].map(name => closedPull(`x-${name}`, hours(2))),
       previews: { 'x-prod': 'wary-toad-189', 'x-dev': 'optimistic-turtle-573', 'x-type': 'prod-like-123', 'x-project': 'other-project-123', 'x-ok': 'happy-otter-123' },
-      deployments: { 'prod-like-123': { deploymentType: 'prod', projectId }, 'other-project-123': { deploymentType: 'preview', projectId: 1 }, 'happy-otter-123': preview },
+      // happy-otter-123 was deployed an hour ago: closed-PR branches skip the recent-deploy guard.
+      deployments: { 'prod-like-123': { deploymentType: 'prod', projectId }, 'other-project-123': { deploymentType: 'preview', projectId: 1 }, 'happy-otter-123': { ...preview, createTime: now - 3600000 } },
     });
     expect(result.code).toBe(1);
     expect(result.deletes).toEqual(['POST /v1/deployments/happy-otter-123/delete']);

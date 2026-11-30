@@ -14,10 +14,10 @@ const hour = 3600000, day = 24 * hour;
 /**
  * @typedef {{headRefName: string, headRepository: string, closedAt?: string | null, headSha?: string, mergeCommitSha?: string | null, mergedAt?: string | null}} Pull
  * @typedef {{name: string, oid: string, committedAt: string}} Branch
- * @typedef {{event: 'merged' | 'deleted' | 'manual' | 'sweep', repository: string, defaultBranch: string, now: number, branch?: string, after?: string, merged: Pull[], open: Pull[], closed: Pull[], branches: Branch[]}} CleanupInput
- * @typedef {{branch: string, reason: string, head?: string | null}} PlannedBranch head: the only commit the branch may still point at (null: must be gone; undefined: any)
+ * @typedef {{event: 'merged' | 'deleted' | 'manual' | 'sweep', repository: string, defaultBranch: string, now: number, branch?: string, head?: string | null, after?: string, merged: Pull[], open: Pull[], closed: Pull[], branches: Branch[]}} CleanupInput
+ * @typedef {{branch: string, reason: string, head: string | null, idle?: true}} PlannedBranch head: the only commit the branch may still point at (null: must be gone); idle: rule (b), kept while recently deployed
  * @typedef {{defaultBranch: string, head: string | null, open: Pull[]}} BranchState
- * @typedef {{now: number, write: (text: string) => void, gh: (args: string[]) => Promise<string>, cli: (args: string[]) => Promise<{code: number, stdout: string, stderr: string}>, api: (method: 'GET' | 'POST', route: string) => Promise<{status: number, body: {deploymentType?: unknown, projectId?: unknown} | null}>}} CleanupIo
+ * @typedef {{now: number, write: (text: string) => void, gh: (args: string[]) => Promise<string>, cli: (args: string[]) => Promise<{code: number, stdout: string, stderr: string}>, api: (method: 'GET' | 'POST', route: string) => Promise<{status: number, body: {deploymentType?: unknown, projectId?: unknown, createTime?: unknown, lastDeployTime?: unknown} | null}>}} CleanupIo
  */
 
 /** @param {string} a @param {string} b */
@@ -31,22 +31,22 @@ export function cleanupPlan(input) {
   const busy = new Set(input.open.filter(own).map(pull => pull.headRefName));
   /** @type {Map<string, PlannedBranch>} */
   const plan = new Map();
-  /** @param {string | undefined} branch @param {string} reason @param {string | null | undefined} head */
-  const add = (branch, reason, head) => { if (previewBranchAllowed(branch, input.defaultBranch) && !busy.has(branch) && !plan.has(branch)) plan.set(branch, { branch, reason, head }); };
+  /** @param {string | undefined} branch @param {string} reason @param {string | null} head @param {true} [idle] */
+  const add = (branch, reason, head, idle) => { if (previewBranchAllowed(branch, input.defaultBranch) && !busy.has(branch) && !plan.has(branch)) plan.set(branch, { branch, reason, head, ...idle && { idle } }); };
   if (input.event === 'merged') {
     for (const pull of input.merged) if (pull.mergedAt && own(pull) && pull.headSha && pull.mergeCommitSha === input.after) add(pull.headRefName, 'pull request merged', pull.headSha);
   } else if (input.event === 'deleted') add(input.branch, 'branch deleted', null);
-  else if (input.event === 'manual') add(input.branch, 'requested', undefined);
+  else if (input.event === 'manual') add(input.branch, 'requested', input.head ?? null);
   else {
     const heads = new Map(input.branches.map(branch => [branch.name, branch]));
     for (const pull of input.closed) {
       const closed = Date.parse(pull.closedAt || ''), live = heads.get(pull.headRefName);
-      // A branch with commits after its PR closed is reused work; the age rule below decides it.
-      if (own(pull) && now - closed <= 6 * day && (!live || Date.parse(live.committedAt) <= closed)) add(pull.headRefName, 'pull request closed in the last 6 days', live?.oid ?? null);
+      // A branch that moved past its closed PR's head is reused work; the idle rule below decides it.
+      if (own(pull) && now - closed <= 6 * day && (!live || live.oid === pull.headSha)) add(pull.headRefName, 'pull request closed in the last 6 days', live?.oid ?? null);
     }
     for (const branch of input.branches) {
       const age = now - Date.parse(branch.committedAt);
-      if (age > 48 * hour && age < 6 * day) add(branch.name, 'no open pull request, last commit 2-6 days old', branch.oid);
+      if (age > 48 * hour && age < 6 * day) add(branch.name, 'no open pull request, last commit 2-6 days old', branch.oid, true);
     }
   }
   return [...plan.values()];
@@ -59,9 +59,8 @@ export function cleanupKey(env) {
   return key;
 }
 
-const branchQuery = `query($owner: String!, $name: String!, $branch: String!, $ref: String!) { repository(owner: $owner, name: $name) {
-  defaultBranchRef { name } ref(qualifiedName: $ref) { target { oid } }
-  pullRequests(states: OPEN, headRefName: $branch, first: 100) { nodes { headRefName headRepository { nameWithOwner } } } } }`;
+const branchQuery = `query($owner: String!, $name: String!, $ref: String!) { repository(owner: $owner, name: $name) {
+  defaultBranchRef { name } ref(qualifiedName: $ref) { target { oid } } } }`;
 const refsQuery = `query($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) {
   defaultBranchRef { name }
   refs(refPrefix: "refs/heads/", first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { name target { oid ... on Commit { committedDate } } } } } }`;
@@ -71,20 +70,24 @@ const refsQuery = `query($owner: String!, $name: String!, $after: String) { repo
  */
 function githubReader(repository, gh) {
   const [owner, name] = repository.split('/');
+  /** @param {{head: {ref: string, sha: string, repo: {full_name: string} | null}, merge_commit_sha?: string | null, merged_at?: string | null}} pull @returns {Pull} */
+  const restPull = pull => ({ headRefName: pull.head.ref, headRepository: pull.head.repo?.full_name || '', headSha: pull.head.sha, mergeCommitSha: pull.merge_commit_sha, mergedAt: pull.merged_at });
   /** @param {string} query @param {Record<string, string>} variables */
   const graphql = async (query, variables) => JSON.parse(await gh(['api', 'graphql', ...Object.entries({ query, owner, name, ...variables }).flatMap(([field, value]) => ['-f', `${field}=${value}`])])).data.repository;
   /** @param {string[]} args @returns {Promise<Pull[]>} */
   const pulls = async (args) => {
-    const rows = JSON.parse(await gh(['pr', 'list', '--repo', repository, '--limit', '1000', '--json', 'headRefName,headRepository,headRepositoryOwner,closedAt', ...args]));
+    const rows = JSON.parse(await gh(['pr', 'list', '--repo', repository, '--limit', '1000', '--json', 'headRefName,headRefOid,headRepository,headRepositoryOwner,closedAt', ...args]));
     if (rows.length >= 1000) throw new Error('Too many pull requests to prove which branches are unused');
-    return rows.map((/** @type {{headRefName: string, closedAt: string | null, headRepository: {name: string} | null, headRepositoryOwner: {login: string} | null}} */ row) => ({ headRefName: row.headRefName, closedAt: row.closedAt, headRepository: row.headRepository && row.headRepositoryOwner ? `${row.headRepositoryOwner.login}/${row.headRepository.name}` : '' }));
+    return rows.map((/** @type {{headRefName: string, headRefOid: string, closedAt: string | null, headRepository: {name: string} | null, headRepositoryOwner: {login: string} | null}} */ row) => ({ headRefName: row.headRefName, headSha: row.headRefOid, closedAt: row.closedAt, headRepository: row.headRepository && row.headRepositoryOwner ? `${row.headRepositoryOwner.login}/${row.headRepository.name}` : '' }));
   };
   return {
     repository,
     /** @param {string} branch @returns {Promise<BranchState>} */
     async branch(branch) {
-      const repo = await graphql(branchQuery, { branch, ref: `refs/heads/${branch}` });
-      return { defaultBranch: repo.defaultBranchRef.name, head: repo.ref?.target.oid ?? null, open: repo.pullRequests.nodes.map((/** @type {{headRefName: string, headRepository: {nameWithOwner: string} | null}} */ pull) => ({ headRefName: pull.headRefName, headRepository: pull.headRepository?.nameWithOwner || '' })) };
+      const repo = await graphql(branchQuery, { ref: `refs/heads/${branch}` });
+      // Exact head filter (owner:branch): only this repository's open PRs on the branch, never a fork's.
+      const open = JSON.parse(await gh(['api', `repos/${repository}/pulls`, '--method', 'GET', '-f', 'state=open', '-f', `head=${owner}:${branch}`])).map(restPull);
+      return { defaultBranch: repo.defaultBranchRef.name, head: repo.ref?.target.oid ?? null, open };
     },
     async refs() {
       /** @type {Branch[]} */
@@ -104,7 +107,7 @@ function githubReader(repository, gh) {
     /** @param {string} sha @returns {Promise<Pull[]>} */
     async merged(sha) {
       if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('A push run needs the pushed commit SHA');
-      return JSON.parse(await gh(['api', `repos/${repository}/commits/${sha}/pulls`])).map((/** @type {{head: {ref: string, sha: string, repo: {full_name: string} | null}, merge_commit_sha: string | null, merged_at: string | null}} */ pull) => ({ headRefName: pull.head.ref, headRepository: pull.head.repo?.full_name || '', headSha: pull.head.sha, mergeCommitSha: pull.merge_commit_sha, mergedAt: pull.merged_at }));
+      return JSON.parse(await gh(['api', `repos/${repository}/commits/${sha}/pulls`])).map(restPull);
     },
   };
 }
@@ -142,12 +145,12 @@ export async function runCleanup(env, io) {
       // Single-branch runs read only the branches they name.
       const after = env.GITHUB_SHA || '', merged = event === 'merged' ? await github.merged(after) : [];
       const states = await Promise.all((event === 'merged' ? [...new Set(merged.map(pull => pull.headRefName))] : [branch]).map(name => github.branch(name)));
-      input = { ...input, after, merged, branch: event === 'merged' ? undefined : branch, defaultBranch: states[0]?.defaultBranch ?? '', open: states.flatMap(state => state.open) };
+      input = { ...input, after, merged, branch: event === 'merged' ? undefined : branch, head: states[0]?.head ?? null, defaultBranch: states[0]?.defaultBranch ?? '', open: states.flatMap(state => state.open) };
     }
     const plan = cleanupPlan(input), dryRun = env.DRY_RUN !== 'false';
     log(`${event}${dryRun ? ' (dry run)' : ''}: ${plan.length} branch(es) planned`);
     if (input.branch !== undefined && !plan.length) log(`${JSON.stringify(input.branch)}: kept (protected or invalid name, or an open pull request)`);
-    for (const { branch, reason, head } of plan) {
+    for (const { branch, reason, head, idle } of plan) {
       if (deletions >= maxDeletions) { log(`Deletion cap of ${maxDeletions} reached; the next run continues.`); break; }
       let name = '-';
       try {
@@ -160,10 +163,17 @@ export async function runCleanup(env, io) {
         if (found.status === 404) { log(`${branch} -> ${name}: already gone (${reason})`); continue; }
         if (found.status !== 200) throw new Error(`deployment lookup returned ${found.status}`);
         if (found.body?.deploymentType !== 'preview' || found.body.projectId !== projectId || protectedDeployments.includes(name)) throw new Error(`refusing a deployment that is not a ${project} preview`);
+        if (idle) {
+          // Branch commit dates can be old while the Preview is fresh (e.g. a new branch at an old commit).
+          const { createTime, lastDeployTime } = found.body;
+          if (typeof createTime !== 'number' || !Number.isFinite(createTime)) throw new Error('deployment has no createTime');
+          const age = io.now - (typeof lastDeployTime === 'number' && lastDeployTime > createTime ? lastDeployTime : createTime);
+          if (age < 48 * hour) { log(`${branch} -> ${name}: kept: deployed ${Math.max(0, Math.floor(age / hour))}h ago`); continue; }
+        }
         // Live re-check right before deleting: new commits, a recreated branch or a new PR keep the Preview.
         const live = await github.branch(branch);
         if (live.open.some(pull => sameRepository(pull.headRepository, github.repository))) { log(`${branch} -> ${name}: kept: an open pull request uses it`); continue; }
-        if (head !== undefined && live.head !== null && live.head !== head) { log(`${branch} -> ${name}: kept: ${head === null ? 'branch exists again' : 'branch has new commits'}`); continue; }
+        if (live.head !== null && live.head !== head) { log(`${branch} -> ${name}: kept: ${head === null ? 'branch exists again' : 'branch has new commits'}`); continue; }
         if (!dryRun) {
           const removed = await io.api('POST', `${route}/delete`);
           if (removed.status === 404) { log(`${branch} -> ${name}: already gone (${reason})`); continue; }
