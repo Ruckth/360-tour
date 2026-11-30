@@ -260,42 +260,66 @@ async function checkoutReadOnly(browser: Browser, target: Target) {
 }
 
 /**
- * An available two-night Garden Suite stay inside the booking window, asked of the backend first so a
- * stay held by another run (or by an attempt that failed after its write) is never chosen.
+ * An available two-night Garden Suite stay inside the configured booking window, counted from the resort
+ * (Bangkok) day, asked of the backend first so a held stay is never chosen. `skip` excludes stays a
+ * previous attempt lost.
  */
-async function freeTwoNights(client: ConvexHttpClient) {
+async function freeTwoNights(client: ConvexHttpClient, skip: Set<string>) {
   const villa = (await client.query(api.catalog.properties.list, {})).find((row) => row.slug === "garden-suite");
   assert.ok(villa, "Preview catalog has no garden-suite");
   const { bookingRules } = await client.query(api.settings.settings.publicProfile, {});
   assert.ok(bookingRules.minNights <= 2, "Preview booking rules require more than two nights");
-  const iso = (days: number) => new Date(Date.now() + days * 86400_000).toISOString().slice(0, 10);
+  // The resort day is UTC+7. Start tomorrow (clear of any same-day cutoff); check-in may be up to maxAdvanceDays out.
+  const resortDay = (offset: number) => new Date(Date.now() + 7 * 3600_000 + offset * 86400_000).toISOString().slice(0, 10);
+  const first = 1, last = Math.max(first, bookingRules.maxAdvanceDays);
   // Start somewhere random in the window so concurrent runs spread out, then walk forward.
-  const first = 45, last = Math.max(first, bookingRules.maxAdvanceDays - 3);
   const start = first + Math.floor(Math.random() * (last - first + 1));
   for (let step = 0; step <= last - first; step++) {
     const offset = first + ((start - first + step) % (last - first + 1));
-    const day = iso(offset), checkOut = iso(offset + 2);
+    const day = resortDay(offset), checkOut = resortDay(offset + 2);
+    if (skip.has(day)) continue;
     if (await client.query(api.bookings.calendar.availability.isAvailable, { propertyId: villa._id, checkIn: day, checkOut })) return { day, checkOut };
   }
   throw new Error("No free two-night Garden Suite stay in the booking window");
 }
 
+const DATES_TAKEN = "These dates are no longer available. Please choose different dates.";
+
+/** Opens the funnel for a two-night Garden Suite stay, fills the guest and submits. Returns the total shown. */
+async function submitStay(page: Page, day: string, email: string) {
+  await page.goto(`/booking?checkin=${day}&nights=2&adults=2&children=0&unit=garden-suite`);
+  await expect(page.getByRole("heading", { name: "Reserve your villa" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Guests", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Guest details" })).toBeVisible();
+  await page.getByLabel("Full name").fill("Preview Fixture Guest");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Phone / WhatsApp").fill("+66 77 111 222");
+  // The whole amount as shown, never a prefix of it (฿7,650 must not accept ฿7,650.01).
+  const shownTotal = (await page.getByTestId("booking-actions-total").textContent())!.match(/Total (฿[\d,]+(?:\.\d+)?)$/)![1];
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  return shownTotal;
+}
+
 async function booking(page: Page, getOwner: () => Promise<ConvexHttpClient>) {
   const email = `preview-fixture-${randomUUID()}@example.com`;
   try {
-    const { day, checkOut } = await freeTwoNights(await getOwner());
-    await page.goto(`/booking?checkin=${day}&nights=2&adults=2&children=0&unit=garden-suite`);
-    await expect(page.getByRole("heading", { name: "Reserve your villa" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Guests", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Guest details" })).toBeVisible();
-    await page.getByLabel("Full name").fill("Preview Fixture Guest");
-    await page.getByLabel("Email").fill(email);
-    await page.getByLabel("Phone / WhatsApp").fill("+66 77 111 222");
-    // The whole amount as shown, never a prefix of it (฿7,650 must not accept ฿7,650.01).
-    const shownTotal = (await page.getByTestId("booking-actions-total").textContent())!.match(/Total (฿[\d,]+(?:\.\d+)?)$/)![1];
-    await page.getByRole("button", { name: "Continue to Pay" }).click();
-    await page.waitForURL((url) => url.pathname === "/booking/pay" && Boolean(url.searchParams.get("token")));
+    // Another run can take the stay between the availability check and the write: then try another.
+    const lost = new Set<string>();
+    let stay: { day: string; checkOut: string; shownTotal: string } | null = null;
+    for (let attempt = 0; attempt < 3 && !stay; attempt++) {
+      const { day, checkOut } = await freeTwoNights(await getOwner(), lost);
+      const shownTotal = await submitStay(page, day, email);
+      const outcome = await Promise.race([
+        page.waitForURL((url) => url.pathname === "/booking/pay" && Boolean(url.searchParams.get("token"))).then(() => "pay", () => "timeout"),
+        page.getByTestId("booking-actions").getByText(DATES_TAKEN).waitFor().then(() => "taken", () => "timeout"),
+      ]);
+      if (outcome === "pay") stay = { day, checkOut, shownTotal };
+      else if (outcome === "taken") lost.add(day);
+      else throw new Error("The booking neither reached the pay page nor reported a date conflict");
+    }
+    assert.ok(stay, "Every chosen stay was taken before it could be booked");
+    const { day, checkOut, shownTotal } = stay;
     await expect(page.getByRole("heading", { name: "Confirm payment" })).toBeVisible();
     // Only a verified token shows the stay and amount due; an invalid link shows the heading alone.
     await expect(page.getByTestId("pay-stay-villa")).toHaveText("Mossbell Garden Suite");

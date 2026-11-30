@@ -218,6 +218,7 @@
     "minStayRefused": "Ce séjour nécessite au moins {count} nuits. Modifiez le séjour et ajoutez des nuits.",
     "tooFarAheadRefused": "L’arrivée doit avoir lieu dans les {days} jours à venir. Modifiez le séjour et choisissez des dates plus proches.",
     "sameDayClosedRefused": "L’arrivée le jour même est fermée pour aujourd’hui. Modifiez le séjour et choisissez une date d’arrivée ultérieure.",
+    "villaUnavailableRefused": "Cette villa ne peut plus être réservée en ligne. Modifiez le séjour et choisissez une autre villa.",
     "unableToCreate": "Impossible de créer la réservation. Veuillez réessayer.",
     "reviewSummary": "{propertyName}, {guests} hôtes, {nights} nuits, du {checkIn} au {checkOut}.",
     "backToTour": "Retour à la visite",

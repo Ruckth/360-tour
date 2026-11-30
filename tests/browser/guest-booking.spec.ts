@@ -179,11 +179,11 @@ test.describe("after submit", () => {
     await toDetails(page);
     await fillContact(page);
     await actions(page).getByRole("button", { name: en.Booking.continueToPay }).click();
-    const link = actions(page).getByTestId("booking-pay-link");
+    const link = page.getByTestId("booking-pay-link");
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute("href", "/booking/pay?bookingId=fixture-booking&token=fixture-token&quoted=1445000");
     await expect(link).toHaveAccessibleName(en.Booking.continueToPay);
-    await expect(actions(page).getByRole("status")).toHaveText(en.Booking.payLinkReady);
+    await expect(page.getByTestId("booking-pay-link-status")).toHaveText(en.Booking.payLinkReady);
     await expect(page.locator("[data-booking-continue]")).toHaveCount(0);
     await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
 
@@ -192,6 +192,20 @@ test.describe("after submit", () => {
     await link.click();
     expect(new URL((await request).url()).searchParams.get("bookingId")).toBe("fixture-booking");
     await expect(page).toHaveURL(/\/booking\/pay\?bookingId=fixture-booking&token=fixture-token&quoted=1445000$/);
+  });
+
+  test("a live catalog update after the write can't hide the saved booking's pay link", async ({ page }) => {
+    // Right after the write, Tideglass drops to one guest: the form (two guests) is no longer valid.
+    await open(page, "?shrinkAfterWrite=1");
+    await toDetails(page);
+    await fillContact(page);
+    await actions(page).getByRole("button", { name: en.Booking.continueToPay }).click();
+    const saved = page.getByTestId("booking-saved");
+    await expect(saved).toBeVisible();
+    await expect(saved.getByTestId("booking-pay-link-status")).toHaveText(en.Booking.payLinkReady);
+    await expect(saved.getByTestId("booking-pay-link")).toHaveAttribute("href", "/booking/pay?bookingId=fixture-booking&token=fixture-token&quoted=1445000");
+    await expect(page.getByTestId("booking-actions")).toHaveCount(0);
+    await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
   });
 
   test("a coded refusal from the write tells the guest what to change", async ({ page }) => {
@@ -290,6 +304,28 @@ test.describe("coupon refused at submit on a small phone (390×568)", () => {
     await expect(alert.getByTestId("booking-price-notice")).toContainText(en.Coupon.totalChanged.replace("{total}", total));
     await expect(raisedPay).toBeEnabled();
     await expect(page.locator("body")).not.toHaveAttribute("data-writes");
+  });
+
+  test("a blank Apply keeps the price warning; a successful retry leaves only the saved booking", async ({ page }) => {
+    await open(page, "?coupon=SPRING&couponSoldOut=1");
+    await toDetails(page);
+    await fillContact(page);
+    await actions(page).getByRole("button", { name: en.Booking.continueToPay, exact: true }).click();
+    const notice = actions(page).getByTestId("booking-price-notice");
+    await expect(notice).toBeVisible();
+
+    // Opening "Have a code?" and applying nothing changes no price, so the warning stays.
+    await page.getByRole("button", { name: en.Coupon.haveCode }).click();
+    await page.getByRole("button", { name: en.Coupon.apply, exact: true }).click();
+    await expect(notice).toBeVisible();
+    const raisedPay = actions(page).getByRole("button", { name: `${en.Booking.continueToPay} · ${total}` });
+    await expect(raisedPay).toBeEnabled();
+
+    // The retry (no code) is written; with navigation stalled, only the saved booking remains.
+    await raisedPay.click();
+    await expect(page.getByTestId("booking-saved")).toBeVisible();
+    await expect(page.getByTestId("booking-price-notice")).toHaveCount(0);
+    await expect(page.locator("body")).toHaveAttribute("data-writes", "1");
   });
 });
 

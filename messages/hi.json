@@ -218,6 +218,7 @@
     "minStayRefused": "इस ठहराव के लिए कम से कम {count} रातें चाहिए। ठहराव बदलें और रातें जोड़ें।",
     "tooFarAheadRefused": "चेक-इन आज से {days} दिनों के भीतर होना चाहिए। ठहराव बदलें और पहले की तारीखें चुनें।",
     "sameDayClosedRefused": "आज के लिए उसी दिन चेक-इन बंद हो गया है। ठहराव बदलें और बाद की चेक-इन तारीख चुनें।",
+    "villaUnavailableRefused": "यह विला अब ऑनलाइन बुक नहीं की जा सकती। ठहराव बदलें और दूसरी विला चुनें।",
     "unableToCreate": "बुकिंग नहीं बन सकी। कृपया फिर कोशिश करें।",
     "reviewSummary": "{propertyName}, {guests} मेहमान, {nights} रातें, {checkIn} से {checkOut} तक।",
     "backToTour": "टूर पर लौटें",

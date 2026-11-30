@@ -218,6 +218,7 @@
     "minStayRefused": "この滞在は最低{count}泊必要です。滞在内容を変更して泊数を増やしてください。",
     "tooFarAheadRefused": "チェックインは本日から{days}日以内である必要があります。滞在内容を変更して、より早い日程を選んでください。",
     "sameDayClosedRefused": "本日の当日チェックインの受付は終了しました。滞在内容を変更して、後日のチェックイン日を選んでください。",
+    "villaUnavailableRefused": "このヴィラはオンラインで予約できなくなりました。滞在内容を変更して別のヴィラを選んでください。",
     "unableToCreate": "予約を作成できません。もう一度お試しください。",
     "reviewSummary": "{propertyName}、{guests} 名、{nights} 泊、{checkIn} から {checkOut} まで。",
     "backToTour": "ツアーに戻る",

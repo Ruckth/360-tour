@@ -62,7 +62,11 @@ export type StayRefusal =
   | { code: "dates_unavailable" }
   | { code: "min_nights"; minNights: number }
   | { code: "too_far_ahead"; maxAdvanceDays: number }
-  | { code: "same_day_closed" };
+  | { code: "same_day_closed" }
+  | { code: "villa_unavailable" };
+
+/** A whole number of at least one, as a rule value must be; anything else is not trusted. */
+const ruleValue = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 1;
 
 /** The refusal reason of a failed booking write, or null when the failure was unexpected. */
 export function stayRefusal(error: unknown): StayRefusal | null {
@@ -73,11 +77,12 @@ export function stayRefusal(error: unknown): StayRefusal | null {
   switch (reason?.code) {
     case "dates_unavailable":
     case "same_day_closed":
+    case "villa_unavailable":
       return { code: reason.code };
     case "min_nights":
-      return typeof reason.minNights === "number" ? { code: "min_nights", minNights: reason.minNights } : null;
+      return ruleValue(reason.minNights) ? { code: "min_nights", minNights: reason.minNights } : null;
     case "too_far_ahead":
-      return typeof reason.maxAdvanceDays === "number" ? { code: "too_far_ahead", maxAdvanceDays: reason.maxAdvanceDays } : null;
+      return ruleValue(reason.maxAdvanceDays) ? { code: "too_far_ahead", maxAdvanceDays: reason.maxAdvanceDays } : null;
     default:
       return null;
   }
