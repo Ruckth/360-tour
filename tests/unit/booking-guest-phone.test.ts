@@ -101,22 +101,29 @@ describe("G26 booking phone field", () => {
   });
 });
 
-describe("G27 booking review contact details", () => {
-  const property = { name: "Pool villa", slug: "pool-villa", currency: "THB" } as BookingProperty;
-  it("shows name, email and phone with one Edit guest details action", async () => {
-    const onEditContact = vi.fn();
+describe("G27 contact confirmation on the pay step", () => {
+  it("shows the number exactly as it will be booked once it is valid", async () => {
+    await act(async () => root.render(intl(createElement(GuestDetailsPanel, {
+      guestName: "Sam Lee", guestEmail: "sam@example.com", guestPhone: { country: "TH", text: "+39 06 1234 5678" },
+      onGuestNameChange: () => {}, onGuestEmailChange: () => {}, onGuestPhoneChange: () => {},
+    }))));
+    const hint = document.querySelector('[data-testid="booking-phone-hint"]');
+    expect(hint?.textContent).toBe(en.Booking.phoneConfirm.replace("{phone}", "+39 06 1234 5678"));
+    expect(document.querySelector("#booking-guest-phone")?.getAttribute("aria-describedby")).toBe("booking-guest-phone-hint");
+  });
+
+  it("keeps the stay with one Change stay action beside it", async () => {
+    const property = { name: "Pool villa", slug: "pool-villa", currency: "THB" } as BookingProperty;
+    const onChangeStay = vi.fn();
     await act(async () => root.render(intl(createElement(ReviewPanel, {
-      property, guests: 2, nights: 2, checkIn: "2030-01-10", checkOut: "2030-01-12",
-      contact: { name: "Sam Lee", email: "sam@example.com", phone: "+390612345678" }, onEditContact,
+      property, guests: 2, nights: 2, checkIn: "2030-01-10", checkOut: "2030-01-12", onChangeStay,
     }))));
     const text = (id: string) => document.querySelector(`[data-testid="${id}"]`)?.textContent;
-    expect(text("booking-review-name")).toBe("Sam Lee");
-    expect(text("booking-review-email")).toBe("sam@example.com");
-    expect(text("booking-review-phone")).toBe("+39 06 1234 5678");
     expect(text("booking-review-property")).toContain("Pool villa");
-    const edit = [...document.querySelectorAll("button")].filter((button) => button.textContent === en.Booking.editGuestDetails);
-    expect(edit).toHaveLength(1);
-    await act(async () => edit[0].click());
-    expect(onEditContact).toHaveBeenCalledTimes(1);
+    expect(text("booking-review-guests")).toBe("2 guests");
+    const change = [...document.querySelectorAll("button")].filter((button) => button.textContent === en.Booking.editStay);
+    expect(change).toHaveLength(1);
+    await act(async () => change[0].click());
+    expect(onChangeStay).toHaveBeenCalledTimes(1);
   });
 });

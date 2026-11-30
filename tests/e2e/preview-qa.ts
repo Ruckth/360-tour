@@ -259,23 +259,100 @@ async function checkoutReadOnly(browser: Browser, target: Target) {
   }
 }
 
+/**
+ * An available two-night Garden Suite stay inside the configured booking window, counted from the resort
+ * (Bangkok) day, asked of the backend first so a held stay is never chosen. `skip` excludes stays a
+ * previous attempt lost.
+ */
+async function freeTwoNights(client: ConvexHttpClient, skip: Set<string>) {
+  const villa = (await client.query(api.catalog.properties.list, {})).find((row) => row.slug === "garden-suite");
+  assert.ok(villa, "Preview catalog has no garden-suite");
+  const { bookingRules } = await client.query(api.settings.settings.publicProfile, {});
+  assert.ok(bookingRules.minNights <= 2, "Preview booking rules require more than two nights");
+  // The resort day is UTC+7. Start tomorrow (clear of any same-day cutoff); check-in may be up to maxAdvanceDays out.
+  const resortDay = (offset: number) => new Date(Date.now() + 7 * 3600_000 + offset * 86400_000).toISOString().slice(0, 10);
+  const first = 1, last = Math.max(first, bookingRules.maxAdvanceDays);
+  // Start somewhere random in the window so concurrent runs spread out, then walk forward.
+  const start = first + Math.floor(Math.random() * (last - first + 1));
+  for (let step = 0; step <= last - first; step++) {
+    const offset = first + ((start - first + step) % (last - first + 1));
+    const day = resortDay(offset), checkOut = resortDay(offset + 2);
+    if (skip.has(day)) continue;
+    if (await client.query(api.bookings.calendar.availability.isAvailable, { propertyId: villa._id, checkIn: day, checkOut })) return { day, checkOut };
+  }
+  throw new Error("No free two-night Garden Suite stay in the booking window");
+}
+
+const DATES_TAKEN = "These dates are no longer available. Please choose different dates.";
+
+/**
+ * Opens the funnel for a two-night Garden Suite stay, fills the guest and submits. Returns the total
+ * shown, or null when the first step's availability gate already reports the stay taken.
+ */
+async function submitStay(page: Page, day: string, email: string) {
+  await page.goto(`/booking?checkin=${day}&nights=2&adults=2&children=0&unit=garden-suite`);
+  await expect(page.getByRole("heading", { name: "Reserve your villa" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Guests", exact: true })).toBeVisible();
+  const next = page.getByRole("button", { name: "Continue", exact: true });
+  const open = await expect(next).toBeEnabled({ timeout: 15_000 }).then(() => true, () => false);
+  if (!open) {
+    // Only a real date conflict counts as taken; anything else blocking Continue is a failure.
+    await expect(page.getByText("Dates blocked", { exact: true })).toBeVisible();
+    return null;
+  }
+  await next.click();
+  await expect(page.getByRole("heading", { name: "Guest details" })).toBeVisible();
+  await page.getByLabel("Full name").fill("Preview Fixture Guest");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Phone / WhatsApp").fill("+66 77 111 222");
+  // The whole amount as shown, never a prefix of it (฿7,650 must not accept ฿7,650.01).
+  const shownTotal = (await page.getByTestId("booking-actions-total").textContent())!.match(/Total (฿[\d,]+(?:\.\d+)?)$/)![1];
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  return shownTotal;
+}
+
 async function booking(page: Page, getOwner: () => Promise<ConvexHttpClient>) {
   const email = `preview-fixture-${randomUUID()}@example.com`;
   try {
-    const day = new Date(Date.now() + 45 * 86400_000).toISOString().slice(0, 10);
-    await page.goto(`/booking?checkin=${day}&nights=2&adults=2&children=0&unit=garden-suite`);
-    await expect(page.getByRole("heading", { name: "Reserve your villa" })).toBeVisible();
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Guests", exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Guest details" })).toBeVisible();
-    await page.getByLabel("Full name").fill("Preview Fixture Guest");
-    await page.getByLabel("Email").fill(email);
-    await page.getByLabel("Phone / WhatsApp").fill("+66 77 111 222");
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Review and pay" })).toBeVisible();
-    await page.getByRole("button", { name: "Continue to Pay" }).click();
-    await page.waitForURL((url) => url.pathname === "/booking/pay" && Boolean(url.searchParams.get("token")));
+    // Another run can take the stay between the availability check and the write: then try another.
+    const lost = new Set<string>();
+    let stay: { day: string; checkOut: string; shownTotal: string } | null = null;
+    for (let attempt = 0; attempt < 3 && !stay; attempt++) {
+      const { day, checkOut } = await freeTwoNights(await getOwner(), lost);
+      const shownTotal = await submitStay(page, day, email);
+      if (shownTotal === null) {
+        lost.add(day);
+        continue;
+      }
+      const outcome = await Promise.race([
+        page.waitForURL((url) => url.pathname === "/booking/pay" && Boolean(url.searchParams.get("token"))).then(() => "pay", () => "timeout"),
+        page.getByTestId("booking-actions").getByText(DATES_TAKEN).waitFor().then(() => "taken", () => "timeout"),
+      ]);
+      if (outcome === "pay") stay = { day, checkOut, shownTotal };
+      else if (outcome === "taken") lost.add(day);
+      else throw new Error("The booking neither reached the pay page nor reported a date conflict");
+    }
+    assert.ok(stay, "Every chosen stay was taken before it could be booked");
+    const { day, checkOut, shownTotal } = stay;
     await expect(page.getByRole("heading", { name: "Confirm payment" })).toBeVisible();
+    // Only a verified token shows the stay and amount due; an invalid link shows the heading alone.
+    await expect(page.getByTestId("pay-stay-villa")).toHaveText("Mossbell Garden Suite");
+    await expect(page.getByTestId("pay-stay-guests")).toHaveText("2 guests");
+    await expect(page.getByTestId("pay-amount-due")).toHaveText(`Amount due now: ${shownTotal}`);
+    const bookingId = new URL(page.url()).searchParams.get("bookingId");
+    const stored = (await (await getOwner()).query(api.bookings.admin.searchBookings, { query: email }))
+      .filter((row) => row.guestEmail === email);
+    assert.equal(stored.length, 1);
+    assert.equal(stored[0]._id, bookingId);
+    assert.equal(stored[0].guestName, "Preview Fixture Guest");
+    assert.equal(stored[0].guestPhone, "+6677111222");
+    assert.equal(stored[0].guests, 2);
+    assert.equal(stored[0].checkIn, day);
+    assert.equal(stored[0].checkOut, checkOut);
+    assert.equal(stored[0].promotion, undefined);
+    assert.equal(stored[0].owed, stored[0].total);
+    // Integer satang, shown in baht.
+    assert.equal(`฿${(stored[0].total / 100).toLocaleString("en-US")}`, shownTotal);
   } finally {
     const owner = await getOwner();
     const owned = (await owner.query(api.bookings.admin.searchBookings, { query: email }))

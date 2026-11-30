@@ -28,25 +28,27 @@ describe("G35 booking step states", () => {
     const onSelectStep = vi.fn();
     await show(createElement(BookingStepNav, { currentStep: "info", highestAllowedStepIndex: 1, onSelectStep }), "th");
     const buttons = [...document.querySelectorAll("button")];
-    expect(buttons.map((button) => button.dataset.stepState)).toEqual(["complete", "current", "upcoming"]);
-    expect(buttons.map((button) => button.getAttribute("aria-current"))).toEqual([null, "step", null]);
+    expect(buttons.map((button) => button.dataset.stepState)).toEqual(["complete", "current"]);
+    expect(buttons.map((button) => button.getAttribute("aria-current"))).toEqual([null, "step"]);
     expect(buttons[0].textContent).toBe(`${th.Booking.stepCompleted} ${th.Booking.villaDates}`);
     expect(buttons[0].querySelector("svg[aria-hidden=true]")).not.toBeNull();
     expect(buttons[1].querySelector("svg")).toBeNull();
-    expect(buttons[1].textContent).toBe(th.Booking.guestDetails);
+    expect(buttons[1].textContent).toBe(th.Booking.detailsPay);
     // Only the current step uses the primary fill.
     expect(buttons.filter((button) => button.className.includes("bg-primary ")).length).toBe(1);
-    // Completed steps stay reachable; future steps remain gated.
+    // Completed steps stay reachable.
     expect(buttons[0].disabled).toBe(false);
-    expect(buttons[2].disabled).toBe(true);
     await act(async () => buttons[0].click());
     expect(onSelectStep).toHaveBeenCalledWith("select");
   });
 
   it("shows no completion mark on the first step", async () => {
-    await show(createElement(BookingStepNav, { currentStep: "select", highestAllowedStepIndex: 2, onSelectStep: () => {} }));
-    expect([...document.querySelectorAll("button")].map((button) => button.dataset.stepState)).toEqual(["current", "upcoming", "upcoming"]);
+    await show(createElement(BookingStepNav, { currentStep: "select", highestAllowedStepIndex: 0, onSelectStep: () => {} }));
+    const buttons = [...document.querySelectorAll("button")];
+    expect(buttons.map((button) => button.dataset.stepState)).toEqual(["current", "upcoming"]);
     expect(document.querySelector("svg")).toBeNull();
+    // The details step stays gated until the stay is valid.
+    expect(buttons[1].disabled).toBe(true);
   });
 });
 
