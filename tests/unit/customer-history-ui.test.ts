@@ -28,6 +28,7 @@ import { CustomerLedger } from "@/components/admin/customers/CustomerLedger";
 import { CustomerTimeline } from "@/components/admin/customers/CustomerTimeline";
 import { eventText, ledgerText, type LedgerItem, type TimelineEvent } from "@/components/admin/customers/customer-history";
 import { stillToCharge } from "@/components/checkout/pay-desk-rules";
+import { headerDue } from "@/components/checkout/order-due";
 import type { PaymentAttemptView } from "@/components/checkout/backend";
 
 const customerId = "cust_1" as Id<"customers">;
@@ -111,6 +112,12 @@ describe("Timeline", () => {
     expect(document.body.textContent).toContain("No history yet.");
   });
 
+  it("names the profile a merge went into when it was a merged-in one", () => {
+    const merge = { kind: "profile" as const, key: "r2", at: at(1), change: "merged", other: { id: "cust_a", name: "Mia A", into: false }, movedOrders: 1, movedStays: 0 };
+    expect(eventText({ ...merge, from: "Mia B" }).title).toBe("Mia A merged into Mia B");
+    expect(eventText({ ...merge, from: null }).title).toBe("Mia A merged into this profile");
+  });
+
   it("words stay link changes by who made them", () => {
     const link = { kind: "link" as const, key: "c1", at: at(1), from: null, bookingId: "b1" as Id<"bookings">, property: "Pool Villa", checkIn: "2026-11-03", checkOut: "2026-11-05" };
     expect(eventText({ ...link, change: "linked", linkedHere: true, source: "auto" }).title).toBe("Stay linked from matching contact");
@@ -128,8 +135,9 @@ describe("Packages & vouchers", () => {
         ledgerItem({ expiringSoon: true, from: "Mia old" }),
         ledgerItem({ kind: "voucher", id: "v1", label: "Birthday gift", balance: 120000, total: 300000, validThrough: null, expiresAt: null, lastUsedAt: null }),
         ledgerItem({ id: "g2", balance: 0, state: "used" }),
+        ledgerItem({ kind: "voucher", id: "v2", label: "Held gift", balance: 30000, total: 30000, state: "held" }),
       ],
-      summary: { voucherBalance: 120000, sessions: 3, instruments: 2, expiringSoon: 1 }, partial: true,
+      summary: { voucherBalance: 120000, sessions: 3, instruments: 2, expiringSoon: 1, incomplete: false }, partial: true,
     };
     await render();
     const rows = [...document.querySelectorAll("li")].map((li) => li.textContent);
@@ -143,13 +151,15 @@ describe("Packages & vouchers", () => {
     expect(rows[1]).toContain("No end date · Not used yet");
     expect(rows[2]).toContain("Used up");
     expect(rows[2]).not.toContain("Ends within 30 days");
-    expect(document.body.textContent).toContain("Only the latest 50 packages and 50 vouchers per profile are shown.");
+    expect(rows[3]).toContain("Held for a return");
+    expect(rows[3]).toContain("฿300 of ฿300 left");
+    expect(document.body.textContent).toContain("Not every package or voucher could be read");
   });
 
   it("says when it is loading and when there is nothing", async () => {
     await render();
     expect(document.querySelector('[role="status"]')?.textContent).toBe("Loading packages and vouchers");
-    state.balances = { items: [], summary: { voucherBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0 }, partial: false };
+    state.balances = { items: [], summary: { voucherBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false }, partial: false };
     await render();
     expect(document.body.textContent).toContain("No packages or vouchers on this profile.");
   });
@@ -168,5 +178,17 @@ describe("Still to charge", () => {
     expect(stillToCharge(attempt, 60000)).toBe(34000);
     expect(stillToCharge(attempt, 60000)).toBe(stillToCollect(60000, attempt.vouchers, attempt.legs));
     expect(stillToCharge(null, 60000)).toBe(60000);
+  });
+});
+
+describe("Checkout header while paying", () => {
+  const view = (attempt: Record<string, unknown> | null) => ({ totals: { due: 50000 }, paymentAttempt: attempt }) as unknown as Parameters<typeof headerDue>[0];
+  it("shows one remainder with Checkout's pay panel and the Customers Unpaid amount: vouchers and taken parts off", () => {
+    // ฿500 bill, ฿125.01 from a voucher, ฿100 already taken by card: ฿274.99 left, not ฿400.
+    const attempt = { status: "collecting", due: 50000, vouchers: [{ voucherId: "v", paid: 12501, goodwill: 0 }], legs: [{ key: "a", method: "card", amount: 10000, state: "taken" }, { key: "b", method: "cash", amount: 27499, state: "planned" }] };
+    expect(headerDue(view(attempt))).toEqual({ due: 27499, part: true });
+    expect(headerDue(view(attempt)).due).toBe(stillToCharge({ ...attempt, legs: attempt.legs.map((leg) => ({ ...leg, direction: "collect" })) } as unknown as PaymentAttemptView, 50000));
+    expect(headerDue(view(null))).toEqual({ due: 50000, part: false });
+    expect(headerDue(view({ ...attempt, status: "recovering" }))).toEqual({ due: 50000, part: false });
   });
 });
