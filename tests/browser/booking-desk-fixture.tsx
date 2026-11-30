@@ -415,10 +415,10 @@ function Desk({ checkout }: { checkout: DeskCheckout }) {
 
 declare global {
   interface Window {
-    desk: { calls: () => { name: string; args: unknown }[]; appointments: () => Doc<"appointments">[]; stayReads: () => number; preferences: () => typeof accounts };
+    desk: { calls: () => { name: string; args: unknown }[]; payments: () => Promise<Record<string, unknown>[]>; appointments: () => Doc<"appointments">[]; stayReads: () => number; preferences: () => typeof accounts };
   }
 }
-window.desk = { calls: () => desk.calls, appointments: () => desk.appointments, stayReads: () => desk.stayReads, preferences: () => accounts };
+window.desk = { calls: () => desk.calls, payments: async () => checkout ? checkout.fixtureRows("orderPayments") : [], appointments: () => desk.appointments, stayReads: () => desk.stayReads, preferences: () => accounts };
 
 const checkout = directResortLink ? null : await createFixtureBackend({ staff: { role: "manager", email: EMAIL } });
 createRoot(document.getElementById("root")!).render(

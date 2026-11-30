@@ -142,10 +142,10 @@ for (const size of Object.keys(VIEWPORTS) as Size[]) test.describe(size, () => {
       await expect(notes.getByRole("button")).toHaveText(["฿1,000", "฿2,000"]);
       await expect(panel.getByTestId("split-change-1")).toBeEmpty();
       await c.tap(notes.getByRole("button", { name: "฿1,000", exact: true }), "฿1,000 handed over");
-      await expect(panel.getByTestId("split-change-1")).toHaveText("Change ฿300");
+      await expect(panel.getByTestId("split-change-1")).toHaveText("Give change ฿300 (not printed on receipt)");
     }
     await c.tap(panel.getByRole("radiogroup", { name: "Payment 2 method" }).getByRole("radio", { name: "Card", exact: true }), "part 2 Card");
-    if (!BASELINE) await expect(panel.getByTestId("split-change-1")).toHaveText("Change ฿300");
+    if (!BASELINE) await expect(panel.getByTestId("split-change-1")).toHaveText("Give change ฿300 (not printed on receipt)");
     await c.tap(panel.getByRole("button", { name: "Confirm ฿700 cash + ฿500 card" }), "Confirm");
     await expect(page.getByRole("heading", { name: /^Receipt R-/ })).toBeVisible();
     c.screen("receipt");
@@ -191,7 +191,8 @@ for (const size of Object.keys(VIEWPORTS) as Size[]) test.describe(size, () => {
     if (!BASELINE) await expect(print).toContainText(/^Print/);
     await c.tap(print, "Print");
     await expect(page.locator("body")).toHaveAttribute("data-printed", "1");
-    await expect(receipt(page)).toContainText("27,500");
+    // The stay's cash tender itself, as recorded: ฿27,500 taken, ฿27,500 received.
+    expect(await page.evaluate(() => window.desk.payments())).toMatchObject([{ method: "cash", amount: 2_750_000, received: 2_750_000 }]);
     c.expect({ ipad: { screens: 4, taps: 5, typed: 0, scrollPx: 0 }, phone: { screens: 5, taps: 6, typed: 0, scrollPx: 0 } });
   });
 
@@ -241,5 +242,79 @@ for (const size of Object.keys(VIEWPORTS) as Size[]) test.describe(size, () => {
     c.expect({ ipad: { screens: 3, taps: 4, typed: 0, scrollPx: 0 }, phone: { screens: 3, taps: 4, typed: 0, scrollPx: 0 } });
     // Reprinting records nothing.
     expect(await tenders(page)).toHaveLength(paid);
+  });
+});
+
+/*
+ * The split's change is a calculator value: it shows only for a valid split, a chosen note goes
+ * when its part leaves Cash or stops covering it, and the notes fit at 320 px with 200% text.
+ */
+test.describe("split change rules", () => {
+  test.use({ viewport: VIEWPORTS.ipad, hasTouch: true });
+  const change = (panel: Locator, part: number) => panel.getByTestId(`split-change-${part}`);
+  async function split(page: Page) {
+    await open(page, "/tests/browser/staff-roles.html?role=cashier&scenario=spa");
+    const panel = page.getByRole("complementary", { name: "Order", exact: true });
+    await panel.getByRole("button", { name: "Split payment", exact: true }).click();
+    return panel;
+  }
+
+  test("an over-covering cash part shows no change", async ({ page }) => {
+    const panel = await split(page);
+    await panel.getByLabel("Payment 1 amount").fill("1300");
+    await panel.getByRole("group", { name: "Notes handed over for payment 1" }).getByRole("button", { name: "฿1,500", exact: true }).click();
+    await expect(panel.getByTestId("split-remaining")).toHaveText("Over by ฿100");
+    await expect(panel.getByRole("button", { name: "Confirm split" })).toBeDisabled();
+    await expect(change(panel, 1)).toHaveText("");
+  });
+
+  test("a cash remainder shows change only once every earlier part has an amount", async ({ page }) => {
+    const panel = await split(page);
+    await panel.getByRole("radiogroup", { name: "Payment 1 method" }).getByRole("radio", { name: "Card", exact: true }).click();
+    await panel.getByRole("radiogroup", { name: "Payment 2 method" }).getByRole("radio", { name: "Cash", exact: true }).click();
+    await panel.getByRole("group", { name: "Notes handed over for payment 2" }).getByRole("button", { name: "฿1,500", exact: true }).click();
+    await expect(change(panel, 2)).toHaveText("");
+    await panel.getByLabel("Payment 1 amount").fill("200");
+    await expect(change(panel, 2)).toHaveText("Give change ฿500 (not printed on receipt)");
+  });
+
+  test("leaving Cash, or a larger amount, drops the chosen note", async ({ page }) => {
+    const panel = await split(page);
+    const notes = panel.getByRole("group", { name: "Notes handed over for payment 1" });
+    await panel.getByLabel("Payment 1 amount").fill("700");
+    await notes.getByRole("button", { name: "฿1,000", exact: true }).click();
+    await expect(change(panel, 1)).toContainText("฿300");
+    const method = panel.getByRole("radiogroup", { name: "Payment 1 method" });
+    await method.getByRole("radio", { name: "Card", exact: true }).click();
+    await method.getByRole("radio", { name: "Cash", exact: true }).click();
+    await expect(notes.getByRole("button", { pressed: true })).toHaveCount(0);
+    await expect(change(panel, 1)).toHaveText("");
+    // ฿1,000 again, then a ฿1,100 part: the note no longer covers it, and stays unpicked after.
+    await notes.getByRole("button", { name: "฿1,000", exact: true }).click();
+    await panel.getByLabel("Payment 1 amount").fill("1100");
+    await panel.getByLabel("Payment 1 amount").fill("700");
+    await expect(notes.getByRole("button", { pressed: true })).toHaveCount(0);
+    await expect(change(panel, 1)).toHaveText("");
+  });
+
+  test("the change region is mounted before its first value, and notes wrap at 320 px with 200% text", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page, "/tests/browser/staff-roles.html?role=cashier&scenario=spa");
+    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+    await page.getByRole("button", { name: /open the order/ }).click();
+    const panel = page.getByRole("dialog");
+    await panel.getByRole("button", { name: "Split payment", exact: true }).click();
+    await panel.getByLabel("Payment 1 amount").fill("700");
+    const notes = panel.getByRole("group", { name: "Notes handed over for payment 1" });
+    const part = panel.locator("li").filter({ has: page.getByRole("group", { name: "Notes handed over for payment 1" }) });
+    const edge = (await part.boundingBox())!;
+    for (const note of await notes.getByRole("button").all()) {
+      const box = (await note.boundingBox())!;
+      expect.soft(box.x + box.width, "note inside its part").toBeLessThanOrEqual(edge.x + edge.width + 0.5);
+    }
+    const status = change(panel, 1);
+    expect(await status.evaluate((el) => getComputedStyle(el).display)).not.toBe("none");
+    await notes.getByRole("button", { name: "฿1,000", exact: true }).click();
+    await expect(status).toHaveText("Give change ฿300 (not printed on receipt)");
   });
 });

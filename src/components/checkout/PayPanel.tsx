@@ -15,6 +15,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { couponRefusalDetails } from "@/lib/booking/coupon-refusals";
 import { errorText } from "@/lib/staff-bookings";
 import { paymentDateInput, paymentDateValue } from "./payment-time";
+import { SplitCashChange, keptNote } from "./SplitCashChange";
 import { deviceKey, newPanelKey, payMode, serverTillId } from "./pay-desk";
 import { cn } from "@/lib/utils";
 import {
@@ -873,13 +874,13 @@ function CashForm({
   );
 }
 
-/** `handed` is the note a cash part was paid with, only to show the change: it is never sent. */
+/** `handed` is the note a cash part was paid with, only to show the change: never sent. */
 type SplitRow = { method: TenderMethod; amount: string; handed?: number };
 
 /**
  * Up to MAX_TENDERS payments, a method chip row each. The last row takes whatever is left, so a
  * two-way split is one typed amount, and it opens on the first amount, so that is typed at once.
- * A cash part offers the notes a guest is likely to hand over and shows the change to give back.
+ * A cash part offers the notes a guest is likely to hand over (SplitCashChange).
  */
 function SplitForm({
   due,
@@ -923,8 +924,12 @@ function SplitForm({
   const validation = emptyPayment >= 0
     ? `Enter an amount for payment ${emptyPayment + 1}.`
     : rest <= 0 ? "Leave an amount for the final payment, or use a single payment." : "";
-  const update = (index: number, patch: Partial<SplitRow>) =>
-    setRows(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  // A chosen note is dropped once its part leaves Cash or the note no longer covers the part.
+  const commit = (next: SplitRow[]) => {
+    const left = roundMoney(due - next.slice(0, -1).reduce((total, row) => total + (parseMoneyInput(row.amount) || 0), 0));
+    setRows(next.map((row, i) => ({ ...row, handed: keptNote(row.method, i < next.length - 1 ? parseMoneyInput(row.amount) || 0 : Math.max(0, left), row.handed) })));
+  };
+  const update = (index: number, patch: Partial<SplitRow>) => commit(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   const unused = () => TENDER_METHODS.find((method) => !rows.some((row) => row.method === method)) ?? "card";
 
   return (
@@ -932,9 +937,6 @@ function SplitForm({
       <ul className="grid gap-2">
         {rows.map((row, index) => {
           const isLast = index === rows.length - 1;
-          const amount = tenders[index].amount;
-          const notes = row.method === "cash" && amount > 0 ? cashNotes(amount) : [];
-          const handed = row.handed !== undefined && notes.includes(row.handed) ? row.handed : undefined;
           return (
             <li key={index} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-y-2 @min-[18rem]:grid-cols-[minmax(0,1fr)_minmax(6rem,8rem)_auto] rounded-xl bg-muted/40 p-3">
               <div className="col-start-1 row-start-1 grid gap-1">
@@ -949,26 +951,13 @@ function SplitForm({
                   <Input ref={index === 0 ? firstAmount : undefined} data-split-first={index === 0 ? "" : undefined} id={`split-${validationId}-${index}`} inputMode="decimal" autoComplete="off" aria-label={`Payment ${index + 1} amount`} className="h-11 min-w-0 pl-7 text-right font-sans tabular-nums" aria-invalid={!(parseMoneyInput(row.amount) > 0) || remaining < 0 ? true : undefined} aria-describedby={validationId} value={row.amount} {...selectAll} onChange={(e) => update(index, { amount: amountInput(e.target.value) })} placeholder="0" />
                 </div>
               )}
-              {rows.length > 2 ? <Button size="icon" variant="ghost" className="col-start-2 row-start-1 ml-1 size-11 shrink-0 @min-[18rem]:col-start-3" aria-label={`Remove payment ${index + 1}`} onClick={() => setRows(rows.filter((_, i) => i !== index))}><X aria-hidden className="size-4" /></Button> : <span className="col-start-2 row-start-1 @min-[18rem]:col-start-3" />}
+              {rows.length > 2 ? <Button size="icon" variant="ghost" className="col-start-2 row-start-1 ml-1 size-11 shrink-0 @min-[18rem]:col-start-3" aria-label={`Remove payment ${index + 1}`} onClick={() => commit(rows.filter((_, i) => i !== index))}><X aria-hidden className="size-4" /></Button> : <span className="col-start-2 row-start-1 @min-[18rem]:col-start-3" />}
               <ToggleGroup variant="segmented" tone="subtle" value={row.method} onValueChange={(method: TenderMethod) => update(index, { method })} aria-label={`Payment ${index + 1} method`} className="col-span-2 row-start-3 grid min-w-0 grid-cols-2 @min-[18rem]:col-span-3 @min-[18rem]:row-start-2 @min-[18rem]:grid-cols-[1fr_1.5fr_1fr_1.2fr]">
                 {TENDER_METHODS.map((method) => (
                   <ToggleGroupItem key={method} value={method} className="min-w-0 px-1 text-sm">{TENDER_LABELS[method].short}</ToggleGroupItem>
                 ))}
               </ToggleGroup>
-              {notes.length ? (
-                <div className="col-span-2 row-start-4 flex min-w-0 flex-wrap items-center gap-2 @min-[18rem]:col-span-3 @min-[18rem]:row-start-3">
-                  <div role="group" aria-label={`Notes handed over for payment ${index + 1}`} className="flex min-w-0 items-center gap-2">
-                    <span aria-hidden className="text-xs text-muted-foreground">Handed over</span>
-                    {notes.map((note) => (
-                      <Button key={note} variant="outline" aria-pressed={handed === note} className="h-11 px-3 font-sans tabular-nums aria-pressed:ring-2 aria-pressed:ring-foreground aria-pressed:bg-foreground/5"
-                        onClick={() => update(index, { handed: handed === note ? undefined : note })}>{formatMoney(note)}</Button>
-                    ))}
-                  </div>
-                  <output role="status" data-testid={`split-change-${index + 1}`} className="ml-auto font-sans text-sm font-semibold tabular-nums text-emerald-800 empty:hidden dark:text-emerald-300">
-                    {handed ? `Change ${formatMoney(roundMoney(handed - amount))}` : ""}
-                  </output>
-                </div>
-              ) : null}
+              <SplitCashChange part={index + 1} method={row.method} amount={tenders[index].amount} handed={row.handed} valid={Boolean(parts)} onHanded={(handed) => update(index, { handed })} />
             </li>
           );
         })}
@@ -985,7 +974,7 @@ function SplitForm({
           variant="ghost"
           className="shrink-0 self-start px-2"
           // A new row goes before the last, which keeps taking the rest.
-          onClick={() => setRows([...typed, { method: unused(), amount: "" }, last])}
+          onClick={() => commit([...typed, { method: unused(), amount: "" }, last])}
         >
           <Plus aria-hidden className="size-4" /> Add payment
         </Button>
