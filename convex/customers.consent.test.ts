@@ -487,8 +487,26 @@ describe('outreach, worked out from the source records', () => {
 		await s.refresh(mia);
 		expect(await s.outreach(mia)).toHaveLength(1);
 		expect(await s.owner.query(api.pos.customerFollowUps.chaseDueCount, { today: today() })).toEqual({ count: 0, more: false });
+		const dueNow = () => s.owner.query(api.pos.customerFollowUps.chaseQueue, { filter: 'dueNow', today: today(), paginationOpts: { numItems: 20, cursor: null } });
+		// The view Today links to lists what it counts: nothing yet.
+		expect((await dueNow()).page).toEqual([]);
 		await s.owner.mutation(api.pos.customerFollowUps.addFollowUp, { customerId: mia, title: 'Call back', due: today(), assignToMe: false });
+		// A follow-up due later isn't due now.
+		const ben = await s.create('Ben');
+		await s.owner.mutation(api.pos.customerFollowUps.addFollowUp, { customerId: ben, title: 'Send photos', due: day(3), assignToMe: false });
 		expect(await s.owner.query(api.pos.customerFollowUps.chaseDueCount, { today: today() })).toEqual({ count: 1, more: false });
+		const listed = (await dueNow()).page;
+		expect(listed.map(row => [row.name, row.item.kind, row.item.reason])).toEqual([['Mia', 'manual', 'Call back']]);
+	});
+
+	it("records a refusal on a channel never asked, so a merge bringing an older grant can't make it Agreed", async () => {
+		const s = await setup();
+		const [old, kept] = [await s.create('Old'), await s.create('Kept')];
+		await s.agree(old, ['email']);
+		// The kept profile's guest said no to email (never asked before).
+		expect(await s.withdraw(kept, 'email')).toEqual({ changed: 1 });
+		await s.owner.mutation(api.pos.customers.mergeCustomers, { sourceId: old, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-refusal' });
+		expect((await s.consent(kept)).channels.find(entry => entry.channel === 'email')).toMatchObject({ granted: false, wording: 'withdrawal-v1' });
 	});
 
 	it('always records a withdrawal, so a newer grant a merge brings later cannot outrank it', async () => {

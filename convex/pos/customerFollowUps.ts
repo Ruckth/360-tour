@@ -30,7 +30,8 @@ const CLAIM_SCAN = 10;
 /** Rows the nightly run also recomputes, least recently computed first (time-based changes, missed hooks). */
 const ROLLING = 100;
 
-const filterArg = v.union(v.literal('all'), v.literal('balances'), v.literal('expiring'), v.literal('followUps'), v.literal('outreach'));
+/** `dueNow`: operational items (balance, expiry, follow-up) due today or overdue, as Today's link counts them. */
+const filterArg = v.union(v.literal('all'), v.literal('dueNow'), v.literal('balances'), v.literal('expiring'), v.literal('followUps'), v.literal('outreach'));
 const FILTER_KIND = { balances: 'balance', expiring: 'expiring', followUps: 'manual', outreach: 'outreach' } as const;
 
 function checkDate(today: string) {
@@ -56,14 +57,16 @@ export const chaseQueue = staffQuery({
 			: args.filter === 'expiring' ? await rows.withIndex('by_active_and_expiringDue', q => q.eq('active', true).gte('expiringDue', '0')).paginate(page)
 			: args.filter === 'followUps' ? await rows.withIndex('by_active_and_followUpDue', q => q.eq('active', true).gte('followUpDue', '0')).paginate(page)
 			: args.filter === 'outreach' ? await rows.withIndex('by_active_and_outreachDue', q => q.eq('active', true).gte('outreachDue', '0')).paginate(page)
+			: args.filter === 'dueNow' ? await rows.withIndex('by_active_and_opsDue', q => q.eq('active', true).gte('opsDue', '0').lte('opsDue', args.today)).paginate(page)
 			: await rows.withIndex('by_active_and_due', q => q.eq('active', true).gte('due', '0')).paginate(page);
 		const email = ctx.staff.email ?? '';
-		const kind = args.filter === 'all' ? null : FILTER_KIND[args.filter];
+		const kind = args.filter === 'all' || args.filter === 'dueNow' ? null : FILTER_KIND[args.filter];
 		const built = await Promise.all(result.page.map(async row => {
 			const customer = await ctx.db.get(row.customerId);
 			if (!customer) return null;
 			const items = chaseItems(row, await openTasks(ctx, row.customerId, row.outreachItems), args.today, email);
-			const item = kind ? items.find(entry => entry.kind === kind) : items[0];
+			// Due now shows the most urgent operational item: never outreach, which Today doesn't count.
+			const item = args.filter === 'dueNow' ? items.find(entry => entry.kind !== 'outreach') : kind ? items.find(entry => entry.kind === kind) : items[0];
 			if (!item) return null;
 			return { customerId: customer._id, name: customer.name, contact: maskContact(customer.phone, customer.email), item, more: items.length - 1, updating: row.stale };
 		}));

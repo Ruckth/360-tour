@@ -85,11 +85,34 @@ describe("Marketing consent card", () => {
     expect(document.querySelector('ol[aria-label="Consent history"]')?.textContent).toContain("wording v1");
   });
 
+  it("records a refusal on a Not asked channel through the withdrawal wording", async () => {
+    state.consent = consent();
+    await act(async () => root.render(createElement(ConsentCard, { customerId, canEdit: true, canGrant: true, onSaved: () => {} })));
+    expect(document.querySelectorAll('button[aria-label$="refusal"]')).toHaveLength(3);
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Record WhatsApp refusal"]')!.click());
+    expect(document.body.textContent).toContain("The guest said no to marketing on this channel.");
+    expect(document.querySelector("blockquote")?.textContent).toBe(MARKETING_WITHDRAWAL_V1.text);
+    await act(async () => input('input[name="source"][value="in_person"]').click());
+    // The dialog's own submit button (the rows have Record refusal links too).
+    await act(async () => document.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click());
+    expect(state.writes.at(-1)).toEqual(["pos/customerConsent:withdrawConsent", { customerId, channel: "whatsapp", source: "in_person", wording: "withdrawal-v1" }]);
+  });
+
+  it("shows the wording behind each history entry on request", async () => {
+    state.consent = consent();
+    await act(async () => root.render(createElement(ConsentCard, { customerId, canEdit: true, canGrant: true, onSaved: () => {} })));
+    await act(async () => button("Show consent history")!.click());
+    const disclosure = document.querySelector('ol[aria-label="Consent history"] details')!;
+    expect(disclosure.querySelector("summary")?.textContent).toBe("Wording shown");
+    expect(disclosure.textContent).toContain(MARKETING_CONSENT_V1.text);
+  });
+
   it("offers no actions on a read-only profile, and no Record consent on an archived one", async () => {
     state.consent = consent();
     await act(async () => root.render(createElement(ConsentCard, { customerId, canEdit: false, canGrant: false, onSaved: () => {} })));
     expect(button("Record consent")).toBeUndefined();
     expect(button("Withdraw")).toBeUndefined();
+    expect(button("Record refusal")).toBeUndefined();
     await act(async () => root.render(createElement(ConsentCard, { customerId, canEdit: true, canGrant: false, onSaved: () => {} })));
     expect(button("Record consent")).toBeUndefined();
     expect(button("Withdraw")).toBeDefined();
@@ -105,6 +128,13 @@ describe("focus after a withdrawal", () => {
     await act(async () => button("Withdraw consent")!.click());
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(document.activeElement?.textContent).toBe("Marketing consent");
+  });
+});
+
+describe("consent wording", () => {
+  it("doesn't call the post-stay feedback email marketing, and says so in both versions", () => {
+    expect(MARKETING_CONSENT_V1.text).not.toMatch(/review request/i);
+    for (const text of [MARKETING_CONSENT_V1.text, MARKETING_WITHDRAWAL_V1.text]) expect(text).toContain("Messages about a booking or bill you already have, and one feedback email after a stay, are not affected.");
   });
 });
 

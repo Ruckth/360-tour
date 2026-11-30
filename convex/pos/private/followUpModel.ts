@@ -77,7 +77,7 @@ export function dueFields(facts: Facts, tasks: Tasks) {
 		balanceDue, expiringDue, followUpDue, outreachDue, due: earliest([balanceDue, expiringDue, followUpDue, outreachDue]),
 		// Operational only (balances, expiries, follow-ups): Today's count leaves marketing outreach out.
 		opsDue: earliest([balanceDue, expiringDue, followUpDue]),
-		followUps: tasks.manual.length, outreach: tasks.outreach.length, outreachOpen: outreachOpen.length ? outreachOpen : undefined,
+		followUps: tasks.manual.length, outreachOpen: outreachOpen.length ? outreachOpen : undefined,
 	};
 }
 

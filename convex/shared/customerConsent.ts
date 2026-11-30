@@ -17,17 +17,19 @@ export const SOURCE_LABELS: Record<ConsentSource, string> = { in_person: 'In per
 
 /**
  * The wording staff show or read to the guest before recording consent. A new version gets a new
- * constant and becomes current; each event keeps the version that was shown.
+ * constant and becomes current; each event keeps the version that was shown. The one post-stay
+ * feedback email (bookings `queueLifecycleEmails`) is operational and sent without consent, so the
+ * wording says so; staff-made review requests in To chase still need consent (stricter than this).
  */
 export const MARKETING_CONSENT_V1 = {
 	version: 'v1',
-	text: 'May we contact you with news and offers, such as a review request after your stay, a return offer, or a birthday or anniversary greeting? We will only use the channels you agree to. You can ask us to stop at any time, and we will record it straight away. Messages about a booking or bill you already have are not affected.',
+	text: 'May we contact you with news and offers, such as a return offer, or a birthday or anniversary greeting? We will only use the channels you agree to. You can ask us to stop at any time, and we will record it straight away. Messages about a booking or bill you already have, and one feedback email after a stay, are not affected.',
 } as const;
 export const CONSENT_WORDING = MARKETING_CONSENT_V1;
 /** What staff confirm with the guest when recording a withdrawal; its version is kept on the event. */
 export const MARKETING_WITHDRAWAL_V1 = {
 	version: 'withdrawal-v1',
-	text: 'We will stop sending you news and offers on this channel. Messages about a booking or bill you already have are not affected.',
+	text: 'We will stop sending you news and offers on this channel. Messages about a booking or bill you already have, and one feedback email after a stay, are not affected.',
 } as const;
 export const WITHDRAWAL_WORDING = MARKETING_WITHDRAWAL_V1;
 /** Every version ever shown, so history can still show the words behind an old event. */

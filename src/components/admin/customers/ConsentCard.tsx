@@ -16,7 +16,8 @@ import { TOUCH } from "./customer-ui";
 
 type Consent = FunctionReturnType<typeof api.pos.customerConsent.customerConsent>;
 type ChannelState = Consent["channels"][number];
-type Dialogs = { kind: "record" } | { kind: "withdraw"; channel: ConsentChannel } | null;
+/** `refusal`: a Not asked channel the guest said no to, recorded as a withdrawal so a merge can't turn it into Agreed. */
+type Dialogs = { kind: "record" } | { kind: "withdraw"; channel: ConsentChannel; refusal: boolean } | null;
 
 const SOURCES = Object.keys(SOURCE_LABELS) as ConsentSource[];
 
@@ -53,7 +54,7 @@ export function ConsentCard({ customerId, canEdit, canGrant, className, onSaved 
         <h3 ref={heading} id={headingId} tabIndex={-1} className="text-lg font-semibold outline-none">Marketing consent</h3>
         {canEdit && canGrant ? <Button variant="outline" onClick={(event) => open({ kind: "record" }, event.currentTarget)}>Record consent</Button> : null}
       </div>
-      <p className="text-xs text-muted-foreground">Off until the guest agrees. Review requests, return offers and occasion messages need it; messages about a booking or bill they already have don&apos;t.</p>
+      <p className="text-xs text-muted-foreground">Off until the guest agrees. Review requests, return offers and occasion messages need it; messages about a booking or bill they already have, and the one feedback email after a stay, don&apos;t.</p>
       {consent === undefined ? <SkeletonRows label="Loading consent" rows={3} /> : <>
         <ul aria-label="Consent by channel" className="grid divide-y divide-border">
           {consent.channels.map((state) => {
@@ -69,7 +70,10 @@ export function ConsentCard({ customerId, canEdit, canGrant, className, onSaved 
                 </div>
                 {canEdit && state.granted ? (
                   <Button variant="link" className={cn("h-auto p-0", TOUCH)} aria-label={`Withdraw ${CHANNEL_LABELS[state.channel]} consent`}
-                    onClick={(event) => open({ kind: "withdraw", channel: state.channel }, event.currentTarget)}>Withdraw</Button>
+                    onClick={(event) => open({ kind: "withdraw", channel: state.channel, refusal: false }, event.currentTarget)}>Withdraw</Button>
+                ) : canEdit && state.granted === null ? (
+                  <Button variant="link" className={cn("h-auto p-0", TOUCH)} aria-label={`Record ${CHANNEL_LABELS[state.channel]} refusal`}
+                    onClick={(event) => open({ kind: "withdraw", channel: state.channel, refusal: true }, event.currentTarget)}>Record refusal</Button>
                 ) : null}
               </li>
             );
@@ -84,6 +88,12 @@ export function ConsentCard({ customerId, canEdit, canGrant, className, onSaved 
                   <li key={event.key} className="rounded-md border border-border p-2">
                     <span className="font-medium">{CHANNEL_LABELS[event.channel]} · {event.granted ? "Agreed" : "Withdrawn"}</span>
                     <span className="block text-muted-foreground">{staffDateTime(event.at)} · {SOURCE_LABELS[event.source]} · {event.by} · wording {event.wording}</span>
+                    {event.wordingText ? (
+                      <details className="mt-1">
+                        <summary className={cn("cursor-pointer text-muted-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>Wording shown</summary>
+                        <p className="mt-1">{event.wordingText}</p>
+                      </details>
+                    ) : null}
                   </li>
                 ))}
                 {consent.more ? <li className="text-muted-foreground">Showing the latest {consent.history.length}. Older entries are kept.</li> : null}
@@ -95,7 +105,7 @@ export function ConsentCard({ customerId, canEdit, canGrant, className, onSaved 
       <Dialog open={dialog !== null} onOpenChange={(next) => { if (!next) setDialog(null); }}>
         <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); (toHeading.current ? heading.current : opener.current)?.focus(); }}>
           {dialog?.kind === "record" && consent ? <RecordConsentForm customerId={customerId} consent={consent} onCancel={() => setDialog(null)} onSaved={saved} /> : null}
-          {dialog?.kind === "withdraw" && consent ? <WithdrawForm customerId={customerId} channel={dialog.channel} wording={consent.withdrawal} onCancel={() => setDialog(null)} onSaved={(message) => { toHeading.current = true; saved(message); }} /> : null}
+          {dialog?.kind === "withdraw" && consent ? <WithdrawForm customerId={customerId} channel={dialog.channel} refusal={dialog.refusal} wording={consent.withdrawal} onCancel={() => setDialog(null)} onSaved={(message) => { toHeading.current = true; saved(message); }} /> : null}
         </DialogContent>
       </Dialog>
     </section>
@@ -190,9 +200,12 @@ export function RecordConsentForm({ customerId, consent, onCancel, onSaved }: {
   );
 }
 
-/** Withdraw one channel: recorded with how the guest asked, and kept. */
-export function WithdrawForm({ customerId, channel, wording, onCancel, onSaved }: {
-  customerId: Id<"customers">; channel: ConsentChannel; wording: Consent["withdrawal"]; onCancel: () => void; onSaved: (message: string) => void;
+/**
+ * Withdraw one channel, or record a refusal on one never asked: both are kept as a withdrawal with how
+ * the guest said so and the withdrawal wording, so a merge can't turn the guest's no into Agreed.
+ */
+export function WithdrawForm({ customerId, channel, wording, refusal = false, onCancel, onSaved }: {
+  customerId: Id<"customers">; channel: ConsentChannel; wording: Consent["withdrawal"]; refusal?: boolean; onCancel: () => void; onSaved: (message: string) => void;
 }) {
   const withdraw = useMutation(api.pos.customerConsent.withdrawConsent);
   const { pending, error, setError, run } = useWrite(onSaved);
@@ -201,13 +214,15 @@ export function WithdrawForm({ customerId, channel, wording, onCancel, onSaved }
     event.preventDefault();
     if (!source) return setError("Choose how the guest told you.");
     // The withdrawal wording version this dialog showed: the server refuses it once it has changed.
-    void run(() => withdraw({ customerId, channel, source, wording: wording.version }), "Consent withdrawn.");
+    void run(() => withdraw({ customerId, channel, source, wording: wording.version }), refusal ? "Refusal recorded." : "Consent withdrawn.");
   }
   return (
     <form onSubmit={submit} className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>Withdraw {CHANNEL_LABELS[channel]} consent</DialogTitle>
-        <DialogDescription>Confirm this with the guest. The withdrawal is recorded and kept; with no channel left, their outreach leaves To chase.</DialogDescription>
+        <DialogTitle>{refusal ? `Record ${CHANNEL_LABELS[channel]} refusal` : `Withdraw ${CHANNEL_LABELS[channel]} consent`}</DialogTitle>
+        <DialogDescription>{refusal
+          ? "The guest said no to marketing on this channel. Confirm this with them; it is recorded and kept."
+          : "Confirm this with the guest. The withdrawal is recorded and kept; with no channel left, their outreach leaves To chase."}</DialogDescription>
       </DialogHeader>
       <figure className="grid gap-1 rounded-md border border-border bg-muted/40 p-3">
         <blockquote className="text-sm">{wording.text}</blockquote>
@@ -217,7 +232,7 @@ export function WithdrawForm({ customerId, channel, wording, onCancel, onSaved }
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="destructive" disabled={pending}>{pending ? "Saving…" : "Withdraw consent"}</Button>
+        <Button type="submit" variant="destructive" disabled={pending}>{pending ? "Saving…" : refusal ? "Record refusal" : "Withdraw consent"}</Button>
       </div>
     </form>
   );

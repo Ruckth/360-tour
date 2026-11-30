@@ -35,7 +35,8 @@ export function ChaseDueLink({ className }: { className?: string }) {
   const { count } = useQueries(requests) as { count?: Count | Error };
   if (!allowed) return null;
   return (
-    <Link href={chasePath()} className={cn("inline-flex items-center text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH, className)}>
+    // The Due now view lists exactly what this counts: operational items due today or overdue, never outreach.
+    <Link href={chasePath("dueNow")} className={cn("inline-flex items-center text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH, className)}>
       {chaseDueText(count)}
     </Link>
   );

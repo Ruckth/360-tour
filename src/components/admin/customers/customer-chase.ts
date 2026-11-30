@@ -12,9 +12,10 @@ export type ChaseRow = ChaseQueuePage["page"][number];
 export type ChaseItem = ChaseRow["item"];
 export type ChaseCardData = NonNullable<FunctionReturnType<typeof api.pos.customerFollowUps.customerChase>>;
 
-export const CHASE_FILTERS = ["all", "balances", "expiring", "followUps", "outreach"] as const;
+/** `dueNow`: balances, expiries and follow-ups due today or overdue, as Today's link counts them (never outreach). */
+export const CHASE_FILTERS = ["all", "dueNow", "balances", "expiring", "followUps", "outreach"] as const;
 export type ChaseFilter = (typeof CHASE_FILTERS)[number];
-export const FILTER_LABELS: Record<ChaseFilter, string> = { all: "All", balances: "Balances", expiring: "Expiring", followUps: "Follow-ups", outreach: "Outreach" };
+export const FILTER_LABELS: Record<ChaseFilter, string> = { all: "All", dueNow: "Due now", balances: "Balances", expiring: "Expiring", followUps: "Follow-ups", outreach: "Outreach" };
 
 /** The To chase view in the directory: `?view=chase`, with `&filter=` for one reason. */
 export const chasePath = (filter: ChaseFilter = "all") => (filter === "all" ? "/admin/customers?view=chase" : `/admin/customers?view=chase&filter=${filter}`);

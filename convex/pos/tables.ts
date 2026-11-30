@@ -366,7 +366,6 @@ export const posTables = {
 			from: v.string(), until: v.string(),
 		}))),
 		channels: v.optional(v.array(consentChannel)),
-		outreach: v.optional(v.number()),
 		outreachDue: v.optional(v.string()),
 		/** Outreach not done, with its due date after any snooze, kept in step with every follow-up write: Marketing's audience input. */
 		outreachOpen: v.optional(v.array(v.object({ trigger: outreachTrigger, due: v.string() }))),

@@ -22,6 +22,7 @@ const EMPTY: Record<ChaseFilter, string> = {
   all: "Nothing to chase. Balances, packages and vouchers ending within 14 days, and follow-ups show here when they are due.",
   balances: "No open balances to chase.",
   expiring: "No packages or vouchers end within 14 days.",
+  dueNow: "Nothing due now. Balances, packages and vouchers ending soon, and follow-ups show here once they are due today or overdue.",
   followUps: "No open follow-ups. Add one from a customer’s profile.",
   outreach: "No outreach due. Review requests, return offers, birthdays and anniversaries show here for guests who agreed to marketing.",
 };
