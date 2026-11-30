@@ -154,6 +154,11 @@ for (const size of Object.keys(VIEWPORTS) as Size[]) test.describe(size, () => {
     c.expect({ ipad: { screens: 2, taps: 4, typed: 1, scrollPx: 0 }, phone: { screens: 3, taps: 5, typed: 1, scrollPx: 0 } });
     // The note only shows the change: what is recorded is exactly the two parts.
     expect(await tenders(page)).toEqual([[{ method: "cash", amount: 70_000 }, { method: "card", amount: 50_000 }]]);
+    const rows = await page.evaluate(() => window.fixture.payments());
+    expect(rows.map(({ method, amount, received }) => ({ method, amount, received }))).toEqual([
+      { method: "cash", amount: 70_000, received: undefined },
+      { method: "card", amount: 50_000, received: undefined },
+    ]);
   });
 
   test("c · coupon, then card", async ({ page }) => {
@@ -275,7 +280,45 @@ test.describe("split change rules", () => {
     await panel.getByRole("group", { name: "Notes handed over for payment 2" }).getByRole("button", { name: "฿1,500", exact: true }).click();
     await expect(change(panel, 2)).toHaveText("");
     await panel.getByLabel("Payment 1 amount").fill("200");
+    // The remainder changed from ฿1,200 to ฿1,000: the note picked for ฿1,200 is dropped.
+    const notes = panel.getByRole("group", { name: "Notes handed over for payment 2" });
+    await expect(notes.getByRole("button", { pressed: true })).toHaveCount(0);
+    await expect(change(panel, 2)).toHaveText("");
+    await notes.getByRole("button", { name: "฿1,500", exact: true }).click();
     await expect(change(panel, 2)).toHaveText("Give change ฿500 (not printed on receipt)");
+  });
+
+  test("after the cutover starts, change follows only the split that is saved", async ({ page, context }) => {
+    await page.goto("/tests/browser/pay-desk.html?mode=direct");
+    await page.locator("[data-fixture-ready]").waitFor();
+    // The owner's cutover has started (a pause, lifted): each split is saved before it can be confirmed.
+    const settings = (patch: object) => page.evaluate((p) => (window as unknown as { payDesk: { setCommerceSettings(p: object): Promise<void> } }).payDesk.setCommerceSettings(p), patch);
+    await settings({ paused: true });
+    await settings({ paused: false });
+    const panel = page.getByRole("complementary", { name: "Order", exact: true });
+    await panel.getByRole("button", { name: "Split payment", exact: true }).click();
+    await panel.getByLabel("Payment 1 amount").fill("700");
+    await expect(panel.getByTestId("instruction-saving")).toHaveCount(0);
+    const notes = panel.getByRole("group", { name: "Notes handed over for payment 1" });
+    await notes.getByRole("button", { name: "฿1,000", exact: true }).click();
+    await expect(change(panel, 1)).toHaveText("Give change ฿300 (not printed on receipt)");
+    // The edit to ฿800 can't be saved: Confirm is off, and so is the change.
+    await context.setOffline(true);
+    await panel.getByLabel("Payment 1 amount").fill("800");
+    await expect(panel.getByTestId("instruction-unsaved")).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Confirm ฿800 cash + ฿400 PromptPay" })).toBeDisabled();
+    await expect(change(panel, 1)).toHaveText("");
+    await expect(notes.getByRole("button", { pressed: true })).toHaveCount(0);
+    // Saved on the retry: the change is for what Confirm sends.
+    await context.setOffline(false);
+    await panel.getByRole("button", { name: "Try again" }).click();
+    await expect(panel.getByTestId("instruction-unsaved")).toHaveCount(0);
+    await notes.getByRole("button", { name: "฿1,000", exact: true }).click();
+    await expect(change(panel, 1)).toHaveText("Give change ฿200 (not printed on receipt)");
+    await panel.getByRole("button", { name: "Confirm ฿800 cash + ฿400 PromptPay" }).click();
+    await expect(page.getByTestId("receipt-screen")).toBeVisible();
+    const rows = await page.evaluate(() => (window as unknown as { payDesk: { fixtureRows(t: string): Promise<{ method: string; amount: number }[]> } }).payDesk.fixtureRows("orderPayments"));
+    expect(rows.map(({ method, amount }) => ({ method, amount }))).toEqual([{ method: "cash", amount: 80_000 }, { method: "promptpay", amount: 40_000 }]);
   });
 
   test("leaving Cash, or a larger amount, drops the chosen note", async ({ page }) => {

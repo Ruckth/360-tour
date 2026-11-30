@@ -201,6 +201,8 @@ declare global {
       paymentAttempts: () => string[];
       /** The tenders each settleOrder call sent, in order. */
       settledTenders: () => unknown[][];
+      /** The orderPayments rows the database holds. */
+      payments: () => Promise<Record<string, unknown>[]>;
       holdNextDiscountWrite: () => void;
       finishDiscountWrite: (fail?: boolean) => void;
       discountFromAnotherTill: (value: number) => Promise<unknown>;
@@ -257,6 +259,7 @@ window.fixture = {
   finishPayment: (loseAnswer) => { if (!finishPayment) throw new Error("No payment is waiting"); finishPayment(loseAnswer); },
   paymentAttempts: () => paymentAttempts,
   settledTenders: () => settledTenders,
+  payments: () => backend.fixtureRows("orderPayments"),
   holdNextDiscountWrite: () => { holdDiscount = true; },
   finishDiscountWrite: (fail) => { if (!finishDiscount) throw new Error("No discount write is waiting"); finishDiscount(fail); },
   discountFromAnotherTill: (value) => {

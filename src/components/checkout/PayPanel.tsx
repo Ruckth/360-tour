@@ -875,7 +875,7 @@ function CashForm({
 }
 
 /** `handed` is the note a cash part was paid with, only to show the change: never sent. */
-type SplitRow = { method: TenderMethod; amount: string; handed?: number };
+type SplitRow = { method: TenderMethod; amount: string; handed?: { note: number; at: number } };
 
 /**
  * Up to MAX_TENDERS payments, a method chip row each. The last row takes whatever is left, so a
@@ -924,10 +924,13 @@ function SplitForm({
   const validation = emptyPayment >= 0
     ? `Enter an amount for payment ${emptyPayment + 1}.`
     : rest <= 0 ? "Leave an amount for the final payment, or use a single payment." : "";
-  // A chosen note is dropped once its part leaves Cash or the note no longer covers the part.
+  // A chosen note is dropped once its part's amount changes, or it leaves Cash.
   const commit = (next: SplitRow[]) => {
     const left = roundMoney(due - next.slice(0, -1).reduce((total, row) => total + (parseMoneyInput(row.amount) || 0), 0));
-    setRows(next.map((row, i) => ({ ...row, handed: keptNote(row.method, i < next.length - 1 ? parseMoneyInput(row.amount) || 0 : Math.max(0, left), row.handed) })));
+    setRows(next.map((row, i) => {
+      const amount = i < next.length - 1 ? parseMoneyInput(row.amount) || 0 : Math.max(0, left);
+      return { ...row, handed: row.handed?.at === amount && keptNote(row.method, amount, row.handed.note) ? row.handed : undefined };
+    }));
   };
   const update = (index: number, patch: Partial<SplitRow>) => commit(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   const unused = () => TENDER_METHODS.find((method) => !rows.some((row) => row.method === method)) ?? "card";
@@ -957,7 +960,8 @@ function SplitForm({
                   <ToggleGroupItem key={method} value={method} className="min-w-0 px-1 text-sm">{TENDER_LABELS[method].short}</ToggleGroupItem>
                 ))}
               </ToggleGroup>
-              <SplitCashChange part={index + 1} method={row.method} amount={tenders[index].amount} handed={row.handed} valid={Boolean(parts)} onHanded={(handed) => update(index, { handed })} />
+              <SplitCashChange part={index + 1} method={row.method} amount={tenders[index].amount} handed={row.handed?.note} valid={Boolean(parts) && !unsaved?.(tenders)}
+                onHanded={(note) => update(index, { handed: note === undefined ? undefined : { note, at: tenders[index].amount } })} />
             </li>
           );
         })}
