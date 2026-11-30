@@ -121,7 +121,7 @@ function diagnostic(error, secrets) {
   return text.replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 
-/** Plan from live GitHub data, then look up, verify, re-check and delete each Preview. Returns the exit code.
+/** Plan from live GitHub data, then look up, re-check on GitHub, verify and delete each Preview. Returns the exit code.
  * @param {Record<string, string | undefined>} env @param {CleanupIo} io
  */
 export async function runCleanup(env, io) {
