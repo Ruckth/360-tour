@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { previewConfiguration, buildSeededPreview, previewDashboardTarget, previewFrontendEnvironment } from './preview-build.mjs';
+import { previewConfiguration, buildSeededPreview, previewDashboardTarget, previewFrontendEnvironment, previewFailureHint } from './preview-build.mjs';
 import { createPrivateOutput } from './local-integration-config.mjs';
 import { frontendOnlyEnvironment, frontendTarget } from './frontend-target.mjs';
 
@@ -71,7 +71,7 @@ try {
   }
 } catch (error) {
   const output = createPrivateOutput(line => process.stderr.write(line), secrets);
-  output.write(`Vercel build failed: ${error.message}\n`); output.end();
+  output.write(`Vercel build failed: ${error.message}\n${previewFailureHint(error.message)}`); output.end();
   process.exitCode = 1;
 } finally {
   if (work) await fs.rm(work, { recursive: true, force: true });

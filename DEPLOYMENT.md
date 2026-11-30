@@ -25,6 +25,8 @@ The Vercel commands bootstrap the pinned Bun binary for install and build. The s
 
 Ordering matters: installed Convex 1.34.1 runs `--cmd` **before** its backend push, and `--preview-run` afterward. The previous combined command could cache an empty catalog on a fresh Preview; simply adding `--preview-run` does not fix that order. Root owns Preview key/default configuration and actual live acceptance.
 
+Branch Previews count against the Convex team's 40-deployment quota, and Convex only removes them about 5 days after the last deploy. The `Convex preview cleanup` workflow (`.github/workflows/convex-preview-cleanup.yml`, `scripts/convex-preview-cleanup.mjs`) deletes a branch's Preview when its same-repository PR closes or the branch is deleted. A daily sweep also deletes Previews of branches whose PR closed in the last 6 days, and of branches with no open PR and no commit in the last 48 hours. Branches with an open PR, `main` and other protected names are never touched. Every deletion is checked first: it must be a `preview` deployment of project `1942094` and not a protected deployment. A deleted Preview is recreated and re-seeded on the branch's next push. One-time setup: create the GitHub environment `convex-preview-cleanup`, limit its deployment branches to `main`, and store a separate Convex Preview Deploy Key named `github-cleanup` there as the secret `CONVEX_PREVIEW_CLEANUP_KEY`. If a Preview build fails with `DeploymentQuotaReached`, run `gh workflow run convex-preview-cleanup.yml -f dry_run=false` (a manual run is a dry run by default), then Redeploy the Preview.
+
 ## Environment Variables
 
 Verify every variable in the actual Vercel and Convex deployments before launch. This repository does not contain production secret values.
