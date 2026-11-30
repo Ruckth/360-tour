@@ -50,10 +50,12 @@ export function eventText(event: TimelineEvent): { title: string; detail: string
   }
 }
 
+/** A merge row names the other profile; on a profile merged into this one, it names that profile too. */
 function profileTitle(event: Extract<TimelineEvent, { kind: "profile" }>) {
   const other = event.other;
-  if (event.change === "merge_started") return other ? (other.into ? `Merge into ${other.name} started` : `Merge of ${other.name} into this profile started`) : "Merge started";
-  if (event.change === "merged") return other ? (other.into ? `Merged into ${other.name}` : `${other.name} merged into this profile`) : "Merge finished";
+  const here = event.from ?? "this profile";
+  if (event.change === "merge_started") return other ? (other.into ? `Merge into ${other.name} started` : `Merge of ${other.name} into ${here} started`) : "Merge started";
+  if (event.change === "merged") return other ? (other.into ? `Merged into ${other.name}` : `${other.name} merged into ${here}`) : "Merge finished";
   return PROFILE_CHANGES[event.change] ?? "Profile changed";
 }
 
@@ -76,7 +78,7 @@ export function byMonth(events: readonly TimelineEvent[]) {
   return groups;
 }
 
-const STATE_LABELS: Record<LedgerItem["state"], string> = { active: "Active", paused: "Paused", expired: "Ended", used: "Used up", disabled: "Turned off" };
+const STATE_LABELS: Record<LedgerItem["state"], string> = { active: "Active", paused: "Paused", held: "Held for a return", expired: "Ended", used: "Used up", disabled: "Turned off" };
 
 /** A ledger row in plain words: what is left, when it ends, and when it was last used. */
 export function ledgerText(item: LedgerItem) {
@@ -92,11 +94,28 @@ export function balancesText(summary: Balances["summary"]) {
   return parts.length ? parts.join(" · ") : null;
 }
 
+const notAdded = (count: number) => (count === 1 ? "it isn't" : "they aren't");
+
 /** Why the Unpaid amount may not be the whole story, in plain words. */
 export function unpaidNotes(unpaid: Unpaid) {
   return [
     unpaid.moreBills && "Only the latest 20 open bills are added up.",
-    unpaid.needsCheck && `${pluralize(unpaid.needsCheck, "bill has", "bills have")} a payment to check in Checkout, so ${unpaid.needsCheck === 1 ? "it isn't" : "they aren't"} added up.`,
+    unpaid.checkPayment && `${pluralize(unpaid.checkPayment, "bill has", "bills have")} a payment to check in Checkout, so ${notAdded(unpaid.checkPayment)} added up.`,
+    unpaid.reviewRows && `${pluralize(unpaid.reviewRows, "bill has", "bills have")} a stay or appointment that changed since it was added. Update ${unpaid.reviewRows === 1 ? "it" : "them"} in Checkout; until then ${notAdded(unpaid.reviewRows)} added up.`,
+    unpaid.unchecked && `${pluralize(unpaid.unchecked, "bill", "bills")} couldn't be checked here, so ${notAdded(unpaid.unchecked)} added up.`,
     unpaid.otherCurrency && "Bills in other currencies aren't added up.",
   ].filter((note): note is string => Boolean(note));
+}
+
+type Bill = Unpaid["bills"][number];
+
+/** A bill's line on the Money card: why it isn't added up, or what it owes. */
+export function billText(bill: Bill) {
+  switch (bill.state) {
+    case "checkPayment": return { note: "Check payment", amount: "In Checkout" };
+    case "reviewRows": return { note: "Rows changed", amount: "In Checkout" };
+    case "unchecked": return { note: "Not checked", amount: "In Checkout" };
+    case "paying": return { note: "Paying", amount: formatMoney(bill.due, bill.currency) };
+    default: return { note: null, amount: formatMoney(bill.due, bill.currency) };
+  }
 }

@@ -22,13 +22,14 @@ import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { Toast, useToast } from "@/components/ui/toast";
 import { useIsMobile } from "@/hooks/use-mobile";
 import Link from "@/platform/link";
+import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { staffDate } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import { Failure } from "./customer-parts";
 import { CustomerLedger } from "./CustomerLedger";
 import { CustomerStays } from "./CustomerStays";
 import { CustomerTimeline } from "./CustomerTimeline";
-import { balancesText, unpaidNotes, type Balances, type Unpaid } from "./customer-history";
+import { balancesText, billText, unpaidNotes, type Balances, type Unpaid } from "./customer-history";
 import { ValueCard } from "./customer-value";
 import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, TOUCH, viewPath } from "./customer-ui";
 
@@ -348,7 +349,7 @@ function OpenBills({ customerId, canStart }: { customerId: CustomerId; canStart:
 function MoneyCard({ customerId, onChoose }: { customerId: CustomerId; onChoose: () => void }) {
   const money = useQuery(api.pos.customers.customerMoney, { customerId });
   const unpaid = useQuery(api.pos.customerHistory.customerUnpaid, { customerId });
-  const balances = useQuery(api.pos.customerHistory.customerBalances, { customerId });
+  const balances = useQuery(api.pos.customerHistory.customerBalances, { customerId, today: useResortBusinessDate() });
   return (
     <Section title="Money">
       {money === undefined ? <SkeletonRows label="Loading money" rows={1} /> : <MoneyTiles money={money} unpaid={unpaid} balances={balances} onChoose={onChoose} />}
@@ -382,7 +383,8 @@ function MoneyTiles({ money, unpaid, balances, onChoose }: { money: Money; unpai
         {unpaid?.bills.length ? <UnpaidBills unpaid={unpaid} onChoose={onChoose} /> : null}
       </MoneyItem>
       <MoneyItem label="Balances" value={balances === undefined ? "…" : balance ?? "None"}
-        hint={balances === undefined ? "Loading packages and vouchers" : balances.summary.expiringSoon ? `${pluralize(balances.summary.expiringSoon, "ends", "end")} within 30 days` : balance ? "Vouchers and package sessions left" : "No usable packages or vouchers"} />
+        hint={balances === undefined ? "Loading packages and vouchers" : balances.summary.incomplete ? "May be more: not every package or voucher could be read"
+          : balances.summary.expiringSoon ? `${pluralize(balances.summary.expiringSoon, "ends", "end")} within 30 days` : balance ? "Vouchers and package sessions that can be used now" : "No packages or vouchers that can be used now"} />
     </dl>
     <p className="text-xs text-muted-foreground">
       POS spend is what this customer paid at Checkout, minus refunds. Stays (including stays paid at Checkout) and vouchers spent aren&apos;t counted here; receipts from before stay payments were itemised may still include stay money.
@@ -400,14 +402,17 @@ function UnpaidBills({ unpaid, onChoose }: { unpaid: Unpaid; onChoose: () => voi
   return (
     <div className="grid gap-1">
       <ul aria-label="Open bills" className="grid max-h-48 gap-1 overflow-y-auto">
-        {unpaid.bills.map((bill) => (
-          <li key={bill._id}>
-            <Link href={orderPath(bill._id)} className={cn("flex items-center justify-between gap-2 rounded-md border border-border px-2 text-xs hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring", TOUCH, "min-h-9")}>
-              <span className="min-w-0 truncate font-medium">{bill.title}{bill.check ? " · Check payment" : bill.paying ? " · Paying" : ""}</span>
-              <span className="tabular-nums">{bill.check ? "In Checkout" : formatMoney(bill.due, bill.currency)}</span>
-            </Link>
-          </li>
-        ))}
+        {unpaid.bills.map((bill) => {
+          const text = billText(bill);
+          return (
+            <li key={bill._id}>
+              <Link href={orderPath(bill._id)} className={cn("flex items-center justify-between gap-2 rounded-md border border-border px-2 text-xs hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring", TOUCH, "min-h-9")}>
+                <span className="min-w-0 truncate font-medium">{bill.title}{text.note ? ` · ${text.note}` : ""}</span>
+                <span className="tabular-nums">{text.amount}</span>
+              </Link>
+            </li>
+          );
+        })}
       </ul>
       <Button variant="link" className={cn("h-auto justify-self-start p-0 text-xs", TOUCH)} onClick={onChoose}>Choose open bill</Button>
     </div>

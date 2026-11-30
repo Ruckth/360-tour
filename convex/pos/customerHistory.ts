@@ -1,12 +1,16 @@
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
+import type { Id } from '../_generated/dataModel';
 import { staffQuery } from '../auth/model';
+import { cutoverStarted, readCommerceSettings } from '../commerce/model';
+import { isCalendarDate } from '../shared/dates';
+import { resortMidnight, resortTodayIso } from '../shared/time';
 import { ReadBudgetExceeded } from '../lib/readBudget';
 import { orderTitle, roundMoney } from '../shared/orderMath';
 import { requireCompanyScope } from './private/customerAccess';
 import { ledgerItems, ledgerSummary, ownedBenefits, type LedgerItem, type Owner } from './private/customerLedger';
 import { budgetedReads, mergedProfiles } from './private/customerReads';
 import { parseCursor, readTimeline } from './private/customerTimeline';
-import { openBillDue } from './private/openBills';
+import { countedReads, openBillDue, type BillState } from './private/openBills';
 
 /**
  * A profile's history and balances (Customers Phase 3b): the timeline, the packages & vouchers
@@ -30,38 +34,56 @@ export const customerTimeline = staffQuery({
 	}
 });
 
+/** Start of the caller's resort day: instruments end at resort midnights, so this is exact and updates at midnight. */
+function startOfDay(today: string | undefined) {
+	const day = today ?? resortTodayIso();
+	if (!isCalendarDate(day)) throw new ConvexError('Invalid date');
+	return resortMidnight(day);
+}
+
 /**
  * Packages & vouchers the customer owns, with each one's balance, end date and last use, plus the
  * Money card's Balances line. Includes what profiles merged into it own (merge leaves them there).
+ * `today`: the caller's resort date, which ends and the 30-day mark are worked out for (as 3a's views).
+ * `balanceIncomplete`: a cap or the read budget hid instruments that could still be spent.
  */
 export const customerBalances = staffQuery({
 	capability: 'customers',
-	args: { customerId: v.id('customers') },
+	args: { customerId: v.id('customers'), today: v.optional(v.string()) },
 	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
+		const now = startOfDay(args.today);
 		const customer = await ctx.db.get(args.customerId);
 		let partial = false;
+		let balanceIncomplete = false;
 		let items: LedgerItem[] = [];
 		if (customer) {
-			const read = budgetedReads(ctx, () => { partial = true; });
+			// A merge chain cut short may hide a profile's instruments, spendable ones too.
+			const read = budgetedReads(ctx, () => { partial = balanceIncomplete = true; });
 			try {
 				const owners: Owner[] = [{ _id: customer._id, name: customer.name, merged: false },
 					...(await mergedProfiles(ctx, customer._id, read)).map(alias => ({ _id: alias._id, name: alias.name, merged: true }))];
-				items = await ledgerItems(ctx, await ownedBenefits(ctx, owners, read), read, Date.now());
+				const owned = await ownedBenefits(ctx, owners, read, now);
+				if (owned.liveCut) balanceIncomplete = true;
+				if (owned.liveCut || owned.historyCut) partial = true;
+				items = await ledgerItems(ctx, owned, read, now);
 			} catch (error) {
 				if (!(error instanceof ReadBudgetExceeded)) throw error;
-				partial = true;
+				partial = balanceIncomplete = true;
 			}
 		}
-		return { items, summary: ledgerSummary(items), partial };
+		return { items, summary: { ...ledgerSummary(items), incomplete: balanceIncomplete }, partial };
 	}
 });
 
 /**
  * What the customer's open bills still owe, each priced as Checkout shows it (openBillDue): the
- * latest 20 open bills. A bill whose payment needs checking in Checkout, or in another currency, is
- * listed but not added up; the flags say so.
- * Reads: one range of at most 21 bills, then per bill one range of at most 100 rows and one get.
+ * latest 20 open bills. Only bills Checkout would let staff take payment on as they stand are added
+ * up; one with a payment to check, rows to review, not checked, or in another currency is listed with
+ * why, and counted in the flags.
+ * Reads: one range of at most 21 bills and the commerce settings, then per bill its rows (at most
+ * 100), its payment (one get or one range of at most 16 panels) and its source rows' joins, within
+ * the read budget (a bill past it is `unchecked`).
  */
 export const customerUnpaid = staffQuery({
 	capability: 'customers',
@@ -70,19 +92,25 @@ export const customerUnpaid = staffQuery({
 		requireCompanyScope(ctx.staff);
 		const open = await ctx.db.query('orders')
 			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', 'draft').eq('hasItems', true)).order('desc').take(UNPAID_BILLS + 1);
-		const bills = [];
+		const cutover = cutoverStarted(await readCommerceSettings(ctx));
+		const reads = countedReads(ctx);
+		const bills: { _id: Id<'orders'>; title: string; due: number; currency: string; state: BillState; updatedAt: number }[] = [];
 		for (const order of open.slice(0, UNPAID_BILLS)) {
-			const { due, paying, check } = await openBillDue(ctx, order);
-			bills.push({ _id: order._id, title: orderTitle(order.orderNumber), due, currency: order.currency, paying, check, updatedAt: order.updatedAt });
+			const { due, state } = await openBillDue(ctx, order, reads, cutover);
+			bills.push({ _id: order._id, title: orderTitle(order.orderNumber), due, currency: order.currency, state, updatedAt: order.updatedAt });
 		}
-		const counted = bills.filter(bill => bill.currency === 'THB' && !bill.check);
+		const priced = (bill: (typeof bills)[number]) => bill.state === 'due' || bill.state === 'paying';
+		const counted = bills.filter(bill => bill.currency === 'THB' && priced(bill));
+		const count = (state: BillState) => bills.filter(bill => bill.state === state).length;
 		return {
 			total: roundMoney(counted.reduce((sum, bill) => sum + bill.due, 0)),
 			counted: counted.length,
 			bills,
 			moreBills: open.length > UNPAID_BILLS,
-			otherCurrency: bills.some(bill => bill.currency !== 'THB'),
-			needsCheck: bills.filter(bill => bill.check).length,
+			otherCurrency: bills.some(bill => bill.currency !== 'THB' && priced(bill)),
+			checkPayment: count('checkPayment'),
+			reviewRows: count('reviewRows'),
+			unchecked: count('unchecked'),
 		};
 	}
 });

@@ -7,6 +7,7 @@ import { Package, Ticket, TriangleAlert } from "lucide-react";
 import { useId } from "react";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import { Badge } from "@/components/ui/badge";
+import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { ledgerText, type LedgerItem } from "./customer-history";
 
@@ -17,7 +18,7 @@ import { ledgerText, type LedgerItem } from "./customer-history";
  */
 export function CustomerLedger({ customerId, className }: { customerId: Id<"customers">; className?: string }) {
   const headingId = useId();
-  const balances = useQuery(api.pos.customerHistory.customerBalances, { customerId });
+  const balances = useQuery(api.pos.customerHistory.customerBalances, { customerId, today: useResortBusinessDate() });
   return (
     <section aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
       <h3 id={headingId} className="text-lg font-semibold">Packages &amp; vouchers</h3>
@@ -27,7 +28,7 @@ export function CustomerLedger({ customerId, className }: { customerId: Id<"cust
       {balances?.partial ? (
         <p className="flex gap-1.5 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-400/40 dark:bg-amber-400/10 dark:text-amber-200">
           <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
-          Only the latest 50 packages and 50 vouchers per profile are shown.
+          Not every package or voucher could be read: this list shows up to 50 that can still be used and 50 ended ones of each kind per profile.
         </p>
       ) : null}
     </section>
@@ -37,7 +38,7 @@ export function CustomerLedger({ customerId, className }: { customerId: Id<"cust
 function LedgerRow({ item }: { item: LedgerItem }) {
   const text = ledgerText(item);
   const Icon = item.kind === "voucher" ? Ticket : Package;
-  const usable = item.state === "active" || item.state === "paused";
+  const usable = item.state === "active";
   return (
     <li className={cn("grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-lg border border-border p-3 text-sm", !usable && "text-muted-foreground")}>
       <Icon aria-hidden className="mt-0.5 size-4 text-muted-foreground" />

@@ -216,7 +216,8 @@ export const commerceTables = {
     activeCodeId: v.optional(v.id('voucherCodes')), revision: v.number(),
     packageUnusedPaid: v.optional(v.number()), pendingReturnId: v.optional(v.id('orderReturns')),
     settingsRevision: v.number(), terms: commerceTerms,
-  }).index('by_customerId_and_status', ['customerId', 'status'])
+  // A customer's vouchers by status and end (the profile's Packages & vouchers reads usable ones first).
+  }).index('by_customerId_and_status_and_effectiveExpiresAt', ['customerId', 'status', 'effectiveExpiresAt'])
     .index('by_status_and_effectiveExpiresAt', ['status', 'effectiveExpiresAt']),
 
   voucherCodes: defineTable({
