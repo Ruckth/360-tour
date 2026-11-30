@@ -1,0 +1,90 @@
+import { ConvexError, v } from 'convex/values';
+import { staffMutation, staffQuery } from '../auth/model';
+import { appendRecordHistory } from '../settings/model';
+import { consentChannel, consentSource, CONSENT_WORDING, CONSENT_WORDINGS, isMonthDay } from '../shared/customerConsent';
+import { requireCompanyScope } from './private/customerAccess';
+import { staffName } from './private/customerChase';
+import { consentCustomer, consentHistory, consentState, recordConsent as writeConsent } from './private/consentModel';
+
+/**
+ * Marketing consent and occasions on the customer profile (Customers Phase 4b). Company-wide staff
+ * with the customers capability only, as the rest of Customers; Checkout's shared customer endpoints
+ * never return either. Staff record consent; there is no guest-facing capture yet.
+ */
+
+/** Consent events the profile's history lists, newest first. */
+const HISTORY = 20;
+
+/**
+ * The Consent card: each channel's state (its latest event, or Not asked), how and when it was
+ * recorded and by whom, the latest 20 events, and the wording staff show before recording.
+ */
+export const customerConsent = staffQuery({
+	capability: 'customers',
+	args: { customerId: v.id('customers') },
+	handler: async (ctx, { customerId }) => {
+		requireCompanyScope(ctx.staff);
+		const [state, history] = await Promise.all([consentState(ctx, customerId), consentHistory(ctx, customerId, HISTORY)]);
+		const view = (event: NonNullable<(typeof state)[number]['event']>) => ({ granted: event.granted, source: event.source, at: event.at, by: event.byName, wording: event.wording });
+		return {
+			channels: state.map(entry => ({ channel: entry.channel, ...(entry.event ? view(entry.event) : { granted: null, source: null, at: null, by: null, wording: null }) })),
+			history: history.rows.map(event => ({ key: `${event.at}:${event.channel}`, channel: event.channel, ...view(event), wordingText: CONSENT_WORDINGS[event.wording] ?? null })),
+			more: history.more,
+			wording: { version: CONSENT_WORDING.version, text: CONSENT_WORDING.text },
+		};
+	}
+});
+
+/** The guest agreed to marketing on these channels, after being shown the current wording. */
+export const recordConsent = staffMutation({
+	capability: 'customers',
+	args: { customerId: v.id('customers'), channels: v.array(consentChannel), source: consentSource },
+	handler: async (ctx, args) => {
+		requireCompanyScope(ctx.staff);
+		return { changed: await writeConsent(ctx, await staffName(ctx, ctx.staff.email), { ...args, granted: true }) };
+	}
+});
+
+/** The guest withdrew consent for one channel. Recorded, never deleted; open outreach closes when no channel is left. */
+export const withdrawConsent = staffMutation({
+	capability: 'customers',
+	args: { customerId: v.id('customers'), channel: consentChannel, source: consentSource },
+	handler: async (ctx, args) => {
+		requireCompanyScope(ctx.staff);
+		return { changed: await writeConsent(ctx, await staffName(ctx, ctx.staff.email), { customerId: args.customerId, channels: [args.channel], granted: false, source: args.source }) };
+	}
+});
+
+/** Birthday and anniversary as month and day (`MM-DD`), or null when not known. */
+export const customerOccasions = staffQuery({
+	capability: 'customers',
+	args: { customerId: v.id('customers') },
+	handler: async (ctx, { customerId }) => {
+		requireCompanyScope(ctx.staff);
+		const customer = await ctx.db.get(customerId);
+		return customer ? { birthday: customer.birthday ?? null, anniversary: customer.anniversary ?? null } : null;
+	}
+});
+
+const occasionArg = v.union(v.string(), v.null());
+
+/**
+ * Sets or clears the occasions (month and day only, never a year). Kept off `updateCustomer`, which
+ * Checkout shares with staff outside Customers, and off the revision Checkout's edits check.
+ * Audited as `customerOccasions`.
+ */
+export const setOccasions = staffMutation({
+	capability: 'customers',
+	args: { customerId: v.id('customers'), birthday: occasionArg, anniversary: occasionArg },
+	handler: async (ctx, args) => {
+		requireCompanyScope(ctx.staff);
+		const customer = consentCustomer(await ctx.db.get(args.customerId));
+		for (const value of [args.birthday, args.anniversary]) if (value !== null && !isMonthDay(value)) throw new ConvexError('Choose a month and a day that exists.');
+		const before = { birthday: customer.birthday ?? null, anniversary: customer.anniversary ?? null };
+		const after = { birthday: args.birthday, anniversary: args.anniversary };
+		if (before.birthday === after.birthday && before.anniversary === after.anniversary) return null;
+		await ctx.db.patch(customer._id, { birthday: args.birthday ?? undefined, anniversary: args.anniversary ?? undefined });
+		await appendRecordHistory(ctx, { entityType: 'customerOccasions', entityId: customer._id, actor: ctx.staff.email, kind: 'edited', before, after });
+		return null;
+	}
+});

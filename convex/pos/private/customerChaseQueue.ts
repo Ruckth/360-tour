@@ -10,14 +10,19 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 
 /** How long after a change its recompute runs; changes to the same customer in the meantime share it. */
 export const CHASE_RECOMPUTE_DELAY_MS = 5_000;
+/**
+ * The refresh chain claims a stale row only once it has been stale this long, so a recompute a hook
+ * just scheduled runs on its own instead of twice (or racing the chain's claim).
+ */
+export const CHASE_CLAIM_AFTER_MS = 10_000;
 
 export function chaseRow(ctx: QueryCtx, customerId: Id<'customers'>) {
 	return ctx.db.query('customerChase').withIndex('by_customerId', q => q.eq('customerId', customerId)).unique();
 }
 
 /** A row for a customer nothing has been worked out for yet (`computedAt` 0), queued for its first recompute. */
-export function chasePlaceholder(customerId: Id<'customers'>, customer: Doc<'customers'> | null): Omit<Doc<'customerChase'>, '_id' | '_creationTime'> {
-	return { customerId, active: Boolean(customer && !customer.archivedAt && !customer.mergedInto), stale: true, computedAt: 0, partial: false, balance: 0, bills: 0, expiring: 0, followUps: 0 };
+export function chasePlaceholder(customerId: Id<'customers'>, customer: Doc<'customers'> | null, staleAt = 0): Omit<Doc<'customerChase'>, '_id' | '_creationTime'> {
+	return { customerId, active: Boolean(customer && !customer.archivedAt && !customer.mergedInto), stale: true, staleAt, computedAt: 0, partial: false, balance: 0, bills: 0, expiring: 0, followUps: 0 };
 }
 
 /**
@@ -26,14 +31,16 @@ export function chasePlaceholder(customerId: Id<'customers'>, customer: Doc<'cus
  * `schedule: false` leaves the rows to the refresh chain (the operator job).
  */
 export async function markChaseStale(ctx: MutationCtx, ids: readonly (Id<'customers'> | null | undefined)[], schedule = true) {
+	// A scheduled recompute is left to run for 10 s before the chain may claim the row; an unscheduled mark is the chain's at once.
+	const staleAt = schedule ? Date.now() : 0;
 	for (const customerId of new Set(ids.filter((id): id is Id<'customers'> => Boolean(id)))) {
 		const row = await chaseRow(ctx, customerId);
 		if (row?.stale) continue;
-		if (row) await ctx.db.patch(row._id, { stale: true });
+		if (row) await ctx.db.patch(row._id, { stale: true, staleAt });
 		else {
 			const customer = await ctx.db.get(customerId);
 			if (!customer || customer.mergedInto) continue;
-			await ctx.db.insert('customerChase', chasePlaceholder(customerId, customer));
+			await ctx.db.insert('customerChase', chasePlaceholder(customerId, customer, staleAt));
 		}
 		// Delayed, so a burst of edits on one customer (a bill being built, a merge) is one recompute: the row
 		// stays stale until it runs, so the marks in between skip scheduling.

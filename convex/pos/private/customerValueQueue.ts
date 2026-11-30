@@ -35,7 +35,9 @@ function placeholder(customerId: Id<'customers'>, customer: Doc<'customers'> | n
  */
 export async function markCustomerValueStale(ctx: MutationCtx, ids: readonly (Id<'customers'> | null | undefined)[], schedule = true) {
 	// Every 3a hook (settle, void, refund, corrections, links, visits, merge, archive) can change what is due to chase too.
-	await markChaseStale(ctx, ids, schedule);
+	// Only when scheduling: the value operator job (`schedule: false`) starts no To chase chain, and a row it
+	// left stale would make later hooks skip scheduling, freezing To chase until the nightly run.
+	if (schedule) await markChaseStale(ctx, ids);
 	for (const customerId of new Set(ids.filter((id): id is Id<'customers'> => Boolean(id)))) {
 		const row = await valueRow(ctx, customerId);
 		if (row?.stale) continue;

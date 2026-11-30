@@ -11,6 +11,7 @@ import { canSeeCustomerStays, pageSize } from './customerAccess';
 import { markCustomerValueStale, mergeCustomerValue } from './customerValueQueue';
 import { markChaseStale } from './customerChaseQueue';
 import { moveFollowUps, removeChaseRow } from './followUpModel';
+import { moveConsent } from './consentModel';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;
@@ -179,7 +180,9 @@ export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJ
     const movedBookings = (job.movedBookings ?? 0) + stays.moved;
     // Then follow-ups (Customers Phase 4a), so the kept customer's To chase has them.
     const tasks = ordersDone && stays.done ? await moveFollowUps(ctx, job, MERGE_BATCH) : { moved: 0, done: false };
-    const completed = ordersDone && stays.done && tasks.done;
+    // Then consent events (Phase 4b): each channel's state is then its latest event across both profiles.
+    const consent = ordersDone && stays.done && tasks.done ? await moveConsent(ctx, job, MERGE_BATCH) : { moved: 0, done: false };
+    const completed = ordersDone && stays.done && tasks.done && consent.done;
     await ctx.db.patch(jobId, { movedOrders, movedBookings, stopped: undefined, status: completed ? 'completed' : 'running', updatedAt: Date.now(), ...(completed ? { completedAt: Date.now() } : {}) });
     if (completed) {
         for (const entityId of [job.sourceId, job.destinationId]) await appendRecordHistory(ctx, { entityType: 'customer', entityId, actor: job.actor, kind: 'merged', reason: job.reason, before: job.before, after: { sourceId: job.sourceId, destinationId: job.destinationId, movedOrders, movedBookings } });
@@ -216,7 +219,9 @@ export async function mergeCustomerRecords(ctx: MutationCtx, args: {
     const before = { sourceId: source._id, destinationId: destination._id, source: customerValues(source), destination: customerValues(destination) };
     // Freeze before moving any references. Concurrent links/payment must observe this revision or conflict.
     await ctx.db.patch(source._id, { mergedInto: destination._id, mergedAt: now, mergeKey: args.idempotencyKey, mergeReason: reason, archivedAt: source.archivedAt ?? now, revision: (source.revision ?? 0) + 1, updatedAt: now });
-    await ctx.db.patch(destination._id, { revision: (destination.revision ?? 0) + 1, updatedAt: now });
+    // Occasions the kept customer doesn't have yet come from the merged profile (Phase 4b).
+    const occasions = { ...(!destination.birthday && source.birthday ? { birthday: source.birthday } : {}), ...(!destination.anniversary && source.anniversary ? { anniversary: source.anniversary } : {}) };
+    await ctx.db.patch(destination._id, { ...occasions, revision: (destination.revision ?? 0) + 1, updatedAt: now });
     const jobId = await ctx.db.insert('customerMergeJobs', { sourceId: source._id, destinationId: destination._id, reason, actor: admin.email, status: 'running', movedOrders: 0, movedBookings: 0, before, createdAt: now, updatedAt: now });
     for (const entityId of [source._id, destination._id]) await appendRecordHistory(ctx, { entityType: 'customer', entityId, actor: admin.email, kind: 'merge_started', reason, before, after: { sourceId: source._id, destinationId: destination._id } });
     // The merged profile leaves the value views now; its earned tier passes to the kept customer.

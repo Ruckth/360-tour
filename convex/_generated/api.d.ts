@@ -254,9 +254,11 @@ import type * as pos_commands_updateLine from "../pos/commands/updateLine.js";
 import type * as pos_commands_updateSourceLine from "../pos/commands/updateSourceLine.js";
 import type * as pos_commands_voidOrder from "../pos/commands/voidOrder.js";
 import type * as pos_commands_voidUnreceivedOrder from "../pos/commands/voidUnreceivedOrder.js";
+import type * as pos_customerConsent from "../pos/customerConsent.js";
 import type * as pos_customerFollowUps from "../pos/customerFollowUps.js";
 import type * as pos_customerHistory from "../pos/customerHistory.js";
 import type * as pos_customerLinks from "../pos/customerLinks.js";
+import type * as pos_customerOutreach from "../pos/customerOutreach.js";
 import type * as pos_customerValue from "../pos/customerValue.js";
 import type * as pos_customers from "../pos/customers.js";
 import type * as pos_displays from "../pos/displays.js";
@@ -267,6 +269,7 @@ import type * as pos_private_approvalModel from "../pos/private/approvalModel.js
 import type * as pos_private_attemptPreflight from "../pos/private/attemptPreflight.js";
 import type * as pos_private_commerceVoid from "../pos/private/commerceVoid.js";
 import type * as pos_private_customerAccess from "../pos/private/customerAccess.js";
+import type * as pos_private_consentModel from "../pos/private/consentModel.js";
 import type * as pos_private_customerChase from "../pos/private/customerChase.js";
 import type * as pos_private_customerChaseQueue from "../pos/private/customerChaseQueue.js";
 import type * as pos_private_customerLedger from "../pos/private/customerLedger.js";
@@ -401,6 +404,7 @@ import type * as shared_commerce_validators from "../shared/commerce/validators.
 import type * as shared_commerce_validity from "../shared/commerce/validity.js";
 import type * as shared_commerce_vat from "../shared/commerce/vat.js";
 import type * as shared_conciergeCopy from "../shared/conciergeCopy.js";
+import type * as shared_customerConsent from "../shared/customerConsent.js";
 import type * as shared_customerMerge from "../shared/customerMerge.js";
 import type * as shared_customerValue from "../shared/customerValue.js";
 import type * as shared_dates from "../shared/dates.js";
@@ -704,9 +708,11 @@ declare const fullApi: ApiFromModules<{
   "pos/commands/updateSourceLine": typeof pos_commands_updateSourceLine;
   "pos/commands/voidOrder": typeof pos_commands_voidOrder;
   "pos/commands/voidUnreceivedOrder": typeof pos_commands_voidUnreceivedOrder;
+  "pos/customerConsent": typeof pos_customerConsent;
   "pos/customerFollowUps": typeof pos_customerFollowUps;
   "pos/customerHistory": typeof pos_customerHistory;
   "pos/customerLinks": typeof pos_customerLinks;
+  "pos/customerOutreach": typeof pos_customerOutreach;
   "pos/customerValue": typeof pos_customerValue;
   "pos/customers": typeof pos_customers;
   "pos/displays": typeof pos_displays;
@@ -717,6 +723,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/attemptPreflight": typeof pos_private_attemptPreflight;
   "pos/private/commerceVoid": typeof pos_private_commerceVoid;
   "pos/private/customerAccess": typeof pos_private_customerAccess;
+  "pos/private/consentModel": typeof pos_private_consentModel;
   "pos/private/customerChase": typeof pos_private_customerChase;
   "pos/private/customerChaseQueue": typeof pos_private_customerChaseQueue;
   "pos/private/customerLedger": typeof pos_private_customerLedger;
@@ -851,6 +858,7 @@ declare const fullApi: ApiFromModules<{
   "shared/commerce/validity": typeof shared_commerce_validity;
   "shared/commerce/vat": typeof shared_commerce_vat;
   "shared/conciergeCopy": typeof shared_conciergeCopy;
+  "shared/customerConsent": typeof shared_customerConsent;
   "shared/customerMerge": typeof shared_customerMerge;
   "shared/customerValue": typeof shared_customerValue;
   "shared/dates": typeof shared_dates;

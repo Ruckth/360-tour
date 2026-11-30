@@ -12,6 +12,8 @@ import { ledgerRows, ownedBenefits, ownedList, type LedgerRow, type Owner } from
 import { budgetedReads, mergedProfiles } from './customerReads';
 import { chaseRow } from './customerChaseQueue';
 import { blockedBill, countsTowardUnpaid, readUnpaid } from './openBills';
+import { activeChannels } from './consentModel';
+import { consentChannel, CHANNEL_LABELS, monthDayLabel, type ConsentChannel, type OutreachTrigger } from '../../shared/customerConsent';
 
 /**
  * To chase (Customers Phase 4a). Each customer's row says what is due: a **balance** (bills Unpaid
@@ -134,18 +136,20 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 	else await ctx.db.insert('customerChase', fields);
 }
 
-export const outcomeKind = v.union(v.literal('reached'), v.literal('no_answer'), v.literal('left_message'), v.literal('paid'), v.literal('not_interested'), v.literal('other'));
+export const outcomeKind = v.union(v.literal('reached'), v.literal('no_answer'), v.literal('left_message'), v.literal('paid'), v.literal('not_interested'), v.literal('other'), v.literal('sent'));
 export const chaseItemArg = v.union(
 	v.object({ kind: v.literal('balance') }),
 	v.object({ kind: v.literal('expiring') }),
 	v.object({ kind: v.literal('manual'), followUpId: v.id('followUps') }),
+	v.object({ kind: v.literal('outreach'), followUpId: v.id('followUps') }),
 );
 /** The task the screen showed and its revision; null when it showed no task yet (a balance nobody has touched). */
 export const chaseExpectedArg = v.union(v.null(), v.object({ taskId: v.id('followUps'), revision: v.number() }));
 export const chaseActionArg = v.union(
 	v.object({ type: v.literal('claim') }),
 	v.object({ type: v.literal('snooze'), until: v.string() }),
-	v.object({ type: v.literal('outcome'), outcome: outcomeKind, note: v.optional(v.string()) }),
+	/** `channel`: outreach only, the channel used; it must have active consent now. */
+	v.object({ type: v.literal('outcome'), outcome: outcomeKind, note: v.optional(v.string()), channel: v.optional(consentChannel) }),
 	v.object({ type: v.literal('done') }),
 );
 
@@ -153,6 +157,12 @@ const CHANGED = 'Someone changed this. Review it again.';
 
 /** A staff member as a follow-up shows them: their name, else their email's first part. */
 export type Staff = { email: string; name: string };
+
+/** Who is acting, named from their sign-in name when they act (so a later rename doesn't change past rows). */
+export async function staffName(ctx: MutationCtx, email: string): Promise<Staff> {
+	const identity = await ctx.auth.getUserIdentity();
+	return { email, name: identity?.name?.trim() || email.split('@')[0] };
+}
 
 function futureDate(value: string, today: string, label: string) {
 	if (!isCalendarDate(value)) throw new ConvexError(`Choose a ${label}.`);
@@ -179,15 +189,15 @@ export async function changeChaseItem(ctx: MutationCtx, staff: Staff, args: {
 	const today = resortTodayIso();
 	const { item, action } = args;
 	let task: Task | null;
-	if (item.kind === 'manual') {
+	if (item.kind === 'manual' || item.kind === 'outreach') {
 		task = await ctx.db.get(item.followUpId);
-		if (!task || task.customerId !== customer._id || task.kind !== 'manual') throw new ConvexError('Follow-up not found');
+		if (!task || task.customerId !== customer._id || task.kind !== item.kind) throw new ConvexError('Follow-up not found');
 		if (task.status === 'done') throw new ConvexError('This follow-up is already done.');
 	} else task = await currentTask(ctx, customer._id, item.kind);
 	// The screen names the task it showed and its revision: a write meant for a task since closed never lands on its replacement.
 	const expected = args.expected;
 	if (expected === null ? task !== null : !task || task._id !== expected.taskId || task.revision !== expected.revision) throw new ConvexError(CHANGED);
-	if (action.type === 'done' && item.kind !== 'manual') throw new ConvexError('This clears itself once it is paid, used or ended.');
+	if (action.type === 'done' && item.kind !== 'manual' && item.kind !== 'outreach') throw new ConvexError('This clears itself once it is paid, used or ended.');
 	if (!task) {
 		const row = await chaseRow(ctx, customer._id);
 		if (!(item.kind === 'balance' ? row?.balanceFrom : row?.expiringFrom)) throw new ConvexError('Nothing is due here any more.');
@@ -200,8 +210,9 @@ export async function changeChaseItem(ctx: MutationCtx, staff: Staff, args: {
 		case 'snooze': {
 			const until = futureDate(action.until, today, 'snooze date');
 			// Later than today and than when it is due now (a snooze only ever moves the due date later).
-			const row = item.kind === 'manual' ? null : await chaseRow(ctx, customer._id);
-			const dueNow = item.kind === 'manual' ? taskDue(task, task.due ?? today) : (item.kind === 'balance' ? row?.balanceDue : row?.expiringDue) ?? today;
+			const own = item.kind === 'manual' || item.kind === 'outreach';
+			const row = own ? null : await chaseRow(ctx, customer._id);
+			const dueNow = own ? taskDue(task, task.due ?? today) : (item.kind === 'balance' ? row?.balanceDue : row?.expiringDue) ?? today;
 			if (until <= today || until <= dueNow) throw new ConvexError('Choose a date after the current due date.');
 			patch = { status: 'snoozed', snoozeUntil: until };
 			break;
@@ -210,8 +221,15 @@ export async function changeChaseItem(ctx: MutationCtx, staff: Staff, args: {
 			const note = action.note?.trim();
 			if (note && note.length > NOTE_MAX) throw new ConvexError(`Keep the note under ${NOTE_MAX} characters.`);
 			if (action.outcome === 'other' && !note) throw new ConvexError('Add a note saying what happened.');
+			// Outreach is marketing: it says which channel was used, and only one the guest agreed to, checked now.
+			let channel: ConsentChannel | undefined;
+			if (item.kind === 'outreach') {
+				if (!action.channel) throw new ConvexError('Choose the channel you used.');
+				if (!(await activeChannels(ctx, customer._id)).includes(action.channel)) throw new ConvexError(`This guest hasn't agreed to marketing by ${CHANNEL_LABELS[action.channel]}. Use a channel they agreed to, or record their consent first.`);
+				channel = action.channel;
+			} else if (action.channel || action.outcome === 'sent') throw new ConvexError('Choose what happened.');
 			// Logging an outcome wakes a snoozed item: it was dealt with now.
-			patch = { status: 'open', snoozeUntil: undefined, lastOutcome: { kind: action.outcome, ...(note ? { note } : {}), at: Date.now(), by: staff.name } };
+			patch = { status: 'open', snoozeUntil: undefined, lastOutcome: { kind: action.outcome, ...(note ? { note } : {}), at: Date.now(), by: staff.name, ...(channel ? { channel } : {}) } };
 			break;
 		}
 		case 'done': patch = { status: 'done', doneAt: Date.now(), doneBy: staff.email }; break;
@@ -245,17 +263,29 @@ export async function addManualFollowUp(ctx: MutationCtx, staff: Staff, args: { 
 export type DueState = 'overdue' | 'today' | 'upcoming';
 const dueState = (due: string, today: string): DueState => due < today ? 'overdue' : due === today ? 'today' : 'upcoming';
 
+const TRIGGER_REASON: Record<OutreachTrigger, string> = { review_request: 'Review request', return_offer: 'Return offer', birthday: 'Birthday', anniversary: 'Anniversary' };
+
+/** An outreach task's reason: "Review request · Pool Villa 04", "Birthday · 5 Jan". */
+function outreachReason(task: Task) {
+	const reason = TRIGGER_REASON[task.trigger ?? 'return_offer'];
+	const occasion = (task.trigger === 'birthday' || task.trigger === 'anniversary') && task.aboutDate ? monthDayLabel(task.aboutDate.slice(5)) : null;
+	const about = occasion ?? task.title;
+	return about ? `${reason} · ${about}` : reason;
+}
+
 /**
  * A customer's To chase items for the screen, earliest due first. No instrument or grant id: a
- * derived item is addressed by its kind, a manual one by its own follow-up id. `revision` is the
- * state to send back (null: no task yet). The balance names the bill to open first (an order id,
- * which Checkout already shows).
+ * derived item is addressed by its kind, a manual or outreach one by its own follow-up id. `revision`
+ * is the state to send back (null: no task yet). The balance names the bill to open first (an order
+ * id, which Checkout already shows). Outreach items carry the channels the guest agreed to now
+ * (`channels`, read by the caller only when there is one), and the day they are about.
  */
-export function chaseItems(row: Doc<'customerChase'>, tasks: Tasks, today: string, staffEmail: string) {
+export function chaseItems(row: Doc<'customerChase'>, tasks: Tasks, today: string, staffEmail: string, channels: readonly ConsentChannel[] = []) {
 	const state = (task: Task | null) => ({
 		owner: task?.ownerName ?? null, mine: Boolean(task?.ownerEmail && task.ownerEmail === staffEmail),
 		snoozedUntil: task?.status === 'snoozed' && task.snoozeUntil && task.snoozeUntil > today ? task.snoozeUntil : null,
 		lastOutcome: task?.lastOutcome ?? null, revision: task?.revision ?? null,
+		trigger: null as OutreachTrigger | null, channels: null as ConsentChannel[] | null,
 	});
 	const items = [
 		...(row.balanceDue ? [{
@@ -271,9 +301,14 @@ export function chaseItems(row: Doc<'customerChase'>, tasks: Tasks, today: strin
 			return { key: task._id as string, kind: 'manual' as const, followUpId: task._id, reason: task.title ?? 'Follow up', amount: null, date: null, count: 1,
 				billId: null, due, dueState: dueState(due, today), ...state(task) };
 		}),
+		...tasks.outreach.map(task => {
+			const due = taskDue(task, task.due ?? today);
+			return { key: task._id as string, kind: 'outreach' as const, followUpId: task._id, reason: outreachReason(task), amount: null, date: task.aboutDate ?? null, count: 1,
+				billId: null, due, dueState: dueState(due, today), ...state(task), trigger: task.trigger ?? null, channels: [...channels] };
+		}),
 	];
-	// Earliest due first; on one day a balance, then follow-ups, then an expiry.
-	const rank = { balance: 0, manual: 1, expiring: 2 };
+	// Earliest due first; on one day a balance, then follow-ups, then an expiry, then outreach.
+	const rank = { balance: 0, manual: 1, expiring: 2, outreach: 3 };
 	return items.sort((a, b) => a.due.localeCompare(b.due) || rank[a.kind] - rank[b.kind]);
 }
 export type ChaseItem = ReturnType<typeof chaseItems>[number];

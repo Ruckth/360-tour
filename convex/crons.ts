@@ -18,4 +18,6 @@ crons.interval('recover messaging turns', { minutes: 1 }, internal.messaging.wor
 crons.cron('refresh customer value', '15 17 * * *', internal.pos.customerValue.refreshNightly, {});
 // 00:20 Asia/Bangkok: queued To chase rows, rows whose package or voucher entered the 14-day window or ended, and the 100 least recently computed.
 crons.cron('refresh to chase', '20 17 * * *', internal.pos.customerFollowUps.refreshChaseNightly, {});
+// 00:30 resort time, after To chase: outreach tasks (never sent automatically) and Marketing's count-only audiences.
+crons.cron('outreach tasks and audiences', '30 17 * * *', internal.pos.customerOutreach.outreachNightly, {});
 export default crons;

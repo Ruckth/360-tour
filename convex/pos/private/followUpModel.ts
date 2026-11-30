@@ -10,6 +10,8 @@ import { chaseRow, markChaseStale } from './customerChaseQueue';
 
 /** Open (and snoozed) manual follow-ups a customer may have; reads take one more. */
 export const MAX_FOLLOW_UPS = 50;
+/** Open outreach tasks read per customer, soonest first (a stay's review request, a return offer, two occasions). */
+export const MAX_OUTREACH = 20;
 
 type Task = Doc<'followUps'>;
 export type TaskKind = Task['kind'];
@@ -27,16 +29,22 @@ export async function currentTask(ctx: QueryCtx, customerId: Id<'customers'>, ki
  * (a merge can bring more) never hides the soonest. `moreManual`: there are others after them.
  */
 export async function openTasks(ctx: QueryCtx, customerId: Id<'customers'>) {
-	const [balance, expiring, manual] = await Promise.all([
+	const [balance, expiring, manual, outreach] = await Promise.all([
 		currentTask(ctx, customerId, 'balance'), currentTask(ctx, customerId, 'expiring'),
 		ctx.db.query('followUps').withIndex('by_customerId_and_kind_and_openDue', q => q.eq('customerId', customerId).eq('kind', 'manual').gte('openDue', '0')).take(MAX_FOLLOW_UPS + 1),
+		openOutreach(ctx, customerId, MAX_OUTREACH),
 	]);
-	return { balance, expiring, manual: manual.slice(0, MAX_FOLLOW_UPS), moreManual: manual.length > MAX_FOLLOW_UPS };
+	return { balance, expiring, manual: manual.slice(0, MAX_FOLLOW_UPS), moreManual: manual.length > MAX_FOLLOW_UPS, outreach };
 }
 
-/** A manual task's place in the open order: its effective due date while open or snoozed, none once done. */
+/** A customer's open or snoozed outreach tasks, soonest due first. */
+export function openOutreach(ctx: QueryCtx, customerId: Id<'customers'>, limit: number) {
+	return ctx.db.query('followUps').withIndex('by_customerId_and_kind_and_openDue', q => q.eq('customerId', customerId).eq('kind', 'outreach').gte('openDue', '0')).take(limit);
+}
+
+/** A manual or outreach task's place in the open order: its effective due date while open or snoozed, none once done. */
 export function openDue(task: Pick<Task, 'kind' | 'status' | 'due' | 'snoozeUntil'>) {
-	return task.kind === 'manual' && task.status !== 'done' ? taskDue(task, task.due ?? '') : undefined;
+	return (task.kind === 'manual' || task.kind === 'outreach') && task.status !== 'done' ? taskDue(task, task.due ?? '') : undefined;
 }
 export type Tasks = Awaited<ReturnType<typeof openTasks>>;
 
@@ -51,25 +59,31 @@ export function dueFields(facts: Facts, tasks: Tasks) {
 	const expiringDue = facts.expiringFrom ? taskDue(tasks.expiring, facts.expiringFrom) : undefined;
 	// Read in due order, so the first is the soonest.
 	const followUpDue = tasks.manual[0]?.openDue;
-	const due = [balanceDue, expiringDue, followUpDue].filter((date): date is string => Boolean(date)).sort()[0];
-	return { balanceDue, expiringDue, followUpDue, due, followUps: tasks.manual.length };
+	const outreachDue = tasks.outreach[0]?.openDue;
+	const due = [balanceDue, expiringDue, followUpDue, outreachDue].filter((date): date is string => Boolean(date)).sort()[0];
+	return { balanceDue, expiringDue, followUpDue, outreachDue, due, followUps: tasks.manual.length, outreach: tasks.outreach.length };
 }
 
 /** Writes a task change and its history row (the outcome history: append-only `customerFollowUp` rows). */
 export async function writeTask(ctx: MutationCtx, task: Task, patch: Partial<Task>, entry: { actor: string; kind: string; reason?: string }) {
 	const next = { ...patch, revision: task.revision + 1 };
-	await ctx.db.patch(task._id, { ...next, openDue: openDue({ ...task, ...next }) });
+	const after = { ...task, ...next };
+	// Both leave their index ranges once the task is done.
+	await ctx.db.patch(task._id, { ...next, openDue: openDue(after), outreachUntil: after.status === 'done' ? undefined : after.outreachUntil });
 	await appendRecordHistory(ctx, {
 		entityType: 'customerFollowUp', entityId: task._id, actor: entry.actor, kind: entry.kind, ...(entry.reason ? { reason: entry.reason } : {}),
 		before: { status: task.status, ownerEmail: task.ownerEmail ?? null, snoozeUntil: task.snoozeUntil ?? null, customerId: task.customerId },
 		after: { status: next.status ?? task.status, ownerEmail: (next.ownerEmail ?? task.ownerEmail) ?? null, snoozeUntil: ('snoozeUntil' in next ? next.snoozeUntil : task.snoozeUntil) ?? null,
-			customerId: next.customerId ?? task.customerId, ...(next.lastOutcome ? { outcome: next.lastOutcome.kind, note: next.lastOutcome.note ?? null } : {}) },
+			customerId: next.customerId ?? task.customerId, ...(next.lastOutcome ? { outcome: next.lastOutcome.kind, note: next.lastOutcome.note ?? null, ...(next.lastOutcome.channel ? { channel: next.lastOutcome.channel } : {}) } : {}) },
 	});
 	return next.revision;
 }
 
-/** Closes a derived task whose reason is gone (paid, used, ended), or one merged into a customer that has its own. */
-export async function closeTask(ctx: MutationCtx, task: Task, kind: 'cleared' | 'merged', patch: Partial<Task> = {}) {
+/**
+ * Closes a derived task whose reason is gone (paid, used, ended), one merged into a customer that has
+ * its own, or an outreach task past its last useful day or without any consented channel left.
+ */
+export async function closeTask(ctx: MutationCtx, task: Task, kind: 'cleared' | 'merged' | 'expired' | 'consent_withdrawn', patch: Partial<Task> = {}) {
 	await writeTask(ctx, task, { ...patch, status: 'done', doneAt: Date.now(), doneBy: 'system' }, { actor: 'system', kind });
 }
 
@@ -92,15 +106,25 @@ export async function removeChaseRow(ctx: MutationCtx, customerId: Id<'customers
 	if (row) await ctx.db.delete(row._id);
 }
 
+/** The kept customer's own open task for the same item: a derived kind, or an outreach task with the same key. */
+async function keptTwin(ctx: QueryCtx, task: Task, destinationId: Id<'customers'>) {
+	if (task.status === 'done' || task.kind === 'manual') return null;
+	if (task.kind !== 'outreach') return await currentTask(ctx, destinationId, task.kind);
+	if (!task.sourceKey) return null;
+	const twin = await ctx.db.query('followUps').withIndex('by_customerId_and_sourceKey', q => q.eq('customerId', destinationId).eq('sourceKey', task.sourceKey)).first();
+	return twin && twin.status !== 'done' ? twin : null;
+}
+
 /**
  * One merge batch: moves up to `limit` follow-ups (any status) to the kept customer. A derived task
- * (`balance`, `expiring`) the kept customer already has its own of is closed as merged; its history
- * stays with it. The shrinking source index is the work queue.
+ * (`balance`, `expiring`), or an outreach task for the same stay, lapse or occasion, that the kept
+ * customer already has its own of is closed as merged; its history stays with it. The shrinking
+ * source index is the work queue.
  */
 export async function moveFollowUps(ctx: MutationCtx, job: { sourceId: Id<'customers'>; destinationId: Id<'customers'> }, limit: number) {
 	const rows = await ctx.db.query('followUps').withIndex('by_customerId_and_status', q => q.eq('customerId', job.sourceId)).take(limit + 1);
 	for (const task of rows.slice(0, limit)) {
-		const kept = task.kind !== 'manual' && task.status !== 'done' ? await currentTask(ctx, job.destinationId, task.kind) : null;
+		const kept = await keptTwin(ctx, task, job.destinationId);
 		if (kept) await closeTask(ctx, task, 'merged', { customerId: job.destinationId });
 		else await writeTask(ctx, task, { customerId: job.destinationId }, { actor: 'system', kind: 'merged' });
 	}
