@@ -276,6 +276,7 @@ import type * as pos_private_customerTimeline from "../pos/private/customerTimel
 import type * as pos_private_customerValue from "../pos/private/customerValue.js";
 import type * as pos_private_customerValueQueue from "../pos/private/customerValueQueue.js";
 import type * as pos_private_directPanels from "../pos/private/directPanels.js";
+import type * as pos_private_followUpModel from "../pos/private/followUpModel.js";
 import type * as pos_private_displayModel from "../pos/private/displayModel.js";
 import type * as pos_private_displayView from "../pos/private/displayView.js";
 import type * as pos_private_handoverCustody from "../pos/private/handoverCustody.js";
@@ -725,6 +726,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/customerValue": typeof pos_private_customerValue;
   "pos/private/customerValueQueue": typeof pos_private_customerValueQueue;
   "pos/private/directPanels": typeof pos_private_directPanels;
+  "pos/private/followUpModel": typeof pos_private_followUpModel;
   "pos/private/displayModel": typeof pos_private_displayModel;
   "pos/private/displayView": typeof pos_private_displayView;
   "pos/private/handoverCustody": typeof pos_private_handoverCustody;

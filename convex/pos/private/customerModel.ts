@@ -10,7 +10,7 @@ import { assertValidEmail } from '../../shared/validation';
 import { canSeeCustomerStays, pageSize } from './customerAccess';
 import { markCustomerValueStale, mergeCustomerValue } from './customerValueQueue';
 import { markChaseStale } from './customerChaseQueue';
-import { moveFollowUps, removeChaseRow } from './customerChase';
+import { moveFollowUps, removeChaseRow } from './followUpModel';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;

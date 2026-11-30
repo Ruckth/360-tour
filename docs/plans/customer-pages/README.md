@@ -220,7 +220,7 @@ Risks:
 
 ## Phase 4a notes
 
-What shipped (`convex/pos/customerFollowUps.ts`, `convex/pos/customerLinks.ts`; `private/customerChase.ts`, `private/customerChaseQueue.ts`):
+What shipped (`convex/pos/customerFollowUps.ts`, `convex/pos/customerLinks.ts`; `private/customerChase.ts` (recompute and writes), `private/followUpModel.ts` (tasks, due fields, merge moves), `private/customerChaseQueue.ts` (queueing)):
 
 - **To chase summary (`customerChase`, one row per canonical customer).** Kept off `customerMetrics`, so a follow-up write never recomputes value. It stores what is due, worked out from the source records:
   - **Balance:** the bills Unpaid adds up, read by Unpaid's own reader (`openBills` `readUnpaid`, shared with the Money card), planned company-wide at manager level as Unpaid plans for any viewer. It is due from the day the bill was opened, or its stay's check-out when that is later, so an in-house guest's bill isn't overdue before departure. The row keeps the bill to open first (an order id, which Checkout already shows).

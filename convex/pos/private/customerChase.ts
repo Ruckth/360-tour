@@ -1,15 +1,16 @@
 import { ConvexError, v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
-import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import type { MutationCtx } from '../../_generated/server';
 import { staffCapabilities, type StaffActor } from '../../auth/model';
 import { ReadBudgetExceeded } from '../../lib/readBudget';
 import { appendRecordHistory } from '../../settings/model';
+import { closeTask, currentTask, dueFields, MAX_FOLLOW_UPS, openTasks, syncChase, taskDue, writeTask, type Tasks } from './followUpModel';
 import { addDays, isCalendarDate } from '../../shared/dates';
 import { roundMoney } from '../../shared/orderMath';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { ledgerRows, ownedBenefits, ownedList, type LedgerRow, type Owner } from './customerLedger';
 import { budgetedReads, mergedProfiles } from './customerReads';
-import { chaseRow, markChaseStale } from './customerChaseQueue';
+import { chaseRow } from './customerChaseQueue';
 import { countsTowardUnpaid, readUnpaid } from './openBills';
 
 /**
@@ -22,8 +23,6 @@ import { countsTowardUnpaid, readUnpaid } from './openBills';
 
 /** Usable instruments ending within this many days are to chase (design §C3). */
 export const CHASE_DAYS = 14;
-/** Open (and snoozed) manual follow-ups a customer may have; reads take one more. */
-export const MAX_FOLLOW_UPS = 50;
 /** Days ahead a snooze or a follow-up's due date may be set. */
 const MAX_AHEAD = 365;
 const NOTE_MAX = 500;
@@ -39,54 +38,6 @@ const systemActor = (): StaffActor => ({
 });
 
 type Task = Doc<'followUps'>;
-export type TaskKind = Task['kind'];
-type Facts = Pick<Doc<'customerChase'>, 'balanceFrom' | 'expiringFrom'>;
-
-/** The open or snoozed task of a derived item (`balance`, `expiring`): its staff state. */
-export async function currentTask(ctx: QueryCtx, customerId: Id<'customers'>, kind: 'balance' | 'expiring') {
-	const open = await ctx.db.query('followUps').withIndex('by_customerId_and_kind_and_status', q => q.eq('customerId', customerId).eq('kind', kind).eq('status', 'open')).first();
-	return open ?? await ctx.db.query('followUps').withIndex('by_customerId_and_kind_and_status', q => q.eq('customerId', customerId).eq('kind', kind).eq('status', 'snoozed')).first();
-}
-
-/** A customer's open work: the derived items' tasks and every open or snoozed manual follow-up (at most 50 of each status). */
-export async function openTasks(ctx: QueryCtx, customerId: Id<'customers'>) {
-	const manual = async (status: 'open' | 'snoozed') => ctx.db.query('followUps').withIndex('by_customerId_and_kind_and_status', q => q.eq('customerId', customerId).eq('kind', 'manual').eq('status', status)).take(MAX_FOLLOW_UPS + 1);
-	const [balance, expiring, open, snoozed] = await Promise.all([currentTask(ctx, customerId, 'balance'), currentTask(ctx, customerId, 'expiring'), manual('open'), manual('snoozed')]);
-	return { balance, expiring, manual: [...open.slice(0, MAX_FOLLOW_UPS), ...snoozed.slice(0, MAX_FOLLOW_UPS)] };
-}
-type Tasks = Awaited<ReturnType<typeof openTasks>>;
-
-/** When a task is due: its own date (or the source's), unless a snooze moves it later. */
-export function taskDue(task: Task | null, from: string) {
-	return task?.status === 'snoozed' && task.snoozeUntil && task.snoozeUntil > from ? task.snoozeUntil : from;
-}
-
-/** The queue's due fields from the derived facts and the tasks: each set only while its reason applies. */
-export function dueFields(facts: Facts, tasks: Tasks) {
-	const balanceDue = facts.balanceFrom ? taskDue(tasks.balance, facts.balanceFrom) : undefined;
-	const expiringDue = facts.expiringFrom ? taskDue(tasks.expiring, facts.expiringFrom) : undefined;
-	const followUpDue = tasks.manual.map(task => taskDue(task, task.due ?? '')).sort()[0];
-	const due = [balanceDue, expiringDue, followUpDue].filter((date): date is string => Boolean(date)).sort()[0];
-	return { balanceDue, expiringDue, followUpDue, due, followUps: tasks.manual.length };
-}
-
-/** Writes a task change and its history row (the outcome history: append-only `customerFollowUp` rows). */
-async function writeTask(ctx: MutationCtx, task: Task, patch: Partial<Task>, entry: { actor: string; kind: string; reason?: string }) {
-	const next = { ...patch, revision: task.revision + 1 };
-	await ctx.db.patch(task._id, next);
-	await appendRecordHistory(ctx, {
-		entityType: 'customerFollowUp', entityId: task._id, actor: entry.actor, kind: entry.kind, ...(entry.reason ? { reason: entry.reason } : {}),
-		before: { status: task.status, ownerEmail: task.ownerEmail ?? null, snoozeUntil: task.snoozeUntil ?? null, customerId: task.customerId },
-		after: { status: next.status ?? task.status, ownerEmail: (next.ownerEmail ?? task.ownerEmail) ?? null, snoozeUntil: ('snoozeUntil' in next ? next.snoozeUntil : task.snoozeUntil) ?? null,
-			customerId: next.customerId ?? task.customerId, ...(next.lastOutcome ? { outcome: next.lastOutcome.kind, note: next.lastOutcome.note ?? null } : {}) },
-	});
-	return next.revision;
-}
-
-/** Closes a derived task whose reason is gone (paid, used, ended), or one merged into a customer that has its own. */
-async function closeTask(ctx: MutationCtx, task: Task, kind: 'cleared' | 'merged', patch: Partial<Task> = {}) {
-	await writeTask(ctx, task, { ...patch, status: 'done', doneAt: Date.now(), doneBy: 'system' }, { actor: 'system', kind });
-}
 
 /**
  * Recomputes one customer's row from the source records, within one read budget: the bills Unpaid
@@ -164,41 +115,6 @@ export async function refreshChase(ctx: MutationCtx, customerId: Id<'customers'>
 	};
 	if (row) await ctx.db.replace(row._id, fields);
 	else await ctx.db.insert('customerChase', fields);
-}
-
-/** After a follow-up change: updates the row's due fields at once (no recompute needed), adding a queued row if there is none. */
-export async function syncChase(ctx: MutationCtx, customerId: Id<'customers'>) {
-	let row = await chaseRow(ctx, customerId);
-	if (!row) {
-		await markChaseStale(ctx, [customerId]);
-		row = await chaseRow(ctx, customerId);
-		if (!row) return;
-	}
-	const fields = dueFields(row, await openTasks(ctx, customerId));
-	// Patching a field to undefined removes it, so a cleared due date leaves its index range.
-	await ctx.db.patch(row._id, fields);
-}
-
-/** At merge start: the merged customer's row goes (the kept customer is queued by the value hooks). */
-export async function removeChaseRow(ctx: MutationCtx, customerId: Id<'customers'>) {
-	const row = await chaseRow(ctx, customerId);
-	if (row) await ctx.db.delete(row._id);
-}
-
-/**
- * One merge batch: moves up to `limit` follow-ups (any status) to the kept customer. A derived task
- * (`balance`, `expiring`) the kept customer already has its own of is closed as merged; its history
- * stays with it. The shrinking source index is the work queue.
- */
-export async function moveFollowUps(ctx: MutationCtx, job: { sourceId: Id<'customers'>; destinationId: Id<'customers'> }, limit: number) {
-	const rows = await ctx.db.query('followUps').withIndex('by_customerId_and_status', q => q.eq('customerId', job.sourceId)).take(limit + 1);
-	for (const task of rows.slice(0, limit)) {
-		const kept = task.kind !== 'manual' && task.status !== 'done' ? await currentTask(ctx, job.destinationId, task.kind) : null;
-		if (kept) await closeTask(ctx, task, 'merged', { customerId: job.destinationId });
-		else await writeTask(ctx, task, { customerId: job.destinationId }, { actor: 'system', kind: 'merged' });
-	}
-	if (rows.length) await markChaseStale(ctx, [job.destinationId]);
-	return { moved: Math.min(rows.length, limit), done: rows.length <= limit };
 }
 
 export const outcomeKind = v.union(v.literal('reached'), v.literal('no_answer'), v.literal('left_message'), v.literal('paid'), v.literal('not_interested'), v.literal('other'));

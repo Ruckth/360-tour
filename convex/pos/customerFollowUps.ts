@@ -8,7 +8,8 @@ import { addDays, isCalendarDate } from '../shared/dates';
 import { maskContact } from '../shared/phone';
 import { resortTodayIso } from '../shared/time';
 import { pageSize, requireCompanyScope } from './private/customerAccess';
-import { addManualFollowUp, chaseActionArg, chaseItemArg, chaseItems, changeChaseItem, openTasks, refreshChase, type Staff } from './private/customerChase';
+import { addManualFollowUp, chaseActionArg, chaseItemArg, chaseItems, changeChaseItem, refreshChase, type Staff } from './private/customerChase';
+import { openTasks } from './private/followUpModel';
 import { chaseRow, markChaseStale } from './private/customerChaseQueue';
 
 /**
