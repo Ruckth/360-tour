@@ -1127,6 +1127,19 @@ describe("Customer value", () => {
     }
   });
 
+  it("keeps saying Updating… after a failed first count, until a result exists", async () => {
+    state.value = { ...summary, counted: false, updating: false, finance: null };
+    await renderProfile();
+    expect(card().querySelector('[role="status"]')?.textContent).toBe("Updating…");
+  });
+
+  it("sends a shared VIP link to All when this person has no finance access, so a tab stays selected", async () => {
+    state.valueAccess = { finance: false };
+    state.valuePage = { page: [], isDone: true, continueCursor: "" };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "vip" })));
+    expect(state.push).toHaveBeenCalledWith("/admin/customers");
+  });
+
   it("shows Updating… in a directory row until its first count lands, not ฿0 or No stay yet", async () => {
     state.pages.set(null, { page: [row("cust_1", "Nicha Sutham", { value: value({ counted: false, updating: true, tier: "none", spend: 0, lastStay: null }) })], isDone: true, continueCursor: "" });
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));

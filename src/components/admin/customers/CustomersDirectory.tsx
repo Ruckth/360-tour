@@ -73,6 +73,9 @@ export function CustomersDirectory({ archived, review = false, view, sort }: { a
     access?: FunctionReturnType<typeof api.pos.customerValue.customerValueAccess> | Error;
   };
   const finance = Boolean(access && !(access instanceof Error) && access.finance);
+  // A shared VIP link opened without finance access would leave no tab selected: go to All once access is known.
+  const noVip = view === "vip" && access !== undefined && !finance;
+  useEffect(() => { if (noVip) router.replace(viewPath("all")); }, [noVip, router]);
   const owner = useStaffAccess().email ?? "";
   const searchBox = useRef<HTMLDivElement>(null);
   // Coming back from a profile restores this person's last applied search and page for the same view and sort.

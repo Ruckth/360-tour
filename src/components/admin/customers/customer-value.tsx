@@ -76,7 +76,7 @@ export function ValueCard({ customerId, className }: { customerId: Id<"customers
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={titleId} className="text-lg font-semibold">Value</h2>
         {/* Polite: a recompute finishing shouldn't interrupt. */}
-        <span role="status" className="text-xs text-muted-foreground">{value === null || value?.updating ? "Updating…" : ""}</span>
+        <span role="status" className="text-xs text-muted-foreground">{value === null || (value && (!value.counted || value.updating)) ? "Updating…" : ""}</span>
       </div>
       {value === undefined ? <SkeletonRows label="Loading value" rows={1} />
         // Before the first calculation lands, show nothing that looks like a result (no ฿0, New or tier).

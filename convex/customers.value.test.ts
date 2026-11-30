@@ -11,6 +11,7 @@ import { markBookingPaid } from './bookings/private/stays';
 import { listCustomerValues, refreshNext, writeCustomerValues } from './pos/customerValue';
 import { valueFinance, valueSummary } from './pos/private/customerValue';
 import { recordAppointmentChange } from './services/model';
+import { classifyReceipt } from './pos/private/orderNet';
 import { CLAWBACK_MS, lifecycleFor, marginScore, mergeTiers, nextTier, retentionScore, revenueScore, scoreToday, stayState, tierBasis, tierForSpend, valueScore, valueToday } from './shared/customerValue';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
@@ -99,11 +100,11 @@ async function service(ctx: MutationCtx) {
 	return { serviceId, staffId };
 }
 /** A completed visit attributed to `customerId`, paid at the desk (with its payment row) unless `paid` is false. */
-async function visit(ctx: MutationCtx, customerId: Id<'customers'>, ids: { serviceId: Id<'services'>; staffId: Id<'staff'> }, paid = true, extra: { refunded?: boolean; costs?: boolean } = {}) {
+async function visit(ctx: MutationCtx, customerId: Id<'customers'>, ids: { serviceId: Id<'services'>; staffId: Id<'staff'> }, paid = true, extra: { refunded?: boolean; costs?: boolean; status?: 'completed' | 'no_show' } = {}) {
 	const end = Date.now() - DAY;
 	const refunded = extra.refunded ?? false;
 	const appointmentId = await insertFixture(ctx, 'appointments', {
-		...ids, start: end - 3_600_000, end, blockedUntil: end, guestName: 'Guest', guestPhone: '0800000000', source: 'admin', status: 'completed',
+		...ids, start: end - 3_600_000, end, blockedUntil: end, guestName: 'Guest', guestPhone: '0800000000', source: 'admin', status: extra.status ?? 'completed',
 		paymentStatus: refunded ? 'refunded' : paid ? 'paid' : 'unpaid', price: 107000, currency: 'THB', confirmationCode: `APPT-${customerId}-${paid}-${refunded}`, accessToken: 'test-only', createdAt: 1, reportCustomerId: customerId,
 		...(extra.costs === false ? {} : { actualCosts: { staff: 20000, materials: 10000, tools: 0, version: 1 } }),
 	});
@@ -377,7 +378,8 @@ describe('stays and lifecycle', () => {
 			['none', null, 'new', 0],
 		]);
 		const rows = await Promise.all(people.map(row));
-		expect(rows.map(r => r?.refreshOn)).toEqual([resortDay(3), resortDay(3), undefined, undefined, undefined, undefined, undefined]);
+		// The arriving guest's next check-in moves on the day after it, before that stay ends.
+		expect(rows.map(r => r?.refreshOn)).toEqual([resortDay(3), resortDay(1), undefined, undefined, undefined, undefined, undefined]);
 		// Without a recompute, the in-house guest's stay counts once it ends, and Drifting turns Lapsed after 366 days.
 		expect(await summary(people[0], resortDay(5))).toMatchObject({ stayStatus: 'none', stays: 1, lastStay: resortDay(2), lifecycle: 'active' });
 		expect((await summary(people[3], resortDay(166))).lifecycle).toBe('lapsed');
@@ -676,7 +678,7 @@ describe('audit round 2', () => {
 		await t.run(async ctx => {
 			for (const [customerId, spa] of [[roomOnly, false], [withSpa, true]] as const) {
 				const orderId = await receipt(ctx, customerId);
-				await tender(ctx, orderId, 100000);
+				await tender(ctx, orderId, spa ? 105000 : 100000);
 				await insertFixture(ctx, 'orderLines', { orderId, kind: 'room', propertyId, name: 'Pool Villa', unitPrice: 100000, currency: 'THB', qty: 1, createdAt: 1 });
 				if (spa) await insertFixture(ctx, 'orderLines', { orderId, kind: 'extra', name: 'Massage oil', unitPrice: 5000, currency: 'THB', qty: 1, createdAt: 1 });
 			}
@@ -738,5 +740,92 @@ describe('audit round 2', () => {
 		expect((await row(customerId))?.stale).toBe(false);
 		await change({ price: 120000 });
 		expect((await row(customerId))?.stale).toBe(true);
+	});
+});
+
+describe('audit round 3', () => {
+	it('classifies a receipt once: a payerless receipt\'s uncovered catalog room goes to nobody, only non-room money is a remainder', async () => {
+		const { t, create, refresh, row, stay, propertyId } = await setup();
+		const guest = await create('Guest');
+		const orderId = await t.run(async ctx => {
+			const bookingId = await stay(ctx, guest, { checkIn: resortDay(-10), checkOut: resortDay(-8) });
+			// One receipt with no payer: a ฿10k stay share linked to the guest's booking, and a ฿70k villa sold from the catalog, not linked.
+			const id = await receipt(ctx, undefined);
+			await tender(ctx, id, 8_000_000);
+			await insertFixture(ctx, 'orderLines', { orderId: id, kind: 'booking', bookingId, name: 'Stay', unitPrice: 1_000_000, currency: 'THB', qty: 1, createdAt: 1 });
+			await insertFixture(ctx, 'orderLines', { orderId: id, kind: 'room', propertyId, name: 'Pool Villa', unitPrice: 7_000_000, currency: 'THB', qty: 1, createdAt: 1 });
+			await stayPayment(ctx, bookingId, 1_000_000, { origin: 'pos', method: 'order', orderId: id });
+			return id;
+		});
+		const classified = await t.run(async ctx => {
+			const { stays, unlinkedRoom, nonRoom } = await classifyReceipt(ctx, (await ctx.db.get(orderId))!);
+			return { stays: [...stays.values()], unlinkedRoom, nonRoom };
+		});
+		expect(classified).toEqual({
+			stays: [{ gross: 1_000_000, net: 1_000_000 }], unlinkedRoom: { gross: 7_000_000, net: 7_000_000 }, nonRoom: { gross: 0, net: 0 },
+		});
+		await refresh(guest);
+		expect(await row(guest)).toMatchObject({ spend: 1_000_000, visitDays: 0 });
+	});
+
+	it('doesn\'t count a fully refunded extra beside a villa as a visit', async () => {
+		const { t, create, refresh, row, propertyId } = await setup();
+		const payer = await create('Payer');
+		await t.run(async ctx => {
+			const orderId = await receipt(ctx, payer);
+			await tender(ctx, orderId, 7_050_000);
+			await insertFixture(ctx, 'orderLines', { orderId, kind: 'room', propertyId, name: 'Pool Villa', unitPrice: 7_000_000, currency: 'THB', qty: 1, createdAt: 1 });
+			await lineRefund(ctx, orderId, 50_000);
+		});
+		await refresh(payer);
+		expect(await row(payer)).toMatchObject({ spend: 7_000_000, visitDays: 0 });
+	});
+
+	it('counts a receipt with unread refund records at its known net, so it can\'t promote', async () => {
+		const { t, create, refresh, row } = await setup();
+		const payer = await create('Payer');
+		await t.run(async ctx => {
+			const orderId = await receipt(ctx, payer);
+			await tender(ctx, orderId, 8_000_000);
+			const lineId = await insertFixture(ctx, 'orderLines', { orderId, kind: 'service', name: 'Massage', unitPrice: 8_000_000, currency: 'THB', qty: 1, createdAt: 1 });
+			// 21 refunds of ฿3,800: one more than a receipt's read cap, so the last isn't seen.
+			for (let i = 0; i < 21; i++) await ctx.db.insert('orderRefunds', { orderId, lineId, method: 'cash', amount: 380_000, currency: 'THB', reason: 'Refund', idempotencyKey: `refund:${i}`, createdBy: 'owner@example.com', createdByEmail: 'owner@example.com', createdAt: 2, businessDate: TODAY });
+		});
+		await refresh(payer);
+		// Known net ฿4,000 (80,000 - 20 × 3,800), not the ฿80,000 paid: Bronze, not Gold.
+		expect(await row(payer)).toMatchObject({ partial: true, basis: 400_000, tier: 'bronze' });
+	});
+
+	it('moves the next check-in on the day after it, even while an overdue stay is still checked in', async () => {
+		const { t, create, refresh, row, stay } = await setup();
+		const guest = await create('Guest');
+		const [next, later, after] = [resortDay(1), resortDay(10), resortDay(2)];
+		await t.run(async ctx => {
+			await stay(ctx, guest, { checkIn: resortDay(-5), checkOut: resortDay(-1), stayStatus: 'checked_in' });
+			await stay(ctx, guest, { checkIn: next, checkOut: resortDay(3) });
+			await stay(ctx, guest, { checkIn: later, checkOut: resortDay(12) });
+		});
+		await refresh(guest);
+		expect(await row(guest)).toMatchObject({ nextIn: next, refreshOn: after });
+		// Two days on, without a check-in recorded: the stay is in house by its dates, and the next check-in moves on.
+		const now = Date.now();
+		vi.spyOn(Date, 'now').mockReturnValue(now + 2 * DAY);
+		await refresh(guest);
+		expect((await row(guest))?.nextIn).toBe(later);
+	});
+
+	it('keeps money paid for a visit later marked no-show, without a visit day or margin', async () => {
+		const { t, create, refresh, row } = await setup();
+		const guest = await create('Guest');
+		await t.run(async ctx => { await visit(ctx, guest, await service(ctx), true, { status: 'no_show' }); });
+		await refresh(guest);
+		expect(await row(guest)).toMatchObject({ spend: 107000, visitDays: 0, serviceRevenue: 0, serviceCost: 0 });
+	});
+
+	it('keeps the stronger clawback protection when equal tiers merge', () => {
+		const now = 1_000 * CLAWBACK_MS;
+		expect(mergeTiers({ tier: 'gold', tierAt: now, tierBefore: 'none' }, { tier: 'gold' })).toEqual({ tier: 'gold' });
+		expect(mergeTiers({ tier: 'gold', tierAt: now, tierBefore: 'none' }, { tier: 'gold', tierAt: now - DAY, tierBefore: 'silver' })).toEqual({ tier: 'gold', tierAt: now - DAY, tierBefore: 'silver' });
+		expect(mergeTiers({ tier: 'gold' }, { tier: 'gold', tierAt: now, tierBefore: 'none' })).toEqual({ tier: 'gold' });
 	});
 });
