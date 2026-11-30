@@ -37,9 +37,9 @@ export function budgetedReads(ctx: QueryCtx, capped: () => void) {
 /**
  * Every profile merged into this customer, however long the merge chain (A→B→C: C gets B and A).
  * Visits, vouchers and package grants keep the merged profile's id, so readers follow this chain.
+ * The profiles are added to `aliases` as found, so a caller whose budget stops the walk keeps them.
  */
-export async function mergedProfiles(ctx: QueryCtx, customerId: Id<'customers'>, read: BudgetedReads) {
-	const aliases: Doc<'customers'>[] = [];
+export async function mergedProfiles(ctx: QueryCtx, customerId: Id<'customers'>, read: BudgetedReads, aliases: Doc<'customers'>[] = []) {
 	const seen = new Set<Id<'customers'>>([customerId]);
 	for (const id of seen) {
 		read.next();
