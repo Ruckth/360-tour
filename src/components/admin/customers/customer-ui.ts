@@ -43,7 +43,7 @@ export function initials(name: string) {
  * saved together. Kept in this tab's session storage, never the URL. Another account signing in
  * on the tab replaces it rather than inheriting it. Storage can be unavailable; then nothing is kept.
  */
-export type DirectoryState = { owner: string; archived: boolean; search: string; cursors: (string | null)[]; view?: ValueView; sort?: DirectorySort };
+export type DirectoryState = { owner: string; archived: boolean; search: string; cursors: (string | null)[]; view?: ValueView; sort?: DirectorySort; today?: string };
 
 const KEY = "admin:customers:directory";
 

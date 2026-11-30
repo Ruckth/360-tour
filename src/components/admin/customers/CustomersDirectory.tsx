@@ -76,20 +76,26 @@ export function CustomersDirectory({ archived, review = false, view, sort }: { a
   const owner = useStaffAccess().email ?? "";
   const searchBox = useRef<HTMLDivElement>(null);
   // Coming back from a profile restores this person's last applied search and page for the same view and sort.
-  const [restored] = useState(() => { const state = readDirectoryState(owner); return state?.archived === archived && state.view === view && state.sort === sort ? state : null; });
+  const today = useResortBusinessDate();
+  // A value view's or sort's cursors belong to that business date's ranges, so they reset at midnight.
+  const dated = view || sort ? today : undefined;
+  const [restored] = useState(() => {
+    const state = readDirectoryState(owner);
+    return state?.archived === archived && state.view === view && state.sort === sort && state.today === dated ? state : null;
+  });
   const [query, setQuery] = useState(restored?.search ?? "");
   const [creating, setCreating] = useState<string | null>(null);
   // Under two characters is no search, here as on the server.
   const typed = query.trim().length >= 2 ? query.trim() : "";
   const search = useDebounced(typed);
-  const scope = `${archived}:${view ?? ""}:${sort ?? ""}`;
+  const scope = `${archived}:${view ?? ""}:${sort ?? ""}:${dated ?? ""}`;
   const key = `${scope}:${search}`;
   const [paging, setPaging] = useState(() => ({ key: `${scope}:${restored?.search ?? ""}`, cursors: restored?.cursors ?? [null] }));
   // A new search or view starts at page one, so clearing a search never lands back on an old page.
   if (paging.key !== key) setPaging({ key, cursors: [null] });
   const cursors = paging.cursors;
   const hintId = useId();
-  useEffect(() => saveDirectoryState({ owner, archived, search, cursors, view, sort }), [owner, archived, search, cursors, view, sort]);
+  useEffect(() => saveDirectoryState({ owner, archived, search, cursors, view, sort, today: dated }), [owner, archived, search, cursors, view, sort, dated]);
   // A value view lists its own index; a search uses search order, so a sort applies to the unsearched All view only.
   const source: Source = view ? { kind: "value", view }
     : !archived && sort && !search ? { kind: "value", view: sort === "spend" ? "bySpend" : "byLastStay" }
@@ -154,6 +160,7 @@ export function CustomersDirectory({ archived, review = false, view, sort }: { a
             key={scope}
             source={source}
             stale={typed !== search}
+            today={today}
             cursors={cursors}
             onCursors={(next) => setPaging({ key, cursors: next })}
             empty={
@@ -192,13 +199,12 @@ export function CustomersDirectory({ archived, review = false, view, sort }: { a
  * Previous and Next move through a stack of cursors. The current page stays on screen, marked
  * busy, while the next one loads; then the list takes focus and scrolls to its top.
  */
-function CustomerTable({ source, stale, cursors, onCursors, empty }: {
+function CustomerTable({ source, stale, today, cursors, onCursors, empty }: {
   /** `stale`: the typed search differs from the one shown (still debouncing), so the rows shown are about to change. */
-  source: Source; stale: boolean; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
+  source: Source; stale: boolean; today: string; cursors: (string | null)[]; onCursors: (cursors: (string | null)[]) => void; empty: ReactNode;
 }) {
-  const today = useResortBusinessDate();
   const paginationOpts = { numItems: PAGE_SIZE, cursor: cursors.at(-1) ?? null };
-  const searched = useQuery(api.pos.customers.listCustomers, source.kind === "search" ? { query: source.query, archived: source.archived, paginationOpts } : "skip");
+  const searched = useQuery(api.pos.customers.listCustomers, source.kind === "search" ? { query: source.query, archived: source.archived, today, paginationOpts } : "skip");
   const valued = useQuery(api.pos.customerValue.listCustomerValues, source.kind === "value" ? { view: source.view, today, paginationOpts } : "skip");
   const result: Result | undefined = source.kind === "search" ? searched : valued;
   const [shown, setShown] = useState<Result | undefined>(result);
@@ -265,7 +271,9 @@ function CustomerTable({ source, stale, cursors, onCursors, empty }: {
  * chevron cell are the links and the overlay never applies.
  */
 function CustomerRow({ row, today }: { row: Row; today: string }) {
-  const value = row.value;
+  // Before the first calculation lands there is nothing to show yet, not ฿0 and no stay.
+  const value = row.value?.counted ? row.value : null;
+  const counting = Boolean(row.value && !row.value.counted);
   const status = stayStatusLabel(value, today);
   return (
     <tr className={cn(STACKED_TABLE.row, "hover:bg-muted/50 max-lg:relative")}>
@@ -291,7 +299,7 @@ function CustomerRow({ row, today }: { row: Row; today: string }) {
         {value?.lastStay ? resortDateLabel(value.lastStay) : <span className="text-muted-foreground">{value ? "No stay yet" : "—"}</span>}
       </td>
       <td data-label="Lifetime spend" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "tabular-nums", !value && "max-lg:hidden")}>
-        {value ? <>{formatMoney(value.spend)}{value.updating ? <span className="block text-xs text-muted-foreground">Updating…</span> : null}</> : "—"}
+        {counting ? <span className="text-muted-foreground">Updating…</span> : value ? <>{formatMoney(value.spend)}{value.updating ? <span className="block text-xs text-muted-foreground">Updating…</span> : null}</> : "—"}
       </td>
       <td className="hidden w-12 px-2 align-middle lg:table-cell">
         {/* Not a tab stop: the name link before it goes to the same place. */}

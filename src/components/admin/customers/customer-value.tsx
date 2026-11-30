@@ -13,6 +13,7 @@ import { displayDate } from "@/components/admin/admin-bookings-shared";
 import { formatMoney } from "@/components/admin/labels";
 import { Badge } from "@/components/ui/badge";
 import { TierBadge } from "./TierBadge";
+import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { staffDate } from "@/lib/staff-time";
 
 /** What everyone with Customers access gets about a customer's value (no score, margin or VIP flag). */
@@ -67,17 +68,19 @@ function valueNotes(value: ValueSummary) {
 
 /** A profile's Value card: tier, lifecycle, last stay and spend for everyone; the score and its parts for finance. */
 export function ValueCard({ customerId, className }: { customerId: Id<"customers">; className?: string }) {
-  const value = useQuery(api.pos.customerValue.customerValue, { customerId });
+  const today = useResortBusinessDate();
+  const value = useQuery(api.pos.customerValue.customerValue, { customerId, today });
   const titleId = useId();
   return (
     <section aria-labelledby={titleId} className={className}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={titleId} className="text-lg font-semibold">Value</h2>
         {/* Polite: a recompute finishing shouldn't interrupt. */}
-        <span role="status" className="text-xs text-muted-foreground">{value?.updating ? "Updating…" : ""}</span>
+        <span role="status" className="text-xs text-muted-foreground">{value === null || value?.updating ? "Updating…" : ""}</span>
       </div>
       {value === undefined ? <SkeletonRows label="Loading value" rows={1} />
-        : value === null ? <p className="text-sm text-muted-foreground">Updating… Value appears here after this customer&apos;s records are counted.</p>
+        // Before the first calculation lands, show nothing that looks like a result (no ฿0, New or tier).
+        : value === null || !value.counted ? <p className="text-sm text-muted-foreground">Value appears here once this customer&apos;s records are counted.</p>
         : <ValueFacts value={value} />}
     </section>
   );
@@ -89,7 +92,7 @@ function ValueFacts({ value }: { value: Value }) {
   return <>
     <dl className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
       <Fact label="Tier" value={value.tier === "none" ? "No tier yet" : <TierBadge tier={value.tier} className="text-sm" />}
-        hint={<>Earned from lifetime spend and never lowered{value.tierAt ? `; reached ${staffDate(value.tierAt)}` : ""}.{next ? ` ${formatMoney(Math.max(0, next.from - value.spend))} more to ${next.name}.` : ""}</>} />
+        hint={<>Earned from lifetime spend{value.tierAt ? ` (reached ${staffDate(value.tierAt)})` : ""}. Inactivity and partial refunds don&apos;t lower it; a void or full refund within 30 days of reaching it can.{next ? ` ${formatMoney(Math.max(0, next.from - value.tierSpend))} more to ${next.name}.` : ""}</>} />
       <Fact label="Lifecycle" value={LIFECYCLE[value.lifecycle].label}
         hint={value.lastVisit ? `${LIFECYCLE[value.lifecycle].hint} Last visit ${resortDateLabel(value.lastVisit)}.` : LIFECYCLE[value.lifecycle].hint} />
       <Fact label="Last stay" value={value.lastStay ? resortDateLabel(value.lastStay) : "No completed stay"}
