@@ -21,14 +21,11 @@ describe('Convex preview cleanup planner', () => {
     expect(names(cleanupPlan({ ...merged, merged: [mergedPull('feature/a')], open: [{ headRefName: 'feature/a', headRepository: fork }] }))).toEqual(['feature/a']);
   });
 
-  it('plans deleted and requested branches, validating the raw name', () => {
+  it('plans deleted branches, validating the raw name', () => {
     expect(cleanupPlan({ ...base, event: 'deleted', branch: 'feature/b' })).toEqual([{ branch: 'feature/b', reason: 'branch deleted', head: null }]);
-    // A requested branch carries the head read at plan time (null when missing) into the final re-check.
-    expect(cleanupPlan({ ...base, event: 'manual', branch: 'feature/c', head: sha('c') })).toEqual([{ branch: 'feature/c', reason: 'requested', head: sha('c') }]);
-    expect(cleanupPlan({ ...base, event: 'manual', branch: 'feature/c' })).toEqual([{ branch: 'feature/c', reason: 'requested', head: null }]);
-    expect(cleanupPlan({ ...base, event: 'manual', branch: 'feature/c', open: [{ headRefName: 'feature/c', headRepository: repository }] })).toEqual([]);
+    expect(cleanupPlan({ ...base, event: 'deleted', branch: 'feature/b', open: [{ headRefName: 'feature/b', headRepository: repository }] })).toEqual([]);
     for (const branch of ['main', 'master', 'default', 'production', 'prod', 'dev', 'trunk', '', ' ', 'feature/c\u00a0', ' feature/c', 'feature/c\n', 'bad branch', 'bad/../branch', 'trailing/', '-flag']) {
-      for (const event of ['deleted', 'manual'] as const) expect(cleanupPlan({ ...base, defaultBranch: 'trunk', event, branch })).toEqual([]);
+      expect(cleanupPlan({ ...base, defaultBranch: 'trunk', event: 'deleted', branch })).toEqual([]);
     }
   });
 
@@ -124,18 +121,18 @@ describe('Convex preview cleanup runner', () => {
         return deployment ? { status: 200, body: deployment } : { status: 404, body: null };
       },
     };
-    const env = { CONVEX_PREVIEW_CLEANUP_KEY: key, GH_TOKEN: 'ghs_syntheticToken123', GITHUB_REPOSITORY: repository, GITHUB_EVENT_NAME: world.event, GITHUB_SHA: sha('f'), CLEANUP_BRANCH: world.branch ?? '', DRY_RUN: world.dryRun ? 'true' : 'false' };
+    const env = { CONVEX_PREVIEW_CLEANUP_KEY: key, GH_TOKEN: 'ghs_syntheticToken123', GITHUB_REPOSITORY: repository, GITHUB_EVENT_NAME: world.event, GITHUB_SHA: sha('f'), DELETED_BRANCH: world.branch ?? '', DRY_RUN: world.dryRun ? 'true' : 'false' };
     const code = await runCleanup(env, io);
     return { code, calls, lines: written.trim().split('\n'), written, deletes: calls.filter(call => call.startsWith('POST')) };
   }
   const preview = { deploymentType: 'preview', projectId, createTime: now - 7 * 24 * 3600000 };
   const open = (branch: string) => `open --method GET -f state=open -f head=Ruckth:${branch}`;
 
-  it('deletes the Preview of a PR merged by the push, after a live re-check', async () => {
+  it('deletes the Preview of a PR merged by the push, re-reading GitHub before the deployment checks', async () => {
     // Deployed an hour ago: the recent-deploy guard is only for idle branches, not merged PRs.
     const result = await run({ event: 'push', merged: [mergedPull('feature/a')], refs: { 'feature/a': { oid: sha('a'), at: hours(1) } }, previews: { 'feature/a': 'happy-otter-123' }, deployments: { 'happy-otter-123': { ...preview, createTime: now - 3600000 } } });
     expect(result.code).toBe(0);
-    expect(result.calls).toEqual(['api repos/Ruckth/360-tour/commits/ffffffffffffffffffffffffffffffffffffffff/pulls', 'graphql branch', open('feature/a'), 'cli dashboard --no-open --preview-name feature/a', 'GET /v1/deployments/happy-otter-123', 'graphql branch', open('feature/a'), 'POST /v1/deployments/happy-otter-123/delete']);
+    expect(result.calls).toEqual(['api repos/Ruckth/360-tour/commits/ffffffffffffffffffffffffffffffffffffffff/pulls', 'graphql branch', open('feature/a'), 'cli dashboard --no-open --preview-name feature/a', 'graphql branch', open('feature/a'), 'GET /v1/deployments/happy-otter-123', 'POST /v1/deployments/happy-otter-123/delete']);
     expect(result.lines).toEqual(['merged: 1 branch(es) planned', 'feature/a -> happy-otter-123: deleted (pull request merged)']);
   });
 
@@ -148,35 +145,28 @@ describe('Convex preview cleanup runner', () => {
     expect(gone.deletes).toEqual(['POST /v1/deployments/happy-otter-123/delete']);
   });
 
-  it('refuses a manual run for a branch with an open same-repository PR, and never normalizes input', async () => {
-    const busy = await run({ event: 'workflow_dispatch', branch: 'feature/c', open: [{ headRefName: 'feature/c', headRepository: repository }], previews: { 'feature/c': 'happy-otter-123' }, deployments: { 'happy-otter-123': preview } });
-    expect([busy.code, busy.lines, busy.calls.some(call => call.startsWith('cli'))]).toEqual([0, ['manual: 0 branch(es) planned', '"feature/c": kept (protected or invalid name, or an open pull request)'], false]);
-    const spaced = await run({ event: 'workflow_dispatch', branch: 'feature/c\u00a0', previews: { 'feature/c': 'happy-otter-123' }, deployments: { 'happy-otter-123': preview } });
-    expect([spaced.lines[0], spaced.calls.some(call => call.startsWith('cli'))]).toEqual(['manual: 0 branch(es) planned', false]);
-    const forkOnly = await run({ event: 'workflow_dispatch', branch: 'feature/c', open: [{ headRefName: 'feature/c', headRepository: fork }], previews: { 'feature/c': 'happy-otter-123' }, deployments: { 'happy-otter-123': preview } });
+  it('matches open PRs exactly by owner:branch, and never normalizes an event branch name', async () => {
+    const merged = { event: 'push', merged: [mergedPull('feature/a')], refs: { 'feature/a': { oid: sha('a'), at: hours(1) } }, previews: { 'feature/a': 'happy-otter-123' }, deployments: { 'happy-otter-123': preview } };
+    const busy = await run({ ...merged, open: [{ headRefName: 'feature/a', headRepository: repository }] });
+    expect([busy.code, busy.lines, busy.calls.some(call => call.startsWith('cli'))]).toEqual([0, ['merged: 0 branch(es) planned'], false]);
+    const forkOnly = await run({ ...merged, open: [{ headRefName: 'feature/a', headRepository: fork }] });
     expect(forkOnly.deletes).toEqual(['POST /v1/deployments/happy-otter-123/delete']);
-    const opened = await run({ event: 'workflow_dispatch', branch: 'feature/c', liveOpen: [{ headRefName: 'feature/c', headRepository: repository }], previews: { 'feature/c': 'happy-otter-123' }, deployments: { 'happy-otter-123': preview } });
-    expect([opened.deletes, opened.lines[1], opened.calls.filter(call => call.startsWith('open'))]).toEqual([[], 'feature/c -> happy-otter-123: kept: an open pull request uses it', [open('feature/c'), open('feature/c')]]);
-  });
-
-  it('keeps a requested branch whose head moves or that reappears during the run', async () => {
-    const world = { event: 'workflow_dispatch', branch: 'feature/c', previews: { 'feature/c': 'happy-otter-123' }, deployments: { 'happy-otter-123': preview } };
-    const moved = await run({ ...world, refs: { 'feature/c': { oid: sha('1'), at: hours(1) } }, liveRefs: { 'feature/c': { oid: sha('2'), at: hours(0) } } });
-    expect([moved.code, moved.deletes, moved.lines[1]]).toEqual([0, [], 'feature/c -> happy-otter-123: kept: branch has new commits']);
-    const reappeared = await run({ ...world, liveRefs: { 'feature/c': { oid: sha('2'), at: hours(0) } } });
-    expect([reappeared.code, reappeared.deletes, reappeared.lines[1]]).toEqual([0, [], 'feature/c -> happy-otter-123: kept: branch exists again']);
-    const steady = await run({ ...world, refs: { 'feature/c': { oid: sha('1'), at: hours(1) } } });
-    expect(steady.deletes).toEqual(['POST /v1/deployments/happy-otter-123/delete']);
+    const opened = await run({ ...merged, liveOpen: [{ headRefName: 'feature/a', headRepository: repository }] });
+    expect([opened.deletes, opened.lines[1], opened.calls.filter(call => call.startsWith('open'))]).toEqual([[], 'feature/a -> happy-otter-123: kept: an open pull request uses it', [open('feature/a'), open('feature/a')]]);
+    const spaced = await run({ event: 'delete', branch: 'feature/b\u00a0', previews: { 'feature/b': 'happy-otter-123' }, deployments: { 'happy-otter-123': preview } });
+    expect([spaced.lines, spaced.calls.some(call => call.startsWith('cli'))]).toEqual([['deleted: 0 branch(es) planned', '"feature/b\u00a0": kept (protected or invalid name, or an open pull request)'], false]);
   });
 
   it('keeps an idle branch Preview created or deployed in the last 48 hours, and refuses one without createTime', async () => {
     const world = { event: 'schedule', refs: { 'old-commit': { oid: sha('1'), at: hours(72) } }, previews: { 'old-commit': 'happy-otter-123' } };
     const created = await run({ ...world, deployments: { 'happy-otter-123': { ...preview, createTime: now - 2 * 3600000 } } });
     expect([created.code, created.deletes, created.lines[1]]).toEqual([0, [], 'old-commit -> happy-otter-123: kept: deployed 2h ago']);
+    // The freshness check runs after the GitHub re-reads, immediately before the delete.
+    expect(created.calls.slice(-3)).toEqual(['graphql branch', open('old-commit'), 'GET /v1/deployments/happy-otter-123']);
     const redeployed = await run({ ...world, deployments: { 'happy-otter-123': { ...preview, lastDeployTime: now - 5 * 3600000 } } });
     expect([redeployed.code, redeployed.deletes, redeployed.lines[1]]).toEqual([0, [], 'old-commit -> happy-otter-123: kept: deployed 5h ago']);
     const idle = await run({ ...world, deployments: { 'happy-otter-123': { ...preview, lastDeployTime: now - 49 * 3600000 } } });
-    expect(idle.deletes).toEqual(['POST /v1/deployments/happy-otter-123/delete']);
+    expect(idle.calls.slice(-4)).toEqual(['graphql branch', open('old-commit'), 'GET /v1/deployments/happy-otter-123', 'POST /v1/deployments/happy-otter-123/delete']);
     for (const createTime of [undefined, '1764500000000', Number.NaN]) {
       const result = await run({ ...world, deployments: { 'happy-otter-123': { deploymentType: 'preview', projectId, createTime } } });
       expect([result.code, result.deletes, result.lines[1]]).toEqual([1, [], 'old-commit -> happy-otter-123: failed: deployment has no createTime']);

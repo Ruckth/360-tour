@@ -14,7 +14,7 @@ const hour = 3600000, day = 24 * hour;
 /**
  * @typedef {{headRefName: string, headRepository: string, closedAt?: string | null, headSha?: string, mergeCommitSha?: string | null, mergedAt?: string | null}} Pull
  * @typedef {{name: string, oid: string, committedAt: string}} Branch
- * @typedef {{event: 'merged' | 'deleted' | 'manual' | 'sweep', repository: string, defaultBranch: string, now: number, branch?: string, head?: string | null, after?: string, merged: Pull[], open: Pull[], closed: Pull[], branches: Branch[]}} CleanupInput
+ * @typedef {{event: 'merged' | 'deleted' | 'sweep', repository: string, defaultBranch: string, now: number, branch?: string, after?: string, merged: Pull[], open: Pull[], closed: Pull[], branches: Branch[]}} CleanupInput
  * @typedef {{branch: string, reason: string, head: string | null, idle?: true}} PlannedBranch head: the only commit the branch may still point at (null: must be gone); idle: rule (b), kept while recently deployed
  * @typedef {{defaultBranch: string, head: string | null, open: Pull[]}} BranchState
  * @typedef {{now: number, write: (text: string) => void, gh: (args: string[]) => Promise<string>, cli: (args: string[]) => Promise<{code: number, stdout: string, stderr: string}>, api: (method: 'GET' | 'POST', route: string) => Promise<{status: number, body: {deploymentType?: unknown, projectId?: unknown, createTime?: unknown, lastDeployTime?: unknown} | null}>}} CleanupIo
@@ -36,7 +36,6 @@ export function cleanupPlan(input) {
   if (input.event === 'merged') {
     for (const pull of input.merged) if (pull.mergedAt && own(pull) && pull.headSha && pull.mergeCommitSha === input.after) add(pull.headRefName, 'pull request merged', pull.headSha);
   } else if (input.event === 'deleted') add(input.branch, 'branch deleted', null);
-  else if (input.event === 'manual') add(input.branch, 'requested', input.head ?? null);
   else {
     const heads = new Map(input.branches.map(branch => [branch.name, branch]));
     for (const pull of input.closed) {
@@ -132,9 +131,9 @@ export async function runCleanup(env, io) {
   let failures = 0, deletions = 0;
   try {
     cleanupKey(env);
-    const github = githubReader(env.GITHUB_REPOSITORY || '', io.gh), branch = env.CLEANUP_BRANCH ?? '';
+    const github = githubReader(env.GITHUB_REPOSITORY || '', io.gh), branch = env.DELETED_BRANCH ?? '';
     /** @type {Record<string, CleanupInput['event']>} */
-    const events = { push: 'merged', delete: 'deleted', schedule: 'sweep', workflow_dispatch: branch === '' ? 'sweep' : 'manual' };
+    const events = { push: 'merged', delete: 'deleted', schedule: 'sweep', workflow_dispatch: 'sweep' };
     const event = events[env.GITHUB_EVENT_NAME || ''];
     if (!event) throw new Error('Unsupported workflow event');
     /** @type {CleanupInput} */
@@ -142,10 +141,10 @@ export async function runCleanup(env, io) {
     if (event === 'sweep') {
       input = { ...input, ...await github.refs(), open: await github.open(), closed: await github.closedSince(new Date(io.now - 7 * day).toISOString().slice(0, 10)) };
     } else {
-      // Single-branch runs read only the branches they name.
+      // Event runs read only the branches the event names.
       const after = env.GITHUB_SHA || '', merged = event === 'merged' ? await github.merged(after) : [];
       const states = await Promise.all((event === 'merged' ? [...new Set(merged.map(pull => pull.headRefName))] : [branch]).map(name => github.branch(name)));
-      input = { ...input, after, merged, branch: event === 'merged' ? undefined : branch, head: states[0]?.head ?? null, defaultBranch: states[0]?.defaultBranch ?? '', open: states.flatMap(state => state.open) };
+      input = { ...input, after, merged, branch: event === 'merged' ? undefined : branch, defaultBranch: states[0]?.defaultBranch ?? '', open: states.flatMap(state => state.open) };
     }
     const plan = cleanupPlan(input), dryRun = env.DRY_RUN !== 'false';
     log(`${event}${dryRun ? ' (dry run)' : ''}: ${plan.length} branch(es) planned`);
@@ -159,6 +158,11 @@ export async function runCleanup(env, io) {
         if (lookup.code && `${lookup.stdout}${lookup.stderr}`.includes('PreviewNotFound')) { log(`${branch} -> -: no preview (${reason})`); continue; }
         if (lookup.code) throw new Error(lookup.stderr || lookup.stdout || 'Convex CLI failed');
         name = new URL(previewDashboardTarget(lookup.stdout.trim())).hostname.split('.')[0];
+        // Live GitHub re-check: new commits, a recreated branch or a new PR keep the Preview.
+        const live = await github.branch(branch);
+        if (live.open.some(pull => sameRepository(pull.headRepository, github.repository))) { log(`${branch} -> ${name}: kept: an open pull request uses it`); continue; }
+        if (live.head !== null && live.head !== head) { log(`${branch} -> ${name}: kept: ${head === null ? 'branch exists again' : 'branch has new commits'}`); continue; }
+        // Deployment checks last, immediately before the delete, so a fresh redeploy has the shortest window to slip past.
         const route = `/v1/deployments/${name}`, found = await io.api('GET', route);
         if (found.status === 404) { log(`${branch} -> ${name}: already gone (${reason})`); continue; }
         if (found.status !== 200) throw new Error(`deployment lookup returned ${found.status}`);
@@ -170,10 +174,6 @@ export async function runCleanup(env, io) {
           const age = io.now - (typeof lastDeployTime === 'number' && lastDeployTime > createTime ? lastDeployTime : createTime);
           if (age < 48 * hour) { log(`${branch} -> ${name}: kept: deployed ${Math.max(0, Math.floor(age / hour))}h ago`); continue; }
         }
-        // Live re-check right before deleting: new commits, a recreated branch or a new PR keep the Preview.
-        const live = await github.branch(branch);
-        if (live.open.some(pull => sameRepository(pull.headRepository, github.repository))) { log(`${branch} -> ${name}: kept: an open pull request uses it`); continue; }
-        if (live.head !== null && live.head !== head) { log(`${branch} -> ${name}: kept: ${head === null ? 'branch exists again' : 'branch has new commits'}`); continue; }
         if (!dryRun) {
           const removed = await io.api('POST', `${route}/delete`);
           if (removed.status === 404) { log(`${branch} -> ${name}: already gone (${reason})`); continue; }

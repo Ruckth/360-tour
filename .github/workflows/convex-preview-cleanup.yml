@@ -9,10 +9,6 @@ on:
     - cron: '17 4 * * *'
   workflow_dispatch:
     inputs:
-      branch:
-        description: Clean only this exact branch (empty = sweep)
-        required: false
-        default: ''
       dry_run:
         description: Only report what would be deleted
         type: boolean
@@ -36,6 +32,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CONVEX_PREVIEW_CLEANUP_KEY: ${{ secrets.CONVEX_PREVIEW_CLEANUP_KEY }}
           # push runs read the merged PRs from GITHUB_SHA (github.event.after).
-          CLEANUP_BRANCH: ${{ (github.event_name == 'delete' && github.event.ref) || inputs.branch }}
+          DELETED_BRANCH: ${{ github.event_name == 'delete' && github.event.ref || '' }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
         run: node scripts/convex-preview-cleanup.mjs
