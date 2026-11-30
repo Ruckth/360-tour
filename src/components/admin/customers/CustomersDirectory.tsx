@@ -287,6 +287,8 @@ function CustomerRow({ row, today }: { row: Row; today: string }) {
               {row.mergedInto ? <Badge variant="muted">Merged</Badge> : null}
             </div>
             <p className="text-sm text-muted-foreground">{contactLabel(row.contact)}</p>
+            {/* In the Customer cell, so it stays visible when the row stacks on a phone. */}
+            {counting || value?.updating ? <p className="text-xs text-muted-foreground">Updating…</p> : null}
             {row.mergedInto ? <Link href={customerPath(row.mergedInto)} className={cn("inline-flex items-center text-sm font-medium underline underline-offset-4 max-lg:relative max-lg:z-10", TOUCH)}>Open kept customer</Link> : null}
           </div>
         </div>
@@ -299,7 +301,7 @@ function CustomerRow({ row, today }: { row: Row; today: string }) {
         {value?.lastStay ? resortDateLabel(value.lastStay) : <span className="text-muted-foreground">{value ? "No stay yet" : "—"}</span>}
       </td>
       <td data-label="Lifetime spend" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "tabular-nums", !value && "max-lg:hidden")}>
-        {counting ? <span className="text-muted-foreground">Updating…</span> : value ? <>{formatMoney(value.spend)}{value.updating ? <span className="block text-xs text-muted-foreground">Updating…</span> : null}</> : "—"}
+        {value ? formatMoney(value.spend) : "—"}
       </td>
       <td className="hidden w-12 px-2 align-middle lg:table-cell">
         {/* Not a tab stop: the name link before it goes to the same place. */}

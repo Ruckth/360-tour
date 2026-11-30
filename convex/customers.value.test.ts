@@ -10,7 +10,8 @@ import { writeBooking } from './bookings/private/money';
 import { markBookingPaid } from './bookings/private/stays';
 import { listCustomerValues, refreshNext, writeCustomerValues } from './pos/customerValue';
 import { valueFinance, valueSummary } from './pos/private/customerValue';
-import { CLAWBACK_MS, lifecycleFor, marginScore, nextTier, retentionScore, revenueScore, scoreToday, stayState, tierBasis, tierForSpend, valueScore, valueToday } from './shared/customerValue';
+import { recordAppointmentChange } from './services/model';
+import { CLAWBACK_MS, lifecycleFor, marginScore, mergeTiers, nextTier, retentionScore, revenueScore, scoreToday, stayState, tierBasis, tierForSpend, valueScore, valueToday } from './shared/customerValue';
 import { insertFixture } from './testing/completeFixture.test-support';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 
@@ -98,14 +99,19 @@ async function service(ctx: MutationCtx) {
 	return { serviceId, staffId };
 }
 /** A completed visit attributed to `customerId`, paid at the desk (with its payment row) unless `paid` is false. */
-async function visit(ctx: MutationCtx, customerId: Id<'customers'>, ids: { serviceId: Id<'services'>; staffId: Id<'staff'> }, paid = true) {
+async function visit(ctx: MutationCtx, customerId: Id<'customers'>, ids: { serviceId: Id<'services'>; staffId: Id<'staff'> }, paid = true, extra: { refunded?: boolean; costs?: boolean } = {}) {
 	const end = Date.now() - DAY;
+	const refunded = extra.refunded ?? false;
 	const appointmentId = await insertFixture(ctx, 'appointments', {
 		...ids, start: end - 3_600_000, end, blockedUntil: end, guestName: 'Guest', guestPhone: '0800000000', source: 'admin', status: 'completed',
-		paymentStatus: paid ? 'paid' : 'unpaid', price: 107000, currency: 'THB', confirmationCode: `APPT-${customerId}-${paid}`, accessToken: 'test-only', createdAt: 1, reportCustomerId: customerId,
-		actualCosts: { staff: 20000, materials: 10000, tools: 0, version: 1 },
+		paymentStatus: refunded ? 'refunded' : paid ? 'paid' : 'unpaid', price: 107000, currency: 'THB', confirmationCode: `APPT-${customerId}-${paid}-${refunded}`, accessToken: 'test-only', createdAt: 1, reportCustomerId: customerId,
+		...(extra.costs === false ? {} : { actualCosts: { staff: 20000, materials: 10000, tools: 0, version: 1 } }),
 	});
-	if (paid) await ctx.db.insert('appointmentPayments', { appointmentId, amount: 107000, currency: 'THB', method: 'cash', effectiveAt: end, recordedAt: end, recordedBy: 'seed', idempotencyKey: `appt-pay-${appointmentId}`, status: 'recorded', refunded: 0 });
+	if (paid) {
+		const paymentId = await ctx.db.insert('appointmentPayments', { appointmentId, amount: 107000, currency: 'THB', method: 'cash', effectiveAt: end, recordedAt: end, recordedBy: 'seed', idempotencyKey: `appt-pay-${appointmentId}`, status: 'recorded', refunded: refunded ? 107000 : 0 });
+		if (refunded) await ctx.db.insert('appointmentRefunds', { appointmentId, paymentId, amount: 107000, currency: 'THB', method: 'cash', reason: 'Refund', effectiveAt: end, recordedAt: end, recordedBy: 'seed', idempotencyKey: `appt-refund-${appointmentId}`, netBefore: 107000, netAfter: 0 });
+	}
+	return appointmentId;
 }
 
 describe('value rules', () => {
@@ -371,7 +377,7 @@ describe('stays and lifecycle', () => {
 			['none', null, 'new', 0],
 		]);
 		const rows = await Promise.all(people.map(row));
-		expect(rows.map(r => r?.refreshOn)).toEqual([resortDay(3), resortDay(3), '9999-12-31', '9999-12-31', '9999-12-31', '9999-12-31', '9999-12-31']);
+		expect(rows.map(r => r?.refreshOn)).toEqual([resortDay(3), resortDay(3), undefined, undefined, undefined, undefined, undefined]);
 		// Without a recompute, the in-house guest's stay counts once it ends, and Drifting turns Lapsed after 366 days.
 		expect(await summary(people[0], resortDay(5))).toMatchObject({ stayStatus: 'none', stays: 1, lastStay: resortDay(2), lifecycle: 'active' });
 		expect((await summary(people[3], resortDay(166))).lifecycle).toBe('lapsed');
@@ -530,7 +536,7 @@ describe('directory views', () => {
 });
 
 describe('nightly refresh and the operator job', () => {
-	const step = (t: ReturnType<typeof convexTest>, args: { rolling?: number; before?: number }) => t.run(async ctx => {
+	const step = (t: ReturnType<typeof convexTest>, args: { rolling?: number; before?: number; after?: number }) => t.run(async ctx => {
 		const calls = countPaginate(ctx);
 		const result = await handler(refreshNext)(ctx, args);
 		vi.restoreAllMocks();
@@ -562,7 +568,7 @@ describe('nightly refresh and the operator job', () => {
 			await ctx.db.patch(due._id, { refreshOn: TODAY });
 		});
 		expect(await step(t, {})).toBe(true);
-		expect((await row(ids[0]))?.refreshOn).toBe('9999-12-31');
+		expect((await row(ids[0]))?.refreshOn).toBeUndefined();
 	});
 
 	it('also recomputes the least recently computed rows nightly, at most the rolling count, each once', async () => {
@@ -576,14 +582,15 @@ describe('nightly refresh and the operator job', () => {
 			}
 		});
 		const before = Date.now();
+		// Each step passes on the computed time of the row it tried (`after`), as the chain does.
 		expect(await step(t, { rolling: 2, before })).toBe(true);
-		expect(await step(t, { rolling: 1, before })).toBe(true);
-		expect(await step(t, { rolling: 0, before })).toBe(false);
+		expect(await step(t, { rolling: 1, before, after: 1000 })).toBe(true);
+		expect(await step(t, { rolling: 0, before, after: 1001 })).toBe(false);
 		// The two oldest were recomputed; the third waits for another night.
 		expect((await Promise.all(ids.map(row))).map(r => (r?.computedAt ?? 0) >= before)).toEqual([true, true, false]);
 		// With rolling left, rows computed during this run aren't picked again.
-		expect(await step(t, { rolling: 5, before })).toBe(true);
-		expect(await step(t, { rolling: 4, before })).toBe(false);
+		expect(await step(t, { rolling: 5, before, after: 1001 })).toBe(true);
+		expect(await step(t, { rolling: 4, before, after: 1002 })).toBe(false);
 	});
 });
 
@@ -608,5 +615,128 @@ describe('read budget', { timeout: 120_000 }, () => {
 		}
 		await refresh(customerId);
 		expect(await row(customerId)).toMatchObject({ partial: true, stale: false });
+	});
+});
+
+describe('audit round 2', () => {
+	it('never lowers the tier on a partial recompute, even within 30 days of the promotion', async () => {
+		const { t, create, refresh, row } = await setup();
+		const customerId = await create('Regular');
+		await t.run(async ctx => { await tender(ctx, await receipt(ctx, customerId), 8_000_000); });
+		await refresh(customerId);
+		expect((await row(customerId))?.tier).toBe('gold');
+		// 100 newer receipts push the big one past the read cap, so this recompute sees only part of the basis.
+		await t.run(async ctx => { for (let i = 0; i < 100; i++) await tender(ctx, await receipt(ctx, customerId), 100); });
+		await refresh(customerId);
+		expect(await row(customerId)).toMatchObject({ partial: true, basis: 10_000, tier: 'gold' });
+	});
+
+	it('counts every share of a receipt still partly paid at gross: refunded extras don\'t lower the stay share\'s basis', async () => {
+		const { t, create, refresh, row, stay } = await setup();
+		const [payer, guest] = await Promise.all(['Payer', 'Guest'].map(create));
+		await t.run(async ctx => {
+			// The payer's ฿80k receipt: ฿70k of stay, ฿10k of extras refunded in full.
+			const paid = await receipt(ctx, payer);
+			await tender(ctx, paid, 8_000_000);
+			await stayPayment(ctx, await stay(ctx, undefined, { checkIn: resortDay(-10), checkOut: resortDay(-8) }), 7_000_000, { origin: 'pos', method: 'order', orderId: paid });
+			await lineRefund(ctx, paid, 1_000_000);
+			// The same receipt with no payer, for the guest's one stay.
+			const walkIn = await receipt(ctx, undefined);
+			await tender(ctx, walkIn, 8_000_000);
+			await stayPayment(ctx, await stay(ctx, guest, { checkIn: resortDay(-10), checkOut: resortDay(-8) }), 7_000_000, { origin: 'pos', method: 'order', orderId: walkIn });
+			await lineRefund(ctx, walkIn, 1_000_000);
+		});
+		await refresh(payer);
+		await refresh(guest);
+		expect(await row(payer)).toMatchObject({ spend: 7_000_000, basis: 8_000_000, tier: 'gold' });
+		expect(await row(guest)).toMatchObject({ spend: 7_000_000, basis: 8_000_000, tier: 'gold' });
+	});
+
+	it('raises the floor when a revertible higher tier merges in: a clawback stops at the kept customer\'s own tier', async () => {
+		const now = 1_000 * CLAWBACK_MS;
+		const merged = mergeTiers({ tier: 'gold' }, { tier: 'platinum', tierAt: now, tierBefore: 'bronze' });
+		expect(merged).toEqual({ tier: 'platinum', tierAt: now, tierBefore: 'gold' });
+		expect(nextTier(merged, 0, now + 1)).toEqual({ tier: 'gold' });
+		expect(mergeTiers({ tier: 'gold' }, { tier: 'silver' })).toEqual({ tier: 'gold' });
+		const { t, owner, create, refresh, row } = await setup();
+		const [source, kept] = await Promise.all(['Dup', 'Kept'].map(create));
+		await t.run(async ctx => {
+			await tender(ctx, await receipt(ctx, source), 20_000_000);
+			await tender(ctx, await receipt(ctx, kept), 8_000_000);
+		});
+		await refresh(source);
+		await refresh(kept);
+		await owner.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: kept, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-floor' });
+		expect(await row(kept)).toMatchObject({ tier: 'platinum', tierBefore: 'gold' });
+	});
+
+	it('counts a receipt as the payer\'s visit only with a paid line that isn\'t a room', async () => {
+		const { t, create, refresh, row, propertyId } = await setup();
+		const [roomOnly, withSpa] = await Promise.all(['Room only', 'With spa'].map(create));
+		await t.run(async ctx => {
+			for (const [customerId, spa] of [[roomOnly, false], [withSpa, true]] as const) {
+				const orderId = await receipt(ctx, customerId);
+				await tender(ctx, orderId, 100000);
+				await insertFixture(ctx, 'orderLines', { orderId, kind: 'room', propertyId, name: 'Pool Villa', unitPrice: 100000, currency: 'THB', qty: 1, createdAt: 1 });
+				if (spa) await insertFixture(ctx, 'orderLines', { orderId, kind: 'extra', name: 'Massage oil', unitPrice: 5000, currency: 'THB', qty: 1, createdAt: 1 });
+			}
+		});
+		await refresh(roomOnly);
+		await refresh(withSpa);
+		expect([(await row(roomOnly))?.visitDays, (await row(withSpa))?.visitDays]).toEqual([0, 1]);
+	});
+
+	it('lists a same-day villa transfer under Arriving as well as In house', async () => {
+		const { t, owner, create, refresh, summary, stay } = await setup();
+		const guest = await create('Mover');
+		await t.run(async ctx => {
+			await stay(ctx, guest, { checkIn: resortDay(-2), checkOut: TODAY });
+			await stay(ctx, guest, { checkIn: TODAY, checkOut: resortDay(3) });
+		});
+		await refresh(guest);
+		const view = (name: 'arriving' | 'inHouse') => owner.query(api.pos.customerValue.listCustomerValues, { view: name, today: TODAY, paginationOpts: page() }).then(r => r.page.map(p => p._id));
+		expect(await view('arriving')).toEqual([guest]);
+		expect(await view('inHouse')).toEqual([guest]);
+		// Departing today comes first in the label.
+		expect(await summary(guest)).toMatchObject({ stayStatus: 'in_house', stayDate: TODAY });
+	});
+
+	it('keeps a fully refunded delivered visit\'s cost in margin, and finds the cost schedule in force that day past 20 newer ones', async () => {
+		const { t, create, refresh, row } = await setup();
+		const [refunded, scheduled] = await Promise.all(['Refunded', 'Scheduled'].map(create));
+		await t.run(async ctx => {
+			const ids = await service(ctx);
+			await visit(ctx, refunded, ids, true, { refunded: true });
+			await visit(ctx, scheduled, ids, true, { costs: false });
+			await ctx.db.insert('serviceCostSchedules', { serviceId: ids.serviceId, from: '2000-01-01', staff: 25000, materials: 5000, tools: 0, actor: 'seed', recordedAt: 1 });
+			for (let i = 1; i <= 25; i++) await ctx.db.insert('serviceCostSchedules', { serviceId: ids.serviceId, from: resortDay(i), staff: 99000, materials: 0, tools: 0, actor: 'seed', recordedAt: 1 });
+		});
+		await refresh(refunded);
+		await refresh(scheduled);
+		expect(await row(refunded)).toMatchObject({ spend: 0, serviceRevenue: 0, coveredRevenue: 0, serviceCost: 30000, visitDays: 0 });
+		expect(await row(scheduled)).toMatchObject({ serviceRevenue: 100000, coveredRevenue: 100000, serviceCost: 30000 });
+	});
+
+	it('refuses a date that isn\'t on the calendar, and never marks a stay with no next day due', async () => {
+		const { t, owner, create, refresh, row, stay } = await setup();
+		const customerId = await create('Guest');
+		await expect(owner.query(api.pos.customerValue.customerValue, { customerId, today: '2026-13-01' })).rejects.toThrow('Invalid date');
+		await expect(owner.query(api.pos.customerValue.listCustomerValues, { view: 'inHouse', today: '2026-02-30', paginationOpts: page() })).rejects.toThrow('Invalid date');
+		await t.run(ctx => stay(ctx, customerId, { checkIn: resortDay(-1), checkOut: '9999-12-31' }));
+		await refresh(customerId);
+		expect((await row(customerId))?.refreshOn).toBeUndefined();
+		expect(await t.mutation(internal.pos.customerValue.refreshNext, {})).toEqual({ refreshed: false });
+	});
+
+	it('queues the visit customer when a value field changes, not for a note', async () => {
+		const { t, create, refresh, row } = await setup();
+		const customerId = await create('Guest');
+		const appointmentId = await t.run(async ctx => visit(ctx, customerId, await service(ctx)));
+		await refresh(customerId);
+		const change = (patch: { notes: string } | { price: number }) => t.run(async ctx => { await recordAppointmentChange(ctx, (await ctx.db.get(appointmentId))!, patch, { actor: 'owner@example.com', kind: 'details' }); });
+		await change({ notes: 'Prefers a firm massage' });
+		expect((await row(customerId))?.stale).toBe(false);
+		await change({ price: 120000 });
+		expect((await row(customerId))?.stale).toBe(true);
 	});
 });

@@ -189,7 +189,7 @@ describe("Customers directory", () => {
     expect(link("Nicha Sutham")!.closest("tr")!.textContent).toContain("Gold");
     expect(text()).not.toContain("VIP");
     expect(link("Daniel Weber")!.closest("tr")!.textContent).toContain("No stay yet");
-    expect(link("Daniel Weber")!.closest("tr")!.textContent).toContain("Updating…");
+    expect(link("Daniel Weber")!.closest("td")!.textContent).toContain("Updating…");
     expect(text()).not.toContain("POS spend");
     expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "true"], ["In house", "false"], ["Arriving", "false"], ["Lapsed", "false"], ["Archived", "false"], ["Needs review", "false"]]);
     expect(state.listArgs.at(-1)).toMatchObject({ query: "", archived: false });
@@ -1131,7 +1131,8 @@ describe("Customer value", () => {
     state.pages.set(null, { page: [row("cust_1", "Nicha Sutham", { value: value({ counted: false, updating: true, tier: "none", spend: 0, lastStay: null }) })], isDone: true, continueCursor: "" });
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
     const cells = link("Nicha Sutham")!.closest("tr")!.textContent ?? "";
-    expect(cells).toContain("Updating…");
+    // In the Customer cell, which stays visible when the row stacks at 360px.
+    expect(link("Nicha Sutham")!.closest("td")!.textContent).toContain("Updating…");
     for (const word of ["฿0", "No stay yet"]) expect(cells).not.toContain(word);
   });
 
