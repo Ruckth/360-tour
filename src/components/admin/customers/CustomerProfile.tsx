@@ -12,7 +12,7 @@ import { useStaffAccess } from "@/components/admin/staff-access";
 import { CheckoutBackendProvider, useCheckoutBackend, type CustomerDetail, type CustomerId } from "@/components/checkout/backend";
 import { customerCheckoutPath, orderPath } from "@/components/checkout/checkout-source";
 import { convexCheckoutBackend } from "@/components/checkout/convex-backend";
-import { CustomerHistory, CustomerOrders, EditCustomer, MergeCustomer, MergeProgress, useCustomerWrite } from "@/components/checkout/CustomerDetails";
+import { CustomerHistory, EditCustomer, MergeCustomer, MergeProgress, useCustomerWrite } from "@/components/checkout/CustomerDetails";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink, buttonVariants } from "@/components/ui/button";
@@ -25,7 +25,10 @@ import Link from "@/platform/link";
 import { staffDate } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import { Failure } from "./customer-parts";
+import { CustomerLedger } from "./CustomerLedger";
 import { CustomerStays } from "./CustomerStays";
+import { CustomerTimeline } from "./CustomerTimeline";
+import { balancesText, unpaidNotes, type Balances, type Unpaid } from "./customer-history";
 import { ValueCard } from "./customer-value";
 import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, TOUCH, viewPath } from "./customer-ui";
 
@@ -214,16 +217,20 @@ function Profile({ profile }: { profile: CustomerDetail }) {
       </InlineErrorBoundary>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <section className={cn(CARD, "lg:col-span-2")}>
-          <InlineErrorBoundary resetKey={profile._id} message="Couldn't load customer orders. Try again.">
-            <CustomerOrders customerId={profile._id} orderHref={orderPath} headingClassName="text-lg" />
-          </InlineErrorBoundary>
-        </section>
+        <InlineErrorBoundary resetKey={profile._id} message="Couldn't load history." renderFallback={(retry) => <Failure className={cn(CARD, "lg:col-span-2")} message="Couldn't load this customer's history." retry={retry} />}>
+          <CustomerTimeline key={profile._id} customerId={profile._id} className={cn(CARD, "lg:col-span-2")} />
+        </InlineErrorBoundary>
         <Section title="Notes">
           <p className={cn("text-sm whitespace-pre-wrap [overflow-wrap:anywhere]", !profile.notes && "text-muted-foreground")}>{profile.notes || "No notes yet."}</p>
           {merged ? null : <Button variant="link" className={cn("h-auto justify-self-start p-0", TOUCH)} onClick={() => openDialog("notes")}>{profile.notes ? "Edit notes" : "Add notes"}</Button>}
         </Section>
       </div>
+
+      {merged ? null : (
+        <InlineErrorBoundary resetKey={profile._id} message="Couldn't load packages and vouchers." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's packages and vouchers." retry={retry} />}>
+          <CustomerLedger customerId={profile._id} className={CARD} />
+        </InlineErrorBoundary>
+      )}
 
       <Section title="Duplicates & history">
         {merged ? null : <div className="flex flex-wrap items-center gap-3">
@@ -340,9 +347,11 @@ function OpenBills({ customerId, canStart }: { customerId: CustomerId; canStart:
 
 function MoneyCard({ customerId, onChoose }: { customerId: CustomerId; onChoose: () => void }) {
   const money = useQuery(api.pos.customers.customerMoney, { customerId });
+  const unpaid = useQuery(api.pos.customerHistory.customerUnpaid, { customerId });
+  const balances = useQuery(api.pos.customerHistory.customerBalances, { customerId });
   return (
     <Section title="Money">
-      {money === undefined ? <SkeletonRows label="Loading money" rows={1} /> : <MoneyTiles money={money} onChoose={onChoose} />}
+      {money === undefined ? <SkeletonRows label="Loading money" rows={1} /> : <MoneyTiles money={money} unpaid={unpaid} balances={balances} onChoose={onChoose} />}
     </Section>
   );
 }
@@ -360,18 +369,20 @@ function partialNotes(money: Money) {
 }
 
 /**
- * POS spend, and how many bills are open. What a bill owes isn't shown here: that needs Checkout's
- * live pricing (coupons, fees, payments in progress) and comes in Phase 3.
+ * POS spend; Unpaid, what open bills still owe as Checkout prices them, each bill linking to it; and
+ * Balances, what usable vouchers and packages hold (the ledger below lists them).
  */
-function MoneyTiles({ money, onChoose }: { money: Money; onChoose: () => void }) {
-  const notes = partialNotes(money);
-  const openBills = money.moreOpenBills ? `${money.openBills}+` : String(money.openBills);
+function MoneyTiles({ money, unpaid, balances, onChoose }: { money: Money; unpaid: Unpaid | undefined; balances: Balances | undefined; onChoose: () => void }) {
+  const notes = [...partialNotes(money), ...(unpaid ? unpaidNotes(unpaid) : [])];
+  const balance = balances ? balancesText(balances.summary) : null;
   return <>
-    <dl className="grid grid-cols-2 gap-3">
+    <dl className="grid gap-3 sm:grid-cols-3">
       <MoneyItem label="POS spend" value={formatMoney(money.posSpend)} hint={money.lastPaidAt === null ? "No paid orders" : `${pluralize(money.paidOrders, "paid order")} · last ${staffDate(money.lastPaidAt)}`} />
-      <MoneyItem label="Open bills" value={openBills} hint={money.openBills ? "Open a bill to see what's due" : "No open bills"}>
-        {money.openBills ? <Button variant="link" className={cn("h-auto justify-self-start p-0", TOUCH)} onClick={onChoose}>Choose open bill</Button> : null}
+      <MoneyItem label="Unpaid" value={unpaid ? formatMoney(unpaid.total) : "…"} hint={unpaid === undefined ? "Loading open bills" : unpaid.bills.length ? `Across ${pluralize(unpaid.bills.length, "open bill")}${unpaid.moreBills ? " (latest 20)" : ""}` : "No open bills"}>
+        {unpaid?.bills.length ? <UnpaidBills unpaid={unpaid} onChoose={onChoose} /> : null}
       </MoneyItem>
+      <MoneyItem label="Balances" value={balances === undefined ? "…" : balance ?? "None"}
+        hint={balances === undefined ? "Loading packages and vouchers" : balances.summary.expiringSoon ? `${pluralize(balances.summary.expiringSoon, "ends", "end")} within 30 days` : balance ? "Vouchers and package sessions left" : "No usable packages or vouchers"} />
     </dl>
     <p className="text-xs text-muted-foreground">
       POS spend is what this customer paid at Checkout, minus refunds. Stays (including stays paid at Checkout) and vouchers spent aren&apos;t counted here; receipts from before stay payments were itemised may still include stay money.
@@ -382,6 +393,25 @@ function MoneyTiles({ money, onChoose }: { money: Money; onChoose: () => void })
       </ul>
     ) : null}
   </>;
+}
+
+/** Each open bill with what it still owes, linking to it in Checkout. */
+function UnpaidBills({ unpaid, onChoose }: { unpaid: Unpaid; onChoose: () => void }) {
+  return (
+    <div className="grid gap-1">
+      <ul aria-label="Open bills" className="grid max-h-48 gap-1 overflow-y-auto">
+        {unpaid.bills.map((bill) => (
+          <li key={bill._id}>
+            <Link href={orderPath(bill._id)} className={cn("flex items-center justify-between gap-2 rounded-md border border-border px-2 text-xs hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring", TOUCH, "min-h-9")}>
+              <span className="min-w-0 truncate font-medium">{bill.title}{bill.check ? " · Check payment" : bill.paying ? " · Paying" : ""}</span>
+              <span className="tabular-nums">{bill.check ? "In Checkout" : formatMoney(bill.due, bill.currency)}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <Button variant="link" className={cn("h-auto justify-self-start p-0 text-xs", TOUCH)} onClick={onChoose}>Choose open bill</Button>
+    </div>
+  );
 }
 
 function MoneyItem({ label, value, hint, children }: { label: string; value: string; hint: string; children?: ReactNode }) {

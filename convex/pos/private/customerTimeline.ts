@@ -251,7 +251,7 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 
 export type TimelineEvent =
 	| { kind: 'profile'; key: string; at: number; from: null; change: string; other: { id: string; name: string; into: boolean } | null; movedOrders: number | null; movedStays: number | null }
-	| { kind: 'stay'; key: string; at: number; from: string | null; bookingId: Id<'bookings'>; property: string; checkIn: string; checkOut: string; nights: number; status: Doc<'bookings'>['status']; stayStatus: Doc<'bookings'>['stayStatus'] | null }
+	| { kind: 'stay'; key: string; at: number; from: string | null; bookingId: Id<'bookings'>; property: string; checkIn: string; checkOut: string; nights: number; status: Doc<'bookings'>['status']; stayStatus: NonNullable<Doc<'bookings'>['stayStatus']> | null }
 	| { kind: 'receipt'; key: string; at: number; from: string | null; orderId: Id<'orders'>; title: string; total: number; currency: string; refunded: number; voided: boolean; noMoneyReceived: boolean }
 	| { kind: 'visit'; key: string; at: number; from: string | null; service: string; staff: string; status: Doc<'appointments'>['status'] }
 	| { kind: 'package' | 'voucher'; key: string; at: number; from: string | null; change: string; label: string; before: number; after: number }
