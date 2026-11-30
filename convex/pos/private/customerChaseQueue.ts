@@ -8,6 +8,9 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
  * from the computation, which reads Checkout's pricing, so every hook can import this without a cycle.
  */
 
+/** How long after a change its recompute runs; changes to the same customer in the meantime share it. */
+export const CHASE_RECOMPUTE_DELAY_MS = 5_000;
+
 export function chaseRow(ctx: QueryCtx, customerId: Id<'customers'>) {
 	return ctx.db.query('customerChase').withIndex('by_customerId', q => q.eq('customerId', customerId)).unique();
 }
@@ -19,7 +22,7 @@ export function chasePlaceholder(customerId: Id<'customers'>, customer: Doc<'cus
 
 /**
  * Queues these customers' To chase rows: marks them stale (adding a row if there is none) and
- * schedules one recompute each; a row already stale has one queued. Merged customers have no row.
+ * schedules one recompute each, 5 s later; a row already stale has one queued. Merged customers have no row.
  * `schedule: false` leaves the rows to the refresh chain (the operator job).
  */
 export async function markChaseStale(ctx: MutationCtx, ids: readonly (Id<'customers'> | null | undefined)[], schedule = true) {
@@ -32,7 +35,9 @@ export async function markChaseStale(ctx: MutationCtx, ids: readonly (Id<'custom
 			if (!customer || customer.mergedInto) continue;
 			await ctx.db.insert('customerChase', chasePlaceholder(customerId, customer));
 		}
-		if (schedule) await ctx.scheduler.runAfter(0, internal.pos.customerFollowUps.refreshChaseOne, { customerId });
+		// Delayed, so a burst of edits on one customer (a bill being built, a merge) is one recompute: the row
+		// stays stale until it runs, so the marks in between skip scheduling.
+		if (schedule) await ctx.scheduler.runAfter(CHASE_RECOMPUTE_DELAY_MS, internal.pos.customerFollowUps.refreshChaseOne, { customerId });
 	}
 }
 
