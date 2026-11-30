@@ -86,13 +86,16 @@ export const customerBalances = staffQuery({
  */
 export const customerUnpaid = staffQuery({
 	capability: 'customers',
-	args: { customerId: v.id('customers') },
-	handler: async (ctx, { customerId }) => {
+	// `today`: the caller's resort date, which a coupon's dates are checked for, so a coupon ending tonight is flagged at midnight.
+	args: { customerId: v.id('customers'), today: v.string() },
+	handler: async (ctx, args) => {
 		requireCompanyScope(ctx.staff);
+		startOfDay(args.today);
+		const customerId = args.customerId;
 		const open = await ctx.db.query('orders')
 			.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', 'draft').eq('hasItems', true)).order('desc').take(UNPAID_BILLS + 1);
 		const commerce = await readCommerceSettings(ctx);
-		const settings = { cutover: cutoverStarted(commerce), attempts: commerce.paymentsMode === 'attempts' };
+		const settings = { commerce, cutover: cutoverStarted(commerce), attempts: commerce.paymentsMode === 'attempts', actor: ctx.staff, today: args.today };
 		const reads = countedReads(ctx);
 		const bills: { _id: Id<'orders'>; title: string; due: number; currency: string; state: BillState; updatedAt: number }[] = [];
 		for (const order of open.slice(0, UNPAID_BILLS)) {

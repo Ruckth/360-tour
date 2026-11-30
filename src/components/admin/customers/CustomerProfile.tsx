@@ -348,8 +348,9 @@ function OpenBills({ customerId, canStart }: { customerId: CustomerId; canStart:
 
 function MoneyCard({ customerId, onChoose }: { customerId: CustomerId; onChoose: () => void }) {
   const money = useQuery(api.pos.customers.customerMoney, { customerId });
-  const unpaid = useQuery(api.pos.customerHistory.customerUnpaid, { customerId });
-  const balances = useQuery(api.pos.customerHistory.customerBalances, { customerId, today: useResortBusinessDate() });
+  const today = useResortBusinessDate();
+  const unpaid = useQuery(api.pos.customerHistory.customerUnpaid, { customerId, today });
+  const balances = useQuery(api.pos.customerHistory.customerBalances, { customerId, today });
   return (
     <Section title="Money">
       {money === undefined ? <SkeletonRows label="Loading money" rows={1} /> : <MoneyTiles money={money} unpaid={unpaid} balances={balances} onChoose={onChoose} />}

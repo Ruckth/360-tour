@@ -104,7 +104,7 @@ export function unpaidNotes(unpaid: Unpaid) {
     unpaid.checkPayment && `${pluralize(unpaid.checkPayment, "bill has", "bills have")} a payment to check in Checkout, so ${notAdded(unpaid.checkPayment)} added up.`,
     unpaid.awaitingApproval && `${pluralize(unpaid.awaitingApproval, "bill is", "bills are")} waiting for a manager's approval, so ${notAdded(unpaid.awaitingApproval)} added up.`,
     unpaid.couponReview && `${pluralize(unpaid.couponReview, "bill has", "bills have")} a coupon to check in Checkout, so ${notAdded(unpaid.couponReview)} added up.`,
-    unpaid.reviewRows && `${pluralize(unpaid.reviewRows, "bill has", "bills have")} a stay or appointment that changed since it was added. Update ${unpaid.reviewRows === 1 ? "it" : "them"} in Checkout; until then ${notAdded(unpaid.reviewRows)} added up.`,
+    unpaid.reviewRows && `${pluralize(unpaid.reviewRows, "bill has", "bills have")} an item that changed since it was added (a stay, appointment, product or package). Update ${unpaid.reviewRows === 1 ? "it" : "them"} in Checkout; until then ${notAdded(unpaid.reviewRows)} added up.`,
     unpaid.unchecked && `${pluralize(unpaid.unchecked, "bill", "bills")} couldn't be checked here, so ${notAdded(unpaid.unchecked)} added up.`,
     unpaid.otherCurrency && "Bills in other currencies aren't added up.",
   ].filter((note): note is string => Boolean(note));
