@@ -36,7 +36,7 @@ async function readPaymentAttempt(ctx: QueryCtx, order: Doc<'orders'>) {
 	const attempt = await readOrderProjection(ctx, () => ctx.db.get(activeAttemptId));
 	if (!attempt || attempt.orderId !== order._id) return null;
 	const { _id, status, legs, owner, tillId, tillLabel, ownerDisplayName, ownerRevision, parentAttemptId, refusal, resolution, updatedAt } = attempt;
-	return { _id, status, legs, owner, tillId, tillLabel, ownerDisplayName, ownerRevision, parentAttemptId, refusal, resolution, updatedAt, due: attempt.reviewedRequest.due };
+	return { _id, status, legs, owner, tillId, tillLabel, ownerDisplayName, ownerRevision, parentAttemptId, refusal, resolution, updatedAt, due: attempt.reviewedRequest.due, vouchers: attempt.reviewedRequest.vouchers };
 }
 
 async function readHandovers(ctx: QueryCtx, order: Doc<'orders'>, lines: readonly Doc<'orderLines'>[]) {

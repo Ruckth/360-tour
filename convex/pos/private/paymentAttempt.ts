@@ -14,6 +14,7 @@ import { tenderMethod } from '../../shared/financeValidators';
 import { isCalendarDate } from '../../shared/dates';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { reviewedVoucher } from '../validators';
+import { voucherSpendable } from './benefitUse';
 
 export type PaymentCtx = QueryCtx | MutationCtx;
 export type Attempt = Doc<'paymentAttempts'>;
@@ -163,8 +164,7 @@ export async function checkFundingVouchers(
   const branch = selectedBranch ?? await defaultPaymentBranch(ctx);
   return await Promise.all(vouchers.map(async funding => {
     const voucher = await paymentGet(ctx, funding.voucherId);
-    if (!voucher || voucher.branchId !== branch._id || voucher.status !== 'active' || voucher.pause ||
-        voucher.pendingReturnId || (voucher.effectiveExpiresAt !== null && now >= voucher.effectiveExpiresAt) ||
+    if (!voucher || voucher.branchId !== branch._id || !voucherSpendable(voucher, now) ||
         funding.paid > voucher.paidBalance || funding.goodwill > voucher.goodwillBalance) {
       paymentError('voucher_changed', 'A funding voucher is no longer available for the reviewed amount.');
     }

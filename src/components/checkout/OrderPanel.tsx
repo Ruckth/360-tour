@@ -27,6 +27,7 @@ import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice, use
 import { preloadPayDesk } from "./pay-desk-backend";
 import { payMode, resumeMode } from "./pay-desk";
 import { shownRequest } from "./staff-approvals";
+import { headerDue } from "./order-due";
 import type { Run } from "./useOrderWrites";
 
 const PayPanel = lazy(() => import("./PayPanel").then((module) => ({ default: module.PayPanel })));
@@ -110,9 +111,8 @@ export function OrderPanel({
   const orderId = view?.order._id;
   const itemCount = lines.reduce((n, line) => n + line.qty, 0);
   const { now, stale, couponBlocked, approvals, waiting, cannotPay, payMode: mode, attemptActive, payDesk, offline } = usePayState(view);
-  // Part of a split already taken: the header shows what is still to collect.
-  const attemptTaken = view?.paymentAttempt?.status === "collecting"
-    ? view.paymentAttempt.legs.reduce((sum, leg) => sum + (leg.state === "taken" ? leg.amount : 0), 0) : 0;
+  // Part of a split already taken, or vouchers applied: the header shows what is still to collect.
+  const stillDue = headerDue(view);
   // While a payment holds the order its rows can't change; a swap after a refusal reopens them for its owning tab only.
   const swapping = view?.paymentAttempt?.status === "refused" && view.paymentAttempt.refusal?.code === "swap_requested";
   const swapAttempt = useCommerce().usePaymentAttempt(swapping && view?.paymentAttempt ? view.order._id : null, view?.paymentAttempt?._id);
@@ -203,8 +203,8 @@ export function OrderPanel({
             <ReceiptText className="size-[18px]" strokeWidth={1.5} />
           </span>}
           <div className="min-w-0 flex-1">
-            <h2 className={cn("min-w-0 truncate leading-tight font-semibold lining-nums", paying ? "text-xs font-normal text-muted-foreground" : "font-serif text-2xl")} data-testid="order-panel-title">{paying ? (attemptTaken ? "Still to collect" : "Balance due") : title}</h2>
-            {paying ? <p className="mt-1 text-[40px] leading-tight font-semibold font-sans tabular-nums" data-testid="pay-header-due">{formatMoney(totals.due - attemptTaken)}</p> : null}
+            <h2 className={cn("min-w-0 truncate leading-tight font-semibold lining-nums", paying ? "text-xs font-normal text-muted-foreground" : "font-serif text-2xl")} data-testid="order-panel-title">{paying ? (stillDue.part ? "Still to collect" : "Balance due") : title}</h2>
+            {paying ? <p className="mt-1 text-[40px] leading-tight font-semibold font-sans tabular-nums" data-testid="pay-header-due">{formatMoney(stillDue.due)}</p> : null}
             <p className="text-[13px] text-muted-foreground">
               {paying ? `${title} · ` : ""}{itemCount} {itemCount === 1 ? "item" : "items"}
               {/* Beside the catalog the strip above already names the customer; the phone sheet covers the strip. */}

@@ -1,7 +1,7 @@
 export * from './validators';
 export { ensureDefaultBranch, readDefaultBranch } from './ensureDefaultBranch';
 export { readCommerceSettings } from './private/readSettings';
-export { assertAttemptPaymentAdmission, assertDirectPaymentAdmission, cutoverRevision, paymentTillLoad } from './private/paymentAdmission';
+export { assertAttemptPaymentAdmission, assertDirectPaymentAdmission, cutoverRevision, cutoverStarted, paymentTillLoad } from './private/paymentAdmission';
 export { bumpOrderCommerceRevision } from './private/orderRevision';
 export { insertVoucherCode } from './private/voucherCodes';
 export {

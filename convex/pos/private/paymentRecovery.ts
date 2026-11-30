@@ -1,6 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import { assertMoney } from '../../shared/money';
 import { MAX_TENDERS, type Tender, type TenderMethod } from '../../shared/orderMath';
+import { voucherSpendable } from './benefitUse';
 import {
   assertPaymentPlan, needsPaymentCheck, paymentError, paymentGet,
   type Attempt, type ExternalLeg, type FundingVoucher, type PaymentCtx,
@@ -69,8 +70,7 @@ export async function availableRecoveryVouchers(
 ) {
   const current = await Promise.all(vouchers.map(async funding => {
     const voucher = await paymentGet(ctx, funding.voucherId);
-    return voucher && voucher.branchId === branch && voucher.status === 'active' && !voucher.pendingReturnId &&
-      !voucher.pause && (voucher.effectiveExpiresAt === null || voucher.effectiveExpiresAt > now) && voucher.paidBalance >= funding.paid &&
+    return voucher && voucher.branchId === branch && voucherSpendable(voucher, now) && voucher.paidBalance >= funding.paid &&
       voucher.goodwillBalance >= funding.goodwill ? funding : null;
   }));
   return current.filter((item): item is FundingVoucher => item !== null);
