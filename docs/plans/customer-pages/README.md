@@ -1,6 +1,6 @@
 # Customer pages — plan
 
-Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132. Phase 3a (customer value: score, tier, directory views) is implemented on `feat/customers-value`; Phase 3b (timeline, package/voucher ledger, live Unpaid amount) and Phase 4 are still plans.
+Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132, Phase 3a (customer value: score, tier, directory views) in #138. Phase 3b (timeline, package/voucher ledger, live Unpaid amount) is implemented on `feat/customers-history`; Phase 4 is still a plan.
 
 | Deliverable | Where | Author |
 | --- | --- | --- |
@@ -39,6 +39,7 @@ Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Pha
   - **One currency (THB).** Other currencies are left out and flagged, as on the Phase 1 Money card.
   - **Access:** everyone who can see the booking Customer card or Today's View customer link (company-wide staff with `customers`) sees the tier badge, without the word VIP. VIP, the score, its components and margin need company scope plus service finance (`marketingAccess` `serviceFinance`); the server returns them to no one else.
 
+- **What Unpaid counts (Phase 3b), decided 2026-11-30:** Unpaid is the live amount still owed on open bills. A bill is left out only when **its amount is uncertain**: a payment in flight or needing a check, rows changed (a stay, appointment, product or package that no longer matches), a coupon needing review, or a pending manager approval. A bill that is only **blocked from collection right now** (the payments cutover pause, a branch or stock problem, a row limit) still counts, because the money is still owed.
 - **Unpaid amount deferred to Phase 3; it needs Checkout's live pricing.** The Phase 1 Money card shows POS spend and how many bills are open, not what they owe.
 - **Score, tier and `customerMetrics` move to Phase 3 (needs finance gating).** Phase 1 ships no score or tier.
 - **Phase 1 deviations Phase 3 must account for:**
@@ -54,6 +55,7 @@ Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Pha
 
 Pre-existing on main or rare timing cases, from the final review:
 
+- **The header shows Balance due during a payment recovery.** While a payment is being recovered, the order header shows the bill's Balance due, but the recovery panel asks for the smaller remainder kept aside. Pre-existing on main (found in the Customers Phase 3b review).
 - **Approval sends can hide an item-save error.** Sending a custom-item approval runs through `run`, which clears the page error when it starts, so an earlier item-save error that fails while the prompt is open can be hidden behind the modal or cleared (as on main). Fix: keep item-save errors across approval writes and show them inside the prompt.
 - **A stale approval success can close a newer prompt.** Pressing Escape while an approval request is sending, then opening another prompt on the same sale, lets the first request's success close the newer prompt. Fix: guard the close with a prompt instance id as well as `saleId`.
 
@@ -148,6 +150,49 @@ Simplifications, and why:
    It queues 100 customers a batch (adding missing rows), then starts the refresh chain. Until a customer's row is first computed, the directory and profile show "Updating…". Rerunning from any cursor is safe. If the chain stops, run `npx convex run --prod pos/customerValue:refreshNext '{}'` to restart it (the nightly cron also does).
 2. Run it after Phase 2's `linkExistingBookings`, so linked stays count from the first recompute (a later link queues the customer anyway).
 
+## Phase 3b notes
+
+What shipped (`convex/pos/customerHistory.ts` endpoints; `private/customerTimeline.ts`, `customerLedger.ts`, `openBills.ts`, `customerReads.ts`):
+
+- **Timeline** (`customerTimeline`), replacing the profile's Orders list (`listCustomerOrders` stays for Checkout's customer dialog). One list, newest first, grouped by month, for the customer and every profile merged into it (the reverse merge chain, as 3a reads visits):
+  - stays (`bookings.by_customerId_and_checkIn`, at the check-in's resort midnight);
+  - receipts, paid or voided, at their receipt time (new index `orders.by_customerId_and_paidAt`), each with its refunds from the one receipt classification (`classifyReceipt`: money in less what is still paid), a commerce receipt's returns at their recorded value with voucher credits (`rowsReturned`, as Checkout's receipt), or Voided / no money received;
+  - completed and no-show visits (`attendeeId ?? reportCustomerId`, at their end);
+  - package and voucher ledger events (`sessionUses`, `voucherEntries`) of the instruments the profiles own;
+  - stay link changes (`recordChanges` `bookingCustomer`, read for each profile's latest 100 stays) and profile changes (`recordChanges` `customer` of every profile in the chain: created, edited, archived, restored, merges with the other profile's name and what moved; a merge is written to both profiles, so a merged-in profile's copy as the merged one is left out).
+- **Paging:** fixed pages of 20 rows with Older / Newer. Every row has a position: its time, then its source (a fixed order of source names), then its `_creationTime` (Convex appends it to every index); the cursor is the last row's position. Each source reads just after it, at most 21 rows, with `.take` (no `.paginate()`, no reactive end cursor): a later source's rows at the cursor's time, the cursor's own source's rows at that time with an earlier `_creationTime`, then older ones. A row shows once every source that stopped early has read past it, so no row is skipped or repeated however many share an instant. A row that isn't the customer's to show (another attendee's visit, an unpaid order) still takes its place, so a page can show fewer than 20. Everything counts against one read budget; when it runs out the page is shown with "some events on this page may be missing".
+- **Packages & vouchers** (`customerBalances`): each package grant (`sessionGrants.ownerId`, new index `by_ownerId_and_expiresAt`) and voucher (`vouchers.customerId`, index now `by_customerId_and_status_and_effectiveExpiresAt`) the customer and its merged-in profiles own. Per profile, the ones not yet ended are read first through those indexes (at most 50 of each), then up to 50 ended or closed ones, so old ones never crowd out what can be spent. Each row: what is left (the stored balance Checkout spends from, paid plus goodwill), when it ends (valid through the day before its exclusive end), when it was last used (latest `use` / `spend` entry), the selling branch, and its state. Whether it can be spent is Checkout's own rule (`benefitUse` `voucherSpendable` / `grantUsable`, which funding, recovery and package coverage now call too): active, not paused, not held by a return in progress, not ended. Paused and held balances stay on their rows; usable ones ending within 30 days are marked. Ends are worked out for the caller's resort day (`today`, validated as in 3a), so a voucher ends at midnight without a refresh. The Money card's **Balances** tile sums only what can be spent now and says "May be more" when a cap or the read budget hid a spendable one.
+- **Unpaid** (`customerUnpaid`) on the Money card, replacing the Open bills count: "Unpaid ฿X across N open bills" for the latest 20 open bills, each priced exactly as Checkout's order view (`receiptTotals` over the bill's rows: discounts, the coupon's row shares and deposits paid elsewhere), less what a payment in progress has taken (shared `stillToCollect`, which Checkout's pay panel and now its order header use too). Each bill links to Checkout. Only bills Checkout would take payment on as they stand are added up; the rest are listed with why:
+  - **Check payment:** Checkout would ask staff to check or recover a payment first: a part whose outcome isn't known (`needsPaymentCheck`), a refused or recovering payment, or, once the payments cutover started, any registered direct pay panel (`directPanelsHold`, the rule `openDirectPanel` uses for `previous.check`).
+  - **Waiting for approval:** a manager request is still pending (`pendingApproval`, which Checkout's `assertNoPendingApprovals` now calls).
+  - **Coupon needs review:** the coupon no longer fits or its saving changed (`couponCheck`, which Checkout's payment check now calls), or the order stores a coupon problem. Its dates are checked for the caller's resort day (`today`, required and validated, as Balances), so a coupon ending tonight is flagged from midnight.
+  - **Rows changed:** a stay, appointment or fee row changed since it was added (Checkout's `sourceIssue`, through budgeted reads), or, in attempts mode, a product, package or voucher row no longer matches the catalogue: the sale review that starts a payment (`prepareCommercePayment`, planning, read-only) refuses it with a row refusal (`catalogue_changed`, `handover_changed`, `package_review_required`, `sale_disabled`, `voucher_face_value`, `coverage_changed`). Its other refusals only block collection, so the bill still counts.
+  - **Not checked:** the read budget ran out first. Bills in other currencies aren't added up either; more than 20 bills is said in plain words.
+- **Access:** all three need the `customers` capability plus company scope. None returns finance-only fields (no paid/goodwill split, score, margin or VIP).
+
+Simplifications, and why:
+
+- **Refunds and voids are part of their receipt's row,** not separate rows at their own time: refund rows have no customer index, and a per-customer refund range would need a new index on several refund tables.
+- **Vouchers count only when they carry an owner** (`vouchers.customerId`). Checkout sells vouchers as bearer instruments without an owner today, so most sold vouchers don't show on a profile; package grants always have one (the payer). Linking a voucher to its buyer would be new data, not a projection of existing records.
+- **Stay link changes are read for the profile's latest 100 stays.** A stay since unlinked from the customer is no longer on its index, so its unlink shows only while the stay is on a merged-in profile.
+- **Unpaid covers the customer's own bills**, as the Money card does; during a merge, bills still on the merged profile show there until moved (the card already says a merge is moving orders).
+- **getOrder shows a payment's vouchers as one amount** (`voucherAmount`): voucher ids authorize spending, so only the owning till's resume sees each voucher.
+- **No voucher or package id reaches a Customers screen:** ledger rows are keyed by their place (`voucher:0`), and timeline cursors name a package or voucher source by its creation time in base 36.
+- **A payment already collecting counts at what it still has to collect:** its amount was fixed when it started, so only a pending manager request holds it; the coupon and the sale review aren't run again.
+- **The sale review plans as the viewer at manager level,** so who is looking never changes Unpaid: a switch open to managers only, or a cashier limit, only blocks collection. `coverage_changed` (a package session that no longer covers its visit) is a row refusal too.
+- **The ledger lists what it read when the budget runs out:** rows for instruments already read are kept (without their branch, last use and masked code once the budget is spent), and the list says "Not every package or voucher could be read."
+
+- **The timeline keeps a quarter of its read budget to show the page it found:** finding rows stops at three quarters, alias and instrument discovery included (keeping what they found), and the kept profile's own rows are read before any merged-in profile. A receipt whose refunds can't all be read (a capped read, or the budget) still shows, with "refunds couldn't be read here".
+- **Spendable ignores the branch:** Checkout also requires the selling branch; the profile is company-wide, so each row names its branch instead.
+
+Risks:
+
+- **An unlink drops off the former customer's timeline once the stay moves:** link changes are read per stay from the customer's stays. A real fix needs an index on link changes by customer (a later step).
+- **A stay whose check-in is moved across a page boundary between page loads can show twice** (or not at all): its position is its check-in.
+- **Rows of one source with exactly the same `_creationTime` (for example from an import) can drop out of paging:** the cursor resumes strictly after the last shown row's `_creationTime`. Likewise two packages (or two vouchers) with the same creation time would share a source name in the cursor.
+
+**Deploy checklist (Phase 3b):** the new indexes (`orders.by_customerId_and_paidAt`, `vouchers.by_customerId_and_status_and_effectiveExpiresAt`, `sessionGrants.by_ownerId_and_expiresAt`) are built at deploy. If `convex deploy` asks to confirm a synchronous index build on a large table, confirm it. Nothing needs running afterwards.
+
 ## Phase 3 notes
 
 Resolved in 3a: (a) by the payer/guest credit rule, (b) auto links count (no Confirm action), (c) `writeLink` queues both customers.
@@ -171,4 +216,4 @@ Resolved in 3a: (a) by the payer/guest credit rule, (b) auto links count (no Con
 - Bookings link to customers from Phase 2 (lead guest only); chats and reviews still don't, so Referrals stays partial.
 - Customers, bookings and orders have no branch field yet, so legacy records are owner-only until then.
 - Merge moves orders and stays. Vouchers, grants and appointments keep the source id, so totals must follow `mergedInto` until merge covers every linked domain.
-- **Phase 3, pre-existing:** `listCustomerOrders`: Convex ignores maximumRowsRead/maximumBytesRead when an end cursor is set, so a reactive page can grow (e.g. a merge moving many orders into an open profile) and read every row's refunds. Same as main; the Phase 3 timeline should replace it with server-bounded ranges.
+- **Phase 3, pre-existing:** `listCustomerOrders`: Convex ignores maximumRowsRead/maximumBytesRead when an end cursor is set, so a reactive page can grow (e.g. a merge moving many orders into an open profile) and read every row's refunds. The profile no longer uses it (Phase 3b's timeline reads bounded ranges); Checkout's customer dialog still does, as on main.

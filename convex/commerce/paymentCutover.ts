@@ -4,7 +4,7 @@ import type { QueryCtx } from '../_generated/server';
 import { canReadCheckoutOrder, staffMutation, staffQuery } from '../auth/model';
 import { reserveWrites } from '../lib/readBudget';
 import {
-  DIRECT_PANEL_STALE_MS, assertInstruction, deleteDirectPanel, directInstructionArgs, directPanelPage, directPanelSettled,
+  DIRECT_PANEL_STALE_MS, assertInstruction, deleteDirectPanel, directInstructionArgs, directPanelPage, directPanelSettled, directPanelsHold,
   directPanelTill, ensurePaymentTill, findDevicePaymentTill, findDirectPanel, findPaymentTill, isOpenOrder, matchesInstruction,
   openPaymentAttempts, orderDirectPanels, ownsPanel, panelInstanceId, panelOwner, panelRevision, patchDirectPanel, patchPaymentTill, paymentTillLabel,
   paymentTillsAtRevision, readDirectPanels, readPaymentOrder, receiptRecordsPanel, receiptUsed, registerDirectPanel, retirePaymentTill,
@@ -140,14 +140,14 @@ export const openDirectPanel = staffMutation({
       return {
         tillId: mine.tillId,
         previous: {
-          tillId: mine.tillId, panelKey: mine.panelKey, openedAt: mine.openedAt, check: started,
+          tillId: mine.tillId, panelKey: mine.panelKey, openedAt: mine.openedAt, check: directPanelsHold(started, panels),
           ...(shown ? { instruction: shown } : {}),
           ...('notifyGuest' in mine && mine.notifyGuest !== undefined ? { notifyGuest: mine.notifyGuest } : {}),
           matches: shown !== undefined && shown.revision === order.revision && shown.due === order.due,
         },
       };
     }
-    if (started && panels.length) await refusePanelElsewhere(ctx, panels[0], ctx.staff.capabilities.approve);
+    if (directPanelsHold(started, panels)) await refusePanelElsewhere(ctx, panels[0], ctx.staff.capabilities.approve);
     if (checkoutPaused(settings)) refusePaused();
     const registeredTill = till?._id ?? await ensurePaymentTill(ctx, deviceKey);
     const now = Date.now();

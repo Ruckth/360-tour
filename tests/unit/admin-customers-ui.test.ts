@@ -33,6 +33,9 @@ const state = vi.hoisted(() => ({
   valueAccess: undefined as unknown,
   valuePage: undefined as unknown,
   valueArgs: [] as unknown[],
+  unpaid: undefined as unknown,
+  balances: undefined as unknown,
+  timeline: undefined as unknown,
 }));
 
 vi.mock("convex/react", () => ({
@@ -58,6 +61,9 @@ vi.mock("convex/react", () => ({
       return [...(state.matches.get(phone) ?? []), ...(state.matches.get(email) ?? [])];
     }
     if (name === "pos/customers:customerMoney") return state.money;
+    if (name === "pos/customerHistory:customerUnpaid") return state.unpaid;
+    if (name === "pos/customerHistory:customerBalances") return state.balances;
+    if (name === "pos/customerHistory:customerTimeline") return state.timeline;
     if (name === "pos/customerValue:customerValue") return state.value;
     if (name === "pos/customerValue:listCustomerValues") {
       state.valueArgs.push(args);
@@ -130,6 +136,10 @@ const tile = (label: string) => {
 };
 const notes = () => [...document.querySelectorAll('[aria-label="About these totals"] li')].map((li) => li.textContent);
 const oneBill = { page: [bill("order_open")], isDone: true, continueCursor: "" };
+const unpaidBill = (id: string, due: number, extra: Record<string, unknown> = {}) => ({ _id: id, title: `Order #${id}`, due, currency: "THB", state: "due", updatedAt: Date.UTC(2026, 10, 20), ...extra });
+const oneUnpaid = { total: 850000, counted: 1, bills: [unpaidBill("order_open", 850000)], moreBills: false, otherCurrency: false, checkPayment: 0, awaitingApproval: 0, couponReview: 0, reviewRows: 0, unchecked: 0 };
+const noBalances = { items: [], summary: { voucherBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false }, partial: false };
+const noHistory = { events: [], next: null, partial: false };
 const profile = { _id: "cust_1", name: "Nicha Sutham", phone: "+66 81 234 4821", email: "nicha@example.com", notes: "", revision: 2, archivedAt: undefined, mergedInto: undefined, mergeEnabled: true, mergeProgress: null };
 
 let root: Root;
@@ -137,7 +147,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   sessionStorage.clear();
-  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, valueAccess: undefined, valuePage: undefined, valueArgs: [] });
+  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, valueAccess: undefined, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory });
   state.push.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -557,7 +567,7 @@ describe("Customer stays", () => {
     expect(document.activeElement?.textContent).toBe("Link a stay…");
   });
 
-  it("contains a Stays failure to its own card, with a retry, while Money and Orders still show", async () => {
+  it("contains a Stays failure to its own card, with a retry, while Money and the timeline still show", async () => {
     state.staysError = true;
     await render();
     expect(text()).toContain("Couldn't load this customer's stays.");
@@ -841,11 +851,11 @@ describe("Customer profile", () => {
     expect(document.activeElement?.getAttribute("href")).toBe("tel:+66 81 234 4821");
   });
 
-  it("shows POS spend and how many bills are open, and with one lets staff open it or start a new one", async () => {
+  it("shows POS spend, what open bills owe and balances, and with one bill lets staff open it or start a new one", async () => {
     await render();
     expect(tile("POS spend")).toEqual({ value: "฿86,400", hint: "3 paid orders · last 14 Nov" });
-    expect(tile("Open bills")).toEqual({ value: "1", hint: "Open a bill to see what's due" });
-    expect(tile("Unpaid").value).toBeUndefined();
+    expect(tile("Unpaid")).toMatchObject({ value: "฿8,500", hint: "Across 1 open bill" });
+    expect(tile("Balances")).toEqual({ value: "None", hint: "No packages or vouchers that can be used now" });
     expect(notes()).toEqual([]);
     expect(checkoutLinks()).toEqual([]);
     await act(async () => buttons("Open checkout…")[0].click());
@@ -859,11 +869,12 @@ describe("Customer profile", () => {
     await render();
     expect(button("Open checkout")?.disabled).toBe(true);
     state.bills = { page: [], isDone: true, continueCursor: "" };
+    state.unpaid = { ...oneUnpaid, total: 0, counted: 0, bills: [] };
     state.money = { ...money, openBills: 0, receiptsCounted: 100, partial: { ...noPartial, olderOrders: true, merging: true } };
     await render();
     expect(checkoutLinks().map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?customer=cust_1", "/admin/checkout?customer=cust_1"]);
     expect(notes()).toEqual(["A merge into this profile is still moving orders.", "POS spend counts only the latest 100 receipts."]);
-    expect(tile("Open bills")).toEqual({ value: "0", hint: "No open bills" });
+    expect(tile("Unpaid")).toEqual({ value: "฿0", hint: "No open bills" });
     expect(buttons("Choose open bill")).toEqual([]);
   });
 
@@ -878,8 +889,10 @@ describe("Customer profile", () => {
     state.bills = { page: [bill("o1"), bill("o2", "SGD")], isDone: true, continueCursor: "" };
     state.money = { ...money, openBills: 20, moreOpenBills: true, receiptsCounted: 40, partial: { ...noPartial, olderOrders: true, otherCurrency: true } };
     await render();
-    expect(tile("Open bills").value).toBe("20+");
-    expect(notes()).toEqual(["Older receipts may be missing from this total.", "Orders in other currencies aren't counted."]);
+    state.unpaid = { ...oneUnpaid, moreBills: true, otherCurrency: true };
+    await render();
+    expect(tile("Unpaid").hint).toBe("Across 1 open bill (latest 20)");
+    expect(notes()).toEqual(["Older receipts may be missing from this total.", "Orders in other currencies aren't counted.", "Only the latest 20 open bills are added up.", "Bills in other currencies aren't added up."]);
     await act(async () => buttons("Choose open bill")[0].click());
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.querySelector("h2")?.textContent).toBe("Choose open bill");
@@ -887,6 +900,42 @@ describe("Customer profile", () => {
     expect(links.map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?order=o1", "/admin/checkout?order=o2", "/admin/checkout?customer=cust_1"]);
     expect(links[1].textContent).toContain("Bill total SGD 8,500");
     expect(links[0].textContent).toContain("Bill total ฿8,500");
+  });
+
+  it("lists each open bill with what it still owes, linking to it in Checkout; bills to check, review or not checked aren't added up", async () => {
+    state.unpaid = {
+      total: 1250000, counted: 2, moreBills: false, otherCurrency: false, checkPayment: 1, awaitingApproval: 1, couponReview: 1, reviewRows: 1, unchecked: 1,
+      bills: [unpaidBill("o1", 850000), unpaidBill("o2", 400000, { state: "paying" }), unpaidBill("o3", 99000, { state: "checkPayment" }),
+        unpaidBill("o4", 50000, { state: "reviewRows" }), unpaidBill("o5", 50000, { state: "unchecked" }),
+        unpaidBill("o6", 50000, { state: "awaitingApproval" }), unpaidBill("o7", 50000, { state: "couponReview" })],
+    };
+    state.balances = { ...noBalances, summary: { voucherBalance: 170000, sessions: 6, instruments: 4, expiringSoon: 1, incomplete: false } };
+    await render();
+    expect(tile("Unpaid")).toMatchObject({ value: "฿12,500", hint: "Across 2 open bills, 5 more to check" });
+    const bills = [...document.querySelectorAll<HTMLAnchorElement>('[aria-label="Open bills"] a')];
+    expect(bills.map((a) => a.getAttribute("href"))).toEqual(["o1", "o2", "o3", "o4", "o5", "o6", "o7"].map((id) => `/admin/checkout?order=${id}`));
+    expect(bills.map((a) => a.textContent)).toEqual(["Order #o1฿8,500", "Order #o2 · Paying฿4,000", "Order #o3 · Check paymentIn Checkout", "Order #o4 · Rows changedIn Checkout",
+      "Order #o5 · Not checkedIn Checkout", "Order #o6 · Waiting for approvalIn Checkout", "Order #o7 · Coupon needs reviewIn Checkout"]);
+    expect(notes()).toEqual([
+      "1 bill has a payment to check in Checkout, so it isn't added up.",
+      "1 bill is waiting for a manager's approval, so it isn't added up.",
+      "1 bill has a coupon to check in Checkout, so it isn't added up.",
+      "1 bill has an item that changed since it was added (a stay, appointment, product or package). Update it in Checkout; until then it isn't added up.",
+      "1 bill couldn't be checked here, so it isn't added up.",
+    ]);
+    expect(tile("Balances")).toEqual({ value: "฿1,700 in vouchers · 6 sessions", hint: "1 ends within 30 days" });
+  });
+
+  it("says how many bills need checking instead of ฿0 when none can be added up", async () => {
+    state.unpaid = { ...oneUnpaid, total: 0, counted: 0, checkPayment: 1, bills: [unpaidBill("o3", 99000, { state: "checkPayment" })] };
+    await render();
+    expect(tile("Unpaid")).toMatchObject({ value: "To check", hint: "1 open bill needs checking in Checkout" });
+  });
+
+  it("says when Balances may be more than shown", async () => {
+    state.balances = { ...noBalances, summary: { voucherBalance: 5000, sessions: 0, instruments: 1, expiringSoon: 0, incomplete: true }, partial: true };
+    await render();
+    expect(tile("Balances")).toEqual({ value: "฿50 in vouchers", hint: "May be more: not every package or voucher could be read" });
   });
 
   it("doesn't offer a new bill for an archived customer", async () => {
@@ -919,21 +968,6 @@ describe("Customer profile", () => {
     await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(more);
-  });
-
-  it("shows empty orders as Empty and an unpaid one with its bill total", async () => {
-    state.orders = [
-      { _id: "o_empty", canOpen: true, title: "Order #7", state: "unpaid", empty: true, total: 0, currency: "THB" },
-      { _id: "o_due", canOpen: true, title: "Order #8", state: "unpaid", empty: false, total: 30000, currency: "THB" },
-    ];
-    await render();
-    const rows = [...document.querySelectorAll('[aria-label="Customer orders"] li')];
-    expect(rows[0].textContent).toContain("Empty");
-    expect(rows[0].textContent).toContain("No items");
-    expect(rows[1].textContent).toContain("Unpaid");
-    expect(rows[1].textContent).toContain("Bill total ฿300");
-    // Real links, so an order can open in a new tab.
-    expect(document.querySelector('[aria-label="Customer orders"] a[href="/admin/checkout?order=o_due"]')).not.toBeNull();
   });
 
   it("offers Restore instead of checkout for an archived customer", async () => {

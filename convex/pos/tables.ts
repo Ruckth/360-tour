@@ -197,6 +197,8 @@ export const posTables = {
 		.index('by_customerId_and_updatedAt', ['customerId', 'updatedAt'])
 		// A customer's receipts and bills by status, with empty orders kept apart.
 		.index('by_customerId_and_status_and_hasItems', ['customerId', 'status', 'hasItems'])
+		// A customer's receipts by receipt time (paid and voided keep paidAt): the profile timeline.
+		.index('by_customerId_and_paidAt', ['customerId', 'paidAt'])
 		// Release 3b: settled orders by receipt time, and orders whose payment date was corrected.
 		.index('by_status_and_paidAt', ['status', 'paidAt'])
 		.index('by_paymentEffectiveAt', ['paymentEffectiveAt']),

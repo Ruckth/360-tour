@@ -447,10 +447,25 @@ export async function ownApprovalStatus(ctx: ReadCtx, actor: Awaited<ReturnType<
   return await effectiveRequestStatus(ctx, request);
 }
 
-export async function assertNoPendingApprovals(ctx: MutationCtx, orderId: Id<'orders'>, action = 'taking payment') {
+/**
+ * The order's first Checkout request still waiting on a manager, `too_many` past 200 unresolved, or
+ * null. Read-only: Checkout refuses payment on it (assertNoPendingApprovals) and the Customers Unpaid
+ * amount leaves such a bill out. Its reads count against the read budget.
+ */
+export async function pendingApproval(ctx: ReadCtx, orderId: Id<'orders'>) {
+  const budget = readBudget(ctx);
+  budget.range();
   const requests = await ctx.db.query('staffApprovalRequests').withIndex('by_orderId_and_status', q => q.eq('orderId', orderId).eq('status', 'pending')).take(201);
-  if (requests.length > 200) throw new ConvexError('Too many unresolved requests. Ask a manager to resolve them.');
+  for (const request of requests) budget.document(request);
+  if (requests.length > 200) return 'too_many' as const;
   for (const request of requests) {
-    if (isCheckoutApproval(request) && await effectiveRequestStatus(ctx, request) === 'pending') throw new ConvexError({ code: 'PENDING_APPROVAL', message: `Resolve the manager request before ${action}.`, requestId: request._id });
+    if (isCheckoutApproval(request) && await effectiveRequestStatus(ctx, request) === 'pending') return request;
   }
+  return null;
+}
+
+export async function assertNoPendingApprovals(ctx: MutationCtx, orderId: Id<'orders'>, action = 'taking payment') {
+  const pending = await pendingApproval(ctx, orderId);
+  if (pending === 'too_many') throw new ConvexError('Too many unresolved requests. Ask a manager to resolve them.');
+  if (pending) throw new ConvexError({ code: 'PENDING_APPROVAL', message: `Resolve the manager request before ${action}.`, requestId: pending._id });
 }

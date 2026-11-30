@@ -165,7 +165,7 @@ export function orderCouponUnavailable(problem: PosCouponProblem, couponCode?: s
  * reserve nothing. The usage limit and budget always come from the current version: they are how
  * a marketer stops a promotion, so lowering them stops open orders too.
  */
-export async function quoteOrderCoupon(ctx: ReadCtx, lines: Array<Pick<Line, 'kind' | 'unitPrice' | 'qty' | 'discount' | 'priceOverride' | 'couponDiscount' | 'bookingId' | 'fee'> & { _id: string }>, couponId: Id<'coupons'>, version: number, extraBookingId?: Id<'bookings'>, booking: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null> = id => ctx.db.get(id)): Promise<OrderCouponResult> {
+export async function quoteOrderCoupon(ctx: ReadCtx, lines: Array<Pick<Line, 'kind' | 'unitPrice' | 'qty' | 'discount' | 'priceOverride' | 'couponDiscount' | 'bookingId' | 'fee'> & { _id: string }>, couponId: Id<'coupons'>, version: number, extraBookingId?: Id<'bookings'>, booking: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null> = id => ctx.db.get(id), today = resortTodayIso()): Promise<OrderCouponResult> {
 	const coupon = await ctx.db.get(couponId);
 	if (!coupon) return { ok: false, problem: { code: 'not_found' } };
 	const rules = await couponVersion(ctx, couponId, version);
@@ -177,7 +177,7 @@ export async function quoteOrderCoupon(ctx: ReadCtx, lines: Array<Pick<Line, 'ki
 		if ((await booking(bookingId))?.promotion?.couponId === couponId) usedOnAttachedStay = true;
 	}
 	return evaluateOrderCoupon({
-		lines: lines.map(line => ({ ...line, id: line._id })), today: resortTodayIso(), usedOnAttachedStay,
+		lines: lines.map(line => ({ ...line, id: line._id })), today, usedOnAttachedStay,
 		coupon: { ...rules, usageLimit: limits.usageLimit, discountBudget: limits.discountBudget, code: coupon.code, version, status: coupon.status,
 			used: coupon.used, held: coupon.held, discountGranted: coupon.discountGranted, heldDiscount: coupon.heldDiscount }
 	});

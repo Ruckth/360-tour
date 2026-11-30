@@ -9,7 +9,7 @@ export {
 } from './private/tillPayments';
 export {
   DIRECT_PANEL_STALE_MS, assertInstruction, closeSettledDirectPanel, deleteDirectPanel, directInstructionArgs, directPanelPage,
-  directPanelSettled, directPanelTill, findDirectPanel, matchesInstruction, orderDirectPanels, ownsPanel, panelInstanceId, panelOwner, panelRevision,
+  directPanelSettled, directPanelsHold, directPanelTill, findDirectPanel, matchesInstruction, orderDirectPanels, ownsPanel, panelInstanceId, panelOwner, panelRevision,
   linkReceipt, patchDirectPanel, readDirectPanels, receiptRecordsPanel, receiptUsed, registerDirectPanel, settlingPanel, type DirectInstruction, type DirectPanel,
 } from './private/directPanels';
 export { profitFees } from './private/profitFees';

@@ -180,3 +180,11 @@ export function formatOrderNumber(n: number) {
 export function orderTitle(orderNumber: number | undefined) {
 	return orderNumber === undefined ? 'Order' : `Order ${formatOrderNumber(orderNumber)}`;
 }
+
+/**
+ * What a payment in progress still has to collect: the due it was started with, less its vouchers and
+ * the parts already taken. Checkout's "still to charge" and the Customers Unpaid amount both use it.
+ */
+export function stillToCollect(due: number, vouchers: readonly { paid: number; goodwill: number }[], legs: readonly { amount: number; state: string }[]) {
+	return roundMoney(due - sum(vouchers.map((voucher) => voucher.paid + voucher.goodwill)) - sum(legs.filter((leg) => leg.state === 'taken').map((leg) => leg.amount)));
+}

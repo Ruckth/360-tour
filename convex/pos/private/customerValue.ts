@@ -1,6 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
+import { ReadBudgetExceeded } from '../../lib/readBudget';
+import { budgetedReads, mergedProfiles } from './customerReads';
 import { visitRecognizedRevenue } from '../../services/model';
 import { isVip, nextTier, scoreToday, stayStarted, stayState, tierBasis, UNTIL_CHECKED_OUT, valueToday } from '../../shared/customerValue';
 import { addDays, isCalendarDate } from '../../shared/dates';
@@ -37,7 +38,6 @@ import { removeValueRow, valueRow } from './customerValueQueue';
 const RECEIPTS = 100;
 const STAYS = 100;
 const VISITS = 100;
-const ALIASES = 100;
 const ROWS = 20;
 /** Held stay preference: in house, then arriving today, then the soonest later stay. */
 const HOLD_ORDER = ['in_house', 'arriving', 'upcoming'];
@@ -57,27 +57,7 @@ type Facts = {
 const day = (at: number) => resortTodayIso(at);
 
 /** Reads that count against the recompute's read budget; `next()` stops the recompute once it is spent. */
-function budgeted(ctx: QueryCtx, facts: Facts) {
-	const budget = readBudget(ctx);
-	return {
-		async rows<T>(read: Promise<T[]>, cap: number) {
-			const rows = await read;
-			budget.range();
-			for (const row of rows) budget.document(row);
-			if (rows.length > cap) facts.partial = true;
-			return rows.slice(0, cap);
-		},
-		async get<T>(read: Promise<T | null>) {
-			const doc = await read;
-			budget.range();
-			if (doc) budget.document(doc);
-			return doc;
-		},
-		next() {
-			if (budget.exhausted) throw new ReadBudgetExceeded();
-		},
-	};
-}
+const budgeted = (ctx: QueryCtx, facts: Facts) => budgetedReads(ctx, () => { facts.partial = true; });
 
 const startsOn = (facts: Facts, date: string) => { if (!facts.startsOn || date < facts.startsOn) facts.startsOn = date; };
 
@@ -191,11 +171,7 @@ async function guestStays(ctx: QueryCtx, customerId: Id<'customers'>, today: str
  */
 async function serviceVisits(ctx: QueryCtx, customerId: Id<'customers'>, facts: Facts) {
 	const read = budgeted(ctx, facts);
-	const people = new Set<Id<'customers'>>([customerId]);
-	for (const id of people) {
-		read.next();
-		for (const alias of await read.rows(ctx.db.query('customers').withIndex('by_mergedInto', q => q.eq('mergedInto', id)).take(ALIASES + 1), ALIASES)) people.add(alias._id);
-	}
+	const people = new Set<Id<'customers'>>([customerId, ...(await mergedProfiles(ctx, customerId, read)).map(alias => alias._id)]);
 	const visits = new Map<Id<'appointments'>, Doc<'appointments'>>();
 	for (const id of people) {
 		read.next();

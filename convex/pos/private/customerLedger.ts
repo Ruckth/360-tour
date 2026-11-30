@@ -1,0 +1,165 @@
+import type { Doc, Id } from '../../_generated/dataModel';
+import type { QueryCtx } from '../../_generated/server';
+import { lastUsableAt } from '../../shared/commerce';
+import { grantUsable, voucherSpendable } from './benefitUse';
+import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
+import type { BudgetedReads } from './customerReads';
+import { voucherCodeMask } from './orderLifecycle';
+
+/** Live and ended vouchers, and live and ended packages, read per profile; more marks the ledger partial. */
+export const BENEFITS = 50;
+/** Usable instruments ending within this many days are marked as expiring. */
+export const EXPIRING_DAYS = 30;
+const DAY = 86_400_000;
+/** Vouchers that no longer spend whatever their end: read after the live ones, latest end first. */
+const CLOSED_STATUSES = ['disabled', 'expired', 'revoked'] as const;
+
+/** A profile whose instruments count for the customer: the customer itself, or one merged into it. */
+export type Owner = { _id: Id<'customers'>; name: string; merged: boolean };
+export type OwnedGrant = { grant: Doc<'sessionGrants'>; owner: Owner };
+export type OwnedVoucher = { voucher: Doc<'vouchers'>; owner: Owner };
+
+/**
+ * The vouchers (`vouchers.customerId`) and package grants (`sessionGrants.ownerId`) each profile owns.
+ * Merge leaves them on the merged profile, so callers pass the whole merge chain. Per profile, the
+ * live ones first (not ended at `now`: soonest end first, vouchers with no end too), at most 50 of
+ * each, then at most 50 of each that ended or were closed, latest end first. `liveCut` says a cap
+ * hid live ones, so a balance summed from them is incomplete; `historyCut` that it hid ended ones.
+ */
+export async function ownedBenefits(ctx: QueryCtx, owners: readonly Owner[], read: BudgetedReads, now: number) {
+	const grants: OwnedGrant[] = [];
+	const vouchers: OwnedVoucher[] = [];
+	let liveCut = false, historyCut = false;
+	/** At most 50 rows of the live or ended set; more marks that set cut. */
+	const first = <T>(found: T[], live: boolean) => {
+		if (found.length > BENEFITS) {
+			if (live) liveCut = true;
+			else historyCut = true;
+		}
+		return found.slice(0, BENEFITS);
+	};
+	/** One range of at most 51 rows. */
+	const rows = async <T>(query: Promise<T[]>, live: boolean) => first(await read.rows(query, BENEFITS + 1), live);
+	for (const owner of owners) {
+		read.next();
+		const liveOrEnded = (live: boolean) => ctx.db.query('sessionGrants').withIndex('by_ownerId_and_expiresAt', q => live ? q.eq('ownerId', owner._id).gt('expiresAt', now) : q.eq('ownerId', owner._id).lte('expiresAt', now));
+		for (const grant of [...await rows(liveOrEnded(true).take(BENEFITS + 1), true), ...await rows(liveOrEnded(false).order('desc').take(BENEFITS + 1), false)]) grants.push({ grant, owner });
+
+		const byStatus = (status: Doc<'vouchers'>['status']) => ctx.db.query('vouchers').withIndex('by_customerId_and_status_and_effectiveExpiresAt', q => q.eq('customerId', owner._id).eq('status', status));
+		const ending = await rows(ctx.db.query('vouchers').withIndex('by_customerId_and_status_and_effectiveExpiresAt', q => q.eq('customerId', owner._id).eq('status', 'active').gt('effectiveExpiresAt', now)).take(BENEFITS + 1), true);
+		const noEnd = await rows(ctx.db.query('vouchers').withIndex('by_customerId_and_status_and_effectiveExpiresAt', q => q.eq('customerId', owner._id).eq('status', 'active').eq('effectiveExpiresAt', null)).take(BENEFITS + 1), true);
+		const ended = await rows(ctx.db.query('vouchers').withIndex('by_customerId_and_status_and_effectiveExpiresAt', q => q.eq('customerId', owner._id).eq('status', 'active').gte('effectiveExpiresAt', 0).lte('effectiveExpiresAt', now)).order('desc').take(BENEFITS + 1), false);
+		const closed: Doc<'vouchers'>[] = [];
+		for (const status of CLOSED_STATUSES) closed.push(...await rows(byStatus(status).order('desc').take(BENEFITS + 1), false));
+		const end = (voucher: Doc<'vouchers'>) => voucher.effectiveExpiresAt ?? 0;
+		for (const voucher of [...first([...ending, ...noEnd], true), ...first([...ended, ...closed].sort((a, b) => end(b) - end(a)), false)]) vouchers.push({ voucher, owner });
+	}
+	return { grants, vouchers, liveCut, historyCut };
+}
+
+/** Names read once each (package versions, branches), counted against the budget. */
+export function nameReader(ctx: QueryCtx, read: BudgetedReads) {
+	const names = new Map<string, Promise<string | null>>();
+	return (id: Id<'packageVersions'> | Id<'branches'>) => {
+		let name = names.get(id);
+		if (!name) {
+			name = read.get(ctx.db.get(id)).then(doc => doc?.name ?? null);
+			names.set(id, name);
+		}
+		return name;
+	};
+}
+
+/** A voucher's label as Checkout shows it: its name, else its masked code. */
+export async function voucherLabel(ctx: QueryCtx, voucher: Doc<'vouchers'>) {
+	return voucher.name ?? await voucherCodeMask(ctx, voucher) ?? 'Gift voucher';
+}
+
+/** `held`: a return in progress holds it. Only `active` can be spent now (Checkout's rule, benefitUse). */
+export type LedgerState = 'active' | 'paused' | 'held' | 'expired' | 'used' | 'disabled';
+
+/** A state from Checkout's spend rule first, then why it can't be spent, so the two never disagree. */
+function ledgerState(spendable: boolean, balance: number, item: { ended: boolean; closed?: Doc<'vouchers'>['status']; pendingReturnId?: unknown; pause?: unknown }): LedgerState {
+	if (spendable) return balance > 0 ? 'active' : 'used';
+	if (item.closed && item.closed !== 'active') return item.closed === 'expired' ? 'expired' : 'disabled';
+	if (item.ended) return 'expired';
+	if (item.pendingReturnId) return 'held';
+	return item.pause ? 'paused' : 'used';
+}
+
+/** Usable now first, then paused or held, both soonest end first (no end last); then the rest, latest end first. */
+const RANK: Record<LedgerState, number> = { active: 0, paused: 1, held: 1, used: 2, expired: 2, disabled: 2 };
+
+/**
+ * Each instrument with what is left (the stored balance Checkout spends from: paid plus goodwill
+ * units or money), when it ends, whether it ends within 30 days, and when it was last used. Whether
+ * it can be spent is Checkout's own rule (benefitUse); a paused or held balance stays on its row.
+ */
+export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedGrant[]; vouchers: readonly OwnedVoucher[] }, read: BudgetedReads, now: number, rows: LedgerRow[]) {
+	const budget = readBudget(ctx);
+	// Once the budget is spent, each instrument already read still gets its row, without the reads for its
+	// name, branch and last use; `true` says some rows were shown that way.
+	let cut = false;
+	const name = nameReader(ctx, read);
+	const timing = (expiresAt: number | null, itemState: LedgerState) => ({
+		validThrough: expiresAt === null ? null : lastUsableAt(expiresAt),
+		expiringSoon: itemState === 'active' && expiresAt !== null && expiresAt - now <= EXPIRING_DAYS * DAY,
+	});
+	for (const { grant, owner } of owned.grants) {
+		const spent = budget.exhausted;
+		if (spent) cut = true;
+		const lastUse = spent ? null : await read.get(ctx.db.query('sessionUses').withIndex('by_grantId_and_kind_and_createdAt', q => q.eq('grantId', grant._id).eq('kind', 'use')).order('desc').first());
+		const balance = grant.paidUnits + grant.goodwillUnits;
+		const itemState = ledgerState(grantUsable(grant, now), balance, { ended: now >= grant.expiresAt, pendingReturnId: grant.pendingReturnId, pause: grant.pause });
+		rows.push({
+			kind: 'package', label: (spent ? null : await name(grant.packageVersionId)) ?? 'Package', branch: spent ? null : await name(grant.branchId),
+			balance, total: grant.total, state: itemState, expiresAt: grant.expiresAt, ...timing(grant.expiresAt, itemState),
+			lastUsedAt: lastUse?.createdAt ?? null, from: owner.merged ? owner.name : null,
+		});
+	}
+	for (const { voucher, owner } of owned.vouchers) {
+		const spent = budget.exhausted;
+		if (spent) cut = true;
+		const lastSpend = spent ? null : await read.get(ctx.db.query('voucherEntries').withIndex('by_voucherId_and_kind', q => q.eq('voucherId', voucher._id).eq('kind', 'spend')).order('desc').first());
+		const balance = voucher.paidBalance + voucher.goodwillBalance;
+		const ended = voucher.effectiveExpiresAt !== null && now >= voucher.effectiveExpiresAt;
+		const itemState = ledgerState(voucherSpendable(voucher, now), balance, { ended, closed: voucher.status, pendingReturnId: voucher.pendingReturnId, pause: voucher.pause });
+		rows.push({
+			kind: 'voucher', branch: spent ? null : await name(voucher.branchId),
+			// The masked code read refuses once the budget runs out mid-row: the row keeps its name instead.
+			label: spent ? voucher.name ?? 'Gift voucher' : await voucherLabel(ctx, voucher).catch(error => { if (error instanceof ReadBudgetExceeded) return voucher.name ?? 'Gift voucher'; throw error; }),
+			balance, total: voucher.faceValue, state: itemState, expiresAt: voucher.effectiveExpiresAt, ...timing(voucher.effectiveExpiresAt, itemState),
+			lastUsedAt: lastSpend?.createdAt ?? null, from: owner.merged ? owner.name : null,
+		});
+	}
+	return cut;
+}
+
+/** A ledger row as read; `ledgerList` orders them and keys them for the screen. */
+export type LedgerRow = {
+	kind: 'package' | 'voucher'; label: string; branch: string | null; balance: number; total: number; state: LedgerState;
+	expiresAt: number | null; validThrough: number | null; expiringSoon: boolean; lastUsedAt: number | null; from: string | null;
+};
+
+/**
+ * The rows in ledger order, each keyed by its place (`voucher:0`). Never the instrument's id: Checkout
+ * spends a voucher by id, so ids stay off every Customers screen.
+ */
+export function ledgerList(rows: readonly LedgerRow[]) {
+	const end = (item: { expiresAt: number | null }) => item.expiresAt ?? Number.MAX_SAFE_INTEGER;
+	const ordered = [...rows].sort((a, b) => RANK[a.state] - RANK[b.state] || (RANK[a.state] < 2 ? end(a) - end(b) : end(b) - end(a)));
+	return ordered.map((row, index) => ({ ...row, id: `${row.kind}:${index}` }));
+}
+
+export type LedgerItem = ReturnType<typeof ledgerList>[number];
+
+/** The Money card's Balances line: what can be spent now (vouchers and package sessions), and how many end within 30 days. */
+export function ledgerSummary(items: readonly LedgerRow[]) {
+	const open = items.filter(item => item.state === 'active');
+	return {
+		voucherBalance: open.filter(item => item.kind === 'voucher').reduce((sum, item) => sum + item.balance, 0),
+		sessions: open.filter(item => item.kind === 'package').reduce((sum, item) => sum + item.balance, 0),
+		instruments: open.length,
+		expiringSoon: items.filter(item => item.expiringSoon).length,
+	};
+}

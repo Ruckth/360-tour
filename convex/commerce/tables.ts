@@ -169,7 +169,9 @@ export const commerceTables = {
     grantServiceIds: v.array(v.id('grantServices')),
     pendingReturnId: v.optional(v.id('orderReturns')),
     revision: v.number(),
-  }).index('by_lineId_and_contentKey', ['lineId', 'contentKey']),
+  }).index('by_lineId_and_contentKey', ['lineId', 'contentKey'])
+    // A customer's packages, latest expiry first (the profile's Packages & vouchers and timeline).
+    .index('by_ownerId_and_expiresAt', ['ownerId', 'expiresAt']),
 
   sessionUses: defineTable({
     grantId: v.id('sessionGrants'),
@@ -214,7 +216,8 @@ export const commerceTables = {
     activeCodeId: v.optional(v.id('voucherCodes')), revision: v.number(),
     packageUnusedPaid: v.optional(v.number()), pendingReturnId: v.optional(v.id('orderReturns')),
     settingsRevision: v.number(), terms: commerceTerms,
-  }).index('by_customerId_and_status', ['customerId', 'status'])
+  // A customer's vouchers by status and end (the profile's Packages & vouchers reads usable ones first).
+  }).index('by_customerId_and_status_and_effectiveExpiresAt', ['customerId', 'status', 'effectiveExpiresAt'])
     .index('by_status_and_effectiveExpiresAt', ['status', 'effectiveExpiresAt']),
 
   voucherCodes: defineTable({

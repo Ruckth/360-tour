@@ -102,6 +102,16 @@ export async function findDirectPanel(ctx: QueryCtx, till: Doc<'tills'>, panelKe
 }
 
 /** The order's open registrations (bounded), and the requesting till's pre-ledger entries for it. */
+/**
+ * Whether Checkout checks a direct payment before taking another on the order: from the cutover's
+ * start any registered panel may already have been paid, so its owner checks it first
+ * (openDirectPanel `previous.check`, and the panel is marked `checking`) and every other till sees it
+ * in progress elsewhere. The Customers Unpaid amount leaves such a bill out.
+ */
+export function directPanelsHold(cutoverStarted: boolean, panels: readonly DirectPanel[]) {
+  return cutoverStarted && panels.length > 0;
+}
+
 export async function orderDirectPanels(ctx: QueryCtx, orderId: Id<'orders'>, till?: Doc<'tills'>): Promise<DirectPanel[]> {
   const rows: DirectPanel[] = [...await readPaymentRows(ctx, () => ctx.db.query('directPaymentPanels')
     .withIndex('by_orderId_and_actor', q => q.eq('orderId', orderId)).take(ORDER_PANEL_LIMIT))];

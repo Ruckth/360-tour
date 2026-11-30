@@ -15,6 +15,7 @@ import { sha256 } from '../../shared/displayTokens';
 import { lineNet, linePrice, type Tender } from '../../shared/orderMath';
 import { checkFundingVouchers, defaultPaymentBranch, paymentError, paymentGet, paymentRange, type FundingVoucher, type PaymentCtx } from './paymentAttempt';
 import { isCommerceLine } from './paymentReview';
+import { grantUsable } from './benefitUse';
 import { openHandoversForOrder, recollectionAmount } from './handoverCustody';
 
 type Line = Doc<'orderLines'>;
@@ -368,7 +369,7 @@ export async function prepareCommercePayment(
       .withIndex('by_activeAppointmentId', q => q.eq('activeAppointmentId', line.appointmentId!)).take(1));
     const grant = usedGrants.get(grantId)?.grant ?? await paymentGet(ctx, grantId);
     if (!visit || priorUse || !grant || visit.attendeeId !== attendeeId || visit.coverage || grant.ownerId !== attendeeId ||
-        grant.branchId !== branch!._id || grant.grantServiceIds.length > COMMERCE_LIMITS.servicesPerGrant || grant.pause || grant.pendingReturnId || now >= grant.expiresAt ||
+        grant.branchId !== branch!._id || grant.grantServiceIds.length > COMMERCE_LIMITS.servicesPerGrant || !grantUsable(grant, now) ||
         !grant.issuedTerms.serviceIds.includes(visit.serviceId) ||
         (grant.issuedTerms.durationMins && !grant.issuedTerms.durationMins.includes((visit.end - visit.start) / 60_000))) {
       paymentError('coverage_changed', 'The session is no longer available for this attendee and visit.');
