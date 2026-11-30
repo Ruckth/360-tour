@@ -7,7 +7,9 @@ import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { staffDate } from "@/lib/staff-time";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { BedDouble } from "lucide-react";
+import { useTranslations } from "@/platform/intl";
 import { appointmentEntrySlot, appointmentEntryStatus, isPastEntry } from "@/components/admin/appointment-entry";
 import { ServicePicker } from "@/components/admin/ServicePicker";
 import { formatMoney } from "@/components/admin/labels";
@@ -139,6 +141,8 @@ export function NewAppointmentDialog({
     setStart(null);
     setStartChange(null);
   };
+  /** Another service keeps the tapped or chosen time when it is open, else shows the next open one. */
+  const keepStart = () => setStartChange(null);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const [error, setError] = useState("");
@@ -152,6 +156,17 @@ export function NewAppointmentDialog({
   const [historicalReason, setHistoricalReason] = useState("");
   // D19: an explicit stay attachment, separate from the guest contact fields and from any payment.
   const [attachedStay, setAttachedStay] = useState<AttachableStay | null>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const [guestName, setGuestName] = useState(rebook?.guestName ?? "");
+  /** Attaching a stay fills an empty or partly typed guest name from it; another typed name stays as entered. */
+  const attachStay = (next: AttachableStay | null) => {
+    setAttachedStay(next);
+    const typed = nameInput.current?.value.trim().toLowerCase() ?? "";
+    if (next && nameInput.current && next.guestName.toLowerCase().startsWith(typed)) {
+      nameInput.current.value = next.guestName;
+      setGuestName(next.guestName);
+    }
+  };
   const stayOutsideDate = attachedStay !== null && (date < attachedStay.checkIn || date > attachedStay.checkOut);
   const pickable = services.filter(s => historicalDate || s.status === "active").map(s => s.status === "archived" ? { ...s, name: `${s.name} (archived)` } : s);
 
@@ -305,7 +320,7 @@ export function NewAppointmentDialog({
                           onClick={() => {
                             setServiceId(s._id);
                             setDuration(undefined);
-                            clearStart();
+                            keepStart();
                           }}
                         >
                           {s.name} · {priceFrom(s, (amount) => formatMoney(amount, s.currency))}
@@ -325,7 +340,7 @@ export function NewAppointmentDialog({
                       onChange={(value) => {
                         setServiceId(value);
                         setDuration(undefined);
-                        clearStart();
+                        keepStart();
                       }}
                     />
                   </>
@@ -485,10 +500,11 @@ export function NewAppointmentDialog({
               {review?.needsReason ? <div className="grid gap-2"><Label htmlFor="na-reason">Reason for the historical overlap</Label><Input id="na-reason" required maxLength={500} value={historicalReason} onChange={event => setHistoricalReason(event.target.value)} /></div> : null}
               {stay ? null : (
                 <>
-                  <StayAttachPicker date={date} value={attachedStay} onChange={setAttachedStay} />
+                  <StayAttachPicker date={date} value={attachedStay} onChange={attachStay} />
                   <div className="grid gap-2">
                     <Label htmlFor="na-name">Guest name (optional)</Label>
-                    <Input id="na-name" name="guestName" defaultValue={rebook?.guestName} />
+                    <Input ref={nameInput} id="na-name" name="guestName" autoComplete="off" defaultValue={rebook?.guestName} onChange={(event) => setGuestName(event.target.value)} />
+                    {attachedStay ? null : <StayingGuestSuggestions date={date} name={guestName} onPick={attachStay} />}
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="grid gap-2">
@@ -547,6 +563,35 @@ export function NextOpenTime({ args, onChoose }: {
 }
 
 type AttachableStay = FunctionReturnType<typeof api.bookings.admin.searchAttachableStays>["stays"][number];
+
+/**
+ * Up to three staying guests whose name starts like the one being typed (after a short pause), so
+ * an in-house guest is picked, named and put on their stay with one tap instead of a second search.
+ */
+function StayingGuestSuggestions({ date, name, onPick }: { date: string; name: string; onPick: (stay: AttachableStay) => void }) {
+  const t = useTranslations("Commerce.calendar");
+  const typed = name.trim();
+  const [query, setQuery] = useState(typed);
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(typed), 250);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  const found = useQuery(api.bookings.admin.searchAttachableStays, query.length >= 2 && query === typed ? { query, date } : "skip");
+  const matches = (found?.stays ?? []).filter((stay) => stay.guestName.toLowerCase() !== typed.toLowerCase()).slice(0, 3);
+  if (!matches.length) return null;
+  return (
+    <ul aria-label={t("stayingGuests")} className="grid gap-1">
+      {matches.map((stay) => (
+        <li key={stay._id}>
+          <Button type="button" variant="outline" size="sm" className="h-auto w-full justify-start whitespace-normal py-2 text-start" onClick={() => onPick(stay)}>
+            <BedDouble aria-hidden className="size-4 text-muted-foreground" />
+            <span className="min-w-0">{stay.guestName} · {stay.villaName}</span>
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function StayAttachPicker({ date, value, onChange }: { date: string; value: AttachableStay | null; onChange: (stay: AttachableStay | null) => void }) {
   const [query, setQuery] = useState("");

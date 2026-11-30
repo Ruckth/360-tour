@@ -45,6 +45,7 @@ import { BookingOrders } from "./BookingOrders";
 import { DisabledReason } from "./DisabledReason";
 import { StatusBadge } from "./StatusBadge";
 import { MoreMenu } from "@/components/ui/more-menu";
+import { GuestCountField } from "./GuestCountField";
 import { formatMoney, sourceLabel } from "./labels";
 import {
   balanceText,
@@ -414,6 +415,14 @@ function BookingDetails({
             setNotesNotice("");
           }}
           placeholder="Arrival time, requests…"
+          aria-keyshortcuts="Control+Enter Meta+Enter"
+          onKeyDown={(event) => {
+            // Ctrl/⌘ + Enter saves, so a keyboard needn't leave the note for the button.
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && notesChanged && pending === null) {
+              event.preventDefault();
+              void saveNotes();
+            }
+          }}
           className="min-h-20 field-sizing-content border-0 bg-muted/40 shadow-none"
         />
         {notesError ? (
@@ -556,15 +565,16 @@ export function EditBookingDialog({
 
   return (
     <Dialog open onOpenChange={(open) => (open || saving ? undefined : void close())}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+      <DialogContent className="flex max-h-[90dvh] flex-col gap-4 overflow-hidden pb-0 max-md:pb-0 sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-serif text-2xl font-semibold">Edit booking</DialogTitle>
           <DialogDescription>
             Changing the villa or dates recalculates the price, with the booking’s coupon if it still applies, unless you set a custom price.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="grid min-w-0 gap-4">
-          <fieldset disabled={saving} className="m-0 grid min-w-0 gap-4 border-0 p-0">
+        <form onSubmit={submit} className="flex min-h-0 min-w-0 flex-col">
+          {/* The fields scroll; Save stays in view below them. */}
+          <fieldset disabled={saving} className="-mx-6 grid min-h-0 min-w-0 gap-4 overflow-y-auto border-0 px-6 pb-4">
           <div className="grid gap-2">
             <Label id="edit-villa-label" htmlFor="edit-villa">Villa</Label>
             <VillaPicker id="edit-villa" labelId="edit-villa-label" properties={villas} value={propertyId} onChange={setPropertyId} disabled={saving} />
@@ -589,22 +599,14 @@ export function EditBookingDialog({
           {conflicts ? (
             <p className="text-sm text-destructive">These dates overlap another booking or block.</p>
           ) : null}
-          <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-3">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
             <div className="grid gap-2">
               <Label htmlFor="eb-name">Guest name</Label>
               <Input id="eb-name" value={guestName} onChange={(e) => setGuestName(e.target.value)} required />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="eb-guests">Guests</Label>
-              <Input
-                id="eb-guests"
-                type="number"
-                min={1}
-                max={property?.maxGuests}
-                value={guests}
-                onChange={(e) => setGuests(e.target.value)}
-                required
-              />
+              <GuestCountField id="eb-guests" value={guests} max={property?.maxGuests} onChange={setGuests} />
             </div>
           </div>
           <div className="grid gap-2">
@@ -685,13 +687,13 @@ export function EditBookingDialog({
 
           {customProblem ? <p className={cn("text-sm text-destructive")}>{customProblem}</p> : null}
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-          <DialogFooter>
+          </fieldset>
+          <DialogFooter className="-mx-6 shrink-0 border-t border-border bg-card px-6 pt-3 pb-[max(env(safe-area-inset-bottom),1.5rem)]">
             <Button type="submit" disabled={saving || !availability.canSubmit || Boolean(customProblem) || priceBlocked || (archivedVilla && !villaReason.trim())}>
               {saving ? <Spinner className="text-current" /> : null}
               Save changes
             </Button>
           </DialogFooter>
-          </fieldset>
         </form>
       </DialogContent>
     </Dialog>

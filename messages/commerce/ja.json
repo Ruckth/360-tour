@@ -910,7 +910,11 @@
         "slate": "スレート"
       },
       "filteredColumns": "ヴィラを1件だけ表示中です。列の表示・非表示や並べ替えは「すべてのヴィラ」を選んでください。",
-      "loadingLayout": "カレンダーのレイアウトを読み込み中"
+      "loadingLayout": "カレンダーのレイアウトを読み込み中",
+      "reschedule": "日時を変更",
+      "stayingGuests": "滞在中のゲスト",
+      "addGuest": "ゲストを追加",
+      "removeGuest": "ゲストを減らす"
     }
   }
 }

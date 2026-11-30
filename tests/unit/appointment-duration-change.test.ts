@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
-import { act, createElement, type ReactNode } from 'react';
+import { act, createElement, type ComponentProps, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { getFunctionName } from 'convex/server';
 import type { Doc, Id } from 'convex/_generated/dataModel';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
+import { IntlProvider } from '@/platform/intl';
+import commerce from '../../messages/commerce/en.json';
 import { AppointmentSheet } from '@/components/admin/AppointmentSheet';
+const intl = { locale: 'en', messages: commerce, timeZone: 'Asia/Bangkok' } as unknown as ComponentProps<typeof IntlProvider>;
 
 const mocks = vi.hoisted(() => ({ update: vi.fn() }));
 vi.mock('@/platform/localized-navigation', () => ({ Link: ({ children, ...props }: { children: ReactNode }) => createElement('a', props, children) }));
@@ -47,9 +50,9 @@ afterEach(async () => {
 });
 
 it('changes the booked length with duration chips, confirms the new end and price, and sends the option terms', async () => {
-  await act(async () => root.render(createElement(ConfirmProvider, null, createElement(AppointmentSheet, {
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(ConfirmProvider, null, createElement(AppointmentSheet, {
     appointment, services: [thai], staffById: new Map(), serviceById: new Map([[thai._id, thai]]), onBookAgain: vi.fn(), onClose: vi.fn(),
-  }))));
+  })))));
   await act(async () => button('Edit appointment').click());
   const radio = (minutes: number) => document.querySelector<HTMLInputElement>(`input[type=radio][value="${minutes}"]`)!;
   expect(radio(60).checked).toBe(true);
@@ -66,9 +69,9 @@ it('changes the booked length with duration chips, confirms the new end and pric
 });
 
 it('saves guest details alone without touching the service or its length', async () => {
-  await act(async () => root.render(createElement(ConfirmProvider, null, createElement(AppointmentSheet, {
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(ConfirmProvider, null, createElement(AppointmentSheet, {
     appointment, services: [thai], staffById: new Map(), serviceById: new Map([[thai._id, thai]]), onBookAgain: vi.fn(), onClose: vi.fn(),
-  }))));
+  })))));
   await act(async () => button('Edit appointment').click());
   await act(async () => document.querySelector('form')!.requestSubmit());
   expect(mocks.update).toHaveBeenCalledOnce();

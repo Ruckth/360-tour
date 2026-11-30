@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { GuestCountField } from "./GuestCountField";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { PhoneInput } from "@/components/reui/phone-input";
@@ -290,23 +291,14 @@ export function NewBookingDialog({
             </section>
             <section aria-labelledby="nb-guest-title" className="grid gap-4">
               <h3 id="nb-guest-title" className="text-base font-semibold">Guest</h3>
-              <div className="grid grid-cols-[minmax(0,1fr)_96px] items-start gap-4">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4">
                 <div className="grid content-start gap-1.5">
                   <Label htmlFor="nb-name">Guest name</Label>
                   <Input id="nb-name" required {...field("name")} />
                 </div>
                 <div className="grid content-start gap-1.5">
                   <Label htmlFor="nb-guests">Guests{property ? ` (max ${property.maxGuests})` : ""}</Label>
-                  <Input
-                    id="nb-guests"
-                    type="number"
-                    min={1}
-                    max={property?.maxGuests}
-                    value={guests}
-                    onChange={(event) => setGuests(event.target.value)}
-                    required
-                    aria-describedby="nb-guests-hint"
-                  />
+                  <GuestCountField id="nb-guests" value={guests} max={property?.maxGuests} onChange={setGuests} describedBy="nb-guests-hint" />
                   {property ? <p id="nb-guests-hint" className="sr-only">Max {property.maxGuests}</p> : null}
                 </div>
               </div>

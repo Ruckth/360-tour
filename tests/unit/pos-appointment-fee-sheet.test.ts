@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
-import { act, createElement, type ReactNode } from 'react';
+import { act, createElement, type ComponentProps, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { getFunctionName } from 'convex/server';
 import type { Doc, Id } from 'convex/_generated/dataModel';
 import { expect, it, vi } from 'vitest';
 import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
+import { IntlProvider } from '@/platform/intl';
+import commerce from '../../messages/commerce/en.json';
 import { AppointmentSheet } from '@/components/admin/AppointmentSheet';
+const intl = { locale: 'en', messages: commerce, timeZone: 'Asia/Bangkok' } as unknown as ComponentProps<typeof IntlProvider>;
 const mocks = vi.hoisted(() => ({ fee: vi.fn() }));
 vi.mock('@/platform/localized-navigation', () => ({ Link: ({ children, ...props }: { children: ReactNode }) => createElement('a', props, children) }));
 vi.mock('@/components/admin/AppointmentFinancials', () => ({ AppointmentFinancials: () => createElement('p', {}, 'Appointment financials retained'), AppointmentMoneyBlock: () => createElement('p', {}, 'Appointment money block') }));
@@ -34,7 +37,7 @@ it('mounts the real fee control beside financials and blocks sheet Close, Escape
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
   try {
-    await act(async () => root.render(createElement(ConfirmProvider, null, createElement(AppointmentSheet, { appointment, services: [], staffById: new Map(), serviceById: new Map(), onBookAgain: vi.fn(), onClose }))));
+    await act(async () => root.render(createElement(IntlProvider, intl, createElement(ConfirmProvider, null, createElement(AppointmentSheet, { appointment, services: [], staffById: new Map(), serviceById: new Map(), onBookAgain: vi.fn(), onClose })))));
     expect(document.body.textContent).toContain('Appointment financials retained');
     await type('input[id^="fee-amount"]', '500'); await type('textarea[id^="fee-reason"]', 'No attendance');
     await act(async () => button('Add fee to checkout').click());

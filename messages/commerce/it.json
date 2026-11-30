@@ -910,7 +910,11 @@
         "slate": "Ardesia"
       },
       "filteredColumns": "È mostrata una sola villa. Scegli Tutte le ville per mostrare, nascondere o riordinare le colonne.",
-      "loadingLayout": "Caricamento del layout del calendario"
+      "loadingLayout": "Caricamento del layout del calendario",
+      "reschedule": "Riprogramma",
+      "stayingGuests": "Ospiti in struttura",
+      "addGuest": "Aggiungi un ospite",
+      "removeGuest": "Rimuovi un ospite"
     }
   }
 }

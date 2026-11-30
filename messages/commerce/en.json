@@ -910,7 +910,11 @@
         "slate": "Slate"
       },
       "filteredColumns": "Showing one villa. Choose All villas to show, hide or reorder columns.",
-      "loadingLayout": "Loading your calendar layout"
+      "loadingLayout": "Loading your calendar layout",
+      "reschedule": "Reschedule",
+      "stayingGuests": "Staying guests",
+      "addGuest": "Add a guest",
+      "removeGuest": "Remove a guest"
     }
   }
 }

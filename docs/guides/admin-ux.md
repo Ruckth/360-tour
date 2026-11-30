@@ -16,3 +16,7 @@ Keep these settled choices consistent when changing the admin interface.
 - Phone order headers keep one row: truncating title, visible Coupon label, more menu and close. Hide the decorative receipt icon.
 - Phone chat headers use two rows: navigation, guest, information and actions first; status, channel/property and No reply needed second. Show one Needs you badge; the automation chip appears only while AI is paused or replying.
 - Missing-information property names wrap on phones. Phone refund-method choices use one subtle five-option track.
+- An upcoming booked appointment shows Reschedule on its When row; ⋯ keeps “Fix time, turnaround or status…” for corrections. Reschedule and New appointment offer open times as one-tap chips.
+- New appointment keeps a tapped calendar slot’s time when the service changes. Typing a guest name suggests staying guests; picking one attaches the stay and fills the name.
+- Guest counts use −/+ beside the number. Edit booking keeps Save changes in a footer below its scrolling fields.
+- On a keyboard, N opens New booking or New appointment on the calendars, and Ctrl/⌘+Enter saves stay notes.

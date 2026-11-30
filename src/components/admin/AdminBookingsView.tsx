@@ -56,6 +56,7 @@ import { BookingSheet, useBookingEditQuote, type BookingSheetAction } from "./Bo
 import { bookingEditPrice, reviewedPrice } from "./booking-edit-price";
 import { DateBlockDialog, type BlockTarget } from "./DateBlockDialog";
 import { IcalSourcesDialog } from "./IcalSourcesDialog";
+import { useNewShortcut } from "./use-new-shortcut";
 import { NewBookingDialog, type NewBookingPrefill } from "./NewBookingDialog";
 import { OtaRatesDialog } from "./OtaRatesDialog";
 import { StatusBadge } from "./StatusBadge";
@@ -287,6 +288,8 @@ function HotelBookings() {
     setQuick(null);
     setCreating({ propertyId: propertyId ?? villaFor(checkIn, checkOut), checkIn, checkOut });
   }
+  const startNew = () => setCreating({ propertyId: villa !== "all" ? villa : undefined });
+  useNewShortcut(startNew, Boolean(data));
 
   return (
     // Month rows grow with their stays; the page carries the full month.
@@ -418,7 +421,7 @@ function HotelBookings() {
           scrollMode={view === "month" || (phone && view === "agenda") ? "page" : "contained"}
           className={cn(DENSITY_CLASS[prefs.density], view === "month" || (phone && view === "agenda") ? "[--ec-month-bar-h:2.375rem] w-full" : "[--ec-month-bar-h:2.375rem] h-[calc(100dvh-13rem)] min-h-96 w-full")}
         >
-          <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" aria-label="New booking" disabled={!data} onClick={() => setCreating({ propertyId: villa !== "all" ? villa : undefined })}><PlusIcon aria-hidden className="size-4" /><span className="sm:hidden">New</span><span className="hidden sm:inline">New booking</span></Button>}>
+          <AdminCalendarHeader compact layoutLoading={!layout.ready} primaryAction={<Button size="sm" aria-label="New booking" aria-keyshortcuts="N" title="New booking (N)" disabled={!data} onClick={startNew}><PlusIcon aria-hidden className="size-4" /><span className="sm:hidden">New</span><span className="hidden sm:inline">New booking</span></Button>}>
             <GuestSearch properties={properties ?? []} onPick={openFromSearch} />
             {phone ? (
               villa !== "all" ? (
