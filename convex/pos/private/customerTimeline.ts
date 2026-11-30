@@ -15,7 +15,8 @@ import { rowsReturned } from './returnPlan';
 /**
  * A customer's history in one list, newest first (README Phase 3b): stays, receipts (with voids and
  * refunds), service visits, package and voucher events, stay link changes and profile changes
- * (created, archived, merges), for the customer and every profile merged into it.
+ * (created, archived, merges), and (Phase 4a) linked chats and reviews, for the customer and every
+ * profile merged into it.
  *
  * Paging. Every row has a position: its time, then its source (a fixed order of source names), then
  * its `_creationTime` (which Convex appends to every index), newest first. A page's cursor is the
@@ -47,7 +48,7 @@ const STALE_CURSOR = 'This page link is out of date. Go back to the first page.'
 /** 9999-12-31T23:59:59.999Z: the latest time a resort date can be read from. */
 const MAX_TIME = 253_402_300_799_999;
 /** Exactly the source names `readTimeline` builds: its kinds (visit ones with a visit status they read), then a document id. */
-const SOURCE_NAME = new RegExp(`^(?:(?:a-profile|b-stay|c-receipt|d-(?:attendee|report):(?:${VISIT_STATUSES.join('|')})|e-link):[a-z0-9]{1,64}|(?:f-package|g-voucher):[a-z0-9.]{1,32})$`);
+const SOURCE_NAME = new RegExp(`^(?:(?:a-profile|b-stay|c-receipt|d-(?:attendee|report):(?:${VISIT_STATUSES.join('|')})|e-link|h-chat|i-review):[a-z0-9]{1,64}|(?:f-package|g-voucher):[a-z0-9.]{1,32})$`);
 
 /**
  * A package's or voucher's source name in a cursor: its creation time in base 36, never its id
@@ -185,6 +186,7 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 		if (budget.documents > budget.maxDocuments * SOURCES_SHARE || budget.ranges > budget.maxRanges * SOURCES_SHARE || budget.bytes > budget.maxBytes * SOURCES_SHARE) throw new ReadBudgetExceeded();
 	};
 	const stayAt = (booking: Doc<'bookings'>) => isCalendarDate(booking.checkIn) ? resortMidnight(booking.checkIn) : booking._creationTime;
+	const reviewAt = (review: Doc<'reviews'>) => isCalendarDate(review.date) ? resortMidnight(review.date) : review._creationTime;
 
 	/** Alias and instrument discovery stop at the same share of the budget, keeping what they found. */
 	const discovery = { ...read, next: reserve };
@@ -232,6 +234,19 @@ export async function readTimeline(ctx: QueryCtx, customer: Doc<'customers'>, cu
 			await source(`d-report:${status}:${owner._id}`, bound => ctx.db.query('appointments').withIndex('by_reportCustomerId_and_status_and_end', q =>
 				within(q.eq('reportCustomerId', owner._id).eq('status', status), 'end', bound)).order('desc').take(TIMELINE_PAGE + 1), row => row.end, row => row.attendeeId ? null : visit(row));
 		}
+
+		// Linked chats, when they started (Phase 4a); the chat itself shows its messages.
+		await source(`h-chat:${owner._id}`, bound => ctx.db.query('conversations').withIndex('by_customerId_and_createdAt', q =>
+			within(q.eq('customerId', owner._id), 'createdAt', bound)).order('desc').take(TIMELINE_PAGE + 1), chat => chat.createdAt, chat => async () => ({
+			kind: 'chat' as const, key: chat._id, at: chat.createdAt, from, conversationId: chat._id, channel: chat.channel,
+			name: chat.visitorName?.trim() || null, source: chat.customerLink?.source ?? null,
+		}));
+		// Linked reviews, on their date (Phase 4a).
+		await source(`i-review:${owner._id}`, bound => ctx.db.query('reviews').withIndex('by_customerId_and_date', q =>
+			within(q.eq('customerId', owner._id), 'date', bound)).order('desc').take(TIMELINE_PAGE + 1), reviewAt, review => async () => ({
+			kind: 'review' as const, key: review._id, at: reviewAt(review), from, rating: review.rating, title: review.title,
+			property: await property(review.propertyId), verified: review.verified,
+		}), true);
 
 		// Link changes are kept per stay, so they are read for the profile's latest stays.
 		reserve();
@@ -345,4 +360,6 @@ export type TimelineEvent =
 	| { kind: 'receipt'; key: string; at: number; from: string | null; orderId: Id<'orders'>; title: string; total: number; currency: string; refunded: number | null; voided: boolean; noMoneyReceived: boolean }
 	| { kind: 'visit'; key: string; at: number; from: string | null; service: string; staff: string; status: Doc<'appointments'>['status'] }
 	| { kind: 'package' | 'voucher'; key: string; at: number; from: string | null; change: string; label: string; before: number; after: number }
-	| { kind: 'link'; key: string; at: number; from: string | null; change: string; linkedHere: boolean; source: 'auto' | 'staff' | null; bookingId: Id<'bookings'>; property: string; checkIn: string; checkOut: string };
+	| { kind: 'link'; key: string; at: number; from: string | null; change: string; linkedHere: boolean; source: 'auto' | 'staff' | null; bookingId: Id<'bookings'>; property: string; checkIn: string; checkOut: string }
+	| { kind: 'chat'; key: string; at: number; from: string | null; conversationId: Id<'conversations'>; channel: Doc<'conversations'>['channel']; name: string | null; source: 'staff' | null }
+	| { kind: 'review'; key: string; at: number; from: string | null; rating: number; title: string; property: string; verified: boolean };

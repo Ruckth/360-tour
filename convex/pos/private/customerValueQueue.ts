@@ -2,6 +2,7 @@ import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { isVip, mergeTiers } from '../../shared/customerValue';
+import { markChaseStale } from './customerChaseQueue';
 
 /**
  * Queueing customer value recomputes (customerValue.ts computes them). Kept apart from the
@@ -30,9 +31,11 @@ function placeholder(customerId: Id<'customers'>, customer: Doc<'customers'> | n
  * Queues these customers' rows for a recompute: marks them stale (adding a row if there is none)
  * and schedules one recompute each. A row already stale has one queued, so nothing is added; the
  * queued recompute runs after this transaction and reads its writes. `schedule: false` leaves the
- * rows to the refresh chain (the operator job).
+ * rows to the refresh chain (the operator job). The customers' To chase rows are queued the same way.
  */
 export async function markCustomerValueStale(ctx: MutationCtx, ids: readonly (Id<'customers'> | null | undefined)[], schedule = true) {
+	// Every 3a hook (settle, void, refund, corrections, links, visits, merge, archive) can change what is due to chase too.
+	await markChaseStale(ctx, ids, schedule);
 	for (const customerId of new Set(ids.filter((id): id is Id<'customers'> => Boolean(id)))) {
 		const row = await valueRow(ctx, customerId);
 		if (row?.stale) continue;

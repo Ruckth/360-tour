@@ -5,6 +5,7 @@ import { reserveWrites } from '../../lib/readBudget';
 import { sha256 } from '../../shared/displayTokens';
 import { MAX_TENDERS } from '../../shared/orderMath';
 import { findDevicePaymentTill, findPaymentTill, patchPaymentTill, readPaymentRows, validPaymentDeviceKey } from './tillPayments';
+import { markOrderChaseStale } from './customerChaseQueue';
 
 /*
  * The direct panel's registry during the payments rollout (v27 Rollout gate). A registration
@@ -133,6 +134,12 @@ export function matchesInstruction(instruction: DirectInstruction | undefined, p
 export async function registerDirectPanel(ctx: MutationCtx, panel: Omit<Doc<'directPaymentPanels'>, '_id' | '_creationTime'>) {
   reserveWrites(ctx, 1);
   await ctx.db.insert('directPaymentPanels', panel);
+  await panelOrderChanged(ctx, panel.orderId);
+}
+
+/** Once the payments cutover started, an open pay panel holds its bill out of Unpaid: its payer's To chase row changes. */
+async function panelOrderChanged(ctx: MutationCtx, orderId: Id<'orders'>) {
+  await markOrderChaseStale(ctx, await ctx.db.get(orderId));
 }
 
 export async function patchDirectPanel(ctx: MutationCtx, id: Id<'directPaymentPanels'>, patch: Partial<Doc<'directPaymentPanels'>>) {
@@ -142,6 +149,8 @@ export async function patchDirectPanel(ctx: MutationCtx, id: Id<'directPaymentPa
 
 /** Removes one registration, from the ledger or from its till's pre-ledger list. */
 export async function deleteDirectPanel(ctx: MutationCtx, panel: DirectPanel) {
+  // Reconciled, closed or retired: the bill may count toward Unpaid again.
+  await panelOrderChanged(ctx, panel.orderId);
   if (!('listed' in panel)) {
     reserveWrites(ctx, 1);
     await ctx.db.delete(panel._id);

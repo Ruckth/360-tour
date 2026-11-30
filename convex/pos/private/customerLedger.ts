@@ -10,6 +10,8 @@ import { voucherCodeMask } from './orderLifecycle';
 export const BENEFITS = 50;
 /** Usable instruments ending within this many days are marked as expiring. */
 export const EXPIRING_DAYS = 30;
+/** Ledger rows built per call (every profile of a long merge chain adds up to 200); more are left off and the ledger says so. */
+export const LEDGER_ROWS = 8_000;
 const DAY = 86_400_000;
 /** Vouchers that no longer spend whatever their end: read after the live ones, latest end first. */
 const CLOSED_STATUSES = ['disabled', 'expired', 'revoked'] as const;
@@ -25,16 +27,15 @@ export type OwnedVoucher = { voucher: Doc<'vouchers'>; owner: Owner };
  * live ones first (not ended at `now`: soonest end first, vouchers with no end too), at most 50 of
  * each, then at most 50 of each that ended or were closed, latest end first. `liveCut` says a cap
  * hid live ones, so a balance summed from them is incomplete; `historyCut` that it hid ended ones.
+ * Adds to `owned` (the caller's, when given) as it reads.
  */
-export async function ownedBenefits(ctx: QueryCtx, owners: readonly Owner[], read: BudgetedReads, now: number) {
-	const grants: OwnedGrant[] = [];
-	const vouchers: OwnedVoucher[] = [];
-	let liveCut = false, historyCut = false;
+export async function ownedBenefits(ctx: QueryCtx, owners: readonly Owner[], read: BudgetedReads, now: number, owned: Owned = ownedList()) {
+	const { grants, vouchers } = owned;
 	/** At most 50 rows of the live or ended set; more marks that set cut. */
 	const first = <T>(found: T[], live: boolean) => {
 		if (found.length > BENEFITS) {
-			if (live) liveCut = true;
-			else historyCut = true;
+			if (live) owned.liveCut = true;
+			else owned.historyCut = true;
 		}
 		return found.slice(0, BENEFITS);
 	};
@@ -54,8 +55,15 @@ export async function ownedBenefits(ctx: QueryCtx, owners: readonly Owner[], rea
 		const end = (voucher: Doc<'vouchers'>) => voucher.effectiveExpiresAt ?? 0;
 		for (const voucher of [...first([...ending, ...noEnd], true), ...first([...ended, ...closed].sort((a, b) => end(b) - end(a)), false)]) vouchers.push({ voucher, owner });
 	}
-	return { grants, vouchers, liveCut, historyCut };
+	return owned;
 }
+
+/**
+ * What `ownedBenefits` found, filled in as it reads: a caller that owns it keeps the instruments of
+ * the profiles read before the budget stopped it part way through a merge chain.
+ */
+export type Owned = { grants: OwnedGrant[]; vouchers: OwnedVoucher[]; liveCut: boolean; historyCut: boolean };
+export const ownedList = (): Owned => ({ grants: [], vouchers: [], liveCut: false, historyCut: false });
 
 /** Names read once each (package versions, branches), counted against the budget. */
 export function nameReader(ctx: QueryCtx, read: BudgetedReads) {
@@ -98,7 +106,7 @@ const RANK: Record<LedgerState, number> = { active: 0, paused: 1, held: 1, used:
 export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedGrant[]; vouchers: readonly OwnedVoucher[] }, read: BudgetedReads, now: number, rows: LedgerRow[]) {
 	const budget = readBudget(ctx);
 	// Once the budget is spent, each instrument already read still gets its row, without the reads for its
-	// name, branch and last use; `true` says some rows were shown that way.
+	// name, branch and last use; `true` says some rows were shown that way, or that rows past 8,000 were left off.
 	let cut = false;
 	const name = nameReader(ctx, read);
 	const timing = (expiresAt: number | null, itemState: LedgerState) => ({
@@ -106,6 +114,7 @@ export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedG
 		expiringSoon: itemState === 'active' && expiresAt !== null && expiresAt - now <= EXPIRING_DAYS * DAY,
 	});
 	for (const { grant, owner } of owned.grants) {
+		if (rows.length >= LEDGER_ROWS) return true;
 		const spent = budget.exhausted;
 		if (spent) cut = true;
 		const lastUse = spent ? null : await read.get(ctx.db.query('sessionUses').withIndex('by_grantId_and_kind_and_createdAt', q => q.eq('grantId', grant._id).eq('kind', 'use')).order('desc').first());
@@ -118,6 +127,7 @@ export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedG
 		});
 	}
 	for (const { voucher, owner } of owned.vouchers) {
+		if (rows.length >= LEDGER_ROWS) return true;
 		const spent = budget.exhausted;
 		if (spent) cut = true;
 		const lastSpend = spent ? null : await read.get(ctx.db.query('voucherEntries').withIndex('by_voucherId_and_kind', q => q.eq('voucherId', voucher._id).eq('kind', 'spend')).order('desc').first());

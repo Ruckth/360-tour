@@ -1,4 +1,5 @@
 import { ConvexError, v, type Infer, type ObjectType } from 'convex/values';
+import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { staffMutation, type StaffActor } from '../../auth/model';
 import { releaseCheckoutHolds } from '../../commerce/model';
 import type { MutationCtx } from '../../_generated/server';
@@ -135,6 +136,7 @@ export const startPaymentRecovery = staffMutation({
         updatedAt: now,
       });
       await ctx.db.patch(order._id, { activeAttemptId: id });
+      await markOrderChaseStale(ctx, order);
       return { status: 'ready' as const, attempt: attemptView({ ...fields, _id: id, _creationTime: now }), replayed: false,
         stockShortages: sale.stockShortages };
     } catch (error) {
@@ -192,6 +194,7 @@ export const armPaymentGiveBack = staffMutation({
       reserveWrites(ctx, 1);
       await ctx.db.patch(attempt._id, { status: 'refused', refusal: { code: 'recovery_required', message: 'Review the remaining balance.' },
         resolution: { giveBackLegs: [...previous, leg], resolvedAt: now }, updatedAt: now });
+      await markOrderChaseStale(ctx, order);
       return { status: 'instruct' as const, leg };
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;
@@ -214,6 +217,8 @@ export const beginPaymentSwap = staffMutation({
       const refusal = { code: 'swap_requested', message: 'Review the cart after the swap.' };
       reserveWrites(ctx, 1);
       await ctx.db.patch(attempt._id, { status: 'refused', refusal, updatedAt: Date.now() });
+      // The swap moves the bill out of a payment in progress: Unpaid's state for it changes.
+      await markOrderChaseStale(ctx, order);
       return { status: 'swap' as const, revision: order.revision };
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;

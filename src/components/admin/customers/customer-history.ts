@@ -48,8 +48,18 @@ export function eventText(event: TimelineEvent): { title: string; detail: string
     }
     case "profile":
       return { title: profileTitle(event), detail: event.change === "merged" && event.movedOrders !== null ? movedText(event.movedOrders, event.movedStays) : "", amount: null };
+    case "chat":
+      return { title: `${CHANNELS[event.channel]} chat started`, detail: [event.name, "Linked by staff"].filter(Boolean).join(" · "), amount: null };
+    case "review":
+      return { title: `Review: ${ratingText(event.rating)}`, detail: [event.title, event.property, event.verified ? "Verified stay" : "Not verified"].filter(Boolean).join(" · "), amount: null };
   }
 }
+
+/** A chat channel's name as staff know it. */
+export const CHANNELS = { web: "Website", whatsapp: "WhatsApp", line: "LINE", facebook: "Messenger", instagram: "Instagram" } as const;
+
+/** "4 of 5 stars". */
+export const ratingText = (rating: number) => `${rating} of 5 stars`;
 
 /** A merge row names the other profile; on a profile merged into this one, it names that profile too. */
 function profileTitle(event: Extract<TimelineEvent, { kind: "profile" }>) {

@@ -1,4 +1,5 @@
 import type { Id } from '../../_generated/dataModel';
+import { markChaseStale } from '../../pos/model';
 import type { MutationCtx } from '../../_generated/server';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 
@@ -6,6 +7,7 @@ import { readBudget, reserveWrites } from '../../lib/readBudget';
 export async function bumpOrderCommerceRevision(ctx: MutationCtx, orderIds: Iterable<Id<'orders'>>) {
   const ids = [...new Set(orderIds)];
   const budget = readBudget(ctx);
+  const owners = new Set<Id<'customers'> | undefined>();
   reserveWrites(ctx, ids.length);
   await Promise.all(ids.map(async id => {
     budget.range();
@@ -15,5 +17,8 @@ export async function bumpOrderCommerceRevision(ctx: MutationCtx, orderIds: Iter
     budget.document(order);
     budget.assert();
     await ctx.db.patch(id, { commerceRevision: (order.commerceRevision ?? 0) + 1 });
+    owners.add(order.customerId);
   }));
+  // The packages and vouchers these orders sold belong to their payers: what is expiring to chase may change.
+  await markChaseStale(ctx, [...owners]);
 }

@@ -19,6 +19,7 @@ import { useSafeQueueCounts, waitingBadge } from "./waiting-chats";
 import { customerPath } from "./customers/customer-ui";
 import { useGuestProfiles } from "./customers/useGuestProfiles";
 import { TierBadge } from "./customers/TierBadge";
+import { ChaseDueLink } from "./customers/ChaseDueLink";
 
 const DAY_MS = 86_400_000;
 
@@ -94,7 +95,10 @@ export function AdminTodayView() {
     <div className="mx-auto grid w-full max-w-5xl gap-4 px-4 py-4 sm:px-6">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <p className="text-sm text-muted-foreground">Bangkok business date <time dateTime={today}>{today}</time></p>
-        {canOpenCheckout ? <Link href="/admin/checkout" className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">Open Checkout</Link> : null}
+        <div className="flex flex-wrap items-center gap-x-4">
+          <ChaseDueLink />
+          {canOpenCheckout ? <Link href="/admin/checkout" className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">Open Checkout</Link> : null}
+        </div>
       </div>
       {!canOpenHotel && !canOpenSpa && !canOpenChats ? <p className="rounded-xl border p-4 text-sm">Your role has no access to Hotel, Spa or Chats. Use the navigation to open a workspace.</p> : null}
       {/* Hotel leads at full width so Chats and Spa share the next row instead of each leaving half

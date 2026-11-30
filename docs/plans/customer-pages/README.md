@@ -1,6 +1,6 @@
 # Customer pages — plan
 
-Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132, Phase 3a (customer value: score, tier, directory views) in #138. Phase 3b (timeline, package/voucher ledger, live Unpaid amount) is implemented on `feat/customers-history`; Phase 4 is still a plan.
+Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132, Phase 3a (customer value: score, tier, directory views) in #138, Phase 3b (timeline, package/voucher ledger, live Unpaid amount) in #139. Phase 4 ships as four PRs: 4a (To chase, follow-ups, Today link, chat and review linking) is implemented on `feat/customers-follow-ups`; 4b (consent, occasions, outreach), 4c (prepaid credit) and 4d (memberships, accepted terms) follow the Phase 4 defaults below.
 
 | Deliverable | Where | Author |
 | --- | --- | --- |
@@ -25,6 +25,31 @@ Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Pha
 4. **Follow-ups:** claims/outcomes, consent-aware review/return/birthday flows, conversation and review linking, credit, memberships.
 
 ## Decided
+
+- **Phase 4 defaults (decided 2026-11-30).** The user chose "all of Phase 4 with my defaults"; 4b–4d follow these.
+  - **Consent (PDPA):**
+    - Opt-in per channel (email, phone/SMS, LINE, WhatsApp, Messenger), off by default.
+    - Each grant or withdrawal records the channel, source, staff member or guest form, time, and the wording or version shown.
+    - Withdrawals are recorded, never deleted.
+    - Marketing outreach needs active consent for that channel. Operational messages about an existing booking or bill don't.
+    - Consent records live as long as the profile, and follow merges to the kept customer.
+  - **Occasions:** birthday and anniversary are optional and stored as month and day only, never a year.
+  - **Outreach (4b):** it creates staff tasks in To chase plus count-only audiences for marketing. Nothing is sent automatically in Phase 4. The triggers are:
+    - a review request within 14 days after a completed stay, once per stay;
+    - a return offer when a customer becomes Lapsed;
+    - a birthday or anniversary, 14 days before.
+  - **Credit (4c):** prepaid guest credit.
+    - It belongs to one customer and one branch (the selling branch) and isn't transferable.
+    - It's added by a Checkout top-up sale or a manager-approved adjustment with a reason, and spent as a Checkout tender at that branch only.
+    - It has no expiry.
+    - A refund to the original payment needs manager approval.
+    - It follows merges.
+  - **Memberships (4d):** a simple paid membership.
+    - A plan has a name, price, duration in months and one benefit: a percent discount on chosen categories at Checkout.
+    - It's sold at Checkout, one active membership per customer, with no auto-renew.
+    - The benefit ends at expiry.
+    - It's separate from the earned value tier.
+  - **Accepted terms (4d):** each booking records the terms and cancellation-policy version the guest accepted. A cancellation exception needs a manager, a reason and an audit row.
 
 - **Customer value (Phase 3a), decided 2026-11-30:**
   - **Score 0–100:** Revenue 35, Retention 30, Margin 20, Referrals 15, with capped log scaling on **fixed anchors** (Revenue full at ฿300k from a ฿15k scale; Referrals would cap at ฿200k). Components without data drop out and the rest are re-weighted. Referrals aren't recorded yet, so they always drop out today. No auto-calibration.
@@ -193,6 +218,48 @@ Risks:
 
 **Deploy checklist (Phase 3b):** the new indexes (`orders.by_customerId_and_paidAt`, `vouchers.by_customerId_and_status_and_effectiveExpiresAt`, `sessionGrants.by_ownerId_and_expiresAt`) are built at deploy. If `convex deploy` asks to confirm a synchronous index build on a large table, confirm it. Nothing needs running afterwards.
 
+## Phase 4a notes
+
+What shipped (`convex/pos/customerFollowUps.ts`, `convex/pos/customerLinks.ts`; `private/customerChase.ts` (recompute and writes), `private/followUpModel.ts` (tasks, due fields, merge moves), `private/customerChaseQueue.ts` (queueing)):
+
+- **To chase summary (`customerChase`, one row per canonical customer).** Kept off `customerMetrics`, so a follow-up write never recomputes value. It stores what is due, worked out from the source records:
+  - **Balance:** the bills Unpaid adds up, read by Unpaid's own reader (`openBills` `readUnpaid`, shared with the Money card), planned company-wide at manager level as Unpaid plans for any viewer. Only bills that still owe something count (a comped ฿0 bill doesn't). It is due from the day the bill was opened, or the latest check-out of the stays it charges when that is later (from the bill's header and its stay rows, which Unpaid's reader already reads, so a stay attached to a cart whose header names no booking still counts), so an in-house guest's bill isn't overdue before departure. The row keeps the bill to open first (an order id, which Checkout already shows).
+  - **Expiring:** the soonest usable package or voucher (the ledger's rows, so Checkout's own spend rule) whose last day is within 14 days, with its name and how many end in that window.
+  - **Follow-ups:** open manual follow-ups and the earliest due date. They are read in the order they are due (`openDue`: the due date, or the snooze date when later; indexed), at most 50, so a cap (a merge can bring more) never hides the soonest. The profile card lists the 10 soonest and says how many more.
+  - Each filter (All, Balances, Expiring, Follow-ups) is one index range on its own due field, set only while its reason applies; ascending order is overdue, then today, then upcoming. A snoozed balance or expiry is due when its snooze ends.
+- **Queueing.** `markCustomerValueStale` also marks the To chase row (so every 3a hook: settle, void, refunds, corrections, links, visits, merge, create, archive), plus: every draft-bill edit (`editableOrder`, the one gate for line, coupon and customer edits), payer links, discard and restore, every payment attempt write that changes its status or parts (start, cancel, recovery, swap, a refused settlement or review, parts instructed or recorded, plan changes), each reusing the order the command already read, manager approval requests and their resolution, a direct pay panel registered or removed (closed, reconciled, retired), every commerce effect on an order (`bumpOrderCommerceRevision`: instruments sold, used, returned or voided, queueing the selling order's payer), and a voucher spent or package session used (queueing its owner). One recompute per stale row is scheduled, 5 s after the first change, so a burst of edits on one customer (a bill being built, a merge) shares one recompute; the marks in between find the row already stale and schedule nothing. The nightly chain (00:20 resort time) claims queued rows, rows whose instrument entered the 14-day window or ended (`refreshOn`), and then the 100 least recently computed rows (as 3a, moving past each by its computed time and creation time, so rows computed in the same millisecond are each taken once), which picks up time-based changes no hook sees (a coupon ending at midnight) and any missed hook.
+- **Follow-ups (`followUps`).** One table for manual tasks and the staff state of derived items: customer, kind (`manual`, `balance`, `expiring`: the source key), status (open, snoozed, done), owner, due date (manual), snooze-until, last outcome with its time and author, and a revision. A derived item gets its task the first time staff act on it, and the recompute closes it (`cleared`) only once the item is known to be over: no bill counts, none is blocked for now (a pending approval, a payment to check, a coupon or rows to review, not checked), there aren't more than 20 open bills and the reads weren't cut short; for an expiry, nothing usable ends within 14 days, nothing is paused or held by a return in progress, and the instrument reads weren't cut short. A payment still collecting, even with nothing left to take, isn't settled yet. While blocked, the item leaves the queue but its task keeps its owner and comes back with it. The next balance after a cleared one starts fresh. Derived items can't be marked done: the source record decides. Every change appends a `customerFollowUp` row to `recordChanges` (the outcome history). Writes send the revision the screen showed (null: no task yet) and are refused when it moved ("Someone changed this. Review it again."); the screen sends the task's own id with its revision, so a write meant for a task since closed never lands on its replacement; a dialog sends the task and revision it was opened on. A snooze moves the due date to a day after today and after the current due date (checked on the server too): the item stays in To chase under Upcoming. Logging an outcome wakes a snoozed item. A customer may have at most 50 open manual follow-ups. Merge moves follow-ups after stays (up to 100 a batch); a derived task the kept customer already has is closed as `merged`. The merged customer's row is removed at merge start.
+- **Screens.** The directory's To chase tab (`?view=chase&filter=`), fixed pages of 20 with Previous/Next. Each row: guest, reason with amount or last day, due (Overdue · date, Today, date), owner, and one next action (Open checkout, View ledger, or Log outcome), plus a menu (Assign to me, Snooze…, Log outcome…, Mark done for manual tasks). The profile's To chase card sits beside Money, with Add follow-up. Today (`/admin/today`) and Hotel's Today strip link "To chase: N due today" (due today or overdue, up to 99+) for company-wide staff with Customers. No `/admin/customers/today` board.
+- **Chats (decided after the audit: no automatic linking).** `conversations.customerId` with a staff-only `customerLink`. Nothing links by itself. A WhatsApp chat nobody has decided yet (never linked or unlinked) shows a one-tap suggestion, "Phone matches Mia Chen · Link", in the chat details, and the profile's Chats section lists the WhatsApp chats its phone suggests. It appears only when the sender's own number (the channel's wa id, as E.164) is exactly one active customer's phone and no other active profile holds that number in any stored digit form (`phoneMatchDigits`: the lookup forms plus an international number saved with its trunk zero, `+44 (0)20 …`). Staff confirm with one tap (`confirmChatSuggestion`, which checks the match again and refuses if it changed), which writes a normal audited staff link. Chats' own inbox and chat detail never return a chat's customer link. Web chat contacts are typed by the guest and LINE, Messenger and Instagram give no phone or email, so those are linked from the chat details (search customers) or the profile (chats from the profile's phone or email, or a search). Once staff link or unlink a chat, its number suggests nobody. History: `conversationCustomer`.
+- **Reviews.** `reviews.customerId`, linked and unlinked by staff only; the villa review editor (`catalog/adminReviews.list`, open to branch managers) returns catalog fields only, never the link, from the profile, never by author name (the dialog says a matching name isn't enough). The link dialog pages reviews with fixed Previous/Next pages (no reactive end cursor). The profile lists rating, date, villa and status (verified stay or not; reviews have no other status). History: `reviewCustomer`. The token link arrives with 4b's review request.
+- **Timeline.** Linked chats (`h-chat:<profile>`, at the chat's start) and reviews (`i-review:<profile>`, at the review date's resort midnight) are new sources under the 3b cursor rules, validated against the exact source names.
+- **3b leftovers.** Unpaid: a payment with nothing instructed yet falls through to the coupon, sale and source checks with what it still has to collect. `ownedBenefits` fills a caller-owned list, so instruments read before a budget stop part way through a merge chain keep their rows. `ledgerRows` stops at 8,000 rows and reports the ledger cut.
+- **Access.** Every endpoint is `customers` plus company scope; nothing returns finance-only fields; no voucher, grant or credit id reaches a Customers screen (derived items are addressed by kind, manual ones by their own follow-up id). Follow-up and chat or review link history in `settings/recordHistory:list` needs the same access.
+
+Simplifications, and why:
+
+- **A sibling table, not `customerMetrics` fields:** value recomputes are heavy and follow-up writes are frequent; keeping them apart means a claim or snooze patches its due fields at once without a recompute.
+- **One task per derived item per episode, keyed by kind:** no instrument id is needed as a source key (ids authorize spending), and a cleared balance or expiry closes its task, so a later one starts unclaimed.
+- **The 14-day window moves with the nightly chain:** the All and Expiring ranges are exact after 00:20 resort time; for up to twenty minutes after midnight an instrument that just ended can show as overdue.
+- **Chats and reviews stay on the profile they were linked to after a merge:** the timeline reads the whole merge chain, so they still show on the kept customer; the Chats and Reviews sections list the kept profile's own links.
+- **No automatic chat links:** a number matching two profiles saved in different forms could link the wrong one, so the match is only ever a suggestion staff confirm.
+
+Risks:
+
+- **A balance can lag behind a change no hook covers** (for example, a stay or appointment edited so a bill's row needs review, or a coupon ending at midnight) until the next hook on that customer or the nightly run (its rolling part recomputes the 100 least recently computed rows), and by up to 5 s after an edit; the Money card's Unpaid is always live.
+- **Phase 2's booking contact rule has the same trunk-zero gap** (`phoneLookupDigits` doesn't find `+44 (0)20 …`); To chase suggestions use `phoneMatchDigits`, the booking rule is unchanged here.
+- **An unusual national format can escape the suggestion's ambiguity check** (for example Argentina's `011 15 …` mobile form): two active profiles holding the same number in such a form may not both be found. The suggestion still names a customer who has that number, and staff confirm every link.
+- **Owner names are taken from the staff member's sign-in name when they act** (else the first part of their email), so a later rename doesn't change past rows.
+
+**Deploy checklist (Phase 4a):**
+
+1. The new tables and indexes (`customerChase` with `by_computedAt`, `followUps` with `by_customerId_and_kind_and_openDue`, `conversations.by_customerId_and_createdAt`, `reviews.by_date`, `reviews.by_customerId_and_date`) are built at deploy. Confirm a synchronous index build on `conversations` if `convex deploy` asks.
+2. After the production deploy, write the To chase rows once:
+   ```sh
+   npx convex run --prod pos/customerFollowUps:writeChaseRows '{"cursor":null,"chain":true}'
+   ```
+   It queues 100 customers a batch, then starts the refresh chain. Until a customer's row is computed, the profile card says "Updating…" and the customer isn't in the queue. Rerunning from any cursor is safe; the nightly cron also restarts the chain.
+
 ## Phase 3 notes
 
 Resolved in 3a: (a) by the payer/guest credit rule, (b) auto links count (no Confirm action), (c) `writeLink` queues both customers.
@@ -213,7 +280,7 @@ Resolved in 3a: (a) by the payer/guest credit rule, (b) auto links count (no Con
 - **In house sorts checked-in guests last.** A checked-in stay's index key is "until checked out" so overdue departures stay in the view; sorting by the actual check-out date would need a second range, so it isn't done.
 - **Value is partial for very heavy customers** (over 100 receipts or stays, or more records than one recompute's read budget): spend may be low, and the card says so.
 - **A guest's next stay is held from 00:15 the day after the current one ends.** Between that midnight and the refresh, a guest with back-to-back stays shows their ended stay as completed and the next one isn't in the Arriving view yet.
-- Bookings link to customers from Phase 2 (lead guest only); chats and reviews still don't, so Referrals stays partial.
+- Bookings link to customers from Phase 2 (lead guest only); chats (by staff, with a one-tap suggestion from a WhatsApp number) and reviews (staff only) from Phase 4a. Referrals still aren't recorded, so they stay partial.
 - Customers, bookings and orders have no branch field yet, so legacy records are owner-only until then.
 - Merge moves orders and stays. Vouchers, grants and appointments keep the source id, so totals must follow `mergedInto` until merge covers every linked domain.
 - **Phase 3, pre-existing:** `listCustomerOrders`: Convex ignores maximumRowsRead/maximumBytesRead when an end cursor is set, so a reactive page can grow (e.g. a merge moving many orders into an open profile) and read every row's refunds. The profile no longer uses it (Phase 3b's timeline reads bounded ranges); Checkout's customer dialog still does, as on main.

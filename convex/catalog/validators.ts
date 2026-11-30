@@ -62,7 +62,10 @@ export const reviewsFields = {
 		body: v.string(),
 		date: v.string(),
 		verified: v.boolean(),
-		photos: v.optional(v.array(v.string()))
+		photos: v.optional(v.array(v.string())),
+		/** Customers Phase 4a: the guest who wrote it, linked by staff only (never by author name); audited as `reviewCustomer`. */
+		customerId: v.optional(v.id('customers')),
+		customerLink: v.optional(v.object({ source: v.literal('staff'), at: v.number(), by: v.string() }))
 	};
 
 export const reviewStatsFields = {

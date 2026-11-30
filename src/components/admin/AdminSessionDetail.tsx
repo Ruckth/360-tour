@@ -46,6 +46,7 @@ import type {
 } from "@/components/admin/admin-chat-types";
 import { sourceLabel } from "@/components/admin/labels";
 import { TONES, type Tone } from "@/components/admin/status-tones";
+import { ChatCustomer } from "@/components/admin/customers/ChatCustomer";
 import { cn } from "@/lib/utils";
 
 export function chronologicalTranscriptMessages<T>(newestFirst: readonly T[]): T[] {
@@ -589,6 +590,7 @@ export function AdminSessionDetail({
         </SheetHeader>
         <div className="grid gap-3 rounded-xl border border-border bg-card p-4">
           <ContactLine session={session} />
+          <ChatCustomer conversationId={session._id} />
           {linkedStay ? (
             <Link className="block text-sm underline" href={`/admin/hotel?booking=${encodeURIComponent(linkedStay.bookingId)}`}>
               Linked stay · {linkedStay.propertyName} · {linkedStay.checkIn} to {linkedStay.checkOut}

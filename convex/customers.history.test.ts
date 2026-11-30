@@ -616,17 +616,21 @@ describe('unpaid', () => {
 		const after = await s.unpaid();
 		expect(after.bills.find(bill => bill._id === coupon)).toMatchObject({ state: 'couponReview' });
 		expect(after).toMatchObject({ total: 0, counted: 0, awaitingApproval: 1, couponReview: 1 });
-		// Once a payment is collecting, its amount was fixed when it started: the coupon isn't checked again.
+		// A payment started but with nothing instructed yet can still be cancelled: the coupon is still checked.
 		const view = (await s.view(coupon)).order;
-		await s.t.run(async ctx => {
-			const attemptId = await ctx.db.insert('paymentAttempts', {
+		const attemptId = await s.t.run(async ctx => {
+			const id = await ctx.db.insert('paymentAttempts', {
 				orderId: coupon, key: 'attempt-coupon', fingerprint: 'f', status: 'collecting', owner: 'issuer|owner', tillId: 'till', ownerRevision: 0, createdAt: 1, updatedAt: 1,
 				reviewedRequest: { revision: view.revision, due: view.due, customers: [], vouchers: [], businessDate: resortTodayIso(), settingsRevision: 0 },
 				legs: [{ key: 'card-1', method: 'card', amount: view.due, state: 'planned' }],
 			});
-			await ctx.db.patch(coupon, { activeAttemptId: attemptId });
+			await ctx.db.patch(coupon, { activeAttemptId: id });
+			return id;
 		});
-		expect((await s.unpaid()).bills.find(bill => bill._id === coupon)).toMatchObject({ state: 'paying', due: view.due });
+		expect((await s.unpaid()).bills.find(bill => bill._id === coupon)).toMatchObject({ state: 'couponReview', due: view.due });
+		// Once a part is instructed, its amount was fixed when the payment started: the coupon isn't checked again.
+		await s.t.run(ctx => ctx.db.patch(attemptId, { legs: [{ key: 'card-1', method: 'card', amount: view.due, state: 'taken' }] }));
+		expect((await s.unpaid()).bills.find(bill => bill._id === coupon)).toMatchObject({ state: 'paying', due: 0 });
 	});
 
 	it("leaves out a bill whose product no longer matches the catalogue, but still counts one only blocked by the checkout pause", async () => {

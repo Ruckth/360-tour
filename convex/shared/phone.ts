@@ -114,6 +114,21 @@ export function phoneLookupDigits(raw: string): string[] {
   return [...forms];
 }
 
+/**
+ * Every stored digit form a number can be saved in, for checking that no other profile has it: the
+ * lookup forms (phoneLookupDigits) plus an international number written with its trunk zero kept
+ * after the country code ("+44 (0)20 7946 0958" is stored as 4402079460958).
+ */
+export function phoneMatchDigits(raw: string): string[] {
+  const forms = new Set(phoneLookupDigits(raw));
+  const parsed = parsePhoneNumberFromString(canonicalPhone(raw) ?? "");
+  if (parsed && !parsed.nationalNumber.startsWith("0")) {
+    forms.add(`${parsed.countryCallingCode}0${parsed.nationalNumber}`);
+    forms.add(`00${parsed.countryCallingCode}0${parsed.nationalNumber}`);
+  }
+  return [...forms];
+}
+
 /** What a list or header may show of a contact: the last four phone digits or a masked email. Copy lives in the app. */
 export type MaskedContact = { kind: "phone"; last4: string } | { kind: "email"; masked: string } | { kind: "phoneOnFile" } | { kind: "none" };
 

@@ -2,9 +2,9 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import { ConvexError } from 'convex/values';
 import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
-import type { CommerceSettings } from '../../commerce/model';
+import { cutoverStarted, readCommerceSettings, type CommerceSettings } from '../../commerce/model';
 import { readBudget } from '../../lib/readBudget';
-import { stillToCollect } from '../../shared/orderMath';
+import { orderTitle, stillToCollect } from '../../shared/orderMath';
 import { resortMidnight } from '../../shared/time';
 import { directPanelsHold, orderDirectPanels } from './directPanels';
 import { receiptTotals } from './orderLifecycle';
@@ -92,13 +92,21 @@ async function saleRowsChanged(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'
 	}
 }
 
-export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: OrderReads, settings: BillSettings): Promise<{ due: number; state: BillState }> {
+export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: OrderReads, settings: BillSettings): Promise<{ due: number; state: BillState; stays: Id<'bookings'>[] }> {
 	const budget = readBudget(ctx);
 	budget.range();
 	const lines = await orderLines(ctx, order._id);
 	for (const line of lines) budget.document(line);
+	// The stays this bill charges: its header's, and every stay row's (an attached stay leaves the header unset).
+	const stays = [...new Set([order.bookingId, ...lines.map(line => line.bookingId)].filter((id): id is Id<'bookings'> => Boolean(id)))];
+	return { ...await billState(ctx, order, lines, reads, settings, budget), stays };
+}
+
+async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], reads: OrderReads, settings: BillSettings, budget: ReturnType<typeof readBudget>): Promise<{ due: number; state: BillState }> {
 	const due = receiptTotals(order, lines).due;
 	let still = due;
+	// A payment started but nothing instructed yet: staff can still cancel it, so the bill's own checks apply.
+	let paying = false;
 	try {
 		const attempt = order.activeAttemptId ? await ctx.db.get(order.activeAttemptId) : null;
 		if (order.activeAttemptId) budget.range();
@@ -108,13 +116,14 @@ export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: Or
 			// Checkout's desk asks to check any part whose outcome isn't known, and recovers anything but collecting.
 			if (attempt.status !== 'collecting' || attempt.legs.some(needsPaymentCheck)) return { due, state: 'checkPayment' };
 			still = stillToCollect(attempt.reviewedRequest.due, attempt.reviewedRequest.vouchers, attempt.legs);
-			// Its amount was fixed when the payment started (rows, coupon and catalogue were reviewed then), so
-			// only a manager request still waiting can hold it.
-			return { due: still, state: await pendingApproval(ctx, order._id) ? 'awaitingApproval' : 'paying' };
+			if (await pendingApproval(ctx, order._id)) return { due: still, state: 'awaitingApproval' };
+			// Once a part was instructed, its amount was fixed when the payment started (rows, coupon and
+			// catalogue were reviewed then), so only a manager request still waiting can hold it.
+			if (attempt.legs.some(leg => leg.state !== 'planned')) return { due: still, state: 'paying' };
+			paying = true;
 		} else if (settings.cutover && directPanelsHold(true, await orderDirectPanels(ctx, order._id))) {
 			return { due, state: 'checkPayment' };
-		}
-		if (await pendingApproval(ctx, order._id)) return { due: still, state: 'awaitingApproval' };
+		} else if (await pendingApproval(ctx, order._id)) return { due: still, state: 'awaitingApproval' };
 		if (order.promotion) {
 			// The coupon and its versions: up to three reads, counted here.
 			budget.range(); budget.range(); budget.range();
@@ -129,5 +138,35 @@ export async function openBillDue(ctx: QueryCtx, order: Doc<'orders'>, reads: Or
 		// A spent budget (the payment reads refuse past it) or an unreadable fee history: leave the bill out rather than guess.
 		return { due: still, state: 'unchecked' };
 	}
-	return { due: still, state: budget.exhausted ? 'unchecked' : 'due' };
+	return { due: still, state: budget.exhausted ? 'unchecked' : paying ? 'paying' : 'due' };
+}
+
+/** Open bills priced for Unpaid; more makes it partial ("20+ open bills"). */
+export const UNPAID_BILLS = 20;
+
+export type UnpaidBill = { _id: Id<'orders'>; title: string; due: number; currency: string; state: BillState; updatedAt: number; createdAt: number; stays: Id<'bookings'>[] };
+
+/** Whether Unpaid adds a bill up: Checkout would take payment on it as it stands, in THB. */
+export const countsTowardUnpaid = (bill: Pick<UnpaidBill, 'currency' | 'state'>) => bill.currency === 'THB' && (bill.state === 'due' || bill.state === 'paying');
+/** A bill whose amount isn't known right now (a payment to check, an approval, a coupon or rows to review, not checked). */
+export const blockedBill = (bill: Pick<UnpaidBill, 'state'>) => bill.state !== 'due' && bill.state !== 'paying';
+
+/**
+ * The customer's latest 20 open bills, each priced and checked as Checkout would (openBillDue), for
+ * `actor` (planned at manager level) on the resort date `today`. One reader for the Money card's Unpaid
+ * and the To chase balance. Reads: one range of at most 21 bills, the commerce settings, then each
+ * bill's reads within the read budget (a bill past it is `unchecked`).
+ */
+export async function readUnpaid(ctx: QueryCtx, customerId: Id<'customers'>, actor: StaffActor, today: string) {
+	const open = await ctx.db.query('orders')
+		.withIndex('by_customerId_and_status_and_hasItems', q => q.eq('customerId', customerId).eq('status', 'draft').eq('hasItems', true)).order('desc').take(UNPAID_BILLS + 1);
+	const commerce = await readCommerceSettings(ctx);
+	const settings = { commerce, cutover: cutoverStarted(commerce), attempts: commerce.paymentsMode === 'attempts', actor, today };
+	const reads = countedReads(ctx);
+	const bills: UnpaidBill[] = [];
+	for (const order of open.slice(0, UNPAID_BILLS)) {
+		const { due, state, stays } = await openBillDue(ctx, order, reads, settings);
+		bills.push({ _id: order._id, title: orderTitle(order.orderNumber), due, currency: order.currency, state, updatedAt: order.updatedAt, createdAt: order.createdAt, stays });
+	}
+	return { bills, more: open.length > UNPAID_BILLS, reads };
 }

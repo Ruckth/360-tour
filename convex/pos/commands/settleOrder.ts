@@ -1,4 +1,5 @@
 import { releaseCheckoutHolds } from '../../commerce/model';
+import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { ConvexError, v } from 'convex/values';
 import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, staffMutation, type StaffActor } from '../../auth/model';
 import { markBookingPaid } from '../../bookings/model';
@@ -218,6 +219,7 @@ export const settlePaymentAttempt = staffMutation({
         const { status, code, message } = paymentRefusal(error);
         reserveWrites(ctx, 1);
         await ctx.db.patch(attempt._id, { status, refusal: { code, message }, updatedAt: now });
+        await markOrderChaseStale(ctx, order);
         return { status, code, message };
       }
     } catch (error) {

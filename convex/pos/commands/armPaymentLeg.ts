@@ -1,4 +1,5 @@
 import { ConvexError, v } from 'convex/values';
+import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { placeCheckoutHolds } from '../../commerce/model';
 import { staffMutation } from '../../auth/model';
 import { CHECKOUT_STOCK_HOLD_MS } from '../../shared/commerce/caps';
@@ -77,6 +78,7 @@ export const armPaymentLeg = staffMutation({
       if (!frozen) await freezeAttemptCatalogue(ctx, attempt, sale.frozenCatalogue);
       reserveWrites(ctx, 1);
       await ctx.db.patch(attempt._id, { legs, updatedAt: now });
+      await markOrderChaseStale(ctx, order);
       return { status: 'instruct' as const, leg: instructed, attempt: attemptView({ ...attempt, legs }) };
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;

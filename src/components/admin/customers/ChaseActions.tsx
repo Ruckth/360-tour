@@ -1,0 +1,202 @@
+"use client";
+
+import { useMutation } from "convex/react";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
+import { addDays } from "convex/shared/dates";
+import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { MoreMenu } from "@/components/ui/more-menu";
+import { Textarea } from "@/components/ui/textarea";
+import { useResortBusinessDate, errorText } from "@/lib/staff-bookings";
+import { itemRef, OUTCOMES, type ChaseItem, type Outcome } from "./customer-chase";
+
+type Dialogs = "outcome" | "snooze" | null;
+
+/** One write at a time, with its error kept for the dialog or row that started it. */
+function useChaseWrite(onSaved: (message: string) => void) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const busy = useRef(false);
+  async function run(task: () => Promise<unknown>, success: string) {
+    if (busy.current) return false;
+    busy.current = true;
+    setPending(true);
+    setError("");
+    try {
+      await task();
+      onSaved(success);
+      return true;
+    } catch (err) {
+      setError(errorText(err, "Couldn't save this. Try again."));
+      return false;
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+  return { pending, error, setError, run };
+}
+
+/**
+ * A To chase item's actions: Claim (assign to me), Snooze (move the due date), Log outcome, and Mark done
+ * (manual follow-ups only; balances and expiries clear when paid, used or ended). Each write sends the
+ * state the screen showed, so a change made meanwhile is refused with a message to check again.
+ * `outcomeButton`: show Log outcome as a button (the row's single next action) as well as in the menu.
+ */
+export function ChaseItemActions({ customerId, item, name, onSaved, outcomeButton = false }: {
+  customerId: Id<"customers">; item: ChaseItem; name: string; onSaved: (message: string) => void; outcomeButton?: boolean;
+}) {
+  const update = useMutation(api.pos.customerFollowUps.updateChaseItem);
+  const { pending, error, setError, run } = useChaseWrite(onSaved);
+  const [dialog, setDialog] = useState<Dialogs>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const outcomeRef = useRef<HTMLButtonElement>(null);
+  const opener = useRef<RefObject<HTMLButtonElement | null>>(menuButton);
+  // A dialog sends the item and revision it was opened on, so a change made while it is open is refused, not overwritten.
+  const [shown, setShown] = useState(() => itemRef(item));
+  const send = (action: Parameters<typeof update>[0]["action"], success: string, ref = itemRef(item)) => run(() => update({ customerId, ...ref, action }), success);
+  const open = (next: Exclude<Dialogs, null>, from: RefObject<HTMLButtonElement | null>) => { opener.current = from; setShown(itemRef(item)); setError(""); setDialog(next); };
+  const close = () => { if (!pending) setDialog(null); };
+  const done = async (task: Promise<boolean>) => { if (await task) setDialog(null); };
+
+  return (
+    <div className="flex items-center gap-1">
+      {outcomeButton ? <Button ref={outcomeRef} variant="outline" disabled={pending} onClick={() => open("outcome", outcomeRef)}>Log outcome</Button> : null}
+      <MoreMenu
+        buttonRef={menuButton}
+        label={`More actions: ${item.reason}, ${name}`}
+        disabled={pending}
+        items={[
+          { label: "Assign to me", hidden: item.mine, onSelect: () => void send({ type: "claim" }, "Assigned to you.") },
+          { label: "Snooze…", onSelect: () => open("snooze", menuButton) },
+          { label: "Log outcome…", onSelect: () => open("outcome", menuButton) },
+          { label: "Mark done", hidden: item.kind !== "manual", onSelect: () => void send({ type: "done" }, "Follow-up done.") },
+        ]}
+      />
+      {error && !dialog ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
+      <Dialog open={dialog !== null} onOpenChange={(next) => { if (!next) close(); }}>
+        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); opener.current.current?.focus(); }}>
+          {dialog === "outcome" ? (
+            <OutcomeForm item={item} name={name} pending={pending} error={error} onCancel={close}
+              onSave={(outcome, note) => void done(send({ type: "outcome", outcome, ...(note ? { note } : {}) }, "Outcome saved.", shown))} />
+          ) : dialog === "snooze" ? (
+            <SnoozeForm name={name} due={item.due} pending={pending} error={error} onCancel={close} onSave={(until) => void done(send({ type: "snooze", until }, "Due date moved.", shown))} />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+/** What happened when staff followed up: one outcome, and a note (required for Other). */
+export function OutcomeForm({ item, name, pending, error, onCancel, onSave }: {
+  item: Pick<ChaseItem, "reason">; name: string; pending: boolean; error: string; onCancel: () => void; onSave: (outcome: Outcome, note: string) => void;
+}) {
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [note, setNote] = useState("");
+  const [problem, setProblem] = useState("");
+  const noteId = useId();
+  const legendId = useId();
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!outcome) return setProblem("Choose what happened.");
+    if (outcome === "other" && !note.trim()) return setProblem("Add a note saying what happened.");
+    setProblem("");
+    onSave(outcome, note.trim());
+  }
+  const shown = problem || error;
+  return (
+    <form onSubmit={submit} className="grid gap-4">
+      <DialogHeader>
+        <DialogTitle>Log outcome</DialogTitle>
+        <DialogDescription>{item.reason} · {name}</DialogDescription>
+      </DialogHeader>
+      <fieldset aria-labelledby={legendId} className="grid gap-2">
+        <legend id={legendId} className="text-sm font-medium">What happened?</legend>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {OUTCOMES.map((option) => (
+            <label key={option.value} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-3 text-sm has-[:checked]:border-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
+              <input type="radio" name="outcome" value={option.value} checked={outcome === option.value} onChange={() => setOutcome(option.value)} className="size-4" />
+              {option.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="grid gap-1">
+        <Label htmlFor={noteId}>Note {outcome === "other" ? "" : <span className="font-normal text-muted-foreground">(optional)</span>}</Label>
+        <Textarea id={noteId} value={note} maxLength={500} rows={3} onChange={(event) => setNote(event.target.value)} />
+      </div>
+      {shown ? <p role="alert" className="text-sm text-destructive">{shown}</p> : null}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
+        <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save outcome"}</Button>
+      </div>
+    </form>
+  );
+}
+
+function SnoozeForm({ name, due, pending, error, onCancel, onSave }: { name: string; due: string; pending: boolean; error: string; onCancel: () => void; onSave: (until: string) => void }) {
+  const today = useResortBusinessDate();
+  // After today and after the current due date: a snooze only moves the due date later (the server checks it too).
+  const earliest = addDays(due > today ? due : today, 1);
+  const [until, setUntil] = useState(earliest);
+  const id = useId();
+  return (
+    <form onSubmit={(event) => { event.preventDefault(); onSave(until); }} className="grid gap-4">
+      <DialogHeader>
+        <DialogTitle>Snooze</DialogTitle>
+        <DialogDescription>Moves the due date for {name} to the day you choose. It stays in To chase under Upcoming until then.</DialogDescription>
+      </DialogHeader>
+      <div className="grid gap-1">
+        <Label htmlFor={id}>New due date</Label>
+        <Input id={id} type="date" required min={earliest} max={addDays(today, 365)} value={until} onChange={(event) => setUntil(event.target.value)} className="h-11" />
+      </div>
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
+        <Button type="submit" disabled={pending || !until}>{pending ? "Saving…" : "Move due date"}</Button>
+      </div>
+    </form>
+  );
+}
+
+/** A manual follow-up from the profile: what to do, when, and whether it is yours. */
+export function AddFollowUpForm({ customerId, onCancel, onSaved }: { customerId: Id<"customers">; onCancel: () => void; onSaved: (message: string) => void }) {
+  const add = useMutation(api.pos.customerFollowUps.addFollowUp);
+  const today = useResortBusinessDate();
+  const { pending, error, run } = useChaseWrite(onSaved);
+  const [title, setTitle] = useState("");
+  const [due, setDue] = useState(today);
+  const [mine, setMine] = useState(true);
+  const titleId = useId();
+  const dueId = useId();
+  return (
+    <form onSubmit={(event) => { event.preventDefault(); void run(() => add({ customerId, title: title.trim(), due, assignToMe: mine }), "Follow-up added."); }} className="grid gap-4">
+      <DialogHeader>
+        <DialogTitle>Add follow-up</DialogTitle>
+        <DialogDescription>It shows in To chase on its due date.</DialogDescription>
+      </DialogHeader>
+      <div className="grid gap-1">
+        <Label htmlFor={titleId}>What to do</Label>
+        <Input id={titleId} required maxLength={200} value={title} placeholder="Call about the airport transfer" onChange={(event) => setTitle(event.target.value)} className="h-11" />
+      </div>
+      <div className="grid gap-1">
+        <Label htmlFor={dueId}>Due</Label>
+        <Input id={dueId} type="date" required min={today} max={addDays(today, 365)} value={due} onChange={(event) => setDue(event.target.value)} className="h-11" />
+      </div>
+      <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input type="checkbox" checked={mine} onChange={(event) => setMine(event.target.checked)} className="size-4" />
+        Assign to me
+      </label>
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
+        <Button type="submit" disabled={pending || !title.trim()}>{pending ? "Adding…" : "Add follow-up"}</Button>
+      </div>
+    </form>
+  );
+}

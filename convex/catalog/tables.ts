@@ -18,7 +18,9 @@ export const catalogTables = {
 	reviews: defineTable(reviewsFields)
 		.index('by_property', ['propertyId'])
 		.index('by_property_date', ['propertyId', 'date'])
-		.index('by_rating', ['rating']),
+		.index('by_rating', ['rating'])
+		.index('by_date', ['date'])
+		.index('by_customerId_and_date', ['customerId', 'date']),
 
 
 	reviewStats: defineTable(reviewStatsFields).index('by_property', ['propertyId']),

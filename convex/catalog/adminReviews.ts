@@ -61,7 +61,12 @@ export const list = adminQuery({
 			.withIndex('by_property', (q) => q.eq('propertyId', args.propertyId))
 			.first();
 		return {
-			reviews: reviews.sort((a, b) => b.date.localeCompare(a.date)),
+			// Catalog fields only: a review's customer link is Customers data (company-wide staff, pos/customerLinks).
+			reviews: reviews.sort((a, b) => b.date.localeCompare(a.date)).map(review => ({
+				_id: review._id, _creationTime: review._creationTime, propertyId: review.propertyId, authorName: review.authorName, authorCity: review.authorCity,
+				authorCountry: review.authorCountry, authorAvatarUrl: review.authorAvatarUrl, rating: review.rating, title: review.title, body: review.body,
+				date: review.date, verified: review.verified, photos: review.photos,
+			})),
 			summary: summary ? { overallRating: summary.overallRating, totalReviews: summary.totalReviews } : null
 		};
 	}

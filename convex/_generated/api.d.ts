@@ -254,7 +254,9 @@ import type * as pos_commands_updateLine from "../pos/commands/updateLine.js";
 import type * as pos_commands_updateSourceLine from "../pos/commands/updateSourceLine.js";
 import type * as pos_commands_voidOrder from "../pos/commands/voidOrder.js";
 import type * as pos_commands_voidUnreceivedOrder from "../pos/commands/voidUnreceivedOrder.js";
+import type * as pos_customerFollowUps from "../pos/customerFollowUps.js";
 import type * as pos_customerHistory from "../pos/customerHistory.js";
+import type * as pos_customerLinks from "../pos/customerLinks.js";
 import type * as pos_customerValue from "../pos/customerValue.js";
 import type * as pos_customers from "../pos/customers.js";
 import type * as pos_displays from "../pos/displays.js";
@@ -265,6 +267,8 @@ import type * as pos_private_approvalModel from "../pos/private/approvalModel.js
 import type * as pos_private_attemptPreflight from "../pos/private/attemptPreflight.js";
 import type * as pos_private_commerceVoid from "../pos/private/commerceVoid.js";
 import type * as pos_private_customerAccess from "../pos/private/customerAccess.js";
+import type * as pos_private_customerChase from "../pos/private/customerChase.js";
+import type * as pos_private_customerChaseQueue from "../pos/private/customerChaseQueue.js";
 import type * as pos_private_customerLedger from "../pos/private/customerLedger.js";
 import type * as pos_private_customerModel from "../pos/private/customerModel.js";
 import type * as pos_private_customerReads from "../pos/private/customerReads.js";
@@ -272,6 +276,7 @@ import type * as pos_private_customerTimeline from "../pos/private/customerTimel
 import type * as pos_private_customerValue from "../pos/private/customerValue.js";
 import type * as pos_private_customerValueQueue from "../pos/private/customerValueQueue.js";
 import type * as pos_private_directPanels from "../pos/private/directPanels.js";
+import type * as pos_private_followUpModel from "../pos/private/followUpModel.js";
 import type * as pos_private_displayModel from "../pos/private/displayModel.js";
 import type * as pos_private_displayView from "../pos/private/displayView.js";
 import type * as pos_private_handoverCustody from "../pos/private/handoverCustody.js";
@@ -699,7 +704,9 @@ declare const fullApi: ApiFromModules<{
   "pos/commands/updateSourceLine": typeof pos_commands_updateSourceLine;
   "pos/commands/voidOrder": typeof pos_commands_voidOrder;
   "pos/commands/voidUnreceivedOrder": typeof pos_commands_voidUnreceivedOrder;
+  "pos/customerFollowUps": typeof pos_customerFollowUps;
   "pos/customerHistory": typeof pos_customerHistory;
+  "pos/customerLinks": typeof pos_customerLinks;
   "pos/customerValue": typeof pos_customerValue;
   "pos/customers": typeof pos_customers;
   "pos/displays": typeof pos_displays;
@@ -710,6 +717,8 @@ declare const fullApi: ApiFromModules<{
   "pos/private/attemptPreflight": typeof pos_private_attemptPreflight;
   "pos/private/commerceVoid": typeof pos_private_commerceVoid;
   "pos/private/customerAccess": typeof pos_private_customerAccess;
+  "pos/private/customerChase": typeof pos_private_customerChase;
+  "pos/private/customerChaseQueue": typeof pos_private_customerChaseQueue;
   "pos/private/customerLedger": typeof pos_private_customerLedger;
   "pos/private/customerModel": typeof pos_private_customerModel;
   "pos/private/customerReads": typeof pos_private_customerReads;
@@ -717,6 +726,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/customerValue": typeof pos_private_customerValue;
   "pos/private/customerValueQueue": typeof pos_private_customerValueQueue;
   "pos/private/directPanels": typeof pos_private_directPanels;
+  "pos/private/followUpModel": typeof pos_private_followUpModel;
   "pos/private/displayModel": typeof pos_private_displayModel;
   "pos/private/displayView": typeof pos_private_displayView;
   "pos/private/handoverCustody": typeof pos_private_handoverCustody;

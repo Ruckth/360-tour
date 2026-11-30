@@ -1,4 +1,5 @@
 import { ConvexError, v } from 'convex/values';
+import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { staffMutation } from '../../auth/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { attemptKey } from '../../shared/bookingMoney';
@@ -83,6 +84,7 @@ export const startPaymentAttempt = staffMutation({
       reserveWrites(ctx, 2);
       const id = await ctx.db.insert('paymentAttempts', fields);
       await ctx.db.patch(order._id, { activeAttemptId: id });
+      await markOrderChaseStale(ctx, order);
       return { status: 'ready' as const, attempt: attemptView({ ...fields, _id: id, _creationTime: now }), replayed: false };
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;
