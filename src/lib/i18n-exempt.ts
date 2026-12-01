@@ -2,7 +2,7 @@
 const EXEMPT_PREFIXES = ["/api", "/admin", "/dev/", "/__clerk", "/sign-in", "/sign-up"];
 
 /** The customer display is its own route with its own (English-only for now) messages. */
-const EXEMPT_ROUTES = ["/display"];
+const EXEMPT_ROUTES = ["/display", "/service-fulfillment"];
 
 export function bypassesI18n(pathname: string): boolean {
   return (

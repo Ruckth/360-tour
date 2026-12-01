@@ -37,6 +37,7 @@ import { HistoryDisclosure, RecordHistoryPanel, type HistoryEntry } from "./Reco
 import { MobileSectionPicker } from "./MobileSectionPicker";
 import { SegmentedTabs, tabPanelProps } from "./SegmentedTabs";
 import { ADMIN_SETTINGS_TABS, adminSettingsTab, adminSettingsTabPath, isOwnerOnlySettingsTab, type AdminSettingsTab } from "./admin-routes";
+import { AppointmentDefaultsEditor } from "./IntakeProfileEditor";
 import { SetupChecklistCard } from "./SetupChecklist";
 import { StatusBadge } from "./StatusBadge";
 import { useStaffAccess } from "./staff-access";
@@ -80,11 +81,13 @@ export function AdminSettingsView() {
   const requested = adminSettingsTab(searchParams.get("tab"));
   const tab: Tab = tabs.some(({ id }) => id === requested) ? requested : "business";
   const [dirty, setDirty] = useState(false);
-  const { confirmDiscard } = useUnsavedGuard(dirty);
+  const [intakeDirty, setIntakeDirty] = useState(false);
+  const { confirmDiscard } = useUnsavedGuard(dirty || intakeDirty);
   const setTab = async (next: Tab) => {
     if (next === tab) return true;
     if (!(await confirmDiscard())) return false;
     setDirty(false);
+    setIntakeDirty(false);
     router.replace(adminSettingsTabPath(next), { scroll: false });
     return true;
   };
@@ -129,7 +132,10 @@ export function AdminSettingsView() {
         ) : tab === "business" ? (
           <SettingsForm key={tab} section="business" settings={settings} readOnly={readOnly} onDirtyChange={setDirty} />
         ) : tab === "bookingRules" ? (
-          <SettingsForm key={tab} section="bookingRules" settings={settings} readOnly={readOnly} onDirtyChange={setDirty} />
+          <>
+            <SettingsForm key={tab} section="bookingRules" settings={settings} readOnly={readOnly} onDirtyChange={setDirty} />
+            {access.capabilities.manageTeam ? <AppointmentDefaultsEditor onDirtyChange={setIntakeDirty} /> : null}
+          </>
         ) : tab === "ai" ? (
           <SettingsForm key={tab} section="ai" settings={settings} readOnly={readOnly} onDirtyChange={setDirty} />
         ) : (

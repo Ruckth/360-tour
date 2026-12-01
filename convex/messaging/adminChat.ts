@@ -324,10 +324,10 @@ async function filterMatchingSessions(
  * (who linked it and when) is Customers data for company-wide staff only (pos/customerLinks), never Chats'.
  */
 function adminSessionMetadata(session: Doc<'conversations'>) {
-  const { pendingBookingQuote, pendingCancellation, pendingServiceQuote, pendingServiceCancellation,
+  const { pendingBookingQuote, pendingCancellation, pendingServiceQuote, pendingServiceCancellation, confirmedServiceContact,
     guestTokenHash, customerId, customerLink, ...metadata } = session;
   void pendingBookingQuote; void pendingCancellation; void pendingServiceQuote;
-  void pendingServiceCancellation; void guestTokenHash; void customerId; void customerLink;
+  void pendingServiceCancellation; void confirmedServiceContact; void guestTokenHash; void customerId; void customerLink;
   delete metadata.lastMessagePreview;
   delete metadata.lastDeliveryStatus;
   delete metadata.inboxProjectionVersion;

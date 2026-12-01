@@ -119,3 +119,5 @@ export const availabilityIsAvailableResult = v.boolean();
 export const stripeCreateCheckoutResult = v.object({
 "url": v.string(),
 });
+
+export const registrationRevealPurpose = v.union(v.literal("verify_original"), v.literal("correct_number"));

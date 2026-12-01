@@ -8,7 +8,7 @@ import { assertCapacity, assertStayDates, assertStayFree, cleanGuestDetails, gue
 import { applyGuestRule, guestIdentityChanged } from '../private/guestLinks';
 import { repriceCouponBooking } from '../../marketing/model';
 import { stayDates } from '../../shared/dates';
-import { archivedVillaPolicy, assertBookingEditable, assertReviewedPrice, loadBooking, planBookingEditPricing, priceOverrideInput } from '../private/stays';
+import { archivedVillaPolicy, assertBookingEditable, assertReviewedPrice, bookingHasStayingGuests, loadBooking, planBookingEditPricing, priceOverrideInput } from '../private/stays';
 
 /**
  * Changes a booking's villa, dates, guest count, guest details or price in one transaction.
@@ -45,6 +45,9 @@ export const editBooking = adminMutation({
 		const guest = cleanGuestDetails(args);
 		const property = await ctx.db.get(args.propertyId);
 		if (!property) throw new Error('Property not found');
+		if (args.propertyId !== booking.propertyId && await bookingHasStayingGuests(ctx, booking)) {
+			throw new Error('Remove the staying guests before moving this booking to another villa.');
+		}
 		const stayChanged =
 			args.propertyId !== booking.propertyId || args.checkIn !== booking.checkIn || args.checkOut !== booking.checkOut;
 

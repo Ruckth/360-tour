@@ -7,6 +7,7 @@ import { deliveryCostVersion } from './costSchedule';
 import { appointmentRevision } from '../../shared/appointmentWindow';
 import { appendRecordHistory } from '../../settings/model';
 import { appointmentLookupFields } from './serviceSlots';
+import { assertBeforeServiceComplete } from './intake';
 import { assertVisitReturnAvailable } from './visitReturnGuard';
 import { markCustomerValueStale } from '../../pos/model';
 
@@ -34,7 +35,7 @@ const TRACKED = [
 
 type Tracked = (typeof TRACKED)[number];
 
-export type AppointmentPatch = Partial<Pick<Appointment, Tracked | 'receiptVatShare' | 'actualCosts' | 'coverage' | 'pendingReturn' | 'restoredCoverageAt'>>;
+export type AppointmentPatch = Partial<Pick<Appointment, Tracked | 'receiptVatShare' | 'actualCosts' | 'coverage' | 'pendingReturn' | 'restoredCoverageAt' | 'intakeRevision'>>;
 
 /** Fields customer value reads (pos/private/customerValue.ts): only a change to one queues a recompute. */
 const VALUE_FIELDS = [
@@ -62,6 +63,9 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 		.filter((field) => field in patch && (patch[field] ?? null) !== (appointment[field] ?? null))
 		.map((field) => ({ field, from: appointment[field] ?? null, to: patch[field] ?? null })), ...(entry.details ?? [])];
 	if (!changes.length) return false;
+	if (patch.status !== appointment.status && (patch.status === 'in_service' || patch.status === 'completed')) {
+		await assertBeforeServiceComplete(ctx, appointment);
+	}
 	const effectiveAt = entry.effectiveAt ?? Date.now();
 	if (!Number.isSafeInteger(effectiveAt)) throw new Error('Invalid effective time');
 	// Keeps the exact-lookup fields in step with the guest's phone and email (and fills them on a

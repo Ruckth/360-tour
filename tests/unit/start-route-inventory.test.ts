@@ -82,6 +82,8 @@ const SCOPED_START_ROUTES: Record<string, string> = {
   "admin.stock.purchasing.receipts.$id.tsx": "Supplier receipt detail and corrections",
   "admin.stock.expansion.tsx": "Branch transfers and lot balances",
   "admin.receipt.index.tsx": "/admin/receipt without an order",
+  "service-fulfillment.index.tsx": "Signed-in providers can find their assigned appointments",
+  "service-fulfillment.$appointmentId.tsx": "Fulfillment details for the provider assigned to an appointment",
   "api.internal.villa-cache.ts": "Start-only authenticated villa cache invalidation endpoint",
 };
 

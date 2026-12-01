@@ -2,6 +2,8 @@ import { v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
 import { assertFresh, recordAppointmentChange } from '../private/appointmentChanges';
 import { guestDetails } from '../private/serviceSlots';
+import { resolveAppointmentIntake } from '../../settings/model';
+import { appointmentIntake } from '../private/intake';
 import { MINUTE, loadAppointment, serviceChange } from '../private/administration';
 
 /** Guest details, notes and optionally the service, validated together and saved in one write. */
@@ -19,7 +21,17 @@ export const updateAppointmentDetails = adminMutation({
 		const serviceId = args.serviceId ?? appointment.serviceId;
 		const changingService = serviceId !== appointment.serviceId
 			|| (args.durationMin !== undefined && args.durationMin !== (appointment.end - appointment.start) / MINUTE);
+		let intakePatch: { intakeRevision?: string } = {};
+		if (serviceId !== appointment.serviceId) {
+			const target = await ctx.db.get(serviceId);
+			const intake = target ? await resolveAppointmentIntake(ctx, target) : null;
+			if (intake?.fields.length || await appointmentIntake(ctx, appointment._id)) {
+				throw new Error('This service requires its own intake details. Cancel this appointment and book the new service.');
+			}
+			// A contact-only service change has no answers to migrate.
+			intakePatch = { intakeRevision: appointment.intakeRevision ? intake?.revision : undefined };
+		}
 		const service = changingService ? await serviceChange(ctx, appointment, serviceId, args.expectedService, args.durationMin) : {};
-		await recordAppointmentChange(ctx, appointment, { ...details, ...service }, { actor: admin.email, kind: changingService ? 'service' : 'details' });
+		await recordAppointmentChange(ctx, appointment, { ...details, ...service, ...intakePatch }, { actor: admin.email, kind: changingService ? 'service' : 'details' });
 	}
 });

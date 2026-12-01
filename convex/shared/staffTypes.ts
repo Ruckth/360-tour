@@ -35,7 +35,7 @@ export function staffCapabilities(role: StaffRole) {
   return {
     checkout: role !== null, approve: operations, operations,
     manageTeam: role === 'owner', settings: role === 'owner',
-    bookings: operations, services: operations, customers: operations, orders: operations,
+    bookings: operations, guestRegistration: operations, services: operations, customers: operations, orders: operations,
     chats: operations, properties: operations, roster: operations, reports: operations,
     // Marketing is resolved separately, through the existing marketing grants.
   };

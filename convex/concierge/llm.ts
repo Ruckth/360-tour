@@ -26,7 +26,7 @@ export type ToolDef = {
     description: string;
     parameters: {
       type: 'object';
-      properties: Record<string, { type: string; description?: string; minimum?: number; maximum?: number; format?: string; pattern?: string }>;
+      properties: Record<string, { type: string; description?: string; minimum?: number; maximum?: number; format?: string; pattern?: string; additionalProperties?: { type: string[] } }>;
       required?: string[];
       additionalProperties?: boolean;
     };

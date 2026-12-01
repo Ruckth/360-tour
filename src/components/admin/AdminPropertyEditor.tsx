@@ -20,6 +20,8 @@ import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
 import { ADMIN_PROPERTY_TABS, adminPropertyTabPath, type AdminPropertyTab } from "./admin-routes";
 import { useConfirm } from "./ConfirmDialog";
+import { PropertyIntakeEditor } from "./IntakeProfileEditor";
+import { useStaffAccess } from "./staff-access";
 import { IcalSourcesPanel } from "./IcalSourcesDialog";
 import { MobileSectionPicker } from "./MobileSectionPicker";
 import { OtaRatesPanel } from "./OtaRatesDialog";
@@ -37,6 +39,7 @@ type Tab = AdminPropertyTab;
 
 export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange, onDeleted }: { propertyId: string; tab?: Tab; onDirtyChange?: (dirty: boolean) => void; onDeleted?: () => void }) {
   const router = useRouter();
+  const access = useStaffAccess();
   const data = useQuery(api.catalog.adminProperties.get, { propertyId });
   const focusDirectPriceRef = useRef(false);
   const tabRefs = useRef<Array<HTMLAnchorElement | null>>([]);
@@ -45,7 +48,8 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
   const [dirtyDetails, setDirtyDetails] = useState(false);
   const [dirtySlug, setDirtySlug] = useState(false);
   const [dirtyRates, setDirtyRates] = useState(false);
-  const dirty = dirtyDetails || dirtySlug || dirtyRates;
+  const [dirtyIntake, setDirtyIntake] = useState(false);
+  const dirty = dirtyDetails || dirtySlug || dirtyRates || dirtyIntake;
   useEffect(() => {
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
@@ -138,6 +142,9 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
             <div key={data.property._id} hidden={tab !== "details"} className="grid gap-4">
               <DetailsForm property={data.property} priceInputRef={priceInputRef} onDirtyChange={setDirtyDetails} />
               <SlugForm property={data.property} locked={data.slugLocked} onDirtyChange={setDirtySlug} />
+              {access.capabilities.manageTeam && data.property.status !== "archived" ? (
+                <PropertyIntakeEditor propertyId={data.property._id} onDirtyChange={setDirtyIntake} />
+              ) : null}
             </div>
             {visitedPricing ? (
               <div hidden={tab !== "pricing"}>

@@ -4,6 +4,7 @@ import { internal } from './_generated/api';
 
 const crons = cronJobs();
 crons.cron('clean raw marketing after 90 days', '0 3 * * *', internal.marketing.maintenance.cleanRawMarketing, {});
+crons.interval('purge expired guest registrations', { minutes: 10 }, internal.bookings.occupantRegistration.purgeExpired, {});
 crons.interval('expire unpaid bookings', { hours: 1 }, internal.bookings.maintenance.expirePending, {});
 crons.interval('sync OTA calendars', { minutes: 30 }, internal.bookings.calendar.ical.syncAll, {});
 crons.interval('clean rate limits', { hours: 1 }, internal.messaging.maintenance.cleanRateLimits, {});

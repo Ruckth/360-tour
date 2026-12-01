@@ -3,7 +3,7 @@
 import { UserButton } from "@/platform/auth";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import { ChevronRight, Search, Shield } from "lucide-react";
+import { CalendarCheck, ChevronRight, Search, Shield } from "lucide-react";
 import Link from "@/platform/link";
 import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -243,6 +243,16 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
 
       <SidebarFooter className="p-2">
         <SidebarSeparator className="mx-0" />
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="My services" className={cn(isMobile && "h-11")}>
+              <Link href="/service-fulfillment" onClick={close}>
+                <CalendarCheck aria-hidden />
+                <span>My services</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
         <div className="flex items-center gap-2 px-2 py-2 group-data-[collapsible=icon]:justify-center">
           <UserButton appearance={USER_BUTTON_APPEARANCE} />
           <span className="min-w-0 break-all text-xs text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden">
