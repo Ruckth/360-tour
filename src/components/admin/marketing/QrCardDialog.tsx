@@ -160,7 +160,8 @@ export function QrCardBody({
   const directPercent = qrDirectPercent(link.destination, properties);
   // A draft isn't resolved yet: scanning it shows "page not found", so it can't be downloaded.
   const draft = link.status === "draft";
-  const content = qrCardContent({ link, coupon, couponLive: state === "active", origin, brand, directPercent });
+  // A coupon the shop W12a switch closes offers nothing new, like a paused one: the card shows the direct offer.
+  const content = qrCardContent({ link, coupon, couponLive: state === "active" && !coupon?.scopesOff, origin, brand, directPercent });
   const spec = buildQrCard(content, format);
   const svg = qrCardSvg(spec);
   const info = QR_CARD_FORMATS[format];

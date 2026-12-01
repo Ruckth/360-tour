@@ -18,16 +18,17 @@ export const saveCoupon = marketingMutation({
 		// Item kinds and branches as stored: services alone is the legacy version, branches sorted.
 		const rules = normalizeRuleTargets(input);
 		if (campaignId) await getOrThrow(ctx, 'marketingCampaigns', campaignId);
-		await validateRuleProperties(ctx, rules);
+		const coupon = couponId ? await getOrThrow(ctx, 'coupons', couponId) : null;
+		const current = coupon ? await currentRules(ctx, coupon) : null;
+		// Branches the coupon already has stay valid after closing; only added ones must be open.
+		await validateRuleProperties(ctx, rules, current?.branchIds);
 		const existing = await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique();
 		if (existing && existing._id !== couponId) throw new ConvexError({ code: 'coupon_code_taken', message: 'Coupon code taken. Choose a different code.' });
 		const audit = auditFields(admin);
 		const now = audit.updatedAt;
-		if (couponId) {
-			const coupon = await getOrThrow(ctx, 'coupons', couponId);
+		if (couponId && coupon && current) {
 			requireEditableDraft(admin, coupon);
 			if (coupon.used > 0 && code !== coupon.code) throw new ConvexError({ code: 'coupon_code_locked', message: 'Cannot change a used coupon code. Create a new coupon to use a different code.' });
-			const current = await currentRules(ctx, coupon);
 			assertCouponTargetsAdmitted(rules, current);
 			// Compare the known rule fields individually, independent of object key ordering.
 			const changed = (Object.keys(couponRules) as (keyof RuleFields)[]).some(key => canonical(current[key]) !== canonical(rules[key]));

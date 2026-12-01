@@ -107,12 +107,41 @@ it('pays an odd-satang mixed cart with a services-and-products code, freezes the
   expect(preview.amount).toBe(27005);
   const authorized = await f.owner.mutation(payments.returnItems.authorize, selection);
   expect(authorized).toMatchObject({ status: 'authorized' });
-  expect((await f.t.run(ctx => ctx.db.get(couponId)))).toMatchObject({ used: 1, discountGranted: 18001 });
+  await expect(f.owner.mutation(payments.returnItems.recordPayout, {
+    returnId: authorized.returnId, tillId: f.tillId, operatorRevision: authorized.operatorRevision, destinationKey: authorized.claims[0].key, outcome: 'given',
+  })).resolves.toMatchObject({ status: 'completed' });
+  const returned = await f.t.run(async ctx => ({
+    payouts: await ctx.db.query('returnPayouts').withIndex('by_orderId_and_businessDate', q => q.eq('orderId', orderId)).take(5),
+    coupon: await ctx.db.get(couponId),
+    redemptions: await ctx.db.query('couponRedemptions').withIndex('by_orderId', q => q.eq('orderId', orderId)).take(5),
+  }));
+  expect(returned.payouts).toMatchObject([{ returnId: authorized.returnId, amount: 27005, method: 'card' }]);
+  // A partial return keeps the coupon use and its discount counted.
+  expect(returned.coupon).toMatchObject({ used: 1, discountGranted: 18001 });
+  expect(returned.redemptions).toMatchObject([{ state: 'consumed', discount: 18001 }]);
 
   // With the switch off, the same code starts no new sale.
   const next = await f.cart(f.samui, 'after-off');
   await expect(f.apply(next.orderId, 'SHOP-10')).rejects.toMatchObject({ data: { code: 'coupon_unavailable', problem: { code: 'scopes_off' } } });
   expect((await f.view(next.orderId)).order.promotion).toBeUndefined();
+});
+
+it('refuses the first payment of an order whose code the switch closed after it was applied', async () => {
+  const f = await fixture();
+  const couponId = await f.code('SHOP-10', { eligibleKinds: ['service', 'product'] });
+  const { orderId } = await f.cart(f.samui, 'first-payment');
+  await f.apply(orderId, 'SHOP-10');
+  vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', undefined);
+  await expect(f.startPayment(orderId, 'first-payment')).resolves.toMatchObject({ status: 'refused', code: 'coupon_unavailable' });
+  const state = await f.t.run(async ctx => ({
+    order: await ctx.db.get(orderId),
+    redemptions: await ctx.db.query('couponRedemptions').withIndex('by_couponId_and_state', q => q.eq('couponId', couponId)).take(5),
+  }));
+  expect(state.order?.activeAttemptId).toBeUndefined();
+  expect(state.redemptions).toEqual([]);
+  // Switched on again, the same order pays as quoted.
+  vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
+  await expect(f.startPayment(orderId, 'first-payment-on')).resolves.toMatchObject({ status: 'ready' });
 });
 
 it('refuses payment when one satang of the split moves to a typed extra row, totals unchanged', async () => {

@@ -8,7 +8,7 @@ import { isDocumentedLiveRefund } from '../../bookings/model';
 import { checkoutExpiresAt } from '../../shared/siteSettings';
 import { TRANSFER_CHECK_OPEN } from '../../shared/bookingMoney';
 import { attemptKey } from '../../shared/bookingMoney';
-import { couponVersion } from '../../marketing/model';
+import { admitsNewUses, couponVersion } from '../../marketing/model';
 import { resortTodayIso } from '../../shared/time';
 import { correctedTender } from '../../shared/financeValidators';
 import { DISCARDED_ORDER, feeBlocker, feePriceBlocker, liveFees, otherFeeMessage, readOrderProjection } from './orderLifecycle';
@@ -201,6 +201,17 @@ export async function quoteOrderCoupon(ctx: ReadCtx, order: Pick<Doc<'orders'>, 
 		coupon: { ...rules, usageLimit: limits.usageLimit, discountBudget: limits.discountBudget, code: coupon.code, version, status: coupon.status,
 			used: coupon.used, held: coupon.held, discountGranted: coupon.discountGranted, heldDiscount: coupon.heldDiscount }
 	});
+}
+
+/**
+ * Shop W12a switch: starting a payment is a new use of the order's coupon version, so a version the
+ * switch closes is refused here. A payment already started (an open attempt) still completes.
+ */
+export async function assertOrderCouponAdmitted(ctx: ReadCtx, order: Doc<'orders'>) {
+	if (!order.promotion) return;
+	if (!admitsNewUses(await couponVersion(ctx, order.promotion.couponId, order.promotion.couponVersion))) {
+		orderCouponUnavailable({ code: 'scopes_off' }, order.promotion.code);
+	}
 }
 
 /** Only changed shares are written; absent shares stay absent on excluded rows. */

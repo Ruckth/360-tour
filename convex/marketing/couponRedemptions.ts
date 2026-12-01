@@ -145,6 +145,8 @@ export async function quoteCouponBooking(ctx: QueryCtx | MutationCtx, booking: D
 	const result = evaluateOffer({
 		lines: [{ id: 'accommodation', kind: 'accommodation', propertySlug: property.slug, ...stay, amount: property.pricePerNight * stay.nights }],
 		directDiscountPercent: property.directDiscountPercent,
+		// Moving an unpaid stay can change its currency: an expanded THB version doesn't follow it (shop W12a).
+		currency: property.currency,
 		// Booking-window rules apply to the original booking date, not the date staff correct it.
 		today: resortTodayIso(booking.createdAt),
 		coupon: { ...rules, code: promotion.code, version: promotion.couponVersion, status: 'active', usageLimit: undefined,

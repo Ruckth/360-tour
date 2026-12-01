@@ -478,4 +478,17 @@ describe('POS order coupons: shop W12a item kinds (retail paths in pos/retailCou
 			.rejects.toMatchObject({ data: { code: 'coupon_unavailable', message: 'This code is for products only.', problem: { code: 'not_covered', covers: ['product'] } } });
 		expect((await s.order(orderId)).promotion).toBeNull();
 	});
+	it('refuses direct settlement once the switch closes an applied code, and settles after it reopens', async () => {
+		const s = await setup();
+		const couponId = await shopCoupon(s, 'SPA-ADDON-10', { eligibleKinds: ['service', 'addon'] });
+		const orderId = await s.sale();
+		await s.admin.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code: 'SPA-ADDON-10' });
+		vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', undefined);
+		await expect(s.pay(orderId)).rejects.toMatchObject({ data: { code: 'coupon_unavailable', problem: { code: 'scopes_off' } } });
+		expect((await s.order(orderId)).order.status).toBe('draft');
+		expect(await s.ledger()).toEqual([]);
+		vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
+		await s.pay(orderId);
+		expect(await s.t.run(ctx => ctx.db.get(couponId))).toMatchObject({ used: 1, discountGranted: 18000 });
+	});
 });

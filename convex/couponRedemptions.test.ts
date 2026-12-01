@@ -816,6 +816,76 @@ describe('shop W12a coupon item kinds and branches', () => {
     await expect(s.t.query(api.marketing.queries.couponScopeOptions, {})).rejects.toThrow();
   });
 
+  it('drops an expanded THB code when staff move an unpaid stay to a villa priced in another currency, releasing its hold once', async () => {
+    const s = await setup();
+    const dollarVilla = await s.t.run(ctx => ctx.db.insert('properties', {
+      slug: 'dollar-villa', name: 'Dollar Villa', tagline: '', description: '', pricePerNight: 150000, currency: 'USD', maxGuests: 2,
+      bedrooms: 1, bathrooms: 1, area: 40, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active'
+    }));
+    vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
+    await s.admin.mutation(api.marketing.commands.saveCoupon.saveCoupon, { ...s.rules, couponId: s.couponId, benefit: { kind: 'fixed', amount: 200000 }, scope: 'accommodation_and_services', eligibleKinds: ['product'] });
+    const id = await s.create();
+    expect(await s.get(id)).toMatchObject({ currency: 'THB', total: 700000, promotion: { discount: 200000 } });
+    expect(await s.coupon()).toMatchObject({ held: 1, heldDiscount: 200000 });
+    const moved = await s.admin.query(api.bookings.admin.quoteBookingEdit, { bookingId: id, propertySlug: 'dollar-villa', checkIn: s.input.checkIn, checkOut: s.input.checkOut, guests: 2 });
+    expect(moved).toMatchObject({ total: 300000, currency: 'USD' });
+    await s.edit(id, { propertyId: dollarVilla, expectedPrice: { total: moved.total, currency: moved.currency } });
+    const booking = await s.get(id);
+    expect(booking).toMatchObject({ currency: 'USD', subtotal: 300000, discountAmount: 0, total: 300000 });
+    expect(booking.promotion).toBeUndefined();
+    expect(await s.row(id)).toMatchObject({ state: 'released', discount: 200000 });
+    expect(await s.coupon()).toMatchObject({ held: 0, heldDiscount: 0, used: 0, discountGranted: 0 });
+    // A move to another villa priced in baht keeps the code and its hold.
+    const gardenVilla = await s.t.run(ctx => ctx.db.insert('properties', {
+      slug: 'garden-villa', name: 'Garden Villa', tagline: '', description: '', pricePerNight: 500000, currency: 'THB', maxGuests: 2,
+      bedrooms: 1, bathrooms: 1, area: 40, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active'
+    }));
+    const kept = await s.create({ checkIn: '2026-11-20', checkOut: '2026-11-22' });
+    const garden = await s.admin.query(api.bookings.admin.quoteBookingEdit, { bookingId: kept, propertySlug: 'garden-villa', checkIn: '2026-11-20', checkOut: '2026-11-22', guests: 2 });
+    expect(garden).toMatchObject({ total: 800000, currency: 'THB' });
+    await s.edit(kept, { propertyId: gardenVilla, expectedPrice: { total: garden.total, currency: garden.currency } });
+    expect(await s.get(kept)).toMatchObject({ currency: 'THB', total: 800000, promotion: { discount: 200000 } });
+    expect(await s.row(kept)).toMatchObject({ state: 'held', discount: 200000 });
+    await s.reconcile();
+  });
+
+  it('keeps a branch that has since closed while lowering the cap with the switch off, and lets the limits be cleared', async () => {
+    const s = await setup();
+    vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
+    const [samui, phuket] = await s.t.run(async ctx => [await seedTestBranch(ctx), await seedTestBranch(ctx, 'phuket')]);
+    const save = (changes: Record<string, unknown>) => s.admin.mutation(api.marketing.commands.saveCoupon.saveCoupon, { ...s.rules, couponId: s.couponId, scope: 'services', ...changes });
+    await save({ branchIds: [samui, phuket] });
+    await s.t.run(ctx => ctx.db.patch(phuket, { state: 'archived' }));
+    vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', undefined);
+    await save({ branchIds: [samui, phuket], usageLimit: 100 });
+    expect(await version(s)).toMatchObject({ usageLimit: 100, branchIds: [samui, phuket].sort() });
+    // Switched on again, adding a closed branch is still refused.
+    vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
+    await expect(s.admin.mutation(api.marketing.commands.saveCoupon.saveCoupon, { ...s.rules, code: 'PHUKET-ONLY', scope: 'services', branchIds: [phuket] })).rejects.toThrow(/branch_not_found/);
+    vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', undefined);
+    // Off, clearing every limit returns a legacy services coupon.
+    await save({ usageLimit: 100 });
+    expect((await version(s)).branchIds).toBeUndefined();
+  });
+
+  it('resolves a short link without the code while the switch closes its version, keeping navigation and attribution', async () => {
+    const s = await setup();
+    vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
+    await s.admin.mutation(api.marketing.commands.saveCoupon.saveCoupon, { ...s.rules, couponId: s.couponId, scope: 'accommodation_and_services', eligibleKinds: ['product'] });
+    await s.t.run(async ctx => {
+      const campaignId = await ctx.db.insert('marketingCampaigns', { name: 'Shop', source: 'facebook', medium: 'social', status: 'active', createdAt: 0, updatedAt: 0, updatedByEmail: email });
+      await ctx.db.insert('marketingLinks', { slug: 'shop1', name: 'Shop post', campaignId, destination: { kind: 'booking', propertySlug: 'mossbell' }, couponId: s.couponId,
+        entry: 'link', status: 'active', opens: 0, createdAt: 0, updatedAt: 0, updatedByEmail: email });
+    });
+    const resolve = () => s.t.query(api.marketing.public.resolveLink, { slug: 'shop1' });
+    expect(await resolve()).toEqual({ path: '/booking?property=mossbell&mk=shop1&coupon=DCNT-F1-20', status: 'active', offerRemoved: false, couponCode: 'DCNT-F1-20' });
+    expect((await s.admin.query(api.marketing.queries.listCoupons, {}))[0].scopesOff).toBeUndefined();
+    vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', undefined);
+    expect(await resolve()).toEqual({ path: '/booking?property=mossbell&mk=shop1', status: 'active', offerRemoved: false });
+    // The QR offer card reads the same availability from the coupon row.
+    expect((await s.admin.query(api.marketing.queries.listCoupons, {}))[0].scopesOff).toBe(true);
+  });
+
   it('records the items and branch names a version covers in its change history', async () => {
     const s = await setup();
     vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');

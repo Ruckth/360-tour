@@ -59,6 +59,8 @@ export function CouponScopeFields({
   showItems,
   showBranches,
   branchChoices,
+  savedLimits,
+  onRemoveLimits,
   set,
   shown,
   err,
@@ -70,6 +72,8 @@ export function CouponScopeFields({
   showItems: boolean;
   showBranches: boolean;
   branchChoices: { _id: Id<"branches">; name: string }[];
+  savedLimits: boolean;
+  onRemoveLimits: () => void;
   set: FieldSetter;
   shown: (key: keyof CouponFormErrors) => string | undefined;
   err: (key: keyof CouponFormErrors) => ReactNode;
@@ -139,6 +143,20 @@ export function CouponScopeFields({
           {!expanded ? <FieldHint id={`${id}-branches-hint`}>Branch limits are switched off. Saving keeps the branches it has.</FieldHint> : null}
           {err("branches")}
         </fieldset>
+      ) : null}
+      {savedLimits ? (
+        <div className="-mt-2 grid gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="justify-self-start"
+            onClick={onRemoveLimits}
+          >
+            Remove item and branch limits
+          </Button>
+          <FieldHint>With these choices switched off, the coupon can only drop them: it then covers services at every branch, as before. Save to keep it.</FieldHint>
+        </div>
       ) : null}
       {form.scope !== "services" ? (
         <fieldset className="-mt-2 grid gap-3" aria-describedby={shown("villas") ? `${id}-villas-error` : undefined}>

@@ -226,7 +226,7 @@ export const testQuote = marketingQuery({
 			if (coupon?.status === 'archived') throw new ConvexError({ code: 'coupon_archived', message: 'Archived coupons can only be tested with saved rules.' });
 			const code = validatedCouponCode(args.code);
 			validateRules(proposed.rules);
-			await validateRuleProperties(ctx, proposed.rules);
+			await validateRuleProperties(ctx, proposed.rules, coupon ? (await currentRules(ctx, coupon)).branchIds : undefined);
 			const existing = await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique();
 			if (existing && existing._id !== coupon?._id) throw new ConvexError({ code: 'coupon_code_taken', message: 'Coupon code taken. Choose a different code.' });
 			if (coupon && coupon.used > 0 && coupon.code !== code) throw new ConvexError({ code: 'coupon_code_locked', message: 'Cannot change a used coupon code.' });

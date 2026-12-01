@@ -219,6 +219,8 @@ function CouponBuilder({
   // With the switch off, a coupon limited to branches shows them, read-only.
   const showBranches = form.scope === "services" && (expanded ? branchChoices.length > 0 : form.branches.length > 0);
   const branchCount = rules.branchIds?.length ?? 0;
+  // Switch off: a coupon with item kinds or branches may keep them exactly, or drop them all (saveCoupon).
+  const savedLimits = !expanded && (Boolean(rules.eligibleKinds) || branchCount > 0);
   const code = normalizeCouponCode(form.code);
   const changedRules = detail ? rulesChanged(rules, detail.rules) : true;
   // Compared on what would be saved, so formatting ("1500" vs "1,500"), villa order or spaces aren't edits.
@@ -525,6 +527,8 @@ function CouponBuilder({
               showItems={showItems}
               showBranches={showBranches}
               branchChoices={branchChoices}
+              savedLimits={savedLimits}
+              onRemoveLimits={() => setForm((current) => ({ ...current, items: ["service"], allBranches: true, branches: [] }))}
               set={set}
               shown={shown}
               err={err}

@@ -162,13 +162,14 @@ export function validateRules(rules: RuleFields) {
 	}
 }
 
-export async function validateRuleProperties(ctx: QueryCtx, { propertySlugs, branchIds }: Pick<RuleFields, 'propertySlugs' | 'branchIds'>) {
+export async function validateRuleProperties(ctx: QueryCtx, { propertySlugs, branchIds }: Pick<RuleFields, 'propertySlugs' | 'branchIds'>, keptBranchIds: readonly string[] = []) {
 	for (const slug of new Set(propertySlugs)) {
 		const property = await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', slug)).unique();
 		if (!property) throw new ConvexError({ code: 'property_not_found', message: 'Property not found. Choose an available villa.' });
 	}
 	// At most MAX_COUPON_BRANCHES after validateRules, so these reads stay small.
 	for (const branchId of new Set(branchIds)) {
+		if (keptBranchIds.includes(branchId)) continue;
 		const branch = await readBranch(ctx, branchId);
 		if (!branch || branch.state === 'archived') throw new ConvexError({ code: 'branch_not_found', message: 'Branch not found. Choose an open branch.' });
 	}
@@ -189,7 +190,8 @@ export async function enrichLink(ctx: QueryCtx, link: Doc<'marketingLinks'>): Pr
 
 export async function enrichCoupon(ctx: QueryCtx, coupon: Doc<'coupons'>): Promise<CouponRow> {
 	const campaign = coupon.campaignId ? await ctx.db.get(coupon.campaignId) : null;
-	return { ...coupon, rules: await currentRules(ctx, coupon), ...(campaign && { campaignName: campaign.name }) };
+	const rules = await currentRules(ctx, coupon);
+	return { ...coupon, rules, ...(campaign && { campaignName: campaign.name }), ...(admitsNewUses(rules) ? {} : { scopesOff: true as const }) };
 }
 
 export async function slugCheck(ctx: QueryCtx, slug: string, linkId?: Id<'marketingLinks'>): Promise<SlugCheck> {

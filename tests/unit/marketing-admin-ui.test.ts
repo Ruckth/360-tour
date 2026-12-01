@@ -12,6 +12,7 @@ import { CampaignsView } from "@/components/admin/marketing/CampaignsView";
 import { TestQuotePanel } from "@/components/admin/marketing/TestQuotePanel";
 import { CouponEditor } from "@/components/admin/marketing/CouponEditor";
 import { LinksView, readLinkFilters, writeLinkFilters } from "@/components/admin/marketing/LinksView";
+import { QrCardDialog } from "@/components/admin/marketing/QrCardDialog";
 import { EMPTY_COUPON_FORM, couponFormErrors, couponFormFrom, couponFormKey, couponRulesFrom, rulesChanged, type CouponForm } from "@/components/admin/marketing/coupon-form";
 import { countLabel, couponItemsLabel, directOfferApplied, generatedTerms, marketingErrorText, offerHeadline, qrDirectPercent, scopeLabel } from "@/components/admin/marketing/marketing-format";
 import type { CampaignRow, CouponDetail, LinkRow } from "@/components/admin/marketing/types";
@@ -450,6 +451,36 @@ describe("change history in the marketing editors", () => {
     await click(boxes()[1]);
     expect(boxes().map((box) => box.checked)).toEqual([true]);
     expect(document.body.textContent).not.toContain("Closed branch");
+  });
+
+  it("lets staff clear saved item and branch limits while the switch is off, and nothing else", async () => {
+    const limited = { ...rules, scope: "services", eligibleKinds: ["product"], branchIds: ["b1"] } as CouponDetail["rules"];
+    const saved = { ...coupon, rules: limited, versions: [limited] } as CouponDetail;
+    const saveCoupon = vi.fn().mockResolvedValue({ couponId: "k1", version: 2 });
+    await render(createElement(CouponEditor, {
+      detail: saved, isNew: false, coupons: [saved], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: "/c", origin: "https://book.example", brand: "Auralis",
+      scopeOptions: { expanded: false, branches: [{ _id: "b1" as Id<"branches">, name: "Koh Samui" }] },
+      actions: { saveCoupon, setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(),
+    }));
+    expect(document.body.textContent).toContain("Products · 1 branch");
+    await click(button("Remove item and branch limits"));
+    expect(button("Remove item and branch limits")).toBeUndefined();
+    expect(document.body.textContent).not.toContain("Koh Samui");
+    expect(document.body.textContent).toContain("Saving creates version 2");
+    await act(async () => document.querySelector<HTMLFormElement>("form[id$='-form']")!.requestSubmit());
+    expect(saveCoupon).toHaveBeenCalledWith(expect.objectContaining({ couponId: "k1", scope: "services", eligibleKinds: undefined, branchIds: undefined }));
+  });
+
+  it("leaves a coupon the switch closed off the QR offer card", async () => {
+    const link = { _id: "l2" as Id<"marketingLinks">, _creationTime: 0, slug: "shop1", name: "Shop post", campaignId: campaign._id, couponId: coupon._id,
+      destination: { kind: "booking" }, entry: "qr", status: "active", opens: 0, createdAt: 0, updatedAt: 0, updatedByEmail: "a@example.com",
+      campaignName: campaign.name, shortUrlPath: "/shop1" } as LinkRow;
+    const live = { ...coupon, status: "active", rules: { ...rules, eligibleKinds: ["product"], scope: "accommodation_and_services" } } as CouponDetail;
+    const card = (row: CouponDetail) => createElement(QrCardDialog, { link, coupons: [row], properties: [], origin: "https://book.example", brand: "Auralis", today: "2026-11-08", onClose: vi.fn() });
+    await render(card(live));
+    expect(document.body.textContent).toContain("DCNT-F1-10");
+    await render(card({ ...live, scopesOff: true }));
+    expect(document.body.textContent).not.toContain("DCNT-F1-10");
   });
 
   it("names the items and branches a coupon version covers in its history", () => {
