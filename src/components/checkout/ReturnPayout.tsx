@@ -256,6 +256,7 @@ export function ReturnPayout({ view, record, tillId, fresh, onFresh, autoArm, co
 
   const open = record.status === "authorized" && here;
   const masks = voucherMasks(view, codes);
+  const topUpAmounts = new Map(record.lineAmounts?.map(row => [row.lineId, row.amount]));
   return (
     <>
       <SheetBody>
@@ -264,11 +265,20 @@ export function ReturnPayout({ view, record, tillId, fresh, onFresh, autoArm, co
           {status}
         </p>
         <ul className="grid gap-1 text-sm" aria-label={t("returns.title")}>
-          {record.parts.map((part, index) => <li key={index} className="[overflow-wrap:anywhere]">{partLabel(view, part)}</li>)}
+          {record.parts.map((part, index) => {
+            const amount = topUpAmounts.get(part.lineId);
+            return <li key={index} className="flex flex-wrap justify-between gap-x-2 [overflow-wrap:anywhere]">
+              <span>{partLabel(view, part)}</span>
+              {amount !== undefined ? <span className="font-sans tabular-nums">{money(amount)}{amount === 0 ? ` · ${t("returns.noPayout")}` : ""}</span> : null}
+            </li>;
+          })}
         </ul>
         <section aria-label={t("returns.whereItGoes")} className="grid gap-2">
           <p className="text-xs font-medium text-muted-foreground">{t("returns.whereItGoes")}</p>
           <ul className="grid gap-2 text-sm" data-return-claims="">
+            {record.creditReturns?.map(({ paid, goodwill }, index) => paid + goodwill > 0 ? (
+              <li key={`credit:${index}`} data-return-credit="credit">{destinationText({ kind: "credit", amount: paid + goodwill })}</li>
+            ) : null)}
             {record.voucherCredits.flatMap((credit) => {
               const code = masks.get(credit.voucherId);
               // The money went (or goes) onto a new voucher, never back to the expired one; its slip is below.

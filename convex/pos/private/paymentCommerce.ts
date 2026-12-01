@@ -106,9 +106,11 @@ export async function prepareCommercePayment(
     packageValidityDays: terms.packageValidityDays, voucherValidityDays: terms.voucherValidityDays,
   };
   const hasGoods = lines.some(isCommerceLine);
-  const branch = order.stockBranchId ? await requireBranchAccess(ctx, actor, order.stockBranchId) :
+  // The stock branch, else the branch prepaid credit was pinned to (top-up or credit spend), else the default.
+  const sellsAt = order.stockBranchId ?? order.creditBranchId;
+  const branch = sellsAt ? await requireBranchAccess(ctx, actor, sellsAt) :
     hasGoods || giftVouchers.length || spendsCredit || lines.some(line => line.coverage) ? await defaultPaymentBranch(ctx) : null;
-  if (order.stockBranchId && branch?.state !== 'active' && !frozen) {
+  if (sellsAt && branch?.state !== 'active' && !frozen) {
     paymentError('branch_unavailable', 'The selling branch is unavailable. Review this order before taking payment.');
   }
   const handovers = hasGoods ? await openHandoversForOrder(ctx, order) : [];

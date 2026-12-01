@@ -2,9 +2,10 @@
 import { act } from "../support/checkout-act";
 // Checkout's ?customer= payer: nothing is written until the first item, which links them.
 import { createElement, StrictMode, useEffect, useState, type ComponentProps } from "react";
+import type { Id } from "convex/_generated/dataModel";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CheckoutBackendProvider, type CheckoutBackend, type CustomerId, type OrderId } from "@/components/checkout/backend";
+import { COMMERCE_OFF, CheckoutBackendProvider, type CheckoutBackend, type CustomerId, type OrderId } from "@/components/checkout/backend";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend } from "../support/checkout-backend";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
@@ -67,6 +68,35 @@ it("shows the payer until the first item, then links them to the one order two q
   expect(shown.orderId).not.toBeNull();
   expect(byLabel("Customer: Pending Payer. Change customer")).toBeTruthy();
   expect(tile().textContent).toContain("2 on the order");
+});
+
+it("opens the top-up form from an empty phone checkout and starts the sale with the profile payer", async () => {
+  vi.spyOn(window, "matchMedia").mockImplementation(query => ({
+    matches: query.includes("width <"), media: query, onchange: null, addEventListener() {}, removeEventListener() {},
+    addListener() {}, removeListener() {}, dispatchEvent: () => false,
+  }));
+  const { backend, customerId } = await setup();
+  const orderId = "fxbill000002" as OrderId;
+  const addCreditTopUp = vi.fn(async () => ({ orderId, lineId: "fxline000009" as Id<"orderLines"> }));
+  const off = COMMERCE_OFF.useAccess()!;
+  const commerce = { ...COMMERCE_OFF,
+    useAccess: () => ({ ...off, paymentsMode: "attempts" as const, canSell: { ...off.canSell, credit: true } }),
+    useActions: () => ({ ...COMMERCE_OFF.useActions(), addCreditTopUp }),
+  };
+  await showPage({ ...backend, commerce }, customerId);
+  await settle();
+  expect(shown.orderId).toBeNull();
+  await act(async () => byLabel("Add credit for this guest")!.click());
+  const form = document.querySelector<HTMLFormElement>('[role="dialog"] [data-testid="add-credit"]')!;
+  expect(form).toBeTruthy();
+  const input = form.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "500");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => { form.requestSubmit(); form.requestSubmit(); });
+  expect(addCreditTopUp).toHaveBeenCalledExactlyOnceWith({ customerId, amount: 50000, branchId: undefined, orderId: undefined });
+  expect(shown.orderId).toBe(orderId);
 });
 
 it("drops the payer when staff clear it, so the first item makes an order without them", { timeout: 30_000 }, async () => {

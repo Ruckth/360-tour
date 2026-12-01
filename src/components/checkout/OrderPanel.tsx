@@ -2,7 +2,7 @@
 
 import { OrderLineRow } from "./OrderLineRow";
 import { CloseNothingDue } from "./CloseNothingDue";
-import { AddCredit, UseCredit, creditCanPay, creditChoiceKey, creditToUse } from "./OrderCredit";
+import { AddCredit, UseCredit, creditCanPay, creditChoiceKey, creditToUse, type PayerCredit, type TopUpTarget } from "./OrderCredit";
 import { ArrowLeft, ChevronDown, ReceiptText, TicketPercent, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { formatMoney } from "@/components/admin/labels";
@@ -77,7 +77,13 @@ export function OrderPanel({
   initialPay,
   discountNotice,
   onOpenOrder,
+  payerCredit,
+  topUp,
+  openTopUp,
 }: {
+  payerCredit?: PayerCredit | null;
+  topUp?: TopUpTarget;
+  openTopUp?: boolean;
   view: OrderView | null | undefined;
   title: string;
   catalog: Catalog | undefined;
@@ -113,10 +119,10 @@ export function OrderPanel({
   const itemCount = lines.reduce((n, line) => n + line.qty, 0);
   const { now, stale, couponBlocked, approvals, waiting, cannotPay, payMode: mode, attemptActive, payDesk, offline } = usePayState(view);
   // The payer's prepaid credit (Customers Phase 4c), used first when staff tick Use credit for this order.
-  const payerCredit = useCommerce().usePayerCredit(view?.order.customerId ? orderId ?? null : null);
   // Keyed by order, payer and selling branch: relinking the payer or another branch clears the choice.
-  const creditKey = orderId && payerCredit ? creditChoiceKey(orderId, payerCredit) : null;
+  const creditKey = orderId && payerCredit && payerCredit.customerId === view?.order.customerId ? creditChoiceKey(orderId, payerCredit) : null;
   const [creditFor, setCreditFor] = useState<string | null>(null);
+  if (creditFor !== null && creditFor !== creditKey) setCreditFor(null);
   const creditUsed = creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && creditCanPay(lines) ? creditToUse(payerCredit.available, totals.due) : 0;
   const rest = roundMoney(totals.due - creditUsed);
   // Part of a split already taken, or vouchers applied: the header shows what is still to collect.
@@ -279,7 +285,7 @@ export function OrderPanel({
       {discountNotice}
       {paying && view ? (
         <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner /></div>}>
-          <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} credit={creditUsed} onSubmittingChange={setPaymentSubmitting} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
+          <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} credit={creditUsed} paidCreditTender={creditUsed > (payerCredit?.goodwill ?? 0)} creditOwner={payerCredit ?? undefined} onSubmittingChange={setPaymentSubmitting} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
         </Suspense>
       ) : (
         <>
@@ -291,7 +297,7 @@ export function OrderPanel({
             {lines.length === 0 ? (
               <div className="grid flex-1 place-items-center px-6 py-8 text-center text-sm text-muted-foreground">
                 <div className="grid justify-items-center gap-2"><ReceiptText aria-hidden className="size-8 text-muted-foreground/60" /><p className="text-[15px] font-medium text-foreground">No items yet</p><p className="text-[13px] text-pretty">Choose an item to add it.</p>
-                  {view && payerCredit ? <AddCredit view={view} run={run} disabled={busy || attemptActive} /> : null}</div>
+                  {topUp ? <AddCredit key={`${topUp.customerId}:${topUp.branchId ?? ""}`} {...topUp} run={run} initiallyOpen={openTopUp} disabled={busy || attemptActive || offline} /> : null}</div>
               </div>
             ) : (
               <ul className="divide-y divide-border/70 px-1">
@@ -367,7 +373,7 @@ export function OrderPanel({
               {view && payerCredit && !payDesk ? <>
                 <UseCredit view={view} credit={payerCredit} use={Boolean(creditKey) && creditFor === creditKey} disabled={payLocked}
                   onUseChange={(use) => setCreditFor(use ? creditKey : null)} />
-                <AddCredit view={view} run={run} disabled={payLocked} className="mb-2" />
+                {topUp ? <AddCredit key={`${topUp.customerId}:${topUp.branchId ?? ""}`} {...topUp} run={run} disabled={payLocked} className="mb-2" /> : null}
               </> : null}
               {payDesk && view ? payNotice : lines.length && totals.due === 0 ? (
                 <CloseNothingDue view={view!} disabled={payLocked} onPaid={onPaid} onReview={() => { void openPayment("none"); }} />

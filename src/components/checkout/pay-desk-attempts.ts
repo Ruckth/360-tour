@@ -6,6 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { MAX_TENDERS } from "convex/shared/orderMath";
 import { COMMERCE_REFUSAL_MESSAGES, type CommerceRefusal, type OrderId, type PayRefusal, type PaymentAttemptView, type PaymentLeg, type RecoveryPreview } from "./backend";
+import { paidFundingRows } from "./pay-desk-rules";
 import { serverTillId, tillId } from "./pay-desk";
 import { claimTabKey } from "./pay-desk-tab";
 
@@ -143,7 +144,11 @@ export function payActions(call: AttemptCalls, readTillLoad: typeof tillLoad): A
     async previewRecovery({ attemptId, ownerRevision, ...rest }): Promise<RecoveryPreview> {
       const result = await call.preview({ ...await owner({ attemptId, ownerRevision }), ...review(rest) });
       if (result.status === "refused") refuse(result);
-      return { kept: result.kept.map(({ method, amount }) => ({ method, amount })), balance: result.balance, next: NEXT[result.next], refusal: result.refusal ? payRefusal(result.refusal) : null };
+      return {
+        kept: result.kept.map(({ method, amount }) => ({ method, amount })),
+        paidFundingRows: paidFundingRows(result),
+        balance: result.balance, next: NEXT[result.next], refusal: result.refusal ? payRefusal(result.refusal) : null,
+      };
     },
     async recover(args) {
       const mine = await owner(args);

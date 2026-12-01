@@ -418,7 +418,9 @@ export async function planReturnParts(
   if (selected.some(row => row.selections.some(part => 'lotAllocations' in part && part.lotAllocations && !physical.has(part)))) {
     returnError('RETURN_INVALID_LOTS', 'Confirm lots only for eligible goods received back.');
   }
-  return { rows, grants, issued, products, goodwill, creditTaken };
+  /** Selected credit top-up rows, in order (each one's refund is its row amount, 0 when skipped). */
+  const topUpLines = selected.flatMap(({ line }) => line.topUp ? [line._id] : []);
+  return { rows, grants, issued, products, goodwill, creditTaken, topUpLines };
 }
 
 function progressFor(prior: { paidShare: number; returnedUnits: number }, sold: number, units: number) {
@@ -457,12 +459,23 @@ async function originalGrant(ctx: ReadCtx, line: Line, content: Content, existin
 }
 
 /**
- * The account holding a top-up's credit now (after a merge, the kept customer's primary at that
- * branch), as before this return's own reservation (as `originalIssuedVoucher` for a gift voucher).
+ * The account holding a top-up's credit (after a merge, the kept customer's primary at that branch),
+ * as before this return's own reservation (as `originalIssuedVoucher` for a gift voucher). Once the
+ * return is authorized it is the account the return reserved, wherever a merge has moved it since:
+ * a merge never folds a reserved account, so its payout still finds the credit it took.
  */
 async function originalCreditAccount(ctx: ReadCtx, content: Content, existing?: OrderReturn) {
-  const account = await creditHolder(ctx, content.voucherId!);
-  if (!account || !isCredit(account)) returnError('RETURN_EFFECT_CHANGED', 'The credit has changed.');
+  const holder = await creditHolder(ctx, content.voucherId!);
+  if (!holder || !isCredit(holder)) returnError('RETURN_EFFECT_CHANGED', 'The credit has changed.');
+  let account = holder;
+  for (const item of existing && holder.pendingReturnId !== existing._id ? existing.effectsApplied : []) {
+    if (item.kind !== 'voucher') continue;
+    const reserved = await returnGet(ctx, item.voucherId);
+    if (reserved && isCredit(reserved) && reserved.pendingReturnId === existing!._id && reserved.branchId === holder.branchId) {
+      account = reserved;
+      break;
+    }
+  }
   const effect = existing?.effectsApplied.find(item => item.kind === 'voucher' && item.voucherId === account._id);
   if (account.pendingReturnId && (account.pendingReturnId !== existing?._id || effect?.kind !== 'voucher')) {
     returnError('RETURN_BENEFIT_CLAIMED', 'This credit is reserved by another return.');

@@ -81,7 +81,8 @@ export const add = staffMutation({
     }
     await requireRetailBranch(ctx, actor, branchId);
     const order = await orderForWrite(ctx, { orderId, customerId: args.customerId }, actor);
-    if (order.stockBranchId && order.stockBranchId !== branchId) retailError('branch_changed', 'This order has products from a different branch.');
+    const sellingBranch = order.stockBranchId ?? order.creditBranchId;
+    if (sellingBranch && sellingBranch !== branchId) retailError('branch_changed', 'This order belongs to a different branch.');
     if (orderId && !order.stockBranchId) await assertNoPendingApprovals(ctx, order._id, 'choosing a selling branch');
     const variant = await ctx.db.get('productVariants', variantId);
     const product = variant ? await ctx.db.get('products', variant.productId) : null;

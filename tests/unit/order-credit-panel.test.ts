@@ -4,7 +4,8 @@ import { createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CheckoutDraftProvider } from "@/components/checkout/CheckoutDrafts";
-import { COMMERCE_OFF, CheckoutBackendProvider, type CheckoutBackend, type OrderView } from "@/components/checkout/backend";
+import { COMMERCE_OFF, CheckoutBackendProvider, type CheckoutBackend, type CustomerId, type OrderView } from "@/components/checkout/backend";
+import type { Id } from "convex/_generated/dataModel";
 import { OrderPanel } from "@/components/checkout/OrderPanel";
 import { createFixtureBackend } from "../support/checkout-backend";
 
@@ -12,8 +13,11 @@ import { createFixtureBackend } from "../support/checkout-backend";
 let root: Root;
 let backend: CheckoutBackend;
 const orderId = "fxbill000002" as OrderView["order"]["_id"];
-let credit = { available: 50000, merging: false, customerId: "alice", branchId: "main" };
-const addCreditTopUp = vi.fn(async () => ({ lineId: "fxline000009" as OrderView["lines"][number]["_id"] }));
+const alice = "alice" as CustomerId;
+const bob = "bob" as CustomerId;
+const main = "main" as Id<"branches">;
+let credit = { available: 50000, goodwill: 0, merging: false, customerId: alice, branchId: main };
+const addCreditTopUp = vi.fn(async () => ({ orderId, lineId: "fxline000009" as OrderView["lines"][number]["_id"] }));
 
 /** The fixture order as `shape` changes it, in the order panel. */
 function Harness({ shape }: { shape: (view: OrderView) => OrderView }) {
@@ -21,7 +25,7 @@ function Harness({ shape }: { shape: (view: OrderView) => OrderView }) {
   const catalog = backend.useCatalog();
   if (!current) return null;
   const view = shape(current);
-  return createElement(OrderPanel, { view, title: view.order.title, catalog, run: async (task) => { await task(orderId, {}); return true; }, onPaid: () => {} });
+  return createElement(OrderPanel, { view, payerCredit: credit, topUp: credit, title: view.order.title, catalog, run: async (task) => { await task(orderId, {}); return true; }, onPaid: () => {} });
 }
 function render(shape: (view: OrderView) => OrderView) {
   const withCredit: CheckoutBackend = {
@@ -38,7 +42,7 @@ const useCredit = () => document.querySelector<HTMLInputElement>('[data-testid="
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   backend = await createFixtureBackend();
-  credit = { available: 50000, merging: false, customerId: "alice", branchId: "main" };
+  credit = { available: 50000, goodwill: 0, merging: false, customerId: alice, branchId: main };
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; vi.unstubAllGlobals(); });
@@ -53,7 +57,7 @@ it("offers a top-up on an empty order with a payer, without the credit tender", 
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   await act(async () => { setter.call(input, "1000"); input.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(async () => button("Add")!.click());
-  expect(addCreditTopUp).toHaveBeenCalledWith({ orderId, amount: 100000 });
+  expect(addCreditTopUp).toHaveBeenCalledWith({ orderId, customerId: alice, branchId: main, amount: 100000 });
 });
 
 it("shows the credit tender only with payable rows, and resets the choice when the payer changes", async () => {
@@ -64,11 +68,20 @@ it("shows the credit tender only with payable rows, and resets the choice when t
   await act(async () => useCredit()!.click());
   expect(useCredit()!.checked).toBe(true);
   // Relinked to Bob: the choice made for Alice's credit doesn't carry over.
-  credit = { ...credit, customerId: "bob" };
+  credit = { ...credit, customerId: bob };
   await render(payer("bob"));
   expect(useCredit()!.checked).toBe(false);
+  credit = { ...credit, customerId: alice };
+  await render(payer("alice"));
+  expect(useCredit()!.checked).toBe(false);
+  await act(async () => useCredit()!.click());
+  credit = { ...credit, branchId: "north" as Id<"branches"> };
+  await render(payer("alice"));
+  credit = { ...credit, branchId: main };
+  await render(payer("alice"));
+  expect(useCredit()!.checked).toBe(false);
   // Only a top-up on the bill: credit can't pay it.
-  await render((base) => ({ ...payer("bob")(base), lines: [{ ...base.lines[0], kind: "voucher", topUp: true }] }) as unknown as OrderView);
+  await render((base) => ({ ...payer("alice")(base), lines: [{ ...base.lines[0], kind: "voucher", topUp: true }] }) as unknown as OrderView);
   expect(useCredit()).toBeNull();
   expect(text()).toContain("It can't pay stays, rooms or credit top-ups.");
 });

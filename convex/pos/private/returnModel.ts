@@ -28,6 +28,7 @@ import {
 } from './returnPlan';
 import { MAX_RETURN_LOTS, packedReturnLots, readReturnMovementLots } from './returnLots';
 import { returnApprovalCheckpoint, isOwnApproval, requesterFingerprint, rulesFingerprint } from './staffApprovalState';
+import { coversBranch } from './creditSpend';
 
 type ReadCtx = MutationCtx | QueryCtx;
 type Order = Doc<'orders'>;
@@ -125,7 +126,7 @@ function splitCredits<T extends OrderReturn['voucherCredits'][number]>(credits: 
 
 async function returnView(ctx: ReadCtx, row: OrderReturn, actor: StaffActor, tillId?: string) {
   return {
-    returnId: row._id, orderId: row.orderId, status: row.status, parts: row.parts, reason: row.reason,
+    returnId: row._id, orderId: row.orderId, status: row.status, parts: row.parts, ...(row.lineAmounts ? { lineAmounts: row.lineAmounts } : {}), reason: row.reason,
     claims: row.claims.map(publicReturnClaim), ...splitCredits(row.voucherCredits, await creditAccountsOf(ctx, row.voucherCredits)), operatorRevision: row.operatorRevision,
     isOperator: row.operator === actor.tokenIdentifier, claimed: !!row.tillId,
     isOperatorTill: row.operator === actor.tokenIdentifier && tillId === row.tillId, approvalId: row.approvalId,
@@ -238,6 +239,10 @@ async function prepare(ctx: ReadCtx, order: Order, args: ReturnInput, now: numbe
   const [{ stock, allocationsByPart }, money] = await Promise.all([planReturnStock(ctx, parts.products), planReturnMoney(ctx, order, previouslyReturned, parts, now)]);
   if (!actor.companyScope && stock.some(group => (group.lotAllocations || parts.products.some(product => product.movementId === group.movementId && product.content?.packedLots)) && !actor.branchIds.includes(group.stock.branchId))) {
     returnError('RETURN_STOCK_MISSING', 'The original stock movement for this receipt is unavailable.');
+  }
+  // Prepaid credit belongs to its selling branch: only staff who work there refund or restore it.
+  if ([...parts.issued, ...money.funding.values()].some(account => isCredit(account) && !coversBranch(actor, account.branchId))) {
+    returnError('RETURN_BRANCH_FORBIDDEN', "You don't have access to this branch.");
   }
   const review = returnApprovalCheckpoint(order, approvalReturnReview(order, selected, parts, stock, money.funding),
     parts.products.flatMap(({ handover }) => handover ? [handover] : []));
@@ -356,11 +361,14 @@ async function startReturn(
   });
   const pending = claims.length > 0;
   const visitReturns = parts.rows.flatMap(({ visit }) => visit ? [visit] : []);
+  // What each selected top-up row refunds (one may refund 0 when another took the credit left); none on other returns.
+  const topUpAmounts = parts.topUpLines.map(lineId => ({ lineId, amount: parts.rows.find(item => item.line._id === lineId)?.amount ?? 0 }));
   const data = {
     orderId: order._id, key, fingerprint: requestFingerprint, parts: prepared.confirmedParts, effectsApplied: [],
     claims, voucherCredits: money.credits, status: 'authorized' as const, operator, tillId: args.tillId,
     operatorRevision: 0, approvalId, reason: args.reason, createdAt: now,
     ...(visitReturns.length ? { visitReturns } : {}),
+    ...(topUpAmounts.length ? { lineAmounts: topUpAmounts } : {}),
   };
   reserveWrites(ctx, 3);
   const returnId = await ctx.db.insert('orderReturns', data);
@@ -485,7 +493,7 @@ export async function askReturnApproval(ctx: MutationCtx, actor: StaffActor, inp
   const expiresAt = now + APPROVAL_TTL_MS;
   reserveWrites(ctx, 2);
   const requestId = await ctx.db.insert('staffApprovalRequests', {
-    kind: 'returnItems', orderId: order._id, stockBranchId: order.stockBranchId, ...prepared.review, payoutSummary,
+    kind: 'returnItems', orderId: order._id, stockBranchId: order.stockBranchId ?? order.creditBranchId, ...prepared.review, payoutSummary,
     requesterEmail: actor.email, requesterTokenIdentifier: actor.tokenIdentifier, requesterAccessFingerprint: requester.fingerprint,
     rulesRevision: rules.revision, rulesFingerprint: rulesFingerprint(rules), reason: args.reason, status: 'pending', createdAt: now, expiresAt,
     amount: prepared.amount, totalBefore: order.total, totalAfter: order.total - prepared.amount,

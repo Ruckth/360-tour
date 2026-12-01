@@ -86,13 +86,20 @@ function CheckoutContent({
   // While the payer is checked, controls that would start the order are disabled and run refuses such writes.
   const payerLoading = payerKey !== null && payerPreview === undefined;
   const payer = { key: payerKey, customerId: payerPreview?.customerId ?? undefined, loading: payerLoading };
+  const creditEnabled = commerceAccess?.canSell.credit && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused;
+  const creditOrder = creditEnabled && view?.order.state === "unpaid" && view.order.customerId ? orderId : null;
+  const quote = commerce.usePayerCredit(creditOrder, preferredRetailBranchId);
+  const payerCredit = quote?.customerId === view?.order.customerId ? quote : null;
+  const topUp = creditOrder && payerCredit && !payerCredit.merging && !view?.paymentAttempt
+    ? { customerId: payerCredit.customerId, branchId: payerCredit.branchId }
+    : creditEnabled && !orderId && payer.customerId ? { customerId: payer.customerId, branchId: preferredRetailBranchId } : undefined;
   const { paymentSubmitting } = useCheckoutPaymentSubmitting();
   const [error, setError] = useState("");
   const [earlierError, setEarlierError] = useState("");
   const [sheetOpen, setSheetOpen] = useState(false);
   const narrow = useIsMobile(1024);
-  // Set by the phone bar's Cash: the sheet opens on the cash panel instead of the rows.
-  const [payOnOpen, setPayOnOpen] = useState<"cash" | undefined>();
+  // The phone bar can open the cash panel or top-up form directly.
+  const [payOnOpen, setPayOnOpen] = useState<"cash" | "topUp" | undefined>();
   const { run, switchTo, busy, saleId } = useOrderWrites(orderId, onOrderChange, setError, setEarlierError, payer);
   const reviewLocked = useRef(false);
   useEffect(() => { reviewLocked.current = paymentSubmitting || busy; }, [paymentSubmitting, busy]);
@@ -238,8 +245,14 @@ function CheckoutContent({
   ) : null;
 
   // Keyed by order, so opening another order starts from its rows, never a payment begun on the last one.
-  const panel = (onClose?: () => void, initialPay?: "cash") => (
-    <OrderPanel key={orderId ?? "new"} view={missing ? null : view} title={title} catalog={catalog} run={run} busy={busy} onPaid={toReceipt} onClose={onClose} initialPay={initialPay} discountNotice={discountAlert} onOpenOrder={(id) => { void changeOrder(id); }} />
+  const panel = (onClose?: () => void, initialPay?: "cash" | "topUp") => (
+    <OrderPanel
+      key={orderId ?? `new-${saleId}`}
+      view={missing ? null : view} title={title} catalog={catalog} run={run} busy={busy}
+      payerCredit={payerCredit} topUp={topUp} openTopUp={initialPay === "topUp"}
+      onPaid={toReceipt} onClose={onClose} initialPay={initialPay === "cash" ? initialPay : undefined}
+      discountNotice={discountAlert} onOpenOrder={(id) => { void changeOrder(id); }}
+    />
   );
 
   // Danger-tone colours: red text on the red tint stays ≥4.5:1 (destructive/10 was 3.8:1).
@@ -267,7 +280,7 @@ function CheckoutContent({
       {message ? alert(message) : null}
       {narrow && !sheetOpen ? discountAlert : null}
       <div className="flex min-h-0 flex-1">
-        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
+        {view?.order.state === "discarded" ? narrow && !sheetOpen ? panel() : <div className="min-w-0 flex-1 p-6"><h2 className="font-serif text-2xl">Discarded order</h2><p className="mt-3 text-sm text-muted-foreground">This order is read only. Review its items in the order panel before restoring it.</p></div> : <CatalogPane catalog={catalog} lines={lines} onAdd={add} disabled={payerLoading} saleId={saleId} customNeedsManager={customNeedsManager} products={retailLabels && commerceAccess?.canSell.products && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused ? { label: retailLabels.products, content: <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">{retailLabels.loading}</p>}><CheckoutProducts preferredBranchId={preferredRetailBranchId} orderBranchId={view?.order.stockBranchId ?? view?.order.creditBranchId} busy={busy || paymentSubmitting || Boolean(orderId && !view)} run={run} /></Suspense> } : undefined} className="min-w-0 flex-1" />}
         {/* An inset glass panel, wider on bigger screens; the catalog's columns adapt to what is left.
             Without backdrop-filter it stays nearly opaque, so the photo behind never thins the text. */}
         {!narrow && !sheetOpen ? <aside
@@ -297,17 +310,18 @@ function CheckoutContent({
           Confirm is still the one that takes the money. */}
       <Sheet open={sheetOpen} onOpenChange={(open) => { if (open) setSheetOpen(true); else void closeSheet(); }} modal={!keepHeader}>
         <div data-admin-bottom-bar="lg" className={cn("fixed inset-x-4 bottom-[calc(1rem+max(var(--admin-tab-bar,0px),env(safe-area-inset-bottom)))] z-30 flex min-h-14 items-stretch gap-1 rounded-2xl p-1 lg:hidden", count ? "bg-primary text-primary-foreground shadow-xl shadow-navy/25 dark:shadow-black/40" : "border border-border bg-card text-foreground shadow-sm")}>
-          {count || request ? <SheetTrigger asChild>
+          {count || request || topUp ? <SheetTrigger asChild>
             <button
               type="button"
               // Starts with the visible text, so voice control can say what it sees (WCAG 2.5.3).
-              aria-label={count ? `View order ${count} ${count === 1 ? "item" : "items"}${quickCash ? ` · ${title}` : ` ${formatMoney(due)} · ${title}, due`} · open the order` : `${requestLabel} · View · open the order`}
+              onClick={() => setPayOnOpen(!count && !request && topUp ? "topUp" : undefined)}
+              aria-label={count ? `View order ${count} ${count === 1 ? "item" : "items"}${quickCash ? ` · ${title}` : ` ${formatMoney(due)} · ${title}, due`} · open the order` : request ? `${requestLabel} · View · open the order` : "Add credit for this guest"}
               className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-2 pr-2 pl-3 text-left focus-visible:outline-2 focus-visible:outline-ring min-[400px]:gap-3 min-[400px]:px-4"
             >
               <ReceiptText aria-hidden className="size-5 shrink-0" />
               {/* "View order" never truncates; a long total shrinks the Cash amount instead. */}
               <span className="min-w-0 flex-1 leading-tight">
-                <span className={cn("block text-sm font-semibold", count ? "whitespace-nowrap" : "truncate")}>{count ? "View order" : `${requestLabel} · View`}</span>{" "}
+                <span className={cn("block text-sm font-semibold", count ? "whitespace-nowrap" : "truncate")}>{count ? "View order" : request ? `${requestLabel} · View` : "Add credit for this guest"}</span>{" "}
                 {count ? <span className="block truncate text-xs opacity-80">{`${count} ${count === 1 ? "item" : "items"}`}</span> : null}{" "}
               </span>
               {count && !quickCash ? <span className={cn("shrink-0 leading-none font-semibold font-sans whitespace-nowrap tabular-nums", cashAmountSize(formatMoney(due), "text-2xl"))}>{formatMoney(due)}</span> : null}

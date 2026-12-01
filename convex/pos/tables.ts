@@ -96,6 +96,12 @@ export const posTables = {
 
 		status: v.union(v.literal('draft'), v.literal('paid'), v.literal('void'), v.literal('discarded')),
 		stockBranchId: v.optional(v.id('branches')),
+		/**
+		 * The selling branch of prepaid credit (Customers Phase 4c) on an order without a stock branch:
+		 * where its top-up adds credit or its payment spends it. Set with a top-up row or a payment that
+		 * spends credit; branch access checks use it as they use `stockBranchId`, which takes precedence.
+		 */
+		creditBranchId: v.optional(v.id('branches')),
 
 		orderNumber: v.number(),
 		activeAttemptId: v.optional(v.id('paymentAttempts')),
@@ -595,6 +601,11 @@ export const posTables = {
     approvalId: v.optional(v.id('staffApprovalRequests')),
     reason: v.string(), createdAt: v.number(), completedAt: v.optional(v.number()),
     hasReplacementSlips: v.optional(v.boolean()),
+    /**
+     * What each selected credit top-up row refunds (Customers Phase 4c): one whose credit another
+     * top-up on the receipt already took refunds 0 and stays open. Absent on returns without top-ups.
+     */
+    lineAmounts: v.optional(v.array(v.object({ lineId: v.id('orderLines'), amount: v.number() }))),
   }).index('by_key', ['key']).index('by_orderId_and_status', ['orderId', 'status'])
     .index('by_completedAt', ['completedAt'])
     .index('by_orderId_and_hasReplacementSlips', ['orderId', 'hasReplacementSlips'])

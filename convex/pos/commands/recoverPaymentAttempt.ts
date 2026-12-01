@@ -46,9 +46,10 @@ async function recoveryQuote(
   const lines = await readPaymentLines(ctx, order, { allowEmpty: true });
   const branch = review.vouchers.length ? await defaultPaymentBranch(ctx) : undefined;
   const vouchers = await availableRecoveryVouchers(ctx, review.vouchers, branch?._id, now);
-  const credit = await carriedCredit(ctx, order, lines, attempt, settings, actor);
   const due = orderTotals(lines).due;
   const keptAmount = kept.reduce((sum, tender) => sum + tender.amount, 0);
+  const giftAmount = vouchers.reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
+  const credit = await carriedCredit(ctx, order, lines, attempt, settings, actor, due - giftAmount - keptAmount);
   const paidByVoucher = [...vouchers, ...(credit ? [credit] : [])].reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
   if (paidByVoucher > due) paymentError('voucher_amount', 'Voucher value exceeds what the order owes.');
   const reviewedRequest = {
@@ -63,17 +64,21 @@ async function recoveryQuote(
  * on for this staff member, at a branch they work at, for the same payer and branch, and the payer's
  * credit still covers exactly the same split (found again on the server, never from the request);
  * otherwise it drops out and the balance is collected another way. Nothing was spent yet: credit is
- * spent at settlement.
+ * spent at settlement. `room`: what the revised bill still owes after gift vouchers and the external
+ * payments already taken; credit is cut back to it (a cheaper replacement), or drops out when the
+ * money already taken covers the bill, so recovery never refuses over credit nobody spent.
  */
 async function carriedCredit(
   ctx: MutationCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], attempt: Attempt,
-  settings: Awaited<ReturnType<typeof checkoutPaymentSettings>>, actor: StaffActor,
+  settings: Awaited<ReturnType<typeof checkoutPaymentSettings>>, actor: StaffActor, room: number,
 ) {
   const reviewed = reviewedCredit(attempt.reviewedRequest);
-  if (!reviewed || !creditAllowed(settings, actor)) return undefined;
-  const branch = order.stockBranchId ? await paymentGet(ctx, order.stockBranchId) : await defaultPaymentBranch(ctx);
+  if (!reviewed || room <= 0 || !creditAllowed(settings, actor)) return undefined;
+  const sellsAt = order.stockBranchId ?? order.creditBranchId;
+  const branch = sellsAt ? await paymentGet(ctx, sellsAt) : await defaultPaymentBranch(ctx);
   try {
-    return (await creditFunding(ctx, { order, lines, branch, amount: reviewed.amount, issuesVoucher: false, actor, expected: reviewed.expected })).split;
+    const amount = Math.min(reviewed.amount, room);
+    return (await creditFunding(ctx, { order, lines, branch, amount, issuesVoucher: false, actor, expected: reviewed.expected })).split;
   } catch (error) {
     if (error instanceof ConvexError) return undefined;
     throw error;

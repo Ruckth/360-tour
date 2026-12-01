@@ -306,7 +306,7 @@ export const getOrder = staffQuery({
 				_id: activeReturn._id, status: activeReturn.status, parts: activeReturn.parts, claims: activeReturn.claims.map(publicReturnClaim),
 				voucherCredits: returnVoucherCredits, ...(returnCredits?.credit.length ? { creditReturns: returnCredits.credit } : {}), operator: activeReturn.operator, tillId: activeReturn.tillId,
 				operatorRevision: activeReturn.operatorRevision, approvalId: activeReturn.approvalId, reason: activeReturn.reason,
-				createdAt: activeReturn.createdAt,
+				createdAt: activeReturn.createdAt, ...(activeReturn.lineAmounts ? { lineAmounts: activeReturn.lineAmounts } : {}),
 			} } : {}),
 			...(paymentAttempt ? { paymentAttempt } : {}),
 			...(correctionBlocker ? { correctionBlocker } : {}),

@@ -80,3 +80,13 @@ export function stillToCharge(attempt: PaymentAttemptView | null, due: number) {
 export function funded(attempt: Pick<PaymentAttemptView, "vouchers" | "credit">) {
   return attempt.credit ? [...attempt.vouchers, attempt.credit] : attempt.vouchers;
 }
+
+/** Paid funding takes a receipt row; goodwill applies as a discount. */
+export function paidFundingRows({ vouchers, credit }: { vouchers: readonly { paid: number }[]; credit?: { paid: number } | null }) {
+  return vouchers.filter((voucher) => voucher.paid > 0).length + Number((credit?.paid ?? 0) > 0);
+}
+
+/** The split's external parts, before or after the server captures the funding. */
+export function externalTenderSlots(attempt: Pick<PaymentAttemptView, "vouchers" | "credit"> | null, paidCreditTender: boolean) {
+  return MAX_TENDERS - (attempt ? paidFundingRows(attempt) : Number(paidCreditTender));
+}

@@ -1,4 +1,5 @@
 "use client";
+import type { Id } from "convex/_generated/dataModel";
 import { parseMoneyInput } from "@/lib/money-input";
 import { satangToBaht } from "convex/shared/money";
 
@@ -58,6 +59,8 @@ type PayPanelProps = {
   /** Opens another order (the stay's Shop & spa bill after Pay the room first). */
   onOpenOrder?: (orderId: OrderId) => void;
   credit?: number; // Prepaid credit to use first (new payments only; the direct panel never has it).
+  paidCreditTender?: boolean;
+  creditOwner?: { customerId: Id<"customers">; branchId: Id<"branches"> };
 };
 
 // The attempt flow and its words load only once a till is on the new payments.

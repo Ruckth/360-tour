@@ -163,8 +163,10 @@ export async function assertCashierDiscount(ctx: QueryCtx | MutationCtx, actor: 
   });
 }
 
-export function canAccessCheckoutOrderBranch(actor: StaffActor, order: Pick<Doc<'orders'>, 'stockBranchId'>) {
-  return !order.stockBranchId || actor.companyScope || actor.branchIds.includes(order.stockBranchId);
+/** The order's selling branch (its stock branch, else its prepaid credit branch) must be one the actor works at, when it has one. */
+export function canAccessCheckoutOrderBranch(actor: StaffActor, order: Pick<Doc<'orders'>, 'stockBranchId'> & { creditBranchId?: Id<'branches'> }) {
+  const branchId = order.stockBranchId ?? order.creditBranchId;
+  return !branchId || actor.companyScope || actor.branchIds.includes(branchId);
 }
 
 /** Cashier recall is limited to active checkout and receipts on today's resort business date. */

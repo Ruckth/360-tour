@@ -1,8 +1,8 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import { requireBranchAccess } from '../../branches/model';
 import type { StaffActor } from '../../auth/model';
-import type { CommerceSettings } from '../../commerce/model';
-import { canSpendVoucher, COMMERCE_LIMITS, splitBenefitUse } from '../../shared/commerce';
+import { readDefaultBranch, type CommerceSettings } from '../../commerce/model';
+import { canSpendVoucher, splitBenefitUse } from '../../shared/commerce';
 import { voucherSpendable } from './benefitUse';
 import { creditAt } from './customerCredit';
 import { paymentError, paymentGet, paymentRange, type FundingVoucher, type PaymentCtx } from './paymentAttempt';
@@ -30,8 +30,21 @@ export function coversBranch(actor: Pick<StaffActor, 'companyScope' | 'branchIds
 }
 export type CreditFunding = { funding: FundingVoucher; voucher: Doc<'vouchers'> };
 
-/** Accounts one bill may draw from: the primary first, at most two (the funding-voucher limit). */
-const DRAWN = COMMERCE_LIMITS.sale.distinctFundingVouchers;
+/**
+ * The branch an order's prepaid credit sells at: its stock branch, else the credit branch a top-up row
+ * (or a payment spending credit) pinned, else the screen's working branch, else the default branch.
+ * `pinned: false` (no top-up row and no payment in progress) lets the working branch replace a credit
+ * branch left by an earlier, cancelled payment. Returns the branch id, unchecked.
+ */
+export async function creditBranchId(
+  ctx: PaymentCtx, order: Pick<Doc<'orders'>, 'stockBranchId' | 'creditBranchId'>, preferred?: Id<'branches'>, pinned = true,
+): Promise<Id<'branches'> | undefined> {
+  return order.stockBranchId ?? (pinned ? order.creditBranchId : undefined) ?? preferred ?? order.creditBranchId ??
+    (await readDefaultBranch(ctx))?._id;
+}
+
+/** Whether the order's rows include a prepaid credit top-up (which pins its credit branch). */
+export const hasTopUp = (lines: readonly Pick<Doc<'orderLines'>, 'topUp'>[]) => lines.some(line => line.topUp);
 
 /**
  * The bill's payer, who alone may spend their credit: linked to the order, a live (not merged)
@@ -53,19 +66,22 @@ export async function creditPayer(ctx: PaymentCtx, order: Doc<'orders'>) {
 }
 
 /**
- * What the payer can spend at the branch now: their spendable accounts, primary first, as many as a
- * bill may draw from. Credit has no end, so Checkout's rule needs no time here (queries take none).
+ * What the payer can spend at the branch now: their one funded account there (the primary; returns,
+ * voids and merges fold credit into it), so credit is always one tender. Credit has no end, so
+ * Checkout's rule needs no time here (queries take none). `goodwill`: how much of it is adjusted
+ * credit, spent first as a discount (a credit tender row only for what goes past it).
  */
 export async function spendableCredit(ctx: PaymentCtx, customerId: Id<'customers'>, branchId: Id<'branches'>) {
-  const { accounts } = await creditAt(ctx, customerId, branchId);
-  const usable = accounts.filter(account => account.effectiveExpiresAt === null && voucherSpendable(account, 0) && account.paidBalance + account.goodwillBalance > 0).slice(0, DRAWN);
-  return { accounts: usable, available: usable.reduce((sum, account) => sum + account.paidBalance + account.goodwillBalance, 0) };
+  const { primary } = await creditAt(ctx, customerId, branchId);
+  const account = primary && primary.effectiveExpiresAt === null && voucherSpendable(primary, 0) && primary.paidBalance + primary.goodwillBalance > 0 ? primary : null;
+  return { account, available: account ? account.paidBalance + account.goodwillBalance : 0, goodwill: account?.goodwillBalance ?? 0 };
 }
 
 /**
- * The funding for `amount` of credit: from the primary account first, then one more, each goodwill
+ * The funding for `amount` of credit: from the payer's one funded account at the branch, goodwill
  * first. Refused when the payer's credit no longer covers it; `expected`: the split a payment step
- * reviewed earlier, which must come out the same.
+ * reviewed earlier, which must be for the same payer and branch and, for the same amount, come out
+ * the same.
  */
 export async function creditFunding(
   ctx: PaymentCtx, input: {
@@ -85,21 +101,14 @@ export async function creditFunding(
   if (expected && (expected.customerId !== payer._id || expected.branchId !== branch._id)) {
     paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
   }
-  const { accounts } = await spendableCredit(ctx, payer._id, branch._id);
-  let remaining = amount;
-  const funding: CreditFunding[] = [];
-  for (const voucher of accounts) {
-    if (remaining <= 0) break;
-    const take = Math.min(remaining, voucher.paidBalance + voucher.goodwillBalance);
-    const { paid, goodwill } = splitBenefitUse({ paid: voucher.paidBalance, goodwill: voucher.goodwillBalance }, take);
-    funding.push({ funding: { voucherId: voucher._id, paid, goodwill }, voucher });
-    remaining -= take;
-  }
-  const sums = funding.reduce((sum, { funding: item }) => ({ paid: sum.paid + item.paid, goodwill: sum.goodwill + item.goodwill }), { paid: 0, goodwill: 0 });
-  if (remaining > 0 || (expected && (expected.paid !== sums.paid || expected.goodwill !== sums.goodwill))) {
+  const { account, available } = await spendableCredit(ctx, payer._id, branch._id);
+  if (!account || amount > available) paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
+  const { paid, goodwill } = splitBenefitUse({ paid: account.paidBalance, goodwill: account.goodwillBalance }, amount);
+  // The same amount must split the same way; a smaller one (a recovery cut back to a cheaper bill) only keeps payer and branch.
+  if (expected && amount === expected.paid + expected.goodwill && (expected.paid !== paid || expected.goodwill !== goodwill)) {
     paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
   }
-  return { split: { ...sums, customerId: payer._id, branchId: branch._id }, funding };
+  return { split: { paid, goodwill, customerId: payer._id, branchId: branch._id }, funding: [{ funding: { voucherId: account._id, paid, goodwill }, voucher: account }] };
 }
 
 type Reviewed = { vouchers: readonly CreditSplit[]; credit?: CreditSplit };

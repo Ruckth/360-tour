@@ -24,8 +24,12 @@ export type FundingVoucher = Infer<typeof reviewedVoucher>;
 export const paymentPlanArgs = {
   legs: v.array(v.object({ key: v.string(), method: tenderMethod, amount: v.number() })),
   vouchers: v.array(reviewedVoucher),
-  /** Prepaid credit (Customers Phase 4c): only an amount; the server finds the payer's own credit. */
-  credit: v.optional(v.object({ amount: v.number() })),
+  /**
+   * Prepaid credit (Customers Phase 4c): an amount; the server finds the payer's own credit. `branchId`
+   * and `customerId`: the selling branch and payer the screen quoted (`payerCredit`), refused when the
+   * order now sells at another branch or has another payer. Older screens send the amount alone.
+   */
+  credit: v.optional(v.object({ amount: v.number(), branchId: v.optional(v.id('branches')), customerId: v.optional(v.id('customers')) })),
 };
 
 export { ownsPaymentAttempt, paymentTabArgs };

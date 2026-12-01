@@ -157,6 +157,17 @@ export function destinations(preview: Pick<ReturnPreview, "external" | "voucherC
   return out;
 }
 
+/** A selected top-up omitted from a successful quote has no refundable value in this return. */
+export function skippedTopUpRows(
+  view: Pick<OrderView, "lines">,
+  selected: readonly Pick<ReturnPart, "lineId">[],
+  quoted: readonly Pick<ReturnPreview["rows"][number], "lineId">[],
+) {
+  const picked = new Set(selected.map((part) => part.lineId));
+  const returned = new Set(quoted.map((row) => row.lineId));
+  return view.lines.filter((line) => line.topUp && picked.has(line._id) && !returned.has(line._id));
+}
+
 /**
  * When the card, cash or transfer refund in a quote falls due (D20), by the same rule the server
  * stores on authorize: each returned row's sale-time terms, the shortest wins, counted from today.

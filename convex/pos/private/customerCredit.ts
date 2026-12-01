@@ -82,6 +82,44 @@ export async function creditHolder(ctx: ReadCtx, accountId: Id<'vouchers'>) {
 	return (await creditAt(ctx, customerId, account.branchId)).primary ?? account;
 }
 
+/**
+ * One funded credit account per customer and branch (Customers Phase 4c): credit restored to any
+ * other account (a return or void to an account a merge emptied, or a profile merged since) moves
+ * at once to the account that holds the customer's credit there (`creditHolder`, found from the
+ * account itself however many merges ago), with paired transfers as a merge writes. A holder held by
+ * a return still takes it (spendable once the return finishes; cancelling it restores the held credit
+ * by difference, keeping what moved in). An account held by a return itself stays as it is: the
+ * return names it, and calls this again when it releases it. No scan: nothing is ever left behind
+ * on an account that a later fold would have to find.
+ */
+export async function foldIntoHolder(ctx: MutationCtx, accountId: Id<'vouchers'>, sourceKey: string, actor: string, now: number) {
+	const account = await ctx.db.get(accountId);
+	if (!account || !isCredit(account) || account.pendingReturnId || account.paidBalance + account.goodwillBalance === 0) return;
+	const holder = await creditHolder(ctx, accountId);
+	if (!holder || holder._id === account._id || !isCredit(holder)) return;
+	await transferCredit(ctx, account, holder, sourceKey, actor, now);
+}
+
+/** Moves all of `from`'s credit to `into` (a transfer out and a transfer in); returns `into` as written. */
+async function transferCredit(ctx: MutationCtx, from: Doc<'vouchers'>, into: Doc<'vouchers'>, sourceKey: string, actor: string, now: number) {
+	const moved = { paid: from.paidBalance, goodwill: from.goodwillBalance };
+	const before = { paid: into.paidBalance, goodwill: into.goodwillBalance };
+	const after = { paid: before.paid + moved.paid, goodwill: before.goodwill + moved.goodwill };
+	reserveWrites(ctx, 4);
+	await ctx.db.patch(from._id, { paidBalance: 0, goodwillBalance: 0, revision: from.revision + 1 });
+	await ctx.db.insert('voucherEntries', {
+		voucherId: from._id, kind: 'transfer', sourceKey: `${sourceKey}:out`, before: moved, after: { paid: 0, goodwill: 0 },
+		guestFact: { key: 'transferredOut' }, actor, createdAt: now,
+	});
+	const written = { paidBalance: after.paid, goodwillBalance: after.goodwill, faceValue: into.faceValue + moved.paid, revision: into.revision + 1 };
+	await ctx.db.patch(into._id, written);
+	await ctx.db.insert('voucherEntries', {
+		voucherId: into._id, kind: 'transfer', sourceKey: `${sourceKey}:in`, before, after,
+		guestFact: { key: 'transferredIn' }, actor, createdAt: now,
+	});
+	return { ...into, ...written };
+}
+
 /** The customer's credit accounts at every branch (at most 51: more marks the list cut). */
 export function creditAccounts(ctx: ReadCtx, customerId: Id<'customers'>) {
 	return metered(ctx, ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q =>
@@ -152,9 +190,10 @@ export const creditWriter: AdjustmentWriter = {
  * One merge batch's credit: each account on the merged profile moves to the kept customer. When the
  * kept customer already has an account at that branch, both balances end on the older of the two
  * (a transfer out of one, a transfer in to the other), so the primary account (the oldest, see
- * `creditAt`) holds the credit; the emptied account stays only for refund history. An account held by
- * a return in progress moves without folding. The source index shrinks as accounts move, so it is the
- * work queue.
+ * `creditAt`) holds the credit; the emptied account stays only for refund history. The primary takes
+ * the credit even while a return holds it (see `foldIntoHolder`); a newer account held by a return
+ * moves without folding and folds when the return releases it. The source index shrinks as accounts
+ * move, so it is the work queue.
  */
 export async function moveCredit(ctx: MutationCtx, job: Pick<Doc<'customerMergeJobs'>, '_id' | 'sourceId' | 'destinationId' | 'actor'>, limit = CREDIT_MERGE_BATCH) {
 	const accounts = await ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q =>
@@ -165,7 +204,9 @@ export async function moveCredit(ctx: MutationCtx, job: Pick<Doc<'customerMergeJ
 		const [kept] = await ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q =>
 			q.eq('customerId', job.destinationId).eq('source.kind', 'credit').eq('branchId', account.branchId)).take(1);
 		const moved = { customerId: job.destinationId };
-		if (!kept || kept.pendingReturnId || account.pendingReturnId) {
+		// The older account stays primary and takes both balances, unless the newer one is held by a return.
+		const [primary, emptied] = kept && account._creationTime < kept._creationTime ? [account, kept] : [kept, account];
+		if (!primary || emptied.pendingReturnId) {
 			await ctx.db.patch(account._id, { ...moved, revision: account.revision + 1 });
 			await ctx.db.insert('voucherEntries', {
 				voucherId: account._id, kind: 'transfer', sourceKey: `merge:${job._id}:${account._id}`, before: balanceOf(account), after: balanceOf(account),
@@ -173,8 +214,6 @@ export async function moveCredit(ctx: MutationCtx, job: Pick<Doc<'customerMergeJ
 			});
 			continue;
 		}
-		// The older account stays primary and takes both balances.
-		const [primary, emptied] = account._creationTime < kept._creationTime ? [account, kept] : [kept, account];
 		const from = balanceOf(emptied);
 		const before = balanceOf(primary);
 		const total = { paid: before.paid + from.paid, goodwill: before.goodwill + from.goodwill };

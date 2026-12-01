@@ -408,7 +408,7 @@ export type AttemptQuote = {
   legs: PayLegPlan[];
   vouchers: PlannedVoucher[];
   /** Prepaid credit to use (Customers Phase 4c): an amount; the server finds the payer's own credit. */
-  credit?: { amount: Satang };
+  credit?: { amount: Satang; customerId?: CustomerId; branchId?: Id<"branches"> };
 };
 export type AttemptRef = { attemptId: Id<"paymentAttempts">; ownerRevision: number };
 export type HandoverTills = { thisTill: string | null; tills: { tillId: string; label: string }[] };
@@ -416,6 +416,7 @@ export type HandoverTills = { thisTill: string | null; tills: { tillId: string; 
 export type RecoveryReview = { orderRevision: number; customers: ReviewedCustomer[]; vouchers: PlannedVoucher[] };
 /** What was verified as kept, what is still due, and the one next step (D18). */
 export type RecoveryPreview = {
+  paidFundingRows: number;
   kept: { method: ExternalMethod; amount: Satang }[];
   /** Positive: still due. Negative: too much was taken. */
   balance: Satang;
@@ -539,6 +540,7 @@ export type ReturnQuote = {
   parts: { partKey: string; label: string; units: number; amount: Satang }[];
   claims: ReturnClaimView[];
   voucherCredits: VoucherCreditView[];
+  creditReturns?: { paid: Satang; goodwill: Satang }[];
   total: Satang;
   refusal: CommerceRefusal | null;
 };
@@ -840,7 +842,7 @@ export type CommerceBackend = {
    * The order's payer's prepaid credit at its branch (Customers Phase 4c), amount only: null when credit
    * is off for this staff member or the order has no payer; `merging` while the payer's profiles merge.
    */
-  usePayerCredit(orderId: OrderId | null): { available: Satang; merging: boolean; customerId: string; branchId: string } | null | undefined;
+  usePayerCredit(orderId: OrderId | null, branchId?: Id<"branches">): { available: Satang; goodwill: Satang; merging: boolean; customerId: CustomerId; branchId: Id<"branches"> } | null | undefined;
   useGiftSlip(voucherId: Id<"vouchers"> | null): GiftSlip | null | undefined;
   /**
    * The order's live attempt; null when it has none. Pass the order's active attempt id: another
@@ -877,7 +879,7 @@ export type CommerceActions = {
   cancelReturn(args: Keyed & { returnId: Id<"orderReturns">; operatorRevision: number }): Promise<ReturnView>;
   adjust(args: Keyed & AdjustRequest): Promise<AdjustResult>;
   /** A prepaid credit top-up row for the order's payer (Customers Phase 4c). */
-  addCreditTopUp(args: { orderId: OrderId; amount: Satang }): Promise<{ lineId: Id<"orderLines"> }>;
+  addCreditTopUp(args: { orderId?: OrderId; customerId: CustomerId; branchId?: Id<"branches">; amount: Satang }): Promise<{ orderId: OrderId; lineId: Id<"orderLines"> }>;
 } & PayActions;
 
 const off: CommerceAccess = {

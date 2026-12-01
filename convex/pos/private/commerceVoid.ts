@@ -10,7 +10,8 @@ import { handoverForLine } from './handoverCustody';
 import { readOrderProjection, voucherOrderPayments } from './orderLifecycle';
 import { nextCounter, ORDER_COUNTER } from './orderLinks';
 import { replacementVoucher } from './returnEffects';
-import { creditHolder } from './customerCredit';
+import { creditHolder, foldIntoHolder } from './customerCredit';
+import { coversBranch } from './creditSpend';
 import { returnGet, voucherStatus } from './returnPlan';
 
 type Order = Doc<'orders'>;
@@ -184,6 +185,10 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
     benefits.vouchers.length * 2 + benefits.topUps.length * 2 + credits.reduce((sum, credit) => sum + (credit.reusable ? 2 : credit.paid ? 4 : 0), 0) +
     (goods.length ? 3 + goods.length * 2 : 0) + changedOrders.size;
   const apply = async (actor: StaffActor, key: string): Promise<Pick<Correction, 'recollectionOrderId' | 'voucherRestorations'>> => {
+    // Prepaid credit belongs to its selling branch: only staff who work there reverse or restore it.
+    if ([...benefits.topUps.map(item => item.account), ...credits.map(item => item.voucher)].some(account => isCredit(account) && !coversBranch(actor, account.branchId))) {
+      throw new ConvexError({ code: 'COMMERCE_VOID_BRANCH_FORBIDDEN', message: "You don't have access to this branch." });
+    }
     for (const grant of benefits.grants) {
       const before = { paid: grant.paidUnits, goodwill: grant.goodwillUnits };
       const after = { paid: 0, goodwill: 0 };
@@ -219,7 +224,9 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
       });
     }
     const voucherRestorations: NonNullable<Correction['voucherRestorations']> = [];
-    for (const { voucher, paid, goodwill, packageUnusedPaid, reusable } of credits) {
+    for (const { voucher: read, paid, goodwill, packageUnusedPaid, reusable } of credits) {
+      // A credit account may have just taken another one's credit (foldIntoHolder): write from its current balance.
+      const voucher = isCredit(read) ? (await ctx.db.get(read._id)) ?? read : read;
       let creditedVoucherId = voucher._id;
       if (reusable) {
         const before = { paid: voucher.paidBalance, goodwill: voucher.goodwillBalance };
@@ -230,6 +237,8 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
           voucherId: voucher._id, kind: 'refund_credit', sourceKey: `void-credit:${key}:${voucher._id}`,
           before, after, guestFact: 'Voucher restored after a mistaken sale', actor: actor.email, createdAt: now,
         });
+        // Prepaid credit stays on one account per customer and branch (see foldIntoHolder).
+        if (isCredit(voucher)) await foldIntoHolder(ctx, voucher._id, `void-credit:${key}:${voucher._id}`, actor.email, now);
       } else {
         if (!paid) continue;
         reserveWrites(ctx, 4);

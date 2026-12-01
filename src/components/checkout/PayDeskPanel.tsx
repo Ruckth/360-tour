@@ -12,7 +12,8 @@ import { useNow } from "@/lib/staff-bookings";
 import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
 import { satangToBaht } from "convex/shared/money";
-import { MAX_TENDERS, TENDER_METHODS } from "convex/shared/orderMath";
+import type { Id } from "convex/_generated/dataModel";
+import { TENDER_METHODS } from "convex/shared/orderMath";
 import {
   newAttemptKey,
   useCheckoutBackend,
@@ -30,7 +31,7 @@ import {
 } from "./backend";
 import { amountInput, cashNotes } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
-import { collected, deskStep, funded, isUnchecked, methodsWithinRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate } from "./pay-desk-rules";
+import { collected, deskStep, externalTenderSlots, isUnchecked, methodsWithinRows, paidFundingRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate } from "./pay-desk-rules";
 import { instruction, methodName, payCopy, payRefusalText } from "./pay-desk-copy";
 import { CashChange, CheckPrevious, ConnectionNotice, DeskButton, HandOver, InProgressElsewhere, Notice, ProblemNotice, payProblem, type Problem } from "./PayRecovery";
 
@@ -60,11 +61,13 @@ function readCashDraft(attempt: PaymentAttemptView, leg: PaymentLeg) {
   } catch { /* The server keeps the last saved tender. */ }
 }
 
-export default function PayDeskPanel({ mode: opened, view, credit = 0, onBack, onPaid, onSubmittingChange, onOpenOrder }: {
+export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCreditTender = false, creditOwner, onBack, onPaid, onSubmittingChange, onOpenOrder }: {
   mode: Mode;
   view: OrderView;
   /** The payer's prepaid credit to use first (Customers Phase 4c), chosen on the order; the rest is charged. */
   credit?: number;
+  paidCreditTender?: boolean;
+  creditOwner?: { customerId: Id<"customers">; branchId: Id<"branches"> };
   onBack: () => void;
   onPaid: (orderId: OrderId) => void;
   onSubmittingChange?: (submitting: boolean) => void;
@@ -119,6 +122,7 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, onBack, o
   const moneyHeld = attempt ? attempt.legs.some((leg) => leg.state === "taken" || isUnchecked(leg)) : false;
   const instructing = step?.kind === "instruct";
   const remaining = attempt ? stillToCharge(attempt, view.totals.due) : view.totals.due - credit;
+  const tenderSlots = externalTenderSlots(attempt, paidCreditTender);
   const submitting = busy || moneyHeld || instructing || step?.kind === "settle";
   useEffect(() => {
     onSubmittingChange?.(submitting);
@@ -180,7 +184,8 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, onBack, o
       try {
         current = await actions.startAttempt({
           clientKey: startKey.current, orderId, orderRevision: view.order.revision, due: view.totals.due, businessDate,
-          customers: reviewedCustomers(view), legs: plan, vouchers: [], ...(credit ? { credit: { amount: credit } } : {}),
+          customers: reviewedCustomers(view), legs: plan, vouchers: [],
+          ...(credit ? { credit: { amount: credit, ...(creditOwner ? { customerId: creditOwner.customerId, branchId: creditOwner.branchId } : {}) } } : {}),
         });
       } catch (err) {
         if (!("lost" in payProblem(err))) startKey.current = null;
@@ -372,7 +377,7 @@ export default function PayDeskPanel({ mode: opened, view, credit = 0, onBack, o
       {ownInstruction ? (
         <Instruction key={step.leg.key} leg={step.leg} busy={busy} onTendered={saveCashTendered} onRecord={(outcome, extra) => void record(step.leg, outcome, extra)} />
       ) : mode === "split" && !loadingAttempt && (step === null || step.kind === "plan" || step.kind === "instruct") ? (
-        <SplitParts attempt={attempt} armedHere={armedHere} remaining={remaining} busy={busy || !connected} nextKey={nextKey} onTendered={saveCashTendered}
+        <SplitParts attempt={attempt} tenderSlots={tenderSlots} armedHere={armedHere} remaining={remaining} busy={busy || !connected} nextKey={nextKey} onTendered={saveCashTendered}
           onCharge={(plan, key) => void run(() => charge(plan, key))} onRecord={(leg, outcome, extra) => void record(leg, outcome, extra)} />
       ) : step?.kind === "settle" ? (
         <p role="status" className="text-sm text-muted-foreground">{t("pay.saving")}</p>
@@ -492,8 +497,8 @@ type Part = { method: ExternalMethod; amount: string; key: string | null };
  * part never changes; the untouched rest stays editable. The last part takes whatever is left.
  * A part marked Not taken comes back editable under a new key.
  */
-function SplitParts({ attempt, armedHere, remaining, busy, nextKey, onCharge, onTendered, onRecord }: TenderEntry & {
-  attempt: PaymentAttemptView | null; armedHere: ReadonlySet<string>; remaining: number; busy: boolean; nextKey: () => string;
+function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey, onCharge, onTendered, onRecord }: TenderEntry & {
+  attempt: PaymentAttemptView | null; tenderSlots: number; armedHere: ReadonlySet<string>; remaining: number; busy: boolean; nextKey: () => string;
   onCharge: (plan: PayLegPlan[], legKey: string) => void; onRecord: (leg: PaymentLeg, outcome: LegOutcome, extra?: { received?: number }) => void;
 }) {
   const id = useId();
@@ -509,12 +514,12 @@ function SplitParts({ attempt, armedHere, remaining, busy, nextKey, onCharge, on
   const declinedKeys = new Set(legs.filter((leg) => leg.state === "declined").map((leg) => leg.key));
   const open = parts.filter((part) => !part.key || !heldKeys.has(part.key))
     .map((part) => (part.key && declinedKeys.has(part.key) ? { ...part, key: null } : part))
-    .slice(0, Math.max(1, MAX_TENDERS - held.length));
+    .slice(0, Math.max(0, tenderSlots - held.length));
   const instructed = held.find((leg) => showsInstruction(leg, armedHere));
   const typed = open.slice(0, -1);
   const rest = remaining - typed.reduce((sum, part) => sum + (parseMoneyInput(part.amount) || 0), 0);
   const amounts = [...typed.map((part) => parseMoneyInput(part.amount) || 0), Math.max(0, rest)];
-  const ready = amounts.every((amount) => amount > 0) && !instructed;
+  const ready = open.length > 0 && amounts.every((amount) => amount > 0) && !instructed;
   const emptyPart = typed.findIndex((part) => !(parseMoneyInput(part.amount) > 0));
   const validation = emptyPart >= 0 ? t("pay.enterPartAmount", { n: held.length + emptyPart + 1 }) : rest <= 0 && remaining > 0 ? t("pay.leaveRest") : "";
   const update = (index: number, patch: Partial<Part>) => setParts(open.map((part, i) => (i === index ? { ...part, ...patch, key: null } : part)));
@@ -575,7 +580,7 @@ function SplitParts({ attempt, armedHere, remaining, busy, nextKey, onCharge, on
           <Check aria-hidden className="size-4 shrink-0" />{t("pay.covered", { amount: money(remaining + held.filter((leg) => leg.state === "taken").reduce((sum, leg) => sum + leg.amount, 0)), count: held.length + open.length })}
         </p>
       ) : rest < 0 ? <p role="status" className="rounded-xl bg-destructive/5 p-3 text-sm text-destructive">{t("pay.over", { amount: money(-rest) })}</p> : null}
-      {remaining > 0 && held.length + open.length < MAX_TENDERS ? (
+      {remaining > 0 && held.length + open.length < tenderSlots ? (
         <Button variant="ghost" className="h-11 min-w-11 self-start px-2" disabled={!editable} onClick={() => setParts([...typed, { method: unused(), amount: "", key: null }, open[open.length - 1]])}>
           <Plus aria-hidden className="size-4" /> {t("pay.addPart")}
         </Button>
@@ -657,7 +662,7 @@ function Recovery({ attempt, view, busy, run, nextKey, arm, onLeave }: {
           <div role="group" aria-label={t("pay.payRestBy")} className="grid gap-2">
             <p className="text-sm font-medium">{t("pay.payRestBy")}</p>
             <div className="grid grid-cols-2 gap-2">
-              {methodsWithinRows(kept, funded(attempt).filter((voucher) => voucher.paid > 0).length, TENDER_METHODS).map((method) => (
+              {methodsWithinRows(kept, preview.paidFundingRows, TENDER_METHODS).map((method) => (
                 <Button key={method} variant="outline" className="h-12 bg-transparent" disabled={busy}
                   onClick={() => void act({ action: "collectRest", legs: [{ key: nextKey(), method, amount: preview.balance }] })}>{methodName(method)}</Button>
               ))}
@@ -684,7 +689,7 @@ function fromView(attempt: PaymentAttemptView): RecoveryPreview {
   const kept = collected(attempt.legs).filter((leg) => leg.state === "taken").map(({ method, amount }) => ({ method, amount }));
   const action = recovery.action;
   return {
-    kept, balance: action.kind === "giveBack" ? -action.amount : recovery.stillDue,
+    kept, paidFundingRows: paidFundingRows(attempt), balance: action.kind === "giveBack" ? -action.amount : recovery.stillDue,
     next: action.kind === "collectRest" ? "collect" : action.kind === "giveBack" ? "giveBack" : action.kind === "swapOrGiveBack" ? "swapOrGiveBack" : "finish",
     refusal: action.kind === "swapOrGiveBack" ? action.reason : null,
   };

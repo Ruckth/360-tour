@@ -1,14 +1,15 @@
 "use client";
 
+import type { Id } from "convex/_generated/dataModel";
 import { Wallet } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { formatMoney } from "@/components/admin/labels";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
-import { useCommerce, type OrderView } from "./backend";
+import { useCommerce, type CommerceBackend, type CustomerId, type OrderView } from "./backend";
 import type { Run } from "./useOrderWrites";
 
 /** Rows credit can't pay, as the server rules them out: stays, rooms, and top-ups or gift vouchers being sold. */
@@ -17,7 +18,9 @@ export function creditCanPay(lines: readonly { kind: string }[]) {
 }
 
 /** The order's payer's credit, as `payerCredit` reads it: whose, where, and how much. */
-export type PayerCredit = { available: number; merging: boolean; customerId: string; branchId: string };
+export type PayerCredit = NonNullable<ReturnType<CommerceBackend["usePayerCredit"]>>;
+
+export type TopUpTarget = { customerId: CustomerId; branchId?: Id<"branches"> };
 
 /** How much credit the bill uses: what the payer holds, at most what is due. */
 export const creditToUse = (available: number, due: number) => Math.max(0, Math.min(available, due));
@@ -56,23 +59,31 @@ export function UseCredit({ view, credit, use, onUseChange, disabled }: {
  * A credit top-up row for the order's payer (Customers Phase 4c): offered whenever a payer is linked
  * and credit is switched on for this staff member, an empty order included.
  */
-export function AddCredit({ view, run, disabled, className }: { view: OrderView; run: Run; disabled?: boolean; className?: string }) {
+export function AddCredit({ customerId, branchId, run, disabled, initiallyOpen = false, className }: TopUpTarget & {
+  run: Run; disabled?: boolean; initiallyOpen?: boolean; className?: string;
+}) {
   const id = useId();
   const actions = useCommerce().useActions();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(initiallyOpen);
+  const submitting = useRef(false);
   const [amount, setAmount] = useState("");
   const [problem, setProblem] = useState("");
 
   async function add(event: FormEvent) {
     event.preventDefault();
+    if (disabled || submitting.current) return;
     const satang = parseMoneyInput(amount);
     if (!Number.isFinite(satang) || satang <= 0) return setProblem("Enter an amount in baht, for example 1000.");
     setProblem("");
-    await run(async () => {
-      await actions.addCreditTopUp({ orderId: view.order._id, amount: satang });
-      setAdding(false);
-      setAmount("");
-    });
+    submitting.current = true;
+    try {
+      await run((orderId) => actions.addCreditTopUp({ orderId, customerId, branchId, amount: satang }), () => {
+        setAdding(false);
+        setAmount("");
+      });
+    } finally {
+      submitting.current = false;
+    }
   }
 
   if (!adding) {
@@ -85,7 +96,7 @@ export function AddCredit({ view, run, disabled, className }: { view: OrderView;
         <Input id={`${id}-topup`} inputMode="decimal" autoComplete="off" autoFocus className="h-11 min-w-0 flex-1" value={amount} disabled={disabled}
           aria-invalid={problem ? true : undefined} aria-describedby={problem ? `${id}-problem` : undefined} onChange={(event) => setAmount(event.target.value)} />
         <Button type="submit" className="min-h-11" disabled={disabled}>Add</Button>
-        <Button type="button" variant="ghost" className="min-h-11" disabled={disabled} onClick={() => { setAdding(false); setProblem(""); }}>Cancel</Button>
+        <Button type="button" variant="ghost" className="min-h-11" disabled={disabled} onClick={() => { setAdding(false); setAmount(""); setProblem(""); }}>Cancel</Button>
       </div>
       {problem ? <p id={`${id}-problem`} role="alert" className="text-xs text-destructive">{problem}</p> : null}
     </form>

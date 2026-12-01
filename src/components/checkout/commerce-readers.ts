@@ -93,7 +93,10 @@ export function receiptReturnable(view: OrderRead): Returnable {
   if (!open || open.status !== "authorized") return { orderId: view.order._id, parts: [], open: null };
   const lines = new Map(view.lines.map((line) => [line._id as string, line]));
   const masks = new Map((view.voucherPayments ?? []).map((tender) => [tender.voucherId as string, tender.codeMask]));
-  const total = open.claims.reduce((sum, claim) => sum + claim.amount, 0) + open.voucherCredits.reduce((sum, credit) => sum + credit.paid + credit.goodwill, 0);
+  const creditReturns = open.creditReturns ?? [];
+  const topUpAmounts = new Map(open.lineAmounts?.map(row => [row.lineId, row.amount]));
+  const total = open.claims.reduce((sum, claim) => sum + claim.amount, 0) +
+    [...open.voucherCredits, ...creditReturns].reduce((sum, credit) => sum + credit.paid + credit.goodwill, 0);
   return {
     orderId: view.order._id,
     parts: [],
@@ -107,13 +110,14 @@ export function receiptReturnable(view: OrderRead): Returnable {
           partKey: `${index}:${part.kind}:${part.lineId}`,
           label: maskVoucherCodes([line?.name, content?.label].filter(Boolean).join(" · ")),
           units: "units" in part ? part.units : 1,
-          amount: open.parts.length === 1 ? total : null,
+          amount: topUpAmounts.get(part.lineId) ?? (open.parts.length === 1 ? total : null),
         };
       }),
       claims: open.claims.map((claim) => ({
         key: claim.key, method: claim.method, amount: claim.amount, state: claim.state,
         reference: claim.reference ?? null, instructedAt: claim.instructedAt ?? null, dueAt: claim.dueAt,
       })),
+      ...(creditReturns.length ? { creditReturns } : {}),
       voucherCredits: open.voucherCredits.map((credit) => {
         // Where it goes: back onto a voucher the guest holds (its mask may be unknown), or a new 90-day one.
         const { destination } = credit;

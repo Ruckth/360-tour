@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
 import { isTargetRow, targetApproval, type TargetQueueRow } from "@/components/checkout/approval-readers";
-import { historyEntry } from "@/components/checkout/commerce-readers";
+import { historyEntry, receiptReturnable } from "@/components/checkout/commerce-readers";
 
 const id = (value: string) => value as Id<"staffApprovalRequests">;
 const balance = { unit: "money" as const, before: { paid: 600, goodwill: 0 }, after: { paid: 400, goodwill: 0 } };
@@ -62,5 +62,24 @@ describe("Returns and edits waiting for a manager", () => {
     const detail = { kind: "returnItems", status: "pending", freshness: "checked", target: null, rows: [], request,
       orderRevision: { expected: 9, current: 9 }, revisions: [{ table: "vouchers", id: "fxv", expected: 2, current: 3 }] };
     expect(targetApproval(ret, detail as never)).toMatchObject({ kind: "returnItems", orderId: "fxorder", amount: 129000, target: null, revisions: [{ expected: 9, current: 9 }, { expected: 2, current: 3 }] });
+  });
+});
+
+it("preserves prepaid credit and includes it in the receipt's open return total", () => {
+  const order = {
+    order: { _id: "order1" },
+    lines: [{ _id: "line1", name: "Oil" }],
+    activeReturn: {
+      _id: "return1", status: "authorized", operatorRevision: 1, createdAt: 123,
+      parts: [{ kind: "line", lineId: "line1", units: 1 }],
+      claims: [{ key: "external:1", method: "card", amount: 7000, state: "owed", dueAt: 456 }],
+      voucherCredits: [],
+      creditReturns: [{ paid: 2000, goodwill: 1000 }],
+    },
+  } as unknown as Parameters<typeof receiptReturnable>[0];
+  expect(receiptReturnable(order).open).toMatchObject({
+    total: 10000,
+    parts: [{ amount: 10000, label: "Oil" }],
+    creditReturns: [{ paid: 2000, goodwill: 1000 }],
   });
 });

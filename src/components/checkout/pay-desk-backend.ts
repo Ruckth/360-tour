@@ -209,8 +209,8 @@ export function payDeskCommerce(transport: PayDeskTransport, useAccess: Commerce
         return flow.attemptReading(result, orderId, activeAttemptId);
       }, [result, orderId, activeAttemptId, tabKey, flow]);
     },
-    usePayerCredit(orderId) {
-      const result = transport.useQuery(api.pos.checkoutCredit.payerCredit, orderId ? { orderId } : "skip");
+    usePayerCredit(orderId, branchId) {
+      const result = transport.useQuery(api.pos.checkoutCredit.payerCredit, orderId ? { orderId, branchId } : "skip");
       return orderId ? result : null;
     },
     useHandoverTills(wanted) {
