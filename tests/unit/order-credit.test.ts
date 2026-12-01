@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { creditCanPay, creditToUse } from "@/components/checkout/OrderCredit";
+import { canSpendVoucher } from "convex/shared/commerce/eligibility";
+import { creditToUse } from "@/components/checkout/OrderCredit";
 import { deskStep, funded, stillToCharge } from "@/components/checkout/pay-desk-rules";
 import { destinations } from "@/components/checkout/returns-desk";
 import { destinationText } from "@/components/checkout/returns-desk-copy";
@@ -15,10 +16,13 @@ describe("prepaid credit at Checkout (Customers Phase 4c)", () => {
     expect(creditToUse(50000, 30000)).toBe(30000);
     expect(creditToUse(20000, 30000)).toBe(20000);
     expect(creditToUse(0, 30000)).toBe(0);
-    expect(creditCanPay([{ kind: "extra" }, { kind: "service" }])).toBe(true);
-    expect(creditCanPay([{ kind: "extra" }, { kind: "voucher" }])).toBe(false);
-    expect(creditCanPay([{ kind: "booking" }])).toBe(false);
-    expect(creditCanPay([])).toBe(false);
+    expect(canSpendVoucher([{ kind: "extra" }, { kind: "service" }])).toBe(true);
+    expect(canSpendVoucher([{ kind: "extra" }, { kind: "voucher" }])).toBe(false);
+    expect(canSpendVoucher([{ kind: "booking" }])).toBe(false);
+    expect(canSpendVoucher([])).toBe(false);
+    expect(canSpendVoucher([{ kind: "product" }], "linked-stay")).toBe(false);
+    expect(canSpendVoucher([{ kind: "service", coverage: {} }])).toBe(false);
+    expect(canSpendVoucher([{ kind: "service", coverage: {} }, { kind: "product" }])).toBe(true);
   });
 
   it("counts credit with vouchers in what is still to charge, and settles once credit covers the bill", () => {

@@ -2,7 +2,8 @@
 
 import { OrderLineRow } from "./OrderLineRow";
 import { CloseNothingDue } from "./CloseNothingDue";
-import { AddCredit, UseCredit, creditCanPay, creditChoiceKey, creditToUse, type PayerCredit, type TopUpTarget } from "./OrderCredit";
+import { canSpendVoucher } from "convex/shared/commerce/eligibility";
+import { AddCredit, UseCredit, creditChoiceKey, creditToUse, type PayerCredit, type TopUpTarget } from "./OrderCredit";
 import { ArrowLeft, ChevronDown, ReceiptText, TicketPercent, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { formatMoney } from "@/components/admin/labels";
@@ -123,7 +124,7 @@ export function OrderPanel({
   const creditKey = orderId && payerCredit && payerCredit.customerId === view?.order.customerId ? creditChoiceKey(orderId, payerCredit) : null;
   const [creditFor, setCreditFor] = useState<string | null>(null);
   if (creditFor !== null && creditFor !== creditKey) setCreditFor(null);
-  const creditUsed = creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && creditCanPay(lines) ? creditToUse(payerCredit.available, totals.due) : 0;
+  const creditUsed = creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && canSpendVoucher(lines, view?.order.bookingId) ? creditToUse(payerCredit.available, totals.due) : 0;
   const rest = roundMoney(totals.due - creditUsed);
   // Part of a split already taken, or vouchers applied: the header shows what is still to collect.
   const stillDue = headerDue(view);

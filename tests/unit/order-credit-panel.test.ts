@@ -83,5 +83,8 @@ it("shows the credit tender only with payable rows, and resets the choice when t
   // Only a top-up on the bill: credit can't pay it.
   await render((base) => ({ ...payer("alice")(base), lines: [{ ...base.lines[0], kind: "voucher", topUp: true }] }) as unknown as OrderView);
   expect(useCredit()).toBeNull();
-  expect(text()).toContain("It can't pay stays, rooms or credit top-ups.");
+  expect(text()).toContain("Credit can't pay for stays, rooms, gift vouchers or credit top-ups.");
+  await render(base => ({ ...base, order: { ...base.order, customerId: alice, bookingId: "stay" as Id<"bookings"> } }));
+  expect(useCredit()).toBeNull();
+  expect(text()).toContain("This bill is linked to a stay.");
 });

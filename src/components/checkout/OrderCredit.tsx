@@ -1,6 +1,7 @@
 "use client";
 
 import type { Id } from "convex/_generated/dataModel";
+import { canSpendVoucher } from "convex/shared/commerce/eligibility";
 import { Wallet } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { formatMoney } from "@/components/admin/labels";
@@ -11,11 +12,6 @@ import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
 import { useCommerce, type CommerceBackend, type CustomerId, type OrderView } from "./backend";
 import type { Run } from "./useOrderWrites";
-
-/** Rows credit can't pay, as the server rules them out: stays, rooms, and top-ups or gift vouchers being sold. */
-export function creditCanPay(lines: readonly { kind: string }[]) {
-  return lines.length > 0 && !lines.some((line) => line.kind === "booking" || line.kind === "room" || line.kind === "voucher");
-}
 
 /** The order's payer's credit, as `payerCredit` reads it: whose, where, and how much. */
 export type PayerCredit = NonNullable<ReturnType<CommerceBackend["usePayerCredit"]>>;
@@ -41,8 +37,11 @@ export function UseCredit({ view, credit, use, onUseChange, disabled }: {
 }) {
   if (credit.merging) return <p role="status" className="mb-2 text-xs text-muted-foreground">Credit can be used once this guest&apos;s profile merge finishes.</p>;
   if (credit.available <= 0 || view.totals.due <= 0) return null;
-  if (!creditCanPay(view.lines)) {
-    return <p className="mb-2 text-xs text-muted-foreground">{formatMoney(credit.available)} credit available. It can&apos;t pay stays, rooms or credit top-ups.</p>;
+  if (!canSpendVoucher(view.lines, view.order.bookingId)) {
+    const reason = view.order.bookingId ? "This bill is linked to a stay."
+      : view.lines.every(line => line.coverage) ? "Sessions cover every item on this bill."
+      : "Credit can't pay for stays, rooms, gift vouchers or credit top-ups.";
+    return <p className="mb-2 text-xs text-muted-foreground">{formatMoney(credit.available)} credit available. {reason}</p>;
   }
   const applied = creditToUse(credit.available, view.totals.due);
   return (
