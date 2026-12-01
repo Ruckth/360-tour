@@ -498,6 +498,12 @@ const directPanels = (page: Page) => page.evaluate(() => (window as unknown as {
 }).payDesk.fixtureRows("directPaymentPanels"));
 const CARD_HINT = "Charge the amount on the card terminal, then confirm here.";
 
+async function expectRegisteredCard(page: Page, panel: Locator) {
+  await expect(panel.getByText(CARD_HINT)).toBeVisible();
+  // Before cutover, a non-stay card panel can appear while its registration is still in flight.
+  await expect.poll(() => directPanels(page)).toMatchObject([{ instruction: { tenders: [{ method: "card", amount: 120000 }] } }]);
+}
+
 for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 3 at ${width}`, () => {
   const touch = width !== "desktop";
   test.use({ hasTouch: touch, isMobile: touch });
@@ -507,7 +513,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 3 at ${
     const taps = new Taps(page);
     const panel = await order(page, taps);
     await taps.tap(panel.getByRole("button", { name: "Card", exact: true }), "Card");
-    await expect(panel.getByText(CARD_HINT)).toBeVisible();
+    await expectRegisteredCard(page, panel);
     // The terminal approves; the cashier taps Order before Confirm, then checkout pauses.
     await taps.tap(panel.getByRole("button", { name: "Order", exact: true }), "Order");
     await pause(page, true);
@@ -553,7 +559,7 @@ for (const width of Object.keys(WIDTHS) as Width[]) test.describe(`round 3 at ${
     await open(page, width, "mode=direct");
     const panel = await order(page, new Taps(page));
     await panel.getByRole("button", { name: "Card", exact: true }).click();
-    await expect(panel.getByText(CARD_HINT)).toBeVisible();
+    await expectRegisteredCard(page, panel);
     await panel.getByRole("button", { name: "Order", exact: true }).click();
     await pause(page, true);
     const entry = panel.getByRole("button", { name: "Check previous payment" });
@@ -589,7 +595,7 @@ test("unpaused, reopening a direct Card the cashier left shows Check previous pa
   await open(page, "landscape", "mode=direct");
   const panel = page.getByRole("complementary", { name: "Order", exact: true });
   await panel.getByRole("button", { name: "Card", exact: true }).click();
-  await expect(panel.getByText(CARD_HINT)).toBeVisible();
+  await expectRegisteredCard(page, panel);
   await panel.getByRole("button", { name: "Order", exact: true }).click();
   await pause(page, true);
   // During the pause, Not taken leaves the panel to a manager: no instruction either.
@@ -618,7 +624,7 @@ test("Escape and Order leave Check previous payment with focus back on the tende
   await open(page, "landscape", "mode=direct");
   const panel = page.getByRole("complementary", { name: "Order", exact: true });
   await panel.getByRole("button", { name: "Card", exact: true }).click();
-  await expect(panel.getByText(CARD_HINT)).toBeVisible();
+  await expectRegisteredCard(page, panel);
   await panel.getByRole("button", { name: "Order", exact: true }).click();
   // The cutover window: a pause has started (and been lifted).
   await pause(page, true);
