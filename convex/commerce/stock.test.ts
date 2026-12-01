@@ -219,6 +219,17 @@ it('rejects canonical duplicates across imported and indexed variants and stops 
   await expect(manager.mutation(stock.saveProduct, product)).rejects.toMatchObject({ data: { code: 'DUPLICATE_STOCK_SKU' } });
 });
 
+it('clears a blank imported SKU from the pending range during backfill', async () => {
+  const { t, productId, variantId } = await fixture();
+  await t.run(ctx => ctx.db.patch(variantId, { sku: '　 ', normalizedSku: undefined }));
+  const backfill = () => t.mutation(internal.commerce.stock.backfillVariantSearch, { productId, paginationOpts });
+  expect((await backfill()).updated).toBe(1);
+  const row = await t.run(ctx => ctx.db.get(variantId));
+  expect(row?.sku).toBeUndefined();
+  expect(row?.normalizedSku).toBeUndefined();
+  expect((await backfill()).updated).toBe(0);
+});
+
 it('finds a pre-backfill SKU in branch item pickers and filters archived variants and products', async () => {
   const { t, manager, branchId, otherBranchId, productId, variantId } = await fixture();
   await t.run(ctx => ctx.db.patch(variantId, { sku: ' ＲＯＢ-０１９ ', normalizedSku: undefined, searchText: undefined }));

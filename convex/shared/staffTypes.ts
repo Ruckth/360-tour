@@ -2,6 +2,8 @@ import { v, type Infer } from 'convex/values';
 import { correctedTender, storedRefundMethod } from './financeValidators';
 
 /** Public contract shared by schema, Team and checkout. No server imports. */
+export const staffDisplayName = (name?: string) => name?.trim().slice(0, 200) || null;
+
 export const staffRole = v.union(v.literal('manager'), v.literal('cashier'));
 export const actionPermission = v.union(v.literal('manager'), v.literal('cashier'));
 export const cashierRulesFields = {

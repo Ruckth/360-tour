@@ -4,7 +4,7 @@ import { insertFixture } from './testing/completeFixture.test-support';
 
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { FunctionArgs } from 'convex/server';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
@@ -311,6 +311,23 @@ describe('booking relationship', () => {
 		expect(await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId })).toEqual({ orderId });
 		const [attachable] = await admin.query(api.pos.sourceReads.listAttachable, { query: '+66 81 234 5678' });
 		expect(attachable.onOrder?._id).toBe(orderId);
+	});
+
+	it('locks staff financial corrections and POS while a Stripe request is in flight for an edited paid stay', async () => {
+		const { t, admin, bookingId } = await setup();
+		await t.run(ctx => ctx.db.patch(bookingId, { accessToken: 'guest-key', paymentStatus: 'paid' }));
+		const { request } = await t.mutation(internal.bookings.payments.stripe.beginCheckout, {
+			bookingId, accessToken: 'guest-key', siteUrl: 'https://example.com',
+		});
+		expect(request?.total).toBe(2000000);
+		const refund = () => admin.mutation(api.bookings.commands.recordRefund.recordRefund, {
+			bookingId, expectedRevision: 0, amount: 1000, currency: 'THB', method: 'cash', reason: 'Correction', idempotencyKey: 'refund-at-checkout',
+		});
+		await expect(refund()).rejects.toThrow('Stripe checkout open');
+		await expect(admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId })).rejects.toThrow('Online checkout is in progress');
+		expect((await admin.query(api.pos.sourceReads.listAttachable, { query: 'CONF-ANNA' }))[0].unavailableReason).toContain('Online checkout is in progress');
+		vi.setSystemTime(request!.expiresAt);
+		expect((await admin.query(api.pos.sourceReads.listAttachable, { query: 'CONF-ANNA' }))[0].unavailableReason).toBeNull();
 	});
 
 	it('blocks an active online checkout before the cashier can charge its stay', async () => {

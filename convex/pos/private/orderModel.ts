@@ -5,6 +5,7 @@ import { markOrderChaseStale } from './customerChaseQueue';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { isDocumentedLiveRefund } from '../../bookings/model';
+import { checkoutExpiresAt } from '../../shared/siteSettings';
 import { attemptKey } from '../../shared/bookingMoney';
 import { couponVersion } from '../../marketing/model';
 import { resortTodayIso } from '../../shared/time';
@@ -284,7 +285,7 @@ export function appointmentAttachable(appointment: Doc<'appointments'>) {
 }
 
 export function bookingCheckoutBlock(booking: Doc<'bookings'>) {
-	return booking.paymentStatus !== 'paid' && (booking.stripeCheckoutExpiresAt ?? 0) > Date.now() ? ONLINE_CHECKOUT : null;
+	return checkoutExpiresAt(booking) > Date.now() ? ONLINE_CHECKOUT : null;
 }
 
 export function bookingClosedReason(booking: Doc<'bookings'>) {

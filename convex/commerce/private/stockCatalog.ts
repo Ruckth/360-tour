@@ -7,7 +7,7 @@ export function stockSearchFields(
   product: Pick<Doc<'products'>, 'name' | 'status'>,
   variant: Pick<Doc<'productVariants'>, 'label' | 'sku' | 'barcode'>,
 ) {
-  const normalizedSku = variant.sku && normalizeStockSku(variant.sku);
+  const normalizedSku = normalizeStockSku(variant.sku ?? '') || undefined;
   // Include punctuation-free SKU so exact fragments remain searchable after the tokenizer splits hyphens.
   const compactSku = normalizedSku?.replace(/[\p{P}\p{S}\s]/gu, '');
   return {
@@ -62,9 +62,10 @@ export async function refreshStockSearch(ctx: MutationCtx, variant: Doc<'product
     const conflict = (await indexedStockSkus(ctx, fields.normalizedSku)).find(row => row._id !== variant._id);
     if (conflict) duplicateSku(variant.sku!, conflict, variant._id);
   }
-  if (variant.searchText === fields.searchText && variant.productName === fields.productName &&
+  const clearBlankSku = variant.sku !== undefined && fields.normalizedSku === undefined;
+  if (!clearBlankSku && variant.searchText === fields.searchText && variant.productName === fields.productName &&
       variant.normalizedSku === fields.normalizedSku && variant.productStatus === fields.productStatus) return false;
-  await ctx.db.patch(variant._id, fields);
+  await ctx.db.patch(variant._id, { ...fields, ...(clearBlankSku ? { sku: undefined } : {}) });
   return true;
 }
 

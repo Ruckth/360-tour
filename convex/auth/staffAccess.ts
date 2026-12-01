@@ -4,7 +4,7 @@ import { ConvexError, v, type Infer } from 'convex/values';
 import { authenticatedMutation, internalMutation, internalQuery, publicQuery, staffMutation, staffQuery } from './model';
 import { listAssignedBranches, listBranchesForAccess, readBranch } from '../branches/model';
 import { hasBranchStockRole } from '../commerce/model';
-import { STAFF_INVITATION_TTL_MS, staffRole } from '../shared/staffTypes';
+import { STAFF_INVITATION_TTL_MS, staffDisplayName, staffRole } from '../shared/staffTypes';
 import { isSeparateMarketingAccount, retireOwnerMarketingGrants, marketingAccessForIdentity, marketingInvitationExpiry } from '../marketing/model';
 import { appendRecordHistory, cashierRules } from '../settings/model';
 import { boundStaffGrant, findStaffGrantByEmail, resolveStaffAccess, staffAccess, staffInvitationExpiry, validStaffEmail } from './private/staffAccess';
@@ -12,8 +12,6 @@ import { RESORT_BRANCH_KEY } from '../shared/resortBranch';
 import { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
 
 export const currentInternal = internalQuery({ args: {}, handler: staffAccess });
-
-const identityDisplayName = (name?: string) => name?.trim().slice(0, 200) || null;
 
 export const myAccess = publicQuery({
   returns: staffAccessMyAccessResult,
@@ -28,7 +26,7 @@ export const myAccess = publicQuery({
     role === 'cashier' && grantId ? hasBranchStockRole(ctx, grantId, access.branchIds) : false,
   ]);
   const branches = currentBranches.map(({ _id: id, key, name, slug, state }) => ({ id, key, name, slug, state }));
-  const name = identityDisplayName(identity?.name);
+  const name = staffDisplayName(identity?.name);
   const publicAccess = { email, role, pendingInvitation, companyScope, branches, ...(grantId && name && name !== displayName ? { needsNameSync: true } : {}) };
   return { ...publicAccess, capabilities: { ...access.capabilities, marketing: marketing.capabilities.view, ...(stock ? { stock } : {}) }, cashierRules: rules, marketingInvitation: marketing.pendingInvitation, marketingRole: marketing.role };
 } });
@@ -37,7 +35,7 @@ export const syncMyDisplayName = authenticatedMutation({
   args: {}, returns: v.null(),
   handler: async (ctx) => {
     const { identity } = ctx;
-    const name = identityDisplayName(identity.name);
+    const name = staffDisplayName(identity.name);
     if (!name || identity.emailVerified !== true) return null;
     const grant = await boundStaffGrant(ctx, identity);
     if (grant && grant.displayName !== name) await ctx.db.patch(grant._id, { displayName: name });
@@ -51,7 +49,7 @@ export const claimInvite = authenticatedMutation({ args: {}, handler: async ctx 
   if (!identity || !email) throw new Error('Not authenticated');
   if (identity.emailVerified !== true) throw new ConvexError('Verify your email before claiming a staff invitation');
   const [existing, invite] = await Promise.all([boundStaffGrant(ctx, identity), findStaffGrantByEmail(ctx, email)]);
-  const displayName = identityDisplayName(identity.name);
+  const displayName = staffDisplayName(identity.name);
   if (existing) {
     if (existing.email === email || existing.role === 'owner') {
       if (displayName && existing.displayName !== displayName) await ctx.db.patch(existing._id, { displayName });
@@ -80,7 +78,7 @@ export const claimInvite = authenticatedMutation({ args: {}, handler: async ctx 
   const branchIds = invite.role === 'owner' ? [] : invite.branchIds;
   await ctx.db.patch(invite._id, {
     tokenIdentifier: identity.tokenIdentifier,
-    displayName: displayName ?? (await ctx.db.query('users').withIndex('by_token', q => q.eq('tokenIdentifier', identity.tokenIdentifier)).unique())?.name ?? null,
+    displayName: displayName ?? staffDisplayName((await ctx.db.query('users').withIndex('by_token', q => q.eq('tokenIdentifier', identity.tokenIdentifier)).unique())?.name),
     ...(invite.role === 'owner' ? { inviteExpiresAt: undefined, branchIds } : {}),
     revision: (invite.revision ?? 0) + 1, updatedAt: now,
   });
@@ -190,7 +188,7 @@ export const populateDisplayNames = internalMutation({
       if (grant.displayName !== undefined || !grant.tokenIdentifier) continue;
       const token = grant.tokenIdentifier;
       const user = await ctx.db.query('users').withIndex('by_token', q => q.eq('tokenIdentifier', token)).unique();
-      await ctx.db.patch(grant._id, { displayName: user?.name ?? null });
+      await ctx.db.patch(grant._id, { displayName: staffDisplayName(user?.name) });
     }
     if (!batch.isDone) await ctx.scheduler.runAfter(0, internal.auth.staffAccess.populateDisplayNames, { cursor: batch.continueCursor });
   },

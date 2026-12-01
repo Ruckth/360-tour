@@ -5,6 +5,7 @@ import type { QueryCtx } from '../../_generated/server';
 import { findStaffGrantByEmail, type StaffActor } from '../../auth/model';
 import { requireBranchAccess } from '../../branches/model';
 import { readBudget } from '../../lib/readBudget';
+import { staffDisplayName } from '../../shared/staffTypes';
 import { stockGrantRoles } from '../stockValidators';
 import { stockError, stockRead } from './stockLedger';
 import { stockPage } from './stockOperations';
@@ -126,7 +127,7 @@ export async function listBranchStockGrants(
   async function readName(staff: Doc<'staffGrants'>): Promise<string | null> {
     if (staff.displayName !== undefined || !staff.tokenIdentifier) return staff.displayName ?? null;
     const token = staff.tokenIdentifier;
-    return (await stockRead(ctx, () => ctx.db.query('users').withIndex('by_token', q => q.eq('tokenIdentifier', token)).unique()))?.name ?? null;
+    return staffDisplayName((await stockRead(ctx, () => ctx.db.query('users').withIndex('by_token', q => q.eq('tokenIdentifier', token)).unique()))?.name);
   }
 
   const enrich = async (staff: Doc<'staffGrants'>, loadedName?: string | null) => {

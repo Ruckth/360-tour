@@ -234,7 +234,7 @@ it('preserves an imported staff name before and after populating claimed grants'
   const { t, owner, branchId, cashierId } = await setup();
   const source = await t.run(async ctx => {
     await ctx.db.patch(cashierId, { displayName: undefined });
-    return await ctx.db.insert('users', { tokenIdentifier: 'cashier', clerkId: 'imported', email: 'arch-e2e-cashier@example.com', name: 'Imported Cashier' });
+    return await ctx.db.insert('users', { tokenIdentifier: 'cashier', clerkId: 'imported', email: 'arch-e2e-cashier@example.com', name: '  Imported Cashier  ' });
   });
   const lookup = () => owner.query(stock.listGrants, { branchId, search: 'Imported', paginationOpts: { numItems: 5, cursor: null } });
   expect((await lookup()).page.map(row => row.name)).toEqual(['Imported Cashier']);
