@@ -30,6 +30,9 @@ vi.mock('convex/react', () => ({
     if (name === 'listServices') return state.services;
     if (name === 'upcomingOptionUsage') return state.usage;
     if (name === 'countUpcomingAppointments') return 0;
+    if (name === 'getServiceProfile') return {
+      revision: 'fixture-profile', catalog: [], baseline: {}, preferences: {}, preset: {}, baselinePlacements: {}, placements: {},
+    };
     return undefined;
   },
   useConvex: () => ({}),
@@ -172,7 +175,8 @@ it('recovers from an edit conflict: reload takes the other admin\'s changes, kee
   expect(input('Price for 90 min (THB)').value).toBe('1200');
   // The lengths are one group: mine changed, so all of it stays mine.
   expect(input('Price for 60 min (THB)').value).toBe('800');
-  expect(document.querySelector('[role=status]')?.textContent).toBe('Loaded the latest version. Your changes are kept.');
+  expect([...document.querySelectorAll('[role=status]')].map(node => node.textContent))
+    .toContain('Loaded the latest version. Your changes are kept.');
   expect(document.activeElement?.textContent?.trim()).toBe('Save');
   await save();
   const sent = state.save.mock.lastCall![0];

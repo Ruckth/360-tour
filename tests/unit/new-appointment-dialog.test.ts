@@ -6,18 +6,21 @@ import type { Doc, Id } from 'convex/_generated/dataModel';
 import { IntlProvider } from '@/platform/intl';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import messages from '../../messages/en.json';
+import { appointmentQuestionCatalog } from "convex/shared/intakeCatalog";
 import { NewAppointmentDialog } from '@/components/admin/NewAppointmentDialog';
 const mocks = vi.hoisted(() => ({ create: vi.fn(), query: vi.fn() }));
 vi.mock('convex/react', () => ({
   useMutation: () => mocks.create,
-  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => (args === 'skip' ? undefined : mocks.query(getFunctionName(ref), args)),
+  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => (args === 'skip' ? undefined : getFunctionName(ref).endsWith(':bookingFields') ? mockIntake : mocks.query(getFunctionName(ref), args)),
 }));
 const now = Date.parse('2026-11-01T12:00:00+07:00');
 const staff = { _id: 'staff1', name: 'Mali', status: 'active', color: '#abc' } as Doc<'staff'>;
 const service = { _id: 'service1', name: 'Massage', category: 'Wellness', description: '', slug: 'massage', status: 'active', durationMin: 60, bufferMin: 15, price: 120000, currency: 'THB', staffIds: [staff._id] } as Doc<'services'>;
 const intl = { locale: 'en', messages, timeZone: 'Asia/Bangkok' } as unknown as ComponentProps<typeof IntlProvider>;
 let root: Root;
+let mockIntake: { revision: string; fields: ReturnType<typeof appointmentQuestionCatalog> } | null;
 beforeEach(() => {
+  mockIntake = null;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now);
   mocks.create.mockReset().mockResolvedValue({ appointmentId: 'created1' });
@@ -280,4 +283,44 @@ it("keeps the tapped slot's time across a service change, and moves to the next 
   expect(timeButton('15:00')?.getAttribute('aria-pressed')).toBe('true');
   await act(async () => (document.querySelector('form') as HTMLFormElement).requestSubmit());
   expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({ serviceId: service._id, start: slotAt('15:00').start }));
+});
+
+
+it('discards the unsaved arrival flight when staff switches a transfer to an airport drop-off', async () => {
+  const transfer = { ...service, name: 'Airport Transfer', slug: 'airport-transfer' };
+  mockIntake = { revision: 'transfer-v1', fields: appointmentQuestionCatalog('airport-transfer').filter(field => ['party', 'pickup', 'drop', 'airport', 'flight'].includes(field.key)) };
+  mocks.query.mockImplementation((name: string) => name.endsWith(':listServices') ? [transfer] : name.endsWith(':listStaff') ? [staff] : name.endsWith(':findOpenSlots') ? [slotAt('15:00')] : { warnings: [], needsReason: false, problem: null });
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, {
+    draft: { date: '2026-11-01' }, services: [transfer], staff: [staff], onClose: vi.fn(), onCreated: vi.fn(),
+  }))));
+  const setAnswer = (key: string, value: string) => act(async () => {
+    const control = document.getElementById(`na-intake-${key}`)!;
+    const prototype = control instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(control, value);
+    control.dispatchEvent(new Event(control instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+  });
+  await setAnswer('party', '2');
+  await setAnswer('pickup', 'Villa reception');
+  await setAnswer('drop', 'Samui airport');
+  await setAnswer('airport', 'true');
+  await setAnswer('flight', 'PG123');
+  await setAnswer('airport', 'false');
+  expect(document.getElementById('na-intake-flight')).toBeNull();
+  await act(async () => document.querySelector('form')!.requestSubmit());
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    intakeRevision: 'transfer-v1', intakeAnswers: { party: 2, pickup: 'Villa reception', drop: 'Samui airport', airport: false },
+  }));
+});
+
+
+it('offers a private callback for allergy concerns alongside chef menu preferences', async () => {
+  const chef = { ...service, name: 'Private chef dinner', slug: 'private-chef-dinner' };
+  mockIntake = { revision: 'chef-v2', fields: appointmentQuestionCatalog(chef.slug) };
+  mocks.query.mockImplementation((name: string) => name.endsWith(':listServices') ? [chef] : name.endsWith(':listStaff') ? [staff] : name.endsWith(':findOpenSlots') ? [slotAt('15:00')] : { warnings: [], needsReason: false, problem: null });
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, {
+    draft: { date: '2026-11-01' }, services: [chef], staff: [staff], onClose: vi.fn(), onCreated: vi.fn(),
+  }))));
+  expect(document.getElementById('na-intake-menu')).not.toBeNull();
+  expect(document.getElementById('na-intake-callback')).not.toBeNull();
+  expect(document.body.textContent).toContain('Offer a private callback for allergy or health concerns.');
 });

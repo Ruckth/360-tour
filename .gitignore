@@ -75,3 +75,6 @@ output/ui-loop/
 
 # Lighthouse CI working results (copied to output/lighthouse)
 .lighthouseci/
+
+# Pinned on-device OCR assets staged by Vite.
+/public/guest-ocr-v1/

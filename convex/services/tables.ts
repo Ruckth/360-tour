@@ -1,3 +1,4 @@
+import { intakeAnswersValidator, intakeSnapshotValidator } from '../shared/intakeRules';
 import { publicServiceFields } from './validators';
 import { appointmentAudit } from '../shared/appointmentAudit';
 import { defineTable } from 'convex/server';
@@ -149,7 +150,15 @@ export const servicesTables = {
 	}).index('by_batch', ['batchId']),
 
 
+	appointmentIntakeAnswers: defineTable({
+		appointmentId: v.id('appointments'), subject: v.literal('activity'), snapshot: intakeSnapshotValidator,
+		bookingAnswers: intakeAnswersValidator, beforeServiceAnswers: v.optional(intakeAnswersValidator), revision: v.number(),
+	}).index('by_appointmentId', ['appointmentId']),
+	serviceStaffIdentities: defineTable({
+		staffId: v.id('staff'), tokenIdentifier: v.string(),
+	}).index('by_staffId', ['staffId']).index('by_tokenIdentifier', ['tokenIdentifier']),
 	appointments: defineTable({
+		intakeRevision: v.optional(v.string()),
 		attendeeId: v.optional(v.id('customers')),
 		/** Finance-verified identity for reports. Operational package attendance takes precedence. */
 		reportCustomerId: v.optional(v.id('customers')),
@@ -225,6 +234,7 @@ export const servicesTables = {
 		.index('by_refundedAt', ['refundedAt'])
 		.index('by_attendeeId_and_status_and_end', ['attendeeId', 'status', 'end'])
 		.index('by_staff_start', ['staffId', 'start'])
+		.index('by_staffId_and_status_and_start', ['staffId', 'status', 'start'])
 		.index('by_service_start', ['serviceId', 'start'])
 		.index('by_start', ['start'])
 		.index('by_booking', ['bookingId'])

@@ -1,3 +1,4 @@
+import { intakeAnswersValidator } from '../../shared/intakeRules';
 import { v } from 'convex/values';
 import { adminMutation, canAccessResortDesk } from '../../auth/model';
 import { recordRebooked } from '../private/appointmentChanges';
@@ -9,7 +10,7 @@ import { resortLocalParts } from '../../shared/time';
 export const createAppointment = adminMutation({
 	args: {
 		serviceId: v.id('services'), durationMin: v.optional(v.number()), start: v.number(), staffId: v.optional(v.id('staff')), guestName: v.string(), guestPhone: v.string(),
-		expectedPrice: v.optional(v.number()),
+		expectedPrice: v.optional(v.number()), intakeRevision: v.optional(v.string()), intakeAnswers: v.optional(intakeAnswersValidator),
 		guestEmail: v.optional(v.string()), bookingId: v.optional(v.id('bookings')), chatSessionId: v.optional(v.id('conversations')),
 		rebookedFromId: v.optional(v.id('appointments')), historicalReason: v.optional(v.string())
 	},

@@ -35,6 +35,7 @@ beforeEach(() => {
   stays = [lena, anna];
   mocks.create.mockReset().mockResolvedValue({ appointmentId: 'created1' });
   mocks.query.mockReset().mockImplementation((name: string, args: { query?: string }) => {
+    if (name.endsWith(':bookingFields')) return null;
     if (name.endsWith(':listServices')) return [service];
     if (name.endsWith(':listStaff')) return [staff];
     if (name.endsWith(':findOpenSlots')) return [{ start: Date.parse('2026-11-01T15:00:00+07:00'), staffIds: [staff._id], autoStaffId: staff._id }];

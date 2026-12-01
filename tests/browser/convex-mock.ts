@@ -1,6 +1,7 @@
 // Browser-only fixtures: no backend connection or writes.
 import { getFunctionName } from "convex/server";
 import { useSyncExternalStore } from "react";
+import { appointmentBaseline, arrivalBaseline, arrivalQuestionCatalog, baselineAppointmentPlacements, commonAppointmentQuestions, defaultPropertyIntakePolicy, intakeCatalogVersion } from "convex/shared/intakeCatalog";
 
 /*
  * A fixture can answer named functions itself (auth/staffAccess:listPeople, ...) from its own in-memory
@@ -98,6 +99,24 @@ export function usePaginatedQuery(query?: Parameters<typeof getFunctionName>[0],
   return { results, status: "Exhausted", isLoading: false, loadMore: () => undefined };
 }
 
+const contactOnlyIntake = { revision: intakeCatalogVersion, fields: [] };
+const appointmentIntakeProfile = {
+  revision: intakeCatalogVersion,
+  catalog: commonAppointmentQuestions,
+  baseline: appointmentBaseline("", {}),
+  baselinePlacements: baselineAppointmentPlacements(commonAppointmentQuestions),
+  preferences: {},
+  placements: {},
+};
+const propertyIntakeProfile = {
+  revision: intakeCatalogVersion,
+  catalog: arrivalQuestionCatalog,
+  baseline: arrivalBaseline,
+  preferences: {},
+  policy: defaultPropertyIntakePolicy,
+  qualifiedScannerDocuments: [],
+};
+
 const money = { total: 2890000, currency: "THB", gross: 2890000, refunded: 0, net: 2890000, owed: 0, credit: 0, refundable: 0, refundContext: "credit",  };
 
 function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknown) {
@@ -105,6 +124,12 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   const name = getFunctionName(query);
   // Picker fixtures supply their catalog through the real component's initial props.
   if (name === "services/admin:listServices" || name === "services/admin:listStaff") return undefined;
+  // Unpublished intake profiles keep fixtures contact-only and the arrival register disabled.
+  if (name === "services/intake:bookingFields") return contactOnlyIntake;
+  if (name === "services/intake:appointmentDetails" || name === "bookings/occupantRegistration:roster") return null;
+  if (name === "settings/intakeProfiles:getAppointmentDefaults") return { ...appointmentIntakeProfile, services: [], moreServices: false };
+  if (name === "settings/intakeProfiles:getServiceProfile") return { ...appointmentIntakeProfile, preset: {} };
+  if (name === "settings/intakeProfiles:getPropertyProfile") return propertyIntakeProfile;
   if (name === "bookings/admin:stayAppointments") return { appointments: [], complete: true };
   // Customers Phase 2: a booking with no linked guest profile.
   if (name === "bookings/guestLinks:bookingCustomer") return { customer: null, link: null, state: { customerId: null, source: null, review: false }, candidates: [], guestPhoneHint: null };

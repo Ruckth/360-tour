@@ -451,7 +451,44 @@ function isSimpleSchedule(staff?: Staff) {
   );
 }
 
+function FulfillmentAccount({ staffId }: { staffId: Id<"staff"> }) {
+  const save = useMutation(api.services.intake.setFulfillmentAccount);
+  const [email, setEmail] = useState("");
+  const [status, setStatus] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function update(next: string | null) {
+    if (saving) return;
+    setStatus("");
+    setSaving(true);
+    try {
+      await save({ staffId, email: next });
+      setStatus(next ? `Linked ${next}` : "Account unlinked.");
+      setEmail("");
+    } catch (err) {
+      setStatus(errorText(err, "Could not update the linked account."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <fieldset className="grid gap-2 rounded-md border p-3" disabled={saving}>
+      <legend className="px-1 text-sm font-medium">Assigned staff access</legend>
+      <Field label="Accepted team account email" htmlFor="st-service-account">
+        <Input id="st-service-account" type="email" value={email} onChange={event => setEmail(event.target.value)} />
+      </Field>
+      <div className="flex gap-2">
+        <Button type="button" variant="outline" disabled={!email.trim()} onClick={() => void update(email.trim())}>Link account</Button>
+        <Button type="button" variant="ghost" onClick={() => void update(null)}>Unlink account</Button>
+      </div>
+      {status ? <p role="status" className="text-sm">{status}</p> : null}
+    </fieldset>
+  );
+}
+
 function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void }) {
+  const canManageTeam = useStaffAccess().capabilities.manageTeam;
   const createStaff = useMutation(api.services.commands.createStaff.createStaff);
   const updateStaff = useMutation(api.services.commands.updateStaff.updateStaff);
   const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff);
@@ -548,6 +585,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
               <Input id="st-role" name="role" defaultValue={staff?.role} placeholder="Massage therapist" required />
             </Field>
           </div>
+          {staff && canManageTeam ? <FulfillmentAccount staffId={staff._id} /> : null}
           <div className="grid gap-2">
             <p className="text-sm font-medium">{calendarT("calendarColour")}</p>
             <CalendarColorPicker label={calendarT("calendarColour")} name="color" value={color} onChange={(next) => next && setColor(next)} disabled={saving} />

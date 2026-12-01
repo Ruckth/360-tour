@@ -630,7 +630,10 @@ export function proposalReply(name: string, result: Record<string, unknown>, mes
 	}
 	if (name === 'prepare_service_booking' && typeof result.price === 'number') {
 		const title = { en: 'Service booking proposal — not confirmed yet.', th: 'รายละเอียดที่เตรียมไว้ ยังไม่ได้ยืนยันการจองบริการครับ', ko: '서비스 예약 제안입니다. 아직 확정되지 않았습니다.' }[locale];
-		return `${title}\n${result.service} · ${result.date} ${result.time}\n${serviceDurationLabel(result.durationMin, locale)} · ${result.staff}\n${result.currency} ${result.price.toLocaleString('en-US')}${typeof result.staffPreferenceIgnored === 'string' ? `\n${result.staffPreferenceIgnored}` : ''}\n${confirm}`;
+		const answers = Array.isArray(result.bookedQuestions) ? result.bookedQuestions as Array<{ label: string; value: string | number | boolean }> : [];
+		const options = [result.staffPreferenceIgnored, ...answers.map(({ label, value }) => `${label}: ${value}`), result.privateFollowUp].filter(item => typeof item === 'string');
+		return [title, `${result.service} · ${result.date} ${result.time}`, `${serviceDurationLabel(result.durationMin, locale)} · ${result.staff}`,
+			`${result.currency} ${result.price.toLocaleString('en-US')}`, ...options, confirm].join('\n');
 	}
 	if (name === 'cancel_booking' && result.state === 'needs_confirmation') {
 		const title = { en: 'Cancel this booking? It has not been cancelled yet.', th: 'ต้องการยกเลิกการจองนี้ใช่ไหมครับ ตอนนี้ยังไม่ได้ยกเลิก', ko: '이 예약을 취소할까요? 아직 취소되지 않았습니다.' }[locale];

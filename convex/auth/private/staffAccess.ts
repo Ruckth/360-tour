@@ -139,6 +139,15 @@ export async function canAccessResortDesk(ctx: QueryCtx & { operationsAccess?: S
   return !!branch && branch.state !== 'archived' && actor.branchIds.includes(branch._id);
 }
 
+/** Villa registers are accessible to owners and explicitly assigned resort managers. */
+export async function canAccessGuestRegistration(ctx: QueryCtx, actor: StaffActor, propertyId: Id<'properties'>) {
+  if (!actor.capabilities.guestRegistration) return false;
+  if (actor.companyScope) return true;
+  if (!actor.grantId || !await canAccessResortDesk({ ...ctx, operationsAccess: actor }, 'bookings')) return false;
+  const grant = await ctx.db.get(actor.grantId);
+  return grant?.registrationPropertyIds?.includes(propertyId) === true;
+}
+
 export async function requireStaff(ctx: QueryCtx | MutationCtx | ActionCtx, capability: StaffCapability, scope?: 'selectedBranch'): Promise<StaffActor & { accessReads: number }> {
   const { access, accessReads, grantId } = 'db' in ctx
     ? await resolveStaffAccess(ctx, await ctx.auth.getUserIdentity(), scope)

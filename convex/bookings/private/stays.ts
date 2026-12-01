@@ -364,12 +364,21 @@ export function deleteBlocker(booking: Doc<'bookings'>, now: number): string | n
 	return null;
 }
 
-/** Orders and financial records keep a reference to the stay, so a booking with either is cancelled, not deleted. */
+// Withdraw guests explicitly before moving or deleting the stay.
+export async function bookingHasStayingGuests(ctx: QueryCtx, booking: Doc<'bookings'>) {
+  const rows = await ctx.db.query('stayingGuests').withIndex('by_bookingId_and_propertyId', q => q
+    .eq('bookingId', booking._id).eq('propertyId', booking.propertyId)).take(200);
+  return rows.some(row => row.status !== 'removed');
+}
+
+/** Retained operational or financial references block deletion. */
 export async function recordsBlocker(ctx: MutationCtx, booking: Doc<'bookings'>): Promise<string | null> {
-	const [payment, refund] = await Promise.all([
+	const [payment, refund, hasStayingGuests] = await Promise.all([
 		ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', (q) => q.eq('bookingId', booking._id)).first(),
-		ctx.db.query('bookingRefunds').withIndex('by_bookingId_and_recordedAt', (q) => q.eq('bookingId', booking._id)).first()
+		ctx.db.query('bookingRefunds').withIndex('by_bookingId_and_recordedAt', (q) => q.eq('bookingId', booking._id)).first(),
+		bookingHasStayingGuests(ctx, booking),
 	]);
+	if (hasStayingGuests) return 'Remove the staying guests before deleting this booking.';
 	if (payment || refund) return 'This booking has payment records. Cancel it instead of deleting it.';
 	return await orderDeleteBlocker(ctx, booking._id);
 }

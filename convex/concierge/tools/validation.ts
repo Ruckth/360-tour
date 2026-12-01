@@ -25,6 +25,10 @@ export function validateToolArgs(name: string, value: unknown): ToolArgs {
       if (typeof input !== 'string' || !input.trim() || input.length > 500) throw new Error(`Invalid ${field}: expected a nonempty string`);
       if (rule.format === 'date' && !isIsoDate(input)) throw new Error(`Invalid ${field}: expected YYYY-MM-DD`);
       if (rule.pattern && !new RegExp(rule.pattern).test(input)) throw new Error(`Invalid ${field}: expected HH:mm`);
+    } else if (rule.type === 'object') {
+      if (!input || typeof input !== 'object' || Array.isArray(input) || Object.entries(input).some(([key, answer]) =>
+        !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key) || !['string', 'boolean', 'number'].includes(typeof answer)
+      )) throw new Error(`Invalid ${field}: expected question keys with typed answers`);
     } else if (typeof input !== 'number' || !Number.isFinite(input) || (rule.type === 'integer' && !Number.isInteger(input)) ||
       (rule.minimum !== undefined && input < rule.minimum) || (rule.maximum !== undefined && input > rule.maximum)) {
       throw new Error(`Invalid ${field}: expected ${rule.type} in the permitted range`);
