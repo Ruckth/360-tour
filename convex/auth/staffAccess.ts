@@ -1,6 +1,7 @@
+import { internal } from '../_generated/api';
 import { staffAccessListPeopleResult, staffAccessMyAccessResult } from './validators';
 import { ConvexError, v, type Infer } from 'convex/values';
-import { authenticatedMutation, internalQuery, publicQuery, staffMutation, staffQuery } from './model';
+import { authenticatedMutation, internalMutation, internalQuery, publicQuery, staffMutation, staffQuery } from './model';
 import { listAssignedBranches, listBranchesForAccess, readBranch } from '../branches/model';
 import { hasBranchStockRole } from '../commerce/model';
 import { STAFF_INVITATION_TTL_MS, staffRole } from '../shared/staffTypes';
@@ -35,8 +36,12 @@ export const claimInvite = authenticatedMutation({ args: {}, handler: async ctx 
   if (!identity || !email) throw new Error('Not authenticated');
   if (identity.emailVerified !== true) throw new ConvexError('Verify your email before claiming a staff invitation');
   const [existing, invite] = await Promise.all([boundStaffGrant(ctx, identity), findStaffGrantByEmail(ctx, email)]);
+  const displayName = identity.name?.trim().slice(0, 200) || null;
   if (existing) {
-    if (existing.email === email || existing.role === 'owner') return null;
+    if (existing.email === email || existing.role === 'owner') {
+      if (displayName && existing.displayName !== displayName) await ctx.db.patch(existing._id, { displayName });
+      return null;
+    }
     if (!invite || invite.tokenIdentifier || invite.role !== 'owner') throw new ConvexError('No unclaimed invitation');
   } else if (!invite || invite.tokenIdentifier) {
     throw new ConvexError('No unclaimed invitation');
@@ -60,6 +65,7 @@ export const claimInvite = authenticatedMutation({ args: {}, handler: async ctx 
   const branchIds = invite.role === 'owner' ? [] : invite.branchIds;
   await ctx.db.patch(invite._id, {
     tokenIdentifier: identity.tokenIdentifier,
+    displayName: displayName ?? (await ctx.db.query('users').withIndex('by_token', q => q.eq('tokenIdentifier', identity.tokenIdentifier)).unique())?.name ?? null,
     ...(invite.role === 'owner' ? { inviteExpiresAt: undefined, branchIds } : {}),
     revision: (invite.revision ?? 0) + 1, updatedAt: now,
   });
@@ -158,3 +164,19 @@ export const updateInvitation = staffMutation({
   await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: grant._id, actor: actor.email, kind: args.action, after: { expiresAt } });
   return { expiresAt };
 } });
+
+
+/** Populate names for grants claimed before the invitation started capturing the identity's name. */
+export const populateDisplayNames = internalMutation({
+  args: { cursor: v.optional(v.string()) },
+  handler: async (ctx, { cursor }) => {
+    const batch = await ctx.db.query('staffGrants').paginate({ cursor: cursor ?? null, numItems: 100 });
+    for (const grant of batch.page) {
+      if (grant.displayName !== undefined || !grant.tokenIdentifier) continue;
+      const token = grant.tokenIdentifier;
+      const user = await ctx.db.query('users').withIndex('by_token', q => q.eq('tokenIdentifier', token)).unique();
+      await ctx.db.patch(grant._id, { displayName: user?.name ?? null });
+    }
+    if (!batch.isDone) await ctx.scheduler.runAfter(0, internal.auth.staffAccess.populateDisplayNames, { cursor: batch.continueCursor });
+  },
+});

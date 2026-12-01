@@ -2,7 +2,7 @@
 import type { FunctionReturnType } from 'convex/server';
 import { convexTest } from 'convex-test';
 import { expect, it } from 'vitest';
-import { api } from '../_generated/api';
+import { api, internal } from '../_generated/api';
 import schema from '../schema';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 import { emptyStockRoles } from './private/stockAccess';
@@ -29,17 +29,13 @@ async function setup() {
       createdAt: 2, updatedAt: 2, updatedByEmail: 'owner@example.com',
     });
     const cashierId = await ctx.db.insert('staffGrants', {
-      role: 'cashier', branchIds: [branchId], email: 'arch-e2e-cashier@example.com', tokenIdentifier: 'cashier',
+      role: 'cashier', branchIds: [branchId], email: 'arch-e2e-cashier@example.com', inviteExpiresAt: Date.now() + 60_000,
       createdAt: 3, updatedAt: 3, updatedByEmail: 'owner@example.com',
-    });
-    await ctx.db.insert('users', {
-      clerkId: 'clerk_cashier',
-      tokenIdentifier: 'cashier',
-      email: 'arch-e2e-cashier@example.com',
-      name: 'Nadia Cashier',
     });
     return { branchId, otherBranchId, managerId, cashierId, otherCashierId };
   });
+  const cashier = t.withIdentity({ email: 'arch-e2e-cashier@example.com', emailVerified: true, name: 'Nadia Cashier', tokenIdentifier: 'cashier' });
+  await cashier.mutation(api.auth.staffAccess.claimInvite, {});
   await owner.mutation(stock.setGrant, {
     branchId, staffGrantId: managerId,
     roles: { ...emptyStockRoles, lead: true, buyer: true, receiver: true, requester: true },
@@ -231,4 +227,18 @@ it('returns a non-terminal continuation cursor after >500 non-matches and finds 
   });
   expect(page2.page.map(r => r.email)).toEqual(['after-500-target@example.com']);
   expect(page2.isDone).toBe(true);
+});
+
+
+it('preserves an imported staff name before and after populating claimed grants', async () => {
+  const { t, owner, branchId, cashierId } = await setup();
+  const source = await t.run(async ctx => {
+    await ctx.db.patch(cashierId, { displayName: undefined });
+    return await ctx.db.insert('users', { tokenIdentifier: 'cashier', clerkId: 'imported', email: 'arch-e2e-cashier@example.com', name: 'Imported Cashier' });
+  });
+  const lookup = () => owner.query(stock.listGrants, { branchId, search: 'Imported', paginationOpts: { numItems: 5, cursor: null } });
+  expect((await lookup()).page.map(row => row.name)).toEqual(['Imported Cashier']);
+  await t.mutation(internal.auth.staffAccess.populateDisplayNames, {});
+  await t.run(ctx => ctx.db.delete(source));
+  expect((await lookup()).page.map(row => row.name)).toEqual(['Imported Cashier']);
 });
