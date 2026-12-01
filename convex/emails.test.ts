@@ -48,6 +48,7 @@ it.each([false, true])('sends confirmation through the real Resend SDK using fet
 // The booking pages print `${currencyPrefix}${satangToBaht(total).toLocaleString()}`; both emails must match.
 it.each([
 	{ total: 1_234_500, currency: 'THB', printed: '฿12,345' },
+	{ total: 1_234_567, currency: 'THB', printed: '฿12,345.67' },
 	{ total: 0, currency: 'THB', printed: '฿0' },
 	{ total: 30_000, currency: 'USD', printed: 'USD 300' }
 ])('prints the same satang total $printed in the guest and owner emails', async ({ total, currency, printed }) => {
@@ -68,6 +69,21 @@ it.each([
 	expect(await t.action(internal.bookings.emails.sendOwnerNotification, { ...booking, guestPhone: '+66812345678' })).toEqual({ sent: true });
 	const totals = html.map(body => body.match(/>(?:Total|Revenue)<\/td>\s*<td[^>]*>\s*([^<]*?)\s*<\/td>/)?.[1]);
 	expect(totals).toEqual([printed, printed]);
+});
+
+it('prints the booking-updated total in baht', async () => {
+	vi.stubEnv('RESEND_API_KEY', 're_test_only');
+	vi.stubEnv('EMAIL_FROM', 'booking@example.com');
+	const html: string[] = [];
+	vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+		html.push(JSON.parse(String(init?.body)).html);
+		return new Response(JSON.stringify({ id: 'test-email' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+	}));
+	const { t, bookingId } = await bookingTest();
+	await t.run(async ctx => await ctx.db.patch(bookingId, { total: 1_234_567 }));
+	expect(await t.action(internal.bookings.emails.sendBookingUpdated, { bookingId })).toEqual({ sent: true });
+	expect(html).toHaveLength(1);
+	expect(html[0]).toContain('<li>Total: ฿12,345.67</li>');
 });
 
 async function bookingTest(checkInOffset = 2, checkOutOffset = 5) {
