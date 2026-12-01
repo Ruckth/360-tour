@@ -341,7 +341,7 @@ export async function planBookingEditPricing(
 /** Refuses a save whose price isn't the one staff reviewed (rates, coupon or currency moved meanwhile). */
 export function assertReviewedPrice(expected: { total: number; currency: string }, saved: { total: number; currency: string }) {
 	if (expected.total === saved.total && expected.currency === saved.currency) return;
-	const money = (p: { total: number; currency: string }) => `${p.currency} ${p.total.toLocaleString('en-US')}`;
+	const money = (p: { total: number; currency: string }) => `${p.currency} ${satangToBaht(p.total).toLocaleString('en-US')}`;
 	throw new Error(`The price changed to ${money(saved)} since you reviewed ${money(expected)}. Check the new price and save again.`);
 }
 
