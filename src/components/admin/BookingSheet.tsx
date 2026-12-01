@@ -300,11 +300,6 @@ function BookingDetails({
             items={[
               { label: "Copy pay link", onSelect: () => void copyPayLink(), hidden: !booking.accessToken },
               { label: "Copy reference", onSelect: () => void copyReference(), hidden: !booking.confirmationCode },
-              {
-                label: "Resend emails",
-                onSelect: () => void act("resend", () => resendBookingEmails({ bookingId: booking._id }), "Confirmation emails queued."),
-                hidden: booking.status !== "confirmed",
-              },
               { label: "Cancel stay", onSelect: () => setDialog("cancel"), destructive: true, hidden: !editable, disabled: booking.checkoutLive },
               { label: "Delete booking", onSelect: () => void remove(), destructive: true, hidden: !deletable },
             ]}
@@ -312,6 +307,29 @@ function BookingDetails({
           <SheetClose asChild><Button size="icon" variant="ghost" aria-label="Close"><X aria-hidden className="size-4" /></Button></SheetClose>
         </div>
       </header>
+      {booking.status === "confirmed" && booking.confirmationDeliveries?.length ? (
+        <section className="grid gap-2 rounded-lg border p-3" aria-label="Confirmation emails">
+          <h3 className="text-sm font-medium">Confirmation emails</h3>
+          {booking.confirmationDeliveries.map(delivery => {
+            const { recipient, status, issue, generation, attempt } = delivery;
+            const label = recipient === "guest" ? "Guest" : "Owner";
+            const busy = status === "queued" || status === "sending";
+            const statusText = { queued: "Queued", sending: "Sending", accepted: "Accepted by email provider", failed: "Failed",
+              review: "Check provider history", unknown: "Previously queued · outcome unknown", unsent: "Not queued" }[status];
+            const action = status === "accepted" ? "Send another copy" : status === "review" || status === "unknown" ? "Review and send" : status === "failed" ? "Retry" : "Send";
+            return <div key={recipient} className="flex items-center justify-between gap-3">
+              <div className="min-w-0 text-sm"><p>{label} · {statusText}</p>{issue && <p className="text-xs text-muted-foreground">{issue}</p>}</div>
+              {!busy && <Button size="sm" variant="outline" disabled={pending !== null} aria-label={`${action} · ${label}`} onClick={() => void act("resend", async () => {
+                if (status === "accepted" || status === "review" || status === "unknown") {
+                  const ok = await confirm({ title: `Send another ${recipient} confirmation?`, description: "Check the email provider’s history first. This sends a new copy even if a previous email was accepted.", confirmLabel: "Send new copy", cancelLabel: "Keep existing" });
+                  if (!ok) return;
+                }
+                await resendBookingEmails({ bookingId: booking._id, recipient, expectedGeneration: generation, expectedAttempt: attempt, providerChecked: status === "review" || status === "unknown" });
+              })}>{action}</Button>}
+            </div>;
+          })}
+        </section>
+      ) : null}
       <section className="grid gap-2 rounded-lg border p-3" aria-label="Guest stay status">
         <p className="text-sm font-medium">{booking.stayStatus === "checked_in" ? "Checked in" : booking.stayStatus === "checked_out" ? "Checked out" : "Scheduled · attendance unrecorded"}</p>
         {booking.stayAttendanceEnabled && booking.status === "confirmed" ? (

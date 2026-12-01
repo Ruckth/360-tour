@@ -1,3 +1,4 @@
+import { assertStayRowsRemovable } from './directPanels';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -112,6 +113,7 @@ export async function prepareRecollectionTakeBack(
   const lotAllocations = lotOptions?.tracked
     ? selectReturnLots(quantity, requested, remainingReturnLots(lotOptions.lots)).map(({ lotId, quantity }) => ({ lotId, quantity }))
     : undefined;
+  if (quantity === handover.unpaid) await assertStayRowsRemovable(ctx, order._id, [line]);
   const nextParts = contents.map(content => content !== part ? content : {
     ...content, withGuest: content.withGuest - quantity, unpaid: content.unpaid - quantity,
     backSellable: content.backSellable + sellable, backDamaged: content.backDamaged + damaged,

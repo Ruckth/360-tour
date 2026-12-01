@@ -1,3 +1,6 @@
+import { checkoutExpiresAt } from '../../shared/siteSettings';
+import { queueBookingEmails, removeBookingDeliveries } from './confirmationDelivery';
+export { queueBookingEmails };
 import { v } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
@@ -68,7 +71,7 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 	if (booking.paymentStatus === 'failed' || (booking.paymentStatus === 'refunded' && !isDocumentedLiveRefund(booking))) {
 		throw new Error('Reopen this booking before recording a payment on it.');
 	}
-	if (input.origin !== 'online' && (booking.stripeCheckoutExpiresAt ?? 0) > Date.now()) {
+	if (input.origin !== 'online' && checkoutExpiresAt(booking) > Date.now()) {
 		throw new Error('An active Stripe checkout must expire before changing this booking manually.');
 	}
 	const money = stayMoney(booking);
@@ -137,35 +140,6 @@ export async function markBookingPaid(ctx: MutationCtx, bookingId: Id<'bookings'
 		...options, origin, method, actor: options.actor ?? `system:${paymentMethod}`, paymentLabel: paymentMethod
 	});
 	return booking;
-}
-
-export async function queueBookingEmails(ctx: MutationCtx, booking: Doc<'bookings'>, force = false) {
-	const bookingId = booking._id;
-	if (force || !booking.confirmationEmailsQueuedAt) {
-		const property = await ctx.db.get(booking.propertyId);
-		const details = {
-			guestName: booking.guestName,
-			propertyName: property?.name ?? 'Your stay',
-			checkIn: booking.checkIn,
-			checkOut: booking.checkOut,
-			nights: booking.nights,
-			guests: booking.guests,
-			total: booking.total,
-			currency: booking.currency
-		};
-		await ctx.db.patch(bookingId, { confirmationEmailsQueuedAt: Date.now() });
-		if (booking.guestEmail) {
-			await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingConfirmation, {
-				...details,
-				guestEmail: booking.guestEmail
-			});
-		}
-		await ctx.scheduler.runAfter(0, internal.bookings.emails.sendOwnerNotification, {
-			...details,
-			guestEmail: booking.guestEmail ?? '',
-			guestPhone: booking.guestPhone
-		});
-	}
 }
 
 export async function queueCancellationEmail(ctx: MutationCtx, booking: Doc<'bookings'>) {
@@ -282,7 +256,7 @@ export function cleanPriceOverride(input: { total: number; reason: string }) {
 
 export function assertBookingEditable(booking: Doc<'bookings'>) {
 	if (booking.status === 'cancelled') throw new Error('Cancelled bookings are read-only. Reopen it first.');
-	if ((booking.stripeCheckoutExpiresAt ?? 0) > Date.now()) {
+	if (checkoutExpiresAt(booking) > Date.now()) {
 		throw new Error('The guest has a Stripe checkout open. Wait for it to finish or expire before editing.');
 	}
 }
@@ -358,7 +332,7 @@ export function deleteBlocker(booking: Doc<'bookings'>, now: number): string | n
 	if ((booking.status !== 'pending' && booking.status !== 'cancelled') || touchedMoney) {
 		return 'Only unpaid pending or cancelled bookings can be deleted.';
 	}
-	if ((booking.stripeCheckoutExpiresAt ?? 0) > now) {
+	if (checkoutExpiresAt(booking) > now) {
 		return 'The guest has a Stripe checkout open. Wait for it to expire before deleting.';
 	}
 	return null;
@@ -389,6 +363,7 @@ export async function recordsBlocker(ctx: MutationCtx, booking: Doc<'bookings'>)
  * removal is traceable. The appointments themselves are kept.
  */
 export async function deleteBookingRecord(ctx: MutationCtx, booking: Doc<'bookings'>, actor: string) {
+	await removeBookingDeliveries(ctx, booking._id);
 	if (booking.promotion) await writeBooking(ctx, booking, { status: 'cancelled' }, { actor, kind: 'cancelled', reason: 'Booking deleted' });
 	await releaseBookingDates(ctx, booking);
 	const session = booking.chatSessionId ? await ctx.db.get(booking.chatSessionId) : null;

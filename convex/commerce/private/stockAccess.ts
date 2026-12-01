@@ -5,6 +5,7 @@ import type { QueryCtx } from '../../_generated/server';
 import { findStaffGrantByEmail, type StaffActor } from '../../auth/model';
 import { requireBranchAccess } from '../../branches/model';
 import { readBudget } from '../../lib/readBudget';
+import { staffDisplayName } from '../../shared/staffTypes';
 import { stockGrantRoles } from '../stockValidators';
 import { stockError, stockRead } from './stockLedger';
 import { stockPage } from './stockOperations';
@@ -122,19 +123,21 @@ export async function listBranchStockGrants(
   const partialTerm = rawSearch?.trim();
   if (partialTerm && partialTerm.length > 254) stockError('INVALID_EMAIL', 'Staff search is limited to 254 characters.');
 
-  const enrich = async (staff: Doc<'staffGrants'>, loadedUser?: Doc<'users'> | null) => {
-    const [grant, user] = await Promise.all([
-      readStockGrant(ctx, branchId, staff._id),
-      loadedUser !== undefined
-        ? Promise.resolve(loadedUser)
-        : staff.tokenIdentifier
-          ? stockRead(ctx, () => ctx.db.query('users').withIndex('by_token', q => q.eq('tokenIdentifier', staff.tokenIdentifier!)).unique())
-          : Promise.resolve(null),
+  // Older claimed grants can still have a name in the imported identity directory.
+  async function readName(staff: Doc<'staffGrants'>): Promise<string | null> {
+    if (staff.displayName !== undefined || !staff.tokenIdentifier) return staff.displayName ?? null;
+    const token = staff.tokenIdentifier;
+    return staffDisplayName((await stockRead(ctx, () => ctx.db.query('users').withIndex('by_token', q => q.eq('tokenIdentifier', token)).unique()))?.name);
+  }
+
+  const enrich = async (staff: Doc<'staffGrants'>, loadedName?: string | null) => {
+    const [grant, name] = await Promise.all([
+      readStockGrant(ctx, branchId, staff._id), loadedName === undefined ? readName(staff) : loadedName,
     ]);
     return {
       staffGrantId: staff._id,
       email: staff.email,
-      name: user?.name,
+      name: name ?? undefined,
       role: staff.role,
       stockGrant: grant && { roles: grant.roles, revision: grant.revision },
     };
@@ -154,7 +157,7 @@ export async function listBranchStockGrants(
   const budget = readBudget(ctx);
   budget.range();
   const MAX_SCAN = 500;
-  const matched: { staff: Doc<'staffGrants'>; user?: Doc<'users'> | null }[] = [];
+  const matched: { staff: Doc<'staffGrants'>; name?: string | null }[] = [];
   let scanned = 0;
   let lastScanned: Doc<'staffGrants'> | null = null;
   let hitScanCap = false;
@@ -177,17 +180,12 @@ export async function listBranchStockGrants(
     budget.assert();
     if (staff.role !== 'owner' && !staff.branchIds.includes(branchId)) continue;
 
-    let loadedUser: Doc<'users'> | null | undefined;
-    if (needle) {
-      if (!staff.email.toLowerCase().includes(needle)) {
-        loadedUser = staff.tokenIdentifier
-          ? await stockRead(ctx, () => ctx.db.query('users').withIndex('by_token', q => q.eq('tokenIdentifier', staff.tokenIdentifier!)).unique())
-          : null;
-        if (!(loadedUser?.name?.toLowerCase().includes(needle) ?? false)) continue;
-      }
+    let name: string | null | undefined;
+    if (needle && !staff.email.toLowerCase().includes(needle)) {
+      name = await readName(staff);
+      if (!name?.toLowerCase().includes(needle)) continue;
     }
-
-    matched.push({ staff, user: loadedUser });
+    matched.push({ staff, name });
     if (matched.length > options.numItems) break;
   }
 
@@ -200,6 +198,6 @@ export async function listBranchStockGrants(
   return {
     isDone: !hasMore,
     continueCursor,
-    page: await Promise.all(pageRows.map(({ staff, user }) => enrich(staff, user))),
+    page: await Promise.all(pageRows.map(({ staff, name }) => enrich(staff, name))),
   };
 }

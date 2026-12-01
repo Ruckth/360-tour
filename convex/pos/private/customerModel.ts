@@ -12,8 +12,8 @@ import { markCustomerValueStale, mergeCustomerValue } from './customerValueQueue
 import { markChaseStale } from './customerChaseQueue';
 import { moveFollowUps, removeChaseRow } from './followUpModel';
 import { moveConsent } from './consentModel';
-import { moveCredit } from './customerCredit';
-import { moveMemberships } from './membershipModel';
+import { CREDIT_MERGE_BATCH, moveCredit } from './customerCredit';
+import { MEMBERSHIP_MERGE_BATCH, moveMemberships } from './membershipModel';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;
@@ -162,10 +162,36 @@ export const MERGE_BATCH = 100;
 
 export const mergeInput = { sourceId: v.id('customers'), destinationId: v.id('customers'), sourceRevision: v.number(), destinationRevision: v.number(), reason: v.string(), idempotencyKey: v.string() };
 
+type MergeJob = Doc<'customerMergeJobs'>;
+type MergeStage = NonNullable<MergeJob['stage']>;
+
+async function moveOrders(ctx: MutationCtx, job: MergeJob, limit: number) {
+    const orders = await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', job.sourceId)).take(limit + 1);
+    for (const order of orders.slice(0, limit)) {
+        await ctx.db.patch(order._id, { customerId: job.destinationId, ...(order.status === 'draft' ? { revision: order.revision + 1 } : {}) });
+        await appendRecordHistory(ctx, { entityType: 'order', entityId: order._id, actor: job.actor, kind: 'customer_merged', reason: job.reason, before: { customerId: job.sourceId }, after: { customerId: job.destinationId } });
+    }
+    // The kept customer's value now includes these receipts (moved stays queue it through writeLink).
+    if (orders.length) await markCustomerValueStale(ctx, [job.destinationId]);
+    return { moved: Math.min(orders.length, limit), done: orders.length <= limit };
+}
+
+// A stage can resume against its shrinking source index. Short stages finish in one
+// transaction; only a full batch needs another scheduled invocation.
+const mergeStages = {
+    orders: moveOrders,
+    stays: moveGuestLinks,
+    followUps: moveFollowUps,
+    consent: moveConsent,
+    credit: (ctx, job, remaining) => moveCredit(ctx, job, Math.min(remaining, CREDIT_MERGE_BATCH)),
+    memberships: (ctx, job, remaining) => moveMemberships(ctx, job, Math.min(remaining, MEMBERSHIP_MERGE_BATCH)),
+} satisfies Record<MergeStage, (ctx: MutationCtx, job: MergeJob, remaining: number) => Promise<{ moved: number; done: boolean }>>;
+const stageOrder = Object.keys(mergeStages) as MergeStage[];
+
 /**
- * One bounded merge batch: up to 100 orders, then (once no orders are left) up to 100 stays
- * (bookings.customerId), then up to 100 follow-ups, consent events, then up to 20 credit accounts, then up to 50 memberships. Each order and stay is on exactly one customer at any moment, so totals and
- * stay lists never count one twice or lose it while the merge runs.
+ * All stages share one transaction budget. Credit and memberships also retain their tighter
+ * limits. At the exact boundary a zero-budget stage checks for one remaining source row,
+ * so the job either finishes immediately or checkpoints the next nonempty stage.
  */
 export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJobs'>) {
     const job = await ctx.db.get(jobId);
@@ -181,27 +207,21 @@ export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJ
         if (job.stopped !== stopped) await ctx.db.patch(jobId, { stopped, updatedAt: Date.now() });
         return;
     }
-    const orders = await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', job.sourceId)).take(MERGE_BATCH + 1);
-    for (const order of orders.slice(0, MERGE_BATCH)) {
-        await ctx.db.patch(order._id, { customerId: job.destinationId, ...(order.status === 'draft' ? { revision: order.revision + 1 } : {}) });
-        await appendRecordHistory(ctx, { entityType: 'order', entityId: order._id, actor: job.actor, kind: 'customer_merged', reason: job.reason, before: { customerId: job.sourceId }, after: { customerId: job.destinationId } });
+    let movedOrders = job.movedOrders;
+    let movedBookings = job.movedBookings ?? 0;
+    let remaining = MERGE_BATCH;
+    let cursor = stageOrder.indexOf(job.stage ?? 'orders');
+    for (; cursor < stageOrder.length; cursor++) {
+        const stage = stageOrder[cursor];
+        const batch = await mergeStages[stage](ctx, job, remaining);
+        remaining -= batch.moved;
+        if (stage === 'orders') movedOrders += batch.moved;
+        if (stage === 'stays') movedBookings += batch.moved;
+        if (!batch.done) break;
     }
-    // The kept customer's value now includes these receipts (moved stays queue it through writeLink).
-    if (orders.length) await markCustomerValueStale(ctx, [job.destinationId]);
-    const movedOrders = job.movedOrders + Math.min(orders.length, MERGE_BATCH);
-    const ordersDone = orders.length <= MERGE_BATCH;
-    const stays = ordersDone ? await moveGuestLinks(ctx, job, MERGE_BATCH) : { moved: 0, done: false };
-    const movedBookings = (job.movedBookings ?? 0) + stays.moved;
-    // Then follow-ups (Customers Phase 4a), so the kept customer's To chase has them.
-    const tasks = ordersDone && stays.done ? await moveFollowUps(ctx, job, MERGE_BATCH) : { moved: 0, done: false };
-    // Then consent events (Phase 4b): each channel's state is then its latest event across both profiles.
-    const consent = ordersDone && stays.done && tasks.done ? await moveConsent(ctx, job, MERGE_BATCH) : { moved: 0, done: false };
-    // Then prepaid credit (Phase 4c): each account moves to the kept customer, its balance folded into theirs at that branch.
-    const credit = ordersDone && stays.done && tasks.done && consent.done ? await moveCredit(ctx, job) : { moved: 0, done: false };
-    // Then memberships (Phase 4d): each moves unchanged; with two active, each row gets the better percent.
-    const memberships = ordersDone && stays.done && tasks.done && consent.done && credit.done ? await moveMemberships(ctx, job) : { moved: 0, done: false };
-    const completed = ordersDone && stays.done && tasks.done && consent.done && credit.done && memberships.done;
-    await ctx.db.patch(jobId, { movedOrders, movedBookings, stopped: undefined, status: completed ? 'completed' : 'running', updatedAt: Date.now(), ...(completed ? { completedAt: Date.now() } : {}) });
+    const stage = stageOrder[cursor];
+    const completed = cursor === stageOrder.length;
+    await ctx.db.patch(jobId, { stage, movedOrders, movedBookings, stopped: undefined, status: completed ? 'completed' : 'running', updatedAt: Date.now(), ...(completed ? { completedAt: Date.now() } : {}) });
     if (completed) {
         // Outreach was held while records moved: work it out again against the final consent and stays.
         await markChaseStale(ctx, [job.destinationId]);
@@ -243,7 +263,7 @@ export async function mergeCustomerRecords(ctx: MutationCtx, args: {
     const occasions = { ...(!destination.birthday && source.birthday ? { birthday: source.birthday } : {}), ...(!destination.anniversary && source.anniversary ? { anniversary: source.anniversary } : {}) };
     if (Object.keys(occasions).length) Object.assign(occasions, { occasionsRevision: (destination.occasionsRevision ?? 0) + 1 });
     await ctx.db.patch(destination._id, { ...occasions, revision: (destination.revision ?? 0) + 1, updatedAt: now });
-    const jobId = await ctx.db.insert('customerMergeJobs', { sourceId: source._id, destinationId: destination._id, reason, actor: admin.email, status: 'running', movedOrders: 0, movedBookings: 0, before, createdAt: now, updatedAt: now });
+    const jobId = await ctx.db.insert('customerMergeJobs', { sourceId: source._id, destinationId: destination._id, reason, actor: admin.email, status: 'running', stage: 'orders', movedOrders: 0, movedBookings: 0, before, createdAt: now, updatedAt: now });
     for (const entityId of [source._id, destination._id]) await appendRecordHistory(ctx, { entityType: 'customer', entityId, actor: admin.email, kind: 'merge_started', reason, before, after: { sourceId: source._id, destinationId: destination._id } });
     // The merged profile leaves the value views now; its earned tier passes to the kept customer.
     await mergeCustomerValue(ctx, source._id, destination._id);

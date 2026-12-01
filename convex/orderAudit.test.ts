@@ -299,7 +299,7 @@ describe('Independent order audit: booking/source integrity', () => {
     const { t, admin, bookingId } = await setup();
     if (method === 'manual') await admin.mutation(api.bookings.commands.updateBooking.updateBooking, { bookingId, action: 'markPaid' });
     else {
-      await t.run(ctx => ctx.db.patch(bookingId, { stripeCheckoutSessionId: 'cs_order_audit', stripeCheckoutAmount: 2000000 }));
+      await t.run(ctx => ctx.db.patch(bookingId, { stripeCheckoutSessionId: 'cs_order_audit', stripeCheckoutExpiresAt: Date.now() + 60000, stripeCheckoutAmount: 2000000 }));
       await t.mutation(api.bookings.payments.stripe.completeCheckout, { bookingId, sessionId: 'cs_order_audit', amountTotal: 2000000, currency: 'thb', paymentIntentId: 'pi_order_audit' });
     }
     expect(await t.run(ctx => ctx.db.get(bookingId))).toMatchObject({ paymentStatus: 'paid', amountPaid: 3000000 });

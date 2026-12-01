@@ -17,6 +17,7 @@ const invitedBranches = v.array(v.object({ id: v.id('branches'), name: v.string(
 const expiry = v.union(v.null(), v.number());
 
 export const staffAccessMyAccessResult = v.object({
+  needsNameSync: v.optional(v.boolean()),
   email: v.union(v.null(), v.string()),
   role: v.union(v.null(), grantRole),
   companyScope: v.boolean(),

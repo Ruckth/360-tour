@@ -78,6 +78,8 @@ const client = {
     const name = getFunctionName(_mutation as Parameters<typeof getFunctionName>[0]);
     const handler = mutationHandlers.get(name);
     if (!handler) throw new Error(`Fixture mutation ${name} is not registered`);
+    // This endpoint uses a mutation for fresh server time and performs no write.
+    if (name === "bookings/bookings:resumeGuestBooking") return await handler(args);
     document.body.dataset.submission = JSON.stringify(args);
     try {
       const result = await handler(args);

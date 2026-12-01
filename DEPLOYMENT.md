@@ -10,6 +10,24 @@ This project deploys as a TanStack Start app (Nitro Build Output API) on Vercel 
 - Concierge chat uses Convex. If AI env vars are present, responses use the configured xAI/OpenAI-compatible endpoint; otherwise the app falls back to static localized replies.
 - Admin chat dashboard uses Clerk plus Convex JWT validation and staff grants.
 
+## First checkout
+
+For a new resort, before granting the first owner, call the internal `maintenance/seed:seedAll` mutation on the selected empty deployment with `scenario: "new-resort"` and `primaryBranch: { name, slug, issuer: { legalName, taxId, branchCode, address } }`. Use the receipt issuer’s actual details. The transaction creates the active primary branch and enables payment attempts. Each till registers on its first load. The proprietor can then enable the desired sale types in Checkout rules. Local and Preview sample resorts also start with payment attempts.
+
+Existing installations keep their stored payment mode. To move a direct checkout, use Checkout rules to pause, reconcile open tills, activate payment attempts and reload each till. Existing receipts and payment retries remain available.
+
+Before upgrading an installation with direct tills, pause checkout and reconcile every open direct payment against its terminal, cash drawer and receipt. Older panels did not record which stays they covered. If a stay was removed from its draft before the upgrade, the ledger cannot identify it from that draft. Resolve those payments before reopening guest payment links, and reload every till so its stay instructions use the reservation check.
+
+## Importing stock SKUs
+
+Stock uses a trimmed, Unicode-normalized, case-insensitive SKU for lookup and uniqueness. Before opening an imported catalog, run the internal `commerce/stock:backfillVariantSearch` mutation with `{"paginationOpts":{"numItems":50,"cursor":null}}`. Continue from each returned cursor until `isDone` is true. A second pass should report zero updates. The backfill preserves business revisions. While more than 50 imported SKUs lack search keys, Stock asks staff to finish initialization before searching or assigning SKUs.
+
+If a batch reports duplicate SKUs, inspect both reported variants. Choose which variant keeps the code. Read the other variant’s exact stored SKU and its parent product’s current revision. Run the internal `commerce/stock:clearConflictingSku` mutation on the same deployment with `{variantId, keepVariantId, expectedSku, expectedProductRevision}`, where `variantId` identifies the variant to clear. The command checks the collision, records the cleared SKU in catalog history and increments the edited variant and product revisions. It also works for archived products and imports with more than 50 variants. Retry the failed batch from the same cursor. If the command reports stale data, inspect both variants and the product again before retrying.
+
+## Imported staff names
+
+New invitation claims capture the staff member’s display name. Signing in to the desk also refreshes a claimed grant from the verified Clerk identity when its name differs. For previously claimed grants, run the internal `auth/staffAccess:populateDisplayNames` mutation once with `{}` on the selected deployment. It copies names from existing staff profiles in batches of 100 and schedules subsequent batches. Stock can still find a grant by email when the profile has no name.
+
 ## Vercel Project Settings
 
 Use these settings in the Vercel project:

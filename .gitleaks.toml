@@ -2,14 +2,6 @@
 useDefault = true
 
 [[allowlists]]
-description = "Synthetic Clerk keys in the route-parity tests"
-targetRules = ["generic-api-key", "stripe-access-token"]
-condition = "AND"
-paths = ['''^tests/unit/start-route-parity\.test\.ts$''']
-regexTarget = "secret"
-regexes = ['''^[ps]k_test_1234567890(?:abcdef)?$''']
-
-[[allowlists]]
 description = "Synthetic offline Clerk key"
 targetRules = ["stripe-access-token"]
 condition = "AND"
@@ -31,14 +23,6 @@ regexTarget = "secret"
 regexes = [
   '''^(historical-receipt-001|ledger-pos-pay-001|pos-refund-001|r6-ledger-appointment|receipt-refund-001|retail-legacy-key-0001|stale-fixture-01|stale-refund-001|stay-refund-0001)$''',
 ]
-
-[[allowlists]]
-description = "Static route name in the parity manifest"
-targetRules = ["generic-api-key"]
-condition = "AND"
-paths = ['''^scripts/bench/start-route-parity\.manifest\.mjs$''']
-regexTarget = "secret"
-regexes = ['''^marketing/affiliates$''']
 
 [[allowlists]]
 description = "Synthetic pairing secret for Sentry redaction tests"

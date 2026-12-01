@@ -80,10 +80,10 @@ export const editBooking = adminMutation({
 			...guest,
 			...guestLookupFields(guest),
 			...pricing,
-			// Paid: freeze what was paid. Unpaid: drop the expired checkout so a new amount can be charged.
-			...(booking.paymentStatus === 'paid'
-				? { amountPaid: booking.amountPaid ?? booking.total }
-				: { stripeCheckoutSessionId: undefined, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined, checkoutRequest: undefined })
+			...(booking.paymentStatus === 'paid' ? { amountPaid: booking.amountPaid ?? booking.total } : {}),
+			// All prior checkout requests describe the pre-edit stay. Settled money remains in the payment ledger.
+			stripeCheckoutSessionId: undefined, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined,
+			stripeCheckoutAmount: undefined, checkoutRequest: undefined
 		}, {
 			actor: admin.email, kind: 'edited',
 			reason: [priceReason, archivedReason && `Archived villa: ${archivedReason}`].filter(Boolean).join(' · ') || undefined,

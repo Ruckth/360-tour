@@ -1,3 +1,5 @@
+import { checkoutExpiresAt } from '../shared/siteSettings';
+import { deliverySummaries } from './private/confirmationDelivery';
 import { readStayAppointments, MAX_STAY_APPOINTMENTS } from '../services/model';
 import { activeOrderFor } from '../pos/model';
 import { orderTitle } from '../shared/orderMath';
@@ -157,6 +159,8 @@ export const getForAdmin = adminQuery({
 		const booking = await ctx.db.get(bookingId);
 		if (!booking) return null;
 		const property = await ctx.db.get(booking.propertyId);
+		const confirmationDeliveries = await deliverySummaries(ctx, booking);
+		const guestDelivery = confirmationDeliveries.find(row => row.recipient === 'guest');
 		const payable = booking.paymentStatus === 'pending' && booking.status !== 'cancelled';
 		const redemption = booking.promotion ? await ctx.db.get(booking.promotion.redemptionId) : null;
 		return {
@@ -176,7 +180,7 @@ export const getForAdmin = adminQuery({
 			paidAt: booking.paidAt,
 			refundedAt: booking.refundedAt,
 			hasStripePayment: Boolean(booking.stripePaymentIntentId),
-			checkoutLive: (booking.stripeCheckoutExpiresAt ?? 0) > Date.now(),
+			checkoutLive: checkoutExpiresAt(booking) > Date.now(),
 			adminNotes: booking.adminNotes,
 			accessToken: payable ? booking.accessToken : undefined,
 			money: stayMoney(booking),
@@ -192,8 +196,9 @@ export const getForAdmin = adminQuery({
 			/** Started before today: corrections default to not emailing the guest. */
 			historical: isHistoricalStay(booking),
 			guestEmailsOff: booking.guestEmailsOff ?? false,
-			/** A confirmation was already emailed, so paying won't send another. */
-			confirmationEmailed: Boolean(booking.confirmationEmailsQueuedAt),
+			/** The desk can offer a first guest confirmation while recording payment. */
+			confirmationEmailed: (guestDelivery ?? confirmationDeliveries[0]).status !== 'unsent',
+			confirmationDeliveries,
 			/** What a staff action does about guest email when not told otherwise. */
 			notifyByDefault: resolveNotify(undefined, booking)
 		};

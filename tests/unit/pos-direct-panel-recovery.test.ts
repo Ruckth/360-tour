@@ -113,6 +113,16 @@ afterEach(async () => {
 });
 
 describe("before any pause", () => {
+  it("waits for the stay reservation before telling staff to charge a card, even before cutover", async () => {
+    const desk = await createPayDeskBackend({ mode: "direct", liveAccess: true });
+    const orderId = await stayOrder(desk);
+    desk.sendFirst(OPEN_PANEL, async () => { throw new Error("Connection lost"); });
+    await mount(desk, orderId, "card");
+    expect(text()).not.toContain(CARD_HINT);
+    expect(text()).toContain("The pay panel didn't open");
+    expect(await panels(desk)).toEqual([]);
+  }, 30000);
+
   it("keeps today's Card panel and records it when the registration fails (r4 dormant regression)", async () => {
     const desk = await createPayDeskBackend({ mode: "direct", liveAccess: true });
     const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
@@ -263,7 +273,7 @@ describe("from the first pause on", () => {
     expect(await panels(desk)).toEqual([]);
   }, 30000);
 
-  it("before any pause, a reopened panel starts with the email choice off, as today", async () => {
+  it("before any pause, reopening a stay collection checks the earlier instruction and preserves its email choice", async () => {
     const desk = await createPayDeskBackend({ mode: "direct", liveAccess: true });
     const orderId = await stayOrder(desk);
     await mount(desk, orderId, "card");
@@ -271,8 +281,9 @@ describe("from the first pause on", () => {
     await settle();
     await leave();
     await mount(desk, orderId, "card");
-    expect(document.querySelector('[data-testid="check-previous"]')).toBeNull();
-    expect(emailBox()?.checked).toBe(false);
+    expect(document.querySelector('[data-testid="check-previous"]')).not.toBeNull();
+    await tap("Taken");
+    expect(emailBox()?.checked).toBe(true);
   }, 30000);
 });
 

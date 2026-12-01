@@ -454,7 +454,7 @@ describe('guest notifications', () => {
 		const { bookingId } = await t.mutation(api.bookings.bookings.create, {
 			propertySlug: 'pool-villa', guestName: 'Web', guestEmail: 'web@example.com', guestPhone: '+66 83 333 4444', checkIn: isoInDays(40), checkOut: isoInDays(42), guests: 2
 		});
-		await t.run((ctx) => ctx.db.patch(bookingId, { stripeCheckoutSessionId: 'cs_web' }));
+		await t.run((ctx) => ctx.db.patch(bookingId, { stripeCheckoutSessionId: 'cs_web', stripeCheckoutExpiresAt: Date.now() + 60000 }));
 		await t.mutation(internal.bookings.payments.stripe.completeCheckout, { bookingId, sessionId: 'cs_web', amountTotal: 1700000, currency: 'thb', paymentIntentId: 'pi_web' });
 		expect((await get(bookingId)).confirmationEmailsQueuedAt).toEqual(expect.any(Number));
 		expect((await scheduled()).filter((name) => name.includes('sendBookingConfirmation')).length).toBeGreaterThanOrEqual(3);

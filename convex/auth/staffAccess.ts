@@ -1,9 +1,10 @@
+import { internal } from '../_generated/api';
 import { staffAccessListPeopleResult, staffAccessMyAccessResult } from './validators';
 import { ConvexError, v, type Infer } from 'convex/values';
-import { authenticatedMutation, internalQuery, publicQuery, staffMutation, staffQuery } from './model';
+import { authenticatedMutation, internalMutation, internalQuery, publicQuery, staffMutation, staffQuery } from './model';
 import { listAssignedBranches, listBranchesForAccess, readBranch } from '../branches/model';
 import { hasBranchStockRole } from '../commerce/model';
-import { STAFF_INVITATION_TTL_MS, staffRole } from '../shared/staffTypes';
+import { STAFF_INVITATION_TTL_MS, staffDisplayName, staffRole } from '../shared/staffTypes';
 import { isSeparateMarketingAccount, retireOwnerMarketingGrants, marketingAccessForIdentity, marketingInvitationExpiry } from '../marketing/model';
 import { appendRecordHistory, cashierRules } from '../settings/model';
 import { boundStaffGrant, findStaffGrantByEmail, resolveStaffAccess, staffAccess, staffInvitationExpiry, validStaffEmail } from './private/staffAccess';
@@ -17,7 +18,7 @@ export const myAccess = publicQuery({
   reason: "Sign-in bootstrap returns caller capabilities or anonymous access.", args: {},
   handler: async (ctx): Promise<Infer<typeof staffAccessMyAccessResult>> => {
   const identity = await ctx.auth.getUserIdentity();
-  const [{ access, branches: assigned, grantId }, rules] = await Promise.all([resolveStaffAccess(ctx, identity), cashierRules(ctx)]);
+  const [{ access, branches: assigned, grantId, displayName }, rules] = await Promise.all([resolveStaffAccess(ctx, identity), cashierRules(ctx)]);
   const { email, role, pendingInvitation, companyScope } = access;
   const [currentBranches, marketing, stock] = await Promise.all([
     companyScope ? listBranchesForAccess(ctx, access) : assigned,
@@ -25,9 +26,22 @@ export const myAccess = publicQuery({
     role === 'cashier' && grantId ? hasBranchStockRole(ctx, grantId, access.branchIds) : false,
   ]);
   const branches = currentBranches.map(({ _id: id, key, name, slug, state }) => ({ id, key, name, slug, state }));
-  const publicAccess = { email, role, pendingInvitation, companyScope, branches };
+  const name = staffDisplayName(identity?.name);
+  const publicAccess = { email, role, pendingInvitation, companyScope, branches, ...(grantId && name && name !== displayName ? { needsNameSync: true } : {}) };
   return { ...publicAccess, capabilities: { ...access.capabilities, marketing: marketing.capabilities.view, ...(stock ? { stock } : {}) }, cashierRules: rules, marketingInvitation: marketing.pendingInvitation, marketingRole: marketing.role };
 } });
+
+export const syncMyDisplayName = authenticatedMutation({
+  args: {}, returns: v.null(),
+  handler: async (ctx) => {
+    const { identity } = ctx;
+    const name = staffDisplayName(identity.name);
+    if (!name || identity.emailVerified !== true) return null;
+    const grant = await boundStaffGrant(ctx, identity);
+    if (grant && grant.displayName !== name) await ctx.db.patch(grant._id, { displayName: name });
+    return null;
+  },
+});
 
 export const claimInvite = authenticatedMutation({ args: {}, handler: async ctx => {
   const identity = ctx.identity;
@@ -35,8 +49,12 @@ export const claimInvite = authenticatedMutation({ args: {}, handler: async ctx 
   if (!identity || !email) throw new Error('Not authenticated');
   if (identity.emailVerified !== true) throw new ConvexError('Verify your email before claiming a staff invitation');
   const [existing, invite] = await Promise.all([boundStaffGrant(ctx, identity), findStaffGrantByEmail(ctx, email)]);
+  const displayName = staffDisplayName(identity.name);
   if (existing) {
-    if (existing.email === email || existing.role === 'owner') return null;
+    if (existing.email === email || existing.role === 'owner') {
+      if (displayName && existing.displayName !== displayName) await ctx.db.patch(existing._id, { displayName });
+      return null;
+    }
     if (!invite || invite.tokenIdentifier || invite.role !== 'owner') throw new ConvexError('No unclaimed invitation');
   } else if (!invite || invite.tokenIdentifier) {
     throw new ConvexError('No unclaimed invitation');
@@ -60,6 +78,7 @@ export const claimInvite = authenticatedMutation({ args: {}, handler: async ctx 
   const branchIds = invite.role === 'owner' ? [] : invite.branchIds;
   await ctx.db.patch(invite._id, {
     tokenIdentifier: identity.tokenIdentifier,
+    displayName: displayName ?? staffDisplayName((await ctx.db.query('users').withIndex('by_token', q => q.eq('tokenIdentifier', identity.tokenIdentifier)).unique())?.name),
     ...(invite.role === 'owner' ? { inviteExpiresAt: undefined, branchIds } : {}),
     revision: (invite.revision ?? 0) + 1, updatedAt: now,
   });
@@ -158,3 +177,19 @@ export const updateInvitation = staffMutation({
   await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: grant._id, actor: actor.email, kind: args.action, after: { expiresAt } });
   return { expiresAt };
 } });
+
+
+/** Populate names for grants claimed before the invitation started capturing the identity's name. */
+export const populateDisplayNames = internalMutation({
+  args: { cursor: v.optional(v.string()) },
+  handler: async (ctx, { cursor }) => {
+    const batch = await ctx.db.query('staffGrants').paginate({ cursor: cursor ?? null, numItems: 100 });
+    for (const grant of batch.page) {
+      if (grant.displayName !== undefined || !grant.tokenIdentifier) continue;
+      const token = grant.tokenIdentifier;
+      const user = await ctx.db.query('users').withIndex('by_token', q => q.eq('tokenIdentifier', token)).unique();
+      await ctx.db.patch(grant._id, { displayName: staffDisplayName(user?.name) });
+    }
+    if (!batch.isDone) await ctx.scheduler.runAfter(0, internal.auth.staffAccess.populateDisplayNames, { cursor: batch.continueCursor });
+  },
+});

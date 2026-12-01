@@ -1,3 +1,4 @@
+import { checkoutExpiresAt } from '../../shared/siteSettings';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -189,7 +190,7 @@ export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input
 		if (input.refund) throw new Error('This booking is already cancelled. Record the refund on its own.');
 		return booking;
 	}
-	if ((booking.stripeCheckoutExpiresAt ?? 0) > Date.now()) {
+	if (checkoutExpiresAt(booking) > Date.now()) {
 		throw new Error('The Stripe checkout is active. Wait for it to expire before cancelling.');
 	}
 	const reason = cleanReason(input.reason, 'Reason', false);

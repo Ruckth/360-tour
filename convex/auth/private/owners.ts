@@ -24,7 +24,7 @@ export async function grantCompanyOwner(ctx: MutationCtx, rawEmail: string, opti
     email, role: 'owner' as const, branchIds: [], revision: (old?.revision ?? 0) + 1, updatedAt: now, updatedByEmail: deploymentActor,
   };
   const id = old ? old._id : await ctx.db.insert('staffGrants', { ...fields, createdAt: now });
-  if (old) await ctx.db.patch(id, { ...fields, tokenIdentifier: undefined, inviteExpiresAt: undefined });
+  if (old) await ctx.db.patch(id, { ...fields, displayName: undefined, tokenIdentifier: undefined, inviteExpiresAt: undefined });
   await appendRecordHistory(ctx, {
     entityType: 'staffGrant', entityId: id, actor: deploymentActor,
     kind: old?.role === 'owner' ? 'rebound' : old ? 'updated' : 'invited',

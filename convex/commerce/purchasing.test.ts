@@ -5,6 +5,8 @@ import { ConvexError } from 'convex/values';
 import { expect, it } from 'vitest';
 import { api, internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
+import { addDaysIso } from '../shared/dates';
+import { resortTodayIso } from '../shared/time';
 import { readBudget } from '../lib/readBudget';
 import schema from '../schema';
 import { deliveryKey, draftChanges, HISTORY_MAX_CHANGES, readIncoming, readOrderLines, receiptLotCount } from './private/purchasingCore';
@@ -85,7 +87,7 @@ async function setup() {
 
 it('blocks self-approval and supports send back, resubmit and approval by another approver', async () => {
   const { ann, ben, branchId, variantId } = await setup();
-  const draft = await ann.mutation(p.saveRequest, { branchId, needBy: '2026-12-01', lines: [{ variantId, quantity: 12 }], operationKey: key() });
+  const draft = await ann.mutation(p.saveRequest, { branchId, needBy: addDaysIso(resortTodayIso(), 1), lines: [{ variantId, quantity: 12 }], operationKey: key() });
   const requestId = draft.id as Id<'purchaseRequests'>;
   expect(draft.reference).toMatch(/^PR-\d{6}-[A-Z2-9]{5}$/);
   let rev = (await ann.mutation(p.submitRequestForApproval, { requestId, expectedRevision: draft.revision!, operationKey: key() })).revision!;
@@ -739,15 +741,17 @@ it('pages printable revisions and receipt adjustments', async () => {
 
 it('records concise before/after changes for request and order draft edits', async () => {
   const { ann, branchId, variantId, otherVariantId, supplierId } = await setup();
-  const request = await ann.mutation(p.saveRequest, { branchId, needBy: '2026-12-01', lines: [{ variantId, quantity: 2 }], operationKey: key() });
+  const initialNeedBy = addDaysIso(resortTodayIso(), 1);
+  const revisedNeedBy = addDaysIso(initialNeedBy, 4);
+  const request = await ann.mutation(p.saveRequest, { branchId, needBy: initialNeedBy, lines: [{ variantId, quantity: 2 }], operationKey: key() });
   await ann.mutation(p.saveRequest, {
-    branchId, requestId: request.id as Id<'purchaseRequests'>, expectedRevision: request.revision, needBy: '2026-12-05', note: 'x'.repeat(300),
+    branchId, requestId: request.id as Id<'purchaseRequests'>, expectedRevision: request.revision, needBy: revisedNeedBy, note: 'x'.repeat(300),
     lines: [{ variantId, quantity: 3 }, { variantId: otherVariantId, quantity: 1 }], operationKey: key(),
   });
   const requestEdit = (await ann.query(p.history, { branchId, entity: 'request', entityId: request.id, ...page })).page[0];
   expect(requestEdit.action).toBe('edited');
   expect(requestEdit.changes).toEqual([
-    { field: 'needBy', before: '2026-12-01', after: '2026-12-05' },
+    { field: 'needBy', before: initialNeedBy, after: revisedNeedBy },
     { field: 'note', before: null, after: `${'x'.repeat(119)}…` },
     { field: 'lines[Sunscreen · 50 ml (SUN-50)].quantity', before: 2, after: 3 },
     { field: 'lines[Sunscreen · 100 ml (SUN-100)]', before: null, after: 1 },

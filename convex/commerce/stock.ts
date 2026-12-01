@@ -12,9 +12,9 @@ import { requireBranchAccess } from '../branches/model';
 import { readBudget } from '../lib/readBudget';
 import { isLowStock } from '../shared/commerce/stock';
 import { MAX_MONEY } from '../shared/money';
-import { catalogueFields, recordCatalogueEdit } from './private/adjustments';
+import { catalogueFields, recordCatalogueEdit, recordSkuRepairEdit } from './private/adjustments';
 import { listBranchStockGrants, purchasingPolicyPatch, readStockAccess, readStockGrant, readStockPolicy, requireStockAccess, type StockPermission } from './private/stockAccess';
-import { getProductCategory, normalizeStockSku, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
+import { findStockSku, getProductCategory, normalizeStockSku, pendingStockSkus, refreshStockSearch, requireUniqueStockSku, stockSearchFields, stockSearchTerm } from './private/stockCatalog';
 import { normalizeStockFilter, readStockLevel, stockActorLabel, stockError, stockQuantity, stockRead, stockText, writeStockMovement } from './private/stockLedger';
 import { previewStockCorrection, previewStockOperation, requireBranchMovement, sameStockRevision, STOCK_LINE_LIMIT, stockOperationKey, stockPage, type StockOperationInputKind } from './private/stockOperations';
 import { stockGrantRoles, stockOperationInputKind, stockOperationLine, stockReportedStatus } from './stockValidators';
@@ -175,13 +175,27 @@ export const listBalances = staffQuery({
       }));
       return { ...result, page: page.filter(row => row !== null) };
     }
+    let inactiveMatch: Id<'productVariants'> | undefined;
+    if (term) {
+      const match = await findStockSku(ctx, term);
+      if (match?.status === 'active') {
+        const product = await stockRead(ctx, () => ctx.db.get(match.productId));
+        if (product?.status === 'active') {
+          const page = options.cursor ? [] : [await stockBalanceRow(ctx, branchId, {
+            ...match, productName: product.name, productStatus: product.status,
+          }, { includeReorderPoint })];
+          return { page, isDone: true, continueCursor: '' };
+        }
+        inactiveMatch = match._id;
+      }
+    }
     const result = countPage(ctx, term
       ? await ctx.db.query('productVariants').withSearchIndex('search_stock', q =>
         q.search('searchText', term).eq('status', 'active').eq('productStatus', 'active')).paginate(options)
       : await ctx.db.query('productVariants').withIndex('by_active_product', q =>
         // Legacy variants sort before the active prefix until search fields are backfilled.
         q.eq('status', 'active').lte('productStatus', 'active')).paginate(options));
-    const page = await Promise.all(result.page.map(variant => stockBalanceRow(ctx, branchId, variant, { includeReorderPoint })));
+    const page = await Promise.all(result.page.filter(variant => variant._id !== inactiveMatch).map(variant => stockBalanceRow(ctx, branchId, variant, { includeReorderPoint })));
     return { ...result, page: page.filter(row => row.status === 'active') };
   },
 });
@@ -533,12 +547,7 @@ export const listProducts = staffQuery({
     const term = stockSearchTerm(search);
     const options = stockPage(paginationOpts);
     if (term) {
-      const [indexed, legacy] = await Promise.all([
-        stockRead(ctx, () => ctx.db.query('productVariants').withIndex('by_normalizedSku',
-          q => q.eq('normalizedSku', normalizeStockSku(term))).first()),
-        stockRead(ctx, () => ctx.db.query('productVariants').withIndex('by_sku', q => q.eq('sku', term)).first()),
-      ]);
-      const match = indexed ?? legacy;
+      const match = await findStockSku(ctx, term);
       const product = match && await stockRead(ctx, () => ctx.db.get(match.productId));
       if (product && (!status || product.status === status)) {
         return await withProductCategories(ctx, { page: options.cursor ? [] : [product], isDone: true, continueCursor: '' });
@@ -690,6 +699,8 @@ export const saveProduct = staffMutation({
     }
     const seen = new Set<Id<'productVariants'>>();
     const variants = [];
+    // Share the bounded import read across this product’s variants.
+    const pendingSkus = input.variants.some(variant => variant.sku) ? await pendingStockSkus(ctx) : [];
     for (const inputVariant of input.variants) {
       const oldVariant = inputVariant.variantId ? byId.get(inputVariant.variantId) : undefined;
       if (inputVariant.variantId && (!oldVariant || seen.has(inputVariant.variantId))) {
@@ -700,7 +711,9 @@ export const saveProduct = staffMutation({
       const sku = stockText(inputVariant.sku, 'SKU', 80);
       const price = stockQuantity(inputVariant.price, 'Price in satang');
       const status = inputVariant.status ?? oldVariant?.status ?? 'active';
-      if (sku && sku !== oldVariant?.sku) await requireUniqueStockSku(ctx, sku, oldVariant?._id);
+      if (sku && (sku !== oldVariant?.sku || oldVariant?.normalizedSku !== normalizeStockSku(sku))) {
+        await requireUniqueStockSku(ctx, sku, pendingSkus, oldVariant?._id);
+      }
       const fields: VariantEdit = { label, sku, price, status };
       variants.push({ fields, oldVariant });
     }
@@ -797,6 +810,43 @@ export const restoreProduct = staffMutation({
   handler: (ctx, args) => changeProductStatus(ctx, ctx.staff, args, 'active'),
 });
 
+export const clearConflictingSku = internalMutation({
+  args: {
+    variantId: v.id('productVariants'), keepVariantId: v.id('productVariants'),
+    expectedSku: v.string(), expectedProductRevision: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { variantId, keepVariantId, expectedSku, expectedProductRevision }) => {
+    const [variant, keep] = await Promise.all([
+      stockRead(ctx, () => ctx.db.get(variantId)), stockRead(ctx, () => ctx.db.get(keepVariantId)),
+    ]);
+    if (!variant || !variant.sku || variant.sku !== expectedSku || !keep?.sku || variantId === keepVariantId ||
+        normalizeStockSku(variant.sku) !== normalizeStockSku(keep.sku)) {
+      stockError('STOCK_SKU_CONFLICT_CHANGED', 'Review both variants and their current SKUs before clearing the duplicate.');
+    }
+    const product = await stockRead(ctx, () => ctx.db.get(variant.productId));
+    if (!product || product.revision !== expectedProductRevision) {
+      stockError('STALE_STOCK_PRODUCT', 'Review the current product revision before clearing its duplicate SKU.');
+    }
+    await recordSkuRepairEdit(ctx, { targetType: 'product', targetId: product._id }, product.revision, {
+      before: {}, after: {},
+      apply: async ({ revisionAfter }) => {
+        await ctx.db.patch(product._id, { revision: revisionAfter });
+        return [];
+      },
+    });
+    await recordSkuRepairEdit(ctx, { targetType: 'variant', targetId: variantId }, variant.revision, {
+      ...await catalogueFields(variant, { sku: undefined }),
+      apply: async ({ revisionAfter }) => {
+        const search = stockSearchFields(product, { ...variant, sku: undefined });
+        await ctx.db.patch(variantId, { sku: undefined, ...search, revision: revisionAfter });
+        return [];
+      },
+    });
+    return null;
+  },
+});
+
 export const backfillVariantSearch = internalMutation({
   args: { ...paged, productId: v.optional(v.id('products')), continueBatches: v.optional(v.boolean()) },
   returns: v.object({ updated: v.number(), isDone: v.boolean(), continueCursor: v.string() }),
@@ -811,7 +861,7 @@ export const backfillVariantSearch = internalMutation({
     for (const variant of result.page) {
       if (!products.has(variant.productId)) products.set(variant.productId, await stockRead(ctx, () => ctx.db.get(variant.productId)));
       const product = products.get(variant.productId);
-      if (product && await refreshStockSearch(ctx, variant, product)) updated++;
+      if (product && await refreshStockSearch(ctx, variant, product, true)) updated++;
     }
     if (continueBatches && !result.isDone) {
       await ctx.scheduler.runAfter(0, internal.commerce.stock.backfillVariantSearch, {

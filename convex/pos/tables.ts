@@ -254,6 +254,7 @@ export const posTables = {
     customerMergeJobs: defineTable({
         sourceId: v.id('customers'), destinationId: v.id('customers'),
         reason: v.string(), actor: v.string(), status: v.union(v.literal('running'), v.literal('completed')),
+        stage: v.optional(v.union(v.literal('orders'), v.literal('stays'), v.literal('followUps'), v.literal('consent'), v.literal('credit'), v.literal('memberships'))),
         movedOrders: v.number(),
         /** Stays (bookings.customerId) moved after the orders; absent on merges from before stays were linked. */
         movedBookings: v.optional(v.number()),
@@ -624,6 +625,7 @@ export const posTables = {
     ownerToken: v.optional(v.string()), ownerTab: v.optional(v.string()),
     ownerDisplayName: v.optional(v.string()), tillLabel: v.optional(v.string()),
     parentAttemptId: v.optional(v.id('paymentAttempts')),
+    stayBookingIds: v.optional(v.array(v.id('bookings'))),
     /** The cashier's booking payment confirmation email choice, kept across reloads and handovers. */
     notifyGuest: v.optional(v.boolean()),
     refusal: v.optional(paymentAttemptRefusal),

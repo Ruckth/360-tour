@@ -1,3 +1,4 @@
+import { assertStayRowsRemovable } from '../private/directPanels';
 import { ConvexError, v } from 'convex/values';
 import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { canAccessCheckoutOrderBranch, staffMutation } from '../../auth/model';
@@ -40,6 +41,9 @@ export const restoreOrder = staffMutation({
 		}
 		if (blocking.length >= lines.length) throw new ConvexError('Not restored: every item on this order is now on another order.');
 
+
+		const removedIds = new Set(blocking.map(conflict => conflict.lineId));
+		await assertStayRowsRemovable(ctx, order._id, lines.filter(line => removedIds.has(line._id)));
 		const removed = [];
 		for (const conflict of blocking) {
 			const line = lines.find((row) => row._id === conflict.lineId)!;

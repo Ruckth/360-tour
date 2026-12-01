@@ -96,6 +96,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
 function AdminAccessGate({ userEmail, children }: { userEmail?: string; children: ReactNode }) {
   const pathname = usePathname();
   const access = useQuery(api.auth.staffAccess.myAccess, {});
+  const syncName = useMutation(api.auth.staffAccess.syncMyDisplayName);
+  useEffect(() => {
+    if (access?.needsNameSync) void syncName({}).catch(error => console.warn("Could not sync staff display name", error));
+  }, [access?.needsNameSync, syncName]);
   const allowed = access !== undefined && !adminNoAccess(access);
   // Whether this session has had access, so losing it reads as a change rather than a refusal.
   const [hadAccess, setHadAccess] = useState(false);

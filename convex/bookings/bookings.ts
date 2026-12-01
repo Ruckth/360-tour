@@ -15,11 +15,11 @@ import { assertChatWriteAllowed } from '../messaging/model';
 import { retainedServiceContact } from '../shared/serviceChatContact';
 import { assertSameProposal } from '../shared/chatWriteGuard';
 import { demoCode, signProposal, verifyProposal } from '../shared/codes';
-import { randomSecret } from '../shared/displayTokens';
+import { randomSecret, sha256 } from '../shared/displayTokens';
 import { cleanCapture, marketingCaptureValidator, type MarketingCapture } from '../shared/marketingAttribution';
 import { normalizeCouponCode } from '../shared/offers';
 import { enforceRateLimit } from '../messaging/model';
-import { bookingHoldExpiresAt } from '../shared/siteSettings';
+import { bookingHoldExpiresAt, checkoutExpiresAt } from '../shared/siteSettings';
 import { getEffectiveSettings } from '../settings/model';
 import { assertValidEmail } from '../shared/validation';
 import { currentClaim, durableToolValidator, durableTurnValidator, startDurablePreparation, withDurableTool } from '../messaging/model';
@@ -72,10 +72,37 @@ function toPublicBooking(booking: Doc<'bookings'>) {
 	};
 }
 
+// A recovery credential is a temporary capability held only by the submitting browser tab.
+async function guestRetryKey(credential: string) {
+ if (!/^[a-zA-Z0-9_-]{43}$/.test(credential)) throw new ConvexError('Invalid booking recovery credential');
+ return `guest:${await sha256(credential)}`;
+}
+
+async function recoverGuestStay(ctx: QueryCtx, attempt: Doc<'bookingCreateAttempts'>) {
+ if (attempt.actor !== 'guest:web' || Date.now() >= attempt.recordedAt + 86_400_000) return null;
+ const booking = await ctx.db.get(attempt.bookingId);
+ if (!booking?.accessToken || guestPayState(booking, Date.now()) !== 'payable') return null;
+ return { bookingId: booking._id, accessToken: booking.accessToken, quotedTotal: attempt.quotedTotal };
+}
+
+export const resumeGuestBooking = publicMutation({
+ reason: 'A private high-entropy retry credential recovers only its own payable web booking within 24 hours.',
+ args: { credential: v.string() },
+ returns: v.union(v.null(), v.literal('closed'), bookingsCreateResult),
+ handler: async (ctx, { credential }) => {
+  const key = await guestRetryKey(credential);
+  const attempt = await ctx.db.query('bookingCreateAttempts').withIndex('by_key', q => q.eq('key', key)).unique();
+  return attempt ? await recoverGuestStay(ctx, attempt) ?? 'closed' as const : null;
+ },
+});
+
 export const create = publicMutation({
   returns: bookingsCreateResult,
   reason: "Anonymous booking form; validated contact details and booking rate limits.",
 	args: {
+		retryCredential: v.optional(v.string()),
+		/** Price displayed on the submission that created the hold; used only for the pay-page comparison. */
+		quotedTotal: v.optional(v.number()),
 		propertySlug: v.string(),
 		guestName: v.string(),
 		guestEmail: v.string(),
@@ -90,14 +117,31 @@ export const create = publicMutation({
 		/** The terms version the form showed and the guest agreed to; without it nothing is recorded. */
 		acceptedTerms: v.optional(acceptedTermsInput)
 	},
-	handler: async (ctx, { acceptedTerms, ...args }) => {
+	handler: async (ctx, { acceptedTerms, retryCredential, quotedTotal, ...args }) => {
+    if (quotedTotal !== undefined && (!Number.isSafeInteger(quotedTotal) || quotedTotal < 0)) throw new ConvexError('Invalid displayed price.');
+    const key = retryCredential === undefined ? undefined : await guestRetryKey(retryCredential);
+    // Attribution is captured at first submission. Only material reservation inputs identify a retry.
+    const fingerprint = key ? await sha256(JSON.stringify([args.propertySlug, args.checkIn, args.checkOut, args.guests,
+      args.guestName.trim(), args.guestPhone.trim(), args.guestEmail.trim().toLowerCase(), normalizeCouponCode(args.couponCode ?? ''),
+      acceptedTerms?.version, acceptedTerms?.locale])) : '';
+    if (key) {
+      const previous = await ctx.db.query('bookingCreateAttempts').withIndex('by_key', q => q.eq('key', key)).unique();
+      if (previous) {
+        if (previous.fingerprint !== fingerprint) throw new ConvexError('This reservation was already submitted with different details.');
+        const restored = await recoverGuestStay(ctx, previous);
+        if (!restored) throw new ConvexError('This reservation is no longer payable.');
+        return restored;
+      }
+    }
 		assertValidEmail(args.guestEmail);
 		await enforceRateLimit(ctx, `booking-email:${args.guestEmail.trim().toLowerCase()}`, 5, 60 * 60 * 1000);
 		await enforceRateLimit(ctx, `booking-phone:${args.guestPhone.trim()}`, 5, 60 * 60 * 1000);
 		await enforceRateLimit(ctx, 'booking:global', 100, 60 * 60 * 1000);
 		const termsAcceptance = await acceptedTermsSnapshot(ctx, acceptedTerms, 'booking_form');
 		try {
-			return await createBookingRecord(ctx, { ...args, source: 'web', termsAcceptance });
+			const result = await createBookingRecord(ctx, { ...args, source: 'web', termsAcceptance });
+      if (key) await ctx.db.insert('bookingCreateAttempts', { key, actor: 'guest:web', bookingId: result.bookingId, fingerprint, recordedAt: Date.now(), quotedTotal });
+      return { ...result, quotedTotal };
 		} catch (error) {
 			// Expected refusals (dates taken, booking rules) carry a code the form can explain.
 			throw guestStayRefusal(error) ?? error;
@@ -585,7 +629,7 @@ export const cancelChatBooking = internalMutation({
 		if (booking.paymentStatus === 'paid' || booking.status !== 'pending') {
 			throw new Error('Paid bookings are cancelled by the host (refunds are handled manually). Offer to connect the guest with the host.');
 		}
-		if ((booking.stripeCheckoutExpiresAt ?? 0) > Date.now()) {
+		if (checkoutExpiresAt(booking) > Date.now()) {
 			throw new Error('The payment checkout is active. Please wait for it to expire before cancelling.');
 		}
 

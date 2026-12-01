@@ -65,22 +65,6 @@
   },
   {
     "type": "PartialParsing",
-    "path": "scripts/bench/start-route-parity.sanitize.mjs",
-    "rule": "*",
-    "text": "/",
-    "count": 1,
-    "reason": "Complex regex literal; Semgrep skips that expression."
-  },
-  {
-    "type": "PartialParsing",
-    "path": "scripts/bench/start-route-parity.sanitize.mjs",
-    "rule": "*",
-    "text": "match of html",
-    "count": 1,
-    "reason": "Complex regex literal; Semgrep skips that expression."
-  },
-  {
-    "type": "PartialParsing",
     "path": "src/components/admin/BookingQuickActions.tsx",
     "rule": "*",
     "text": ">",

@@ -22,8 +22,9 @@ export const cancellationExceptionValidator = v.object({ reason: v.string(), by:
 export const bookingsGetBookingTermsResult = v.object({ version: v.string(), cancellationPolicy: v.string() });
 
 export const bookingsCreateResult = v.object({
-"bookingId": v.id("bookings"),
-"accessToken": v.string(),
+  bookingId: v.id('bookings'),
+  accessToken: v.string(),
+  quotedTotal: v.optional(v.number()),
 });
 
 export const bookingsGetByIdResult = v.union(v.null(), v.object({
@@ -123,3 +124,12 @@ export const stripeCreateCheckoutResult = v.object({
 });
 
 export const registrationRevealPurpose = v.union(v.literal("verify_original"), v.literal("correct_number"));
+
+export const confirmationRecipient = v.union(v.literal('guest'), v.literal('owner'));
+export const confirmationDetails = {
+    guestName: v.string(), guestEmail: v.string(), propertyName: v.string(), checkIn: v.string(), checkOut: v.string(),
+    nights: v.number(), guests: v.number(), total: v.number(), currency: v.string(),
+};
+export const deliveryAttempt = {
+    deliveryId: v.id('bookingConfirmationDeliveries'), generation: v.string(), attempt: v.number(),
+};

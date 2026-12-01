@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { readDevConfig, refuseInheritedTarget, devEnvironment, devPublicEnvironment, requireAnonymousState } from '../../scripts/local-dev-config.mjs';
 import { buildSeededPreview, previewConfiguration, previewUrl, previewDashboardTarget, assertPreviewProvidersDisabled, assertPreviewInvalidationOrigin, previewFrontendEnvironment } from '../../scripts/preview-build.mjs';
 import { seedEmpty } from '../../scripts/seed-empty.mjs';
-import { CHECKPOINT_HISTORY_READERS, testProjects } from '../../scripts/vitest-projects.mjs';
+import { testProjects } from '../../scripts/vitest-projects.mjs';
 
 const keyHost = Buffer.from('tenant.clerk.accounts.dev$').toString('base64');
 describe('persistent local development configuration', () => {
@@ -158,22 +158,4 @@ it('Vitest projects partition all former defaults once, preserving DOM harness a
   expect(projects.guards).toContain('tests/unit/convex-schema-tools.test.ts');
   expect(projects.unit).toContain('tests/unit/heavy.test.ts');
   expect(projects.dom.every(file => file.startsWith('tests/unit/'))).toBe(true);
-});
-
-it('runs every reader of the archived dual-entry checkpoint in the full-history guards job', async () => {
-  const root = process.cwd();
-  const projects = testProjects(root);
-  // History readers import the checkpoint helpers (anything but the SHA constant) or the route parity manifest/runner.
-  const readsHistory = (source: string) => [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']([^"']+)["']/g)].some(([, names, from]) =>
-    /start-route-parity(\.manifest)?\.mjs$/.test(from) || (/dual-entry-checkpoint\.mjs$/.test(from) && names.split(',').some(name => name.trim() && name.trim() !== 'DUAL_ENTRY_CHECKPOINT_SHA')))
-    || /scripts\/bench\/start-route-parity\.mjs|DUAL_ENTRY_CHECKPOINT_REF/.test(source);
-  const readers = [];
-  // This file names the patterns itself, so it is excluded from its own scan.
-  for (const file of Object.values(projects).flat().filter(file => file !== 'tests/unit/phase3f-tooling.test.ts')) {
-    if (readsHistory(await fs.readFile(path.join(root, file), 'utf8'))) readers.push(file);
-  }
-  expect(readers.sort()).toEqual(CHECKPOINT_HISTORY_READERS.map(name => `tests/unit/${name}.test.ts`).sort());
-  for (const file of readers) expect(projects.guards, file).toContain(file);
-  // Explicit classification: this test imports only the constant and never reads history.
-  expect(projects.unit).toContain('tests/unit/frontend-entry.test.ts');
 });

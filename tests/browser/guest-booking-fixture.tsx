@@ -39,13 +39,13 @@ registerFixtureFunctions({
     "catalog/properties:getOtaComparison": () => null,
     "settings/settings:publicProfile": () => ({ bookingRules: BOOKING_RULE_DEFAULTS }),
     "bookings/calendar/availability:getBlockedDatesByProperty": () => ({}),
-    "bookings/calendar/availability:isAvailable": async () => {
-      if (params.has("holdAvailability")) await released;
-      return !params.has("unavailable");
-    },
   },
   mutations: {
-    "bookings/bookings:create": ({ couponCode }: { couponCode?: string }) => {
+    "bookings/bookings:resumeGuestBooking": ({ credential }: { credential: string }) =>
+      sessionStorage.getItem("fixture-held-credential") === credential ? { bookingId: "fixture-booking", accessToken: "fixture-token" } : null,
+    "bookings/bookings:create": async ({ couponCode, retryCredential }: { couponCode?: string; retryCredential: string }) => {
+      if (params.has("holdAvailability")) await released;
+      if (params.has("unavailable")) throw new ConvexError({ code: "stay_refused", reason: { code: "dates_unavailable" } });
       // `?couponSoldOut`: the attached code ran out between the quote and the write (nothing booked).
       if (params.has("couponSoldOut") && couponCode) throw new ConvexError({ code: "coupon_unavailable", message: "Sold out", problem: { code: "sold_out" } });
       // `?minNightsRefusal`: the write's booking rules refuse the stay with a coded reason.
@@ -56,6 +56,7 @@ registerFixtureFunctions({
       if (params.has("shrinkAfterWrite")) setTimeout(() => setCatalog(catalog.map((villa) => villa.slug === "pool-villa" ? { ...villa, maxGuests: 1 } : villa)), 0);
       // `?archiveAllAfterWrite`: staff archive every villa right after the write (empty catalog).
       if (params.has("archiveAllAfterWrite")) setTimeout(() => setCatalog([]), 0);
+      sessionStorage.setItem("fixture-held-credential", retryCredential);
       return { bookingId: "fixture-booking", accessToken: "fixture-token" };
     },
   },

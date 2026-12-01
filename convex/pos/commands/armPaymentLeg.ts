@@ -9,6 +9,7 @@ import {
   assertActiveAttempt, assertNewPayments, assertOperatorLoad, attemptForOwner, attemptOwnerArgs, attemptView, checkoutPaymentSettings,
   externalTenders, instructionOrigin, needsPaymentCheck, paymentError, paymentLoadArgs, paymentRefusal,
 } from '../private/paymentAttempt';
+import { reserveAttemptStays } from '../private/directPanels';
 import { combinePaymentMethods, paymentEvidence } from '../private/paymentRecovery';
 import { freezeAttemptCatalogue, preflightAttempt } from '../private/attemptPreflight';
 import { reviewedStock, stockReviewMatches } from '../private/paymentCommerce';
@@ -52,11 +53,12 @@ export const armPaymentLeg = staffMutation({
       const tendered = args.tendered ?? undefined;
       assertTenders([{ ...leg, received: tendered }], leg.amount);
       const stockHoldUntil = now + CHECKOUT_STOCK_HOLD_MS;
-      const { sale, frozen } = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now, kept.length > 0, stockHoldUntil);
+      const { sale, frozen, cart } = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now, kept.length > 0, stockHoldUntil);
       const confirmed = args.stockInHand && !order.stockBranchId || stockReviewMatches(sale.stockShortages, args.stockReview);
       if (!confirmed && !kept.length) {
         return { status: 'confirm_stock' as const, shortages: sale.stockShortages };
       }
+      const stayBookingIds = await reserveAttemptStays(ctx, attempt, cart.stays);
       const currentHoldTimes = sale.restock.flatMap(row => row.reservationExpiresAt === undefined ? [] : [row.reservationExpiresAt]);
       if (sale.branch) {
         const lines = sale.restock
@@ -77,7 +79,7 @@ export const armPaymentLeg = staffMutation({
       const legs = attempt.legs.map(candidate => candidate.key === leg.key ? instructed : candidate);
       if (!frozen) await freezeAttemptCatalogue(ctx, attempt, sale.frozenCatalogue);
       reserveWrites(ctx, 1);
-      await ctx.db.patch(attempt._id, { legs, updatedAt: now });
+      await ctx.db.patch(attempt._id, { legs, stayBookingIds, updatedAt: now });
       await markOrderChaseStale(ctx, order);
       return { status: 'instruct' as const, leg: instructed, attempt: attemptView({ ...attempt, legs }) };
     } catch (error) {

@@ -6,8 +6,8 @@ import { reserveWrites } from '../lib/readBudget';
 import {
   DIRECT_PANEL_STALE_MS, assertInstruction, deleteDirectPanel, directInstructionArgs, directPanelPage, directPanelSettled, directPanelsHold,
   directPanelTill, ensurePaymentTill, findDevicePaymentTill, findDirectPanel, findPaymentTill, isOpenOrder, matchesInstruction,
-  openPaymentAttempts, orderDirectPanels, ownsPanel, panelInstanceId, panelOwner, panelRevision, patchDirectPanel, patchPaymentTill, paymentTillLabel,
-  paymentTillsAtRevision, readDirectPanels, readPaymentOrder, receiptRecordsPanel, receiptUsed, registerDirectPanel, retirePaymentTill,
+  openPaymentAttempts, orderDirectPanels, ownsPanel, stayCollectionPanel, panelInstanceId, panelOwner, panelRevision, patchDirectPanel, patchPaymentTill, paymentTillLabel,
+  paymentTillsAtRevision, readDirectPanels, readPaymentOrder, receiptRecordsPanel, receiptUsed, registerDirectPanel, reserveDirectStayCollection, retirePaymentTill,
   linkReceipt, tillHasDirectPanels, validPaymentDeviceKey, type DirectPanel, type DirectInstruction as DirectPanelInstruction,
 } from '../pos/model';
 import { sha256 } from '../shared/displayTokens';
@@ -91,14 +91,19 @@ const previousPanel = v.object({
 });
 const deviceArgs = { deviceKey: v.optional(v.string()), tabKey: v.optional(v.string()) };
 
+function includeInstructedStays(held: true | Id<'bookings'>[] | undefined, stays: Id<'bookings'>[]) {
+  if (!stays.length || held === true) return held;
+  if (!held) return true;
+  return stays.some(id => !held.includes(id)) ? [...new Set([...held, ...stays])] : held;
+}
+
 /**
  * Register each direct panel before it can show a payment instruction, with that instruction. A
  * registration belongs to its cashier's till and tab: reopening the order there (a reload too)
  * continues it (`previous`). Once the cutover has started its instruction may already have been
  * paid, so the desk checks it first (`check`) and records only exactly that; another till or tab
- * sees it in progress elsewhere until a manager takes it over or reconciles it. Before the cutover
- * starts the panel is today's and nothing here refuses it. Only a brand-new registration is
- * refused while paused.
+ * sees it in progress elsewhere until a manager takes it over or reconciles it. Stay claims
+ * enforce the same ownership from the first saved instruction, including before the cutover.
  */
 export const openDirectPanel = staffMutation({
   capability: 'checkout',
@@ -118,22 +123,27 @@ export const openDirectPanel = staffMutation({
     if (!deviceKey && till?.key === 'payment') refuseReload();
     const owner = await panelOwner(ctx.staff.tokenIdentifier, till, tabKey);
     const existing = till && await findDirectPanel(ctx, till, panelKey);
-    if (existing) {
-      if (existing.orderId !== orderId || !ownsPanel(existing, owner)) {
-        throw new ConvexError({ code: 'KEY_CONFLICT', message: 'This pay panel key is already in use.' });
-      }
-      return { tillId: existing.tillId };
+    if (existing && (existing.orderId !== orderId || !ownsPanel(existing, owner))) {
+      throw new ConvexError({ code: 'KEY_CONFLICT', message: 'This pay panel key is already in use.' });
     }
-    const started = cutoverStarted(settings);
-    const panels = await orderDirectPanels(ctx, orderId, till);
-    const mine = panels.find(panel => ownsPanel(panel, owner));
+    const panels = await orderDirectPanels(ctx, orderId, till, 'all');
+    const holder = stayCollectionPanel(panels);
+    if (holder && !ownsPanel(holder, owner)) await refusePanelElsewhere(ctx, holder, ctx.staff.capabilities.approve);
+    if (existing && !holder) {
+      const saved = 'instruction' in existing ? existing.instruction : undefined;
+      if (!instruction || sameInstruction(saved, instruction)) return { tillId: existing.tillId };
+    }
+    const started = cutoverStarted(settings) || Boolean(holder);
+    const reserveInstruction = () => instruction?.due ? reserveDirectStayCollection(ctx, order, instruction) : [];
+    const mine = holder ?? existing ?? panels.find(panel => ownsPanel(panel, owner));
     if (mine) {
       // Reopened after the cutover started: only exactly its instruction, or a recorded Not taken, follows.
       const revision = panelRevision(mine) + 1;
       if (started && !('listed' in mine) && !mine.checking) await patchDirectPanel(ctx, mine._id, { checking: true, revision });
       // Before it, the reopened panel shows this opening instruction instead: the registration keeps that.
       if (!started && !('listed' in mine) && !sameInstruction(mine.instruction, instruction)) {
-        await patchDirectPanel(ctx, mine._id, { instruction: instruction ? { ...instruction, at: Date.now() } : undefined, revision });
+        const stays = await reserveInstruction();
+        await patchDirectPanel(ctx, mine._id, { stayCollection: includeInstructedStays(mine.stayCollection ?? true, stays), instruction: instruction ? { ...instruction, at: Date.now() } : undefined, revision });
         return { tillId: mine.tillId, previous: { tillId: mine.tillId, panelKey: mine.panelKey, openedAt: mine.openedAt, check: false, matches: false } };
       }
       const shown = 'instruction' in mine ? mine.instruction : undefined;
@@ -149,10 +159,12 @@ export const openDirectPanel = staffMutation({
     }
     if (directPanelsHold(started, panels)) await refusePanelElsewhere(ctx, panels[0], ctx.staff.capabilities.approve);
     if (checkoutPaused(settings)) refusePaused();
+    const stays = await reserveInstruction();
     const registeredTill = till?._id ?? await ensurePaymentTill(ctx, deviceKey);
     const now = Date.now();
     await registerDirectPanel(ctx, {
       tillId: registeredTill, panelKey, orderId, actor: ctx.staff.tokenIdentifier, actorEmail: ctx.staff.email, openedAt: now,
+      stayCollection: stays,
       ...(owner.tab ? { ownerTab: owner.tab } : {}), ...(instruction ? { instruction: { ...instruction, at: now } } : {}),
     });
     return { tillId: registeredTill };
@@ -199,16 +211,30 @@ export const instructDirectPanel = staffMutation({
   handler: async (ctx, { instruction, notifyGuest, ...registration }) => {
     if (instruction) assertInstruction(instruction);
     const panel = await ownRegistration(ctx, ctx.staff.tokenIdentifier, registration);
+    let stays: Id<'bookings'>[] = [];
+    if (instruction?.due) {
+      const order = await readPaymentOrder(ctx, registration.orderId);
+      if (!order || !isOpenOrder(order) || !canReadCheckoutOrder(ctx.staff, order)) throw new ConvexError('This order is unavailable for payment.');
+      const holder = stayCollectionPanel(await orderDirectPanels(ctx, order._id, undefined, 'all'));
+      if (holder && (!panel || holder.panelKey !== panel.panelKey || holder.tillId !== panel.tillId)) {
+        await refusePanelElsewhere(ctx, holder, ctx.staff.capabilities.approve);
+      }
+      stays = await reserveDirectStayCollection(ctx, order, instruction);
+    }
     if (!panel) {
-      if (cutoverStarted(await readCommerceSettings(ctx))) {
+      if (stays.length || cutoverStarted(await readCommerceSettings(ctx))) {
         throw new ConvexError({ code: 'PAY_PANEL_UNREGISTERED', message: "This payment wasn't saved. Go back to the order and open it again." });
       }
       return null;
     }
     const changed = instruction !== undefined && !sameInstruction(panel.instruction, instruction);
     if (changed && panel.checking) throw new ConvexError({ code: 'PAY_PANEL_CHECK_FIRST', message: 'Check the previous payment first.' });
+    const stayCollection = includeInstructedStays(panel.stayCollection, stays);
+    const claimChanged = stayCollection !== panel.stayCollection;
     const patch = {
-      ...(changed ? { instruction: instruction ? { ...instruction, at: Date.now() } : undefined, revision: panelRevision(panel) + 1 } : {}),
+      ...(claimChanged ? { stayCollection } : {}),
+      ...(changed ? { instruction: instruction ? { ...instruction, at: Date.now() } : undefined } : {}),
+      ...(changed || claimChanged ? { revision: panelRevision(panel) + 1 } : {}),
       ...(notifyGuest !== undefined && notifyGuest !== panel.notifyGuest ? { notifyGuest } : {}),
     };
     if (Object.keys(patch).length) await patchDirectPanel(ctx, panel._id, patch);
@@ -230,7 +256,7 @@ export const answerDirectPanel = staffMutation({
     const panel = await ownRegistration(ctx, ctx.staff.tokenIdentifier, registration);
     if (!panel?.checking) return null;
     if (checkoutPaused(settings)) refusePaused();
-    await patchDirectPanel(ctx, panel._id, { checking: false, instruction: undefined, revision: panelRevision(panel) + 1 });
+    await patchDirectPanel(ctx, panel._id, { checking: false, instruction: undefined, stayCollection: [], revision: panelRevision(panel) + 1 });
     reserveWrites(ctx, 1);
     await appendRecordHistory(ctx, {
       entityType: 'till', entityId: panel.tillId, actor: ctx.staff.email, kind: 'direct_panel_checked',

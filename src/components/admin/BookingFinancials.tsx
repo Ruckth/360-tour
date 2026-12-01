@@ -376,7 +376,7 @@ export function RecordPaymentDialog({ booking, owed, onClose }: { booking: Booki
         await recordPayment({
           bookingId: booking._id, expectedRevision: reviewed.revision, expectedAmount: reviewed.owed, method,
           effectiveAt: when.at!, note: note.trim() || undefined, idempotencyKey: reviewed.key,
-          ...(firstConfirmation ? { notifyGuest: notify } : { notifyGuest: false }),
+          ...(firstConfirmation ? { notifyGuest: notify } : {}),
         });
         done.saved();
       }}

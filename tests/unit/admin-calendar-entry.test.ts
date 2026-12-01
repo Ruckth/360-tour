@@ -45,6 +45,7 @@ vi.mock("@/platform/navigation", () => ({
   usePathname: () => "/admin/staff/calendar",
 }));
 vi.mock("convex/react", () => ({
+  usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }),
   useMutation: () => (args: unknown) => { observed.writes.push(args); return Promise.resolve(null); },
   useConvex: () => ({ query: async (_ref: unknown, args: Record<string, unknown>) => { observed.lookups.push(args); return null; } }),
   // Today strip guest-profile links (Customers Phase 2): no linked guests in this fixture.

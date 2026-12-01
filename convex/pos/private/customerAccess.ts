@@ -22,9 +22,10 @@ export function canSeeCustomerStays(access: { companyScope: boolean; capabilitie
 
 /** A merge job or history value without its stay count, for staff who may not see stays. */
 export function withoutStayCounts<T>(value: T): T {
-	if (!value || typeof value !== 'object' || !('movedBookings' in value)) return value;
+	if (!value || typeof value !== 'object' || (!('movedBookings' in value) && !('stage' in value))) return value;
 	const rest: Record<string, unknown> = { ...value };
 	delete rest.movedBookings;
+	delete rest.stage;
 	return rest as T;
 }
 

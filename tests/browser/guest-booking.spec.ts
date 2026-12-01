@@ -175,6 +175,17 @@ test.describe("submit", () => {
 test.describe("after submit", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
+  test("reloading a written hold recovers its original pay link", async ({ page }) => {
+    await open(page);
+    await toDetails(page);
+    await fillContact(page);
+    await actions(page).getByRole("button", { name: en.Booking.continueToPay }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-navigation", /bookingId=fixture-booking/);
+    await page.reload();
+    await expect(page.getByTestId("booking-pay-link")).toHaveAttribute("href", "/booking/pay?bookingId=fixture-booking&token=fixture-token&quoted=1445000");
+    await expect(page.locator("[data-booking-continue]")).toHaveCount(0);
+  });
+
   test("a written booking whose pay page never arrives offers its pay link, without booking again", async ({ page }) => {
     // The fixture router records navigation but never performs it: the pay page stalls.
     await open(page);

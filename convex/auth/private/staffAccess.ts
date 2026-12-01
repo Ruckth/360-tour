@@ -72,7 +72,7 @@ async function pendingOwnerInvitationForEmail(ctx: QueryCtx, email: string): Pro
   return invite?.role === 'owner' ? await pendingStaffInvitation(ctx, invite) : null;
 }
 
-type AccessResolution = { access: StaffAccess; branches: Doc<'branches'>[]; accessReads: number; grantId?: Id<'staffGrants'> };
+type AccessResolution = { access: StaffAccess; branches: Doc<'branches'>[]; accessReads: number; grantId?: Id<'staffGrants'>; displayName?: string | null };
 
 export async function resolveStaffAccess(ctx: QueryCtx, identity: StaffIdentity | null, scope?: 'selectedBranch'): Promise<AccessResolution> {
   const email = identity?.email?.trim().toLowerCase() || null;
@@ -98,7 +98,7 @@ export async function resolveStaffAccess(ctx: QueryCtx, identity: StaffIdentity 
       access: { ...denied.access, role, companyScope, branchIds: grant.branchIds, capabilities: staffCapabilities(role) },
       branches: [],
       accessReads: 1,
-      grantId: grant._id,
+      grantId: grant._id, displayName: grant.displayName,
     };
   }
   const checkPendingOwner = !companyScope && grant.email !== email;
@@ -117,7 +117,7 @@ export async function resolveStaffAccess(ctx: QueryCtx, identity: StaffIdentity 
     },
     branches,
     accessReads,
-    grantId: grant._id,
+    grantId: grant._id, displayName: grant.displayName,
   };
 }
 

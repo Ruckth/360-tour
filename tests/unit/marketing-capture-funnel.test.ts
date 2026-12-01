@@ -11,11 +11,12 @@ import { ConvexError } from "convex/values";
 // The booking funnel in live mode with its panels stubbed: what reaches CouponField and bookings.create.
 const fixture = vi.hoisted(() => ({
   // Stable across renders, like the real hooks, so the funnel's effects don't loop.
-  client: {},
   t: Object.assign((key: string) => key, { rich: (key: string) => key }),
   coupon: null as null | { code: string | null; source: string },
   phone: { country: "TH", text: "+66812345678" } as { country: string; text: string },
   review: null as null | { onChangeStay: () => void },
+  editName: null as null | ((name: string) => void),
+  resume: vi.fn<(args: unknown) => Promise<null | "closed" | { bookingId: string; accessToken: string; quotedTotal?: number }>>(),
   queryInventory: vi.fn(({ includeSlug }: { includeSlug?: string }) => {
     const villa = {
       _id: "p1", slug: "pool-villa", name: "Pool villa", tagline: "", description: "", pricePerNight: 500000, maxGuests: 4,
@@ -41,11 +42,14 @@ vi.mock("@/lib/booking/use-blocked-dates", () => {
   const stay = {};
   return { useVillaBlockedMonths: () => months, useStayBlockedDates: () => stay };
 });
-vi.mock("convex/react", () => ({
-  useConvex: () => ({ query: async () => true, mutation: (ref: unknown, args: { marketing?: unknown }) => fixture.createBooking(ref, args) }),
-  useQuery: (ref: unknown, args: { includeSlug?: string }) =>
-    getFunctionName(ref as never) === "bookings/bookings:getBookingTerms" ? fixture.terms : fixture.queryInventory(args),
-}));
+vi.mock("convex/react", () => {
+  const client = { mutation: (ref: Parameters<typeof getFunctionName>[0], args: { marketing?: unknown }) => {
+    if (getFunctionName(ref) === "bookings/bookings:resumeGuestBooking") return fixture.resume(args);
+    return fixture.createBooking(ref, args);
+  } };
+  return { useConvex: () => client, useQuery: (ref: unknown, args: { includeSlug?: string }) =>
+    getFunctionName(ref as never) === "bookings/bookings:getBookingTerms" ? fixture.terms : fixture.queryInventory(args) };
+});
 vi.mock("@/components/booking/useCouponPreview", () => {
   const state = { preview: { status: "idle" }, retry: () => {} };
   return { useCouponPreview: () => state };
@@ -66,6 +70,7 @@ vi.mock("@/components/booking/BookingPanels", () => ({
   DateStatus: () => null,
   GuestCountsPanel: () => null,
   GuestDetailsPanel: (props: { onGuestNameChange: (v: string) => void; onGuestEmailChange: (v: string) => void; onGuestPhoneChange: (v: { country: string; text: string }) => void }) => {
+    fixture.editName = props.onGuestNameChange;
     useEffect(() => {
       props.onGuestNameChange("Anna Lee");
       props.onGuestEmailChange("anna@example.com");
@@ -106,6 +111,7 @@ beforeEach(() => {
   fixture.coupon = null;
   fixture.phone = { country: "TH", text: "+66812345678" };
   fixture.review = null;
+  fixture.resume.mockReset().mockResolvedValue(null);
   fixture.queryInventory.mockClear();
   fixture.createBooking = vi.fn().mockResolvedValue({ bookingId: "b1", accessToken: "t" });
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -139,10 +145,63 @@ describe("booking funnel capture", () => {
 
     await act(async () => root.unmount());
     root = createRoot(document.body.appendChild(document.createElement("div")));
+    window.history.pushState(null, "", "/booking");
     window.localStorage.setItem("analytics-consent-v2", "yes");
     window.localStorage.setItem("marketing-visitor", JSON.stringify({ visitorKey: `mv_${"b".repeat(32)}`, sessionId: "s1", lastActiveAt: 1 }));
     await book();
     expect(fixture.createBooking.mock.calls[1][1].marketing).toEqual({ visitorKey: `mv_${"b".repeat(32)}` });
+  });
+});
+
+describe("recovering a submitted booking without reloading", () => {
+  it("shows the existing payment link immediately when the create response was lost", async () => {
+    fixture.createBooking.mockRejectedValueOnce(new Error("Response lost"));
+    fixture.resume.mockResolvedValue({ bookingId: "original", accessToken: "private" });
+    await book();
+    const retry = window.history.state.guestBookingRetry;
+    expect(fixture.resume).toHaveBeenCalledWith({ credential: retry.credential });
+    expect(document.querySelector("a[data-testid=booking-pay-link]")?.getAttribute("href"))
+      .toBe(`/booking/pay?bookingId=original&token=private&quoted=${retry.quoted}`);
+    expect(fixture.createBooking).toHaveBeenCalledTimes(1);
+  });
+
+  it("recovers the original quote after a disconnect, even when the guest has edited the form", async () => {
+    fixture.createBooking.mockRejectedValueOnce(new Error("Response lost"));
+    fixture.resume.mockRejectedValueOnce(new Error("Offline"));
+    await book();
+    expect(document.body.textContent).toContain("unableToVerify");
+    const { credential } = window.history.state.guestBookingRetry;
+    await act(async () => fixture.editName!("A different guest"));
+    fixture.resume.mockResolvedValue({ bookingId: "original", accessToken: "private", quotedTotal: 720000 });
+    await act(async () => button("continueToPay").click());
+    expect(fixture.resume.mock.calls).toEqual([[{ credential }], [{ credential }]]);
+    expect(fixture.createBooking).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("a[data-testid=booking-pay-link]")?.getAttribute("href"))
+      .toBe("/booking/pay?bookingId=original&token=private&quoted=720000");
+  });
+
+  it("clears a closed hold and waits for a new, intentional submission", async () => {
+    fixture.createBooking.mockRejectedValueOnce(new Error("Response lost"));
+    fixture.resume.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce("closed");
+    await book();
+    const previous = window.history.state.guestBookingRetry.credential;
+    await act(async () => button("checkAgain").click());
+    expect(document.body.textContent).toContain("payClosed");
+    expect(window.history.state.guestBookingRetry).toBeNull();
+    expect(fixture.createBooking).toHaveBeenCalledTimes(1);
+    await act(async () => button("continueToPay").click());
+    expect(fixture.createBooking).toHaveBeenCalledTimes(2);
+    expect(window.history.state.guestBookingRetry.credential).not.toBe(previous);
+  });
+
+  it("keeps the same credential when reconnection confirms the first request did not create a booking", async () => {
+    fixture.createBooking.mockRejectedValueOnce(new Error("Offline"));
+    fixture.resume.mockRejectedValueOnce(new Error("Offline"));
+    await book();
+    const { credential } = window.history.state.guestBookingRetry;
+    await act(async () => fixture.editName!("New guest"));
+    await act(async () => button("continueToPay").click());
+    expect(fixture.createBooking.mock.calls[1][1]).toMatchObject({ guestName: "New guest", retryCredential: credential });
   });
 });
 
