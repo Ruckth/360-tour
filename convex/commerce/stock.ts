@@ -175,14 +175,18 @@ export const listBalances = staffQuery({
       }));
       return { ...result, page: page.filter(row => row !== null) };
     }
+    let inactiveMatch: Id<'productVariants'> | undefined;
     if (term) {
       const match = await findStockSku(ctx, term);
-      if (match) {
-        const product = !options.cursor && match.status === 'active' ? await stockRead(ctx, () => ctx.db.get(match.productId)) : null;
-        const page = product?.status === 'active' ? [await stockBalanceRow(ctx, branchId, {
-          ...match, productName: product.name, productStatus: product.status,
-        }, { includeReorderPoint })] : [];
-        return { page, isDone: true, continueCursor: '' };
+      if (match?.status === 'active') {
+        const product = await stockRead(ctx, () => ctx.db.get(match.productId));
+        if (product?.status === 'active') {
+          const page = options.cursor ? [] : [await stockBalanceRow(ctx, branchId, {
+            ...match, productName: product.name, productStatus: product.status,
+          }, { includeReorderPoint })];
+          return { page, isDone: true, continueCursor: '' };
+        }
+        inactiveMatch = match._id;
       }
     }
     const result = countPage(ctx, term
@@ -191,7 +195,7 @@ export const listBalances = staffQuery({
       : await ctx.db.query('productVariants').withIndex('by_active_product', q =>
         // Legacy variants sort before the active prefix until search fields are backfilled.
         q.eq('status', 'active').lte('productStatus', 'active')).paginate(options));
-    const page = await Promise.all(result.page.map(variant => stockBalanceRow(ctx, branchId, variant, { includeReorderPoint })));
+    const page = await Promise.all(result.page.filter(variant => variant._id !== inactiveMatch).map(variant => stockBalanceRow(ctx, branchId, variant, { includeReorderPoint })));
     return { ...result, page: page.filter(row => row.status === 'active') };
   },
 });

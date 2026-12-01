@@ -229,14 +229,19 @@ it('finds a pre-backfill SKU in branch item pickers and filters archived variant
   });
   await expect(manager.query(stock.listBalances, { ...picker, branchId: otherBranchId })).rejects.toMatchObject({ data: { code: 'STOCK_FORBIDDEN' } });
   await expect(manager.query(stock.listBalances, { ...picker, recountOnly: true })).rejects.toMatchObject({ data: { code: 'STOCK_FILTER_CONFLICT' } });
-  const empty = { page: [], isDone: true, continueCursor: '' };
-  await t.run(ctx => ctx.db.patch(variantId, { status: 'archived' }));
-  await expect(manager.query(stock.listBalances, picker)).resolves.toMatchObject(empty);
+  const activeProduct = await manager.mutation(stock.saveProduct, {
+    branchId, name: 'Rob-019 replacement', vatProfile: 'standard',
+    variants: [{ label: 'Refill', price: 3500 }],
+  });
+  const activeVariant = (await manager.query(stock.getProduct, { branchId, productId: activeProduct }))!.variants[0];
+  const textMatch = { page: [{ variantId: activeVariant._id }], isDone: true };
+  await t.run(ctx => ctx.db.patch(variantId, { status: 'archived', searchText: 'Rob-019' }));
+  await expect(manager.query(stock.listBalances, picker)).resolves.toMatchObject(textMatch);
   await t.run(async ctx => {
     await ctx.db.patch(variantId, { status: 'active' });
     await ctx.db.patch(productId, { status: 'archived' });
   });
-  await expect(manager.query(stock.listBalances, picker)).resolves.toMatchObject(empty);
+  await expect(manager.query(stock.listBalances, picker)).resolves.toMatchObject(textMatch);
 });
 
 it('audits a targeted SKU repair on an archived oversized import and resumes the blocked backfill', async () => {

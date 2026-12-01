@@ -208,6 +208,7 @@ const functionReferenceAllowlist: Record<string, string> = {
   "messaging/projectionMaintenance:initializeInbox": "Operator command: docs/architecture/phase4-implementation.md initialization runbook.",
   "pos/staffApprovals:pending": "Pre-paging response read by admin tabs still on the previous bundle; ApprovalsPanel reads pendingPage. Remove one deploy later.",
   "commerce/purchasing:orderRevisions": "The previous purchasing bundle pages issued revisions through this endpoint during a guarded application rollback. The current order history links individual revisions.",
+  "commerce/stock:clearConflictingSku": "Deployment-admin collision repair for imported SKUs, documented in DEPLOYMENT.md.",
   "commerce/purchasing:backfillPurchasingLegacy": "Operator migration reconstructs historical PO line values and indexes existing documents during rollout.",
   "commerce/purchasing:rebuildPurchaseLineValuation": "Operator migration: exact chunked valuation of one long-history PO line reported pending by backfillPurchasingLegacy (stock-dashboard-rollout.md).",
   "commerce/purchasing:backfillSupplierData": "Operator migration for existing supplier activity and contact search, documented in stock-dashboard-rollout.md.",
