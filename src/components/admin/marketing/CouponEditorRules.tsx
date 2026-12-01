@@ -113,7 +113,7 @@ export function CouponScopeFields({
         </fieldset>
       ) : null}
       {showBranches ? (
-        <fieldset className="-mt-2 grid gap-3" aria-describedby={shown("branches") ? `${id}-branches-error` : undefined}>
+        <fieldset className="-mt-2 grid gap-3" disabled={!expanded} aria-describedby={[shown("branches") && `${id}-branches-error`, !expanded && `${id}-branches-hint`].filter(Boolean).join(" ") || undefined}>
           <legend className="mb-2 text-xs font-normal text-muted-foreground">Branches</legend>
           <ToggleGroup variant="segmented" tone="subtle" value={form.allBranches ? "all" : "choose"} onValueChange={(value) => set("allBranches", value === "all")} aria-label="Branches" className="w-full">
             <ToggleGroupItem value="all">All branches</ToggleGroupItem><ToggleGroupItem value="choose">Choose branches</ToggleGroupItem>
@@ -123,7 +123,7 @@ export function CouponScopeFields({
               {branchChoices.map((branch) => (
                 <label
                   key={branch._id}
-                  className="flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm has-[:checked]:border-foreground/40 has-[:checked]:bg-muted/50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
+                  className="flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm has-[:checked]:border-foreground/40 has-[:checked]:bg-muted/50 has-[:disabled]:opacity-70 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
                 >
                   <input
                     type="checkbox"
@@ -136,6 +136,7 @@ export function CouponScopeFields({
               ))}
             </div>
           ) : null}
+          {!expanded ? <FieldHint id={`${id}-branches-hint`}>Branch limits are switched off. Saving keeps the branches it has.</FieldHint> : null}
           {err("branches")}
         </fieldset>
       ) : null}

@@ -23,10 +23,14 @@ export type PosCouponProblem =
 	| { code: 'link_without_offer' }
 	/** Shop W12a: the version names item kinds and no row on the order is one of them. */
 	| { code: 'not_covered'; covers: CouponCover[] }
-	/** Shop W12a: the code is limited to branches and the order's branch is another one, or unknown. */
+	/** Shop W12a: the code is limited to branches and the order sells from another one. */
 	| { code: 'wrong_branch' }
+	/** Shop W12a: the code is limited to branches and the order has no selling branch yet. */
+	| { code: 'branch_unknown' }
 	/** Shop W12a: the order or a covered row is not in the coupon currency (THB). */
-	| { code: 'wrong_currency' };
+	| { code: 'wrong_currency' }
+	/** Shop W12a: the switch expandedCouponScopes is off, so a version with item kinds or branches starts no new use. */
+	| { code: 'scopes_off' };
 
 const plain = <C extends string>(code: C) => v.object({ code: v.literal(code) });
 /** Stored on `orders.promotion.problem`; mirrors PosCouponProblem exactly. */
@@ -39,7 +43,7 @@ export const posCouponProblemValidator = v.union(
 	v.object({ code: v.literal('min_nights'), minNights: v.number(), missingNights: v.number() }),
 	v.object({ code: v.literal('min_subtotal'), minEligibleSubtotal: v.number(), eligibleSubtotal: v.number() }),
 	plain('nothing_eligible'), plain('villa_only'), plain('already_on_stay'), plain('order_too_large'), plain('link_without_offer'),
-	v.object({ code: v.literal('not_covered'), covers: v.array(couponCover) }), plain('wrong_branch'), plain('wrong_currency')
+	v.object({ code: v.literal('not_covered'), covers: v.array(couponCover) }), plain('wrong_branch'), plain('branch_unknown'), plain('wrong_currency'), plain('scopes_off')
 );
 // Compile-time check that the validator and the type agree in both directions.
 type StoredProblem = Infer<typeof posCouponProblemValidator>;
@@ -68,9 +72,9 @@ export type OrderCouponInput = {
 	today: string;
 	/** True when a booking row on this order has a promotion with the same coupon. */
 	usedOnAttachedStay?: boolean;
-	/** The order's branch, when the caller knows it. A code limited to branches is refused without one. */
+	/** The order's selling branch, when it has one. A code limited to branches is refused without it. */
 	branchId?: Id<'branches'>;
-	/** The order's currency, when the caller knows it. Rows carry their own. */
+	/** The order's stored currency. Covered rows are checked against their own as well. */
 	currency?: string;
 };
 
@@ -99,13 +103,16 @@ export function evaluateOrderCoupon({ lines, coupon, today, usedOnAttachedStay, 
 	if ((currency !== undefined && currency !== COUPON_CURRENCY) || eligible.some(line => line.currency !== undefined && line.currency !== COUPON_CURRENCY)) {
 		return { ok: false, problem: { code: 'wrong_currency' } };
 	}
-	if (coupon.branchIds?.length && (!branchId || !coupon.branchIds.includes(branchId))) return { ok: false, problem: { code: 'wrong_branch' } };
+	if (coupon.branchIds?.length) {
+		if (!branchId) return { ok: false, problem: { code: 'branch_unknown' } };
+		if (!coupon.branchIds.includes(branchId)) return { ok: false, problem: { code: 'wrong_branch' } };
+	}
 	if (coupon.eligibleKinds && !eligible.length) return { ok: false, problem: { code: 'not_covered', covers: couponCovers(coupon) } };
  const quoteLines = eligible.map(line => ({ id: line.id, kind: 'service', label: '', amount: lineCouponBase(line) } as const));
  const eligibleUnits = quoteLines.reduce((sum, line) => sum + line.amount, 0);
  if (eligibleUnits > MAX_QUOTE_SUBTOTAL) return { ok: false, problem: { code: 'order_too_large' } };
- // The rows are already chosen: the engine prices them as one services basket.
- const result = evaluateOffer({ lines: quoteLines, directDiscountPercent: 0, today, coupon: { ...coupon, eligibleKinds: undefined } });
+ // Rows, branch and currency are already checked: the engine prices them as one services basket.
+ const result = evaluateOffer({ lines: quoteLines, directDiscountPercent: 0, today, coupon: { ...coupon, eligibleKinds: undefined, branchIds: undefined } });
  if (result.problem) return { ok: false, problem: result.problem };
 	if (coupon.propertySlugs?.length) return { ok: false, problem: { code: 'villa_only' } };
 	if (usedOnAttachedStay) return { ok: false, problem: { code: 'already_on_stay' } };
@@ -118,34 +125,6 @@ export function evaluateOrderCoupon({ lines, coupon, today, usedOnAttachedStay, 
 		eligibleSubtotal: eligibleUnits,
 		allocation: result.allocation.map((share) => ({ lineId: share.lineId, discount: share.discount }))
 	};
-}
-
-export type CouponAllocationProblem = 'unknown_line' | 'repeated_line' | 'not_covered' | 'invalid_share' | 'over_line' | 'total_mismatch';
-
-/**
- * Checks a coupon split before it is frozen or paid: every share is whole satang on one covered row of
- * this order, at most what the staff discount leaves on that row, and the shares add up to the
- * discount exactly. A split that puts any of the coupon on a stay, gift voucher, fee or other
- * uncovered row is refused, whatever the rest of the order holds.
- */
-export function couponAllocationProblem(
-	lines: readonly PosCouponLine[], coupon: Pick<CouponRules, 'scope' | 'eligibleKinds'>,
-	allocation: readonly { lineId: string; discount: number }[], discount: number
-): CouponAllocationProblem | null {
-	const byId = new Map(lines.map(line => [line.id, line]));
-	const seen = new Set<string>();
-	let total = 0;
-	for (const share of allocation) {
-		const line = byId.get(share.lineId);
-		if (!line) return 'unknown_line';
-		if (seen.has(share.lineId)) return 'repeated_line';
-		seen.add(share.lineId);
-		if (!Number.isSafeInteger(share.discount) || share.discount < 0) return 'invalid_share';
-		if (share.discount > 0 && !isCouponLineCovered(line, coupon)) return 'not_covered';
-		if (share.discount > lineCouponBase(line)) return 'over_line';
-		total += share.discount;
-	}
-	return total === discount ? null : 'total_mismatch';
 }
 
 /** What staff typed, scanned or pasted, before the server looks it up. */
@@ -215,7 +194,9 @@ export function posCouponMessage(problem: PosCouponProblem): string {
 		case 'link_without_offer': return 'This link has no active offer.';
 		case 'not_covered': return `This code is for ${couponCoversText(problem.covers)} only.`;
 		case 'wrong_branch': return "This code can't be used at this branch.";
+		case 'branch_unknown': return 'This code is only for some branches, and this order has no branch yet. Add an item from the branch first.';
 		case 'wrong_currency': return 'This code is for bills in Thai baht.';
+		case 'scopes_off': return 'Codes for add-ons, products or branches are switched off, so this code can’t be applied now.';
 	}
 }
 

@@ -423,6 +423,42 @@ describe("change history in the marketing editors", () => {
     expect(saveCoupon).toHaveBeenCalledWith(expect.objectContaining({ code: "SHOP-10", scope: "services", eligibleKinds: ["service", "product"], branchIds: ["b2"] }));
   });
 
+  it("offers the branch picker with a single branch, and keeps saved and closed branches visible", async () => {
+    const one = { expanded: true, branches: [{ _id: "b1" as Id<"branches">, name: "Koh Samui" }] };
+    await render(createElement(CouponEditor, {
+      isNew: true, coupons: [], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: "/c", origin: "https://book.example", brand: "Auralis", scopeOptions: one,
+      actions: { saveCoupon: vi.fn(), setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(),
+    }));
+    await click(button("Items"));
+    await click(button("Choose branches"));
+    expect(document.body.textContent).toContain("Koh Samui");
+
+    const limited = { ...rules, scope: "services", branchIds: ["b1", "b9"] } as CouponDetail["rules"];
+    const saved = { ...coupon, rules: limited, versions: [limited] } as CouponDetail;
+    const editor = (scopeOptions: { expanded: boolean; branches: { _id: Id<"branches">; name: string }[] }) => createElement(CouponEditor, {
+      detail: saved, isNew: false, coupons: [saved], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: "/c", origin: "https://book.example", brand: "Auralis", scopeOptions,
+      actions: { saveCoupon: vi.fn(), setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(),
+    });
+    await render(editor({ ...one, expanded: false }));
+    expect(document.body.textContent).toContain("Branch limits are switched off");
+    const boxes = () => [...document.querySelectorAll("label")].filter((el) => /Koh Samui|Closed branch/.test(el.textContent ?? "")).map((el) => el.querySelector("input")!);
+    expect(boxes().map((box) => [box.checked, box.closest("fieldset:disabled") !== null])).toEqual([[true, true], [true, true]]);
+    await render(editor(one));
+    expect(boxes().map((box) => box.checked)).toEqual([true, true]);
+    expect(document.body.textContent).toContain("Closed branch");
+    // Unticking the closed branch removes it from the coupon, and from the list.
+    await click(boxes()[1]);
+    expect(boxes().map((box) => box.checked)).toEqual([true]);
+    expect(document.body.textContent).not.toContain("Closed branch");
+  });
+
+  it("names the items and branches a coupon version covers in its history", () => {
+    expect(historyChanges({ after: { eligibleKinds: ["service", "product"], branches: ["Koh Samui"], branchIds: ["b1"] } })).toEqual([
+      { field: "eligibleKinds", label: "Items", before: "Not set", after: "Services; Products" },
+      { field: "branches", label: "Branches", before: "Not set", after: "Koh Samui" },
+    ]);
+  });
+
   it("labels the marketing fields the backend records", () => {
     expect(historyChanges({ before: { benefit: { kind: "percent", percent: 1000 }, maxSaving: 150000 }, after: { benefit: { kind: "fixed", amount: 50000 }, maxSaving: 300000 } })).toEqual([
       { field: "benefit", label: "Discount", before: "10% off", after: "฿500 off" },

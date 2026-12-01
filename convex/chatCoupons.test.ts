@@ -70,11 +70,20 @@ it('shows unknown and weaker codes as refused or direct-price proposals', async 
   expect(weaker).toMatchObject({ total: 1700000, coupon: { status: 'coupon_worse', discount: 200000 } });
 });
 
-it('quotes a stay with a shop W12a code by its stay scope alone, and refuses an items-only code', async () => {
-  const { t, sessionId, versionId, couponId } = await setup();
+it('quotes a stay with a shop W12a code by its stay scope alone, and refuses an items-only code, a closed switch or another currency', async () => {
+  const { t, sessionId, versionId, couponId, propertyId } = await setup();
+  vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
   await t.run(ctx => ctx.db.patch(versionId, { scope: 'accommodation_and_services', eligibleKinds: ['addon', 'product'] }));
   const both = await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay, couponCode: 'GUEST20' });
   expect(both).toMatchObject({ total: 1600000, coupon: { status: 'applied', discount: 400000 } });
+  await t.run(ctx => ctx.db.patch(propertyId, { currency: 'USD' }));
+  const dollars = await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay, couponCode: 'GUEST20' });
+  expect(dollars).toMatchObject({ coupon: { status: 'invalid', problem: { code: 'wrong_property' } } });
+  await t.run(ctx => ctx.db.patch(propertyId, { currency: 'THB' }));
+  vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', undefined);
+  const off = await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay, couponCode: 'GUEST20' });
+  expect(off).toMatchObject({ total: 1700000, coupon: { status: 'invalid', problem: { code: 'not_active' } } });
+  vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
   await t.run(ctx => ctx.db.patch(versionId, { scope: 'services', eligibleKinds: ['product'] }));
   const items = await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay, couponCode: 'GUEST20' });
   expect(items).toMatchObject({ total: 1700000, coupon: { status: 'invalid', problem: { code: 'nothing_eligible' } } });

@@ -210,8 +210,14 @@ function CouponBuilder({
   const expanded = scopeOptions?.expanded ?? false;
   // With the switch off, a coupon that already covers more than services shows what it covers, read-only.
   const showItems = form.scope !== "accommodation" && (expanded || Boolean(detail?.rules.eligibleKinds));
-  const branchChoices = scopeOptions?.branches ?? [];
-  const showBranches = form.scope === "services" && expanded && branchChoices.length > 1;
+  // Open branches, then any saved branch that has since closed, so staff can still see and remove it.
+  const openBranches = scopeOptions?.branches ?? [];
+  const branchChoices = [
+    ...openBranches,
+    ...form.branches.filter((saved) => !openBranches.some((branch) => branch._id === saved)).map((saved) => ({ _id: saved as Id<"branches">, name: "Closed branch" })),
+  ];
+  // With the switch off, a coupon limited to branches shows them, read-only.
+  const showBranches = form.scope === "services" && (expanded ? branchChoices.length > 0 : form.branches.length > 0);
   const branchCount = rules.branchIds?.length ?? 0;
   const code = normalizeCouponCode(form.code);
   const changedRules = detail ? rulesChanged(rules, detail.rules) : true;

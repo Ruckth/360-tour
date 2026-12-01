@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import type { Id } from '../_generated/dataModel';
 import { evaluateOffer, type CouponRules, type QuoteLine } from './offers';
 import {
 	couponCovers, couponCoversText, couponLineTarget, coveredItemKinds, isCouponLineCovered, normalizeCouponTargets,
-	sameCouponTargets, usesExpandedTargets,
+	sameCouponCoverage, usesExpandedTargets,
 } from './guestCouponScope';
 
 describe('couponLineTarget', () => {
@@ -11,6 +12,10 @@ describe('couponLineTarget', () => {
 		[{ kind: 'appointment' }, 'service'],
 		[{ kind: 'product' }, 'product'],
 		[{ kind: 'extra', addOn: true }, 'addon'],
+		// A product or add-on whose price staff typed over is a hand-priced charge; services keep the legacy rule.
+		[{ kind: 'product', priceOverride: { price: 25005 } }, null],
+		[{ kind: 'extra', addOn: true, priceOverride: { price: 1 } }, null],
+		[{ kind: 'service', priceOverride: { price: 60000 } }, 'service'],
 		// Prices staff typed in by hand, fees, stays and face value are never a coupon target.
 		[{ kind: 'extra' }, null],
 		[{ kind: 'extra', addOn: true, fee: { kind: 'no_show' } }, null],
@@ -64,9 +69,11 @@ describe('normalizeCouponTargets', () => {
 		expect(usesExpandedTargets({ branchIds: [] })).toBe(false);
 		expect(usesExpandedTargets({ eligibleKinds: ['product'] })).toBe(true);
 		expect(usesExpandedTargets({ branchIds: ['b1'] })).toBe(true);
-		expect(sameCouponTargets({ eligibleKinds: ['service', 'product'] }, { eligibleKinds: ['product', 'service'] })).toBe(true);
-		expect(sameCouponTargets({ eligibleKinds: ['product'] }, {})).toBe(false);
-		expect(sameCouponTargets({ branchIds: [] }, {})).toBe(true);
+		expect(sameCouponCoverage({ scope: 'services', eligibleKinds: ['service', 'product'] }, { scope: 'services', eligibleKinds: ['product', 'service'] })).toBe(true);
+		expect(sameCouponCoverage({ scope: 'services', eligibleKinds: ['product'] }, { scope: 'services' })).toBe(false);
+		expect(sameCouponCoverage({ scope: 'services', branchIds: [] }, { scope: 'services' })).toBe(true);
+		// Widening a products code to stays and products is a different coverage, though the kinds match.
+		expect(sameCouponCoverage({ scope: 'accommodation_and_services', eligibleKinds: ['product'] }, { scope: 'services', eligibleKinds: ['product'] })).toBe(false);
 	});
 });
 
@@ -91,5 +98,20 @@ describe('offer engine with item kinds', () => {
 		});
 		const legacy = coupon({ scope: 'accommodation_and_services' });
 		expect(evaluateOffer({ lines: [stay, massage], directDiscountPercent: 0, today, coupon: legacy })).toMatchObject({ couponDiscount: 102000 });
+	});
+
+	it('refuses an expanded THB code on a stay priced in another currency, and leaves legacy codes as they were', () => {
+		const fixed = { benefit: { kind: 'fixed' as const, amount: 5000 }, scope: 'accommodation_and_services' as const };
+		const expanded = coupon({ ...fixed, eligibleKinds: ['product'] });
+		expect(evaluateOffer({ lines: [stay], directDiscountPercent: 0, today, coupon: expanded, currency: 'USD' })).toMatchObject({ couponStatus: 'invalid', problem: { code: 'wrong_property' }, total: 900000 });
+		expect(evaluateOffer({ lines: [stay], directDiscountPercent: 0, today, coupon: expanded, currency: 'THB' })).toMatchObject({ couponStatus: 'applied', total: 895000 });
+		expect(evaluateOffer({ lines: [stay], directDiscountPercent: 0, today, coupon: coupon(fixed), currency: 'USD' })).toMatchObject({ couponStatus: 'applied', total: 895000 });
+		// Frozen bookings reprice without a currency, as before.
+		expect(evaluateOffer({ lines: [stay], directDiscountPercent: 0, today, coupon: expanded })).toMatchObject({ couponStatus: 'applied' });
+	});
+
+	it('never prices a branch-limited code on quote lines, which carry no branch', () => {
+		expect(evaluateOffer({ lines: [massage], directDiscountPercent: 0, today, coupon: coupon({ branchIds: ['b1' as Id<'branches'>] }) }))
+			.toMatchObject({ couponStatus: 'invalid', problem: { code: 'nothing_eligible' } });
 	});
 });

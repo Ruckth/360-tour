@@ -704,8 +704,12 @@ describe('shop W12a coupon item kinds and branches', () => {
     const coupon = (await ctx.db.get(s.couponId))!;
     return (await ctx.db.query('couponVersions').withIndex('by_coupon_and_version', q => q.eq('couponId', s.couponId).eq('version', coupon.currentVersion)).unique())!;
   });
+  const status = (s: Awaited<ReturnType<typeof setup>>, value: 'active' | 'paused') =>
+    s.admin.mutation(api.marketing.commands.setCouponStatus.setCouponStatus, { couponId: s.couponId, status: value });
+  const preview = (s: Awaited<ReturnType<typeof setup>>, propertySlug = 'mossbell') =>
+    s.t.query(api.marketing.public.previewCoupon, { code: s.input.couponCode, propertySlug, checkIn: s.input.checkIn, checkOut: s.input.checkOut });
 
-  it('admits add-on and product kinds only while the switch is on; stays keep their price and saved kinds keep working after it goes off', async () => {
+  it('admits add-on and product kinds only while the switch is on; stays keep their price', async () => {
     const s = await setup();
     const save = (changes: Record<string, unknown>) => s.admin.mutation(api.marketing.commands.saveCoupon.saveCoupon, { ...s.rules, couponId: s.couponId, scope: 'accommodation_and_services', ...changes });
     vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', undefined);
@@ -721,20 +725,67 @@ describe('shop W12a coupon item kinds and branches', () => {
     expect(await version(s)).toMatchObject({ version: 3, eligibleKinds: ['service', 'product'] });
     const { bookingId } = await s.web();
     expect(await s.get(bookingId)).toMatchObject({ subtotal: 900000, discountAmount: 180000, total: 720000, promotion: { couponVersion: 3, discount: 180000 } });
-
-    // Switched off: the coupon keeps its kinds (its limits can still be lowered) or drops them, but adds none.
-    vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'false');
-    await save({ eligibleKinds: ['service', 'product'], usageLimit: 400 });
-    expect(await version(s)).toMatchObject({ version: 4, usageLimit: 400, eligibleKinds: ['service', 'product'] });
-    await expect(save({ eligibleKinds: ['service', 'addon', 'product'] })).rejects.toThrow(/coupon_scopes_off/);
-    await expect(save({ eligibleKinds: ['product'] })).rejects.toThrow(/coupon_scopes_off/);
-    await save({ usageLimit: 400 });
-    expect((await version(s)).eligibleKinds).toBeUndefined();
-    expect(await s.row(bookingId)).toMatchObject({ couponVersion: 3, state: 'held', discount: 180000 });
     await s.reconcile();
   });
 
-  it('refuses kinds and branches that do not fit the scope, and branches that are not open', async () => {
+  it('with the switch off: keeps exactly the coverage a coupon has, refuses widening, publishing and new uses, and completes uses already held', async () => {
+    const s = await setup();
+    const save = (changes: Record<string, unknown>) => s.admin.mutation(api.marketing.commands.saveCoupon.saveCoupon, { ...s.rules, couponId: s.couponId, ...changes });
+    vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
+    await save({ scope: 'accommodation_and_services', eligibleKinds: ['product'] });
+    const { bookingId } = await s.web();
+    expect(await s.row(bookingId)).toMatchObject({ state: 'held', discount: 180000 });
+
+    vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'false');
+    // Same scope, kinds and branches: limits and dates can still change.
+    await save({ scope: 'accommodation_and_services', eligibleKinds: ['product'], usageLimit: 400 });
+    expect(await version(s)).toMatchObject({ usageLimit: 400, scope: 'accommodation_and_services', eligibleKinds: ['product'] });
+    await expect(save({ scope: 'accommodation_and_services', eligibleKinds: ['service', 'product'] })).rejects.toThrow(/coupon_scopes_off/);
+    await expect(save({ scope: 'services', eligibleKinds: ['product'] })).rejects.toThrow(/coupon_scopes_off/);
+
+    // No new use: the guest preview and a new booking read it as paused.
+    expect(await preview(s)).toMatchObject({ couponStatus: 'invalid', problem: { code: 'not_active' }, total: 765000 });
+    await expect(s.web({ checkIn: '2026-11-20', checkOut: '2026-11-22' })).rejects.toThrow(/not_active/);
+    // Pausing works; going live again doesn't.
+    await status(s, 'paused');
+    await expect(status(s, 'active')).rejects.toThrow(/coupon_scopes_off/);
+    // The held stay still completes on its frozen version, and the use is counted once.
+    await s.pay(bookingId);
+    expect(await s.row(bookingId)).toMatchObject({ state: 'consumed', discount: 180000 });
+    expect(await s.coupon()).toMatchObject({ used: 1, held: 0, discountGranted: 180000 });
+    await s.reconcile();
+
+    // Dropping the item kinds returns a legacy version, which publishes as before.
+    await save({ scope: 'accommodation_and_services' });
+    expect((await version(s)).eligibleKinds).toBeUndefined();
+    await status(s, 'active');
+    expect(await preview(s)).toMatchObject({ couponStatus: 'applied', total: 720000 });
+  });
+
+  it('refuses a stays-and-items code on a villa priced in another currency, in the preview and the booking', async () => {
+    const s = await setup();
+    await s.t.run(ctx => ctx.db.insert('properties', {
+      slug: 'dollar-villa', name: 'Dollar Villa', tagline: '', description: '', pricePerNight: 150000, currency: 'USD', maxGuests: 2,
+      bedrooms: 1, bathrooms: 1, area: 40, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active'
+    }));
+    const fixed = { benefit: { kind: 'fixed' as const, amount: 200000 } };
+    // A legacy code keeps today's behaviour on that villa.
+    await s.admin.mutation(api.marketing.commands.saveCoupon.saveCoupon, { ...s.rules, ...fixed, couponId: s.couponId });
+    expect(await preview(s, 'dollar-villa')).toMatchObject({ couponStatus: 'applied', total: 100000 });
+
+    vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
+    await s.admin.mutation(api.marketing.commands.saveCoupon.saveCoupon, { ...s.rules, ...fixed, couponId: s.couponId, scope: 'accommodation_and_services', eligibleKinds: ['product'] });
+    expect(await preview(s, 'dollar-villa')).toMatchObject({ couponStatus: 'invalid', problem: { code: 'wrong_property' }, total: 300000 });
+    await expect(s.web({ propertySlug: 'dollar-villa' })).rejects.toThrow(/wrong_property/);
+    expect(await s.t.run(ctx => ctx.db.query('bookings').collect())).toHaveLength(0);
+    // The same code in baht still prices the stay.
+    expect(await preview(s)).toMatchObject({ couponStatus: 'applied', total: 700000 });
+    const { bookingId } = await s.web();
+    expect(await s.get(bookingId)).toMatchObject({ currency: 'THB', total: 700000, promotion: { discount: 200000 } });
+    await s.reconcile();
+  });
+
+  it('refuses kinds and branches that do not fit the scope, and branches that are not open; a staff test quote says it cannot test a branch limit', async () => {
     const s = await setup();
     vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
     const save = (changes: Record<string, unknown>) => s.admin.mutation(api.marketing.commands.saveCoupon.saveCoupon, { ...s.rules, couponId: s.couponId, ...changes });
@@ -750,9 +801,29 @@ describe('shop W12a coupon item kinds and branches', () => {
     await save({ scope: 'services', branchIds: [open, open] });
     expect(await version(s)).toMatchObject({ scope: 'services', branchIds: [open] });
     expect((await version(s)).eligibleKinds).toBeUndefined();
+    const nok = await s.admin.mutation(api.services.commands.createStaff.createStaff, {
+      name: 'Nok', role: 'Therapist', color: '#abc', breaks: [], workingHours: [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, start: '09:00', end: '18:00' })),
+    });
+    const serviceId = await s.admin.mutation(api.services.commands.createService.createService, {
+      slug: 'massage', name: 'Massage', description: '', category: 'Massage', durationMin: 60, bufferMin: 15, price: 120000, currency: 'THB', staffIds: [nok],
+    });
+    await expect(s.admin.query(api.marketing.queries.testQuote, { code: s.rules.code, services: [{ serviceId, amount: 120000 }] }))
+      .rejects.toThrow(/limited to branches/);
     expect(await s.admin.query(api.marketing.queries.couponScopeOptions, {})).toEqual({ expanded: true, branches: [{ _id: open, name: 'Koh Samui' }] });
     vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', undefined);
-    expect(await s.admin.query(api.marketing.queries.couponScopeOptions, {})).toEqual({ expanded: false, branches: [] });
+    // Off: the builder still names the branches a saved coupon is limited to.
+    expect(await s.admin.query(api.marketing.queries.couponScopeOptions, {})).toEqual({ expanded: false, branches: [{ _id: open, name: 'Koh Samui' }] });
     await expect(s.t.query(api.marketing.queries.couponScopeOptions, {})).rejects.toThrow();
+  });
+
+  it('records the items and branch names a version covers in its change history', async () => {
+    const s = await setup();
+    vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
+    const branchId = await s.t.run(ctx => seedTestBranch(ctx));
+    await s.admin.mutation(api.marketing.commands.saveCoupon.saveCoupon, { ...s.rules, couponId: s.couponId, scope: 'services', eligibleKinds: ['service', 'product'], branchIds: [branchId] });
+    const history = await s.t.run(ctx => ctx.db.query('recordChanges').collect());
+    const added = history.filter(row => row.entityType === 'coupon' && row.kind === 'version_added').pop();
+    expect(added?.after).toMatchObject({ version: 2, eligibleKinds: ['service', 'product'], branches: ['Koh Samui'] });
+    expect(added?.after).not.toHaveProperty('branchIds');
   });
 });

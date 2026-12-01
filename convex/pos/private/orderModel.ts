@@ -168,12 +168,23 @@ export function orderCouponUnavailable(problem: PosCouponProblem, couponCode?: s
 	throw new ConvexError({ code: 'coupon_unavailable', message: posCouponMessage(problem), problem, ...(couponCode ? { couponCode } : {}) });
 }
 
+type CouponQuoteLine = Pick<Line, 'kind' | 'unitPrice' | 'qty' | 'discount' | 'priceOverride' | 'couponDiscount' | 'bookingId' | 'fee'> & { _id: string; currency?: string };
+
+/**
+ * The order's selling branch for a coupon limited to branches (shop W12a): the stock branch while a
+ * product or package row is on it, as refreshOrder keeps it. A services-only order has none.
+ */
+export function couponSellingBranch(order: Pick<Doc<'orders'>, 'stockBranchId'>, lines: readonly Pick<Line, 'kind'>[]) {
+	return lines.some(line => line.kind === 'product' || line.kind === 'package') ? order.stockBranchId : undefined;
+}
+
 /**
  * Frozen benefit and eligibility, live status and counters, and the real business date; drafts
  * reserve nothing. The usage limit and budget always come from the current version: they are how
- * a marketer stops a promotion, so lowering them stops open orders too.
+ * a marketer stops a promotion, so lowering them stops open orders too. The order's stored currency
+ * and selling branch are checked against the version's (shop W12a).
  */
-export async function quoteOrderCoupon(ctx: ReadCtx, lines: Array<Pick<Line, 'kind' | 'unitPrice' | 'qty' | 'discount' | 'priceOverride' | 'couponDiscount' | 'bookingId' | 'fee'> & { _id: string }>, couponId: Id<'coupons'>, version: number, extraBookingId?: Id<'bookings'>, booking: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null> = id => ctx.db.get(id), today = resortTodayIso()): Promise<OrderCouponResult> {
+export async function quoteOrderCoupon(ctx: ReadCtx, order: Pick<Doc<'orders'>, 'currency' | 'stockBranchId'>, lines: CouponQuoteLine[], couponId: Id<'coupons'>, version: number, extraBookingId?: Id<'bookings'>, booking: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null> = id => ctx.db.get(id), today = resortTodayIso()): Promise<OrderCouponResult> {
 	const coupon = await ctx.db.get(couponId);
 	if (!coupon) return { ok: false, problem: { code: 'not_found' } };
 	const rules = await couponVersion(ctx, couponId, version);
@@ -186,6 +197,7 @@ export async function quoteOrderCoupon(ctx: ReadCtx, lines: Array<Pick<Line, 'ki
 	}
 	return evaluateOrderCoupon({
 		lines: lines.map(line => ({ ...line, id: line._id })), today, usedOnAttachedStay,
+		currency: order.currency, branchId: couponSellingBranch(order, lines),
 		coupon: { ...rules, usageLimit: limits.usageLimit, discountBudget: limits.discountBudget, code: coupon.code, version, status: coupon.status,
 			used: coupon.used, held: coupon.held, discountGranted: coupon.discountGranted, heldDiscount: coupon.heldDiscount }
 	});
@@ -208,7 +220,7 @@ export async function refreshOrder(ctx: MutationCtx, orderId: Id<'orders'>, coup
 	// Member prices first (Customers Phase 4d): the coupon discounts what they leave.
 	await refreshMemberShares(ctx, order, lines);
 	if (order.promotion) {
-		const result = await quoteOrderCoupon(ctx, lines, order.promotion.couponId, order.promotion.couponVersion, couponBookingId);
+		const result = await quoteOrderCoupon(ctx, order, lines, order.promotion.couponId, order.promotion.couponVersion, couponBookingId);
 		await writeCouponShares(ctx, lines, result);
 		// The code can be renamed before its first use; show the one the coupon has now.
 		const code = (await ctx.db.get(order.promotion.couponId))?.code ?? order.promotion.code;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { orderTotals, lineCouponDiscount, lineNet } from './orderMath';
 import type { CouponRules } from './offers';
 import type { Id } from '../_generated/dataModel';
-import { couponAllocationProblem, evaluateOrderCoupon, isCouponEligibleLine, parseCouponInput, posCouponMessage, type PosCouponLine, type PosCouponProblem } from './posCoupons';
+import { evaluateOrderCoupon, isCouponEligibleLine, parseCouponInput, posCouponMessage, type PosCouponLine, type PosCouponProblem } from './posCoupons';
 
 const spa500: CouponRules = {
   code: 'DCNT-SPA-500', version: 1, status: 'active', benefit: { kind: 'fixed', amount: 50000 }, scope: 'services',
@@ -145,7 +145,6 @@ describe('shop W12a item kinds at the till', () => {
 			allocation: [{ lineId: 'massage', discount: 12000 }, { lineId: 'pouch', discount: 6001 }, { lineId: 'cake', discount: 25000 }],
 		});
 		if (!result.ok) throw new Error('Expected a discount');
-		expect(couponAllocationProblem(lines, shop, result.allocation, result.discount)).toBeNull();
 		const shares = new Map(result.allocation.map(share => [share.lineId, share.discount]));
 		expect(orderTotals(lines.map(line => ({ ...line, couponDiscount: shares.get(line.id) }))).coupon).toBe(43001);
 	});
@@ -169,7 +168,7 @@ describe('shop W12a item kinds at the till', () => {
 
 	it('checks the branch and currency before the code is priced', () => {
 		const limited = { ...shop, branchIds: [branch] };
-		expect(evaluateOrderCoupon({ lines: [massage], coupon: limited, today })).toEqual({ ok: false, problem: { code: 'wrong_branch' } });
+		expect(evaluateOrderCoupon({ lines: [massage], coupon: limited, today })).toEqual({ ok: false, problem: { code: 'branch_unknown' } });
 		expect(evaluateOrderCoupon({ lines: [massage], coupon: limited, today, branchId: 'branch-b' as Id<'branches'> })).toEqual({ ok: false, problem: { code: 'wrong_branch' } });
 		expect(evaluateOrderCoupon({ lines: [massage], coupon: limited, today, branchId: branch })).toMatchObject({ ok: true, discount: 12000 });
 		expect(evaluateOrderCoupon({ lines: [massage], coupon: shop, today, currency: 'USD' })).toEqual({ ok: false, problem: { code: 'wrong_currency' } });
@@ -178,19 +177,16 @@ describe('shop W12a item kinds at the till', () => {
 		expect(evaluateOrderCoupon({ lines: [massage, { ...custom, currency: 'USD' } as PosCouponLine], coupon: shop, today, currency: 'THB' })).toMatchObject({ ok: true });
 		expect(posCouponMessage({ code: 'wrong_branch' })).toBe("This code can't be used at this branch.");
 		expect(posCouponMessage({ code: 'wrong_currency' })).toBe('This code is for bills in Thai baht.');
+		expect(posCouponMessage({ code: 'branch_unknown' })).toContain('this order has no branch yet');
+		expect(posCouponMessage({ code: 'scopes_off' })).toContain('switched off');
 	});
 
-	it('refuses a split that puts any coupon on an uncovered row or does not add up', () => {
-		const lines = [massage, pouch, gift, custom];
-		expect(couponAllocationProblem(lines, shop, [{ lineId: 'massage', discount: 10000 }, { lineId: 'gift', discount: 1 }], 10001)).toBe('not_covered');
-		expect(couponAllocationProblem(lines, shop, [{ lineId: 'massage', discount: 10000 }, { lineId: 'custom', discount: 500 }], 10500)).toBe('not_covered');
-		expect(couponAllocationProblem(lines, l10, [{ lineId: 'pouch', discount: 100 }], 100)).toBe('not_covered');
-		expect(couponAllocationProblem(lines, shop, [{ lineId: 'massage', discount: 10000 }, { lineId: 'gift', discount: 0 }], 10000)).toBeNull();
-		expect(couponAllocationProblem(lines, shop, [{ lineId: 'massage', discount: 10000 }], 10001)).toBe('total_mismatch');
-		expect(couponAllocationProblem(lines, shop, [{ lineId: 'massage', discount: 120001 }], 120001)).toBe('over_line');
-		expect(couponAllocationProblem(lines, shop, [{ lineId: 'massage', discount: 0.5 }], 0.5)).toBe('invalid_share');
-		expect(couponAllocationProblem(lines, shop, [{ lineId: 'massage', discount: -1 }], -1)).toBe('invalid_share');
-		expect(couponAllocationProblem(lines, shop, [{ lineId: 'nope', discount: 1 }], 1)).toBe('unknown_line');
-		expect(couponAllocationProblem(lines, shop, [{ lineId: 'massage', discount: 1 }, { lineId: 'massage', discount: 1 }], 2)).toBe('repeated_line');
+	it('leaves a product or add-on priced by hand out of the split, while an overridden service stays covered', () => {
+		const overridden: PosCouponLine = { ...pouch, priceOverride: { price: 25005 } };
+		const typedCake: PosCouponLine = { ...cake, priceOverride: { price: 100000 } };
+		const cheapMassage: PosCouponLine = { ...massage, priceOverride: { price: 100000 } };
+		expect(evaluateOrderCoupon({ lines: [cheapMassage, overridden, typedCake], coupon: shop, today })).toEqual({
+			ok: true, discount: 10000, capped: false, eligibleSubtotal: 100000, allocation: [{ lineId: 'massage', discount: 10000 }],
+		});
 	});
 });

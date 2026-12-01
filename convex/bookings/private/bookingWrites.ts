@@ -10,7 +10,7 @@ import { findStaffGrantByEmail } from '../../auth/model';
 import { ensureLinkedOrder } from '../../pos/model';
 import { calculateDirectQuote } from '../../shared/pricing';
 import { assertPositiveInt, assertValidEmail, assertValidIsoDate } from '../../shared/validation';
-import { captureAffiliateSnapshot, couponUnavailable, couponVersion, holdCouponRedemption, resolveMarketingAttribution, syncAffiliateCredit } from '../../marketing/model';
+import { captureAffiliateSnapshot, couponForNewUse, couponUnavailable, couponVersion, holdCouponRedemption, resolveMarketingAttribution, syncAffiliateCredit } from '../../marketing/model';
 import { getEffectiveSettings, getGuestPolicy } from '../../settings/model';
 import { policySnapshot } from '../../shared/guestPolicy';
 import { type MarketingCapture } from '../../shared/marketingAttribution';
@@ -212,8 +212,8 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	const rules = coupon ? await couponVersion(ctx, coupon._id, coupon.currentVersion) : null;
 	const offer = coupon && rules ? evaluateOffer({
 		lines: [{ id: 'accommodation', kind: 'accommodation', propertySlug: property.slug, checkIn: input.checkIn, checkOut: input.checkOut, nights, amount: quote.subtotal }],
-		directDiscountPercent: property.directDiscountPercent, today: resortTodayIso(),
-		coupon: { ...rules, code: coupon.code, version: coupon.currentVersion, status: coupon.status, used: coupon.used, discountGranted: coupon.discountGranted, held: coupon.held, heldDiscount: coupon.heldDiscount }
+		directDiscountPercent: property.directDiscountPercent, today: resortTodayIso(), currency: property.currency,
+		coupon: couponForNewUse(coupon, rules)
 	}) : null;
 	if (offer?.couponStatus === 'invalid') couponUnavailable(offer.problem!);
 	if (offer?.couponStatus === 'applied' && offer.total === 0) {

@@ -1,4 +1,4 @@
-import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
+import { asTestOwner } from './testing/staff.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
 // @vitest-environment edge-runtime
 
@@ -460,7 +460,7 @@ describe('POS order coupons: review fixes', () => {
 	});
 });
 
-describe('POS order coupons: shop W12a item kinds', () => {
+describe('POS order coupons: shop W12a item kinds (retail paths in pos/retailCoupons.test.ts)', () => {
 	afterEach(() => { vi.unstubAllEnvs(); });
 	async function shopCoupon(s: Awaited<ReturnType<typeof setup>>, code: string, changes: Record<string, unknown>) {
 		vi.stubEnv('EXPANDED_COUPON_SCOPES_ENABLED', 'true');
@@ -470,27 +470,6 @@ describe('POS order coupons: shop W12a item kinds', () => {
 		await s.admin.mutation(api.marketing.commands.setCouponStatus.setCouponStatus, { couponId, status: 'active' });
 		return couponId;
 	}
-	const product = (s: Awaited<ReturnType<typeof setup>>, orderId: Id<'orders'>, qty = 2) => s.t.run(ctx => ctx.db.insert('orderLines', {
-		orderId, kind: 'product', name: 'Travel pouch', unitPrice: 30005, catalogUnitPrice: 30005, currency: 'THB', qty, createdAt: Date.now(),
-	}));
-
-	it('discounts covered services and products to the satang, never typed extras, and the till keeps legacy codes as they were', async () => {
-		const s = await setup();
-		await shopCoupon(s, 'SHOP-10', { eligibleKinds: ['service', 'product'] });
-		const { orderId } = await s.addService();
-		await product(s, orderId);
-		await s.extra(orderId, 45000);
-		await s.admin.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code: 'shop-10' });
-		const view = await s.order(orderId);
-		const shares = Object.fromEntries(view.lines.map(line => [line.kind, line.couponDiscount]));
-		expect(shares).toEqual({ service: 12000, product: 6001, extra: undefined });
-		expect(view.totals).toMatchObject({ subtotal: 225010, coupon: 18001, total: 207009 });
-		expect(view.promotion).toMatchObject({ code: 'SHOP-10', discount: 18001, problem: null });
-
-		// SPA-500 (no item kinds) still needs ฿1,500 of services: the product does not count toward it.
-		await expect(s.apply(orderId)).rejects.toThrow('Eligible items come to ฿1,200. This coupon needs at least ฿1,500.');
-	});
-
 	it('names what a code covers when the order has none of it', async () => {
 		const s = await setup();
 		await shopCoupon(s, 'POUCH-10', { eligibleKinds: ['product'] });
@@ -498,14 +477,5 @@ describe('POS order coupons: shop W12a item kinds', () => {
 		await expect(s.admin.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code: 'POUCH-10' }))
 			.rejects.toMatchObject({ data: { code: 'coupon_unavailable', message: 'This code is for products only.', problem: { code: 'not_covered', covers: ['product'] } } });
 		expect((await s.order(orderId)).promotion).toBeNull();
-	});
-
-	it('refuses a branch-limited code at the till, which does not know the order branch yet', async () => {
-		const s = await setup();
-		const branchId = await s.t.run(ctx => seedTestBranch(ctx));
-		await shopCoupon(s, 'SAMUI-10', { branchIds: [branchId] });
-		const orderId = await s.sale();
-		await expect(s.admin.mutation(api.pos.commands.applyOrderCoupon.applyOrderCoupon, { orderId, code: 'SAMUI-10' }))
-			.rejects.toMatchObject({ data: { message: "This code can't be used at this branch.", problem: { code: 'wrong_branch' } } });
 	});
 });

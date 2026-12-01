@@ -41,12 +41,13 @@ export function couponCovers(targets: Pick<CouponTargets, 'scope' | 'eligibleKin
 }
 
 /** A basket row as the server stored it. `addOn` marks a row that sells a stay add-on offer. */
-export type CouponTargetLine = { kind: LineKind; fee?: unknown; addOn?: unknown };
+export type CouponTargetLine = { kind: LineKind; fee?: unknown; addOn?: unknown; priceOverride?: unknown };
 
 /**
  * The one kind a row could be discounted as, or null when no code may ever discount it: stays and
  * room nights (their own booking prices them), gift vouchers and packages (face value), fees and
- * other charges staff typed in by hand.
+ * other charges staff typed in by hand. A product or add-on whose price staff typed over is such a
+ * charge too; a service row keeps the legacy rule, where its overridden price is still covered.
  */
 export function couponLineTarget(line: CouponTargetLine): CouponItemKind | null {
 	if (line.fee) return null;
@@ -55,9 +56,9 @@ export function couponLineTarget(line: CouponTargetLine): CouponItemKind | null 
 		case 'appointment':
 			return 'service';
 		case 'product':
-			return 'product';
+			return line.priceOverride ? null : 'product';
 		case 'extra':
-			return line.addOn ? 'addon' : null;
+			return line.addOn && !line.priceOverride ? 'addon' : null;
 		case 'room':
 		case 'booking':
 		case 'voucher':
@@ -96,10 +97,10 @@ export function usesExpandedTargets(targets: Pick<CouponTargets, 'eligibleKinds'
 	return targets.eligibleKinds !== undefined || (targets.branchIds?.length ?? 0) > 0;
 }
 
-/** Same stored targets, independent of order. */
-export function sameCouponTargets(a: Pick<CouponTargets, 'eligibleKinds' | 'branchIds'>, b: Pick<CouponTargets, 'eligibleKinds' | 'branchIds'>): boolean {
+/** Same coverage: the same scope, item kinds and branches, independent of order. */
+export function sameCouponCoverage(a: CouponTargets, b: CouponTargets): boolean {
 	const key = (list?: readonly string[]) => (list?.length ? [...list].sort().join(',') : '');
-	return key(a.eligibleKinds) === key(b.eligibleKinds) && key(a.branchIds) === key(b.branchIds);
+	return a.scope === b.scope && key(a.eligibleKinds) === key(b.eligibleKinds) && key(a.branchIds) === key(b.branchIds);
 }
 
 const COVER_LABEL: Record<CouponCover, string> = { stays: 'villa stays', service: 'services', addon: 'stay add-ons', product: 'products' };

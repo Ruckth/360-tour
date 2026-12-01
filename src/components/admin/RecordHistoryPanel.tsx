@@ -131,6 +131,9 @@ const LABELS: Record<string, string> = {
   version: "Version",
   benefit: "Discount",
   propertySlugs: "Villas",
+  // Shop W12a: what a coupon version covers besides stays, and the branches it is limited to (names).
+  eligibleKinds: "Items",
+  branches: "Branches",
   bookFrom: "Book from",
   bookTo: "Book until",
   stayFrom: "Stay from",
@@ -164,6 +167,7 @@ function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 const BAHT_FIELDS = new Set(["budget", "minEligibleSubtotal", "maxSaving", "discountBudget"]);
+const COUPON_ITEMS: Record<string, string> = { service: "Services", addon: "Stay add-ons", product: "Products" };
 const DESTINATIONS: Record<string, string> = { home: "Home", booking: "Booking", villa: "Villa page", experiences: "Experiences", chat: "Chat" };
 const baht = (amount: unknown) => `฿${(Number(amount) / 100).toLocaleString("en-US")}`;
 function display(value: unknown, field: string): string {
@@ -179,6 +183,7 @@ function display(value: unknown, field: string): string {
     return [DESTINATIONS[String(destination.kind)] ?? "Page", destination.propertySlug].filter(Boolean).join(" · ");
   }
   if (field === "weekday" && typeof value === "number") return DAYS[value] ?? "Unknown weekday";
+  if (field === "eligibleKinds" && typeof value === "string") return COUPON_ITEMS[value] ?? value;
   if ((field === "start" || field === "end") && typeof value === "number")
     return `${staffDateTime(value)} (Bangkok)`;
   if (typeof value === "boolean") return value ? "Yes" : "No";

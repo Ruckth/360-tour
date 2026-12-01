@@ -4,7 +4,7 @@ import { marketingMutation } from '../../auth/model';
 import { appendRecordHistory } from '../../settings/model';
 import { requireEditableDraft } from '../accessPolicy';
 import type { RuleFields } from '../catalogModel';
-import { assertCouponTargetsAdmitted, auditFields, canonical, couponRules, currentRules, getOrThrow, normalizeRuleTargets, recordChanges, validatedCouponCode, validateRuleProperties, validateRules } from '../catalogModel';
+import { assertCouponTargetsAdmitted, auditFields, canonical, couponRules, currentRules, getOrThrow, normalizeRuleTargets, recordChanges, validatedCouponCode, validateRuleProperties, validateRules, versionHistory } from '../catalogModel';
 
 /** Creates the coupon, or writes a new immutable version when any rule changes. Code is fixed after the first redemption. */
 export const saveCoupon = marketingMutation({
@@ -34,7 +34,7 @@ export const saveCoupon = marketingMutation({
 			const version = coupon.currentVersion + (changed ? 1 : 0);
 			if (changed) {
 				await ctx.db.insert('couponVersions', { ...rules, couponId, version, createdAt: now, createdByEmail: admin.email });
-				await appendRecordHistory(ctx, { entityType: 'coupon', entityId: couponId, actor: admin.email, kind: 'version_added', after: { ...rules, version } });
+				await appendRecordHistory(ctx, { entityType: 'coupon', entityId: couponId, actor: admin.email, kind: 'version_added', after: { ...await versionHistory(ctx, rules), version } });
 			}
 			await recordChanges(ctx, 'coupon', couponId, admin.email, coupon, { code, campaignId });
 			await ctx.db.patch(couponId, { code, campaignId, currentVersion: version, ...audit });
@@ -44,7 +44,7 @@ export const saveCoupon = marketingMutation({
 		const id = await ctx.db.insert('coupons', { code, campaignId, status: 'draft', currentVersion: 1, used: 0, discountGranted: 0, createdAt: now, ...audit });
 		await ctx.db.insert('couponVersions', { ...rules, couponId: id, version: 1, createdAt: now, createdByEmail: admin.email });
 		await recordChanges(ctx, 'coupon', id, admin.email, null, { code, campaignId });
-		await appendRecordHistory(ctx, { entityType: 'coupon', entityId: id, actor: admin.email, kind: 'version_added', after: { ...rules, version: 1 } });
+		await appendRecordHistory(ctx, { entityType: 'coupon', entityId: id, actor: admin.email, kind: 'version_added', after: { ...await versionHistory(ctx, rules), version: 1 } });
 		return { couponId: id, version: 1 };
 	}
 });

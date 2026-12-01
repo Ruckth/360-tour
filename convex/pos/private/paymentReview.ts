@@ -36,7 +36,7 @@ export async function couponCheck(
   ctx: QueryCtx | MutationCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], attempts: boolean, booking?: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null>, today?: string,
 ): Promise<{ kind: 'unavailable'; problem: PosCouponProblem } | { kind: 'changed'; discount: number } | null> {
   if (!order.promotion) return null;
-  const result = await quoteOrderCoupon(ctx, lines, order.promotion.couponId, order.promotion.couponVersion, attempts ? order.bookingId : undefined, booking, today);
+  const result = await quoteOrderCoupon(ctx, order, lines, order.promotion.couponId, order.promotion.couponVersion, attempts ? order.bookingId : undefined, booking, today);
   if (!result.ok) return { kind: 'unavailable', problem: result.problem };
   const shares = new Map(result.allocation.map(share => [share.lineId, share.discount]));
   if (result.discount !== order.promotion.discount || lines.some(line => (line.couponDiscount ?? 0) !== (shares.get(line._id) ?? 0))) return { kind: 'changed', discount: result.discount };
