@@ -51,3 +51,24 @@ it("reads a Thai-card name and validated number without including adjacent perso
     ]).values,
   ).toEqual({});
 });
+
+it("recovers the checked number line without guessing the name from damaged OCR", () => {
+  const damaged =
+    "P<SWEERIKSSON<K<ANNA<KMARIA<KLLLLLLLLLLLLLLLLLLL\n\nL898902C36SWE7408122F34041592345678912345616";
+  const read = readDocumentFields("passport", damaged, all);
+  expect(read.values).toEqual({
+    documentType: "passport",
+    documentNumber: "L898902C3",
+    nationality: "SWE",
+    dateOfBirth: "1974-08-12",
+  });
+  expect(read.warnings).toContain("Enter the legal name as printed on the passport.");
+  expect(readDocumentFields("passport", damaged.replace(/6$/, "8"), all).values).toEqual({});
+  expect(readDocumentFields("passport", damaged.split("\n").at(-1)!, all).values).toEqual({});
+});
+
+it("requires one passport per image", () => {
+  const two = readDocumentFields("passport", [sample, sample].join("\n"), all);
+  expect(two.values).toEqual({});
+  expect(two.warnings).toContain("Scan one passport at a time.");
+});

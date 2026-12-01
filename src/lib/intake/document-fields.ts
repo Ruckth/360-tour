@@ -40,51 +40,57 @@ function passportFields(text: string, today: Date): DocumentRead {
   const lines = text
     .toUpperCase()
     .split(/\r?\n/)
-    .map((line) => line.replace(/\s/g, ""));
-  const index = lines.findIndex((line) =>
-    /^P[A-Z<][A-Z<]{3}[A-Z<]{39}$/.test(line),
-  );
-  const second = lines[index + 1];
-  if (index < 0 || !second || !/^[A-Z0-9<]{44}$/.test(second)) {
-    return {
-      values: {},
-      warnings: [
-        "Include both complete machine-readable lines at the bottom of the passport page.",
-      ],
-    };
-  }
-  const result = parse([lines[index], second]);
+    .map((line) => line.replace(/\s/g, ""))
+    .filter(Boolean);
+  const pairs = lines.flatMap((header, i) => {
+    if (!/^[A-Z0-9<]{44}$/.test(lines[i + 1] ?? "")) return [];
+    const complete = /^P[A-Z<][A-Z<]{3}[A-Z<]{39}$/.test(header);
+    const partial = /^P[A-Z<][A-Z]{3}[A-Z<]{6,60}$/.test(header) && header.slice(5).includes("<");
+    return complete || partial ? [i] : [];
+  });
+  const unreadable = {
+    values: {},
+    warnings: ["Include both complete machine-readable lines at the bottom of the passport page."],
+  };
+  if (pairs.length > 1) return { values: {}, warnings: ["Scan one passport at a time."] };
+  if (!pairs.length) return unreadable;
+  const [index] = pairs;
+  const header = lines[index];
+  const hasNameLine = header.length === 44;
+  // A damaged name line can accompany a fully intact TD3 number line. Give the
+  // parser only the observed document prefix in that case and withhold the name.
+  const result = parse([hasNameLine ? header : header.slice(0, 5).padEnd(44, "<"), lines[index + 1]]);
   const checked = (field: string) =>
     result.details.some((detail) => detail.field === field && detail.valid);
+  if (
+    !hasNameLine &&
+    ![
+      "documentNumberCheckDigit",
+      "birthDateCheckDigit",
+      "expirationDateCheckDigit",
+      "compositeCheckDigit",
+    ].every(checked)
+  ) {
+    return unreadable;
+  }
   const values: Record<string, string> = { documentType: "passport" };
   const warnings: string[] = [];
   const f = result.fields;
-  if (f.firstName && f.lastName)
+  if (hasNameLine && f.firstName && f.lastName) {
     values.legalName = [f.firstName, f.lastName].join(" ");
-  if (f.nationality && checked("nationality"))
-    values.nationality = f.nationality;
-  if (f.documentNumber && checked("documentNumberCheckDigit"))
-    values.documentNumber = f.documentNumber;
+  } else {
+    warnings.push("Enter the legal name as printed on the passport.");
+  }
+  if (f.nationality && checked("nationality")) values.nationality = f.nationality;
+  if (f.documentNumber && checked("documentNumberCheckDigit")) values.documentNumber = f.documentNumber;
   const birth = passportDate(f.birthDate, today, false);
-  if (
-    birth &&
-    checked("birthDateCheckDigit") &&
-    birth <= today.toISOString().slice(0, 10)
-  )
+  if (birth && checked("birthDateCheckDigit") && birth <= today.toISOString().slice(0, 10))
     values.dateOfBirth = birth;
   const expiry = passportDate(f.expirationDate, today, true);
-  if (
-    expiry &&
-    checked("expirationDateCheckDigit") &&
-    expiry < today.toISOString().slice(0, 10)
-  )
-    warnings.push(
-      "The passport appears to have expired. Inspect the original.",
-    );
+  if (expiry && checked("expirationDateCheckDigit") && expiry < today.toISOString().slice(0, 10))
+    warnings.push("The passport appears to have expired. Inspect the original.");
   if (!result.valid)
-    warnings.push(
-      "Some passport checks failed. Verify the original or enter the details manually.",
-    );
+    warnings.push("Some passport checks failed. Verify the original or enter the details manually.");
   return { values, warnings };
 }
 

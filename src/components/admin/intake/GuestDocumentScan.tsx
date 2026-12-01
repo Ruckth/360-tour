@@ -1,28 +1,35 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ScanLine } from "lucide-react";
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { Camera, ImagePlus, LoaderCircle, RotateCcw, ScanLine, TriangleAlert } from "lucide-react";
 import { scanLatencyBucket, type ScanCorrection, type ScanDevice, type ScanEvent, type ScanFallback, type ScanOutcome } from "convex/shared/guestDocumentScanMetrics";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
+  DocumentPhotoError,
   captureFrame,
   readPhoto,
   watchSteadyFrame,
 } from "@/lib/intake/capture-document";
 import type { DocumentKind, DocumentRead } from "@/lib/intake/document-fields";
 
+import { scanProblem, type ScanProblem } from "@/lib/camera-problem";
+import { reconcileDocumentRead, type ReviewedDocument } from "@/lib/intake/review-document";
+import { DocumentViewfinder } from "./DocumentViewfinder";
+
 interface Props {
+  guestContext?: string;
+  focusManualField?: () => boolean;
   guestKey: string;
   documents: readonly string[];
   fields: readonly { key: string; label: string }[];
@@ -33,11 +40,20 @@ interface Props {
 
 const correctionFields: readonly ScanCorrection[] = ["legalName", "documentNumber", "nationality", "dateOfBirth"];
 
-type ReviewedDocument = { kind: DocumentKind; number: string; legalName: string; edits: Record<string, string> };
+type Phase =
+  | { step: "idle" | "starting" }
+  | { step: "camera"; stream: MediaStream; ready: boolean }
+  | { step: "reading"; slow: boolean }
+  | { step: "review"; result: DocumentRead }
+  | { step: "problem"; message: string; fallback: ScanFallback };
 
-function normalizedNumber(value: string | number | boolean | undefined) {
-  return String(value ?? "").replace(/[ -]/g, "").toUpperCase();
-}
+const cameraMessages: Record<ScanProblem, string> = {
+  denied: "Allow camera access in your browser settings, then try again. You can also choose a photo.",
+  inUse: "The camera is busy. Close the other camera app and try again.",
+  insecure: "This page needs a secure connection to use the camera. Choose a photo or enter details manually.",
+  noCamera: "No camera is available. Choose a document photo or enter the details manually.",
+  failed: "The camera could not start. Try again, choose a photo, or enter the details manually.",
+};
 
 function releaseCanvas(canvas: HTMLCanvasElement | null | undefined) {
   if (!canvas) return;
@@ -68,11 +84,11 @@ export default function GuestDocumentScan(props: Props) {
   const allowed = props.documents.filter(
     (doc): doc is DocumentKind => doc === "thaiId" || doc === "passport",
   );
-  if (!allowed.length) return null;
+  if (!allowed.length || (props.values.documentType && !allowed.some(doc => doc === props.values.documentType))) return null;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline">
+        <Button type="button" className="min-h-11">
           <ScanLine aria-hidden="true" />
           Scan ID or passport
         </Button>
@@ -90,7 +106,7 @@ export default function GuestDocumentScan(props: Props) {
 }
 
 function ScanSession({
-  allowed,
+  allowed, guestContext, focusManualField,
   fields,
   values,
   onApply,
@@ -98,14 +114,14 @@ function ScanSession({
   close,
 }: Props & { allowed: DocumentKind[]; close: () => void }) {
   const [kind, setKind] = useState(allowed.find((doc) => doc === values.documentType) ?? allowed[0]);
-  const guideAspect = kind === "passport" ? 1.42 : 1.586;
-  const [busy, setBusy] = useState(false),
-    [requesting, setRequesting] = useState(false);
-  const [stream, setStream] = useState<MediaStream | null>(null),
-    [result, setResult] = useState<DocumentRead | null>(null);
-  const [message, setMessage] = useState("");
+  const [phase, setPhase] = useState<Phase>({ step: "idle" });
   const [auto, setAuto] = useState(false);
-  const [fallback, setFallback] = useState<ScanFallback>("other");
+  const stream = phase.step === "camera" ? phase.stream : null;
+  const result = phase.step === "review" ? phase.result : null;
+  const busy = phase.step === "reading";
+  const title = useRef<HTMLHeadingElement>(null);
+  const hintId = useId();
+  const usingManualEntry = useRef(false);
   const video = useRef<HTMLVideoElement>(null),
     fileInput = useRef<HTMLInputElement>(null);
   const activeStream = useRef<MediaStream | null>(null),
@@ -152,11 +168,6 @@ function ScanSession({
     activeStream.current?.getTracks().forEach((track) => track.stop());
     activeStream.current = null;
   }, []);
-  function stopCamera() {
-    releaseCamera();
-    setStream(null);
-    setRequesting(false);
-  }
   useEffect(() => {
     metricSink.current = onMetric;
   }, [onMetric]);
@@ -179,14 +190,16 @@ function ScanSession({
   }, [stream]);
   async function startCamera() {
     discardRead();
-    stopCamera();
+    releaseCamera();
     finishAttempt("retaken");
-    setResult(null);
-    setFallback("other");
-    setMessage("");
-    setRequesting(true);
+    setPhase({ step: "starting" });
     const request = cameraRequest.current;
     try {
+      if (window.isSecureContext === false || !navigator.mediaDevices?.getUserMedia) {
+        const reason = window.isSecureContext === false ? "insecure" : "noCamera";
+        setPhase({ step: "problem", message: cameraMessages[reason], fallback: "cameraUnavailable" });
+        return;
+      }
       const media = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 } },
         audio: false,
@@ -196,18 +209,42 @@ function ScanSession({
         return;
       }
       activeStream.current = media;
-      setStream(media);
-    } catch {
+      setPhase({ step: "camera", stream: media, ready: false });
+    } catch (error) {
       if (request === cameraRequest.current) {
-        setFallback("cameraUnavailable");
-        setMessage(
-          "Camera unavailable. Choose a photo or enter the guest details manually.",
-        );
+        setPhase({ step: "problem", fallback: "cameraUnavailable", message: cameraMessages[scanProblem(error)] });
       }
-    } finally {
-      if (request === cameraRequest.current) setRequesting(false);
     }
   }
+  const startOnTouch = useEffectEvent(() => {
+    if (deviceClass() === "touch" && !document.hidden) void startCamera();
+  });
+  useEffect(() => {
+    // The staff member has tapped Scan. A cancelled mount (including Strict Mode)
+    // must not open a second permission prompt.
+    let mounted = true;
+    queueMicrotask(() => { if (mounted) startOnTouch(); });
+    return () => { mounted = false; };
+  }, []);
+  const pauseCamera = useEffectEvent(() => {
+    if (phase.step !== "camera" && phase.step !== "starting") return;
+    releaseCamera();
+    setPhase({ step: "problem", message: "Camera paused. Use camera to resume.", fallback: "cameraUnavailable" });
+  });
+  useEffect(() => {
+    const hidden = () => { if (document.hidden) pauseCamera(); };
+    const ended = () => pauseCamera();
+    const tracks = stream?.getVideoTracks() ?? [];
+    document.addEventListener("visibilitychange", hidden);
+    tracks.forEach(track => track.addEventListener("ended", ended));
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      tracks.forEach(track => track.removeEventListener("ended", ended));
+    };
+  }, [stream]);
+  useEffect(() => {
+    if (phase.step === "review") title.current?.focus({ preventScroll: true });
+  }, [phase.step]);
   async function read(source: File | HTMLCanvasElement) {
     discardRead();
     finishAttempt("retaken");
@@ -215,23 +252,16 @@ function ScanSession({
     const pending: ScanMeasurement = { document: kind, device: deviceClass(), started: performance.now() };
     measurement.current = pending;
     attempt.current = controller;
-    stopCamera();
-    setBusy(true);
-    setFallback("other");
-    setResult(null);
-    setMessage("Reading on this device…");
+    releaseCamera();
+    setPhase({ step: "reading", slow: false });
     const waiting = window.setTimeout(() => {
-      if (!controller.signal.aborted) setMessage("Still reading. You can wait, or choose Enter manually.");
+      if (!controller.signal.aborted) setPhase({ step: "reading", slow: true });
     }, 3000);
     const timeout = window.setTimeout(() => {
       if (attempt.current === controller) {
         discardRead();
         finishAttempt("timeout");
-        setFallback("timeout");
-        setBusy(false);
-        setMessage(
-          "Reading timed out. Retake the photo or enter the details manually.",
-        );
+        setPhase({ step: "problem", fallback: "timeout", message: "Reading timed out. Try a clearer photo or enter the details manually." });
       }
     }, 30000);
     readTimers.current = [waiting, timeout];
@@ -243,6 +273,11 @@ function ScanSession({
           : source;
       if (controller.signal.aborted || attempt.current !== controller) return;
       activeImage.current = image;
+      if (preview.current) {
+        preview.current.width = image.width;
+        preview.current.height = image.height;
+        preview.current.getContext("2d")?.drawImage(image, 0, 0);
+      }
       const { readGuestDocument } =
         await import("@/lib/intake/document-reader");
       if (controller.signal.aborted || attempt.current !== controller) return;
@@ -256,56 +291,26 @@ function ScanSession({
       if (measurement.current === pending) measurement.current.elapsed = performance.now() - pending.started;
       if (!Object.keys(next.values).some((k) => k !== "documentType")) {
         finishAttempt("unreadable");
-        setFallback("unreadable");
-        setMessage(
-          next.warnings[0] ??
-            "No approved fields could be read. Retake the photo or enter the details manually.",
-        );
+        releaseCanvas(preview.current);
+        setPhase({ step: "problem", fallback: "unreadable", message: next.warnings[0] ?? "No guest details could be read. Retake the photo or enter them manually." });
         return;
       }
-      const previousType = original.current.documentType;
-      const previousNumber = normalizedNumber(original.current.documentNumber);
-      const scannedNumber = normalizedNumber(next.values.documentNumber);
-      if ((previousType && previousType !== kind) || (previousNumber && previousNumber !== scannedNumber)) {
+      const match = reconcileDocumentRead(kind, next, original.current, reviewed.current, enabledFields);
+      if (!match) {
         finishAttempt("unreadable");
-        setFallback("unreadable");
-        setMessage("This document could not be matched to the guest’s current entry. Check the selected guest and registration form, then scan again.");
+        releaseCanvas(preview.current);
+        setPhase({ step: "problem", fallback: "unreadable", message: "This document could not be matched to the guest’s current entry. Check the selected guest and scan again." });
         return;
       }
-      if (preview.current) {
-        preview.current.width = image.width;
-        preview.current.height = image.height;
-        preview.current.getContext("2d")?.drawImage(image, 0, 0);
-      }
-      const scannerSuggestions = { ...next.values };
-      const scannedName = next.values.legalName?.normalize("NFKC").trim().replace(/\s+/g, " ").toUpperCase() ?? "";
-      const priorReview = reviewed.current;
-      const matchesPrior = priorReview && scannedNumber && scannedName && priorReview.kind === kind &&
-        priorReview.number === scannedNumber && priorReview.legalName === scannedName;
-      const edits = matchesPrior ? { ...priorReview.edits } : {};
-      for (const field of enabledFields) {
-        const existing = original.current[field.key];
-        if (existing !== undefined && existing !== "") {
-          next.values[field.key] = String(existing);
-          delete scannerSuggestions[field.key];
-        }
-        if (edits[field.key] !== undefined && next.values[field.key] !== undefined) {
-          next.values[field.key] = edits[field.key];
-        }
-      }
-      reviewed.current = scannedNumber && scannedName ? { kind, number: scannedNumber, legalName: scannedName, edits } : null;
-      suggested.current = scannerSuggestions;
-      setResult(next);
-      setMessage(
-        "Review the suggestions against the original document. Existing entries have been kept.",
-      );
-    } catch {
+      reviewed.current = match.reviewed;
+      suggested.current = match.suggested;
+      setPhase({ step: "review", result: match.result });
+    } catch (error) {
       if (!controller.signal.aborted) {
         finishAttempt("unreadable");
-        setFallback("unreadable");
-        setMessage(
-          "Couldn’t read this photo. Use a clear JPEG, PNG or WebP under 10 MB, or enter the details manually.",
-        );
+        releaseCanvas(preview.current);
+        const message = error instanceof DocumentPhotoError ? error.message : "Couldn’t read the document. Try another photo or enter the details manually.";
+        setPhase({ step: "problem", fallback: "unreadable", message });
       }
     } finally {
       window.clearTimeout(waiting);
@@ -315,13 +320,12 @@ function ScanSession({
       if (attempt.current === controller && !controller.signal.aborted) {
         attempt.current = null;
         readTimers.current = [];
-        setBusy(false);
       }
     }
   }
   function capture() {
     const frame = video.current;
-    if (!frame?.videoWidth) return;
+    if (phase.step !== "camera" || !phase.ready || !frame || frame.readyState < 2 || !frame.videoWidth) return;
     const started = performance.now();
     try {
       void read(
@@ -329,199 +333,117 @@ function ScanSession({
       );
     } catch {
       reportAttempt({ document: kind, device: deviceClass(), started }, metricSink.current, "unreadable");
-      setFallback("unreadable");
-      setMessage(
-        "Capture failed. Choose a photo or enter the details manually.",
-      );
+      releaseCamera();
+      setPhase({ step: "problem", fallback: "unreadable", message: "Capture failed. Try the camera again or choose a photo." });
     }
   }
-  const captureRef = useRef(capture);
+  const captureSteady = useEffectEvent(capture);
   useEffect(() => {
-    captureRef.current = capture;
-  });
-  useEffect(() => {
-    if (auto && stream && video.current)
-      return watchSteadyFrame(video.current, () => captureRef.current());
-  }, [auto, stream]);
+    if (auto && stream && video.current) return watchSteadyFrame(video.current, kind, () => captureSteady());
+  }, [auto, stream, kind]);
+
+  function manualEntry() {
+    usingManualEntry.current = true;
+    finishAttempt("cancelled");
+    metricSink.current(kind, deviceClass(), { type: "manualFallback", reason: phase.step === "problem" ? phase.fallback : "other" });
+    close();
+  }
+  function apply() {
+    if (!result) return;
+    const corrections = correctionFields.filter(key => suggested.current?.[key] !== undefined && suggested.current[key] !== result.values[key]);
+    finishAttempt("applied", corrections);
+    onApply({ ...result.values });
+    close();
+  }
   return (
-    <DialogContent
-      onPaste={(e) => {
+    <DialogContent showCloseButton={false}
+      onCloseAutoFocus={event => { if (usingManualEntry.current && focusManualField?.()) event.preventDefault(); }}
+      className={cn("flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 max-md:h-dvh max-md:max-h-dvh max-md:rounded-none max-md:pb-0",
+        !result && "dark border-emerald-950 bg-[#102421] text-stone-100")}
+      onPaste={e => {
         const file = e.clipboardData.files[0];
-        if (file && !busy) {
-          e.preventDefault();
-          void read(file);
-        }
-      }}
-    >
-      <DialogHeader>
-        <DialogTitle>Scan guest document</DialogTitle>
-        <DialogDescription>
-          Read a document on this device and review its details before applying
-          them to the selected guest.
-        </DialogDescription>
-      </DialogHeader>
-      <label className="grid gap-1 text-sm">
-        Document type
-        <select
-          className="rounded-md border bg-background p-2"
-          value={kind}
-          disabled={busy}
-          onChange={(e) => {
-            discardRead();
-            stopCamera();
-            finishAttempt("retaken");
-            reviewed.current = null;
-            setFallback("other");
-            setKind(e.target.value as DocumentKind);
-            setResult(null);
-            setMessage("");
-          }}
-        >
-          {allowed.map((doc) => (
-            <option key={doc} value={doc}>
-              {names[doc]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {stream && (
-        <div className="grid gap-2">
-          <div className="relative overflow-hidden rounded-lg bg-black">
-            <video
-              ref={video}
-              autoPlay
-              muted
-              playsInline
-              className="block w-full"
-              aria-label="Live document camera"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex items-center justify-center"
-              style={{ containerType: "size" }}
-            >
-              <div
-                className="rounded-lg border-2 border-white"
-                style={{
-                  // Same centered 88% aspect-fit rectangle as captureFrame.
-                  aspectRatio: guideAspect,
-                  width: `min(88cqw, ${88 * guideAspect}cqh)`,
-                }}
-              />
-            </div>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Centre the complete document inside the frame and avoid glare.
-          </p>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={auto}
-              onChange={(e) => setAuto(e.target.checked)}
-            />
-            Capture when held steady
-          </label>
-        </div>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy || requesting}
-          onClick={stream ? capture : () => void startCamera()}
-        >
-          {stream
-            ? "Capture photo"
-            : requesting
-              ? "Opening camera…"
-              : "Use camera"}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy}
-          onClick={() => fileInput.current?.click()}
-        >
-          Choose photo
-        </Button>
-        <input
-          hidden
-          ref={fileInput}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file) void read(file);
-          }}
-        />
+        if (file && !busy) { e.preventDefault(); void read(file); }
+      }}>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3 max-md:pt-[max(.75rem,env(safe-area-inset-top))]">
+        <DialogHeader className="gap-1 pe-0">
+          <DialogTitle asChild><h2 ref={title} tabIndex={-1} className="outline-none">{result ? "Review guest details" : "Scan guest document"}</h2></DialogTitle>
+          <DialogDescription>{guestContext ?? "Guest registration"}</DialogDescription>
+        </DialogHeader>
+        <DialogClose asChild><Button type="button" variant="ghost" className="min-h-11">Cancel</Button></DialogClose>
       </div>
-      <p role="status" className="text-sm text-muted-foreground">
-        {message || "You can also paste a photo here."}
-      </p>
-      <canvas hidden={!result} ref={attachPreview} aria-label="Captured document for review" className="max-h-48 max-w-full rounded-md object-contain" />
-      {result && (
-        <div className="grid gap-2">
-          {result.warnings.map((w) => (
-            <p key={w} className="text-sm font-medium">
-              {w}
-            </p>
-          ))}
-          {enabledFields
-            .filter((f) => f.key in result.values)
-            .map((f) => (
-              <label key={f.key} className="grid gap-1 text-sm">
-                {f.label}{f.key === "legalName" && <span className="text-xs font-normal text-amber-700 dark:text-amber-300">Check spelling against the document</span>}
-                {f.key === "documentType" ? (
-                  <span>
-                    {names[result.values[f.key] as DocumentKind] ??
-                      result.values[f.key]}
-                  </span>
-                ) : (
-                  <Input
-                    type={f.key === "dateOfBirth" ? "date" : "text"}
-                    value={result.values[f.key]}
-                    autoComplete="off"
-                    onChange={(e) => {
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 md:flex-auto">
+        {!result && !busy && (
+          <>
+            <div className="flex min-h-11 items-center justify-between gap-3">
+              <span className="text-sm text-muted-foreground">Document type</span>
+              {allowed.length > 1 && !values.documentType ? (
+                <select aria-label="Document type" className="min-h-11 rounded-md border bg-background px-2 text-base"
+                  value={kind} onChange={e => {
+                    discardRead(); finishAttempt("retaken"); reviewed.current = null;
+                    setKind(e.target.value as DocumentKind);
+                    if (!stream && phase.step !== "starting") setPhase({ step: "idle" });
+                  }}>
+                  {allowed.map(doc => <option key={doc} value={doc}>{names[doc]}</option>)}
+                </select>
+              ) : <span className="font-medium">{names[kind]}</span>}
+            </div>
+            <DocumentViewfinder stream={stream} video={video} kind={kind} requesting={phase.step === "starting"}
+              onReady={() => setPhase(old => old.step === "camera" ? { ...old, ready: true } : old)} />
+          </>
+        )}
+        <div hidden={!busy && !result} className="text-center">
+          <div className="relative inline-grid max-w-full overflow-hidden rounded-lg align-top">
+            <canvas hidden={!busy && !result} ref={attachPreview} role="img" aria-label="Captured document for review"
+              className={cn("max-h-[29dvh] max-w-full object-contain", busy && "max-h-[51dvh]")} />
+            {busy && <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-[16%] h-px bg-lime-200 shadow-[0_0_8px_2px_#d9f99d] motion-safe:animate-pulse" />}
+          </div>
+        </div>
+        {phase.step === "problem" ? <p role="alert" className="rounded-md bg-muted p-3 text-sm">{phase.message}</p> :
+          <p role="status" className="text-sm text-muted-foreground">
+            {busy ? (phase.slow ? "Still reading on this device. You can switch to manual entry." : "Reading on this device…") :
+              result ? "Compare the suggestions with the original before using them." :
+              stream ? "Keep the whole document inside the guide and avoid glare." : "Use the camera, choose a photo, or paste an image."}
+          </p>}
+        {stream && <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} />Capture when held steady
+        </label>}
+        {result && (
+          <div className="space-y-3">
+            {result.warnings.map(w => <p key={w} role="alert" className="flex items-start gap-2 rounded-md bg-amber-100 p-2 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"><TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{w}</p>)}
+            {enabledFields.filter(f => f.key in result.values || f.key === "legalName").map(f => (
+              <div key={f.key} className="grid gap-1">
+                {f.key === "documentType" ? <p className="flex justify-between text-sm"><span>{f.label}</span>{names[kind]}</p> : <>
+                  <label htmlFor={hintId + f.key} className="text-sm font-medium">{f.label}</label>
+                  <Input id={hintId + f.key} type={f.key === "dateOfBirth" ? "date" : "text"}
+                    value={result.values[f.key] ?? ""} autoComplete="off" aria-describedby={f.key === "legalName" ? hintId : undefined}
+                    onChange={e => {
                       const value = e.target.value;
                       if (reviewed.current && f.key !== "documentNumber") reviewed.current.edits[f.key] = value;
-                      setResult({ ...result, values: { ...result.values, [f.key]: value } });
-                    }}
-                  />
-                )}
-              </label>
+                      setPhase({ step: "review", result: { ...result, values: { ...result.values, [f.key]: value } } });
+                    }} />
+                  {f.key === "legalName" && <small id={hintId} className="text-muted-foreground">Check spelling against the printed name.</small>}
+                </>}
+              </div>
             ))}
+          </div>
+        )}
+        <input hidden ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={e => {
+          const file = e.target.files?.[0]; e.target.value = ""; if (file) void read(file);
+        }} />
+      </div>
+      <div className="shrink-0 space-y-1 border-t px-4 py-2 max-md:pb-[max(.5rem,env(safe-area-inset-bottom))]">
+        {result ? <Button type="button" className="min-h-11 w-full" onClick={apply}>Use details for this guest</Button> :
+          <Button type="button" className="min-h-12 w-full rounded-full bg-lime-100 text-emerald-950 hover:bg-lime-200" disabled={busy || phase.step === "starting" || (phase.step === "camera" && !phase.ready)}
+            onClick={stream ? capture : () => void startCamera()}>
+            {busy || phase.step === "starting" ? <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" /> : <Camera aria-hidden="true" />}
+            {busy ? "Reading document…" : phase.step === "starting" ? "Opening camera…" : stream ? "Capture photo" : "Use camera"}
+          </Button>}
+        <div className="flex flex-wrap items-center justify-around gap-x-1">
+          {result && <Button type="button" variant="ghost" className="min-h-11" onClick={() => void startCamera()}><RotateCcw />Retake</Button>}
+          {!busy && <Button type="button" variant="ghost" className="min-h-11" onClick={() => fileInput.current?.click()}><ImagePlus />Choose photo</Button>}
+          <Button type="button" variant="ghost" className="min-h-11" onClick={manualEntry}>Enter manually</Button>
         </div>
-      )}
-      <DialogFooter>
-        <DialogClose asChild>
-          <Button type="button" variant="outline">
-            Cancel
-          </Button>
-        </DialogClose>
-        <Button type="button" variant="outline" onClick={() => {
-          discardRead();
-          stopCamera();
-          finishAttempt("cancelled");
-          metricSink.current(kind, deviceClass(), { type: "manualFallback", reason: fallback });
-          close();
-        }}>Enter manually</Button>
-        <Button
-          type="button"
-          disabled={busy || !result}
-          onClick={() => {
-            if (result) {
-              const corrections = correctionFields.filter((key) => suggested.current?.[key] !== undefined &&
-                suggested.current[key] !== result.values[key]);
-              finishAttempt("applied", corrections);
-              onApply({ ...result.values });
-              close();
-            }
-          }}
-        >
-          Use details for this guest
-        </Button>
-      </DialogFooter>
+      </div>
     </DialogContent>
   );
 }
