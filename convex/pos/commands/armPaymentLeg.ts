@@ -9,6 +9,7 @@ import {
   assertActiveAttempt, assertNewPayments, assertOperatorLoad, attemptForOwner, attemptOwnerArgs, attemptView, checkoutPaymentSettings,
   externalTenders, instructionOrigin, needsPaymentCheck, paymentError, paymentLoadArgs, paymentRefusal,
 } from '../private/paymentAttempt';
+import { reserveDeskStay } from '../private/directPanels';
 import { combinePaymentMethods, paymentEvidence } from '../private/paymentRecovery';
 import { freezeAttemptCatalogue, preflightAttempt } from '../private/attemptPreflight';
 import { reviewedStock, stockReviewMatches } from '../private/paymentCommerce';
@@ -52,11 +53,12 @@ export const armPaymentLeg = staffMutation({
       const tendered = args.tendered ?? undefined;
       assertTenders([{ ...leg, received: tendered }], leg.amount);
       const stockHoldUntil = now + CHECKOUT_STOCK_HOLD_MS;
-      const { sale, frozen } = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now, kept.length > 0, stockHoldUntil);
+      const { sale, frozen, cart } = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now, kept.length > 0, stockHoldUntil);
       const confirmed = args.stockInHand && !order.stockBranchId || stockReviewMatches(sale.stockShortages, args.stockReview);
       if (!confirmed && !kept.length) {
         return { status: 'confirm_stock' as const, shortages: sale.stockShortages };
       }
+      for (const stay of cart.stays) await reserveDeskStay(ctx, stay, order._id);
       const currentHoldTimes = sale.restock.flatMap(row => row.reservationExpiresAt === undefined ? [] : [row.reservationExpiresAt]);
       if (sale.branch) {
         const lines = sale.restock

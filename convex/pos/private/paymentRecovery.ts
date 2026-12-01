@@ -1,45 +1,14 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import { isCredit } from '../../shared/commerce';
 import { assertMoney } from '../../shared/money';
-import { MAX_TENDERS, type Tender, type TenderMethod } from '../../shared/orderMath';
+import { MAX_TENDERS, type Tender } from '../../shared/orderMath';
 import { voucherSpendable } from './benefitUse';
 import {
-  assertPaymentPlan, needsPaymentCheck, paymentError, paymentGet,
+  assertPaymentPlan, paymentError, paymentGet,
   type Attempt, type ExternalLeg, type FundingVoucher, type PaymentCtx,
 } from './paymentAttempt';
 
-export const MAX_PAYMENT_ATTEMPT_DEPTH = 20;
-
-/** A child can start only once its parent is fully checked. Count immutable evidence across the chain. */
-export async function paymentEvidence(ctx: PaymentCtx, attempt: Attempt) {
-  const chain = [attempt];
-  let parentId = attempt.parentAttemptId;
-  while (parentId) {
-    if (chain.length >= MAX_PAYMENT_ATTEMPT_DEPTH) throw new Error('Payment recovery exceeds its supported depth.');
-    const parent = await paymentGet(ctx, parentId);
-    if (!parent || parent.orderId !== attempt.orderId || parent.status !== 'resolved') {
-      throw new Error('The payment recovery chain is incomplete.');
-    }
-    chain.push(parent);
-    parentId = parent.parentAttemptId;
-  }
-  const kept = new Map<TenderMethod, Tender>();
-  const check: { kind: 'collection' | 'give_back'; leg: ExternalLeg }[] = [];
-  for (const step of [...chain].reverse()) {
-    for (const [kind, legs] of [['collection', step.legs], ['give_back', step.resolution?.giveBackLegs ?? []]] as const) {
-      for (const leg of legs) {
-        if (needsPaymentCheck(leg)) check.push({ kind, leg });
-        if (leg.state !== 'taken') continue;
-        const existing = kept.get(leg.method);
-        const amount = (existing?.amount ?? 0) + (kind === 'collection' ? leg.amount : -leg.amount);
-        if (amount < 0) throw new Error('Give-back exceeds verified money taken for this method.');
-        if (amount) kept.set(leg.method, { method: leg.method, amount, ...(existing || kind === 'give_back' ? {} : { received: leg.received }) });
-        else kept.delete(leg.method);
-      }
-    }
-  }
-  return { kept: [...kept.values()], check, depth: chain.length };
-}
+export { MAX_PAYMENT_ATTEMPT_DEPTH, paymentEvidence } from './tillPayments';
 
 export function combinePaymentMethods(kept: Tender[], planned: Pick<ExternalLeg, 'method' | 'amount'>[]) {
   const byMethod = new Map(kept.map(tender => [tender.method, tender]));

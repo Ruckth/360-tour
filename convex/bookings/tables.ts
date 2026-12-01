@@ -157,6 +157,8 @@ export const bookingsTables = {
 		invoiceNumber: v.optional(v.string()),
 		receiptNumber: v.optional(v.string()),
 		accessToken: v.optional(v.string()),
+		// Order that last instructed collection for this stay. Its payment evidence survives edits to the cart.
+		deskCollectionOrderId: v.optional(v.id('orders')),
 		stripeCheckoutAmount: v.optional(v.number()),
 		stripeCheckoutSessionId: v.optional(v.string()),
 		stripePaymentIntentId: v.optional(v.string()),

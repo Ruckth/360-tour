@@ -10,6 +10,7 @@ import { assertBookingRevision, bookingRevision } from '../../shared/bookingMone
 import { writeBooking } from '../private/money';
 import { stayMoney } from '../../shared/stayMoney';
 import { bookingBalance, roundMoney } from '../../shared/orderMath';
+import { assertDeskStayReleased } from '../../pos/model';
 import { appendRecordHistory } from '../../settings/model';
 import { bookingHoldExpiresAt } from '../../shared/siteSettings';
 import { isDocumentedLiveRefund, recordStayPayment } from '../private/stays';
@@ -41,6 +42,7 @@ export const beginCheckout = internalMutation({
     if (booking.status === 'pending' && booking.source !== 'admin' && now >= bookingHoldExpiresAt(booking)) {
       throw new Error('Booking expired. Please create a new booking.');
     }
+    await assertDeskStayReleased(ctx, booking);
     if (args.acceptedTerms && !booking.termsAcceptance) {
       await recordFirstTermsAcceptance(ctx, booking, await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'payment_link'));
     }

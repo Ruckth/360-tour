@@ -1,5 +1,5 @@
 import { ConvexError, v, type Infer, type Value } from 'convex/values';
-import type { Doc, Id, TableNames } from '../../_generated/dataModel';
+import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { canReadCheckoutOrder, type StaffActor } from '../../auth/model';
 import { assertAttemptPaymentAdmission, paymentTillLoad, readDefaultBranch, resolveCommerceSettings } from '../../commerce/model';
@@ -9,7 +9,7 @@ import { assertMoney } from '../../shared/money';
 import { assertTenders, MAX_TENDERS } from '../../shared/orderMath';
 import { effectiveTime } from '../../shared/bookingMoney';
 import { sha256 } from '../../shared/displayTokens';
-import { ownsPaymentAttempt, paymentTabArgs, paymentTillLabel, validPaymentDeviceKey } from './tillPayments';
+import { ownsPaymentAttempt, paymentTabArgs, paymentGet, paymentTillLabel, validPaymentDeviceKey } from './tillPayments';
 import { tenderMethod } from '../../shared/financeValidators';
 import { isCalendarDate } from '../../shared/dates';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
@@ -54,15 +54,7 @@ export function paymentRefusal(error: ConvexError<Value>) {
   return { status: 'refused' as const, code: 'review_required', message: typeof data === 'string' ? data : 'Review the payment again.' };
 }
 
-export async function paymentGet<T extends TableNames>(ctx: PaymentCtx, id: Id<T>) {
-  const budget = readBudget(ctx);
-  budget.range();
-  budget.assert();
-  const doc = await ctx.db.get(id);
-  if (doc) budget.document(doc);
-  budget.assert();
-  return doc;
-}
+export { paymentGet, needsPaymentCheck } from './tillPayments';
 
 export async function paymentRange<T>(ctx: PaymentCtx, take: () => Promise<T[]>) {
   const budget = readBudget(ctx);
@@ -230,10 +222,6 @@ export function instructionOrigin(attempt: Attempt) {
 /** Lifecycle operations can proceed once cancellation or settlement removes the live attempt. */
 export function assertNoActivePayment(order: Doc<'orders'>) {
   if (order.activeAttemptId) paymentError('payment_in_progress', 'Resolve the payment in progress before changing this order.');
-}
-
-export function needsPaymentCheck(leg: ExternalLeg) {
-  return leg.state === 'instructed' || leg.state === 'unknown';
 }
 
 export function assertActiveAttempt(order: Doc<'orders'>, attempt: Attempt) {

@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Id } from './_generated/dataModel';
 import * as readBudgetModule from './lib/readBudget';
 import { ReadBudget } from './lib/readBudget';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import schema from './schema';
 import { resolveCommerceSettings } from './commerce/model';
 import type { FunctionArgs } from 'convex/server';
@@ -411,6 +411,65 @@ async function stayFixture(mode: 'direct' | 'attempts' = 'attempts') {
   }));
   return { ...setup, room, bookingId, addVisit };
 }
+
+const onlineForStay = (t: Awaited<ReturnType<typeof stayFixture>>['t'], bookingId: Id<'bookings'>) =>
+  t.mutation(internal.bookings.payments.stripe.beginCheckout, { bookingId, accessToken: 'test-only', siteUrl: 'https://example.com' });
+
+it.each(['stripe-first', 'desk-declines', 'desk-keeps-cash'] as const)('serializes the stay’s online reservation with the actual POS collection: %s', async scenario => {
+  const { t, owner, room, request, bookingId } = await stayFixture();
+  const input = { ...request, expectedRevision: room.revision, expectedDue: room.due, legs: [
+    { key: 'cash', method: 'cash' as const, amount: 20_000 }, { key: 'card', method: 'card' as const, amount: room.due - 20_000 },
+  ] };
+  const attempt = await claim(owner, input);
+  const armCash = () => owner.mutation(arm, { ...attempt, load: input.load, legKey: 'cash' });
+  const online = () => onlineForStay(t, bookingId);
+  if (scenario === 'stripe-first') {
+    await expect(online()).resolves.toMatchObject({ request: { total: 60_000 } });
+    await expect(armCash()).resolves.toMatchObject({ status: 'refused', message: expect.stringContaining('Online checkout') });
+    return;
+  }
+  await expect(armCash()).resolves.toMatchObject({ status: 'instruct' });
+  await expect(online()).rejects.toThrow('front desk');
+  await owner.mutation(record, { ...attempt, legKey: 'cash', outcome: 'unknown' });
+  await expect(online()).rejects.toThrow('front desk');
+  const outcome = scenario === 'desk-declines' ? 'declined' : 'taken';
+  await expect(owner.mutation(record, { ...attempt, legKey: 'cash', outcome, ...(outcome === 'taken' ? { received: 20_000 } : {}) })).resolves.toMatchObject({ status: 'recorded' });
+  if (outcome === 'taken') {
+    await expect(online()).rejects.toThrow('front desk');
+    expect(await t.run(ctx => ctx.db.query('stripeCheckoutAttempts').first())).toBeNull();
+  } else {
+    await expect(online()).resolves.toMatchObject({ request: { total: 60_000 } });
+  }
+});
+
+it('protects direct stay instructions even if their row is removed, and admits Stripe after reconciliation', async () => {
+  const { t, owner, room, settingsId, bookingId } = await stayFixture();
+  await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));
+  const registration = { orderId: room._id, panelKey: 'stay-panel' };
+  const instruction = { revision: room.revision, due: room.due, tenders: [{ method: 'cash' as const, amount: room.due }] };
+  const { tillId } = await owner.mutation(rollout.openDirectPanel, { ...registration, instruction });
+  await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
+  await owner.mutation(api.pos.commands.clearOrder.clearOrder, { orderId: room._id });
+  await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
+  // Editing the tender cannot release a collection. The till must explicitly check the earlier instruction.
+  await owner.mutation(rollout.instructDirectPanel, { ...registration, tillId, instruction: null });
+  await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
+  const resumed = await owner.mutation(rollout.openDirectPanel, { orderId: room._id, panelKey: 'reopened', tillId });
+  expect(resumed.previous?.check).toBe(true);
+  await owner.mutation(rollout.answerDirectPanel, { ...registration, tillId, outcome: 'notTaken' });
+  await expect(onlineForStay(t, bookingId)).resolves.toMatchObject({ request: { total: 60_000 } });
+});
+
+it('blocks registering or instructing a direct stay collection after Stripe has reserved the balance', async () => {
+  const { t, owner, room, settingsId, bookingId } = await stayFixture();
+  await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));
+  const registration = { orderId: room._id, panelKey: 'stay-panel' };
+  const partlyFilledSplit = await owner.mutation(rollout.openDirectPanel, registration);
+  const instruction = { revision: room.revision, due: room.due, tenders: [{ method: 'card' as const, amount: room.due }] };
+  await expect(onlineForStay(t, bookingId)).resolves.toMatchObject({ request: { total: 60_000 } });
+  await expect(owner.mutation(rollout.instructDirectPanel, { ...registration, tillId: partlyFilledSplit.tillId, instruction })).rejects.toThrow('Stripe checkout');
+  await expect(owner.mutation(rollout.openDirectPanel, { ...registration, panelKey: 'other', instruction })).rejects.toThrow('Stripe checkout');
+});
 
 it('retries Pay the room first with one key and collects the posted ฿350 tote after standard cutover', async () => {
   const { t, owner, room, request, bookingId, addVisit } = await stayFixture('direct');

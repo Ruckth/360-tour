@@ -79,7 +79,7 @@ export function PayPanel(props: PayPanelProps) {
   const commerce = useCommerce();
   const access = commerce.useAccess();
   const mode = payMode(access, commerce);
-  if (mode === "direct" || mode === "paused") return commerce === COMMERCE_OFF ? <DirectPayPanel {...props} /> : <RegisteredDirectPanel key={props.view.order._id} paused={mode === "paused"} started={mode === "paused" || Boolean(access?.cutoverStarted)} {...props} />;
+  if (mode === "direct" || mode === "paused") return commerce === COMMERCE_OFF ? <DirectPayPanel {...props} /> : <RegisteredDirectPanel key={props.view.order._id} paused={mode === "paused"} started={mode === "paused" || Boolean(access?.cutoverStarted) || props.view.lines.some(line => line.bookingId)} {...props} />;
   const fallback = <div className="grid flex-1 place-items-center"><Spinner /></div>;
   if (mode === "loading") return fallback;
   return (

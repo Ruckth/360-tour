@@ -118,7 +118,7 @@ export const settleOrder = staffMutation({
 type SaleTender = Tender | { method: 'voucher'; voucherId: Doc<'vouchers'>['_id']; amount: number };
 
 async function writeOrderPayment(
-  ctx: MutationCtx, order: Doc<'orders'>, cart: Awaited<ReturnType<typeof checkPaymentCart>>,
+  ctx: MutationCtx, order: Doc<'orders'>, cart: Pick<Awaited<ReturnType<typeof checkPaymentCart>>, 'lines' | 'totals' | 'customer' | 'appointment'>,
   tenders: SaleTender[], admin: StaffActor, options: { key: string; now: number; effectiveAt: number; notifyGuest?: boolean; paidShares?: number[]; vatBases?: number[]; settledRevision?: number },
 ) {
     const { key, now, effectiveAt, notifyGuest, paidShares, settledRevision } = options;

@@ -123,7 +123,7 @@ export async function checkPaymentCart(
   const roomsAndGoods = lines.some(isCommerceLine) && lines.some(line => !line.bookingId);
   const before = readBudget(ctx).documents;
   for (const stay of stays) await checkStayNights(ctx, stay, roomsAndGoods ? before + 1650 : undefined);
-  return { lines, totals, customer, appointment };
+  return { lines, totals, customer, appointment, stays };
 }
 
 /** Match the booking writer's own-hold exception while checking availability before instruction. */

@@ -1,10 +1,12 @@
-import { v, type Infer } from 'convex/values';
+import { assertNoLiveCheckout } from '../../shared/bookingMoney';
+import { openOrderCharging } from './orderLinks';
+import { ConvexError, v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { reserveWrites } from '../../lib/readBudget';
 import { sha256 } from '../../shared/displayTokens';
-import { MAX_TENDERS } from '../../shared/orderMath';
-import { findDevicePaymentTill, findPaymentTill, patchPaymentTill, readPaymentRows, validPaymentDeviceKey } from './tillPayments';
+import { bookingBalance, MAX_TENDERS } from '../../shared/orderMath';
+import { findDevicePaymentTill, findPaymentTill, patchPaymentTill, paymentEvidence, paymentGet, readPaymentRows, validPaymentDeviceKey } from './tillPayments';
 import { markOrderChaseStale } from './customerChaseQueue';
 
 /*
@@ -42,6 +44,8 @@ export const directPanelFields = {
   instruction: v.optional(directInstruction),
   /** Reopened after the cutover started: its instruction may have been paid, so it is checked first. */
   checking: v.optional(v.boolean()),
+  /** Unreleased stay payment, including when the till is changing its instruction. */
+  stayCollection: v.optional(v.literal(true)),
   /** The booking payment confirmation email choice the panel last showed, kept for a reopened panel. */
   notifyGuest: v.optional(v.boolean()),
   /**
@@ -120,6 +124,11 @@ export async function orderDirectPanels(ctx: QueryCtx, orderId: Id<'orders'>, ti
     if (listed.orderId === orderId) rows.push({ ...listed, tillId: till!._id, listed: true });
   }
   return rows;
+}
+
+async function hasUnresolvedDirectCollection(ctx: QueryCtx, orderId: Id<'orders'>) {
+  const panels = await orderDirectPanels(ctx, orderId, await findPaymentTill(ctx));
+  return panels.length >= ORDER_PANEL_LIMIT || panels.some(panel => 'listed' in panel || panel.checking || panel.stayCollection || Boolean(panel.instruction?.due));
 }
 
 const tenderKey = (tenders: readonly { method: string; amount: number }[]) =>
@@ -228,4 +237,48 @@ export async function readDirectPanels(ctx: QueryCtx, till: Doc<'tills'>) {
     });
     return { panel, order };
   }));
+}
+
+const deskCollecting = 'The front desk is collecting this payment. Please check with the desk.';
+
+async function assertDeskOrderReleased(ctx: QueryCtx, order: Doc<'orders'>) {
+  if (order.activeAttemptId) {
+    const attempt = await paymentGet(ctx, order.activeAttemptId);
+    if (!attempt || attempt.orderId !== order._id) throw new Error('The desk payment needs review.');
+    const evidence = await paymentEvidence(ctx, attempt);
+    if (evidence.check.length || evidence.kept.length) throw new ConvexError(deskCollecting);
+  }
+  if (await hasUnresolvedDirectCollection(ctx, order._id)) throw new ConvexError(deskCollecting);
+}
+
+/** Read both new reservations and pre-existing open orders in the same transaction that opens Stripe. */
+export async function assertDeskStayReleased(ctx: QueryCtx, booking: Doc<'bookings'>) {
+  const reserved = booking.deskCollectionOrderId && await paymentGet(ctx, booking.deskCollectionOrderId);
+  if (reserved) await assertDeskOrderReleased(ctx, reserved);
+  const charging = await openOrderCharging(ctx, { bookingId: booking._id });
+  if (charging && charging._id !== reserved?._id) await assertDeskOrderReleased(ctx, charging);
+}
+
+export async function reserveDeskStay(ctx: MutationCtx, booking: Doc<'bookings'>, orderId: Id<'orders'>) {
+  if (booking.deskCollectionOrderId === orderId) return;
+  if (booking.deskCollectionOrderId) {
+    const previous = await paymentGet(ctx, booking.deskCollectionOrderId);
+    if (previous) await assertDeskOrderReleased(ctx, previous);
+  }
+  await ctx.db.patch(booking._id, { deskCollectionOrderId: orderId });
+}
+
+/** A direct till must save the booking claim before displaying an external collection instruction. */
+export async function reserveDirectStayCollection(ctx: MutationCtx, order: Doc<'orders'>, instruction: { revision: number; due: number }) {
+  if (order.revision !== instruction.revision || order.due !== instruction.due) throw new ConvexError('Review the current order before taking payment.');
+  const lines = await readPaymentRows(ctx, () => ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(101));
+  if (lines.length > 100) throw new ConvexError('Split this order into smaller payments.');
+  const stayLines = lines.filter(line => line.bookingId);
+  for (const line of stayLines) {
+    const stay = await paymentGet(ctx, line.bookingId!);
+    if (!stay || stay.status === 'cancelled' || stay.paymentStatus === 'failed' || bookingBalance(stay).owed <= 0) throw new ConvexError('This booking is no longer payable.');
+    assertNoLiveCheckout(stay);
+    await reserveDeskStay(ctx, stay, order._id);
+  }
+  return stayLines.length > 0;
 }
