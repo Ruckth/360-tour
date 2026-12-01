@@ -143,7 +143,7 @@ export async function moveFollowUps(ctx: MutationCtx, job: { sourceId: Id<'custo
 		if (kept) await closeTask(ctx, task, 'merged', { customerId: job.destinationId });
 		else await writeTask(ctx, task, { customerId: job.destinationId }, { actor: 'system', kind: 'merged' });
 	}
-	if (rows.length) await markChaseStale(ctx, [job.destinationId]);
+	if (limit > 0 && rows.length) await markChaseStale(ctx, [job.destinationId]);
 	return { moved: Math.min(rows.length, limit), done: rows.length <= limit };
 }
 

@@ -65,7 +65,7 @@ export const bookingsTables = {
  }).index('by_sessionId', ['sessionId']).index('by_status', ['status']),
 
  bookingCreateAttempts: defineTable({
-  key: v.string(), actor: v.string(), bookingId: v.id('bookings'), fingerprint: v.string(), recordedAt: v.number()
+  key: v.string(), actor: v.string(), bookingId: v.id('bookings'), fingerprint: v.string(), recordedAt: v.number(), quotedTotal: v.optional(v.number())
  }).index('by_key', ['key']),
 
 
@@ -182,6 +182,8 @@ export const bookingsTables = {
 			guestEmail: v.optional(v.string())
 		})),
 		confirmationEmailsQueuedAt: v.optional(v.number()),
+		// A missing recipient row means unsent only when this cycle started under recipient tracking.
+		confirmationRecipientsTracked: v.optional(v.literal(true)),
 		cancellationEmailQueuedAt: v.optional(v.number()),
 		preArrivalEmailQueuedAt: v.optional(v.number()),
 		reviewEmailQueuedAt: v.optional(v.number()),

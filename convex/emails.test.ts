@@ -284,3 +284,66 @@ it('holds an unacknowledged send for staff review after the provider replay wind
 		expect((await t.run(ctx => ctx.db.get(guest._id)))?.status).toBe('queued');
 	} finally { vi.useRealTimers(); }
 });
+
+it.each([false, true])('keeps the guest confirmation eligible after an owner-only send only for tracked bookings (legacy: %s)', async legacy => {
+	vi.useFakeTimers();
+	try {
+		const { t, bookingId } = await bookingTest();
+		const admin = await asTestOwner(t, { email: 'owner@example.com', emailVerified: true });
+		await t.run(ctx => ctx.db.patch(bookingId, {
+			paymentStatus: 'pending', amountPaid: 0,
+			...(legacy ? { confirmationEmailsQueuedAt: 0 } : {}),
+		}));
+		const resend = api.bookings.commands.resendBookingEmails.resendBookingEmails;
+		const detail = async () => (await admin.query(api.bookings.admin.getForAdmin, { bookingId }))!;
+		const missing = legacy ? 'unknown' : 'unsent';
+		expect((await detail()).confirmationDeliveries.map(row => row.status)).toEqual([missing, missing]);
+		if (legacy) {
+			await admin.mutation(resend, { bookingId, recipient: 'owner' });
+			expect((await detail()).confirmationDeliveries[1].status).toBe('unknown');
+		}
+		await admin.mutation(resend, { bookingId, recipient: 'owner', providerChecked: legacy });
+		const beforePayment = await detail();
+		expect(beforePayment.confirmationEmailed).toBe(legacy);
+		expect(beforePayment.confirmationDeliveries).toMatchObject([
+			{ recipient: 'guest', status: missing }, { recipient: 'owner', status: 'queued', attempt: 1 },
+		]);
+		await admin.mutation(api.bookings.commands.recordPayment.recordPayment, {
+			bookingId, expectedRevision: beforePayment.revision, expectedAmount: beforePayment.money.owed,
+			method: 'cash', idempotencyKey: 'pay-after-owner', notifyGuest: true,
+		});
+		const afterPayment = (await detail()).confirmationDeliveries;
+		expect(afterPayment[0]).toMatchObject({ recipient: 'guest', status: legacy ? 'unknown' : 'queued' });
+		expect(afterPayment[1]).toEqual(beforePayment.confirmationDeliveries[1]);
+		await t.run(async ctx => queueBookingEmails(ctx, (await ctx.db.get(bookingId))!));
+		await admin.mutation(resend, { bookingId });
+		expect((await detail()).confirmationDeliveries).toEqual(afterPayment);
+	} finally { vi.useRealTimers(); }
+});
+
+it('holds an uncertain owner notification for review when its destination changes', async () => {
+	vi.useFakeTimers();
+	try {
+		vi.stubEnv('RESEND_API_KEY', 're_test_only');
+		vi.stubEnv('EMAIL_FROM', 'booking@example.com');
+		vi.stubEnv('OWNER_NOTIFICATION_EMAIL', 'old-owner@example.com');
+		const { t, bookingId } = await bookingTest();
+		const admin = await asTestOwner(t, { email: 'owner@example.com', emailVerified: true });
+		await t.run(async ctx => queueBookingEmails(ctx, (await ctx.db.get(bookingId))!));
+		const owner = (await t.run(ctx => ctx.db.query('bookingConfirmationDeliveries')
+			.withIndex('by_bookingId_and_recipient', q => q.eq('bookingId', bookingId).eq('recipient', 'owner')).unique()))!;
+		const first = { deliveryId: owner._id, generation: owner.generation, attempt: 1 };
+		expect(await t.mutation(internal.bookings.emails.prepareConfirmation, first)).toMatchObject({ to: 'old-owner@example.com' });
+		await t.mutation(internal.bookings.emails.recoverConfirmation, first);
+		vi.stubEnv('OWNER_NOTIFICATION_EMAIL', 'new-owner@example.com');
+		expect(await t.mutation(internal.bookings.emails.prepareConfirmation, { ...first, attempt: 2 })).toBeNull();
+		expect(await t.run(ctx => ctx.db.get(owner._id))).toMatchObject({ generation: owner.generation, status: 'review' });
+		await admin.mutation(api.bookings.commands.resendBookingEmails.resendBookingEmails, {
+			bookingId, recipient: 'owner', expectedGeneration: owner.generation, expectedAttempt: 2, providerChecked: true,
+		});
+		const reviewed = (await t.run(ctx => ctx.db.get(owner._id)))!;
+		expect(reviewed.generation).not.toBe(owner.generation);
+		expect(await t.mutation(internal.bookings.emails.prepareConfirmation, { deliveryId: owner._id, generation: reviewed.generation, attempt: 1 }))
+			.toMatchObject({ to: 'new-owner@example.com' });
+	} finally { vi.useRealTimers(); }
+});

@@ -12,8 +12,8 @@ import { markCustomerValueStale, mergeCustomerValue } from './customerValueQueue
 import { markChaseStale } from './customerChaseQueue';
 import { moveFollowUps, removeChaseRow } from './followUpModel';
 import { moveConsent } from './consentModel';
-import { moveCredit } from './customerCredit';
-import { moveMemberships } from './membershipModel';
+import { CREDIT_MERGE_BATCH, moveCredit } from './customerCredit';
+import { MEMBERSHIP_MERGE_BATCH, moveMemberships } from './membershipModel';
 
 /**
  * Reusable customer profiles for orders (admin only). An order links to a customer by id;
@@ -165,33 +165,33 @@ export const mergeInput = { sourceId: v.id('customers'), destinationId: v.id('cu
 type MergeJob = Doc<'customerMergeJobs'>;
 type MergeStage = NonNullable<MergeJob['stage']>;
 
-async function moveOrders(ctx: MutationCtx, job: MergeJob) {
-    const orders = await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', job.sourceId)).take(MERGE_BATCH + 1);
-    for (const order of orders.slice(0, MERGE_BATCH)) {
+async function moveOrders(ctx: MutationCtx, job: MergeJob, limit: number) {
+    const orders = await ctx.db.query('orders').withIndex('by_customerId_and_updatedAt', q => q.eq('customerId', job.sourceId)).take(limit + 1);
+    for (const order of orders.slice(0, limit)) {
         await ctx.db.patch(order._id, { customerId: job.destinationId, ...(order.status === 'draft' ? { revision: order.revision + 1 } : {}) });
         await appendRecordHistory(ctx, { entityType: 'order', entityId: order._id, actor: job.actor, kind: 'customer_merged', reason: job.reason, before: { customerId: job.sourceId }, after: { customerId: job.destinationId } });
     }
     // The kept customer's value now includes these receipts (moved stays queue it through writeLink).
     if (orders.length) await markCustomerValueStale(ctx, [job.destinationId]);
-    return { moved: Math.min(orders.length, MERGE_BATCH), done: orders.length <= MERGE_BATCH };
+    return { moved: Math.min(orders.length, limit), done: orders.length <= limit };
 }
 
 // A stage can resume against its shrinking source index. Short stages finish in one
 // transaction; only a full batch needs another scheduled invocation.
 const mergeStages = {
     orders: moveOrders,
-    stays: (ctx, job) => moveGuestLinks(ctx, job, MERGE_BATCH),
-    followUps: (ctx, job) => moveFollowUps(ctx, job, MERGE_BATCH),
-    consent: (ctx, job) => moveConsent(ctx, job, MERGE_BATCH),
-    credit: (ctx, job) => moveCredit(ctx, job),
-    memberships: (ctx, job) => moveMemberships(ctx, job),
-} satisfies Record<MergeStage, (ctx: MutationCtx, job: MergeJob) => Promise<{ moved: number; done: boolean }>>;
+    stays: moveGuestLinks,
+    followUps: moveFollowUps,
+    consent: moveConsent,
+    credit: (ctx, job, remaining) => moveCredit(ctx, job, Math.min(remaining, CREDIT_MERGE_BATCH)),
+    memberships: (ctx, job, remaining) => moveMemberships(ctx, job, Math.min(remaining, MEMBERSHIP_MERGE_BATCH)),
+} satisfies Record<MergeStage, (ctx: MutationCtx, job: MergeJob, remaining: number) => Promise<{ moved: number; done: boolean }>>;
 const stageOrder = Object.keys(mergeStages) as MergeStage[];
 
 /**
- * One bounded merge batch: up to 100 orders, then (once no orders are left) up to 100 stays
- * (bookings.customerId), then up to 100 follow-ups, consent events, then up to 20 credit accounts, then up to 50 memberships. Each order and stay is on exactly one customer at any moment, so totals and
- * stay lists never count one twice or lose it while the merge runs.
+ * All stages share one transaction budget. Credit and memberships also retain their tighter
+ * limits. At the exact boundary a zero-budget stage checks for one remaining source row,
+ * so the job either finishes immediately or checkpoints the next nonempty stage.
  */
 export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJobs'>) {
     const job = await ctx.db.get(jobId);
@@ -209,10 +209,12 @@ export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJ
     }
     let movedOrders = job.movedOrders;
     let movedBookings = job.movedBookings ?? 0;
+    let remaining = MERGE_BATCH;
     let cursor = stageOrder.indexOf(job.stage ?? 'orders');
     for (; cursor < stageOrder.length; cursor++) {
         const stage = stageOrder[cursor];
-        const batch = await mergeStages[stage](ctx, job);
+        const batch = await mergeStages[stage](ctx, job, remaining);
+        remaining -= batch.moved;
         if (stage === 'orders') movedOrders += batch.moved;
         if (stage === 'stays') movedBookings += batch.moved;
         if (!batch.done) break;

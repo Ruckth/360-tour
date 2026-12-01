@@ -143,20 +143,24 @@ function rememberRetry(value: GuestRetry | null) {
 
 function beginGuestRetry(quoted: number) {
   const previous = retryFromHistory();
-  const retry = { credential: previous?.credential ?? randomSecret(), startedAt: previous?.startedAt ?? Date.now(), quoted };
+  if (previous) return previous;
+  const retry = { credential: randomSecret(), startedAt: Date.now(), quoted };
   rememberRetry(retry);
   return retry;
 }
 
-async function restorePaymentLink(convex: ReturnType<typeof useConvex>, locale: string) {
-  const retry = retryFromHistory();
+function forgetRetry(retry: GuestRetry) {
+  if (retryFromHistory()?.credential === retry.credential) rememberRetry(null);
+}
+
+async function restorePaymentLink(convex: ReturnType<typeof useConvex>, locale: string, retry = retryFromHistory()) {
   if (!retry) return null;
   const result = await convex.mutation(api.bookings.bookings.resumeGuestBooking, { credential: retry.credential });
   if (result === "closed") {
-    if (retryFromHistory()?.credential === retry.credential) rememberRetry(null);
-    return null;
+    forgetRetry(retry);
+    return "closed" as const;
   }
-  return result ? paymentHref(result, retry.quoted, locale) : null;
+  return result ? { href: paymentHref(result, result.quotedTotal ?? retry.quoted, locale) } : null;
 }
 
 function paymentHref(result: { bookingId: string; accessToken: string }, quote: number, locale: string) {
@@ -188,32 +192,36 @@ export function BookingFunnel(props: FunnelProps) {
   const convex = useConvex();
   const locale = useLocale();
   const [restoreRun, setRestoreRun] = useState(0);
-  const [restoring, setRestoring] = useState<"checking" | "ready" | "failed">("checking");
+  const [restoring, setRestoring] = useState<"checking" | "ready" | "failed" | "closed">("checking");
+  const [preserveDraft, setPreserveDraft] = useState(false);
   useEffect(() => {
     let active = true;
-    void restorePaymentLink(convex, locale).then(href => {
+    void restorePaymentLink(convex, locale).then(result => {
       if (!active) return;
-      if (href) {
-        setSavedHref(href);
+      if (result && result !== "closed") {
+        setSavedHref(result.href);
         setSavedShown(true);
       }
-      setRestoring("ready");
+      setRestoring(result === "closed" ? "closed" : "ready");
     }).catch(() => { if (active) setRestoring("failed"); });
     return () => { active = false; };
   }, [convex, locale, restoreRun]);
-  if (restoring === "failed") return <div className="mx-auto grid max-w-xl gap-3 p-6">
-    <p role="alert">{t("unableToVerify")}</p>
-    <Button onClick={() => { setRestoring("checking"); setRestoreRun(n => n + 1); }}>{t("retryAvailability")}</Button>
-  </div>;
-  if (restoring === "checking") return <p role="status">{t("loadingInventory")}</p>;
   if (savedHref && savedShown) return <SavedBooking href={savedHref} />;
-  if (!rows?.length) {
-    return <div className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
+  const recoveryNotice = restoring === "failed" ? <div className="mx-auto grid max-w-xl gap-3 p-6">
+    <p role="alert">{t("unableToVerify")}</p>
+    <Button onClick={() => { setRestoring("checking"); setRestoreRun(n => n + 1); }}>{t("checkAgain")}</Button>
+  </div> : restoring === "closed" ? <p role="status" className="mx-auto max-w-xl p-6">{t("payClosed")}</p> : null;
+  if (!preserveDraft && restoring === "failed") return recoveryNotice;
+  if (!preserveDraft && restoring === "checking") return <p role="status">{t("loadingInventory")}</p>;
+  return <>
+    {recoveryNotice}
+    {!rows?.length ? <div className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
       <p role={rows ? "alert" : "status"}>{t(rows ? "liveBookingUnavailable" : "loadingInventory")}</p>
       <AnalyticsConsentChoice inline className="mt-4 max-w-lg" />
-    </div>;
-  }
-  return <LiveBookingFunnel key={initialProperty} {...props} rows={rows} record={record} savedHref={savedHref} onSaved={setSavedHref} />;
+    </div> : <LiveBookingFunnel key={initialProperty} {...props} rows={rows} record={record} savedHref={savedHref}
+      onRecoveryState={state => { setPreserveDraft(true); setRestoring(state); }}
+      onSaved={(href, recovered) => { setSavedHref(href); if (recovered) setSavedShown(true); }} />}
+  </>;
 }
 
 /** The booking is written but its pay page never arrived: only the saved booking and its pay link remain. */
@@ -249,12 +257,14 @@ function LiveBookingFunnel({
   record,
   savedHref,
   onSaved,
+  onRecoveryState,
 }: FunnelProps & {
   rows: FunctionReturnType<typeof api.catalog.properties.list>;
   record: (metric: BookingMetric) => void;
   /** Set once this booking is written; a second write is never sent. */
   savedHref: string | null;
-  onSaved: (href: string) => void;
+  onSaved: (href: string, recovered?: boolean) => void;
+  onRecoveryState: (state: "ready" | "failed" | "closed") => void;
 }) {
   const router = useRouter();
   const locale = useLocale();
@@ -521,10 +531,24 @@ function LiveBookingFunnel({
     setStep(bookingSteps[Math.max(0, selectedStepIndex - 1)].key);
   }
 
+  // Keep the credential across uncertain writes. The recovery button also works when the hold itself makes the dates unavailable.
+  async function checkPreviousSubmission(retry: GuestRetry) {
+    try {
+      const result = await restorePaymentLink(convex, locale, retry);
+      if (!result) return false;
+      if (result === "closed") onRecoveryState("closed");
+      else onSaved(result.href, true);
+    } catch {
+      onRecoveryState("failed");
+    }
+    return true;
+  }
+
   async function submitBooking() {
     // A written booking is never written twice; its pay page is the only way on.
-    if (savedHref) return;
+    if (savedHref || submitting) return;
     setError("");
+    onRecoveryState("ready");
     if (!selectValid || !guestsValid || !infoValid || !terms || !termsAgreed) {
       setError(t("completeBeforePayment"));
       return;
@@ -532,15 +556,21 @@ function LiveBookingFunnel({
 
     setSubmitting(true);
     let couponSent: string | undefined;
+    let retry: GuestRetry | undefined;
     try {
       if (!property._id || property.source !== "live") {
         throw new GuestFacingError(t("liveBookingUnavailable"));
       }
 
-      const retry = beginGuestRetry(price.total);
+      const previous = retryFromHistory();
+      if (previous && await checkPreviousSubmission(previous)) {
+        setSubmitting(false);
+        return;
+      }
+      retry = beginGuestRetry(price.total);
       couponSent = couponCodeToSend(activeCouponCode, phase);
       const result = await convex.mutation(api.bookings.bookings.create, {
-        retryCredential: retry.credential,
+        retryCredential: retry.credential, quotedTotal: price.total,
         propertySlug: property.slug,
         guestName: guestName.trim(),
         guestEmail: guestEmail.trim(),
@@ -556,20 +586,29 @@ function LiveBookingFunnel({
 
       // `quoted` lets the pay page say so if the booked total isn't the one shown here. The step stays
       // locked (no `setSubmitting(false)`) until the pay page replaces it.
-      const href = paymentHref(result, price.total, locale);
+      const href = paymentHref(result, result.quotedTotal ?? price.total, locale);
       setPriceRaise(null);
       onSaved(href);
       router.push(href);
     } catch (err) {
-      setSubmitting(false);
       const termsCode = err instanceof ConvexError ? (err.data as { code?: string } | undefined)?.code : undefined;
+      const refused = couponSent ? couponUnavailableError(err) : null;
+      const refusal = stayRefusal(err);
+      if (retry) {
+        // These coded refusals abort before a booking is written. Other failures may have lost a committed response.
+        if (termsCode === "terms_changed" || refused || refusal) forgetRetry(retry);
+        else if (await checkPreviousSubmission(retry)) {
+          setSubmitting(false);
+          return;
+        }
+      }
+      setSubmitting(false);
       if (termsCode === "terms_changed") {
         // The live query already shows the new wording; the guest agrees to it again.
         setAgreedVersion(null);
         setError(t("termsChanged"));
         return;
       }
-      const refused = couponSent ? couponUnavailableError(err) : null;
       if (refused && couponSent) {
         reportRefusal(couponSent, refused.problem?.code);
         // Nothing was booked. Drop the code so the summary re-quotes at the direct price, and
@@ -589,7 +628,6 @@ function LiveBookingFunnel({
       }
       // Only messages written for guests are shown: our own checks, then the write's coded refusals
       // (what to change); anything unexpected gets short localized copy.
-      const refusal = stayRefusal(err);
       setError(
         err instanceof GuestFacingError ? err.message
           : refusal?.code === "dates_unavailable" ? t("datesNoLongerAvailable")

@@ -76,7 +76,7 @@ async function setup() {
 		if (row) await ctx.db.replace(row._id, fields);
 		else await ctx.db.insert('customerMetrics', fields);
 	};
-	return { t, owner, manager, marketer, propertyId, create, agree, withdraw, consent, events, tasks, refresh, outreach, occasions, setOccasions, act, nightly, stay, lastVisit };
+	return { t, owner, manager, marketer, branchId, propertyId, create, agree, withdraw, consent, events, tasks, refresh, outreach, occasions, setOccasions, act, nightly, stay, lastVisit };
 }
 
 describe('marketing consent', () => {
@@ -344,26 +344,45 @@ describe('outreach, worked out from the source records', () => {
 		}
 	});
 
-    it('resumes at the consent stage and completes after the last source event moves', async () => {
-        const s = await setup();
-        const sourceId = await s.create('Old');
-        const destinationId = await s.create('Kept');
-        await s.agree(sourceId, ['email']);
-        await s.t.run(async ctx => {
-            const event = (await ctx.db.query('customerConsents').withIndex('by_customerId_and_at', q => q.eq('customerId', sourceId)).first())!;
-            const { customerId, channel, granted, source, wording, by, byName } = event;
-            for (let i = 0; i < 100; i++) await ctx.db.insert('customerConsents', { customerId, channel, granted, source, wording, by, byName, at: event.at + i + 1 });
-        });
-        await s.owner.mutation(api.pos.customers.mergeCustomers, {
-            sourceId, destinationId, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-consent-stage',
-        });
-        const job = await s.t.run(async ctx => (await ctx.db.query('customerMergeJobs')
-            .withIndex('by_sourceId', q => q.eq('sourceId', sourceId)).unique())!);
-        expect(job).toMatchObject({ status: 'running', stage: 'consent' });
-        await s.owner.mutation(api.pos.customers.resumeCustomerMerge, { sourceId });
-        expect(await s.t.run(ctx => ctx.db.get(job._id))).toMatchObject({ status: 'completed' });
-        expect(await s.t.run(ctx => ctx.db.query('customerConsents').withIndex('by_customerId_and_at', q => q.eq('customerId', sourceId)).first())).toBeNull();
-    });
+	it.each([
+		{ consentCount: 75, credit: false, nextStage: null },
+		{ consentCount: 76, credit: false, nextStage: 'consent' },
+		{ consentCount: 75, credit: true, nextStage: 'credit' },
+	])('shares a 100-row merge budget between orders, $consentCount consents, and credit ($credit)', async ({ consentCount, credit, nextStage }) => {
+		const s = await setup();
+		const sourceId = await s.create('Old');
+		const destinationId = await s.create('Kept');
+		await s.agree(sourceId, ['email']);
+		if (credit) await s.owner.mutation(api.pos.customerCredit.adjustCredit, {
+			customerId: sourceId, branchId: s.branchId, change: 'add', amount: 100, reasonCode: 'serviceRecovery', clientKey: 'merge-credit',
+		});
+		await s.t.run(async ctx => {
+			for (let i = 0; i < 25; i++) await insertFixture(ctx, 'orders', {
+				customerId: sourceId, status: 'draft', hasItems: true, itemCount: 1, total: 100, currency: 'THB',
+				revision: 1, createdBy: 'owner@example.com', createdAt: i, updatedAt: i,
+			});
+			const event = (await ctx.db.query('customerConsents').withIndex('by_customerId_and_at', q => q.eq('customerId', sourceId)).first())!;
+			const { customerId, channel, granted, source, wording, by, byName } = event;
+			for (let i = 1; i < consentCount; i++) await ctx.db.insert('customerConsents', { customerId, channel, granted, source, wording, by, byName, at: event.at + i });
+		});
+		await s.owner.mutation(api.pos.customers.mergeCustomers, {
+			sourceId, destinationId, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-consent-stage',
+		});
+		const job = await s.t.run(async ctx => (await ctx.db.query('customerMergeJobs')
+			.withIndex('by_sourceId', q => q.eq('sourceId', sourceId)).unique())!);
+		expect(job.movedOrders).toBe(25);
+		expect((await s.events()).filter(row => row.customerId === destinationId)).toHaveLength(75);
+		if (nextStage) {
+			expect(job).toMatchObject({ status: 'running', stage: nextStage });
+			await s.owner.mutation(api.pos.customers.resumeCustomerMerge, { sourceId });
+			expect(await s.t.run(ctx => ctx.db.get(job._id))).toMatchObject({ status: 'completed', movedOrders: 25 });
+		} else {
+			expect(job.status).toBe('completed');
+		}
+		if (credit) expect(await s.t.run(ctx => ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId',
+			q => q.eq('customerId', destinationId).eq('source.kind', 'credit')).first())).toBeTruthy();
+		expect((await s.events()).filter(row => row.customerId === destinationId)).toHaveLength(consentCount);
+	});
 
 	it('holds outreach while a merge into the customer runs, then works it out against the final consent', async () => {
 		const s = await setup();

@@ -22,8 +22,9 @@ export const cancellationExceptionValidator = v.object({ reason: v.string(), by:
 export const bookingsGetBookingTermsResult = v.object({ version: v.string(), cancellationPolicy: v.string() });
 
 export const bookingsCreateResult = v.object({
-"bookingId": v.id("bookings"),
-"accessToken": v.string(),
+  bookingId: v.id('bookings'),
+  accessToken: v.string(),
+  quotedTotal: v.optional(v.number()),
 });
 
 export const bookingsGetByIdResult = v.union(v.null(), v.object({

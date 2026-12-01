@@ -599,12 +599,12 @@ describe('guest booking recovery', () => {
   it('resumes the same payable hold after reload and validates retries before checking availability', async () => {
     const { t } = await setup({ unpaidHoldMinutes: 10 });
     const retryCredential = 'x'.repeat(43);
-    const args = { ...webStay, retryCredential };
+    const args = { ...webStay, retryCredential, quotedTotal: 18500 };
     const original = await t.mutation(api.bookings.bookings.create, args);
     const recover = (credential: string) => t.mutation(api.bookings.bookings.resumeGuestBooking, { credential });
-    expect(await recover(retryCredential)).toEqual(original);
+    expect(await recover(retryCredential)).toEqual({ ...original, quotedTotal: 18500 });
     expect(await recover('y'.repeat(43))).toBeNull();
-    expect(await t.mutation(api.bookings.bookings.create, args)).toEqual(original);
+    expect(await t.mutation(api.bookings.bookings.create, { ...args, quotedTotal: 21000 })).toEqual(original);
     await expect(t.mutation(api.bookings.bookings.create, { ...args, guests: 1 })).rejects.toThrow('different details');
     expect(await t.run(ctx => ctx.db.query('bookings').take(5))).toHaveLength(1);
     vi.setSystemTime(now + 11 * minute);

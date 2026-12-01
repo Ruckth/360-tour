@@ -324,7 +324,7 @@ function BookingDetails({
                   const ok = await confirm({ title: `Send another ${recipient} confirmation?`, description: "Check the email provider’s history first. This sends a new copy even if a previous email was accepted.", confirmLabel: "Send new copy", cancelLabel: "Keep existing" });
                   if (!ok) return;
                 }
-                await resendBookingEmails({ bookingId: booking._id, recipient, expectedGeneration: generation, expectedAttempt: attempt, providerChecked: status === "review" });
+                await resendBookingEmails({ bookingId: booking._id, recipient, expectedGeneration: generation, expectedAttempt: attempt, providerChecked: status === "review" || status === "unknown" });
               })}>{action}</Button>}
             </div>;
           })}

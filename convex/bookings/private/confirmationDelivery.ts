@@ -18,12 +18,20 @@ function deliveryFor(ctx: QueryCtx, bookingId: Id<'bookings'>, recipient: Recipi
         q => q.eq('bookingId', bookingId).eq('recipient', recipient)).unique();
 }
 
+function hasLegacyQueue(booking: Doc<'bookings'>) {
+    return booking.confirmationEmailsQueuedAt !== undefined && !booking.confirmationRecipientsTracked;
+}
+
+async function markTracked(ctx: MutationCtx, booking: Doc<'bookings'>) {
+    await ctx.db.patch(booking._id, { confirmationEmailsQueuedAt: Date.now(), confirmationRecipientsTracked: true });
+}
+
 export async function deliverySummaries(ctx: QueryCtx, booking: Doc<'bookings'>) {
     const rows = await Promise.all(recipients.map(recipient => deliveryFor(ctx, booking._id, recipient)));
     return rows.flatMap((row, index) => {
         const recipient = recipients[index];
         if (!row && recipient === 'guest' && !booking.guestEmail) return [];
-        return [{ recipient, status: row?.status ?? (booking.confirmationEmailsQueuedAt ? 'unknown' as const : 'unsent' as const),
+        return [{ recipient, status: row?.status ?? (hasLegacyQueue(booking) ? 'unknown' as const : 'unsent' as const),
             issue: row?.issue, generation: row?.generation, attempt: row?.attempt }];
     });
 }
@@ -55,28 +63,29 @@ async function createDelivery(ctx: MutationCtx, booking: Doc<'bookings'>, proper
 }
 
 export async function queueBookingEmails(ctx: MutationCtx, booking: Doc<'bookings'>, reopened = false) {
-    if (booking.confirmationEmailsQueuedAt !== undefined && !reopened) return;
+    if (hasLegacyQueue(booking) && !reopened) return;
     const propertyName = (await ctx.db.get(booking.propertyId))?.name ?? 'Your stay';
     for (const recipient of recipients) {
         if (recipient === 'guest' && !booking.guestEmail) continue;
         const old = await deliveryFor(ctx, booking._id, recipient);
         if (!old || reopened) await createDelivery(ctx, booking, propertyName, recipient, old);
     }
-    await ctx.db.patch(booking._id, { confirmationEmailsQueuedAt: Date.now() });
+    if (reopened || booking.confirmationEmailsQueuedAt === undefined) await markTracked(ctx, booking);
 }
 
 export async function retryConfirmation(ctx: MutationCtx, booking: Doc<'bookings'>, args: {
     recipient?: Recipient; expectedGeneration?: string; expectedAttempt?: number; providerChecked?: boolean;
 }) {
     const propertyName = (await ctx.db.get(booking.propertyId))?.name ?? 'Your stay';
+    let queued = false;
     for (const recipient of args.recipient ? [args.recipient] : recipients) {
         if (recipient === 'guest' && !booking.guestEmail) continue;
         const row = await deliveryFor(ctx, booking._id, recipient);
         if (args.recipient && (row?.generation !== args.expectedGeneration || row?.attempt !== args.expectedAttempt)) continue;
         if (row?.status === 'queued' || row?.status === 'sending') continue;
-        // A broad retry only resubmits failed recipients. An explicit, reviewed recipient
-        // can also receive another copy, including bookings whose old queued flag has no outcome.
-        if (!args.recipient && (row?.status === 'accepted' || row?.status === 'review' || (!row && booking.confirmationEmailsQueuedAt))) continue;
+        // An untracked legacy recipient may already have received this confirmation.
+        if (!row && hasLegacyQueue(booking) && !(args.recipient && args.providerChecked)) continue;
+        if (!args.recipient && (row?.status === 'accepted' || row?.status === 'review')) continue;
         const expired = row?.firstSendAt !== undefined && Date.now() - row.firstSendAt >= SAFE_REPLAY_MS;
         if ((row?.status === 'review' || expired && row?.status === 'failed') && !args.providerChecked) {
             if (row) await ctx.db.patch(row._id, { status: 'review', issue: 'Check provider history before sending a new copy.' });
@@ -87,9 +96,9 @@ export async function retryConfirmation(ctx: MutationCtx, booking: Doc<'bookings
         } else {
             await createDelivery(ctx, booking, propertyName, recipient, row);
         }
-        // Keep the suppression flag for automatic confirmations and older callers.
-        if (booking.confirmationEmailsQueuedAt === undefined) await ctx.db.patch(booking._id, { confirmationEmailsQueuedAt: Date.now() });
+        queued = true;
     }
+    if (queued && booking.confirmationEmailsQueuedAt === undefined) await markTracked(ctx, booking);
 }
 
 async function currentAttempt(ctx: QueryCtx, args: Attempt) {
@@ -116,6 +125,10 @@ export async function prepareDelivery(ctx: MutationCtx, args: Attempt): Promise<
     const settings = await getEffectiveSettings(ctx);
     const from = process.env.EMAIL_FROM;
     const to = row.recipient === 'guest' ? row.details.guestEmail : ownerNotificationEmail(settings);
+    if (row.recipient === 'owner' && row.envelope && row.envelope.to !== to) {
+        await ctx.db.patch(row._id, { status: 'review', issue: 'Owner notification email changed. Check provider history before sending again.' });
+        return null;
+    }
     if (!process.env.RESEND_API_KEY || (!row.envelope && (!from || !to))) {
         await ctx.db.patch(row._id, { status: 'failed', issue: 'Email delivery is not configured for this recipient.' });
         return null;

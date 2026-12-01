@@ -82,7 +82,7 @@ async function recoverGuestStay(ctx: QueryCtx, attempt: Doc<'bookingCreateAttemp
  if (attempt.actor !== 'guest:web' || Date.now() >= attempt.recordedAt + 86_400_000) return null;
  const booking = await ctx.db.get(attempt.bookingId);
  if (!booking?.accessToken || guestPayState(booking, Date.now()) !== 'payable') return null;
- return { bookingId: booking._id, accessToken: booking.accessToken };
+ return { bookingId: booking._id, accessToken: booking.accessToken, quotedTotal: attempt.quotedTotal };
 }
 
 export const resumeGuestBooking = publicMutation({
@@ -101,6 +101,8 @@ export const create = publicMutation({
   reason: "Anonymous booking form; validated contact details and booking rate limits.",
 	args: {
 		retryCredential: v.optional(v.string()),
+		/** Price displayed on the submission that created the hold; used only for the pay-page comparison. */
+		quotedTotal: v.optional(v.number()),
 		propertySlug: v.string(),
 		guestName: v.string(),
 		guestEmail: v.string(),
@@ -115,7 +117,8 @@ export const create = publicMutation({
 		/** The terms version the form showed and the guest agreed to; without it nothing is recorded. */
 		acceptedTerms: v.optional(acceptedTermsInput)
 	},
-	handler: async (ctx, { acceptedTerms, retryCredential, ...args }) => {
+	handler: async (ctx, { acceptedTerms, retryCredential, quotedTotal, ...args }) => {
+    if (quotedTotal !== undefined && (!Number.isSafeInteger(quotedTotal) || quotedTotal < 0)) throw new ConvexError('Invalid displayed price.');
     const key = retryCredential === undefined ? undefined : await guestRetryKey(retryCredential);
     // Attribution is captured at first submission. Only material reservation inputs identify a retry.
     const fingerprint = key ? await sha256(JSON.stringify([args.propertySlug, args.checkIn, args.checkOut, args.guests,
@@ -137,8 +140,8 @@ export const create = publicMutation({
 		const termsAcceptance = await acceptedTermsSnapshot(ctx, acceptedTerms, 'booking_form');
 		try {
 			const result = await createBookingRecord(ctx, { ...args, source: 'web', termsAcceptance });
-      if (key) await ctx.db.insert('bookingCreateAttempts', { key, actor: 'guest:web', bookingId: result.bookingId, fingerprint, recordedAt: Date.now() });
-      return result;
+      if (key) await ctx.db.insert('bookingCreateAttempts', { key, actor: 'guest:web', bookingId: result.bookingId, fingerprint, recordedAt: Date.now(), quotedTotal });
+      return { ...result, quotedTotal };
 		} catch (error) {
 			// Expected refusals (dates taken, booking rules) carry a code the form can explain.
 			throw guestStayRefusal(error) ?? error;
