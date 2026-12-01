@@ -658,7 +658,7 @@ describe('edit save matches the reviewed quote', () => {
     const before = await s.get(id);
     const redemption = await s.row(id);
     await expect(s.edit(id, { checkOut: '2026-11-13', expectedPrice: { total: quote.total, currency: quote.currency } }))
-      .rejects.toThrow(/price changed to THB [\d,]+ since you reviewed THB 10,800\. Check the new price and save again/);
+      .rejects.toThrow('The price changed to THB 15,000 since you reviewed THB 10,800. Check the new price and save again.');
     expect(await s.get(id)).toEqual(before);
     expect(await s.row(id)).toEqual(redemption);
     const fresh = await s.admin.query(api.bookings.admin.quoteBookingEdit, quoteArgs(id, '2026-11-13'));
