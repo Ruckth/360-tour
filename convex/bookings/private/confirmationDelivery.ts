@@ -18,7 +18,7 @@ function deliveryFor(ctx: QueryCtx, bookingId: Id<'bookings'>, recipient: Recipi
         q => q.eq('bookingId', bookingId).eq('recipient', recipient)).unique();
 }
 
-function hasLegacyQueue(booking: Doc<'bookings'>) {
+function hasUntrackedConfirmation(booking: Doc<'bookings'>) {
     return booking.confirmationEmailsQueuedAt !== undefined && !booking.confirmationRecipientsTracked;
 }
 
@@ -31,7 +31,7 @@ export async function deliverySummaries(ctx: QueryCtx, booking: Doc<'bookings'>)
     return rows.flatMap((row, index) => {
         const recipient = recipients[index];
         if (!row && recipient === 'guest' && !booking.guestEmail) return [];
-        return [{ recipient, status: row?.status ?? (hasLegacyQueue(booking) ? 'unknown' as const : 'unsent' as const),
+        return [{ recipient, status: row?.status ?? (hasUntrackedConfirmation(booking) ? 'unknown' as const : 'unsent' as const),
             issue: row?.issue, generation: row?.generation, attempt: row?.attempt }];
     });
 }
@@ -63,7 +63,7 @@ async function createDelivery(ctx: MutationCtx, booking: Doc<'bookings'>, proper
 }
 
 export async function queueBookingEmails(ctx: MutationCtx, booking: Doc<'bookings'>, reopened = false) {
-    if (hasLegacyQueue(booking) && !reopened) return;
+    if (hasUntrackedConfirmation(booking) && !reopened) return;
     const propertyName = (await ctx.db.get(booking.propertyId))?.name ?? 'Your stay';
     for (const recipient of recipients) {
         if (recipient === 'guest' && !booking.guestEmail) continue;
@@ -83,8 +83,8 @@ export async function retryConfirmation(ctx: MutationCtx, booking: Doc<'bookings
         const row = await deliveryFor(ctx, booking._id, recipient);
         if (args.recipient && (row?.generation !== args.expectedGeneration || row?.attempt !== args.expectedAttempt)) continue;
         if (row?.status === 'queued' || row?.status === 'sending') continue;
-        // An untracked legacy recipient may already have received this confirmation.
-        if (!row && hasLegacyQueue(booking) && !(args.recipient && args.providerChecked)) continue;
+        // A recipient without a delivery record may already have received the previously queued confirmation.
+        if (!row && hasUntrackedConfirmation(booking) && !(args.recipient && args.providerChecked)) continue;
         if (!args.recipient && (row?.status === 'accepted' || row?.status === 'review')) continue;
         const expired = row?.firstSendAt !== undefined && Date.now() - row.firstSendAt >= SAFE_REPLAY_MS;
         if ((row?.status === 'review' || expired && row?.status === 'failed') && !args.providerChecked) {
