@@ -2,6 +2,8 @@ import { satangToBaht } from "convex/shared/money";
 import { basisPointsToPercent } from "convex/shared/money";
 import { parseMoneyInput } from "@/lib/money-input";
 import { normalizeCouponCode } from "convex/shared/offers";
+import { COUPON_ITEM_KINDS, type CouponItemKind } from "convex/shared/guestCouponScope";
+import type { Id } from "convex/_generated/dataModel";
 import { formatMoney } from "@/components/admin/labels";
 import { parseDiscount } from "@/components/checkout/discount-input";
 import type { CouponDetail, CouponScope, CouponVersion, SaveCouponArgs } from "./types";
@@ -16,8 +18,13 @@ export type CouponForm = {
   value: string;
   maxSaving: string;
   scope: CouponScope;
+  /** What a Spa or Both coupon covers besides stays. Services alone saves a legacy version. */
+  items: CouponItemKind[];
   allVillas: boolean;
   villas: string[];
+  /** Spa-only coupons can be limited to branches (switch expandedCouponScopes). */
+  allBranches: boolean;
+  branches: string[];
   bookFrom: string;
   bookTo: string;
   stayFrom: string;
@@ -84,8 +91,11 @@ export const EMPTY_COUPON_FORM: CouponForm = {
   value: "",
   maxSaving: "",
   scope: "accommodation",
+  items: ["service"],
   allVillas: true,
   villas: [],
+  allBranches: true,
+  branches: [],
   bookFrom: "",
   bookTo: "",
   stayFrom: "",
@@ -107,8 +117,11 @@ export function couponFormFrom(detail: { code: string; campaignId?: CouponDetail
     value: rules.benefit.kind === "percent" ? String(basisPointsToPercent(rules.benefit.percent)) : wholeText(satangToBaht(rules.benefit.amount)),
     maxSaving: wholeText(rules.maxSaving === undefined ? undefined : satangToBaht(rules.maxSaving)),
     scope: rules.scope,
+    items: rules.eligibleKinds ? [...rules.eligibleKinds] : ["service"],
     allVillas: !rules.propertySlugs?.length,
     villas: rules.propertySlugs ?? [],
+    allBranches: !rules.branchIds?.length,
+    branches: rules.branchIds ?? [],
     bookFrom: rules.bookFrom ?? "",
     bookTo: rules.bookTo ?? "",
     stayFrom: rules.stayFrom ?? "",
@@ -139,9 +152,13 @@ const moneyNum = (text: string) => { const n = num(text); return n === undefined
 export function couponRulesFrom(form: CouponForm): CouponRules {
   const value = parseMoneyInput(String(num(form.value) ?? 0));
   const hasVillas = form.scope !== "services";
+  const items = COUPON_ITEM_KINDS.filter((kind) => form.items.includes(kind));
+  const legacyItems = items.length === 1 && items[0] === "service";
   return {
     benefit: form.kind === "percent" ? { kind: "percent", percent: value } : { kind: "fixed", amount: value },
     scope: form.scope,
+    eligibleKinds: form.scope !== "accommodation" && !legacyItems ? items : undefined,
+    branchIds: form.scope === "services" && !form.allBranches && form.branches.length ? ([...form.branches].sort() as Id<"branches">[]) : undefined,
     propertySlugs: hasVillas && !form.allVillas && form.villas.length ? [...form.villas].sort() : undefined,
     bookFrom: form.bookFrom || undefined,
     bookTo: form.bookTo || undefined,
@@ -193,10 +210,11 @@ export function rulesChanged(next: CouponRules, current: CouponVersion): boolean
   if (benefit.kind === "fixed" && old.kind === "fixed" && benefit.amount !== old.amount) return true;
   const slugs = (list?: readonly string[]) => (list?.length ? [...list].sort().join(",") : "");
   if (slugs(next.propertySlugs) !== slugs(current.propertySlugs)) return true;
+  if (slugs(next.eligibleKinds) !== slugs(current.eligibleKinds) || slugs(next.branchIds) !== slugs(current.branchIds)) return true;
   return RULE_KEYS.some((key) => (next[key] ?? undefined) !== (current[key] ?? undefined));
 }
 
-export type CouponFormErrors = Partial<Record<"code" | "value" | "maxSaving" | "villas" | "bookTo" | "stayTo" | "minNights" | "minSubtotal" | "usageLimit" | "budget", string>>;
+export type CouponFormErrors = Partial<Record<"code" | "value" | "maxSaving" | "items" | "villas" | "branches" | "bookTo" | "stayTo" | "minNights" | "minSubtotal" | "usageLimit" | "budget", string>>;
 
 export function couponFormErrors(form: CouponForm, { takenCodes, used = 0 }: { takenCodes: readonly string[]; used?: number }): CouponFormErrors {
   const errors: CouponFormErrors = {};
@@ -230,7 +248,9 @@ export function couponFormErrors(form: CouponForm, { takenCodes, used = 0 }: { t
   const limit = parseWhole(form.usageLimit);
   if (!errors.usageLimit && limit !== undefined && limit < used) errors.usageLimit = `It’s been used ${used} times, so the limit can’t be lower`;
 
+  if (form.scope !== "accommodation" && form.items.length === 0) errors.items = "Choose at least one kind of item";
   if (form.scope !== "services" && !form.allVillas && form.villas.length === 0) errors.villas = "Choose at least one villa";
+  if (form.scope === "services" && !form.allBranches && form.branches.length === 0) errors.branches = "Choose at least one branch";
   if (form.bookFrom && form.bookTo && form.bookTo < form.bookFrom) errors.bookTo = "Close on or after the opening date";
   if (form.stayFrom && form.stayTo && form.stayTo < form.stayFrom) errors.stayTo = "End on or after the start date";
   return errors;

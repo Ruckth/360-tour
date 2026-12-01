@@ -12,8 +12,8 @@ import { CampaignsView } from "@/components/admin/marketing/CampaignsView";
 import { TestQuotePanel } from "@/components/admin/marketing/TestQuotePanel";
 import { CouponEditor } from "@/components/admin/marketing/CouponEditor";
 import { LinksView, readLinkFilters, writeLinkFilters } from "@/components/admin/marketing/LinksView";
-import { EMPTY_COUPON_FORM, couponFormErrors, couponFormFrom, couponFormKey, couponRulesFrom, type CouponForm } from "@/components/admin/marketing/coupon-form";
-import { countLabel, directOfferApplied, marketingErrorText, qrDirectPercent } from "@/components/admin/marketing/marketing-format";
+import { EMPTY_COUPON_FORM, couponFormErrors, couponFormFrom, couponFormKey, couponRulesFrom, rulesChanged, type CouponForm } from "@/components/admin/marketing/coupon-form";
+import { countLabel, couponItemsLabel, directOfferApplied, generatedTerms, marketingErrorText, offerHeadline, qrDirectPercent, scopeLabel } from "@/components/admin/marketing/marketing-format";
 import type { CampaignRow, CouponDetail, LinkRow } from "@/components/admin/marketing/types";
 
 const form = (patch: Partial<CouponForm>): CouponForm => ({ ...EMPTY_COUPON_FORM, code: "SPA-10", value: "10", ...patch });
@@ -63,6 +63,55 @@ describe("coupon form validation", () => {
     expect(couponFormErrors(form({ budget: "1,500" }), { takenCodes: [] }).budget).toBeUndefined();
     expect(couponFormErrors(form({ budget: "12.5" }), { takenCodes: [] }).budget).toBe("Use a whole number");
     expect(couponFormErrors(form({ budget: "99999999999999999999" }), { takenCodes: [] }).budget).toBe("Use a whole number");
+  });
+});
+
+describe("coupon item kinds and branches (shop W12a)", () => {
+  it("saves services alone as a legacy coupon, and other kinds in a fixed order", () => {
+    expect(couponRulesFrom(form({ scope: "services" })).eligibleKinds).toBeUndefined();
+    expect(couponRulesFrom(form({ scope: "services", items: ["product", "service"] })).eligibleKinds).toEqual(["service", "product"]);
+    expect(couponRulesFrom(form({ scope: "accommodation_and_services", items: ["addon"] })).eligibleKinds).toEqual(["addon"]);
+    expect(couponRulesFrom(form({ scope: "accommodation", items: ["product"] })).eligibleKinds).toBeUndefined();
+  });
+
+  it("limits only items-only coupons to chosen branches", () => {
+    const chosen = { allBranches: false, branches: ["b2", "b1"] };
+    expect(couponRulesFrom(form({ scope: "services", ...chosen })).branchIds).toEqual(["b1", "b2"]);
+    expect(couponRulesFrom(form({ scope: "services", ...chosen, allBranches: true })).branchIds).toBeUndefined();
+    expect(couponRulesFrom(form({ scope: "accommodation_and_services", ...chosen })).branchIds).toBeUndefined();
+  });
+
+  it("asks for at least one kind and one branch", () => {
+    expect(couponFormErrors(form({ scope: "services", items: [] }), { takenCodes: [] }).items).toBe("Choose at least one kind of item");
+    expect(couponFormErrors(form({ scope: "accommodation", items: [] }), { takenCodes: [] }).items).toBeUndefined();
+    expect(couponFormErrors(form({ scope: "services", allBranches: false, branches: [] }), { takenCodes: [] }).branches).toBe("Choose at least one branch");
+  });
+
+  it("round-trips saved kinds and branches and counts a change as a new version", () => {
+    const typed = form({ scope: "services", items: ["product", "addon"], allBranches: false, branches: ["b1"] });
+    const rules = couponRulesFrom(typed);
+    const rebuilt = couponFormFrom({ code: "SPA-10", rules });
+    expect(rebuilt).toMatchObject({ items: ["addon", "product"], allBranches: false, branches: ["b1"] });
+    expect(couponFormKey(rebuilt)).toBe(couponFormKey(typed));
+    const saved = { ...rules, _id: "v1", _creationTime: 0, couponId: "k1", version: 1, createdAt: 0, createdByEmail: "a@example.com" } as unknown as Parameters<typeof rulesChanged>[1];
+    expect(rulesChanged(rules, saved)).toBe(false);
+    expect(rulesChanged(couponRulesFrom({ ...typed, items: ["product"] }), saved)).toBe(true);
+    expect(rulesChanged(couponRulesFrom({ ...typed, branches: ["b2"] }), saved)).toBe(true);
+  });
+
+  it("describes what a coupon covers on lists, terms and the QR card", () => {
+    expect(couponItemsLabel(undefined)).toBe("Spa");
+    expect(couponItemsLabel(["service", "product"])).toBe("Spa & products");
+    expect(couponItemsLabel(["service", "addon", "product"])).toBe("Spa, add-ons & products");
+    expect(scopeLabel("services", undefined, (slug) => slug, ["product"])).toBe("Products");
+    expect(scopeLabel("accommodation_and_services", undefined, (slug) => slug)).toBe("Stays (all villas) & spa");
+    expect(scopeLabel("accommodation_and_services", undefined, (slug) => slug, ["addon", "product"])).toBe("Stays (all villas), add-ons & products");
+    expect(generatedTerms({ benefit: { kind: "percent", percent: 1000 }, scope: "services", eligibleKinds: ["product"] })).toContain("Products only, gift vouchers and fees excluded");
+    expect(generatedTerms({ benefit: { kind: "percent", percent: 1000 }, scope: "services" })).toContain("Spa services only, extras excluded");
+    expect(offerHeadline({ kind: "percent", percent: 1000 }, "services", ["service", "product"]).sub).toBe("on spa & products");
+    expect(offerHeadline({ kind: "percent", percent: 1000 }, "services").sub).toBe("on spa treatments");
+    expect(offerHeadline({ kind: "percent", percent: 1000 }, "accommodation_and_services", ["service", "product"]).sub).toBe("on villas, spa & products");
+    expect(offerHeadline({ kind: "percent", percent: 1000 }, "accommodation_and_services").sub).toBe("on villas and spa treatments");
   });
 });
 
@@ -340,6 +389,38 @@ describe("change history in the marketing editors", () => {
     expect(code.placeholder).toBe("e.g. SUMMER15");
     await render(couponEditor({ detail: coupon, isNew: false }));
     expect(document.body.textContent).toContain("No changes");
+  });
+
+  it("keeps item kinds and branches hidden while the switch is off", async () => {
+    await render(couponEditor({ isNew: true }));
+    await click(button("Spa"));
+    expect(document.body.textContent).not.toContain("Items it covers");
+    expect(button("Items")).toBeUndefined();
+    expect(button("All branches")).toBeUndefined();
+  });
+
+  it("saves the item kinds and branches a marketer chose", async () => {
+    const saveCoupon = vi.fn().mockResolvedValue({ couponId: "k9", version: 1 });
+    const scopeOptions = { expanded: true, branches: [{ _id: "b1" as Id<"branches">, name: "Koh Samui" }, { _id: "b2" as Id<"branches">, name: "Phuket" }] };
+    await render(createElement(CouponEditor, {
+      isNew: true, coupons: [], campaigns: [campaign], properties: [], today: "2026-11-08", listHref: "/c", origin: "https://book.example", brand: "Auralis", scopeOptions,
+      actions: { saveCoupon, setCouponStatus: vi.fn(), testQuote: vi.fn(), saveLink: vi.fn(), setLinkStatus: vi.fn(), checkSlug: vi.fn(), saveCampaign: vi.fn() }, onCreated: vi.fn(),
+    }));
+    await type(document.querySelector<HTMLInputElement>('input[id$="-code"]'), "SHOP-10");
+    await type(input("e.g. 20"), "10");
+    await click(button("Items"));
+    const box = (label: string) => [...document.querySelectorAll("label")].find((el) => el.textContent?.startsWith(label))?.querySelector("input");
+    await click(box("Services"));
+    await click(button("Save as draft"));
+    expect(document.body.textContent).toContain("Choose at least one kind of item");
+    expect(saveCoupon).not.toHaveBeenCalled();
+    await click(box("Services"));
+    await click(box("Products"));
+    await click(button("Choose branches"));
+    await click(box("Phuket"));
+    expect(document.body.textContent).toContain("Spa & products");
+    await click(button("Save as draft"));
+    expect(saveCoupon).toHaveBeenCalledWith(expect.objectContaining({ code: "SHOP-10", scope: "services", eligibleKinds: ["service", "product"], branchIds: ["b2"] }));
   });
 
   it("labels the marketing fields the backend records", () => {

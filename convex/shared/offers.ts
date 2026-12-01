@@ -1,4 +1,6 @@
 import { percentageOf } from './money';
+import type { Id } from '../_generated/dataModel';
+import { coveredItemKinds, type CouponItemKind } from './guestCouponScope';
 // Shared offer engine (pure, no I/O). Used by the guest quote, admin "test a quote" and, later, POS.
 // CONTRACT — implementation owned by the backend work package. Keep these exported types stable.
 
@@ -22,6 +24,10 @@ export type CouponRules = {
 	maxSaving?: number;
 	usageLimit?: number;
 	discountBudget?: number;
+	/** Shop W12a: item kinds a services scope covers (guestCouponScope.ts). Absent = services, as before. */
+	eligibleKinds?: CouponItemKind[];
+	/** Shop W12a: branches item lines must belong to. Absent = every branch. */
+	branchIds?: Id<'branches'>[];
 	used: number;
 	discountGranted: number;
 	/** Release 2: slots / discount held by unpaid bookings; count toward usageLimit / discountBudget. */
@@ -128,9 +134,10 @@ export function evaluateOffer(input: OfferInput): OfferResult {
 	const subtotal = lines.reduce((sum, line) => sum + line.amount, 0);
 	if (subtotal > MAX_QUOTE_SUBTOTAL) throw new Error(`Quote subtotal must be at most ${MAX_QUOTE_SUBTOTAL}`);
 	const accommodation = lines.filter((line) => line.kind === 'accommodation');
+	// A services scope covers service lines unless the version names item kinds without services.
+	const servicesCovered = !!coupon && coveredItemKinds(coupon).includes('service');
 	const eligible = coupon ? lines.filter((line) => line.kind !== 'extra' && (
-		coupon.scope === 'accommodation_and_services' ||
-		(coupon.scope === 'accommodation' ? line.kind === 'accommodation' : line.kind === 'service')
+		line.kind === 'accommodation' ? coupon.scope !== 'services' : servicesCovered
 	)) : [];
 	const eligibleSubtotal = eligible.reduce((sum, line) => sum + line.amount, 0);
 	const problem = coupon ? couponProblem(coupon, accommodation, today, eligibleSubtotal) : undefined;

@@ -2,6 +2,7 @@ import { affiliateState, creditState, affiliateSnapshot, marketingRole } from '.
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { couponRefusalProblemValidator, couponRefusalSurfaceValidator } from '../shared/marketingReport';
+import { couponItemKind } from '../shared/guestCouponScope';
 
 // Owned by marketing; assembled only by convex/schema.ts.
 export const marketingTables = {
@@ -256,6 +257,13 @@ export const marketingTables = {
 			v.object({ kind: v.literal('fixed'), amount: v.number() })
 		),
 		scope: v.union(v.literal('accommodation'), v.literal('services'), v.literal('accommodation_and_services')),
+		/**
+		 * Shop W12a (switch expandedCouponScopes): the item kinds a services scope covers. Absent = services
+		 * only, as every version before it. Never stored for stays-only versions or as services alone.
+		 */
+		eligibleKinds: v.optional(v.array(couponItemKind)),
+		/** Shop W12a: branches an items-only version is limited to. Absent = every branch. */
+		branchIds: v.optional(v.array(v.id('branches'))),
 		propertySlugs: v.optional(v.array(v.string())),
 		bookFrom: v.optional(v.string()),
 		bookTo: v.optional(v.string()),

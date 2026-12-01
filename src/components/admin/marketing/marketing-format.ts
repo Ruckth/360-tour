@@ -1,5 +1,6 @@
 import { CAMPAIGN_PAGE_SIZE } from "convex/shared/marketingTypes";
 import type { CouponProblem } from "convex/shared/offers";
+import type { CouponItemKind } from "convex/shared/guestCouponScope";
 import { staffDateTime } from "@/lib/staff-time";
 import { ConvexError } from "convex/values";
 import { localeLabels, type Locale } from "@/i18n/routing";
@@ -144,11 +145,26 @@ export function benefitLabel(benefit: CouponBenefit) {
 }
 
 /** Consistent guest-facing scope names for selectors, summaries and lists. */
-export function scopeLabel(scope: CouponScope, propertySlugs: readonly string[] | undefined, villaName: (slug: string) => string) {
+const ITEM_LABEL: Record<CouponItemKind, string> = { service: "Spa", addon: "Add-ons", product: "Products" };
+
+/** What a Spa or Both coupon covers besides stays: "Spa", "Spa & products", "Spa, add-ons & products". */
+export function couponItemsLabel(eligibleKinds: readonly CouponItemKind[] | undefined) {
+  const words = (eligibleKinds?.length ? eligibleKinds : (["service"] as const)).map((kind) => ITEM_LABEL[kind]);
+  const text = words.length < 2 ? words[0] : `${words.slice(0, -1).join(", ")} & ${words[words.length - 1]}`;
+  return words.length < 2 ? text : text.charAt(0) + text.slice(1).toLowerCase();
+}
+
+/** "& spa" after stays, or ", spa & products" when the items already end in "&". */
+export function afterStays(eligibleKinds: readonly CouponItemKind[] | undefined) {
+  const items = couponItemsLabel(eligibleKinds).toLowerCase();
+  return items.includes(" & ") ? `, ${items}` : ` & ${items}`;
+}
+
+export function scopeLabel(scope: CouponScope, propertySlugs: readonly string[] | undefined, villaName: (slug: string) => string, eligibleKinds?: readonly CouponItemKind[]) {
   const villas = propertySlugs?.length ? propertySlugs.map(villaName).join(", ") : "all villas";
-  if (scope === "services") return "Spa";
+  if (scope === "services") return couponItemsLabel(eligibleKinds);
   if (scope === "accommodation") return `Stays, ${villas}`;
-  return `Stays (${villas}) & spa`;
+  return `Stays (${villas})${afterStays(eligibleKinds)}`;
 }
 
 type Rules = Pick<
@@ -201,7 +217,7 @@ export function usageLabel(used: number, limit?: number) {
 }
 
 /** Customer terms generated from the rules, used when the coupon has none of its own. */
-export function generatedTerms(rules: Rules & Pick<CouponVersion, "scope" | "usageLimit">) {
+export function generatedTerms(rules: Rules & Pick<CouponVersion, "scope" | "usageLimit" | "eligibleKinds">) {
   const items: string[] = [];
   if (rules.bookTo) items.push(`Book by ${formatDay(rules.bookTo)}`);
   else if (rules.bookFrom) items.push(`Book from ${formatDay(rules.bookFrom)}`);
@@ -209,21 +225,22 @@ export function generatedTerms(rules: Rules & Pick<CouponVersion, "scope" | "usa
   if (rules.minNights) items.push(`Min ${rules.minNights} ${rules.minNights === 1 ? "night" : "nights"}`);
   if (rules.minEligibleSubtotal) items.push(`Min spend ${thb(rules.minEligibleSubtotal)}`);
   if (rules.benefit.kind === "percent" && rules.maxSaving) items.push(`Max saving ${thb(rules.maxSaving)}`);
-  if (rules.scope === "services") items.push("Spa services only, extras excluded");
+  if (rules.scope === "services") items.push(rules.eligibleKinds ? `${couponItemsLabel(rules.eligibleKinds)} only, gift vouchers and fees excluded` : "Spa services only, extras excluded");
   if (rules.usageLimit) items.push("While codes last");
   items.push(rules.scope === "accommodation" ? "One code per booking" : "One code per booking or sale");
   return items.join(" · ");
 }
 
 /** Short lines for the QR offer card. */
-export function offerHeadline(benefit: CouponBenefit, scope: CouponScope) {
+export function offerHeadline(benefit: CouponBenefit, scope: CouponScope, eligibleKinds?: readonly CouponItemKind[]) {
   const head = benefit.kind === "percent" ? `Save ${benefit.percent / 100}%` : `${thb(benefit.amount)} off`;
+  const items = eligibleKinds ? couponItemsLabel(eligibleKinds).toLowerCase() : "spa treatments";
   const sub =
     scope === "accommodation"
       ? "on villa stays booked direct"
       : scope === "services"
-        ? "on spa treatments"
-        : "on villas and spa treatments";
+        ? `on ${items}`
+        : eligibleKinds && items.includes(" & ") ? `on villas, ${items}` : `on villas and ${items}`;
   return { head, sub };
 }
 

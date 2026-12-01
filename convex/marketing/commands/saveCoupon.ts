@@ -4,7 +4,7 @@ import { marketingMutation } from '../../auth/model';
 import { appendRecordHistory } from '../../settings/model';
 import { requireEditableDraft } from '../accessPolicy';
 import type { RuleFields } from '../catalogModel';
-import { auditFields, canonical, couponRules, currentRules, getOrThrow, recordChanges, validatedCouponCode, validateRuleProperties, validateRules } from '../catalogModel';
+import { assertCouponTargetsAdmitted, auditFields, canonical, couponRules, currentRules, getOrThrow, normalizeRuleTargets, recordChanges, validatedCouponCode, validateRuleProperties, validateRules } from '../catalogModel';
 
 /** Creates the coupon, or writes a new immutable version when any rule changes. Code is fixed after the first redemption. */
 export const saveCoupon = marketingMutation({
@@ -12,9 +12,11 @@ export const saveCoupon = marketingMutation({
 	args: { couponId: v.optional(v.id('coupons')), code: v.string(), campaignId: v.optional(v.id('marketingCampaigns')), ...couponRules },
 	handler: async (ctx, args): Promise<{ couponId: Id<'coupons'>; version: number }> => {
 		const admin = ctx.marketing;
-		const { couponId, code: rawCode, campaignId, ...rules } = args;
+		const { couponId, code: rawCode, campaignId, ...input } = args;
 		const code = validatedCouponCode(rawCode);
-		validateRules(rules);
+		validateRules(input);
+		// Item kinds and branches as stored: services alone is the legacy version, branches sorted.
+		const rules = normalizeRuleTargets(input);
 		if (campaignId) await getOrThrow(ctx, 'marketingCampaigns', campaignId);
 		await validateRuleProperties(ctx, rules);
 		const existing = await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique();
@@ -26,6 +28,7 @@ export const saveCoupon = marketingMutation({
 			requireEditableDraft(admin, coupon);
 			if (coupon.used > 0 && code !== coupon.code) throw new ConvexError({ code: 'coupon_code_locked', message: 'Cannot change a used coupon code. Create a new coupon to use a different code.' });
 			const current = await currentRules(ctx, coupon);
+			assertCouponTargetsAdmitted(rules, current);
 			// Compare the known rule fields individually, independent of object key ordering.
 			const changed = (Object.keys(couponRules) as (keyof RuleFields)[]).some(key => canonical(current[key]) !== canonical(rules[key]));
 			const version = coupon.currentVersion + (changed ? 1 : 0);
@@ -37,6 +40,7 @@ export const saveCoupon = marketingMutation({
 			await ctx.db.patch(couponId, { code, campaignId, currentVersion: version, ...audit });
 			return { couponId, version };
 		}
+		assertCouponTargetsAdmitted(rules, null);
 		const id = await ctx.db.insert('coupons', { code, campaignId, status: 'draft', currentVersion: 1, used: 0, discountGranted: 0, createdAt: now, ...audit });
 		await ctx.db.insert('couponVersions', { ...rules, couponId: id, version: 1, createdAt: now, createdByEmail: admin.email });
 		await recordChanges(ctx, 'coupon', id, admin.email, null, { code, campaignId });

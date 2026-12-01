@@ -6,7 +6,9 @@ import { resortTodayIso } from '../shared/time';
 import { validateMarketingSlug } from '../shared/marketingSlugs';
 import { MAX_QUOTE_SUBTOTAL, evaluateOffer, normalizeCouponCode, type CouponRules, type OfferResult, type QuoteLine } from '../shared/offers';
 import { appendRecordHistory } from '../settings/model';
+import { readBranch } from '../branches/model';
 import type { CouponRow, LinkRow, SlugCheck } from '../shared/marketingTypes';
+import { couponItemKind, MAX_COUPON_BRANCHES, normalizeCouponTargets, sameCouponTargets, usesExpandedTargets, type CouponTargetProblem } from '../shared/guestCouponScope';
 
 export const publishStatus = v.union(v.literal('draft'), v.literal('active'), v.literal('paused'), v.literal('archived'));
 
@@ -28,6 +30,8 @@ export const benefit = v.union(
 export const couponRules = {
 	benefit,
 	scope: v.union(v.literal('accommodation'), v.literal('services'), v.literal('accommodation_and_services')),
+	eligibleKinds: v.optional(v.array(couponItemKind)),
+	branchIds: v.optional(v.array(v.id('branches'))),
 	propertySlugs: v.optional(v.array(v.string())),
 	bookFrom: v.optional(v.string()),
 	bookTo: v.optional(v.string()),
@@ -99,7 +103,43 @@ export function validateRange(from?: string, to?: string) {
 	}
 }
 
+const TARGET_MESSAGES: Record<CouponTargetProblem, string> = {
+	no_items: 'Choose at least one kind of item the coupon covers.',
+	items_without_scope: 'A stays-only coupon covers no items. Choose Spa or Both to pick the items it covers.',
+	branches_with_stays: 'Branch limits are for coupons without stays. Limit stays by villa instead.',
+	too_many_branches: `Choose at most ${MAX_COUPON_BRANCHES} branches, or leave the coupon open to every branch.`,
+};
+
+/** The rules with item kinds and branches as they are stored (guestCouponScope.normalizeCouponTargets). */
+export function normalizeRuleTargets<T extends RuleFields>(rules: T): T {
+	const result = normalizeCouponTargets(rules);
+	if (!result.ok) throw new ConvexError({ code: 'invalid_coupon_targets', message: TARGET_MESSAGES[result.problem] });
+	const stored: RuleFields = { ...rules };
+	delete stored.eligibleKinds;
+	delete stored.branchIds;
+	if (result.eligibleKinds) stored.eligibleKinds = result.eligibleKinds;
+	if (result.branchIds) stored.branchIds = result.branchIds as Id<'branches'>[];
+	return stored as T;
+}
+
+/**
+ * Shop W12a switch expandedCouponScopes: admits add-on and product kinds and branch limits on new
+ * versions. Off unless the deployment sets EXPANDED_COUPON_SCOPES_ENABLED=true. Readers never check
+ * it, so versions saved while it was on keep working until their uses drain.
+ */
+export function expandedCouponScopesEnabled(): boolean {
+	return process.env.EXPANDED_COUPON_SCOPES_ENABLED === 'true';
+}
+
+/** With the switch off, a version may keep the targets its coupon already has, or drop them. */
+export function assertCouponTargetsAdmitted(rules: RuleFields, current: RuleFields | null) {
+	if (!usesExpandedTargets(rules) || expandedCouponScopesEnabled() || (current && sameCouponTargets(rules, current))) return;
+	throw new ConvexError({ code: 'coupon_scopes_off', message: 'Add-on, product and branch limits are switched off. Keep the coupon to stays and services, or ask the owner to switch them on.' });
+}
+
 export function validateRules(rules: RuleFields) {
+	const targets = normalizeCouponTargets(rules);
+	if (!targets.ok) throw new ConvexError({ code: 'invalid_coupon_targets', message: TARGET_MESSAGES[targets.problem] });
 	const value = rules.benefit.kind === 'percent' ? rules.benefit.percent : rules.benefit.amount;
 	if (!Number.isSafeInteger(value) || value <= 0 || (rules.benefit.kind === 'percent' && (value < 100 || value > 10000))) {
 		throw new ConvexError({ code: 'invalid_coupon_benefit', message: 'Invalid coupon benefit. Enter a positive amount or a percentage from 1 to 100.' });
@@ -111,10 +151,15 @@ export function validateRules(rules: RuleFields) {
 	}
 }
 
-export async function validateRuleProperties(ctx: QueryCtx, { propertySlugs }: Pick<RuleFields, 'propertySlugs'>) {
+export async function validateRuleProperties(ctx: QueryCtx, { propertySlugs, branchIds }: Pick<RuleFields, 'propertySlugs' | 'branchIds'>) {
 	for (const slug of new Set(propertySlugs)) {
 		const property = await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', slug)).unique();
 		if (!property) throw new ConvexError({ code: 'property_not_found', message: 'Property not found. Choose an available villa.' });
+	}
+	// At most MAX_COUPON_BRANCHES after validateRules, so these reads stay small.
+	for (const branchId of new Set(branchIds)) {
+		const branch = await readBranch(ctx, branchId);
+		if (!branch || branch.state === 'archived') throw new ConvexError({ code: 'branch_not_found', message: 'Branch not found. Choose an open branch.' });
 	}
 }
 

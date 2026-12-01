@@ -70,6 +70,18 @@ it('shows unknown and weaker codes as refused or direct-price proposals', async 
   expect(weaker).toMatchObject({ total: 1700000, coupon: { status: 'coupon_worse', discount: 200000 } });
 });
 
+it('quotes a stay with a shop W12a code by its stay scope alone, and refuses an items-only code', async () => {
+  const { t, sessionId, versionId, couponId } = await setup();
+  await t.run(ctx => ctx.db.patch(versionId, { scope: 'accommodation_and_services', eligibleKinds: ['addon', 'product'] }));
+  const both = await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay, couponCode: 'GUEST20' });
+  expect(both).toMatchObject({ total: 1600000, coupon: { status: 'applied', discount: 400000 } });
+  await t.run(ctx => ctx.db.patch(versionId, { scope: 'services', eligibleKinds: ['product'] }));
+  const items = await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay, couponCode: 'GUEST20' });
+  expect(items).toMatchObject({ total: 1700000, coupon: { status: 'invalid', problem: { code: 'nothing_eligible' } } });
+  expect(await t.run(ctx => ctx.db.get(couponId))).toMatchObject({ used: 0, discountGranted: 0 });
+  expect(await t.run(ctx => ctx.db.query('couponRedemptions').collect())).toEqual([]);
+});
+
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 function modelTool(name: string, args: Record<string, unknown>) {
   vi.stubEnv('AI_API_KEY', 'test-key');

@@ -487,6 +487,7 @@ import type * as shared_documentSize from "../shared/documentSize.js";
 import type * as shared_financeValidators from "../shared/financeValidators.js";
 import type * as shared_googleReviews from "../shared/googleReviews.js";
 import type * as shared_guestCouponCode from "../shared/guestCouponCode.js";
+import type * as shared_guestCouponScope from "../shared/guestCouponScope.js";
 import type * as shared_guestDocumentScanMetrics from "../shared/guestDocumentScanMetrics.js";
 import type * as shared_guestPolicy from "../shared/guestPolicy.js";
 import type * as shared_guestPolicyValidators from "../shared/guestPolicyValidators.js";
@@ -1032,6 +1033,7 @@ declare const fullApi: ApiFromModules<{
   "shared/financeValidators": typeof shared_financeValidators;
   "shared/googleReviews": typeof shared_googleReviews;
   "shared/guestCouponCode": typeof shared_guestCouponCode;
+  "shared/guestCouponScope": typeof shared_guestCouponScope;
   "shared/guestDocumentScanMetrics": typeof shared_guestDocumentScanMetrics;
   "shared/guestPolicy": typeof shared_guestPolicy;
   "shared/guestPolicyValidators": typeof shared_guestPolicyValidators;

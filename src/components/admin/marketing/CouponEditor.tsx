@@ -39,12 +39,16 @@ import {
 } from "./coupon-form";
 import {
   COUPON_STATE,
+  afterStays,
   benefitLabel,
+  couponItemsLabel,
   couponState,
   marketingErrorText,
 } from "./marketing-format";
 import type { CampaignOption, CouponDetail, CouponRow, CouponStatus, MarketingActions, MarketingProperty } from "./types";
 
+/** Shop W12a: whether the switch admits item kinds and branch limits, and the branches to choose from. */
+export type CouponScopeOptions = { expanded: boolean; branches: { _id: Id<"branches">; name: string }[] };
 type CouponEditorProps = {
   /** New coupon, or an existing one: `undefined` while loading, `null` when it doesn't exist. */
   detail?: CouponDetail | null;
@@ -66,6 +70,8 @@ type CouponEditorProps = {
   history?: (couponId: Id<"coupons">) => ReactNode;
   /** Renders a saved coupon's refusal counts (MarketingScreens passes CouponRefusalsCard). */
   refusals?: (couponId: Id<"coupons">) => ReactNode;
+  /** Absent or loading: item kinds and branch limits stay hidden, as with the switch off. */
+  scopeOptions?: CouponScopeOptions;
 };
 
 /**
@@ -74,7 +80,7 @@ type CouponEditorProps = {
  */
 const savedNotices = new Map<string, Notice & { retryPublish?: boolean }>();
 
-export function CouponEditor({ detail, isNew, coupons, campaigns, properties, today, listHref, origin, brand, actions, onCreated, history, refusals, serviceCatalog, onQuoteOpen }: CouponEditorProps) {
+export function CouponEditor({ detail, isNew, coupons, campaigns, properties, today, listHref, origin, brand, actions, onCreated, history, refusals, serviceCatalog, onQuoteOpen, scopeOptions }: CouponEditorProps) {
   const { capabilities } = useMarketingAccess();
   if (isNew && !capabilities.draft) return <div className="mx-auto max-w-3xl p-6"><h2 className="text-xl font-semibold">Creating coupons requires draft access</h2><ButtonLink href={listHref} variant="outline" className="mt-3">Back to coupons</ButtonLink></div>;
   if (!isNew && detail === undefined) return <EditorSkeleton />;
@@ -109,6 +115,7 @@ export function CouponEditor({ detail, isNew, coupons, campaigns, properties, to
       onCreated={onCreated}
       history={history}
       refusals={refusals}
+      scopeOptions={scopeOptions}
     />
   );
 }
@@ -144,6 +151,7 @@ function CouponBuilder({
   onCreated,
   history,
   refusals,
+  scopeOptions,
 }: {
   detail?: CouponDetail;
   serviceCatalog?: QuoteServiceCatalog;
@@ -159,6 +167,7 @@ function CouponBuilder({
   onCreated: CouponEditorProps["onCreated"];
   history?: CouponEditorProps["history"];
   refusals?: CouponEditorProps["refusals"];
+  scopeOptions?: CouponScopeOptions;
 }) {
   const access = useMarketingAccess();
   const canEdit = canEditMarketing(access, detail);
@@ -196,7 +205,14 @@ function CouponBuilder({
   const shown = (key: keyof CouponFormErrors) => (submitted ? errors[key] : undefined);
   const rules = couponRulesFrom(form);
   const validDiscount = !errors.value && Number(form.value.replace(/,/g, "")) > 0;
-  const summaryScope = form.scope === "accommodation" ? "Stays" : form.scope === "services" ? "Spa" : "Stays & spa";
+  const itemsText = couponItemsLabel(rules.eligibleKinds);
+  const summaryScope = form.scope === "accommodation" ? "Stays" : form.scope === "services" ? itemsText : `Stays${afterStays(rules.eligibleKinds)}`;
+  const expanded = scopeOptions?.expanded ?? false;
+  // With the switch off, a coupon that already covers more than services shows what it covers, read-only.
+  const showItems = form.scope !== "accommodation" && (expanded || Boolean(detail?.rules.eligibleKinds));
+  const branchChoices = scopeOptions?.branches ?? [];
+  const showBranches = form.scope === "services" && expanded && branchChoices.length > 1;
+  const branchCount = rules.branchIds?.length ?? 0;
   const code = normalizeCouponCode(form.code);
   const changedRules = detail ? rulesChanged(rules, detail.rules) : true;
   // Compared on what would be saved, so formatting ("1500" vs "1,500"), villa order or spaces aren't edits.
@@ -495,7 +511,18 @@ function CouponBuilder({
               </div>
             </div>
 
-            <CouponScopeFields id={id} form={form} properties={properties} set={set} shown={shown} err={err} />
+            <CouponScopeFields
+              id={id}
+              form={form}
+              properties={properties}
+              expanded={expanded}
+              showItems={showItems}
+              showBranches={showBranches}
+              branchChoices={branchChoices}
+              set={set}
+              shown={shown}
+              err={err}
+            />
 
             <CouponMoreRules
               id={id}
@@ -516,7 +543,7 @@ function CouponBuilder({
         </form>
 
         <aside className="grid min-w-0 gap-4" aria-label="Summary, status, test and history">
-          {validDiscount ? <CouponSummaryCard id={id} rules={rules} code={code} state={state} detail={detail} villaName={villaName} /> : null}
+          {validDiscount ? <CouponSummaryCard id={id} rules={rules} code={code} state={state} detail={detail} villaName={villaName} branchCount={branchCount} /> : null}
 
           {canPublish && detail ? (
             <CouponStatusCard id={id} detail={detail} dirty={dirty} statusBusy={statusBusy} onChangeStatus={(status) => void changeStatus(status)} />

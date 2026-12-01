@@ -9,7 +9,8 @@ import { activeServiceById, serviceQuery } from '../services/model';
 import { type OfferResult } from '../shared/offers';
 import { formatReceiptNumber, orderTitle } from '../shared/orderMath';
 import { CAMPAIGN_PAGE_SIZE, type CampaignRow, type CouponDetail, type CouponRow, type LinkRow, type RedemptionRow, type SlugCheck } from '../shared/marketingTypes';
-import { campaignStatus, couponRules, currentRules, enrichCoupon, enrichLink, getOrThrow, publishStatus, quote, quoteArgs, slugCheck, validatedCouponCode, validateRuleProperties, validateRules } from './catalogModel';
+import { campaignStatus, couponRules, currentRules, enrichCoupon, enrichLink, expandedCouponScopesEnabled, getOrThrow, publishStatus, quote, quoteArgs, slugCheck, validatedCouponCode, validateRuleProperties, validateRules } from './catalogModel';
+import { listBranchesForAccess } from '../branches/model';
 import { requireEditableDraft } from './accessPolicy';
 
 // ---------- Admin queries ----------
@@ -186,6 +187,21 @@ export const listQuoteServices = marketingQuery({
 			...result,
 			page: result.page.map(({ _id, name, category, durationMin }) => ({ id: _id, name, category, durationMin })),
 		};
+	},
+});
+
+/**
+ * Shop W12a: whether the coupon builder offers add-on and product kinds and branch limits (switch
+ * expandedCouponScopes), and the open branches to choose from. Saving checks the switch again.
+ */
+export const couponScopeOptions = marketingQuery({
+	permission: 'view',
+	args: {},
+	returns: v.object({ expanded: v.boolean(), branches: v.array(v.object({ _id: v.id('branches'), name: v.string() })) }),
+	handler: async (ctx) => {
+		if (!expandedCouponScopesEnabled()) return { expanded: false, branches: [] };
+		const branches = await listBranchesForAccess(ctx, { companyScope: true, branchIds: [] });
+		return { expanded: true, branches: branches.map(({ _id, name }) => ({ _id, name })).sort((a, b) => a.name.localeCompare(b.name)) };
 	},
 });
 

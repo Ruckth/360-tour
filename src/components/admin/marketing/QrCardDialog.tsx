@@ -80,7 +80,7 @@ export function qrCardContent({
   const url = shortUrl(origin, link.shortUrlPath);
   const base = { url: url.full, displayUrl: url.display, brand, place: "Book direct on our website" };
   if (coupon && couponLive) {
-    const { head, sub } = offerHeadline(coupon.rules.benefit, coupon.rules.scope);
+    const { head, sub } = offerHeadline(coupon.rules.benefit, coupon.rules.scope, coupon.rules.eligibleKinds);
     return {
       ...base,
       eyebrow: "Direct booking offer",

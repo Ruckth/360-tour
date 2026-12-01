@@ -196,9 +196,11 @@ export function MarketingCouponScreen({ couponId }: { couponId: string }) {
   const campaigns = useQuery(api.marketing.queries.listCampaignOptions, {});
   const properties = useQuery(api.marketing.queries.catalog, {});
   const profile = useQuery(api.settings.settings.publicProfile, {});
+  const scopeOptions = useQuery(api.marketing.queries.couponScopeOptions, {});
   return (
     <CouponEditor
       detail={detail}
+      scopeOptions={scopeOptions}
       onQuoteOpen={() => setQuoteOpened(true)}
       serviceCatalog={{
         choices: services.results,
