@@ -95,3 +95,22 @@ it("reads complete MRZ names with a given name starting in K", () => {
   const complete = sample.replace("MARIA", "KATJA");
   expect(readDocumentFields("passport", complete, all).values.legalName).toBe("ANNA KATJA ERIKSSON");
 });
+
+it.each([
+  "P<SWEERIKSSON<<ANNA<MARIA<KLLLLLLLLLLLLLLLKL",
+  "P<SWEERIKSSON<<ANNA<MARIA<LLLLLLLLLLLLLLL<K<",
+  "P<SWEERIKSSON<K<ANNA<MARIA<<<K<<<<<<<<<<<<<<",
+  "P<SWEERIKSSON<<ANNA<MARIA<<<<<K<<<<<<<<<<<<<",
+])("withholds the name on a full-width header with damaged separators or padding: %s", header => {
+  expect(header).toHaveLength(44);
+  const read = readDocumentFields("passport", header + "\n" + sample.split("\n")[1], all);
+  expect(read.values.documentNumber).toBe("L898902C3");
+  expect(read.values.legalName).toBeUndefined();
+  expect(read.warnings).toContain("Enter the legal name as printed on the passport.");
+});
+
+it("keeps valid separators in compound surnames and given names", () => {
+  const header = "P<UTOVAN<DER<MEER<<ANNA<KATJA".padEnd(44, "<");
+  const read = readDocumentFields("passport", header + "\n" + sample.split("\n")[1], all);
+  expect(read.values.legalName).toBe("ANNA KATJA VAN DER MEER");
+});

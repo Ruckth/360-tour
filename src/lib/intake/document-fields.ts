@@ -86,8 +86,11 @@ export function analyzePassport(text: string, allowed: readonly string[], today 
   const values: Record<string, string> = { documentType: "passport" };
   const warnings: string[] = [];
   const f = result.fields;
-  // A long run of L at the end of the given names can be misread TD3 padding.
-  if (hasNameLine && f.firstName && f.lastName && !/L{5,}$/.test(f.firstName)) {
+  // Strip only trailing padding. Embedded padding or a run of OCR-misread
+  // chevrons needs corroboration from the printed name, even on a 44-column line.
+  const nameZone = header.slice(5).replace(/<+$/, "");
+  const clearName = /^[A-Z]+(?:<[A-Z]+)*<<[A-Z]+(?:<[A-Z]+)*$/.test(nameZone) && !/L{5,}/.test(nameZone);
+  if (hasNameLine && clearName && f.firstName && f.lastName) {
     values.legalName = [f.firstName, f.lastName].join(" ");
   } else if (allowed.includes("legalName")) {
     warnings.push(MISSING_PASSPORT_NAME);
