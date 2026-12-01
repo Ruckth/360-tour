@@ -855,7 +855,7 @@ describe("Customer profile", () => {
     await render();
     expect(tile("POS spend")).toEqual({ value: "฿86,400", hint: "3 paid orders · last 14 Nov" });
     expect(tile("Unpaid")).toMatchObject({ value: "฿8,500", hint: "Across 1 open bill" });
-    expect(tile("Balances")).toEqual({ value: "None", hint: "No packages or vouchers that can be used now" });
+    expect(tile("Balances")).toEqual({ value: "None", hint: "No packages, vouchers or credit that can be used now" });
     expect(notes()).toEqual([]);
     expect(checkoutLinks()).toEqual([]);
     await act(async () => buttons("Open checkout…")[0].click());
@@ -930,6 +930,12 @@ describe("Customer profile", () => {
     state.unpaid = { ...oneUnpaid, total: 0, counted: 0, checkPayment: 1, bills: [unpaidBill("o3", 99000, { state: "checkPayment" })] };
     await render();
     expect(tile("Unpaid")).toMatchObject({ value: "To check", hint: "1 open bill needs checking in Checkout" });
+  });
+
+  it("says recorded credit can't be used at Checkout yet", async () => {
+    state.balances = { ...noBalances, summary: { voucherBalance: 0, creditBalance: 70000, sessions: 0, instruments: 1, expiringSoon: 0, incomplete: false } };
+    await render();
+    expect(tile("Balances")).toEqual({ value: "฿700 credit", hint: "Recorded credit. It can't be used at Checkout yet." });
   });
 
   it("says when Balances may be more than shown", async () => {

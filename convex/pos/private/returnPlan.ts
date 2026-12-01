@@ -437,7 +437,7 @@ async function originalGrant(ctx: ReadCtx, line: Line, content: Content, existin
 
 async function originalIssuedVoucher(ctx: ReadCtx, line: Line, content: Content, existing?: OrderReturn) {
   const voucher = await returnGet(ctx, content.voucherId!);
-  if (!voucher || voucher.source.kind === 'refund_credit' || voucher.source.lineId !== line._id ||
+  if (!voucher || !('lineId' in voucher.source) || voucher.source.lineId !== line._id ||
       (voucher.source.kind === 'package' && voucher.source.contentKey !== content.contentKey)) {
     returnError('RETURN_EFFECT_CHANGED', 'The issued voucher has changed.');
   }

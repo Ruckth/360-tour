@@ -7,7 +7,7 @@ import { bumpOrderCommerceRevision, insertVoucherCode, readStockAvailability, wr
 import { reserveWrites } from '../../lib/readBudget';
 import { requireBranchAccess } from '../../branches/model';
 import {
-  allocateGoodwillDiscount, allocateSalePayments, assertCommerceCaps, assertStandaloneVoucherPrice,
+  addIssuingOrder, allocateGoodwillDiscount, allocateSalePayments, assertCommerceCaps, assertStandaloneVoucherPrice,
   benefitExpiresAt, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, freezePackageVatBases, freezeRowVatBase,
   quotePackageVoucherReturn, splitBenefitUse, splitPackagePrice, type PackageContent, type TenderCells,
 } from '../../shared/commerce';
@@ -473,7 +473,7 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
     movementIds.set(variant.id, movementId);
   }
   for (const { funding: debit, voucher, packageUnusedPaid } of funding) {
-    changedOrders.add(voucher.source.orderId);
+    addIssuingOrder(changedOrders, voucher);
     const before = { paid: voucher.paidBalance, goodwill: voucher.goodwillBalance };
     const after = { paid: before.paid - debit.paid, goodwill: before.goodwill - debit.goodwill };
     reserveWrites(ctx, 2);

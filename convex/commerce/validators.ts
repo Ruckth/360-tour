@@ -86,6 +86,8 @@ export const voucherSource = v.union(
   v.object({ kind: v.literal('sale'), orderId: v.id('orders'), lineId: v.id('orderLines'), templateId: v.optional(v.id('voucherTemplates')) }),
   v.object({ kind: v.literal('package'), ...commerceSaleSource, packageVersionId: v.id('packageVersions') }),
   v.object({ kind: v.literal('refund_credit'), voucherId: v.id('vouchers'), orderId: v.id('orders'), returnId: v.optional(v.id('orderReturns')) }),
+  // Prepaid guest credit (Customers Phase 4c): one account per customer and selling branch, no code, no end.
+  v.object({ kind: v.literal('credit') }),
 );
 
 export const saleSwitch = v.union(v.literal('off'), v.literal('managers'), v.literal('everyone'));

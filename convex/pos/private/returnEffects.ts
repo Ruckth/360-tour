@@ -5,7 +5,7 @@ import type { StaffActor } from '../../auth/model';
 import { writeStockMovement, insertVoucherCode } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { appendRecordHistory } from '../../settings/model';
-import { apportionMoney, benefitExpiresAt, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, quotePackageVoucherReturn } from '../../shared/commerce';
+import { addIssuingOrder, apportionMoney, benefitExpiresAt, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, quotePackageVoucherReturn } from '../../shared/commerce';
 import { resortTodayIso } from '../../shared/time';
 import { readOrderProjection } from './orderLifecycle';
 import { planReturnParts, planReturnStock, returnError, returnGet, voucherStatus, type OrderReturn, type ReturnRow } from './returnPlan';
@@ -69,7 +69,7 @@ export async function takeReturnBenefits(
     effects.push({ kind: 'session', grantId: grant._id, useId });
   }
   for (const voucher of planned.issued) {
-    changedOrders.add(voucher.source.orderId);
+    addIssuingOrder(changedOrders, voucher);
     const before = { paid: voucher.paidBalance, goodwill: voucher.goodwillBalance };
     const after = { paid: 0, goodwill: 0 };
     reserveWrites(ctx, 2);
@@ -94,7 +94,7 @@ export async function takeReturnBenefits(
   if (pending) {
     for (const { voucherId } of row.voucherCredits) {
       const voucher = funding.get(voucherId)!;
-      changedOrders.add(voucher.source.orderId);
+      addIssuingOrder(changedOrders, voucher);
       reserveWrites(ctx, 1);
       await ctx.db.patch(voucherId, { pendingReturnId: row._id, revision: voucher.revision + 1 });
     }
@@ -175,7 +175,7 @@ async function releaseVoucherCredits(
     const canCredit = status === 'active' || status === 'paused';
     let creditedVoucher = voucherId;
     if (canCredit) {
-      changedOrders.add(voucher.source.orderId);
+      addIssuingOrder(changedOrders, voucher);
       const before = { paid: voucher.paidBalance, goodwill: voucher.goodwillBalance };
       const after = { paid: before.paid + paid, goodwill: before.goodwill + goodwill };
       let packageUnusedPaid = voucher.packageUnusedPaid;
@@ -202,7 +202,7 @@ async function releaseVoucherCredits(
       effects.push({ kind: 'voucher', voucherId, entryId });
     } else {
       if (pending) {
-        changedOrders.add(voucher.source.orderId);
+        addIssuingOrder(changedOrders, voucher);
         reserveWrites(ctx, 1);
         await ctx.db.patch(voucherId, { pendingReturnId: undefined, revision: voucher.revision + 1 });
       }
@@ -269,7 +269,7 @@ export async function finishReturnEffects(
       await ctx.db.patch(grant._id, { pendingReturnId: undefined, revision: grant.revision + 1 });
     }
     for (const voucher of planned.issued) {
-      changedOrders.add(voucher.source.orderId);
+      addIssuingOrder(changedOrders, voucher);
       reserveWrites(ctx, 1);
       // originalIssuedVoucher reconstructs the pre-authorization revision.
       await ctx.db.patch(voucher._id, { status: 'revoked', packageUnusedPaid: undefined, pendingReturnId: undefined, revision: voucher.revision + 2 });
@@ -308,7 +308,7 @@ export async function reverseReturnEffects(ctx: MutationCtx, row: OrderReturn, a
         returnError('RETURN_EFFECT_CHANGED', 'The reserved voucher changed.');
       }
       reserveWrites(ctx, 2);
-      changedOrders.add(voucher.source.orderId);
+      addIssuingOrder(changedOrders, voucher);
       await ctx.db.patch(voucher._id, {
         paidBalance: entry.before.paid, goodwillBalance: entry.before.goodwill, pendingReturnId: undefined, revision: voucher.revision + 1,
       });
@@ -329,7 +329,7 @@ export async function reverseReturnEffects(ctx: MutationCtx, row: OrderReturn, a
   for (const { voucherId } of row.voucherCredits) {
     const voucher = await returnGet(ctx, voucherId);
     if (voucher?.pendingReturnId !== row._id) returnError('RETURN_EFFECT_CHANGED', 'The funding voucher reservation is missing.');
-    changedOrders.add(voucher.source.orderId);
+    addIssuingOrder(changedOrders, voucher);
     reserveWrites(ctx, 1);
     await ctx.db.patch(voucherId, { pendingReturnId: undefined, revision: voucher.revision + 1 });
   }

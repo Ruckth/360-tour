@@ -39,7 +39,7 @@ async function loadOwnedBenefits(ctx: MutationCtx, order: Order, lines: Line[]) 
       }
       if (content.voucherId) {
         const voucher = await returnGet(ctx, content.voucherId);
-        if (!voucher || voucher.source.kind === 'refund_credit' || voucher.source.orderId !== order._id ||
+        if (!voucher || !('lineId' in voucher.source) || voucher.source.orderId !== order._id ||
             voucher.source.lineId !== line._id || voucher.pendingReturnId ||
             await readOrderProjection(ctx, () => ctx.db.query('voucherEntries')
               .withIndex('by_voucherId_and_kind', q => q.eq('voucherId', voucher._id).eq('kind', 'spend')).first())) {
@@ -162,7 +162,7 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
   });
   const changedOrders = new Set([
     order._id,
-    ...credits.flatMap(({ voucher, reusable }) => reusable ? [voucher.source.orderId] : []),
+    ...credits.flatMap(({ voucher, reusable }) => reusable && 'orderId' in voucher.source ? [voucher.source.orderId] : []),
     ...goods.flatMap(({ previous }) => previous ? [previous.orderId] : []),
   ]);
   const writeCount = benefits.grants.reduce((sum, grant) => sum + 2 + grant.grantServiceIds.length, 0) +

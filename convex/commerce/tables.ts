@@ -218,7 +218,9 @@ export const commerceTables = {
     settingsRevision: v.number(), terms: commerceTerms,
   // A customer's vouchers by status and end (the profile's Packages & vouchers reads usable ones first).
   }).index('by_customerId_and_status_and_effectiveExpiresAt', ['customerId', 'status', 'effectiveExpiresAt'])
-    .index('by_status_and_effectiveExpiresAt', ['status', 'effectiveExpiresAt']),
+    .index('by_status_and_effectiveExpiresAt', ['status', 'effectiveExpiresAt'])
+    // A customer's prepaid credit account at a branch (one per customer and branch; a merge can leave two).
+    .index('by_customerId_and_sourceKind_and_branchId', ['customerId', 'source.kind', 'branchId']),
 
   voucherCodes: defineTable({
     voucherId: v.id('vouchers'), code: v.string(), mask: v.string(), status: voucherCodeStatus,

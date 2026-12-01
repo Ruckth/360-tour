@@ -1,6 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { lastUsableAt } from '../../shared/commerce';
+import { isCredit, lastUsableAt } from '../../shared/commerce';
 import { grantUsable, voucherSpendable } from './benefitUse';
 import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import type { BudgetedReads } from './customerReads';
@@ -128,16 +128,20 @@ export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedG
 	}
 	for (const { voucher, owner } of owned.vouchers) {
 		if (rows.length >= LEDGER_ROWS) return true;
+		// Credit with nothing left isn't listed (a merge can leave an emptied account); its history is in the timeline.
+		if (isCredit(voucher) && voucher.paidBalance + voucher.goodwillBalance === 0) continue;
 		const spent = budget.exhausted;
 		if (spent) cut = true;
 		const lastSpend = spent ? null : await read.get(ctx.db.query('voucherEntries').withIndex('by_voucherId_and_kind', q => q.eq('voucherId', voucher._id).eq('kind', 'spend')).order('desc').first());
 		const balance = voucher.paidBalance + voucher.goodwillBalance;
 		const ended = voucher.effectiveExpiresAt !== null && now >= voucher.effectiveExpiresAt;
 		const itemState = ledgerState(voucherSpendable(voucher, now), balance, { ended, closed: voucher.status, pendingReturnId: voucher.pendingReturnId, pause: voucher.pause });
+		const credit = isCredit(voucher);
 		rows.push({
-			kind: 'voucher', branch: spent ? null : await name(voucher.branchId),
+			// Prepaid credit (Phase 4c) has no code or name: its row says Credit and names its branch.
+			kind: credit ? 'credit' : 'voucher', branch: spent ? null : await name(voucher.branchId),
 			// The masked code read refuses once the budget runs out mid-row: the row keeps its name instead.
-			label: spent ? voucher.name ?? 'Gift voucher' : await voucherLabel(ctx, voucher).catch(error => { if (error instanceof ReadBudgetExceeded) return voucher.name ?? 'Gift voucher'; throw error; }),
+			label: credit ? 'Credit' : spent ? voucher.name ?? 'Gift voucher' : await voucherLabel(ctx, voucher).catch(error => { if (error instanceof ReadBudgetExceeded) return voucher.name ?? 'Gift voucher'; throw error; }),
 			balance, total: voucher.faceValue, state: itemState, expiresAt: voucher.effectiveExpiresAt, ...timing(voucher.effectiveExpiresAt, itemState),
 			lastUsedAt: lastSpend?.createdAt ?? null, from: owner.merged ? owner.name : null,
 		});
@@ -147,7 +151,7 @@ export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedG
 
 /** A ledger row as read; `ledgerList` orders them and keys them for the screen. */
 export type LedgerRow = {
-	kind: 'package' | 'voucher'; label: string; branch: string | null; balance: number; total: number; state: LedgerState;
+	kind: 'package' | 'voucher' | 'credit'; label: string; branch: string | null; balance: number; total: number; state: LedgerState;
 	expiresAt: number | null; validThrough: number | null; expiringSoon: boolean; lastUsedAt: number | null; from: string | null;
 };
 
@@ -163,11 +167,12 @@ export function ledgerList(rows: readonly LedgerRow[]) {
 
 export type LedgerItem = ReturnType<typeof ledgerList>[number];
 
-/** The Money card's Balances line: what can be spent now (vouchers and package sessions), and how many end within 30 days. */
+/** The Money card's Balances line: what can be spent now (vouchers, credit and package sessions), and how many end within 30 days. */
 export function ledgerSummary(items: readonly LedgerRow[]) {
 	const open = items.filter(item => item.state === 'active');
 	return {
 		voucherBalance: open.filter(item => item.kind === 'voucher').reduce((sum, item) => sum + item.balance, 0),
+		creditBalance: open.filter(item => item.kind === 'credit').reduce((sum, item) => sum + item.balance, 0),
 		sessions: open.filter(item => item.kind === 'package').reduce((sum, item) => sum + item.balance, 0),
 		instruments: open.length,
 		expiringSoon: items.filter(item => item.expiringSoon).length,

@@ -4,7 +4,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { canReadCheckoutOrder, type StaffActor } from '../../auth/model';
 import { assertAttemptPaymentAdmission, paymentTillLoad, readDefaultBranch, resolveCommerceSettings } from '../../commerce/model';
 import { readBudget } from '../../lib/readBudget';
-import { canSpendVoucher, COMMERCE_LIMITS } from '../../shared/commerce';
+import { canSpendVoucher, COMMERCE_LIMITS, isCredit } from '../../shared/commerce';
 import { assertMoney } from '../../shared/money';
 import { assertTenders, MAX_TENDERS } from '../../shared/orderMath';
 import { effectiveTime } from '../../shared/bookingMoney';
@@ -164,7 +164,8 @@ export async function checkFundingVouchers(
   const branch = selectedBranch ?? await defaultPaymentBranch(ctx);
   return await Promise.all(vouchers.map(async funding => {
     const voucher = await paymentGet(ctx, funding.voucherId);
-    if (!voucher || voucher.branchId !== branch._id || !voucherSpendable(voucher, now) ||
+    // Prepaid credit is never spent by id: an id alone (a leaked one too) must not authorize spending it.
+    if (!voucher || isCredit(voucher) || voucher.branchId !== branch._id || !voucherSpendable(voucher, now) ||
         funding.paid > voucher.paidBalance || funding.goodwill > voucher.goodwillBalance) {
       paymentError('voucher_changed', 'A funding voucher is no longer available for the reviewed amount.');
     }

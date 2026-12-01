@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   pages: new Map<string | null, unknown>(),
   cursors: [] as (string | null)[],
   balances: undefined as unknown,
+  options: undefined as unknown,
+  adjust: vi.fn<(args: unknown) => Promise<{ balance: number }>>(async () => ({ balance: 120000 })),
 }));
 
 vi.mock("convex/react", () => ({
@@ -20,13 +22,16 @@ vi.mock("convex/react", () => ({
       return state.pages.get(args.cursor ?? null);
     }
     if (name === "pos/customerHistory:customerBalances") return state.balances;
+    if (name === "pos/customerCredit:creditOptions") return state.options;
     return undefined;
   },
+  useMutation: () => state.adjust,
 }));
 
 import { CustomerLedger } from "@/components/admin/customers/CustomerLedger";
 import { CustomerTimeline } from "@/components/admin/customers/CustomerTimeline";
-import { eventText, ledgerText, type LedgerItem, type TimelineEvent } from "@/components/admin/customers/customer-history";
+import { balancesText, eventText, ledgerText, type LedgerItem, type TimelineEvent } from "@/components/admin/customers/customer-history";
+import { readCreditDraft } from "@/components/admin/customers/CreditAdjust";
 import { stillToCharge } from "@/components/checkout/pay-desk-rules";
 import { headerDue } from "@/components/checkout/order-due";
 import type { PaymentAttemptView } from "@/components/checkout/backend";
@@ -162,11 +167,88 @@ describe("Packages & vouchers", () => {
     expect(document.querySelector('[role="status"]')?.textContent).toBe("Loading packages and vouchers");
     state.balances = { items: [], summary: { voucherBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false }, partial: false };
     await render();
-    expect(document.body.textContent).toContain("No packages or vouchers on this profile.");
+    expect(document.body.textContent).toContain("No packages, vouchers or credit on this profile.");
+    // Adjust credit is a manager's action: hidden unless the profile allows it.
+    expect(document.body.textContent).not.toContain("Adjust credit");
+    await act(async () => root.render(createElement(CustomerLedger, { customerId, canAdjust: true })));
+    expect([...document.querySelectorAll("button")].map((button) => button.textContent)).toContain("Adjust credit");
+  });
+
+  it("shows credit by its branch, with what is available and no end date", async () => {
+    state.balances = {
+      items: [ledgerItem({ kind: "credit", id: "credit:0", label: "Credit", branch: "Koh Samui", balance: 70000, total: 0, validThrough: null, expiresAt: null, lastUsedAt: null })],
+      summary: { voucherBalance: 0, creditBalance: 70000, sessions: 0, instruments: 1, expiringSoon: 0, incomplete: false }, partial: false,
+    };
+    await render();
+    const row = document.querySelector("li")?.textContent ?? "";
+    expect(row).toContain("Credit");
+    expect(row).toContain("฿700 recorded");
+    expect(row).toContain("No end date · Not used yet · Koh Samui");
+    expect(balancesText({ voucherBalance: 120000, creditBalance: 70000, sessions: 3, instruments: 3, expiringSoon: 0, incomplete: false })).toBe("฿1,200 in vouchers · ฿700 credit · 3 sessions");
   });
 
   it("says an ended item ended rather than is valid", () => {
     expect(ledgerText(ledgerItem({ state: "expired" })).ends).toMatch(/^Ended /);
+  });
+});
+
+describe("Credit", () => {
+  const credit = (extra: Partial<Extract<TimelineEvent, { kind: "credit" }>>): TimelineEvent =>
+    ({ kind: "credit", key: "e1", at: at(5), from: null, change: "edit", label: "Credit · Koh Samui", before: 0, after: 50000, reason: "Spa was late", ...extra });
+
+  it("says what happened to credit in plain words, with an adjustment's reason", () => {
+    expect(eventText(credit({}))).toEqual({ title: "Credit · Koh Samui", detail: "Credit added · ฿0 → ฿500 left · Spa was late", amount: null });
+    expect(eventText(credit({ before: 50000, after: 20000 })).detail).toMatch(/^Credit removed · ฿500 → ฿200 left/);
+    expect(eventText(credit({ change: "transfer", reason: null })).detail).toBe("Moved by a merge · ฿0 → ฿500 left");
+    expect(eventText(credit({ change: "spend", before: 50000, after: 0, reason: null })).detail).toBe("Credit used · ฿500 → ฿0 left");
+  });
+
+  it("adds credit from the dialog with a reason, sending the branch but no account id", async () => {
+    state.balances = { items: [], summary: { voucherBalance: 0, creditBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false }, partial: false };
+    state.options = { branches: [{ branchId: "b1", name: "Koh Samui", balance: 70000 }], selected: { branchId: "b1", balance: 70000, removable: 70000, partial: false }, partial: false };
+    const saved = vi.fn();
+    await act(async () => root.render(createElement(CustomerLedger, { customerId, canAdjust: true, onSaved: saved })));
+    const open = [...document.querySelectorAll("button")].find((button) => button.textContent === "Adjust credit")!;
+    await act(async () => open.click());
+    expect(document.body.textContent).toContain("฿700 recorded at Koh Samui");
+    expect(document.body.textContent).toContain("It can't be used at Checkout yet.");
+    expect(document.body.textContent).not.toContain("Not every credit account could be read");
+    const type = async (label: string, value: string) => {
+      const field = [...document.querySelectorAll("label")].find((item) => item.textContent === label)!;
+      const input = document.getElementById(field.htmlFor) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!;
+      await act(async () => { setter.call(input, value); input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? "change" : "input", { bubbles: true })); });
+    };
+    await type("Amount (฿)", "500");
+    await type("Reason", "guestRequest");
+    await type("Description", "Birthday treat");
+    const submit = [...document.querySelectorAll('button[type="submit"]')][0] as HTMLButtonElement;
+    await act(async () => submit.click());
+    expect(state.adjust).toHaveBeenCalledWith(expect.objectContaining({
+      customerId, branchId: "b1", change: "add", amount: 50000, reasonCode: "guestRequest", reasonText: "Birthday treat",
+    }));
+    expect(saved).toHaveBeenCalledWith("Credit added. ฿1,200 recorded at Koh Samui.");
+  });
+
+  it("says when a credit balance may be low, and offers removal only up to what the server allows", async () => {
+    state.balances = { items: [], summary: { voucherBalance: 0, creditBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false }, partial: false };
+    state.options = { branches: [{ branchId: "b1", name: "Koh Samui", balance: 90000 }], selected: { branchId: "b1", balance: 90000, removable: 10000, partial: true }, partial: false };
+    await act(async () => root.render(createElement(CustomerLedger, { customerId, canAdjust: true })));
+    await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent === "Adjust credit")!.click());
+    await act(async () => (document.querySelector('input[value="remove"]') as HTMLInputElement).click());
+    expect(document.body.textContent).toContain("฿900 recorded at Koh Samui · ฿100 added by adjustments can be removed");
+    expect(document.body.textContent).toContain("Not every credit account could be read, so a balance shown here may be low.");
+  });
+
+  it("checks the adjustment before sending it", () => {
+    const draft = { change: "add" as const, branchId: "b1", amount: "500", reason: "guestRequest", note: "Birthday" };
+    expect(readCreditDraft(draft, 0)).toEqual({ problem: null, amount: 50000 });
+    expect(readCreditDraft({ ...draft, branchId: "" }, 0).problem).toBe("Choose a branch.");
+    expect(readCreditDraft({ ...draft, amount: "0" }, 0).problem).toMatch(/^Enter an amount/);
+    expect(readCreditDraft({ ...draft, amount: "abc" }, 0).problem).toMatch(/^Enter an amount/);
+    expect(readCreditDraft({ ...draft, change: "remove" }, 20000).problem).toBe("Only ฿200 added by adjustments can be removed at this branch.");
+    expect(readCreditDraft({ ...draft, reason: "" }, 0).problem).toBe("Choose a reason.");
+    expect(readCreditDraft({ ...draft, note: " " }, 0).problem).toBe("Describe why, for the record.");
   });
 });
 
