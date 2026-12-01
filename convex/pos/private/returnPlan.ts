@@ -14,6 +14,7 @@ import { MAX_LINES, orderLines } from './orderLines';
 import { hasCommerceReceipt, returnPayments } from './returnGuards';
 import type { encodeReturnApprovalReview } from './staffApprovalState';
 import type { returnPart } from '../validators';
+import { creditHolder } from './customerCredit';
 import { readReturnMovementLots, packedReturnLots, remainingReturnLots, selectReturnLots, type LotAllocation, type ReturnLot, type ReturnLotState } from './returnLots';
 
 export type ReturnPart = Infer<typeof returnPart>;
@@ -310,15 +311,20 @@ export async function planReturnParts(
             amount: content.returnedAmount - prior.returnedAmount, units: units + giftUnits });
         }
       } else if (content.voucherId && line.topUp) {
-        if (existing && !existing.effectsApplied.some(effect => effect.kind === 'voucher' && effect.voucherId === content.voucherId)) continue;
-        if (issued.length >= sale.voucherIssuances) returnError('RETURN_VOUCHER_LIMIT', 'Return these in two parts.');
-        if (requested.some(item => item.units !== 1 || item.disposition)) returnError('RETURN_INVALID_PART', 'Return the unused credit as one part.');
-        // Only credit still unspent goes back to the original payment: at most the top-up, at most what the account holds.
+        // The account holding the top-up now (after a merge, the kept customer's primary at that branch).
         const account = await originalCreditAccount(ctx, content, existing);
-        const refund = Math.min(prior.paidShare - prior.returnedAmount, account.paidBalance);
+        if (existing && !existing.effectsApplied.some(effect => effect.kind === 'voucher' && effect.voucherId === account._id)) continue;
+        if (requested.some(item => item.units !== 1 || item.disposition)) returnError('RETURN_INVALID_PART', 'Return the unused credit as one part.');
+        // Only credit still unspent goes back to the original payment: at most this top-up, and every
+        // top-up on the receipt together at most what the account holds (taken once per account).
+        const taken = creditTaken.get(account._id) ?? 0;
+        if (!creditTaken.has(account._id) && issued.length >= sale.voucherIssuances) returnError('RETURN_VOUCHER_LIMIT', 'Return these in two parts.');
+        const refund = Math.min(prior.paidShare - prior.returnedAmount, account.paidBalance - taken);
+        // Another top-up on this receipt already took what is left: this one stays as it is.
+        if (refund <= 0 && taken > 0) continue;
         if (refund <= 0) returnError('RETURN_CREDIT_USED', 'Credit already used.');
-        issued.push(account);
-        creditTaken.set(account._id, refund);
+        if (!creditTaken.has(account._id)) issued.push(account);
+        creditTaken.set(account._id, taken + refund);
         content.returnedUnits = 1;
         content.returnedAmount = prior.returnedAmount + refund;
         parts.push({ kind: 'voucher', contentKey: content.contentKey, label: content.label, amount: refund });
@@ -450,9 +456,12 @@ async function originalGrant(ctx: ReadCtx, line: Line, content: Content, existin
   return { ...grant, paidUnits: use.before.paid, goodwillUnits: use.before.goodwill };
 }
 
-/** A top-up's credit account as before this return's own reservation (as `originalIssuedVoucher` for a gift voucher). */
+/**
+ * The account holding a top-up's credit now (after a merge, the kept customer's primary at that
+ * branch), as before this return's own reservation (as `originalIssuedVoucher` for a gift voucher).
+ */
 async function originalCreditAccount(ctx: ReadCtx, content: Content, existing?: OrderReturn) {
-  const account = await returnGet(ctx, content.voucherId!);
+  const account = await creditHolder(ctx, content.voucherId!);
   if (!account || !isCredit(account)) returnError('RETURN_EFFECT_CHANGED', 'The credit has changed.');
   const effect = existing?.effectsApplied.find(item => item.kind === 'voucher' && item.voucherId === account._id);
   if (account.pendingReturnId && (account.pendingReturnId !== existing?._id || effect?.kind !== 'voucher')) {

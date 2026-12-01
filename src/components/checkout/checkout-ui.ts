@@ -235,6 +235,7 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
     ...(totals.deposit ? [row("Paid in advance", formatMoney(-totals.deposit))] : []),
     ...payments.map((p) => row(TENDER_LABELS[p.method].long, formatMoney(p.received ?? p.amount))),
     ...(commerce && copy ? commerce.voucherTenders.map((tender) => row(voucherTenderLabel(tender, copy), formatMoney(tender.amount))) : []),
+    ...(view.creditPayments ?? []).map((credit) => row("Prepaid credit", formatMoney(credit.amount))),
     ...(change ? [row("Change", formatMoney(change))] : []),
     ...(refunded ? [row("Refunded", formatMoney(-refunded)), row("Net", formatMoney(totals.total - refunded))] : []),
     ...(totals.coupon ? ["", `You saved ${formatMoney(totals.coupon)} with ${view.promotion?.code ?? "a coupon"}`] : []),

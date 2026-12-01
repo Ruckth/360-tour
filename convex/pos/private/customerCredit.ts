@@ -62,6 +62,26 @@ export async function creditUsable(ctx: ReadCtx) {
 	return (settings.saleSwitches.credit ?? 'off') !== 'off' && settings.paymentsMode === 'attempts';
 }
 
+/** How far a merge chain is followed to its kept customer. */
+const MERGE_HOPS = 10;
+
+/**
+ * The account that holds a credit account's balance now: after merges, the kept customer's primary
+ * account at that branch (a merge folds into it); otherwise the account itself. A top-up's refund or
+ * void takes from here, so merging never makes unused credit unrefundable.
+ */
+export async function creditHolder(ctx: ReadCtx, accountId: Id<'vouchers'>) {
+	const [account] = await metered(ctx, ctx.db.get(accountId).then(row => row ? [row] : []));
+	if (!account || !isCredit(account) || !account.customerId) return account ?? null;
+	let customerId = account.customerId;
+	for (let hop = 0; hop < MERGE_HOPS; hop++) {
+		const [customer] = await metered(ctx, ctx.db.get(customerId).then(row => row ? [row] : []));
+		if (!customer?.mergedInto) break;
+		customerId = customer.mergedInto;
+	}
+	return (await creditAt(ctx, customerId, account.branchId)).primary ?? account;
+}
+
 /** The customer's credit accounts at every branch (at most 51: more marks the list cut). */
 export function creditAccounts(ctx: ReadCtx, customerId: Id<'customers'>) {
 	return metered(ctx, ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q =>

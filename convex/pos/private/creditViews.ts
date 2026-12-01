@@ -10,6 +10,8 @@ import { readOrderProjection } from './orderLifecycle';
  */
 
 type Line = Doc<'orderLines'>;
+type Snapshot = NonNullable<Line['saleSnapshot']>;
+type Correction = Doc<'orderCorrections'>;
 
 /**
  * The credit accounts among a receipt's funding vouchers: those it already read (`read`, by id), plus
@@ -31,11 +33,16 @@ export async function creditIds(ctx: QueryCtx, lines: readonly Line[], read: Rea
 export function withoutCreditIds<T extends Pick<Line, 'saleSnapshot' | 'topUp'>>(line: T, credit: ReadonlySet<Id<'vouchers'>>) {
   const snapshot = line.saleSnapshot;
   if (!snapshot || (!credit.size && !line.topUp)) return line;
+  const cells = (list: Snapshot['tenderCells']) =>
+    list.map(cell => cell.kind === 'voucher' && credit.has(cell.voucherId) ? { kind: 'credit' as const, amount: cell.amount } : cell);
   const masked = {
     ...snapshot,
-    tenderCells: snapshot.tenderCells.map(cell => cell.kind === 'voucher' && credit.has(cell.voucherId) ? { kind: 'credit' as const, amount: cell.amount } : cell),
+    tenderCells: cells(snapshot.tenderCells),
     goodwillDiscounts: snapshot.goodwillDiscounts.map(item => credit.has(item.voucherId) ? { credit: true as const, amount: item.amount } : item),
-    contents: snapshot.contents.map(({ voucherId, ...content }) => line.topUp ? { ...content, credit: true as const } : { ...content, ...(voucherId ? { voucherId } : {}) }),
+    // A content's own tender cells (a package's or product's share of each payment) name the funding voucher too.
+    contents: snapshot.contents.map(({ voucherId, tenderCells, ...content }) => ({
+      ...content, tenderCells: cells(tenderCells), ...(line.topUp ? { credit: true as const } : voucherId ? { voucherId } : {}),
+    })),
   };
   return { ...line, saleSnapshot: masked };
 }
@@ -48,4 +55,25 @@ export function withoutCreditTenders<T extends { voucherId?: Id<'vouchers'>; amo
     void _hidden;
     return { ...rest, credit: true as const };
   });
+}
+
+/**
+ * Corrections as sent (the receipt's latest and the paged history alike): a void's restoration to
+ * prepaid credit names no account (`credit: true`), gift vouchers as stored. Each voucher is read once.
+ */
+export async function maskedCorrections(ctx: QueryCtx, rows: readonly Correction[]) {
+  const read = new Map<Id<'vouchers'>, boolean>();
+  const credit = async (id: Id<'vouchers'>) => {
+    if (!read.has(id)) {
+      const voucher = await readOrderProjection(ctx, () => ctx.db.get(id));
+      read.set(id, Boolean(voucher && isCredit(voucher)));
+    }
+    return read.get(id)!;
+  };
+  return await Promise.all(rows.map(async row => {
+    if (!row.voucherRestorations?.length) return row;
+    const voucherRestorations = await Promise.all(row.voucherRestorations.map(async item =>
+      await credit(item.voucherId) || await credit(item.creditedVoucherId) ? { credit: true as const, paid: item.paid, goodwill: item.goodwill } : item));
+    return { ...row, voucherRestorations };
+  }));
 }

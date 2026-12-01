@@ -10,6 +10,7 @@ import { handoverForLine } from './handoverCustody';
 import { readOrderProjection, voucherOrderPayments } from './orderLifecycle';
 import { nextCounter, ORDER_COUNTER } from './orderLinks';
 import { replacementVoucher } from './returnEffects';
+import { creditHolder } from './customerCredit';
 import { returnGet, voucherStatus } from './returnPlan';
 
 type Order = Doc<'orders'>;
@@ -31,7 +32,9 @@ async function loadOwnedBenefits(ctx: MutationCtx, order: Order, lines: Line[]) 
   for (const line of lines) {
     for (const content of line.saleSnapshot?.contents ?? []) {
       if (content.voucherId && line.topUp) {
-        const account = topUps.get(content.voucherId)?.account ?? await returnGet(ctx, content.voucherId);
+        // The account holding the top-up now: after a merge, the kept customer's primary at that branch.
+        const holder = await creditHolder(ctx, content.voucherId);
+        const account = holder && (topUps.get(holder._id)?.account ?? holder);
         if (!account || !isCredit(account) || account.pendingReturnId) requireReconciliation('Finish the open return on this credit before voiding this sale.');
         topUps.set(account._id, { account, amount: (topUps.get(account._id)?.amount ?? 0) + content.paidShare - content.returnedAmount });
         continue;

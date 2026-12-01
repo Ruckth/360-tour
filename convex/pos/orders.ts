@@ -27,7 +27,7 @@ import { ORDERS_PAGE_MAX, appointmentAttachable, appointmentRef, bookingClosed, 
 
 import { publicReturnClaim } from './private/returnModel';
 import { fundedAmounts } from './private/creditSpend';
-import { creditIds, withoutCreditIds, withoutCreditTenders } from './private/creditViews';
+import { creditIds, maskedCorrections, withoutCreditIds, withoutCreditTenders } from './private/creditViews';
 import { receiptVisitReturnParts } from './private/returnPlan';
 
 const RECEIPT_REFUNDS = 50;
@@ -329,8 +329,8 @@ export const getOrder = staffQuery({
 				correctionRevision: order.correctionRevision ?? 0,
 				voidUnreceived: order.voidUnreceived ?? false
 			},
-			/** Audited corrections, newest first. */
-			corrections,
+			/** Audited corrections, newest first (prepaid credit restorations by amount only). */
+			corrections: await maskedCorrections(ctx, corrections),
 			/**
 			 * Paid rows applied to an appointment or stay after payment (pos.linkPaidLine), newest first,
 			 * with links since undone. The receipt and its rows never change; scheduling is tracked here.

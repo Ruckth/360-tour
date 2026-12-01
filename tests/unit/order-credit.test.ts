@@ -37,3 +37,18 @@ describe("prepaid credit at Checkout (Customers Phase 4c)", () => {
     expect(destinationText(list[0])).toBe("฿250 back to credit");
   });
 });
+
+describe("shared receipt text", () => {
+  it("lists prepaid credit beside the other payments", async () => {
+    const { receiptText } = await import("@/components/checkout/checkout-ui");
+    const view = {
+      order: { _id: "o1", title: "Order #1", status: "paid", receiptNumber: 7, paidAt: Date.UTC(2026, 11, 1), revision: 1 },
+      lines: [], payments: [{ _id: "p1", method: "cash", amount: 4000 }],
+      totals: { subtotal: 10000, total: 10000, vat: 654, due: 0, deposit: 0, coupon: 0 }, receiptCustomer: null,
+      creditPayments: [{ _id: "c1", amount: 6000 }],
+    } as unknown as Parameters<typeof receiptText>[0];
+    const text = receiptText(view, "Resort");
+    expect(text).toContain("Prepaid credit  ฿60");
+    expect(text).toContain("฿40");
+  });
+});

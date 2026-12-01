@@ -1,4 +1,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
+import { requireBranchAccess } from '../../branches/model';
+import type { StaffActor } from '../../auth/model';
+import type { CommerceSettings } from '../../commerce/model';
 import { canSpendVoucher, COMMERCE_LIMITS, splitBenefitUse } from '../../shared/commerce';
 import { voucherSpendable } from './benefitUse';
 import { creditAt } from './customerCredit';
@@ -12,6 +15,19 @@ import { paymentError, paymentGet, paymentRange, type FundingVoucher, type Payme
  */
 
 export type CreditSplit = { paid: number; goodwill: number };
+/** A reviewed credit split with the payer and selling branch it was reviewed for. */
+export type ReviewedCredit = CreditSplit & { customerId: Id<'customers'>; branchId: Id<'branches'> };
+
+/** Whether the `credit` sale switch lets this staff member use credit now (absent reads Off). */
+export function creditAllowed(settings: Pick<CommerceSettings, 'saleSwitches'>, actor: Pick<StaffActor, 'role'>) {
+  const flag = settings.saleSwitches.credit ?? 'off';
+  return flag === 'everyone' || (flag === 'managers' && actor.role !== 'cashier');
+}
+
+/** Whether the staff member's grant covers the branch (company scope covers every branch). */
+export function coversBranch(actor: Pick<StaffActor, 'companyScope' | 'branchIds'>, branchId: Id<'branches'>) {
+  return actor.companyScope || actor.branchIds.includes(branchId);
+}
 export type CreditFunding = { funding: FundingVoucher; voucher: Doc<'vouchers'> };
 
 /** Accounts one bill may draw from: the primary first, at most two (the funding-voucher limit). */
@@ -52,14 +68,23 @@ export async function spendableCredit(ctx: PaymentCtx, customerId: Id<'customers
  * reviewed earlier, which must come out the same.
  */
 export async function creditFunding(
-  ctx: PaymentCtx, input: { order: Doc<'orders'>; lines: Doc<'orderLines'>[]; branch: Doc<'branches'> | null; amount: number; issuesVoucher: boolean; expected?: CreditSplit },
-): Promise<{ split: CreditSplit; funding: CreditFunding[] }> {
-  const { order, lines, branch, amount, issuesVoucher, expected } = input;
+  ctx: PaymentCtx, input: {
+    order: Doc<'orders'>; lines: Doc<'orderLines'>[]; branch: Doc<'branches'> | null; amount: number; issuesVoucher: boolean;
+    actor: StaffActor; expected?: ReviewedCredit;
+  },
+): Promise<{ split: ReviewedCredit; funding: CreditFunding[] }> {
+  const { order, lines, branch, amount, issuesVoucher, actor, expected } = input;
   if (issuesVoucher || !canSpendVoucher(lines, order.bookingId)) {
     paymentError('voucher_not_allowed', 'Credit cannot pay a stay or a sale that adds credit or issues voucher value.');
   }
   if (!branch) paymentError('branch_unavailable', 'Checkout is still being set up.');
+  // The selling branch must be one this staff member works at, the order's own or the default one alike.
+  await requireBranchAccess(ctx, actor, branch._id);
   const payer = await creditPayer(ctx, order);
+  // Bound to the payer and branch it was reviewed for: a relinked payer's credit is never spent instead.
+  if (expected && (expected.customerId !== payer._id || expected.branchId !== branch._id)) {
+    paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
+  }
   const { accounts } = await spendableCredit(ctx, payer._id, branch._id);
   let remaining = amount;
   const funding: CreditFunding[] = [];
@@ -70,17 +95,17 @@ export async function creditFunding(
     funding.push({ funding: { voucherId: voucher._id, paid, goodwill }, voucher });
     remaining -= take;
   }
-  const split = funding.reduce((sum, { funding: item }) => ({ paid: sum.paid + item.paid, goodwill: sum.goodwill + item.goodwill }), { paid: 0, goodwill: 0 });
-  if (remaining > 0 || (expected && (expected.paid !== split.paid || expected.goodwill !== split.goodwill))) {
+  const sums = funding.reduce((sum, { funding: item }) => ({ paid: sum.paid + item.paid, goodwill: sum.goodwill + item.goodwill }), { paid: 0, goodwill: 0 });
+  if (remaining > 0 || (expected && (expected.paid !== sums.paid || expected.goodwill !== sums.goodwill))) {
     paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
   }
-  return { split, funding };
+  return { split: { ...sums, customerId: payer._id, branchId: branch._id }, funding };
 }
 
 type Reviewed = { vouchers: readonly CreditSplit[]; credit?: CreditSplit };
 
-/** A reviewed request's credit, as `prepareCommercePayment` takes it again: its amount and the split to match. */
-export function reviewedCredit(request: { credit?: CreditSplit }) {
+/** A reviewed request's credit, as `prepareCommercePayment` takes it again: its amount and the split, payer and branch to match. */
+export function reviewedCredit(request: { credit?: ReviewedCredit }) {
   const credit = request.credit;
   return credit && credit.paid + credit.goodwill > 0 ? { amount: credit.paid + credit.goodwill, expected: credit } : undefined;
 }

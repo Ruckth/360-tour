@@ -102,9 +102,10 @@ export const paymentAttemptReview = v.object({
   vouchers: v.array(reviewedVoucher),
   /**
    * Prepaid credit paying part of the bill (Customers Phase 4c): the payer's own credit at the selling
-   * branch, split goodwill first. Never an account id: the server finds the accounts again at every step.
+   * branch, split goodwill first, bound to the payer and branch it was reviewed for (a later step with
+   * another payer or branch drops or refuses it). Never an account id: the accounts are found again at every step.
    */
-  credit: v.optional(v.object({ paid: v.number(), goodwill: v.number() })),
+  credit: v.optional(v.object({ paid: v.number(), goodwill: v.number(), customerId: v.id('customers'), branchId: v.id('branches') })),
   businessDate: v.string(),
   settingsRevision: v.number(),
 });

@@ -16,31 +16,52 @@ export function creditCanPay(lines: readonly { kind: string }[]) {
   return lines.length > 0 && !lines.some((line) => line.kind === "booking" || line.kind === "room" || line.kind === "voucher");
 }
 
-export type PayerCredit = { available: number; merging: boolean };
+/** The order's payer's credit, as `payerCredit` reads it: whose, where, and how much. */
+export type PayerCredit = { available: number; merging: boolean; customerId: string; branchId: string };
 
 /** How much credit the bill uses: what the payer holds, at most what is due. */
 export const creditToUse = (available: number, due: number) => Math.max(0, Math.min(available, due));
 
+/** The choice to use credit is for this order, this payer and this branch: it resets when any of them changes. */
+export const creditChoiceKey = (orderId: string, credit: Pick<PayerCredit, "customerId" | "branchId">) => `${orderId}:${credit.customerId}:${credit.branchId}`;
+
 /**
- * Prepaid guest credit on the order (Customers Phase 4c): the payer's own credit at this branch, to
- * use before the other methods, and a top-up row for them. Shown only when credit is switched on for
- * this staff member and the order has a payer; amounts only, never an account.
+ * Use the payer's prepaid credit first (Customers Phase 4c): shown only when the bill has rows credit
+ * can pay and the payer holds credit at this branch. Amounts only, never an account.
  */
-export function OrderCredit({ view, credit, run, use, onUseChange, disabled }: {
+export function UseCredit({ view, credit, use, onUseChange, disabled }: {
   view: OrderView;
   credit: PayerCredit;
-  run: Run;
   use: boolean;
   onUseChange: (use: boolean) => void;
   disabled?: boolean;
 }) {
+  if (credit.merging) return <p role="status" className="mb-2 text-xs text-muted-foreground">Credit can be used once this guest&apos;s profile merge finishes.</p>;
+  if (credit.available <= 0 || view.totals.due <= 0) return null;
+  if (!creditCanPay(view.lines)) {
+    return <p className="mb-2 text-xs text-muted-foreground">{formatMoney(credit.available)} credit available. It can&apos;t pay stays, rooms or credit top-ups.</p>;
+  }
+  const applied = creditToUse(credit.available, view.totals.due);
+  return (
+    <label data-testid="use-credit" className={cn("mb-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border px-2 text-sm", disabled && "opacity-50")}>
+      <input type="checkbox" className="size-5" checked={use} disabled={disabled} onChange={(event) => onUseChange(event.target.checked)} />
+      <Wallet aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1">Use credit · {formatMoney(credit.available)} available</span>
+      {use ? <span className="font-sans tabular-nums">−{formatMoney(applied)}</span> : null}
+    </label>
+  );
+}
+
+/**
+ * A credit top-up row for the order's payer (Customers Phase 4c): offered whenever a payer is linked
+ * and credit is switched on for this staff member, an empty order included.
+ */
+export function AddCredit({ view, run, disabled, className }: { view: OrderView; run: Run; disabled?: boolean; className?: string }) {
   const id = useId();
   const actions = useCommerce().useActions();
   const [adding, setAdding] = useState(false);
   const [amount, setAmount] = useState("");
   const [problem, setProblem] = useState("");
-  const payable = creditCanPay(view.lines);
-  const using = creditToUse(credit.available, view.totals.due);
 
   async function add(event: FormEvent) {
     event.preventDefault();
@@ -54,34 +75,19 @@ export function OrderCredit({ view, credit, run, use, onUseChange, disabled }: {
     });
   }
 
+  if (!adding) {
+    return <Button variant="link" className={cn("h-auto min-h-11 p-0", className)} disabled={disabled} onClick={() => setAdding(true)}>Add credit for this guest</Button>;
+  }
   return (
-    <div className="mb-3 grid gap-2 rounded-lg border border-border p-2 text-sm" data-testid="order-credit">
-      {credit.merging ? (
-        <p role="status" className="text-xs text-muted-foreground">Credit can be used once this guest&apos;s profile merge finishes.</p>
-      ) : credit.available > 0 && payable ? (
-        <label className={cn("flex min-h-11 cursor-pointer items-center gap-3", disabled && "opacity-50")}>
-          <input type="checkbox" className="size-5" checked={use} disabled={disabled} onChange={(event) => onUseChange(event.target.checked)} />
-          <Wallet aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1">Use credit · {formatMoney(credit.available)} available</span>
-          {use ? <span className="font-sans tabular-nums">{formatMoney(-using)}</span> : null}
-        </label>
-      ) : credit.available > 0 ? (
-        <p className="text-xs text-muted-foreground">{formatMoney(credit.available)} credit available. It can&apos;t pay stays, rooms or credit top-ups.</p>
-      ) : null}
-      {adding ? (
-        <form onSubmit={(event) => void add(event)} className="grid gap-2">
-          <Label htmlFor={`${id}-topup`}>Add credit (฿)</Label>
-          <div className="flex gap-2">
-            <Input id={`${id}-topup`} inputMode="decimal" autoComplete="off" autoFocus className="h-11 min-w-0 flex-1" value={amount} disabled={disabled}
-              aria-invalid={problem ? true : undefined} aria-describedby={problem ? `${id}-problem` : undefined} onChange={(event) => setAmount(event.target.value)} />
-            <Button type="submit" className="min-h-11" disabled={disabled}>Add</Button>
-            <Button type="button" variant="ghost" className="min-h-11" disabled={disabled} onClick={() => { setAdding(false); setProblem(""); }}>Cancel</Button>
-          </div>
-          {problem ? <p id={`${id}-problem`} role="alert" className="text-xs text-destructive">{problem}</p> : null}
-        </form>
-      ) : (
-        <Button variant="link" className="h-auto min-h-11 justify-self-start p-0" disabled={disabled} onClick={() => setAdding(true)}>Add credit for this guest</Button>
-      )}
-    </div>
+    <form onSubmit={(event) => void add(event)} className={cn("grid gap-2 text-left", className)} data-testid="add-credit">
+      <Label htmlFor={`${id}-topup`}>Add credit (฿)</Label>
+      <div className="flex gap-2">
+        <Input id={`${id}-topup`} inputMode="decimal" autoComplete="off" autoFocus className="h-11 min-w-0 flex-1" value={amount} disabled={disabled}
+          aria-invalid={problem ? true : undefined} aria-describedby={problem ? `${id}-problem` : undefined} onChange={(event) => setAmount(event.target.value)} />
+        <Button type="submit" className="min-h-11" disabled={disabled}>Add</Button>
+        <Button type="button" variant="ghost" className="min-h-11" disabled={disabled} onClick={() => { setAdding(false); setProblem(""); }}>Cancel</Button>
+      </div>
+      {problem ? <p id={`${id}-problem`} role="alert" className="text-xs text-destructive">{problem}</p> : null}
+    </form>
   );
 }

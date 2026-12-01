@@ -2,7 +2,7 @@
 
 import { OrderLineRow } from "./OrderLineRow";
 import { CloseNothingDue } from "./CloseNothingDue";
-import { OrderCredit, creditCanPay, creditToUse } from "./OrderCredit";
+import { AddCredit, UseCredit, creditCanPay, creditChoiceKey, creditToUse } from "./OrderCredit";
 import { ArrowLeft, ChevronDown, ReceiptText, TicketPercent, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { formatMoney } from "@/components/admin/labels";
@@ -114,8 +114,10 @@ export function OrderPanel({
   const { now, stale, couponBlocked, approvals, waiting, cannotPay, payMode: mode, attemptActive, payDesk, offline } = usePayState(view);
   // The payer's prepaid credit (Customers Phase 4c), used first when staff tick Use credit for this order.
   const payerCredit = useCommerce().usePayerCredit(view?.order.customerId ? orderId ?? null : null);
+  // Keyed by order, payer and selling branch: relinking the payer or another branch clears the choice.
+  const creditKey = orderId && payerCredit ? creditChoiceKey(orderId, payerCredit) : null;
   const [creditFor, setCreditFor] = useState<string | null>(null);
-  const creditUsed = creditFor === orderId && payerCredit && !payerCredit.merging && creditCanPay(lines) ? creditToUse(payerCredit.available, totals.due) : 0;
+  const creditUsed = creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && creditCanPay(lines) ? creditToUse(payerCredit.available, totals.due) : 0;
   const rest = roundMoney(totals.due - creditUsed);
   // Part of a split already taken, or vouchers applied: the header shows what is still to collect.
   const stillDue = headerDue(view);
@@ -288,7 +290,8 @@ export function OrderPanel({
           <div ref={itemsRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto" inert={rowsLocked || undefined}>
             {lines.length === 0 ? (
               <div className="grid flex-1 place-items-center px-6 py-8 text-center text-sm text-muted-foreground">
-                <div className="grid justify-items-center gap-2"><ReceiptText aria-hidden className="size-8 text-muted-foreground/60" /><p className="text-[15px] font-medium text-foreground">No items yet</p><p className="text-[13px] text-pretty">Choose an item to add it.</p></div>
+                <div className="grid justify-items-center gap-2"><ReceiptText aria-hidden className="size-8 text-muted-foreground/60" /><p className="text-[15px] font-medium text-foreground">No items yet</p><p className="text-[13px] text-pretty">Choose an item to add it.</p>
+                  {view && payerCredit ? <AddCredit view={view} run={run} disabled={busy || attemptActive} /> : null}</div>
               </div>
             ) : (
               <ul className="divide-y divide-border/70 px-1">
@@ -361,10 +364,11 @@ export function OrderPanel({
                 </p>
               ) : null}
               {/* A waiting request shows once, on its bar (the line's, or the one above); the tenders stay off meanwhile. */}
-              {view && payerCredit && !payDesk && totals.due > 0 ? (
-                <OrderCredit view={view} credit={payerCredit} run={run} use={creditFor === orderId} disabled={payLocked}
-                  onUseChange={(use) => setCreditFor(use && orderId ? orderId : null)} />
-              ) : null}
+              {view && payerCredit && !payDesk ? <>
+                <UseCredit view={view} credit={payerCredit} use={Boolean(creditKey) && creditFor === creditKey} disabled={payLocked}
+                  onUseChange={(use) => setCreditFor(use ? creditKey : null)} />
+                <AddCredit view={view} run={run} disabled={payLocked} className="mb-2" />
+              </> : null}
               {payDesk && view ? payNotice : lines.length && totals.due === 0 ? (
                 <CloseNothingDue view={view!} disabled={payLocked} onPaid={onPaid} onReview={() => { void openPayment("none"); }} />
               ) : creditUsed > 0 && rest <= 0 ? (

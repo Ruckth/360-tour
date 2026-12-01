@@ -18,7 +18,7 @@ import {
 import { prepareCommercePayment } from '../private/paymentCommerce';
 import { checkPaymentCart, readPaymentLines } from '../private/paymentReview';
 import { assertRecoveryPlan, availableRecoveryVouchers, MAX_PAYMENT_ATTEMPT_DEPTH, paymentEvidence } from '../private/paymentRecovery';
-import { creditFunding, fundedAmounts, reviewedCredit } from '../private/creditSpend';
+import { creditAllowed, creditFunding, fundedAmounts, reviewedCredit } from '../private/creditSpend';
 
 const reviewFields = {
   expectedRevision: v.number(),
@@ -46,7 +46,7 @@ async function recoveryQuote(
   const lines = await readPaymentLines(ctx, order, { allowEmpty: true });
   const branch = review.vouchers.length ? await defaultPaymentBranch(ctx) : undefined;
   const vouchers = await availableRecoveryVouchers(ctx, review.vouchers, branch?._id, now);
-  const credit = await carriedCredit(ctx, order, lines, attempt);
+  const credit = await carriedCredit(ctx, order, lines, attempt, settings, actor);
   const due = orderTotals(lines).due;
   const keptAmount = kept.reduce((sum, tender) => sum + tender.amount, 0);
   const paidByVoucher = [...vouchers, ...(credit ? [credit] : [])].reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
@@ -59,16 +59,21 @@ async function recoveryQuote(
 }
 
 /**
- * The parent payment's prepaid credit carries over to its recovery only while the payer's credit still
- * covers exactly the same split (found again on the server, never from the request); otherwise it drops
- * out and the balance is collected another way. Nothing was spent yet: credit is spent at settlement.
+ * The parent payment's prepaid credit carries over to its recovery only while credit is still switched
+ * on for this staff member, at a branch they work at, for the same payer and branch, and the payer's
+ * credit still covers exactly the same split (found again on the server, never from the request);
+ * otherwise it drops out and the balance is collected another way. Nothing was spent yet: credit is
+ * spent at settlement.
  */
-async function carriedCredit(ctx: MutationCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], attempt: Attempt) {
+async function carriedCredit(
+  ctx: MutationCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], attempt: Attempt,
+  settings: Awaited<ReturnType<typeof checkoutPaymentSettings>>, actor: StaffActor,
+) {
   const reviewed = reviewedCredit(attempt.reviewedRequest);
-  if (!reviewed) return undefined;
+  if (!reviewed || !creditAllowed(settings, actor)) return undefined;
   const branch = order.stockBranchId ? await paymentGet(ctx, order.stockBranchId) : await defaultPaymentBranch(ctx);
   try {
-    return (await creditFunding(ctx, { order, lines, branch, amount: reviewed.amount, issuesVoucher: false, expected: reviewed.expected })).split;
+    return (await creditFunding(ctx, { order, lines, branch, amount: reviewed.amount, issuesVoucher: false, actor, expected: reviewed.expected })).split;
   } catch (error) {
     if (error instanceof ConvexError) return undefined;
     throw error;

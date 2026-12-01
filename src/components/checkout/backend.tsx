@@ -21,7 +21,7 @@ export type AppointmentFee = FunctionReturnType<Pos["appointmentFees"]>[number];
 export type FinancialStream = "corrections" | "audit" | "bookingRefunds" | "appointmentRefunds" | "orderRefunds";
 /** A POS line refund (orderHistoryPages.orderRefunds, pos.refundLine). Its amount is integer satang. */
 export type LineRefund = FunctionReturnType<typeof api.pos.orderHistoryPages.orderRefunds>["page"][number];
-export type FinancialRows = { corrections: import("convex/_generated/dataModel").Doc<"orderCorrections">; audit: import("convex/_generated/dataModel").Doc<"orderAudit">; bookingRefunds: Pick<import("convex/_generated/dataModel").Doc<"bookingRefunds">, "_id" | "orderId" | "bookingId" | "amount" | "currency" | "method" | "reason" | "effectiveAt" | "recordedAt" | "recordedBy"> & Partial<Pick<import("convex/_generated/dataModel").Doc<"bookingRefunds">, "netBefore" | "netAfter" | "providerRefundId">>; appointmentRefunds: import("convex/_generated/dataModel").Doc<"appointmentRefunds">; orderRefunds: LineRefund };
+export type FinancialRows = { corrections: FunctionReturnType<typeof api.pos.orderHistoryPages.corrections>["page"][number]; audit: import("convex/_generated/dataModel").Doc<"orderAudit">; bookingRefunds: Pick<import("convex/_generated/dataModel").Doc<"bookingRefunds">, "_id" | "orderId" | "bookingId" | "amount" | "currency" | "method" | "reason" | "effectiveAt" | "recordedAt" | "recordedBy"> & Partial<Pick<import("convex/_generated/dataModel").Doc<"bookingRefunds">, "netBefore" | "netAfter" | "providerRefundId">>; appointmentRefunds: import("convex/_generated/dataModel").Doc<"appointmentRefunds">; orderRefunds: LineRefund };
 type Customers = typeof api.pos.customers;
 export type Catalog = FunctionReturnType<typeof api.pos.catalog.stableCatalog> & { frequent: FunctionReturnType<typeof api.pos.catalog.recentCatalogRanking> };
 export type OrderView = NonNullable<FunctionReturnType<Pos["getOrder"]>>;
@@ -840,7 +840,7 @@ export type CommerceBackend = {
    * The order's payer's prepaid credit at its branch (Customers Phase 4c), amount only: null when credit
    * is off for this staff member or the order has no payer; `merging` while the payer's profiles merge.
    */
-  usePayerCredit(orderId: OrderId | null): { available: Satang; merging: boolean } | null | undefined;
+  usePayerCredit(orderId: OrderId | null): { available: Satang; merging: boolean; customerId: string; branchId: string } | null | undefined;
   useGiftSlip(voucherId: Id<"vouchers"> | null): GiftSlip | null | undefined;
   /**
    * The order's live attempt; null when it has none. Pass the order's active attempt id: another

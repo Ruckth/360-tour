@@ -18,7 +18,7 @@ import { checkFundingVouchers, defaultPaymentBranch, paymentError, paymentGet, p
 import { isCommerceLine } from './paymentReview';
 import { grantUsable } from './benefitUse';
 import { openHandoversForOrder, recollectionAmount } from './handoverCustody';
-import { creditFunding, creditPayer, type CreditSplit } from './creditSpend';
+import { creditFunding, creditPayer, type ReviewedCredit } from './creditSpend';
 import { creditAt, openCreditAccount } from './customerCredit';
 
 type Line = Doc<'orderLines'>;
@@ -90,8 +90,8 @@ export async function prepareCommercePayment(
   ctx: PaymentCtx,
   input: {
     order: Doc<'orders'>; lines: Line[]; settings: CommerceSettings; actor: StaffActor; vouchers: FundingVoucher[];
-    /** Prepaid credit paying part of the bill: an amount, and the split a payment step reviewed before (never an account id). */
-    credit?: { amount: number; expected?: CreditSplit };
+    /** Prepaid credit paying part of the bill: an amount, and the split, payer and branch a payment step reviewed before (never an account id). */
+    credit?: { amount: number; expected?: ReviewedCredit };
     frozen?: FrozenCatalogue; planning?: true; stockHoldUntil?: number; tenders: Tender[]; appointment: (id: Id<'appointments'>) => Promise<Doc<'appointments'> | null>; now: number;
   },
 ) {
@@ -197,6 +197,8 @@ export async function prepareCommercePayment(
       if (line.qty !== 1 || line.discount || line.priceOverride || line.couponDiscount || line.unitPrice !== line.catalogUnitPrice || net <= 0) {
         paymentError('credit_top_up_changed', 'Add credit at its full amount, without a discount.');
       }
+      // The selling branch must be one this staff member works at, the order's own or the default one alike.
+      await requireBranchAccess(ctx, actor, branch!._id);
       const payer = await creditPayer(ctx, order);
       const { primary } = await creditAt(ctx, payer._id, branch!._id);
       if (primary?.pendingReturnId) paymentError('credit_held', "Finish the open return on this guest's credit first.");
@@ -299,7 +301,7 @@ export async function prepareCommercePayment(
   // Credit is the payer's own, found again here; it joins the funding vouchers from here on.
   if (spendsCredit) assertSwitch(settings, actor, 'credit');
   const credit = spendsCredit
-    ? await creditFunding(ctx, { order, lines, branch, amount: input.credit!.amount, issuesVoucher: issuesValue, expected: input.credit!.expected })
+    ? await creditFunding(ctx, { order, lines, branch, amount: input.credit!.amount, issuesVoucher: issuesValue, actor, expected: input.credit!.expected })
     : null;
   const vouchers = [...giftVouchers, ...(credit?.funding.map(entry => entry.funding) ?? [])];
   assertCommerceCaps({

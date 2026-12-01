@@ -1,8 +1,10 @@
 import { ConvexError, v } from 'convex/values';
-import { canReadCheckoutOrder, staffMutation, staffQuery } from '../auth/model';
+import type { Doc } from '../_generated/dataModel';
+import type { QueryCtx } from '../_generated/server';
+import { canReadCheckoutOrder, staffMutation, staffQuery, type StaffActor } from '../auth/model';
 import { readCommerceSettings, readDefaultBranch } from '../commerce/model';
 import { assertMoney } from '../shared/money';
-import { creditPayer, spendableCredit } from './private/creditSpend';
+import { coversBranch, creditAllowed, creditPayer, spendableCredit } from './private/creditSpend';
 import { assertRoom, CURRENCY, lineSnapshot, logOrder, orderForWrite, refreshOrder, swapOwnerArgs } from './private/orderModel';
 import { readOrderProjection } from './private/orderLifecycle';
 
@@ -13,17 +15,23 @@ import { readOrderProjection } from './private/orderLifecycle';
  */
 
 /** Whether this staff member may use credit now: the switch is on for them and the till is on new payments. */
-async function creditOpen(ctx: Parameters<typeof readCommerceSettings>[0], role: string | null, approve: boolean) {
+async function creditOpen(ctx: QueryCtx, actor: StaffActor) {
   const settings = await readCommerceSettings(ctx);
-  const sale = settings.saleSwitches.credit ?? 'off';
-  return settings.paymentsMode === 'attempts' && !(settings.cutover && !settings.cutover.activatedAt) &&
-    (sale === 'everyone' || (sale === 'managers' && approve && role !== 'cashier'));
+  return settings.paymentsMode === 'attempts' && !(settings.cutover && !settings.cutover.activatedAt) && creditAllowed(settings, actor);
+}
+
+/** The order's selling branch (its own, else the default), if this staff member works there. */
+async function sellingBranch(ctx: QueryCtx, actor: StaffActor, order: Doc<'orders'>) {
+  const branch = order.stockBranchId ? await readOrderProjection(ctx, () => ctx.db.get(order.stockBranchId!)) : await readDefaultBranch(ctx);
+  return branch && branch.state !== 'archived' && coversBranch(actor, branch._id) ? branch : null;
 }
 
 /**
  * The order's own payer's credit at its selling branch, amount only: what the Credit tender may take
  * (primary account first, at most two). Null when credit is off for this staff member, the order has
- * no payer or isn't readable; `merging` while the payer's profiles are being merged (spending waits).
+ * no payer, isn't readable, or sells at a branch they don't work at; `merging` while the payer's
+ * profiles are being merged (spending waits). `customerId` and `branchId` say whose and where, so a
+ * screen's choice to use it resets when either changes.
  */
 export const payerCredit = staffQuery({
   capability: 'checkout',
@@ -31,14 +39,15 @@ export const payerCredit = staffQuery({
   handler: async (ctx, { orderId }) => {
     const order = await readOrderProjection(ctx, () => ctx.db.get(orderId));
     if (!order || !canReadCheckoutOrder(ctx.staff, order) || !order.customerId) return null;
-    if (!await creditOpen(ctx, ctx.staff.role, ctx.staff.capabilities.approve)) return null;
-    const branch = order.stockBranchId ? await readOrderProjection(ctx, () => ctx.db.get(order.stockBranchId!)) : await readDefaultBranch(ctx);
+    if (!await creditOpen(ctx, ctx.staff)) return null;
+    const branch = await sellingBranch(ctx, ctx.staff, order);
     if (!branch) return null;
+    const where = { customerId: order.customerId, branchId: branch._id };
     try {
       const payer = await creditPayer(ctx, order);
-      return { available: (await spendableCredit(ctx, payer._id, branch._id)).available, merging: false };
+      return { available: (await spendableCredit(ctx, payer._id, branch._id)).available, merging: false, ...where };
     } catch (error) {
-      if (error instanceof ConvexError && (error.data as { code?: string })?.code === 'credit_merging') return { available: 0, merging: true };
+      if (error instanceof ConvexError && (error.data as { code?: string })?.code === 'credit_merging') return { available: 0, merging: true, ...where };
       if (error instanceof ConvexError) return null;
       throw error;
     }
@@ -57,10 +66,11 @@ export const addCreditTopUp = staffMutation({
   capability: 'checkout',
   args: { ...swapOwnerArgs, orderId: v.id('orders'), amount: v.number() },
   handler: async (ctx, args) => {
-    if (!await creditOpen(ctx, ctx.staff.role, ctx.staff.capabilities.approve)) throw new ConvexError('Credit is switched off at this till.');
+    if (!await creditOpen(ctx, ctx.staff)) throw new ConvexError('Credit is switched off at this till.');
     assertMoney(args.amount, 'Top-up');
     if (args.amount > TOP_UP_MAX) throw new ConvexError('A top-up is at most ฿100,000.');
     const order = await orderForWrite(ctx, { orderId: args.orderId, swapOwner: args.swapOwner }, ctx.staff);
+    if (!await sellingBranch(ctx, ctx.staff, order)) throw new ConvexError({ code: 'BRANCH_FORBIDDEN', message: "You don't have access to this branch." });
     const payer = order.customerId ? await ctx.db.get(order.customerId) : null;
     if (!payer || payer.mergedInto || payer.archivedAt) throw new ConvexError('Choose the guest who gets the credit first.');
     await assertRoom(ctx, order._id);
