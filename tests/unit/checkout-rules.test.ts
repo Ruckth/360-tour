@@ -41,6 +41,7 @@ let role: ShellRole = "owner";
 const switches = (patch: Partial<Record<string, Switch>> = {}) => ({ products: "off", vouchers: "off", sessionPackages: "off", mixedPackages: "off", ...patch });
 function serve({ revision = 3, terms = DEFAULT_TERMS, sale = switches(), mode = "direct", paused = false, acknowledged = [] as { tillId: string; key: string; at: number }[], pending = [] as { tillId: string; key: string }[], settingsId = null as string | null } = {}) {
   state.queries = {
+    "pos/memberships:listPlans": { plans: [], canEdit: role === "owner" },
     "commerce/settings:getRules": { revision, terms, switches: sale, paymentsMode: mode, canEdit: role === "owner", settingsId },
     "commerce/paymentCutover:status": {
       mode, settingsRevision: revision, paused, cutoverAt: mode === "attempts" ? 1_763_600_000_000 : null,
@@ -91,6 +92,27 @@ describe("Settings › Checkout rules, owner", () => {
     // The cutover leads until it is finished.
     const cards = [...document.querySelectorAll("[data-testid]")].map((node) => node.getAttribute("data-testid"));
     expect(cards.indexOf("payments-cutover")).toBeLessThan(cards.indexOf("sale-switches"));
+  });
+
+  it("adds a membership plan with fixed prices and grants write controls only to the owner", async () => {
+    await render();
+    const plans = document.querySelector('[data-testid="membership-plans"]')!;
+    expect(plans.textContent).toContain("No plans yet.");
+    await click(byText("Add plan", plans));
+    const form = plans.querySelector("form")!;
+    await type(form.querySelector<HTMLInputElement>('input[id$="-name"]')!, "  Silver  ");
+    await type(form.querySelector<HTMLInputElement>('input[id$="-price"]')!, "1500");
+    await click(form.querySelectorAll('input[type="checkbox"]')[1]);
+    await act(async () => form.requestSubmit());
+    expect(mutation("pos/memberships:createPlan")).toHaveBeenCalledWith({
+      name: "Silver", price: 150000, durationMonths: 12, discountPercent: 1000, categories: ["services", "products"],
+    });
+    expect(plans.querySelector("form")).toBeNull();
+
+    role = "manager";
+    serve();
+    await render();
+    expect(byText("Add plan", plans)).toBeUndefined();
   });
 
   it("saves a rule change with before → after and a reason, and keeps the other refund period", async () => {

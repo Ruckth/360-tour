@@ -4,6 +4,7 @@ import { assertMoney } from './money';
 import { lineNet, type LineKind, type PricedLine } from './orderMath';
 
 export const MEMBERSHIP_FIXED = 'A membership is sold at its plan price, one per bill.';
+export const MEMBERSHIP_PAYER_FIXED = 'To change the guest on a membership sale, refund the membership and sell it to the correct guest.';
 
 /** Goodwill is a discount. The paid balance remains available as tender for the whole bill. */
 export function goodwillCapacity(line: PricedLine & { membershipPlanId?: unknown }) {

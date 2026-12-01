@@ -101,6 +101,17 @@ export const approve = staffMutation({
     await resolve(ctx, request, status, actor.email);
     return { status, replayed: false };
   }
+  // The membership sale or switch can change separately from the order between request and approval.
+  if (request.payload.kind === 'customPrice' || request.payload.kind === 'discount') {
+    const order = await ctx.db.get(request.orderId);
+    if (order?.customerId) {
+      const preview = await previewStaffApproval(ctx, order, request.payload);
+      if (preview.totalAfter !== request.totalAfter) {
+        await resolve(ctx, request, 'stale', actor.email);
+        return { status: 'stale' as const, replayed: false };
+      }
+    }
+  }
   // All writes, audit rows and the terminal status commit together; a thrown validation rolls all back.
   await executeStaffApproval(ctx, request, actor);
   await ctx.db.patch(request._id, { approverEmail: actor.email, approverTokenIdentifier: actor.tokenIdentifier });

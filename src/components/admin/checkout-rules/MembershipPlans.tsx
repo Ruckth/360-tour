@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { MEMBERSHIP_CATEGORIES, MEMBERSHIP_CATEGORY_LABELS, PLAN_MONTHS_MAX, type MembershipCategory } from "convex/shared/membership";
+import { Check } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -32,7 +33,7 @@ export function readPlanDraft(draft: Draft) {
 }
 
 /**
- * Settings › Checkout rules: paid membership plans (Customers Phase 4d). Owners add, rename and stop
+ * Settings › Checkout rules: paid membership plans (Customers Phase 4d). Owners add and stop
  * selling plans; managers read them. A plan's price, months and discount are fixed once created, so
  * memberships sold keep the terms they were sold with. Selling needs the Memberships switch.
  */
@@ -81,23 +82,26 @@ export function MembershipPlans({ onSaved }: { onSaved: (message: string) => voi
             A paid plan gives its member a percent off the chosen categories at Checkout until it ends. One per guest, no auto-renew. Sold at Checkout once Memberships is switched on.
           </p>
         </div>
-        {data?.canEdit && !draft ? <Button variant="outline" onClick={() => { setDraft(EMPTY); setError(""); }}>Add plan</Button> : null}
+        {data?.canEdit && !draft ? <Button variant="outline" className="min-h-11" onClick={() => { setDraft(EMPTY); setError(""); }}>Add plan</Button> : null}
       </header>
       {draft ? (
         <form onSubmit={submit} className="grid gap-3 rounded-lg border border-border p-4" aria-label="New plan">
           <div className="grid gap-3 md:grid-cols-2">
-            <div className="grid gap-1"><Label htmlFor={`${id}-name`}>Name</Label><Input id={`${id}-name`} value={draft.name} maxLength={60} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></div>
-            <div className="grid gap-1"><Label htmlFor={`${id}-price`}>Price (฿)</Label><Input id={`${id}-price`} inputMode="decimal" value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} /></div>
-            <div className="grid gap-1"><Label htmlFor={`${id}-months`}>Months</Label><Input id={`${id}-months`} inputMode="numeric" value={draft.months} onChange={(e) => setDraft({ ...draft, months: e.target.value })} /></div>
-            <div className="grid gap-1"><Label htmlFor={`${id}-percent`}>Discount (%)</Label><Input id={`${id}-percent`} inputMode="numeric" value={draft.percent} onChange={(e) => setDraft({ ...draft, percent: e.target.value })} /></div>
+            <div className="grid gap-1"><Label htmlFor={`${id}-name`}>Name</Label><Input className="min-h-11 min-w-0" id={`${id}-name`} value={draft.name} maxLength={60} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></div>
+            <div className="grid gap-1"><Label htmlFor={`${id}-price`}>Price (฿)</Label><Input className="min-h-11 min-w-0" id={`${id}-price`} inputMode="decimal" value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} /></div>
+            <div className="grid gap-1"><Label htmlFor={`${id}-months`}>Months</Label><Input className="min-h-11 min-w-0" id={`${id}-months`} inputMode="numeric" value={draft.months} onChange={(e) => setDraft({ ...draft, months: e.target.value })} /></div>
+            <div className="grid gap-1"><Label htmlFor={`${id}-percent`}>Discount (%)</Label><Input className="min-h-11 min-w-0" id={`${id}-percent`} inputMode="numeric" value={draft.percent} onChange={(e) => setDraft({ ...draft, percent: e.target.value })} /></div>
           </div>
           <fieldset className="grid gap-2">
             <legend className="text-sm font-medium">Discount covers</legend>
             <div className="flex flex-wrap gap-4">
               {MEMBERSHIP_CATEGORIES.map((category) => (
-                <label key={category} className="flex min-h-11 items-center gap-2 text-sm">
-                  <input type="checkbox" className="size-4" checked={draft.categories.includes(category)}
+                <label key={category} className="relative flex min-h-11 min-w-11 cursor-pointer items-center gap-2 rounded-md px-1 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2">
+                  <input type="checkbox" className="peer absolute inset-0 size-full cursor-pointer opacity-0" checked={draft.categories.includes(category)}
                     onChange={(e) => setDraft({ ...draft, categories: e.target.checked ? [...draft.categories, category] : draft.categories.filter((item) => item !== category) })} />
+                  <span aria-hidden className="grid size-4 place-items-center rounded border border-input bg-background text-transparent peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground">
+                    <Check className="size-3" />
+                  </span>
                   {MEMBERSHIP_CATEGORY_LABELS[category]}
                 </label>
               ))}
@@ -107,8 +111,8 @@ export function MembershipPlans({ onSaved }: { onSaved: (message: string) => voi
           <p className="text-xs text-muted-foreground">Price, months and discount can&apos;t be changed later: stop selling the plan and add another.</p>
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={pending}>{pending ? "Adding…" : "Add plan"}</Button>
-            <Button type="button" variant="ghost" disabled={pending} onClick={() => setDraft(null)}>Cancel</Button>
+            <Button type="submit" className="min-h-11" disabled={pending}>{pending ? "Adding…" : "Add plan"}</Button>
+            <Button type="button" variant="ghost" className="min-h-11" disabled={pending} onClick={() => setDraft(null)}>Cancel</Button>
           </div>
         </form>
       ) : null}

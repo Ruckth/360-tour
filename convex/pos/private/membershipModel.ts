@@ -3,7 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { readCommerceSettings, type CommerceSettings } from '../../commerce/model';
-import { membershipCategory, membershipEndsOn, memberShares, memberSharesMatch } from '../../shared/membership';
+import { membershipCategory, membershipEndsOn, memberShares, memberSharesMatch, type MemberLine } from '../../shared/membership';
 import { lineNet, MAX_ORDER_REFUNDS } from '../../shared/orderMath';
 import { resortTodayIso } from '../../shared/time';
 import { readOrderProjection } from './orderLifecycle';
@@ -78,7 +78,7 @@ export async function activeMemberships(ctx: ReadCtx, customerId: Id<'customers'
 }
 
 /** The member percent each row of an unpaid order should carry now: none without a payer or with the switch off. */
-export async function quoteMemberShares(ctx: ReadCtx, order: Pick<Doc<'orders'>, 'customerId'>, lines: readonly Line[], settings?: CommerceSettings, today?: string) {
+export async function quoteMemberShares(ctx: ReadCtx, order: Pick<Doc<'orders'>, 'customerId'>, lines: readonly MemberLine[], settings?: CommerceSettings, today?: string) {
   const eligible = order.customerId ? lines.filter(line => membershipCategory(line)) : [];
   const resolved = settings ?? await readCommerceSettings(ctx);
   if (!order.customerId || !membershipsOn(resolved) || !eligible.length) return new Map<string, { membershipId: Id<'customerMemberships'>; percent: number }>();

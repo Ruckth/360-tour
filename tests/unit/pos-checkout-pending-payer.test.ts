@@ -3,7 +3,9 @@ import { act } from "../support/checkout-act";
 // Checkout's ?customer= payer: nothing is written until the first item, which links them.
 import { createElement, StrictMode, useEffect, useState, type ComponentProps } from "react";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { payDeskCommerce, type PayDeskTransport } from "@/components/checkout/pay-desk-backend";
+import { payDeskCommerce, resetPinnedAccess, type PayDeskTransport } from "@/components/checkout/pay-desk-backend";
+import { rememberTill } from "@/components/checkout/pay-desk";
+import { claimTabKey, resetTabKey } from "@/components/checkout/pay-desk-tab";
 import type { Id } from "convex/_generated/dataModel";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -195,6 +197,64 @@ it("keeps Remove item available while hiding price changes on membership rows", 
   await act(async () => remove.click());
   await settle();
   expect(document.body.textContent).not.toContain("Gold membership");
+});
+
+it("refreshes stale member prices with the owning tab’s credentials during payment Swap", async () => {
+  const { backend, actions, customerId } = await setup();
+  const created = actions.addItem({ customerId, item: { kind: "extra", name: "Oil", price: 10000 } });
+  await settle();
+  const { orderId } = await created;
+  const tillId = "fx-till-member" as Id<"tills">;
+  const attemptId = "fx-attempt-member" as Id<"paymentAttempts">;
+  const refreshMemberPrices = vi.fn(async () => null);
+  const transport: PayDeskTransport = {
+    useQuery: (() => undefined) as PayDeskTransport["useQuery"],
+    useMutation: ((ref: FunctionReference<"mutation">) =>
+      getFunctionName(ref) === "pos/memberships:refreshMemberPrices" ? refreshMemberPrices : vi.fn()) as PayDeskTransport["useMutation"],
+  };
+  const ownership = { mine: false };
+  const adapter = payDeskCommerce(transport);
+  const decorated: CheckoutBackend = {
+    ...backend,
+    useOrder: (target, mode) => {
+      const view = backend.useOrder(target, mode);
+      if (!view || target !== orderId) return view;
+      return { ...view, paymentAttempt: {
+        _id: attemptId, status: "refused", legs: [], owner: "Till operator", ownerRevision: 0, tillId,
+        tillLabel: "Desk", ownerDisplayName: "Till operator", parentAttemptId: undefined, resolution: undefined,
+        refusal: { code: "swap_requested", message: "Review the cart after the swap." }, updatedAt: 0, due: 10000, voucherAmount: 0,
+      } };
+    },
+    commerce: {
+      ...adapter,
+      useOrderMembership: (target) => target === orderId
+        ? { membership: null, memberships: [], plans: [], stale: true, selling: false, merging: false } : null,
+      usePaymentAttempt: (target) => target === orderId ? {
+        orderId, attemptId, status: "refused", mine: ownership.mine, ownerRevision: 0, due: 10000, legs: [], vouchers: [],
+        refusal: { code: "SERVER", reason: "swap_requested", message: "Review the cart after the swap." },
+        recovery: null, startedAt: 0, staffName: "Till operator", tillLabel: "Desk",
+      } : null,
+    },
+  };
+  resetPinnedAccess({ mode: "attempts", revision: 0 });
+  rememberTill(tillId);
+  try {
+    await showPage(decorated, customerId);
+    await act(async () => external.go!(orderId));
+    await settle();
+    const refreshButton = () => [...document.querySelectorAll("button")].find(button => button.textContent === "Update member prices")!;
+    expect(refreshButton().disabled).toBe(true);
+    ownership.mine = true;
+    await showPage(decorated, customerId);
+    expect(refreshButton().disabled).toBe(false);
+    await act(async () => refreshButton().click());
+    await settle();
+    expect(refreshMemberPrices).toHaveBeenCalledExactlyOnceWith({ orderId, swapOwner: { tillId, tabKey: await claimTabKey() } });
+  } finally {
+    resetTabKey();
+    resetPinnedAccess();
+    localStorage.removeItem("checkout.tillId");
+  }
 });
 
 it("drops the payer when staff clear it, so the first item makes an order without them", { timeout: 30_000 }, async () => {

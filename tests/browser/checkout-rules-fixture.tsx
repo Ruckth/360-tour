@@ -1,3 +1,4 @@
+import { checkPlanTerms, membershipBenefit, type PlanTerms } from "convex/shared/membership";
 import { mergeSiteSettings } from "convex/shared/siteSettings";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { ConvexError } from "convex/values";
@@ -41,10 +42,15 @@ const access: StaffAccessView = {
 
 type Switch = "off" | "managers" | "everyone";
 const rank = { off: 0, managers: 1, everyone: 2 } as const;
+type Plan = PlanTerms & { _id: string; archived: boolean };
+const plans: Plan[] = [{
+  _id: "plan-gold", name: "Gold", price: 250000, durationMonths: 12, discountPercent: 1000, categories: ["services"], archived: false,
+}];
+let planSequence = 0;
 const server = {
   revision: stage === "before" ? 0 : 2,
   terms: { ...DEFAULT_TERMS },
-  switches: { products: "off", vouchers: "off", sessionPackages: "off", mixedPackages: "off" } as Record<string, Switch>,
+  switches: { products: "off", vouchers: "off", sessionPackages: "off", mixedPackages: "off", credit: "off", memberships: "off" } as Record<string, Switch>,
   mode: (stage === "switched" || stage === "ready" ? "attempts" : "direct") as "direct" | "attempts",
   paused: stage !== "before",
   cutoverAt: stage === "switched" || stage === "ready" ? now - 600_000 : null as number | null,
@@ -101,6 +107,10 @@ registerFixtureFunctions({
       revision: server.revision, terms: server.terms, switches: server.switches, paymentsMode: server.mode,
       canEdit: role === "owner", settingsId: server.revision ? "settings-1" : null,
     }),
+    "pos/memberships:listPlans": () => ({
+      plans: [...plans].sort((a, b) => Number(a.archived) - Number(b.archived)).map(plan => ({ ...plan, benefit: membershipBenefit(plan) })),
+      canEdit: role === "owner",
+    }),
     "commerce/history:staffPage": () => [...server.history],
     "commerce/settings:getAccess": () => ({
       settingsRevision: server.revision, switches: server.switches, canSell: {}, paymentsMode: server.mode,
@@ -112,6 +122,19 @@ registerFixtureFunctions({
     }),
   },
   mutations: {
+    "pos/memberships:createPlan": (draft: PlanTerms) => {
+      if (role !== "owner") refuse("NOT_AUTHORIZED", "Only the owner can add membership plans.");
+      const _id = `plan-${++planSequence}`;
+      plans.unshift({ ...checkPlanTerms(draft), _id, archived: false });
+      return _id;
+    },
+    "pos/memberships:setPlanArchived": ({ planId, archived }: { planId: string; archived: boolean }) => {
+      if (role !== "owner") refuse("NOT_AUTHORIZED", "Only the owner can change membership plans.");
+      const plan = plans.find(row => row._id === planId);
+      if (!plan) refuse("NOT_FOUND", "Plan not found.");
+      plan.archived = archived;
+      return null;
+    },
     "commerce/settings:updateRules": ({ terms, switches, ...args }: { expectedRevision: number; clientKey: string; reason: string; terms?: object; switches?: Record<string, Switch> }) =>
       edit(args, { terms, switches }, () => {
         const next = { ...server.switches, ...switches };

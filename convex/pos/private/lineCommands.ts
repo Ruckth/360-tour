@@ -23,6 +23,15 @@ import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, LineFields, addItemArgs, app
 const TOP_UP_FIXED = 'A credit top-up has no discount or quantity. Remove it and add the amount you want.';
 
 
+/** New nights and extras stack with the first matching row unless that row is already full. */
+export function stackableOrderLine(lines: Line[], line: LineFields) {
+ const same = lines.find(row =>
+  row.kind === line.kind && !row.fee && !row.membershipPlanId && !row.priceOverride && !row.discount && row.unitPrice === line.unitPrice &&
+  (line.kind === 'room' ? row.propertyId === line.propertyId : row.name === line.name)
+ );
+ return same && same.qty < MAX_QTY ? same : undefined;
+}
+
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addItemArgs>, admin: StaffActor) {
  if (args.item.kind === 'extra') await requireCashierAction(ctx, admin, 'customPrice');
@@ -51,11 +60,8 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 
 		// Nights and extras stack into one row unless that row has its own price or discount.
 		if (MERGES_QTY[line.kind]) {
-			const same = (await orderLines(ctx, order._id)).find((l) =>
-				l.kind === line.kind && !l.fee && !l.membershipPlanId && !l.priceOverride && !l.discount && l.unitPrice === line.unitPrice &&
-				(line.kind === 'room' ? l.propertyId === line.propertyId : l.name === line.name)
-			);
-			if (same && same.qty < MAX_QTY) {
+			const same = stackableOrderLine(await orderLines(ctx, order._id), line);
+			if (same) {
 				await ctx.db.patch(same._id, { qty: same.qty + 1 });
 				await refreshOrder(ctx, order._id);
 				await logOrder(ctx, order._id, admin.email, 'line_updated', { before: lineSnapshot(same), after: lineSnapshot({ ...same, qty: same.qty + 1 }) });

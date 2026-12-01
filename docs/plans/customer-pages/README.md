@@ -222,7 +222,7 @@ Risks:
 
 In **Settings → Checkout rules**, the owner creates a plan with a price, duration in months, discount percentage and eligible categories. To offer it, enable new payments and set **Memberships** to the intended staff role. The switch defaults to Off.
 
-In **Checkout**, choose the payer and sell the plan. Payment starts the membership. On later bills, eligible services, products and extras receive the member price after any staff discount and before the coupon. The printed and shared receipts identify the member discount. The benefit ends at expiry, a void or a full refund of the membership sale. The customer profile shows the membership alongside the separately earned value tier.
+In **Checkout**, choose the payer and sell the plan. Payment starts the membership. On later bills, eligible services, products and extras receive the member price after any staff discount and before the coupon. The printed and shared receipts identify the member discount. The benefit ends at expiry, a void or a full refund of the membership sale. If staff sold the plan to the wrong guest, refund the membership and sell it to the correct guest. The customer profile shows the membership alongside the separately earned value tier.
 
 For an online stay, the booking details show the version accepted, the language, the time, and the cancellation policy as it appeared to the guest. Staff can look up the original agreement even after the published policy changes. A manager recording a cancellation exception supplies a reason, which appears in booking history. Older bookings without evidence show that the agreement is unrecorded.
 

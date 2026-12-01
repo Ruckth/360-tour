@@ -19,8 +19,8 @@ export const memberPricesStale = (membership: OrderMembership | null | undefined
  * with "Update member prices" when they changed since the rows were priced, and "Sell a membership"
  * with the plans this staff member may sell to a payer who has none. Hidden while memberships are off.
  */
-export function OrderMembershipPanel({ orderId, customerId, membership, run, disabled, className }: {
-  orderId?: OrderId; customerId?: Id<"customers">; membership: OrderMembership | null | undefined; run: Run; disabled?: boolean; className?: string;
+export function OrderMembershipPanel({ orderId, customerId, membership, run, disabled, refreshDisabled = disabled, className }: {
+  orderId?: OrderId; customerId?: Id<"customers">; membership: OrderMembership | null | undefined; run: Run; disabled?: boolean; refreshDisabled?: boolean; className?: string;
 }) {
   const actions = useCommerce().useActions();
   const [choosing, setChoosing] = useState(false);
@@ -41,7 +41,7 @@ export function OrderMembershipPanel({ orderId, customerId, membership, run, dis
       {membership.stale && orderId ? (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
           <span>The guest&apos;s membership changed. Update member prices before taking payment.</span>
-          <Button variant="outline" size="sm" className="min-h-11" disabled={disabled}
+          <Button variant="outline" size="sm" className="min-h-11" disabled={refreshDisabled}
             onClick={() => void run(() => actions.refreshMemberPrices({ orderId }))}>Update member prices</Button>
         </div>
       ) : null}

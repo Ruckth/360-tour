@@ -62,7 +62,7 @@ async function setup(switchTo: 'off' | 'managers' | 'everyone' = 'everyone') {
     expect(await pay(orderId)).toMatchObject({ status: 'settled' });
     return orderId;
   };
-  return { t, owner, branchId, create, order, view, startPay, pay, plan, sell, memberships, join };
+  return { t, owner, branchId, tillId, load, create, order, view, startPay, pay, plan, sell, memberships, join };
 }
 
 describe('paid memberships, switch off', () => {
@@ -81,6 +81,32 @@ describe('paid memberships, switch off', () => {
 });
 
 describe('paid memberships, switch on', () => {
+  it('approves the exact member-priced extra including rounding on a stacked row and refuses a changed quote', async () => {
+    const s = await setup();
+    const customerId = await s.create('Member');
+    await s.join(customerId, await s.plan());
+    const cashier = s.t.withIdentity({ email: 'cashier@example.com', emailVerified: true, tokenIdentifier: 'cashier' });
+    await s.owner.mutation(api.auth.staffAccess.setGrant, { email: 'cashier@example.com', role: 'cashier', branchIds: [s.branchId], expectedGrant: null });
+    await cashier.mutation(api.auth.staffAccess.claimInvite, {});
+    const orderId = await s.order(customerId, 15);
+    const request = (name: string) => cashier.mutation(api.pos.staffApprovals.create, { orderId, reason: 'Guest extra',
+      payload: { kind: 'customPrice', action: 'addCustomItem', name, price: 15 } });
+    const stacked = await request('Spa oil');
+    expect(stacked).toMatchObject({ totalBefore: 13, totalAfter: 27 });
+    expect(await s.owner.mutation(api.pos.staffApprovals.approve, { requestId: stacked.requestId })).toMatchObject({ status: 'applied' });
+    expect((await s.view(orderId)).totals.total).toBe(stacked.totalAfter);
+    const fresh = await request('Different extra');
+    expect(fresh.totalAfter).toBe(40);
+    await s.t.run(async ctx => {
+      const settings = (await ctx.db.query('commerceSettings').first())!;
+      await ctx.db.patch(settings._id, { saleSwitches: { ...settings.saleSwitches, memberships: 'off' } });
+    });
+    expect(await s.owner.mutation(api.pos.staffApprovals.approve, { requestId: fresh.requestId })).toMatchObject({ status: 'stale' });
+    const unchanged = await s.view(orderId);
+    expect(unchanged.lines).toHaveLength(1);
+    expect(unchanged.totals.total).toBe(stacked.totalAfter);
+  });
+
   it('sells a plan at Checkout, prices eligible rows while active, keeps paid receipts and ordinary sales as they were', async () => {
     const s = await setup();
     const planId = await s.plan();
@@ -173,6 +199,63 @@ describe('paid memberships, switch on', () => {
     await s.owner.mutation(api.pos.memberships.refreshMemberPrices, { orderId: open });
     expect((await s.view(open)).totals).toMatchObject({ due: 10000 });
     expect(await s.pay(open)).toMatchObject({ status: 'settled' });
+  });
+
+  it('lets the owning payment tab update stale member prices after Swap and recover the correct balance', async () => {
+    const s = await setup();
+    const guest = await s.create('Mia');
+    await s.join(guest, await s.plan());
+    const orderId = await s.order(guest, 10000);
+    const started = await s.startPay(orderId);
+    if (started.status !== 'ready') throw new Error(JSON.stringify(started));
+    expect(started.attempt.legs[0].amount).toBe(9000);
+    const attempt = { attemptId: started.attempt.attemptId, ownerRevision: started.attempt.ownerRevision, tillId: s.tillId, tabKey: TAB };
+    const legKey = started.attempt.legs[0].key;
+    await s.owner.mutation(arm, { ...attempt, load: s.load, legKey });
+    await s.owner.mutation(record, { ...attempt, legKey, outcome: 'taken' });
+    const [member] = await s.memberships(guest);
+    await s.t.run(ctx => ctx.db.patch(member._id, { endsOn: addDays(resortTodayIso(), -1) }));
+    expect(await s.owner.mutation(settle, attempt)).toMatchObject({ status: 'refused', code: 'membership_changed' });
+
+    const refresh = api.pos.memberships.refreshMemberPrices;
+    const swapOwner = { tillId: s.tillId, tabKey: TAB };
+    await expect(s.owner.mutation(refresh, { orderId, swapOwner })).rejects.toThrow('payment_in_progress');
+    const expectedRevision = (await s.view(orderId)).order.revision;
+    const preview = (revision: number) => s.owner.mutation(api.pos.commands.recoverPaymentAttempt.previewPaymentRecovery, {
+      ...attempt, expectedRevision: revision, customers: [{ customerId: guest, revision: 0 }], vouchers: [],
+    });
+    expect(await preview(expectedRevision)).toMatchObject({ next: 'swap_or_give_back', refusal: { code: 'membership_changed' } });
+    expect(await s.owner.mutation(api.pos.commands.recoverPaymentAttempt.beginPaymentSwap, {
+      ...attempt, expectedRevision,
+    })).toMatchObject({ status: 'swap' });
+    await expect(s.owner.mutation(refresh, { orderId })).rejects.toThrow('payment_in_progress');
+    await expect(s.owner.mutation(refresh, { orderId, swapOwner: { ...swapOwner, tabKey: 'another-tab-member-test' } }))
+      .rejects.toThrow('payment_in_progress');
+    await s.owner.mutation(refresh, { orderId, swapOwner });
+    const updated = await s.view(orderId);
+    expect(updated.totals).toMatchObject({ due: 10000 });
+    expect(await preview(updated.order.revision)).toMatchObject({ next: 'collect', balance: 1000, kept: [{ method: 'card', amount: 9000 }] });
+  });
+
+  it('keeps the membership and receipt with the same guest when correcting a paid sale', async () => {
+    const s = await setup();
+    const original = await s.create('Original payer');
+    const replacement = await s.create('Replacement payer');
+    const orderId = await s.join(original, await s.plan());
+    const amend = api.pos.commands.amendOrderPayment.amendOrderPayment;
+    const base = { orderId, reason: 'Correct payment record', expectedCorrectionRevision: 0 };
+    for (const customerId of [replacement, null]) {
+      await expect(s.owner.mutation(amend, {
+        ...base, customer: { customerId, ...(customerId ? { expectedCustomerRevision: 0 } : {}) },
+        idempotencyKey: 'correct-membership-guest',
+      })).rejects.toThrow('refund the membership');
+    }
+    expect((await s.view(orderId)).order.customerId).toBe(original);
+    expect(await s.memberships(original)).toHaveLength(1);
+    expect(await s.memberships(replacement)).toHaveLength(0);
+    await expect(s.owner.mutation(amend, {
+      ...base, tenders: [{ method: 'cash', amount: GOLD.price }], idempotencyKey: 'correct-membership-tender',
+    })).resolves.toMatchObject({ sequence: 1 });
   });
 
   it('ends the benefit when the sale is voided, and follows a merge to the kept customer', async () => {

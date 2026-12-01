@@ -308,7 +308,7 @@ export function OrderPanel({
               <div className="grid flex-1 place-items-center px-6 py-8 text-center text-sm text-muted-foreground">
                 <div className="grid justify-items-center gap-2"><ReceiptText aria-hidden className="size-8 text-muted-foreground/60" /><p className="text-[15px] font-medium text-foreground">No items yet</p><p className="text-[13px] text-pretty">Choose an item to add it.</p>
                   {topUp ? <AddCredit key={`${topUp.customerId}:${topUp.branchId ?? ""}`} {...topUp} run={run} initiallyOpen={openTopUp} disabled={busy || attemptActive || offline} /> : null}
-                  <OrderMembershipPanel key={view?.order.customerId ?? pendingMembershipPayer} orderId={orderId} customerId={view?.order.customerId ?? pendingMembershipPayer} membership={membership} run={run} disabled={busy || attemptActive || offline} /></div>
+                  <OrderMembershipPanel key={view?.order.customerId ?? pendingMembershipPayer} orderId={orderId} customerId={view?.order.customerId ?? pendingMembershipPayer} membership={membership} run={run} disabled={busy || attemptActive || offline} refreshDisabled={busy || rowsLocked || offline} /></div>
               </div>
             ) : (
               <ul className="divide-y divide-border/70 px-1">
@@ -343,7 +343,7 @@ export function OrderPanel({
             {shown && !shownLine ? <ApprovalInline key={shown._id} request={shown} className="mb-2" /> : null}
             {lines.length ? <>
               {view ? <OrderCoupon view={view} run={run} busy={busy} open={couponOpen} onOpenChange={setCouponOpen} hideAdd={editingLine} /> : null}
-              {view ? <OrderMembershipPanel key={view.order.customerId} orderId={orderId} customerId={view.order.customerId} membership={membership} run={run} disabled={busy || attemptActive || offline} className="mb-2" /> : null}
+              {view ? <OrderMembershipPanel key={view.order.customerId} orderId={orderId} customerId={view.order.customerId} membership={membership} run={run} disabled={busy || attemptActive || offline} refreshDisabled={busy || rowsLocked || offline} className="mb-2" /> : null}
               <dl className="space-y-1 text-sm">
                 <TotalRow label="Subtotal" value={formatMoney(totals.subtotal)} />
                 {staffDiscount ? <TotalRow label="Discounts" value={formatMoney(-staffDiscount)} /> : null}

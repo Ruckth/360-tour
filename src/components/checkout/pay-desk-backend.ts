@@ -255,7 +255,7 @@ export function payDeskCommerce(transport: PayDeskTransport, useAccess: Commerce
       // Stable for as long as the transport's mutation functions are.
       return useMemo(() => ({
         ...off, ...lazyAttemptActions(calls), ...directPanel(calls), addCreditTopUp: (args) => topUp(args),
-        addMembershipSale: (args) => sellMembership(args), refreshMemberPrices: (args) => refreshMembers(args),
+        addMembershipSale: (args) => sellMembership(args), refreshMemberPrices: withSwapOwner(refreshMembers),
       }) satisfies CommerceActions,
         // eslint-disable-next-line react-hooks/exhaustive-deps -- one entry per fixed function reference
         [...Object.values(calls), topUp, sellMembership, refreshMembers]);

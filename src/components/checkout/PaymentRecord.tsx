@@ -1,5 +1,6 @@
 "use client";
 import { parseMoneyInput } from "@/lib/money-input";
+import { MEMBERSHIP_PAYER_FIXED } from "convex/shared/membership";
 import { satangToBaht } from "convex/shared/money";
 
 
@@ -340,9 +341,13 @@ export function CorrectPayment({ view, onDone, onBusyChange, onDraftChange }: Ta
                 Add another tender
               </Button>
             ) : null}
-            <InlineErrorBoundary message="Couldn't load customer choices. Retry before selecting the payer.">
-              <PayerChoice selected={payer} onSelect={setPayer} />
-            </InlineErrorBoundary>
+            {view.lines.some(line => line.membershipPlanId) ? (
+              <p className="text-sm text-muted-foreground">{MEMBERSHIP_PAYER_FIXED}</p>
+            ) : (
+              <InlineErrorBoundary message="Couldn't load customer choices. Retry before selecting the payer.">
+                <PayerChoice selected={payer} onSelect={setPayer} />
+              </InlineErrorBoundary>
+            )}
           </div>
         </Disclosure>
       </fieldset>
