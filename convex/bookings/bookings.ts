@@ -11,6 +11,7 @@ import { createBookingRecord, guestStayRefusal, loadProperty, type BookingSource
 import { activeGuestCoupon, assertGuestSuppliedCoupon, couponSnapshotIdentity, quoteChatStay } from './private/chatCoupon';
 import type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 import { assertChatWriteAllowed } from '../messaging/model';
+import { retainedServiceContact } from '../shared/serviceChatContact';
 import { assertSameProposal } from '../shared/chatWriteGuard';
 import { demoCode, signProposal, verifyProposal } from '../shared/codes';
 import { randomSecret } from '../shared/displayTokens';
@@ -190,7 +191,7 @@ export const invalidateChatProposal = internalMutation({
 			if (args.durableTool.name !== (args.kind === 'villa' ? 'prepare_booking' : 'prepare_service_booking')) throw new Error('Preparation kind mismatch');
 			if (!await startDurablePreparation(ctx, args.sessionId, args.durableTool)) return;
 		}
-		await ctx.db.patch(args.sessionId, args.kind === 'villa' ? { pendingBookingQuote: undefined } : { pendingServiceQuote: undefined });
+		await ctx.db.patch(args.sessionId, args.kind === 'villa' ? { pendingBookingQuote: undefined } : { pendingServiceQuote: undefined, confirmedServiceContact: retainedServiceContact(session) });
 	}
 });
 

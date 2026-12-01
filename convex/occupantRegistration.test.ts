@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 
 import { convexTest } from 'convex-test';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import schema from './schema';
@@ -79,7 +79,10 @@ it('registers two occupants independently with replay and revision checks, prese
   ] });
   expect(JSON.stringify(roster)).not.toMatch(/First occupant|SAMPLE8473/);
   const review = await owner.mutation(register.openForEdit, { ...target, occupantId: first });
-  expect(review.answers).toEqual(args.answers);
+  expect(review).toMatchObject({ hasSavedDocumentNumber: true, answers: {
+    legalName: args.answers.legalName, documentType: args.answers.documentType,
+  } });
+  expect(JSON.stringify(review)).not.toContain('SAMPLE8473');
   await owner.mutation(register.confirmRegistration, {
     ...args, occupantId: second, requestId: crypto.randomUUID(),
     answers: { legalName: 'Second occupant', documentType: 'thaiId', documentNumber: '1111111111111' },
@@ -119,6 +122,9 @@ it('requires a villa grant and checks booking-to-occupant association for every 
   });
   await expect(desk.query(register.roster, target)).resolves.toBeNull();
   await expect(desk.mutation(register.openForEdit, { ...target, occupantId: first })).rejects.toThrow('unavailable');
+  await expect(desk.mutation(register.revealDocumentNumber, {
+    ...target, occupantId: first, expectedRevision: 0, purpose: 'verify_original',
+  })).rejects.toThrow('unavailable');
 });
 
 it('withdraws a guest through an audited correction and deletes the restricted record at the original deadline', async () => {
@@ -147,3 +153,82 @@ it('withdraws a guest through an audited correction and deletes the restricted r
   expect(events.filter(event => event.kind === 'purged')).toHaveLength(1);
   expect(JSON.stringify(events)).not.toContain('P12345');
 });
+
+it('exposes only qualified document readers for the configured villa while keeping manual entry', async () => {
+  const { t, owner, target, second } = await setup();
+  try {
+    vi.stubEnv('GUEST_OCR_PILOT_PROPERTY_ID', '');
+    vi.stubEnv('GUEST_OCR_QUALIFIED_DOCUMENTS', '');
+    for (const { propertyId } of [target, second]) {
+      const profile = await owner.query(profiles.getPropertyProfile, { propertyId });
+      if (!profile) throw new Error('Missing test villa registration profile.');
+      await owner.mutation(profiles.publishPropertyProfile, {
+        expectedRevision: profile.revision, preferences: {}, propertyId,
+        policy: { ...policy, scanner: { enabled: true, documents: ['thaiId', 'passport'] } },
+      });
+    }
+    const guest = { ...target, occupantId: await owner.mutation(register.addGuest, { ...target, requestId: crypto.randomUUID() }) };
+    const pending = await owner.mutation(register.openForEdit, guest);
+    expect(pending.scannerDocuments).toEqual([]);
+    await expect(owner.query(register.roster, target)).resolves.toMatchObject({ canEdit: true, scannerDocuments: [] });
+    vi.stubEnv('GUEST_OCR_PILOT_PROPERTY_ID', target.propertyId);
+    vi.stubEnv('GUEST_OCR_QUALIFIED_DOCUMENTS', 'passport,unsupported');
+    await expect(owner.query(register.roster, target)).resolves.toMatchObject({ canEdit: true, scannerDocuments: ['passport'] });
+    await expect(owner.mutation(register.openForEdit, guest)).resolves.toMatchObject({ scannerDocuments: ['passport'] });
+    await expect(owner.query(register.roster, second)).resolves.toMatchObject({ canEdit: true, scannerDocuments: [] });
+    await expect(owner.query(profiles.getPropertyProfile, { propertyId: target.propertyId })).resolves.toMatchObject({
+      policy: { scanner: { enabled: true, documents: ['passport', 'thaiId'] } }, qualifiedScannerDocuments: ['passport'],
+    });
+    await expect(owner.mutation(register.confirmRegistration, {
+      ...guest, expectedRevision: 0, profileRevision: pending.profileRevision, requestId: crypto.randomUUID(),
+      answers: { legalName: 'Manually entered guest', documentType: 'thaiId', documentNumber: 'SYNTHETIC' },
+    })).resolves.toBe(1);
+    await t.run(ctx => ctx.db.patch(target.propertyId, { status: 'archived' }));
+    await expect(owner.query(register.roster, target)).resolves.toMatchObject({ scannerDocuments: [] });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}, 15_000);
+
+it('masks saved numbers, preserves the number on other edits, and audits each explicit reveal', async () => {
+  const { t, owner, desk, target, enableVilla, grantDesk } = await setup();
+  const profileRevision = await enableVilla();
+  const grantId = await grantDesk();
+  if (!grantId) throw new Error('Missing test registration grant.');
+  const occupantId = await owner.mutation(register.addGuest, { ...target, requestId: crypto.randomUUID() });
+  const scope = { ...target, occupantId };
+  const answers = { legalName: 'First name', documentType: 'passport', documentNumber: 'SYNTHETIC844923' };
+  await owner.mutation(register.confirmRegistration, {
+    ...scope, profileRevision, expectedRevision: 0, requestId: crypto.randomUUID(), answers,
+  });
+  const edit = await desk.mutation(register.openForEdit, scope);
+  expect(edit.hasSavedDocumentNumber).toBe(true);
+  expect(edit.answers.documentNumber).toBeUndefined();
+  await expect(desk.mutation(register.confirmRegistration, {
+    ...scope, profileRevision, expectedRevision: 1, requestId: crypto.randomUUID(),
+    answers: { ...edit.answers, documentType: 'thaiId' },
+  })).rejects.toThrow('Check the required registration fields');
+  await expect(desk.mutation(register.confirmRegistration, {
+    ...scope, profileRevision, expectedRevision: 1, requestId: crypto.randomUUID(),
+    answers: { ...edit.answers, legalName: 'Corrected spelling' },
+  })).resolves.toBe(2);
+  const reveal = { ...scope, expectedRevision: 2, purpose: 'verify_original' as const };
+  await expect(desk.mutation(register.revealDocumentNumber, { ...reveal, expectedRevision: 1 }))
+    .rejects.toThrow('changed at another desk');
+  await expect(desk.mutation(register.revealDocumentNumber, reveal)).resolves.toBe(answers.documentNumber);
+  const events = await t.run(ctx => ctx.db.query('occupantRegistrationEvents').collect());
+  expect(events.filter(event => event.kind === 'revealed_document_number')).toMatchObject([
+    { occupantId, purpose: 'verify_original', actor: 'desk@example.com', revision: 2 },
+  ]);
+  expect(JSON.stringify(events)).not.toContain(answers.documentNumber);
+  await t.run(ctx => ctx.db.patch(grantId, { registrationPropertyIds: [] }));
+  await expect(desk.mutation(register.revealDocumentNumber, reveal)).rejects.toThrow('unavailable');
+  await t.run(async ctx => {
+    const row = await ctx.db.query('occupantRegistrations').withIndex('by_occupantId', q => q.eq('occupantId', occupantId)).unique();
+    if (!row) throw new Error('Missing test registration.');
+    await ctx.db.patch(row._id, { purgeAt: Date.now() - 1 });
+  });
+  await expect(owner.mutation(register.revealDocumentNumber, reveal)).rejects.toThrow('expired');
+  await expect(t.mutation(internal.bookings.occupantRegistration.purgeExpired, {})).resolves.toBe(1);
+  await expect(owner.mutation(register.revealDocumentNumber, reveal)).rejects.toThrow('unavailable');
+}, 15_000);

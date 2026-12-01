@@ -380,6 +380,7 @@ import type * as settings_configurationHistory from "../settings/configurationHi
 import type * as settings_configurationWriter from "../settings/configurationWriter.js";
 import type * as settings_emailTransport from "../settings/emailTransport.js";
 import type * as settings_emails from "../settings/emails.js";
+import type * as settings_guestDocumentScanStats from "../settings/guestDocumentScanStats.js";
 import type * as settings_intakeProfileStore from "../settings/intakeProfileStore.js";
 import type * as settings_intakeProfiles from "../settings/intakeProfiles.js";
 import type * as settings_model from "../settings/model.js";
@@ -428,6 +429,7 @@ import type * as shared_displayTypes from "../shared/displayTypes.js";
 import type * as shared_documentSize from "../shared/documentSize.js";
 import type * as shared_financeValidators from "../shared/financeValidators.js";
 import type * as shared_guestCouponCode from "../shared/guestCouponCode.js";
+import type * as shared_guestDocumentScanMetrics from "../shared/guestDocumentScanMetrics.js";
 import type * as shared_ical from "../shared/ical.js";
 import type * as shared_imageUploads from "../shared/imageUploads.js";
 import type * as shared_imageUrls from "../shared/imageUrls.js";
@@ -455,6 +457,7 @@ import type * as shared_replyCards from "../shared/replyCards.js";
 import type * as shared_resortBranch from "../shared/resortBranch.js";
 import type * as shared_richMessages from "../shared/richMessages.js";
 import type * as shared_schedule from "../shared/schedule.js";
+import type * as shared_serviceChatContact from "../shared/serviceChatContact.js";
 import type * as shared_serviceOptions from "../shared/serviceOptions.js";
 import type * as shared_serviceSchedule from "../shared/serviceSchedule.js";
 import type * as shared_serviceScheduleTypes from "../shared/serviceScheduleTypes.js";
@@ -850,6 +853,7 @@ declare const fullApi: ApiFromModules<{
   "settings/configurationWriter": typeof settings_configurationWriter;
   "settings/emailTransport": typeof settings_emailTransport;
   "settings/emails": typeof settings_emails;
+  "settings/guestDocumentScanStats": typeof settings_guestDocumentScanStats;
   "settings/intakeProfileStore": typeof settings_intakeProfileStore;
   "settings/intakeProfiles": typeof settings_intakeProfiles;
   "settings/model": typeof settings_model;
@@ -898,6 +902,7 @@ declare const fullApi: ApiFromModules<{
   "shared/documentSize": typeof shared_documentSize;
   "shared/financeValidators": typeof shared_financeValidators;
   "shared/guestCouponCode": typeof shared_guestCouponCode;
+  "shared/guestDocumentScanMetrics": typeof shared_guestDocumentScanMetrics;
   "shared/ical": typeof shared_ical;
   "shared/imageUploads": typeof shared_imageUploads;
   "shared/imageUrls": typeof shared_imageUrls;
@@ -925,6 +930,7 @@ declare const fullApi: ApiFromModules<{
   "shared/resortBranch": typeof shared_resortBranch;
   "shared/richMessages": typeof shared_richMessages;
   "shared/schedule": typeof shared_schedule;
+  "shared/serviceChatContact": typeof shared_serviceChatContact;
   "shared/serviceOptions": typeof shared_serviceOptions;
   "shared/serviceSchedule": typeof shared_serviceSchedule;
   "shared/serviceScheduleTypes": typeof shared_serviceScheduleTypes;

@@ -1,3 +1,4 @@
+import { chefMenuPrivacy } from "convex/shared/intakeCatalog";
 import { applicableIntakeFields, type IntakeAnswers, type IntakeField, type IntakeStage } from "convex/shared/intakeRules";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -46,6 +47,7 @@ export function AppointmentIntakeFields({
                 min={field.type === "count" ? 1 : undefined} max={field.type === "count" ? 1000 : undefined}
                 maxLength={field.type === "text" ? 300 : undefined} onChange={event => update(field, event.target.value)} />
             )}
+            {field.key === "menu" ? <p className="text-sm text-muted-foreground">{chefMenuPrivacy}</p> : null}
           </div>
         );
       })}

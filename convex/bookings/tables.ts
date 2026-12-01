@@ -1,5 +1,5 @@
 import { intakeAnswersValidator } from '../shared/intakeRules';
-import { availabilityStatus } from './validators';
+import { availabilityStatus, registrationRevealPurpose } from './validators';
 import { affiliateSnapshot } from '../shared/affiliateTypes';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
@@ -31,7 +31,8 @@ export const bookingsTables = {
     propertyId: v.id('properties'),
     occupantId: v.id('stayingGuests'),
     actor: v.optional(v.string()),
-    kind: v.union(v.literal('added'), v.literal('opened_for_edit'), v.literal('confirmed'), v.literal('removed'), v.literal('purged')),
+    kind: v.union(v.literal('added'), v.literal('opened_for_edit'), v.literal('revealed_document_number'), v.literal('confirmed'), v.literal('removed'), v.literal('purged')),
+    purpose: v.optional(registrationRevealPurpose),
     reason: v.optional(v.union(v.literal('duplicate'), v.literal('did_not_stay'), v.literal('wrong_villa'), v.literal('headcount_changed'))),
     revision: v.number(),
     requestId: v.optional(v.string()),

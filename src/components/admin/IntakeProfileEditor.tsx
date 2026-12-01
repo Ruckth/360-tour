@@ -7,13 +7,14 @@ import type { Id } from "convex/_generated/dataModel";
 import {
   appointmentLockedContact, effectiveIntakeFields, type IntakePlacement, type IntakePlacements, type IntakePreferences, type IntakePreference, type PropertyIntakePolicy,
 } from "convex/shared/intakeCatalog";
-import type { IntakeField } from "convex/shared/intakeRules";
+import type { IntakeDocumentType, IntakeField } from "convex/shared/intakeRules";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/lib/staff-bookings";
+import { GuestDocumentPilotStats } from "./intake/GuestDocumentPilotStats";
 
 type Profile = {
   revision: string;
@@ -24,6 +25,7 @@ type Profile = {
   baselinePlacements?: IntakePlacements;
   placements?: IntakePlacements;
   policy?: PropertyIntakePolicy;
+  qualifiedScannerDocuments?: IntakeDocumentType[];
 };
 type Save = (draft: { expectedRevision: string; preferences: IntakePreferences; placements: IntakePlacements }, policy?: PropertyIntakePolicy) => Promise<unknown>;
 type Target = "defaults" | "service" | "property";
@@ -50,7 +52,8 @@ function ProfilePreview({ fields, property, label }: { fields: IntakeField[]; pr
           {fields.map((field) => (
             <li key={field.key}>
               <span className="font-medium">{field.label}</span>{" "}
-              <span className="text-muted-foreground">· {field.required ? "Required" : "Optional"} · {typeLabels[field.type]} · {stageLabels[field.stage]} · {field.audience.join(", ")}</span>
+              <span className="text-muted-foreground">· {field.required ? "Required" : "Optional"} · {typeLabels[field.type]} · {stageLabels[field.stage]} · {field.stage === "beforeService" && field.audience.includes("guest") ? "Guest provides, desk records" : field.audience.join(", ")}</span>
+              {field.fulfillmentAudience ? <p className="text-xs text-muted-foreground">{field.fulfillmentAudience === "assigned" ? "Visible to the assigned service provider and desk" : "Visible to the desk"}</p> : null}
               {field.condition ? <p className="text-xs text-muted-foreground">When {labels.get(field.condition.key)} is {String(field.condition.equals)}</p> : null}
               {field.choices ? <p className="text-xs text-muted-foreground">{field.choices.map((choice) => Object.prototype.hasOwnProperty.call(documentLabels, choice) ? documentLabels[choice as keyof typeof documentLabels] : choice).join(", ")}</p> : null}
             </li>
@@ -61,7 +64,12 @@ function ProfilePreview({ fields, property, label }: { fields: IntakeField[]; pr
   );
 }
 
-function ScannerPolicy({ policy, onChange, disabled }: { policy: PropertyIntakePolicy; onChange: (policy: PropertyIntakePolicy) => void; disabled: boolean }) {
+function ScannerPolicy({ policy, onChange, disabled, qualifiedDocuments }: {
+  policy: PropertyIntakePolicy;
+  onChange: (policy: PropertyIntakePolicy) => void;
+  disabled: boolean;
+  qualifiedDocuments: IntakeDocumentType[];
+}) {
   return (
     <fieldset disabled={disabled} className="grid min-w-0 gap-3 text-sm">
       <legend className="sr-only">Arrival registration policy</legend>
@@ -81,17 +89,21 @@ function ScannerPolicy({ policy, onChange, disabled }: { policy: PropertyIntakeP
           </label>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={policy.scanner.enabled} onChange={(event) => onChange({ ...policy, scanner: { ...policy.scanner, enabled: event.target.checked } })} />
-            Enable document scanner
+            Request document scanning for this villa
           </label>
           {policy.scanner.enabled ? (
             <fieldset className="grid gap-1">
               <legend className="mb-1 font-medium">Accepted scanner documents</legend>
+              <p className="text-xs text-muted-foreground">Each reader becomes available after operations qualifies it for this villa. Manual registration is available now.</p>
               {(["thaiId", "passport"] as const).map((key) => (
                 <label key={key} className="flex items-center gap-2">
                   <input type="checkbox" checked={policy.scanner.documents.includes(key)} onChange={(event) => onChange({
                     ...policy, scanner: { ...policy.scanner, documents: event.target.checked ? [...policy.scanner.documents, key] : policy.scanner.documents.filter((document) => document !== key) },
                   })} />
                   {documentLabels[key]}
+                  <span className="text-xs text-muted-foreground">
+                    {qualifiedDocuments.includes(key) ? "Qualified for this villa" : "Awaiting qualification"}
+                  </span>
                 </label>
               ))}
             </fieldset>
@@ -169,7 +181,7 @@ function IntakeProfileEditor({ profile, target, save, services, moreServices, on
           </Button>
         </div>
       ) : null}
-      {policy ? <ScannerPolicy policy={policy} disabled={busy || stale} onChange={(next) => update(preferences, next)} /> : null}
+      {policy ? <ScannerPolicy policy={policy} qualifiedDocuments={profile.qualifiedScannerDocuments ?? []} disabled={busy || stale} onChange={(next) => update(preferences, next)} /> : null}
       <fieldset disabled={busy || stale} className="grid gap-2">
         <legend className="mb-2 text-sm font-medium">Questions</legend>
         {base.catalog.map((field) => (
@@ -226,7 +238,9 @@ function IntakeProfileEditor({ profile, target, save, services, moreServices, on
           {profile.policy ? (
             <div className="grid gap-1 rounded-md border p-3 text-sm">
               <p>Manual registration {profile.policy.enabled ? "enabled" : "disabled"} · Retention {profile.policy.retentionDays} days</p>
-              <p>Scanner {profile.policy.scanner.enabled ? profile.policy.scanner.documents.map((key) => documentLabels[key]).join(", ") : "disabled"}</p>
+              <p>Scanner {profile.policy.scanner.enabled ? profile.policy.scanner.documents.map((key) =>
+                documentLabels[key] + (profile.qualifiedScannerDocuments?.includes(key) ? " (available)" : " (awaiting qualification)"),
+              ).join(", ") : "disabled"}</p>
               {profile.policy.notice ? <p className="break-words">{profile.policy.notice}</p> : null}
             </div>
           ) : null}
@@ -263,8 +277,13 @@ export function PropertyIntakeEditor({ propertyId, onDirtyChange }: { propertyId
   const publish = useMutation(api.settings.intakeProfiles.publishPropertyProfile);
   if (profile === undefined) return <Spinner label="Loading arrival registration" />;
   if (profile === null) return <p className="text-sm text-muted-foreground">Villa is unavailable.</p>;
-  return <IntakeProfileEditor target="property" profile={profile} save={(draft, policy) => {
-    if (!policy) throw new Error("Missing arrival policy.");
-    return publish({ expectedRevision: draft.expectedRevision, preferences: draft.preferences, policy, propertyId });
-  }} onDirtyChange={onDirtyChange} />;
+  return (
+    <>
+      <IntakeProfileEditor target="property" profile={profile} save={(draft, policy) => {
+        if (!policy) throw new Error("Missing arrival policy.");
+        return publish({ expectedRevision: draft.expectedRevision, preferences: draft.preferences, policy, propertyId });
+      }} onDirtyChange={onDirtyChange} />
+      <GuestDocumentPilotStats propertyId={propertyId} />
+    </>
+  );
 }

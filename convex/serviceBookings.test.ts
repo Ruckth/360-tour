@@ -167,7 +167,9 @@ describe('service intake', () => {
 			void _id;
 			void _creationTime;
 			await ctx.db.patch(s.serviceId, { slug: 'airport-transfer', name: 'Airport transfer' });
-			return ctx.db.insert('services', { ...copy, slug: 'private-chef-dinner', name: 'Private chef dinner' });
+			return ctx.db.insert('services', { ...copy, slug: 'private-chef-dinner', name: 'Private chef dinner',
+				options: [{ durationMin: 60, price: 200000 }, { durationMin: 90, price: 280000 }],
+			});
 		});
 		const admin = await asDesk(s.t);
 		await enableIntake(admin, s.serviceId, transfer);
@@ -175,8 +177,18 @@ describe('service intake', () => {
 		const confirm = () => s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: s.sessionId });
 		await prepare(s, { serviceSlug: 'airport-transfer', guestPhone: '0812345678', intakeAnswers: route });
 		await confirm();
+		// A confirmed quote stored before this field was introduced still retains its contact
+		// when the concierge invalidates the quote before asking for a new duration.
+		await s.t.run(ctx => ctx.db.patch(s.sessionId, { confirmedServiceContact: undefined }));
+		await s.t.mutation(internal.bookings.bookings.invalidateChatProposal, { sessionId: s.sessionId, kind: 'service' });
+		const chef = { serviceSlug: 'private-chef-dinner', time: '16:00' };
+		await expect(prepare(s, chef)).resolves.toMatchObject({ needsDuration: true });
+		await expect(prepare(s, { ...chef, durationMin: 60, guestName: 'Different guest' }))
+			.resolves.toMatchObject({ error: expect.stringContaining('phone number') });
+		await expect(prepare(s, { ...chef, durationMin: 60, intakeAnswers: { diners: 5 } }))
+			.resolves.toMatchObject({ error: expect.stringContaining('Villa or meeting location') });
 		const dinner = { diners: 5, villa: 'Pool villa' };
-		await expect(prepare(s, { serviceSlug: 'private-chef-dinner', time: '16:00', intakeAnswers: dinner }))
+		await expect(prepare(s, { ...chef, durationMin: 60, intakeAnswers: dinner }))
 			.resolves.toMatchObject({ guestPhone: '0812345678' });
 		await confirm();
 		const rows = await s.t.run(ctx => ctx.db.query('appointmentIntakeAnswers').take(10));
@@ -198,12 +210,77 @@ describe('service intake', () => {
 		const details = await employee.query(assigned, { appointmentId });
 		expect(details?.answers).toContainEqual({ key: 'pickup', label: 'Pickup point', value: route.pickup });
 		expect(details).not.toHaveProperty('guestPhone');
+		const list = api.services.intake.listAssignedFulfillment;
+		expect(await admin.query(list, {})).toBeNull();
+		await expect(employee.query(list, {})).resolves.toMatchObject([{ id: appointmentId, status: 'booked' }]);
 		expect(details?.pending).not.toContain('Child seat request');
+		const status = api.services.commands.updateAppointmentStatus.updateAppointmentStatus;
+		await expect(admin.mutation(status, { appointmentId, status: 'completed' })).rejects.toThrow('Child seat request');
+		await admin.mutation(status, { appointmentId, status: 'arrived' });
+		await expect(employee.query(list, {})).resolves.toMatchObject([{ id: appointmentId, status: 'arrived' }]);
+		expect(await employee.query(assigned, { appointmentId })).not.toBeNull();
+		await expect(admin.mutation(status, { appointmentId, status: 'in_service' })).rejects.toThrow('Child seat request');
+		const correct = api.services.commands.correctAppointmentStatus.correctAppointmentStatus;
+		await expect(admin.mutation(correct, { appointmentId, expectedRevision: 1, status: 'completed', effectiveAt: Date.now() })).rejects.toThrow('Child seat request');
 		await admin.mutation(api.services.intake.saveBeforeServiceAnswers, { appointmentId, expectedRevision: 1, answers: { seat: 'Booster' } });
 		expect((await admin.query(api.services.intake.appointmentDetails, { appointmentId }))?.beforeServiceAnswers).toEqual({ seat: 'Booster' });
 		expect((await employee.query(assigned, { appointmentId }))?.answers.some(field => field.key === 'seat')).toBe(false);
+		await admin.mutation(status, { appointmentId, status: 'in_service' });
+		await expect(employee.query(list, {})).resolves.toMatchObject([{ id: appointmentId, status: 'in_service' }]);
+		expect(await employee.query(assigned, { appointmentId })).not.toBeNull();
 		await admin.mutation(api.services.intake.setFulfillmentAccount, { staffId: s.staffId, email: null });
 		expect(await employee.query(assigned, { appointmentId })).toBeNull();
+		expect(await employee.query(list, {})).toBeNull();
+		await admin.mutation(status, { appointmentId, status: 'completed' });
+		expect(await s.t.run(ctx => ctx.db.get(appointmentId))).toMatchObject({ status: 'completed' });
+	});
+
+	it('blocks in-place service switches when either activity has intake', async () => {
+		const s = await setup();
+		const admin = await asDesk(s.t);
+		const targetId = await s.t.run(async ctx => {
+			const other = await ctx.db.get(s.serviceId);
+			if (!other) throw new Error('Missing service fixture');
+			const { _id, _creationTime, ...copy } = other;
+			void _id;
+			void _creationTime;
+			return ctx.db.insert('services', { ...copy, slug: 'airport-transfer', name: 'Airport transfer' });
+		});
+		const create = api.services.commands.createAppointment.createAppointment;
+		const update = api.services.commands.updateAppointmentDetails.updateAppointmentDetails;
+		const contact = { guestName: 'Rugby', guestPhone: '0812345678' };
+		const { appointmentId } = await admin.mutation(create, { serviceId: s.serviceId, start: at('14:00'), ...contact });
+		await enableIntake(admin, targetId, transfer);
+		await expect(admin.mutation(update, { appointmentId, expectedRevision: 0, serviceId: targetId, ...contact })).rejects.toThrow('Cancel this appointment');
+		const booked = await admin.mutation(create, { serviceId: targetId, start: at('16:00'), intakeAnswers: route, ...contact });
+		await enableIntake(admin, targetId, {});
+		await expect(admin.mutation(update, { appointmentId: booked.appointmentId, expectedRevision: 0, serviceId: s.serviceId, ...contact })).rejects.toThrow('Cancel this appointment');
+		await expect(admin.query(api.services.intake.appointmentDetails, { appointmentId: booked.appointmentId }))
+			.resolves.toMatchObject({ bookingAnswers: route });
+	});
+
+	it('lists and cancels only the web session’s own services when another session uses the same phone', async () => {
+		const s = await setup('web');
+		const guestPhone = '0812345678';
+		const secondSession = await s.t.run(async ctx => {
+			await ctx.db.patch(s.sessionId, { visitorPhone: guestPhone });
+			return ctx.db.insert('conversations', { channel: 'web', visitorId: 'another', visitorPhone: guestPhone, createdAt: Date.now() });
+		});
+		const service = internal.services.serviceBookings;
+		await prepare(s, { guestPhone });
+		const first = await s.t.mutation(service.confirmChatServiceBooking, { sessionId: s.sessionId });
+		if (!('confirmationCode' in first) || !first.confirmationCode) throw new Error('Expected confirmation');
+		await s.t.mutation(service.prepareChatServiceBooking, { ...request, time: '16:00', guestPhone, sessionId: secondSession });
+		const second = await s.t.mutation(service.confirmChatServiceBooking, { sessionId: secondSession });
+		if (!('appointmentId' in second) || !second.appointmentId) throw new Error('Expected confirmation');
+		// Fixture IDs end in their table name, so set a distinct public reference.
+		const foreignReference = 'SVC-2026-SECOND';
+		await s.t.run(ctx => ctx.db.patch(second.appointmentId, { confirmationCode: foreignReference }));
+		const visible = await s.t.query(service.listChatGuestServiceBookings, { sessionId: s.sessionId });
+		expect(visible).toMatchObject([{ reference: first.confirmationCode }]);
+		await expect(s.t.mutation(service.cancelChatServiceBooking, {
+			sessionId: s.sessionId, reference: foreignReference, turnStartedAt: Date.now(),
+		})).rejects.toThrow('No service booking with that reference');
 	});
 
 	it('books existing massage contact from web chat and collects pressure privately before treatment', async () => {
@@ -440,8 +517,8 @@ describe('AI service booking', () => {
 		expect(await appointments(s.t)).toHaveLength(1);
 	});
 
-	it.each(['66956823432', '+66956823432'])('takes WhatsApp phone from the session and links a stay saved as %s', async (guestPhone) => {
-		const s = await setup();
+	it.each([['whatsapp', '66956823432'], ['whatsapp', '+66956823432'], ['web', '66956823432'], ['facebook', '66956823432']] as const)('only links a matching stay for a verified sender (%s, %s)', async (channel, guestPhone) => {
+		const s = await setup(channel);
 		const bookingId = await s.t.run(async (ctx) => {
 			const propertyId = await ctx.db.insert('properties', {
 				slug: 'villa', name: 'Villa', tagline: '', description: '', pricePerNight: 100000, currency: 'THB', maxGuests: 2,
@@ -453,10 +530,12 @@ describe('AI service booking', () => {
 				paymentStatus: 'paid', status: 'confirmed', createdAt: Date.now()
 			});
 		});
-		const summary = await prepare(s, { guestPhone: 'FAKE' });
+		const summary = await prepare(s, { guestPhone: channel === 'whatsapp' ? 'ignored' : '66956823432' });
 		expect(summary).toMatchObject({ guestPhone: '66956823432' });
 		await s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: s.sessionId });
-		expect(await appointments(s.t)).toMatchObject([{ guestPhone: '66956823432', bookingId }]);
+		const [booked] = await appointments(s.t);
+		expect(booked.guestPhone).toBe('66956823432');
+		expect(booked.bookingId).toBe(channel === 'whatsapp' ? bookingId : undefined);
 	});
 
 	it('lists upcoming service appointments and cancels only after a later turn, freeing the slot', async () => {

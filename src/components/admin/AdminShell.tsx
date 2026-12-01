@@ -229,6 +229,7 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
             {adminNavItem(pathname)?.label ?? "Admin"}
           </h1>
           <HeaderBranchPill tillOnly={tillOnly} />
+          <ButtonLink href="/service-fulfillment" variant="ghost" size="sm">My services</ButtonLink>
           {/* Page tools render here (checkout ?timing=1), so they never sit over the page. */}
           <div data-admin-header-tools="" className="contents" />
           {access.capabilities.approve || checkoutFlow ? <CheckoutHeaderStaff backend={checkoutBackend} /> : null}

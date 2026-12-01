@@ -1,7 +1,7 @@
 import { v, type Infer } from "convex/values";
 import { intakeDocumentTypeValidator, type IntakeField } from "./intakeRules";
 
-const PROFILES_VERSION = "v1";
+const PROFILES_VERSION = "v2";
 export const intakeCatalogVersion = PROFILES_VERSION;
 
 export const intakePreferenceValidator = v.union(v.literal("off"), v.literal("optional"), v.literal("required"));
@@ -24,9 +24,9 @@ export type PropertyIntakePolicy = Infer<typeof propertyIntakePolicyValidator>;
 
 function appointment(
   key: string, label: string, purpose: string, type: IntakeField["type"] = "text",
-  extra: Partial<Pick<IntakeField, "required" | "choices" | "stage" | "audience" | "condition">> = {},
+  extra: Partial<Pick<IntakeField, "required" | "choices" | "stage" | "audience" | "condition" | "fulfillmentAudience">> = {},
 ): IntakeField {
-  return { key, label, purpose, type, required: false, subject: "activity", visibility: "standard",
+  return { key, label, purpose, type, required: false, subject: "activity", visibility: "standard", fulfillmentAudience: "assigned",
     stage: "booking", audience: ["desk", "chat", "guest"], ...extra };
 }
 
@@ -38,11 +38,13 @@ const transfer = [
   appointment("flight", "Arrival flight number", "Help the driver track the flight.", "text", { condition: { key: "airport", equals: true } }),
   appointment("seat", "Child seat request", "Help the driver prepare a suitable seat."),
 ];
+export const chefMenuPrivacy = "Use menu preferences for menu choices. Offer a private callback for allergy or health concerns.";
+
 const chef = [
   appointment("diners", "Diner count", "Plan portions.", "count", { required: true }),
   appointment("villa", "Villa or meeting location", "Tell the chef where to meet the party.", "text", { required: true }),
   appointment("menu", "Menu preference", "Plan the menu."),
-  appointment("callback", "Private callback requested?", "Arrange a private conversation before the dinner.", "boolean"),
+  appointment("callback", "Private callback requested?", "Arrange a private conversation before the dinner.", "boolean", { fulfillmentAudience: "desk" }),
 ];
 const pressure = [appointment("pressure", "Pressure preference", "Help the therapist prepare.", "choice",
   { stage: "beforeService", audience: ["desk", "guest"], choices: ["Gentle", "Medium", "Firm", "Discuss on arrival"] })];
@@ -69,7 +71,7 @@ export const commonAppointmentQuestions = [
   appointment("prepareSupplies", "Prepare supplies?", "Help the team set up in advance.", "boolean"),
   appointment("equipmentCount", "Equipment count", "Prepare enough equipment.", "count"),
   appointment("setting", "Preferred setting", "Help the team prepare the space.", "choice", { choices: ["Indoor", "Outdoor", "No preference"] }),
-  appointment("preferredDate", "Preferred date", "Record an alternate date if the guest has one.", "date"),
+  appointment("preferredDate", "Preferred date", "Record an alternate date if the guest has one.", "date", { fulfillmentAudience: "desk" }),
 ];
 
 export function appointmentQuestionCatalog(slug: string) {
@@ -127,7 +129,7 @@ export function effectiveIntakeFields(catalog: IntakeField[], baseline: IntakePr
     switch (placement) {
       case "booking": return { ...question, stage: "booking", audience: ["desk", "chat", "guest"] };
       case "beforeService": return { ...question, stage: "beforeService", audience: ["desk", "guest"] };
-      case "deskBeforeService": return { ...question, stage: "beforeService", audience: ["desk"] };
+      case "deskBeforeService": return { ...question, stage: "beforeService", audience: ["desk"], fulfillmentAudience: "desk" };
     }
   });
 }

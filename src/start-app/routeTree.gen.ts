@@ -27,6 +27,7 @@ import { Route as AdminStaffRouteImport } from './routes/admin.staff'
 import { Route as AdminStockRouteImport } from './routes/admin.stock'
 import { Route as AdminTodayRouteImport } from './routes/admin.today'
 import { Route as DevCheckoutPreviewRouteImport } from './routes/dev.checkout-preview'
+import { Route as ServiceFulfillmentIndexRouteImport } from './routes/service-fulfillment.index'
 import { Route as ServiceFulfillmentAppointmentIdRouteImport } from './routes/service-fulfillment.$appointmentId'
 import { Route as Char123LocaleChar125IndexRouteImport } from './routes/{-$locale}.index'
 import { Route as Char123LocaleChar125ChatRouteImport } from './routes/{-$locale}.chat'
@@ -160,6 +161,11 @@ const AdminTodayRoute = AdminTodayRouteImport.update({
 const DevCheckoutPreviewRoute = DevCheckoutPreviewRouteImport.update({
   id: '/dev/checkout-preview',
   path: '/dev/checkout-preview',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ServiceFulfillmentIndexRoute = ServiceFulfillmentIndexRouteImport.update({
+  id: '/service-fulfillment/',
+  path: '/service-fulfillment/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ServiceFulfillmentAppointmentIdRoute =
@@ -427,6 +433,7 @@ export interface FileRoutesByFullPath {
   '/{-$locale}/services': typeof Char123LocaleChar125ServicesRoute
   '/{-$locale}/terms': typeof Char123LocaleChar125TermsRoute
   '/admin/': typeof AdminIndexRoute
+  '/service-fulfillment/': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/admin/checkout/preview': typeof AdminCheckoutPreviewRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
@@ -487,6 +494,7 @@ export interface FileRoutesByTo {
   '/{-$locale}/services': typeof Char123LocaleChar125ServicesRoute
   '/{-$locale}/terms': typeof Char123LocaleChar125TermsRoute
   '/admin': typeof AdminIndexRoute
+  '/service-fulfillment': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}': typeof Char123LocaleChar125IndexRoute
   '/admin/checkout/preview': typeof AdminCheckoutPreviewRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
@@ -552,6 +560,7 @@ export interface FileRoutesById {
   '/{-$locale}/services': typeof Char123LocaleChar125ServicesRoute
   '/{-$locale}/terms': typeof Char123LocaleChar125TermsRoute
   '/admin/': typeof AdminIndexRoute
+  '/service-fulfillment/': typeof ServiceFulfillmentIndexRoute
   '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
   '/admin/checkout/preview': typeof AdminCheckoutPreviewRoute
   '/admin/customers/$id': typeof AdminCustomersIdRoute
@@ -618,6 +627,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/services'
     | '/{-$locale}/terms'
     | '/admin/'
+    | '/service-fulfillment/'
     | '/{-$locale}/'
     | '/admin/checkout/preview'
     | '/admin/customers/$id'
@@ -678,6 +688,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/services'
     | '/{-$locale}/terms'
     | '/admin'
+    | '/service-fulfillment'
     | '/{-$locale}'
     | '/admin/checkout/preview'
     | '/admin/customers/$id'
@@ -742,6 +753,7 @@ export interface FileRouteTypes {
     | '/{-$locale}/services'
     | '/{-$locale}/terms'
     | '/admin/'
+    | '/service-fulfillment/'
     | '/{-$locale}/'
     | '/admin/checkout/preview'
     | '/admin/customers/$id'
@@ -796,6 +808,7 @@ export interface RootRouteChildren {
   Char123LocaleChar125PrivacyRoute: typeof Char123LocaleChar125PrivacyRoute
   Char123LocaleChar125ServicesRoute: typeof Char123LocaleChar125ServicesRoute
   Char123LocaleChar125TermsRoute: typeof Char123LocaleChar125TermsRoute
+  ServiceFulfillmentIndexRoute: typeof ServiceFulfillmentIndexRoute
   Char123LocaleChar125IndexRoute: typeof Char123LocaleChar125IndexRoute
   ApiAdminConfigStatusRoute: typeof ApiAdminConfigStatusRoute
   ApiInternalVillaCacheRoute: typeof ApiInternalVillaCacheRoute
@@ -933,6 +946,13 @@ declare module '@tanstack/react-router' {
       path: '/dev/checkout-preview'
       fullPath: '/dev/checkout-preview'
       preLoaderRoute: typeof DevCheckoutPreviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/service-fulfillment/': {
+      id: '/service-fulfillment/'
+      path: '/service-fulfillment'
+      fullPath: '/service-fulfillment/'
+      preLoaderRoute: typeof ServiceFulfillmentIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/service-fulfillment/$appointmentId': {
@@ -1379,6 +1399,7 @@ const rootRouteChildren: RootRouteChildren = {
   Char123LocaleChar125PrivacyRoute: Char123LocaleChar125PrivacyRoute,
   Char123LocaleChar125ServicesRoute: Char123LocaleChar125ServicesRoute,
   Char123LocaleChar125TermsRoute: Char123LocaleChar125TermsRoute,
+  ServiceFulfillmentIndexRoute: ServiceFulfillmentIndexRoute,
   Char123LocaleChar125IndexRoute: Char123LocaleChar125IndexRoute,
   ApiAdminConfigStatusRoute: ApiAdminConfigStatusRoute,
   ApiInternalVillaCacheRoute: ApiInternalVillaCacheRoute,

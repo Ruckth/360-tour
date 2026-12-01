@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { staffDateTime } from "@/lib/staff-time";
 import { SignInButton } from "@/platform/auth";
 
@@ -17,6 +17,7 @@ function AssignedService() {
 
   return (
     <main className="mx-auto grid max-w-xl gap-4 px-5 py-12">
+      <ButtonLink href="/service-fulfillment" variant="ghost" className="justify-self-start">My assigned services</ButtonLink>
       <h1 className="text-xl font-semibold">{service?.service ?? "Assigned service"}</h1>
       {isLoading || (isAuthenticated && service === undefined) ? <p role="status">Loading service details…</p>
         : !isAuthenticated ? <SignInButton mode="modal"><Button className="justify-self-start">Sign in with your staff account</Button></SignInButton>

@@ -227,7 +227,7 @@ export type AppointmentInput = {
 	expectedPrice?: number;
 	intakeRevision?: string;
 	intakeAnswers?: IntakeAnswers;
-	legacyChatQuote?: boolean;
+	contactOnlyChatQuote?: boolean;
 	start: number;
 	staffId?: Id<'staff'>;
 	guestName: string;
@@ -280,7 +280,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	if (!historical && service.status !== 'active') throw new Error('Service unavailable');
 	if (historical && !input.staffId) throw new Error('Choose the staff member who actually performed the historical service');
 	const completed = policy && input.source === 'admin' && end < Date.now();
-	const intake = completed || input.legacyChatQuote ? null : await resolveAppointmentIntake(ctx, service);
+	const intake = completed || input.contactOnlyChatQuote ? null : await resolveAppointmentIntake(ctx, service);
 	if (intake && input.intakeRevision !== undefined && intake.revision !== input.intakeRevision) {
 		throw new Error('The service questions changed. Review the current questions before booking.');
 	}

@@ -4,6 +4,7 @@ import {
   appointmentBaseline, appointmentQuestionCatalog, arrivalBaseline, arrivalQuestionCatalog, baselineAppointmentPlacements,
   defaultPropertyIntakePolicy, effectiveIntakeFields, intakeCatalogVersion,
 } from "../shared/intakeCatalog";
+import type { IntakeDocumentType } from "../shared/intakeRules";
 
 export const appointmentDefaultsTarget = "appointment";
 export const serviceTarget = (id: Id<"services">) => `service:${id}`;
@@ -50,7 +51,24 @@ export async function readPropertyProfile(ctx: QueryCtx, propertyId: Id<"propert
   };
 }
 
+// Operations qualifies one villa and specific reader types per deployment.
+export function qualifiedScannerDocuments(propertyId: Id<"properties">): IntakeDocumentType[] {
+  if (process.env.GUEST_OCR_PILOT_PROPERTY_ID !== propertyId) return [];
+  const configured = new Set(process.env.GUEST_OCR_QUALIFIED_DOCUMENTS?.split(",").map(value => value.trim()));
+  const supported: IntakeDocumentType[] = ["passport", "thaiId"];
+  return supported.filter(document => configured.has(document));
+}
+
 export async function resolvePropertyIntake(ctx: QueryCtx, propertyId: Id<"properties">) {
-  const { revision, catalog, baseline, preferences, policy } = await readPropertyProfile(ctx, propertyId);
-  return { revision, fields: effectiveIntakeFields(catalog, baseline, preferences), ...policy };
+  const [profile, property] = await Promise.all([readPropertyProfile(ctx, propertyId), ctx.db.get(propertyId)]);
+  const { revision, catalog, baseline, preferences, policy } = profile;
+  const qualified = property?.status === "active" ? qualifiedScannerDocuments(propertyId) : [];
+  const documents = policy.enabled && policy.scanner.enabled
+    ? policy.scanner.documents.filter(document => qualified.includes(document)) : [];
+  return {
+    revision,
+    fields: effectiveIntakeFields(catalog, baseline, preferences),
+    ...policy,
+    scanner: { enabled: documents.length > 0, documents },
+  };
 }

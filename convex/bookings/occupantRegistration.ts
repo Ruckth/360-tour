@@ -3,6 +3,7 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { canAccessGuestRegistration, internalMutation, staffMutation, staffQuery, type StaffActor } from '../auth/model';
+import { registrationRevealPurpose } from './validators';
 import { resolvePropertyIntake } from '../settings/model';
 import { applicableIntakeFields, intakeAnswersValidator, intakeFieldValidator, validateIntakeAnswers } from '../shared/intakeRules';
 
@@ -66,7 +67,7 @@ function assertOccupantRevision(guest: Doc<'stayingGuests'>, expected: number) {
 function audit(
   ctx: MutationCtx,
   guest: Pick<Doc<'stayingGuests'>, '_id' | 'bookingId' | 'propertyId' | 'revision'>,
-  event: Pick<Doc<'occupantRegistrationEvents'>, 'actor' | 'kind' | 'requestId' | 'reason'>,
+  event: Pick<Doc<'occupantRegistrationEvents'>, 'actor' | 'kind' | 'requestId' | 'reason' | 'purpose'>,
 ) {
   return ctx.db.insert('occupantRegistrationEvents', {
     bookingId: guest.bookingId, propertyId: guest.propertyId, occupantId: guest._id, revision: guest.revision,
@@ -135,7 +136,7 @@ export const openForEdit = staffMutation({
   args: occupantTarget,
   returns: v.object({
     revision: v.number(), profileRevision: v.string(), fields: v.array(intakeFieldValidator),
-    notice: v.string(), retentionDays: v.number(), purgeAt: v.union(v.null(), v.number()), scannerDocuments: v.array(v.string()), answers: intakeAnswersValidator,
+    notice: v.string(), retentionDays: v.number(), purgeAt: v.union(v.null(), v.number()), scannerDocuments: v.array(v.string()), hasSavedDocumentNumber: v.boolean(), answers: intakeAnswersValidator,
   }),
   handler: async (ctx, args) => {
     const { booking, guest } = await authorizedOccupant(ctx, args);
@@ -147,13 +148,38 @@ export const openForEdit = staffMutation({
     if (registration && registration.purgeAt <= Date.now()) throw new ConvexError('This registration has expired.');
     const stored = registration?.answers ?? {};
     const allowed = applicableIntakeFields(profile.fields, 'arrival', 'registration', stored);
-    const answers = Object.fromEntries(allowed.flatMap(field => Object.prototype.hasOwnProperty.call(stored, field.key) ? [[field.key, stored[field.key]]] : []));
+    const hasSavedDocumentNumber = typeof stored.documentNumber === 'string' && allowed.some(field => field.key === 'documentNumber');
+    const answers = Object.fromEntries(allowed.flatMap(field =>
+      field.key !== 'documentNumber' && Object.prototype.hasOwnProperty.call(stored, field.key) ? [[field.key, stored[field.key]]] : []));
     if (registration) await audit(ctx, guest, { kind: 'opened_for_edit', actor: ctx.staff.email });
     return {
       revision: guest.revision, profileRevision: profile.revision, fields: profile.fields,
       notice: profile.notice, retentionDays: profile.retentionDays, purgeAt: registration?.purgeAt ?? null,
-      scannerDocuments: profile.scanner.enabled ? profile.scanner.documents : [], answers,
+      scannerDocuments: profile.scanner.documents, hasSavedDocumentNumber, answers,
     };
+  },
+});
+
+export const revealDocumentNumber = staffMutation({
+  capability: 'guestRegistration',
+  args: { ...occupantTarget, expectedRevision: v.number(), purpose: registrationRevealPurpose },
+  returns: v.string(),
+  handler: async (ctx, args) => {
+    const { booking, guest } = await authorizedOccupant(ctx, args);
+    const profile = await resolvePropertyIntake(ctx, booking.propertyId);
+    if (!profile.enabled || !canEditRegistration(booking) || guest.status !== 'registered') {
+      throw new ConvexError('The saved document number is unavailable.');
+    }
+    assertOccupantRevision(guest, args.expectedRevision);
+    const record = await registrationFor(ctx, guest._id);
+    if (!record || record.purgeAt <= Date.now()) throw new ConvexError('This registration has expired.');
+    const fields = applicableIntakeFields(profile.fields, 'arrival', 'registration', record.answers);
+    const number = record.answers.documentNumber;
+    if (typeof number !== 'string' || !fields.some(field => field.key === 'documentNumber')) {
+      throw new ConvexError('The saved document number is unavailable.');
+    }
+    await audit(ctx, guest, { kind: 'revealed_document_number', actor: ctx.staff.email, purpose: args.purpose });
+    return number;
   },
 });
 
@@ -179,15 +205,20 @@ export const confirmRegistration = staffMutation({
     if (profile.revision !== args.profileRevision) {
       throw new ConvexError({ code: 'REGISTRATION_CONFLICT', message: 'Registration rules changed. Reopen the guest form to review.' });
     }
-    let answers;
-    try {
-      answers = validateIntakeAnswers(profile.fields, 'arrival', 'registration', args.answers);
-    } catch {
-      throw new ConvexError('Check the required registration fields and accepted values.');
-    }
     const old = await registrationFor(ctx, guest._id);
     const now = Date.now();
     if (old && old.purgeAt <= now) throw new ConvexError('This registration has expired.');
+    const previousNumber = old?.answers.documentNumber;
+    const preserveNumber = typeof previousNumber === 'string' && args.answers.documentNumber === undefined &&
+      args.answers.documentType === old?.answers.documentType &&
+      applicableIntakeFields(profile.fields, 'arrival', 'registration', args.answers).some(field => field.key === 'documentNumber');
+    let answers;
+    try {
+      answers = validateIntakeAnswers(profile.fields, 'arrival', 'registration',
+        preserveNumber ? { ...args.answers, documentNumber: previousNumber } : args.answers);
+    } catch {
+      throw new ConvexError('Check the required registration fields and accepted values.');
+    }
     const purgeAt = Math.min(old?.purgeAt ?? Infinity, now + profile.retentionDays * MS_PER_DAY);
     const details = { profileRevision: profile.revision, answers, purgeAt };
     if (old) await ctx.db.patch(old._id, details);

@@ -13,6 +13,7 @@ export const intakeFieldValidator = v.object({
   stage: stageValidator,
   audience: v.array(audienceValidator),
   visibility: v.union(v.literal("standard"), v.literal("restricted")),
+  fulfillmentAudience: v.optional(v.union(v.literal("desk"), v.literal("assigned"))),
   required: v.boolean(),
   choices: v.optional(v.array(v.string())),
   condition: v.optional(v.object({ key: v.string(), equals: valueValidator })),
@@ -99,7 +100,7 @@ export function validateIntakeFields(fields: IntakeField[]) {
     const invalidScope = registration
       ? field.stage !== "arrival" || field.visibility !== "restricted" || field.audience.some((role) => role !== "registration")
       : field.stage === "arrival" || field.visibility !== "standard" || field.audience.includes("registration");
-    if (invalidScope || !field.audience.length || new Set(field.audience).size !== field.audience.length) {
+    if ((registration && field.fulfillmentAudience !== undefined) || invalidScope || !field.audience.length || new Set(field.audience).size !== field.audience.length) {
       throw new Error(`Invalid audience for “${field.label}”.`);
     }
     if (field.type === "choice") {

@@ -234,6 +234,7 @@ export const servicesTables = {
 		.index('by_refundedAt', ['refundedAt'])
 		.index('by_attendeeId_and_status_and_end', ['attendeeId', 'status', 'end'])
 		.index('by_staff_start', ['staffId', 'start'])
+		.index('by_staffId_and_status_and_start', ['staffId', 'status', 'start'])
 		.index('by_service_start', ['serviceId', 'start'])
 		.index('by_start', ['start'])
 		.index('by_booking', ['bookingId'])

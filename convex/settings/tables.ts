@@ -8,8 +8,20 @@ import { calendarPreferenceFields } from './validators';
 
 import { intakePlacementsValidator, intakePreferencesValidator, propertyIntakePolicyValidator } from '../shared/intakeCatalog';
 
+import { intakeDocumentTypeValidator } from '../shared/intakeRules';
+import { scanCountsValidator, scanDeviceValidator } from '../shared/guestDocumentScanMetrics';
+
 // Owned by settings; assembled only by convex/schema.ts.
 export const settingsTables = {
+ guestDocumentScanDaily: defineTable({
+  propertyId: v.id('properties'),
+  slot: v.number(),
+  day: v.string(),
+  document: intakeDocumentTypeValidator,
+  device: scanDeviceValidator,
+  counts: scanCountsValidator,
+ }).index('by_propertyId_and_slot_and_document_and_device', ['propertyId', 'slot', 'document', 'device']),
+
  intakeProfileRevisions: defineTable({
   target: v.string(),
   preferences: intakePreferencesValidator,

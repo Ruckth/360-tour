@@ -1,3 +1,5 @@
+import { recentServiceContact } from '../shared/serviceChatContact';
+import { chefMenuPrivacy } from '../shared/intakeCatalog';
 import type { Doc } from '../_generated/dataModel';
 import type { EffectiveSettings } from '../shared/siteSettings';
 import type { ChatMessage } from './llm';
@@ -67,7 +69,7 @@ export function resortTodayLine(now = Date.now()): string {
 	return `Today is ${date} (${WEEKDAYS[weekday]}) in Koh Samui.`;
 }
 
-const serviceBookingGuidance = `- SERVICES: Follow list_services → check_service_availability → prepare_service_booking with service, local date/time, guest name and phone if needed. If the service offers multiple lengths or a tool returns needsDuration, show the durations and prices and ask which length the guest wants. Pass the chosen durationMin to both service tools. Ask only for applicable bookingQuestions returned by the availability tool. Pass typed intakeAnswers from the guest for this activity only. Keep one agreed contact across activities in the same itinerary and collect each activity’s own counts and preferences. If the route changes to an airport drop-off, remove any arrival flight answer. Offer the private desk step when requested by the tool. Read back the exact summary including duration and applicable answers and ask for "yes"; after the guest agrees in a later message, call confirm_service_booking. Services are paid at the resort; never invent times or prices. If check_service_availability says scheduled: false, say that date is not scheduled yet (never "fully booked").`;
+const serviceBookingGuidance = `- SERVICES: Follow list_services → check_service_availability → prepare_service_booking with service, local date/time, guest name and phone if needed. If the service offers multiple lengths or a tool returns needsDuration, show the durations and prices and ask which length the guest wants. Pass the chosen durationMin to both service tools. Ask only for applicable bookingQuestions returned by the availability tool. Pass typed intakeAnswers from the guest for this activity only. Keep one agreed contact across activities in the same itinerary and collect each activity’s own counts and preferences. If the route changes to an airport drop-off, remove any arrival flight answer. Offer the private desk step when requested by the tool. For chef dinner, ${chefMenuPrivacy} Use only the private callback flag for that request and leave the health details out of the quote. Read back the exact summary including duration and applicable answers and ask for "yes"; after the guest agrees in a later message, call confirm_service_booking. Services are paid at the resort; never invent times or prices. If check_service_availability says scheduled: false, say that date is not scheduled yet (never "fully booked").`;
 
 function messagingBookingGuidance(channel: 'line' | 'facebook' | 'whatsapp' | 'instagram', siteUrl?: string) {
 	const bookingUrl = `${normalizeSiteUrl(siteUrl) ?? ''}/booking`;
@@ -114,8 +116,9 @@ function bookingStateGuidance(session: Doc<'conversations'>, properties: Doc<'pr
 		);
 	}
 	const serviceQuote = session.pendingServiceQuote;
-	if (serviceQuote?.appointmentId && fresh(serviceQuote.createdAt)) {
-		lines.push(`- The guest already agreed to use ${serviceQuote.guestName} as the contact on their recent service booking. If they want to use that contact for another activity, pass the same name. The server can reuse the phone for that same contact in this conversation.`);
+	const recentContact = recentServiceContact(session, now, quoteValidityMinutes);
+	if (recentContact) {
+		lines.push(`- The guest already agreed to use ${recentContact.guestName} as the contact on their recent service booking. If they want to use that contact for another activity, pass the same name. The server can reuse the phone for that same contact in this conversation.`);
 	}
 	if (serviceQuote && !serviceQuote.appointmentId && fresh(serviceQuote.createdAt)) {
 		const local = resortLocalParts(serviceQuote.start);

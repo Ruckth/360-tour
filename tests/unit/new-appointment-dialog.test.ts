@@ -311,3 +311,16 @@ it('discards the unsaved arrival flight when staff switches a transfer to an air
     intakeRevision: 'transfer-v1', intakeAnswers: { party: 2, pickup: 'Villa reception', drop: 'Samui airport', airport: false },
   }));
 });
+
+
+it('offers a private callback for allergy concerns alongside chef menu preferences', async () => {
+  const chef = { ...service, name: 'Private chef dinner', slug: 'private-chef-dinner' };
+  mockIntake = { revision: 'chef-v2', fields: appointmentQuestionCatalog(chef.slug) };
+  mocks.query.mockImplementation((name: string) => name.endsWith(':listServices') ? [chef] : name.endsWith(':listStaff') ? [staff] : name.endsWith(':findOpenSlots') ? [slotAt('15:00')] : { warnings: [], needsReason: false, problem: null });
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, {
+    draft: { date: '2026-11-01' }, services: [chef], staff: [staff], onClose: vi.fn(), onCreated: vi.fn(),
+  }))));
+  expect(document.getElementById('na-intake-menu')).not.toBeNull();
+  expect(document.getElementById('na-intake-callback')).not.toBeNull();
+  expect(document.body.textContent).toContain('Offer a private callback for allergy or health concerns.');
+});

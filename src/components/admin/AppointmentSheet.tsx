@@ -277,7 +277,7 @@ export function AppointmentSheet({
                     {sourceLabel(appointment.source)}
                   </Detail>
                 </dl></Card>
-                {appointment.intakeRevision ? <AppointmentIntakeDetails appointmentId={appointment._id} editable={appointment.status === "booked"} /> : null}
+                {appointment.intakeRevision ? <AppointmentIntakeDetails appointmentId={appointment._id} editable={appointment.status === "booked" || appointment.status === "arrived"} /> : null}
                 {appointment.status === "no_show" || appointment.status === "cancelled" ? (
                   <Card className="p-4 shadow-none"><AppointmentFeeAction key={`fee:${appointment._id}`} appointment={appointment} onPendingChange={setFeePending} /></Card>
                 ) : null}
@@ -393,6 +393,7 @@ function AppointmentEditForm({
   onBusyChange: (busy: boolean) => void;
 }) {
   const updateDetails = useMutation(api.services.commands.updateAppointmentDetails.updateAppointmentDetails);
+  const intake = useQuery(api.services.intake.appointmentDetails, appointment.intakeRevision ? { appointmentId: appointment._id } : "skip");
   const [original] = useState(appointment);
   const contactRequired = original.source !== "admin" || Boolean(original.chatSessionId);
   const revision = appointmentRevision(original);
@@ -410,7 +411,7 @@ function AppointmentEditForm({
   const canChangeService =
     (appointment.status === "booked" || appointment.status === "arrived") && appointment.paymentStatus === "unpaid";
   // Services this staff member performs, plus the current one so the select shows it.
-  const options = services.filter((s) => s.staffIds.includes(appointment.staffId) && s._id !== appointment.serviceId);
+  const options = intake ? [] : services.filter((s) => s.staffIds.includes(appointment.staffId) && s._id !== appointment.serviceId);
   if (service) options.unshift(service);
   const selected = options.find((s) => s._id === serviceId);
 
@@ -468,7 +469,7 @@ function AppointmentEditForm({
               // Back to the booked service keeps the booked length; another starts on its default.
               setDurationMin(value === original.serviceId ? originalDuration : next?.durationMin ?? originalDuration);
             }}
-            disabled={!canChangeService}
+            disabled={!canChangeService || Boolean(intake)}
           >
             <SelectTrigger className="rounded-lg" aria-label="Service">
               <SelectValue />
@@ -492,7 +493,9 @@ function AppointmentEditForm({
             />
           ) : null}
           <p className="text-xs text-muted-foreground">
-            {canChangeService
+            {intake && canChangeService
+              ? "To choose a different service, cancel this appointment and book again with its own service details."
+              : canChangeService
               ? "Same staff member and start time. The length, turnaround and price follow the new service."
               : "The service can only change while the appointment is booked or arrived and unpaid."}
           </p>

@@ -130,6 +130,7 @@ export const messagingTables = {
 				bookingId: v.optional(v.id('bookings'))
 			})
 		),
+		confirmedServiceContact: v.optional(v.object({ guestName: v.string(), guestPhone: v.string(), createdAt: v.number() })),
 		pendingServiceQuote: v.optional(v.object({
 			intakeProposalId: v.optional(v.string()),
 			intakeRevision: v.optional(v.string()),

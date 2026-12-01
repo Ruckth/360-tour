@@ -17,7 +17,8 @@ export const COMMERCE_TABLE_NAMES = [
   'voucherTemplates', 'vouchers', 'voucherCodes', 'voucherEntries', 'commerceAdjustments', 'commerceSettings',
   'frequentPins', 'paymentAttempts', 'directPaymentPanels', 'orderReturns', 'returnPayouts',
 ];
-const INTAKE_TABLES = [
+export const INTAKE_TABLES = [
+  {name: 'guestDocumentScanDaily', source: 'convex/settings/tables.ts'},
   {name: 'stayingGuests', source: 'convex/bookings/tables.ts'},
   {name: 'occupantRegistrations', source: 'convex/bookings/tables.ts'},
   {name: 'occupantRegistrationEvents', source: 'convex/bookings/tables.ts'},

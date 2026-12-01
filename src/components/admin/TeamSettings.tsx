@@ -34,6 +34,7 @@ import { TONES } from "./status-tones";
 import { NumberField } from "./marketing/MarketingBits";
 import { useAdminBranch } from "./branch/branch-context";
 import { BranchMultiSelect, type SelectableBranch } from "./branch/BranchMultiSelect";
+import { VillaRegisterGrants } from "./intake/VillaRegisterGrants";
 import { BranchPill } from "./branch/branch-pills";
 import { countPeople, deskRoleReduction, matchesPeopleFilter, type PeopleFilter, type PeopleRole } from "./team-people";
 
@@ -843,19 +844,8 @@ function PersonRow({
             />
           ) : null}
           {registrationVillas?.length ? (
-            <fieldset className="grid w-full gap-2" disabled={busy}>
-              <legend className="mb-2 text-xs text-muted-foreground">Villa guest registers</legend>
-              {registrationVillas.map(villa => {
-                const assigned = person.registrationPropertyIds ?? [];
-                const selected = assigned.includes(villa._id);
-                return <label key={villa._id} className="flex w-fit items-center gap-2 text-sm">
-                  <input type="checkbox" checked={selected} onChange={() => void onRegistrationVillas(
-                    selected ? assigned.filter(propertyId => propertyId !== villa._id) : [...assigned, villa._id],
-                  )} />
-                  {villa.name}
-                </label>;
-              })}
-            </fieldset>
+            <VillaRegisterGrants villas={registrationVillas} selectedIds={person.registrationPropertyIds ?? []}
+              disabled={busy} onChange={onRegistrationVillas} />
           ) : null}
           <div className="grid min-w-0 max-w-full flex-1 basis-40 gap-1 sm:flex-none">
             <Label htmlFor={`${id}-marketing`} className="text-xs font-normal text-muted-foreground">Marketing</Label>

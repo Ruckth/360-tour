@@ -1,3 +1,4 @@
+import { recentServiceContact, retainedServiceContact } from '../shared/serviceChatContact';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
@@ -94,7 +95,7 @@ export const prepareChatServiceBooking = internalMutation({
 			return await prepareQuote(ctx, session, args);
 		} catch (error) {
 			// A failed change must not leave the previous quote confirmable.
-			await ctx.db.patch(args.sessionId, { pendingServiceQuote: undefined });
+			await ctx.db.patch(args.sessionId, { pendingServiceQuote: undefined, confirmedServiceContact: retainedServiceContact(session) });
 			return { error: error instanceof Error ? error.message : 'Could not prepare the service booking.', alternatives: [] };
 		}
 	})
@@ -108,16 +109,16 @@ async function prepareQuote(
 	const service = await activeService(ctx, args.serviceSlug);
 	const choice = chatServiceOption(service, args.durationMin);
 	if (choice.needsDuration) {
-		await ctx.db.patch(args.sessionId, { pendingServiceQuote: undefined });
+		await ctx.db.patch(args.sessionId, { pendingServiceQuote: undefined, confirmedServiceContact: retainedServiceContact(session) });
 		return choice;
 	}
 	const { option } = choice;
 	const guestName = args.guestName.trim() || session.visitorName?.trim();
 	if (!guestName) throw new Error('Ask the guest for their name before preparing the booking.');
-	const recent = session.pendingServiceQuote;
-	const reusePhone = recent?.appointmentId && recent.guestName === guestName &&
-		Date.now() - recent.createdAt < (await getEffectiveSettings(ctx)).bookingRules.chatQuoteValidityMinutes * MINUTE
-		? recent.guestPhone : undefined;
+	const recent = session.channel !== 'whatsapp' && args.guestPhone === undefined &&
+		(session.confirmedServiceContact || session.pendingServiceQuote?.appointmentId)
+		? recentServiceContact(session, Date.now(), (await getEffectiveSettings(ctx)).bookingRules.chatQuoteValidityMinutes) : undefined;
+	const reusePhone = recent?.guestName === guestName ? recent.guestPhone : undefined;
 	const guestPhone = (session.channel === 'whatsapp' ? session.visitorPhone : args.guestPhone ?? reusePhone ?? session.visitorPhone)?.trim();
 	if (!guestPhone) throw new Error('Ask the guest for their phone number before preparing the booking.');
 	const start = localDateTimeUtc(args.date, args.time);
@@ -130,7 +131,7 @@ async function prepareQuote(
 	const preferred = requestedName ? staff.find((person) => firstName(person.name).toLowerCase() === requestedName.toLowerCase()) : undefined;
 	const { slots, rostered } = await serviceDayAvailability(ctx, preferred ? [preferred] : staff, localDayRange(args.date), (option.durationMin + service.bufferMin) * MINUTE);
 	if (!slots.some((slot) => slot.start === start)) {
-		await ctx.db.patch(args.sessionId, { pendingServiceQuote: undefined });
+		await ctx.db.patch(args.sessionId, { pendingServiceQuote: undefined, confirmedServiceContact: retainedServiceContact(session) });
 		if (!slots.length && !rostered) {
 			// A preferred therapist can be off even when another therapist is rostered.
 			if (!preferred || !(await serviceRostered(ctx, staff.filter(person => person._id !== preferred._id), args.date))) {
@@ -150,6 +151,7 @@ async function prepareQuote(
 	const now = Date.now();
 	await ctx.db.patch(args.sessionId, {
 		bookingFlowAt: now,
+		confirmedServiceContact: retainedServiceContact(session),
 		pendingServiceQuote: {
 			serviceSlug: service.slug, serviceName: service.name, durationMin: option.durationMin, ...(preferred ? { staffId: preferred._id } : {}),
 			start, guestName, guestPhone, price: option.price, currency: service.currency, createdAt: now,
@@ -200,7 +202,9 @@ export const confirmChatServiceBooking = internalMutation({
 		const intake = await resolveAppointmentIntake(ctx, service);
 		if (quote.intakeRevision === undefined ? intake.fields.length > 0 : intake.revision !== quote.intakeRevision) return stale;
 		const date = resortLocalParts(quote.start).date;
-		const stays = await bookingsByPhone(ctx, quote.guestPhone, 100);
+		// Only the provider's verified sender number can establish a stay link.
+		const verifiedPhone = session.channel === 'whatsapp' ? session.visitorPhone : undefined;
+		const stays = verifiedPhone && verifiedPhone.trim() === quote.guestPhone ? await bookingsByPhone(ctx, verifiedPhone, 100) : [];
 		// Link only a stay that covers the service date (arrival and departure days included).
 		const stay = stays.filter((booking) => booking.status !== 'cancelled' && booking.checkIn <= date && booking.checkOut >= date)
 			.sort((a, b) => a.checkIn.localeCompare(b.checkIn))[0];
@@ -211,7 +215,7 @@ export const confirmChatServiceBooking = internalMutation({
 			created = await createAppointmentRecord(ctx, {
 				serviceId: service._id, durationMin: option.durationMin, start: quote.start, ...(quote.staffId ? { staffId: quote.staffId } : {}),
 				guestName: quote.guestName, guestPhone: quote.guestPhone,
-				...(quote.intakeRevision === undefined ? { legacyChatQuote: true } : { intakeRevision: quote.intakeRevision, intakeAnswers: quote.intakeAnswers }),
+				...(quote.intakeRevision === undefined ? { contactOnlyChatQuote: true } : { intakeRevision: quote.intakeRevision, intakeAnswers: quote.intakeAnswers }),
 				...(session.visitorEmail ? { guestEmail: session.visitorEmail } : {}),
 				...(stay ? { bookingId: stay._id } : {}), chatSessionId: args.sessionId,
 				source: session.channel === 'facebook' ? 'messenger' : session.channel
@@ -222,7 +226,10 @@ export const confirmChatServiceBooking = internalMutation({
 			const slots = await openStarts(ctx, staff, date, (option.durationMin + service.bufferMin) * MINUTE);
 			return { error: SLOT_CONFLICT, alternatives: nearestTimes(slots, quote.start) };
 		}
-		await ctx.db.patch(args.sessionId, { pendingServiceQuote: { ...quote, appointmentId: created.appointmentId } });
+		await ctx.db.patch(args.sessionId, {
+			pendingServiceQuote: { ...quote, appointmentId: created.appointmentId },
+			confirmedServiceContact: { guestName: quote.guestName, guestPhone: quote.guestPhone, createdAt: quote.createdAt },
+		});
 		return {
 			appointmentId: created.appointmentId, confirmationCode: created.confirmationCode,
 			service: service.name, durationMin: option.durationMin, price: option.price, currency: service.currency, ...resortLocalParts(quote.start),

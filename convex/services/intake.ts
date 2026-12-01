@@ -1,8 +1,11 @@
+import type { UserIdentity } from 'convex/server';
 import { v } from 'convex/values';
 import { accessForIdentity, adminMutation, adminQuery, authenticatedQuery, findStaffGrantByEmail, requireOwner, validStaffEmail } from '../auth/model';
 import { resolveAppointmentIntake } from '../settings/model';
-import { applicableIntakeFields, intakeAnswersValidator, validateIntakeAnswers } from '../shared/intakeRules';
-import { appointmentIntake } from './private/intake';
+import type { QueryCtx } from '../_generated/server';
+import type { Doc } from '../_generated/dataModel';
+import { intakeAnswersValidator, validateIntakeAnswers } from '../shared/intakeRules';
+import { appointmentIntake, missingBeforeServiceAnswers, canEditBeforeServiceAnswers } from './private/intake';
 
 export const bookingFields = adminQuery({
 	args: { serviceId: v.id('services') },
@@ -27,7 +30,7 @@ export const saveBeforeServiceAnswers = adminMutation({
 	handler: async (ctx, { appointmentId, expectedRevision, answers }) => {
 		const appointment = await ctx.db.get(appointmentId);
 		const row = await appointmentIntake(ctx, appointmentId);
-		if (!row || appointment?.status !== 'booked') throw new Error('This appointment is unavailable for intake updates.');
+		if (!row || !appointment || !canEditBeforeServiceAnswers(appointment.status)) throw new Error('This appointment is unavailable for intake updates.');
 		if (row.revision !== expectedRevision) throw new Error('The service answers changed. Review the current answers before saving.');
 		const normalized = validateIntakeAnswers(row.snapshot.fields, 'beforeService', 'desk', answers);
 		await ctx.db.patch(row._id, { beforeServiceAnswers: normalized, revision: row.revision + 1 });
@@ -56,30 +59,56 @@ export const setFulfillmentAccount = adminMutation({
 	}
 });
 
+const assignedStatuses = ['booked', 'arrived', 'in_service'] as const;
+function canFulfill(status: Doc<'appointments'>['status']) {
+	return canEditBeforeServiceAnswers(status) || status === 'in_service';
+}
+
+async function assignedStaff(ctx: QueryCtx, identity: UserIdentity) {
+	const access = await accessForIdentity(ctx, identity);
+	if (!access.role) return null;
+	const link = await ctx.db.query('serviceStaffIdentities').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', identity.tokenIdentifier)).unique();
+	if (!link) return null;
+	const staff = await ctx.db.get(link.staffId);
+	return staff?.status === 'active' ? staff : null;
+}
+
+export const listAssignedFulfillment = authenticatedQuery({
+	args: {},
+	handler: async ctx => {
+		const staff = await assignedStaff(ctx, ctx.identity);
+		if (!staff) return null;
+		const today = Date.now() - 86_400_000;
+		const rows = await Promise.all(assignedStatuses.map(status => ctx.db.query('appointments')
+			.withIndex('by_staffId_and_status_and_start', q => {
+				const statusRange = q.eq('staffId', staff._id).eq('status', status);
+				return status === 'booked' ? statusRange.gte('start', today) : statusRange;
+			}).take(30)));
+		return rows.flat().sort((a, b) => a.start - b.start).map(appointment => ({
+			id: appointment._id, service: appointment.serviceNameSnapshot ?? 'Service', start: appointment.start, status: appointment.status,
+		}));
+	}
+});
+
 export const assignedFulfillment = authenticatedQuery({
 	args: { appointmentId: v.string() },
 	handler: async (ctx, { appointmentId }) => {
-		const access = await accessForIdentity(ctx, ctx.identity);
-		if (!access.role) return null;
-		const link = await ctx.db.query('serviceStaffIdentities').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', ctx.identity.tokenIdentifier)).unique();
-		if (!link) return null;
+		const staff = await assignedStaff(ctx, ctx.identity);
 		const id = ctx.db.normalizeId('appointments', appointmentId);
-		if (!id) return null;
+		if (!staff || !id) return null;
 		const appointment = await ctx.db.get(id);
-		if (appointment?.staffId !== link.staffId || appointment.status !== 'booked') return null;
-		const staff = await ctx.db.get(link.staffId);
-		if (staff?.status !== 'active') return null;
+		if (appointment?.staffId !== staff._id || !canFulfill(appointment.status)) return null;
 		const row = await appointmentIntake(ctx, id);
 		const booking = row?.bookingAnswers ?? {};
 		const later = row?.beforeServiceAnswers ?? {};
-		const fields = row?.snapshot.fields.filter(field => field.visibility === 'standard' &&
-			(field.audience.includes('chat') || field.audience.includes('guest'))) ?? [];
-		const answers = fields.flatMap(field => {
+		const fields = row?.snapshot.fields ?? [];
+		const shared = fields.filter(field => field.visibility === 'standard' && field.fulfillmentAudience === 'assigned');
+		const answers = shared.flatMap(field => {
 			const value = field.stage === 'booking' ? booking[field.key] : later[field.key];
 			return value === undefined ? [] : [{ key: field.key, label: field.label, value }];
 		});
-		const pending = applicableIntakeFields(fields, 'beforeService', 'desk', later)
-			.filter(field => field.required && later[field.key] === undefined).map(field => field.label);
+		const pending = missingBeforeServiceAnswers(fields, later)
+			.filter(field => field.visibility === 'standard' && field.fulfillmentAudience === 'assigned').map(field => field.label);
 		return { service: appointment.serviceNameSnapshot ?? (await ctx.db.get(appointment.serviceId))?.name, start: appointment.start, answers, pending };
 	}
 });

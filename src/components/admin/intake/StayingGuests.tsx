@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
@@ -145,7 +145,8 @@ function GuestRoster({ target, villa, reference, roster }: RosterProps & { roste
             <RegistrationForm
               target={{ ...target, occupantId: selection.guest.id }}
               initial={read.data} onClose={close} onWorkingChange={setWorking}
-              scannerDocuments={read.data.scannerDocuments.filter(document => roster.scannerDocuments.includes(document))}
+              scannerDocuments={roster.guests.some(guest => guest.id === selection.guest.id && guest.status === "pending")
+                ? read.data.scannerDocuments.filter(document => roster.scannerDocuments.includes(document)) : []}
               onReload={() => void load(selection.guest)}
             />
           ) : (
@@ -225,6 +226,7 @@ function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange,
   onReload: () => void;
 }) {
   const confirmRegistration = useMutation(api.bookings.occupantRegistration.confirmRegistration);
+  const recordScanMetric = useMutation(api.settings.guestDocumentScanStats.record);
   const [draft, setDraft] = useState<Partial<IntakeAnswers>>(initial.answers);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -233,6 +235,7 @@ function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange,
   const values = Object.fromEntries(Object.entries(draft).flatMap(([key, value]) => value !== undefined && value !== "" ? [[key, value] as const] : []));
   const fields = applicableIntakeFields(initial.fields, "arrival", "registration", values);
   const guestKey = target.bookingId + ":" + target.occupantId;
+  const canKeepNumber = initial.hasSavedDocumentNumber && values.documentType === initial.answers.documentType;
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -259,7 +262,11 @@ function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange,
 
   function update(values: Partial<IntakeAnswers>) {
     requestId.current = null;
-    setDraft(previous => ({ ...previous, ...values }));
+    setDraft(previous => {
+      const changedDocumentType = Object.hasOwn(values, "documentType") && values.documentType !== previous.documentType;
+      const next = changedDocumentType ? { ...previous, documentNumber: undefined } : previous;
+      return { ...next, ...values };
+    });
   }
 
   return (
@@ -269,11 +276,23 @@ function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange,
         {initial.purgeAt ? <p>Saved details expire {staffDateTime(initial.purgeAt)}.</p> :
           <p>Retention period · {initial.retentionDays} {initial.retentionDays === 1 ? "day" : "days"}</p>}
       </div>
-      {scannerDocuments.length > 0 && !saving && !conflict ? <GuestDocumentScan
+      {initial.purgeAt === null && !initial.hasSavedDocumentNumber && scannerDocuments.length > 0 && !saving && !conflict ? <GuestDocumentScan
         key={guestKey + scannerDocuments.join(',')} guestKey={guestKey} documents={scannerDocuments} fields={fields} values={values} onApply={update}
+        onMetric={(document, device, event) => {
+          // Metrics are best effort and carry no registration identifiers or field values.
+          void recordScanMetric({ propertyId: target.propertyId, document, device, event }).catch(() => {});
+        }}
       /> : null}
       <fieldset disabled={saving || conflict} className="grid min-w-0 gap-3">
-        {fields.map(field => <RegistrationField key={field.key} field={field} value={draft[field.key]} onChange={value => update({ [field.key]: value })} />)}
+        {fields.map(field => {
+          const savedNumber = field.key === "documentNumber" && canKeepNumber;
+          return (
+            <RegistrationField key={field.key} field={savedNumber ? { ...field, required: false } : field}
+              value={draft[field.key]} onChange={value => update({ [field.key]: value })}
+              placeholder={savedNumber ? "Leave blank to keep the saved number" : undefined}
+              after={savedNumber ? <SavedDocumentNumber target={target} revision={initial.revision} /> : null} />
+          );
+        })}
       </fieldset>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <DialogFooter>
@@ -285,12 +304,44 @@ function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange,
   );
 }
 
+function SavedDocumentNumber({ target, revision }: { target: OccupantTarget; revision: number }) {
+  const reveal = useMutation(api.bookings.occupantRegistration.revealDocumentNumber);
+  const [number, setNumber] = useState<string>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function verifyOriginal() {
+    setLoading(true);
+    setError("");
+    try {
+      setNumber(await reveal({ ...target, expectedRevision: revision, purpose: "verify_original" }));
+    } catch (failure) {
+      setError(registrationError(failure, "Couldn’t reveal the saved number. Reopen this registration to review."));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span aria-live="polite">Saved number {number ?? "••••"}</span>
+      {number ? <Button type="button" size="sm" variant="ghost" onClick={() => setNumber(undefined)}>Hide number</Button> :
+        <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void verifyOriginal()}>
+          {loading ? "Revealing…" : "Reveal to verify original"}
+        </Button>}
+      {error ? <p role="alert" className="basis-full text-destructive">{error}</p> : null}
+    </div>
+  );
+}
+
 const CHOICE_LABELS = new Map([["thaiId", "Thai ID"], ["passport", "Passport"]]);
 
-function RegistrationField({ field, value, onChange }: {
+function RegistrationField({ field, value, onChange, placeholder, after }: {
   field: IntakeField;
   value: IntakeAnswers[string] | undefined;
   onChange: (value: IntakeAnswers[string] | undefined) => void;
+  placeholder?: string;
+  after?: ReactNode;
 }) {
   const id = useId();
   return (
@@ -305,11 +356,12 @@ function RegistrationField({ field, value, onChange }: {
             field.choices?.map(choice => <option key={choice} value={choice}>{CHOICE_LABELS.get(choice) ?? choice}</option>)}
         </select>
       ) : (
-        <Input id={id} autoComplete="off" spellCheck={false} required={field.required} maxLength={300}
+        <Input id={id} placeholder={placeholder} autoComplete="off" spellCheck={false} required={field.required} maxLength={300}
           type={field.type === "count" ? "number" : field.type} min={field.type === "count" ? 1 : undefined}
           value={typeof value === "string" || typeof value === "number" ? value : ""}
           onChange={event => onChange(event.target.value === "" ? undefined : field.type === "count" ? event.target.valueAsNumber : event.target.value)} />
       )}
+      {after}
     </div>
   );
 }
