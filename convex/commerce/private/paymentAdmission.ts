@@ -1,7 +1,7 @@
 import { ConvexError, v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { directPanelTill, findDevicePaymentTill, matchesInstruction, orderDirectPanels, ownsPanel, panelOwner, settlingPanel, validPaymentDeviceKey } from '../../pos/model';
+import { directPanelTill, findDevicePaymentTill, matchesInstruction, orderDirectPanels, ownsPanel, panelOwner, settlingPanel, stayCollectionPanel, validPaymentDeviceKey } from '../../pos/model';
 import { paymentsMode, type CommerceSettings } from '../validators';
 import { readCommerceSettings } from './readSettings';
 
@@ -64,8 +64,8 @@ type DirectRegistration = { tillId?: Id<'tills'>; panelKey?: string; deviceKey?:
  * Returns the operator's registration (if any) so settlement can release it. While paused only a
  * registration this cashier holds on this till and tab can settle. A registration being checked
  * (reopened after the cutover started) settles only exactly what it instructed, and from then on
- * every registration settles only the instruction it saved. Before any pause a missing or unknown
- * registration settles as today.
+ * every registration settles only the instruction it saved. A stay claim also requires its
+ * owning panel and saved instruction before the first pause.
  */
 export async function assertDirectPaymentAdmission(
   ctx: QueryCtx,
@@ -81,10 +81,11 @@ export async function assertDirectPaymentAdmission(
   const paused = checkoutPaused(current);
   const till = registration.panelKey ? await directPanelTill(ctx, registration) : undefined;
   const owner = await panelOwner(actor, till, registration.tabKey);
-  // Before the cutover starts nothing here can refuse or change the payment: today's direct checkout.
-  if (!cutoverStarted(current)) return { owner, till, notifyGuest: undefined };
-  const panels = await orderDirectPanels(ctx, orderId, till);
-  const mine = panels.filter(panel => ownsPanel(panel, owner));
+  const panels = await orderDirectPanels(ctx, orderId, till, 'all');
+  const holder = stayCollectionPanel(panels);
+  if (holder && (!ownsPanel(holder, owner) || holder.panelKey !== registration.panelKey)) refuseElsewhere();
+  if (!holder && !cutoverStarted(current)) return { owner, till, notifyGuest: undefined };
+  const mine = holder ? [holder] : panels.filter(panel => ownsPanel(panel, owner));
   if (!mine.length) {
     if (paused) refusePaused();
     // An instruction left open for this order (on any till) is reconciled before anyone else records a payment for it.

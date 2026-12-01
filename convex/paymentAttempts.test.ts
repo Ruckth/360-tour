@@ -481,6 +481,57 @@ it('reserves a stay swapped onto an already funded sale before and after zero-le
   expect(await t.run(ctx => ctx.db.query('stripeCheckoutAttempts').first())).toBeNull();
 });
 
+it.each(['open-card', 'complete-split', 'take-over'] as const)('protects the covering stay instruction from an earlier empty split: %s', async scenario => {
+  const { t, owner, room, settingsId, bookingId, deskA, deskB } = await stayFixture();
+  await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));
+  const a = { orderId: room._id, tillId: deskA, deviceKey: DEVICE_A, tabKey: TAB_A, panelKey: 'unfinished-split-A' };
+  const b = { orderId: room._id, tillId: deskB, deviceKey: DEVICE_B, tabKey: TAB_B, panelKey: 'collecting-B' };
+  const card = { revision: room.revision, due: room.due, tenders: [{ method: 'card' as const, amount: room.due }] };
+  const split = { ...card, tenders: [
+    { method: 'cash' as const, amount: 10_000 }, { method: 'card' as const, amount: room.due - 10_000 },
+  ] };
+  const saved = scenario === 'complete-split' ? split : card;
+  await owner.mutation(rollout.openDirectPanel, a);
+  if (scenario === 'complete-split') {
+    await owner.mutation(rollout.openDirectPanel, b);
+    await owner.mutation(rollout.instructDirectPanel, { ...b, instruction: saved });
+  } else {
+    await owner.mutation(rollout.openDirectPanel, { ...b, instruction: saved });
+  }
+  const heldByB = { data: { code: 'PAY_PANEL_ELSEWHERE', tillId: deskB, panelKey: b.panelKey } };
+  await expect(owner.mutation(rollout.instructDirectPanel, { ...a, instruction: split }))
+    .rejects.toMatchObject({ data: { code: 'PAY_PANEL_ELSEWHERE' } });
+  await expect(owner.mutation(rollout.openDirectPanel, { ...a, instruction: split })).rejects.toMatchObject(heldByB);
+  await expect(owner.mutation(rollout.openDirectPanel, { ...a, panelKey: 'reopened-A' })).rejects.toMatchObject(heldByB);
+
+  const confirm = api.pos.commands.settleOrder.settleOrder;
+  const payment = {
+    expectedRevision: room.revision, expectedDue: room.due,
+    tenders: saved.tenders.map(leg => leg.method === 'cash' ? { ...leg, received: leg.amount } : leg),
+  };
+  await expect(owner.mutation(confirm, { ...a, ...payment, idempotencyKey: 'wrong-till-confirm' })).rejects.toThrow();
+  await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
+  let settling = b;
+  if (scenario === 'take-over') {
+    await owner.mutation(rollout.takeOverDirectPanel, {
+      orderId: room._id, tillId: deskB, panelKey: b.panelKey, deviceKey: DEVICE_A, tabKey: TAB_A, stoppedPreviousOperator: true,
+    });
+    const reopened = await owner.mutation(rollout.openDirectPanel, { ...a, panelKey: 'after-manager-takeover' });
+    expect(reopened.previous).toMatchObject({ panelKey: b.panelKey, tillId: deskA, check: true, instruction: saved });
+    settling = { ...a, panelKey: b.panelKey };
+  }
+  const authorized = { ...settling, ...payment, idempotencyKey: 'holder-records-stay' };
+  const receipt = await owner.mutation(confirm, authorized);
+  expect(receipt.replayed).toBe(false);
+  await expect(owner.mutation(confirm, authorized)).resolves.toEqual({ ...receipt, replayed: true });
+  expect(await t.run(ctx => ctx.db.get(room._id))).toMatchObject({ directPanel: { tillId: settling.tillId, panelKey: b.panelKey } });
+  expect(await t.run(ctx => ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', bookingId)).collect()))
+    .toMatchObject([{ orderId: room._id, amount: 60_000, origin: 'pos' }]);
+  const paid = await t.run(ctx => ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', room._id)).collect());
+  expect(paid).toHaveLength(saved.tenders.length);
+  for (const leg of saved.tenders) expect(paid).toContainEqual(expect.objectContaining(leg));
+});
+
 it('preserves an older panel’s first saved stay instruction on reopen and rejects a second till', async () => {
   const { t, owner, room, settingsId, bookingId } = await stayFixture();
   await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));

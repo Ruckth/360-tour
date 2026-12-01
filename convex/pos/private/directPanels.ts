@@ -3,7 +3,7 @@ import { openOrderCharging } from './orderLinks';
 import { ConvexError, v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { reserveWrites } from '../../lib/readBudget';
+import { readRangeWithinBudget, reserveWrites } from '../../lib/readBudget';
 import { sha256 } from '../../shared/displayTokens';
 import { bookingBalance, MAX_TENDERS } from '../../shared/orderMath';
 import { findDevicePaymentTill, findPaymentTill, patchPaymentTill, paymentEvidence, paymentGet, readPaymentRows, validPaymentDeviceKey } from './tillPayments';
@@ -106,7 +106,6 @@ export async function findDirectPanel(ctx: QueryCtx, till: Doc<'tills'>, panelKe
   return listed ? { ...listed, tillId: till._id, listed: true } : undefined;
 }
 
-/** The order's open registrations (bounded), and the requesting till's pre-ledger entries for it. */
 /**
  * Whether Checkout checks a direct payment before taking another on the order: from the cutover's
  * start any registered panel may already have been paid, so its owner checks it first
@@ -117,17 +116,22 @@ export function directPanelsHold(cutoverStarted: boolean, panels: readonly Direc
   return cutoverStarted && panels.length > 0;
 }
 
-export async function orderDirectPanels(ctx: QueryCtx, orderId: Id<'orders'>, till?: Doc<'tills'>): Promise<DirectPanel[]> {
-  const rows: DirectPanel[] = [...await readPaymentRows(ctx, () => ctx.db.query('directPaymentPanels')
-    .withIndex('by_orderId_and_actor', q => q.eq('orderId', orderId)).take(ORDER_PANEL_LIMIT))];
+/** Collection decisions read every open registration within the transaction budget. Status displays can use a sample. */
+export async function orderDirectPanels(ctx: QueryCtx, orderId: Id<'orders'>, till?: Doc<'tills'>, scope: 'sample' | 'all' = 'sample'): Promise<DirectPanel[]> {
+  const range = ctx.db.query('directPaymentPanels').withIndex('by_orderId_and_actor', q => q.eq('orderId', orderId));
+  const rows: DirectPanel[] = scope === 'all' ? await readRangeWithinBudget(ctx, range)
+    : [...await readPaymentRows(ctx, () => range.take(ORDER_PANEL_LIMIT))];
   for (const listed of till?.paymentRollout?.panels ?? []) {
     if (listed.orderId === orderId) rows.push({ ...listed, tillId: till!._id, listed: true });
   }
   return rows;
 }
 
-export function panelReservedStay(panel: DirectPanel) {
-  return !('listed' in panel) && (panel.stayCollection === true || Boolean(panel.stayCollection?.length));
+/** Idle split panels can coexist. Only the registration that saved a stay instruction can collect it. */
+export function stayCollectionPanel(panels: DirectPanel[]) {
+  const holders = panels.filter(panel => !('listed' in panel) && (panel.stayCollection === true || Boolean(panel.stayCollection?.length)));
+  if (holders.length > 1) throw new ConvexError('Reconcile the conflicting stay payment instructions for this order.');
+  return holders[0];
 }
 
 async function hasUnresolvedDirectCollection(ctx: QueryCtx, orderId: Id<'orders'>, bookingId: Id<'bookings'>) {
@@ -200,7 +204,7 @@ export async function closeSettledDirectPanel(
   ctx: MutationCtx, orderId: Id<'orders'>, owner: PanelOwner, till: Doc<'tills'> | undefined, panelKey: string | undefined,
 ) {
   if (!owner.tillId) return;
-  const panel = settlingPanel((await orderDirectPanels(ctx, orderId, till)).filter(open => ownsPanel(open, owner)), panelKey);
+  const panel = settlingPanel((await orderDirectPanels(ctx, orderId, till, 'all')).filter(open => ownsPanel(open, owner)), panelKey);
   if (!panel) return;
   await deleteDirectPanel(ctx, panel);
   await linkReceipt(ctx, orderId, panel, 'settlement');
