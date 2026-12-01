@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import { Camera, ImagePlus, LoaderCircle, RotateCcw, ScanLine, TriangleAlert } from "lucide-react";
+import { Camera, Expand, ImagePlus, LoaderCircle, RotateCcw, ScanLine, TriangleAlert } from "lucide-react";
 import { scanLatencyBucket, type ScanCorrection, type ScanDevice, type ScanEvent, type ScanFallback, type ScanOutcome } from "convex/shared/guestDocumentScanMetrics";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -50,6 +50,8 @@ type Phase =
 const pausedCamera = {
   step: "problem", message: "Camera paused. Use camera to resume.", fallback: "cameraUnavailable",
 } as const;
+
+const readTimeoutMs = 30_000;
 
 const cameraMessages: Record<ScanProblem, string> = {
   denied: "Allow camera access in your browser settings, then try again. You can also choose a photo.",
@@ -125,6 +127,7 @@ function ScanSession({
   const busy = phase.step === "reading";
   const title = useRef<HTMLHeadingElement>(null);
   const hintId = useId();
+  const [expandedPhoto, setExpandedPhoto] = useState(false);
   const usingManualEntry = useRef(false);
   const video = useRef<HTMLVideoElement>(null),
     fileInput = useRef<HTMLInputElement>(null);
@@ -259,9 +262,10 @@ function ScanSession({
     return () => document.removeEventListener("visibilitychange", hidden);
   }, []);
   useEffect(() => {
-    if (phase.step === "review") title.current?.focus({ preventScroll: true });
+    if (["starting", "reading", "review", "problem"].includes(phase.step)) title.current?.focus({ preventScroll: true });
   }, [phase.step]);
   async function read(source: File | HTMLCanvasElement) {
+    setExpandedPhoto(false);
     discardRead();
     finishAttempt("retaken");
     const controller = new AbortController();
@@ -279,7 +283,7 @@ function ScanSession({
         finishAttempt("timeout");
         setPhase({ step: "problem", fallback: "timeout", message: "Reading timed out. Try a clearer photo or enter the details manually." });
       }
-    }, 30000);
+    }, readTimeoutMs);
     readTimers.current = [waiting, timeout];
     let image: HTMLCanvasElement | undefined;
     try {
@@ -302,6 +306,7 @@ function ScanSession({
         kind,
         enabledFields.map((f) => f.key),
         controller.signal,
+        pending.started + readTimeoutMs - 1_000,
       );
       if (controller.signal.aborted || attempt.current !== controller) return;
       if (measurement.current === pending) measurement.current.elapsed = performance.now() - pending.started;
@@ -375,24 +380,23 @@ function ScanSession({
   return (
     <DialogContent showCloseButton={false}
       onCloseAutoFocus={event => { if (usingManualEntry.current && focusManualField?.()) event.preventDefault(); }}
-      className={cn("flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 max-md:h-dvh max-md:max-h-dvh max-md:rounded-none max-md:pb-0",
+      className={cn("flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 max-md:max-h-[calc(100dvh-env(safe-area-inset-top))] max-md:pb-0",
         !result && "dark border-emerald-950 bg-[#102421] text-stone-100")}
       onPaste={e => {
         const file = e.clipboardData.files[0];
         if (file && !busy) { e.preventDefault(); void read(file); }
       }}>
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3 max-md:pt-[max(.75rem,env(safe-area-inset-top))]">
-        <DialogHeader className="gap-1 pe-0">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
+        <DialogHeader className="min-w-0 gap-0.5 pe-0">
           <DialogTitle asChild><h2 ref={title} tabIndex={-1} className="outline-none">{result ? "Review guest details" : "Scan guest document"}</h2></DialogTitle>
-          <DialogDescription>{guestContext ?? "Guest registration"}</DialogDescription>
+          <DialogDescription className={cn("break-words text-xs", !result && "text-stone-300")}>{guestContext ?? "Guest registration"}</DialogDescription>
         </DialogHeader>
         <DialogClose asChild><Button type="button" variant="ghost" className="min-h-11">Cancel</Button></DialogClose>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 md:flex-auto">
+      <div className="min-h-0 flex-auto space-y-2 overflow-y-auto overscroll-contain px-4 py-3">
         {!result && !busy && (
           <>
-            <div className="flex min-h-11 items-center justify-between gap-3">
-              <span className="text-sm text-muted-foreground">Document type</span>
+            <div className="flex items-center justify-between gap-3">
               {allowed.length > 1 && !values.documentType ? (
                 <select aria-label="Document type" className="min-h-11 rounded-md border bg-background px-2 text-base"
                   value={kind} onChange={e => {
@@ -402,44 +406,48 @@ function ScanSession({
                   }}>
                   {allowed.map(doc => <option key={doc} value={doc}>{names[doc]}</option>)}
                 </select>
-              ) : <span className="font-medium">{names[kind]}</span>}
+              ) : <span className="text-sm font-medium text-stone-200">{names[kind]}</span>}
             </div>
-            <DocumentViewfinder stream={stream} video={video} kind={kind} requesting={phase.step === "starting"}
-              onReady={() => setPhase(old => old.step === "camera" && !old.ready ? { ...old, ready: true } : old)} />
+            {phase.step !== "problem" && <DocumentViewfinder stream={stream} video={video} kind={kind} requesting={phase.step === "starting"}
+              onReady={() => setPhase(old => old.step === "camera" && !old.ready ? { ...old, ready: true } : old)} />}
           </>
         )}
-        <div hidden={!busy && !result} className="text-center">
-          <div className="relative inline-grid max-w-full overflow-hidden rounded-lg align-top">
-            <canvas hidden={!busy && !result} ref={attachPreview} role="img" aria-label="Captured document for review"
-              className={cn("max-h-[29dvh] max-w-full object-contain", busy && "max-h-[51dvh]")} />
-            {busy && <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-[16%] h-px bg-lime-200 shadow-[0_0_8px_2px_#d9f99d] motion-safe:animate-pulse" />}
+        <div hidden={!busy && !result} className={cn(result && "rounded-lg border bg-muted/30")}>
+          <div className={cn("relative flex items-center justify-center gap-3 overflow-hidden rounded-lg",
+            result && !expandedPhoto && "justify-start px-3 py-2", result && expandedPhoto && "flex-col pb-1")}>
+            <canvas id={hintId + "photo"} hidden={!busy && !result} ref={attachPreview} role="img" aria-label="Captured document for review"
+              className={cn("max-w-full rounded object-contain", busy ? "max-h-[42dvh]" : expandedPhoto ? "max-h-[55dvh]" : "h-12 w-20")} />
+            {result && <button type="button" aria-expanded={expandedPhoto} aria-controls={hintId + "photo"}
+              className="flex min-h-11 flex-1 items-center justify-between gap-2 rounded px-1 text-left text-sm font-medium after:absolute after:inset-0 focus-visible:ring-2"
+              onClick={() => setExpandedPhoto(value => !value)}>
+              <span>{names[kind]}<span className="block text-xs font-normal text-muted-foreground">{expandedPhoto ? "Minimize photo" : "View larger photo"}</span></span>
+              <Expand className="size-4" aria-hidden="true" />
+            </button>}
+            {busy && <span aria-hidden="true" className={cn("pointer-events-none absolute inset-x-0 h-px bg-lime-200 shadow-[0_0_8px_2px_#d9f99d] motion-safe:animate-pulse", kind === "passport" ? "bottom-[16%]" : "top-1/2")} />}
           </div>
         </div>
-        {phase.step === "problem" ? <p role="alert" className="rounded-md bg-muted p-3 text-sm">{phase.message}</p> :
-          <p role="status" className="text-sm text-muted-foreground">
-            {busy ? (phase.slow ? "Still reading on this device. You can switch to manual entry." : "Reading on this device…") :
-              result ? "Compare the suggestions with the original before using them." :
-              stream ? "Keep the whole document inside the guide and avoid glare." : "Use the camera, choose a photo, or paste an image."}
-          </p>}
+        <p role="status" className={cn("text-sm text-stone-300", (result || phase.step === "problem") && "sr-only")}>
+          {busy ? (phase.slow ? "Still reading on this device. You can switch to manual entry." : "Reading on this device…") :
+            result ? "Compare the fields with the document." : phase.step === "problem" ? "" :
+            stream ? "Fit the whole document inside the guide. Avoid glare." : "Use the camera, choose a photo, or paste an image."}
+        </p>
+        {phase.step === "problem" && <p role="alert" className="rounded-md bg-muted p-3 text-sm">{phase.message}</p>}
         {stream && <label className="flex min-h-11 items-center gap-2 text-sm">
-          <input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} />Capture when held steady
+          <input className="size-5 accent-lime-200" type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} />Capture when held steady
         </label>}
         {result && (
-          <div className="space-y-3">
+          <div className="space-y-2">
             {result.warnings.map(w => <p key={w} role="alert" className="flex items-start gap-2 rounded-md bg-amber-100 p-2 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"><TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{w}</p>)}
-            {enabledFields.filter(f => f.key in result.values || f.key === "legalName").map(f => (
+            {enabledFields.filter(f => f.key !== "documentType" && (f.key in result.values || f.key === "legalName")).map(f => (
               <div key={f.key} className="grid gap-1">
-                {f.key === "documentType" ? <p className="flex justify-between text-sm"><span>{f.label}</span>{names[kind]}</p> : <>
                   <label htmlFor={hintId + f.key} className="text-sm font-medium">{f.label}</label>
                   <Input id={hintId + f.key} type={f.key === "dateOfBirth" ? "date" : "text"}
-                    value={result.values[f.key] ?? ""} autoComplete="off" aria-describedby={f.key === "legalName" ? hintId : undefined}
+                    value={result.values[f.key] ?? ""} autoComplete="off" className={cn(f.key === "documentNumber" && "font-mono", f.key === "legalName" && !result.values.legalName && "border-amber-600")}
                     onChange={e => {
                       const value = e.target.value;
                       if (reviewed.current && f.key !== "documentNumber") reviewed.current.edits[f.key] = value;
                       setPhase({ step: "review", result: { ...result, values: { ...result.values, [f.key]: value } } });
                     }} />
-                  {f.key === "legalName" && <small id={hintId} className="text-muted-foreground">Check spelling against the printed name.</small>}
-                </>}
               </div>
             ))}
           </div>
@@ -449,16 +457,20 @@ function ScanSession({
         }} />
       </div>
       <div className="shrink-0 space-y-1 border-t px-4 py-2 max-md:pb-[max(.5rem,env(safe-area-inset-bottom))]">
-        {result ? <Button type="button" className="min-h-11 w-full" onClick={apply}>Use details for this guest</Button> :
-          <Button type="button" className="min-h-12 w-full rounded-full bg-lime-100 text-emerald-950 hover:bg-lime-200" disabled={busy || phase.step === "starting" || (phase.step === "camera" && !phase.ready)}
-            onClick={stream ? capture : () => void startCamera()}>
-            {busy || phase.step === "starting" ? <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" /> : <Camera aria-hidden="true" />}
-            {busy ? "Reading document…" : phase.step === "starting" ? "Opening camera…" : stream ? "Capture photo" : "Use camera"}
+        {result ? <Button type="button" className="min-h-11 w-full" onClick={apply}>Use details for this guest</Button> : !busy && !stream &&
+          <Button type="button" className="min-h-12 w-full rounded-full bg-lime-100 text-emerald-950 hover:bg-lime-200" disabled={phase.step === "starting"}
+            onClick={() => void startCamera()}>
+            {phase.step === "starting" ? <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" /> : <Camera aria-hidden="true" />}
+            {phase.step === "starting" ? "Opening camera…" : "Use camera"}
           </Button>}
-        <div className="flex flex-wrap items-center justify-around gap-x-1">
-          {result && <Button type="button" variant="ghost" className="min-h-11" onClick={() => void startCamera()}><RotateCcw />Retake</Button>}
-          {!busy && <Button type="button" variant="ghost" className="min-h-11" onClick={() => fileInput.current?.click()}><ImagePlus />Choose photo</Button>}
-          <Button type="button" variant="ghost" className="min-h-11" onClick={manualEntry}>Enter manually</Button>
+        <div className={cn("grid items-center gap-1", stream || result ? "grid-cols-3" : !busy && "grid-cols-2")}>
+          {result && <Button type="button" variant="ghost" className="min-h-11 px-1" onClick={() => void startCamera()}><RotateCcw aria-hidden="true" />Retake</Button>}
+          {!busy && <Button type="button" variant="ghost" aria-label="Choose photo" className="min-h-11 px-1" onClick={() => fileInput.current?.click()}><ImagePlus aria-hidden="true" />{result || stream ? "Photo" : "Choose photo"}</Button>}
+          {stream && <Button type="button" disabled={!cameraReady} onClick={capture}
+            className="h-auto min-h-14 flex-col gap-0.5 rounded-2xl bg-lime-100 px-1 py-2 text-xs text-emerald-950 hover:bg-lime-200">
+            <Camera aria-hidden="true" className="size-5" />Capture photo
+          </Button>}
+          <Button type="button" variant="ghost" aria-label="Enter manually" className="min-h-11 px-1" onClick={manualEntry}>{result || stream ? "Manual" : "Enter manually"}</Button>
         </div>
       </div>
     </DialogContent>

@@ -36,50 +36,64 @@ function passportDate(
   return isoDate(full, Number(raw.slice(2, 4)), Number(raw.slice(4)));
 }
 
-function passportFields(text: string, today: Date): DocumentRead {
+export const MISSING_PASSPORT_NAME = "Enter the legal name as printed on the passport.";
+
+export interface PassportMrz {
+  header: string;
+  numberLine: string;
+}
+type PassportRead = DocumentRead & { nameEvidence?: PassportMrz };
+
+export function passportMrzPairs(text: string): PassportMrz[] {
   const lines = text
     .toUpperCase()
     .split(/\r?\n/)
     .map((line) => line.replace(/\s/g, ""))
     .filter(Boolean);
-  const pairs = lines.flatMap((header, i) => {
+  return lines.flatMap((header, i) => {
     if (!/^[A-Z0-9<]{44}$/.test(lines[i + 1] ?? "")) return [];
     const complete = /^P[A-Z<][A-Z<]{3}[A-Z<]{39}$/.test(header);
     const partial = /^P[A-Z<][A-Z][A-Z<]{2}[A-Z<]{6,60}$/.test(header) && header.slice(5).includes("<");
-    return complete || partial ? [i] : [];
+    return complete || partial ? [{ header, numberLine: lines[i + 1] }] : [];
   });
+}
+
+export function analyzePassport(text: string, allowed: readonly string[], today = new Date()): PassportRead {
+  const pairs = passportMrzPairs(text);
   const unreadable = {
     values: {},
     warnings: ["Include both complete machine-readable lines at the bottom of the passport page."],
   };
   if (pairs.length > 1) return { values: {}, warnings: ["Scan one passport at a time."] };
   if (!pairs.length) return unreadable;
-  const [index] = pairs;
-  const header = lines[index];
+  const [mrz] = pairs;
+  const { header, numberLine } = mrz;
   const hasNameLine = header.length === 44;
   // A damaged name line can accompany a fully intact TD3 number line. Give the
   // parser only the observed document prefix in that case and withhold the name.
-  const result = parse([hasNameLine ? header : header.slice(0, 5).padEnd(44, "<"), lines[index + 1]]);
+  const result = parse([hasNameLine ? header : header.slice(0, 5).padEnd(44, "<"), numberLine]);
   const checked = (field: string) =>
     result.details.some((detail) => detail.field === field && detail.valid);
-  if (
-    !hasNameLine &&
-    ![
-      "documentNumberCheckDigit",
-      "birthDateCheckDigit",
-      "expirationDateCheckDigit",
-      "compositeCheckDigit",
-    ].every(checked)
-  ) {
+  const identityChecked = [
+    "documentNumberCheckDigit",
+    "birthDateCheckDigit",
+    "expirationDateCheckDigit",
+    "compositeCheckDigit",
+  ].every(checked);
+  if (!hasNameLine && !identityChecked) {
     return unreadable;
   }
   const values: Record<string, string> = { documentType: "passport" };
   const warnings: string[] = [];
   const f = result.fields;
-  if (hasNameLine && f.firstName && f.lastName) {
+  // Strip only trailing padding. Embedded padding or a run of OCR-misread
+  // chevrons needs corroboration from the printed name, even on a 44-column line.
+  const nameZone = header.slice(5).replace(/<+$/, "");
+  const clearName = /^[A-Z]+(?:<[A-Z]+)*<<[A-Z]+(?:<[A-Z]+)*$/.test(nameZone) && !/L{5,}/.test(nameZone);
+  if (hasNameLine && clearName && f.firstName && f.lastName) {
     values.legalName = [f.firstName, f.lastName].join(" ");
-  } else {
-    warnings.push("Enter the legal name as printed on the passport.");
+  } else if (allowed.includes("legalName")) {
+    warnings.push(MISSING_PASSPORT_NAME);
   }
   if (f.nationality && checked("nationality")) values.nationality = f.nationality;
   if (f.documentNumber && checked("documentNumberCheckDigit")) values.documentNumber = f.documentNumber;
@@ -91,7 +105,13 @@ function passportFields(text: string, today: Date): DocumentRead {
     warnings.push("The passport appears to have expired. Inspect the original.");
   if (!result.valid)
     warnings.push("Some passport checks failed. Verify the original or enter the details manually.");
-  return { values, warnings };
+  return {
+    values: allowedFields(values, allowed),
+    warnings,
+    nameEvidence: identityChecked && allowed.includes("legalName") && !values.legalName
+      ? mrz
+      : undefined,
+  };
 }
 
 const months = [
@@ -153,19 +173,21 @@ function thaiFields(text: string): DocumentRead {
   };
 }
 
-/** OCR output is transient. Only caller-approved fields can leave this parser. */
+function allowedFields(values: DocumentRead["values"], allowed: readonly string[]) {
+  return Object.fromEntries(
+    Object.entries(values).filter(([key]) => allowed.includes(key)),
+  );
+}
+
+/** Only caller-approved fields can leave this parser. */
 export function readDocumentFields(
   kind: DocumentKind,
   text: string,
   allowed: readonly string[],
   today = new Date(),
 ): DocumentRead {
-  const result =
-    kind === "passport" ? passportFields(text, today) : thaiFields(text);
-  return {
-    warnings: result.warnings,
-    values: Object.fromEntries(
-      Object.entries(result.values).filter(([key]) => allowed.includes(key)),
-    ),
-  };
+  const { values, warnings } = kind === "passport"
+    ? analyzePassport(text, allowed, today)
+    : thaiFields(text);
+  return { values: kind === "thaiId" ? allowedFields(values, allowed) : values, warnings };
 }

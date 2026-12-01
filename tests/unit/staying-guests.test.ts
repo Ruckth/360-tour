@@ -71,7 +71,7 @@ it("drops a cancelled private draft and confirms only the selected occupant", as
   try {
     await act(async () => root.render(createElement(StayingGuests, props)));
     expect(mocks.open).not.toHaveBeenCalled();
-    await click("Edit Guest 1");
+    await click("Edit registration for Guest 1");
     const firstInput = document.querySelector<HTMLInputElement>("form input");
     expect(firstInput?.value).toBe("First guest");
     await click("Cancel");
@@ -107,7 +107,7 @@ it("ignores a late draft after closing it and retries an unchanged confirmation 
   mocks.confirm.mockRejectedValueOnce(new Error("Temporary error"));
   try {
     await act(async () => root.render(createElement(StayingGuests, props)));
-    await click("Edit Guest 1");
+    await click("Edit registration for Guest 1");
     expect(document.body.textContent).toContain("Opening registration");
     await click("Cancel");
     await click("Register Guest 2");
@@ -148,7 +148,7 @@ it("reveals the saved number only for explicit verification and keeps it out of 
   });
   try {
     await act(async () => root.render(createElement(StayingGuests, props)));
-    await click("Edit Guest 1");
+    await click("Edit registration for Guest 1");
     expect(mocks.reveal).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("Saved number ••••");
     await click("Reveal to verify original");
@@ -177,7 +177,7 @@ it("offers scanning for new registrations while keeping saved registration corre
   }));
   try {
     await act(async () => root.render(createElement(StayingGuests, props)));
-    await click("Edit Guest 1");
+    await click("Edit registration for Guest 1");
     expect(document.body.textContent).not.toContain("Scan ID or passport");
     await click("Cancel");
     await click("Register Guest 2");

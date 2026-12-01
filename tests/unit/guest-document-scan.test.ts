@@ -184,11 +184,16 @@ it("clears the previous preview on retry and carries reviewed edits only for the
     const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label="Captured document for review"]');
     if (!canvas) throw new Error("Missing image preview");
     expect(canvas.width).toBeGreaterThan(0);
+    const expand = document.querySelector<HTMLButtonElement>('button[aria-controls="' + canvas.id + '"]');
+    expect(expand?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => expand?.click());
+    expect(expand?.getAttribute("aria-expanded")).toBe("true");
     await choosePhoto();
     expect(canvas.hidden).toBe(false);
     expect(document.body.textContent).not.toContain("Use details for this guest");
     await act(async () => retry.resolve(sampleRead(" first  OCR name ", "test-001")));
     expect(nameInput().value).toBe("Manually corrected name");
+    expect(document.querySelector('button[aria-controls="' + canvas.id + '"]')?.getAttribute("aria-expanded")).toBe("false");
     await choosePhoto();
     expect(nameInput().value).toBe("Different document");
     await click("Use details for this guest");
