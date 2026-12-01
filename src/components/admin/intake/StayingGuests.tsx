@@ -54,7 +54,9 @@ function GuestRoster({ target, villa, reference, roster }: RosterProps & { roste
   const addRequest = useRef<string | null>(null);
   const readAttempt = useRef(0);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const headingId = useId();
   const section = useRef<HTMLHeadingElement>(null);
+  const dialogTitle = useRef<HTMLHeadingElement>(null);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
@@ -104,37 +106,51 @@ function GuestRoster({ target, villa, reference, roster }: RosterProps & { roste
     roster.guests.some(guest => guest.id === selection.guest.id && guest.status !== "expired");
 
   return (
-    <Card className="grid gap-3 p-4 shadow-none">
+    <Card className="grid gap-2 p-3 shadow-none sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 ref={section} tabIndex={-1} className="text-sm font-semibold">Staying guests</h3>
-        {roster.canAdd ? <Button size="sm" variant="outline" disabled={adding} onClick={() => void add()}>{adding ? "Adding guest…" : "Add staying guest"}</Button> : null}
+        <h3 id={headingId} ref={section} tabIndex={-1} className="text-sm font-semibold">Staying guests</h3>
+        {roster.canAdd ? <Button size="sm" variant="outline" className="max-md:min-h-11" disabled={adding} onClick={() => void add()}>{adding ? "Adding guest…" : "Add staying guest"}</Button> : null}
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {roster.guests.length === 0 ? <p className="text-sm text-muted-foreground">No staying guests added.</p> : null}
-      {roster.guests.length > 0 ? <ul className="grid divide-y divide-border">
+      {roster.guests.length > 0 ? <ul aria-labelledby={headingId} className="grid divide-y divide-border">
         {roster.guests.map(guest => (
-          <li key={guest.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <div className="text-sm">
+          <li key={guest.id} className="flex items-center justify-between gap-2 py-1.5">
+            <div className="min-w-0 text-sm">
               <p className="font-medium">Guest {guest.number}</p>
-              <p className="text-muted-foreground">{STATUS[guest.status]} {guest.maskedDocument ? "· Document " + guest.maskedDocument : ""}</p>
+              <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
+                <span>{STATUS[guest.status]}</span>
+                {guest.maskedDocument ? <span>Document {guest.maskedDocument}</span> : null}
+              </p>
             </div>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex shrink-0 gap-1">
               {roster.canEdit && guest.status !== "expired" ? <Button
-                size="sm" variant="outline" aria-label={(guest.status === "registered" ? "Edit Guest " : "Register Guest ") + guest.number}
+                size="sm" variant="outline" className="max-md:min-h-11 max-md:min-w-11 max-md:px-2.5" aria-label={(guest.status === "registered" ? "Edit Guest " : "Register Guest ") + guest.number}
                 onClick={event => select("edit", guest, event.currentTarget)}
-              >{guest.status === "registered" ? "Edit registration" : "Register"}</Button> : null}
-              <Button size="sm" variant="ghost" aria-label={"Remove Guest " + guest.number} onClick={event => select("remove", guest, event.currentTarget)}>Remove</Button>
+              >{guest.status === "registered" ? <><span>Edit</span><span className="hidden md:inline">registration</span></> : "Register"}</Button> : null}
+              <Button size="sm" variant="ghost" className="max-md:min-h-11 max-md:min-w-11 max-md:px-2.5" aria-label={"Remove Guest " + guest.number} onClick={event => select("remove", guest, event.currentTarget)}>Remove</Button>
             </div>
           </li>
         ))}
       </ul> : null}
       <Dialog open={selection !== null} onOpenChange={open => { if (!open && !working) close(); }}>
-        {selection ? <DialogContent onCloseAutoFocus={event => {
-          event.preventDefault();
-          (returnFocus.current?.isConnected ? returnFocus.current : section.current)?.focus();
-        }}>
+        {selection ? <DialogContent
+          className="max-md:gap-3 max-md:px-4 max-md:pt-4 max-md:pb-[max(1rem,env(safe-area-inset-bottom))] max-md:[&>[data-slot=dialog-close]]:size-11"
+          onOpenAutoFocus={event => {
+            event.preventDefault();
+            dialogTitle.current?.focus();
+          }}
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            (returnFocus.current?.isConnected ? returnFocus.current : section.current)?.focus();
+          }}
+        >
           <DialogHeader>
-            <DialogTitle>{selection.kind === "edit" ? "Guest registration" : "Remove staying guest"}</DialogTitle>
+            <DialogTitle asChild>
+              <h2 ref={dialogTitle} tabIndex={-1} className="outline-none">
+                {selection.kind === "edit" ? "Guest registration" : "Remove staying guest"}
+              </h2>
+            </DialogTitle>
             <DialogDescription>{villa} · {reference} · Guest {selection.guest.number}</DialogDescription>
           </DialogHeader>
           {selection.kind === "remove" ? (
@@ -154,7 +170,7 @@ function GuestRoster({ target, villa, reference, roster }: RosterProps & { roste
             <>
               {read ? <p role="alert" className="text-sm text-destructive">{read.error}</p> :
                 <p role="status" className="text-sm text-muted-foreground">Opening registration…</p>}
-              <DialogFooter>
+              <DialogFooter className="flex-row flex-wrap justify-end [&>button]:max-md:min-h-11">
                 <Button variant="outline" onClick={close}>Cancel</Button>
                 {read ? <Button onClick={() => void load(selection.guest)}>Try again</Button> : null}
               </DialogFooter>
@@ -213,7 +229,7 @@ function RemoveGuestForm({ target, guest, onClose, onWorkingChange }: EditorProp
         </select>
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <DialogFooter>
+      <DialogFooter className="flex-row flex-wrap justify-end [&>button]:max-md:min-h-11">
         <Button type="button" variant="outline" disabled={working} onClick={onClose}>Cancel</Button>
         <Button variant="destructive" disabled={working || !reason}>{working ? "Removing…" : "Remove guest"}</Button>
       </DialogFooter>
@@ -273,7 +289,7 @@ function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange,
   }
 
   return (
-    <form ref={form} className="grid gap-4" onSubmit={save}>
+    <form ref={form} className="grid min-w-0 gap-3 md:gap-4" onSubmit={save}>
       <div className="grid gap-1 text-sm text-muted-foreground">
         <p>{initial.notice}</p>
         {initial.purgeAt ? <p>Saved details expire {staffDateTime(initial.purgeAt)}.</p> :
@@ -304,7 +320,7 @@ function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange,
         })}
       </fieldset>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <DialogFooter>
+      <DialogFooter className="flex-row flex-wrap justify-end [&>button]:max-md:min-h-11">
         <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>
         {conflict ? <Button type="button" onClick={onReload}>Review current registration</Button> :
           <Button disabled={saving}>{saving ? "Confirming…" : "Confirm registration"}</Button>}
@@ -334,8 +350,8 @@ function SavedDocumentNumber({ target, revision }: { target: OccupantTarget; rev
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <span aria-live="polite">Saved number {number ?? "••••"}</span>
-      {number ? <Button type="button" size="sm" variant="ghost" onClick={() => setNumber(undefined)}>Hide number</Button> :
-        <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void verifyOriginal()}>
+      {number ? <Button type="button" size="sm" variant="ghost" className="max-md:min-h-11" onClick={() => setNumber(undefined)}>Hide number</Button> :
+        <Button type="button" size="sm" variant="outline" className="max-md:min-h-11" disabled={loading} onClick={() => void verifyOriginal()}>
           {loading ? "Revealing…" : "Reveal to verify original"}
         </Button>}
       {error ? <p role="alert" className="basis-full text-destructive">{error}</p> : null}
@@ -365,7 +381,7 @@ function RegistrationField({ field, value, onChange, placeholder, after }: {
             field.choices?.map(choice => <option key={choice} value={choice}>{CHOICE_LABELS.get(choice) ?? choice}</option>)}
         </select>
       ) : (
-        <Input id={id} placeholder={placeholder} autoComplete="off" spellCheck={false} required={field.required} maxLength={300}
+        <Input id={id} className="max-md:min-h-11" placeholder={placeholder} autoComplete="off" spellCheck={false} required={field.required} maxLength={300}
           type={field.type === "count" ? "number" : field.type} min={field.type === "count" ? 1 : undefined}
           value={typeof value === "string" || typeof value === "number" ? value : ""}
           onChange={event => onChange(event.target.value === "" ? undefined : field.type === "count" ? event.target.valueAsNumber : event.target.value)} />
