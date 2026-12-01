@@ -1,5 +1,6 @@
+import { orderSellingBranch } from '../../shared/branchTypes';
 import { ConvexError, v } from 'convex/values';
-import { staffMutation } from '../../auth/model';
+import { canReadCheckoutOrder, staffMutation } from '../../auth/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { attemptKey } from '../../shared/bookingMoney';
 import { sha256 } from '../../shared/displayTokens';
@@ -45,9 +46,12 @@ export const splitStayPayment = staffMutation({
       if (join) {
         if (existing?.roomOrderId !== order._id || existing.shopOrderId !== join.shopOrderId) paymentError('split_changed', 'Review the linked Shop & spa order.');
         shop = await paymentGet(ctx, join.shopOrderId);
-        if (!shop || shop.revision !== join.expectedRevision || shop.status !== 'draft' || shop.activeAttemptId) {
+        if (!shop || !canReadCheckoutOrder(ctx.staff, shop) || shop.revision !== join.expectedRevision || shop.status !== 'draft' || shop.activeAttemptId) {
           paymentError('split_changed', 'Both bills must be unchanged, unpaid and free of active attempts.');
         }
+        const roomBranch = orderSellingBranch(order);
+        const shopBranch = orderSellingBranch(shop);
+        if (roomBranch && shopBranch && roomBranch !== shopBranch) paymentError('split_changed', 'The bills belong to different branches. Keep them separate.');
         await assertNoPendingApprovals(ctx, shop._id);
         if (order.promotion || shop.customerId !== order.customerId) paymentError('split_changed', 'Review the customer and coupon on both orders.');
         moved = await readPaymentLines(ctx, shop);
@@ -76,7 +80,11 @@ export const splitStayPayment = staffMutation({
     }
     reserveWrites(ctx, 2);
     await ctx.db.patch(from._id, { promotion: undefined, ...(joining ? {} : { bookingId, implicitSourceLink: undefined }) });
-    await ctx.db.patch(to._id, { promotion: from.promotion, implicitSourceLink: undefined });
+    await ctx.db.patch(to._id, {
+      promotion: from.promotion, implicitSourceLink: undefined,
+      ...(from.stockBranchId ? { stockBranchId: from.stockBranchId } : {}),
+      ...(from.creditBranchId ? { creditBranchId: from.creditBranchId } : {}),
+    });
     await refreshOrder(ctx, order._id, bookingId);
     await refreshOrder(ctx, shop._id, bookingId);
     if (joining) {

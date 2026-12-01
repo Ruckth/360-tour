@@ -31,6 +31,7 @@ import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { assertDirectPaymentAdmission } from '../../commerce/model';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import type { Doc } from '../../_generated/dataModel';
+import { fundedAmounts } from '../private/creditSpend';
 import type { MutationCtx } from '../../_generated/server';
 
 /**
@@ -203,7 +204,7 @@ export const settlePaymentAttempt = staffMutation({
       try {
         const tenders = attempt.parentAttemptId ? (await paymentEvidence(ctx, attempt)).kept :
           externalTenders(attempt.legs.filter(leg => leg.state === 'taken'));
-        if (tenders.reduce((sum, tender) => sum + tender.amount, 0) + attempt.reviewedRequest.vouchers.reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0) !== attempt.reviewedRequest.due) {
+        if (tenders.reduce((sum, tender) => sum + tender.amount, 0) + fundedAmounts(attempt.reviewedRequest).reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0) !== attempt.reviewedRequest.due) {
           paymentError('payment_incomplete', 'Finish recording the payment first.');
         }
         const checks = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now);

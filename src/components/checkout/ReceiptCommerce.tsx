@@ -206,6 +206,9 @@ export function CommerceReceiptStatus({ orderId }: { orderId: OrderId }) {
                 <span className="text-xs text-muted-foreground">{copy.t("returns.refundDueBy", { date: copy.date(claim.dueAt) })}</span>
               </li>
             ))}
+            {open.creditReturns?.map(({ paid, goodwill }, index) => paid + goodwill > 0 ? (
+              <li key={`credit:${index}`} data-return-credit="credit">{copy.t("returns.toCredit", { amount: copy.money(paid + goodwill) })}</li>
+            ) : null)}
             {open.voucherCredits.map((credit) => (
               <li key={credit.voucherId}>
                 {/* Back onto a voucher the guest holds when the return says so, or when the receipt names it; else a new one. */}

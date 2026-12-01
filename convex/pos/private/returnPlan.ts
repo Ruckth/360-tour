@@ -4,7 +4,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { quoteReturn, type VisitReturn } from '../../services/model';
 import {
   apportionMoney, COMMERCE_LIMITS, incrementalShare, isProtectedUnusedRefund, quotePackageVoucherReturn,
-  quoteSessionReturn, quoteStandaloneVoucherReturn, routeReceiptRefund, type VoucherRefundStatus,
+  isCredit, quoteSessionReturn, quoteStandaloneVoucherReturn, routeReceiptRefund, type VoucherRefundStatus,
 } from '../../shared/commerce';
 import { resortTodayIso } from '../../shared/time';
 import { handoverForLine } from './handoverCustody';
@@ -14,6 +14,7 @@ import { MAX_LINES, orderLines } from './orderLines';
 import { hasCommerceReceipt, returnPayments } from './returnGuards';
 import type { encodeReturnApprovalReview } from './staffApprovalState';
 import type { returnPart } from '../validators';
+import { creditHolder } from './customerCredit';
 import { readReturnMovementLots, packedReturnLots, remainingReturnLots, selectReturnLots, type LotAllocation, type ReturnLot, type ReturnLotState } from './returnLots';
 
 export type ReturnPart = Infer<typeof returnPart>;
@@ -230,6 +231,8 @@ export async function planReturnParts(
   const products: ReturnProduct[] = [];
   const rows: ReturnRow[] = [];
   const goodwill = new Map<Id<'vouchers'>, number>();
+  /** Prepaid credit top-ups returned (Customers Phase 4c): what each credit account gives back, never more than it holds unspent. */
+  const creditTaken = new Map<Id<'vouchers'>, number>();
   const goodsLines = selected.flatMap(({ line }) => line.kind === 'product' || line.kind === 'package' ? [line] : []);
   const handovers = goodsLines.length ? await handoversForReturn(ctx, order, goodsLines, existing) : [];
 
@@ -307,6 +310,24 @@ export async function planReturnParts(
           parts.push({ kind: 'session', contentKey: content.contentKey, label: content.label,
             amount: content.returnedAmount - prior.returnedAmount, units: units + giftUnits });
         }
+      } else if (content.voucherId && line.topUp) {
+        // The account holding the top-up now (after a merge, the kept customer's primary at that branch).
+        const account = await originalCreditAccount(ctx, content, existing);
+        if (existing && !existing.effectsApplied.some(effect => effect.kind === 'voucher' && effect.voucherId === account._id)) continue;
+        if (requested.some(item => item.units !== 1 || item.disposition)) returnError('RETURN_INVALID_PART', 'Return the unused credit as one part.');
+        // Only credit still unspent goes back to the original payment: at most this top-up, and every
+        // top-up on the receipt together at most what the account holds (taken once per account).
+        const taken = creditTaken.get(account._id) ?? 0;
+        if (!creditTaken.has(account._id) && issued.length >= sale.voucherIssuances) returnError('RETURN_VOUCHER_LIMIT', 'Return these in two parts.');
+        const refund = Math.min(prior.paidShare - prior.returnedAmount, account.paidBalance - taken);
+        // Another top-up on this receipt already took what is left: this one stays as it is.
+        if (refund <= 0 && taken > 0) continue;
+        if (refund <= 0) returnError('RETURN_CREDIT_USED', 'Credit already used.');
+        if (!creditTaken.has(account._id)) issued.push(account);
+        creditTaken.set(account._id, taken + refund);
+        content.returnedUnits = 1;
+        content.returnedAmount = prior.returnedAmount + refund;
+        parts.push({ kind: 'voucher', contentKey: content.contentKey, label: content.label, amount: refund });
       } else if (content.voucherId) {
         if (existing && !existing.effectsApplied.some(effect => effect.kind === 'voucher' && effect.voucherId === content.voucherId)) continue;
         if (issued.length >= sale.voucherIssuances) returnError('RETURN_VOUCHER_LIMIT', 'Return these in two parts.');
@@ -397,7 +418,9 @@ export async function planReturnParts(
   if (selected.some(row => row.selections.some(part => 'lotAllocations' in part && part.lotAllocations && !physical.has(part)))) {
     returnError('RETURN_INVALID_LOTS', 'Confirm lots only for eligible goods received back.');
   }
-  return { rows, grants, issued, products, goodwill };
+  /** Selected credit top-up rows, in order (each one's refund is its row amount, 0 when skipped). */
+  const topUpLines = selected.flatMap(({ line }) => line.topUp ? [line._id] : []);
+  return { rows, grants, issued, products, goodwill, creditTaken, topUpLines };
 }
 
 function progressFor(prior: { paidShare: number; returnedUnits: number }, sold: number, units: number) {
@@ -433,6 +456,34 @@ async function originalGrant(ctx: ReadCtx, line: Line, content: Content, existin
   const use = await returnGet(ctx, effect.useId);
   if (use?.grantId !== grant._id || use.kind !== 'cancel') returnError('RETURN_EFFECT_CHANGED', 'The session reversal evidence is missing.');
   return { ...grant, paidUnits: use.before.paid, goodwillUnits: use.before.goodwill };
+}
+
+/**
+ * The account holding a top-up's credit (after a merge, the kept customer's primary at that branch),
+ * as before this return's own reservation (as `originalIssuedVoucher` for a gift voucher). Once the
+ * return is authorized it is the account the return reserved, wherever a merge has moved it since:
+ * a merge never folds a reserved account, so its payout still finds the credit it took.
+ */
+async function originalCreditAccount(ctx: ReadCtx, content: Content, existing?: OrderReturn) {
+  const holder = await creditHolder(ctx, content.voucherId!);
+  if (!holder || !isCredit(holder)) returnError('RETURN_EFFECT_CHANGED', 'The credit has changed.');
+  let account = holder;
+  for (const item of existing && holder.pendingReturnId !== existing._id ? existing.effectsApplied : []) {
+    if (item.kind !== 'voucher') continue;
+    const reserved = await returnGet(ctx, item.voucherId);
+    if (reserved && isCredit(reserved) && reserved.pendingReturnId === existing!._id && reserved.branchId === holder.branchId) {
+      account = reserved;
+      break;
+    }
+  }
+  const effect = existing?.effectsApplied.find(item => item.kind === 'voucher' && item.voucherId === account._id);
+  if (account.pendingReturnId && (account.pendingReturnId !== existing?._id || effect?.kind !== 'voucher')) {
+    returnError('RETURN_BENEFIT_CLAIMED', 'This credit is reserved by another return.');
+  }
+  if (effect?.kind !== 'voucher') return account;
+  const entry = await returnGet(ctx, effect.entryId);
+  if (entry?.voucherId !== account._id || entry.kind !== 'revoke') returnError('RETURN_EFFECT_CHANGED', 'The credit reversal evidence is missing.');
+  return { ...account, paidBalance: entry.before.paid, goodwillBalance: entry.before.goodwill, revision: account.revision - 1 };
 }
 
 async function originalIssuedVoucher(ctx: ReadCtx, line: Line, content: Content, existing?: OrderReturn) {

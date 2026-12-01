@@ -36,6 +36,7 @@ export function destinationText(destination: Destination) {
   const amount = destination.kind === "restore" ? "" : returnsCopy.money(destination.amount);
   if (destination.kind === "external") return t("returns.toMethod", { amount, method: methodName(destination.method) });
   if (destination.kind === "restore") return t("returns.restoreSession");
+  if (destination.kind === "credit") return t("returns.toCredit", { amount });
   if (destination.replacement) return destination.code ? t("returns.toNewVoucherReplacing", { amount, code: destination.code }) : t("returns.toNewVoucher", { amount });
   if (destination.goodwill) return t("returns.goodwillToVoucher", { amount, code: destination.code ?? "" });
   return destination.code ? t("returns.toVoucher", { amount, code: destination.code }) : t("returns.toVoucherUncoded", { amount });

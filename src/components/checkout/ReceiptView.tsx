@@ -311,7 +311,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   }
 
   const receiptNumber = formatReceiptNumber(order.receiptNumber ?? 0);
-  const paidWith = [...new Set([...payments.map((payment) => payment.method === "promptpay" ? "PromptPay" : TENDER_LABELS[payment.method].short.toLowerCase()), ...(commerce?.voucherTenders.length ? ["voucher"] : [])])].join(" + ");
+  const paidWith = [...new Set([...payments.map((payment) => payment.method === "promptpay" ? "PromptPay" : TENDER_LABELS[payment.method].short.toLowerCase()), ...(commerce?.voucherTenders.length ? ["voucher"] : []), ...(view.creditPayments?.length ? ["credit"] : [])])].join(" + ");
 
   return (
     <div
@@ -460,6 +460,12 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
               </div>
             ))}
             {commerce?.voucherTenders.length ? <VoucherTenderRows tenders={commerce.voucherTenders} /> : null}
+            {(view.creditPayments ?? []).map((credit) => (
+              <div key={credit._id} className="flex justify-between" data-testid="receipt-credit-tender">
+                <dt>Prepaid credit</dt>
+                <dd className="font-sans tabular-nums">{formatMoney(credit.amount)}</dd>
+              </div>
+            ))}
             {change ? <div className="flex justify-between"><dt>Change</dt><dd className="font-sans tabular-nums">{formatMoney(change)}</dd></div> : null}
             {refunded ? (
               <>

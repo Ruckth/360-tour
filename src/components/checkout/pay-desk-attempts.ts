@@ -6,6 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { MAX_TENDERS } from "convex/shared/orderMath";
 import { COMMERCE_REFUSAL_MESSAGES, type CommerceRefusal, type OrderId, type PayRefusal, type PaymentAttemptView, type PaymentLeg, type RecoveryPreview } from "./backend";
+import { paidFundingRows } from "./pay-desk-rules";
 import { serverTillId, tillId } from "./pay-desk";
 import { claimTabKey } from "./pay-desk-tab";
 
@@ -66,6 +67,7 @@ export function attemptView(attempt: ServerAttempt): PaymentAttemptView {
     tillLabel: tillLabelOf(attempt), staffName: ownerName(attempt), mine: true, due: attempt.reviewedRequest.due,
     legs: [...attempt.legs.map(leg("collect")), ...attempt.giveBackLegs.map(leg("giveBack"))],
     vouchers: attempt.reviewedRequest.vouchers.map((voucher) => ({ ...voucher, maskedCode: "" })),
+    ...(attempt.reviewedRequest.credit ? { credit: attempt.reviewedRequest.credit } : {}),
     refusal: attempt.refusal ? payRefusal(attempt.refusal) : null,
     recovery: null,
     startedAt: Math.min(...attempt.legs.map((row) => row.instructedAt ?? Infinity), Date.now()),
@@ -87,8 +89,8 @@ export function payActions(call: AttemptCalls, readTillLoad: typeof tillLoad): A
   const review = (args: { orderRevision: number; customers: { customerId: Id<"customers">; revision: number }[]; vouchers: { voucherId: Id<"vouchers">; paid: number; goodwill: number }[] }) =>
     ({ expectedRevision: args.orderRevision, customers: args.customers, vouchers: args.vouchers });
   return {
-    async startAttempt({ clientKey, orderId, orderRevision, due, businessDate, customers, legs, vouchers }) {
-      const result = await call.start({ orderId, tillId: till(), tabKey: await claimTabKey(), clientKey, expectedRevision: orderRevision, expectedDue: due, businessDate, customers, legs, vouchers, ...readTillLoad() });
+    async startAttempt({ clientKey, orderId, orderRevision, due, businessDate, customers, legs, vouchers, credit }) {
+      const result = await call.start({ orderId, tillId: till(), tabKey: await claimTabKey(), clientKey, expectedRevision: orderRevision, expectedDue: due, businessDate, customers, legs, vouchers, ...(credit ? { credit } : {}), ...readTillLoad() });
       if (result.status === "refused") refuse(result);
       if (result.status === "in_progress_elsewhere") refuse({ status: "refused", code: "in_progress_elsewhere", message: `Payment in progress on ${tillLabelOf(result) || "another till"} · ${ownerName(result)}` });
       return attemptView(result.attempt);
@@ -142,7 +144,11 @@ export function payActions(call: AttemptCalls, readTillLoad: typeof tillLoad): A
     async previewRecovery({ attemptId, ownerRevision, ...rest }): Promise<RecoveryPreview> {
       const result = await call.preview({ ...await owner({ attemptId, ownerRevision }), ...review(rest) });
       if (result.status === "refused") refuse(result);
-      return { kept: result.kept.map(({ method, amount }) => ({ method, amount })), balance: result.balance, next: NEXT[result.next], refusal: result.refusal ? payRefusal(result.refusal) : null };
+      return {
+        kept: result.kept.map(({ method, amount }) => ({ method, amount })),
+        paidFundingRows: paidFundingRows(result),
+        balance: result.balance, next: NEXT[result.next], refusal: result.refusal ? payRefusal(result.refusal) : null,
+      };
     },
     async recover(args) {
       const mine = await owner(args);

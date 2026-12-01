@@ -4,7 +4,8 @@
       "products": "สินค้า",
       "vouchers": "บัตรกำนัล",
       "sessionPackages": "แพ็กเกจคอร์ส",
-      "mixedPackages": "แพ็กเกจรวม"
+      "mixedPackages": "แพ็กเกจรวม",
+      "credit": "เครดิตเติมเงิน"
     },
     "switches": {
       "off": "ปิด",
@@ -315,6 +316,7 @@
       },
       "whereItGoes": "คืนเงินไปที่ไหน",
       "toVoucherUncoded": "{amount} คืนเข้าบัตรกำนัล",
+      "toCredit": "{amount} คืนเข้าเครดิต",
       "waiting": "รอผู้จัดการอนุมัติ",
       "goodwillToVoucher": "{amount} คืนเครดิตน้ำใจเข้าบัตรกำนัล {code}",
       "noPayout": "ไม่มีเงินต้องคืน",

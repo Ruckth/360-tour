@@ -1,3 +1,4 @@
+import { orderSellingBranch } from '../../shared/branchTypes';
 import { ConvexError, v, type Infer } from 'convex/values';
 import { markOrderChaseStale } from './customerChaseQueue';
 import type { Doc, Id } from '../../_generated/dataModel';
@@ -133,7 +134,8 @@ export async function orderForWrite(ctx: MutationCtx, args: { orderId?: Id<'orde
 export async function editableOrder(ctx: MutationCtx, orderId: Id<'orders'> | undefined, actor: EditActor, swap?: SwapOwner): Promise<Order> {
 	if (!orderId) return await insertOrder(ctx, actor.email);
 	const order = await ctx.db.get(orderId);
-	if (!order || order.stockBranchId && !actor.companyScope && !actor.branchIds?.includes(order.stockBranchId)) {
+	const sellsAt = orderSellingBranch(order);
+	if (!order || sellsAt && !actor.companyScope && !actor.branchIds?.includes(sellsAt)) {
 		throw new ConvexError('Order not found');
 	}
 	if (order.status === 'paid') throw new ConvexError('This order is already paid');
@@ -224,6 +226,8 @@ export async function refreshOrder(ctx: MutationCtx, orderId: Id<'orders'>, coup
 	await ctx.db.patch(orderId, {
 		...(releaseSource ? { bookingId: undefined, appointmentId: undefined, implicitSourceLink: undefined } : {}),
 		...(order.stockBranchId && !lines.some(line => line.kind === 'product' || line.kind === 'package') ? { stockBranchId: undefined } : {}),
+		// A prepaid credit branch lasts while a top-up row or a payment (which may spend credit) holds it.
+		...(order.creditBranchId && !order.activeAttemptId && !lines.some(line => line.topUp) ? { creditBranchId: undefined } : {}),
 		itemCount: lines.reduce((n, line) => n + line.qty, 0),
 		total: totals.total,
 		due: totals.due,

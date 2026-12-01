@@ -1,3 +1,4 @@
+import { orderSellingBranch } from '../../shared/branchTypes';
 import { v, type Infer } from 'convex/values';
 import { markChaseStale } from './customerChaseQueue';
 import type { Doc, Id } from '../../_generated/dataModel';
@@ -18,6 +19,8 @@ import { checkFundingVouchers, defaultPaymentBranch, paymentError, paymentGet, p
 import { isCommerceLine } from './paymentReview';
 import { grantUsable } from './benefitUse';
 import { openHandoversForOrder, recollectionAmount } from './handoverCustody';
+import { creditFunding, creditPayer, type ReviewedCredit } from './creditSpend';
+import { creditAt, openCreditAccount } from './customerCredit';
 
 type Line = Doc<'orderLines'>;
 type Snapshot = NonNullable<Line['saleSnapshot']>;
@@ -25,7 +28,9 @@ type Part = Snapshot['contents'][number];
 type Variant = { id: Id<'productVariants'>; productId: Id<'products'>; label: string; price: number; exempt: boolean; active: boolean };
 type IssuedBenefit =
   | { kind: 'voucher'; face: number; expiresAt: number; packageVersionId?: Id<'packageVersions'> }
-  | { kind: 'sessions'; ownerId: Id<'customers'>; serviceIds: Id<'services'>[]; durationMins?: number[]; expiresAt: number; allowTransfer: boolean; packageVersionId: Id<'packageVersions'> };
+  | { kind: 'sessions'; ownerId: Id<'customers'>; serviceIds: Id<'services'>[]; durationMins?: number[]; expiresAt: number; allowTransfer: boolean; packageVersionId: Id<'packageVersions'> }
+  // A prepaid credit top-up (Customers Phase 4c): adds to the payer's credit at the selling branch.
+  | { kind: 'credit'; customerId: Id<'customers'>; amount: number };
 type DraftPart = Pick<Part, 'contentKey' | 'label' | 'units' | 'vatProfile'> & {
   paidShare: number; vatBase: number; variant?: Variant; benefit?: IssuedBenefit;
 };
@@ -69,7 +74,7 @@ type SaleRow = {
 };
 
 function assertSwitch(settings: CommerceSettings, actor: StaffActor, kind: keyof CommerceSettings['saleSwitches']) {
-  const flag = settings.saleSwitches[kind];
+  const flag = settings.saleSwitches[kind] ?? 'off';
   if (flag === 'off' || (flag === 'managers' && actor.role === 'cashier')) {
     paymentError('sale_disabled', 'This item is switched off for new sales. Remove it before paying.');
   }
@@ -86,10 +91,13 @@ export async function prepareCommercePayment(
   ctx: PaymentCtx,
   input: {
     order: Doc<'orders'>; lines: Line[]; settings: CommerceSettings; actor: StaffActor; vouchers: FundingVoucher[];
+    /** Prepaid credit paying part of the bill: an amount, and the split, payer and branch a payment step reviewed before (never an account id). */
+    credit?: { amount: number; expected?: ReviewedCredit };
     frozen?: FrozenCatalogue; planning?: true; stockHoldUntil?: number; tenders: Tender[]; appointment: (id: Id<'appointments'>) => Promise<Doc<'appointments'> | null>; now: number;
   },
 ) {
-  const { order, lines, settings, actor, vouchers, tenders, appointment, now, frozen, planning, stockHoldUntil } = input;
+  const { order, lines, settings, actor, vouchers: giftVouchers, tenders, appointment, now, frozen, planning, stockHoldUntil } = input;
+  const spendsCredit = (input.credit?.amount ?? 0) > 0;
   const terms = frozen?.terms ?? termsOf(settings);
   const settingsRevision = frozen?.settingsRevision ?? settings.revision;
   const rules = {
@@ -99,9 +107,11 @@ export async function prepareCommercePayment(
     packageValidityDays: terms.packageValidityDays, voucherValidityDays: terms.voucherValidityDays,
   };
   const hasGoods = lines.some(isCommerceLine);
-  const branch = order.stockBranchId ? await requireBranchAccess(ctx, actor, order.stockBranchId) :
-    hasGoods || vouchers.length || lines.some(line => line.coverage) ? await defaultPaymentBranch(ctx) : null;
-  if (order.stockBranchId && branch?.state !== 'active' && !frozen) {
+  // The stock branch, else the branch prepaid credit was pinned to (top-up or credit spend), else the default.
+  const sellsAt = orderSellingBranch(order);
+  const branch = sellsAt ? await requireBranchAccess(ctx, actor, sellsAt) :
+    hasGoods || giftVouchers.length || spendsCredit || lines.some(line => line.coverage) ? await defaultPaymentBranch(ctx) : null;
+  if (sellsAt && branch?.state !== 'active' && !frozen) {
     paymentError('branch_unavailable', 'The selling branch is unavailable. Review this order before taking payment.');
   }
   const handovers = hasGoods ? await openHandoversForOrder(ctx, order) : [];
@@ -184,6 +194,19 @@ export async function prepareCommercePayment(
       }
       parts.push({ contentKey: 'product', label: variant.label, units: line.qty, variant, paidShare: net,
         vatProfile: variant.exempt ? 'exempt' : 'standard', vatBase: variant.exempt ? 0 : net });
+    } else if (line.kind === 'voucher' && line.topUp) {
+      // Prepaid credit for the payer at this branch: a custom amount, never discounted, no VAT until spent (as a voucher).
+      assertSwitch(settings, actor, 'credit');
+      if (line.qty !== 1 || line.discount || line.priceOverride || line.couponDiscount || line.unitPrice !== line.catalogUnitPrice || net <= 0) {
+        paymentError('credit_top_up_changed', 'Add credit at its full amount, without a discount.');
+      }
+      // The selling branch must be one this staff member works at, the order's own or the default one alike.
+      await requireBranchAccess(ctx, actor, branch!._id);
+      const payer = await creditPayer(ctx, order);
+      const { primary } = await creditAt(ctx, payer._id, branch!._id);
+      if (primary?.pendingReturnId) paymentError('credit_held', "Finish the open return on this guest's credit first.");
+      parts.push({ contentKey: 'credit', label: line.name, units: 1, vatProfile: 'exempt', paidShare: net, vatBase: 0,
+        benefit: { kind: 'credit', customerId: payer._id, amount: net } });
     } else if (line.kind === 'voucher') {
       assertSwitch(settings, actor, 'vouchers');
       assertStandaloneVoucherPrice(line.catalogUnitPrice, net);
@@ -276,7 +299,14 @@ export async function prepareCommercePayment(
   }
 
   const parts = rows.flatMap(row => row.parts);
-  const voucherIssuances = parts.filter(part => part.benefit?.kind === 'voucher').length;
+  const voucherIssuances = parts.filter(part => part.benefit?.kind === 'voucher' || part.benefit?.kind === 'credit').length;
+  const issuesValue = voucherIssuances > 0 || handovers.some(handover => handover.kind === 'room_bill');
+  // Credit is the payer's own, found again here; it joins the funding vouchers from here on.
+  if (spendsCredit) assertSwitch(settings, actor, 'credit');
+  const credit = spendsCredit
+    ? await creditFunding(ctx, { order, lines, branch, amount: input.credit!.amount, issuesVoucher: issuesValue, actor, expected: input.credit!.expected })
+    : null;
+  const vouchers = [...giftVouchers, ...(credit?.funding.map(entry => entry.funding) ?? [])];
   assertCommerceCaps({
     kind: 'sale', rows: lines.length, packageRows: lines.filter(line => line.kind === 'package').length,
     expandedContents: rows.filter(row => row.line.kind === 'package').reduce((sum, row) => sum + row.parts.length, 0),
@@ -346,7 +376,7 @@ export async function prepareCommercePayment(
     };
   }));
 
-  const funding = await Promise.all((await checkFundingVouchers(ctx, order, lines, vouchers, voucherIssuances > 0 || handovers.some(handover => handover.kind === 'room_bill'), now, branch))
+  const funding = await Promise.all((await checkFundingVouchers(ctx, order, lines, giftVouchers, issuesValue, now, branch))
     .map(async (entry) => {
       const { voucher, funding: debit } = entry;
       const source = voucher.source;
@@ -360,6 +390,7 @@ export async function prepareCommercePayment(
       });
       return { ...entry, packageUnusedPaid: total };
     }));
+  funding.push(...(credit?.funding ?? []).map(entry => ({ ...entry, packageUnusedPaid: undefined })));
   const usedGrants = new Map<Id<'sessionGrants'>, { grant: Doc<'sessionGrants'>; paid: number; goodwill: number; uses: SessionDebit[] }>();
   for (const line of lines) {
     if (!line.coverage) continue;
@@ -437,7 +468,7 @@ export async function prepareCommercePayment(
     terms, settingsRevision, variants: [...variants.values()], versions: [...versions.values()], servicePrices: [...servicePrices],
     ...(sessionPrices.size ? { sessionPrices: [...sessionPrices] } : {}),
   };
-  return { rows, snapshots, terms, payments, funding, restock, stockShortages, usedGrants, branch, catalogFingerprint, frozenCatalogue };
+  return { rows, snapshots, terms, payments, funding, credit: credit?.split, restock, stockShortages, usedGrants, branch, catalogFingerprint, frozenCatalogue };
 }
 
 export const reviewedStock = v.array(v.object({ variantId: v.id('productVariants'), quantity: v.number(), onHandSeen: v.number() }));
@@ -534,6 +565,21 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
         await ctx.db.insert('sessionUses', { grantId, kind: 'issue', sourceKey: `issue:${grantId}`, createdAt: now, actor,
           before: { paid: 0, goodwill: 0 }, after: { paid: part.units, goodwill: 0 }, guestFact: 'Sessions purchased', lineId: line._id });
         record.grantId = grantId;
+      } else if (part.benefit?.kind === 'credit') {
+        // The payer's primary credit account at the selling branch, opened by their first top-up.
+        const { customerId, amount } = part.benefit;
+        const { primary } = await creditAt(ctx, customerId, branchId!);
+        if (primary?.pendingReturnId) paymentError('credit_held', "Finish the open return on this guest's credit first.");
+        const account = primary ?? await openCreditAccount(ctx, customerId, branchId!);
+        const before = { paid: account.paidBalance, goodwill: account.goodwillBalance };
+        const after = { paid: before.paid + amount, goodwill: before.goodwill };
+        reserveWrites(ctx, 2);
+        await ctx.db.patch(account._id, { paidBalance: after.paid, faceValue: account.faceValue + amount, revision: account.revision + 1 });
+        await ctx.db.insert('voucherEntries', {
+          voucherId: account._id, kind: 'issue', sourceKey: `topup:${line._id}`, before, after,
+          guestFact: { key: 'issued', args: { amount } }, actor, createdAt: now,
+        });
+        record.voucherId = account._id;
       } else if (part.benefit?.kind === 'voucher') {
         const { face, expiresAt, packageVersionId } = part.benefit;
         reserveWrites(ctx, 4);

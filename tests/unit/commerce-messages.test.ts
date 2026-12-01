@@ -142,7 +142,7 @@ describe("commerce messages", () => {
   });
 
   it("names every sale kind, switch state, edit reason and stock reason", () => {
-    const kinds: Record<SaleKind, true> = { products: true, vouchers: true, sessionPackages: true, mixedPackages: true };
+    const kinds: Record<SaleKind, true> = { products: true, vouchers: true, sessionPackages: true, mixedPackages: true, credit: true };
     const switches: Record<SaleSwitch, true> = { off: true, managers: true, everyone: true };
     const reasons: Record<EditReason, true> = { healthPause: true, serviceRecovery: true, spellingCorrection: true, lostCode: true, guestRequest: true, staffMistake: true, priceChange: true, other: true };
     const stock: Record<StockReason, true> = { received: true, recount: true, damaged: true, theft: true, lost: true, returnedToStock: true };

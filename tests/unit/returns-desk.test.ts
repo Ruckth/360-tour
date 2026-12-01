@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { OrderView, ReturnClaim, ReturnLotOptions } from '@/components/checkout/backend';
 import { returnableParts, returnRefusal, rowReturnable } from '@/components/checkout/returnable-parts';
 import {
-  canCancel, chosenParts, coveredByWhole, destinations, freshInstruction, initialChoices, missingCondition, payoutStep, quoteDueAt,
+  canCancel, chosenParts, coveredByWhole, destinations, freshInstruction, initialChoices, missingCondition, payoutStep, quoteDueAt, skippedTopUpRows,
 } from '@/components/checkout/returns-desk';
 import { authorizeLabel, payoutInstruction, returnRefusalText } from '@/components/checkout/returns-desk-copy';
 import { formatResort, voucherMasks } from '@/components/checkout/checkout-ui';
@@ -261,4 +261,15 @@ describe('replacement vouchers (astra r3 B3, B4)', () => {
     expect(formatResort(lastUsableAt(end), 'd MMM yyyy')).toBe('18 Feb 2027');
     expect(formatResort(end, 'd MMM yyyy')).toBe('19 Feb 2027');
   });
+});
+
+it("keeps a skipped top-up in the quote without inventing amounts for other omitted lines", () => {
+  const order = view([
+    line("refundable", "voucher", [], { topUp: {} }),
+    line("skipped", "voucher", [], { topUp: {} }),
+    line("other", "extra", []),
+    line("unselected", "voucher", [], { topUp: {} }),
+  ]);
+  const selected = order.lines.slice(0, 3).map(({ _id }) => ({ lineId: _id }));
+  expect(skippedTopUpRows(order, selected, [{ lineId: selected[0].lineId }]).map(({ _id }) => _id)).toEqual(["skipped"]);
 });

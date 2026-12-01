@@ -481,6 +481,30 @@ it('retries Pay the room first with one key and collects the posted ฿350 tote 
   expect(await t.run(ctx => ctx.db.get(next.orderId))).toMatchObject({ parentOrderId: room._id, status: 'draft', due: 120000 });
 }, 30000);
 
+it('keeps a top-up at its selling branch when staff split and rejoin the stay bill', async () => {
+  const { t, owner, room, settingsId } = await stayFixture();
+  const customerId = await owner.mutation(api.pos.customers.createCustomer, { name: 'Staying guest' });
+  const branchId = await t.run(async ctx => {
+    const settings = (await ctx.db.get(settingsId))!;
+    await ctx.db.patch(settingsId, { saleSwitches: { ...settings.saleSwitches, credit: 'everyone' } });
+    await ctx.db.patch(room._id, { customerId });
+    return await seedTestBranch(ctx, 'phuket');
+  });
+  const { lineId } = await owner.mutation(api.pos.checkoutCredit.addCreditTopUp, { orderId: room._id, branchId, customerId, amount: 10000 });
+  const split = api.pos.commands.splitStayPayment.splitStayPayment;
+  const revision = async () => (await t.run(ctx => ctx.db.get(room._id)))!.revision;
+  const routed = await owner.mutation(split, { orderId: room._id, expectedRevision: await revision(), clientKey: 'split-credit' });
+  if (routed.status !== 'split') throw new Error(JSON.stringify(routed));
+  const shop = (await t.run(ctx => ctx.db.get(routed.shopOrderId)))!;
+  expect(shop.creditBranchId).toBe(branchId);
+  expect((await t.run(ctx => ctx.db.get(lineId)))?.orderId).toBe(shop._id);
+  expect((await t.run(ctx => ctx.db.get(room._id)))?.creditBranchId).toBeUndefined();
+  await expect(owner.mutation(split, { orderId: room._id, expectedRevision: await revision(), clientKey: 'join-credit',
+    join: { shopOrderId: shop._id, expectedRevision: shop.revision } })).resolves.toMatchObject({ status: 'joined' });
+  expect((await t.run(ctx => ctx.db.get(lineId)))?.orderId).toBe(room._id);
+  expect((await t.run(ctx => ctx.db.get(room._id)))?.creditBranchId).toBe(branchId);
+});
+
 it('joins the split back when both draft revisions still match', async () => {
   const { t, owner, room } = await stayFixture();
   const split = api.pos.commands.splitStayPayment.splitStayPayment;

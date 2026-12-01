@@ -21,7 +21,7 @@ export type AppointmentFee = FunctionReturnType<Pos["appointmentFees"]>[number];
 export type FinancialStream = "corrections" | "audit" | "bookingRefunds" | "appointmentRefunds" | "orderRefunds";
 /** A POS line refund (orderHistoryPages.orderRefunds, pos.refundLine). Its amount is integer satang. */
 export type LineRefund = FunctionReturnType<typeof api.pos.orderHistoryPages.orderRefunds>["page"][number];
-export type FinancialRows = { corrections: import("convex/_generated/dataModel").Doc<"orderCorrections">; audit: import("convex/_generated/dataModel").Doc<"orderAudit">; bookingRefunds: Pick<import("convex/_generated/dataModel").Doc<"bookingRefunds">, "_id" | "orderId" | "bookingId" | "amount" | "currency" | "method" | "reason" | "effectiveAt" | "recordedAt" | "recordedBy"> & Partial<Pick<import("convex/_generated/dataModel").Doc<"bookingRefunds">, "netBefore" | "netAfter" | "providerRefundId">>; appointmentRefunds: import("convex/_generated/dataModel").Doc<"appointmentRefunds">; orderRefunds: LineRefund };
+export type FinancialRows = { corrections: FunctionReturnType<typeof api.pos.orderHistoryPages.corrections>["page"][number]; audit: import("convex/_generated/dataModel").Doc<"orderAudit">; bookingRefunds: Pick<import("convex/_generated/dataModel").Doc<"bookingRefunds">, "_id" | "orderId" | "bookingId" | "amount" | "currency" | "method" | "reason" | "effectiveAt" | "recordedAt" | "recordedBy"> & Partial<Pick<import("convex/_generated/dataModel").Doc<"bookingRefunds">, "netBefore" | "netAfter" | "providerRefundId">>; appointmentRefunds: import("convex/_generated/dataModel").Doc<"appointmentRefunds">; orderRefunds: LineRefund };
 type Customers = typeof api.pos.customers;
 export type Catalog = FunctionReturnType<typeof api.pos.catalog.stableCatalog> & { frequent: FunctionReturnType<typeof api.pos.catalog.recentCatalogRanking> };
 export type OrderView = NonNullable<FunctionReturnType<Pos["getOrder"]>>;
@@ -171,7 +171,7 @@ export type SaleSwitches = Settings["saleSwitches"];
 /** products · vouchers · sessionPackages · mixedPackages, each switched on separately. */
 export type SaleKind = keyof SaleSwitches;
 /** off · managers (desk rehearsal) · everyone. Every switch defaults Off. */
-export type SaleSwitch = SaleSwitches[SaleKind];
+export type SaleSwitch = NonNullable<SaleSwitches[SaleKind]>;
 export type PaymentsMode = Settings["paymentsMode"];
 export type CheckoutTerms = Pick<Settings, "preserveExpiredPackageValue" | "unusedFullRefundDays" | "refundDueDays" | "packageValidityDays" | "voucherValidityDays" | "allowSessionTransfer" | "packageSplit" | "packageVatTiming" | "pointsVatTreatment" | "pointsExpiryMonths">;
 
@@ -180,7 +180,7 @@ export type CommerceAccess = {
   settingsRevision: number;
   switches: SaleSwitches;
   /** The switch applied to this staff member: a cashier can't sell a "managers" kind. */
-  canSell: Record<SaleKind, boolean>;
+  canSell: Record<Exclude<SaleKind, "credit">, boolean> & { credit?: boolean };
   paymentsMode: PaymentsMode;
   /** "Checkout paused for update" during the payments cutover. */
   paused: boolean;
@@ -367,6 +367,8 @@ export type PaymentAttemptView = {
   due: Satang;
   legs: PaymentLeg[];
   vouchers: { voucherId: Id<"vouchers">; maskedCode: string; paid: Satang; goodwill: Satang }[];
+  /** The payer's prepaid credit paying part of it (Customers Phase 4c), by amount only. */
+  credit?: { paid: Satang; goodwill: Satang };
   /** "Money taken · sale not saved" names what changed. */
   refusal: PayRefusal | null;
   /** Handed over and not yet accepted: the till it waits for, and whether that is this till. */
@@ -405,6 +407,8 @@ export type AttemptQuote = {
   customers: ReviewedCustomer[];
   legs: PayLegPlan[];
   vouchers: PlannedVoucher[];
+  /** Prepaid credit to use (Customers Phase 4c): an amount; the server finds the payer's own credit. */
+  credit?: { amount: Satang; customerId?: CustomerId; branchId?: Id<"branches"> };
 };
 export type AttemptRef = { attemptId: Id<"paymentAttempts">; ownerRevision: number };
 export type HandoverTills = { thisTill: string | null; tills: { tillId: string; label: string }[] };
@@ -412,6 +416,7 @@ export type HandoverTills = { thisTill: string | null; tills: { tillId: string; 
 export type RecoveryReview = { orderRevision: number; customers: ReviewedCustomer[]; vouchers: PlannedVoucher[] };
 /** What was verified as kept, what is still due, and the one next step (D18). */
 export type RecoveryPreview = {
+  paidFundingRows: number;
   kept: { method: ExternalMethod; amount: Satang }[];
   /** Positive: still due. Negative: too much was taken. */
   balance: Satang;
@@ -535,6 +540,7 @@ export type ReturnQuote = {
   parts: { partKey: string; label: string; units: number; amount: Satang }[];
   claims: ReturnClaimView[];
   voucherCredits: VoucherCreditView[];
+  creditReturns?: { paid: Satang; goodwill: Satang }[];
   total: Satang;
   refusal: CommerceRefusal | null;
 };
@@ -832,6 +838,11 @@ export type CommerceBackend = {
   useCoverage(appointmentId: Id<"appointments"> | null): CoverageTarget | null | undefined;
   /** null until the full code is in. */
   useVoucherCheck(args: { orderId: OrderId; code: string } | null): VoucherCheck | null | undefined;
+  /**
+   * The order's payer's prepaid credit at its branch (Customers Phase 4c), amount only: null when credit
+   * is off for this staff member or the order has no payer; `merging` while the payer's profiles merge.
+   */
+  usePayerCredit(orderId: OrderId | null, branchId?: Id<"branches">): { available: Satang; goodwill: Satang; merging: boolean; customerId: CustomerId; branchId: Id<"branches"> } | null | undefined;
   useGiftSlip(voucherId: Id<"vouchers"> | null): GiftSlip | null | undefined;
   /**
    * The order's live attempt; null when it has none. Pass the order's active attempt id: another
@@ -867,6 +878,8 @@ export type CommerceActions = {
   recordPayout(args: Keyed & { returnId: Id<"orderReturns">; claimKey: string; operatorRevision: number; outcome: "given" | "failed" | "unknown"; reference?: string; method?: ExternalMethod }): Promise<ReturnView>;
   cancelReturn(args: Keyed & { returnId: Id<"orderReturns">; operatorRevision: number }): Promise<ReturnView>;
   adjust(args: Keyed & AdjustRequest): Promise<AdjustResult>;
+  /** A prepaid credit top-up row for the order's payer (Customers Phase 4c). */
+  addCreditTopUp(args: { orderId?: OrderId; customerId: CustomerId; branchId?: Id<"branches">; amount: Satang }): Promise<{ orderId: OrderId; lineId: Id<"orderLines"> }>;
 } & PayActions;
 
 const off: CommerceAccess = {
@@ -884,7 +897,7 @@ const notOnSale = async (): Promise<never> => {
 const offActions: CommerceActions = {
   addProduct: notOnSale, postToRoom: notOnSale, takeBack: notOnSale, addPackage: notOnSale, addVoucher: notOnSale,
   applySession: notOnSale, confirmAttendee: notOnSale, authorizeReturn: notOnSale, recordPayout: notOnSale,
-  cancelReturn: notOnSale, adjust: notOnSale,
+  cancelReturn: notOnSale, adjust: notOnSale, addCreditTopUp: notOnSale,
   startAttempt: notOnSale, changePlan: notOnSale, armLeg: notOnSale, saveCashTendered: notOnSale, recordLeg: notOnSale, settleAttempt: notOnSale,
   cancelAttempt: notOnSale, previewRecovery: notOnSale, recover: notOnSale, handOver: notOnSale, takeOver: notOnSale, payRoomFirst: notOnSale, setEmailChoice: notOnSale,
   // Without a cutover there is nothing to register.
@@ -907,6 +920,7 @@ export const COMMERCE_OFF: CommerceBackend = {
   useCustomerBenefits: () => null,
   useCoverage: () => null,
   useVoucherCheck: () => null,
+  usePayerCredit: () => null,
   useGiftSlip: () => null,
   usePaymentAttempt: () => null,
   useConnected: () => true,

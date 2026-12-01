@@ -4,7 +4,8 @@
       "products": "Товары",
       "vouchers": "Подарочные сертификаты",
       "sessionPackages": "Пакеты сеансов",
-      "mixedPackages": "Смешанные пакеты"
+      "mixedPackages": "Смешанные пакеты",
+      "credit": "Предоплаченный баланс"
     },
     "switches": {
       "off": "Выкл.",
@@ -315,6 +316,7 @@
       },
       "whereItGoes": "Куда идут деньги",
       "toVoucherUncoded": "{amount} обратно на сертификат",
+      "toCredit": "{amount} обратно на баланс",
       "waiting": "Ждём менеджера",
       "goodwillToVoucher": "{amount} бонуса обратно на сертификат {code}",
       "noPayout": "Возвращать деньги не нужно",

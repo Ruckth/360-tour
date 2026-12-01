@@ -4,7 +4,8 @@
       "products": "Products",
       "vouchers": "Gift vouchers",
       "sessionPackages": "Session packages",
-      "mixedPackages": "Mixed packages"
+      "mixedPackages": "Mixed packages",
+      "credit": "Prepaid credit"
     },
     "switches": {
       "off": "Off",
@@ -315,6 +316,7 @@
       },
       "whereItGoes": "Where it goes",
       "toVoucherUncoded": "{amount} back to the voucher",
+      "toCredit": "{amount} back to credit",
       "waiting": "Waiting for a manager",
       "goodwillToVoucher": "{amount} goodwill back to voucher {code}",
       "noPayout": "No money to give back",

@@ -51,7 +51,7 @@ export function combinePaymentMethods(kept: Tender[], planned: Pick<ExternalLeg,
   return [...byMethod.values()];
 }
 
-export function assertRecoveryPlan(kept: Tender[], legs: Pick<ExternalLeg, 'method' | 'amount' | 'key'>[], vouchers: FundingVoucher[], due: number) {
+export function assertRecoveryPlan(kept: Tender[], legs: Pick<ExternalLeg, 'method' | 'amount' | 'key'>[], vouchers: readonly Pick<FundingVoucher, 'paid' | 'goodwill'>[], due: number) {
   const voucherAmount = vouchers.reduce((sum, item) => sum + item.paid + item.goodwill, 0);
   const remaining = due - voucherAmount - kept.reduce((sum, tender) => sum + tender.amount, 0);
   assertPaymentPlan(legs, [], remaining);

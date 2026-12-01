@@ -170,6 +170,7 @@ export const reportDataValidator = v.object({
   properties: v.array(v.object({ id: v.id('properties'), name: v.string() })),
   spend: v.array(v.object({ id: v.id('marketingSpend'), campaignId: v.id('marketingCampaigns'), amount: v.number(), from: v.string(), to: v.string(), note: v.optional(v.string()) })),
   tenderByDay: v.array(v.object({ day: v.string(), method: v.string(), moneyIn: v.number(), moneyOut: v.number() })),
+  /** Vouchers and credit: stored-value movements, prepaid guest credit (Customers Phase 4c) included. */
   voucherByDay: v.array(v.object({ day: v.string(), kind: v.union(v.literal('issued'), v.literal('redeemed'), v.literal('credited'), v.literal('revoked'), v.literal('expired')), paid: v.number(), goodwill: v.number() })),
   goodwillByDay: v.array(v.object({ day: v.string(), target: v.union(v.literal('voucher'), v.literal('grant')), reasonCode: v.optional(v.string()), units: v.number(), faceValue: v.number() })),
   excluded: v.object({ nonThb: v.number() }), truncated: v.boolean()

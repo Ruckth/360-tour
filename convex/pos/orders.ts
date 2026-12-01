@@ -1,3 +1,4 @@
+import { orderSellingBranch } from '../shared/branchTypes';
 import { requireBranchAccess } from '../branches/model';
 import { readStockAvailability } from '../commerce/model';
 import { packedPart } from './validators';
@@ -26,6 +27,8 @@ import { discardedInfo, restoreConflicts } from './private/lifecycleModel';
 import { ORDERS_PAGE_MAX, appointmentAttachable, appointmentRef, bookingClosed, customerName, discardedField, editableLine, isSourceRow, lineDuration, linePhoto, oneSource, orderReads, orderSourceRefs, remaining, sourceArgs, sourceIssue, sourceRows, stayRef } from './private/orderModel';
 
 import { publicReturnClaim } from './private/returnModel';
+import { fundedAmounts } from './private/creditSpend';
+import { creditIds, maskedCorrections, withoutCreditIds, withoutCreditTenders } from './private/creditViews';
 import { receiptVisitReturnParts } from './private/returnPlan';
 
 const RECEIPT_REFUNDS = 50;
@@ -36,8 +39,8 @@ async function readPaymentAttempt(ctx: QueryCtx, order: Doc<'orders'>) {
 	const attempt = await readOrderProjection(ctx, () => ctx.db.get(activeAttemptId));
 	if (!attempt || attempt.orderId !== order._id) return null;
 	const { _id, status, legs, owner, tillId, tillLabel, ownerDisplayName, ownerRevision, parentAttemptId, refusal, resolution, updatedAt } = attempt;
-	// Vouchers fund the attempt as one amount here: their ids authorize spending, so only the owning till's resume sees them.
-	const voucherAmount = attempt.reviewedRequest.vouchers.reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
+	// Vouchers and prepaid credit fund the attempt as one amount here: voucher ids authorize spending, so only the owning till's resume sees them.
+	const voucherAmount = fundedAmounts(attempt.reviewedRequest).reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
 	return { _id, status, legs, owner, tillId, tillLabel, ownerDisplayName, ownerRevision, parentAttemptId, refusal, resolution, updatedAt, due: attempt.reviewedRequest.due, voucherAmount };
 }
 
@@ -102,9 +105,10 @@ async function readIssuedBenefits(ctx: QueryCtx, lines: readonly Doc<'orderLines
 }
 
 /** Voucher spends with the voucher's current masked code, so the receipt reads "Gift voucher GV-••••-7PAX". */
-async function readVoucherTenders(ctx: QueryCtx, payments: readonly Doc<'orderPayments'>[]) {
+async function readVoucherTenders(ctx: QueryCtx, payments: readonly Doc<'orderPayments'>[], read: Map<Id<'vouchers'>, Doc<'vouchers'> | null>) {
 	return await Promise.all(payments.flatMap(payment => payment.method === 'voucher' ? [payment] : []).map(async payment => {
 		const voucher = await readOrderProjection(ctx, () => ctx.db.get(payment.voucherId));
+		read.set(payment.voucherId, voucher);
 		const codeMask = voucher ? await voucherCodeMask(ctx, voucher) : null;
 		return { ...payment, ...(codeMask ? { codeMask } : {}) };
 	}));
@@ -134,6 +138,19 @@ async function readReturnVoucherCredits(
 		const codeMask = returnCreditMask(credit.destination?.codeMask) ?? tenderMasks.get(voucherId) ?? await lookup(voucherId);
 		return { ...credit, destination: { kind: 'existingVoucher' as const, voucherId, codeMask } };
 	}));
+}
+
+/** An open return's voucher credits: gift vouchers as before, prepaid credit as amounts only. */
+function splitReturnCredits(credits: Doc<'orderReturns'>['voucherCredits'], credit: ReadonlySet<Id<'vouchers'>>) {
+	return {
+		vouchers: credits.filter(item => !credit.has(item.voucherId)),
+		credit: credits.filter(item => credit.has(item.voucherId)).map(({ paid, goodwill }) => ({ paid, goodwill })),
+	};
+}
+
+/** The payment record with prepaid credit tenders by amount only. */
+function maskedPaymentRecord(record: ReturnType<typeof orderPaymentRecord>, credit: ReadonlySet<Id<'vouchers'>>) {
+	return record.allTenders ? { ...record, allTenders: withoutCreditTenders(record.allTenders, credit) } : record;
 }
 
 async function readReceiptRefunds(ctx: QueryCtx, order: Doc<'orders'>, settled: boolean, commerce: boolean) {
@@ -176,13 +193,19 @@ export const getOrder = staffQuery({
 		]);
 		const links = [...activeLinks, ...unlinkedHistory];
 		const voucherPayments = voucherOrderPayments(payments);
+		const fundingRead = new Map<Id<'vouchers'>, Doc<'vouchers'> | null>();
 		const [handovers, issuedBenefits, draftPackages, voucherTenders] = await Promise.all([
 			readHandovers(ctx, order, lines),
 			readIssuedBenefits(ctx, lines),
 			open ? readDraftPackages(ctx, lines) : null,
-			readVoucherTenders(ctx, voucherPayments),
+			readVoucherTenders(ctx, voucherPayments, fundingRead),
 		]);
-		const returnVoucherCredits = activeReturn ? await readReturnVoucherCredits(ctx, activeReturn.voucherCredits, voucherTenders) : [];
+		// Prepaid credit is sent by amount only, never by its account id (Customers Phase 4c).
+		const credit = await creditIds(ctx, lines, fundingRead);
+		const giftTenders = voucherTenders.filter(tender => !credit.has(tender.voucherId));
+		const creditPayments = voucherTenders.filter(tender => credit.has(tender.voucherId)).map(({ _id, amount }) => ({ _id, amount }));
+		const returnCredits = activeReturn ? splitReturnCredits(activeReturn.voucherCredits, credit) : null;
+		const returnVoucherCredits = returnCredits ? await readReturnVoucherCredits(ctx, returnCredits.vouchers, giftTenders) : [];
 		const unlimitedIssuedBenefits = issuedBenefits.filter(benefit => benefit.issuedExpiresAt === null);
 		const totals = receiptTotals(order, lines);
 		const commerce = isCommerceReceipt(order, lines, voucherPayments.length > 0);
@@ -230,7 +253,7 @@ export const getOrder = staffQuery({
 			const draftPackage = !line.saleSnapshot && line.packageVersionId ? draftPackages?.get(line.packageVersionId) : undefined;
 			const durationMin = lineDuration(line);
 			rows.push({
-				...line,
+				...withoutCreditIds(line, credit),
 				...(durationMin === undefined ? {} : { durationMin }),
 				name: line.saleSnapshot?.label ?? line.name,
 				net: lineNet(line) - goodwillDiscount,
@@ -282,9 +305,9 @@ export const getOrder = staffQuery({
 			} : {}),
 			...(activeReturn ? { activeReturn: {
 				_id: activeReturn._id, status: activeReturn.status, parts: activeReturn.parts, claims: activeReturn.claims.map(publicReturnClaim),
-				voucherCredits: returnVoucherCredits, operator: activeReturn.operator, tillId: activeReturn.tillId,
+				voucherCredits: returnVoucherCredits, ...(returnCredits?.credit.length ? { creditReturns: returnCredits.credit } : {}), operator: activeReturn.operator, tillId: activeReturn.tillId,
 				operatorRevision: activeReturn.operatorRevision, approvalId: activeReturn.approvalId, reason: activeReturn.reason,
-				createdAt: activeReturn.createdAt,
+				createdAt: activeReturn.createdAt, ...(activeReturn.lineAmounts ? { lineAmounts: activeReturn.lineAmounts } : {}),
 			} } : {}),
 			...(paymentAttempt ? { paymentAttempt } : {}),
 			...(correctionBlocker ? { correctionBlocker } : {}),
@@ -292,7 +315,8 @@ export const getOrder = staffQuery({
 			promotion,
 			/** As recorded when the receipt was issued; never changed (see `paymentRecord` for corrections). */
 			payments: externalOrderPayments(payments),
-			...(voucherTenders.length ? { voucherPayments: voucherTenders } : {}),
+			...(giftTenders.length ? { voucherPayments: giftTenders } : {}),
+			...(creditPayments.length ? { creditPayments } : {}),
 			audit,
 			totals,
 			/**
@@ -300,14 +324,14 @@ export const getOrder = staffQuery({
 			 * `correctionRevision` is what a correction must send back.
 			 */
 			paymentRecord: {
-				...orderPaymentRecord(order, payments),
+				...maskedPaymentRecord(orderPaymentRecord(order, payments), credit),
 				tendersAmended: order.amendedTenders !== undefined,
 				customerAmended: order.amendedCustomer !== undefined,
 				correctionRevision: order.correctionRevision ?? 0,
 				voidUnreceived: order.voidUnreceived ?? false
 			},
-			/** Audited corrections, newest first. */
-			corrections,
+			/** Audited corrections, newest first (prepaid credit restorations by amount only). */
+			corrections: await maskedCorrections(ctx, corrections),
 			/**
 			 * Paid rows applied to an appointment or stay after payment (pos.linkPaidLine), newest first,
 			 * with links since undone. The receipt and its rows never change; scheduling is tracked here.
@@ -618,7 +642,7 @@ export const packedLotOptions = staffQuery({
     const line = await ctx.db.get(lineId);
     const order = line && await ctx.db.get(line.orderId);
     if (!line || order?.status !== 'draft' || order.activeAttemptId || !canReadCheckoutOrder(ctx.staff, order)) return null;
-    const branchId = order.stockBranchId ?? (await defaultPaymentBranch(ctx))._id;
+    const branchId = orderSellingBranch(order) ?? (await defaultPaymentBranch(ctx))._id;
     const branch = await requireBranchAccess(ctx, ctx.staff, branchId);
     if (branch.state !== 'active') return null;
     return { revision: order.revision, packing: line.packing ?? [], parts: await packingOptions(ctx, line, branchId) };
@@ -634,7 +658,7 @@ export const savePackedLots = staffMutation({
       throw new ConvexError('This order changed. Review the packed lots again.');
     }
     await assertHandoverEditable(ctx, order, line);
-    const branchId = order.stockBranchId ?? (await defaultPaymentBranch(ctx))._id;
+    const branchId = orderSellingBranch(order) ?? (await defaultPaymentBranch(ctx))._id;
     const branch = await requireBranchAccess(ctx, ctx.staff, branchId);
     if (branch.state !== 'active') throw new ConvexError('Choose an active selling branch.');
     if (parts.length > COMMERCE_LIMITS.package.contents || new Set(parts.map(part => part.contentKey)).size !== parts.length) {

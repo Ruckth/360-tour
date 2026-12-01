@@ -1,3 +1,4 @@
+import { orderSellingBranch } from '../shared/branchTypes';
 import { mergedStream, stream } from 'convex-helpers/server/stream';
 import schema from '../schema';
 import { createStockBin, readBinBalances, relocateStockBetweenBins } from './private/stockBins';
@@ -258,13 +259,14 @@ export const getMovement = staffQuery({
     const returned = returnId ? await stockRead(ctx, () => ctx.db.get(returnId)) : null;
     const sourceOrderId = orderId || returned?.orderId;
     const order = sourceOrderId ? await stockRead(ctx, () => ctx.db.get(sourceOrderId)) : null;
+    const sellingBranch = orderSellingBranch(order);
     const correctable = ['opening', 'adjust', 'write_off', 'return'].includes(movement.kind) && movement.delta !== 0;
     return {
       ...item, canCorrect: access.lead && correctable && Math.abs(movement.delta) > (correction?.reversed ?? 0),
       reversibleQuantity: correctable ? Math.max(0, Math.abs(movement.delta) - (correction?.reversed ?? 0)) : 0,
       operationId: raw ? ctx.db.normalizeId('stockOperations', raw) ?? undefined : undefined,
       receiptId: raw ? ctx.db.normalizeId('supplierReceipts', raw) ?? undefined : undefined,
-      orderId: order && (order.stockBranchId === branchId || order.stockBranchId === undefined) && canReadCheckoutOrder(ctx.staff, order) ? order._id : undefined,
+      orderId: order && (!sellingBranch || sellingBranch === branchId) && canReadCheckoutOrder(ctx.staff, order) ? order._id : undefined,
       reports: reports.map(({ _id, status, resolution }) => ({ _id, status, resolution })),
     };
   },

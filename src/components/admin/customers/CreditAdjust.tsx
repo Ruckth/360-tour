@@ -44,14 +44,19 @@ const SELECT = "h-11 min-w-0 rounded-md border border-input bg-background px-3 t
 
 /**
  * Add or remove credit with a reason (a manager's adjustment, audited). Removing takes only credit
- * added by adjustments; bought credit leaves through a refund at Checkout. A retry of the same
+ * added by adjustments; bought credit leaves through a refund of its top-up at Checkout. A retry of the same
  * request (same key) replays the first result.
  */
 export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId: Id<"customers">; onCancel: () => void; onSaved: (message: string) => void }) {
   const id = useId();
   const [draft, setDraft] = useState<CreditDraft>({ change: "add", branchId: "", amount: "", reason: "", note: "" });
   // The chosen branch is read on its own, so its balance and what can be removed are exact.
-  const options = useQuery(api.pos.customerCredit.creditOptions, { customerId, ...(draft.branchId ? { branchId: draft.branchId as Id<"branches"> } : {}) });
+  const live = useQuery(api.pos.customerCredit.creditOptions, { customerId, ...(draft.branchId ? { branchId: draft.branchId as Id<"branches"> } : {}) });
+  // Choosing a branch reloads the options: keep the last answer meanwhile, so the form stays and keeps focus.
+  const [kept, setKept] = useState(live);
+  if (live !== undefined && live !== kept) setKept(live);
+  const options = live ?? kept;
+  const held = options?.usable ? "available" : "recorded";
   const adjust = useMutation(api.pos.customerCredit.adjustCredit);
   const [clientKey] = useState(() => crypto.randomUUID());
   const [pending, setPending] = useState(false);
@@ -73,7 +78,7 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
         customerId, branchId: branchId as Id<"branches">, change: draft.change, amount: read.amount,
         reasonCode: draft.reason, reasonText: draft.note.trim(), clientKey,
       });
-      onSaved(`Credit ${draft.change === "add" ? "added" : "removed"}. ${formatMoney(balance)} recorded${name ? ` at ${name}` : ""}.`);
+      onSaved(`Credit ${draft.change === "add" ? "added" : "removed"}. ${formatMoney(balance)} ${held}${name ? ` at ${name}` : ""}.`);
     } catch (err) {
       setError(errorText(err, "Couldn't adjust the credit. Try again."));
     } finally {
@@ -85,7 +90,10 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
     <form onSubmit={(event) => void submit(event)} className="grid gap-4">
       <DialogHeader>
         <DialogTitle>Adjust credit</DialogTitle>
-        <DialogDescription>Recorded credit. It can&apos;t be used at Checkout yet. It&apos;s held at one branch and never expires.</DialogDescription>
+        <DialogDescription>
+          {options?.usable ? "Credit is held at one branch and spent there at Checkout. It never expires."
+            : "Recorded credit. It can't be used at Checkout yet. It's held at one branch and never expires."}
+        </DialogDescription>
       </DialogHeader>
       {options === undefined ? <SkeletonRows label="Loading branches" rows={2} /> : <>
         <fieldset className="grid gap-2">
@@ -110,7 +118,7 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
         ) : null}
         {branch ? (
           <p className="text-sm text-muted-foreground">
-            {formatMoney(branch.balance)} recorded at {branch.name}{draft.change === "remove" ? ` · ${formatMoney(branch.removable)} added by adjustments can be removed` : ""}
+            {formatMoney(branch.balance)} {held} at {branch.name}{draft.change === "remove" ? ` · ${formatMoney(branch.removable)} added by adjustments can be removed` : ""}
           </p>
         ) : null}
         {options.partial || branch?.partial ? (

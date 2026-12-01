@@ -18,7 +18,7 @@ import { ReturnPayout, SheetActions, SheetBody } from "./ReturnPayout";
 import { returnableParts, returnRefusal, type DeskPart } from "./returnable-parts";
 import {
   chosenParts, coveredByWhole, destinations, freshChoice, freshInstruction, initialChoices, missingCondition, quoteDueAt, rememberRequest, rememberedRequest,
-  returnLotKey, returnsTillId, type Choice, type Choices, type Condition, type FreshInstruction,
+  returnLotKey, returnsTillId, skippedTopUpRows, type Choice, type Choices, type Condition, type FreshInstruction,
 } from "./returns-desk";
 import { authorizeLabel, destinationText, returnRefusalText, returnsCopy } from "./returns-desk-copy";
 
@@ -303,7 +303,7 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
           </div>
           <Input id={`${id}-reason`} placeholder={t("returns.reasonPlaceholder")} value={reason} maxLength={500} disabled={frozen} autoComplete="off" onChange={(event) => setReason(event.target.value)} />
         </div>
-        <ReturnQuote view={view} preview={current} error={previewError} loading={Boolean(base) && !current && !previewError} />
+        <ReturnQuote view={view} selected={base?.parts} preview={current} error={previewError} loading={Boolean(base) && !current && !previewError} />
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </SheetBody>
       <SheetActions>
@@ -387,12 +387,13 @@ function PartChoice({ part, choice, disabled, lots, onChange }: {
 }
 
 /** Each part's amount, the return total and where every baht goes, before anything is recorded. */
-function ReturnQuote({ view, preview, error, loading }: { view: OrderView; preview: ReturnPreview | null; error: string; loading: boolean }) {
+function ReturnQuote({ view, selected, preview, error, loading }: { view: OrderView; selected?: ReturnRequestArgs["parts"]; preview: ReturnPreview | null; error: string; loading: boolean }) {
   if (error) return <p role="alert" data-return-quote-error="" className="rounded-lg bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>;
   if (!preview) return loading ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner label={t("returns.checking")} /> {t("returns.checking")}</p> : null;
   const list = destinations(preview, voucherMasks(view));
   const money_ = list.filter((item) => item.kind !== "restore");
   const due = quoteDueAt(view, preview);
+  const skipped = skippedTopUpRows(view, selected ?? [], preview.rows);
   return (
     <section aria-label={t("returns.whereItGoes")} data-return-quote="" className="grid gap-2 rounded-xl bg-muted/50 p-3 text-sm">
       <ul className="grid gap-1">
@@ -412,8 +413,14 @@ function ReturnQuote({ view, preview, error, loading }: { view: OrderView; previ
             ) : null}
           </li>
         ))}
+        {skipped.map((line) => (
+          <li key={line._id} className="grid gap-0.5" data-return-skipped-top-up="">
+            <span className="flex justify-between gap-3"><span className="min-w-0 [overflow-wrap:anywhere]">{line.name}</span><span className="font-sans tabular-nums">{money(0)}</span></span>
+            <span className="text-xs text-muted-foreground">{t("returns.noPayout")}</span>
+          </li>
+        ))}
       </ul>
-      {preview.rows.length > 1 || money_.length > 1 ? (
+      {preview.rows.length + skipped.length > 1 || money_.length > 1 ? (
         <p className="flex justify-between gap-3 border-t border-border pt-2 font-semibold" data-return-total="">
           <span>{t("returns.returnTotal")}</span><span className="font-sans tabular-nums">{money(preview.amount)}</span>
         </p>

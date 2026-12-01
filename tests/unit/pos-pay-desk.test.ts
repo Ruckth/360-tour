@@ -11,7 +11,7 @@ import { CheckoutBackendProvider, type CheckoutBackend, type OrderId, type Order
 import { PayPanel } from "@/components/checkout/PayPanel";
 import { deviceKey, payMode, resetLoadedPayMode, resumeMode } from "@/components/checkout/pay-desk";
 import { claimTabKey, resetTabKey } from "@/components/checkout/pay-desk-tab";
-import { deskStep, methodsWithinRows, stillToCharge } from "@/components/checkout/pay-desk-rules";
+import { deskStep, externalTenderSlots, methodsWithinRows, paidFundingRows, stillToCharge } from "@/components/checkout/pay-desk-rules";
 import { resetPinnedAccess } from "@/components/checkout/pay-desk-backend";
 import { payRefusal, tillLabelOf } from "@/components/checkout/pay-desk-attempts";
 import { resortTodayIso } from "convex/shared/time";
@@ -59,19 +59,21 @@ const chip = async (group: string, label: string) => {
 };
 const count = (desk: Desk, name: string) => desk.calls.filter((call) => call.name === name).length;
 
-function Probe({ backend, orderId, mode, onBack, onPaid, resume }: { backend: CheckoutBackend; orderId: OrderId; mode: ComponentProps<typeof PayPanel>["mode"]; onBack: () => void; onPaid: () => void; resume?: boolean }) {
+type CreditProps = Pick<ComponentProps<typeof PayPanel>, "credit" | "paidCreditTender">;
+
+function Probe({ backend, orderId, mode, onBack, onPaid, resume, credit }: { backend: CheckoutBackend; orderId: OrderId; mode: ComponentProps<typeof PayPanel>["mode"]; onBack: () => void; onPaid: () => void; resume?: boolean; credit?: CreditProps }) {
   const view: OrderView | null | undefined = backend.useOrder(orderId);
   if (!view) return null;
   // The order panel reopens an attempt in its own mode (resumeMode), as after a reload.
   const opened = resume && view.paymentAttempt ? resumeMode(view.paymentAttempt.legs) : mode;
-  return createElement(PayPanel, { view, mode: opened, onBack, onPaid });
+  return createElement(PayPanel, { view, mode: opened, onBack, onPaid, ...credit });
 }
 
-async function mount(desk: Desk, orderId: OrderId, mode: ComponentProps<typeof PayPanel>["mode"], resume = false) {
+async function mount(desk: Desk, orderId: OrderId, mode: ComponentProps<typeof PayPanel>["mode"], resume = false, credit?: CreditProps) {
   const onBack = vi.fn();
   const onPaid = vi.fn();
   const provider = { backend: desk as CheckoutBackend } as ComponentProps<typeof CheckoutBackendProvider>;
-  await act(async () => root.render(createElement(CheckoutBackendProvider, provider, createElement(Probe, { backend: desk, orderId, mode, onBack, onPaid, resume }))));
+  await act(async () => root.render(createElement(CheckoutBackendProvider, provider, createElement(Probe, { backend: desk, orderId, mode, onBack, onPaid, resume, credit }))));
   await settle();
   return { onBack, onPaid };
 }
@@ -162,6 +164,22 @@ describe("pay desk rules", () => {
     expect(stillToCharge({ ...attempt, legs: [{ ...leg, amount: 50000, state: "taken" }] }, 0)).toBe(70000);
     expect(resumeMode([{ method: "card", state: "taken" }, { method: "transfer", state: "planned" }])).toBe("split");
     expect(resumeMode([{ method: "cash", state: "declined" }])).toBe("cash");
+  });
+
+  it("reserves split and recovery slots only for paid funding", () => {
+    const voucher = { voucherId: "v" as Id<"vouchers">, paid: 50, goodwill: 0, maskedCode: "" };
+    const goodwill = { paid: 0, goodwill: 100 };
+    const mixed = { paid: 50, goodwill: 50 };
+
+    expect(externalTenderSlots(null, true)).toBe(2);
+    expect(externalTenderSlots(null, false)).toBe(3);
+    expect(externalTenderSlots({ vouchers: [], credit: goodwill }, true)).toBe(3);
+    expect(externalTenderSlots({ vouchers: [voucher], credit: mixed }, false)).toBe(1);
+
+    const kept = [{ method: "cash" as const }, { method: "card" as const }];
+    const all = ["cash", "card", "transfer"] as const;
+    expect(methodsWithinRows(kept, paidFundingRows({ vouchers: [], credit: mixed }), all)).toEqual(["cash", "card"]);
+    expect(methodsWithinRows(kept, paidFundingRows({ vouchers: [], credit: goodwill }), all)).toEqual(all);
   });
 
   it("keeps the receipt within three payment rows and maps the server's refusals", () => {
@@ -376,6 +394,19 @@ describe("pay desk on attempts", () => {
     await act(async () => window.dispatchEvent(new Event("offline")));
     expect(document.querySelector('[data-testid="pay-offline"]')?.textContent).toContain("Offline");
   }, 30000);
+
+  it.each([true, false])("offers a third split part only when credit is a discount (paid=%s)", async (paidCreditTender) => {
+    const desk = await createPayDeskBackend();
+    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+    await mount(desk, orderId, "split", false, { credit: 20000, paidCreditTender });
+
+    expect(document.querySelectorAll('[data-testid="split-part"]')).toHaveLength(2);
+    expect(Boolean(button("Add payment"))).toBe(!paidCreditTender);
+    if (!paidCreditTender) {
+      await tap("Add payment");
+      expect(document.querySelectorAll('[data-testid="split-part"]')).toHaveLength(3);
+    }
+  });
 
   it("splits across parts, survives a reload with the taken part locked, and changes the untouched rest", async () => {
     const desk = await createPayDeskBackend();

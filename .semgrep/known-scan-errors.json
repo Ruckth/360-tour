@@ -148,7 +148,7 @@
     "path": "src/components/checkout/backend.tsx",
     "rule": "*",
     "text": ">",
-    "count": 4,
+    "count": 3,
     "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
   },
   {
@@ -156,7 +156,7 @@
     "path": "src/components/checkout/backend.tsx",
     "rule": "*",
     "text": "import(\"convex/_generated/dataModel\").Doc<",
-    "count": 4,
+    "count": 3,
     "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
   },
   {

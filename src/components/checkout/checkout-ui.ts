@@ -235,6 +235,7 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
     ...(totals.deposit ? [row("Paid in advance", formatMoney(-totals.deposit))] : []),
     ...payments.map((p) => row(TENDER_LABELS[p.method].long, formatMoney(p.received ?? p.amount))),
     ...(commerce && copy ? commerce.voucherTenders.map((tender) => row(voucherTenderLabel(tender, copy), formatMoney(tender.amount))) : []),
+    ...(view.creditPayments ?? []).map((credit) => row("Prepaid credit", formatMoney(credit.amount))),
     ...(change ? [row("Change", formatMoney(change))] : []),
     ...(refunded ? [row("Refunded", formatMoney(-refunded)), row("Net", formatMoney(totals.total - refunded))] : []),
     ...(totals.coupon ? ["", `You saved ${formatMoney(totals.coupon)} with ${view.promotion?.code ?? "a coupon"}`] : []),
@@ -264,6 +265,8 @@ export function voucherMasks(view: { voucherPayments?: VoucherTender[] }, known?
 export type IssuedBenefit = { lineId: Id<"orderLines">; contentKey: string; issuedExpiresAt: number | null; codeMask?: string; editHistory: AdjustTarget };
 export type ReceiptCommerceFields = {
   voucherPayments?: VoucherTender[];
+  /** The payer's prepaid credit that paid (Customers Phase 4c), by amount only. */
+  creditPayments?: { _id: string; amount: Satang }[];
   commerce?: {
     returnedAmountSatang: Satang;
     /** Benefits with an end date. Those that never expire come apart, so a reader from before D20 never sees a null date. */

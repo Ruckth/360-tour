@@ -10,6 +10,7 @@ import { appendRecordHistory } from '../../settings/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { prepareCommercePayment, type FrozenCatalogue } from './paymentCommerce';
 import { holdsInstruction, paymentError, paymentRange, paymentRefusal, type Attempt } from './paymentAttempt';
+import { reviewedCredit } from './creditSpend';
 
 export async function preflightAttempt(
   ctx: MutationCtx, order: Doc<'orders'>, attempt: Attempt, settings: CommerceSettings,
@@ -23,7 +24,7 @@ export async function preflightAttempt(
     const cart = await checkPaymentCart(ctx, order, attempt.reviewedRequest);
     const sale = await prepareCommercePayment(ctx, {
       order, settings, actor, tenders, now, frozen, stockHoldUntil, lines: cart.lines, appointment: cart.appointment,
-      vouchers: attempt.reviewedRequest.vouchers,
+      vouchers: attempt.reviewedRequest.vouchers, credit: reviewedCredit(attempt.reviewedRequest),
     });
     const catalogue = attempt.fingerprint.split(':')[1];
     if (!frozen && catalogue && catalogue !== sale.catalogFingerprint) {

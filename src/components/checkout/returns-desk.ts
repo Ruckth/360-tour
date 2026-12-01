@@ -137,8 +137,10 @@ export function payoutStep(record: Pick<ReturnRecord, "claims" | "status" | "ope
 export type Destination =
   | { kind: "external"; method: NonNullable<ReturnPreview["external"]>["method"]; amount: number }
   | { kind: "voucher"; voucherId: string; amount: number; code: string | null; goodwill: boolean; replacement?: boolean }
+  /** Back to the payer's prepaid credit (Customers Phase 4c), by amount only. */
+  | { kind: "credit"; amount: number }
   | { kind: "restore" };
-export function destinations(preview: Pick<ReturnPreview, "external" | "voucherCredits"> & { rows?: ReturnPreview["rows"] }, codes?: ReadonlyMap<string, string>): Destination[] {
+export function destinations(preview: Pick<ReturnPreview, "external" | "voucherCredits"> & { creditReturns?: { paid: number; goodwill: number }[]; rows?: ReturnPreview["rows"] }, codes?: ReadonlyMap<string, string>): Destination[] {
   const out: Destination[] = [];
   if (preview.external?.amount) out.push({ kind: "external", method: preview.external.method, amount: preview.external.amount });
   for (const credit of preview.voucherCredits) {
@@ -150,8 +152,20 @@ export function destinations(preview: Pick<ReturnPreview, "external" | "voucherC
     } else if (credit.paid) out.push({ kind: "voucher", voucherId: credit.voucherId, amount: credit.paid, code, goodwill: false });
     if (credit.goodwill) out.push({ kind: "voucher", voucherId: credit.voucherId, amount: credit.goodwill, code, goodwill: true });
   }
+  for (const credit of preview.creditReturns ?? []) if (credit.paid + credit.goodwill) out.push({ kind: "credit", amount: credit.paid + credit.goodwill });
   if (preview.rows?.some((row) => row.parts.some((part) => part.kind === "restore"))) out.push({ kind: "restore" });
   return out;
+}
+
+/** A selected top-up omitted from a successful quote has no refundable value in this return. */
+export function skippedTopUpRows(
+  view: Pick<OrderView, "lines">,
+  selected: readonly Pick<ReturnPart, "lineId">[],
+  quoted: readonly Pick<ReturnPreview["rows"][number], "lineId">[],
+) {
+  const picked = new Set(selected.map((part) => part.lineId));
+  const returned = new Set(quoted.map((row) => row.lineId));
+  return view.lines.filter((line) => line.topUp && picked.has(line._id) && !returned.has(line._id));
 }
 
 /**

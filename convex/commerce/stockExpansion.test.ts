@@ -261,16 +261,19 @@ it('keeps legacy sale and return balances valid without lot evidence', async () 
 
 it('makes an attached hold available only to its order and consumes it with the sale movement', async () => {
   vi.useFakeTimers();
-  const { t, branchId, variantId } = await setup();
+  const { t, branchId, destinationId, variantId } = await setup();
   const scope = { branchId, variantId };
   const now = Date.now();
   const orderId = await t.run(async ctx => {
     await writeStockMovement(ctx, { ...scope, delta: 3, kind: 'opening', sourceKey: 'opening', actor: 'seed' });
     return ctx.db.insert('orders', {
-      status: 'draft', stockBranchId: branchId, orderNumber: 1, currency: 'THB', itemCount: 1, hasItems: true,
+      status: 'draft', creditBranchId: branchId, orderNumber: 1, currency: 'THB', itemCount: 1, hasItems: true,
       total: 1000, due: 1000, revision: 1, createdBy: 'cashier', createdAt: now, updatedAt: now,
     });
   });
+  await expect(t.run(ctx => reserveStock(ctx, {
+    branchId: destinationId, variantId, orderId, quantity: 1, sourceKey: 'other-branch', actor: 'shop', expiresAt: now + minute,
+  }))).rejects.toThrow('valid order reference');
   const reservationId = await t.run(ctx => reserveStock(ctx, {
     ...scope, orderId, quantity: 2, sourceKey: 'shop-cart', actor: 'shop', expiresAt: now + minute,
   }));

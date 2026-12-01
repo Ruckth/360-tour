@@ -1,4 +1,5 @@
 "use client";
+import type { Id } from "convex/_generated/dataModel";
 import { parseMoneyInput } from "@/lib/money-input";
 import { satangToBaht } from "convex/shared/money";
 
@@ -15,6 +16,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { couponRefusalDetails } from "@/lib/booking/coupon-refusals";
 import { errorText } from "@/lib/staff-bookings";
 import { paymentDateInput, paymentDateValue } from "./payment-time";
+import { ReceivedAt } from "./ReceivedAt";
 import { SplitCashChange, keptNote } from "./SplitCashChange";
 import { deviceKey, newPanelKey, payMode, serverTillId } from "./pay-desk";
 import { cn } from "@/lib/utils";
@@ -57,6 +59,9 @@ type PayPanelProps = {
   onSubmittingChange?: (submitting: boolean) => void;
   /** Opens another order (the stay's Shop & spa bill after Pay the room first). */
   onOpenOrder?: (orderId: OrderId) => void;
+  credit?: number; // Prepaid credit to use first (new payments only; the direct panel never has it).
+  paidCreditTender?: boolean;
+  creditOwner?: { customerId: Id<"customers">; branchId: Id<"branches"> };
 };
 
 // The attempt flow and its words load only once a till is on the new payments.
@@ -657,68 +662,6 @@ function TenderRow({
           className={cn("h-9 pointer-coarse:h-11 min-w-0 rounded-full px-1 text-sm", mode === active && "bg-foreground text-background hover:bg-foreground hover:text-background")}
           onClick={() => onPick(mode)}>{mode === "split" ? "Split" : TENDER_LABELS[mode].short}</Button>
       ))}
-    </div>
-  );
-}
-
-/**
- * "Received now · Change": when the money came in. Usually now; Change opens the Bangkok date and
- * time, so the amount and Confirm fit above a phone keyboard.
- */
-function ReceivedAt({
-  value,
-  edited,
-  open,
-  onToggle,
-  onChange,
-}: {
-  value: string;
-  edited: boolean;
-  open: boolean;
-  onToggle: () => void;
-  onChange: (value: string) => void;
-}) {
-  const [day, time = ""] = value.split("T");
-  return (
-    <div className="grid min-w-0 gap-2">
-      <p className="flex min-h-11 flex-wrap items-center justify-center gap-x-1.5 text-center text-[13px]">
-        <span className="text-muted-foreground">
-          {edited ? <>Received <span className="tabular-nums">{day} · {time}</span> Bangkok</> : "Received now"}
-        </span>
-        <span aria-hidden className="text-muted-foreground">·</span>
-        <Button
-          type="button"
-          variant="link"
-          aria-expanded={open}
-          aria-controls="payment-received-at"
-          aria-label="Edit payment time"
-          className="min-h-11 px-0 text-[13px] text-muted-foreground underline underline-offset-4"
-          onClick={onToggle}
-        >
-          Edit time
-        </Button>
-      </p>
-      {open ? (
-        <div id="payment-received-at" className="grid min-w-0 grid-cols-1 gap-2 rounded-xl border border-border/70 px-2 py-3">
-          <Label htmlFor="payment-effective">Money received date · Bangkok time</Label>
-          <Input
-            id="payment-effective"
-            type="date"
-            className="min-w-0 max-w-full"
-            value={day}
-            onChange={(e) => onChange(`${e.target.value}T${time}`)}
-          />
-          <Label htmlFor="payment-effective-time">Money received time · Bangkok time</Label>
-          <Input
-            id="payment-effective-time"
-            type="time"
-            className="min-w-0 max-w-full"
-            value={time}
-            onChange={(e) => onChange(`${day}T${e.target.value}`)}
-          />
-          <p className="text-xs text-muted-foreground">The receipt keeps its own issue time.</p>
-        </div>
-      ) : null}
     </div>
   );
 }

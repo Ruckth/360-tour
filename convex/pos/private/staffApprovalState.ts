@@ -12,6 +12,7 @@ import { orderLineLinks } from './lineLinks';
 import { orderLines } from './orderLines';
 import { readOrderProjection } from './orderLifecycle';
 import { orderRefunds } from './orderRefunds';
+import { isCredit } from '../../shared/commerce';
 
 /** Stable serialization includes optional fields, revisions, coupons and source records. */
 function canonical(value: unknown): string {
@@ -400,9 +401,12 @@ export async function returnApprovalDetail(ctx: ReadCtx, accessReads: number, re
   const directTargets = review?.revisions.filter(ref => !hasCheckpoint || ref.table !== 'handovers') ?? [];
   const checked = review !== null && directTargets.length <= availableDetailReads(ctx, accessReads);
   const targets = checked ? directTargets : [];
-  const revisions = await Promise.all(targets.map(async ref => ({
-    table: ref.table, id: ref.id, expected: ref.revision, current: revisionOf(await getApprovalTarget(ctx, ref.id)),
-  })));
+  // Prepaid credit accounts are compared here but never named to the browser (amounts only, Customers Phase 4c).
+  const revisions = await Promise.all(targets.map(async ref => {
+    const row = await getApprovalTarget(ctx, ref.id);
+    const hidden = ref.table === 'vouchers' && row !== null && isCredit(row as Doc<'vouchers'>);
+    return { table: ref.table, ...(hidden ? {} : { id: ref.id }), expected: ref.revision, current: revisionOf(row) };
+  }));
   const orderRevision = {
     expected: request.orderRevision, current: revisionOf(order),
     expectedCorrection: review?.correctionRevision, currentCorrection: order ? order.correctionRevision ?? 0 : null,

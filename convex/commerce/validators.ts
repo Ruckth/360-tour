@@ -96,6 +96,8 @@ export const saleSwitches = v.object({
   vouchers: saleSwitch,
   sessionPackages: saleSwitch,
   mixedPackages: saleSwitch,
+  // Prepaid guest credit (Customers Phase 4c): the top-up row and the Credit tender. Absent reads as Off.
+  credit: v.optional(saleSwitch),
 });
 export const paymentsMode = v.union(v.literal('direct'), v.literal('attempts'));
 export const commerceSettingsFields = {

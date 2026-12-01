@@ -1,6 +1,6 @@
 # Customer pages — plan
 
-Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132, Phase 3a (customer value: score, tier, directory views) in #138, Phase 3b (timeline, package/voucher ledger, live Unpaid amount) in #139. Phase 4 ships as four PRs: 4a (To chase, follow-ups, Today link, chat and review linking) shipped in #141; 4b (consent, occasions, outreach) shipped in #142; 4c (prepaid credit) ships as two PRs: 4c-a (ledger, adjustments, merge, profile) is implemented on `feat/customers-credit`, 4c-b (Checkout top-up and Credit tender) follows; 4d (memberships, accepted terms) follows the Phase 4 defaults below.
+Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132, Phase 3a (customer value: score, tier, directory views) in #138, Phase 3b (timeline, package/voucher ledger, live Unpaid amount) in #139. Phase 4 ships as four PRs: 4a (To chase, follow-ups, Today link, chat and review linking) shipped in #141; 4b (consent, occasions, outreach) shipped in #142; 4c (prepaid credit) ships as two PRs: 4c-a (ledger, adjustments, merge, profile) shipped in #143, 4c-b (Checkout top-up and Credit tender) is implemented on `feat/customers-credit-checkout`; 4d (memberships, accepted terms) follows the Phase 4 defaults below.
 
 | Deliverable | Where | Author |
 | --- | --- | --- |
@@ -218,6 +218,27 @@ Risks:
 
 **Deploy checklist (Phase 3b):** the new indexes (`orders.by_customerId_and_paidAt`, `vouchers.by_customerId_and_status_and_effectiveExpiresAt`, `sessionGrants.by_ownerId_and_expiresAt`) are built at deploy. If `convex deploy` asks to confirm a synchronous index build on a large table, confirm it. Nothing needs running afterwards.
 
+## Phase 4c-b notes
+
+What shipped (`convex/pos/checkoutCredit.ts`; `private/creditSpend.ts`, `creditViews.ts`; Checkout `OrderCredit`):
+
+- **The `credit` sale switch**, off by default (absent in stored rules reads Off), on Checkout rules beside the other sale switches. Credit needs the new payments (`attempts`). With it off, Checkout is as before: no credit is read or offered, a top-up row is refused, and a payment naming credit is refused (`sale_disabled`).
+- **Top-up:** Staff can start a top-up from an empty order or directly from a customer profile. On phones, the bottom bar opens the amount field. Submitting adds a `voucher` row with `topUp: true` (a custom amount, no discount, quantity change or price override). Paying it adds the amount to the payer's primary credit account at the selling branch, opening one on the first top-up (`issue` entry keyed `topup:<lineId>`). VAT-exempt at sale, as a voucher. Credit can't pay a bill that adds credit or sells a voucher, nor a stay or room (the voucher rule).
+- **Credit tender:** "Use credit · ฿X available" on the order; the rest is charged by any method, or "Pay ฿X with credit" when it covers the bill. Checkout sends the amount, payer and quoted branch. The server verifies the payer, branch, merge status and available balance. It draws from the primary account, applies goodwill first and records the paid and goodwill amounts for settlement. Settlement checks the reviewed split again. Recovery counts verified external payments first and can reduce credit to the amount still due after a cart edit. Credit then joins the funding vouchers, so allocation, voucher payment rows, goodwill discounts and spend entries are the voucher code paths.
+- **Never by id:** a credit account named as a funding voucher is refused (start, settlement, recovery). `payerCredit` returns the order's own payer's amount only. Receipts, the payment record, row snapshots (`tenderCells` of rows and of their contents, `goodwillDiscounts`, a top-up's content), corrections (`voucherRestorations`, one masked projection for the receipt and the paged history), return views and the refund history (without a credit refund's `idempotencyKey`) carry credit as amounts (`creditPayments`, `creditReturns`, `credit` destinations), never account ids.
+- **Branch and payer bound:** credit is quoted, topped up and spent only at a selling branch the staff member's grant covers (a new credit sale uses the working branch, with the default branch as fallback). A top-up pins that branch even if a retail item is later removed or staff split the room bill. The reviewed credit stores the payer and branch it was for (`reviewedRequest.credit.customerId`, `.branchId`); a later step with another payer or branch refuses it, and a recovery drops it (and collects that amount another way), as it does once credit is switched off for the staff member. Changing the order, payer or selling branch clears the cashier's selection.
+- **Returns and voids:** a credit-paid row returns to the same account (as a voucher's, paid and goodwill each to their own balance). A top-up's refund or void takes from the account that holds its credit now (after a merge, the kept customer's primary at that branch), capped by the receipt line. Returning a top-up refunds at most `min(top-up − returned, paid balance)` to the original payment, and several top-ups on one receipt together at most what the account holds, debited once, needs a manager (a cashier asks for approval), and is refused with "Credit already used." when nothing is left. Voiding a top-up receipt (as never received) needs the account to still hold every top-up on it, else "Credit already used."; the account stays open. A refund that would have made a replacement gift voucher goes back to the owner's credit instead.
+- **Money (3a):** a top-up is non-room spend when paid; the credit tender is a voucher tender (excluded) and adjusted credit is a discount, so nothing counts twice. Till and close: credit isn't cash. The marketing report's stored-value movements (`voucherByDay`) are "Vouchers and credit"; nothing shows them on screen yet.
+- **Profile copy reads the switch:** "Recorded credit. It can't be used at Checkout yet." while it is off; "฿X available" / "Available" once Checkout takes credit. The Balances hint no longer suggests vouchers or sessions can't be used when only credit is waiting.
+
+Decisions and deviations:
+
+- **A top-up-only receipt counts as a visit** (accepted for Phase 4c).
+- **Tender limit:** Paid prepaid credit occupies one receipt payment row. Goodwill is a discount. Checkout calculates the available split methods from that distinction, including when a recovery changes the credit amount.
+- **The `credit` switch is left out of the default settings** (absent reads Off), so stored and resolved settings stay exactly as before until an owner switches it.
+
+**Deploy checklist (Phase 4c-b):** the schema adds optional fields `orders.creditBranchId` and `orderReturns.lineAmounts` and uses existing indexes. Credit needs payments mode `attempts`. Before turning the `credit` switch on in production, an operator tries a top-up, a credit spend and a return to credit on a Preview deployment.
+
 ## Phase 4c-a notes
 
 What shipped (`convex/pos/customerCredit.ts`; `private/customerCredit.ts`; `shared/commerce/credit.ts`):
@@ -239,7 +260,7 @@ Simplifications, and why:
 
 Risks:
 
-- **Two accounts at one branch after a return.** A merge folds the balance into the primary, but a later return to credit (4c-b) can refill the emptied account, so the customer holds two accounts with a balance at that branch. The branch total counts both; adjustments stay on the primary. Checkout's Credit tender (4c-b) must draw from up to two (the existing two-funding-voucher limit).
+- **Two accounts at one branch after a return.** A merge folds the balance into the primary, but a later return to credit can refill the emptied account, so the customer holds two accounts with a balance at that branch. The branch total counts both; adjustments stay on the primary; Checkout's Credit tender draws from up to two (the existing two-funding-voucher limit, 4c-b). A third account with a balance would not be drawn from until one empties.
 - **An account held by a return in progress moves without folding** (none can be held until 4c-b).
 
 **Deploy checklist (Phase 4c-a):** the new index `vouchers.by_customerId_and_sourceKind_and_branchId` is built at deploy (confirm a synchronous build if asked). No data changes; nothing needs running. Checkout behaviour doesn't change.

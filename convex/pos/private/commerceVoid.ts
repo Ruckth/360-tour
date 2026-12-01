@@ -4,12 +4,14 @@ import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { bumpOrderCommerceRevision } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
-import { apportionMoney, COMMERCE_LIMITS, incrementalShare, quotePackageVoucherReturn } from '../../shared/commerce';
+import { apportionMoney, COMMERCE_LIMITS, incrementalShare, isCredit, quotePackageVoucherReturn } from '../../shared/commerce';
 import { lineNet } from '../../shared/orderMath';
 import { handoverForLine } from './handoverCustody';
 import { readOrderProjection, voucherOrderPayments } from './orderLifecycle';
 import { nextCounter, ORDER_COUNTER } from './orderLinks';
 import { replacementVoucher } from './returnEffects';
+import { creditHolder, foldIntoHolder } from './customerCredit';
+import { coversBranch } from './creditSpend';
 import { returnGet, voucherStatus } from './returnPlan';
 
 type Order = Doc<'orders'>;
@@ -26,8 +28,18 @@ function requireReconciliation(message: string): never {
 async function loadOwnedBenefits(ctx: MutationCtx, order: Order, lines: Line[]) {
   const grants: Doc<'sessionGrants'>[] = [];
   const vouchers: Voucher[] = [];
+  /** Prepaid credit top-ups (Customers Phase 4c): each credit account and how much this receipt added to it. */
+  const topUps = new Map<Id<'vouchers'>, { account: Voucher; amount: number }>();
   for (const line of lines) {
     for (const content of line.saleSnapshot?.contents ?? []) {
+      if (content.voucherId && line.topUp) {
+        // The account holding the top-up now: after a merge, the kept customer's primary at that branch.
+        const holder = await creditHolder(ctx, content.voucherId);
+        const account = holder && (topUps.get(holder._id)?.account ?? holder);
+        if (!account || !isCredit(account) || account.pendingReturnId) requireReconciliation('Finish the open return on this credit before voiding this sale.');
+        topUps.set(account._id, { account, amount: (topUps.get(account._id)?.amount ?? 0) + content.paidShare - content.returnedAmount });
+        continue;
+      }
       if (content.grantId) {
         const grant = await returnGet(ctx, content.grantId);
         if (!grant || grant.orderId !== order._id || grant.lineId !== line._id ||
@@ -53,7 +65,11 @@ async function loadOwnedBenefits(ctx: MutationCtx, order: Order, lines: Line[]) 
       new Set(grants.map(row => row._id)).size !== grants.length || new Set(vouchers.map(row => row._id)).size !== vouchers.length) {
     requireReconciliation('The receipt exceeds the limits for an automatic void.');
   }
-  return { grants, vouchers };
+  // Only unspent credit is reversed: the account must still hold every top-up on this receipt.
+  for (const { account, amount } of topUps.values()) {
+    if (account.paidBalance < amount) throw new ConvexError({ code: 'COMMERCE_VOID_CREDIT_USED', message: 'Credit already used.' });
+  }
+  return { grants, vouchers, topUps: [...topUps.values()] };
 }
 
 async function loadFunding(ctx: MutationCtx, order: Order, lines: Line[]) {
@@ -158,7 +174,11 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
   ]);
   const credits = funding.map(item => {
     const status = voucherStatus(item.voucher, now);
-    return { ...item, reusable: status === 'active' || status === 'paused' };
+    const reusable = status === 'active' || status === 'paused';
+    // Restoring to a merged credit account can also update two accounts and their transfer entries.
+    const foldWrites = reusable && isCredit(item.voucher) ? 4 : 0;
+    const writes = (reusable ? 2 : item.paid ? 4 : 0) + foldWrites;
+    return { ...item, reusable, writes };
   });
   const changedOrders = new Set([
     order._id,
@@ -166,9 +186,13 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
     ...goods.flatMap(({ previous }) => previous ? [previous.orderId] : []),
   ]);
   const writeCount = benefits.grants.reduce((sum, grant) => sum + 2 + grant.grantServiceIds.length, 0) +
-    benefits.vouchers.length * 2 + credits.reduce((sum, credit) => sum + (credit.reusable ? 2 : credit.paid ? 4 : 0), 0) +
+    benefits.vouchers.length * 2 + benefits.topUps.length * 2 + credits.reduce((sum, credit) => sum + credit.writes, 0) +
     (goods.length ? 3 + goods.length * 2 : 0) + changedOrders.size;
   const apply = async (actor: StaffActor, key: string): Promise<Pick<Correction, 'recollectionOrderId' | 'voucherRestorations'>> => {
+    // Prepaid credit belongs to its selling branch: only staff who work there reverse or restore it.
+    if ([...benefits.topUps.map(item => item.account), ...credits.map(item => item.voucher)].some(account => isCredit(account) && !coversBranch(actor, account.branchId))) {
+      throw new ConvexError({ code: 'COMMERCE_VOID_BRANCH_FORBIDDEN', message: "You don't have access to this branch." });
+    }
     for (const grant of benefits.grants) {
       const before = { paid: grant.paidUnits, goodwill: grant.goodwillUnits };
       const after = { paid: 0, goodwill: 0 };
@@ -193,8 +217,20 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
         guestFact: 'Unused voucher reversed with the mistaken sale', actor: actor.email, createdAt: now,
       });
     }
+    for (const { account, amount } of benefits.topUps) {
+      const before = { paid: account.paidBalance, goodwill: account.goodwillBalance };
+      const after = { paid: before.paid - amount, goodwill: before.goodwill };
+      reserveWrites(ctx, 2);
+      await ctx.db.patch(account._id, { paidBalance: after.paid, revision: account.revision + 1 });
+      await ctx.db.insert('voucherEntries', {
+        voucherId: account._id, kind: 'revoke', sourceKey: `void:${key}:${account._id}`, before, after,
+        guestFact: 'Credit reversed with the mistaken sale', actor: actor.email, createdAt: now,
+      });
+    }
     const voucherRestorations: NonNullable<Correction['voucherRestorations']> = [];
-    for (const { voucher, paid, goodwill, packageUnusedPaid, reusable } of credits) {
+    for (const { voucher: read, paid, goodwill, packageUnusedPaid, reusable } of credits) {
+      // A credit account may have just taken another one's credit (foldIntoHolder): write from its current balance.
+      const voucher = isCredit(read) ? (await ctx.db.get(read._id)) ?? read : read;
       let creditedVoucherId = voucher._id;
       if (reusable) {
         const before = { paid: voucher.paidBalance, goodwill: voucher.goodwillBalance };
@@ -205,6 +241,8 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
           voucherId: voucher._id, kind: 'refund_credit', sourceKey: `void-credit:${key}:${voucher._id}`,
           before, after, guestFact: 'Voucher restored after a mistaken sale', actor: actor.email, createdAt: now,
         });
+        // Prepaid credit stays on one account per customer and branch (see foldIntoHolder).
+        if (isCredit(voucher)) await foldIntoHolder(ctx, voucher._id, `void-credit:${key}:${voucher._id}`, actor.email, now);
       } else {
         if (!paid) continue;
         reserveWrites(ctx, 4);

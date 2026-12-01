@@ -4,6 +4,8 @@ import type { Id } from '../_generated/dataModel';
 import { type QueryCtx, type StaffActor, canAccessCheckoutOrderBranch, canReadCheckoutOrder, staffQuery } from '../auth/model';
 import { orderRefundView } from './private/orderRefunds';
 import { openOrderReturn } from './private/orderLifecycle';
+import { isCredit } from '../shared/commerce';
+import { maskedCorrections } from './private/creditViews';
 
 const args = { orderId: v.id('orders'), paginationOpts: paginationOptsValidator };
 
@@ -20,7 +22,9 @@ async function authorize(ctx: QueryCtx, actor: StaffActor, orderId: Id<'orders'>
 export const corrections = staffQuery({
   capability: 'checkout', args, handler: async (ctx, input) => {
   await authorize(ctx, ctx.staff, input.orderId, input.paginationOpts.numItems);
-  return await ctx.db.query('orderCorrections').withIndex('by_orderId_and_sequence', q => q.eq('orderId', input.orderId)).order('desc').paginate(input.paginationOpts);
+  const page = await ctx.db.query('orderCorrections').withIndex('by_orderId_and_sequence', q => q.eq('orderId', input.orderId)).order('desc').paginate(input.paginationOpts);
+  // The same masked projection as the receipt: prepaid credit restorations name no account.
+  return { ...page, page: await maskedCorrections(ctx, page.page) };
 } });
 
 export const audit = staffQuery({
@@ -48,9 +52,20 @@ export const orderRefunds = staffQuery({
   capability: 'checkout', args, handler: async (ctx, input) => {
   await authorize(ctx, ctx.staff, input.orderId, input.paginationOpts.numItems);
   const page = await ctx.db.query('orderRefunds').withIndex('by_orderId', q => q.eq('orderId', input.orderId)).order('desc').paginate(input.paginationOpts);
-  return { ...page, page: page.page.map(row => ({
-    ...orderRefundView(row),
-    ...(row.returnId ? { returnId: row.returnId } : {}),
-    ...(row.method === 'voucher' ? { voucherId: row.voucherId } : {}),
-  })) };
+  // Refunds to prepaid credit name no account (Customers Phase 4c): each voucher on the page is read once.
+  const credit = new Set<Id<'vouchers'>>();
+  for (const id of new Set(page.page.flatMap(row => row.method === 'voucher' ? [row.voucherId] : []))) {
+    const voucher = await ctx.db.get(id);
+    if (voucher && isCredit(voucher)) credit.add(id);
+  }
+  return { ...page, page: page.page.map(row => {
+    const view = orderRefundView(row);
+    // A refund to credit's key names its account: it is left out with the id.
+    const shown = row.method === 'voucher' && credit.has(row.voucherId) ? (({ idempotencyKey: _key, ...rest }) => (void _key, rest))(view) : view;
+    return {
+      ...shown,
+      ...(row.returnId ? { returnId: row.returnId } : {}),
+      ...(row.method === 'voucher' ? credit.has(row.voucherId) ? { credit: true as const } : { voucherId: row.voucherId } : {}),
+    };
+  }) };
 } });

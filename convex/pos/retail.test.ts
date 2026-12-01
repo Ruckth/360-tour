@@ -74,6 +74,27 @@ it('adds a product exactly once, fixes the branch, and forbids cross-branch edit
   await expect(other.mutation(retail.add, { ...args, orderId: result.orderId, branchId: primary, clientKey: 'retail-add-key-0004' })).rejects.toThrow('Order not found');
 });
 
+it('keeps retail additions at the selling branch of a standalone credit top-up', async () => {
+  const { t, owner, primary, branchId, variantId } = await stockFixture(5);
+  await t.run(async ctx => {
+    const settings = (await ctx.db.query('commerceSettings').unique())!;
+    await ctx.db.patch(settings._id, { saleSwitches: { ...settings.saleSwitches, credit: 'everyone' } });
+  });
+  const customerId = await owner.mutation(api.pos.customers.createCustomer, { name: 'Credit guest' });
+  const productFirst = await owner.mutation(retail.add, { customerId, branchId, variantId, quantity: 1, expectedPrice: 30000, clientKey: 'product-before-topup' });
+  await owner.mutation(api.pos.checkoutCredit.addCreditTopUp, { customerId, branchId, orderId: productFirst.orderId, amount: 50000 });
+  await owner.mutation(payments.removeLine.removeLine, { lineId: productFirst.lineId });
+  expect((await t.run(ctx => ctx.db.get(productFirst.orderId)))?.creditBranchId).toBe(branchId);
+
+  const { orderId } = await owner.mutation(api.pos.checkoutCredit.addCreditTopUp, { customerId, branchId, amount: 50000 });
+  const add = { orderId, variantId, quantity: 1, expectedPrice: 30000, clientKey: 'retail-after-topup' };
+  await expect(owner.mutation(retail.add, { ...add, branchId: primary })).rejects.toThrow('different branch');
+  const { lineId } = await owner.mutation(retail.add, { ...add, branchId });
+  await owner.mutation(payments.removeLine.removeLine, { lineId });
+  expect(await t.run(ctx => ctx.db.get(orderId))).toMatchObject({ creditBranchId: branchId });
+  await expect(owner.mutation(retail.add, { ...add, clientKey: 'retail-after-removal', branchId: primary })).rejects.toThrow('different branch');
+});
+
 it('checks sellable stock on quantity increases and releases the branch when the product is removed', async () => {
   const { t, owner, branchId, primary, variantId } = await stockFixture(3, Date.now() + 86_400_000);
   const { orderId, lineId } = await owner.mutation(retail.add, {

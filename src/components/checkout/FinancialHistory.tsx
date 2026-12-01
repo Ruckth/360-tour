@@ -195,7 +195,7 @@ function RefundBalances({ view, rows, complete, kind }: { view?: OrderView; rows
 function LineRefunds({ orderId, view }: { orderId: OrderId; view?: OrderView }) {
   const page = useCheckoutBackend().useOrderRefundHistory(orderId);
   return <Page page={page} label="line refunds" render={row => <>
-    <p className="font-medium">Refunded · {satangMoney(row.amount, row.currency)} · {refundMethodName(row.method)}</p>
+    <p className="font-medium">Refunded · {satangMoney(row.amount, row.currency)} · {"credit" in row && row.credit ? "Credit" : refundMethodName(row.method)}</p>
     <p>{view?.lines.find(line => line._id === row.lineId)?.name ?? "Receipt line"}</p>
     <p>{row.reason}</p>
     <p>Recorded {historyTime(row.createdAt)} by {row.createdByEmail}</p>
