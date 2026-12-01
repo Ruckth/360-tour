@@ -3,10 +3,12 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { watchSteadyFrame } from "@/lib/intake/capture-document";
 import GuestDocumentScan from "@/components/admin/intake/GuestDocumentScan";
 
 const { readGuestDocument } = vi.hoisted(() => ({ readGuestDocument: vi.fn() }));
-vi.mock("@/lib/intake/capture-document", () => ({
+vi.mock("@/lib/intake/capture-document", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/intake/capture-document")>(),
   captureFrame: vi.fn(),
   readPhoto: () => Promise.resolve(document.createElement("canvas")),
   watchSteadyFrame: vi.fn(),
@@ -105,7 +107,7 @@ it("releases camera tracks if permission resolves after the scan is cancelled", 
       guestKey: "initial-guest", documents: ["passport"], fields: [], values: {}, onApply, onMetric: vi.fn(),
     })));
     await click("Scan ID or passport");
-    await click("Use camera");
+    expect(button("Opening camera…").disabled).toBe(true);
     await click("Cancel");
     await act(async () => permission.resolve({ getTracks: () => [{ stop }] }));
     expect(stop).toHaveBeenCalledExactlyOnceWith();
@@ -138,7 +140,7 @@ it("discards a late OCR result and frees its image immediately when changing gue
     expect(signal.aborted).toBe(true);
     expect([canvas.width, canvas.height]).toEqual([0, 0]);
     await act(async () => late.resolve({ values: { legalName: "Stale suggestion" }, warnings: [] }));
-    expect(button("Use details for this guest").disabled).toBe(true);
+    expect(document.body.textContent).not.toContain("Use details for this guest");
     expect(document.querySelector('input[type="text"]')).toBeNull();
     expect(onApply).not.toHaveBeenCalled();
     expect(onMetric).toHaveBeenCalledExactlyOnceWith("passport", "touch", expect.objectContaining({ outcome: "cancelled" }));
@@ -149,7 +151,7 @@ it("discards a late OCR result and frees its image immediately when changing gue
 
 function nameInput() {
   const field = [...document.querySelectorAll<HTMLInputElement>('input[type="text"]')]
-    .find((input) => input.closest("label")?.textContent?.includes("Legal name"));
+    .find((input) => Array.from(input.labels ?? []).some(label => label.textContent === "Legal name"));
   if (!field) throw new Error("Missing legal name suggestion");
   return field;
 }
@@ -183,8 +185,8 @@ it("clears the previous preview on retry and carries reviewed edits only for the
     if (!canvas) throw new Error("Missing image preview");
     expect(canvas.width).toBeGreaterThan(0);
     await choosePhoto();
-    expect([canvas.width, canvas.height]).toEqual([0, 0]);
-    expect(button("Use details for this guest").disabled).toBe(true);
+    expect(canvas.hidden).toBe(false);
+    expect(document.body.textContent).not.toContain("Use details for this guest");
     await act(async () => retry.resolve(sampleRead(" first  OCR name ", "test-001")));
     expect(nameInput().value).toBe("Manually corrected name");
     await choosePhoto();
@@ -211,13 +213,109 @@ it("blocks mismatched and unverified documents when a document number is already
     await click("Scan ID or passport");
     await choosePhoto();
     expect(document.body.textContent).toContain("could not be matched");
-    expect(button("Use details for this guest").disabled).toBe(true);
+    expect(document.body.textContent).not.toContain("Use details for this guest");
     await choosePhoto();
-    expect(button("Use details for this guest").disabled).toBe(true);
+    expect(document.body.textContent).not.toContain("Use details for this guest");
     await choosePhoto();
     await click("Use details for this guest");
     expect(onApply).toHaveBeenCalledExactlyOnceWith({ legalName: "Matching guest", documentNumber: "TEST001" });
   } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("opens a touch camera once, waits for a usable frame, and releases an interrupted stream", async () => {
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const track = Object.assign(new EventTarget(), { stop: vi.fn() });
+  const stream = Object.assign(new MediaStream(), { getTracks: () => [track], getVideoTracks: () => [track] });
+  const getUserMedia = vi.fn().mockResolvedValue(stream);
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+  try {
+    await act(async () => root.render(createElement(GuestDocumentScan, {
+      guestKey: "pending", documents: ["passport"], fields: documentFields, values: {}, onApply: vi.fn(), onMetric: vi.fn(),
+    })));
+    await click("Scan ID or passport");
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(button("Capture photo").disabled).toBe(true);
+    const video = document.querySelector("video")!;
+    await act(async () => { document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); });
+    expect(watchSteadyFrame).not.toHaveBeenCalled();
+    await act(async () => { video.dispatchEvent(new Event("loadeddata")); });
+    expect(button("Capture photo").disabled).toBe(true);
+    Object.defineProperties(video, { videoWidth: { value: 1280 }, videoHeight: { value: 720 }, readyState: { value: 2 } });
+    await act(async () => { video.dispatchEvent(new Event("resize")); });
+    expect(watchSteadyFrame).toHaveBeenCalledOnce();
+    expect(button("Capture photo").disabled).toBe(false);
+    await act(async () => { track.dispatchEvent(new Event("ended")); });
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(document.querySelector("video")).toBeNull();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Camera paused");
+    expect(button("Choose photo").disabled).toBe(false);
+  } finally {
+    Reflect.deleteProperty(navigator, "mediaDevices");
+    await act(async () => root.unmount());
+  }
+});
+
+it("keeps photo upload and manual entry available when camera permission is denied", async () => {
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+    getUserMedia: () => Promise.reject(new DOMException("Denied", "NotAllowedError")),
+  } });
+  const onMetric = vi.fn();
+  try {
+    await act(async () => root.render(createElement(GuestDocumentScan, {
+      guestKey: "pending", documents: ["passport"], fields: [], values: {}, onApply: vi.fn(), onMetric,
+    })));
+    await click("Scan ID or passport");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Allow camera access");
+    expect(button("Choose photo").disabled).toBe(false);
+    await click("Enter manually");
+    expect(onMetric).toHaveBeenCalledWith("passport", "touch", { type: "manualFallback", reason: "cameraUnavailable" });
+  } finally {
+    Reflect.deleteProperty(navigator, "mediaDevices");
+    await act(async () => root.unmount());
+  }
+});
+
+it("retains a reviewed change to the original draft after a matching retake", async () => {
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  readGuestDocument.mockResolvedValue(sampleRead("OCR NAME", "TEST001"));
+  try {
+    await act(async () => root.render(createElement(GuestDocumentScan, {
+      guestKey: "pending", documents: ["passport"], fields: documentFields,
+      values: { legalName: "Earlier draft" }, onApply: vi.fn(), onMetric: vi.fn(),
+    })));
+    await click("Scan ID or passport");
+    await choosePhoto();
+    expect(nameInput().value).toBe("Earlier draft");
+    await correctName("Reviewed spelling");
+    await choosePhoto();
+    expect(nameInput().value).toBe("Reviewed spelling");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it.each(["hidden", "ended"])("discards a camera that is %s when permission resolves", async reason => {
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const permission = Promise.withResolvers<MediaStream>();
+  const track = Object.assign(new EventTarget(), { readyState: reason === "ended" ? "ended" : "live", stop: vi.fn() });
+  const stream = Object.assign(new MediaStream(), { getTracks: () => [track], getVideoTracks: () => [track] });
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: () => permission.promise } });
+  try {
+    await act(async () => root.render(createElement(GuestDocumentScan, {
+      guestKey: "pending", documents: ["passport"], fields: [], values: {}, onApply: vi.fn(), onMetric: vi.fn(),
+    })));
+    await click("Scan ID or passport");
+    if (reason === "hidden") Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    await act(async () => permission.resolve(stream));
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(document.querySelector("video")).toBeNull();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Camera paused");
+  } finally {
+    if (reason === "hidden") Reflect.deleteProperty(document, "hidden");
+    Reflect.deleteProperty(navigator, "mediaDevices");
     await act(async () => root.unmount());
   }
 });
