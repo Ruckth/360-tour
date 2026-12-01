@@ -170,7 +170,7 @@ add('ignored-scratch', 0, 'Scratch dirs not in .gitignore (output, tmp, graphify
 add('test-harness', 0, 'Shared Convex test harness exists (1 = yes)', existsSync(join(ROOT, 'convex/testing/harness.ts')) ? 1 : 0, 1);
 
 const tableDifferences = reviewedTableDifferences(schema.tables);
-add('tables', 1, 'Convex tables (74 existing + 23 commerce + 4 profitability + 34 Stock and retail + 1 calendar preferences + 1 customer value + 2 customer follow-ups + 2 customer consent and audiences)', tableNames.length, 141,
+add('tables', 1, 'Convex tables (74 existing + 23 commerce + 4 profitability + 34 Stock and retail + 1 calendar preferences + 1 customer value + 2 customer follow-ups + 2 customer consent and audiences + 6 guest intake and registration)', tableNames.length, 147,
   [...tableDifferences, ...schema.tables.map(table => `${table.name} → ${table.source}`)]);
 const commercePosTables = new Set(['directPaymentPanels', 'paymentAttempts', 'orderReturns', 'returnPayouts']);
 const commerceTables = schema.tables.filter(table => COMMERCE_TABLE_NAMES.includes(table.name)

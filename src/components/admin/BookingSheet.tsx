@@ -41,6 +41,7 @@ import { bookingEditPrice, reviewedPrice, type BookingEditQuote, type BookingEdi
 import { bookingPromotion } from "@/lib/booking/coupon";
 import { CancelStayDialog, ReopenBookingDialog } from "./BookingCorrectionDialogs";
 import { NotifyGuestField } from "./BookingMoneyFields";
+import { StayingGuests } from "./intake/StayingGuests";
 import { BookingOrders } from "./BookingOrders";
 import { canOpenCustomers } from "./admin-access";
 import { BookingGuestCustomer } from "./customers/GuestCustomer";
@@ -199,7 +200,8 @@ function BookingDetails({
   const [notesNotice, setNotesNotice] = useState("");
 
   // Customer profiles are company-wide data until bookings carry a branch (Customers access rule).
-  const showCustomer = canOpenCustomers(useStaffAccess());
+  const staffAccess = useStaffAccess();
+  const showCustomer = canOpenCustomers(staffAccess);
   const status = hotelStatus(statusKey(booking));
   const editable = canEditBooking(booking);
   const cancelled = booking.status === "cancelled";
@@ -408,6 +410,17 @@ function BookingDetails({
           </Detail>
         ) : null}
       </dl></Card>
+
+      {staffAccess.capabilities.guestRegistration ? (
+        <InlineErrorBoundary resetKey={booking._id} message="Couldn’t load staying guests.">
+          <StayingGuests
+            key={booking.propertyId}
+            target={{ bookingId: booking._id, propertyId: booking.propertyId }}
+            villa={booking.propertyName}
+            reference={booking.confirmationCode || booking._id}
+          />
+        </InlineErrorBoundary>
+      ) : null}
 
       {showCustomer ? (
         <Card className="grid gap-2 p-4 shadow-none">

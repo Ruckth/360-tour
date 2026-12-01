@@ -18,3 +18,4 @@ export { cashierRules } from './cashierPolicy';
 export { configurationWriter, logConfiguration, logOtaRate, propertySnapshot, roomSnapshot, settingsSnapshot } from './configurationWriter';
 export { escapeHtml, footerHtml, fromHeader, loadSettings, ownerNotificationEmail } from './emailTransport';
 export { appendRecordHistory } from './recordWriter';
+export { resolveAppointmentIntake, resolvePropertyIntake } from './intakeProfileStore';

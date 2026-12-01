@@ -140,8 +140,7 @@ export const TOOLS: ToolDef[] = [
   }
 ];
 
-/** Booking tools, only offered on messaging channels (web chat uses the booking card). */
-export const BOOKING_TOOLS: ToolDef[] = [
+export const SERVICE_BOOKING_TOOLS: ToolDef[] = [
   {
     type: 'function',
     function: {
@@ -156,7 +155,8 @@ export const BOOKING_TOOLS: ToolDef[] = [
           time: { type: 'string', pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$', description: 'Resort local time, HH:mm' },
           guestName: { type: 'string', description: 'Guest full name' },
           guestPhone: { type: 'string', description: 'Guest phone (ignored on WhatsApp)' },
-          staffPreference: { type: 'string', description: 'Optional preferred staff first name' }
+          staffPreference: { type: 'string', description: 'Optional preferred staff first name' },
+          intakeAnswers: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] }, description: 'Answers for the bookingQuestions from check_service_availability, keyed by question key. Include only applicable questions the guest answered for this activity.' }
         },
         required: ['serviceSlug', 'date', 'time', 'guestName']
       }
@@ -170,6 +170,10 @@ export const BOOKING_TOOLS: ToolDef[] = [
       parameters: { type: 'object', properties: {} }
     }
   },
+];
+/** Villa booking tools are offered on messaging channels; web uses the booking card. */
+export const BOOKING_TOOLS: ToolDef[] = [
+  ...SERVICE_BOOKING_TOOLS,
   {
     type: 'function',
     function: {

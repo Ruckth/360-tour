@@ -7,6 +7,8 @@ import type { Doc, Id } from "convex/_generated/dataModel";
 import { useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
+import { ServiceIntakeEditor } from "@/components/admin/IntakeProfileEditor";
+import { useStaffAccess } from "@/components/admin/staff-access";
 import { PhotoPickerButton } from "@/components/admin/PhotoPickerButton";
 import { HistoryDisclosure, RecordHistoryPanel } from "@/components/admin/RecordHistoryPanel";
 import { ServiceOptionsEditor, useServiceOptions } from "@/components/admin/ServiceOptionsEditor";
@@ -48,6 +50,8 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
   const upcoming = useQuery(api.services.admin.countUpcomingAppointments, service ? { serviceId: service._id } : "skip");
   const usage = useQuery(api.services.admin.upcomingOptionUsage, service ? { serviceId: service._id } : "skip");
   const confirm = useConfirm();
+  const access = useStaffAccess();
+  const [intakeDirty, setIntakeDirty] = useState(false);
   // Only active staff can be assigned; archived ones already left the service.
   const activeStaffIds = new Set(staff.map((person) => person._id));
   const activeAssignments = (ids: Iterable<Id<"staff">>) => [...ids].filter((id) => activeStaffIds.has(id));
@@ -91,7 +95,7 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (needsStaff) return;
+    if (needsStaff || intakeDirty) return;
     const terms = options.payload(Number(bufferMin));
     if (!terms) {
       event.currentTarget.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus();
@@ -255,6 +259,9 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
                 ))}
               </div>
             </fieldset>
+            {service?.status === "active" && access.capabilities.manageTeam ? (
+              <ServiceIntakeEditor serviceId={service._id} onDirtyChange={setIntakeDirty} />
+            ) : null}
             {service ? <HistoryDisclosure>
               <RecordHistoryPanel entityType="service" entityId={service._id} title={`${service.name} history`} />
             </HistoryDisclosure> : null}
@@ -277,11 +284,12 @@ export function ServiceDialog({ service, latest, staff, onClose }: { service?: S
           ) : notice ? (
             <p role="status" className="text-sm text-muted-foreground">{notice}</p>
           ) : null}
+          {intakeDirty ? <p className="text-xs text-muted-foreground">Save or cancel guest details before saving the service.</p> : null}
           <DialogFooter className="shrink-0 flex-row justify-end border-t border-border pt-3">
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
               Cancel
             </Button>
-            <Button ref={saveButton} type="submit" disabled={busy || needsStaff}>
+            <Button ref={saveButton} type="submit" disabled={busy || needsStaff || intakeDirty}>
               {saving ? <Spinner className="text-current" /> : null}
               Save
             </Button>

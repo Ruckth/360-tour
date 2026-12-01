@@ -7,6 +7,7 @@ import { STAFF_INVITATION_TTL_MS, staffRole } from '../shared/staffTypes';
 import { isSeparateMarketingAccount, retireOwnerMarketingGrants, marketingAccessForIdentity, marketingInvitationExpiry } from '../marketing/model';
 import { appendRecordHistory, cashierRules } from '../settings/model';
 import { boundStaffGrant, findStaffGrantByEmail, resolveStaffAccess, staffAccess, staffInvitationExpiry, validStaffEmail } from './private/staffAccess';
+import { RESORT_BRANCH_KEY } from '../shared/resortBranch';
 import { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
 
 export const currentInternal = internalQuery({ args: {}, handler: staffAccess });
@@ -89,7 +90,7 @@ export const listPeople = staffQuery({
     const separateMarketingAccount = grant?.role === 'owner' && isSeparateMarketingAccount(grant, storedMarketing);
     const marketingGrant = grant?.role === 'owner' && !separateMarketingAccount ? null : storedMarketing;
     return {
-      email, role: grant?.role ?? null, branchIds: grant?.branchIds ?? [], separateMarketingAccount,
+      email, role: grant?.role ?? null, branchIds: grant?.branchIds ?? [], registrationPropertyIds: grant?.registrationPropertyIds, separateMarketingAccount,
       staffGrant: grant ? { id: grant._id, revision: grant.revision ?? 0, role: grant.role, ...status(grant, staffInvitationExpiry(grant)) } : null,
       marketingGrant: marketingGrant ? {
         id: marketingGrant._id, revision: marketingGrant.revision ?? 0, role: marketingGrant.role, ...status(marketingGrant, marketingInvitationExpiry(marketingGrant)),
@@ -102,6 +103,7 @@ export const listPeople = staffQuery({
 export const setGrant = staffMutation({
   capability: 'manageTeam', args: {
     email: v.string(), role: v.union(staffRole, v.null()), branchIds: v.array(v.id('branches')),
+    registrationPropertyIds: v.optional(v.array(v.id('properties'))),
     expectedGrant: v.union(v.null(), v.object({ id: v.id('staffGrants'), revision: v.number() })),
   },
   returns: v.union(v.id('staffGrants'), v.null()), handler: async (ctx, args) => {
@@ -116,7 +118,7 @@ export const setGrant = staffMutation({
   }
   if (args.role === null) {
     if (old) {
-      await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: old._id, actor: actor.email, kind: 'revoked', before: { email, role: old.role, branchIds: old.branchIds } });
+      await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: old._id, actor: actor.email, kind: 'revoked', before: { email, role: old.role, branchIds: old.branchIds, registrationPropertyIds: old.registrationPropertyIds ?? [] } });
       await ctx.db.delete(old._id);
     }
     return null;
@@ -126,11 +128,20 @@ export const setGrant = staffMutation({
   if (new Set(branchIds).size !== branchIds.length) throw new ConvexError('Select each branch only once.');
   const branches = await Promise.all(branchIds.map(id => readBranch(ctx, id)));
   if (branches.some(branch => !branch || branch.state === 'archived')) throw new ConvexError('Select existing branches that are not archived.');
+  const registrationPropertyIds = args.role === 'manager' && branches.some(branch => branch?.key === RESORT_BRANCH_KEY)
+    ? args.registrationPropertyIds ?? old?.registrationPropertyIds ?? [] : [];
+  if (registrationPropertyIds.length > 100 || new Set(registrationPropertyIds).size !== registrationPropertyIds.length) {
+    throw new ConvexError('Select at most 100 distinct villas.');
+  }
+  if (args.registrationPropertyIds?.length && (registrationPropertyIds.length === 0 ||
+    (await Promise.all(registrationPropertyIds.map(id => ctx.db.get(id)))).some(property => !property))) {
+    throw new ConvexError('Choose existing villas for a resort manager.');
+  }
   const now = Date.now();
-  const fields = { email, role: args.role, branchIds, revision: (old?.revision ?? 0) + 1, updatedAt: now, updatedByEmail: actor.email };
+  const fields = { email, role: args.role, branchIds, registrationPropertyIds, revision: (old?.revision ?? 0) + 1, updatedAt: now, updatedByEmail: actor.email };
   const id = old ? old._id : await ctx.db.insert('staffGrants', { ...fields, inviteExpiresAt: now + STAFF_INVITATION_TTL_MS, createdAt: now });
   if (old) await ctx.db.patch(id, fields);
-  await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: id, actor: actor.email, kind: old ? 'updated' : 'invited', ...(old ? { before: { role: old.role, branchIds: old.branchIds } } : {}), after: { email, role: args.role, branchIds } });
+  await appendRecordHistory(ctx, { entityType: 'staffGrant', entityId: id, actor: actor.email, kind: old ? 'updated' : 'invited', ...(old ? { before: { role: old.role, branchIds: old.branchIds, registrationPropertyIds: old.registrationPropertyIds ?? [] } } : {}), after: { email, role: args.role, branchIds, registrationPropertyIds } });
   return id;
 } });
 

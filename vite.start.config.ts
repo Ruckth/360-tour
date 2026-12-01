@@ -5,6 +5,7 @@ import tailwindcss from "@tailwindcss/postcss";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { startRouteJsManifest } from "./scripts/bench/start-route-js-manifest.mjs";
 import { startTourModulePreloads } from "./scripts/start-tour-module-preloads";
+import { prepareGuestDocumentAssets } from "./scripts/guest-document-assets";
 import { nitro } from "nitro/vite";
 import { vercelImages } from "./src/platform/image-config";
 
@@ -40,6 +41,7 @@ const sentryUploadPlugins: Plugin[] = process.env.SENTRY_AUTH_TOKEN
   : [];
 
 export default defineConfig(({ mode }) => {
+  prepareGuestDocumentAssets(here("./public/guest-ocr-v1"));
   // Only the named public values can be substituted into the browser graph.
   const env = { ...loadEnv(mode, process.cwd(), ["VITE_", "NEXT_PUBLIC_"]), ...process.env };
   const vercel = process.env.VERCEL === "1" || process.env.NITRO_PRESET === "vercel";

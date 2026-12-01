@@ -1,5 +1,7 @@
 "use client";
 
+import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
+import { validateIntakeAnswers, type IntakeAnswers } from "convex/shared/intakeRules";
 import { staffDateTime } from "@/lib/staff-time";
 
 import { useMutation, useQuery } from "convex/react";
@@ -217,6 +219,10 @@ export function NewAppointmentDialog({
   const entryStart = selectedSlot?.start ?? start;
   const completed = entryStart !== null && service !== undefined && appointmentEntryStatus(entryStart, option?.durationMin ?? service.durationMin, now) === "completed";
   const inProgress = entryStart !== null && !completed && entryStart <= now;
+  const intake = useQuery(api.services.intake.bookingFields, serviceId && !completed ? { serviceId } : "skip");
+  const intakeKey = `${serviceId}:${intake?.revision}`;
+  const [intakeDraft, setIntakeDraft] = useState<{ key: string; answers: IntakeAnswers }>();
+  const intakeAnswers = intakeDraft?.key === intakeKey ? intakeDraft.answers : {};
   // Chips or the typed time, never both: earlier days and "Other time…" type it.
   const typedTime = date < today || otherTime || (start !== null && start < now);
 
@@ -229,8 +235,10 @@ export function NewAppointmentDialog({
     setSaving(true);
     setError("");
     try {
+      const answers = intake ? validateIntakeAnswers(intake.fields, "booking", "desk", intakeAnswers) : undefined;
       const result = await createAppointment({
         serviceId,
+        ...(intake ? { intakeRevision: intake.revision, intakeAnswers: answers } : {}),
         ...durationArg,
         // The server refuses the booking if this price changed since staff saw it.
         expectedPrice: option?.price ?? service?.price,
@@ -541,6 +549,8 @@ export function NewAppointmentDialog({
                   </div>
                 </>
               )}
+              {intake ? <AppointmentIntakeFields prefix="na-intake" fields={intake.fields} stage="booking" answers={intakeAnswers}
+                onChange={answers => setIntakeDraft({ key: intakeKey, answers })} /> : null}
               {error ? (
                 <p role="alert" className="text-sm text-destructive">
                   {error}
@@ -549,7 +559,7 @@ export function NewAppointmentDialog({
             </fieldset>
           </div>
           <DialogFooter className="shrink-0 border-t border-border bg-card pt-3">
-            <Button type="submit" disabled={saving || stayOutsideDate || !selectedSlot || review === undefined || Boolean(review.problem) || Boolean(review.needsReason && !historicalReason.trim())}>
+            <Button type="submit" disabled={saving || (!completed && intake === undefined) || stayOutsideDate || !selectedSlot || review === undefined || Boolean(review.problem) || Boolean(review.needsReason && !historicalReason.trim())}>
               {saving ? <Spinner className="text-current" /> : null}
               {service && selectedSlot ? `Book ${service.name}${multiple && option ? ` · ${option.durationMin} min` : ""} · ${resortTime24(selectedSlot.start)}` : rebook ? "Book again" : "Book appointment"}
             </Button>

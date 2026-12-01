@@ -6,8 +6,19 @@ import { v } from 'convex/values';
 import { bookingRulesValidator, chatReplyLimitsValidator } from '../shared/siteSettings';
 import { calendarPreferenceFields } from './validators';
 
+import { intakePlacementsValidator, intakePreferencesValidator, propertyIntakePolicyValidator } from '../shared/intakeCatalog';
+
 // Owned by settings; assembled only by convex/schema.ts.
 export const settingsTables = {
+ intakeProfileRevisions: defineTable({
+  target: v.string(),
+  preferences: intakePreferencesValidator,
+  placements: v.optional(intakePlacementsValidator),
+  propertyPolicy: v.optional(propertyIntakePolicyValidator),
+  effectiveAt: v.number(),
+  publishedBy: v.string(),
+ }).index('by_target', ['target']),
+
  /** One signed-in staff member's layout for one admin calendar; it follows them across devices. */
  calendarPreferences: defineTable({ tokenIdentifier: v.string(), ...calendarPreferenceFields, updatedAt: v.number() })
   .index('by_tokenIdentifier_and_calendar', ['tokenIdentifier', 'calendar']),

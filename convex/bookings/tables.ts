@@ -1,3 +1,4 @@
+import { intakeAnswersValidator } from '../shared/intakeRules';
 import { availabilityStatus } from './validators';
 import { affiliateSnapshot } from '../shared/affiliateTypes';
 import { defineTable } from 'convex/server';
@@ -7,6 +8,36 @@ import { marketingAttributionValidator } from '../shared/marketingAttribution';
 
 // Owned by bookings; assembled only by convex/schema.ts.
 export const bookingsTables = {
+  stayingGuests: defineTable({
+    bookingId: v.id('bookings'),
+    propertyId: v.id('properties'),
+    number: v.number(),
+    revision: v.number(),
+    status: v.union(v.literal('pending'), v.literal('registered'), v.literal('expired'), v.literal('removed')),
+    hasDocumentNumber: v.boolean(),
+    addRequestId: v.string(),
+  }).index('by_bookingId_and_propertyId', ['bookingId', 'propertyId'])
+    .index('by_bookingId_and_propertyId_and_addRequestId', ['bookingId', 'propertyId', 'addRequestId']),
+
+  occupantRegistrations: defineTable({
+    occupantId: v.id('stayingGuests'),
+    profileRevision: v.string(),
+    answers: intakeAnswersValidator,
+    purgeAt: v.number(),
+  }).index('by_occupantId', ['occupantId']).index('by_purgeAt', ['purgeAt']),
+
+  occupantRegistrationEvents: defineTable({
+    bookingId: v.id('bookings'),
+    propertyId: v.id('properties'),
+    occupantId: v.id('stayingGuests'),
+    actor: v.optional(v.string()),
+    kind: v.union(v.literal('added'), v.literal('opened_for_edit'), v.literal('confirmed'), v.literal('removed'), v.literal('purged')),
+    reason: v.optional(v.union(v.literal('duplicate'), v.literal('did_not_stay'), v.literal('wrong_villa'), v.literal('headcount_changed'))),
+    revision: v.number(),
+    requestId: v.optional(v.string()),
+    at: v.number(),
+  }).index('by_occupantId_and_kind_and_requestId', ['occupantId', 'kind', 'requestId']),
+
  bookingCreateAttempts: defineTable({
   key: v.string(), actor: v.string(), bookingId: v.id('bookings'), fingerprint: v.string(), recordedAt: v.number()
  }).index('by_key', ['key']),

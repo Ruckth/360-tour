@@ -1,0 +1,315 @@
+"use client";
+
+import { useId, useRef, useState, type FormEvent } from "react";
+import { useMutation, useQuery } from "convex/react";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import { api } from "convex/_generated/api";
+import { applicableIntakeFields, type IntakeAnswers, type IntakeField } from "convex/shared/intakeRules";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { staffDateTime } from "@/lib/staff-time";
+
+import GuestDocumentScan from "./GuestDocumentScan";
+
+type Target = FunctionArgs<typeof api.bookings.occupantRegistration.roster>;
+type Roster = NonNullable<FunctionReturnType<typeof api.bookings.occupantRegistration.roster>>;
+type Guest = Roster["guests"][number];
+type OpenRegistration = FunctionReturnType<typeof api.bookings.occupantRegistration.openForEdit>;
+type OccupantTarget = Target & { occupantId: Guest["id"] };
+type Reason = FunctionArgs<typeof api.bookings.occupantRegistration.removeGuest>["reason"];
+
+function registrationError(failure: unknown, fallback: string) {
+  if (typeof failure !== "object" || failure === null || !("data" in failure)) return fallback;
+  const data = failure.data;
+  if (typeof data === "string") return data;
+  if (typeof data === "object" && data !== null && "message" in data && typeof data.message === "string") return data.message;
+  return fallback;
+}
+
+const STATUS = { pending: "Pending", registered: "Registered", expired: "Details expired" };
+const REASONS: { value: Reason; label: string }[] = [
+  { value: "duplicate", label: "Duplicate guest" },
+  { value: "did_not_stay", label: "Guest did not stay" },
+  { value: "wrong_villa", label: "Wrong villa or stay" },
+  { value: "headcount_changed", label: "Headcount correction" },
+];
+
+type RosterProps = {
+  target: Target;
+  villa: string;
+  reference: string;
+};
+
+export function StayingGuests(props: RosterProps) {
+  const roster = useQuery(api.bookings.occupantRegistration.roster, props.target);
+  return roster ? <GuestRoster key={roster.canEdit ? "editable" : "read-only"} {...props} roster={roster} /> : null;
+}
+
+function GuestRoster({ target, villa, reference, roster }: RosterProps & { roster: Roster }) {
+  const addGuest = useMutation(api.bookings.occupantRegistration.addGuest);
+  const openForEdit = useMutation(api.bookings.occupantRegistration.openForEdit);
+  const addRequest = useRef<string | null>(null);
+  const readAttempt = useRef(0);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const section = useRef<HTMLHeadingElement>(null);
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState("");
+  const [working, setWorking] = useState(false);
+  const [read, setRead] = useState<{ data: OpenRegistration } | { error: string } | null>(null);
+  const [selection, setSelection] = useState<{ kind: "edit" | "remove"; guest: Guest } | null>(null);
+
+  async function add() {
+    setAdding(true);
+    setError("");
+    addRequest.current ??= crypto.randomUUID();
+    try {
+      await addGuest({ ...target, requestId: addRequest.current });
+      addRequest.current = null;
+    } catch (failure) {
+      setError(registrationError(failure, "Couldn’t add the guest. Try again."));
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function load(guest: Guest) {
+    const attempt = ++readAttempt.current;
+    setRead(null);
+    try {
+      const data = await openForEdit({ ...target, occupantId: guest.id });
+      if (readAttempt.current === attempt) setRead({ data });
+    } catch (failure) {
+      if (readAttempt.current === attempt) {
+        setRead({ error: registrationError(failure, "Couldn’t open this guest. Try again.") });
+      }
+    }
+  }
+
+  function select(kind: "edit" | "remove", guest: Guest, trigger: HTMLElement) {
+    returnFocus.current = trigger;
+    setSelection({ kind, guest });
+    if (kind === "edit") void load(guest);
+  }
+
+  function close() {
+    readAttempt.current += 1;
+    setRead(null);
+    setSelection(null);
+  }
+
+  const editAllowed = selection?.kind === "edit" && roster.canEdit &&
+    roster.guests.some(guest => guest.id === selection.guest.id && guest.status !== "expired");
+
+  return (
+    <Card className="grid gap-3 p-4 shadow-none">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 ref={section} tabIndex={-1} className="text-sm font-semibold">Staying guests</h3>
+        {roster.canAdd ? <Button size="sm" variant="outline" disabled={adding} onClick={() => void add()}>{adding ? "Adding guest…" : "Add staying guest"}</Button> : null}
+      </div>
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      {roster.guests.length === 0 ? <p className="text-sm text-muted-foreground">No staying guests added.</p> : null}
+      {roster.guests.length > 0 ? <ul className="grid divide-y divide-border">
+        {roster.guests.map(guest => (
+          <li key={guest.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div className="text-sm">
+              <p className="font-medium">Guest {guest.number}</p>
+              <p className="text-muted-foreground">{STATUS[guest.status]} {guest.maskedDocument ? "· Document " + guest.maskedDocument : ""}</p>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {roster.canEdit && guest.status !== "expired" ? <Button
+                size="sm" variant="outline" aria-label={(guest.status === "registered" ? "Edit Guest " : "Register Guest ") + guest.number}
+                onClick={event => select("edit", guest, event.currentTarget)}
+              >{guest.status === "registered" ? "Edit registration" : "Register"}</Button> : null}
+              <Button size="sm" variant="ghost" aria-label={"Remove Guest " + guest.number} onClick={event => select("remove", guest, event.currentTarget)}>Remove</Button>
+            </div>
+          </li>
+        ))}
+      </ul> : null}
+      <Dialog open={selection !== null} onOpenChange={open => { if (!open && !working) close(); }}>
+        {selection ? <DialogContent onCloseAutoFocus={event => {
+          event.preventDefault();
+          (returnFocus.current?.isConnected ? returnFocus.current : section.current)?.focus();
+        }}>
+          <DialogHeader>
+            <DialogTitle>{selection.kind === "edit" ? "Guest registration" : "Remove staying guest"}</DialogTitle>
+            <DialogDescription>{villa} · {reference} · Guest {selection.guest.number}</DialogDescription>
+          </DialogHeader>
+          {selection.kind === "remove" ? (
+            <RemoveGuestForm target={{ ...target, occupantId: selection.guest.id }} guest={selection.guest} onClose={close} onWorkingChange={setWorking} />
+          ) : !editAllowed ? (
+            <p role="status" className="text-sm text-muted-foreground">This registration is no longer available.</p>
+          ) : read && "data" in read ? (
+            <RegistrationForm
+              target={{ ...target, occupantId: selection.guest.id }}
+              initial={read.data} onClose={close} onWorkingChange={setWorking}
+              scannerDocuments={read.data.scannerDocuments.filter(document => roster.scannerDocuments.includes(document))}
+              onReload={() => void load(selection.guest)}
+            />
+          ) : (
+            <>
+              {read ? <p role="alert" className="text-sm text-destructive">{read.error}</p> :
+                <p role="status" className="text-sm text-muted-foreground">Opening registration…</p>}
+              <DialogFooter>
+                <Button variant="outline" onClick={close}>Cancel</Button>
+                {read ? <Button onClick={() => void load(selection.guest)}>Try again</Button> : null}
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent> : null}
+      </Dialog>
+    </Card>
+  );
+}
+
+type EditorProps = {
+  target: OccupantTarget;
+  onClose: () => void;
+  onWorkingChange: (working: boolean) => void;
+};
+
+function RemoveGuestForm({ target, guest, onClose, onWorkingChange }: EditorProps & { guest: Guest }) {
+  const removeGuest = useMutation(api.bookings.occupantRegistration.removeGuest);
+  const [reason, setReason] = useState<Reason | "">("");
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+  const requestId = useRef<string | null>(null);
+  const id = useId();
+
+  async function remove(event: FormEvent) {
+    event.preventDefault();
+    if (!reason || working) return;
+    setWorking(true);
+    onWorkingChange(true);
+    setError("");
+    requestId.current ??= crypto.randomUUID();
+    try {
+      await removeGuest({ ...target, expectedRevision: guest.revision, requestId: requestId.current, reason });
+      onClose();
+    } catch (failure) {
+      setError(registrationError(failure, "Couldn’t remove this guest. Review the roster and try again."));
+    } finally {
+      setWorking(false);
+      onWorkingChange(false);
+    }
+  }
+
+  return (
+    <form className="grid gap-4" onSubmit={remove}>
+      <p className="text-sm text-muted-foreground">This removes the guest from the roster. Saved details expire on their existing retention schedule.</p>
+      <div className="grid gap-2">
+        <Label htmlFor={id}>Correction reason</Label>
+        <select id={id} required value={reason} disabled={working} className="min-h-10 rounded-md border bg-background px-2"
+          onChange={event => {
+            requestId.current = null;
+            setReason(REASONS.find(item => item.value === event.target.value)?.value ?? "");
+          }}>
+          <option value="">Choose a reason</option>
+          {REASONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </div>
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      <DialogFooter>
+        <Button type="button" variant="outline" disabled={working} onClick={onClose}>Cancel</Button>
+        <Button variant="destructive" disabled={working || !reason}>{working ? "Removing…" : "Remove guest"}</Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange, scannerDocuments }: EditorProps & {
+  initial: OpenRegistration;
+  scannerDocuments: string[];
+  onReload: () => void;
+}) {
+  const confirmRegistration = useMutation(api.bookings.occupantRegistration.confirmRegistration);
+  const [draft, setDraft] = useState<Partial<IntakeAnswers>>(initial.answers);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [conflict, setConflict] = useState(false);
+  const requestId = useRef<string | null>(null);
+  const values = Object.fromEntries(Object.entries(draft).flatMap(([key, value]) => value !== undefined && value !== "" ? [[key, value] as const] : []));
+  const fields = applicableIntakeFields(initial.fields, "arrival", "registration", values);
+  const guestKey = target.bookingId + ":" + target.occupantId;
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (saving || conflict) return;
+    const answers = Object.fromEntries(fields.flatMap(({ key }) => Object.hasOwn(values, key) ? [[key, values[key]] as const] : []));
+    requestId.current ??= crypto.randomUUID();
+    setSaving(true);
+    onWorkingChange(true);
+    setError("");
+    try {
+      await confirmRegistration({
+        ...target, expectedRevision: initial.revision, profileRevision: initial.profileRevision, requestId: requestId.current, answers,
+      });
+      onClose();
+    } catch (failure) {
+      const data = typeof failure === "object" && failure !== null && "data" in failure ? failure.data : null;
+      setConflict(typeof data === "object" && data !== null && "code" in data && data.code === "REGISTRATION_CONFLICT");
+      setError(registrationError(failure, "Couldn’t confirm registration. Try again."));
+    } finally {
+      setSaving(false);
+      onWorkingChange(false);
+    }
+  }
+
+  function update(values: Partial<IntakeAnswers>) {
+    requestId.current = null;
+    setDraft(previous => ({ ...previous, ...values }));
+  }
+
+  return (
+    <form className="grid gap-4" onSubmit={save}>
+      <div className="grid gap-1 text-sm text-muted-foreground">
+        <p>{initial.notice}</p>
+        {initial.purgeAt ? <p>Saved details expire {staffDateTime(initial.purgeAt)}.</p> :
+          <p>Retention period · {initial.retentionDays} {initial.retentionDays === 1 ? "day" : "days"}</p>}
+      </div>
+      {scannerDocuments.length > 0 && !saving && !conflict ? <GuestDocumentScan
+        key={guestKey + scannerDocuments.join(',')} guestKey={guestKey} documents={scannerDocuments} fields={fields} values={values} onApply={update}
+      /> : null}
+      <fieldset disabled={saving || conflict} className="grid min-w-0 gap-3">
+        {fields.map(field => <RegistrationField key={field.key} field={field} value={draft[field.key]} onChange={value => update({ [field.key]: value })} />)}
+      </fieldset>
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      <DialogFooter>
+        <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>
+        {conflict ? <Button type="button" onClick={onReload}>Review current registration</Button> :
+          <Button disabled={saving}>{saving ? "Confirming…" : "Confirm registration"}</Button>}
+      </DialogFooter>
+    </form>
+  );
+}
+
+const CHOICE_LABELS = new Map([["thaiId", "Thai ID"], ["passport", "Passport"]]);
+
+function RegistrationField({ field, value, onChange }: {
+  field: IntakeField;
+  value: IntakeAnswers[string] | undefined;
+  onChange: (value: IntakeAnswers[string] | undefined) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>{field.label}{field.required ? " *" : ""}</Label>
+      {field.type === "choice" || field.type === "boolean" ? (
+        <select id={id} autoComplete="off" required={field.required} value={value === undefined ? "" : String(value)}
+          onChange={event => onChange(event.target.value === "" ? undefined : field.type === "boolean" ? event.target.value === "true" : event.target.value)}
+          className="min-h-10 rounded-md border bg-background px-2">
+          <option value="">Choose…</option>
+          {field.type === "boolean" ? <><option value="true">Yes</option><option value="false">No</option></> :
+            field.choices?.map(choice => <option key={choice} value={choice}>{CHOICE_LABELS.get(choice) ?? choice}</option>)}
+        </select>
+      ) : (
+        <Input id={id} autoComplete="off" spellCheck={false} required={field.required} maxLength={300}
+          type={field.type === "count" ? "number" : field.type} min={field.type === "count" ? 1 : undefined}
+          value={typeof value === "string" || typeof value === "number" ? value : ""}
+          onChange={event => onChange(event.target.value === "" ? undefined : field.type === "count" ? event.target.valueAsNumber : event.target.value)} />
+      )}
+    </div>
+  );
+}

@@ -1,3 +1,4 @@
+import type { IntakeAnswers } from '../../shared/intakeRules';
 import { internal } from '../../_generated/api';
 import type { ActionCtx } from '../../_generated/server';
 import { humanToolResult, presentMutationToolResult } from './presentation';
@@ -41,6 +42,7 @@ export async function prepareServiceBooking(ctx: ActionCtx, fnName: 'prepare_ser
     ...(typeof fnArgs.durationMin === 'number' ? { durationMin: fnArgs.durationMin } : {}),
     time: String(fnArgs.time ?? ''), guestName: String(fnArgs.guestName ?? ''),
     ...(typeof fnArgs.guestPhone === 'string' ? { guestPhone: fnArgs.guestPhone } : {}),
+    ...(fnArgs.intakeAnswers ? { intakeAnswers: fnArgs.intakeAnswers as IntakeAnswers } : {}),
     ...(typeof fnArgs.staffPreference === 'string' ? { staffPreference: fnArgs.staffPreference } : {})
   });
   return presentMutationToolResult({ name: fnName, result: summary }, toolContext.siteUrl);

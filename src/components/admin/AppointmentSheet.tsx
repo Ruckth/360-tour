@@ -1,5 +1,6 @@
 "use client";
 
+import { AppointmentIntakeDetails } from "@/components/admin/AppointmentIntakeDetails";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
@@ -276,6 +277,7 @@ export function AppointmentSheet({
                     {sourceLabel(appointment.source)}
                   </Detail>
                 </dl></Card>
+                {appointment.intakeRevision ? <AppointmentIntakeDetails appointmentId={appointment._id} editable={appointment.status === "booked"} /> : null}
                 {appointment.status === "no_show" || appointment.status === "cancelled" ? (
                   <Card className="p-4 shadow-none"><AppointmentFeeAction key={`fee:${appointment._id}`} appointment={appointment} onPendingChange={setFeePending} /></Card>
                 ) : null}

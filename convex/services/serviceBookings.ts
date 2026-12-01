@@ -12,7 +12,9 @@ import { SLOT_CONFLICT, activeServiceStaff, assertAppointmentStart, createAppoin
 import { localDateTimeUtc, localDayRange } from '../shared/schedule';
 import { resortLocalParts } from '../shared/time';
 import { assertValidIsoDate } from '../shared/validation';
-import { getEffectiveSettings } from '../settings/model';
+import { applicableIntakeFields, intakeAnswersValidator, type IntakeAnswers } from '../shared/intakeRules';
+import { validateAppointmentIntake } from './private/intake';
+import { getEffectiveSettings, resolveAppointmentIntake } from '../settings/model';
 import { durableToolValidator, withDurableTool } from '../messaging/model';
 import { MINUTE, NOT_SCHEDULED } from './private/administration';
 import { serviceOptions } from '../shared/serviceOptions';
@@ -54,24 +56,28 @@ export const checkServiceAvailability = internalQuery({
 	handler: async (ctx, args) => {
 		const service = await activeService(ctx, args.serviceSlug);
 		const choice = chatServiceOption(service, args.durationMin);
-		if ('needsDuration' in choice) return choice;
+		if (choice.needsDuration) return choice;
 		const { option } = choice;
+		const intake = await resolveAppointmentIntake(ctx, service);
+		const bookingQuestions = intake.fields.filter(field => field.stage === 'booking' && field.audience.includes('chat') && field.visibility === 'standard')
+			.map(({ key, label, type, choices, required, condition }) => ({ key, label, type, choices, required, condition }));
+		const intakeInfo = bookingQuestions.length ? { bookingQuestions } : {};
 		assertValidIsoDate(args.date, 'Date');
 		const staff = await activeServiceStaff(ctx, service);
 		const { slots, rostered } = await serviceDayAvailability(ctx, staff, localDayRange(args.date), (option.durationMin + service.bufferMin) * MINUTE);
 		const openTimes = slots.map((slot) => resortLocalParts(slot.start).time);
 		// Nobody rostered yet is not the same as fully booked.
 		if (!slots.length && !rostered) {
-			return { service: service.name, date: args.date, ...(args.time === undefined ? {} : { time: args.time, available: false, alternatives: [] }), openTimes, scheduled: false, note: NOT_SCHEDULED };
+			return { service: service.name, date: args.date, ...(args.time === undefined ? {} : { time: args.time, available: false, alternatives: [] }), openTimes, scheduled: false, note: NOT_SCHEDULED, ...intakeInfo };
 		}
-		if (args.time === undefined) return { service: service.name, date: args.date, openTimes };
+		if (args.time === undefined) return { service: service.name, date: args.date, openTimes, ...intakeInfo };
 		const requested = localDateTimeUtc(args.date, args.time);
 		const available = slots.some((slot) => slot.start === requested);
 		return {
 			service: service.name, date: args.date, time: args.time,
 			available,
 			openTimes,
-			alternatives: available ? [] : nearestTimes(slots, requested)
+			alternatives: available ? [] : nearestTimes(slots, requested), ...intakeInfo
 		};
 	}
 });
@@ -79,7 +85,7 @@ export const checkServiceAvailability = internalQuery({
 export const prepareChatServiceBooking = internalMutation({
 	args: { durableTool: v.optional(durableToolValidator),
 		sessionId: v.id('conversations'), serviceSlug: v.string(), durationMin: v.optional(v.number()), date: v.string(), time: v.string(),
-		guestName: v.string(), guestPhone: v.optional(v.string()), staffPreference: v.optional(v.string()), deadlineAt: v.optional(v.number())
+		guestName: v.string(), guestPhone: v.optional(v.string()), staffPreference: v.optional(v.string()), intakeAnswers: v.optional(intakeAnswersValidator), deadlineAt: v.optional(v.number())
 	},
 	handler: async (ctx, args) => withDurableTool(ctx, args.sessionId, args.durableTool, async () => {
 		const session = await sessionFor(ctx, args.sessionId);
@@ -97,19 +103,23 @@ export const prepareChatServiceBooking = internalMutation({
 async function prepareQuote(
 	ctx: MutationCtx,
 	session: Doc<'conversations'>,
-	args: { sessionId: Id<'conversations'>; serviceSlug: string; durationMin?: number; date: string; time: string; guestName: string; guestPhone?: string; staffPreference?: string }
+	args: { sessionId: Id<'conversations'>; serviceSlug: string; durationMin?: number; date: string; time: string; guestName: string; guestPhone?: string; staffPreference?: string; intakeAnswers?: IntakeAnswers }
 ) {
 	const service = await activeService(ctx, args.serviceSlug);
 	const choice = chatServiceOption(service, args.durationMin);
-	if ('needsDuration' in choice) {
+	if (choice.needsDuration) {
 		await ctx.db.patch(args.sessionId, { pendingServiceQuote: undefined });
 		return choice;
 	}
 	const { option } = choice;
-	const guestPhone = (session.channel === 'whatsapp' ? session.visitorPhone : args.guestPhone ?? session.visitorPhone)?.trim();
-	if (!guestPhone) throw new Error('Ask the guest for their phone number before preparing the booking.');
 	const guestName = args.guestName.trim() || session.visitorName?.trim();
 	if (!guestName) throw new Error('Ask the guest for their name before preparing the booking.');
+	const recent = session.pendingServiceQuote;
+	const reusePhone = recent?.appointmentId && recent.guestName === guestName &&
+		Date.now() - recent.createdAt < (await getEffectiveSettings(ctx)).bookingRules.chatQuoteValidityMinutes * MINUTE
+		? recent.guestPhone : undefined;
+	const guestPhone = (session.channel === 'whatsapp' ? session.visitorPhone : args.guestPhone ?? reusePhone ?? session.visitorPhone)?.trim();
+	if (!guestPhone) throw new Error('Ask the guest for their phone number before preparing the booking.');
 	const start = localDateTimeUtc(args.date, args.time);
 	if (resortLocalParts(start).date !== args.date || resortLocalParts(start).time !== args.time) {
 		throw new Error('Choose a future local date and time in HH:mm format.');
@@ -129,19 +139,31 @@ async function prepareQuote(
 		}
 		return { error: SLOT_CONFLICT, alternatives: nearestTimes(slots, start) };
 	}
+	const intake = await resolveAppointmentIntake(ctx, service);
+	const answers = validateAppointmentIntake(intake.fields, 'chat', args.intakeAnswers ?? {});
+	const bookedQuestions = applicableIntakeFields(intake.fields, 'booking', 'chat', answers)
+		.filter(field => answers[field.key] !== undefined)
+		.map(field => ({ label: field.label, value: answers[field.key] }));
+	const needsPrivateFollowUp = applicableIntakeFields(intake.fields, 'beforeService', 'desk', answers)
+		.some(field => field.required && (!field.audience.includes('chat') || field.visibility === 'restricted'));
+	const intakeProposalId = intake.fields.length ? crypto.randomUUID() : undefined;
 	const now = Date.now();
 	await ctx.db.patch(args.sessionId, {
 		bookingFlowAt: now,
 		pendingServiceQuote: {
 			serviceSlug: service.slug, serviceName: service.name, durationMin: option.durationMin, ...(preferred ? { staffId: preferred._id } : {}),
-			start, guestName, guestPhone, price: option.price, currency: service.currency, createdAt: now
+			start, guestName, guestPhone, price: option.price, currency: service.currency, createdAt: now,
+			intakeRevision: intake.revision, ...(intakeProposalId ? { intakeProposalId } : {}), ...(Object.keys(answers).length ? { intakeAnswers: answers } : {})
 		}
 	});
 	return {
 		service: service.name, date: args.date, time: args.time, durationMin: option.durationMin,
 		staff: preferred ? firstName(preferred.name) : 'any available therapist/staff',
 		...(requestedName && !preferred ? { staffPreferenceIgnored: `No active ${requestedName} offers this service; any available staff member will be assigned.` } : {}),
-		guestName, guestPhone, price: option.price, currency: service.currency
+		guestName, guestPhone, price: option.price, currency: service.currency,
+		...(intakeProposalId ? { intakeProposalId } : {}),
+		...(bookedQuestions.length ? { bookedQuestions } : {}),
+		...(needsPrivateFollowUp ? { privateFollowUp: 'Arrange to provide the remaining details privately with the resort desk before the service.' } : {})
 	};
 }
 
@@ -175,6 +197,8 @@ export const confirmChatServiceBooking = internalMutation({
 			return stale;
 		}
 		if (option.price !== quote.price || service.currency !== quote.currency) return stale;
+		const intake = await resolveAppointmentIntake(ctx, service);
+		if (quote.intakeRevision === undefined ? intake.fields.length > 0 : intake.revision !== quote.intakeRevision) return stale;
 		const date = resortLocalParts(quote.start).date;
 		const stays = await bookingsByPhone(ctx, quote.guestPhone, 100);
 		// Link only a stay that covers the service date (arrival and departure days included).
@@ -187,6 +211,7 @@ export const confirmChatServiceBooking = internalMutation({
 			created = await createAppointmentRecord(ctx, {
 				serviceId: service._id, durationMin: option.durationMin, start: quote.start, ...(quote.staffId ? { staffId: quote.staffId } : {}),
 				guestName: quote.guestName, guestPhone: quote.guestPhone,
+				...(quote.intakeRevision === undefined ? { legacyChatQuote: true } : { intakeRevision: quote.intakeRevision, intakeAnswers: quote.intakeAnswers }),
 				...(session.visitorEmail ? { guestEmail: session.visitorEmail } : {}),
 				...(stay ? { bookingId: stay._id } : {}), chatSessionId: args.sessionId,
 				source: session.channel === 'facebook' ? 'messenger' : session.channel

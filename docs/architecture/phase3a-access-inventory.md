@@ -16,6 +16,22 @@ The inventory test compares every source registration with this table and requir
 
 | Public function | Builder | Trust/rationale | Additional record checks |
 | --- | --- | --- | --- |
+| `bookings/occupantRegistration.roster` | `staffQuery` | guestRegistration | Villa scope, live booking, masked occupant rows. |
+| `bookings/occupantRegistration.addGuest` | `staffMutation` | guestRegistration | Scoped confirmed booking, enabled register and roster capacity. |
+| `bookings/occupantRegistration.openForEdit` | `staffMutation` | guestRegistration | Booking, occupant association and property scope with audited reveal. |
+| `bookings/occupantRegistration.confirmRegistration` | `staffMutation` | guestRegistration | Register fields, publication revision, occupant revision and request replay. |
+| `bookings/occupantRegistration.removeGuest` | `staffMutation` | guestRegistration | Property and occupant association, revision and required correction reason. |
+| `settings/intakeProfiles.getAppointmentDefaults` | `staffQuery` | manageTeam | Owner policy and target scope. |
+| `settings/intakeProfiles.publishAppointmentDefaults` | `staffMutation` | manageTeam | Validates the complete policy and expected effective revision. |
+| `settings/intakeProfiles.getServiceProfile` | `staffQuery` | manageTeam | Owner policy and target scope. |
+| `settings/intakeProfiles.publishServiceProfile` | `staffMutation` | manageTeam | Validates the complete policy and expected effective revision. |
+| `settings/intakeProfiles.getPropertyProfile` | `staffQuery` | manageTeam | Owner policy and target scope. |
+| `settings/intakeProfiles.publishPropertyProfile` | `staffMutation` | manageTeam | Validates the complete policy and expected effective revision. |
+| `services/intake.bookingFields` | `adminQuery` | Operations desk | Current effective service booking fields. |
+| `services/intake.appointmentDetails` | `adminQuery` | Operations desk | Pinned appointment intake and stored answers. |
+| `services/intake.saveBeforeServiceAnswers` | `adminMutation` | Operations desk | Expected revision and validated due-stage answers. |
+| `services/intake.setFulfillmentAccount` | `adminMutation` | Owner required | Accepted active staff identity and one-to-one assignment. |
+| `services/intake.assignedFulfillment` | `authenticatedQuery` | Signed-in team member | Active granted identity, roster assignment, active staff and booked appointment. |
 | `commerce/purchasing.queueFilter` | `staffQuery` | checkout | Branch purchasing grant and safe queue filter resolution. |
 | `commerce/purchasing.purchaseReference` | `staffQuery` | checkout | Branch purchasing grant and record visibility. |
 | `commerce/purchasing.requests` | `staffQuery` | checkout | Branch purchasing grant, record state and revision checks. Mutations check access before replay. |

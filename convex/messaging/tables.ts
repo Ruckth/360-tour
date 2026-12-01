@@ -1,3 +1,4 @@
+import { intakeAnswersValidator } from '../shared/intakeRules';
 import { messagesFields, channelEventsFields, messageDocument, channelEventDocument } from './validators';
 import { chatCouponValidator } from '../shared/chatCouponTypes';
 import { defineTable } from 'convex/server';
@@ -130,6 +131,9 @@ export const messagingTables = {
 			})
 		),
 		pendingServiceQuote: v.optional(v.object({
+			intakeProposalId: v.optional(v.string()),
+			intakeRevision: v.optional(v.string()),
+			intakeAnswers: v.optional(intakeAnswersValidator),
 			serviceSlug: v.string(),
 			serviceName: v.string(),
 			durationMin: v.optional(v.number()),

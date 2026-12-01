@@ -45,9 +45,13 @@ export function presentMutationToolResult(write: MutationToolResult, siteUrl?: s
         alreadyConfirmed: booking.alreadyConfirmed,
       });
     }
-    case 'prepare_service_booking':
+    case 'prepare_service_booking': {
       if ('needsDuration' in write.result) return humanToolResult({ ...write.result, next: 'Ask the guest which duration they would like.' });
-      return humanToolResult('error' in write.result ? write.result : { ...write.result, next: 'Ask the guest to reply "yes" to confirm.' });
+      if ('error' in write.result) return humanToolResult(write.result);
+      const { intakeProposalId, ...summary } = write.result;
+      void intakeProposalId;
+      return humanToolResult({ ...summary, next: 'Read back the booking details and ask the guest to reply "yes" to confirm.' });
+    }
     case 'confirm_service_booking':
       return humanToolResult(write.result);
     case 'cancel_booking':
@@ -85,7 +89,7 @@ export function storedProposalIsCurrent(write: { name: string; resultJson: strin
     if (result.needsDuration === true) return !pending;
     if (!pending) return false;
     const { date, time } = resortLocalParts(pending.start);
-    return result.service === pending.serviceName && result.date === date && result.time === time &&
+    return result.intakeProposalId === pending.intakeProposalId && result.service === pending.serviceName && result.date === date && result.time === time &&
       result.durationMin === pending.durationMin && result.price === pending.price && result.currency === pending.currency && result.guestName === pending.guestName && result.guestPhone === pending.guestPhone;
   }
   return true;

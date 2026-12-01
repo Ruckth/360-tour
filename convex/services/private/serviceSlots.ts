@@ -9,9 +9,11 @@ import { requireAdmin } from '../../auth/model';
 import { demoCode } from '../../shared/codes';
 import { ensureLinkedOrder } from '../../pos/model';
 import { assertValidEmail } from '../../shared/validation';
-import { appendRecordHistory } from '../../settings/model';
+import type { IntakeAnswers } from '../../shared/intakeRules';
+import { appendRecordHistory, resolveAppointmentIntake } from '../../settings/model';
 import { resortLocalParts } from '../../shared/time';
 import { patternForDate, patternsForRange } from './rosterHistory';
+import { validateAppointmentIntake } from './intake';
 import { assertServicePrice, resolveServiceOption } from './serviceCatalog';
 
 const MINUTE = 60_000;
@@ -223,6 +225,9 @@ export type AppointmentInput = {
 	serviceId: Id<'services'>;
 	durationMin?: number;
 	expectedPrice?: number;
+	intakeRevision?: string;
+	intakeAnswers?: IntakeAnswers;
+	legacyChatQuote?: boolean;
 	start: number;
 	staffId?: Id<'staff'>;
 	guestName: string;
@@ -274,6 +279,14 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	const historical = Boolean(policy && blockedUntil <= Date.now());
 	if (!historical && service.status !== 'active') throw new Error('Service unavailable');
 	if (historical && !input.staffId) throw new Error('Choose the staff member who actually performed the historical service');
+	const completed = policy && input.source === 'admin' && end < Date.now();
+	const intake = completed || input.legacyChatQuote ? null : await resolveAppointmentIntake(ctx, service);
+	if (intake && input.intakeRevision !== undefined && intake.revision !== input.intakeRevision) {
+		throw new Error('The service questions changed. Review the current questions before booking.');
+	}
+	if (!intake && Object.keys(input.intakeAnswers ?? {}).length) throw new Error('Remove answers for questions that do not apply.');
+	const audience = input.source === 'admin' ? 'desk' : 'chat';
+	const bookingAnswers = intake ? validateAppointmentIntake(intake.fields, audience, input.intakeAnswers ?? {}) : {};
 	const [dayStart, dayEnd] = localDayRange(resortLocalParts(input.start).date);
 	const historicalStaff = historical && input.staffId ? await ctx.db.get(input.staffId) : null;
 	const candidates = historical ? (historicalStaff ? [historicalStaff] : []) : await activeServiceStaff(ctx, service, input.staffId);
@@ -301,9 +314,10 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	const actor = admin?.email ?? input.actor ?? `system:${input.source}`;
 	const accessToken = crypto.randomUUID();
 	const lookup = appointmentLookupFields({ guestPhone, guestEmail });
-	const status = policy && input.source === 'admin' && end < Date.now() ? 'completed' as const : 'booked' as const;
+	const status = completed ? 'completed' as const : 'booked' as const;
 	const appointmentId = await ctx.db.insert('appointments', {
 		...(status === 'completed' ? await deliveryCostVersion(ctx, service._id, end) : {}),
+		...(intake ? { intakeRevision: intake.revision } : {}),
 		serviceId: service._id,
 		staffId: chosen._id,
 		staffNameSnapshot: chosen.name, serviceNameSnapshot: service.name, createdBy: actor,
@@ -328,6 +342,9 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		accessToken,
 		createdAt: Date.now()
 	});
+	if (intake?.fields.length) {
+		await ctx.db.insert('appointmentIntakeAnswers', { appointmentId, subject: 'activity', snapshot: intake, bookingAnswers, revision: 1 });
+	}
 	const confirmationCode = demoCode('SVC', appointmentId);
 	await ctx.db.patch(appointmentId, { confirmationCode });
 	const snapshot = { staffId: chosen._id, staffName: chosen.name, serviceId: service._id, serviceName: service.name, start: input.start, end, blockedUntil, status, paymentStatus: 'unpaid', price: option.price, currency: service.currency, guestName, guestPhone, guestEmail: guestEmail ?? null, warnings: review.warnings };

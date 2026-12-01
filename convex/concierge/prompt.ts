@@ -67,6 +67,8 @@ export function resortTodayLine(now = Date.now()): string {
 	return `Today is ${date} (${WEEKDAYS[weekday]}) in Koh Samui.`;
 }
 
+const serviceBookingGuidance = `- SERVICES: Follow list_services → check_service_availability → prepare_service_booking with service, local date/time, guest name and phone if needed. If the service offers multiple lengths or a tool returns needsDuration, show the durations and prices and ask which length the guest wants. Pass the chosen durationMin to both service tools. Ask only for applicable bookingQuestions returned by the availability tool. Pass typed intakeAnswers from the guest for this activity only. Keep one agreed contact across activities in the same itinerary and collect each activity’s own counts and preferences. If the route changes to an airport drop-off, remove any arrival flight answer. Offer the private desk step when requested by the tool. Read back the exact summary including duration and applicable answers and ask for "yes"; after the guest agrees in a later message, call confirm_service_booking. Services are paid at the resort; never invent times or prices. If check_service_availability says scheduled: false, say that date is not scheduled yet (never "fully booked").`;
+
 function messagingBookingGuidance(channel: 'line' | 'facebook' | 'whatsapp' | 'instagram', siteUrl?: string) {
 	const bookingUrl = `${normalizeSiteUrl(siteUrl) ?? ''}/booking`;
 	const contactStep =
@@ -86,36 +88,40 @@ ${contactStep}
 - If a tool returns an error (dates taken, too many guests, expired), explain it briefly and suggest another option.
 - If the guest asks about their bookings, call get_my_bookings. Share references, dates, status, and the paymentUrl for unpaid villa bookings.
 - To cancel, call cancel_booking with the reference (call get_my_bookings first if you don't know it). When it returns needs_confirmation, read the booking back and ask them to reply "yes"; after they confirm, call cancel_booking again with the same reference. Paid villa bookings can't be cancelled in chat; offer to connect them with the host.
-- SERVICES: Follow list_services → check_service_availability → prepare_service_booking with service, local date/time, guest name and phone if needed. If the service offers multiple lengths or a tool returns needsDuration, show the durations and prices and ask which length the guest wants. Pass the chosen durationMin to both service tools. Read back the exact summary including duration and ask for "yes"; after the guest agrees in a later message, call confirm_service_booking. Services are paid at the resort; never invent times or prices. If check_service_availability says scheduled: false, say that date is not scheduled yet (never "fully booked"). Service cancellations use cancel_booking with the SVC- reference and a separate yes.
+${serviceBookingGuidance}
+- Service cancellations use cancel_booking with the SVC- reference and a separate yes.
 - Always call tools through the tool interface. Never write a tool call, function name, or JSON in your reply.
 - Plain text only: no tables. Short lines or simple dashes are fine.`;
 }
 
 /** Live guest + booking state, so the model knows e.g. that a proposal is waiting for "yes". */
-function messagingStateGuidance(session: Doc<'conversations'>, properties: Doc<'properties'>[], quoteValidityMinutes: number, now: number) {
+function bookingStateGuidance(session: Doc<'conversations'>, properties: Doc<'properties'>[], quoteValidityMinutes: number, now: number, isMessaging: boolean) {
 	const lines: string[] = [];
 	const name = session.visitorName?.trim();
 	lines.push(name ? `- Guest name: ${name}. Use it for bookings unless they give another name.` : '- Guest name: unknown.');
 
 	const quote = session.pendingBookingQuote;
 	const fresh = (createdAt: number) => now - createdAt < quoteValidityMinutes * 60_000;
-	if (quote && !quote.bookingId && now < (quote.expiresAt ?? quote.createdAt + quoteValidityMinutes * 60_000)) {
+	if (isMessaging && quote && !quote.bookingId && now < (quote.expiresAt ?? quote.createdAt + quoteValidityMinutes * 60_000)) {
 		const villa = properties.find((p) => p.slug === quote.propertySlug)?.name ?? quote.propertySlug;
 		lines.push(
 			`- PROPOSAL (no booking or hold yet) waiting for the guest's yes: ${villa}, ${quote.checkIn} to ${quote.checkOut}, ${quote.guests} guests, ${quote.guestName}, total ฿${(quote.total / 100).toLocaleString('en-US')}. If the latest message agrees, call confirm_booking now.`
 		);
 	}
-	if (session.pendingCancellation && fresh(session.pendingCancellation.createdAt)) {
+	if (isMessaging && session.pendingCancellation && fresh(session.pendingCancellation.createdAt)) {
 		lines.push(
 			"- CANCELLATION waiting for the guest's yes. If the latest message agrees, call cancel_booking again with the same reference."
 		);
 	}
 	const serviceQuote = session.pendingServiceQuote;
+	if (serviceQuote?.appointmentId && fresh(serviceQuote.createdAt)) {
+		lines.push(`- The guest already agreed to use ${serviceQuote.guestName} as the contact on their recent service booking. If they want to use that contact for another activity, pass the same name. The server can reuse the phone for that same contact in this conversation.`);
+	}
 	if (serviceQuote && !serviceQuote.appointmentId && fresh(serviceQuote.createdAt)) {
 		const local = resortLocalParts(serviceQuote.start);
 		lines.push(`- HELD SERVICE BOOKING waiting for the guest's yes: ${serviceQuote.serviceName}${serviceQuote.durationMin === undefined ? '' : ` (${serviceQuote.durationMin} min)`}, ${local.date} ${local.time}, ${serviceQuote.guestName}, ${serviceQuote.currency} ${serviceQuote.price / 100}. Call confirm_service_booking only if the guest is agreeing to this exact summary as the latest service proposal shown. If the guest is choosing a duration, prepare and show a new summary before asking for confirmation.`);
 	}
-	if (session.pendingServiceCancellation && fresh(session.pendingServiceCancellation.createdAt)) {
+	if (isMessaging && session.pendingServiceCancellation && fresh(session.pendingServiceCancellation.createdAt)) {
 		lines.push("- SERVICE CANCELLATION waiting for the guest's yes. If the latest message agrees, call cancel_booking again with the same SVC- reference.");
 	}
 	return `\n\nCURRENT GUEST:\n${lines.join('\n')}`;
@@ -189,12 +195,12 @@ STYLE:
 - Suggest the 360° virtual tour when relevant
 - For services in general, call list_services without filters and offer categories first. For a named service (massage, yoga, etc.), use query; for a chosen category, pass its exact category. Show 3–5 matches and share catalogUrl as See all. Never describe that short list as the entire catalog.
 - If several services share a name, include their distinguishing slug/description and price. Ask which variant the guest wants; never silently choose a cheaper variant. For one service with several duration options, offer each duration and its price.
-${isMessaging ? '' : `- If the guest seems ready to book or asks about availability, point them to the booking card below the chat
+${isMessaging ? '' : `- If the guest is ready to book a villa or asks about villa availability, point them to the booking card below the chat
 - Ask only for these fields when still missing from their message: villa, check-in, and checkout
 - Do not ask guests to type villa/date fields that the booking card can collect for them
-- Services can be booked via LINE, WhatsApp, Messenger, or at reception
+${serviceBookingGuidance}
 `}- If a question is beyond your knowledge, offer to connect them with the host via WhatsApp
-- Keep responses under ${settings.ai.maxWords} words unless detailed info is requested${channelGuidance(channel, input.siteUrl)}${isMessaging ? messagingStateGuidance(session, properties, settings.bookingRules.chatQuoteValidityMinutes, now) : ''}${settings.ai.extraInstructions ? `\n\nOWNER INSTRUCTIONS:\n${settings.ai.extraInstructions}` : ''}`;
+- Keep responses under ${settings.ai.maxWords} words unless detailed info is requested${channelGuidance(channel, input.siteUrl)}${bookingStateGuidance(session, properties, settings.bookingRules.chatQuoteValidityMinutes, now, isMessaging)}${settings.ai.extraInstructions ? `\n\nOWNER INSTRUCTIONS:\n${settings.ai.extraInstructions}` : ''}`;
 
 	const apiMessages: ChatMessage[] = [{ role: 'system', content: systemPrompt }];
 

@@ -1,3 +1,4 @@
+import { intakeAnswersValidator, intakeSnapshotValidator } from '../shared/intakeRules';
 import { publicServiceFields } from './validators';
 import { appointmentAudit } from '../shared/appointmentAudit';
 import { defineTable } from 'convex/server';
@@ -149,7 +150,15 @@ export const servicesTables = {
 	}).index('by_batch', ['batchId']),
 
 
+	appointmentIntakeAnswers: defineTable({
+		appointmentId: v.id('appointments'), subject: v.literal('activity'), snapshot: intakeSnapshotValidator,
+		bookingAnswers: intakeAnswersValidator, beforeServiceAnswers: v.optional(intakeAnswersValidator), revision: v.number(),
+	}).index('by_appointmentId', ['appointmentId']),
+	serviceStaffIdentities: defineTable({
+		staffId: v.id('staff'), tokenIdentifier: v.string(),
+	}).index('by_staffId', ['staffId']).index('by_tokenIdentifier', ['tokenIdentifier']),
 	appointments: defineTable({
+		intakeRevision: v.optional(v.string()),
 		attendeeId: v.optional(v.id('customers')),
 		/** Finance-verified identity for reports. Operational package attendance takes precedence. */
 		reportCustomerId: v.optional(v.id('customers')),

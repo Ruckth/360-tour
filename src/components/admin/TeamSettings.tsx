@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
+import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
 import type { CashierRules } from "convex/shared/staffTypes";
 import { Check, Info, RotateCw, UserPlus } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -232,6 +233,8 @@ function PeoplePanel({
   confirmDiscard: () => Promise<boolean>;
 }) {
   const setStaffGrant = useMutation(api.auth.staffAccess.setGrant);
+  const resortBranch = useStaffAccess().branches.find(branch => branch.key === RESORT_BRANCH_KEY && branch.state !== "archived");
+  const villas = useQuery(api.catalog.properties.adminList, resortBranch ? {} : "skip");
   const updateInvitation = useMutation(api.auth.staffAccess.updateInvitation);
   const setMarketingGrant = useMutation(api.marketing.access.setGrant);
   const renewMarketingInvitation = useMutation(api.marketing.access.renewInvitation);
@@ -472,6 +475,11 @@ function PeoplePanel({
               message={message?.email === person.email ? message : null}
               onDesk={(role, branchIds) => setDesk(person, role, branchIds)}
               onBranches={(branchIds) => setBranches(person, branchIds)}
+              registrationVillas={person.staffGrant?.role === "manager" && resortBranch && person.branchIds.includes(resortBranch.id) ? villas : undefined}
+              onRegistrationVillas={registrationPropertyIds => save(person.email, () => setStaffGrant({
+                expectedGrant: grantVersion(person.staffGrant), email: person.email, role: "manager",
+                branchIds: person.branchIds, registrationPropertyIds,
+              }), "Villa register access updated.")}
               onRoleSaved={() => restoreRoleFocus(person.email)}
               retryMarketing={person.marketingGrant ? undefined : marketingRetries[person.email]}
               onMarketing={async (role) => {
@@ -637,6 +645,8 @@ function PersonRow({
   message,
   onDesk,
   onBranches,
+  registrationVillas,
+  onRegistrationVillas,
   onMarketing,
   retryMarketing,
   onRoleSaved,
@@ -653,6 +663,8 @@ function PersonRow({
   message: { text: string; error?: boolean } | null;
   onDesk: (role: StaffRole | null, branchIds?: readonly Id<"branches">[]) => Promise<boolean>;
   onBranches: (branchIds: Id<"branches">[]) => Promise<boolean>;
+  registrationVillas?: { _id: Id<"properties">; name: string }[];
+  onRegistrationVillas: (ids: Id<"properties">[]) => Promise<boolean>;
   retryMarketing?: MarketingRole;
   onMarketing: (role: MarketingRole | null) => Promise<boolean>;
   onRoleSaved: () => void;
@@ -829,6 +841,21 @@ function PersonRow({
               error={branchError}
               onToggle={(branchId) => void toggleAssignedBranch(branchId)}
             />
+          ) : null}
+          {registrationVillas?.length ? (
+            <fieldset className="grid w-full gap-2" disabled={busy}>
+              <legend className="mb-2 text-xs text-muted-foreground">Villa guest registers</legend>
+              {registrationVillas.map(villa => {
+                const assigned = person.registrationPropertyIds ?? [];
+                const selected = assigned.includes(villa._id);
+                return <label key={villa._id} className="flex w-fit items-center gap-2 text-sm">
+                  <input type="checkbox" checked={selected} onChange={() => void onRegistrationVillas(
+                    selected ? assigned.filter(propertyId => propertyId !== villa._id) : [...assigned, villa._id],
+                  )} />
+                  {villa.name}
+                </label>;
+              })}
+            </fieldset>
           ) : null}
           <div className="grid min-w-0 max-w-full flex-1 basis-40 gap-1 sm:flex-none">
             <Label htmlFor={`${id}-marketing`} className="text-xs font-normal text-muted-foreground">Marketing</Label>

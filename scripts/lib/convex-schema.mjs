@@ -17,6 +17,14 @@ export const COMMERCE_TABLE_NAMES = [
   'voucherTemplates', 'vouchers', 'voucherCodes', 'voucherEntries', 'commerceAdjustments', 'commerceSettings',
   'frequentPins', 'paymentAttempts', 'directPaymentPanels', 'orderReturns', 'returnPayouts',
 ];
+const INTAKE_TABLES = [
+  {name: 'stayingGuests', source: 'convex/bookings/tables.ts'},
+  {name: 'occupantRegistrations', source: 'convex/bookings/tables.ts'},
+  {name: 'occupantRegistrationEvents', source: 'convex/bookings/tables.ts'},
+  {name: 'intakeProfileRevisions', source: 'convex/settings/tables.ts'},
+  {name: 'appointmentIntakeAnswers', source: 'convex/services/tables.ts'},
+  {name: 'serviceStaffIdentities', source: 'convex/services/tables.ts'},
+];
 const STOCK_TABLE_GROUPS = {
   'convex/commerce/stockCoreTables.ts': [
     'stockBins', 'stockBinPositions', 'stockBinRelocations',
@@ -59,12 +67,12 @@ export function reviewedTableDifferences(tables) {
   const actual = new Map(tables.map(({ name, source }) => [name, source]));
   const expected = new Set([
     ...BASE_TABLE_NAMES, ...COMMERCE_TABLE_NAMES, ...PROFITABILITY_TABLE_NAMES, ...CALENDAR_TABLE_NAMES, ...CUSTOMER_TABLE_NAMES,
-    ...STOCK_TABLES.map(({ name }) => name),
+    ...STOCK_TABLES.map(({ name }) => name), ...INTAKE_TABLES.map(({ name }) => name),
   ]);
   return [
     ...[...expected].filter(name => !actual.has(name)).map(name => `Missing table: ${name}`),
     ...tables.filter(({ name }) => !expected.has(name)).map(({ name }) => `Unexpected table: ${name}`),
-    ...STOCK_TABLES.filter(({ name, source }) => actual.has(name) && actual.get(name) !== source)
+    ...[...STOCK_TABLES, ...INTAKE_TABLES].filter(({ name, source }) => actual.has(name) && actual.get(name) !== source)
       .map(({ name, source }) => `Wrong owner for ${name}: expected ${source}, found ${actual.get(name)}`),
   ];
 }
