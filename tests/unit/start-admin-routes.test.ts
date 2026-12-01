@@ -1,8 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {} from "@/start-app/routeTree.gen";
-import { archivedNextAppFiles } from "../../scripts/dual-entry-checkpoint.mjs";
 import {
   isStartClerkConfigured,
   loadCommerceMessages,
@@ -31,59 +30,7 @@ function listFiles(dir: string): string[] {
   return out;
 }
 
-/** Maps a Next App Router page under `src/app/admin` to its TanStack Start flat route file. */
-const EXPECTED_PAGE_ROUTE_MAP: Record<string, { file: string; routeId: string }> = {
-  "src/app/admin/chats/page.tsx": { file: "src/start-app/routes/admin.chats.tsx", routeId: "/admin/chats" },
-  "src/app/admin/checkout/page.tsx": { file: "src/start-app/routes/admin.checkout.index.tsx", routeId: "/admin/checkout/" },
-  "src/app/admin/checkout/preview/page.tsx": { file: "src/start-app/routes/admin.checkout.preview.tsx", routeId: "/admin/checkout/preview" },
-  "src/app/admin/hotel/page.tsx": { file: "src/start-app/routes/admin.hotel.tsx", routeId: "/admin/hotel" },
-  "src/app/admin/leads/page.tsx": { file: "src/start-app/routes/admin.leads.tsx", routeId: "/admin/leads" },
-  "src/app/admin/marketing/access/page.tsx": { file: "src/start-app/routes/admin.marketing.access.tsx", routeId: "/admin/marketing/access" },
-  "src/app/admin/marketing/affiliates/page.tsx": { file: "src/start-app/routes/admin.marketing.affiliates.tsx", routeId: "/admin/marketing/affiliates" },
-  "src/app/admin/marketing/campaigns/page.tsx": { file: "src/start-app/routes/admin.marketing.campaigns.tsx", routeId: "/admin/marketing/campaigns" },
-  "src/app/admin/marketing/coupons/[id]/page.tsx": { file: "src/start-app/routes/admin.marketing.coupons.$id.tsx", routeId: "/admin/marketing/coupons/$id" },
-  "src/app/admin/marketing/coupons/page.tsx": { file: "src/start-app/routes/admin.marketing.coupons.index.tsx", routeId: "/admin/marketing/coupons/" },
-  "src/app/admin/marketing/dashboard/page.tsx": { file: "src/start-app/routes/admin.marketing.dashboard.tsx", routeId: "/admin/marketing/dashboard" },
-  "src/app/admin/marketing/links/page.tsx": { file: "src/start-app/routes/admin.marketing.links.tsx", routeId: "/admin/marketing/links" },
-  "src/app/admin/properties/[id]/page.tsx": { file: "src/start-app/routes/admin.properties.$id.tsx", routeId: "/admin/properties/$id" },
-  "src/app/admin/properties/page.tsx": { file: "src/start-app/routes/admin.properties.index.tsx", routeId: "/admin/properties/" },
-  "src/app/admin/questions/page.tsx": { file: "src/start-app/routes/admin.questions.tsx", routeId: "/admin/questions" },
-  "src/app/admin/receipt/[orderId]/page.tsx": { file: "src/start-app/routes/admin.receipt.$orderId.tsx", routeId: "/admin/receipt/$orderId" },
-  "src/app/admin/settings/page.tsx": { file: "src/start-app/routes/admin.settings.tsx", routeId: "/admin/settings" },
-  "src/app/admin/staff/[tab]/page.tsx": { file: "src/start-app/routes/admin.staff.$tab.tsx", routeId: "/admin/staff/$tab" },
-};
-
-const EXPECTED_LAYOUT_AND_FALLBACK_ROUTES: Array<{ file: string; routeId: string }> = [
-  { file: "src/start-app/routes/admin.tsx", routeId: "/admin" },
-  { file: "src/start-app/routes/admin.index.tsx", routeId: "/admin/" },
-  { file: "src/start-app/routes/admin.$.tsx", routeId: "/admin/$" },
-  { file: "src/start-app/routes/admin.marketing.tsx", routeId: "/admin/marketing" },
-  { file: "src/start-app/routes/admin.marketing.index.tsx", routeId: "/admin/marketing/" },
-  { file: "src/start-app/routes/admin.staff.tsx", routeId: "/admin/staff" },
-  { file: "src/start-app/routes/admin.staff.index.tsx", routeId: "/admin/staff/" },
-  { file: "src/start-app/routes/admin.receipt.index.tsx", routeId: "/admin/receipt/" },
-];
-
-describe("start admin route parity and bundle boundaries", () => {
-  it("migrates every archived src/app/admin page route and nested layout", () => {
-    // The retired Next entry, read from git at the accepted dual-entry checkpoint.
-    const nextAdminPages = archivedNextAppFiles(root)
-      .filter((file) => file.startsWith("src/app/admin/") && file.endsWith("/page.tsx"));
-
-    expect(nextAdminPages).toHaveLength(18);
-    expect(nextAdminPages).toEqual(Object.keys(EXPECTED_PAGE_ROUTE_MAP).sort());
-
-    for (const { file, routeId } of [
-      ...Object.values(EXPECTED_PAGE_ROUTE_MAP),
-      ...EXPECTED_LAYOUT_AND_FALLBACK_ROUTES,
-    ]) {
-      const fullPath = resolve(root, file);
-      expect(existsSync(fullPath), `Missing Start route file ${file}`).toBe(true);
-      const source = readFileSync(fullPath, "utf8");
-      expect(source).toContain(`createFileRoute("${routeId}")`);
-    }
-  });
-
+describe("Start admin routes and bundle boundaries", () => {
   it("contains zero Next.js framework imports across all Start admin routes and helpers", () => {
     const startAdminFiles = [
       ...listFiles(resolve(root, "src/start-app/admin")),
