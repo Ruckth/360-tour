@@ -1,4 +1,5 @@
-import { ConvexError } from 'convex/values';
+import { ConvexError, type Infer } from 'convex/values';
+import type { termsAcceptanceValidator } from '../validators';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -43,6 +44,8 @@ export type BookingInput = StayInput & {
 	couponCode?: string;
 	/** Release 3a: untrusted browser capture; resolved by resolveMarketingAttribution. Ignored for admin bookings. */
 	marketing?: MarketingCapture;
+	/** What the guest agreed to online; only guest-facing callers pass it (bookingTerms.ts). */
+	termsAcceptance?: Infer<typeof termsAcceptanceValidator>;
 };
 
 /** Server-only policy: callers must authenticate the admin before enabling either relaxation. */
@@ -241,6 +244,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		revision: 0,
 		createdBy: actor,
 		...(input.guestEmailsOff ? { guestEmailsOff: true } : {}),
+		...(input.termsAcceptance && input.source !== 'admin' ? { termsAcceptance: input.termsAcceptance } : {}),
 		createdAt,
 		unpaidHoldExpiresAt
 	});

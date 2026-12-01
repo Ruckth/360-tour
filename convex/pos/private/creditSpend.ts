@@ -81,11 +81,11 @@ export async function spendableCredit(ctx: PaymentCtx, customerId: Id<'customers
  */
 export async function creditFunding(
   ctx: PaymentCtx, input: {
-    order: Doc<'orders'>; lines: Doc<'orderLines'>[]; branch: Doc<'branches'> | null; amount: number; issuesVoucher: boolean;
+    order: Doc<'orders'>; lines: Doc<'orderLines'>[]; branch: Doc<'branches'> | null; amount: number; issuesVoucher: boolean; goodwillDue: number;
     actor: StaffActor; expected?: ReviewedCredit;
   },
 ): Promise<{ split: ReviewedCredit; funding: CreditFunding[] }> {
-  const { order, lines, branch, amount, issuesVoucher, actor, expected } = input;
+  const { order, lines, branch, amount, issuesVoucher, goodwillDue, actor, expected } = input;
   if (issuesVoucher || !canSpendVoucher(lines, order.bookingId)) {
     paymentError('voucher_not_allowed', 'Credit cannot pay a stay or a sale that adds credit or issues voucher value.');
   }
@@ -97,9 +97,10 @@ export async function creditFunding(
   if (expected && (expected.customerId !== payer._id || expected.branchId !== branch._id)) {
     paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
   }
-  const { account, available } = await spendableCredit(ctx, payer._id, branch._id);
-  if (!account || amount > available) paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
-  const { paid, goodwill } = splitBenefitUse({ paid: account.paidBalance, goodwill: account.goodwillBalance }, amount);
+  const { account } = await spendableCredit(ctx, payer._id, branch._id);
+  const goodwillAvailable = Math.min(account?.goodwillBalance ?? 0, goodwillDue);
+  if (!account || amount > account.paidBalance + goodwillAvailable) paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
+  const { paid, goodwill } = splitBenefitUse({ paid: account.paidBalance, goodwill: goodwillAvailable }, amount);
   if (expected) {
     const reviewed = splitBenefitUse(expected, amount);
     if (reviewed.paid !== paid || reviewed.goodwill !== goodwill) {

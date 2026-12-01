@@ -6,6 +6,7 @@ import { correctedTender, receiptCustomer, tenderMethod } from '../shared/financ
 import { posCouponProblemValidator } from '../shared/posCoupons';
 import { tierValidator } from '../shared/customerValue';
 import { consentChannel, consentSource, outreachTrigger } from '../shared/customerConsent';
+import { MEMBERSHIP_CATEGORIES } from '../shared/membership';
 import { tillPaymentRollout } from './private/tillPayments';
 import { directPanelFields } from './private/directPanels';
 
@@ -15,6 +16,8 @@ import {
   paymentAttemptRefusal, paymentAttemptStatus, paymentExternalLeg, returnClaim, returnEffect, returnItemsApprovalPayload,
   returnPart, returnSourceOwner, returnVoucherCredit,
 } from './validators';
+
+const membershipCategory = v.union(...MEMBERSHIP_CATEGORIES.map(category => v.literal(category)));
 
 const approvalFields = {
   reason: v.string(),
@@ -479,6 +482,46 @@ export const posTables = {
 	}).index('by_status_and_date', ['status', 'date']),
 
 
+	/**
+	 * Customers Phase 4d: paid membership plans, set up by the owner. A plan never changes once created
+	 * (only `archivedAt`, which stops selling it): stop selling it and create another.
+	 */
+	membershipPlans: defineTable({
+		name: v.string(),
+		price: v.number(),
+		durationMonths: v.number(),
+		/** Basis points, whole percents. */
+		discountPercent: v.number(),
+		categories: v.array(membershipCategory),
+		archivedAt: v.optional(v.number()),
+		createdAt: v.number(),
+		createdBy: v.string(),
+		updatedAt: v.number(),
+	}).index('by_archivedAt', ['archivedAt']),
+
+	/**
+	 * Customers Phase 4d: a membership sold at Checkout, with its plan's terms as sold. Active from
+	 * `startsOn` to `endsOn` (resort dates, inclusive) while its sale stands: a void or a full refund
+	 * of its row ends it (read live). No auto-renew. A merge re-points it to the kept customer.
+	 */
+	customerMemberships: defineTable({
+		customerId: v.id('customers'),
+		planId: v.id('membershipPlans'),
+		name: v.string(),
+		price: v.number(),
+		durationMonths: v.number(),
+		discountPercent: v.number(),
+		categories: v.array(membershipCategory),
+		startsOn: v.string(),
+		endsOn: v.string(),
+		orderId: v.id('orders'),
+		lineId: v.id('orderLines'),
+		soldAt: v.number(),
+		soldBy: v.string(),
+	})
+		.index('by_customerId_and_endsOn', ['customerId', 'endsOn'])
+		.index('by_lineId', ['lineId']),
+
 	/** A retry of a product add must return the same order and line, even from a new-order screen. */
 	retailCartAdds: defineTable({
 		actor: v.string(), clientKey: v.string(), branchId: v.id('branches'), fingerprint: v.string(),
@@ -539,6 +582,13 @@ export const posTables = {
 		 * payer's credit at the selling branch instead of issuing a gift voucher.
 		 */
 		topUp: v.optional(v.literal(true)),
+		/** A membership sale (Customers Phase 4d), on an `extra` row: paying it starts the plan for the payer. */
+		membershipPlanId: v.optional(v.id('membershipPlans')),
+		/**
+		 * The payer's membership percent on this row (Customers Phase 4d), in basis points, after the staff
+		 * discount. Recomputed while unpaid, frozen once paid (shared/membership).
+		 */
+		memberDiscount: v.optional(v.object({ membershipId: v.id('customerMemberships'), percent: v.number() })),
 		createdAt: v.number()
 	})
 		.index('by_orderId', ['orderId'])

@@ -1,3 +1,4 @@
+import type { Id } from "convex/_generated/dataModel";
 import { describe, expect, it } from "vitest";
 import {
   MAX_ORDER,
@@ -173,6 +174,15 @@ describe("shared receipt text", () => {
     expect(text).toContain("VAT 7% included  ฿78.50");
     expect(text).toContain("Cash  ฿1,500");
     expect(text).toContain("Change  ฿300");
+  });
+
+  it("itemizes the member price reduction on a shared receipt", () => {
+    const paid = view([{ method: "card", amount: 108000 }]);
+    const line = { ...paid.lines[0], unitPrice: 120000, net: 108000, memberDiscount: { membershipId: "m1" as Id<"customerMemberships">, percent: 1000 } };
+    const text = receiptText({ ...paid, lines: [line], totals: orderTotals([line]) }, "Resort");
+    expect(text).toContain("Thai massage 60  ฿1,200");
+    expect(text).toContain("Member discount  -฿120");
+    expect(text).toContain("Total  ฿1,080");
   });
 
   it("names the customer frozen at payment and the booking, never a walk-in label", () => {

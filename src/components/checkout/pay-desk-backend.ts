@@ -213,6 +213,10 @@ export function payDeskCommerce(transport: PayDeskTransport, useAccess: Commerce
       const result = transport.useQuery(api.pos.checkoutCredit.payerCredit, orderId ? { orderId, branchId } : "skip");
       return orderId ? result : null;
     },
+    useOrderMembership(orderId, customerId, resortDate) {
+      const result = transport.useQuery(api.pos.memberships.orderMembership, orderId ? { orderId, resortDate } : customerId ? { customerId, resortDate } : "skip");
+      return orderId || customerId ? result : null;
+    },
     useHandoverTills(wanted) {
       return transport.useQuery(api.pos.commands.handoverPaymentAttempt.handoverTills, wanted ? { tillId: tillId() } : "skip");
     },
@@ -245,11 +249,16 @@ export function payDeskCommerce(transport: PayDeskTransport, useAccess: Commerce
         takeOverPanel: transport.useMutation(api.commerce.paymentCutover.takeOverDirectPanel),
       };
       const topUp = transport.useMutation(api.pos.checkoutCredit.addCreditTopUp);
+      const sellMembership = transport.useMutation(api.pos.memberships.addMembershipSale);
+      const refreshMembers = transport.useMutation(api.pos.memberships.refreshMemberPrices);
       const off = COMMERCE_OFF.useActions();
       // Stable for as long as the transport's mutation functions are.
-      return useMemo(() => ({ ...off, ...lazyAttemptActions(calls), ...directPanel(calls), addCreditTopUp: (args) => topUp(args) }) satisfies CommerceActions,
+      return useMemo(() => ({
+        ...off, ...lazyAttemptActions(calls), ...directPanel(calls), addCreditTopUp: (args) => topUp(args),
+        addMembershipSale: (args) => sellMembership(args), refreshMemberPrices: withSwapOwner(refreshMembers),
+      }) satisfies CommerceActions,
         // eslint-disable-next-line react-hooks/exhaustive-deps -- one entry per fixed function reference
-        [...Object.values(calls), topUp]);
+        [...Object.values(calls), topUp, sellMembership, refreshMembers]);
     },
   };
 }

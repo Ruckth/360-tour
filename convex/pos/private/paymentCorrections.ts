@@ -1,3 +1,4 @@
+import { MEMBERSHIP_PAYER_FIXED } from '../../shared/membership';
 import { assertNoActivePayment } from './paymentAttempt';
 import type { Infer } from 'convex/values';
 import { ConvexError } from 'convex/values';
@@ -119,6 +120,10 @@ export async function prepareAmendOrderPayment(
 		const before = order.amendedCustomer !== undefined ? order.amendedCustomer : (order.customerSnapshot ?? null);
 		let after: Doc<'orders'>['amendedCustomer'] = null;
 		const customerId = args.customer.customerId;
+		if ((order.customerId ?? null) !== customerId) {
+			const lines = await read(() => orderLines(ctx, order._id));
+			if (lines.some(line => line.membershipPlanId)) throw new ConvexError(MEMBERSHIP_PAYER_FIXED);
+		}
 		if (customerId) {
 			const customer = assertCustomerCanLink(await read(() => ctx.db.get(customerId)));
 			assertCustomerReviewed(customer, args.customer.expectedCustomerRevision);

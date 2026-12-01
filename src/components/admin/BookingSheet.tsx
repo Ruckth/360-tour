@@ -36,6 +36,7 @@ import { BookingAvailabilityNotice } from "./BookingAvailabilityNotice";
 import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { BookingFinancials } from "./BookingFinancials";
+import { BookingTermsAccepted } from "./BookingTermsAccepted";
 import { BookingMarketingSource } from "./BookingMarketingSource";
 import { bookingEditPrice, reviewedPrice, type BookingEditQuote, type BookingEditQuoteState } from "./booking-edit-price";
 import { bookingPromotion } from "@/lib/booking/coupon";
@@ -407,8 +408,14 @@ function BookingDetails({
               {booking.cancelledBy ? `by ${staffLabel(booking.cancelledBy)}` : ""}
               {booking.cancelReason ? ` · ${booking.cancelReason}` : ""}
             </span>
+            {booking.cancellationException ? (
+              <span className="block text-muted-foreground" data-testid="booking-cancellation-exception">
+                Policy exception by {staffLabel(booking.cancellationException.by)}: {booking.cancellationException.reason}
+              </span>
+            ) : null}
           </Detail>
         ) : null}
+        <Detail label="Booking terms"><BookingTermsAccepted booking={booking} /></Detail>
       </dl></Card>
 
       {staffAccess.capabilities.guestRegistration ? (

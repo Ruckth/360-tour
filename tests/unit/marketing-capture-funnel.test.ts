@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { BookingFunnel } from "@/components/booking/BookingFunnel";
 import { bookingFunnelProps } from "@/lib/booking/page-params";
 import { guestSearch } from "@/start-app/guest/guest-route";
+import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 
 // The booking funnel in live mode with its panels stubbed: what reaches CouponField and bookings.create.
 const fixture = vi.hoisted(() => ({
   // Stable across renders, like the real hooks, so the funnel's effects don't loop.
   client: {},
-  t: (key: string) => key,
+  t: Object.assign((key: string) => key, { rich: (key: string) => key }),
   coupon: null as null | { code: string | null; source: string },
   phone: { country: "TH", text: "+66812345678" } as { country: string; text: string },
   review: null as null | { onChangeStay: () => void },
@@ -21,6 +23,7 @@ const fixture = vi.hoisted(() => ({
     };
     return includeSlug === "villa-101" ? [villa, { ...villa, _id: "p101", slug: "villa-101", name: "Villa 101" }] : [villa];
   }),
+  terms: { version: "2026-11-12.abc", cancellationPolicy: "Free cancellation up to 48 hours before check-in." },
   createBooking: null as unknown as Mock<(client: unknown, args: { marketing?: unknown }) => Promise<{ bookingId: string; accessToken: string }>>,
 }));
 vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ prefetch: () => {}, push: () => {} }) }));
@@ -40,7 +43,8 @@ vi.mock("@/lib/booking/use-blocked-dates", () => {
 });
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query: async () => true, mutation: (ref: unknown, args: { marketing?: unknown }) => fixture.createBooking(ref, args) }),
-  useQuery: (_ref: unknown, args: { includeSlug?: string }) => fixture.queryInventory(args),
+  useQuery: (ref: unknown, args: { includeSlug?: string }) =>
+    getFunctionName(ref as never) === "bookings/bookings:getBookingTerms" ? fixture.terms : fixture.queryInventory(args),
 }));
 vi.mock("@/components/booking/useCouponPreview", () => {
   const state = { preview: { status: "idle" }, retry: () => {} };
@@ -85,9 +89,12 @@ async function openBookingLink(initialProperty: string, coupon = "") {
   await act(async () => root.render(booking));
 }
 
+const agree = () => act(async () => document.querySelector<HTMLInputElement>("#booking-terms-agree")!.click());
+
 async function book(initialCoupon = "", initialProperty = "pool-villa") {
   await openBookingLink(initialProperty, initialCoupon);
   await act(async () => button("continue").click());
+  await agree();
   await act(async () => button("continueToPay").click());
 }
 
@@ -114,7 +121,9 @@ describe("booking funnel capture", () => {
     window.sessionStorage.setItem("marketing-arrival", JSON.stringify({ slug: "f1", coupon: "dcnt-f1-20" }));
     await book();
     expect(fixture.coupon).toMatchObject({ code: "DCNT-F1-20", source: "link" });
-    expect(fixture.createBooking).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ propertySlug: "pool-villa", marketing: { slug: "f1" } }));
+    expect(fixture.createBooking).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      propertySlug: "pool-villa", marketing: { slug: "f1" }, acceptedTerms: { version: "2026-11-12.abc", locale: "en" },
+    }));
   });
 
   it("keeps the URL's coupon over the carried one", async () => {
@@ -137,6 +146,28 @@ describe("booking funnel capture", () => {
   });
 });
 
+describe("booking terms", () => {
+  it("shows the cancellation policy and holds Pay until the guest agrees", async () => {
+    await openBookingLink("pool-villa");
+    await act(async () => button("continue").click());
+    expect(document.querySelector('[data-testid="booking-terms"]')?.textContent).toContain(fixture.terms.cancellationPolicy);
+    expect(button("continueToPay").disabled).toBe(true);
+    await agree();
+    expect(button("continueToPay").disabled).toBe(false);
+    await agree();
+    expect(button("continueToPay").disabled).toBe(true);
+    expect(fixture.createBooking).not.toHaveBeenCalled();
+  });
+
+  it("a policy change refused by the server clears the agreement and asks again", async () => {
+    fixture.createBooking = vi.fn().mockRejectedValue(new ConvexError({ code: "terms_changed", message: "changed" }));
+    await book();
+    expect(document.body.textContent).toContain("termsChanged");
+    expect(document.querySelector<HTMLInputElement>("#booking-terms-agree")!.checked).toBe(false);
+    expect(button("continueToPay").disabled).toBe(true);
+  });
+});
+
 describe("direct villa booking links", () => {
   it("submits the linked villa outside the default picker", async () => {
     await book("", "villa-101");
@@ -151,6 +182,7 @@ describe("direct villa booking links", () => {
     const remaining = fixture.queryInventory({});
     await fixture.queryInventory.withImplementation(() => remaining, async () => {
       await openBookingLink("villa-101");
+      await agree();
       await act(async () => button("continueToPay").click());
     });
     expect(fixture.createBooking).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
@@ -166,6 +198,7 @@ describe("direct villa booking links", () => {
     expect(button("continueToPay")).toBeUndefined();
     // Back on the stay step, the typed details are intact and Pay is one Continue away.
     await act(async () => button("continue").click());
+    await agree();
     await act(async () => button("continueToPay").click());
     expect(fixture.createBooking).toHaveBeenCalledTimes(1);
     expect(fixture.createBooking).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({

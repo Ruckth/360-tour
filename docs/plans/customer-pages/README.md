@@ -1,6 +1,6 @@
 # Customer pages — plan
 
-Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132, Phase 3a (customer value: score, tier, directory views) in #138, Phase 3b (timeline, package/voucher ledger, live Unpaid amount) in #139. Phase 4 ships as four PRs: 4a (To chase, follow-ups, Today link, chat and review linking) shipped in #141; 4b (consent, occasions, outreach) shipped in #142; 4c (prepaid credit) ships as two PRs: 4c-a (ledger, adjustments, merge, profile) shipped in #143, 4c-b (Checkout top-up and Credit tender) is implemented on `feat/customers-credit-checkout`; 4d (memberships, accepted terms) follows the Phase 4 defaults below.
+Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132, Phase 3a (customer value: score, tier, directory views) in #138, Phase 3b (timeline, package/voucher ledger, live Unpaid amount) in #139. Phase 4 ships as four PRs: 4a (To chase, follow-ups, Today link, chat and review linking) shipped in #141; 4b (consent, occasions, outreach) shipped in #142; 4c (prepaid credit) ships as two PRs: 4c-a (ledger, adjustments, merge, profile) shipped in #143, 4c-b (Checkout top-up and Credit tender) shipped in #145. Phase 4d (paid memberships and accepted booking terms) adds the membership sale, member prices, and a record of the terms a guest accepted online.
 
 | Deliverable | Where | Author |
 | --- | --- | --- |
@@ -217,6 +217,14 @@ Risks:
 - **Rows of one source with exactly the same `_creationTime` (for example from an import) can drop out of paging:** the cursor resumes strictly after the last shown row's `_creationTime`. Likewise two packages (or two vouchers) with the same creation time would share a source name in the cursor.
 
 **Deploy checklist (Phase 3b):** the new indexes (`orders.by_customerId_and_paidAt`, `vouchers.by_customerId_and_status_and_effectiveExpiresAt`, `sessionGrants.by_ownerId_and_expiresAt`) are built at deploy. If `convex deploy` asks to confirm a synchronous index build on a large table, confirm it. Nothing needs running afterwards.
+
+## Phase 4d operations
+
+In **Settings → Checkout rules**, the owner creates a plan with a price, duration in months, discount percentage and eligible categories. To offer it, enable new payments and set **Memberships** to the intended staff role. The switch defaults to Off.
+
+In **Checkout**, choose the payer and sell the plan. Payment starts the membership. On later bills, eligible services, products and extras receive the member price after any staff discount and before the coupon. The printed and shared receipts identify the member discount. The benefit ends at expiry, a void or a full refund of the membership sale. If staff sold the plan to the wrong guest, refund the membership and sell it to the correct guest. The customer profile shows the membership alongside the separately earned value tier.
+
+For an online stay, the booking details show the version accepted, the language, the time, and the cancellation policy as it appeared to the guest. Staff can look up the original agreement even after the published policy changes. A manager recording a cancellation exception supplies a reason, which appears in booking history. Older bookings without evidence show that the agreement is unrecorded.
 
 ## Phase 4c-b notes
 

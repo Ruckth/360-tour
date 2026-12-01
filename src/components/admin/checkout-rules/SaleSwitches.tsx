@@ -14,7 +14,7 @@ const TONE: Record<SwitchState, Tone> = { off: "muted", managers: "info", everyo
 const HELP: Record<SwitchState, string> = { off: "switches.offHelp", managers: "switches.managersHelp", everyone: "switches.everyoneHelp" };
 
 /**
- * The sale switches (Off · Managers only · Everyone, all Off by default), prepaid credit included. Raising one needs new
+ * The sale switches (Off · Managers only · Everyone, all Off by default), prepaid credit and memberships included. Raising one needs new
  * payments on and every till reloaded; lowering is instant and is rollback step 1. Owner only.
  */
 export function SaleSwitches({ view, onSaved }: { view: RulesView; onSaved: (message: string) => void }) {
@@ -40,7 +40,7 @@ export function SaleSwitches({ view, onSaved }: { view: RulesView; onSaved: (mes
       ) : null}
       <ul className="-mx-5 -mb-5 divide-y divide-border border-t border-border lg:-mx-6 lg:-mb-6">
         {SALE_KINDS.map((kind) => {
-          // Prepaid credit is newer than the stored rules: absent reads as Off.
+          // Prepaid credit and memberships are newer than the stored rules: absent reads as Off.
           const state = view.switches[kind] ?? "off";
           const label = t(`kinds.${kind}`);
           return (

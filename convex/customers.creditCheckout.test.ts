@@ -105,6 +105,30 @@ async function setup(credit: 'off' | 'everyone' = 'everyone') {
 }
 
 describe('prepaid credit at Checkout, switch on', () => {
+  it('applies goodwill only to the other items and keeps paid credit available for a membership', async () => {
+    const s = await setup();
+    const guest = await s.create('Membership guest');
+    const accountId = await s.t.run(async ctx => {
+      const settings = (await ctx.db.query('commerceSettings').first())!;
+      await ctx.db.patch(settings._id, { saleSwitches: { ...settings.saleSwitches, memberships: 'everyone' } });
+      return await s.account(ctx, guest, { faceValue: 30000, paidBalance: 10000, goodwillBalance: 20000 });
+    });
+    const planId = await s.owner.mutation(api.pos.memberships.createPlan, {
+      name: 'Gold', price: 10000, durationMonths: 12, discountPercent: 1000, categories: ['extras'],
+    });
+    const orderId = await s.order(guest, 1000);
+    const { lineId } = await s.owner.mutation(api.pos.memberships.addMembershipSale, { orderId, planId });
+    expect(await s.pay(orderId, 11000)).toMatchObject({ status: 'settled' });
+    const receipt = await s.view(orderId);
+    expect(receipt.lines.find(line => line._id === lineId)?.saleSnapshot).toMatchObject({
+      paidShare: 10000, goodwillDiscounts: [],
+    });
+    expect(receipt.lines.find(line => line._id !== lineId)?.saleSnapshot).toMatchObject({
+      paidShare: 0, goodwillDiscounts: [{ amount: 1000 }],
+    });
+    expect(await s.t.run(ctx => ctx.db.get(accountId))).toMatchObject({ paidBalance: 0, goodwillBalance: 19000 });
+  });
+
   it('tops up, spends, returns part of a credit-paid bill to credit, and voids an unspent top-up', async () => {
     const s = await setup();
     const mia = await s.create('Mia');

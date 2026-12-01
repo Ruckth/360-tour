@@ -8,7 +8,7 @@ import { editCommerceSettings, settingsEditArgs, settingsEditResult } from './pr
 import { commerceTerms, paymentsMode, resolveCommerceSettings, saleSwitches } from './validators';
 
 const switchRank = { off: 0, managers: 1, everyone: 2 };
-const kinds = ['products', 'vouchers', 'sessionPackages', 'mixedPackages', 'credit'] as const;
+const kinds = ['products', 'vouchers', 'sessionPackages', 'mixedPackages', 'credit', 'memberships'] as const;
 
 /**
  * Settings › Checkout rules (D20). Owners and managers read it; only the owner (settings) changes
@@ -37,7 +37,7 @@ export const getAccess = staffQuery({
   args: { tillId: v.optional(v.id('tills')), loadedRevision: v.optional(v.number()), deviceKey: v.optional(v.string()) },
   returns: v.object({
     settingsRevision: v.number(), switches: saleSwitches,
-    canSell: v.object({ products: v.boolean(), vouchers: v.boolean(), sessionPackages: v.boolean(), mixedPackages: v.boolean(), credit: v.boolean() }),
+    canSell: v.object({ products: v.boolean(), vouchers: v.boolean(), sessionPackages: v.boolean(), mixedPackages: v.boolean(), credit: v.boolean(), memberships: v.boolean() }),
     paymentsMode, paused: v.boolean(), tillReady: v.boolean(), cutoverRevision: v.union(v.number(), v.null()),
     /** From the cutover's first pause on: a reopened direct panel checks its earlier instruction. */
     cutoverStarted: v.boolean(),
@@ -56,7 +56,7 @@ export const getAccess = staffQuery({
       switches: settings.saleSwitches,
       canSell: {
         products: allowed('products'), vouchers: allowed('vouchers'),
-        sessionPackages: allowed('sessionPackages'), mixedPackages: allowed('mixedPackages'), credit: allowed('credit'),
+        sessionPackages: allowed('sessionPackages'), mixedPackages: allowed('mixedPackages'), credit: allowed('credit'), memberships: allowed('memberships'),
       },
       paymentsMode: settings.paymentsMode,
       paused: checkoutPaused(settings),

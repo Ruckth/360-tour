@@ -5,7 +5,8 @@
       "vouchers": "礼券",
       "sessionPackages": "次卡套餐",
       "mixedPackages": "组合套餐",
-      "credit": "预付余额"
+      "credit": "预付余额",
+      "memberships": "会员"
     },
     "switches": {
       "off": "关闭",

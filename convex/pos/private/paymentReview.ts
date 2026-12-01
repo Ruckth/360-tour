@@ -1,4 +1,5 @@
 import { ConvexError } from 'convex/values';
+import { readCommerceSettings } from '../../commerce/model';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { PosCouponProblem } from '../../shared/posCoupons';
@@ -9,6 +10,7 @@ import { ReadBudgetExceeded, readBudget } from '../../lib/readBudget';
 import { assertCustomerReviewed } from './customerModel';
 import { ATTACHED_PRICE, isSourceRow, orderCouponUnavailable, quoteOrderCoupon, sourceIssue } from './orderModel';
 import { assertNoPendingApprovals } from './staffApprovalState';
+import { checkMembershipPayment } from './membershipModel';
 import { paymentError, paymentGet, paymentRange, type Attempt, type PaymentCtx } from './paymentAttempt';
 
 export function isCommerceLine(line: Doc<'orderLines'>) {
@@ -44,6 +46,8 @@ export async function checkPaymentTotals(
   ctx: MutationCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], expected: { revision: number; due: number },
   attempts: boolean, booking?: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null>,
 ) {
+  // Member prices and a membership sale (Customers Phase 4d), before the coupon that reads their result.
+  await checkMembershipPayment(ctx, order, lines, await readCommerceSettings(ctx));
   const coupon = await couponCheck(ctx, order, lines, attempts, booking);
   if (coupon?.kind === 'unavailable') orderCouponUnavailable(coupon.problem);
   if (coupon?.kind === 'changed') {

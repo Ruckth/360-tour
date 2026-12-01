@@ -228,6 +228,7 @@ test("G26 + G27 international phones keep their prefix; the pay step confirms co
   const country = page.getByTestId("booking-phone-country");
   const next = page.getByRole("button", { name: en.Booking.continueToPay });
 
+  await page.locator("#booking-terms-agree").check();
   await phone.pressSequentially("+91 98765 43210");
   await expect(phone).toHaveValue("+91 98765 43210");
   await expect(country).toHaveText("IN +91");
@@ -277,6 +278,10 @@ test.describe("G30 + G31 pay summary and confirmation states", () => {
     const summary = page.getByTestId("pay-stay-summary");
     await expect(summary.getByTestId("pay-stay-villa")).toHaveText(/Mossbell Garden Suite/);
     await expect(summary.getByTestId("pay-stay-guests")).toHaveText(th.Villa.guests.replace("{count}", "2"));
+    const pay = page.getByRole("button", { name: th.Booking.pay, exact: true });
+    await expect(pay).toBeDisabled();
+    await page.locator("#payment-terms-agree").check();
+    await expect(pay).toBeEnabled();
     const summaryBox = (await summary.boundingBox())!;
     const payBox = (await page.getByRole("button", { name: th.Booking.pay, exact: true }).boundingBox())!;
     expect(summaryBox.y).toBeLessThan(payBox.y);

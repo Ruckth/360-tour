@@ -5,7 +5,8 @@
       "vouchers": "ギフト券",
       "sessionPackages": "回数パッケージ",
       "mixedPackages": "組み合わせパッケージ",
-      "credit": "前払いクレジット"
+      "credit": "前払いクレジット",
+      "memberships": "会員プラン"
     },
     "switches": {
       "off": "オフ",

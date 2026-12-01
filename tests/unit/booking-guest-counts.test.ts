@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getHighestAllowedStepIndex, initialGuestCounts } from "@/lib/booking/booking";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { BookingFunnel } from "@/components/booking/BookingFunnel";
 
 const fixture = vi.hoisted(() => ({
@@ -10,12 +11,14 @@ const fixture = vi.hoisted(() => ({
   months: { blockedDates: [] as string[], pendingMonths: [], failedMonths: [], retry: () => {} },
 }));
 vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ prefetch: () => {}, push: () => {} }) }));
-vi.mock("@/platform/intl", () => ({ useLocale: () => "en", useTranslations: () => (key: string) => key }));
+vi.mock("@/platform/intl", () => ({ useLocale: () => "en", useTranslations: () => Object.assign((key: string) => key, { rich: (key: string) => key }) }));
 vi.mock("@/platform/dynamic", () => ({ default: () => () => null }));
 vi.mock('convex/react', () => ({
   useConvex: () => ({ query: async () => [], mutation: async () => null }),
   useMutation: () => async () => null,
-  useQuery: () => [{ _id: 'p1', slug: 'garden-suite', name: 'Garden suite', tagline: '', description: '', pricePerNight: 500000, maxGuests: 8, bedrooms: 1, bathrooms: 1, area: 50, images: [], amenities: [], tourRoomIds: [], currency: 'THB', directDiscountPercent: 1500 }],
+  useQuery: (ref: FunctionReference<"query">) => getFunctionName(ref) === "bookings/bookings:getBookingTerms"
+    ? { version: "test-version", cancellationPolicy: "Free cancellation." }
+    : [{ _id: 'p1', slug: 'garden-suite', name: 'Garden suite', tagline: '', description: '', pricePerNight: 500000, maxGuests: 8, bedrooms: 1, bathrooms: 1, area: 50, images: [], amenities: [], tourRoomIds: [], currency: 'THB', directDiscountPercent: 1500 }],
 }));
 vi.mock("@/lib/i18n/use-public-messages", async () => {
   const { getPublicMessages } = await import("@/lib/i18n/messages-loader");

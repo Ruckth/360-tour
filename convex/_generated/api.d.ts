@@ -45,6 +45,7 @@ import type * as bookings_occupantRegistration from "../bookings/occupantRegistr
 import type * as bookings_payments_stripe from "../bookings/payments/stripe.js";
 import type * as bookings_private_availabilityWrites from "../bookings/private/availabilityWrites.js";
 import type * as bookings_private_bookingPhone from "../bookings/private/bookingPhone.js";
+import type * as bookings_private_bookingTerms from "../bookings/private/bookingTerms.js";
 import type * as bookings_private_bookingWrites from "../bookings/private/bookingWrites.js";
 import type * as bookings_private_chatCoupon from "../bookings/private/chatCoupon.js";
 import type * as bookings_private_chatLinkedStay from "../bookings/private/chatLinkedStay.js";
@@ -265,6 +266,7 @@ import type * as pos_customerOutreach from "../pos/customerOutreach.js";
 import type * as pos_customerValue from "../pos/customerValue.js";
 import type * as pos_customers from "../pos/customers.js";
 import type * as pos_displays from "../pos/displays.js";
+import type * as pos_memberships from "../pos/memberships.js";
 import type * as pos_model from "../pos/model.js";
 import type * as pos_orderHistoryPages from "../pos/orderHistoryPages.js";
 import type * as pos_orders from "../pos/orders.js";
@@ -293,6 +295,7 @@ import type * as pos_private_handoverCustody from "../pos/private/handoverCustod
 import type * as pos_private_lifecycleModel from "../pos/private/lifecycleModel.js";
 import type * as pos_private_lineCommands from "../pos/private/lineCommands.js";
 import type * as pos_private_lineLinks from "../pos/private/lineLinks.js";
+import type * as pos_private_membershipModel from "../pos/private/membershipModel.js";
 import type * as pos_private_openBills from "../pos/private/openBills.js";
 import type * as pos_private_orderLifecycle from "../pos/private/orderLifecycle.js";
 import type * as pos_private_orderLines from "../pos/private/orderLines.js";
@@ -444,6 +447,7 @@ import type * as shared_marketingPrivacy from "../shared/marketingPrivacy.js";
 import type * as shared_marketingReport from "../shared/marketingReport.js";
 import type * as shared_marketingSlugs from "../shared/marketingSlugs.js";
 import type * as shared_marketingTypes from "../shared/marketingTypes.js";
+import type * as shared_membership from "../shared/membership.js";
 import type * as shared_messagingImages from "../shared/messagingImages.js";
 import type * as shared_money from "../shared/money.js";
 import type * as shared_offers from "../shared/offers.js";
@@ -518,6 +522,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/payments/stripe": typeof bookings_payments_stripe;
   "bookings/private/availabilityWrites": typeof bookings_private_availabilityWrites;
   "bookings/private/bookingPhone": typeof bookings_private_bookingPhone;
+  "bookings/private/bookingTerms": typeof bookings_private_bookingTerms;
   "bookings/private/bookingWrites": typeof bookings_private_bookingWrites;
   "bookings/private/chatCoupon": typeof bookings_private_chatCoupon;
   "bookings/private/chatLinkedStay": typeof bookings_private_chatLinkedStay;
@@ -738,6 +743,7 @@ declare const fullApi: ApiFromModules<{
   "pos/customerValue": typeof pos_customerValue;
   "pos/customers": typeof pos_customers;
   "pos/displays": typeof pos_displays;
+  "pos/memberships": typeof pos_memberships;
   "pos/model": typeof pos_model;
   "pos/orderHistoryPages": typeof pos_orderHistoryPages;
   "pos/orders": typeof pos_orders;
@@ -766,6 +772,7 @@ declare const fullApi: ApiFromModules<{
   "pos/private/lifecycleModel": typeof pos_private_lifecycleModel;
   "pos/private/lineCommands": typeof pos_private_lineCommands;
   "pos/private/lineLinks": typeof pos_private_lineLinks;
+  "pos/private/membershipModel": typeof pos_private_membershipModel;
   "pos/private/openBills": typeof pos_private_openBills;
   "pos/private/orderLifecycle": typeof pos_private_orderLifecycle;
   "pos/private/orderLines": typeof pos_private_orderLines;
@@ -917,6 +924,7 @@ declare const fullApi: ApiFromModules<{
   "shared/marketingReport": typeof shared_marketingReport;
   "shared/marketingSlugs": typeof shared_marketingSlugs;
   "shared/marketingTypes": typeof shared_marketingTypes;
+  "shared/membership": typeof shared_membership;
   "shared/messagingImages": typeof shared_messagingImages;
   "shared/money": typeof shared_money;
   "shared/offers": typeof shared_offers;

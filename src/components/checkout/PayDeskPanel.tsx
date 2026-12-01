@@ -632,6 +632,7 @@ function Recovery({ attempt, view, busy, run, nextKey, arm, onLeave }: {
   // Money taken and then given back: both facts and the ฿0 kept, so the next person can check the terminal.
   const givenBack = attempt.legs.filter((leg) => leg.direction === "giveBack" && leg.state === "taken");
   const reason = preview?.refusal ?? attempt.refusal;
+  const needsMemberReview = reason?.code === "SERVER" && reason.reason === "membership_changed";
   const swap = attempt.refusal?.code === "SERVER" && attempt.refusal.reason === "swap_requested";
   const giveBackLeg = (amount: number, cancelSale = false): RecoveryStep | null => {
     const from = kept.find((tender) => tender.amount >= amount) ?? kept[0];
@@ -675,7 +676,7 @@ function Recovery({ attempt, view, busy, run, nextKey, arm, onLeave }: {
         <DeskButton busy={busy} onClick={() => { const step = giveBackLeg(-preview.balance); if (step) void act(step); }}>{t("pay.giveBack", { amount: money(-preview.balance) })}</DeskButton>
       ) : (
         <div className="grid gap-2">
-          <DeskButton busy={busy} onClick={() => void act({ action: "swap" })}>{t("pay.swapItem")}</DeskButton>
+          <DeskButton busy={busy} onClick={() => void act({ action: "swap" })}>{t(needsMemberReview ? "pay.reviewOrder" : "pay.swapItem")}</DeskButton>
           <DeskButton variant="outline" busy={busy} onClick={() => { const step = giveBackLeg(keptTotal, true); if (step) void act(step); }}>{t("pay.giveAllBack")}</DeskButton>
         </div>
       )}

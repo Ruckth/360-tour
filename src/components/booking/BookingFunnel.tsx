@@ -17,6 +17,7 @@ import {
   ReviewPanel,
 } from "@/components/booking/BookingPanels";
 import { BookingStepNav } from "@/components/booking/BookingStepNav";
+import { BookingTermsAgreement } from "@/components/booking/BookingTermsAgreement";
 import { VillaSelector } from "@/components/booking/VillaSelector";
 import { AnalyticsConsentChoice } from "@/components/global/AnalyticsConsent";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -54,6 +55,7 @@ import {
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 
 import { useConvex, useQuery } from 'convex/react';
+import { ConvexError } from "convex/values";
 import type { FunctionReturnType } from 'convex/server';
 import { localizeHref } from "@/i18n/routing";
 import { arrivalCoupon, captureForBooking } from "@/lib/marketing/capture";
@@ -243,6 +245,10 @@ function LiveBookingFunnel({
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  // The guest agrees to one version; if the policy changes while the page is open, the box clears.
+  const terms = useQuery(api.bookings.bookings.getBookingTerms, {});
+  const [agreedVersion, setAgreedVersion] = useState<string | null>(null);
+  const termsAgreed = Boolean(terms) && agreedVersion === terms?.version;
   // A refused coupon raised the price at submit: shown beside Pay until the guest pays the new total.
   const [priceRaise, setPriceRaise] = useState<{ code: string; detail: string } | null>(null);
   const [dateWarning, setDateWarning] = useState("");
@@ -461,7 +467,7 @@ function LiveBookingFunnel({
     // A written booking is never written twice; its pay page is the only way on.
     if (savedHref) return;
     setError("");
-    if (!selectValid || !guestsValid || !infoValid) {
+    if (!selectValid || !guestsValid || !infoValid || !terms || !termsAgreed) {
       setError(t("completeBeforePayment"));
       return;
     }
@@ -494,6 +500,7 @@ function LiveBookingFunnel({
         guests,
         couponCode: couponSent,
         marketing: captureForBooking(),
+        acceptedTerms: { version: terms.version, locale },
       });
 
       // `quoted` lets the pay page say so if the booked total isn't the one shown here. The step stays
@@ -507,6 +514,13 @@ function LiveBookingFunnel({
       router.push(href);
     } catch (err) {
       setSubmitting(false);
+      const termsCode = err instanceof ConvexError ? (err.data as { code?: string } | undefined)?.code : undefined;
+      if (termsCode === "terms_changed") {
+        // The live query already shows the new wording; the guest agrees to it again.
+        setAgreedVersion(null);
+        setError(t("termsChanged"));
+        return;
+      }
       const refused = couponSent ? couponUnavailableError(err) : null;
       if (refused && couponSent) {
         reportRefusal(couponSent, refused.problem?.code);
@@ -663,6 +677,15 @@ function LiveBookingFunnel({
                   />
                 }
               />
+              {terms && agreedVersion && !termsAgreed ? <p role="status">{t("termsChanged")}</p> : null}
+              {terms ? (
+                <BookingTermsAgreement
+                  id="booking-terms-agree"
+                  cancellationPolicy={terms.cancellationPolicy}
+                  checked={termsAgreed}
+                  onChange={(agreed) => setAgreedVersion(agreed ? terms.version : null)}
+                />
+              ) : <p role="status">{t("loadingTerms")}</p>}
             </fieldset>
           ) : null}
 
@@ -721,7 +744,7 @@ function LiveBookingFunnel({
                 </Button>
               )}
               {step === "info" ? (
-                <Button data-booking-continue onClick={submitBooking} disabled={submitting || couponChecking || !currentStepValid()} className="min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none">
+                <Button data-booking-continue onClick={submitBooking} disabled={submitting || couponChecking || !currentStepValid() || !terms || !termsAgreed} className="min-h-11 min-w-0 flex-1 whitespace-normal md:ml-auto md:flex-none">
                   <CreditCard className="h-4 w-4" />
                   {submitting || couponChecking
                     ? t("checking")

@@ -132,6 +132,16 @@ describe("commerce receipt", () => {
     expect(targets.at(-1)).toEqual(finite.editHistory);
   });
 
+  it("lists the member discount separately from goodwill in receipt totals", async () => {
+    const original = commerceRedemptionReceipt.totals;
+    const totals = { ...original, member: 5000, discount: original.discount + 5000, total: original.total - 5000 };
+    await receipt({ ...dark(), useOrder: () => ({ ...commerceRedemptionReceipt, totals }) }, COMMERCE_REDEMPTION_ID);
+    const summary = article().querySelector("dl")!;
+    expect(summary.textContent).toContain("Member discount-฿50");
+    expect(summary.textContent).toContain("Goodwill credit-฿100");
+    expect(summary.textContent).not.toContain("Discounts");
+  });
+
   it("keeps goodwill a discount and voucher spend apart from cash and cards", async () => {
     await receipt(dark(), COMMERCE_REDEMPTION_ID);
     const totals = article().querySelector("dl")!;

@@ -13,6 +13,7 @@ import { isSourceRow, orderReads, sourceIssue, type JoinTable, type OrderReads }
 import { needsPaymentCheck } from './paymentAttempt';
 import { prepareCommercePayment } from './paymentCommerce';
 import { couponCheck, isCommerceLine } from './paymentReview';
+import { checkMembershipPayment } from './membershipModel';
 import { fundedAmounts } from './creditSpend';
 import { pendingApproval } from './staffApprovalState';
 
@@ -125,6 +126,12 @@ async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderL
 		} else if (settings.cutover && directPanelsHold(true, await orderDirectPanels(ctx, order._id))) {
 			return { due, state: 'checkPayment' };
 		} else if (await pendingApproval(ctx, order._id)) return { due: still, state: 'awaitingApproval' };
+		try {
+			await checkMembershipPayment(ctx, order, lines, settings.commerce, settings.today);
+		} catch (error) {
+			if (error instanceof ConvexError) return { due: still, state: 'reviewRows' };
+			throw error;
+		}
 		if (order.promotion) {
 			// The coupon and its versions: up to three reads, counted here.
 			budget.range(); budget.range(); budget.range();

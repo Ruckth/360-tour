@@ -30,6 +30,7 @@ import { CustomerLedger } from "./CustomerLedger";
 import { ChaseCard } from "./ChaseCard";
 import { ConsentCard } from "./ConsentCard";
 import { OccasionsCard } from "./Occasions";
+import { MembershipCard } from "./MembershipCard";
 import { CustomerChats, CustomerReviews } from "./CustomerLinks";
 import { CustomerStays } from "./CustomerStays";
 import { CustomerTimeline } from "./CustomerTimeline";
@@ -239,6 +240,9 @@ function Profile({ profile }: { profile: CustomerDetail }) {
             {merged ? null : <Button variant="link" className={cn("h-auto justify-self-start p-0", TOUCH)} onClick={() => openDialog("notes")}>{profile.notes ? "Edit notes" : "Add notes"}</Button>}
           </Section>
           {merged ? null : <>
+            <InlineErrorBoundary resetKey={profile._id} message="Couldn't load membership." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's membership." retry={retry} />}>
+              <MembershipCard customerId={profile._id} className={CARD} />
+            </InlineErrorBoundary>
             <InlineErrorBoundary resetKey={profile._id} message="Couldn't load occasions." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's occasions." retry={retry} />}>
               <OccasionsCard customerId={profile._id} canEdit className={CARD} onSaved={(message) => toast.show(message)} />
             </InlineErrorBoundary>

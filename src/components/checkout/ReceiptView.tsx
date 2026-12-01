@@ -13,7 +13,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { useStoredState } from "@/lib/use-stored-state";
-import { changeDue, formatReceiptNumber, lineCouponDiscount, lineGross, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
+import { changeDue, formatReceiptNumber, lineCouponDiscount, lineGross, lineMemberDiscount, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
 import { cn } from "@/lib/utils";
 import { OrderApprovalStatus } from "./ApprovalRequest";
 import { useCheckoutBackend, useCommerce, type CommerceCopy, type OrderId } from "./backend";
@@ -223,7 +223,8 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   const bookings = receiptBookings(view);
   const change = changeDue(payments);
   const coupon = couponLabel(view);
-  const staffDiscount = roundMoney(totals.discount - totals.coupon);
+  const member = totals.member ?? 0;
+  const staffDiscount = roundMoney(totals.discount - totals.coupon - member);
   // POS line refunds, in satang. Past the history limit the totals are lower bounds, so none are shown.
   const truncated = Boolean(view.refundHistoryTruncated);
   const refunded = truncated ? 0 : refundedSatang(view);
@@ -424,6 +425,12 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                     <span className="font-sans tabular-nums">{formatMoney(-lineStaffDiscount(line))}</span>
                   </div>
                 ) : null}
+                {lineMemberDiscount(line) ? (
+                  <div className="flex justify-between gap-2 text-xs opacity-70" data-testid="receipt-line-member">
+                    <span>Member discount</span>
+                    <span className="font-sans tabular-nums">{formatMoney(-lineMemberDiscount(line))}</span>
+                  </div>
+                ) : null}
                 {line.couponDiscount && lineCouponDiscount(line) ? (
                   <div className="flex justify-between gap-2 text-xs opacity-70" data-testid="receipt-line-coupon">
                     <span className="min-w-0">{coupon}</span>
@@ -443,11 +450,12 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
           {truncated ? <p data-screen-only="" className="mt-2 font-sans text-xs text-muted-foreground print:hidden">Too many refunds to total here. See History.</p> : null}
           <hr className="my-3 border-dashed border-border" />
           <dl className="space-y-1">
-            {commerce?.goodwill ? <GoodwillTotals subtotal={totals.subtotal} discount={totals.discount} coupon={totals.coupon} couponLabel={coupon} goodwill={commerce.goodwill} /> : totals.coupon ? (
+            {commerce?.goodwill ? <GoodwillTotals subtotal={totals.subtotal} discount={totals.discount} coupon={totals.coupon} couponLabel={coupon} goodwill={commerce.goodwill} member={member} /> : totals.coupon || member ? (
               <>
                 <div className="flex justify-between gap-2"><dt>Subtotal</dt><dd className="font-sans tabular-nums">{formatMoney(totals.subtotal)}</dd></div>
                 {staffDiscount ? <div className="flex justify-between gap-2"><dt>Discounts</dt><dd className="font-sans tabular-nums">{formatMoney(-staffDiscount)}</dd></div> : null}
-                <div className="flex justify-between gap-2" data-testid="receipt-coupon-total"><dt className="min-w-0">{coupon}</dt><dd className="shrink-0 font-sans tabular-nums">{formatMoney(-totals.coupon)}</dd></div>
+                {member ? <div className="flex justify-between gap-2"><dt>Member discount</dt><dd className="font-sans tabular-nums">{formatMoney(-member)}</dd></div> : null}
+                {totals.coupon ? <div className="flex justify-between gap-2" data-testid="receipt-coupon-total"><dt className="min-w-0">{coupon}</dt><dd className="shrink-0 font-sans tabular-nums">{formatMoney(-totals.coupon)}</dd></div> : null}
               </>
             ) : null}
             <div className="flex justify-between font-bold"><dt>Total</dt><dd className="font-sans tabular-nums">{formatMoney(totals.total)}</dd></div>

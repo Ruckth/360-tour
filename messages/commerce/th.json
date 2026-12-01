@@ -5,7 +5,8 @@
       "vouchers": "บัตรกำนัล",
       "sessionPackages": "แพ็กเกจคอร์ส",
       "mixedPackages": "แพ็กเกจรวม",
-      "credit": "เครดิตเติมเงิน"
+      "credit": "เครดิตเติมเงิน",
+      "memberships": "สมาชิก"
     },
     "switches": {
       "off": "ปิด",

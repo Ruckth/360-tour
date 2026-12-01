@@ -12,7 +12,7 @@ export type SwitchState = NonNullable<Switches[SaleKind]>;
 type Status = FunctionReturnType<typeof api.commerce.paymentCutover.status>;
 export type DirectPanelRow = FunctionReturnType<typeof api.commerce.paymentCutover.directPanels>[number];
 
-export const SALE_KINDS = ["products", "vouchers", "sessionPackages", "mixedPackages", "credit"] as const satisfies readonly SaleKind[];
+export const SALE_KINDS = ["products", "vouchers", "sessionPackages", "mixedPackages", "credit", "memberships"] as const satisfies readonly SaleKind[];
 export const SWITCH_STATES = ["off", "managers", "everyone"] as const satisfies readonly SwitchState[];
 export const switchRank = (state: SwitchState) => SWITCH_STATES.indexOf(state);
 

@@ -63,6 +63,7 @@ test("@smoke booking flow validates steps and persists the booking and reaches p
   await expect(pay).toBeInViewport();
   // The whole amount as shown, never a prefix of it (฿7,650 must not accept ฿7,650.01).
   const shownTotal = (await page.getByTestId("booking-actions-total").textContent())!.match(/Total (฿[\d,]+(?:\.\d+)?)$/)![1];
+  await page.locator("#booking-terms-agree").check();
   await pay.click();
 
   // The pay page verified the new booking's token: its stay and amount due render, not just the heading.

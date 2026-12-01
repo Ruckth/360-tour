@@ -25,10 +25,12 @@ const summary = {
   total: 20000,
   currency: "THB",
   cancellationPolicy: "Free cancellation",
+  termsVersion: "2026-11-12.abc",
+  termsAlreadyAccepted: false,
   unpaidHoldMinutes: 30,
   holdExpiresAt: null,
 };
-function render(locale = "en") {
+function render(locale = "en", token = "signed-proposal") {
   return act(async () =>
     root.render(
       // eslint-disable-next-line react/no-children-prop -- use-intl requires children in createElement props.
@@ -36,7 +38,7 @@ function render(locale = "en") {
         locale,
         messages: locale === "th" ? th : en,
         children: createElement(ProposalPayClient, {
-          token: "signed-proposal",
+          token,
         }),
       }),
     ),
@@ -50,6 +52,8 @@ function answer(proposal: typeof summary | null, reason?: string | Error) {
     return reason;
   });
 }
+const agree = () => act(async () => document.querySelector<HTMLInputElement>("#proposal-terms-agree")!.click());
+const confirmButton = () => document.querySelector("button")!;
 const links = () => [...document.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -85,19 +89,38 @@ it("a double click confirms once and goes straight into Stripe checkout", async 
     .spyOn(window.location, "assign")
     .mockImplementation(() => {});
   await render();
+  expect(confirmButton().disabled).toBe(true);
+  await agree();
   await act(async () => {
-    document.querySelector("button")!.click();
-    document.querySelector("button")!.click();
+    confirmButton().click();
+    confirmButton().click();
   });
   expect(client.mutation).toHaveBeenCalledTimes(1);
   expect(getFunctionName(client.mutation.mock.calls[0][0])).toBe(
     "bookings/bookings:confirmProposal",
   );
+  expect(client.mutation.mock.calls[0][1]).toMatchObject({ acceptedTerms: { version: "2026-11-12.abc", locale: "en" } });
   expect(client.action.mock.calls[0][1]).toEqual({
     bookingId: "booking",
     accessToken: "access",
   });
   expect(redirect).toHaveBeenCalledWith("https://checkout.stripe.com/test");
+});
+it("requires a fresh agreement when navigating to a different proposal", async () => {
+  await render();
+  await agree();
+  await render("en", "other-proposal");
+  expect(confirmButton().disabled).toBe(true);
+});
+it("resumes checkout with the agreed policy and no new acceptance", async () => {
+  client.query.mockResolvedValue({ ...summary, termsAlreadyAccepted: true });
+  vi.spyOn(window.location, "assign").mockImplementation(() => {});
+  await render();
+  expect(document.body.textContent).toContain(summary.cancellationPolicy);
+  expect(document.querySelector("#proposal-terms-agree")).toBeNull();
+  await act(async () => confirmButton().click());
+  expect(client.mutation.mock.calls[0][1]).not.toHaveProperty("acceptedTerms");
+  expect(client.action).toHaveBeenCalledOnce();
 });
 it("shows the existing deadline when returning to an already confirmed hold", async () => {
   const holdExpiresAt = Date.UTC(2026, 11, 1, 10, 30);
@@ -155,6 +178,7 @@ it("a refused confirm on a replaced link shows the neutral state, not expiry", a
   answer(summary, "unavailable");
   client.mutation.mockRejectedValue(new ConvexError({ code: "PROPOSAL_UNAVAILABLE" }));
   await render();
+  await agree();
   await act(async () => document.querySelector("button")!.click());
   expect(document.body.textContent).toContain(en.Booking.proposalUnavailable);
   expect(document.body.textContent).not.toContain("Pool Villa");
@@ -166,9 +190,27 @@ it("handles a summary expiring between opening and pressing confirm", async () =
     new ConvexError({ code: "PROPOSAL_UNAVAILABLE" }),
   );
   await render();
+  await agree();
   await act(async () => document.querySelector("button")!.click());
   expect(document.body.textContent).toContain(en.Booking.summaryExpired);
   expect(document.querySelector("button")).toBeNull();
   expect(client.action).not.toHaveBeenCalled();
   expect([...document.querySelectorAll("a")].find((a) => a.textContent === en.Chat.open)?.getAttribute("href")).toBe("/chat");
+});
+it("a policy changed after opening reloads the summary, clears the agreement and asks again", async () => {
+  client.query
+    .mockResolvedValueOnce(summary)
+    .mockResolvedValueOnce({ ...summary, cancellationPolicy: "No refunds", termsVersion: "2026-11-12.def" });
+  client.mutation.mockRejectedValueOnce(new ConvexError({ code: "terms_changed", message: "changed" }));
+  await render();
+  await agree();
+  await act(async () => confirmButton().click());
+  expect(document.body.textContent).toContain(en.Booking.termsChanged);
+  expect(document.body.textContent).toContain("No refunds");
+  expect(document.querySelector<HTMLInputElement>("#proposal-terms-agree")!.checked).toBe(false);
+  expect(confirmButton().disabled).toBe(true);
+  await agree();
+  await act(async () => confirmButton().click());
+  expect(client.mutation.mock.calls[1][1]).toMatchObject({ acceptedTerms: { version: "2026-11-12.def" } });
+  expect(client.action).toHaveBeenCalledTimes(1);
 });

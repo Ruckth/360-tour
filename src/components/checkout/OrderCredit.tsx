@@ -1,6 +1,7 @@
 "use client";
 
 import type { Id } from "convex/_generated/dataModel";
+import { eligibleGoodwill } from "convex/shared/membership";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
 import { Wallet } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
@@ -19,7 +20,12 @@ export type PayerCredit = NonNullable<ReturnType<CommerceBackend["usePayerCredit
 export type TopUpTarget = { customerId: CustomerId; branchId?: Id<"branches"> };
 
 /** How much credit the bill uses: what the payer holds, at most what is due. */
-export const creditToUse = (available: number, due: number) => Math.max(0, Math.min(available, due));
+export function creditAmounts(credit: Pick<PayerCredit, "available" | "goodwill">, view: { lines: OrderView["lines"]; totals: Pick<OrderView["totals"], "due"> }) {
+  const goodwill = Math.min(credit.goodwill, eligibleGoodwill(view.lines));
+  const usable = credit.available - credit.goodwill + goodwill;
+  const applied = Math.min(usable, view.totals.due);
+  return { usable, applied, paid: Math.max(0, applied - goodwill) };
+}
 
 /** The choice to use credit is for this order, this payer and this branch: it resets when any of them changes. */
 export const creditChoiceKey = (orderId: string, credit: Pick<PayerCredit, "customerId" | "branchId">) => `${orderId}:${credit.customerId}:${credit.branchId}`;
@@ -43,12 +49,13 @@ export function UseCredit({ view, credit, use, onUseChange, disabled }: {
       : "Credit can't pay for stays, rooms, gift vouchers or credit top-ups.";
     return <p className="mb-2 text-xs text-muted-foreground">{formatMoney(credit.available)} credit available. {reason}</p>;
   }
-  const applied = creditToUse(credit.available, view.totals.due);
+  const { applied, usable } = creditAmounts(credit, view);
+  if (!applied) return <p className="mb-2 text-xs text-muted-foreground">Goodwill credit is available for other items on the bill.</p>;
   return (
     <label data-testid="use-credit" className={cn("mb-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border px-2 text-sm", disabled && "opacity-50")}>
       <input type="checkbox" className="size-5" checked={use} disabled={disabled} onChange={(event) => onUseChange(event.target.checked)} />
       <Wallet aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1">Use credit · {formatMoney(credit.available)} available</span>
+      <span className="min-w-0 flex-1">Use credit · {formatMoney(usable)} available</span>
       {use ? <span className="font-sans tabular-nums">−{formatMoney(applied)}</span> : null}
     </label>
   );

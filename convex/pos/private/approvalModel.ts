@@ -1,14 +1,16 @@
 import type { CheckoutApprovalRequest } from './staffApprovalState';
+import { MEMBERSHIP_FIXED, MEMBERSHIP_PAYER_FIXED } from '../../shared/membership';
 import { ConvexError } from 'convex/values';
 import type { Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
+import { quoteMemberShares } from './membershipModel';
 import { orderLines } from './orderLines';
 import { isOpenOrder } from './orderLinks';
 import { assertDiscount, assertOrderSize, assertPrice, assertPriceOverride, orderTotals, roundMoney } from '../../shared/orderMath';
 import { executeOrderRefund, refundState } from './orderRefunds';
 import { manualReduction, type StaffActor } from '../../auth/model';
 import { type ApprovalPayload } from '../../shared/staffTypes';
-import { executeAddItem, executeAttach, executeOverrideLinePrice, executeUpdateLine, executeUpdateSourceLine, executeVoidOrder } from './lineCommands';
+import { executeAddItem, executeAttach, executeOverrideLinePrice, executeUpdateLine, executeUpdateSourceLine, executeVoidOrder, stackableOrderLine } from './lineCommands';
 import { ATTACHED_PRICE, FEE_FIXED, Line, Order, ReadCtx, appointmentLine, assertRoom, bookingLine, cleanText, isSourceRow, oneSource, orderCouponUnavailable, quoteOrderCoupon, sourceIssue } from './orderModel';
 import { linkableRow } from './paidLinkModel';
 import { executeLinkPaidLine, executeUnlinkPaidLine } from './paidLinks';
@@ -24,7 +26,7 @@ export async function previewStaffApproval(ctx: MutationCtx, order: Order, paylo
   return { totalBefore, totalAfter: roundMoney(totalBefore - payload.amountSatang), amount: payload.amountSatang };
  }
  const lines = await readOrderProjection(ctx, () => orderLines(ctx, order._id));
- let proposed: Array<Pick<Line, 'kind' | 'unitPrice' | 'qty' | 'discount' | 'priceOverride' | 'couponDiscount' | 'bookingId' | 'fee'> & { _id: string }> = lines.map(line => ({ ...line }));
+ let proposed: Array<Pick<Line, 'kind' | 'unitPrice' | 'qty' | 'discount' | 'priceOverride' | 'couponDiscount' | 'bookingId' | 'fee' | 'memberDiscount'> & { _id: string }> = lines.map(line => ({ ...line }));
  const totalBefore = orderTotals(lines).total;
  let amount = 0;
  let percent: number | undefined;
@@ -33,6 +35,7 @@ export async function previewStaffApproval(ctx: MutationCtx, order: Order, paylo
   if ('lineId' in payload) {
    const line = lines.find(row => row._id === payload.lineId);
    if (!line) throw new ConvexError('Item not found on this order');
+   if (line.membershipPlanId) throw new ConvexError(MEMBERSHIP_FIXED);
    let next: Line = { ...line };
    if (payload.kind === 'discount') {
     if (line.fee) throw new ConvexError(FEE_FIXED);
@@ -61,8 +64,13 @@ export async function previewStaffApproval(ctx: MutationCtx, order: Order, paylo
    assertPrice(payload.price);
    const name = cleanText(payload.name, 'Item name', 80);
    if (!name) throw new ConvexError('Name the item');
-   await assertRoom(ctx, order._id);
-   proposed.push({ _id: 'proposed', kind: 'extra', unitPrice: roundMoney(payload.price), qty: 1 });
+   const extra = { kind: 'extra' as const, name, currency: 'THB', unitPrice: roundMoney(payload.price), qty: 1 };
+   const same = stackableOrderLine(lines, extra);
+   if (same) proposed = proposed.map(row => row._id === same._id ? { ...row, qty: row.qty + 1 } : row);
+   else {
+    await assertRoom(ctx, order._id);
+    proposed.push({ ...extra, _id: 'proposed' });
+   }
    amount = roundMoney(payload.price);
   } else if (payload.kind === 'customPrice' && payload.action === 'attachSource') {
    const source = oneSource(payload);
@@ -71,6 +79,10 @@ export async function previewStaffApproval(ctx: MutationCtx, order: Order, paylo
    const reduction = manualReduction(fresh);
    amount = reduction.reductionSatang;
    percent = reduction.percent;
+  }
+  if (order.customerId || proposed.some(row => row.memberDiscount)) {
+   const shares = await quoteMemberShares(ctx, order, proposed);
+   proposed = proposed.map(row => ({ ...row, memberDiscount: shares.get(row._id) }));
   }
   if (order.promotion) {
    const quote = await quoteOrderCoupon(ctx, proposed, order.promotion.couponId, order.promotion.couponVersion);
@@ -86,6 +98,10 @@ export async function previewStaffApproval(ctx: MutationCtx, order: Order, paylo
  if (payload.kind === 'paymentFix' && payload.action === 'voidUnreceivedOrder') await assertNoOpenReturn(ctx, order);
  else await assertReceiptCorrectionSupported(ctx, order, lines);
  if (payload.kind === 'paymentFix') {
+  if (payload.action === 'amendOrderPayment' && payload.customer &&
+      (order.customerId ?? null) !== payload.customer.customerId && lines.some(line => line.membershipPlanId)) {
+   throw new ConvexError(MEMBERSHIP_PAYER_FIXED);
+  }
   if (payload.action === 'linkPaidLine') amount = linkableRow(order, await ctx.db.get(payload.lineId)).amount;
   if (payload.action === 'unlinkPaidLine') {
    const link = await ctx.db.get(payload.linkId);

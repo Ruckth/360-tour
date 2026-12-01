@@ -5,7 +5,8 @@
       "vouchers": "상품권",
       "sessionPackages": "회차 패키지",
       "mixedPackages": "혼합 패키지",
-      "credit": "선불 크레딧"
+      "credit": "선불 크레딧",
+      "memberships": "멤버십"
     },
     "switches": {
       "off": "끄기",

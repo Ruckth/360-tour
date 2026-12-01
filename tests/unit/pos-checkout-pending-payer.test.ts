@@ -2,6 +2,10 @@
 import { act } from "../support/checkout-act";
 // Checkout's ?customer= payer: nothing is written until the first item, which links them.
 import { createElement, StrictMode, useEffect, useState, type ComponentProps } from "react";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import { payDeskCommerce, resetPinnedAccess, type PayDeskTransport } from "@/components/checkout/pay-desk-backend";
+import { rememberTill } from "@/components/checkout/pay-desk";
+import { claimTabKey, resetTabKey } from "@/components/checkout/pay-desk-tab";
 import type { Id } from "convex/_generated/dataModel";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -97,6 +101,160 @@ it("opens the top-up form from an empty phone checkout and starts the sale with 
   await act(async () => { form.requestSubmit(); form.requestSubmit(); });
   expect(addCreditTopUp).toHaveBeenCalledExactlyOnceWith({ customerId, amount: 50000, branchId: undefined, orderId: undefined });
   expect(shown.orderId).toBe(orderId);
+});
+
+it("sells a membership as the first item on a phone checkout opened from a customer profile", async () => {
+  vi.setSystemTime(new Date("2026-12-01T16:59:59.000Z"));
+  vi.spyOn(window, "matchMedia").mockImplementation(query => ({
+    matches: query.includes("width <"), media: query, onchange: null, addEventListener() {}, removeEventListener() {},
+    addListener() {}, removeListener() {}, dispatchEvent: () => false,
+  }));
+  const { backend, customerId } = await setup();
+  const orderId = "fxbill000002" as OrderId;
+  const planId = "fxmembershipplan" as Id<"membershipPlans">;
+  const addMembershipSale = vi.fn(async () => ({ orderId, lineId: "fxline000009" as Id<"orderLines"> }));
+  const quote = {
+    memberships: [], stale: false, selling: false, merging: false,
+    plans: [{ _id: planId, name: "Gold", price: 300000, durationMonths: 12, discountPercent: 1000,
+      categories: ["services" as const], benefit: "10% off services", archived: false }],
+  };
+  const readMembership = vi.fn((args: unknown) => args === "skip" ? undefined : quote);
+  const transport: PayDeskTransport = {
+    useQuery: ((ref: FunctionReference<"query">, args: unknown) =>
+      getFunctionName(ref) === "pos/memberships:orderMembership" ? readMembership(args) : undefined) as PayDeskTransport["useQuery"],
+    useMutation: ((ref: FunctionReference<"mutation">) =>
+      getFunctionName(ref) === "pos/memberships:addMembershipSale" ? addMembershipSale : vi.fn()) as PayDeskTransport["useMutation"],
+  };
+  const commerce = payDeskCommerce(transport);
+  await showPage({ ...backend, commerce }, customerId);
+  await settle();
+  expect(shown.orderId).toBeNull();
+  expect(addMembershipSale).not.toHaveBeenCalled();
+  expect(readMembership).toHaveBeenLastCalledWith({ customerId, resortDate: "2026-12-01" });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(readMembership).toHaveBeenLastCalledWith({ customerId, resortDate: "2026-12-02" });
+  await act(async () => byLabel("Sell a membership")!.click());
+  const sheet = document.querySelector('[role="dialog"]')!;
+  const choose = [...sheet.querySelectorAll("button")].find(button => button.textContent === "Sell a membership")!;
+  await act(async () => choose.click());
+  const plan = [...sheet.querySelectorAll("button")].find(button => button.textContent?.includes("Gold"))!;
+  await act(async () => plan.click());
+  expect(addMembershipSale).toHaveBeenCalledExactlyOnceWith({ orderId: undefined, customerId, planId });
+  expect(shown.orderId).toBe(orderId);
+});
+
+it("shows both membership and credit actions for a linked payer on an empty saved phone order", async () => {
+  vi.spyOn(window, "matchMedia").mockImplementation(query => ({
+    matches: query.includes("width <"), media: query, onchange: null, addEventListener() {}, removeEventListener() {},
+    addListener() {}, removeListener() {}, dispatchEvent: () => false,
+  }));
+  const { backend, actions, customerId } = await setup();
+  const created = actions.createOrder({ customerId });
+  await settle();
+  const { orderId } = await created;
+  const off = COMMERCE_OFF.useAccess()!;
+  const commerce = { ...COMMERCE_OFF,
+    useAccess: () => ({ ...off, paymentsMode: "attempts" as const, canSell: { ...off.canSell, credit: true } }),
+    usePayerCredit: (target: OrderId | null) => target === orderId
+      ? { customerId, branchId: "fxbranch" as Id<"branches">, available: 0, goodwill: 0, merging: false } : null,
+    useOrderMembership: (target: OrderId | null) => target === orderId ? {
+      memberships: [], stale: false, selling: false, merging: false,
+      plans: [{ _id: "fxmembershipplan" as Id<"membershipPlans">, name: "Gold", price: 300000, durationMonths: 12, discountPercent: 1000,
+        categories: ["services" as const], benefit: "10% off services", archived: false }],
+    } : null,
+  };
+  await showPage({ ...backend, commerce }, customerId);
+  await act(async () => external.go!(orderId));
+  await settle();
+  await act(async () => byLabel("Membership and credit")!.click());
+  const buttons = [...document.querySelectorAll('[role="dialog"] button')].map(button => button.textContent);
+  expect(buttons).toContain("Sell a membership");
+  expect(buttons).toContain("Add credit for this guest");
+});
+
+it("keeps Remove item available while hiding price changes on membership rows", async () => {
+  const { backend, actions, customerId } = await setup();
+  const created = actions.addItem({ customerId, item: { kind: "extra", name: "Gold membership", price: 300000 } });
+  await settle();
+  const { orderId } = await created;
+  const decorated: CheckoutBackend = {
+    ...backend,
+    useOrder: (target, mode) => {
+      const order = backend.useOrder(target, mode);
+      if (!order || target !== orderId) return order;
+      return { ...order, lines: order.lines.map(line => ({ ...line, membershipPlanId: "fxmembershipplan" as Id<"membershipPlans"> })) };
+    },
+  };
+  await showPage(decorated, customerId);
+  await act(async () => external.go!(orderId));
+  await settle();
+  const row = [...document.querySelectorAll("li")].find(item => item.textContent?.includes("Gold membership"))!;
+  await act(async () => row.querySelector("button")!.click());
+  expect(row.textContent).not.toContain("Discount");
+  expect(row.querySelector('[aria-label^="Price"]')).toBeNull();
+  const remove = [...row.querySelectorAll("button")].find(button => button.textContent?.includes("Remove item"))!;
+  expect(remove).toBeTruthy();
+  await act(async () => remove.click());
+  await settle();
+  expect(document.body.textContent).not.toContain("Gold membership");
+});
+
+it("refreshes stale member prices with the owning tab’s credentials during payment Swap", async () => {
+  const { backend, actions, customerId } = await setup();
+  const created = actions.addItem({ customerId, item: { kind: "extra", name: "Oil", price: 10000 } });
+  await settle();
+  const { orderId } = await created;
+  const tillId = "fx-till-member" as Id<"tills">;
+  const attemptId = "fx-attempt-member" as Id<"paymentAttempts">;
+  const refreshMemberPrices = vi.fn(async () => null);
+  const transport: PayDeskTransport = {
+    useQuery: (() => undefined) as PayDeskTransport["useQuery"],
+    useMutation: ((ref: FunctionReference<"mutation">) =>
+      getFunctionName(ref) === "pos/memberships:refreshMemberPrices" ? refreshMemberPrices : vi.fn()) as PayDeskTransport["useMutation"],
+  };
+  const ownership = { mine: false };
+  const adapter = payDeskCommerce(transport);
+  const decorated: CheckoutBackend = {
+    ...backend,
+    useOrder: (target, mode) => {
+      const view = backend.useOrder(target, mode);
+      if (!view || target !== orderId) return view;
+      return { ...view, paymentAttempt: {
+        _id: attemptId, status: "refused", legs: [], owner: "Till operator", ownerRevision: 0, tillId,
+        tillLabel: "Desk", ownerDisplayName: "Till operator", parentAttemptId: undefined, resolution: undefined,
+        refusal: { code: "swap_requested", message: "Review the cart after the swap." }, updatedAt: 0, due: 10000, voucherAmount: 0,
+      } };
+    },
+    commerce: {
+      ...adapter,
+      useOrderMembership: (target) => target === orderId
+        ? { membership: null, memberships: [], plans: [], stale: true, selling: false, merging: false } : null,
+      usePaymentAttempt: (target) => target === orderId ? {
+        orderId, attemptId, status: "refused", mine: ownership.mine, ownerRevision: 0, due: 10000, legs: [], vouchers: [],
+        refusal: { code: "SERVER", reason: "swap_requested", message: "Review the cart after the swap." },
+        recovery: null, startedAt: 0, staffName: "Till operator", tillLabel: "Desk",
+      } : null,
+    },
+  };
+  resetPinnedAccess({ mode: "attempts", revision: 0 });
+  rememberTill(tillId);
+  try {
+    await showPage(decorated, customerId);
+    await act(async () => external.go!(orderId));
+    await settle();
+    const refreshButton = () => [...document.querySelectorAll("button")].find(button => button.textContent === "Update member prices")!;
+    expect(refreshButton().disabled).toBe(true);
+    ownership.mine = true;
+    await showPage(decorated, customerId);
+    expect(refreshButton().disabled).toBe(false);
+    await act(async () => refreshButton().click());
+    await settle();
+    expect(refreshMemberPrices).toHaveBeenCalledExactlyOnceWith({ orderId, swapOwner: { tillId, tabKey: await claimTabKey() } });
+  } finally {
+    resetTabKey();
+    resetPinnedAccess();
+    localStorage.removeItem("checkout.tillId");
+  }
 });
 
 it("drops the payer when staff clear it, so the first item makes an order without them", { timeout: 30_000 }, async () => {

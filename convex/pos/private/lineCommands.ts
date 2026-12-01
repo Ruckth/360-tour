@@ -2,6 +2,7 @@ import { assertNoActivePayment } from './paymentAttempt';
 import { assertHandoverEditable } from './handoverCustody';
 import { assertExistingMoneyFlow } from './returnGuards';
 import type { Infer } from 'convex/values';
+import { MEMBERSHIP_FIXED } from '../../shared/membership';
 import { ConvexError } from 'convex/values';
 import { assertServicePrice, resolveServiceOption } from '../../services/model';
 import type { MutationCtx } from '../../_generated/server';
@@ -20,6 +21,16 @@ import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, LineFields, addItemArgs, app
 
 /** A credit top-up (Customers Phase 4c) is added at its full amount: remove it and add another to change it. */
 const TOP_UP_FIXED = 'A credit top-up has no discount or quantity. Remove it and add the amount you want.';
+
+
+/** New nights and extras stack with the first matching row unless that row is already full. */
+export function stackableOrderLine(lines: Line[], line: LineFields) {
+ const same = lines.find(row =>
+  row.kind === line.kind && !row.fee && !row.membershipPlanId && !row.priceOverride && !row.discount && row.unitPrice === line.unitPrice &&
+  (line.kind === 'room' ? row.propertyId === line.propertyId : row.name === line.name)
+ );
+ return same && same.qty < MAX_QTY ? same : undefined;
+}
 
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addItemArgs>, admin: StaffActor) {
@@ -49,11 +60,8 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 
 		// Nights and extras stack into one row unless that row has its own price or discount.
 		if (MERGES_QTY[line.kind]) {
-			const same = (await orderLines(ctx, order._id)).find((l) =>
-				l.kind === line.kind && !l.fee && !l.priceOverride && !l.discount && l.unitPrice === line.unitPrice &&
-				(line.kind === 'room' ? l.propertyId === line.propertyId : l.name === line.name)
-			);
-			if (same && same.qty < MAX_QTY) {
+			const same = stackableOrderLine(await orderLines(ctx, order._id), line);
+			if (same) {
 				await ctx.db.patch(same._id, { qty: same.qty + 1 });
 				await refreshOrder(ctx, order._id);
 				await logOrder(ctx, order._id, admin.email, 'line_updated', { before: lineSnapshot(same), after: lineSnapshot({ ...same, qty: same.qty + 1 }) });
@@ -80,6 +88,7 @@ export async function executeUpdateLine(ctx: MutationCtx, args: Infer<typeof upd
 		if (args.qtyChange !== undefined || args.discount !== undefined) await assertHandoverEditable(ctx, order, line);
 		if (line.fee && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(FEE_FIXED);
 		if (line.topUp && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(TOP_UP_FIXED);
+		if (line.membershipPlanId && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(MEMBERSHIP_FIXED);
 		const patch: Partial<Line> = {};
 		if (args.staffId !== undefined) {
 			if (line.kind !== 'service') throw new ConvexError('Only service rows take a therapist here');
@@ -133,6 +142,7 @@ export async function executeOverrideLinePrice(ctx: MutationCtx, args: Infer<typ
  await requireCashierAction(ctx, admin, 'customPrice');
 		const { line, order } = await editableLine(ctx, args.lineId, admin, args.swapOwner);
 		if (line.topUp) throw new ConvexError(TOP_UP_FIXED);
+		if (line.membershipPlanId) throw new ConvexError(MEMBERSHIP_FIXED);
 		await assertHandoverEditable(ctx, order, line);
 		if (line.kind === 'booking' && args.price !== null) throw new ConvexError(ATTACHED_PRICE);
 		if (line.fee && args.price !== null) throw new ConvexError(FEE_FIXED);
