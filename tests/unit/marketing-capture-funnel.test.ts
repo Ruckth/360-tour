@@ -11,7 +11,6 @@ import { ConvexError } from "convex/values";
 // The booking funnel in live mode with its panels stubbed: what reaches CouponField and bookings.create.
 const fixture = vi.hoisted(() => ({
   // Stable across renders, like the real hooks, so the funnel's effects don't loop.
-  client: {},
   t: Object.assign((key: string) => key, { rich: (key: string) => key }),
   coupon: null as null | { code: string | null; source: string },
   phone: { country: "TH", text: "+66812345678" } as { country: string; text: string },
@@ -41,11 +40,14 @@ vi.mock("@/lib/booking/use-blocked-dates", () => {
   const stay = {};
   return { useVillaBlockedMonths: () => months, useStayBlockedDates: () => stay };
 });
-vi.mock("convex/react", () => ({
-  useConvex: () => ({ query: async () => true, mutation: (ref: unknown, args: { marketing?: unknown }) => fixture.createBooking(ref, args) }),
-  useQuery: (ref: unknown, args: { includeSlug?: string }) =>
-    getFunctionName(ref as never) === "bookings/bookings:getBookingTerms" ? fixture.terms : fixture.queryInventory(args),
-}));
+vi.mock("convex/react", () => {
+  const client = { mutation: (ref: Parameters<typeof getFunctionName>[0], args: { marketing?: unknown }) => {
+    if (getFunctionName(ref) === "bookings/bookings:resumeGuestBooking") return Promise.resolve(null);
+    return fixture.createBooking(ref, args);
+  } };
+  return { useConvex: () => client, useQuery: (ref: unknown, args: { includeSlug?: string }) =>
+    getFunctionName(ref as never) === "bookings/bookings:getBookingTerms" ? fixture.terms : fixture.queryInventory(args) };
+});
 vi.mock("@/components/booking/useCouponPreview", () => {
   const state = { preview: { status: "idle" }, retry: () => {} };
   return { useCouponPreview: () => state };
@@ -139,6 +141,7 @@ describe("booking funnel capture", () => {
 
     await act(async () => root.unmount());
     root = createRoot(document.body.appendChild(document.createElement("div")));
+    window.history.pushState(null, "", "/booking");
     window.localStorage.setItem("analytics-consent-v2", "yes");
     window.localStorage.setItem("marketing-visitor", JSON.stringify({ visitorKey: `mv_${"b".repeat(32)}`, sessionId: "s1", lastActiveAt: 1 }));
     await book();
