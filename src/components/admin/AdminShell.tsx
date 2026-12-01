@@ -4,7 +4,7 @@ import { Menu } from "@base-ui/react/menu";
 import { SignInButton, SignOutButton, useUser } from "@/platform/auth";
 import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "convex/_generated/api";
-import { LogOut, Shield } from "lucide-react";
+import { CalendarCheck, LogOut, Shield } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { MarketingInvitation } from "@/components/admin/marketing/MarketingAccess";
@@ -229,7 +229,6 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
             {adminNavItem(pathname)?.label ?? "Admin"}
           </h1>
           <HeaderBranchPill tillOnly={tillOnly} />
-          <ButtonLink href="/service-fulfillment" variant="ghost" size="sm">My services</ButtonLink>
           {/* Page tools render here (checkout ?timing=1), so they never sit over the page. */}
           <div data-admin-header-tools="" className="contents" />
           {access.capabilities.approve || checkoutFlow ? <CheckoutHeaderStaff backend={checkoutBackend} /> : null}
@@ -243,6 +242,9 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
                   <Menu.Portal>
                     <Menu.Positioner align="end" sideOffset={6} className="z-50">
                       <Menu.Popup className="min-w-40 rounded-xl border bg-popover p-1 shadow-xl">
+                        <Menu.LinkItem href="/service-fulfillment" className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted">
+                          <CalendarCheck aria-hidden className="size-4" /> My services
+                        </Menu.LinkItem>
                         <SignOutButton redirectUrl="/admin">
                           <Menu.Item className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted">
                             <LogOut aria-hidden className="size-4" /> Sign out
@@ -253,6 +255,7 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
                   </Menu.Portal>
                 </Menu.Root>
               </div>
+              <ButtonLink href="/service-fulfillment" variant="ghost" size="sm" className="hidden sm:inline-flex">My services</ButtonLink>
               <SignOutButton redirectUrl="/admin">
                 <Button variant="outline" className="hidden shrink-0 sm:inline-flex">
                   <LogOut aria-hidden className="size-4" />

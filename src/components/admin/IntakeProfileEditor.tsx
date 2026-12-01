@@ -191,7 +191,7 @@ function IntakeProfileEditor({ profile, target, save, services, moreServices, on
               <span className="block text-xs text-muted-foreground">{field.purpose}</span>
             </span>
             {property && lockArrival.has(field.key) ? <span className="text-xs text-muted-foreground">Required · locked</span> : (
-              <select aria-label={field.label + " requirement"} className="min-h-9 min-w-0 rounded-md border bg-background px-2" value={preferences[field.key] ?? "inherit"} onChange={(event) => {
+              <select aria-label={field.label + " requirement"} className="min-h-9 min-w-0 rounded-md border bg-background px-2 pointer-coarse:min-h-11" value={preferences[field.key] ?? "inherit"} onChange={(event) => {
                 const next = { ...preferences };
                 const value = event.target.value as IntakePreference | "inherit";
                 if (value === "inherit") delete next[field.key];
@@ -207,7 +207,7 @@ function IntakeProfileEditor({ profile, target, save, services, moreServices, on
             {!property && (preferences[field.key] ?? base.baseline[field.key]) !== "off" ? (
               <label className="grid gap-1 text-xs text-muted-foreground sm:col-span-2">
                 When to ask for {field.label}
-                <select className="min-h-9 min-w-0 rounded-md border bg-background px-2 text-sm text-foreground" value={placements[field.key] ?? "inherit"} onChange={(event) => {
+                <select className="min-h-9 min-w-0 rounded-md border bg-background px-2 pointer-coarse:min-h-11 text-sm text-foreground" value={placements[field.key] ?? "inherit"} onChange={(event) => {
                   const next = { ...placements };
                   const value = event.target.value as IntakePlacement | "inherit";
                   if (value === "inherit") delete next[field.key];
