@@ -1,3 +1,4 @@
+import { orderSellingBranch } from '../shared/branchTypes';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { staffMutation, staffQuery } from '../auth/model';
@@ -81,7 +82,7 @@ export const add = staffMutation({
     }
     await requireRetailBranch(ctx, actor, branchId);
     const order = await orderForWrite(ctx, { orderId, customerId: args.customerId }, actor);
-    const sellingBranch = order.stockBranchId ?? order.creditBranchId;
+    const sellingBranch = orderSellingBranch(order);
     if (sellingBranch && sellingBranch !== branchId) retailError('branch_changed', 'This order belongs to a different branch.');
     if (orderId && !order.stockBranchId) await assertNoPendingApprovals(ctx, order._id, 'choosing a selling branch');
     const variant = await ctx.db.get('productVariants', variantId);

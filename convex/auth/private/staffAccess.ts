@@ -1,3 +1,4 @@
+import { orderSellingBranch } from '../../shared/branchTypes';
 import { manualReduction } from '../../shared/staffDiscount';
 import type { UserIdentity } from 'convex/server';
 import { ConvexError } from 'convex/values';
@@ -165,7 +166,7 @@ export async function assertCashierDiscount(ctx: QueryCtx | MutationCtx, actor: 
 
 /** The order's selling branch (its stock branch, else its prepaid credit branch) must be one the actor works at, when it has one. */
 export function canAccessCheckoutOrderBranch(actor: StaffActor, order: Pick<Doc<'orders'>, 'stockBranchId'> & { creditBranchId?: Id<'branches'> }) {
-  const branchId = order.stockBranchId ?? order.creditBranchId;
+  const branchId = orderSellingBranch(order);
   return !branchId || actor.companyScope || actor.branchIds.includes(branchId);
 }
 

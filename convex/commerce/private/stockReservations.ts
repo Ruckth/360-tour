@@ -1,3 +1,4 @@
+import { orderSellingBranch } from '../../shared/branchTypes';
 import { internal } from '../../_generated/api';
 import type { Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
@@ -37,7 +38,8 @@ export async function reserveStock(ctx: MutationCtx, args: StockScope & {
     readStockLevel(ctx, args.branchId, args.variantId), ctx.db.get(args.branchId), ctx.db.get(args.variantId),
     args.orderId ? ctx.db.get(args.orderId) : null,
   ]);
-  if (branch?.state !== 'active' || variant?.status !== 'active' || (args.orderId && (order?.status !== 'draft' || order.stockBranchId && order.stockBranchId !== args.branchId))) {
+  const sellingBranch = orderSellingBranch(order);
+  if (branch?.state !== 'active' || variant?.status !== 'active' || (args.orderId && (order?.status !== 'draft' || sellingBranch && sellingBranch !== args.branchId))) {
     expansionError('INVALID_STOCK_RESERVATION_SCOPE', 'Choose an active branch and product with a valid order reference.');
   }
   const availability = await stockAvailability(ctx, args, level?.onHand ?? 0, now);

@@ -1,3 +1,4 @@
+import { orderSellingBranch } from '../../shared/branchTypes';
 import { ConvexError, v } from 'convex/values';
 import { canReadCheckoutOrder, staffMutation } from '../../auth/model';
 import { reserveWrites } from '../../lib/readBudget';
@@ -48,8 +49,8 @@ export const splitStayPayment = staffMutation({
         if (!shop || !canReadCheckoutOrder(ctx.staff, shop) || shop.revision !== join.expectedRevision || shop.status !== 'draft' || shop.activeAttemptId) {
           paymentError('split_changed', 'Both bills must be unchanged, unpaid and free of active attempts.');
         }
-        const roomBranch = order.stockBranchId ?? order.creditBranchId;
-        const shopBranch = shop.stockBranchId ?? shop.creditBranchId;
+        const roomBranch = orderSellingBranch(order);
+        const shopBranch = orderSellingBranch(shop);
         if (roomBranch && shopBranch && roomBranch !== shopBranch) paymentError('split_changed', 'The bills belong to different branches. Keep them separate.');
         await assertNoPendingApprovals(ctx, shop._id);
         if (order.promotion || shop.customerId !== order.customerId) paymentError('split_changed', 'Review the customer and coupon on both orders.');

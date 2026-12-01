@@ -13,7 +13,6 @@ import { resortTodayIso } from './shared/time';
 
 const modules = import.meta.glob('./**/*.ts');
 const { saleSwitches, paymentsMode, revision: settingsRevision, ...terms } = resolveCommerceSettings(null);
-void saleSwitches;
 void paymentsMode;
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
@@ -109,6 +108,19 @@ describe('credit adjustments', () => {
 		await expect(s.adjust(customerId, 'remove', 50000, { clientKey: 'k1' })).rejects.toMatchObject({ data: { code: 'ADJUSTMENT_KEY_CONFLICT' } });
 		await expect(s.adjust(customerId, 'add', 50000, { clientKey: 'k1', reasonText: 'Something else' })).rejects.toMatchObject({ data: { code: 'ADJUSTMENT_KEY_CONFLICT' } });
 		expect((await s.accounts(customerId))[0].goodwillBalance).toBe(50000);
+	});
+
+	it('shows recorded credit as available only once Checkout can take a payment', async () => {
+		const s = await setup();
+		const customerId = await s.create('Mia');
+		const settingsId = await s.t.run(ctx => ctx.db.insert('commerceSettings', {
+			...resolveCommerceSettings(null), key: 'default', paymentsMode: 'attempts',
+			saleSwitches: { ...saleSwitches, credit: 'everyone' }, cutover: { pausedAt: 1, actor: 'owner' },
+		}));
+		expect((await s.balances(customerId)).summary.creditUsable).toBe(false);
+		expect((await s.owner.query(api.pos.customerCredit.creditOptions, { customerId })).usable).toBe(false);
+		await s.t.run(ctx => ctx.db.patch(settingsId, { cutover: { pausedAt: 1, activatedAt: 2, actor: 'owner' } }));
+		expect((await s.balances(customerId)).summary.creditUsable).toBe(true);
 	});
 
 	it('is for company-wide managers and owners only, on a live profile', async () => {

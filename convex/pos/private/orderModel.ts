@@ -1,3 +1,4 @@
+import { orderSellingBranch } from '../../shared/branchTypes';
 import { ConvexError, v, type Infer } from 'convex/values';
 import { markOrderChaseStale } from './customerChaseQueue';
 import type { Doc, Id } from '../../_generated/dataModel';
@@ -133,7 +134,7 @@ export async function orderForWrite(ctx: MutationCtx, args: { orderId?: Id<'orde
 export async function editableOrder(ctx: MutationCtx, orderId: Id<'orders'> | undefined, actor: EditActor, swap?: SwapOwner): Promise<Order> {
 	if (!orderId) return await insertOrder(ctx, actor.email);
 	const order = await ctx.db.get(orderId);
-	const sellsAt = order?.stockBranchId ?? order?.creditBranchId;
+	const sellsAt = orderSellingBranch(order);
 	if (!order || sellsAt && !actor.companyScope && !actor.branchIds?.includes(sellsAt)) {
 		throw new ConvexError('Order not found');
 	}

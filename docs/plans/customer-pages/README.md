@@ -237,7 +237,7 @@ Decisions and deviations:
 - **Tender limit:** Paid prepaid credit occupies one receipt payment row. Goodwill is a discount. Checkout calculates the available split methods from that distinction, including when a recovery changes the credit amount.
 - **The `credit` switch is left out of the default settings** (absent reads Off), so stored and resolved settings stay exactly as before until an owner switches it.
 
-**Deploy checklist (Phase 4c-b):** no new index. Credit needs payments mode `attempts`. Before turning the `credit` switch on in production, an operator tries a top-up, a credit spend and a return to credit on a Preview deployment.
+**Deploy checklist (Phase 4c-b):** the schema adds optional fields `orders.creditBranchId` and `orderReturns.lineAmounts` and uses existing indexes. Credit needs payments mode `attempts`. Before turning the `credit` switch on in production, an operator tries a top-up, a credit spend and a return to credit on a Preview deployment.
 
 ## Phase 4c-a notes
 

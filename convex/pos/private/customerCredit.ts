@@ -2,7 +2,8 @@ import { validate } from 'convex-helpers/validators';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { commerceTermsOf, readCommerceSettings, type AdjustmentWriter } from '../../commerce/model';
+import type { StaffActor } from '../../auth/model';
+import { commerceTermsOf, readCommerceSettings, type CommerceSettings, type AdjustmentWriter } from '../../commerce/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { isCredit } from '../../shared/commerce';
 import { assertMoney } from '../../shared/money';
@@ -52,14 +53,20 @@ export async function creditAt(ctx: ReadCtx, customerId: Id<'customers'>, branch
 	};
 }
 
+/** Whether the `credit` sale switch lets this staff member use credit now (absent reads Off). */
+export function creditAllowed(settings: Pick<CommerceSettings, 'saleSwitches'>, actor: Pick<StaffActor, 'role'>) {
+	const flag = settings.saleSwitches.credit ?? 'off';
+	return flag === 'everyone' || (flag === 'managers' && actor.role !== 'cashier');
+}
+
 /**
  * Whether Checkout takes credit now (Customers Phase 4c-b): the `credit` sale switch is on (for
  * everyone or managers) and tills are on the new payments. Until then the profile says credit is
  * recorded but can't be used at Checkout yet.
  */
-export async function creditUsable(ctx: ReadCtx) {
+export async function creditUsable(ctx: ReadCtx, actor: Pick<StaffActor, 'role'>) {
 	const settings = await readCommerceSettings(ctx);
-	return (settings.saleSwitches.credit ?? 'off') !== 'off' && settings.paymentsMode === 'attempts';
+	return settings.paymentsMode === 'attempts' && !(settings.cutover && !settings.cutover.activatedAt) && creditAllowed(settings, actor);
 }
 
 /** How far a merge chain is followed to its kept customer. */
@@ -205,7 +212,15 @@ export async function moveCredit(ctx: MutationCtx, job: Pick<Doc<'customerMergeJ
 			q.eq('customerId', job.destinationId).eq('source.kind', 'credit').eq('branchId', account.branchId)).take(1);
 		const moved = { customerId: job.destinationId };
 		// The older account stays primary and takes both balances, unless the newer one is held by a return.
-		const [primary, emptied] = kept && account._creationTime < kept._creationTime ? [account, kept] : [kept, account];
+		let movingIsPrimary = kept && account._creationTime < kept._creationTime;
+		if (kept && kept._creationTime === account._creationTime) {
+			// On a tie, let the same index Checkout reads choose the primary after both accounts are present.
+			await ctx.db.patch(account._id, moved);
+			const first = await ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q =>
+				q.eq('customerId', job.destinationId).eq('source.kind', 'credit').eq('branchId', account.branchId)).first();
+			movingIsPrimary = first?._id === account._id;
+		}
+		const [primary, emptied] = kept && movingIsPrimary ? [account, kept] : [kept, account];
 		if (!primary || emptied.pendingReturnId) {
 			await ctx.db.patch(account._id, { ...moved, revision: account.revision + 1 });
 			await ctx.db.insert('voucherEntries', {

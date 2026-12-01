@@ -42,7 +42,7 @@ export const creditOptions = staffQuery({
 			})),
 			selected: chosen && selected ? { branchId: chosen, balance: selected.balance, removable: selected.removable, partial: selected.partial } : null,
 			partial: accounts.length > CREDIT_ACCOUNTS_ALL,
-			usable: await creditUsable(ctx),
+			usable: await creditUsable(ctx, ctx.staff),
 		};
 	}
 });

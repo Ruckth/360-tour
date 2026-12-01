@@ -1,3 +1,4 @@
+import { orderSellingBranch } from '../../shared/branchTypes';
 import { v, type Infer } from 'convex/values';
 import { markChaseStale } from './customerChaseQueue';
 import type { Doc, Id } from '../../_generated/dataModel';
@@ -107,7 +108,7 @@ export async function prepareCommercePayment(
   };
   const hasGoods = lines.some(isCommerceLine);
   // The stock branch, else the branch prepaid credit was pinned to (top-up or credit spend), else the default.
-  const sellsAt = order.stockBranchId ?? order.creditBranchId;
+  const sellsAt = orderSellingBranch(order);
   const branch = sellsAt ? await requireBranchAccess(ctx, actor, sellsAt) :
     hasGoods || giftVouchers.length || spendsCredit || lines.some(line => line.coverage) ? await defaultPaymentBranch(ctx) : null;
   if (sellsAt && branch?.state !== 'active' && !frozen) {

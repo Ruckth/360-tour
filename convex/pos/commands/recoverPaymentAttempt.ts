@@ -1,3 +1,4 @@
+import { orderSellingBranch } from '../../shared/branchTypes';
 import { ConvexError, v, type Infer, type ObjectType } from 'convex/values';
 import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { staffMutation, type StaffActor } from '../../auth/model';
@@ -18,7 +19,8 @@ import {
 import { prepareCommercePayment } from '../private/paymentCommerce';
 import { checkPaymentCart, readPaymentLines } from '../private/paymentReview';
 import { assertRecoveryPlan, availableRecoveryVouchers, MAX_PAYMENT_ATTEMPT_DEPTH, paymentEvidence } from '../private/paymentRecovery';
-import { creditAllowed, creditFunding, fundedAmounts, reviewedCredit } from '../private/creditSpend';
+import { creditAllowed } from '../private/customerCredit';
+import { creditFunding, fundedAmounts, reviewedCredit } from '../private/creditSpend';
 
 const reviewFields = {
   expectedRevision: v.number(),
@@ -44,12 +46,17 @@ async function recoveryQuote(
   const settings = await checkoutPaymentSettings(ctx);
   const now = Date.now();
   const lines = await readPaymentLines(ctx, order, { allowEmpty: true });
-  const branch = review.vouchers.length ? await defaultPaymentBranch(ctx) : undefined;
-  const vouchers = await availableRecoveryVouchers(ctx, review.vouchers, branch?._id, now);
+  const sellsAt = orderSellingBranch(order);
+  const branch = review.vouchers.length ? sellsAt ?? (await defaultPaymentBranch(ctx))._id : undefined;
+  const vouchers = await availableRecoveryVouchers(ctx, review.vouchers, branch, now);
   const due = orderTotals(lines).due;
   const keptAmount = kept.reduce((sum, tender) => sum + tender.amount, 0);
   const giftAmount = vouchers.reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
-  const credit = await carriedCredit(ctx, order, lines, attempt, settings, actor, due - giftAmount - keptAmount);
+  const room = due - giftAmount - keptAmount;
+  const paidRows = kept.length + vouchers.filter(voucher => voucher.paid > 0).length;
+  const credit = vouchers.length < COMMERCE_LIMITS.sale.distinctFundingVouchers
+    ? await carriedCredit(ctx, order, lines, attempt, settings, actor, room, paidRows < COMMERCE_LIMITS.sale.paymentRows)
+    : undefined;
   const paidByVoucher = [...vouchers, ...(credit ? [credit] : [])].reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
   if (paidByVoucher > due) paymentError('voucher_amount', 'Voucher value exceeds what the order owes.');
   const reviewedRequest = {
@@ -70,14 +77,16 @@ async function recoveryQuote(
  */
 async function carriedCredit(
   ctx: MutationCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], attempt: Attempt,
-  settings: Awaited<ReturnType<typeof checkoutPaymentSettings>>, actor: StaffActor, room: number,
+  settings: Awaited<ReturnType<typeof checkoutPaymentSettings>>, actor: StaffActor, room: number, paidRowAvailable: boolean,
 ) {
   const reviewed = reviewedCredit(attempt.reviewedRequest);
   if (!reviewed || room <= 0 || !creditAllowed(settings, actor)) return undefined;
-  const sellsAt = order.stockBranchId ?? order.creditBranchId;
+  // Verified external and gift payments take their rows first. Goodwill can still apply as a discount.
+  const amount = Math.min(room, paidRowAvailable ? reviewed.amount : reviewed.expected.goodwill);
+  if (!amount) return undefined;
+  const sellsAt = orderSellingBranch(order);
   const branch = sellsAt ? await paymentGet(ctx, sellsAt) : await defaultPaymentBranch(ctx);
   try {
-    const amount = Math.min(reviewed.amount, room);
     return (await creditFunding(ctx, { order, lines, branch, amount, issuesVoucher: false, actor, expected: reviewed.expected })).split;
   } catch (error) {
     if (error instanceof ConvexError) return undefined;

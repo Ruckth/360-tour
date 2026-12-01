@@ -1,10 +1,11 @@
+import { orderSellingBranch } from '../shared/branchTypes';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { canReadCheckoutOrder, staffMutation, staffQuery, type StaffActor } from '../auth/model';
-import { readCommerceSettings } from '../commerce/model';
+import { creditUsable } from './private/customerCredit';
 import { assertMoney } from '../shared/money';
-import { coversBranch, creditAllowed, creditBranchId, creditPayer, spendableCredit } from './private/creditSpend';
+import { coversBranch, creditBranchId, creditPayer, spendableCredit } from './private/creditSpend';
 import { assertRoom, CURRENCY, lineSnapshot, logOrder, orderForWrite, refreshOrder, swapOwnerArgs } from './private/orderModel';
 import { readOrderProjection } from './private/orderLifecycle';
 
@@ -13,12 +14,6 @@ import { readOrderProjection } from './private/orderLifecycle';
  * row. Behind the `credit` sale switch (off by default) and the new payments panel. Amounts only:
  * no credit account id reaches the browser, and spending names an amount the server resolves.
  */
-
-/** Whether this staff member may use credit now: the switch is on for them and the till is on new payments. */
-async function creditOpen(ctx: QueryCtx, actor: StaffActor) {
-  const settings = await readCommerceSettings(ctx);
-  return settings.paymentsMode === 'attempts' && !(settings.cutover && !settings.cutover.activatedAt) && creditAllowed(settings, actor);
-}
 
 /**
  * The order's credit selling branch (see `creditBranchId`: its stock or pinned credit branch, else the
@@ -47,7 +42,7 @@ export const payerCredit = staffQuery({
   handler: async (ctx, { orderId, branchId: preferred }) => {
     const order = await readOrderProjection(ctx, () => ctx.db.get(orderId));
     if (!order || !canReadCheckoutOrder(ctx.staff, order) || !order.customerId) return null;
-    if (!await creditOpen(ctx, ctx.staff)) return null;
+    if (!await creditUsable(ctx, ctx.staff)) return null;
     const branch = await sellingBranch(ctx, ctx.staff, order, preferred);
     if (!branch) return null;
     const where = { customerId: order.customerId, branchId: branch._id };
@@ -82,7 +77,7 @@ export const addCreditTopUp = staffMutation({
     branchId: v.optional(v.id('branches')), amount: v.number(),
   },
   handler: async (ctx, args) => {
-    if (!await creditOpen(ctx, ctx.staff)) throw new ConvexError('Credit is switched off at this till.');
+    if (!await creditUsable(ctx, ctx.staff)) throw new ConvexError('Credit is switched off at this till.');
     assertMoney(args.amount, 'Top-up');
     if (args.amount > TOP_UP_MAX) throw new ConvexError('A top-up is at most ฿100,000.');
     if (!args.orderId && !args.customerId) throw new ConvexError('Choose the guest who gets the credit first.');
@@ -92,7 +87,7 @@ export const addCreditTopUp = staffMutation({
       throw new ConvexError({ code: 'CREDIT_PAYER_CHANGED', message: 'The guest on this order changed. Review it again.' });
     }
     // A branch another write pinned (stock, or an earlier top-up) is never swapped for the screen's.
-    const pinned = order.stockBranchId ?? order.creditBranchId;
+    const pinned = orderSellingBranch(order);
     if (args.branchId && pinned && pinned !== args.branchId) {
       throw new ConvexError({ code: 'BRANCH_CHANGED', message: 'This order sells at another branch. Review it again.' });
     }

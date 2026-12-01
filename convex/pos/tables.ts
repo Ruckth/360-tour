@@ -35,6 +35,7 @@ const approvalFields = {
 const orderApprovalFields = {
   ...approvalFields,
   orderId: v.id('orders'),
+  // The order's selling branch at request time, including credit-only orders.
   stockBranchId: v.optional(v.id('branches')),
   lineId: v.optional(v.id('orderLines')),
   orderFingerprint: v.string(),

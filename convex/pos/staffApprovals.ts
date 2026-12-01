@@ -1,3 +1,4 @@
+import { orderSellingBranch } from '../shared/branchTypes';
 import { paginationOptsValidator } from 'convex/server';
 import { markOrderChaseStale } from './private/customerChaseQueue';
 import { ConvexError, v } from 'convex/values';
@@ -69,7 +70,7 @@ export const create = staffMutation({
   const requester = await requesterFingerprint(ctx, actor.tokenIdentifier);
   const createdAt = Date.now();
   const requestId = await ctx.db.insert('staffApprovalRequests', {
-    orderId: order._id, orderNumberAtRequest: order.orderNumber, stockBranchId: order.stockBranchId ?? order.creditBranchId, ...('lineId' in args.payload ? { lineId: args.payload.lineId } : {}), kind: args.payload.kind, payload: args.payload, reason,
+    orderId: order._id, orderNumberAtRequest: order.orderNumber, stockBranchId: orderSellingBranch(order), ...('lineId' in args.payload ? { lineId: args.payload.lineId } : {}), kind: args.payload.kind, payload: args.payload, reason,
     requesterEmail: actor.email, requesterTokenIdentifier: actor.tokenIdentifier, requesterAccessFingerprint: requester.fingerprint,
     orderFingerprint: await orderFingerprint(ctx, order._id, args.payload), orderRevision: order.revision, rulesRevision: rules.revision, rulesFingerprint: rulesFingerprint(rules),
     status: 'pending', createdAt, expiresAt: createdAt + APPROVAL_TTL_MS, ...preview,

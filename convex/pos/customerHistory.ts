@@ -78,7 +78,7 @@ export const customerBalances = staffQuery({
 			if (await ledgerRows(ctx, owned, read, now, rows)) partial = true;
 		}
 		// `creditUsable`: Checkout takes credit now (the credit switch is on), so the profile can say it is available.
-		return { items: ledgerList(rows), summary: { ...ledgerSummary(rows), incomplete: balanceIncomplete, creditUsable: await creditUsable(ctx) }, partial };
+		return { items: ledgerList(rows), summary: { ...ledgerSummary(rows), incomplete: balanceIncomplete, creditUsable: await creditUsable(ctx, ctx.staff) }, partial };
 	}
 });
 

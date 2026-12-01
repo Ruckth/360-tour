@@ -436,6 +436,82 @@ describe('prepaid credit at Checkout, fix round 2', () => {
     expect(await s.t.run(ctx => ctx.db.get(account))).toMatchObject({ paidBalance: 50000, revision: 0 });
   });
 
+  it('keeps the reviewed credit allocation when recovering a cheaper bill after taking three tenders', async () => {
+    const s = await setup();
+    const mia = await s.create('Mia');
+    const account = await s.t.run(ctx => s.account(ctx, mia, { paidBalance: 30000, faceValue: 30000, goodwillBalance: 30000 }));
+    const bill = await s.order(mia, 60000);
+    const current = (await s.view(bill)).order;
+    const customers = [{ customerId: mia, revision: 0 }];
+    const legs = [
+      { key: 'card', method: 'card' as const, amount: 10000 },
+      { key: 'qr', method: 'promptpay' as const, amount: 10000 },
+      { key: 'transfer', method: 'transfer' as const, amount: 10000 },
+    ];
+    const started = await s.owner.mutation(start, {
+      orderId: bill, tillId: s.tillId, tabKey: s.tab, load: s.load, clientKey: 'recovery-three-legs',
+      expectedRevision: current.revision, expectedDue: 60000, businessDate: resortTodayIso(),
+      customers, vouchers: [], legs, credit: { amount: 30000 },
+    });
+    if (started.status !== 'ready') throw new Error(JSON.stringify(started));
+    const attempt = { attemptId: started.attempt.attemptId, ownerRevision: started.attempt.ownerRevision, tillId: s.tillId, tabKey: s.tab };
+    for (const leg of legs) {
+      await s.owner.mutation(arm, { ...attempt, load: s.load, legKey: leg.key });
+      await s.owner.mutation(record, { ...attempt, legKey: leg.key, outcome: 'taken' });
+    }
+    await s.owner.mutation(api.pos.commands.recoverPaymentAttempt.beginPaymentSwap, { ...attempt, expectedRevision: current.revision });
+    const swapOwner = { tillId: s.tillId, tabKey: s.tab };
+    await s.owner.mutation(api.pos.commands.removeLine.removeLine, { lineId: (await s.view(bill)).lines[0]._id, swapOwner });
+    await s.owner.mutation(api.pos.commands.addItem.addItem, { orderId: bill, swapOwner, item: { kind: 'extra', name: 'Spa oil', price: 40000 } });
+    // The smaller amount was originally all goodwill. Paid credit must stay untouched.
+    await s.t.run(ctx => ctx.db.patch(account, { goodwillBalance: 0, revision: 1 }));
+    expect(await s.recovery(attempt, bill)).toMatchObject({ status: 'recovery', balance: 10000, credit: null, next: 'collect' });
+    const recovered = await s.owner.mutation(api.pos.commands.recoverPaymentAttempt.startPaymentRecovery, {
+      ...attempt, expectedRevision: (await s.view(bill)).order.revision, customers, vouchers: [],
+      clientKey: 'recover-three-legs', legs: [{ key: 'card-rest', method: 'card', amount: 10000 }],
+    });
+    if (recovered.status !== 'ready') throw new Error(JSON.stringify(recovered));
+    const child = { ...attempt, attemptId: recovered.attempt.attemptId, ownerRevision: recovered.attempt.ownerRevision };
+    await s.owner.mutation(arm, { ...child, load: s.load, legKey: 'card-rest' });
+    await s.owner.mutation(record, { ...child, legKey: 'card-rest', outcome: 'taken' });
+    expect(await s.owner.mutation(settle, child)).toMatchObject({ status: 'settled' });
+    expect(await s.t.run(ctx => ctx.db.get(account))).toMatchObject({ paidBalance: 30000, goodwillBalance: 0 });
+  });
+
+  it('retains gift voucher funding alongside credit during recovery at a non-default selling branch', async () => {
+    const s = await setup();
+    const mia = await s.create('Mia');
+    const other = await s.t.run(ctx => seedTestBranch(ctx, 'recovery-branch'));
+    const issuingOrder = await s.order(undefined, 10000);
+    const issuingLine = (await s.view(issuingOrder)).lines[0]._id;
+    const voucherId = await s.t.run(async ctx => {
+      await s.account(ctx, mia, { branchId: other, paidBalance: 10000, faceValue: 10000 });
+      return await ctx.db.insert('vouchers', {
+        faceValue: 10000, paidBalance: 10000, goodwillBalance: 0, issuedExpiresAt: null, effectiveExpiresAt: null,
+        status: 'active', branchId: other, source: { kind: 'sale', orderId: issuingOrder, lineId: issuingLine },
+        revision: 0, settingsRevision, terms,
+      });
+    });
+    const bill = await s.order(mia, 30000);
+    const current = (await s.view(bill)).order;
+    const customers = [{ customerId: mia, revision: 0 }];
+    const vouchers = [{ voucherId, paid: 10000, goodwill: 0 }];
+    const started = await s.owner.mutation(start, {
+      orderId: bill, tillId: s.tillId, tabKey: s.tab, load: s.load, clientKey: 'recovery-branch-funding',
+      expectedRevision: current.revision, expectedDue: 30000, businessDate: resortTodayIso(),
+      customers, vouchers, legs: [{ key: 'card', method: 'card', amount: 10000 }],
+      credit: { amount: 10000, customerId: mia, branchId: other },
+    });
+    if (started.status !== 'ready') throw new Error(JSON.stringify(started));
+    const attempt = { attemptId: started.attempt.attemptId, ownerRevision: started.attempt.ownerRevision, tillId: s.tillId, tabKey: s.tab };
+    await s.owner.mutation(arm, { ...attempt, load: s.load, legKey: 'card' });
+    await s.owner.mutation(record, { ...attempt, legKey: 'card', outcome: 'taken' });
+    await s.owner.mutation(api.pos.commands.recoverPaymentAttempt.beginPaymentSwap, { ...attempt, expectedRevision: current.revision });
+    expect(await s.owner.mutation(api.pos.commands.recoverPaymentAttempt.previewPaymentRecovery, {
+      ...attempt, expectedRevision: (await s.view(bill)).order.revision, customers, vouchers,
+    })).toMatchObject({ status: 'recovery', balance: 0, vouchers, credit: { paid: 10000, goodwill: 0, branchId: other }, next: 'finish' });
+  });
+
   it('pays out an authorized top-up refund after the guest is merged into a profile with an older account', async () => {
     const s = await setup();
     const kept = await s.create('Mia');
@@ -641,7 +717,11 @@ describe('prepaid credit at Checkout, fix round 2', () => {
     expect(await s.payerCredit(await s.order(mia, 10000))).toMatchObject({ available: 0 });
     const control = { returnId: refund.returnId, operatorRevision: refund.operatorRevision, tillId: s.tillId };
     if (finish === 'payout') await s.owner.mutation(api.pos.commands.returnItems.recordPayout, { ...control, destinationKey: 'external:1', outcome: 'given' });
-    else await s.owner.mutation(api.pos.commands.returnItems.cancel, control);
+    else {
+      // The card refund didn't go through, so the return is cancelled.
+      const failed = await s.owner.mutation(api.pos.commands.returnItems.recordPayout, { ...control, destinationKey: 'external:1', outcome: 'failed' });
+      await s.owner.mutation(api.pos.commands.returnItems.cancel, { ...control, operatorRevision: failed.operatorRevision });
+    }
     const after = (await s.t.run(ctx => ctx.db.get(primary)))!;
     expect(after.pendingReturnId).toBeUndefined();
     expect((await s.t.run(ctx => ctx.db.get(funding)))!.paidBalance).toBe(0);

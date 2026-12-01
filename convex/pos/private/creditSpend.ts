@@ -1,7 +1,8 @@
+import { orderSellingBranch } from '../../shared/branchTypes';
 import type { Doc, Id } from '../../_generated/dataModel';
 import { requireBranchAccess } from '../../branches/model';
 import type { StaffActor } from '../../auth/model';
-import { readDefaultBranch, type CommerceSettings } from '../../commerce/model';
+import { readDefaultBranch } from '../../commerce/model';
 import { canSpendVoucher, splitBenefitUse } from '../../shared/commerce';
 import { voucherSpendable } from './benefitUse';
 import { creditAt } from './customerCredit';
@@ -18,12 +19,6 @@ export type CreditSplit = { paid: number; goodwill: number };
 /** A reviewed credit split with the payer and selling branch it was reviewed for. */
 export type ReviewedCredit = CreditSplit & { customerId: Id<'customers'>; branchId: Id<'branches'> };
 
-/** Whether the `credit` sale switch lets this staff member use credit now (absent reads Off). */
-export function creditAllowed(settings: Pick<CommerceSettings, 'saleSwitches'>, actor: Pick<StaffActor, 'role'>) {
-  const flag = settings.saleSwitches.credit ?? 'off';
-  return flag === 'everyone' || (flag === 'managers' && actor.role !== 'cashier');
-}
-
 /** Whether the staff member's grant covers the branch (company scope covers every branch). */
 export function coversBranch(actor: Pick<StaffActor, 'companyScope' | 'branchIds'>, branchId: Id<'branches'>) {
   return actor.companyScope || actor.branchIds.includes(branchId);
@@ -39,8 +34,9 @@ export type CreditFunding = { funding: FundingVoucher; voucher: Doc<'vouchers'> 
 export async function creditBranchId(
   ctx: PaymentCtx, order: Pick<Doc<'orders'>, 'stockBranchId' | 'creditBranchId'>, preferred?: Id<'branches'>, pinned = true,
 ): Promise<Id<'branches'> | undefined> {
-  return order.stockBranchId ?? (pinned ? order.creditBranchId : undefined) ?? preferred ?? order.creditBranchId ??
-    (await readDefaultBranch(ctx))?._id;
+  const sellingBranch = orderSellingBranch(order);
+  if (!pinned && preferred && !order.stockBranchId) return preferred;
+  return sellingBranch ?? preferred ?? (await readDefaultBranch(ctx))?._id;
 }
 
 /** Whether the order's rows include a prepaid credit top-up (which pins its credit branch). */
@@ -80,8 +76,8 @@ export async function spendableCredit(ctx: PaymentCtx, customerId: Id<'customers
 /**
  * The funding for `amount` of credit: from the payer's one funded account at the branch, goodwill
  * first. Refused when the payer's credit no longer covers it; `expected`: the split a payment step
- * reviewed earlier, which must be for the same payer and branch and, for the same amount, come out
- * the same.
+ * reviewed earlier. It binds the same payer and branch, and the same goodwill-first allocation
+ * for the amount requested, including a smaller recovery amount.
  */
 export async function creditFunding(
   ctx: PaymentCtx, input: {
@@ -104,9 +100,11 @@ export async function creditFunding(
   const { account, available } = await spendableCredit(ctx, payer._id, branch._id);
   if (!account || amount > available) paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
   const { paid, goodwill } = splitBenefitUse({ paid: account.paidBalance, goodwill: account.goodwillBalance }, amount);
-  // The same amount must split the same way; a smaller one (a recovery cut back to a cheaper bill) only keeps payer and branch.
-  if (expected && amount === expected.paid + expected.goodwill && (expected.paid !== paid || expected.goodwill !== goodwill)) {
-    paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
+  if (expected) {
+    const reviewed = splitBenefitUse(expected, amount);
+    if (reviewed.paid !== paid || reviewed.goodwill !== goodwill) {
+      paymentError('credit_changed', "The guest's credit changed. Review the payment again.");
+    }
   }
   return { split: { paid, goodwill, customerId: payer._id, branchId: branch._id }, funding: [{ funding: { voucherId: account._id, paid, goodwill }, voucher: account }] };
 }

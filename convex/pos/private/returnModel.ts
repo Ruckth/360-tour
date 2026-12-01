@@ -1,3 +1,4 @@
+import { orderSellingBranch } from '../../shared/branchTypes';
 import { ConvexError } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
@@ -493,7 +494,7 @@ export async function askReturnApproval(ctx: MutationCtx, actor: StaffActor, inp
   const expiresAt = now + APPROVAL_TTL_MS;
   reserveWrites(ctx, 2);
   const requestId = await ctx.db.insert('staffApprovalRequests', {
-    kind: 'returnItems', orderId: order._id, stockBranchId: order.stockBranchId ?? order.creditBranchId, ...prepared.review, payoutSummary,
+    kind: 'returnItems', orderId: order._id, stockBranchId: orderSellingBranch(order), ...prepared.review, payoutSummary,
     requesterEmail: actor.email, requesterTokenIdentifier: actor.tokenIdentifier, requesterAccessFingerprint: requester.fingerprint,
     rulesRevision: rules.revision, rulesFingerprint: rulesFingerprint(rules), reason: args.reason, status: 'pending', createdAt: now, expiresAt,
     amount: prepared.amount, totalBefore: order.total, totalAfter: order.total - prepared.amount,

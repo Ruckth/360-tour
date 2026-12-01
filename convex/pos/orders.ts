@@ -1,3 +1,4 @@
+import { orderSellingBranch } from '../shared/branchTypes';
 import { requireBranchAccess } from '../branches/model';
 import { readStockAvailability } from '../commerce/model';
 import { packedPart } from './validators';
@@ -641,7 +642,7 @@ export const packedLotOptions = staffQuery({
     const line = await ctx.db.get(lineId);
     const order = line && await ctx.db.get(line.orderId);
     if (!line || order?.status !== 'draft' || order.activeAttemptId || !canReadCheckoutOrder(ctx.staff, order)) return null;
-    const branchId = order.stockBranchId ?? (await defaultPaymentBranch(ctx))._id;
+    const branchId = orderSellingBranch(order) ?? (await defaultPaymentBranch(ctx))._id;
     const branch = await requireBranchAccess(ctx, ctx.staff, branchId);
     if (branch.state !== 'active') return null;
     return { revision: order.revision, packing: line.packing ?? [], parts: await packingOptions(ctx, line, branchId) };
@@ -657,7 +658,7 @@ export const savePackedLots = staffMutation({
       throw new ConvexError('This order changed. Review the packed lots again.');
     }
     await assertHandoverEditable(ctx, order, line);
-    const branchId = order.stockBranchId ?? (await defaultPaymentBranch(ctx))._id;
+    const branchId = orderSellingBranch(order) ?? (await defaultPaymentBranch(ctx))._id;
     const branch = await requireBranchAccess(ctx, ctx.staff, branchId);
     if (branch.state !== 'active') throw new ConvexError('Choose an active selling branch.');
     if (parts.length > COMMERCE_LIMITS.package.contents || new Set(parts.map(part => part.contentKey)).size !== parts.length) {

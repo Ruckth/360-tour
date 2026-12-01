@@ -174,7 +174,11 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
   ]);
   const credits = funding.map(item => {
     const status = voucherStatus(item.voucher, now);
-    return { ...item, reusable: status === 'active' || status === 'paused' };
+    const reusable = status === 'active' || status === 'paused';
+    // Restoring to a merged credit account can also update two accounts and their transfer entries.
+    const foldWrites = reusable && isCredit(item.voucher) ? 4 : 0;
+    const writes = (reusable ? 2 : item.paid ? 4 : 0) + foldWrites;
+    return { ...item, reusable, writes };
   });
   const changedOrders = new Set([
     order._id,
@@ -182,7 +186,7 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
     ...goods.flatMap(({ previous }) => previous ? [previous.orderId] : []),
   ]);
   const writeCount = benefits.grants.reduce((sum, grant) => sum + 2 + grant.grantServiceIds.length, 0) +
-    benefits.vouchers.length * 2 + benefits.topUps.length * 2 + credits.reduce((sum, credit) => sum + (credit.reusable ? 2 : credit.paid ? 4 : 0), 0) +
+    benefits.vouchers.length * 2 + benefits.topUps.length * 2 + credits.reduce((sum, credit) => sum + credit.writes, 0) +
     (goods.length ? 3 + goods.length * 2 : 0) + changedOrders.size;
   const apply = async (actor: StaffActor, key: string): Promise<Pick<Correction, 'recollectionOrderId' | 'voucherRestorations'>> => {
     // Prepaid credit belongs to its selling branch: only staff who work there reverse or restore it.
