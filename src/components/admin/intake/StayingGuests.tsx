@@ -45,7 +45,7 @@ type RosterProps = {
 
 export function StayingGuests(props: RosterProps) {
   const roster = useQuery(api.bookings.occupantRegistration.roster, props.target);
-  return roster ? <GuestRoster key={roster.canEdit ? "editable" : "read-only"} {...props} roster={roster} /> : null;
+  return roster ? <GuestRoster key={[props.target.propertyId, props.target.bookingId, roster.canEdit].join(":")} {...props} roster={roster} /> : null;
 }
 
 function GuestRoster({ target, villa, reference, roster }: RosterProps & { roster: Roster }) {
@@ -125,9 +125,9 @@ function GuestRoster({ target, villa, reference, roster }: RosterProps & { roste
             </div>
             <div className="flex shrink-0 gap-1">
               {roster.canEdit && guest.status !== "expired" ? <Button
-                size="sm" variant="outline" className="max-md:min-h-11 max-md:min-w-11 max-md:px-2.5" aria-label={(guest.status === "registered" ? "Edit Guest " : "Register Guest ") + guest.number}
+                size="sm" variant="outline" className="max-md:min-h-11 max-md:min-w-11 max-md:px-2.5" aria-label={(guest.status === "registered" ? "Edit registration for Guest " : "Register Guest ") + guest.number}
                 onClick={event => select("edit", guest, event.currentTarget)}
-              >{guest.status === "registered" ? <><span>Edit</span><span className="hidden md:inline">registration</span></> : "Register"}</Button> : null}
+              >{guest.status === "registered" ? <span>Edit<span className="hidden md:inline"> registration</span></span> : "Register"}</Button> : null}
               <Button size="sm" variant="ghost" className="max-md:min-h-11 max-md:min-w-11 max-md:px-2.5" aria-label={"Remove Guest " + guest.number} onClick={event => select("remove", guest, event.currentTarget)}>Remove</Button>
             </div>
           </li>

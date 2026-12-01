@@ -51,6 +51,8 @@ const pausedCamera = {
   step: "problem", message: "Camera paused. Use camera to resume.", fallback: "cameraUnavailable",
 } as const;
 
+const readTimeoutMs = 30_000;
+
 const cameraMessages: Record<ScanProblem, string> = {
   denied: "Allow camera access in your browser settings, then try again. You can also choose a photo.",
   inUse: "The camera is busy. Close the other camera app and try again.",
@@ -260,7 +262,7 @@ function ScanSession({
     return () => document.removeEventListener("visibilitychange", hidden);
   }, []);
   useEffect(() => {
-    if (["starting", "review", "problem"].includes(phase.step)) title.current?.focus({ preventScroll: true });
+    if (["starting", "reading", "review", "problem"].includes(phase.step)) title.current?.focus({ preventScroll: true });
   }, [phase.step]);
   async function read(source: File | HTMLCanvasElement) {
     setExpandedPhoto(false);
@@ -281,7 +283,7 @@ function ScanSession({
         finishAttempt("timeout");
         setPhase({ step: "problem", fallback: "timeout", message: "Reading timed out. Try a clearer photo or enter the details manually." });
       }
-    }, 30000);
+    }, readTimeoutMs);
     readTimers.current = [waiting, timeout];
     let image: HTMLCanvasElement | undefined;
     try {
@@ -304,6 +306,7 @@ function ScanSession({
         kind,
         enabledFields.map((f) => f.key),
         controller.signal,
+        pending.started + readTimeoutMs - 1_000,
       );
       if (controller.signal.aborted || attempt.current !== controller) return;
       if (measurement.current === pending) measurement.current.elapsed = performance.now() - pending.started;
@@ -415,7 +418,7 @@ function ScanSession({
             <canvas id={hintId + "photo"} hidden={!busy && !result} ref={attachPreview} role="img" aria-label="Captured document for review"
               className={cn("max-w-full rounded object-contain", busy ? "max-h-[42dvh]" : expandedPhoto ? "max-h-[55dvh]" : "h-12 w-20")} />
             {result && <button type="button" aria-expanded={expandedPhoto} aria-controls={hintId + "photo"}
-              className="flex min-h-11 flex-1 items-center justify-between gap-2 rounded px-1 text-left text-sm font-medium focus-visible:ring-2"
+              className="flex min-h-11 flex-1 items-center justify-between gap-2 rounded px-1 text-left text-sm font-medium after:absolute after:inset-0 focus-visible:ring-2"
               onClick={() => setExpandedPhoto(value => !value)}>
               <span>{names[kind]}<span className="block text-xs font-normal text-muted-foreground">{expandedPhoto ? "Minimize photo" : "View larger photo"}</span></span>
               <Expand className="size-4" aria-hidden="true" />

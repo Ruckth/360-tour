@@ -81,3 +81,17 @@ it("accepts a filler-padded issuing state even when the name line is damaged", (
   expect(damaged.values.documentNumber).toBe("L898902C3");
   expect(damaged.values.legalName).toBeUndefined();
 });
+
+it.each(["", "<", "<K"])("withholds a long OCR filler tail after the separator %j", separator => {
+  const [header, number] = sample.split("\n");
+  const damagedHeader = (header.replace(/MARIA<+/, "MARIA") + separator).padEnd(44, "L");
+  const read = readDocumentFields("passport", damagedHeader + "\n" + number, all);
+  expect(read.values.documentNumber).toBe("L898902C3");
+  expect(read.values.legalName).toBeUndefined();
+  expect(read.warnings).toContain("Enter the legal name as printed on the passport.");
+});
+
+it("reads complete MRZ names with a given name starting in K", () => {
+  const complete = sample.replace("MARIA", "KATJA");
+  expect(readDocumentFields("passport", complete, all).values.legalName).toBe("ANNA KATJA ERIKSSON");
+});

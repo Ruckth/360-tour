@@ -25,7 +25,7 @@ export function DocumentViewfinder({ stream, video, kind, requesting, onReady }:
 
   return (
     <div
-      className="relative grid w-full max-h-[50dvh] md:max-h-[22rem] place-items-center overflow-hidden rounded-xl bg-stone-950 text-stone-100"
+      className="relative grid w-full max-h-[50dvh] md:max-h-[min(40dvh,22rem)] place-items-center overflow-hidden rounded-xl bg-stone-950 text-stone-100"
       style={{ containerType: "size", aspectRatio: stream ? aspect : documentAspect[kind] }}
     >
       {stream ? (
