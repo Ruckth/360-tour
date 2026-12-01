@@ -122,6 +122,7 @@ const money = { total: 2890000, currency: "THB", gross: 2890000, refunded: 0, ne
 function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknown) {
   if (args === "skip") return undefined;
   const name = getFunctionName(query);
+  if (name === "bookings/bookings:getBookingTerms") return { version: "fixture-terms", cancellationPolicy: "Free cancellation." };
   // Picker fixtures supply their catalog through the real component's initial props.
   if (name === "services/admin:listServices" || name === "services/admin:listStaff") return undefined;
   // Unpublished intake profiles keep fixtures contact-only and the arrival register disabled.

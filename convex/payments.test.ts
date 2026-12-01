@@ -25,7 +25,10 @@ it('requires the booking token before creating a Stripe session', async () => {
   vi.stubGlobal('fetch', fetchMock);
   await expect(t.action(api.bookings.payments.stripe.createCheckout, { bookingId, accessToken: 'wrong' })).rejects.toThrow('Booking access denied');
   expect(fetchMock).not.toHaveBeenCalled();
-  const result = await t.action(api.bookings.payments.stripe.createCheckout, { bookingId, accessToken });
+  const summary = await t.query(api.bookings.bookings.getById, { id: bookingId, accessToken });
+  const acceptedTerms = { version: summary!.pendingTerms!.version, locale: 'en' };
+  const result = await t.action(api.bookings.payments.stripe.createCheckout, { bookingId, accessToken, acceptedTerms });
+  expect(await t.run(async ctx => (await ctx.db.get(bookingId))?.termsAcceptance?.via)).toBe('payment_link');
   expect(result.url).toBe('https://checkout.stripe.com/pay/test');
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(await t.run(async ctx => (await ctx.db.query('availability').collect()).length)).toBe(2);

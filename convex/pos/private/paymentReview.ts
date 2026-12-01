@@ -1,4 +1,5 @@
 import { ConvexError } from 'convex/values';
+import { readCommerceSettings } from '../../commerce/model';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { PosCouponProblem } from '../../shared/posCoupons';
@@ -46,7 +47,7 @@ export async function checkPaymentTotals(
   attempts: boolean, booking?: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null>,
 ) {
   // Member prices and a membership sale (Customers Phase 4d), before the coupon that reads their result.
-  await checkMembershipPayment(ctx, order, lines);
+  await checkMembershipPayment(ctx, order, lines, await readCommerceSettings(ctx));
   const coupon = await couponCheck(ctx, order, lines, attempts, booking);
   if (coupon?.kind === 'unavailable') orderCouponUnavailable(coupon.problem);
   if (coupon?.kind === 'changed') {

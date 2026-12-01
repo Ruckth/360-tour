@@ -143,6 +143,7 @@
     "summaryExpired": "Ce récapitulatif a expiré. Demandez-en un nouveau dans le chat.",
     "summaryPriceChanged": "Le prix ou le coupon a changé. Vérifiez le récapitulatif mis à jour ci-dessus et confirmez à nouveau pour continuer.",
     "cancellationPolicy": "Conditions d’annulation",
+    "loadingTerms": "Chargement des conditions de réservation…",
     "agreeTerms": "J’ai lu et j’accepte les <link>conditions de réservation</link> et les conditions d’annulation ci-dessus.",
     "termsChanged": "Les conditions de réservation ou d’annulation viennent de changer. Relisez-les et acceptez-les à nouveau.",
     "holdAfterConfirm": "Les dates sont réservées pendant {minutes} minutes après votre confirmation. Le lancement du paiement prolonge cette réservation jusqu’à l’expiration de la session de paiement.",

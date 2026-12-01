@@ -30,6 +30,7 @@ describe('member shares', () => {
     { _id: 'spa', kind: 'service' as const },
     { _id: 'oil', kind: 'extra' as const },
     { _id: 'soap', kind: 'product' as const },
+    { _id: 'recollection', kind: 'product' as const, saleSnapshot: {} },
     { _id: 'fee', kind: 'extra' as const, fee: {} },
     { _id: 'stay', kind: 'booking' as const, bookingId: 'b' },
     { _id: 'sold', kind: 'extra' as const, membershipPlanId: 'p' },

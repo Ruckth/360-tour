@@ -1,7 +1,18 @@
 import { ConvexError } from 'convex/values';
 import { addDays } from './dates';
 import { assertMoney } from './money';
-import type { LineKind } from './orderMath';
+import { lineNet, type LineKind, type PricedLine } from './orderMath';
+
+export const MEMBERSHIP_FIXED = 'A membership is sold at its plan price, one per bill.';
+
+/** Goodwill is a discount. The paid balance remains available as tender for the whole bill. */
+export function goodwillCapacity(line: PricedLine & { membershipPlanId?: unknown }) {
+  return line.membershipPlanId ? 0 : Math.max(0, lineNet(line) - (line.deposit ?? 0));
+}
+
+export function eligibleGoodwill(lines: readonly (PricedLine & { membershipPlanId?: unknown })[]) {
+  return lines.reduce((total, line) => total + goodwillCapacity(line), 0);
+}
 
 /**
  * Paid memberships (Customers Phase 4d). Pure, no I/O: Convex and the Checkout UI share it.
@@ -63,7 +74,7 @@ export function membershipEndsOn(startsOn: string, months: number): string {
 
 /** The Checkout category a row belongs to, if any. Stays, rooms, packages and vouchers never get a member price. */
 export function membershipCategory(line: MemberLine): MembershipCategory | null {
-  if (line.coverage || line.fee || line.membershipPlanId || line.topUp || line.bookingId) return null;
+  if (line.saleSnapshot || line.coverage || line.fee || line.membershipPlanId || line.topUp || line.bookingId) return null;
   if (line.kind === 'service' || line.kind === 'appointment') return 'services';
   if (line.kind === 'product') return 'products';
   if (line.kind === 'extra') return 'extras';
@@ -73,6 +84,8 @@ export function membershipCategory(line: MemberLine): MembershipCategory | null 
 export type MemberLine = {
   _id: string;
   kind: LineKind;
+  /** Draft rows with a sale snapshot are fixed charges for previously handed-over stock. */
+  saleSnapshot?: unknown;
   coverage?: unknown;
   fee?: unknown;
   topUp?: boolean;

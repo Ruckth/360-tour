@@ -847,7 +847,7 @@ export type CommerceBackend = {
    * The order's membership panel (Customers Phase 4d): plans this staff member can sell to its payer,
    * the payer's active membership and whether the rows' member prices need updating. Null when off.
    */
-  useOrderMembership(orderId: OrderId | null): OrderMembership | null | undefined;
+  useOrderMembership(orderId: OrderId | null, customerId?: Id<"customers">, resortDate?: string): OrderMembership | null | undefined;
   useGiftSlip(voucherId: Id<"vouchers"> | null): GiftSlip | null | undefined;
   /**
    * The order's live attempt; null when it has none. Pass the order's active attempt id: another
@@ -886,7 +886,7 @@ export type CommerceActions = {
   /** A prepaid credit top-up row for the order's payer (Customers Phase 4c). */
   addCreditTopUp(args: { orderId?: OrderId; customerId: CustomerId; branchId?: Id<"branches">; amount: Satang }): Promise<{ orderId: OrderId; lineId: Id<"orderLines"> }>;
   /** A membership sale row for the order's payer (Customers Phase 4d). */
-  addMembershipSale(args: { orderId: OrderId; customerId: CustomerId; planId: Id<"membershipPlans"> }): Promise<{ orderId: OrderId; lineId: Id<"orderLines"> }>;
+  addMembershipSale(args: { orderId?: OrderId; customerId: CustomerId; planId: Id<"membershipPlans"> }): Promise<{ orderId: OrderId; lineId: Id<"orderLines"> }>;
   /** Brings the order's member prices up to date with the payer's memberships now. */
   refreshMemberPrices(args: { orderId: OrderId }): Promise<null>;
 } & PayActions;

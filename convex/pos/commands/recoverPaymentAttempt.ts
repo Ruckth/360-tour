@@ -19,6 +19,7 @@ import {
 import { prepareCommercePayment } from '../private/paymentCommerce';
 import { checkPaymentCart, readPaymentLines } from '../private/paymentReview';
 import { assertRecoveryPlan, availableRecoveryVouchers, MAX_PAYMENT_ATTEMPT_DEPTH, paymentEvidence } from '../private/paymentRecovery';
+import { eligibleGoodwill } from '../../shared/membership';
 import { creditAllowed } from '../private/customerCredit';
 import { creditFunding, fundedAmounts, reviewedCredit } from '../private/creditSpend';
 
@@ -53,9 +54,10 @@ async function recoveryQuote(
   const keptAmount = kept.reduce((sum, tender) => sum + tender.amount, 0);
   const giftAmount = vouchers.reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
   const room = due - giftAmount - keptAmount;
+  const goodwillDue = Math.max(0, eligibleGoodwill(lines) - vouchers.reduce((sum, voucher) => sum + voucher.goodwill, 0));
   const paidRows = kept.length + vouchers.filter(voucher => voucher.paid > 0).length;
   const credit = vouchers.length < COMMERCE_LIMITS.sale.distinctFundingVouchers
-    ? await carriedCredit(ctx, order, lines, attempt, settings, actor, room, paidRows < COMMERCE_LIMITS.sale.paymentRows)
+    ? await carriedCredit(ctx, order, lines, attempt, settings, actor, room, goodwillDue, paidRows < COMMERCE_LIMITS.sale.paymentRows)
     : undefined;
   const paidByVoucher = [...vouchers, ...(credit ? [credit] : [])].reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
   if (paidByVoucher > due) paymentError('voucher_amount', 'Voucher value exceeds what the order owes.');
@@ -77,7 +79,7 @@ async function recoveryQuote(
  */
 async function carriedCredit(
   ctx: MutationCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], attempt: Attempt,
-  settings: Awaited<ReturnType<typeof checkoutPaymentSettings>>, actor: StaffActor, room: number, paidRowAvailable: boolean,
+  settings: Awaited<ReturnType<typeof checkoutPaymentSettings>>, actor: StaffActor, room: number, goodwillDue: number, paidRowAvailable: boolean,
 ) {
   const reviewed = reviewedCredit(attempt.reviewedRequest);
   if (!reviewed || room <= 0 || !creditAllowed(settings, actor)) return undefined;
@@ -87,7 +89,7 @@ async function carriedCredit(
   const sellsAt = orderSellingBranch(order);
   const branch = sellsAt ? await paymentGet(ctx, sellsAt) : await defaultPaymentBranch(ctx);
   try {
-    return (await creditFunding(ctx, { order, lines, branch, amount, issuesVoucher: false, actor, expected: reviewed.expected })).split;
+    return (await creditFunding(ctx, { order, lines, branch, amount, issuesVoucher: false, goodwillDue, actor, expected: reviewed.expected })).split;
   } catch (error) {
     if (error instanceof ConvexError) return undefined;
     throw error;

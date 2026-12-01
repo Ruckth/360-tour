@@ -72,14 +72,15 @@ export function CommerceReceiptRow({ line, extras, coupon, truncated }: { line: 
 }
 
 /** Subtotal and goodwill credit above the total. Goodwill is a discount, never a way of paying. */
-export function GoodwillTotals({ subtotal, discount, coupon, couponLabel, goodwill }: { subtotal: number; discount: number; coupon: number; couponLabel: string; goodwill: number }) {
+export function GoodwillTotals({ subtotal, discount, coupon, couponLabel, goodwill, member }: { subtotal: number; discount: number; coupon: number; member: number; couponLabel: string; goodwill: number }) {
   const copy = useCommerceCopy();
-  // Staff discounts are what's left of the order's discounts after the coupon and goodwill.
-  const staffDiscount = roundMoney(discount - coupon - goodwill);
+  // Staff discounts are what's left of the order's discounts after member, coupon and goodwill reductions.
+  const staffDiscount = roundMoney(discount - coupon - goodwill - member);
   return (
     <>
       <div className={row}><dt>Subtotal</dt><dd className="font-sans tabular-nums">{formatMoney(subtotal)}</dd></div>
       {staffDiscount > 0 ? <div className={row}><dt>Discounts</dt><dd className="font-sans tabular-nums">{formatMoney(-staffDiscount)}</dd></div> : null}
+      {member > 0 ? <div className={row}><dt>Member discount</dt><dd className="font-sans tabular-nums">{formatMoney(-member)}</dd></div> : null}
       {coupon ? <div className={row}><dt className="min-w-0">{couponLabel}</dt><dd className="shrink-0 font-sans tabular-nums">{formatMoney(-coupon)}</dd></div> : null}
       <div className={row} data-testid="receipt-goodwill-total"><dt>{copy.t("receipt.goodwill")}</dt><dd className="font-sans tabular-nums">{formatMoney(-goodwill)}</dd></div>
     </>

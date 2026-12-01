@@ -2,12 +2,12 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import { canReadCheckoutOrder, staffMutation, staffQuery } from '../auth/model';
 import { readCommerceSettings } from '../commerce/model';
-import { checkPlanTerms, membershipBenefit, MEMBERSHIP_CATEGORIES, memberSharesMatch } from '../shared/membership';
+import { checkPlanTerms, membershipBenefit, membershipCategory, MEMBERSHIP_CATEGORIES, memberShares, memberSharesMatch } from '../shared/membership';
 import { resortTodayIso } from '../shared/time';
 import { requireCompanyScope } from './private/customerAccess';
 import {
   activeMemberships, assertNoCurrentMembership, MEMBERSHIP_SWITCHED_OFF, membershipSaleLines, membershipSellable, membershipsOn,
-  membershipState, quoteMemberShares, saleStands,
+  membershipMergePending, membershipState, quoteMemberShares, saleStands,
 } from './private/membershipModel';
 import { orderLines } from './private/orderLines';
 import { assertRoom, CURRENCY, editableOrder, lineSnapshot, logOrder, orderForWrite, refreshOrder, swapOwnerArgs } from './private/orderModel';
@@ -86,27 +86,47 @@ const viewOf = (membership: Doc<'customerMemberships'>) => ({
  */
 export const orderMembership = staffQuery({
   capability: 'checkout',
-  args: { orderId: v.id('orders') },
+  args: {
+    orderId: v.optional(v.id('orders')), customerId: v.optional(v.id('customers')),
+    // The Checkout clock changes this key at resort midnight, refreshing the subscription.
+    // The server date below determines eligibility.
+    resortDate: v.optional(v.string()),
+  },
   returns: v.union(v.null(), v.object({
-    plans: v.array(planView), membership: v.union(v.null(), membershipView), stale: v.boolean(), selling: v.boolean(),
+    plans: v.array(planView), memberships: v.array(membershipView), stale: v.boolean(), selling: v.boolean(),
+    merging: v.boolean(),
   })),
-  handler: async (ctx, { orderId }) => {
-    const order = await ctx.db.get(orderId);
-    if (!order || !canReadCheckoutOrder(ctx.staff, order)) return null;
+  handler: async (ctx, { orderId, customerId }) => {
+    const order = orderId ? await ctx.db.get(orderId) : null;
+    if (orderId && (!order || !canReadCheckoutOrder(ctx.staff, order))) return null;
     const settings = await readCommerceSettings(ctx);
-    const lines = order.status === 'draft' ? await orderLines(ctx, order._id) : [];
+    const lines = order?.status === 'draft' ? await orderLines(ctx, order._id) : [];
     if (!membershipsOn(settings)) {
       // Rows priced while the switch was on still need updating before payment.
-      return lines.some(line => line.memberDiscount) ? { plans: [], membership: null, stale: true, selling: false } : null;
+      return lines.some(line => line.memberDiscount)
+        ? { plans: [], memberships: [], stale: true, selling: false, merging: false }
+        : null;
     }
+    const payerId = order ? order.customerId : customerId;
+    if (!payerId) {
+      return lines.some(line => line.memberDiscount)
+        ? { plans: [], memberships: [], stale: true, selling: false, merging: false }
+        : null;
+    }
+    if (!order && !membershipSellable(settings, ctx.staff)) return null;
+    // A customer-prefilled sale can begin with a membership. Without an order, return only
+    // sale eligibility, and leave the member's current plan to Checkout on a readable order.
+    const payer = await ctx.db.get(payerId);
+    if (!order && (!payer || payer.mergedInto || payer.archivedAt)) return null;
+    const merging = (!order || lines.some(line => membershipCategory(line) || line.membershipPlanId)) && await membershipMergePending(ctx, payerId);
     const today = resortTodayIso();
-    const active = order.customerId ? await activeMemberships(ctx, order.customerId, today) : [];
-    const best = active.sort((a, b) => b.discountPercent - a.discountPercent)[0];
-    const stale = order.status === 'draft' && !memberSharesMatch(lines, await quoteMemberShares(ctx, order, lines, settings, today));
+    const active = await activeMemberships(ctx, payerId, today);
+    const stale = order?.status === 'draft' && !memberSharesMatch(lines, memberShares(lines, active));
     const selling = membershipSaleLines(lines).length > 0;
-    const sellable = order.status === 'draft' && !!order.customerId && !active.length && !selling && membershipSellable(settings, ctx.staff);
+    const sellable = (!order || order.status === 'draft') && payer && !payer.mergedInto && !payer.archivedAt &&
+      !active.length && !merging && !selling && membershipSellable(settings, ctx.staff);
     const plans = sellable ? (await ctx.db.query('membershipPlans').withIndex('by_archivedAt', q => q.eq('archivedAt', undefined)).take(PLANS_READ)).map(toView) : [];
-    return { plans, membership: best ? viewOf(best) : null, stale, selling };
+    return { plans, memberships: order ? active.map(viewOf) : [], stale, selling, merging };
   },
 });
 
@@ -132,6 +152,9 @@ export const addMembershipSale = staffMutation({
     const payer = order.customerId ? await ctx.db.get(order.customerId) : null;
     if (!payer || payer.mergedInto || payer.archivedAt) throw new ConvexError('Choose the guest who becomes the member first.');
     if (membershipSaleLines(await orderLines(ctx, order._id)).length) throw new ConvexError({ code: 'membership_review', message: 'Sell one membership per bill.' });
+    if (await membershipMergePending(ctx, payer._id)) {
+      throw new ConvexError({ code: 'membership_review', message: 'Finish the in-progress customer merge before selling a membership.' });
+    }
     await assertNoCurrentMembership(ctx, payer._id);
     await assertRoom(ctx, order._id);
     const line = {
@@ -166,10 +189,10 @@ export const refreshMemberPrices = staffMutation({
  */
 export const customerMembership = staffQuery({
   capability: 'customers',
-  args: { customerId: v.id('customers') },
+  args: { customerId: v.id('customers'), resortDate: v.optional(v.string()) },
   returns: v.object({
-    active: v.union(v.null(), membershipView),
-    history: v.array(v.object({ ...membershipView.fields, state: v.union(v.literal('active'), v.literal('expired'), v.literal('ended'), v.literal('upcoming')) })),
+    active: v.array(v.object({ ...membershipView.fields, id: v.id('customerMemberships') })),
+    history: v.array(v.object({ ...membershipView.fields, id: v.id('customerMemberships'), state: v.union(v.literal('active'), v.literal('expired'), v.literal('ended'), v.literal('upcoming')) })),
     selling: v.boolean(),
   }),
   handler: async (ctx, { customerId }) => {
@@ -177,14 +200,14 @@ export const customerMembership = staffQuery({
     const today = resortTodayIso();
     const rows = await ctx.db.query('customerMemberships').withIndex('by_customerId_and_endsOn', q => q.eq('customerId', customerId)).order('desc').take(10);
     const history = [];
-    let active: Doc<'customerMemberships'> | undefined;
+    const active = await activeMemberships(ctx, customerId, today);
+    const activeIds = new Set(active.map(row => row._id));
     for (const row of rows) {
-      const state = membershipState(row, await saleStands(ctx, row), today);
-      if (state === 'active' && (!active || row.discountPercent > active.discountPercent)) active = row;
-      history.push({ ...viewOf(row), state });
+      const state = activeIds.has(row._id) ? 'active' as const : membershipState(row, await saleStands(ctx, row), today);
+      history.push({ ...viewOf(row), id: row._id, state });
     }
     return {
-      active: active ? viewOf(active) : null,
+      active: active.map(row => ({ ...viewOf(row), id: row._id })),
       history,
       selling: membershipsOn(await readCommerceSettings(ctx)),
     };

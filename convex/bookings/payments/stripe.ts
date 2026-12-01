@@ -1,4 +1,5 @@
-import { stripeCreateCheckoutResult } from '../validators';
+import { acceptedTermsSnapshot, recordFirstTermsAcceptance } from '../private/bookingTerms';
+import { acceptedTermsInput, stripeCreateCheckoutResult } from '../validators';
 import { v } from 'convex/values';
 import { internal } from '../../_generated/api';
 import { adminMutation, internalMutation, type MutationCtx, publicAction } from '../../auth/model';
@@ -27,7 +28,7 @@ export function isPayable(booking: Booking) {
 }
 
 export const beginCheckout = internalMutation({
-  args: { bookingId: v.id('bookings'), accessToken: v.string(), siteUrl: v.string() },
+  args: { bookingId: v.id('bookings'), accessToken: v.string(), acceptedTerms: v.optional(acceptedTermsInput), siteUrl: v.string() },
   handler: async (ctx, args) => {
     const booking = await ctx.db.get(args.bookingId);
     if (!booking || !booking.accessToken || booking.accessToken !== args.accessToken) {
@@ -37,6 +38,9 @@ export const beginCheckout = internalMutation({
     const now = Date.now();
     if (booking.status === 'pending' && booking.source !== 'admin' && now >= bookingHoldExpiresAt(booking)) {
       throw new Error('Booking expired. Please create a new booking.');
+    }
+    if (args.acceptedTerms && !booking.termsAcceptance) {
+      await recordFirstTermsAcceptance(ctx, booking, await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'payment_link'));
     }
     if (booking.stripeCheckoutUrl && (booking.stripeCheckoutExpiresAt ?? 0) > now) {
       if ((booking.stripeCheckoutAmount ?? booking.total) !== checkoutBalance(booking)) throw new Error('Checkout balance changed. Wait for the current checkout to expire.');
@@ -155,7 +159,7 @@ export const expireCheckout = internalMutation({
 export const createCheckout = publicAction({
   returns: stripeCreateCheckoutResult,
   reason: "Booking access-token capability; internal beginCheckout validates the specific payable booking.",
-  args: { bookingId: v.id('bookings'), accessToken: v.string() },
+  args: { bookingId: v.id('bookings'), accessToken: v.string(), acceptedTerms: v.optional(acceptedTermsInput) },
   handler: async (ctx, args): Promise<{ url: string }> => {
     const key = process.env.STRIPE_SECRET_KEY;
     const siteUrl = process.env.SITE_URL?.replace(/\/+$/, '');
@@ -203,7 +207,8 @@ export const createCheckout = publicAction({
       throw new Error(session.error?.message ?? 'Could not start checkout');
     }
     await ctx.runMutation(internal.bookings.payments.stripe.saveCheckoutSession, {
-      ...args,
+      bookingId: args.bookingId,
+      accessToken: args.accessToken,
       sessionId: session.id,
       url: session.url,
       expiresAt: session.expires_at * 1000,

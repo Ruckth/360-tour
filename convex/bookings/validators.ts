@@ -12,7 +12,7 @@ export const termsAcceptanceValidator = v.object({
 	/** The exact cancellation policy text shown, copied from settings at acceptance. */
 	cancellationPolicy: v.string(),
 	acceptedAt: v.number(),
-	via: v.union(v.literal('booking_form'), v.literal('proposal_link'))
+	via: v.union(v.literal('booking_form'), v.literal('proposal_link'), v.literal('payment_link'))
 });
 
 /** A cancellation that departs from the policy: who (owner or manager), when and why. */
@@ -48,6 +48,7 @@ export const bookingsGetByIdResult = v.union(v.null(), v.object({
 "invoiceNumber": v.optional(v.string()),
 "receiptNumber": v.optional(v.string()),
 "propertyName": v.optional(v.string()),
+"pendingTerms": v.optional(bookingsGetBookingTermsResult),
 "payState": v.union(v.literal("payable"), v.literal("settled"), v.literal("expired"), v.literal("closed")),
 "amountDue": v.number(),
 "holdExpiresAt": v.optional(v.number()),
@@ -62,6 +63,7 @@ export const bookingsGetConfirmProposalResult = v.union(v.null(), v.object({
 "currency": v.string(),
 "cancellationPolicy": v.string(),
 "termsVersion": v.string(),
+"termsAlreadyAccepted": v.boolean(),
 "unpaidHoldMinutes": v.number(),
 "holdExpiresAt": v.union(v.null(), v.number()),
 "coupon": v.optional(chatCouponValidator),

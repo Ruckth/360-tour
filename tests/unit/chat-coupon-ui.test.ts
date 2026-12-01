@@ -44,7 +44,7 @@ it('shows the server coupon saving and carries the guest code into booking check
   expect(new URL(window.location.href).searchParams.get('coupon')).toBe('GUEST20');
 });
 it('displays a refusal and waits for a second explicit review before starting payment', async () => {
-  const summary = { property: 'Pool Villa', checkIn: '2027-01-10', checkOut: '2027-01-12', guests: 2, nights: 2, total: 1600000, currency: 'THB', unpaidHoldMinutes: 30, cancellationPolicy: '', holdExpiresAt: null,
+  const summary = { property: 'Pool Villa', checkIn: '2027-01-10', checkOut: '2027-01-12', guests: 2, nights: 2, total: 1600000, currency: 'THB', unpaidHoldMinutes: 30, termsVersion: 'v1', termsAlreadyAccepted: false, cancellationPolicy: '', holdExpiresAt: null,
     coupon: { code: 'GUEST20', status: 'applied', discount: 400000 } };
   mock.query.mockResolvedValue(summary);
   mock.mutation.mockResolvedValueOnce({ needsReview: true, quote: { ...summary, total: 1700000, confirmToken: 'new-review', coupon: { code: 'GUEST20', status: 'invalid', discount: 0, problem: { code: 'sold_out' } } } });
@@ -52,6 +52,7 @@ it('displays a refusal and waits for a second explicit review before starting pa
   mock.action.mockRejectedValue(new Error('Stop after verified payment call'));
   mock.client = { query: mock.query, mutation: mock.mutation, action: mock.action };
   await show(createElement(ProposalPayClient, { token: 'original' }));
+  await act(async () => document.querySelector<HTMLInputElement>('#proposal-terms-agree')!.click());
   await click('Confirm and pay');
   expect(mock.action).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain('17,000');

@@ -21,6 +21,7 @@ const labels: Record<string, string> = {
   customer_merged: "Customer references merged",
   discarded: "Order discarded",
   restored: "Order restored",
+  member_prices_updated: "Member prices updated",
   coupon_applied: "Coupon applied",
   coupon_removed: "Coupon removed",
   refund: "Refund recorded",

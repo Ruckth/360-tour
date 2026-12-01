@@ -8,6 +8,7 @@ import { useId } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import type { Tone } from "@/components/admin/status-tones";
+import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { staffDate } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 
@@ -25,7 +26,8 @@ const STATE: Record<"active" | "expired" | "ended" | "upcoming", { label: string
  * value tier shown on the Value card.
  */
 export function MembershipCard({ customerId, className }: { customerId: Id<"customers">; className?: string }) {
-  const data = useQuery(api.pos.memberships.customerMembership, { customerId });
+  const resortDate = useResortBusinessDate();
+  const data = useQuery(api.pos.memberships.customerMembership, { customerId, resortDate });
   const headingId = useId();
   const past = data?.history.filter((row) => row.state !== "active") ?? [];
   return (
@@ -36,23 +38,23 @@ export function MembershipCard({ customerId, className }: { customerId: Id<"cust
       </div>
       {data === undefined ? <SkeletonRows label="Loading membership" rows={1} /> : (
         <>
-          {data.active ? (
-            <div className="grid gap-1 rounded-lg border border-border p-3">
+          {data.active.length ? data.active.map(plan => (
+            <div key={plan.id} className="grid gap-1 rounded-lg border border-border p-3">
               <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                {data.active.name}
+                {plan.name}
                 <StatusBadge tone="success" label="Active" />
               </p>
-              <p className="text-sm">{data.active.benefit} at Checkout</p>
-              <p className="text-xs text-muted-foreground">Since {day(data.active.startsOn)} · until {day(data.active.endsOn)} · no auto-renew</p>
+              <p className="text-sm">{plan.benefit} at Checkout</p>
+              <p className="text-xs text-muted-foreground">Since {day(plan.startsOn)} · until {day(plan.endsOn)} · no auto-renew</p>
               {data.selling ? null : <p className="text-xs text-muted-foreground">Memberships are switched off at Checkout, so member prices aren&apos;t applied now.</p>}
             </div>
-          ) : (
+          )) : (
             <p className="text-sm text-muted-foreground">Not a member. A plan can be sold at Checkout{data.selling ? "." : " once memberships are switched on."}</p>
           )}
           {past.length ? (
             <ul className="grid gap-1.5" aria-label="Earlier memberships">
               {past.map((row) => (
-                <li key={`${row.startsOn}:${row.name}`} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                   <span className="min-w-0">{row.name} <span className="text-muted-foreground">· {day(row.startsOn)} – {day(row.endsOn)}</span></span>
                   <StatusBadge tone={STATE[row.state].tone} label={STATE[row.state].label} />
                 </li>

@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { BOOKING_TERMS_FINGERPRINT, textFingerprint } from "../../convex/bookings/private/bookingTerms";
 
 // A stored terms version must name one wording. Changing `Legal.terms` or `Legal.lastUpdated` in any
-// locale fails here until BOOKING_TERMS_VERSION and BOOKING_TERMS_FINGERPRINT are bumped together.
+// locale changes the fingerprint embedded in the version stored on the booking.
 it("the guest terms copy matches its pinned booking terms version", () => {
   const dir = path.resolve(import.meta.dirname, "../../messages");
   const copy = Object.fromEntries(readdirSync(dir).filter((file) => file.endsWith(".json")).sort().map((file) => {

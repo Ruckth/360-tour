@@ -1,12 +1,12 @@
 import { acceptedTermsInput, bookingsCreateResult, bookingsGetBookingTermsResult, bookingsGetByIdResult, bookingsGetConfirmProposalResult, bookingsGetConfirmProposalStatusResult, bookingsConfirmProposalResult } from './validators';
-import { acceptedTermsSnapshot, currentBookingTerms, type TermsAcceptance } from './private/bookingTerms';
+import { acceptedTermsSnapshot, bookingTermsForPolicy, currentBookingTerms, recordFirstTermsAcceptance, type TermsAcceptance } from './private/bookingTerms';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { internalMutation, internalQuery, publicMutation, publicQuery, requireAdmin } from '../auth/model';
 import { releaseBookingDates } from './private/availabilityWrites';
 import { stayMoney } from '../shared/stayMoney';
-import { appendBookingHistory, writeBooking } from './private/money';
+import { writeBooking } from './private/money';
 import { bookingsByPhone } from './private/bookingPhone';
 import { createBookingRecord, guestStayRefusal, loadProperty, type BookingSource } from './private/bookingWrites';
 import { activeGuestCoupon, assertGuestSuppliedCoupon, couponSnapshotIdentity, quoteChatStay } from './private/chatCoupon';
@@ -157,7 +157,8 @@ export const getById = publicQuery({
 		const payState = guestPayState(booking, Date.now());
 		const holdExpiresAt = payState === 'payable' && booking.status === 'pending' && booking.source !== 'admin'
 			? bookingHoldExpiresAt(booking) : undefined;
-		return { ...toPublicBooking(booking), propertyName: property?.name, payState, amountDue: checkoutBalance(booking), holdExpiresAt };
+		const pendingTerms = args.accessToken && payState === 'payable' && !booking.termsAcceptance ? await currentBookingTerms(ctx) : undefined;
+		return { ...toPublicBooking(booking), pendingTerms, propertyName: property?.name, payState, amountDue: checkoutBalance(booking), holdExpiresAt };
 	}
 });
 
@@ -324,10 +325,7 @@ async function confirmPreparedBooking(
 		if (existing.status === 'cancelled')
 			throw new Error('That booking has been cancelled. Prepare a new booking if the guest requests one.');
 		// Confirmed in chat first, then agreed on the proposal page: record it once; an earlier acceptance is kept.
-		if (args.termsAcceptance && !existing.termsAcceptance) {
-			await ctx.db.patch(existing._id, { termsAcceptance: args.termsAcceptance });
-			await appendBookingHistory(ctx, existing._id, { actor: 'system:guest', kind: 'terms_accepted', before: { termsAcceptance: null }, after: { termsAcceptance: args.termsAcceptance } });
-		}
+		await recordFirstTermsAcceptance(ctx, existing, args.termsAcceptance);
 		return {
 			bookingId: existing._id,
 			accessToken: existing.accessToken ?? '',
@@ -445,7 +443,7 @@ export const getConfirmProposal = publicQuery({
 		if (!result) return null;
 		const { pending, booking } = result;
 		const settings = await getEffectiveSettings(ctx);
-		const terms = await currentBookingTerms(ctx);
+		const terms = booking?.termsAcceptance ?? bookingTermsForPolicy(settings.cancellationPolicy);
 		const property = booking ? await ctx.db.get(booking.propertyId) : await loadProperty(ctx, pending.propertySlug);
 		if (!property) return null;
 		const stay = booking ?? pending;
@@ -463,6 +461,7 @@ export const getConfirmProposal = publicQuery({
 			currency: stay.currency,
 			cancellationPolicy: terms.cancellationPolicy,
 			termsVersion: terms.version,
+			termsAlreadyAccepted: Boolean(booking?.termsAcceptance),
 			unpaidHoldMinutes: settings.bookingRules.unpaidHoldMinutes,
 			holdExpiresAt: booking?.status === 'pending' && booking.source !== 'admin' ? bookingHoldExpiresAt(booking) : null
 		};
@@ -504,7 +503,7 @@ export const confirmProposal = publicMutation({
 	handler: async (ctx, args) => {
 		const result = await loadConfirmProposal(ctx, args.token);
 		if (!result) throw new ConvexError({ code: 'PROPOSAL_UNAVAILABLE', message: 'This summary has expired. Ask in the chat for a new one.' });
-		const termsAcceptance = await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'proposal_link');
+		const termsAcceptance = result.booking?.termsAcceptance ? undefined : await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'proposal_link');
 		return await confirmPreparedBooking(ctx, { sessionId: result.session._id, byGuest: true, marketing: args.marketing, termsAcceptance });
 	}
 });

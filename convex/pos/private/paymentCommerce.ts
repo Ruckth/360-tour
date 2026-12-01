@@ -1,3 +1,4 @@
+import { eligibleGoodwill } from '../../shared/membership';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { v, type Infer } from 'convex/values';
 import { markChaseStale } from './customerChaseQueue';
@@ -184,6 +185,8 @@ export async function prepareCommercePayment(
           (line.kind === 'product' && handover.unpaid !== line.qty)) {
         paymentError('handover_changed', 'Review the handed-over items before collecting payment.');
       }
+    } else if (line.membershipPlanId) {
+      assertSwitch(settings, actor, 'memberships');
     } else if (line.kind === 'product') {
       if (!handover) assertSwitch(settings, actor, 'products');
       if (!line.variantId) paymentError('catalogue_changed', 'Choose a product variant.');
@@ -303,8 +306,11 @@ export async function prepareCommercePayment(
   const issuesValue = voucherIssuances > 0 || handovers.some(handover => handover.kind === 'room_bill');
   // Credit is the payer's own, found again here; it joins the funding vouchers from here on.
   if (spendsCredit) assertSwitch(settings, actor, 'credit');
+  const goodwillDue = eligibleGoodwill(lines);
+  const giftGoodwill = giftVouchers.reduce((amount, voucher) => amount + voucher.goodwill, 0);
+  if (giftGoodwill > goodwillDue) paymentError('membership_review', 'Goodwill discounts can only apply to the other items on a membership bill.');
   const credit = spendsCredit
-    ? await creditFunding(ctx, { order, lines, branch, amount: input.credit!.amount, issuesVoucher: issuesValue, actor, expected: input.credit!.expected })
+    ? await creditFunding(ctx, { order, lines, branch, amount: input.credit!.amount, issuesVoucher: issuesValue, goodwillDue: goodwillDue - giftGoodwill, actor, expected: input.credit!.expected })
     : null;
   const vouchers = [...giftVouchers, ...(credit?.funding.map(entry => entry.funding) ?? [])];
   assertCommerceCaps({
@@ -419,7 +425,7 @@ export async function prepareCommercePayment(
   const paymentRows = lines.map(line => ({ net: lineNet(line), deposit: line.deposit ?? 0 }));
   const goodwill = lines.map(() => [] as Snapshot['goodwillDiscounts']);
   for (const voucher of vouchers) {
-    const discounts = allocateGoodwillDiscount(voucher.goodwill, paymentRows.map(({ net, deposit }) => net - deposit));
+    const discounts = allocateGoodwillDiscount(voucher.goodwill, paymentRows.map(({ net, deposit }, index) => lines[index].membershipPlanId ? 0 : net - deposit));
     discounts.forEach((amount, index) => {
       if (amount) goodwill[index].push({ voucherId: voucher.voucherId, amount });
       paymentRows[index].net -= amount;

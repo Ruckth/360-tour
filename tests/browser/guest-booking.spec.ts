@@ -23,6 +23,8 @@ async function fillContact(page: Page) {
   await page.getByLabel(en.Booking.fullName).fill("Mali Somchai");
   await page.getByLabel(en.Booking.email).fill("mali@example.com");
   await page.getByLabel(en.Booking.phone).fill("081 234 5678");
+  await expect(actions(page).getByRole("button", { name: en.Booking.continueToPay })).toBeDisabled();
+  await page.locator("#booking-terms-agree").check();
 }
 
 for (const viewport of viewports) {

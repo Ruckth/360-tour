@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
-import { creditToUse } from "@/components/checkout/OrderCredit";
+import { creditAmounts } from "@/components/checkout/OrderCredit";
 import { deskStep, funded, stillToCharge } from "@/components/checkout/pay-desk-rules";
 import { destinations } from "@/components/checkout/returns-desk";
 import { destinationText } from "@/components/checkout/returns-desk-copy";
@@ -13,9 +13,10 @@ const attempt = (extra: Partial<PaymentAttemptView> = {}) => ({
 
 describe("prepaid credit at Checkout (Customers Phase 4c)", () => {
   it("uses what the payer holds, at most what is due, only on rows credit can pay", () => {
-    expect(creditToUse(50000, 30000)).toBe(30000);
-    expect(creditToUse(20000, 30000)).toBe(20000);
-    expect(creditToUse(0, 30000)).toBe(0);
+    const bill = { lines: [], totals: { due: 30000 } };
+    expect(creditAmounts({ available: 50000, goodwill: 0 }, bill).applied).toBe(30000);
+    expect(creditAmounts({ available: 20000, goodwill: 0 }, bill).applied).toBe(20000);
+    expect(creditAmounts({ available: 0, goodwill: 0 }, bill).applied).toBe(0);
     expect(canSpendVoucher([{ kind: "extra" }, { kind: "service" }])).toBe(true);
     expect(canSpendVoucher([{ kind: "extra" }, { kind: "voucher" }])).toBe(false);
     expect(canSpendVoucher([{ kind: "booking" }])).toBe(false);

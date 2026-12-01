@@ -143,6 +143,7 @@
     "summaryExpired": "Este resumen ha caducado. Pide uno nuevo en el chat.",
     "summaryPriceChanged": "El precio o el cupón ha cambiado. Revisa el resumen actualizado y confirma de nuevo para continuar.",
     "cancellationPolicy": "Política de cancelación",
+    "loadingTerms": "Cargando las condiciones de reserva…",
     "agreeTerms": "He leído y acepto las <link>condiciones de reserva</link> y la política de cancelación anterior.",
     "termsChanged": "Las condiciones de reserva o la política de cancelación acaban de cambiar. Revísalas y acéptalas de nuevo.",
     "holdAfterConfirm": "Las fechas se reservan durante {minutes} minutos después de confirmar. Al iniciar el pago, la reserva se amplía hasta que caduque la sesión de pago.",

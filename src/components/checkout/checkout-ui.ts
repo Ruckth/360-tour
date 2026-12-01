@@ -4,7 +4,7 @@ import { formatMoney } from "@/components/admin/labels";
 import { RESORT_ZONE, resortIsoDate, resortMidnight } from "@/lib/staff-bookings";
 import { staffDate, staffDateTime, staffTime } from "@/lib/staff-time";
 import type { ServiceSchedule } from "convex/shared/serviceSchedule";
-import { MAX_ORDER, changeDue, formatReceiptNumber, lineCouponDiscount, roundMoney, type TenderMethod } from "convex/shared/orderMath";
+import { MAX_ORDER, changeDue, formatReceiptNumber, lineCouponDiscount, lineMemberDiscount, roundMoney, type TenderMethod } from "convex/shared/orderMath";
 import { posCouponMessage, type PosCouponProblem } from "convex/shared/posCoupons";
 import type { Id } from "convex/_generated/dataModel";
 import { maskVoucherCodes } from "@/components/display/voucher-mask";
@@ -221,14 +221,21 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
       const when = line.kind === "service" ? receiptSchedule(line.schedule) : null;
       const extras = commerce?.rows.get(line._id);
       if (extras && copy) return commerceTextRows(line, extras, share, coupon, copy, row, refunds);
-      return [row(`${line.name}${line.qty > 1 ? ` ×${line.qty}` : ""}`, formatMoney(roundMoney(line.net + share))), ...(share ? [row(`  ${coupon}`, formatMoney(-share))] : []), ...(when ? [`  ${when}`] : []), ...(refunds && line.refundedAmountSatang ? [row("  Refunded", formatMoney(-line.refundedAmountSatang))] : [])];
+      const member = lineMemberDiscount(line);
+      return [
+        row(`${line.name}${line.qty > 1 ? ` ×${line.qty}` : ""}`, formatMoney(roundMoney(line.net + share + member))),
+        ...(member ? [row("  Member discount", formatMoney(-member))] : []),
+        ...(share ? [row(`  ${coupon}`, formatMoney(-share))] : []),
+        ...(when ? [`  ${when}`] : []),
+        ...(refunds && line.refundedAmountSatang ? [row("  Refunded", formatMoney(-line.refundedAmountSatang))] : []),
+      ];
     }),
     "",
-    ...(totals.coupon && !commerce?.goodwill ? [row("Subtotal", formatMoney(roundMoney(totals.total + totals.coupon))), row(coupon, formatMoney(-totals.coupon))] : []),
-    ...(commerce?.goodwill && copy ? [
-      row("Subtotal", formatMoney(roundMoney(totals.total + totals.coupon + commerce.goodwill))),
+    ...(totals.coupon || totals.member || commerce?.goodwill ? [
+      row("Subtotal", formatMoney(roundMoney(totals.total + (totals.coupon || 0) + (totals.member || 0) + (commerce?.goodwill || 0)))),
+      ...(totals.member ? [row("Member discount", formatMoney(-totals.member))] : []),
       ...(totals.coupon ? [row(coupon, formatMoney(-totals.coupon))] : []),
-      row(copy.t("receipt.goodwill"), formatMoney(-commerce.goodwill)),
+      ...(commerce?.goodwill && copy ? [row(copy.t("receipt.goodwill"), formatMoney(-commerce.goodwill))] : []),
     ] : []),
     row("Total", formatMoney(totals.total)),
     commerce?.voucherSaleOnly && copy ? copy.t("receipt.notTaxInvoice") : row("VAT 7% included", formatMoney(totals.vat)),
@@ -376,7 +383,8 @@ export function contentLabel(content: Pick<ReceiptContent, "kind" | "label" | "u
 /** The shared text of one commerce row, in the printed receipt's order. */
 function commerceTextRows(line: OrderView["lines"][number], extras: ReceiptRowExtras, share: number, coupon: string, copy: CommerceCopy, row: (left: string, right: string) => string, refunds: boolean) {
   const refunded = refunds ? line.refundedAmountSatang || extras.returned : 0;
-  const gross = roundMoney(line.net + share + extras.goodwill);
+  const member = lineMemberDiscount(line);
+  const gross = roundMoney(line.net + share + extras.goodwill + member);
   return [
     row(`${line.name}${line.qty > 1 ? ` ×${line.qty}` : ""}`, formatMoney(gross)),
     ...extras.contents.flatMap((content) => [
@@ -384,6 +392,7 @@ function commerceTextRows(line: OrderView["lines"][number], extras: ReceiptRowEx
       ...(content.codeMask ? [`    ${content.codeMask}`] : []),
     ]),
     ...(extras.coveredPrice !== null ? [`  ${copy.t("receipt.sessionUsed", { price: formatMoney(extras.coveredPrice) })}`] : []),
+    ...(member ? [row("  Member discount", formatMoney(-member))] : []),
     ...(share ? [row(`  ${coupon}`, formatMoney(-share))] : []),
     ...(extras.goodwill ? [row(`  ${copy.t("receipt.goodwill")}`, formatMoney(-extras.goodwill))] : []),
     ...(line.kind === "voucher" ? extras.benefits.flatMap((benefit) => benefit.codeMask ? [`  ${maskVoucherCodes(benefit.codeMask)}`] : []) : []),

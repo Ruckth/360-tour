@@ -307,6 +307,7 @@ async function submitStay(page: Page, day: string, email: string) {
   await page.getByLabel("Phone / WhatsApp").fill("+66 77 111 222");
   // The whole amount as shown, never a prefix of it (฿7,650 must not accept ฿7,650.01).
   const shownTotal = (await page.getByTestId("booking-actions-total").textContent())!.match(/Total (฿[\d,]+(?:\.\d+)?)$/)![1];
+  await page.locator("#booking-terms-agree").check();
   await page.getByRole("button", { name: "Continue to Pay" }).click();
   return shownTotal;
 }

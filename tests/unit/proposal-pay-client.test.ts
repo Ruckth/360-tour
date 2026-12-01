@@ -26,10 +26,11 @@ const summary = {
   currency: "THB",
   cancellationPolicy: "Free cancellation",
   termsVersion: "2026-11-12.abc",
+  termsAlreadyAccepted: false,
   unpaidHoldMinutes: 30,
   holdExpiresAt: null,
 };
-function render(locale = "en") {
+function render(locale = "en", token = "signed-proposal") {
   return act(async () =>
     root.render(
       // eslint-disable-next-line react/no-children-prop -- use-intl requires children in createElement props.
@@ -37,7 +38,7 @@ function render(locale = "en") {
         locale,
         messages: locale === "th" ? th : en,
         children: createElement(ProposalPayClient, {
-          token: "signed-proposal",
+          token,
         }),
       }),
     ),
@@ -104,6 +105,22 @@ it("a double click confirms once and goes straight into Stripe checkout", async 
     accessToken: "access",
   });
   expect(redirect).toHaveBeenCalledWith("https://checkout.stripe.com/test");
+});
+it("requires a fresh agreement when navigating to a different proposal", async () => {
+  await render();
+  await agree();
+  await render("en", "other-proposal");
+  expect(confirmButton().disabled).toBe(true);
+});
+it("resumes checkout with the agreed policy and no new acceptance", async () => {
+  client.query.mockResolvedValue({ ...summary, termsAlreadyAccepted: true });
+  vi.spyOn(window.location, "assign").mockImplementation(() => {});
+  await render();
+  expect(document.body.textContent).toContain(summary.cancellationPolicy);
+  expect(document.querySelector("#proposal-terms-agree")).toBeNull();
+  await act(async () => confirmButton().click());
+  expect(client.mutation.mock.calls[0][1]).not.toHaveProperty("acceptedTerms");
+  expect(client.action).toHaveBeenCalledOnce();
 });
 it("shows the existing deadline when returning to an already confirmed hold", async () => {
   const holdExpiresAt = Date.UTC(2026, 11, 1, 10, 30);

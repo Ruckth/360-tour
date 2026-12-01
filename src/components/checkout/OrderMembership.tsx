@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { staffDate } from "@/lib/staff-time";
 import { resortMidnight } from "convex/shared/time";
 import { cn } from "@/lib/utils";
-import { useCommerce, type OrderMembership, type OrderView } from "./backend";
+import { useCommerce, type OrderMembership, type OrderId } from "./backend";
 import type { Run } from "./useOrderWrites";
 
 /** Whether the bill's member prices must be updated before payment (the server refuses otherwise). */
@@ -19,30 +19,30 @@ export const memberPricesStale = (membership: OrderMembership | null | undefined
  * with "Update member prices" when they changed since the rows were priced, and "Sell a membership"
  * with the plans this staff member may sell to a payer who has none. Hidden while memberships are off.
  */
-export function OrderMembershipPanel({ view, membership, run, disabled, className }: {
-  view: OrderView; membership: OrderMembership | null | undefined; run: Run; disabled?: boolean; className?: string;
+export function OrderMembershipPanel({ orderId, customerId, membership, run, disabled, className }: {
+  orderId?: OrderId; customerId?: Id<"customers">; membership: OrderMembership | null | undefined; run: Run; disabled?: boolean; className?: string;
 }) {
   const actions = useCommerce().useActions();
   const [choosing, setChoosing] = useState(false);
   if (!membership) return null;
-  const customerId = view.order.customerId;
   const sell = (planId: Id<"membershipPlans">) => {
     if (!customerId) return;
-    void run(() => actions.addMembershipSale({ orderId: view.order._id, customerId, planId }), () => setChoosing(false));
+    void run((target) => actions.addMembershipSale({ orderId: target, customerId, planId }), () => setChoosing(false));
   };
   return (
     <div className={cn("grid gap-1.5 text-sm", className)} data-testid="order-membership">
-      {membership.membership ? (
-        <p className="flex items-start gap-2 text-xs text-muted-foreground">
+      {membership.memberships.map((plan, index) => (
+        <p key={index} className="flex items-start gap-2 text-xs text-muted-foreground">
           <BadgePercent aria-hidden className="mt-0.5 size-3.5 shrink-0 text-gold-text" />
-          <span>Member · {membership.membership.name}: {membership.membership.benefit} until {staffDate(resortMidnight(membership.membership.endsOn))}</span>
+          <span>Member · {plan.name}: {plan.benefit} until {staffDate(resortMidnight(plan.endsOn))}</span>
         </p>
-      ) : null}
-      {membership.stale ? (
+      ))}
+      {membership.merging ? <p role="status">Payment is paused while this customer’s profiles are merged.</p> : null}
+      {membership.stale && orderId ? (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
           <span>The guest&apos;s membership changed. Update member prices before taking payment.</span>
           <Button variant="outline" size="sm" className="min-h-11" disabled={disabled}
-            onClick={() => void run(() => actions.refreshMemberPrices({ orderId: view.order._id }))}>Update member prices</Button>
+            onClick={() => void run(() => actions.refreshMemberPrices({ orderId }))}>Update member prices</Button>
         </div>
       ) : null}
       {membership.plans.length && customerId ? (choosing ? (

@@ -6,7 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.getForAdmin>>;
 type Acceptance = NonNullable<BookingDetail["termsAcceptance"]>;
 
-const VIA: Record<Acceptance["via"], string> = { booking_form: "on the booking form", proposal_link: "on the chat summary page" };
+const VIA: Record<Acceptance["via"], string> = { booking_form: "on the booking form", proposal_link: "on the chat summary page", payment_link: "on the payment page" };
 
 /** The policy that governs a cancellation: what the guest agreed to, else today's, labelled as such. */
 export function governingPolicy(booking: Pick<BookingDetail, "termsAcceptance" | "currentCancellationPolicy">) {
@@ -33,8 +33,9 @@ export function BookingTermsAccepted({ booking }: { booking: Pick<BookingDetail,
   return (
     <div data-testid="booking-terms-accepted">
       Agreed {VIA[accepted.via]}, {staffDateTime(accepted.acceptedAt)}
-      <span className="block text-muted-foreground">Terms of {accepted.termsVersion} · shown in {accepted.locale} · version {accepted.version}</span>
+      <span className="block text-muted-foreground">Terms of {accepted.termsVersion} · shown in {accepted.locale}</span>
       <Disclosure label="Cancellation policy agreed to" className="mt-1">
+        <p className="break-all text-xs text-muted-foreground">Version {accepted.version}</p>
         <p className="whitespace-pre-line text-muted-foreground">{accepted.cancellationPolicy || "No cancellation policy was set."}</p>
       </Disclosure>
     </div>

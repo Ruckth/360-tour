@@ -39,12 +39,13 @@ export function ProposalPayClient({ token }: { token: string }) {
   const [closed, setClosed] = useState<Closed | null>(null);
   const [error, setError] = useState("");
   const [agreedVersion, setAgreedVersion] = useState<string | null>(null);
-  const termsAgreed = Boolean(summary) && agreedVersion === summary?.termsVersion;
+  const termsAgreed = Boolean(summary && (summary.termsAlreadyAccepted || agreedVersion === summary.termsVersion));
 
   // A different proposal link starts over from its own summary.
   const [loadedToken, setLoadedToken] = useState(token);
   if (loadedToken !== token) {
     setLoadedToken(token);
+    setAgreedVersion(null);
     setActiveToken(token);
     setChecking(true);
     setSummary(null);
@@ -108,7 +109,7 @@ export function ProposalPayClient({ token }: { token: string }) {
       const booking = await convex.mutation(api.bookings.bookings.confirmProposal, {
         token: activeToken,
         marketing: captureForBooking() ?? {},
-        acceptedTerms: { version: summary!.termsVersion, locale },
+        ...(summary.termsAlreadyAccepted ? {} : { acceptedTerms: { version: summary.termsVersion, locale } }),
       });
       if (booking.needsReview) {
         const { confirmToken, ...quote } = booking.quote;
@@ -195,13 +196,18 @@ export function ProposalPayClient({ token }: { token: string }) {
               </p>
             ) : null}
             {summary.coupon?.status === "applied" && summary.total <= 0 ? <p role="alert" className="text-sm text-destructive">{couponT("coversWholeStay")}</p> : null}
-            <BookingTermsAgreement
+            {summary.termsAlreadyAccepted ? (
+              <div className="text-sm">
+                <h3 className="font-semibold">{t("cancellationPolicy")}</h3>
+                <p className="whitespace-pre-line">{summary.cancellationPolicy}</p>
+              </div>
+            ) : <BookingTermsAgreement
               id="proposal-terms-agree"
               cancellationPolicy={summary.cancellationPolicy}
               checked={termsAgreed}
               onChange={(agreed) => setAgreedVersion(agreed ? summary.termsVersion : null)}
               disabled={loading}
-            />
+            />}
             <p className="text-sm text-muted-foreground">
               {summary.holdExpiresAt
                 ? t("holdUntil", { time: new Date(summary.holdExpiresAt).toLocaleString(locale) })

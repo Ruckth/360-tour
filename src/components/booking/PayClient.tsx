@@ -8,6 +8,8 @@ import { useRouter } from "@/platform/navigation";
 import { CalendarDays, CreditCard, Home, ShieldCheck, Users } from "lucide-react";
 import { useLocale, useTranslations } from "@/platform/intl";
 import { useEffect, useState } from "react";
+import { BookingTermsAgreement } from "./BookingTermsAgreement";
+import { ConvexError } from "convex/values";
 import { BookedPrice } from "@/components/booking/BookedPrice";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -43,6 +45,8 @@ export function PayClient({
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(Boolean(accessToken));
   const [booking, setBooking] = useState<PublicBooking | null>(null);
+  const [agreedVersion, setAgreedVersion] = useState<string | null>(null);
+  const [termsChanged, setTermsChanged] = useState(false);
   const [needsStatusCheck, setNeedsStatusCheck] = useState(false);
   const [checkRun, setCheckRun] = useState(0);
   const [error, setError] = useState(accessToken ? "" : t("missingToken"));
@@ -51,6 +55,8 @@ export function PayClient({
   const [shownLink, setShownLink] = useState(link);
   if (shownLink !== link) {
     setShownLink(link);
+    setAgreedVersion(null);
+    setTermsChanged(false);
     setBooking(null);
     setChecking(Boolean(accessToken));
     setNeedsStatusCheck(false);
@@ -88,19 +94,28 @@ export function PayClient({
   }, [router, successHref]);
 
   const payable = booking?.payState === "payable";
+  const pendingTerms = booking?.pendingTerms;
+  const agreementReady = !pendingTerms || agreedVersion === pendingTerms.version;
   const payStateNotice = booking && !payable
     ? t(booking.payState === "settled" ? "paySettled" : booking.payState === "expired" ? "payHoldExpired" : "payClosed")
     : "";
 
   async function confirmPayment() {
     // Checkout starts only for a verified stay with a balance still due online.
-    if (!payable || loading || checking || needsStatusCheck) return;
+    if (!payable || !agreementReady || loading || checking || needsStatusCheck) return;
     setLoading(true);
     setError("");
     try {
-      const checkout = await convex.action(api.bookings.payments.stripe.createCheckout, { bookingId: booking._id, accessToken });
+      const checkout = await convex.action(api.bookings.payments.stripe.createCheckout, { bookingId: booking._id, accessToken, ...(pendingTerms ? { acceptedTerms: { version: pendingTerms.version, locale } } : {}) });
       window.location.assign(checkout.url);
-    } catch {
+    } catch (err) {
+      if (err instanceof ConvexError && err.data?.code === "terms_changed") {
+        setAgreedVersion(null);
+        setTermsChanged(true);
+        setChecking(true);
+        setCheckRun((current) => current + 1);
+        return;
+      }
       // The response can be lost after checkout starts. Read the booking before offering Pay again.
       setNeedsStatusCheck(true);
       setError(t("paymentCouldNotConfirm"));
@@ -170,6 +185,14 @@ export function PayClient({
             </AlertDescription>
           </Alert>
         ) : null}
+        {payable && pendingTerms && (
+          <div className="mt-4">
+            {termsChanged && <p role="alert" className="mb-2 text-sm">{t("termsChanged")}</p>}
+            <BookingTermsAgreement id="payment-terms-agree" cancellationPolicy={pendingTerms.cancellationPolicy}
+              checked={agreementReady} disabled={loading || checking || needsStatusCheck}
+              onChange={(agreed) => { setAgreedVersion(agreed ? pendingTerms.version : null); setTermsChanged(false); }} />
+          </div>
+        )}
         {error ? (
           <Alert variant="destructive" className="mt-4">
             <AlertDescription>{error}</AlertDescription>
@@ -200,7 +223,7 @@ export function PayClient({
           ) : booking && !payable ? null : (
             <Button
               onClick={confirmPayment}
-              disabled={loading || checking || !payable}
+              disabled={loading || checking || !payable || !agreementReady}
             >
               {checking
                 ? t("verifying")

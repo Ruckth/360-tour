@@ -1,9 +1,10 @@
 "use client";
 
+import type { Id } from "convex/_generated/dataModel";
 import { OrderLineRow } from "./OrderLineRow";
 import { CloseNothingDue } from "./CloseNothingDue";
 import { canSpendVoucher } from "convex/shared/commerce/eligibility";
-import { AddCredit, UseCredit, creditChoiceKey, creditToUse, type PayerCredit, type TopUpTarget } from "./OrderCredit";
+import { AddCredit, UseCredit, creditAmounts, creditChoiceKey, type PayerCredit, type TopUpTarget } from "./OrderCredit";
 import { ArrowLeft, ChevronDown, ReceiptText, TicketPercent, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { formatMoney } from "@/components/admin/labels";
@@ -17,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { roundMoney, type OrderTotals, type TenderMethod } from "convex/shared/orderMath";
 import { ApprovalInline } from "./ApprovalRequest";
 import { OrderLifecycle } from "./OrderLifecycle";
-import { useCheckoutBackend, useCommerce, type Catalog, type OrderId, type OrderLine, type OrderView } from "./backend";
+import { useCheckoutBackend, useCommerce, type Catalog, type OrderId, type OrderMembership, type OrderLine, type OrderView } from "./backend";
 import { TENDER_LABELS, couponLabel } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { FinancialHistory } from "./FinancialHistory";
@@ -80,10 +81,14 @@ export function OrderPanel({
   discountNotice,
   onOpenOrder,
   payerCredit,
+  pendingMembershipPayer,
+  membership,
   topUp,
   openTopUp,
 }: {
   payerCredit?: PayerCredit | null;
+  pendingMembershipPayer?: Id<"customers">;
+  membership?: OrderMembership | null;
   topUp?: TopUpTarget;
   openTopUp?: boolean;
   view: OrderView | null | undefined;
@@ -125,7 +130,10 @@ export function OrderPanel({
   const creditKey = orderId && payerCredit && payerCredit.customerId === view?.order.customerId ? creditChoiceKey(orderId, payerCredit) : null;
   const [creditFor, setCreditFor] = useState<string | null>(null);
   if (creditFor !== null && creditFor !== creditKey) setCreditFor(null);
-  const creditUsed = creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && canSpendVoucher(lines, view?.order.bookingId) ? creditToUse(payerCredit.available, totals.due) : 0;
+  const credit = creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && view && canSpendVoucher(lines, view.order.bookingId)
+    ? creditAmounts(payerCredit, view)
+    : null;
+  const creditUsed = credit?.applied ?? 0;
   const rest = roundMoney(totals.due - creditUsed);
   // Part of a split already taken, or vouchers applied: the header shows what is still to collect.
   const stillDue = headerDue(view);
@@ -139,9 +147,7 @@ export function OrderPanel({
     : [];
   const rowsLocked = attemptActive && !(swapping && swapAttempt?.mine);
   // A queued line edit (a discount applied on blur) would change the total under an open pay panel.
-  // Paid membership (Customers Phase 4d): the payer's plan, plans to sell, and member prices to update.
-  const membership = useCommerce().useOrderMembership(view?.order.status === "draft" ? orderId ?? null : null);
-  const payLocked = cannotPay || busy || memberPricesStale(membership);
+  const payLocked = cannotPay || busy || memberPricesStale(membership) || Boolean(membership?.merging);
   const payLockedRef = useRef(payLocked);
   useLayoutEffect(() => { payLockedRef.current = payLocked; }, [payLocked]);
   // Opened from the phone's "Cash ฿X": straight to the cash panel, if the order can be paid. Confirm is still required.
@@ -289,7 +295,7 @@ export function OrderPanel({
       {discountNotice}
       {paying && view ? (
         <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner /></div>}>
-          <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} credit={creditUsed} paidCreditTender={creditUsed > (payerCredit?.goodwill ?? 0)} creditOwner={payerCredit ?? undefined} onSubmittingChange={setPaymentSubmitting} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
+          <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} credit={creditUsed} paidCreditTender={Boolean(credit?.paid)} creditOwner={payerCredit ?? undefined} onSubmittingChange={setPaymentSubmitting} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
         </Suspense>
       ) : (
         <>
@@ -302,7 +308,7 @@ export function OrderPanel({
               <div className="grid flex-1 place-items-center px-6 py-8 text-center text-sm text-muted-foreground">
                 <div className="grid justify-items-center gap-2"><ReceiptText aria-hidden className="size-8 text-muted-foreground/60" /><p className="text-[15px] font-medium text-foreground">No items yet</p><p className="text-[13px] text-pretty">Choose an item to add it.</p>
                   {topUp ? <AddCredit key={`${topUp.customerId}:${topUp.branchId ?? ""}`} {...topUp} run={run} initiallyOpen={openTopUp} disabled={busy || attemptActive || offline} /> : null}
-                  {view ? <OrderMembershipPanel view={view} membership={membership} run={run} disabled={busy || attemptActive || offline} /> : null}</div>
+                  <OrderMembershipPanel key={view?.order.customerId ?? pendingMembershipPayer} orderId={orderId} customerId={view?.order.customerId ?? pendingMembershipPayer} membership={membership} run={run} disabled={busy || attemptActive || offline} /></div>
               </div>
             ) : (
               <ul className="divide-y divide-border/70 px-1">
@@ -337,7 +343,7 @@ export function OrderPanel({
             {shown && !shownLine ? <ApprovalInline key={shown._id} request={shown} className="mb-2" /> : null}
             {lines.length ? <>
               {view ? <OrderCoupon view={view} run={run} busy={busy} open={couponOpen} onOpenChange={setCouponOpen} hideAdd={editingLine} /> : null}
-              {view ? <OrderMembershipPanel view={view} membership={membership} run={run} disabled={busy || attemptActive || offline} className="mb-2" /> : null}
+              {view ? <OrderMembershipPanel key={view.order.customerId} orderId={orderId} customerId={view.order.customerId} membership={membership} run={run} disabled={busy || attemptActive || offline} className="mb-2" /> : null}
               <dl className="space-y-1 text-sm">
                 <TotalRow label="Subtotal" value={formatMoney(totals.subtotal)} />
                 {staffDiscount ? <TotalRow label="Discounts" value={formatMoney(-staffDiscount)} /> : null}

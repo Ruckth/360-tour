@@ -213,9 +213,9 @@ export function payDeskCommerce(transport: PayDeskTransport, useAccess: Commerce
       const result = transport.useQuery(api.pos.checkoutCredit.payerCredit, orderId ? { orderId, branchId } : "skip");
       return orderId ? result : null;
     },
-    useOrderMembership(orderId) {
-      const result = transport.useQuery(api.pos.memberships.orderMembership, orderId ? { orderId } : "skip");
-      return orderId ? result : null;
+    useOrderMembership(orderId, customerId, resortDate) {
+      const result = transport.useQuery(api.pos.memberships.orderMembership, orderId ? { orderId, resortDate } : customerId ? { customerId, resortDate } : "skip");
+      return orderId || customerId ? result : null;
     },
     useHandoverTills(wanted) {
       return transport.useQuery(api.pos.commands.handoverPaymentAttempt.handoverTills, wanted ? { tillId: tillId() } : "skip");

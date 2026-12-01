@@ -64,6 +64,26 @@ describe("G30 pay screen follows the link and the backend payment rules", () => 
   const payButton = () => [...document.querySelectorAll("button")].find((button) => button.textContent === en.Booking.pay);
   const summary = () => document.querySelector('[data-testid="pay-stay-summary"]');
 
+  it("requires the displayed terms on a legacy booking and reloads stale terms before retrying", async () => {
+    const first = { cancellationPolicy: "Original policy", version: "v1" };
+    const updated = { cancellationPolicy: "New policy", version: "v2" };
+    client.query.mockResolvedValueOnce({ ...booking, pendingTerms: first })
+      .mockResolvedValue({ ...booking, pendingTerms: updated });
+    client.action.mockRejectedValueOnce(new ConvexError({ code: "terms_changed" }))
+      .mockResolvedValue({ url: "https://checkout.stripe.com/test" });
+    vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    const agree = () => act(async () => document.querySelector<HTMLInputElement>("#payment-terms-agree")!.click());
+    expect(payButton()?.disabled).toBe(true);
+    await agree();
+    await act(async () => payButton()!.click());
+    expect(payButton()?.disabled).toBe(true);
+    expect(document.body.textContent).toContain(updated.cancellationPolicy);
+    await agree();
+    await act(async () => payButton()!.click());
+    expect(client.action.mock.calls[1][1]).toEqual({ bookingId: "b1", accessToken: "secret", acceptedTerms: { version: "v2", locale: "en" } });
+  });
+
   it("never keeps the previous stay on screen after a link change or a refusal", async () => {
     client.query.mockResolvedValue(booking);
     await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));

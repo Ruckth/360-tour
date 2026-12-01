@@ -127,8 +127,8 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
       <div className="grid gap-2 rounded-lg border border-border px-3 py-2 text-sm" data-testid="cancel-policy">
         <span className="font-medium">{policy.label}</span>
         <p className="whitespace-pre-line text-muted-foreground">{policy.text || "No cancellation policy is set."}</p>
-        <label className="flex items-start gap-2">
-          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={exception} onChange={(event) => setException(event.target.checked)} />
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" className="h-5 w-5" checked={exception} onChange={(event) => setException(event.target.checked)} />
           <span>This cancellation is an exception to the policy</span>
         </label>
         {exception ? (

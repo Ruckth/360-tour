@@ -18,7 +18,7 @@ import { useLoadablePhoto } from "./CheckoutPhoto";
 import { CheckoutDraftProvider, useCheckoutDraft, useCheckoutDiscountNotice, useCheckoutDraftOrder, useCheckoutPaymentSubmitting } from "./CheckoutDrafts";
 import { OrderPanel, usePayState } from "./OrderPanel";
 import { OrderStrip } from "./OrderStrip";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText, useResortBusinessDate } from "@/lib/staff-bookings";
 import { needsApproval, shownRequest } from "./staff-approvals";
 import { useOrderWrites } from "./useOrderWrites";
 import { useCommerceCopy } from "./commerce-copy";
@@ -86,6 +86,10 @@ function CheckoutContent({
   // While the payer is checked, controls that would start the order are disabled and run refuses such writes.
   const payerLoading = payerKey !== null && payerPreview === undefined;
   const payer = { key: payerKey, customerId: payerPreview?.customerId ?? undefined, loading: payerLoading };
+  const pendingMembershipPayer = orderId === null ? payer.customerId : undefined;
+  const resortDate = useResortBusinessDate();
+  const membership = commerce.useOrderMembership(view?.order.status === "draft" ? orderId : null, pendingMembershipPayer, resortDate);
+  const canStartMembershipSale = Boolean(membership?.plans.length);
   const creditEnabled = commerceAccess?.canSell.credit && commerceAccess.paymentsMode === "attempts" && !commerceAccess.paused;
   const creditOrder = creditEnabled && view?.order.state === "unpaid" && view.order.customerId ? orderId : null;
   const quote = commerce.usePayerCredit(creditOrder, preferredRetailBranchId);
@@ -93,6 +97,9 @@ function CheckoutContent({
   const topUp = creditOrder && payerCredit && !payerCredit.merging && !view?.paymentAttempt
     ? { customerId: payerCredit.customerId, branchId: payerCredit.branchId }
     : creditEnabled && !orderId && payer.customerId ? { customerId: payer.customerId, branchId: preferredRetailBranchId } : undefined;
+  const emptyOrderAction = canStartMembershipSale
+    ? topUp ? "Membership and credit" : "Sell a membership"
+    : "Add credit for this guest";
   const { paymentSubmitting } = useCheckoutPaymentSubmitting();
   const [error, setError] = useState("");
   const [earlierError, setEarlierError] = useState("");
@@ -196,7 +203,7 @@ function CheckoutContent({
   const request = shownRequest(approvals, now);
   const requestLabel = request?.status === "pending" ? "Request waiting" : "Request update";
   // Not while a change is still saving: the panel would open on an order about to change.
-  const quickCash = !cannotPay && !busy && due > 0 && view?.order.state !== "discarded";
+  const quickCash = !cannotPay && !membership?.stale && !membership?.merging && !busy && due > 0 && view?.order.state !== "discarded";
 
   // A paid or void order opened by link goes straight to its receipt.
   useEffect(() => {
@@ -249,7 +256,7 @@ function CheckoutContent({
     <OrderPanel
       key={orderId ?? `new-${saleId}`}
       view={missing ? null : view} title={title} catalog={catalog} run={run} busy={busy}
-      payerCredit={payerCredit} topUp={topUp} openTopUp={initialPay === "topUp"}
+      payerCredit={payerCredit} pendingMembershipPayer={pendingMembershipPayer} membership={membership} topUp={topUp} openTopUp={initialPay === "topUp"}
       onPaid={toReceipt} onClose={onClose} initialPay={initialPay === "cash" ? initialPay : undefined}
       discountNotice={discountAlert} onOpenOrder={(id) => { void changeOrder(id); }}
     />
@@ -310,18 +317,18 @@ function CheckoutContent({
           Confirm is still the one that takes the money. */}
       <Sheet open={sheetOpen} onOpenChange={(open) => { if (open) setSheetOpen(true); else void closeSheet(); }} modal={!keepHeader}>
         <div data-admin-bottom-bar="lg" className={cn("fixed inset-x-4 bottom-[calc(1rem+max(var(--admin-tab-bar,0px),env(safe-area-inset-bottom)))] z-30 flex min-h-14 items-stretch gap-1 rounded-2xl p-1 lg:hidden", count ? "bg-primary text-primary-foreground shadow-xl shadow-navy/25 dark:shadow-black/40" : "border border-border bg-card text-foreground shadow-sm")}>
-          {count || request || topUp ? <SheetTrigger asChild>
+          {count || request || topUp || canStartMembershipSale ? <SheetTrigger asChild>
             <button
               type="button"
               // Starts with the visible text, so voice control can say what it sees (WCAG 2.5.3).
-              onClick={() => setPayOnOpen(!count && !request && topUp ? "topUp" : undefined)}
-              aria-label={count ? `View order ${count} ${count === 1 ? "item" : "items"}${quickCash ? ` · ${title}` : ` ${formatMoney(due)} · ${title}, due`} · open the order` : request ? `${requestLabel} · View · open the order` : "Add credit for this guest"}
+              onClick={() => setPayOnOpen(!count && !request && topUp && !canStartMembershipSale ? "topUp" : undefined)}
+              aria-label={count ? `View order ${count} ${count === 1 ? "item" : "items"}${quickCash ? ` · ${title}` : ` ${formatMoney(due)} · ${title}, due`} · open the order` : request ? `${requestLabel} · View · open the order` : emptyOrderAction}
               className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-2 pr-2 pl-3 text-left focus-visible:outline-2 focus-visible:outline-ring min-[400px]:gap-3 min-[400px]:px-4"
             >
               <ReceiptText aria-hidden className="size-5 shrink-0" />
               {/* "View order" never truncates; a long total shrinks the Cash amount instead. */}
               <span className="min-w-0 flex-1 leading-tight">
-                <span className={cn("block text-sm font-semibold", count ? "whitespace-nowrap" : "truncate")}>{count ? "View order" : request ? `${requestLabel} · View` : "Add credit for this guest"}</span>{" "}
+                <span className={cn("block text-sm font-semibold", count ? "whitespace-nowrap" : "truncate")}>{count ? "View order" : request ? `${requestLabel} · View` : emptyOrderAction}</span>{" "}
                 {count ? <span className="block truncate text-xs opacity-80">{`${count} ${count === 1 ? "item" : "items"}`}</span> : null}{" "}
               </span>
               {count && !quickCash ? <span className={cn("shrink-0 leading-none font-semibold font-sans whitespace-nowrap tabular-nums", cashAmountSize(formatMoney(due), "text-2xl"))}>{formatMoney(due)}</span> : null}

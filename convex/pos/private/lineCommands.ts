@@ -2,6 +2,7 @@ import { assertNoActivePayment } from './paymentAttempt';
 import { assertHandoverEditable } from './handoverCustody';
 import { assertExistingMoneyFlow } from './returnGuards';
 import type { Infer } from 'convex/values';
+import { MEMBERSHIP_FIXED } from '../../shared/membership';
 import { ConvexError } from 'convex/values';
 import { assertServicePrice, resolveServiceOption } from '../../services/model';
 import type { MutationCtx } from '../../_generated/server';
@@ -20,7 +21,7 @@ import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, LineFields, addItemArgs, app
 
 /** A credit top-up (Customers Phase 4c) is added at its full amount: remove it and add another to change it. */
 const TOP_UP_FIXED = 'A credit top-up has no discount or quantity. Remove it and add the amount you want.';
-const MEMBERSHIP_FIXED = 'A membership is sold at its plan price, one per bill.';
+
 
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addItemArgs>, admin: StaffActor) {

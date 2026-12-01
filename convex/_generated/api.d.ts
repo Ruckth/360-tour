@@ -45,6 +45,7 @@ import type * as bookings_occupantRegistration from "../bookings/occupantRegistr
 import type * as bookings_payments_stripe from "../bookings/payments/stripe.js";
 import type * as bookings_private_availabilityWrites from "../bookings/private/availabilityWrites.js";
 import type * as bookings_private_bookingPhone from "../bookings/private/bookingPhone.js";
+import type * as bookings_private_bookingTerms from "../bookings/private/bookingTerms.js";
 import type * as bookings_private_bookingWrites from "../bookings/private/bookingWrites.js";
 import type * as bookings_private_chatCoupon from "../bookings/private/chatCoupon.js";
 import type * as bookings_private_chatLinkedStay from "../bookings/private/chatLinkedStay.js";
@@ -521,6 +522,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/payments/stripe": typeof bookings_payments_stripe;
   "bookings/private/availabilityWrites": typeof bookings_private_availabilityWrites;
   "bookings/private/bookingPhone": typeof bookings_private_bookingPhone;
+  "bookings/private/bookingTerms": typeof bookings_private_bookingTerms;
   "bookings/private/bookingWrites": typeof bookings_private_bookingWrites;
   "bookings/private/chatCoupon": typeof bookings_private_chatCoupon;
   "bookings/private/chatLinkedStay": typeof bookings_private_chatLinkedStay;

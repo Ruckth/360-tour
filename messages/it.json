@@ -143,6 +143,7 @@
     "summaryExpired": "Questo riepilogo è scaduto. Chiedine uno nuovo in chat.",
     "summaryPriceChanged": "Il prezzo o il codice è cambiato. Controlla il riepilogo aggiornato qui sopra e conferma di nuovo per continuare.",
     "cancellationPolicy": "Condizioni di cancellazione",
+    "loadingTerms": "Caricamento delle condizioni di prenotazione…",
     "agreeTerms": "Ho letto e accetto le <link>condizioni di prenotazione</link> e le condizioni di cancellazione indicate sopra.",
     "termsChanged": "Le condizioni di prenotazione o di cancellazione sono appena cambiate. Rileggile e accettale di nuovo.",
     "holdAfterConfirm": "Le date vengono riservate per {minutes} minuti dopo la conferma. Avviando il pagamento, la riserva viene estesa fino alla scadenza della sessione di pagamento.",

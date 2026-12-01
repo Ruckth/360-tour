@@ -373,12 +373,12 @@ function LineEditor({ line, catalog, run, waiting, onSent }: { line: OrderLine; 
     <div ref={editor} className="mx-3 mb-3 divide-y divide-border overflow-hidden rounded-xl bg-muted/50 px-3">
       {line.kind === "product" || line.kind === "package" ? <PackedLotEditor key={line._id} line={line} disabled={waiting} /> : null}
       {/* The discount first: it is what a cashier opens a row for most often. */}
-      {line.kind === "booking" ? null : <DiscountField line={line} run={run} waiting={waiting} onSent={() => { if (!priceDirty && !approvalDirty) onSent(); }} />}
+      {line.kind === "booking" || line.membershipPlanId ? null : <DiscountField line={line} run={run} waiting={waiting} onSent={() => { if (!priceDirty && !approvalDirty) onSent(); }} />}
       {line.kind === "service" ? (
         <ScheduleRow line={line} eligible={eligible} catalogLoaded={Boolean(catalog)} run={run} />
       ) : null}
 
-      {line.kind === "booking" ? (
+      {line.membershipPlanId ? null : line.kind === "booking" ? (
         // The booking records the stay as paid in full, so its price is changed on the booking.
         <p className="text-xs text-muted-foreground">A stay is charged at its booked price. To change it, edit the booking, then update the row here.</p>
       ) : (

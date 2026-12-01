@@ -1,5 +1,8 @@
 import { ConvexError, type Infer } from 'convex/values';
-import type { QueryCtx } from '../../_generated/server';
+import type { Doc } from '../../_generated/dataModel';
+import { appendBookingHistory } from './money';
+import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { locales } from '../../shared/conciergeCopy';
 import { getEffectiveSettings } from '../../settings/model';
 import type { acceptedTermsInput, termsAcceptanceValidator } from '../validators';
 
@@ -28,9 +31,12 @@ export function textFingerprint(text: string) {
 }
 
 /** What the guest is shown: one version names both the terms wording and the policy text. */
+export function bookingTermsForPolicy(cancellationPolicy: string) {
+	return { version: `${BOOKING_TERMS_VERSION}.${BOOKING_TERMS_FINGERPRINT}.${textFingerprint(cancellationPolicy)}`, cancellationPolicy };
+}
+
 export async function currentBookingTerms(ctx: QueryCtx) {
-	const { cancellationPolicy } = await getEffectiveSettings(ctx);
-	return { version: `${BOOKING_TERMS_VERSION}.${textFingerprint(cancellationPolicy)}`, cancellationPolicy };
+	return bookingTermsForPolicy((await getEffectiveSettings(ctx)).cancellationPolicy);
 }
 
 /**
@@ -48,8 +54,15 @@ export async function acceptedTermsSnapshot(
 	if (accepted.version !== current.version) {
 		throw new ConvexError({ code: 'terms_changed', message: 'The booking terms changed. Review them and agree again.' });
 	}
-	const locale = /^[a-z]{2}(-[A-Z]{2})?$/.test(accepted.locale) ? accepted.locale : 'en';
+	const locale = locales.find((supported) => supported === accepted.locale);
+	if (!locale) throw new ConvexError({ code: 'invalid_terms_locale', message: 'The booking terms are unavailable in this language.' });
 	return { version: current.version, termsVersion: BOOKING_TERMS_VERSION, locale, cancellationPolicy: current.cancellationPolicy, acceptedAt: Date.now(), via };
+}
+
+export async function recordFirstTermsAcceptance(ctx: MutationCtx, booking: Doc<'bookings'>, acceptance: TermsAcceptance | undefined) {
+	if (!acceptance || booking.termsAcceptance) return;
+	await ctx.db.patch(booking._id, { termsAcceptance: acceptance });
+	await appendBookingHistory(ctx, booking._id, { actor: 'system:guest', kind: 'terms_accepted', before: { termsAcceptance: null }, after: { termsAcceptance: acceptance } });
 }
 
 /** Staff must give a reason for cancelling outside the policy; owners and managers only (adminMutation). */

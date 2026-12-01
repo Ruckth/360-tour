@@ -677,6 +677,7 @@ function LiveBookingFunnel({
                   />
                 }
               />
+              {terms && agreedVersion && !termsAgreed ? <p role="status">{t("termsChanged")}</p> : null}
               {terms ? (
                 <BookingTermsAgreement
                   id="booking-terms-agree"
@@ -684,7 +685,7 @@ function LiveBookingFunnel({
                   checked={termsAgreed}
                   onChange={(agreed) => setAgreedVersion(agreed ? terms.version : null)}
                 />
-              ) : null}
+              ) : <p role="status">{t("loadingTerms")}</p>}
             </fieldset>
           ) : null}
 

@@ -1,4 +1,5 @@
 import type { CheckoutApprovalRequest } from './staffApprovalState';
+import { MEMBERSHIP_FIXED } from '../../shared/membership';
 import { ConvexError } from 'convex/values';
 import type { Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
@@ -33,6 +34,7 @@ export async function previewStaffApproval(ctx: MutationCtx, order: Order, paylo
   if ('lineId' in payload) {
    const line = lines.find(row => row._id === payload.lineId);
    if (!line) throw new ConvexError('Item not found on this order');
+   if (line.membershipPlanId) throw new ConvexError(MEMBERSHIP_FIXED);
    let next: Line = { ...line };
    if (payload.kind === 'discount') {
     if (line.fee) throw new ConvexError(FEE_FIXED);

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
-import { BOOKING_TERMS_VERSION, textFingerprint } from './bookings/private/bookingTerms';
+import { BOOKING_TERMS_FINGERPRINT, BOOKING_TERMS_VERSION, textFingerprint } from './bookings/private/bookingTerms';
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -55,7 +55,7 @@ describe('booking form', () => {
 	it('stores the exact version and policy the guest agreed to, and a later policy edit leaves it unchanged', async () => {
 		const { t, setPolicy, booking, history } = await setup();
 		const terms = await t.query(api.bookings.bookings.getBookingTerms, {});
-		expect(terms).toEqual({ version: `${BOOKING_TERMS_VERSION}.${textFingerprint(POLICY)}`, cancellationPolicy: POLICY });
+		expect(terms).toEqual({ version: `${BOOKING_TERMS_VERSION}.${BOOKING_TERMS_FINGERPRINT}.${textFingerprint(POLICY)}`, cancellationPolicy: POLICY });
 		const { bookingId } = await t.mutation(api.bookings.bookings.create, { ...stay, guestEmail: 'g@example.com', acceptedTerms: { version: terms.version, locale: 'th' } });
 		const expected = { version: terms.version, termsVersion: BOOKING_TERMS_VERSION, locale: 'th', cancellationPolicy: POLICY, acceptedAt: now, via: 'booking_form' };
 		expect((await booking(bookingId)).termsAcceptance).toEqual(expected);
@@ -77,8 +77,9 @@ describe('booking form', () => {
 		const { bookingId } = await t.mutation(api.bookings.bookings.create, { ...stay, guestEmail: 'g@example.com' });
 		expect((await booking(bookingId)).termsAcceptance).toBeUndefined();
 		const { version } = await t.query(api.bookings.bookings.getBookingTerms, {});
-		const other = await t.mutation(api.bookings.bookings.create, { ...stay, checkIn: day(20), checkOut: day(22), guestEmail: 'h@example.com', guestPhone: '+66812345679', acceptedTerms: { version, locale: '<script>' } });
-		expect((await booking(other.bookingId)).termsAcceptance?.locale).toBe('en');
+		for (const locale of ['zz', '<script>']) {
+			expect(await code(t.mutation(api.bookings.bookings.create, { ...stay, checkIn: day(20), checkOut: day(22), guestEmail: 'h@example.com', guestPhone: '+66812345679', acceptedTerms: { version, locale } }))).toBe('invalid_terms_locale');
+		}
 	});
 });
 
@@ -91,17 +92,18 @@ describe('chat and proposal link', () => {
 		expect((await booking(chat.bookingId)).termsAcceptance).toBeUndefined();
 
 		const summary = (await t.query(api.bookings.bookings.getConfirmProposal, { token: confirmToken }))!;
-		expect(summary).toMatchObject({ cancellationPolicy: POLICY, termsVersion: `${BOOKING_TERMS_VERSION}.${textFingerprint(POLICY)}` });
+		expect(summary).toMatchObject({ cancellationPolicy: POLICY, termsVersion: `${BOOKING_TERMS_VERSION}.${BOOKING_TERMS_FINGERPRINT}.${textFingerprint(POLICY)}` });
 		const replay = await t.mutation(api.bookings.bookings.confirmProposal, { token: confirmToken, acceptedTerms: { version: summary.termsVersion, locale: 'ko' } });
 		expect(replay).toMatchObject({ bookingId: chat.bookingId, alreadyConfirmed: true });
 		const first = (await booking(chat.bookingId)).termsAcceptance;
 		expect(first).toMatchObject({ via: 'proposal_link', locale: 'ko', cancellationPolicy: POLICY });
 		expect((await history(chat.bookingId)).filter((row) => row.kind === 'terms_accepted')).toHaveLength(1);
 
-		// A retry with the current version never replaces the stored acceptance.
+		// A retry uses the original agreement even after staff change the policy.
 		await setPolicy('No refunds.');
 		const current = (await t.query(api.bookings.bookings.getConfirmProposal, { token: confirmToken }))!;
-		await t.mutation(api.bookings.bookings.confirmProposal, { token: confirmToken, acceptedTerms: { version: current.termsVersion, locale: 'en' } });
+		expect(current).toMatchObject({ termsVersion: first?.version, termsAlreadyAccepted: true, cancellationPolicy: POLICY });
+		await t.mutation(api.bookings.bookings.confirmProposal, { token: confirmToken });
 		expect((await booking(chat.bookingId)).termsAcceptance).toEqual(first);
 		expect((await history(chat.bookingId)).filter((row) => row.kind === 'terms_accepted')).toHaveLength(1);
 	});
@@ -118,6 +120,32 @@ describe('chat and proposal link', () => {
 		const result = await t.mutation(api.bookings.bookings.confirmProposal, { token: confirmToken, acceptedTerms: { version: fresh.termsVersion, locale: 'en' } });
 		if (result.needsReview) throw new Error('unexpected review');
 		expect((await booking(result.bookingId)).termsAcceptance).toMatchObject({ via: 'proposal_link', cancellationPolicy: 'No refunds.' });
+	});
+});
+
+describe('payment link', () => {
+	it('validates the token and terms before checkout, records the first agreement and preserves it on retry', async () => {
+		const { t, sessionId, booking, history, setPolicy } = await setup();
+		await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay });
+		const chat = await t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId });
+		if (chat.needsReview) throw new Error('unexpected review');
+		const { bookingId, accessToken } = chat;
+		const load = () => t.query(api.bookings.bookings.getById, { id: bookingId, accessToken });
+		const displayed = (await load())!.pendingTerms!;
+		const begin = (version: string, token = accessToken) => t.mutation(internal.bookings.payments.stripe.beginCheckout,
+			{ bookingId, accessToken: token, siteUrl: 'https://example.com', acceptedTerms: { version, locale: 'fr' } });
+		await expect(begin(displayed.version, 'wrong')).rejects.toThrow('Booking access denied');
+		await setPolicy('New policy');
+		expect(await code(begin(displayed.version))).toBe('terms_changed');
+		expect((await booking(bookingId)).checkoutRequest).toBeUndefined();
+		expect((await booking(bookingId)).termsAcceptance).toBeUndefined();
+		const fresh = (await load())!.pendingTerms!;
+		await begin(fresh.version);
+		await setPolicy('Later policy');
+		await begin(fresh.version);
+		expect((await booking(bookingId)).termsAcceptance).toMatchObject({ version: fresh.version, cancellationPolicy: 'New policy', via: 'payment_link', locale: 'fr' });
+		expect((await history(bookingId)).filter(row => row.kind === 'terms_accepted')).toHaveLength(1);
+		expect((await load())!.pendingTerms).toBeUndefined();
 	});
 });
 
