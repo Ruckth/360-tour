@@ -4,11 +4,9 @@ import { HomeHero } from "@/components/home/HomeHero";
 import { HomeQuickBooking } from "@/components/home/HomeQuickBooking";
 import { LocationMapPreview } from "@/components/home/LocationMapPreview";
 import { VillaCard } from "@/components/home/VillaCard";
-import { ReviewCarousel } from "@/components/social/ReviewCarousel";
 import { ButtonLink } from "@/components/ui/button";
 import { localizeHref, type Locale } from "@/i18n/routing";
 import { buildEmailHref } from "@/lib/contact-links";
-import type { Review } from "@/lib/data/reviews";
 import {
   getLocalizedPropertyTagline,
   getLocalizedResort,
@@ -30,18 +28,11 @@ const amenityIcons = {
   anchor: Anchor,
 };
 
-/** Stats computed from live villas and real reviews; rating stats are hidden until reviews exist. */
-export function resortHighlights(
-  villas: PublicVilla[],
-  labels: { villaTypes: string; guestRating: string; reviews: string; directSavings: string },
-) {
-  const reviewCount = villas.reduce((sum, villa) => sum + (villa.rating?.count ?? 0), 0);
-  const ratingTotal = villas.reduce((sum, villa) => sum + (villa.rating ? villa.rating.average * villa.rating.count : 0), 0);
+/** Stats computed from live villas. Guest reviews live on Google, so no rating is shown here. */
+export function resortHighlights(villas: PublicVilla[], labels: { villaTypes: string; directSavings: string }) {
   const maxDiscount = maxDirectDiscount(villas);
   return [
     { stat: String(villas.length), label: labels.villaTypes },
-    reviewCount ? { stat: (ratingTotal / reviewCount).toFixed(1), label: labels.guestRating } : null,
-    reviewCount ? { stat: String(reviewCount), label: labels.reviews } : null,
     maxDiscount ? { stat: `${maxDiscount / 100}%`, label: labels.directSavings } : null,
   ].filter((item): item is { stat: string; label: string } => item !== null);
 }
@@ -63,18 +54,16 @@ export function DirectPitch({ villas }: { villas: readonly Pick<PublicVilla, "di
 /**
  * Home page contents shared by the Next page and the Start route. Synchronous and hook-light
  * (only `useTranslations`), so it still renders as a Next server component. Callers pass the
- * active locale's messages and the live catalog villas/featured reviews.
+ * active locale's messages and the live catalog villas.
  */
 export function HomeView({
   locale,
   messages,
   villas,
-  reviews,
 }: {
   locale: Locale;
   messages: PublicMessages;
   villas: PublicVilla[];
-  reviews: Review[];
 }) {
   const t = useTranslations("Home");
   const nav = useTranslations("Nav");
@@ -108,7 +97,7 @@ export function HomeView({
               {resort.description}
             </p>
           </div>
-          <div className="mt-14 grid grid-cols-2 gap-6 md:grid-cols-4 md:gap-8">
+          <div className="mt-14 flex flex-wrap justify-center gap-x-12 gap-y-6 md:gap-x-20">
             {highlights.map((highlight) => (
               <div key={highlight.label} className="text-center">
                 <p className="font-serif text-3xl font-semibold text-foreground md:text-4xl">
@@ -177,25 +166,6 @@ export function HomeView({
           </div>
         </div>
       </section>
-
-      {reviews.length > 0 ? (
-        <section id="reviews" className="bg-muted/40 py-20 md:py-28">
-          <div className="mx-auto max-w-7xl px-5 md:px-8">
-            <div className="mx-auto mb-12 max-w-3xl text-center md:mb-16">
-              <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold md:text-sm">
-                {t("testimonials")}
-              </p>
-              <h2 className="mt-3 font-serif text-3xl font-semibold text-foreground md:text-4xl lg:text-5xl">
-                {t("reviewsTitle")}
-              </h2>
-              <p className="mx-auto mt-4 max-w-lg text-sm text-muted-foreground md:text-base">
-                {t("reviewsIntro", { resortName: resort.name })}
-              </p>
-            </div>
-            <ReviewCarousel reviews={reviews} />
-          </div>
-        </section>
-      ) : null}
 
       <section className="py-20 md:py-28">
         <div className="mx-auto max-w-7xl px-5 md:px-8">

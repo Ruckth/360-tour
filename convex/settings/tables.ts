@@ -5,6 +5,7 @@ import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { bookingRulesValidator, chatReplyLimitsValidator, siteModeValidator } from '../shared/siteSettings';
 import { calendarPreferenceFields } from './validators';
+import { googleReviewSettings } from '../shared/googleReviews';
 
 import { intakePlacementsValidator, intakePreferencesValidator, propertyIntakePolicyValidator } from '../shared/intakeCatalog';
 
@@ -99,6 +100,8 @@ export const settingsTables = {
 				footer: v.optional(v.string())
 			})
 		),
+		/** Our Google place ID and review links (W9); never anything copied from Google. */
+		googleReviews: v.optional(googleReviewSettings),
 		updatedAt: v.number(),
 		updatedByEmail: v.string()
 	}).index('by_key', ['key'])

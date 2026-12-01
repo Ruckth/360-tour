@@ -26,22 +26,3 @@ export interface TourReviewSnippet {
 	authorCity: string;
 	rating: number;
 }
-
-export interface RatingBreakdown {
-	cleanliness: number;
-	accuracy: number;
-	communication: number;
-	location: number;
-	checkIn: number;
-	value: number;
-}
-
-export interface PropertySocialProof {
-	propertyId: string;
-	overallRating: number;
-	totalReviews: number;
-	isSuperhost: boolean;
-	breakdown: RatingBreakdown;
-	reviews: Review[];
-	tourSnippets: TourReviewSnippet[];
-}

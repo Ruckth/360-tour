@@ -50,22 +50,3 @@ it('delivers both slugs for committed renames and retries temporary delivery fai
     });
   }
 });
-
-it('invalidates an active villa after review create, update and removal', async () => {
-  const { t, admin, propertyId } = await setup();
-  vi.stubEnv('START_VILLA_INVALIDATION_ORIGIN', origin);
-  vi.stubEnv('START_VILLA_INVALIDATION_SECRET', secret);
-  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response(null, { status: 204 }));
-  vi.stubGlobal('fetch', fetcher);
-  const review = {
-    authorName: 'Guest', authorCity: '', authorCountry: '', rating: 4, title: 'Stay',
-    body: 'Review text', date: '2026-11-21', verified: true,
-  };
-  const reviewId = await admin.mutation(api.catalog.adminReviews.create, { propertyId, ...review });
-  await admin.mutation(api.catalog.adminReviews.update, { reviewId, ...review, rating: 5 });
-  await admin.mutation(api.catalog.adminReviews.remove, { reviewId });
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(fetcher.mock.calls.map(([, options]) => options?.body)).toEqual(
-    Array.from({ length: 3 }, () => '{"slugs":["old-villa"]}'),
-  );
-});

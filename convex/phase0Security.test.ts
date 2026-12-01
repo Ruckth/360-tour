@@ -88,7 +88,12 @@ it('hides rooms and reviews of draft properties', async () => {
 	});
 	for (const status of ['draft', 'archived', 'active'] as const) {
 		await t.run(ctx => ctx.db.patch(propertyId, { status }));
-		expect(await t.query(api.catalog.publicProperties.featuredReviews, {})).toHaveLength(status === 'active' ? 1 : 0);
+		const property = await t.run(ctx => ctx.db.get(propertyId));
+		const detail = await t.query(api.catalog.publicProperties.getBySlug, { slug: property!.slug });
+		expect(detail === null).toBe(status !== 'active');
+		// Staff-typed reviews are retired from every public read (W9), active villas included.
+		expect(detail?.reviews ?? []).toEqual([]);
+		expect(await t.query(api.catalog.publicProperties.featuredReviews, {})).toEqual([]);
 	}
 });
 

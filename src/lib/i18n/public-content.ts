@@ -1,9 +1,9 @@
 import { defaultLocale, isLocale, type Locale } from "@/i18n/routing";
 import { getPropertyById, properties, type Property } from "@/lib/data/properties";
-import type { PropertySocialProof } from "@/lib/data/reviews";
+import type { TourReviewSnippet } from "@/lib/data/reviews";
 import { resort } from "@/lib/data/resort-config";
 import { rooms, type Room } from "@/lib/data/rooms";
-import { getSocialProofByPropertyId } from "@/lib/data/social-proof";
+import { getTourSnippetsByPropertyId } from "@/lib/data/social-proof";
 import { getPropertyTagline } from "@/lib/data/stories";
 import { getConclusionForProperty, type TourConclusion } from "@/lib/data/tourflow";
 
@@ -209,30 +209,12 @@ export function getLocalizedRooms(messages: PublicMessages) {
   return localizeRooms(rooms, messages);
 }
 
-export function getLocalizedSocialProofByPropertyId(
-  propertyId: string,
-  messages: PublicMessages,
-): PropertySocialProof | undefined {
-  const reviewStats = getSocialProofByPropertyId(propertyId);
-  if (!reviewStats) return undefined;
-
-  return {
-    ...reviewStats,
-    reviews: reviewStats.reviews.map((review) => {
-      const content = messages.Reviews[review.id as keyof PublicMessages["Reviews"]];
-      return content
-        ? {
-            ...review,
-            title: content.title,
-            body: content.body,
-          }
-        : review;
-    }),
-    tourSnippets: reviewStats.tourSnippets.map((snippet) => {
-      const content = messages.TourSnippets[snippet.id as keyof PublicMessages["TourSnippets"]];
-      return content ? { ...snippet, quote: content.quote } : snippet;
-    }),
-  };
+/** The 360 tour's guest quotes for a villa, in the active locale. */
+export function getLocalizedTourSnippets(propertyId: string, messages: PublicMessages): TourReviewSnippet[] {
+  return getTourSnippetsByPropertyId(propertyId).map((snippet) => {
+    const content = messages.TourSnippets[snippet.id as keyof PublicMessages["TourSnippets"]];
+    return content ? { ...snippet, quote: content.quote } : snippet;
+  });
 }
 
 

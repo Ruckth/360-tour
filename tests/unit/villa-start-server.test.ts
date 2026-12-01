@@ -306,40 +306,16 @@ describe("Start villa reads", () => {
     expect(await start.getStartVilla("extra-99", "en", "start-run-a")).toMatchObject({ cache: "miss" });
   });
 
-  it("caches the complete paged sitemap and featured reviews", async () => {
-    query.mockImplementation(async (ref, args: { paginationOpts?: { cursor: string | null } }) => {
-      if (getFunctionName(ref) === "catalog/publicProperties:featuredReviews") return [];
-      return args.paginationOpts?.cursor
-        ? { page: ["b"], continueCursor: "", isDone: true }
-        : { page: ["a"], continueCursor: "next", isDone: false };
-    });
+  it("caches the complete paged sitemap and never reads featured reviews (W9)", async () => {
+    query.mockImplementation(async (_ref, args: { paginationOpts?: { cursor: string | null } }) => args.paginationOpts?.cursor
+      ? { page: ["b"], continueCursor: "", isDone: true }
+      : { page: ["a"], continueCursor: "next", isDone: false });
     expect(await start.getStartVillaSlugs()).toEqual(["a", "b"]);
-    expect(await start.hasStartFeaturedReviews(new Request(URL))).toBe(false);
     await settle();
     expect(await start.getStartVillaSlugs()).toEqual(["a", "b"]);
-    expect(await start.getStartFeaturedReviews(new Request(URL))).toEqual([]);
-    expect(query).toHaveBeenCalledTimes(3);
-  });
-
-  it("shares the warm review cache lookup between loaders for one request only", async () => {
-    const runtime = createBoundedMemoryCache();
-    const get = vi.spyOn(runtime, "get");
-    vercel.getCache.mockReturnValue(runtime);
-    query.mockResolvedValue([]);
-    await start.getStartFeaturedReviews(new Request(URL));
-    await settle();
-
-    get.mockClear();
-    const request = new Request(URL);
-    await expect(Promise.all([
-      start.hasStartFeaturedReviews(request),
-      start.getStartFeaturedReviews(request),
-    ])).resolves.toEqual([false, []]);
-    expect(get).toHaveBeenCalledTimes(3);
-
-    await start.getStartFeaturedReviews(new Request(URL));
-    expect(get).toHaveBeenCalledTimes(6);
-    expect(query).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls.map(([ref]) => getFunctionName(ref))).not.toContain("catalog/publicProperties:featuredReviews");
+    expect(start).not.toHaveProperty("getStartFeaturedReviews");
   });
 
   it("uses a bounded local cache off Vercel and requires a configured backend", async () => {
@@ -362,7 +338,7 @@ describe("Start villa reads", () => {
 describe("villa runtime cache", () => {
   it("scopes keys by environment, deployment and DTO version", () => {
     const url = "https://a.example.test";
-    expect(villaCacheNamespace(url, { VERCEL_ENV: "preview" })).toBe(`villas:preview:${url}:v2`);
+    expect(villaCacheNamespace(url, { VERCEL_ENV: "preview" })).toBe(`villas:preview:${url}:v3`);
     expect(villaCacheNamespace(url, {})).not.toBe(villaCacheNamespace(url, { VERCEL_ENV: "production" }));
     expect(villaCacheNamespace(url, {})).not.toBe(villaCacheNamespace("https://b.example.test", {}));
   });
@@ -412,7 +388,7 @@ describe("villa runtime cache", () => {
     await createRuntimeCacheSource({ cache: () => healthy, client: () => ({ query }), env: {} }).detail(URL, "extra-99");
     await settle();
     expect(set).toHaveBeenLastCalledWith(
-      expect.stringMatching(/^villas:local:https:\/\/villa\.example\.test:v2:detail:extra-99@[0-9a-f-]{36}\.[0-9a-f-]{36}$/),
+      expect.stringMatching(/^villas:local:https:\/\/villa\.example\.test:v3:detail:extra-99@[0-9a-f-]{36}\.[0-9a-f-]{36}$/),
       { v: detail, f: Date.now() + 60_000, o: Date.now() },
       { ttl: 3_660, tags: villaCacheTags(URL, "detail:extra-99", {}), name: "detail:extra-99" },
     );

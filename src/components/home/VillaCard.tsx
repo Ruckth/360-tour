@@ -13,7 +13,6 @@ import { useLocale, useTranslations } from "@/platform/intl";
 import { useState } from "react";
 import { useTourOpener } from "@/lib/interaction/use-modal-focus";
 import { PropertyImage } from "@/components/property/PropertyImage";
-import { StarRating } from "@/components/social/StarRating";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { resort } from "@/lib/data/resort-config";
@@ -171,16 +170,6 @@ export function VillaCard({
             <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
           </Link>
         </h3>
-        {property.rating ? (
-          <div className="mt-1.5">
-            <StarRating
-              rating={property.rating.average}
-              size="sm"
-              showValue
-              reviewCount={property.rating.count}
-            />
-          </div>
-        ) : null}
         <p className="mt-2 text-sm text-muted-foreground">{property.tagline}</p>
         {storyTagline ? (
           <p className="mt-2 font-serif text-sm italic text-muted-foreground/70">

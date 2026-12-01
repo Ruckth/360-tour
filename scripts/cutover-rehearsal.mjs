@@ -1002,7 +1002,8 @@ async function rehearse() {
     await step('compare seeded counts, references and public assets', async () => {
       const seeded = (await exportTo(P, 'export-p-new-seeded.zip')).summary;
       seedCounts = Object.fromEntries(Object.entries(seeded.tables).filter(([, t]) => t.count).map(([n, t]) => [n, t.count]));
-      const expected = { properties: 3, tourScenes: 5, reviews: 7, reviewStats: 3, bookings: 2, bookingPayments: 1, orders: 3, orderLines: 1, conversations: 1, messages: 1 };
+      // The demo seed has no reviews since staff-typed reviews were retired (W9).
+      const expected = { properties: 3, tourScenes: 5, bookings: 2, bookingPayments: 1, orders: 3, orderLines: 1, conversations: 1, messages: 1 };
       const wrong = Object.entries(expected).filter(([t, c]) => seedCounts[t] !== c);
       const rows = (/** @type {string} */ table) => execFileSync('unzip', ['-p', path.join(work, 'export-p-new-seeded.zip'), `${table}/documents.jsonl`], { encoding: 'utf8' }).trim().split('\n').map(l => JSON.parse(l));
       const villas = rows('properties'), scenes = rows('tourScenes');

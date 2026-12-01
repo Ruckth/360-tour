@@ -37,12 +37,14 @@ test("villa deep links survive hard refresh and the direct pricing shortcut pres
   const basePath = `/admin/properties/${propertyId}`;
   const tab = (name: string) => page.getByRole("tab", { name });
   try {
-    await page.goto(`${basePath}?tab=reviews`);
-    await chooseBranchIfPrompted(page, tab("Reviews"));
-    await expect(tab("Reviews")).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("tabpanel", { name: "Reviews" })).toBeVisible();
+    await page.goto(`${basePath}?tab=photos`);
+    await chooseBranchIfPrompted(page, tab("Photos"));
+    await expect(tab("Photos")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tabpanel", { name: "Photos" })).toBeVisible();
     await page.reload();
-    await expect(tab("Reviews")).toHaveAttribute("aria-selected", "true");
+    await expect(tab("Photos")).toHaveAttribute("aria-selected", "true");
+    // Staff-typed reviews are retired (W9): there is no Reviews tab any more.
+    await expect(tab("Reviews")).toHaveCount(0);
 
     await tab("Calendar sync").click();
     await expect(page).toHaveURL(/[?]tab=calendar$/);

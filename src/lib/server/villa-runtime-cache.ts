@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   convexUrl,
   queryDetail,
-  queryFeaturedReviews,
   queryList,
   readAllSlugs,
   VILLA_REVALIDATE_SECONDS,
@@ -17,8 +16,8 @@ import {
 // Structurally matches `RuntimeCache` from @vercel/functions so the Start entry can pass
 // `getCache()` on Vercel and a bounded in-memory cache in local harnesses.
 
-/** Bump when the cached raw DTO shape or its meaning changes. */
-export const VILLA_DTO_VERSION = 2;
+/** Bump when the cached raw DTO shape or its meaning changes. 3: staff-typed reviews retired (W9). */
+export const VILLA_DTO_VERSION = 3;
 
 export type VillaRuntimeCache = {
   get(key: string): Promise<unknown>;
@@ -548,7 +547,6 @@ export function createRuntimeCacheSource({
     list: (url, trace) => cached(url, "list", single(queryList), trace),
     detail: (url, slug, trace) => cached(url, `detail:${slug}`, single((c) => queryDetail(c, slug)), trace),
     slugs: (url, trace) => cached(url, "slugs", readAllSlugs, trace),
-    featuredReviews: (url, trace) => cached(url, "featured-reviews", single(queryFeaturedReviews), trace),
     peek,
     expire,
     listen: (owner) => {

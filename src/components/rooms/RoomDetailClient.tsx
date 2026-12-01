@@ -12,10 +12,8 @@ import { PropertyImage } from "@/components/property/PropertyImage";
 import { RoomTourViewer } from "@/components/rooms/RoomTourViewer";
 import { DirectBookingBenefits } from "@/components/pricing/DirectBookingBenefits";
 import { PriceComparison } from "@/components/pricing/PriceComparison";
-import { ReviewCarousel } from "@/components/social/ReviewCarousel";
-import { StarRating } from "@/components/social/StarRating";
+import { VillaGoogleReviews } from "@/components/social/GoogleReviewLink";
 import { localizeHref } from "@/i18n/routing";
-import type { Review } from "@/lib/data/reviews";
 import { getLocalizedResort } from "@/lib/i18n/public-content";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 import type { PublicVilla } from "@/lib/villas";
@@ -26,9 +24,8 @@ import { preloadTourRenderer } from "@/lib/tour/preload";
 import type { TourRenderer } from "@/lib/tour/renderer";
 import { useTourOpenTiming } from "@/lib/tour/use-tour-open-timing";
 
-export function RoomDetailClient({ property, reviews, renderer = "three" }: {
+export function RoomDetailClient({ property, renderer = "three" }: {
   property: PublicVilla;
-  reviews: Review[];
   renderer?: TourRenderer;
 }) {
   const hydrated = useHydrated();
@@ -232,16 +229,6 @@ export function RoomDetailClient({ property, reviews, renderer = "three" }: {
               <h1 className="font-serif text-3xl font-semibold text-foreground md:text-4xl">
                 {property.name}
               </h1>
-              {property.rating ? (
-                <div className="mt-2">
-                  <StarRating
-                    rating={property.rating.average}
-                    size="md"
-                    showValue
-                    reviewCount={property.rating.count}
-                  />
-                </div>
-              ) : null}
               <p className="mt-1 text-sm text-muted-foreground md:text-lg">
                 {property.tagline}
               </p>
@@ -278,14 +265,8 @@ export function RoomDetailClient({ property, reviews, renderer = "three" }: {
 
             <DirectBookingBenefits />
 
-            {reviews.length > 0 ? (
-              <section className="mt-10">
-                <h2 className="text-lg font-semibold text-foreground">{t("whatGuestsSay")}</h2>
-                <div className="mt-4">
-                  <ReviewCarousel reviews={reviews} />
-                </div>
-              </section>
-            ) : null}
+            {/* Guest reviews live on Google: a plain link, shown only when the owner has switched it on. */}
+            <VillaGoogleReviews className="mt-8" />
           </div>
 
           <div className="min-w-0 space-y-3 lg:sticky lg:top-24 lg:self-start">

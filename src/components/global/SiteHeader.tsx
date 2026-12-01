@@ -23,7 +23,6 @@ const navLinks = [
   { href: "/experiences", labelKey: "experiences" },
   { href: "/services", labelKey: "services" },
   { href: "/#amenities", labelKey: "amenities" },
-  { href: "/#reviews", labelKey: "reviews" },
   { href: "/#contact", labelKey: "contact" },
 ] as const;
 
@@ -33,8 +32,7 @@ export function bookingPathFor(path: string) {
   return villa ? `/booking?unit=${villa}` : "/booking";
 }
 
-/** `hasReviews` hides the Reviews link while the home page has no reviews section to jump to. */
-export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
+export function SiteHeader() {
   const t = useTranslations("Nav");
   const a11y = useTranslations("A11y");
   const activeLocale = useLocale();
@@ -51,7 +49,6 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
   // The account remembers this page, so "Back to the resort" returns here in the same language.
   const accountHref = accountEntryHref(path, locale, search);
   const onAccount = path === "/account" || path.startsWith("/account/");
-  const links = hasReviews ? navLinks : navLinks.filter((link) => link.labelKey !== "reviews");
 
   useEffect(() => {
     function onScroll() {
@@ -88,7 +85,7 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
         </Link>
 
         <div className="hidden items-center gap-4 lg:flex xl:gap-6">
-          {links.map((link) => (
+          {navLinks.map((link) => (
             <Link
               key={link.href}
               href={localizeHref(link.href, locale)}
@@ -170,7 +167,7 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
       {mobileMenuOpen ? (
         <div className="min-h-0 overflow-y-auto overscroll-contain border-t border-border bg-background/98 backdrop-blur-md lg:hidden">
           <div className="flex flex-col space-y-1 px-5 py-4">
-            {links.map((link) => (
+            {navLinks.map((link) => (
               <Link
                 key={link.href}
                 href={localizeHref(link.href, locale)}

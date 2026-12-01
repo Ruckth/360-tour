@@ -13,7 +13,6 @@ import { VillaCard } from "@/components/home/VillaCard";
 import { BookingRangePicker } from "@/components/booking/BookingDatePicker";
 import { MobileStickyBar } from "@/components/booking/MobileStickyBar";
 import { RoomDetailClient } from "@/components/rooms/RoomDetailClient";
-import { StarRating } from "@/components/social/StarRating";
 import { LeadCapture } from "@/components/tour/LeadCapture";
 import { TourViewerContent } from "@/components/tour/TourViewerContent";
 import { useTourOpener } from "@/lib/interaction/use-modal-focus";
@@ -213,7 +212,7 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
 
   it("G11 & G12: RoomDetailClient supports direct thumbnail selection, counter, boundary state, and non-duplicated mobile tour CTA", async () => {
     const container = await renderIntl(
-      React.createElement(RoomDetailClient, { property: sampleVilla, reviews: [] }),
+      React.createElement(RoomDetailClient, { property: sampleVilla }),
     );
     const counter = container.querySelector('[data-testid="room-gallery-counter"]')!;
     expect(counter.textContent?.trim()).toBe("1 / 4");
@@ -238,25 +237,6 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
     expect(openers).toHaveLength(1);
     expect(openers[0].getAttribute("aria-haspopup")).toBe("dialog");
     expect(openers[0].querySelector("span")?.textContent).toBe(en.Villa.exploreIn360);
-  });
-
-  it("G14: StarRating exposes one localized screen-reader rating label and hides decorative star icons", async () => {
-    const container = await renderIntl(
-      React.createElement(
-        React.Fragment,
-        null,
-        React.createElement("div", { id: "icon-only" }, React.createElement(StarRating, { rating: 5 })),
-        React.createElement("div", { id: "with-value" }, React.createElement(StarRating, { rating: 4.94, showValue: true, reviewCount: 12 })),
-      ),
-    );
-    const iconOnly = container.querySelector("#icon-only [role='img']")!;
-    expect(iconOnly.getAttribute("aria-label")).toBe("5 out of 5 stars");
-    expect(iconOnly.querySelectorAll("svg[aria-hidden='true']")).toHaveLength(5);
-
-    const withValue = container.querySelector("#with-value")!;
-    expect(withValue.querySelector(".sr-only")?.textContent).toBe("4.94 out of 5 stars");
-    expect(withValue.querySelector("span[aria-hidden=true]")?.textContent).toBe("4.94");
-    expect(withValue.querySelectorAll("svg[aria-hidden='true']")).toHaveLength(5);
   });
 
   it("G16: Active TourViewerContent exposes labeled modal dialog, traps Tab focus, and restores opener on close", async () => {

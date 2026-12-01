@@ -201,7 +201,7 @@ const functionReferenceAllowlist: Record<string, string> = {
   "auth/owners:revokeOwner": "Deployment CLI revokes an owner while retaining another owner grant.",
   "branches/branches:setState": "Staged: Settings › Branches state actions return with the Phuket launch (plan step 7).",
   "pos/commands/adjust:approve": "Dormant D19 approval command for the W3+ desk approval panel.",
-  "catalog/reviewMaintenance:initialize": "Operator command: docs/architecture/phase4-implementation.md initialization runbook.",
+  "catalog/publicProperties:featuredReviews": "Previous site builds' root and home loaders read it; it returns an empty list since staff-typed reviews retired (W9). Remove once no previous build is live.",
   "maintenance/aiEval:cancelTestBookings": "Operator command: convex/maintenance/aiEval.ts usage comments.",
   "maintenance/aiEval:cleanup": "Operator command: convex/maintenance/aiEval.ts usage comments.",
   "maintenance/aiEval:seed": "Operator command: convex/maintenance/aiEval.ts usage comments.",

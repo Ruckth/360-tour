@@ -18,6 +18,12 @@ export const calendarPreferenceChanges = {
 export const calendarPreferenceFields = { calendar: calendarSurface, ...calendarPreferenceChanges };
 export const calendarPreferencesResult = v.union(v.null(), v.object({ ...calendarPreferenceFields, updatedAt: v.number() }));
 
+/** settings/googleReviews.publicLinks: our own Google review links while the switch is on (W9). */
+export const googleReviewLinksResult = v.union(
+  v.null(),
+  v.object({ readUrl: v.union(v.string(), v.null()), writeUrl: v.union(v.string(), v.null()) }),
+);
+
 // Published no-login response contracts. Fields are selected by each owning endpoint.
 export const settingsPublicProfileResult = v.object({
 "businessName": v.string(),

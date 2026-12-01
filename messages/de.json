@@ -725,72 +725,6 @@
       "unavailable": "Die mit dieser Buchung gespeicherten Stornierungsbedingungen können hier nicht angezeigt werden. Bitte frag unser Team."
     }
   },
-  "Reviews": {
-    "pv-r1": {
-      "title": "Der Pool war absolut beeindruckend",
-      "body": "Wir schwammen jeden Morgen im Infinity-Pool und sahen den Sonnenaufgang über Koh Tao. Die Villa ist live noch schöner als auf den Fotos. Die Küche war komplett ausgestattet, das Kingsize-Bett unglaublich bequem und der Host sehr aufmerksam."
-    },
-    "pv-r2": {
-      "title": "Perfekter Honeymoon-Rückzugsort",
-      "body": "Meine Frau und ich wählten die Tideglass Pool Residence für unsere Flitterwochen und sie übertraf jede Erwartung. Der private Poolbereich ist wunderbar ruhig, der offene Wohnraum fühlt sich luxuriös an und der tropische Garten bietet vollständige Privatsphäre."
-    },
-    "pv-r3": {
-      "title": "Fühlte sich wie ein Fünf-Sterne-Resort an",
-      "body": "Die Villa ist makellos gepflegt. Jedes Detail stimmt, von der Bettwäsche bis zum Bluetooth-Lautsprecher am Pool. Die Klimaanlage funktionierte perfekt und die Lage ist ruhig, aber nah an Shops und Restaurants."
-    },
-    "pv-r4": {
-      "title": "Schöne Villa, ideal für Familien",
-      "body": "Wir waren mit zwei Kindern dort und hatten eine großartige Zeit. Der Pool ist sicher, der Garten bietet Platz zum Spielen und die Villa hat zwei echte Schlafzimmer. Nur das WiFi am Pool könnte etwas stärker sein."
-    },
-    "pv-r5": {
-      "title": "Bester Aufenthalt in Thailand",
-      "body": "Nach drei Wochen Reise durch Thailand war dies unsere liebste Unterkunft. Die Tideglass Pool Residence ist ein Paradies. Aufwachen, die Schiebetüren öffnen und direkt in den Pool springen - unschlagbar. Der Host organisierte einen privaten Koch für einen unvergesslichen Abend."
-    },
-    "pv-r6": {
-      "title": "Superhost aus gutem Grund",
-      "body": "Vom Check-in bis zum Check-out lief alles nahtlos. Die Fotos sind realistisch, die Ausstattung ist hervorragend und die Lage auf Koh Tao ideal. Die 360°-Tour vor der Buchung zeigte genau, was wir bekamen."
-    },
-    "gs-r1": {
-      "title": "Der Gartenblick bei Sonnenuntergang war magisch",
-      "body": "Auf der privaten Terrasse mit Blick in den tropischen Garten verbrachten wir jeden Abend. Der Sonnenuntergang mit den Frangipani-Bäumen wirkte wie ein Gemälde. Auch die Regendusche war nach Strandtagen fantastisch."
-    },
-    "gs-r2": {
-      "title": "Perfekt für Paare",
-      "body": "Die Mossbell Garden Suite ist genau richtig für einen romantischen Aufenthalt. Gemütlich, aber nicht eng, schön gestaltet und durch den Garten sehr privat. Frühstück auf der Terrasse jeden Morgen war wunderbar, das Bett extrem bequem."
-    },
-    "gs-r3": {
-      "title": "Charmant und gut gelegen",
-      "body": "Ein schöner Ort mitten in der Natur. Der Garten ist üppig und gepflegt, morgens hört man Vögel. Die Suite ist modern mit schönen Details und zu Fuß nah an Restaurants und Tauchshops."
-    },
-    "gs-r4": {
-      "title": "Großartiger Wert für Koh Tao",
-      "body": "Die Qualität zu diesem Preis hat uns überrascht. Die Suite ist makellos sauber, geschmackvoll eingerichtet und die Klimaanlage hält alles angenehm kühl. Die Gartenterrasse ist ein Highlight."
-    },
-    "gs-r5": {
-      "title": "Ruhige Insel-Auszeit",
-      "body": "Genau das, was wir gesucht hatten: ein stiller Rückzugsort in schöner Umgebung. Der Garten ist voller tropischer Blumen und Naturgeräusche. Wir nutzten die Suite als Basis zum Tauchen und Erkunden."
-    },
-    "ph-r1": {
-      "title": "Ein Loft-Hideaway voller weichem Licht",
-      "body": "Allein die hohen Fenster sind den Aufenthalt wert. Wir hatten langsame Morgen auf der Fensterbank mit Kaffee und Bäumen direkt davor. Das Canopy Halo Loft ist wunderschön mit warmem Holz, gewebten Details und einer praktischen Kitchenette gestaltet."
-    },
-    "ph-r2": {
-      "title": "Jeden Cent wert",
-      "body": "Wir feierten unseren Jahrestag im Canopy Halo Loft und es war perfekt. Die Schlafnische ist gemütlich, die Lounge intim und der ganze Raum hat eine ruhige Studio-Atmosphäre. Blumen und Champagner warteten bei Ankunft."
-    },
-    "ph-r3": {
-      "title": "Die beste Unterkunft auf Koh Tao",
-      "body": "Wir haben an vielen Orten auf der Insel übernachtet, aber nichts kommt an das Canopy Halo Loft heran. Das Loft ist luftig ohne kühl zu wirken, die Designdetails sind wunderschön und die Baumwipfelfenster machen jeden Morgen filmreif."
-    },
-    "ph-r4": {
-      "title": "Gehobener Luxus auf einer tropischen Insel",
-      "body": "Die Liebe zum Detail im Canopy Halo Loft ist bemerkenswert. Von der Matratze bis zur Kitchenette wirkt alles bewusst gewählt. Abends saßen wir mit Lichterketten in der Lounge und wollten nicht gehen."
-    },
-    "ph-r5": {
-      "title": "Unvergesslicher Aufenthalt",
-      "body": "Mit Freunden unterwegs gab uns das Canopy Halo Loft genau den Raum und Komfort, den wir brauchten. Lounge, Kitchenette und Schlafbereich gehen schön ineinander über, und das Licht in den Baumwipfeln ist wirklich beeindruckend."
-    }
-  },
   "TourSnippets": {
     "pv-ts1": {
       "quote": "Der Infinity-Pool bei Sonnenaufgang ist magisch!"
@@ -1367,5 +1301,18 @@
       "deleteFailed": "Die Anfrage konnte nicht gesendet werden. Bitte erneut versuchen.",
       "questions": "Weitere Fragen zu Ihren Daten? E-Mail an"
     }
+  },
+  "GoogleReviews": {
+    "read": "Unsere Bewertungen auf Google lesen",
+    "write": "Bewerten Sie uns auf Google",
+    "newTab": "(öffnet in einem neuen Tab)"
+  },
+  "PayTrust": {
+    "secure": "Sichere Zahlung",
+    "waysToPay": "Zahlungsarten",
+    "transfer": "Banküberweisung",
+    "promptpay": "Thai-QR (PromptPay)",
+    "card": "Karte",
+    "cardNote": "Ihre Kartendaten erreichen nie unsere Server."
   }
 }

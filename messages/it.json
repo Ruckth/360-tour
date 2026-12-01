@@ -725,72 +725,6 @@
       "unavailable": "Le condizioni di cancellazione salvate con questa prenotazione non possono essere mostrate qui. Chiedi al nostro team."
     }
   },
-  "Reviews": {
-    "pv-r1": {
-      "title": "La piscina era meravigliosa",
-      "body": "Abbiamo amato la piscina infinity al mattino, il living aperto e la privacy del giardino tropicale. La villa era impeccabile, ben attrezzata e il host ha risposto rapidamente con ottimi consigli."
-    },
-    "pv-r2": {
-      "title": "Perfetta fuga per luna di miele",
-      "body": "Abbiamo amato la piscina infinity al mattino, il living aperto e la privacy del giardino tropicale. La villa era impeccabile, ben attrezzata e il host ha risposto rapidamente con ottimi consigli."
-    },
-    "pv-r3": {
-      "title": "Sembrava un resort cinque stelle",
-      "body": "Abbiamo amato la piscina infinity al mattino, il living aperto e la privacy del giardino tropicale. La villa era impeccabile, ben attrezzata e il host ha risposto rapidamente con ottimi consigli."
-    },
-    "pv-r4": {
-      "title": "Villa bellissima per famiglie",
-      "body": "Abbiamo amato la piscina infinity al mattino, il living aperto e la privacy del giardino tropicale. La villa era impeccabile, ben attrezzata e il host ha risposto rapidamente con ottimi consigli."
-    },
-    "pv-r5": {
-      "title": "Miglior soggiorno in Thailand",
-      "body": "Abbiamo amato la piscina infinity al mattino, il living aperto e la privacy del giardino tropicale. La villa era impeccabile, ben attrezzata e il host ha risposto rapidamente con ottimi consigli."
-    },
-    "pv-r6": {
-      "title": "Superhost per un motivo",
-      "body": "Abbiamo amato la piscina infinity al mattino, il living aperto e la privacy del giardino tropicale. La villa era impeccabile, ben attrezzata e il host ha risposto rapidamente con ottimi consigli."
-    },
-    "gs-r1": {
-      "title": "Vista giardino magica al tramonto",
-      "body": "La Mossbell Garden Suite era calma, intima e immersa nel verde. La terrazza, la doccia a pioggia e i suoni del giardino hanno reso il soggiorno davvero rilassante."
-    },
-    "gs-r2": {
-      "title": "Perfetta per coppie",
-      "body": "La Mossbell Garden Suite era calma, intima e immersa nel verde. La terrazza, la doccia a pioggia e i suoni del giardino hanno reso il soggiorno davvero rilassante."
-    },
-    "gs-r3": {
-      "title": "Affascinante e ben posizionata",
-      "body": "La Mossbell Garden Suite era calma, intima e immersa nel verde. La terrazza, la doccia a pioggia e i suoni del giardino hanno reso il soggiorno davvero rilassante."
-    },
-    "gs-r4": {
-      "title": "Ottimo valore per Koh Tao",
-      "body": "La Mossbell Garden Suite era calma, intima e immersa nel verde. La terrazza, la doccia a pioggia e i suoni del giardino hanno reso il soggiorno davvero rilassante."
-    },
-    "gs-r5": {
-      "title": "Fuga tranquilla sull’isola",
-      "body": "La Mossbell Garden Suite era calma, intima e immersa nel verde. La terrazza, la doccia a pioggia e i suoni del giardino hanno reso il soggiorno davvero rilassante."
-    },
-    "ph-r1": {
-      "title": "Un loft pieno di luce morbida",
-      "body": "Canopy Halo Loft è luminoso, caldo e curato. Le finestre alte, il lounge e l’angolo cottura creano l’atmosfera di uno studio privato tra gli alberi."
-    },
-    "ph-r2": {
-      "title": "Vale ogni baht",
-      "body": "Canopy Halo Loft è luminoso, caldo e curato. Le finestre alte, il lounge e l’angolo cottura creano l’atmosfera di uno studio privato tra gli alberi."
-    },
-    "ph-r3": {
-      "title": "Il miglior alloggio a Koh Tao",
-      "body": "Canopy Halo Loft è luminoso, caldo e curato. Le finestre alte, il lounge e l’angolo cottura creano l’atmosfera di uno studio privato tra gli alberi."
-    },
-    "ph-r4": {
-      "title": "Lusso elevato su un’isola tropicale",
-      "body": "Canopy Halo Loft è luminoso, caldo e curato. Le finestre alte, il lounge e l’angolo cottura creano l’atmosfera di uno studio privato tra gli alberi."
-    },
-    "ph-r5": {
-      "title": "Soggiorno indimenticabile",
-      "body": "Canopy Halo Loft è luminoso, caldo e curato. Le finestre alte, il lounge e l’angolo cottura creano l’atmosfera di uno studio privato tra gli alberi."
-    }
-  },
   "TourSnippets": {
     "pv-ts1": {
       "quote": "La piscine à débordement au lever du soleil est magique !"
@@ -1367,5 +1301,18 @@
       "deleteFailed": "Non è stato possibile inviare la richiesta. Riprova.",
       "questions": "Altre domande sui tuoi dati? Scrivi a"
     }
+  },
+  "GoogleReviews": {
+    "read": "Leggi le nostre recensioni su Google",
+    "write": "Lasciaci una recensione su Google",
+    "newTab": "(si apre in una nuova scheda)"
+  },
+  "PayTrust": {
+    "secure": "Pagamento sicuro",
+    "waysToPay": "Metodi di pagamento",
+    "transfer": "Bonifico bancario",
+    "promptpay": "QR thailandese (PromptPay)",
+    "card": "Carta",
+    "cardNote": "I dati della tua carta non passano mai dai nostri server."
   }
 }

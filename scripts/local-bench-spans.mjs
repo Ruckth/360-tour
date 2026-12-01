@@ -18,7 +18,6 @@ const catalogFunctions = new Map([
   ["catalog/publicProperties:featuredReviews", "Query"],
   ["pos/orders:listOpenOrders", "Query"],
   ["messaging/adminChat:listSessions", "Query"],
-  ["catalog/adminReviews:update", "Mutation"],
   ["catalog/properties:updateRoom", "Mutation"],
 ]);
 /** @param {unknown} value */
