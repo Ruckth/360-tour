@@ -1,6 +1,6 @@
 # Customer pages — plan
 
-Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132, Phase 3a (customer value: score, tier, directory views) in #138, Phase 3b (timeline, package/voucher ledger, live Unpaid amount) in #139. Phase 4 ships as four PRs: 4a (To chase, follow-ups, Today link, chat and review linking) shipped in #141; 4b (consent, occasions, outreach) shipped in #142; 4c (prepaid credit) ships as two PRs: 4c-a (ledger, adjustments, merge, profile) shipped in #143, 4c-b (Checkout top-up and Credit tender) is implemented on `feat/customers-credit-checkout`; 4d (memberships, accepted terms) follows the Phase 4 defaults below.
+Status: plan from 2026-11-28. Phase 1 (directory + profile) shipped in #122, Phase 2 (linked stays + Today) in #132, Phase 3a (customer value: score, tier, directory views) in #138, Phase 3b (timeline, package/voucher ledger, live Unpaid amount) in #139. Phase 4 ships as four PRs: 4a (To chase, follow-ups, Today link, chat and review linking) shipped in #141; 4b (consent, occasions, outreach) shipped in #142; 4c (prepaid credit) ships as two PRs: 4c-a (ledger, adjustments, merge, profile) shipped in #143, 4c-b (Checkout top-up and Credit tender) shipped in #145. Phase 4d (paid memberships and accepted booking terms) is in progress on `feat/customers-memberships-terms` under the defaults below.
 
 | Deliverable | Where | Author |
 | --- | --- | --- |

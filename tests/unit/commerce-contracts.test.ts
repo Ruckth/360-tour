@@ -30,7 +30,7 @@ import { checkoutDesignStates, commerceDesignStates, createCommerceFixture, crea
 
 describe("commerce view types follow storage", () => {
   it("derives every stored enum from the schema", () => {
-    expectTypeOf<SaleKind>().toEqualTypeOf<"products" | "vouchers" | "sessionPackages" | "mixedPackages" | "credit">();
+    expectTypeOf<SaleKind>().toEqualTypeOf<"products" | "vouchers" | "sessionPackages" | "mixedPackages" | "credit" | "memberships">();
     expectTypeOf<SaleSwitch>().toEqualTypeOf<"off" | "managers" | "everyone">();
     expectTypeOf<CheckoutTerms["packageSplit"]>().toEqualTypeOf<Doc<"commerceSettings">["packageSplit"]>();
     expectTypeOf<ExternalMethod>().toEqualTypeOf<"cash" | "promptpay" | "card" | "transfer">();

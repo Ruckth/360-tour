@@ -2,7 +2,8 @@ import { v } from 'convex/values';
 import { staffMutation } from '../../auth/model';
 import { assertCustomerCanLink } from '../private/customerAccess';
 import { linkOrderCustomer } from '../private/customerModel';
-import { swapOwnerArgs, editableOrder } from '../private/orderModel';
+import { swapOwnerArgs, editableOrder, refreshOrder } from '../private/orderModel';
+import { memberPricesStale } from '../private/membershipModel';
 
 /**
  * Links a customer to the order (a new order if none is given). The booking's guest is left as
@@ -18,6 +19,8 @@ export const linkCustomer = staffMutation({
 		const customer = assertCustomerCanLink(await ctx.db.get(args.customerId));
 		const order = await editableOrder(ctx, args.orderId, admin, args.swapOwner);
 		await linkOrderCustomer(ctx, order, customer, admin.email);
+		// A member's prices apply as soon as they are the payer (Customers Phase 4d).
+		if (await memberPricesStale(ctx, order._id)) await refreshOrder(ctx, order._id);
 		return { orderId: order._id };
 	}
 });

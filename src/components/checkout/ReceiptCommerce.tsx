@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { lastUsableAt } from "convex/shared/commerce/validity";
-import { lineCouponDiscount, lineGross, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
+import { lineCouponDiscount, lineGross, lineMemberDiscount, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
 import { refusalText, useCommerce, type AdjustTarget, type CommerceCopy, type ExternalMethod, type LegState, type OrderId, type OrderLine } from "./backend";
 import { contentLabel, formatResort, voucherTenderLabel, type ReceiptCommerce, type ReceiptRowExtras, type VoucherTender } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
@@ -59,6 +59,7 @@ export function CommerceReceiptRow({ line, extras, coupon, truncated }: { line: 
       {extras.coveredPrice !== null ? <p className="text-xs opacity-70">{copy.t("receipt.sessionUsed", { price: formatMoney(extras.coveredPrice) })}</p> : null}
       {validity ? <p className="text-xs opacity-70">{validity}</p> : null}
       {lineStaffDiscount(line) ? <div className={small}><span>Discount</span><span className="font-sans tabular-nums">{formatMoney(-lineStaffDiscount(line))}</span></div> : null}
+      {lineMemberDiscount(line) ? <div className={small} data-testid="receipt-line-member"><span>Member discount</span><span className="font-sans tabular-nums">{formatMoney(-lineMemberDiscount(line))}</span></div> : null}
       {share ? <div className={small}><span className="min-w-0">{coupon}</span><span className="shrink-0 font-sans tabular-nums">{formatMoney(-share)}</span></div> : null}
       {extras.goodwill ? (
         <div className={small} data-testid="receipt-line-goodwill"><span>{copy.t("receipt.goodwill")}</span><span className="font-sans tabular-nums">{formatMoney(-extras.goodwill)}</span></div>

@@ -5,7 +5,8 @@
       "vouchers": "Gift vouchers",
       "sessionPackages": "Session packages",
       "mixedPackages": "Mixed packages",
-      "credit": "Prepaid credit"
+      "credit": "Prepaid credit",
+      "memberships": "Memberships"
     },
     "switches": {
       "off": "Off",

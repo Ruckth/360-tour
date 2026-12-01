@@ -20,6 +20,7 @@ import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, LineFields, addItemArgs, app
 
 /** A credit top-up (Customers Phase 4c) is added at its full amount: remove it and add another to change it. */
 const TOP_UP_FIXED = 'A credit top-up has no discount or quantity. Remove it and add the amount you want.';
+const MEMBERSHIP_FIXED = 'A membership is sold at its plan price, one per bill.';
 
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addItemArgs>, admin: StaffActor) {
@@ -50,7 +51,7 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 		// Nights and extras stack into one row unless that row has its own price or discount.
 		if (MERGES_QTY[line.kind]) {
 			const same = (await orderLines(ctx, order._id)).find((l) =>
-				l.kind === line.kind && !l.fee && !l.priceOverride && !l.discount && l.unitPrice === line.unitPrice &&
+				l.kind === line.kind && !l.fee && !l.membershipPlanId && !l.priceOverride && !l.discount && l.unitPrice === line.unitPrice &&
 				(line.kind === 'room' ? l.propertyId === line.propertyId : l.name === line.name)
 			);
 			if (same && same.qty < MAX_QTY) {
@@ -80,6 +81,7 @@ export async function executeUpdateLine(ctx: MutationCtx, args: Infer<typeof upd
 		if (args.qtyChange !== undefined || args.discount !== undefined) await assertHandoverEditable(ctx, order, line);
 		if (line.fee && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(FEE_FIXED);
 		if (line.topUp && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(TOP_UP_FIXED);
+		if (line.membershipPlanId && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(MEMBERSHIP_FIXED);
 		const patch: Partial<Line> = {};
 		if (args.staffId !== undefined) {
 			if (line.kind !== 'service') throw new ConvexError('Only service rows take a therapist here');
@@ -133,6 +135,7 @@ export async function executeOverrideLinePrice(ctx: MutationCtx, args: Infer<typ
  await requireCashierAction(ctx, admin, 'customPrice');
 		const { line, order } = await editableLine(ctx, args.lineId, admin, args.swapOwner);
 		if (line.topUp) throw new ConvexError(TOP_UP_FIXED);
+		if (line.membershipPlanId) throw new ConvexError(MEMBERSHIP_FIXED);
 		await assertHandoverEditable(ctx, order, line);
 		if (line.kind === 'booking' && args.price !== null) throw new ConvexError(ATTACHED_PRICE);
 		if (line.fee && args.price !== null) throw new ConvexError(FEE_FIXED);

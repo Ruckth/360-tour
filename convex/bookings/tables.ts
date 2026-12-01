@@ -1,4 +1,4 @@
-import { availabilityStatus } from './validators';
+import { availabilityStatus, cancellationExceptionValidator, termsAcceptanceValidator } from './validators';
 import { affiliateSnapshot } from '../shared/affiliateTypes';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
@@ -88,6 +88,13 @@ export const bookingsTables = {
 		cancelledAt: v.optional(v.number()),
 		cancelledBy: v.optional(v.string()),
 		cancelReason: v.optional(v.string()),
+		/** Set when an owner or manager cancelled outside the cancellation policy; cleared on reopen (history keeps it). */
+		cancellationException: v.optional(cancellationExceptionValidator),
+		/**
+		 * The terms and cancellation policy the guest agreed to online (booking form or proposal link).
+		 * Absent for staff-entered stays, stays confirmed only in chat and older records: nothing is inferred.
+		 */
+		termsAcceptance: v.optional(termsAcceptanceValidator),
 		paymentMethod: v.optional(v.string()),
 		confirmationCode: v.optional(v.string()),
 		invoiceNumber: v.optional(v.string()),

@@ -393,7 +393,7 @@ describe("Settings › Checkout rules, other roles", () => {
     serve({ revision: 6, sale: switches({ products: "managers" }), settingsId: "settings1" });
     await render();
     const read = state.calls.filter((call) => call.args !== "skip").map((call) => call.name);
-    expect(new Set(read)).toEqual(new Set(["commerce/settings:getRules", "commerce/paymentCutover:status", "commerce/paymentCutover:directPanels", "commerce/history:staffPage"]));
+    expect(new Set(read)).toEqual(new Set(["commerce/settings:getRules", "commerce/paymentCutover:status", "commerce/paymentCutover:directPanels", "commerce/history:staffPage", "pos/memberships:listPlans"]));
     expect(row("products").querySelectorAll("button")).toHaveLength(0);
     expect(row("products").textContent).toContain("Managers only");
     // The rules show read-only, with no way to save.

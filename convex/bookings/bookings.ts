@@ -1,11 +1,12 @@
-import { bookingsCreateResult, bookingsGetByIdResult, bookingsGetConfirmProposalResult, bookingsGetConfirmProposalStatusResult, bookingsConfirmProposalResult } from './validators';
+import { acceptedTermsInput, bookingsCreateResult, bookingsGetBookingTermsResult, bookingsGetByIdResult, bookingsGetConfirmProposalResult, bookingsGetConfirmProposalStatusResult, bookingsConfirmProposalResult } from './validators';
+import { acceptedTermsSnapshot, currentBookingTerms, type TermsAcceptance } from './private/bookingTerms';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { internalMutation, internalQuery, publicMutation, publicQuery, requireAdmin } from '../auth/model';
 import { releaseBookingDates } from './private/availabilityWrites';
 import { stayMoney } from '../shared/stayMoney';
-import { writeBooking } from './private/money';
+import { appendBookingHistory, writeBooking } from './private/money';
 import { bookingsByPhone } from './private/bookingPhone';
 import { createBookingRecord, guestStayRefusal, loadProperty, type BookingSource } from './private/bookingWrites';
 import { activeGuestCoupon, assertGuestSuppliedCoupon, couponSnapshotIdentity, quoteChatStay } from './private/chatCoupon';
@@ -84,20 +85,31 @@ export const create = publicMutation({
 		/** Release 2: optional coupon. Throws ConvexError { code: 'coupon_unavailable', message, problem? } when it can't be used now. */
 		couponCode: v.optional(v.string()),
 		/** Release 3a: the link this tab arrived through and, after consent, the visitor key. Untrusted. */
-		marketing: v.optional(marketingCaptureValidator)
+		marketing: v.optional(marketingCaptureValidator),
+		/** The terms version the form showed and the guest agreed to; without it nothing is recorded. */
+		acceptedTerms: v.optional(acceptedTermsInput)
 	},
-	handler: async (ctx, args) => {
+	handler: async (ctx, { acceptedTerms, ...args }) => {
 		assertValidEmail(args.guestEmail);
 		await enforceRateLimit(ctx, `booking-email:${args.guestEmail.trim().toLowerCase()}`, 5, 60 * 60 * 1000);
 		await enforceRateLimit(ctx, `booking-phone:${args.guestPhone.trim()}`, 5, 60 * 60 * 1000);
 		await enforceRateLimit(ctx, 'booking:global', 100, 60 * 60 * 1000);
+		const termsAcceptance = await acceptedTermsSnapshot(ctx, acceptedTerms, 'booking_form');
 		try {
-			return await createBookingRecord(ctx, { ...args, source: 'web' });
+			return await createBookingRecord(ctx, { ...args, source: 'web', termsAcceptance });
 		} catch (error) {
 			// Expected refusals (dates taken, booking rules) carry a code the form can explain.
 			throw guestStayRefusal(error) ?? error;
 		}
 	}
+});
+
+/** The booking terms version and cancellation policy the booking form shows before the guest agrees. */
+export const getBookingTerms = publicQuery({
+  returns: bookingsGetBookingTermsResult,
+  reason: "Anonymous booking form; the public cancellation policy and the terms version it agrees to.",
+	args: {},
+	handler: async (ctx) => await currentBookingTerms(ctx)
 });
 
 export const getLifecycleEmailDetails = internalQuery({
@@ -296,7 +308,7 @@ function bookedChatCoupon(booking: Doc<'bookings'>): ChatCouponSnapshot | undefi
 
 async function confirmPreparedBooking(
 	ctx: MutationCtx,
-	args: { sessionId: Id<'conversations'>; deadlineAt?: number; expectedProposal?: string; byGuest?: boolean; marketing?: MarketingCapture }
+	args: { sessionId: Id<'conversations'>; deadlineAt?: number; expectedProposal?: string; byGuest?: boolean; marketing?: MarketingCapture; termsAcceptance?: TermsAcceptance }
 ) {
 	const session = await loadChatSession(ctx, args.sessionId);
 	// The guest pressing Confirm & pay is not an AI write, so a staff takeover does not block it.
@@ -310,6 +322,11 @@ async function confirmPreparedBooking(
 	if (existing) {
 		if (existing.status === 'cancelled')
 			throw new Error('That booking has been cancelled. Prepare a new booking if the guest requests one.');
+		// Confirmed in chat first, then agreed on the proposal page: record it once; an earlier acceptance is kept.
+		if (args.termsAcceptance && !existing.termsAcceptance) {
+			await ctx.db.patch(existing._id, { termsAcceptance: args.termsAcceptance });
+			await appendBookingHistory(ctx, existing._id, { actor: 'system:guest', kind: 'terms_accepted', before: { termsAcceptance: null }, after: { termsAcceptance: args.termsAcceptance } });
+		}
 		return {
 			bookingId: existing._id,
 			accessToken: existing.accessToken ?? '',
@@ -360,6 +377,7 @@ async function confirmPreparedBooking(
 		...(session.visitorEmail ? { guestEmail: session.visitorEmail } : {}),
 		source: chatSourceByChannel[session.channel],
 		chatSessionId: args.sessionId,
+		...(args.termsAcceptance ? { termsAcceptance: args.termsAcceptance } : {}),
 		...(pending.coupon?.status === 'applied' ? { couponCode: pending.coupon.code } : {}),
 		// The confirming page's own capture beats the one the chat last saw.
 		marketing: session.channel === 'web' ? (args.marketing !== undefined ? cleanCapture(args.marketing) : session.marketingCapture) : undefined
@@ -426,6 +444,7 @@ export const getConfirmProposal = publicQuery({
 		if (!result) return null;
 		const { pending, booking } = result;
 		const settings = await getEffectiveSettings(ctx);
+		const terms = await currentBookingTerms(ctx);
 		const property = booking ? await ctx.db.get(booking.propertyId) : await loadProperty(ctx, pending.propertySlug);
 		if (!property) return null;
 		const stay = booking ?? pending;
@@ -441,7 +460,8 @@ export const getConfirmProposal = publicQuery({
 			discountAmount: booking?.discountAmount ?? pending.discountAmount,
 			total: stay.total,
 			currency: stay.currency,
-			cancellationPolicy: settings.cancellationPolicy,
+			cancellationPolicy: terms.cancellationPolicy,
+			termsVersion: terms.version,
 			unpaidHoldMinutes: settings.bookingRules.unpaidHoldMinutes,
 			holdExpiresAt: booking?.status === 'pending' && booking.source !== 'admin' ? bookingHoldExpiresAt(booking) : null
 		};
@@ -476,12 +496,15 @@ export const confirmProposal = publicMutation({
 	args: {
 		token: v.string(),
 		/** Release 3a: this page's tab and consent; `{}` means none. Overrides the chat's last capture. */
-		marketing: v.optional(marketingCaptureValidator)
+		marketing: v.optional(marketingCaptureValidator),
+		/** The terms version the page showed and the guest agreed to; without it nothing is recorded. */
+		acceptedTerms: v.optional(acceptedTermsInput)
 	},
 	handler: async (ctx, args) => {
 		const result = await loadConfirmProposal(ctx, args.token);
 		if (!result) throw new ConvexError({ code: 'PROPOSAL_UNAVAILABLE', message: 'This summary has expired. Ask in the chat for a new one.' });
-		return await confirmPreparedBooking(ctx, { sessionId: result.session._id, byGuest: true, marketing: args.marketing });
+		const termsAcceptance = await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'proposal_link');
+		return await confirmPreparedBooking(ctx, { sessionId: result.session._id, byGuest: true, marketing: args.marketing, termsAcceptance });
 	}
 });
 

@@ -1,0 +1,62 @@
+import { ConvexError, type Infer } from 'convex/values';
+import type { QueryCtx } from '../../_generated/server';
+import { getEffectiveSettings } from '../../settings/model';
+import type { acceptedTermsInput, termsAcceptanceValidator } from '../validators';
+
+export type TermsAcceptance = Infer<typeof termsAcceptanceValidator>;
+
+/**
+ * The guest terms (`Legal.terms` and `Legal.lastUpdated` in every `messages/*.json`) as of this
+ * date. Changing that copy must bump this and `BOOKING_TERMS_FINGERPRINT` (bookingTerms.test.ts
+ * fails otherwise), so a stored version always names the exact wording, recoverable from git.
+ */
+export const BOOKING_TERMS_VERSION = '2026-11-12';
+export const BOOKING_TERMS_FINGERPRINT = '1e49ed363991e5';
+
+/** Stable 53-bit change detector (cyrb53), not a security hash: the stored text is the evidence. */
+export function textFingerprint(text: string) {
+	let h1 = 0xdeadbeef;
+	let h2 = 0x41c6ce57;
+	for (let i = 0; i < text.length; i++) {
+		const ch = text.charCodeAt(i);
+		h1 = Math.imul(h1 ^ ch, 2654435761);
+		h2 = Math.imul(h2 ^ ch, 1597334677);
+	}
+	h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+	h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+	return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+/** What the guest is shown: one version names both the terms wording and the policy text. */
+export async function currentBookingTerms(ctx: QueryCtx) {
+	const { cancellationPolicy } = await getEffectiveSettings(ctx);
+	return { version: `${BOOKING_TERMS_VERSION}.${textFingerprint(cancellationPolicy)}`, cancellationPolicy };
+}
+
+/**
+ * The snapshot for a guest who agreed on `via`; undefined when the page sent no agreement (an
+ * older page or an API caller), so nothing is claimed; `terms_changed` when the page showed an
+ * older version, so an acceptance of text the guest didn't see is never stored.
+ */
+export async function acceptedTermsSnapshot(
+	ctx: QueryCtx,
+	accepted: Infer<typeof acceptedTermsInput> | undefined,
+	via: TermsAcceptance['via']
+): Promise<TermsAcceptance | undefined> {
+	if (!accepted) return undefined;
+	const current = await currentBookingTerms(ctx);
+	if (accepted.version !== current.version) {
+		throw new ConvexError({ code: 'terms_changed', message: 'The booking terms changed. Review them and agree again.' });
+	}
+	const locale = /^[a-z]{2}(-[A-Z]{2})?$/.test(accepted.locale) ? accepted.locale : 'en';
+	return { version: current.version, termsVersion: BOOKING_TERMS_VERSION, locale, cancellationPolicy: current.cancellationPolicy, acceptedAt: Date.now(), via };
+}
+
+/** Staff must give a reason for cancelling outside the policy; owners and managers only (adminMutation). */
+export function cleanExceptionReason(reason: string | undefined) {
+	if (reason === undefined) return undefined;
+	const trimmed = reason.trim();
+	if (!trimmed) throw new Error('Give the reason for the cancellation policy exception.');
+	if (trimmed.length > 500) throw new Error('Keep the exception reason to 500 characters.');
+	return trimmed;
+}

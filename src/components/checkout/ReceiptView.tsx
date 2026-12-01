@@ -13,7 +13,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { useStoredState } from "@/lib/use-stored-state";
-import { changeDue, formatReceiptNumber, lineCouponDiscount, lineGross, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
+import { changeDue, formatReceiptNumber, lineCouponDiscount, lineGross, lineMemberDiscount, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
 import { cn } from "@/lib/utils";
 import { OrderApprovalStatus } from "./ApprovalRequest";
 import { useCheckoutBackend, useCommerce, type CommerceCopy, type OrderId } from "./backend";
@@ -422,6 +422,12 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                   <div className="flex justify-between gap-2 text-xs opacity-70">
                     <span>Discount</span>
                     <span className="font-sans tabular-nums">{formatMoney(-lineStaffDiscount(line))}</span>
+                  </div>
+                ) : null}
+                {lineMemberDiscount(line) ? (
+                  <div className="flex justify-between gap-2 text-xs opacity-70" data-testid="receipt-line-member">
+                    <span>Member discount</span>
+                    <span className="font-sans tabular-nums">{formatMoney(-lineMemberDiscount(line))}</span>
                   </div>
                 ) : null}
                 {line.couponDiscount && lineCouponDiscount(line) ? (

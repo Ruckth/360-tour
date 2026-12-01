@@ -1,6 +1,26 @@
 import { v } from 'convex/values';
 import { chatCouponValidator } from '../shared/chatCouponTypes';
 
+/** Sent by the guest's page: the booking terms version it displayed and the language it used. */
+export const acceptedTermsInput = v.object({ version: v.string(), locale: v.string() });
+
+/** Stored once on the booking when the guest agreed online (bookings/private/bookingTerms.ts). Never edited. */
+export const termsAcceptanceValidator = v.object({
+	version: v.string(),
+	termsVersion: v.string(),
+	locale: v.string(),
+	/** The exact cancellation policy text shown, copied from settings at acceptance. */
+	cancellationPolicy: v.string(),
+	acceptedAt: v.number(),
+	via: v.union(v.literal('booking_form'), v.literal('proposal_link'))
+});
+
+/** A cancellation that departs from the policy: who (owner or manager), when and why. */
+export const cancellationExceptionValidator = v.object({ reason: v.string(), by: v.string(), at: v.number() });
+
+/** The current guest terms, for the booking form. */
+export const bookingsGetBookingTermsResult = v.object({ version: v.string(), cancellationPolicy: v.string() });
+
 export const bookingsCreateResult = v.object({
 "bookingId": v.id("bookings"),
 "accessToken": v.string(),
@@ -41,6 +61,7 @@ export const bookingsGetConfirmProposalResult = v.union(v.null(), v.object({
 "total": v.number(),
 "currency": v.string(),
 "cancellationPolicy": v.string(),
+"termsVersion": v.string(),
 "unpaidHoldMinutes": v.number(),
 "holdExpiresAt": v.union(v.null(), v.number()),
 "coupon": v.optional(chatCouponValidator),

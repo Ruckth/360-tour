@@ -176,6 +176,8 @@ export type CancelInput = {
 	effectiveAt?: number;
 	notifyGuest?: boolean;
 	refund?: RefundInput;
+	/** A cleaned reason when an owner or manager cancels outside the cancellation policy. */
+	policyException?: string;
 };
 
 /**
@@ -195,7 +197,8 @@ export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input
 	const money = stayMoney(booking);
 	const notify = resolveNotify(input.notifyGuest, booking);
 	let updated = await writeBooking(ctx, booking, {
-		status: 'cancelled', cancelledAt: effectiveAt, cancelledBy: input.actor, cancelReason: reason
+		status: 'cancelled', cancelledAt: effectiveAt, cancelledBy: input.actor, cancelReason: reason,
+		...(input.policyException ? { cancellationException: { reason: input.policyException, by: input.actor, at: Date.now() } } : {})
 	}, { actor: input.actor, kind: 'cancelled', reason, effectiveAt, details: { keptPaid: money.net, notifiedGuest: notify } });
 	if (notify) await queueCancellationEmail(ctx, booking);
 	await releaseBookingDates(ctx, booking);

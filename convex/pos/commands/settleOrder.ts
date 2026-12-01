@@ -32,6 +32,7 @@ import { assertDirectPaymentAdmission } from '../../commerce/model';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import type { Doc } from '../../_generated/dataModel';
 import { fundedAmounts } from '../private/creditSpend';
+import { issueMemberships } from '../private/membershipModel';
 import type { MutationCtx } from '../../_generated/server';
 
 /**
@@ -155,6 +156,8 @@ async function writeOrderPayment(
 		const customerSnapshot = customer
 			? { name: customer.name, phone: customer.phone, email: customer.email }
 			: undefined;
+		// A membership sold here starts now, for the payer (Customers Phase 4d).
+		await issueMemberships(ctx, order, lines, admin, now);
 		await ctx.db.patch(order._id, {
 			status: 'paid', affiliateSnapshot, receiptNumber, settleKey: key, total: collected + totals.deposit, due: 0, customerSnapshot, paidAt: now, paidBy: admin.email, updatedAt: now,
 			paymentEffectiveAt: effectiveAt, ...(settledRevision !== undefined ? { settledRevision } : {}), ...(paidShares ? { vatVersion: 2, activeAttemptId: undefined } : {}), ...(customer ? { customerRevisionAtPayment: customer.revision ?? 0 } : {})

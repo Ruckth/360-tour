@@ -143,6 +143,8 @@
     "summaryExpired": "Diese Zusammenfassung ist abgelaufen. Bitte frage im Chat nach einer neuen.",
     "summaryPriceChanged": "Der Preis oder Gutschein hat sich geändert. Prüfen Sie die aktualisierte Übersicht oben und bestätigen Sie erneut.",
     "cancellationPolicy": "Stornierungsbedingungen",
+    "agreeTerms": "Ich habe die <link>Buchungsbedingungen</link> und die obigen Stornierungsbedingungen gelesen und stimme ihnen zu.",
+    "termsChanged": "Die Buchungs- oder Stornierungsbedingungen haben sich gerade geändert. Bitte prüfen Sie sie und stimmen Sie erneut zu.",
     "holdAfterConfirm": "Die Termine werden nach deiner Bestätigung {minutes} Minuten reserviert. Sobald du die Zahlung startest, gilt die Reservierung bis zum Ablauf des Bezahlvorgangs.",
     "holdUntil": "Deine Termine werden bis {time} reserviert.",
     "directBooking": "Direktbuchung",

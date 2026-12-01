@@ -3,6 +3,7 @@
 import { satangToBaht } from 'convex/shared/money';
 
 import { useCouponCopy } from "./coupon-copy";
+import { BookingTermsAgreement } from "./BookingTermsAgreement";
 import { captureForBooking } from "@/lib/marketing/capture";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
@@ -37,6 +38,8 @@ export function ProposalPayClient({ token }: { token: string }) {
   const [loading, setLoading] = useState(false);
   const [closed, setClosed] = useState<Closed | null>(null);
   const [error, setError] = useState("");
+  const [agreedVersion, setAgreedVersion] = useState<string | null>(null);
+  const termsAgreed = Boolean(summary) && agreedVersion === summary?.termsVersion;
 
   // A different proposal link starts over from its own summary.
   const [loadedToken, setLoadedToken] = useState(token);
@@ -83,8 +86,21 @@ export function ProposalPayClient({ token }: { token: string }) {
     }
   }
 
+  /** The policy changed after this page loaded: show the new one and ask again. */
+  async function reloadTerms() {
+    setAgreedVersion(null);
+    setError(t("termsChanged"));
+    try {
+      const result = await convex.query(api.bookings.bookings.getConfirmProposal, { token: activeToken });
+      if (result) setSummary(result);
+      else await explainRefusal();
+    } catch {
+      setError(t("liveVerificationUnavailable"));
+    }
+  }
+
   async function confirmAndPay() {
-    if (submitting.current) return;
+    if (submitting.current || !summary || !termsAgreed) return;
     submitting.current = true;
     setLoading(true);
     setError("");
@@ -92,6 +108,7 @@ export function ProposalPayClient({ token }: { token: string }) {
       const booking = await convex.mutation(api.bookings.bookings.confirmProposal, {
         token: activeToken,
         marketing: captureForBooking() ?? {},
+        acceptedTerms: { version: summary!.termsVersion, locale },
       });
       if (booking.needsReview) {
         const { confirmToken, ...quote } = booking.quote;
@@ -113,6 +130,7 @@ export function ProposalPayClient({ token }: { token: string }) {
       const message = err instanceof Error ? err.message : "";
       // The mutation refuses every unusable link alike; ask why before naming expiry.
       if (err instanceof ConvexError && err.data?.code === "PROPOSAL_UNAVAILABLE") await explainRefusal();
+      else if (err instanceof ConvexError && err.data?.code === "terms_changed") await reloadTerms();
       else
         setError(
           t(
@@ -177,14 +195,13 @@ export function ProposalPayClient({ token }: { token: string }) {
               </p>
             ) : null}
             {summary.coupon?.status === "applied" && summary.total <= 0 ? <p role="alert" className="text-sm text-destructive">{couponT("coversWholeStay")}</p> : null}
-            {summary.cancellationPolicy ? (
-              <div className="text-sm">
-                <h3 className="font-semibold">{t("cancellationPolicy")}</h3>
-                <p className="whitespace-pre-line">
-                  {summary.cancellationPolicy}
-                </p>
-              </div>
-            ) : null}
+            <BookingTermsAgreement
+              id="proposal-terms-agree"
+              cancellationPolicy={summary.cancellationPolicy}
+              checked={termsAgreed}
+              onChange={(agreed) => setAgreedVersion(agreed ? summary.termsVersion : null)}
+              disabled={loading}
+            />
             <p className="text-sm text-muted-foreground">
               {summary.holdExpiresAt
                 ? t("holdUntil", { time: new Date(summary.holdExpiresAt).toLocaleString(locale) })
@@ -192,7 +209,7 @@ export function ProposalPayClient({ token }: { token: string }) {
             </p>
             <Button
               className="w-full"
-              disabled={loading || (summary.coupon?.status === "applied" && summary.total <= 0)}
+              disabled={loading || !termsAgreed || (summary.coupon?.status === "applied" && summary.total <= 0)}
               onClick={confirmAndPay}
             >
               {t(loading ? "confirming" : "confirmAndPay")}

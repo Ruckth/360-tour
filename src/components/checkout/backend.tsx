@@ -180,7 +180,7 @@ export type CommerceAccess = {
   settingsRevision: number;
   switches: SaleSwitches;
   /** The switch applied to this staff member: a cashier can't sell a "managers" kind. */
-  canSell: Record<Exclude<SaleKind, "credit">, boolean> & { credit?: boolean };
+  canSell: Record<Exclude<SaleKind, "credit" | "memberships">, boolean> & { credit?: boolean; memberships?: boolean };
   paymentsMode: PaymentsMode;
   /** "Checkout paused for update" during the payments cutover. */
   paused: boolean;
@@ -843,6 +843,11 @@ export type CommerceBackend = {
    * is off for this staff member or the order has no payer; `merging` while the payer's profiles merge.
    */
   usePayerCredit(orderId: OrderId | null, branchId?: Id<"branches">): { available: Satang; goodwill: Satang; merging: boolean; customerId: CustomerId; branchId: Id<"branches"> } | null | undefined;
+  /**
+   * The order's membership panel (Customers Phase 4d): plans this staff member can sell to its payer,
+   * the payer's active membership and whether the rows' member prices need updating. Null when off.
+   */
+  useOrderMembership(orderId: OrderId | null): OrderMembership | null | undefined;
   useGiftSlip(voucherId: Id<"vouchers"> | null): GiftSlip | null | undefined;
   /**
    * The order's live attempt; null when it has none. Pass the order's active attempt id: another
@@ -880,7 +885,13 @@ export type CommerceActions = {
   adjust(args: Keyed & AdjustRequest): Promise<AdjustResult>;
   /** A prepaid credit top-up row for the order's payer (Customers Phase 4c). */
   addCreditTopUp(args: { orderId?: OrderId; customerId: CustomerId; branchId?: Id<"branches">; amount: Satang }): Promise<{ orderId: OrderId; lineId: Id<"orderLines"> }>;
+  /** A membership sale row for the order's payer (Customers Phase 4d). */
+  addMembershipSale(args: { orderId: OrderId; customerId: CustomerId; planId: Id<"membershipPlans"> }): Promise<{ orderId: OrderId; lineId: Id<"orderLines"> }>;
+  /** Brings the order's member prices up to date with the payer's memberships now. */
+  refreshMemberPrices(args: { orderId: OrderId }): Promise<null>;
 } & PayActions;
+
+export type OrderMembership = NonNullable<FunctionReturnType<typeof api.pos.memberships.orderMembership>>;
 
 const off: CommerceAccess = {
   settingsRevision: 0,
@@ -897,7 +908,7 @@ const notOnSale = async (): Promise<never> => {
 const offActions: CommerceActions = {
   addProduct: notOnSale, postToRoom: notOnSale, takeBack: notOnSale, addPackage: notOnSale, addVoucher: notOnSale,
   applySession: notOnSale, confirmAttendee: notOnSale, authorizeReturn: notOnSale, recordPayout: notOnSale,
-  cancelReturn: notOnSale, adjust: notOnSale, addCreditTopUp: notOnSale,
+  cancelReturn: notOnSale, adjust: notOnSale, addCreditTopUp: notOnSale, addMembershipSale: notOnSale, refreshMemberPrices: notOnSale,
   startAttempt: notOnSale, changePlan: notOnSale, armLeg: notOnSale, saveCashTendered: notOnSale, recordLeg: notOnSale, settleAttempt: notOnSale,
   cancelAttempt: notOnSale, previewRecovery: notOnSale, recover: notOnSale, handOver: notOnSale, takeOver: notOnSale, payRoomFirst: notOnSale, setEmailChoice: notOnSale,
   // Without a cutover there is nothing to register.
@@ -921,6 +932,7 @@ export const COMMERCE_OFF: CommerceBackend = {
   useCoverage: () => null,
   useVoucherCheck: () => null,
   usePayerCredit: () => null,
+  useOrderMembership: () => null,
   useGiftSlip: () => null,
   usePaymentAttempt: () => null,
   useConnected: () => true,

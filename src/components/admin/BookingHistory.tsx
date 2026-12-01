@@ -27,6 +27,7 @@ const KIND_LABELS: Record<string, string> = {
   refund_recorded: "Refund recorded",
   cancelled: "Cancelled",
   reopened: "Reopened",
+  terms_accepted: "Guest agreed to the booking terms",
   deleted: "Deleted",
 };
 
@@ -39,7 +40,7 @@ const FIELD_LABELS: Record<string, string> = {
   cancelReason: "Cancellation reason", confirmationCode: "Reference", guestEmailsOff: "Guest emails off",
   providerRefundWaived: "Provider refund waived", amount: "Amount", method: "Method", origin: "Source", context: "Refund of", notifiedGuest: "Guest emailed",
   keptPaid: "Payment kept", archivedVillaReason: "Archived villa reason", legacy: "Recorded before itemised payments",
-  effectiveAt: "Received on", note: "Note", paymentKept: "Payment kept", receiptNumber: "Receipt",
+  effectiveAt: "Received on", note: "Note", termsAcceptance: "Terms agreed", cancellationException: "Cancellation policy exception", paymentKept: "Payment kept", receiptNumber: "Receipt",
 };
 
 const MONEY_FIELDS = new Set(["subtotal", "discountAmount", "total", "amountPaid", "amountRefunded", "amount", "keptPaid", "providerRefundWaived"]);
@@ -65,6 +66,13 @@ function show(field: string, value: unknown, currency: string, villaName: (id: s
     if (field === "origin") return PAYMENT_ORIGIN_LABELS[value] ?? value;
     if (field === "context") return value === "credit" ? "Credit on a live stay" : "Cancelled stay";
     return value;
+  }
+  if (field === "termsAcceptance" && typeof value === "object" && "version" in value) {
+    const terms = value as { version: string; acceptedAt: number };
+    return `Version ${terms.version}, ${staffDateTime(terms.acceptedAt)}`;
+  }
+  if (field === "cancellationException" && typeof value === "object" && "reason" in value) {
+    return (value as { reason: string }).reason;
   }
   if (field === "priceOverride" && typeof value === "object" && "total" in value) {
     return formatMoney(Number((value as { total: number }).total), currency);

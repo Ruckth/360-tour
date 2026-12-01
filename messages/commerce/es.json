@@ -5,7 +5,8 @@
       "vouchers": "Vales regalo",
       "sessionPackages": "Paquetes de sesiones",
       "mixedPackages": "Paquetes mixtos",
-      "credit": "Saldo prepago"
+      "credit": "Saldo prepago",
+      "memberships": "Membresías"
     },
     "switches": {
       "off": "Desactivado",

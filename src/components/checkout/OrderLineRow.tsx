@@ -21,7 +21,7 @@ import { isTimeValue } from "@/lib/dates/values";
 import { useNow } from "@/lib/staff-bookings";
 import { serviceScheduleValue, serviceStartLabel } from "./service-row-dates";
 import { cn } from "@/lib/utils";
-import { MAX_PRICE, MAX_QTY, MERGES_QTY, lineCouponDiscount, roundMoney } from "convex/shared/orderMath";
+import { MAX_PRICE, MAX_QTY, MERGES_QTY, lineCouponDiscount, lineMemberDiscount, roundMoney } from "convex/shared/orderMath";
 import type { ApprovalPayload } from "convex/shared/staffTypes";
 import { ApprovalInline, ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
 import { useCheckoutBackend, type ApprovalRequest, type Catalog, type OrderLine } from "./backend";
@@ -102,13 +102,14 @@ export function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting,
         <span className="ml-auto shrink-0 text-right">
           <span className="block text-sm font-semibold font-sans tabular-nums">{formatMoney(line.net)}</span>
           {line.net !== listPrice ? <span className="block text-xs text-muted-foreground font-sans tabular-nums line-through">{formatMoney(listPrice)}</span> : null}
+          {lineMemberDiscount(line) ? <span className="block text-xs font-medium whitespace-nowrap text-gold-text font-sans tabular-nums">Member {formatMoney(-lineMemberDiscount(line))}</span> : null}
           {couponShare ? <span className="block text-xs font-medium whitespace-nowrap text-gold-text font-sans tabular-nums">Coupon {formatMoney(-couponShare)}</span> : null}
         </span>
         <ChevronDown aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition motion-reduce:transition-none", open && "rotate-180")} />
       </button>
       {line.fee ? <div className="px-4 pb-3 text-xs text-muted-foreground"><p>Appointment fee · service not given. Appointment status, price and payment are unchanged.</p>{line.fee.reason ? <p>{line.fee.reason}</p> : null}<Button size="sm" variant="ghost" onClick={() => run(() => actions.removeLine({ lineId: line._id }))}>Remove fee</Button></div> : null}
       {/* Rooms, extras and products can carry a quantity. Service and appointment rows keep their own schedules. */}
-      {MERGES_QTY[line.kind] && !line.fee && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} run={run} /> : null}
+      {MERGES_QTY[line.kind] && !line.fee && !line.membershipPlanId && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} run={run} /> : null}
       {issue ? (
         <div className="flex items-start gap-2 px-4 pb-2.5 text-xs text-amber-800 dark:text-amber-300">
           <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />

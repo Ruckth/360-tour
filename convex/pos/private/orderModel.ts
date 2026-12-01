@@ -1,4 +1,5 @@
 import { orderSellingBranch } from '../../shared/branchTypes';
+import { refreshMemberShares } from './membershipModel';
 import { ConvexError, v, type Infer } from 'convex/values';
 import { markOrderChaseStale } from './customerChaseQueue';
 import type { Doc, Id } from '../../_generated/dataModel';
@@ -202,6 +203,8 @@ export async function writeCouponShares(ctx: MutationCtx, lines: Line[], result:
 export async function refreshOrder(ctx: MutationCtx, orderId: Id<'orders'>, couponBookingId?: Id<'bookings'>) {
 	const [order, lines] = await Promise.all([ctx.db.get(orderId), orderLines(ctx, orderId)]);
 	if (!order || !isOpenOrder(order)) throw new Error('Only an unpaid order can be refreshed');
+	// Member prices first (Customers Phase 4d): the coupon discounts what they leave.
+	await refreshMemberShares(ctx, order, lines);
 	if (order.promotion) {
 		const result = await quoteOrderCoupon(ctx, lines, order.promotion.couponId, order.promotion.couponVersion, couponBookingId);
 		await writeCouponShares(ctx, lines, result);

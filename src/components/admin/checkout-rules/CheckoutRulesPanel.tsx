@@ -12,6 +12,7 @@ import { t } from "./checkout-rules-copy";
 import { PaymentsCutover } from "./PaymentsCutover";
 import { RulesHistory } from "./RulesHistory";
 import { SaleSwitches } from "./SaleSwitches";
+import { MembershipPlans } from "./MembershipPlans";
 import { TermsForm } from "./TermsForm";
 import { salesUnlocked, useCheckoutRules } from "./use-checkout-rules";
 
@@ -56,6 +57,7 @@ export function CheckoutRulesPanel({ onDirtyChange }: { onDirtyChange: (dirty: b
           {cutoverFirst ? cutover : null}
           <SaleSwitches view={view} onSaved={toast.show} />
           {cutoverFirst ? null : cutover}
+          <MembershipPlans onSaved={toast.show} />
           <TermsForm terms={view.terms} revision={view.revision} readOnly={!view.canEdit} onSaved={toast.show} onDirtyChange={onDirtyChange} />
           <Card role="region" aria-labelledby="rules-history-title" className="grid gap-3 p-5 lg:p-6" data-testid="rules-history">
             <div className="grid gap-1">

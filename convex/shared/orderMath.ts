@@ -41,10 +41,15 @@ export type PricedLine = {
 	 * change to an unpaid order and it is frozen once paid, so receipts and refunds read it as stored.
 	 */
 	couponDiscount?: number;
+	/**
+	 * A paid membership's percent on this row (Customers Phase 4d), in basis points, applied after the
+	 * staff discount. Recomputed while unpaid, frozen once paid (see shared/membership).
+	 */
+	memberDiscount?: { percent: number };
 };
 export type Tender = { method: TenderMethod; amount: number; received?: number };
-/** `discount` is every discount, the coupon included; `coupon` is the coupon's part of it. */
-export type OrderTotals = { subtotal: number; discount: number; coupon: number; total: number; vat: number; deposit: number; due: number };
+/** `discount` is every discount, the coupon and member discount included; `coupon` and `member` are their parts of it (`member` only when there is one, so other totals keep their shape). */
+export type OrderTotals = { subtotal: number; discount: number; coupon: number; member?: number; total: number; vat: number; deposit: number; due: number };
 
 const sum = (values: number[]) => roundMoney(values.reduce((a, b) => a + b, 0));
 
@@ -66,9 +71,21 @@ export function lineStaffDiscount(line: PricedLine) {
 	return roundMoney(Math.min(raw, gross));
 }
 
-/** What a coupon may discount on a row: its price after the staff discount. */
-export function lineCouponBase(line: PricedLine) {
+/** The row's price after the staff discount: what the staff discount limit and the member percent read. */
+export function lineAfterStaffDiscount(line: PricedLine) {
 	return roundMoney(lineGross(line) - lineStaffDiscount(line));
+}
+
+/** The member discount (Customers Phase 4d): its percent of the price after the staff discount. */
+export function lineMemberDiscount(line: PricedLine) {
+	const percent = line.memberDiscount?.percent ?? 0;
+	if (!(percent > 0)) return 0;
+	return percentageOf(lineAfterStaffDiscount(line), Math.min(Math.round(percent), 10000));
+}
+
+/** What a coupon may discount on a row: its price after the staff and member discounts. */
+export function lineCouponBase(line: PricedLine) {
+	return roundMoney(lineAfterStaffDiscount(line) - lineMemberDiscount(line));
 }
 
 /** The row's coupon share, never more than the staff discount leaves. */
@@ -76,9 +93,9 @@ export function lineCouponDiscount(line: PricedLine) {
 	return roundMoney(Math.min(Math.max(line.couponDiscount ?? 0, 0), lineCouponBase(line)));
 }
 
-/** Every discount on the row: the staff discount, then the coupon share. */
+/** Every discount on the row: the staff discount, the member discount, then the coupon share. */
 export function lineDiscount(line: PricedLine) {
-	return roundMoney(lineStaffDiscount(line) + lineCouponDiscount(line));
+	return roundMoney(lineStaffDiscount(line) + lineMemberDiscount(line) + lineCouponDiscount(line));
 }
 
 export function lineNet(line: PricedLine) {
@@ -89,11 +106,12 @@ export function orderTotals(lines: readonly PricedLine[]): OrderTotals {
 	const subtotal = sum(lines.map(lineGross));
 	const discount = sum(lines.map(lineDiscount));
 	const coupon = sum(lines.map(lineCouponDiscount));
+	const member = sum(lines.map(lineMemberDiscount));
 	const total = roundMoney(subtotal - discount);
 	const deposit = Math.min(sum(lines.map((line) => line.deposit ?? 0)), total);
 	// VAT included at 7%: total × 7/107, in whole satang.
 	const vat = roundRatio(BigInt(Math.max(total, 0)) * 7n, 107);
-	return { subtotal, discount, coupon, total, vat, deposit, due: roundMoney(total - deposit) };
+	return { subtotal, discount, coupon, ...(member ? { member } : {}), total, vat, deposit, due: roundMoney(total - deposit) };
 }
 
 export function assertDiscount(discount: LineDiscount) {

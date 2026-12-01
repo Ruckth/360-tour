@@ -12,6 +12,7 @@ import { assertCapacity, assertStayDates, assertStayFree } from './private/booki
 import { nightsBetween } from '../shared/dates';
 import { readBudget } from '../lib/readBudget';
 import { stayFinancials } from './private/stayCorrections';
+import { currentBookingTerms } from './private/bookingTerms';
 import { MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks } from './private/stayOverlap';
 import { assertValidIsoDate } from '../shared/validation';
 import { archivedVillaBlocker, archivedVillaPolicy, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, stayAttendanceEnabled, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem } from './private/stays';
@@ -183,6 +184,11 @@ export const getForAdmin = adminQuery({
 			cancelledAt: booking.cancelledAt,
 			cancelledBy: booking.cancelledBy,
 			cancelReason: booking.cancelReason,
+			cancellationException: booking.cancellationException ?? null,
+			/** What the guest agreed to online; null for staff-entered, chat-only and older stays. */
+			termsAcceptance: booking.termsAcceptance ?? null,
+			/** Today's policy, shown when nothing was accepted, labelled as current rather than agreed. */
+			currentCancellationPolicy: (await currentBookingTerms(ctx)).cancellationPolicy,
 			/** Started before today: corrections default to not emailing the guest. */
 			historical: isHistoricalStay(booking),
 			guestEmailsOff: booking.guestEmailsOff ?? false,

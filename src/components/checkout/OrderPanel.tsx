@@ -22,6 +22,7 @@ import { TENDER_LABELS, couponLabel } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { FinancialHistory } from "./FinancialHistory";
 import { OrderCoupon, SHORT_SCREEN_ONLY, canAddCoupon } from "./OrderCoupon";
+import { OrderMembershipPanel, memberPricesStale } from "./OrderMembership";
 import { RecollectionTakeBack } from "./RecollectionTakeBack";
 import { OrderHistory } from "./OrderHistory";
 import { DiscardOrderDialog } from "./OrderLifecycle";
@@ -138,7 +139,9 @@ export function OrderPanel({
     : [];
   const rowsLocked = attemptActive && !(swapping && swapAttempt?.mine);
   // A queued line edit (a discount applied on blur) would change the total under an open pay panel.
-  const payLocked = cannotPay || busy;
+  // Paid membership (Customers Phase 4d): the payer's plan, plans to sell, and member prices to update.
+  const membership = useCommerce().useOrderMembership(view?.order.status === "draft" ? orderId ?? null : null);
+  const payLocked = cannotPay || busy || memberPricesStale(membership);
   const payLockedRef = useRef(payLocked);
   useLayoutEffect(() => { payLockedRef.current = payLocked; }, [payLocked]);
   // Opened from the phone's "Cash ฿X": straight to the cash panel, if the order can be paid. Confirm is still required.
@@ -157,7 +160,7 @@ export function OrderPanel({
   // A request on a line shows on that line; any other (a custom item, a void) above the tenders.
   const shown = shownRequest(approvals, now);
   const shownLine = shown && lines.some((line) => line._id === shown.lineId) ? shown.lineId : null;
-  const staffDiscount = roundMoney(totals.discount - totals.coupon);
+  const staffDiscount = roundMoney(totals.discount - totals.coupon - (totals.member ?? 0));
 
   // Content and viewport changes both affect the continuation cue (expanded rows, live writes,
   // keyboard, or rotation). ResizeObserver watches the scroller and its content.
@@ -298,7 +301,8 @@ export function OrderPanel({
             {lines.length === 0 ? (
               <div className="grid flex-1 place-items-center px-6 py-8 text-center text-sm text-muted-foreground">
                 <div className="grid justify-items-center gap-2"><ReceiptText aria-hidden className="size-8 text-muted-foreground/60" /><p className="text-[15px] font-medium text-foreground">No items yet</p><p className="text-[13px] text-pretty">Choose an item to add it.</p>
-                  {topUp ? <AddCredit key={`${topUp.customerId}:${topUp.branchId ?? ""}`} {...topUp} run={run} initiallyOpen={openTopUp} disabled={busy || attemptActive || offline} /> : null}</div>
+                  {topUp ? <AddCredit key={`${topUp.customerId}:${topUp.branchId ?? ""}`} {...topUp} run={run} initiallyOpen={openTopUp} disabled={busy || attemptActive || offline} /> : null}
+                  {view ? <OrderMembershipPanel view={view} membership={membership} run={run} disabled={busy || attemptActive || offline} /> : null}</div>
               </div>
             ) : (
               <ul className="divide-y divide-border/70 px-1">
@@ -333,9 +337,11 @@ export function OrderPanel({
             {shown && !shownLine ? <ApprovalInline key={shown._id} request={shown} className="mb-2" /> : null}
             {lines.length ? <>
               {view ? <OrderCoupon view={view} run={run} busy={busy} open={couponOpen} onOpenChange={setCouponOpen} hideAdd={editingLine} /> : null}
+              {view ? <OrderMembershipPanel view={view} membership={membership} run={run} disabled={busy || attemptActive || offline} className="mb-2" /> : null}
               <dl className="space-y-1 text-sm">
                 <TotalRow label="Subtotal" value={formatMoney(totals.subtotal)} />
                 {staffDiscount ? <TotalRow label="Discounts" value={formatMoney(-staffDiscount)} /> : null}
+                {totals.member ? <TotalRow label="Member discount" value={formatMoney(-totals.member)} /> : null}
                 {totals.coupon ? (
                   <div className="flex justify-between gap-3 text-foreground" data-testid="order-coupon-total">
                     <dt className="flex min-w-0 items-center gap-1.5">

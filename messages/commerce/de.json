@@ -5,7 +5,8 @@
       "vouchers": "Geschenkgutscheine",
       "sessionPackages": "Anwendungspakete",
       "mixedPackages": "Gemischte Pakete",
-      "credit": "Prepaid-Guthaben"
+      "credit": "Prepaid-Guthaben",
+      "memberships": "Mitgliedschaften"
     },
     "switches": {
       "off": "Aus",

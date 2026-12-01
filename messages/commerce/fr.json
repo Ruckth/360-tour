@@ -5,7 +5,8 @@
       "vouchers": "Bons cadeaux",
       "sessionPackages": "Forfaits de séances",
       "mixedPackages": "Forfaits mixtes",
-      "credit": "Crédit prépayé"
+      "credit": "Crédit prépayé",
+      "memberships": "Abonnements"
     },
     "switches": {
       "off": "Désactivé",

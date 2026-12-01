@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { MethodPicker, NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
 import { bookingRefundSources, BookingRefundSourcePicker } from "./BookingRefundSource";
 import { formatMoney, STATUS_LABELS } from "./labels";
+import { governingPolicy } from "./BookingTermsAccepted";
 import { REFUND_METHODS, displayDate, newAttemptKey, parseAmount, type RefundMethod } from "./admin-bookings-shared";
 
 type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.getForAdmin>>;
@@ -54,6 +55,10 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
   const [refundReason, setRefundReason] = useState("");
   const [reason, setReason] = useState("");
   const [notify, setNotify] = useState(booking.notifyByDefault);
+  // Departing from the policy (e.g. refunding inside its no-refund window) needs a reason; the server records who.
+  const [exception, setException] = useState(false);
+  const [exceptionReason, setExceptionReason] = useState("");
+  const policy = governingPolicy(booking);
   const when = useEffectiveTime();
   const paid = money.net > 0;
   const refunding = paid && choice === "refund";
@@ -77,11 +82,12 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
       confirmLabel={refunding ? "Cancel & record refund" : "Cancel stay"}
       keepLabel="Keep stay"
       destructive
-      confirmDisabled={!attempt && (when.at === null || Boolean(amountProblem) || (refunding && (!refundReason.trim() || !source || !data?.complete)))}
+      confirmDisabled={!attempt && (when.at === null || Boolean(amountProblem) || (exception && !exceptionReason.trim()) || (refunding && (!refundReason.trim() || !source || !data?.complete)))}
       footnote={refunding ? "Recording does not return money. For Stripe payments, refund in the Stripe dashboard first." : undefined}
       onConfirm={async () => {
         const args = attempt ?? {
           bookingId: booking._id, expectedRevision: reviewed.revision, reason: reason.trim() || undefined, effectiveAt: when.at!, notifyGuest: notify,
+          ...(exception ? { policyExceptionReason: exceptionReason } : {}),
           ...(refunding ? { refund: { amount: amount!, currency: money.currency, method, reason: refundReason, effectiveAt: when.at!, idempotencyKey: reviewed.key, ...source!.reference } } : {}),
         };
         if (refunding) setAttempt(args);
@@ -118,6 +124,20 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
           </div>
         </>
       ) : null}
+      <div className="grid gap-2 rounded-lg border border-border px-3 py-2 text-sm" data-testid="cancel-policy">
+        <span className="font-medium">{policy.label}</span>
+        <p className="whitespace-pre-line text-muted-foreground">{policy.text || "No cancellation policy is set."}</p>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={exception} onChange={(event) => setException(event.target.checked)} />
+          <span>This cancellation is an exception to the policy</span>
+        </label>
+        {exception ? (
+          <div className="grid gap-2">
+            <Label htmlFor="cancel-exception-reason">Why the exception (required, kept in the booking history)</Label>
+            <Textarea id="cancel-exception-reason" required maxLength={500} value={exceptionReason} onChange={(event) => setExceptionReason(event.target.value)} />
+          </div>
+        ) : null}
+      </div>
       <ReceivedAtField id="cancel-when" verb="Cancelled" label={refunding ? "Cancelled and refunded on" : "Cancelled on"} value={when} />
       <div className="grid gap-2">
         <Label htmlFor="cancel-reason">Cancellation reason (optional)</Label>
