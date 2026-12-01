@@ -457,7 +457,45 @@ it('protects direct stay instructions even if their row is removed, and admits S
   const resumed = await owner.mutation(rollout.openDirectPanel, { orderId: room._id, panelKey: 'reopened', tillId });
   expect(resumed.previous?.check).toBe(true);
   await owner.mutation(rollout.answerDirectPanel, { ...registration, tillId, outcome: 'notTaken' });
+  await owner.mutation(api.pos.commands.addItem.addItem, { orderId: room._id, item: { kind: 'extra', name: 'Tea', price: 10_000 } });
+  const tea = (await t.run(ctx => ctx.db.get(room._id)))!;
+  await owner.mutation(rollout.instructDirectPanel, { ...registration, tillId,
+    instruction: { revision: tea.revision, due: tea.due, tenders: [{ method: 'cash', amount: tea.due }] } });
   await expect(onlineForStay(t, bookingId)).resolves.toMatchObject({ request: { total: 60_000 } });
+});
+
+it('releases a cancelled native stay collection when a later payment uses its draft for a different sale', async () => {
+  const { t, owner, request, room, bookingId } = await stayFixture();
+  const roomAttempt = await claim(owner, { ...request, expectedRevision: room.revision, expectedDue: room.due,
+    legs: [{ key: 'room', method: 'card', amount: room.due }] });
+  await expect(owner.mutation(arm, { ...roomAttempt, load: request.load, legKey: 'room' })).resolves.toMatchObject({ status: 'instruct' });
+  await owner.mutation(record, { ...roomAttempt, legKey: 'room', outcome: 'declined' });
+  await owner.mutation(api.pos.commands.cancelPaymentAttempt.cancelPaymentAttempt, roomAttempt);
+  const stayLine = (await t.run(ctx => ctx.db.query('orderLines').withIndex('by_bookingId', q => q.eq('bookingId', bookingId)).first()))!;
+  await owner.mutation(api.pos.commands.removeLine.removeLine, { lineId: stayLine._id });
+  const tea = (await t.run(ctx => ctx.db.get(room._id)))!;
+  const teaAttempt = await claim(owner, { ...request, clientKey: 'tea-payment', expectedRevision: tea.revision, expectedDue: tea.due,
+    legs: [{ key: 'tea', method: 'card', amount: tea.due }] });
+  await expect(owner.mutation(arm, { ...teaAttempt, load: request.load, legKey: 'tea' })).resolves.toMatchObject({ status: 'instruct' });
+  await expect(onlineForStay(t, bookingId)).resolves.toMatchObject({ request: { total: 60_000 } });
+});
+
+it('keeps pre-upgrade direct instructions discoverable when staff remove a stay, clear the cart or discard its order', async () => {
+  const { t, owner, room, settingsId, bookingId } = await stayFixture();
+  await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));
+  await owner.mutation(rollout.openDirectPanel, { orderId: room._id, panelKey: 'old-panel',
+    instruction: { revision: room.revision, due: room.due, tenders: [{ method: 'card', amount: room.due }] } });
+  const line = await t.run(async ctx => {
+    const panel = (await ctx.db.query('directPaymentPanels').first())!;
+    await ctx.db.patch(panel._id, { stayCollection: undefined });
+    await ctx.db.patch(bookingId, { deskCollectionOrderId: undefined });
+    return (await ctx.db.query('orderLines').withIndex('by_bookingId', q => q.eq('bookingId', bookingId)).first())!;
+  });
+  await expect(owner.mutation(api.pos.commands.removeLine.removeLine, { lineId: line._id })).rejects.toThrow('Reconcile');
+  await expect(owner.mutation(api.pos.commands.clearOrder.clearOrder, { orderId: room._id })).rejects.toThrow('Reconcile');
+  await expect(owner.mutation(api.pos.commands.discardOrder.discardOrder, { orderId: room._id, expectedRevision: room.revision,
+    idempotencyKey: 'discard-desk-bill' })).rejects.toThrow('Reconcile');
+  await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
 });
 
 it('blocks registering or instructing a direct stay collection after Stripe has reserved the balance', async () => {
@@ -810,6 +848,7 @@ it('keeps held-money booking sources attached and recovery reachable through dis
   const finished = await owner.mutation(startPaymentRecovery, { ...attempt, expectedRevision: room.revision,
     clientKey: 'finish-held-attempt', customers: [], vouchers: [], legs: [] });
   if (finished.status !== 'ready') throw new Error(JSON.stringify(finished));
+  await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
   await expect(owner.mutation(settle, { ...attempt, attemptId: finished.attempt.attemptId })).resolves.toMatchObject({ status: 'settled' });
 }, 30000);
 

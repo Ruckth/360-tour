@@ -16,6 +16,8 @@ For a new resort, before granting the first owner, call the internal `maintenanc
 
 Existing installations keep their stored payment mode. To move a direct checkout, use Checkout rules to pause, reconcile open tills, activate payment attempts and reload each till. Existing receipts and payment retries remain available.
 
+Before upgrading an installation with direct tills, pause checkout and reconcile every open direct payment against its terminal, cash drawer and receipt. Older panels did not record which stays they covered. If a stay was removed from its draft before the upgrade, the ledger cannot identify it from that draft. Resolve those payments before reopening guest payment links, and reload every till so its stay instructions use the reservation check.
+
 ## Importing stock SKUs
 
 Stock uses a trimmed, Unicode-normalized, case-insensitive SKU for lookup and uniqueness. Before opening an imported catalog, run the internal `commerce/stock:backfillVariantSearch` mutation with `{"paginationOpts":{"numItems":50,"cursor":null}}`. Continue from each returned cursor until `isDone` is true. A second pass should report zero updates. The backfill preserves business revisions. While more than 50 imported SKUs lack search keys, Stock asks staff to finish initialization before searching or assigning SKUs.

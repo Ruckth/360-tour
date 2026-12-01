@@ -625,6 +625,7 @@ export const posTables = {
     ownerToken: v.optional(v.string()), ownerTab: v.optional(v.string()),
     ownerDisplayName: v.optional(v.string()), tillLabel: v.optional(v.string()),
     parentAttemptId: v.optional(v.id('paymentAttempts')),
+    stayBookingIds: v.optional(v.array(v.id('bookings'))),
     /** The cashier's booking payment confirmation email choice, kept across reloads and handovers. */
     notifyGuest: v.optional(v.boolean()),
     refusal: v.optional(paymentAttemptRefusal),

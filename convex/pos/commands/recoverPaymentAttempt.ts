@@ -167,7 +167,7 @@ export const startPaymentRecovery = staffMutation({
         legs: args.legs.map(leg => ({ ...leg, state: 'planned' as const })),
         status: 'recovering' as const, ownerRevision: attempt.ownerRevision,
         tillId: attempt.tillId, tillLabel: attempt.tillLabel, owner: attempt.owner, ownerTab: attempt.ownerTab,
-        ownerToken: attempt.ownerToken, ownerDisplayName: attempt.ownerDisplayName, parentAttemptId: attempt._id, createdAt: now, updatedAt: now,
+        ownerToken: attempt.ownerToken, ownerDisplayName: attempt.ownerDisplayName, parentAttemptId: attempt._id, stayBookingIds: attempt.stayBookingIds, createdAt: now, updatedAt: now,
         ...(attempt.notifyGuest === undefined ? {} : { notifyGuest: attempt.notifyGuest }),
       };
       reserveWrites(ctx, 3);

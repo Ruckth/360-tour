@@ -6,7 +6,7 @@ import { reserveWrites } from '../lib/readBudget';
 import {
   DIRECT_PANEL_STALE_MS, assertInstruction, deleteDirectPanel, directInstructionArgs, directPanelPage, directPanelSettled, directPanelsHold,
   directPanelTill, ensurePaymentTill, findDevicePaymentTill, findDirectPanel, findPaymentTill, isOpenOrder, matchesInstruction,
-  openPaymentAttempts, orderDirectPanels, ownsPanel, panelInstanceId, panelOwner, panelRevision, patchDirectPanel, patchPaymentTill, paymentTillLabel,
+  openPaymentAttempts, orderDirectPanels, ownsPanel, panelReservedStay, panelInstanceId, panelOwner, panelRevision, patchDirectPanel, patchPaymentTill, paymentTillLabel,
   paymentTillsAtRevision, readDirectPanels, readPaymentOrder, receiptRecordsPanel, receiptUsed, registerDirectPanel, reserveDirectStayCollection, retirePaymentTill,
   linkReceipt, tillHasDirectPanels, validPaymentDeviceKey, type DirectPanel, type DirectInstruction as DirectPanelInstruction,
 } from '../pos/model';
@@ -125,8 +125,8 @@ export const openDirectPanel = staffMutation({
       return { tillId: existing.tillId };
     }
     const panels = await orderDirectPanels(ctx, orderId, till);
-    const started = cutoverStarted(settings) || panels.some(panel => !('listed' in panel) && panel.stayCollection);
-    const reserveInstruction = () => instruction?.due ? reserveDirectStayCollection(ctx, order, instruction) : false;
+    const started = cutoverStarted(settings) || panels.some(panelReservedStay);
+    const reserveInstruction = () => instruction?.due ? reserveDirectStayCollection(ctx, order, instruction) : [];
     const mine = panels.find(panel => ownsPanel(panel, owner));
     if (mine) {
       // Reopened after the cutover started: only exactly its instruction, or a recorded Not taken, follows.
@@ -134,8 +134,8 @@ export const openDirectPanel = staffMutation({
       if (started && !('listed' in mine) && !mine.checking) await patchDirectPanel(ctx, mine._id, { checking: true, revision });
       // Before it, the reopened panel shows this opening instruction instead: the registration keeps that.
       if (!started && !('listed' in mine) && !sameInstruction(mine.instruction, instruction)) {
-        const chargesStay = await reserveInstruction();
-        await patchDirectPanel(ctx, mine._id, { ...(chargesStay ? { stayCollection: true as const } : {}), instruction: instruction ? { ...instruction, at: Date.now() } : undefined, revision });
+        const stays = await reserveInstruction();
+        await patchDirectPanel(ctx, mine._id, { stayCollection: Array.isArray(mine.stayCollection) ? [...new Set([...mine.stayCollection, ...stays])] : true, instruction: instruction ? { ...instruction, at: Date.now() } : undefined, revision });
         return { tillId: mine.tillId, previous: { tillId: mine.tillId, panelKey: mine.panelKey, openedAt: mine.openedAt, check: false, matches: false } };
       }
       const shown = 'instruction' in mine ? mine.instruction : undefined;
@@ -151,12 +151,12 @@ export const openDirectPanel = staffMutation({
     }
     if (directPanelsHold(started, panels)) await refusePanelElsewhere(ctx, panels[0], ctx.staff.capabilities.approve);
     if (checkoutPaused(settings)) refusePaused();
-    const chargesStay = await reserveInstruction();
+    const stays = await reserveInstruction();
     const registeredTill = till?._id ?? await ensurePaymentTill(ctx, deviceKey);
     const now = Date.now();
     await registerDirectPanel(ctx, {
       tillId: registeredTill, panelKey, orderId, actor: ctx.staff.tokenIdentifier, actorEmail: ctx.staff.email, openedAt: now,
-      ...(chargesStay ? { stayCollection: true } : {}),
+      stayCollection: stays,
       ...(owner.tab ? { ownerTab: owner.tab } : {}), ...(instruction ? { instruction: { ...instruction, at: now } } : {}),
     });
     return { tillId: registeredTill };
@@ -203,22 +203,24 @@ export const instructDirectPanel = staffMutation({
   handler: async (ctx, { instruction, notifyGuest, ...registration }) => {
     if (instruction) assertInstruction(instruction);
     const panel = await ownRegistration(ctx, ctx.staff.tokenIdentifier, registration);
-    let chargesStay = false;
+    let stays: Id<'bookings'>[] = [];
     if (instruction?.due) {
       const order = await readPaymentOrder(ctx, registration.orderId);
       if (!order || !isOpenOrder(order) || !canReadCheckoutOrder(ctx.staff, order)) throw new ConvexError('This order is unavailable for payment.');
-      chargesStay = await reserveDirectStayCollection(ctx, order, instruction);
+      stays = await reserveDirectStayCollection(ctx, order, instruction);
     }
     if (!panel) {
-      if (chargesStay || cutoverStarted(await readCommerceSettings(ctx))) {
+      if (stays.length || cutoverStarted(await readCommerceSettings(ctx))) {
         throw new ConvexError({ code: 'PAY_PANEL_UNREGISTERED', message: "This payment wasn't saved. Go back to the order and open it again." });
       }
       return null;
     }
     const changed = instruction !== undefined && !sameInstruction(panel.instruction, instruction);
     if (changed && panel.checking) throw new ConvexError({ code: 'PAY_PANEL_CHECK_FIRST', message: 'Check the previous payment first.' });
+    const held = panel.stayCollection;
     const patch = {
-      ...(chargesStay && !panel.stayCollection ? { stayCollection: true as const } : {}),
+      ...(Array.isArray(held) && stays.some(id => !held.includes(id))
+        ? { stayCollection: [...new Set([...held, ...stays])] } : {}),
       ...(changed ? { instruction: instruction ? { ...instruction, at: Date.now() } : undefined, revision: panelRevision(panel) + 1 } : {}),
       ...(notifyGuest !== undefined && notifyGuest !== panel.notifyGuest ? { notifyGuest } : {}),
     };
@@ -241,7 +243,7 @@ export const answerDirectPanel = staffMutation({
     const panel = await ownRegistration(ctx, ctx.staff.tokenIdentifier, registration);
     if (!panel?.checking) return null;
     if (checkoutPaused(settings)) refusePaused();
-    await patchDirectPanel(ctx, panel._id, { checking: false, instruction: undefined, stayCollection: undefined, revision: panelRevision(panel) + 1 });
+    await patchDirectPanel(ctx, panel._id, { checking: false, instruction: undefined, stayCollection: [], revision: panelRevision(panel) + 1 });
     reserveWrites(ctx, 1);
     await appendRecordHistory(ctx, {
       entityType: 'till', entityId: panel.tillId, actor: ctx.staff.email, kind: 'direct_panel_checked',

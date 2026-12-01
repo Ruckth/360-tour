@@ -1,3 +1,4 @@
+import { assertStayRowsRemovable } from '../private/directPanels';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { ConvexError, v } from 'convex/values';
 import { canReadCheckoutOrder, staffMutation } from '../../auth/model';
@@ -63,6 +64,7 @@ export const splitStayPayment = staffMutation({
         if (!moved.length) paymentError('nothing_to_split', 'This bill only contains accommodation.');
       }
       const handovers = await readRoomHandovers(ctx, shop?._id ?? order._id, new Set(moved.map(line => line._id)));
+      await assertStayRowsRemovable(ctx, shop?._id ?? order._id, moved);
       prepared = { order, shop, moved, handovers, bookingId, key, fingerprint };
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;

@@ -109,7 +109,7 @@ export const startPaymentAttempt = staffMutation({
       const fields = {
         orderId: order._id, key, fingerprint: `${fingerprint}:${sale.catalogFingerprint}`, reviewedRequest,
         legs: args.legs.map(leg => ({ ...leg, state: 'planned' as const })),
-        status: 'collecting' as const, ...await paymentOperator(ctx, ctx.staff, till, tabKey), ownerRevision: 0,
+        stayBookingIds: [], status: 'collecting' as const, ...await paymentOperator(ctx, ctx.staff, till, tabKey), ownerRevision: 0,
         createdAt: now, updatedAt: now,
       };
       reserveWrites(ctx, 2);

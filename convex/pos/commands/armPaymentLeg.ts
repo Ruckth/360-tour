@@ -79,7 +79,9 @@ export const armPaymentLeg = staffMutation({
       const legs = attempt.legs.map(candidate => candidate.key === leg.key ? instructed : candidate);
       if (!frozen) await freezeAttemptCatalogue(ctx, attempt, sale.frozenCatalogue);
       reserveWrites(ctx, 1);
-      await ctx.db.patch(attempt._id, { legs, updatedAt: now });
+      // A recovery child retains its parent's stays. Earlier attempts without an ownership snapshot stay conservative.
+      const stayBookingIds = attempt.stayBookingIds && [...new Set([...attempt.stayBookingIds, ...cart.stays.map(stay => stay._id)])];
+      await ctx.db.patch(attempt._id, { legs, stayBookingIds, updatedAt: now });
       await markOrderChaseStale(ctx, order);
       return { status: 'instruct' as const, leg: instructed, attempt: attemptView({ ...attempt, legs }) };
     } catch (error) {
