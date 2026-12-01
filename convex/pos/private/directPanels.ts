@@ -255,11 +255,12 @@ export async function readDirectPanels(ctx: QueryCtx, till: Doc<'tills'>) {
 
 const deskCollecting = 'The front desk is collecting this payment. Please check with the desk.';
 
-async function assertDeskOrderReleased(ctx: QueryCtx, order: Doc<'orders'>, bookingId: Id<'bookings'>) {
+async function assertDeskOrderReleased(ctx: QueryCtx, order: Doc<'orders'>, bookingId: Id<'bookings'>, source: 'charging' | 'reserved') {
   if (order.activeAttemptId) {
     const attempt = await paymentGet(ctx, order.activeAttemptId);
     if (!attempt || attempt.orderId !== order._id) throw new Error('The desk payment needs review.');
-    if (!attempt.stayBookingIds || attempt.stayBookingIds.includes(bookingId)) {
+    // A swap can put an already collected tender toward a newly attached stay before recovery starts.
+    if (source === 'charging' || !attempt.stayBookingIds || attempt.stayBookingIds.includes(bookingId)) {
       const evidence = await paymentEvidence(ctx, attempt);
       if (evidence.check.length || evidence.kept.length) throw new ConvexError(deskCollecting);
     }
@@ -269,20 +270,30 @@ async function assertDeskOrderReleased(ctx: QueryCtx, order: Doc<'orders'>, book
 
 /** Read both new reservations and pre-existing open orders in the same transaction that opens Stripe. */
 export async function assertDeskStayReleased(ctx: QueryCtx, booking: Doc<'bookings'>) {
-  const reserved = booking.deskCollectionOrderId && await paymentGet(ctx, booking.deskCollectionOrderId);
-  if (reserved) await assertDeskOrderReleased(ctx, reserved, booking._id);
   const charging = await openOrderCharging(ctx, { bookingId: booking._id });
-  if (charging && charging._id !== reserved?._id) await assertDeskOrderReleased(ctx, charging, booking._id);
+  if (charging) await assertDeskOrderReleased(ctx, charging, booking._id, 'charging');
+  if (booking.deskCollectionOrderId && booking.deskCollectionOrderId !== charging?._id) {
+    const reserved = await paymentGet(ctx, booking.deskCollectionOrderId);
+    if (reserved) await assertDeskOrderReleased(ctx, reserved, booking._id, 'reserved');
+  }
 }
 
-export async function reserveDeskStay(ctx: MutationCtx, booking: Doc<'bookings'>, orderId: Id<'orders'>) {
-  if (booking.deskCollectionOrderId === orderId) return;
-  if (booking.deskCollectionOrderId) {
-    const previous = await paymentGet(ctx, booking.deskCollectionOrderId);
-    if (previous) await assertDeskOrderReleased(ctx, previous, booking._id);
+async function reserveDeskStays(ctx: MutationCtx, stays: Doc<'bookings'>[], orderId: Id<'orders'>) {
+  const changed = stays.filter(stay => stay.deskCollectionOrderId !== orderId);
+  // Attempt commands return refusals to the till. Check every previous claim before writing any of them.
+  for (const stay of changed) {
+    if (!stay.deskCollectionOrderId) continue;
+    const previous = await paymentGet(ctx, stay.deskCollectionOrderId);
+    if (previous) await assertDeskOrderReleased(ctx, previous, stay._id, 'reserved');
   }
-  reserveWrites(ctx, 1);
-  await ctx.db.patch(booking._id, { deskCollectionOrderId: orderId });
+  reserveWrites(ctx, changed.length);
+  for (const stay of changed) await ctx.db.patch(stay._id, { deskCollectionOrderId: orderId });
+}
+
+export async function reserveAttemptStays(ctx: MutationCtx, attempt: Doc<'paymentAttempts'>, stays: Doc<'bookings'>[]) {
+  await reserveDeskStays(ctx, stays, attempt.orderId);
+  // Keep unscoped historical attempts conservative across recovery.
+  return attempt.stayBookingIds && [...new Set([...attempt.stayBookingIds, ...stays.map(stay => stay._id)])];
 }
 
 /** A direct till must save the booking claim before displaying an external collection instruction. */
@@ -291,11 +302,13 @@ export async function reserveDirectStayCollection(ctx: MutationCtx, order: Doc<'
   const lines = await readPaymentRows(ctx, () => ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(101));
   if (lines.length > 100) throw new ConvexError('Split this order into smaller payments.');
   const bookingIds = [...new Set(lines.flatMap(line => line.bookingId ? [line.bookingId] : []))];
+  const stays = [];
   for (const id of bookingIds) {
     const stay = await paymentGet(ctx, id);
     if (!stay || stay.status === 'cancelled' || stay.paymentStatus === 'failed' || bookingBalance(stay).owed <= 0) throw new ConvexError('This booking is no longer payable.');
     assertNoLiveCheckout(stay);
-    await reserveDeskStay(ctx, stay, order._id);
+    stays.push(stay);
   }
+  await reserveDeskStays(ctx, stays, order._id);
   return bookingIds;
 }

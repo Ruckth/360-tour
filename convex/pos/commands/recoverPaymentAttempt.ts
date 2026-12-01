@@ -18,6 +18,7 @@ import {
 } from '../private/paymentAttempt';
 import { prepareCommercePayment } from '../private/paymentCommerce';
 import { checkPaymentCart, readPaymentLines } from '../private/paymentReview';
+import { reserveAttemptStays } from '../private/directPanels';
 import { assertRecoveryPlan, availableRecoveryVouchers, MAX_PAYMENT_ATTEMPT_DEPTH, paymentEvidence } from '../private/paymentRecovery';
 import { eligibleGoodwill } from '../../shared/membership';
 import { creditAllowed } from '../private/customerCredit';
@@ -103,10 +104,11 @@ async function checkRecoveryCart(
   assertNewPayments(settings);
   const tenders = assertRecoveryPlan(kept, legs, fundedAmounts(reviewedRequest), reviewedRequest.due);
   const cart = await checkPaymentCart(ctx, order, reviewedRequest, { lines: quote.lines });
-  return await prepareCommercePayment(ctx, {
+  const sale = await prepareCommercePayment(ctx, {
     order, settings, actor, tenders, now, lines: cart.lines, appointment: cart.appointment, vouchers: reviewedRequest.vouchers,
     credit: reviewedCredit(reviewedRequest),
   });
+  return { sale, stays: cart.stays };
 }
 
 /** Shows the durable balance and live reasons for any refusal after reconciling the prior instruction. */
@@ -160,14 +162,16 @@ export const startPaymentRecovery = staffMutation({
       const quote = await recoveryQuote(ctx, order, attempt, args, ctx.staff);
       if (quote.depth >= MAX_PAYMENT_ATTEMPT_DEPTH) paymentError('recovery_limit', 'Give back the collected amount and close this payment.');
       if (quote.balance < 0) paymentError('give_back_required', 'Give back only the excess before finishing this sale.');
-      const sale = await checkRecoveryCart(ctx, order, quote, args.legs);
+      const { sale, stays } = await checkRecoveryCart(ctx, order, quote, args.legs);
+      const stayBookingIds = await reserveAttemptStays(ctx, attempt, stays);
       const now = quote.now;
       const fields = {
         orderId: order._id, key, fingerprint: `${fingerprint}:${sale.catalogFingerprint}`, reviewedRequest: quote.reviewedRequest,
         legs: args.legs.map(leg => ({ ...leg, state: 'planned' as const })),
         status: 'recovering' as const, ownerRevision: attempt.ownerRevision,
         tillId: attempt.tillId, tillLabel: attempt.tillLabel, owner: attempt.owner, ownerTab: attempt.ownerTab,
-        ownerToken: attempt.ownerToken, ownerDisplayName: attempt.ownerDisplayName, parentAttemptId: attempt._id, stayBookingIds: attempt.stayBookingIds, createdAt: now, updatedAt: now,
+        ownerToken: attempt.ownerToken, ownerDisplayName: attempt.ownerDisplayName, parentAttemptId: attempt._id,
+        stayBookingIds, createdAt: now, updatedAt: now,
         ...(attempt.notifyGuest === undefined ? {} : { notifyGuest: attempt.notifyGuest }),
       };
       reserveWrites(ctx, 3);

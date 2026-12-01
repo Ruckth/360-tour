@@ -442,6 +442,68 @@ it.each(['stripe-first', 'desk-declines', 'desk-keeps-cash'] as const)('serializ
   }
 });
 
+it('reserves a stay swapped onto an already funded sale before and after zero-leg recovery', async () => {
+  const { t, owner, request, room, bookingId } = await stayFixture();
+  const pos = api.pos.commands;
+  const lines = await t.run(ctx => ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', room._id)).collect());
+  const stayLine = lines.find(line => line.bookingId === bookingId)!;
+  const tea = lines.find(line => line.kind === 'extra')!;
+  await owner.mutation(pos.removeLine.removeLine, { lineId: stayLine._id });
+  const sale = (await t.run(ctx => ctx.db.get(room._id)))!;
+  const attempt = await claim(owner, { ...request, expectedRevision: sale.revision });
+  await expect(owner.mutation(arm, { ...attempt, load: request.load, legKey: 'card-1' })).resolves.toMatchObject({ status: 'instruct' });
+  await expect(owner.mutation(record, { ...attempt, legKey: 'card-1', outcome: 'taken' })).resolves.toMatchObject({ status: 'recorded' });
+  expect((await t.run(ctx => ctx.db.get(attempt.attemptId)))?.stayBookingIds).toEqual([]);
+
+  await expect(owner.mutation(pos.recoverPaymentAttempt.beginPaymentSwap, { ...attempt, expectedRevision: sale.revision }))
+    .resolves.toMatchObject({ status: 'swap' });
+  const swapOwner = { tillId: attempt.tillId, tabKey: attempt.tabKey };
+  await owner.mutation(pos.removeLine.removeLine, { lineId: tea._id, swapOwner });
+  await owner.mutation(pos.attach.attach, { orderId: room._id, bookingId, swapOwner });
+  const revised = (await t.run(ctx => ctx.db.get(room._id)))!;
+  expect(revised.due).toBe(60_000);
+  await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
+
+  const child = await owner.mutation(startPaymentRecovery, {
+    ...attempt, expectedRevision: revised.revision, clientKey: 'apply-held-card-to-stay', customers: [], vouchers: [], legs: [],
+  });
+  if (child.status !== 'ready') throw new Error(JSON.stringify(child));
+  const childId = child.attempt.attemptId;
+  expect(await t.run(ctx => ctx.db.get(childId))).toMatchObject({ parentAttemptId: attempt.attemptId, stayBookingIds: [bookingId], legs: [] });
+  await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
+  const receipt = await owner.mutation(settle, { ...attempt, attemptId: childId });
+  expect(receipt).toMatchObject({ status: 'settled', replayed: false });
+  await expect(owner.mutation(settle, { ...attempt, attemptId: childId })).resolves.toMatchObject({ status: 'settled', replayed: true });
+  expect(await t.run(ctx => ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', bookingId)).collect()))
+    .toMatchObject([{ amount: 60_000, origin: 'pos', orderId: room._id }]);
+  expect(await t.run(ctx => ctx.db.query('orderPayments').withIndex('by_orderId', q => q.eq('orderId', room._id)).collect()))
+    .toMatchObject([{ method: 'card', amount: 60_000 }]);
+  expect(await t.run(ctx => ctx.db.query('stripeCheckoutAttempts').first())).toBeNull();
+});
+
+it('preserves an older panel’s first saved stay instruction on reopen and rejects a second till', async () => {
+  const { t, owner, room, settingsId, bookingId } = await stayFixture();
+  await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));
+  const first = { orderId: room._id, deviceKey: DEVICE_A, tabKey: TAB_A, panelKey: 'previous-version-panel' };
+  const { tillId } = await owner.mutation(rollout.openDirectPanel, first);
+  // A panel opened by the previous version has no ownership snapshot.
+  await t.run(async ctx => {
+    const panel = (await ctx.db.query('directPaymentPanels').withIndex('by_tillId_and_panelKey',
+      q => q.eq('tillId', tillId).eq('panelKey', first.panelKey)).unique())!;
+    await ctx.db.patch(panel._id, { stayCollection: undefined });
+  });
+  const card = { revision: room.revision, due: room.due, tenders: [{ method: 'card' as const, amount: room.due }] };
+  await owner.mutation(rollout.instructDirectPanel, { ...first, tillId, instruction: card });
+  await expect(onlineForStay(t, bookingId)).rejects.toThrow('front desk');
+  const cash = { ...card, tenders: [{ method: 'cash' as const, amount: room.due }] };
+  await expect(owner.mutation(rollout.openDirectPanel, { ...first, panelKey: 'reopened', instruction: cash }))
+    .resolves.toMatchObject({ tillId, previous: { panelKey: first.panelKey, check: true, instruction: card } });
+  await expect(owner.mutation(rollout.openDirectPanel, {
+    orderId: room._id, deviceKey: DEVICE_B, tabKey: TAB_B, panelKey: 'other-device', instruction: cash,
+  })).rejects.toMatchObject({ data: { code: 'PAY_PANEL_ELSEWHERE' } });
+  expect(await t.run(ctx => ctx.db.query('directPaymentPanels').collect())).toMatchObject([{ instruction: card }]);
+});
+
 it('protects direct stay instructions even if their row is removed, and admits Stripe after reconciliation', async () => {
   const { t, owner, room, settingsId, bookingId } = await stayFixture();
   await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));

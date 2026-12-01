@@ -91,6 +91,12 @@ const previousPanel = v.object({
 });
 const deviceArgs = { deviceKey: v.optional(v.string()), tabKey: v.optional(v.string()) };
 
+function includeInstructedStays(held: true | Id<'bookings'>[] | undefined, stays: Id<'bookings'>[]) {
+  if (!stays.length || held === true) return held;
+  if (!held) return true;
+  return stays.some(id => !held.includes(id)) ? [...new Set([...held, ...stays])] : held;
+}
+
 /**
  * Register each direct panel before it can show a payment instruction, with that instruction. A
  * registration belongs to its cashier's till and tab: reopening the order there (a reload too)
@@ -135,7 +141,7 @@ export const openDirectPanel = staffMutation({
       // Before it, the reopened panel shows this opening instruction instead: the registration keeps that.
       if (!started && !('listed' in mine) && !sameInstruction(mine.instruction, instruction)) {
         const stays = await reserveInstruction();
-        await patchDirectPanel(ctx, mine._id, { stayCollection: Array.isArray(mine.stayCollection) ? [...new Set([...mine.stayCollection, ...stays])] : true, instruction: instruction ? { ...instruction, at: Date.now() } : undefined, revision });
+        await patchDirectPanel(ctx, mine._id, { stayCollection: includeInstructedStays(mine.stayCollection ?? true, stays), instruction: instruction ? { ...instruction, at: Date.now() } : undefined, revision });
         return { tillId: mine.tillId, previous: { tillId: mine.tillId, panelKey: mine.panelKey, openedAt: mine.openedAt, check: false, matches: false } };
       }
       const shown = 'instruction' in mine ? mine.instruction : undefined;
@@ -217,11 +223,12 @@ export const instructDirectPanel = staffMutation({
     }
     const changed = instruction !== undefined && !sameInstruction(panel.instruction, instruction);
     if (changed && panel.checking) throw new ConvexError({ code: 'PAY_PANEL_CHECK_FIRST', message: 'Check the previous payment first.' });
-    const held = panel.stayCollection;
+    const stayCollection = includeInstructedStays(panel.stayCollection, stays);
+    const claimChanged = stayCollection !== panel.stayCollection;
     const patch = {
-      ...(Array.isArray(held) && stays.some(id => !held.includes(id))
-        ? { stayCollection: [...new Set([...held, ...stays])] } : {}),
-      ...(changed ? { instruction: instruction ? { ...instruction, at: Date.now() } : undefined, revision: panelRevision(panel) + 1 } : {}),
+      ...(claimChanged ? { stayCollection } : {}),
+      ...(changed ? { instruction: instruction ? { ...instruction, at: Date.now() } : undefined } : {}),
+      ...(changed || claimChanged ? { revision: panelRevision(panel) + 1 } : {}),
       ...(notifyGuest !== undefined && notifyGuest !== panel.notifyGuest ? { notifyGuest } : {}),
     };
     if (Object.keys(patch).length) await patchDirectPanel(ctx, panel._id, patch);

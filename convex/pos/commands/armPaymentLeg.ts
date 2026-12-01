@@ -9,7 +9,7 @@ import {
   assertActiveAttempt, assertNewPayments, assertOperatorLoad, attemptForOwner, attemptOwnerArgs, attemptView, checkoutPaymentSettings,
   externalTenders, instructionOrigin, needsPaymentCheck, paymentError, paymentLoadArgs, paymentRefusal,
 } from '../private/paymentAttempt';
-import { reserveDeskStay } from '../private/directPanels';
+import { reserveAttemptStays } from '../private/directPanels';
 import { combinePaymentMethods, paymentEvidence } from '../private/paymentRecovery';
 import { freezeAttemptCatalogue, preflightAttempt } from '../private/attemptPreflight';
 import { reviewedStock, stockReviewMatches } from '../private/paymentCommerce';
@@ -58,7 +58,7 @@ export const armPaymentLeg = staffMutation({
       if (!confirmed && !kept.length) {
         return { status: 'confirm_stock' as const, shortages: sale.stockShortages };
       }
-      for (const stay of cart.stays) await reserveDeskStay(ctx, stay, order._id);
+      const stayBookingIds = await reserveAttemptStays(ctx, attempt, cart.stays);
       const currentHoldTimes = sale.restock.flatMap(row => row.reservationExpiresAt === undefined ? [] : [row.reservationExpiresAt]);
       if (sale.branch) {
         const lines = sale.restock
@@ -79,8 +79,6 @@ export const armPaymentLeg = staffMutation({
       const legs = attempt.legs.map(candidate => candidate.key === leg.key ? instructed : candidate);
       if (!frozen) await freezeAttemptCatalogue(ctx, attempt, sale.frozenCatalogue);
       reserveWrites(ctx, 1);
-      // A recovery child retains its parent's stays. Earlier attempts without an ownership snapshot stay conservative.
-      const stayBookingIds = attempt.stayBookingIds && [...new Set([...attempt.stayBookingIds, ...cart.stays.map(stay => stay._id)])];
       await ctx.db.patch(attempt._id, { legs, stayBookingIds, updatedAt: now });
       await markOrderChaseStale(ctx, order);
       return { status: 'instruct' as const, leg: instructed, attempt: attemptView({ ...attempt, legs }) };
