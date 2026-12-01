@@ -210,11 +210,79 @@ it('rejects canonical duplicates across imported and indexed variants and stops 
   const backfill = () => t.mutation(internal.commerce.stock.backfillVariantSearch, { productId, paginationOpts });
   await expect(backfill()).rejects.toMatchObject({ data: { code: 'DUPLICATE_STOCK_SKU' } });
   expect((await t.run(ctx => ctx.db.get(variantId)))?.normalizedSku).toBeUndefined();
-  await t.run(ctx => ctx.db.patch(duplicate, { sku: 'SPA-02' }));
-  await expect(backfill()).resolves.toMatchObject({ isDone: true, updated: 2 });
+  await t.mutation(internal.commerce.stock.clearConflictingSku, {
+    variantId: duplicate, keepVariantId: variantId, expectedSku: 'spa-01', expectedProductRevision: 1,
+  });
+  await expect(backfill()).resolves.toMatchObject({ isDone: true, updated: 1 });
   await expect(backfill()).resolves.toMatchObject({ isDone: true, updated: 0 });
   await expect(search()).resolves.toMatchObject({ page: [{ _id: productId }] });
   await expect(manager.mutation(stock.saveProduct, product)).rejects.toMatchObject({ data: { code: 'DUPLICATE_STOCK_SKU' } });
+});
+
+it('finds a pre-backfill SKU in branch item pickers and filters archived variants and products', async () => {
+  const { t, manager, branchId, otherBranchId, productId, variantId } = await fixture();
+  await t.run(ctx => ctx.db.patch(variantId, { sku: ' ＲＯＢ-０１９ ', normalizedSku: undefined, searchText: undefined }));
+  await manager.mutation(stock.setReorderPoint, { branchId, variantId, quantity: 2, expectedRevision: 0 });
+  const picker = { branchId, search: 'Rob-019', paginationOpts, includeReorderPoint: true };
+  await expect(manager.query(stock.listBalances, picker)).resolves.toMatchObject({
+    page: [{ variantId, reorderPoint: 2, onHand: 0 }], isDone: true, continueCursor: '',
+  });
+  await expect(manager.query(stock.listBalances, { ...picker, branchId: otherBranchId })).rejects.toMatchObject({ data: { code: 'STOCK_FORBIDDEN' } });
+  await expect(manager.query(stock.listBalances, { ...picker, recountOnly: true })).rejects.toMatchObject({ data: { code: 'STOCK_FILTER_CONFLICT' } });
+  const empty = { page: [], isDone: true, continueCursor: '' };
+  await t.run(ctx => ctx.db.patch(variantId, { status: 'archived' }));
+  await expect(manager.query(stock.listBalances, picker)).resolves.toMatchObject(empty);
+  await t.run(async ctx => {
+    await ctx.db.patch(variantId, { status: 'active' });
+    await ctx.db.patch(productId, { status: 'archived' });
+  });
+  await expect(manager.query(stock.listBalances, picker)).resolves.toMatchObject(empty);
+});
+
+it('audits a targeted SKU repair on an archived oversized import and resumes the blocked backfill', async () => {
+  const { t, productId, variantId } = await fixture();
+  const duplicate = await t.run(async ctx => {
+    await ctx.db.patch(productId, { status: 'archived', variantCount: 54 });
+    const dup = await ctx.db.insert('productVariants', {
+      productId, optionValueIds: [], label: 'Imported duplicate', sku: ' ＲＯＢ-019 ', barcode: '12345', price: 100,
+      status: 'archived', revision: 7,
+    });
+    for (let i = 0; i < 52; i++) {
+      await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: String(i), sku: `IMPORT-${i}`,
+        price: 100, status: 'active', revision: 1 });
+    }
+    return dup;
+  });
+  const firstBatch = () => t.mutation(internal.commerce.stock.backfillVariantSearch, { productId, paginationOpts });
+  await expect(firstBatch()).rejects.toMatchObject({ data: { code: 'DUPLICATE_STOCK_SKU' } });
+  const reviewed = { variantId: duplicate, keepVariantId: variantId, expectedSku: ' ＲＯＢ-019 ', expectedProductRevision: 1 };
+  const clear = (args: typeof reviewed) => t.mutation(internal.commerce.stock.clearConflictingSku, args);
+  await expect(clear({ ...reviewed, expectedSku: 'rob-019' })).rejects.toMatchObject({ data: { code: 'STOCK_SKU_CONFLICT_CHANGED' } });
+  await expect(clear({ ...reviewed, keepVariantId: duplicate })).rejects.toMatchObject({ data: { code: 'STOCK_SKU_CONFLICT_CHANGED' } });
+  await expect(clear({ ...reviewed, expectedProductRevision: 0 })).rejects.toMatchObject({ data: { code: 'STALE_STOCK_PRODUCT' } });
+  await expect(clear(reviewed)).resolves.toBeNull();
+  await expect(clear(reviewed)).rejects.toMatchObject({ data: { code: 'STOCK_SKU_CONFLICT_CHANGED' } });
+  const after = await t.run(async ctx => ({
+    repaired: await ctx.db.get(duplicate), kept: await ctx.db.get(variantId), product: await ctx.db.get(productId),
+    history: await ctx.db.query('commerceAdjustments').collect(),
+  }));
+  expect(after.repaired).toMatchObject({ barcode: '12345', price: 100, status: 'archived', revision: 8 });
+  expect(after.repaired?.sku).toBeUndefined();
+  expect(after.repaired?.normalizedSku).toBeUndefined();
+  expect(after.repaired?.searchText).not.toContain('rob-019');
+  expect(after.kept).toMatchObject({ sku: 'ROB-019', revision: 1 });
+  expect(after.product).toMatchObject({ revision: 2, variantCount: 54, status: 'archived' });
+  expect(after.history.filter(a => a.actor === 'system:stock-sku-repair')).toEqual(expect.arrayContaining([
+    expect.objectContaining({ targetId: duplicate, before: { sku: ' ＲＯＢ-019 ' }, after: { sku: null }, revisionBefore: 7, revisionAfter: 8 }),
+    expect.objectContaining({ targetId: productId, revisionBefore: 1, revisionAfter: 2 }),
+  ]));
+  let page = await firstBatch();
+  while (!page.isDone) {
+    page = await t.mutation(internal.commerce.stock.backfillVariantSearch, {
+      productId, paginationOpts: { ...paginationOpts, cursor: page.continueCursor },
+    });
+  }
+  await expect(firstBatch()).resolves.toMatchObject({ updated: 0 });
 });
 
 it('holds SKU assignment for a large pending import until every possible match fits in the read', async () => {
@@ -229,7 +297,9 @@ it('holds SKU assignment for a large pending import until every possible match f
   await expect(manager.mutation(stock.saveProduct, product)).rejects.toMatchObject({ data: { code: 'PRODUCT_SEARCH_NOT_READY' } });
   let cursor: string | null = null;
   for (;;) {
-    const page = await t.mutation(internal.commerce.stock.backfillVariantSearch, { paginationOpts: { numItems: 20, cursor } });
+    const page: { isDone: boolean; continueCursor: string } = await t.mutation(internal.commerce.stock.backfillVariantSearch, {
+      paginationOpts: { numItems: 20, cursor },
+    });
     if (page.isDone) break;
     cursor = page.continueCursor;
   }

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, usePaginatedQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -33,11 +33,12 @@ function CaptureReview({ review }: { review: Doc<"stripeCaptureReviews"> }) {
 }
 
 export function StripeCaptureReviews() {
-  const reviews = useQuery(api.bookings.payments.stripe.pendingCaptureReviews, {});
-  if (!reviews?.length) return null;
+  const { results: reviews, status, loadMore } = usePaginatedQuery(api.bookings.payments.stripe.pendingCaptureReviews, {}, { initialNumItems: 25 });
+  if (!reviews.length && status !== "CanLoadMore" && status !== "LoadingMore") return null;
   return <Card className="grid gap-3 p-4">
     <h2 className="font-semibold">Stripe payments needing review</h2>
     <p className="text-sm">Check each payment in Stripe against the booking ledger. Record the outcome here once the funds are accounted for.</p>
     <ul className="grid gap-3">{reviews.map(review => <CaptureReview key={review._id} review={review} />)}</ul>
+    {(status === "CanLoadMore" || status === "LoadingMore") && <Button className="w-fit" variant="outline" disabled={status === "LoadingMore"} onClick={() => loadMore(25)}>Load more reviews</Button>}
   </Card>;
 }

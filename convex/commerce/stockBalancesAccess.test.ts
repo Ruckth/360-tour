@@ -242,3 +242,16 @@ it('preserves an imported staff name before and after populating claimed grants'
   await t.run(ctx => ctx.db.delete(source));
   expect((await lookup()).page.map(row => row.name)).toEqual(['Imported Cashier']);
 });
+
+it('refreshes a previously claimed grant on desk sign-in using its bound identity', async () => {
+  const { t, owner, branchId, managerId } = await setup();
+  const signed = t.withIdentity({ email: 'manager@example.com', emailVerified: true, tokenIdentifier: 'manager', name: 'New Desk Name' });
+  const other = t.withIdentity({ email: 'manager@example.com', emailVerified: true, tokenIdentifier: 'other-account', name: 'Wrong Account' });
+  expect((await signed.query(api.auth.staffAccess.myAccess, {})).needsNameSync).toBe(true);
+  await other.mutation(api.auth.staffAccess.syncMyDisplayName, {});
+  expect((await t.run(ctx => ctx.db.get(managerId)))?.displayName).toBeUndefined();
+  await signed.mutation(api.auth.staffAccess.syncMyDisplayName, {});
+  expect((await signed.query(api.auth.staffAccess.myAccess, {})).needsNameSync).toBeUndefined();
+  const rows = await owner.query(stock.listGrants, { branchId, search: 'new desk', paginationOpts });
+  expect(rows.page.map(row => row.name)).toEqual(['New Desk Name']);
+});

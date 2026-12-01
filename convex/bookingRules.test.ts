@@ -1,4 +1,4 @@
-import { asTestOwner } from './testing/staff.test-support';
+import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
@@ -614,6 +614,7 @@ describe('guest booking recovery', () => {
 });
 
 describe('late Stripe captures', () => {
+  const firstPage = { paginationOpts: { numItems: 25, cursor: null } };
   it('locks desk edits and tender while the Stripe session request is in flight', async () => {
     const { t, admin, propertyId } = await setup();
     const booking = await t.mutation(api.bookings.bookings.create, webStay);
@@ -643,6 +644,60 @@ describe('late Stripe captures', () => {
     expect(await t.run(ctx => ctx.db.query('stripeCaptureReviews').take(5))).toHaveLength(0);
   });
 
+  it.each(['edited', 'retained session', 'legacy session'] as const)('quarantines a payment for different same-price dates on a partially paid stay (%s)', async mode => {
+    const { t, admin, propertyId } = await setup();
+    const bookingId = await admin.mutation(api.bookings.commands.createBooking.createBooking, { ...stay, confirmed: true });
+    const booking = await t.run(async ctx => {
+      await ctx.db.patch(bookingId, { amountPaid: 5000, paymentStatus: 'paid' });
+      return (await ctx.db.get(bookingId))!;
+    });
+    const req = await startCheckout(t, { bookingId, accessToken: booking.accessToken! });
+    vi.setSystemTime(req.expiresAt + 1);
+    const editedDates = { checkIn: day(14), checkOut: day(16) };
+    if (mode === 'edited') {
+      await admin.mutation(api.bookings.commands.editBooking.editBooking, {
+        bookingId, propertyId, ...editedDates, guests: stay.guests, guestName: stay.guestName, guestPhone: stay.guestPhone,
+      });
+      expect((await t.run(ctx => ctx.db.get(bookingId)))?.stripeCheckoutSessionId).toBeUndefined();
+    } else {
+      // Earlier editors left the original session ID on partially paid stays.
+      await t.run(async ctx => {
+        await ctx.db.patch(bookingId, editedDates);
+        if (mode === 'legacy session') {
+          const attempt = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', 'cs_test')).unique();
+          await ctx.db.delete(attempt!._id);
+        }
+      });
+    }
+    await t.mutation(internal.bookings.payments.stripe.receiveCheckout, {
+      bookingId, sessionId: 'cs_test', amountTotal: req.total, currency: 'thb', paymentIntentId: 'pi_original_dates', priorToCutover: false,
+    });
+    expect(await t.run(ctx => ctx.db.query('bookingPayments').take(5))).toEqual([]);
+    expect(await t.run(ctx => ctx.db.get(bookingId))).toMatchObject({ ...editedDates, amountPaid: 5000, total: 20000 });
+    expect((await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, firstPage)).page).toMatchObject([{ reason: 'Checkout session mismatch' }]);
+  });
+
+  it('pages through open reviews without requiring earlier items to be resolved', async () => {
+    const { t, admin } = await setup();
+    await t.run(async ctx => {
+      for (let i = 0; i < 27; i++) await ctx.db.insert('stripeCaptureReviews', {
+        bookingReference: 'booking', sessionId: `cs_${i}`, paymentIntentId: `pi_${i}`, amount: 100, currency: 'thb', status: 'open', reason: 'Booking missing',
+      });
+    });
+    const first = await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, firstPage);
+    expect(first.page).toHaveLength(25);
+    expect(first.isDone).toBe(false);
+    const second = await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, {
+      paginationOpts: { numItems: 25, cursor: first.continueCursor },
+    });
+    expect(second.page).toHaveLength(2);
+    expect(second.isDone).toBe(true);
+    expect(new Set([...first.page, ...second.page].map(r => r.sessionId)).size).toBe(27);
+    await expect(admin.query(api.bookings.payments.stripe.pendingCaptureReviews, {
+      paginationOpts: { numItems: 1000, cursor: null },
+    })).rejects.toThrow('Page size');
+  });
+
   it('keeps a sold night with its new booking and queues one resolvable staff review for the captured payment', async () => {
     const { t, admin } = await setup();
     const original = await t.mutation(api.bookings.bookings.create, webStay);
@@ -655,10 +710,21 @@ describe('late Stripe captures', () => {
     await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
     expect(await t.run(ctx => ctx.db.get(original.bookingId))).toMatchObject({ status: 'cancelled' });
     expect(await t.run(ctx => ctx.db.query('bookingPayments').take(5))).toHaveLength(0);
-    const reviews = await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, {});
+    const { page: reviews } = await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, firstPage);
     expect(reviews).toHaveLength(1);
+    const identity = { email: 'manager-other@example.com', tokenIdentifier: 'other-manager', emailVerified: true };
+    await t.run(async ctx => ctx.db.insert('staffGrants', {
+      role: 'manager', email: identity.email, tokenIdentifier: identity.tokenIdentifier, branchIds: [await seedTestBranch(ctx, 'other-branch')],
+      createdAt: now, updatedAt: now, updatedByEmail: 'admin@example.com',
+    }));
+    const otherManager = t.withIdentity(identity);
+    expect(await otherManager.query(api.bookings.payments.stripe.pendingCaptureReviews, firstPage)).toEqual({ page: [], isDone: true, continueCursor: '' });
+    await expect(otherManager.mutation(api.bookings.payments.stripe.resolveCaptureReview, {
+      id: reviews[0]._id, resolution: 'Secondary branch resolution',
+    })).rejects.toThrow('Review unavailable');
+    expect((await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, firstPage)).page).toHaveLength(1);
     await admin.mutation(api.bookings.payments.stripe.resolveCaptureReview, { id: reviews[0]._id, resolution: 'Refunded in Stripe' });
     await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
-    expect(await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, {})).toEqual([]);
+    expect((await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, firstPage)).page).toEqual([]);
   });
 });

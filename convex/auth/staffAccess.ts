@@ -13,12 +13,14 @@ import { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
 
 export const currentInternal = internalQuery({ args: {}, handler: staffAccess });
 
+const identityDisplayName = (name?: string) => name?.trim().slice(0, 200) || null;
+
 export const myAccess = publicQuery({
   returns: staffAccessMyAccessResult,
   reason: "Sign-in bootstrap returns caller capabilities or anonymous access.", args: {},
   handler: async (ctx): Promise<Infer<typeof staffAccessMyAccessResult>> => {
   const identity = await ctx.auth.getUserIdentity();
-  const [{ access, branches: assigned, grantId }, rules] = await Promise.all([resolveStaffAccess(ctx, identity), cashierRules(ctx)]);
+  const [{ access, branches: assigned, grantId, displayName }, rules] = await Promise.all([resolveStaffAccess(ctx, identity), cashierRules(ctx)]);
   const { email, role, pendingInvitation, companyScope } = access;
   const [currentBranches, marketing, stock] = await Promise.all([
     companyScope ? listBranchesForAccess(ctx, access) : assigned,
@@ -26,9 +28,22 @@ export const myAccess = publicQuery({
     role === 'cashier' && grantId ? hasBranchStockRole(ctx, grantId, access.branchIds) : false,
   ]);
   const branches = currentBranches.map(({ _id: id, key, name, slug, state }) => ({ id, key, name, slug, state }));
-  const publicAccess = { email, role, pendingInvitation, companyScope, branches };
+  const name = identityDisplayName(identity?.name);
+  const publicAccess = { email, role, pendingInvitation, companyScope, branches, ...(grantId && name && name !== displayName ? { needsNameSync: true } : {}) };
   return { ...publicAccess, capabilities: { ...access.capabilities, marketing: marketing.capabilities.view, ...(stock ? { stock } : {}) }, cashierRules: rules, marketingInvitation: marketing.pendingInvitation, marketingRole: marketing.role };
 } });
+
+export const syncMyDisplayName = authenticatedMutation({
+  args: {}, returns: v.null(),
+  handler: async (ctx) => {
+    const { identity } = ctx;
+    const name = identityDisplayName(identity.name);
+    if (!name || identity.emailVerified !== true) return null;
+    const grant = await boundStaffGrant(ctx, identity);
+    if (grant && grant.displayName !== name) await ctx.db.patch(grant._id, { displayName: name });
+    return null;
+  },
+});
 
 export const claimInvite = authenticatedMutation({ args: {}, handler: async ctx => {
   const identity = ctx.identity;
@@ -36,7 +51,7 @@ export const claimInvite = authenticatedMutation({ args: {}, handler: async ctx 
   if (!identity || !email) throw new Error('Not authenticated');
   if (identity.emailVerified !== true) throw new ConvexError('Verify your email before claiming a staff invitation');
   const [existing, invite] = await Promise.all([boundStaffGrant(ctx, identity), findStaffGrantByEmail(ctx, email)]);
-  const displayName = identity.name?.trim().slice(0, 200) || null;
+  const displayName = identityDisplayName(identity.name);
   if (existing) {
     if (existing.email === email || existing.role === 'owner') {
       if (displayName && existing.displayName !== displayName) await ctx.db.patch(existing._id, { displayName });

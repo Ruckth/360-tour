@@ -1,9 +1,10 @@
 import { acceptedTermsSnapshot, recordFirstTermsAcceptance } from '../private/bookingTerms';
 import { acceptedTermsInput, stripeCreateCheckoutResult } from '../validators';
 import { ConvexError, v } from 'convex/values';
+import { paginationOptsValidator } from 'convex/server';
 import { STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR, OVERLAP_INCOMPLETE_ERROR, NIGHT_ROWS_ERROR } from '../private/stayOverlap';
 import { internal } from '../../_generated/api';
-import { adminQuery, adminMutation, internalMutation, type MutationCtx, publicAction } from '../../auth/model';
+import { adminQuery, adminMutation, canAccessResortDesk, internalMutation, type MutationCtx, publicAction } from '../../auth/model';
 import { blockBookingDates, releaseBookingDates } from '../private/availabilityWrites';
 import { assertBookingRevision, bookingRevision } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
@@ -158,13 +159,7 @@ export const expireCheckout = internalMutation({
         checkoutRequest: undefined,
       }, { actor: 'system:stripe', kind: 'checkout_expired', details: { sessionId: args.sessionId } });
       const attempt = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
-      const expiredRevision = bookingRevision(expired);
-      if (attempt) await ctx.db.patch(attempt._id, { expiredRevision });
-      else await ctx.db.insert('stripeCheckoutAttempts', {
-        bookingId: booking._id, attempt: booking.checkoutAttempt ?? 0, sessionId: args.sessionId,
-        amount: booking.stripeCheckoutAmount ?? booking.total, currency: booking.currency, propertyId: booking.propertyId,
-        checkIn: booking.checkIn, checkOut: booking.checkOut, expiresAt: booking.stripeCheckoutExpiresAt ?? Date.now(), expiredRevision,
-      });
+      if (attempt) await ctx.db.patch(attempt._id, { expiredRevision: bookingRevision(expired) });
       return;
     }
     if (bookingHoldExpiresAt(booking) > Date.now()) return;
@@ -268,18 +263,20 @@ async function applyCapture(ctx: MutationCtx, args: Capture) {
     }
     // A PaymentIntent is recorded at most once, whichever session delivers it.
     if (await ctx.db.query('bookingPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', args.paymentIntentId)).first()) needsCaptureReview('Checkout replay mismatch');
-    let expected = booking.stripeCheckoutAmount ?? booking.total;
-    if (booking.stripeCheckoutSessionId !== args.sessionId) {
-      const saved = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
-      // Only the unchanged stay at the revision written by this expiry can receive the late capture.
-      // A newer attempt, later edit, manual payment or reopened stay requires a person to reconcile it.
-      if (!saved || saved.bookingId !== booking._id || saved.expiredRevision !== bookingRevision(booking)
-        || saved.attempt !== (booking.checkoutAttempt ?? 0) || saved.propertyId !== booking.propertyId
-        || saved.checkIn !== booking.checkIn || saved.checkOut !== booking.checkOut || saved.currency !== booking.currency) {
+    const saved = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
+    const currentSession = booking.stripeCheckoutSessionId === args.sessionId;
+    if (saved) {
+      if (saved.bookingId !== booking._id || saved.attempt !== (booking.checkoutAttempt ?? 0)
+        || saved.propertyId !== booking.propertyId || saved.checkIn !== booking.checkIn
+        || saved.checkOut !== booking.checkOut || saved.currency !== booking.currency
+        || (!currentSession && saved.expiredRevision !== bookingRevision(booking))) {
         needsCaptureReview('Checkout session mismatch');
       }
-      expected = saved.amount;
+    } else if (!currentSession || (booking.stripeCheckoutExpiresAt ?? 0) <= Date.now()) {
+      // Older sessions have no original stay snapshot. Only a still-live, edit-locked session is provable.
+      needsCaptureReview('Checkout session mismatch');
     }
+    const expected = saved?.amount ?? booking.stripeCheckoutAmount ?? booking.total;
     // An expiry can win the race with a delayed signed completion. Recover only an
     // automatically expired stay, with the original session and amount. The payment
     // writer rechecks occupancy atomically; a sold night fails for host reconciliation.
@@ -337,14 +334,22 @@ export const receiveCheckout = internalMutation({
 });
 
 export const pendingCaptureReviews = adminQuery({
-  args: {},
-  handler: ctx => ctx.db.query('stripeCaptureReviews').withIndex('by_status', q => q.eq('status', 'open')).take(25),
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
+    if (!await canAccessResortDesk(ctx, 'bookings')) return { page: [], isDone: true, continueCursor: '' };
+    if (!Number.isInteger(paginationOpts.numItems) || paginationOpts.numItems < 1 || paginationOpts.numItems > 25) {
+      throw new ConvexError('Page size must be 1–25.');
+    }
+    return await ctx.db.query('stripeCaptureReviews').withIndex('by_status', q => q.eq('status', 'open'))
+      .paginate({ ...paginationOpts, maximumRowsRead: 50 });
+  },
 });
 
 /** Staff document a completed reconciliation. Closing a review never changes the ledger. */
 export const resolveCaptureReview = adminMutation({
   args: { id: v.id('stripeCaptureReviews'), resolution: v.string() },
   handler: async (ctx, { id, resolution }) => {
+    if (!await canAccessResortDesk(ctx, 'bookings')) throw new ConvexError('Review unavailable.');
     const note = resolution.trim();
     if (!note || note.length > 500) throw new ConvexError('Describe the resolution in 1–500 characters.');
     const row = await ctx.db.get(id);

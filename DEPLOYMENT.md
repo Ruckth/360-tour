@@ -18,7 +18,13 @@ Existing installations keep their stored payment mode. To move a direct checkout
 
 ## Importing stock SKUs
 
-Stock uses the same trimmed, Unicode-normalized, case-insensitive SKU for lookup and uniqueness. Before opening a catalog imported from older data, run `commerce/stock:backfillVariantSearch` with `{"paginationOpts":{"numItems":50,"cursor":null}}`. Continue from each returned cursor to completion. If a batch reports a duplicate, review the indicated variants, clear the conflicting SKU on the appropriate variant and retry that batch. Assign its corrected SKU after initialization. A second completed pass should report zero updates. When more than 50 imported SKUs still lack keys, Stock asks staff to finish initialization before searching or assigning SKUs. A product’s business revision is preserved by the backfill.
+Stock uses a trimmed, Unicode-normalized, case-insensitive SKU for lookup and uniqueness. Before opening an imported catalog, run the internal `commerce/stock:backfillVariantSearch` mutation with `{"paginationOpts":{"numItems":50,"cursor":null}}`. Continue from each returned cursor until `isDone` is true. A second pass should report zero updates. The backfill preserves business revisions. While more than 50 imported SKUs lack search keys, Stock asks staff to finish initialization before searching or assigning SKUs.
+
+If a batch reports duplicate SKUs, inspect both reported variants. Choose which variant keeps the code. Read the other variant’s exact stored SKU and its parent product’s current revision. Run the internal `commerce/stock:clearConflictingSku` mutation on the same deployment with `{variantId, keepVariantId, expectedSku, expectedProductRevision}`, where `variantId` identifies the variant to clear. The command checks the collision, records the cleared SKU in catalog history and increments the edited variant and product revisions. It also works for archived products and imports with more than 50 variants. Retry the failed batch from the same cursor. If the command reports stale data, inspect both variants and the product again before retrying.
+
+## Imported staff names
+
+New invitation claims capture the staff member’s display name. Signing in to the desk also refreshes a claimed grant from the verified Clerk identity when its name differs. For previously claimed grants, run the internal `auth/staffAccess:populateDisplayNames` mutation once with `{}` on the selected deployment. It copies names from existing staff profiles in batches of 100 and schedules subsequent batches. Stock can still find a grant by email when the profile has no name.
 
 ## Vercel Project Settings
 

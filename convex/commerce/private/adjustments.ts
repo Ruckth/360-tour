@@ -350,7 +350,21 @@ export async function recordCatalogueEdit(
 ) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) refuse('ADJUSTMENT_FORBIDDEN', 'Staff access is required.');
-  const actor = { tokenIdentifier: identity.tokenIdentifier, email: actorLabel };
+  await recordCatalogueChange(ctx, { tokenIdentifier: identity.tokenIdentifier, email: actorLabel }, target, revision, change);
+}
+
+/** The internal SKU repair command runs under deployment credentials, without a staff session. */
+export function recordSkuRepairEdit(
+  ctx: MutationCtx, target: Extract<CatalogueTarget, { targetType: 'product' | 'variant' }>,
+  revision: number, change: AdjustmentChange,
+) {
+  return recordCatalogueChange(ctx, { tokenIdentifier: 'system:stock-sku-repair', email: 'Stock SKU repair' }, target, revision, change);
+}
+
+async function recordCatalogueChange(
+  ctx: MutationCtx, actor: Pick<StaffActor, 'tokenIdentifier' | 'email'>, target: CatalogueTarget,
+  revision: number, change: AdjustmentChange,
+) {
   const clientKey = `catalogue:${target.targetId}:${revision + 1}`;
   const fingerprint = await sha256(JSON.stringify(convexToJson([target, revision, change.before, change.after])));
   await applyChange(ctx, actor, {
