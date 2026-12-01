@@ -45,7 +45,7 @@ function passportFields(text: string, today: Date): DocumentRead {
   const pairs = lines.flatMap((header, i) => {
     if (!/^[A-Z0-9<]{44}$/.test(lines[i + 1] ?? "")) return [];
     const complete = /^P[A-Z<][A-Z<]{3}[A-Z<]{39}$/.test(header);
-    const partial = /^P[A-Z<][A-Z]{3}[A-Z<]{6,60}$/.test(header) && header.slice(5).includes("<");
+    const partial = /^P[A-Z<][A-Z][A-Z<]{2}[A-Z<]{6,60}$/.test(header) && header.slice(5).includes("<");
     return complete || partial ? [i] : [];
   });
   const unreadable = {

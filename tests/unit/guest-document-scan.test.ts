@@ -3,6 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { watchSteadyFrame } from "@/lib/intake/capture-document";
 import GuestDocumentScan from "@/components/admin/intake/GuestDocumentScan";
 
 const { readGuestDocument } = vi.hoisted(() => ({ readGuestDocument: vi.fn() }));
@@ -237,8 +238,13 @@ it("opens a touch camera once, waits for a usable frame, and releases an interru
     expect(getUserMedia).toHaveBeenCalledTimes(1);
     expect(button("Capture photo").disabled).toBe(true);
     const video = document.querySelector("video")!;
-    Object.defineProperties(video, { videoWidth: { value: 1280 }, videoHeight: { value: 720 }, readyState: { value: 2 } });
+    await act(async () => { document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); });
+    expect(watchSteadyFrame).not.toHaveBeenCalled();
     await act(async () => { video.dispatchEvent(new Event("loadeddata")); });
+    expect(button("Capture photo").disabled).toBe(true);
+    Object.defineProperties(video, { videoWidth: { value: 1280 }, videoHeight: { value: 720 }, readyState: { value: 2 } });
+    await act(async () => { video.dispatchEvent(new Event("resize")); });
+    expect(watchSteadyFrame).toHaveBeenCalledOnce();
     expect(button("Capture photo").disabled).toBe(false);
     await act(async () => { track.dispatchEvent(new Event("ended")); });
     expect(track.stop).toHaveBeenCalledOnce();
@@ -267,6 +273,48 @@ it("keeps photo upload and manual entry available when camera permission is deni
     await click("Enter manually");
     expect(onMetric).toHaveBeenCalledWith("passport", "touch", { type: "manualFallback", reason: "cameraUnavailable" });
   } finally {
+    Reflect.deleteProperty(navigator, "mediaDevices");
+    await act(async () => root.unmount());
+  }
+});
+
+it("retains a reviewed change to the original draft after a matching retake", async () => {
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  readGuestDocument.mockResolvedValue(sampleRead("OCR NAME", "TEST001"));
+  try {
+    await act(async () => root.render(createElement(GuestDocumentScan, {
+      guestKey: "pending", documents: ["passport"], fields: documentFields,
+      values: { legalName: "Earlier draft" }, onApply: vi.fn(), onMetric: vi.fn(),
+    })));
+    await click("Scan ID or passport");
+    await choosePhoto();
+    expect(nameInput().value).toBe("Earlier draft");
+    await correctName("Reviewed spelling");
+    await choosePhoto();
+    expect(nameInput().value).toBe("Reviewed spelling");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it.each(["hidden", "ended"])("discards a camera that is %s when permission resolves", async reason => {
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const permission = Promise.withResolvers<MediaStream>();
+  const track = Object.assign(new EventTarget(), { readyState: reason === "ended" ? "ended" : "live", stop: vi.fn() });
+  const stream = Object.assign(new MediaStream(), { getTracks: () => [track], getVideoTracks: () => [track] });
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: () => permission.promise } });
+  try {
+    await act(async () => root.render(createElement(GuestDocumentScan, {
+      guestKey: "pending", documents: ["passport"], fields: [], values: {}, onApply: vi.fn(), onMetric: vi.fn(),
+    })));
+    await click("Scan ID or passport");
+    if (reason === "hidden") Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    await act(async () => permission.resolve(stream));
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(document.querySelector("video")).toBeNull();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Camera paused");
+  } finally {
+    if (reason === "hidden") Reflect.deleteProperty(document, "hidden");
     Reflect.deleteProperty(navigator, "mediaDevices");
     await act(async () => root.unmount());
   }

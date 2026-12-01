@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ScanLine } from "lucide-react";
-import type { RefObject } from "react";
+import type { RefObject, SyntheticEvent } from "react";
 import { documentAspect, guidePercent } from "@/lib/intake/capture-document";
 import type { DocumentKind } from "@/lib/intake/document-fields";
 
@@ -15,6 +15,14 @@ interface Props {
 export function DocumentViewfinder({ stream, video, kind, requesting, onReady }: Props) {
   const [aspect, setAspect] = useState(4 / 3);
   const guide = documentAspect[kind];
+
+  function updateFrame(event: SyntheticEvent<HTMLVideoElement>) {
+    const player = event.currentTarget;
+    if (!player.videoWidth || !player.videoHeight) return;
+    setAspect(player.videoWidth / player.videoHeight);
+    if (player.readyState >= 2) onReady();
+  }
+
   return (
     <div
       className="relative grid h-[clamp(11rem,51dvh,30rem)] md:h-[clamp(10rem,40dvh,22rem)] place-items-center overflow-hidden rounded-xl bg-stone-950 text-stone-100"
@@ -32,17 +40,10 @@ export function DocumentViewfinder({ stream, video, kind, requesting, onReady }:
             autoPlay
             aria-label="Live document camera"
             className="block size-full"
-            onResize={(e) => {
-              const p = e.currentTarget;
-              if (p.videoWidth && p.videoHeight) setAspect(p.videoWidth / p.videoHeight);
-            }}
-            onLoadedData={(e) => {
-              const p = e.currentTarget;
-              if (p.videoWidth && p.videoHeight) {
-                setAspect(p.videoWidth / p.videoHeight);
-                onReady();
-              }
-            }}
+            onLoadedData={updateFrame}
+            onResize={updateFrame}
+            onCanPlay={updateFrame}
+            onPlaying={updateFrame}
           />
           <div
             aria-hidden="true"

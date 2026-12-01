@@ -47,6 +47,10 @@ type Phase =
   | { step: "review"; result: DocumentRead }
   | { step: "problem"; message: string; fallback: ScanFallback };
 
+const pausedCamera = {
+  step: "problem", message: "Camera paused. Use camera to resume.", fallback: "cameraUnavailable",
+} as const;
+
 const cameraMessages: Record<ScanProblem, string> = {
   denied: "Allow camera access in your browser settings, then try again. You can also choose a photo.",
   inUse: "The camera is busy. Close the other camera app and try again.",
@@ -127,6 +131,7 @@ function ScanSession({
   const activeStream = useRef<MediaStream | null>(null),
     attempt = useRef<AbortController | null>(null),
     cameraRequest = useRef(0);
+  const trackListeners = useRef<AbortController | null>(null);
   const original = useRef(values);
   const preview = useRef<HTMLCanvasElement>(null);
   const activeImage = useRef<HTMLCanvasElement | null>(null);
@@ -165,6 +170,8 @@ function ScanSession({
   }, []);
   const releaseCamera = useCallback(() => {
     cameraRequest.current++;
+    trackListeners.current?.abort();
+    trackListeners.current = null;
     activeStream.current?.getTracks().forEach((track) => track.stop());
     activeStream.current = null;
   }, []);
@@ -208,7 +215,22 @@ function ScanSession({
         media.getTracks().forEach((track) => track.stop());
         return;
       }
+      const tracks = media.getVideoTracks();
+      if (document.hidden || !tracks.length || tracks.some(track => track.readyState === "ended")) {
+        media.getTracks().forEach(track => track.stop());
+        setPhase(pausedCamera);
+        return;
+      }
       activeStream.current = media;
+      const listeners = new AbortController();
+      trackListeners.current = listeners;
+      for (const track of tracks) {
+        track.addEventListener("ended", () => {
+          if (activeStream.current !== media) return;
+          releaseCamera();
+          setPhase(pausedCamera);
+        }, { signal: listeners.signal });
+      }
       setPhase({ step: "camera", stream: media, ready: false });
     } catch (error) {
       if (request === cameraRequest.current) {
@@ -227,21 +249,15 @@ function ScanSession({
     return () => { mounted = false; };
   }, []);
   const pauseCamera = useEffectEvent(() => {
-    if (phase.step !== "camera" && phase.step !== "starting") return;
+    if (!activeStream.current && phase.step !== "starting") return;
     releaseCamera();
-    setPhase({ step: "problem", message: "Camera paused. Use camera to resume.", fallback: "cameraUnavailable" });
+    setPhase(pausedCamera);
   });
   useEffect(() => {
     const hidden = () => { if (document.hidden) pauseCamera(); };
-    const ended = () => pauseCamera();
-    const tracks = stream?.getVideoTracks() ?? [];
     document.addEventListener("visibilitychange", hidden);
-    tracks.forEach(track => track.addEventListener("ended", ended));
-    return () => {
-      document.removeEventListener("visibilitychange", hidden);
-      tracks.forEach(track => track.removeEventListener("ended", ended));
-    };
-  }, [stream]);
+    return () => document.removeEventListener("visibilitychange", hidden);
+  }, []);
   useEffect(() => {
     if (phase.step === "review") title.current?.focus({ preventScroll: true });
   }, [phase.step]);
@@ -325,7 +341,7 @@ function ScanSession({
   }
   function capture() {
     const frame = video.current;
-    if (phase.step !== "camera" || !phase.ready || !frame || frame.readyState < 2 || !frame.videoWidth) return;
+    if (phase.step !== "camera" || !phase.ready || !frame || frame.readyState < 2 || !frame.videoWidth || !frame.videoHeight) return;
     const started = performance.now();
     try {
       void read(
@@ -338,9 +354,10 @@ function ScanSession({
     }
   }
   const captureSteady = useEffectEvent(capture);
+  const cameraReady = phase.step === "camera" && phase.ready;
   useEffect(() => {
-    if (auto && stream && video.current) return watchSteadyFrame(video.current, kind, () => captureSteady());
-  }, [auto, stream, kind]);
+    if (auto && cameraReady && video.current) return watchSteadyFrame(video.current, kind, () => captureSteady());
+  }, [auto, cameraReady, kind]);
 
   function manualEntry() {
     usingManualEntry.current = true;
@@ -388,7 +405,7 @@ function ScanSession({
               ) : <span className="font-medium">{names[kind]}</span>}
             </div>
             <DocumentViewfinder stream={stream} video={video} kind={kind} requesting={phase.step === "starting"}
-              onReady={() => setPhase(old => old.step === "camera" ? { ...old, ready: true } : old)} />
+              onReady={() => setPhase(old => old.step === "camera" && !old.ready ? { ...old, ready: true } : old)} />
           </>
         )}
         <div hidden={!busy && !result} className="text-center">

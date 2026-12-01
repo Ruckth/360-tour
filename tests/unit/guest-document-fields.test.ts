@@ -72,3 +72,12 @@ it("requires one passport per image", () => {
   expect(two.values).toEqual({});
   expect(two.warnings).toContain("Scan one passport at a time.");
 });
+
+it("accepts a filler-padded issuing state even when the name line is damaged", () => {
+  const german = sample.replace("P<UTO", "P<D<<");
+  const complete = readDocumentFields("passport", german, all);
+  expect(complete.values.legalName).toBe("ANNA MARIA ERIKSSON");
+  const damaged = readDocumentFields("passport", german.replace("ERIKSSON", "ERIKS"), all);
+  expect(damaged.values.documentNumber).toBe("L898902C3");
+  expect(damaged.values.legalName).toBeUndefined();
+});

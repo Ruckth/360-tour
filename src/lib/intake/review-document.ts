@@ -37,7 +37,8 @@ export function reconcileDocumentRead(
     if (draft[key] !== undefined && draft[key] !== "") {
       values[key] = String(draft[key]);
       delete suggested[key];
-    } else if (edits[key] !== undefined && values[key] !== undefined) {
+    }
+    if (edits[key] !== undefined && values[key] !== undefined) {
       values[key] = edits[key];
     }
   }
