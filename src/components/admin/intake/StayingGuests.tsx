@@ -144,6 +144,7 @@ function GuestRoster({ target, villa, reference, roster }: RosterProps & { roste
           ) : read && "data" in read ? (
             <RegistrationForm
               target={{ ...target, occupantId: selection.guest.id }}
+              guestContext={`${villa} · ${reference} · Guest ${selection.guest.number}`}
               initial={read.data} onClose={close} onWorkingChange={setWorking}
               scannerDocuments={roster.guests.some(guest => guest.id === selection.guest.id && guest.status === "pending")
                 ? read.data.scannerDocuments.filter(document => roster.scannerDocuments.includes(document)) : []}
@@ -202,7 +203,7 @@ function RemoveGuestForm({ target, guest, onClose, onWorkingChange }: EditorProp
       <p className="text-sm text-muted-foreground">This removes the guest from the roster. Saved details expire on their existing retention schedule.</p>
       <div className="grid gap-2">
         <Label htmlFor={id}>Correction reason</Label>
-        <select id={id} required value={reason} disabled={working} className="min-h-10 rounded-md border bg-background px-2"
+        <select id={id} required value={reason} disabled={working} className="min-h-11 rounded-md border bg-background px-2 max-md:text-base"
           onChange={event => {
             requestId.current = null;
             setReason(REASONS.find(item => item.value === event.target.value)?.value ?? "");
@@ -220,11 +221,13 @@ function RemoveGuestForm({ target, guest, onClose, onWorkingChange }: EditorProp
   );
 }
 
-function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange, scannerDocuments }: EditorProps & {
+function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange, scannerDocuments, guestContext }: EditorProps & {
   initial: OpenRegistration;
   scannerDocuments: string[];
+  guestContext: string;
   onReload: () => void;
 }) {
+  const form = useRef<HTMLFormElement>(null);
   const confirmRegistration = useMutation(api.bookings.occupantRegistration.confirmRegistration);
   const recordScanMetric = useMutation(api.settings.guestDocumentScanStats.record);
   const [draft, setDraft] = useState<Partial<IntakeAnswers>>(initial.answers);
@@ -270,14 +273,20 @@ function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange,
   }
 
   return (
-    <form className="grid gap-4" onSubmit={save}>
+    <form ref={form} className="grid gap-4" onSubmit={save}>
       <div className="grid gap-1 text-sm text-muted-foreground">
         <p>{initial.notice}</p>
         {initial.purgeAt ? <p>Saved details expire {staffDateTime(initial.purgeAt)}.</p> :
           <p>Retention period · {initial.retentionDays} {initial.retentionDays === 1 ? "day" : "days"}</p>}
       </div>
       {initial.purgeAt === null && !initial.hasSavedDocumentNumber && scannerDocuments.length > 0 && !saving && !conflict ? <GuestDocumentScan
-        key={guestKey + scannerDocuments.join(',')} guestKey={guestKey} documents={scannerDocuments} fields={fields} values={values} onApply={update}
+        key={guestKey + scannerDocuments.join(',')} guestKey={guestKey} guestContext={guestContext} documents={scannerDocuments} fields={fields} values={values} onApply={update}
+        focusManualField={() => {
+          const controls = form.current?.querySelectorAll<HTMLInputElement | HTMLSelectElement>("fieldset input, fieldset select");
+          const field = Array.from(controls ?? []).find(control => !control.disabled && !control.value);
+          field?.focus();
+          return Boolean(field);
+        }}
         onMetric={(document, device, event) => {
           // Metrics are best effort and carry no registration identifiers or field values.
           void recordScanMetric({ propertyId: target.propertyId, document, device, event }).catch(() => {});
@@ -350,7 +359,7 @@ function RegistrationField({ field, value, onChange, placeholder, after }: {
       {field.type === "choice" || field.type === "boolean" ? (
         <select id={id} autoComplete="off" required={field.required} value={value === undefined ? "" : String(value)}
           onChange={event => onChange(event.target.value === "" ? undefined : field.type === "boolean" ? event.target.value === "true" : event.target.value)}
-          className="min-h-10 rounded-md border bg-background px-2">
+          className="min-h-11 rounded-md border bg-background px-2 max-md:text-base">
           <option value="">Choose…</option>
           {field.type === "boolean" ? <><option value="true">Yes</option><option value="false">No</option></> :
             field.choices?.map(choice => <option key={choice} value={choice}>{CHOICE_LABELS.get(choice) ?? choice}</option>)}

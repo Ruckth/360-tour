@@ -2,6 +2,14 @@ import type { DocumentKind } from "./document-fields";
 
 const maxBytes = 10 * 1024 * 1024;
 const maxPixels = 48_000_000;
+export const guidePercent = 88;
+export const documentAspect = { passport: 1.42, thaiId: 1.586 } as const;
+
+function guideSize(width: number, height: number, kind: DocumentKind) {
+  const w = Math.min(width, height * documentAspect[kind]) * guidePercent / 100;
+  return { w, h: w / documentAspect[kind] };
+}
+
 export function captureFrame(
   source: CanvasImageSource,
   width: number,
@@ -11,10 +19,7 @@ export function captureFrame(
 ) {
   if (!width || !height || width * height > maxPixels)
     throw new Error("Unsupported image dimensions");
-  // Camera overlay occupies 88% of the displayed video, fit inside its natural bounds.
-  const aspect = kind === "passport" ? 1.42 : 1.586;
-  const w = framed ? Math.min(width, height * aspect) * 0.88 : width;
-  const h = framed ? w / aspect : height;
+  const { w, h } = framed ? guideSize(width, height, kind) : { w: width, h: height };
   const scale = Math.min(1, 1900 / Math.max(w, h));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(w * scale));
@@ -35,20 +40,22 @@ export function captureFrame(
   return canvas;
 }
 
+export class DocumentPhotoError extends Error {}
+
 export async function readPhoto(
   file: File,
   kind: DocumentKind,
   signal: AbortSignal,
 ) {
   if (!file.size || file.size > maxBytes)
-    throw new Error("Choose a photo smaller than 10 MB.");
+    throw new DocumentPhotoError("Choose a photo smaller than 10 MB.");
   const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   const ascii = String.fromCharCode(...head);
   const supported =
     (head[0] === 255 && head[1] === 216 && head[2] === 255) ||
     (head[0] === 137 && ascii.slice(1, 4) === "PNG") ||
     (ascii.startsWith("RIFF") && ascii.endsWith("WEBP"));
-  if (!supported) throw new Error("Choose a JPEG, PNG or WebP photo.");
+  if (!supported) throw new DocumentPhotoError("Choose a JPEG, PNG or WebP photo.");
   signal.throwIfAborted();
   const url = URL.createObjectURL(file);
   try {
@@ -69,7 +76,7 @@ export async function readPhoto(
 }
 
 /** A stationary, textured frame is eligible for hands-free capture after the operator aligns the card. */
-export function watchSteadyFrame(video: HTMLVideoElement, onReady: () => void) {
+export function watchSteadyFrame(video: HTMLVideoElement, kind: DocumentKind, onReady: () => void) {
   const canvas = document.createElement("canvas");
   canvas.width = 64;
   canvas.height = 40;
@@ -79,7 +86,9 @@ export function watchSteadyFrame(video: HTMLVideoElement, onReady: () => void) {
     steady = 0;
   const interval = window.setInterval(() => {
     if (video.readyState < 2 || !video.videoWidth) return;
-    ctx.drawImage(video, 0, 0, 64, 40);
+    const { videoWidth, videoHeight } = video;
+    const { w, h } = guideSize(videoWidth, videoHeight, kind);
+    ctx.drawImage(video, (videoWidth - w) / 2, (videoHeight - h) / 2, w, h, 0, 0, canvas.width, canvas.height);
     const pixels = ctx.getImageData(0, 0, 64, 40).data;
     let difference = 0,
       contrast = 0;
