@@ -16,17 +16,52 @@ export function stockSearchFields(
   };
 }
 
-export async function requireUniqueStockSku(ctx: QueryCtx, sku: string, variantId?: Id<'productVariants'>) {
-  const key = normalizeStockSku(sku);
-  const [indexed, legacy] = await Promise.all([
-    stockRead(ctx, () => ctx.db.query('productVariants').withIndex('by_normalizedSku', q => q.eq('normalizedSku', key)).take(2)),
-    stockRead(ctx, () => ctx.db.query('productVariants').withIndex('by_sku', q => q.eq('sku', sku)).take(2)),
-  ]);
-  if ([...indexed, ...legacy].some(row => row._id !== variantId)) stockError('DUPLICATE_STOCK_SKU', 'This SKU is already in use.');
+// Only imported rows that have a SKU but no search key are in this range. SKU-less variants never fill it.
+const PENDING_LIMIT = 50;
+function requireCompleteSkuRange(pending: Doc<'productVariants'>[]) {
+  if (pending.length > PENDING_LIMIT) {
+    stockError('PRODUCT_SEARCH_NOT_READY', 'Finish the variant search backfill before searching or assigning SKUs.');
+  }
+}
+export function pendingStockSkus(ctx: QueryCtx) {
+  return stockRead(ctx, () => ctx.db.query('productVariants').withIndex('by_normalizedSku_and_sku',
+    q => q.eq('normalizedSku', undefined).gt('sku', '')).take(PENDING_LIMIT + 1));
 }
 
-export async function refreshStockSearch(ctx: MutationCtx, variant: Doc<'productVariants'>, product: Pick<Doc<'products'>, 'name' | 'status'>) {
+function indexedStockSkus(ctx: QueryCtx, key: string) {
+  return stockRead(ctx, () => ctx.db.query('productVariants').withIndex('by_normalizedSku_and_sku',
+    q => q.eq('normalizedSku', key)).take(2));
+}
+
+function duplicateSku(sku: string, conflict: Doc<'productVariants'>, otherId?: Id<'productVariants'>): never {
+  const variants = otherId ? `variants ${otherId} and ${conflict._id}` : `variant ${conflict._id}`;
+  return stockError('DUPLICATE_STOCK_SKU', `SKU "${sku}" conflicts with ${variants}. Remove or change the conflicting SKU.`);
+}
+
+export async function requireUniqueStockSku(ctx: QueryCtx, sku: string, pending: Doc<'productVariants'>[], variantId?: Id<'productVariants'>) {
+  const key = normalizeStockSku(sku);
+  const indexed = await indexedStockSkus(ctx, key);
+  const conflict = indexed.find(row => row._id !== variantId)
+    ?? pending.find(row => row._id !== variantId && normalizeStockSku(row.sku!) === key);
+  if (conflict) duplicateSku(sku, conflict, variantId);
+  requireCompleteSkuRange(pending);
+}
+
+export async function findStockSku(ctx: QueryCtx, term: string) {
+  const key = normalizeStockSku(term);
+  const [indexed, pending] = await Promise.all([indexedStockSkus(ctx, key), pendingStockSkus(ctx)]);
+  requireCompleteSkuRange(pending);
+  const matches = indexed.concat(pending.filter(row => normalizeStockSku(row.sku!) === key));
+  if (matches.length > 1) duplicateSku(term, matches[1], matches[0]._id);
+  return matches[0];
+}
+
+export async function refreshStockSearch(ctx: MutationCtx, variant: Doc<'productVariants'>, product: Pick<Doc<'products'>, 'name' | 'status'>, verifySku = false) {
   const fields = stockSearchFields(product, variant);
+  if (fields.normalizedSku && (verifySku || fields.normalizedSku !== variant.normalizedSku)) {
+    const conflict = (await indexedStockSkus(ctx, fields.normalizedSku)).find(row => row._id !== variant._id);
+    if (conflict) duplicateSku(variant.sku!, conflict, variant._id);
+  }
   if (variant.searchText === fields.searchText && variant.productName === fields.productName &&
       variant.normalizedSku === fields.normalizedSku && variant.productStatus === fields.productStatus) return false;
   await ctx.db.patch(variant._id, fields);

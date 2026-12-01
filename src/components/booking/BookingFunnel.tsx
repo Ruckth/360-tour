@@ -48,6 +48,7 @@ import {
 } from "@/lib/booking/coupon";
 import { normalizeCouponCode } from "convex/shared/offers";
 import { useStayBlockedDates, useVillaBlockedMonths } from "@/lib/booking/use-blocked-dates";
+import { randomSecret } from "convex/shared/displayTokens";
 import { calculateDirectQuote } from "convex/shared/pricing";
 import {
   localizePropertyLike,
@@ -127,6 +128,42 @@ type FunnelProps = {
 };
 type BookingMetric = "booking_villa_selected" | "booking_dates_ready";
 
+type GuestRetry = { credential: string; quoted: number; startedAt: number };
+
+function retryFromHistory(): GuestRetry | null {
+  const value = window.history.state?.guestBookingRetry;
+  return value && typeof value.credential === "string" && /^[a-zA-Z0-9_-]{43}$/.test(value.credential)
+    && Number.isSafeInteger(value.quoted) && Date.now() < value.startedAt + 86_400_000 ? value : null;
+}
+
+function rememberRetry(value: GuestRetry | null) {
+  // This history entry survives reload and Back, without attaching the capability to any URL or a new visit.
+  window.history.replaceState({ ...window.history.state, guestBookingRetry: value }, "");
+}
+
+function beginGuestRetry(quoted: number) {
+  const previous = retryFromHistory();
+  const retry = { credential: previous?.credential ?? randomSecret(), startedAt: previous?.startedAt ?? Date.now(), quoted };
+  rememberRetry(retry);
+  return retry;
+}
+
+async function restorePaymentLink(convex: ReturnType<typeof useConvex>, locale: string) {
+  const retry = retryFromHistory();
+  if (!retry) return null;
+  const result = await convex.mutation(api.bookings.bookings.resumeGuestBooking, { credential: retry.credential });
+  if (result === "closed") {
+    if (retryFromHistory()?.credential === retry.credential) rememberRetry(null);
+    return null;
+  }
+  return result ? paymentHref(result, retry.quoted, locale) : null;
+}
+
+function paymentHref(result: { bookingId: string; accessToken: string }, quote: number, locale: string) {
+  const search = new URLSearchParams({ bookingId: result.bookingId, token: result.accessToken, quoted: String(quote) });
+  return localizeHref(`/booking/pay?${search}`, locale);
+}
+
 export function BookingFunnel(props: FunnelProps) {
   const firstVisit = useRef<ReturnType<typeof startGuestPerformanceClock>>(null);
   const reported = useRef(new Set<BookingMetric>());
@@ -148,6 +185,27 @@ export function BookingFunnel(props: FunnelProps) {
     const timer = setTimeout(() => setSavedShown(true), PAY_LINK_DELAY_MS);
     return () => clearTimeout(timer);
   }, [savedHref]);
+  const convex = useConvex();
+  const locale = useLocale();
+  const [restoreRun, setRestoreRun] = useState(0);
+  const [restoring, setRestoring] = useState<"checking" | "ready" | "failed">("checking");
+  useEffect(() => {
+    let active = true;
+    void restorePaymentLink(convex, locale).then(href => {
+      if (!active) return;
+      if (href) {
+        setSavedHref(href);
+        setSavedShown(true);
+      }
+      setRestoring("ready");
+    }).catch(() => { if (active) setRestoring("failed"); });
+    return () => { active = false; };
+  }, [convex, locale, restoreRun]);
+  if (restoring === "failed") return <div className="mx-auto grid max-w-xl gap-3 p-6">
+    <p role="alert">{t("unableToVerify")}</p>
+    <Button onClick={() => { setRestoring("checking"); setRestoreRun(n => n + 1); }}>{t("retryAvailability")}</Button>
+  </div>;
+  if (restoring === "checking") return <p role="status">{t("loadingInventory")}</p>;
   if (savedHref && savedShown) return <SavedBooking href={savedHref} />;
   if (!rows?.length) {
     return <div className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
@@ -479,17 +537,10 @@ function LiveBookingFunnel({
         throw new GuestFacingError(t("liveBookingUnavailable"));
       }
 
-      const available = await convex.query(api.bookings.calendar.availability.isAvailable, {
-        propertyId: property._id,
-        checkIn,
-        checkOut,
-      });
-      if (!available) {
-        throw new GuestFacingError(t("datesNoLongerAvailable"));
-      }
-
+      const retry = beginGuestRetry(price.total);
       couponSent = couponCodeToSend(activeCouponCode, phase);
       const result = await convex.mutation(api.bookings.bookings.create, {
+        retryCredential: retry.credential,
         propertySlug: property.slug,
         guestName: guestName.trim(),
         guestEmail: guestEmail.trim(),
@@ -505,10 +556,7 @@ function LiveBookingFunnel({
 
       // `quoted` lets the pay page say so if the booked total isn't the one shown here. The step stays
       // locked (no `setSubmitting(false)`) until the pay page replaces it.
-      const href = localizeHref(
-        `/booking/pay?bookingId=${encodeURIComponent(result.bookingId)}&token=${encodeURIComponent(result.accessToken)}&quoted=${price.total}`,
-        locale,
-      );
+      const href = paymentHref(result, price.total, locale);
       setPriceRaise(null);
       onSaved(href);
       router.push(href);

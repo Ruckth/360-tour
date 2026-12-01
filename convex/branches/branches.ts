@@ -1,13 +1,12 @@
 import { ConvexError, v } from 'convex/values';
-import type { Doc, Id } from '../_generated/dataModel';
+import type { Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { internalMutation, requireStaff, staffMutation, staffQuery } from '../auth/model';
 import { appendRecordHistory } from '../settings/model';
-import { BRANCH_LIST_LIMIT, assertUniqueBranchSlug, insertBranch, listBranches, readBranch } from './private/branches';
+import { BRANCH_LIST_LIMIT, assertUniqueBranchSlug, cleanBranchProfile, slugValue, insertBranch, listBranches, readBranch } from './private/branches';
 import { branchState, type BranchState } from '../shared/branchTypes';
 import { branchDocument, branchProfileFields } from './validators';
 
-type Profile = Pick<Doc<'branches'>, 'name' | 'slug' | 'issuer'>;
 /** A stale `revision`: the client reloads the branch by this code, then retries. */
 const branchChanged = () => new ConvexError({ code: 'BRANCH_CHANGED', message: 'This branch changed. Reload it and try again.' });
 const transitions: Record<BranchState, readonly BranchState[]> = {
@@ -16,27 +15,6 @@ const transitions: Record<BranchState, readonly BranchState[]> = {
   suspended: ['active', 'archived'],
   archived: [],
 };
-
-function slugValue(raw: string, label: string) {
-  const value = raw.trim().toLowerCase();
-  if (value.length > 80 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value)) {
-    throw new ConvexError(`Enter a branch ${label} of 1–80 characters using letters, numbers and single hyphens.`);
-  }
-  return value;
-}
-
-function cleanProfile({ name, slug, issuer }: Profile): Profile {
-  const branchName = name.trim();
-  const clean = { legalName: issuer.legalName.trim(), taxId: issuer.taxId.trim(), branchCode: issuer.branchCode.trim(), address: issuer.address.trim() };
-  if (!branchName) throw new ConvexError('Enter a branch name.');
-  if (branchName.length > 120) throw new ConvexError('Enter a branch name of at most 120 characters.');
-  if (!clean.legalName || !clean.taxId || !clean.address) throw new ConvexError('Enter the issuer legal name, tax ID and address.');
-  if (clean.legalName.length > 120) throw new ConvexError('Enter an issuer legal name of at most 120 characters.');
-  if (clean.taxId.length > 32) throw new ConvexError('Enter an issuer tax ID of at most 32 characters.');
-  if (clean.address.length > 500) throw new ConvexError('Enter an issuer address of at most 500 characters.');
-  if (!/^[0-9]{5}$/.test(clean.branchCode)) throw new ConvexError('Enter a five-digit issuer branch code.');
-  return { name: branchName, slug: slugValue(slug, 'slug'), issuer: clean };
-}
 
 async function existingBranch(ctx: QueryCtx, branchId: Id<'branches'>) {
   const branch = await readBranch(ctx, branchId);
@@ -57,7 +35,7 @@ export const create = staffMutation({
   args: { key: v.optional(v.string()), ...branchProfileFields },
   returns: v.id('branches'),
   handler: async (ctx, { key, ...profile }) => {
-    const clean = cleanProfile(profile);
+    const clean = cleanBranchProfile(profile);
     if ((await listBranches(ctx)).length >= BRANCH_LIST_LIMIT) {
       throw new ConvexError(`You can create up to ${BRANCH_LIST_LIMIT} branches.`);
     }
@@ -76,7 +54,7 @@ export const update = staffMutation({
     const branch = await existingBranch(ctx, branchId);
     if (branch.state === 'archived') throw new ConvexError('Archived branches are read-only.');
     if (branch.revision !== revision) throw branchChanged();
-    const next = cleanProfile(profile);
+    const next = cleanBranchProfile(profile);
     await assertUniqueBranchSlug(ctx, next.slug, branchId);
     const patch = { ...next, revision: revision + 1, updatedAt: Date.now() };
     await ctx.db.patch(branchId, patch);

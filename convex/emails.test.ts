@@ -3,7 +3,9 @@ import { insertFixture } from './testing/completeFixture.test-support';
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
 import { afterEach, expect, it, vi } from 'vitest';
-import { internal } from './_generated/api';
+import { asTestOwner } from './testing/staff.test-support';
+import { queueBookingEmails } from './bookings/private/confirmationDelivery';
+import { api, internal } from './_generated/api';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -200,4 +202,85 @@ it('treats missing email configuration as a non-fatal skip', async () => {
 	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'review' })).toBe(0);
 	const sessionId = await t.run(async ctx => await ctx.db.insert('conversations', { channel: 'line', createdAt: Date.now() }));
 	await expect(t.action(internal.messaging.alerts.sendStaffAlert, { sessionId, channel: 'line', guestName: 'Guest', lastMessage: 'Help' })).resolves.toBeNull();
+});
+
+it('retries only the failed recipient with the original provider key and message', async () => {
+	vi.useFakeTimers();
+	try {
+		vi.stubEnv('RESEND_API_KEY', 're_test_only');
+		vi.stubEnv('EMAIL_FROM', 'booking@example.com');
+		vi.stubEnv('OWNER_NOTIFICATION_EMAIL', 'owner@example.com');
+		const requests: { to: string; key: string | null; body: string }[] = [];
+		vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+			const body = String(init?.body);
+			const recipient = JSON.parse(body).to;
+			const to = Array.isArray(recipient) ? recipient[0] : recipient;
+			const key = new Headers(init?.headers).get('idempotency-key');
+			if (key) requests.push({ to, key, body });
+			const fail = to === 'guest@example.com' && requests.length <= 5;
+			return new Response(JSON.stringify(fail ? { name: 'application_error', message: 'Transient' } : { id: 'sent-' + to }), {
+				status: fail ? 500 : 200, headers: { 'Content-Type': 'application/json' }
+			});
+		}));
+		const { t, bookingId } = await bookingTest();
+		const admin = await asTestOwner(t, { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'issuer|owner' });
+		await t.run(async ctx => queueBookingEmails(ctx, (await ctx.db.get(bookingId))!));
+		const get = (recipient: 'guest' | 'owner') => t.run(async ctx => (await ctx.db.query('bookingConfirmationDeliveries')
+			.withIndex('by_bookingId_and_recipient', q => q.eq('bookingId', bookingId).eq('recipient', recipient)).unique())!);
+		const send = async (recipient: 'guest' | 'owner') => {
+			const row = await get(recipient);
+			const delivery = { deliveryId: row._id, generation: row.generation, attempt: row.attempt };
+			if (recipient === 'owner') await t.action(internal.bookings.emails.sendOwnerNotification, { ...row.details, guestPhone: row.guestPhone!, delivery });
+			else await t.action(internal.bookings.emails.sendBookingConfirmation, { ...row.details, delivery });
+		};
+		await send('owner');
+		await send('guest');
+		vi.stubEnv('EMAIL_FROM', 'different@example.com');
+		for (let retry = 0; retry < 3; retry++) await send('guest');
+		expect((await get('owner')).status).toBe('accepted');
+		expect((await get('guest')).status).toBe('failed');
+		const guest = await get('guest');
+		const retry = { bookingId, recipient: 'guest' as const, expectedGeneration: guest.generation, expectedAttempt: guest.attempt };
+		await admin.mutation(api.bookings.commands.resendBookingEmails.resendBookingEmails, retry);
+		await admin.mutation(api.bookings.commands.resendBookingEmails.resendBookingEmails, retry);
+		await send('guest');
+		await send('guest');
+		expect(await get('guest')).toMatchObject({ status: 'accepted', providerId: 'sent-guest@example.com', attempt: 5 });
+		const guestRequests = requests.filter(request => request.to === 'guest@example.com');
+		expect(guestRequests).toHaveLength(5);
+		expect(guestRequests[0].key).toBeTruthy();
+		expect(new Set(guestRequests.map(request => request.key)).size).toBe(1);
+		expect(new Set(guestRequests.map(request => request.body)).size).toBe(1);
+		expect(requests.filter(request => request.to === 'owner@example.com')).toHaveLength(1);
+	} finally { vi.useRealTimers(); }
+});
+
+it('holds an unacknowledged send for staff review after the provider replay window', async () => {
+	vi.useFakeTimers();
+	try {
+		vi.stubEnv('RESEND_API_KEY', 're_test_only');
+		vi.stubEnv('EMAIL_FROM', 'booking@example.com');
+		const { t, bookingId } = await bookingTest();
+		const admin = await asTestOwner(t, { email: 'owner@example.com', emailVerified: true });
+		await t.run(async ctx => queueBookingEmails(ctx, (await ctx.db.get(bookingId))!));
+		const guest = (await t.run(ctx => ctx.db.query('bookingConfirmationDeliveries')
+			.withIndex('by_bookingId_and_recipient', q => q.eq('bookingId', bookingId).eq('recipient', 'guest')).unique()))!;
+		const first = { deliveryId: guest._id, generation: guest.generation, attempt: 1 };
+		await t.mutation(internal.bookings.emails.prepareConfirmation, first);
+		// The remote send may have succeeded; the worker stopped before saving its result.
+		await t.mutation(internal.bookings.emails.recoverConfirmation, first);
+		vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
+		expect(await t.mutation(internal.bookings.emails.prepareConfirmation, { ...first, attempt: 2 })).toBeNull();
+		expect(await t.run(ctx => ctx.db.get(guest._id))).toMatchObject({ status: 'review', attempt: 2 });
+		await admin.mutation(api.bookings.commands.resendBookingEmails.resendBookingEmails, { bookingId });
+		expect(await t.run(ctx => ctx.db.get(guest._id))).toMatchObject({ status: 'review', generation: first.generation });
+		await admin.mutation(api.bookings.commands.resendBookingEmails.resendBookingEmails, {
+			bookingId, recipient: 'guest', expectedGeneration: first.generation, expectedAttempt: 2, providerChecked: true,
+		});
+		const replacement = (await t.run(ctx => ctx.db.get(guest._id)))!;
+		expect(replacement.generation).not.toBe(first.generation);
+		expect(replacement.status).toBe('queued');
+		await t.mutation(internal.bookings.emails.finishConfirmation, { ...first, providerId: 'old-send' });
+		expect((await t.run(ctx => ctx.db.get(guest._id)))?.status).toBe('queued');
+	} finally { vi.useRealTimers(); }
 });

@@ -1,10 +1,11 @@
 import { acceptedTermsSnapshot, recordFirstTermsAcceptance } from '../private/bookingTerms';
 import { acceptedTermsInput, stripeCreateCheckoutResult } from '../validators';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
+import { STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR, OVERLAP_INCOMPLETE_ERROR, NIGHT_ROWS_ERROR } from '../private/stayOverlap';
 import { internal } from '../../_generated/api';
-import { adminMutation, internalMutation, type MutationCtx, publicAction } from '../../auth/model';
+import { adminQuery, adminMutation, internalMutation, type MutationCtx, publicAction } from '../../auth/model';
 import { blockBookingDates, releaseBookingDates } from '../private/availabilityWrites';
-import { assertBookingRevision } from '../../shared/bookingMoney';
+import { assertBookingRevision, bookingRevision } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
 import { stayMoney } from '../../shared/stayMoney';
 import { bookingBalance, roundMoney } from '../../shared/orderMath';
@@ -68,6 +69,10 @@ export const beginCheckout = internalMutation({
       siteUrl: args.siteUrl,
       guestEmail: booking.guestEmail,
     };
+    await ctx.db.insert('stripeCheckoutAttempts', {
+      bookingId: booking._id, attempt: request.attempt, amount: request.total, currency: request.currency,
+      propertyId: booking.propertyId, checkIn: request.checkIn, checkOut: request.checkOut, expiresAt: request.expiresAt,
+    });
     // Stripe requires at least 30 minutes. Starting checkout extends the hold to this
     // one-hour session expiry, including an in-flight request whose response is lost.
     await ctx.scheduler.runAt(request.expiresAt, internal.bookings.maintenance.expireBookingHold, { bookingId: booking._id, expectedRevision: booking.revision ?? 0 });
@@ -115,6 +120,13 @@ export const saveCheckoutSession = internalMutation({
     if (booking.stripeCheckoutSessionId && booking.stripeCheckoutSessionId !== args.sessionId) {
       throw new Error('A different checkout already exists');
     }
+    const attempt = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_bookingId_and_attempt',
+      q => q.eq('bookingId', booking._id).eq('attempt', args.attempt)).unique();
+    if (attempt) await ctx.db.patch(attempt._id, { sessionId: args.sessionId, expiresAt: args.expiresAt });
+    else await ctx.db.insert('stripeCheckoutAttempts', {
+      bookingId: booking._id, attempt: args.attempt, sessionId: args.sessionId, amount: args.total, currency: args.currency,
+      propertyId: booking.propertyId, checkIn: args.checkIn, checkOut: args.checkOut, expiresAt: args.expiresAt,
+    });
     if (!booking.stripeCheckoutSessionId) await blockBookingDates(ctx, booking, booking._id);
     await ctx.db.patch(args.bookingId, {
       stripeCheckoutAmount: args.total,
@@ -141,10 +153,18 @@ export const expireCheckout = internalMutation({
     if (booking.status === 'confirmed' || booking.source === 'admin') {
       // Unconfirmed admin stays only hold nights while checkout is active.
       if (booking.status === 'pending') await releaseBookingDates(ctx, booking);
-      await writeBooking(ctx, booking, {
+      const expired = await writeBooking(ctx, booking, {
         stripeCheckoutSessionId: undefined, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined, stripeCheckoutAmount: undefined,
         checkoutRequest: undefined,
       }, { actor: 'system:stripe', kind: 'checkout_expired', details: { sessionId: args.sessionId } });
+      const attempt = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
+      const expiredRevision = bookingRevision(expired);
+      if (attempt) await ctx.db.patch(attempt._id, { expiredRevision });
+      else await ctx.db.insert('stripeCheckoutAttempts', {
+        bookingId: booking._id, attempt: booking.checkoutAttempt ?? 0, sessionId: args.sessionId,
+        amount: booking.stripeCheckoutAmount ?? booking.total, currency: booking.currency, propertyId: booking.propertyId,
+        checkIn: booking.checkIn, checkOut: booking.checkOut, expiresAt: booking.stripeCheckoutExpiresAt ?? Date.now(), expiredRevision,
+      });
       return;
     }
     if (bookingHoldExpiresAt(booking) > Date.now()) return;
@@ -222,15 +242,15 @@ export const createCheckout = publicAction({
   },
 });
 
-export const completeCheckout = internalMutation({
-  args: {
-    bookingId: v.string(),
-    sessionId: v.string(),
-    amountTotal: v.number(),
-    currency: v.string(),
-    paymentIntentId: v.string(),
-  },
-  handler: async (ctx, args) => {
+const captureArgs = {
+  bookingId: v.string(), sessionId: v.string(), amountTotal: v.number(), currency: v.string(), paymentIntentId: v.string(),
+};
+type Capture = { bookingId: string; sessionId: string; amountTotal: number; currency: string; paymentIntentId: string };
+function needsCaptureReview(message: string): never {
+  throw new ConvexError({ code: 'STRIPE_CAPTURE_REVIEW', message });
+}
+
+async function applyCapture(ctx: MutationCtx, args: Capture) {
     const bookingId = ctx.db.normalizeId('bookings', args.bookingId);
     let booking = bookingId ? await ctx.db.get(bookingId) : null;
     if (!booking) {
@@ -238,31 +258,102 @@ export const completeCheckout = internalMutation({
       await recordOrphan(ctx, `checkout:${args.sessionId}`, { bookingId: args.bookingId, type: 'checkout', amount: args.amountTotal, currency: args.currency, paymentIntentId: args.paymentIntentId });
       return { orphaned: true as const };
     }
-    if (!Number.isSafeInteger(args.amountTotal) || args.amountTotal <= 0 || booking.currency.toLowerCase() !== args.currency.toLowerCase()) throw new Error('Checkout amount mismatch');
+    if (!Number.isSafeInteger(args.amountTotal) || args.amountTotal <= 0) throw new Error('Checkout amount mismatch');
+    if (booking.currency.toLowerCase() !== args.currency.toLowerCase()) needsCaptureReview('Checkout amount mismatch');
     const key = `stripe-checkout:${args.sessionId}`;
     const replay = await ctx.db.query('bookingPayments').withIndex('by_idempotencyKey', q => q.eq('idempotencyKey', key)).unique();
     if (replay) {
-      if (replay.bookingId !== booking._id || replay.amount !== args.amountTotal || replay.providerPaymentIntentId !== args.paymentIntentId) throw new Error('Checkout replay mismatch');
+      if (replay.bookingId !== booking._id || replay.amount !== args.amountTotal || replay.providerPaymentIntentId !== args.paymentIntentId) needsCaptureReview('Checkout replay mismatch');
       return;
     }
     // A PaymentIntent is recorded at most once, whichever session delivers it.
-    if (await ctx.db.query('bookingPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', args.paymentIntentId)).first()) throw new Error('Checkout replay mismatch');
-    if (booking.stripeCheckoutSessionId !== args.sessionId) throw new Error('Checkout session mismatch');
+    if (await ctx.db.query('bookingPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', args.paymentIntentId)).first()) needsCaptureReview('Checkout replay mismatch');
+    let expected = booking.stripeCheckoutAmount ?? booking.total;
+    if (booking.stripeCheckoutSessionId !== args.sessionId) {
+      const saved = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
+      // Only the unchanged stay at the revision written by this expiry can receive the late capture.
+      // A newer attempt, later edit, manual payment or reopened stay requires a person to reconcile it.
+      if (!saved || saved.bookingId !== booking._id || saved.expiredRevision !== bookingRevision(booking)
+        || saved.attempt !== (booking.checkoutAttempt ?? 0) || saved.propertyId !== booking.propertyId
+        || saved.checkIn !== booking.checkIn || saved.checkOut !== booking.checkOut || saved.currency !== booking.currency) {
+        needsCaptureReview('Checkout session mismatch');
+      }
+      expected = saved.amount;
+    }
     // An expiry can win the race with a delayed signed completion. Recover only an
     // automatically expired stay, with the original session and amount. The payment
     // writer rechecks occupancy atomically; a sold night fails for host reconciliation.
     if (booking.status === 'cancelled' && (booking.cancelledBy === 'system:expiry' || booking.cancelledBy === 'system:stripe') &&
-      (booking.stripeCheckoutAmount ?? booking.total) === args.amountTotal &&
+      expected === args.amountTotal &&
       checkoutBalance(booking) === args.amountTotal) {
       booking = await writeBooking(ctx, booking, { status: 'pending', paymentStatus: 'pending', cancelledAt: undefined, cancelledBy: undefined },
         { actor: 'system:stripe', kind: 'checkout_recovered' }, { deferCouponSync: true });
     }
     // checkoutBalance > 0 means no credit, so it equals stayMoney().owed, which recordStayPayment checks again.
-    if (!isPayable(booking) || (booking.stripeCheckoutAmount ?? booking.total) !== args.amountTotal || checkoutBalance(booking) !== args.amountTotal) throw new Error('Checkout amount mismatch');
+    if (!isPayable(booking) || expected !== args.amountTotal || checkoutBalance(booking) !== args.amountTotal) needsCaptureReview('Checkout amount mismatch');
     const { paymentId } = await recordStayPayment(ctx, booking._id, { origin: 'online', method: 'stripe', actor: 'system:stripe', paymentLabel: 'stripe', expectedAmount: args.amountTotal, idempotencyKey: key });
     if (!paymentId) throw new Error('No checkout balance remaining');
     await ctx.db.patch(paymentId, { providerPaymentIntentId: args.paymentIntentId });
     await ctx.db.patch(booking._id, { stripePaymentIntentId: args.paymentIntentId, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined, checkoutRequest: undefined });
+}
+export const completeCheckout = internalMutation({
+  args: captureArgs,
+  handler: async (ctx, args) => {
+    try { return await applyCapture(ctx, args); }
+    catch (error) {
+      if (error instanceof Error && [STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR, OVERLAP_INCOMPLETE_ERROR, NIGHT_ROWS_ERROR].includes(error.message)) {
+        needsCaptureReview(error.message);
+      }
+      throw error;
+    }
+  },
+});
+
+/** In a nested mutation, failed ledger/occupancy writes roll back before the review is committed. */
+export const receiveCheckout = internalMutation({
+  args: { ...captureArgs, priorToCutover: v.boolean() },
+  handler: async (ctx, { priorToCutover, ...args }): Promise<{ orphaned?: boolean } | null> => {
+    const previous = await ctx.db.query('stripeCaptureReviews').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
+    if (previous) {
+      if (previous.amount !== args.amountTotal || previous.currency !== args.currency || previous.paymentIntentId !== args.paymentIntentId
+        || previous.bookingReference !== args.bookingId) throw new Error('Checkout review evidence mismatch');
+      return previous.reason === 'Booking missing' && previous.status === 'open' ? { orphaned: true } : null;
+    }
+    let reason: string;
+    try {
+      const result = await ctx.runMutation(internal.bookings.payments.stripe.completeCheckout, args);
+      if (!result?.orphaned || priorToCutover) return result ?? null;
+      reason = 'Booking missing';
+    } catch (error) {
+      if (!(error instanceof ConvexError) || error.data?.code !== 'STRIPE_CAPTURE_REVIEW') throw error;
+      reason = error.data.message;
+    }
+    await ctx.db.insert('stripeCaptureReviews', {
+      sessionId: args.sessionId, bookingReference: args.bookingId, paymentIntentId: args.paymentIntentId, amount: args.amountTotal,
+      currency: args.currency, status: 'open', reason,
+    });
+    return reason === 'Booking missing' ? { orphaned: true } : null;
+  },
+});
+
+export const pendingCaptureReviews = adminQuery({
+  args: {},
+  handler: ctx => ctx.db.query('stripeCaptureReviews').withIndex('by_status', q => q.eq('status', 'open')).take(25),
+});
+
+/** Staff document a completed reconciliation. Closing a review never changes the ledger. */
+export const resolveCaptureReview = adminMutation({
+  args: { id: v.id('stripeCaptureReviews'), resolution: v.string() },
+  handler: async (ctx, { id, resolution }) => {
+    const note = resolution.trim();
+    if (!note || note.length > 500) throw new ConvexError('Describe the resolution in 1–500 characters.');
+    const row = await ctx.db.get(id);
+    if (!row) throw new ConvexError('Review not found.');
+    if (row.status === 'resolved') {
+      if (row.resolution !== note || row.resolvedBy !== ctx.admin.email) throw new ConvexError('This review was already closed.');
+      return;
+    }
+    await ctx.db.patch(id, { status: 'resolved', resolution: note, resolvedBy: ctx.admin.email, resolvedAt: Date.now() });
   },
 });
 

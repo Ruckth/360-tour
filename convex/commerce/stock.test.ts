@@ -197,6 +197,47 @@ it('finds legacy variant SKUs, reports archive impact, and restores the same pro
   ]));
 });
 
+it('rejects canonical duplicates across imported and indexed variants and stops a conflicting backfill', async () => {
+  const { t, manager, branchId, productId, variantId } = await fixture();
+  await t.run(ctx => ctx.db.patch(variantId, { sku: ' Ｓｐａ-０１ ', normalizedSku: undefined }));
+  const search = () => manager.query(stock.listProducts, { branchId, search: 'sPa-01', paginationOpts });
+  await expect(search()).resolves.toMatchObject({ page: [{ _id: productId }] });
+  const product = { branchId, name: 'Oil', vatProfile: 'standard' as const, variants: [{ label: 'Large', sku: 'SPA-01', price: 12_000 }] };
+  await expect(manager.mutation(stock.saveProduct, product)).rejects.toMatchObject({ data: { code: 'DUPLICATE_STOCK_SKU' } });
+  const duplicate = await t.run(ctx => ctx.db.insert('productVariants', {
+    productId, optionValueIds: [], label: 'Import', sku: 'spa-01', price: 12_000, status: 'active', revision: 1,
+  }));
+  const backfill = () => t.mutation(internal.commerce.stock.backfillVariantSearch, { productId, paginationOpts });
+  await expect(backfill()).rejects.toMatchObject({ data: { code: 'DUPLICATE_STOCK_SKU' } });
+  expect((await t.run(ctx => ctx.db.get(variantId)))?.normalizedSku).toBeUndefined();
+  await t.run(ctx => ctx.db.patch(duplicate, { sku: 'SPA-02' }));
+  await expect(backfill()).resolves.toMatchObject({ isDone: true, updated: 2 });
+  await expect(backfill()).resolves.toMatchObject({ isDone: true, updated: 0 });
+  await expect(search()).resolves.toMatchObject({ page: [{ _id: productId }] });
+  await expect(manager.mutation(stock.saveProduct, product)).rejects.toMatchObject({ data: { code: 'DUPLICATE_STOCK_SKU' } });
+});
+
+it('holds SKU assignment for a large pending import until every possible match fits in the read', async () => {
+  const { t, manager, branchId, productId } = await fixture();
+  await t.run(async ctx => {
+    for (let i = 0; i < 51; i++) {
+      await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: String(i), sku: `LOT-${i}`,
+        price: 100, status: 'active', revision: 1 });
+    }
+  });
+  const product = { branchId, name: 'Cream', vatProfile: 'standard' as const, variants: [{ label: 'Large', sku: 'NEW', price: 12_000 }] };
+  await expect(manager.mutation(stock.saveProduct, product)).rejects.toMatchObject({ data: { code: 'PRODUCT_SEARCH_NOT_READY' } });
+  let cursor: string | null = null;
+  for (;;) {
+    const page = await t.mutation(internal.commerce.stock.backfillVariantSearch, { paginationOpts: { numItems: 20, cursor } });
+    if (page.isDone) break;
+    cursor = page.continueCursor;
+  }
+  await expect(manager.mutation(stock.saveProduct, product)).resolves.toBeDefined();
+  await expect(manager.query(stock.listProducts, { branchId, search: 'ｌｏｔ-５０', paginationOpts }))
+    .resolves.toMatchObject({ page: [{ _id: productId }] });
+});
+
 it('backfills existing variant search without rewriting its business revision', async () => {
   const { t, manager, branchId, productId } = await fixture();
   const legacy = await t.run(async ctx => await ctx.db.insert('productVariants', {

@@ -10,6 +10,16 @@ This project deploys as a TanStack Start app (Nitro Build Output API) on Vercel 
 - Concierge chat uses Convex. If AI env vars are present, responses use the configured xAI/OpenAI-compatible endpoint; otherwise the app falls back to static localized replies.
 - Admin chat dashboard uses Clerk plus Convex JWT validation and staff grants.
 
+## First checkout
+
+For a new resort, before granting the first owner, call the internal `maintenance/seed:seedAll` mutation on the selected empty deployment with `scenario: "new-resort"` and `primaryBranch: { name, slug, issuer: { legalName, taxId, branchCode, address } }`. Use the receipt issuer’s actual details. The transaction creates the active primary branch and enables payment attempts. Each till registers on its first load. The proprietor can then enable the desired sale types in Checkout rules. Local and Preview sample resorts also start with payment attempts.
+
+Existing installations keep their stored payment mode. To move a direct checkout, use Checkout rules to pause, reconcile open tills, activate payment attempts and reload each till. Existing receipts and payment retries remain available.
+
+## Importing stock SKUs
+
+Stock uses the same trimmed, Unicode-normalized, case-insensitive SKU for lookup and uniqueness. Before opening a catalog imported from older data, run `commerce/stock:backfillVariantSearch` with `{"paginationOpts":{"numItems":50,"cursor":null}}`. Continue from each returned cursor to completion. If a batch reports a duplicate, review the indicated variants, clear the conflicting SKU on the appropriate variant and retry that batch. Assign its corrected SKU after initialization. A second completed pass should report zero updates. When more than 50 imported SKUs still lack keys, Stock asks staff to finish initialization before searching or assigning SKUs. A product’s business revision is preserved by the backfill.
+
 ## Vercel Project Settings
 
 Use these settings in the Vercel project:

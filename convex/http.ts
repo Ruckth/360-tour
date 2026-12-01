@@ -49,7 +49,8 @@ http.route({
         return new Response('Incomplete checkout', { status: 400 });
       }
       try {
-        const result = await ctx.runMutation(internal.bookings.payments.stripe.completeCheckout, {
+        const result = await ctx.runMutation(internal.bookings.payments.stripe.receiveCheckout, {
+          priorToCutover: isCutoverReplay(event.created),
           bookingId: session.client_reference_id,
           sessionId: session.id,
           amountTotal: session.amount_total!,

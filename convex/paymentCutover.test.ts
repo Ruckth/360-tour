@@ -2,7 +2,7 @@
 import { seedTestBranch, asTestOwner } from './testing/staff.test-support';
 import { convexTest } from 'convex-test';
 import { expect, it, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { requireStaff } from './auth/model';
 import { readBudget } from './lib/readBudget';
@@ -51,6 +51,27 @@ async function fixture(seedPrimary = true) {
   });
   return { t, owner: await asTestOwner(t, { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'owner' }), manager: as('manager'), second: as('second'), cashier: as('cashier'), managerId, orderId, otherOrderId };
 }
+
+it('provisions a fresh resort directly into attempts and admits its first till at a stable revision', async () => {
+  const t = convexTest(schema, modules);
+  const primaryBranch = { name: 'Reception', slug: 'main-desk',
+    issuer: { legalName: 'Resort Ltd', taxId: '1234', branchCode: '00001', address: 'Main road' } };
+  const args = { scenario: 'new-resort' as const, primaryBranch };
+  await expect(t.mutation(internal.maintenance.seed.seedAll, { scenario: 'new-resort' })).rejects.toThrow('primary branch profile');
+  const result = await t.mutation(internal.maintenance.seed.seedAll, args);
+  expect(result.counts).toMatchObject({ branches: 1, commerceSettings: 1, directPaymentPanels: 0, tills: 0, properties: 0, orders: 0 });
+  const owner = await asTestOwner(t, { email: 'owner@resort.test', emailVerified: true });
+  const { cutoverRevision } = await owner.query(settings.getAccess, {});
+  expect(cutoverRevision).toBe(1);
+  expect(await t.run(ctx => ctx.db.query('branches').first())).toMatchObject({ ...primaryBranch, state: 'active' });
+  const deviceKey = 'd'.repeat(40);
+  const { tillId } = await owner.mutation(rollout.acknowledge, { deviceKey, loadedMode: 'attempts', loadedRevision: 1 });
+  await owner.mutation(settings.updateRules, { ...edit(1, 'fresh-install-products'), switches: { products: 'everyone' } });
+  expect(await owner.query(settings.getAccess, { deviceKey, tillId, loadedRevision: 1 })).toMatchObject({
+    paymentsMode: 'attempts', tillReady: true, cutoverRevision: 1, canSell: { products: true },
+  });
+  await expect(t.mutation(internal.maintenance.seed.seedAll, args)).rejects.toThrow('empty database');
+});
 
 it('resolves dormant defaults without writing any rows', async () => {
   const { t, owner, cashier } = await fixture(false);

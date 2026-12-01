@@ -344,6 +344,27 @@ describe('outreach, worked out from the source records', () => {
 		}
 	});
 
+    it('resumes at the consent stage and completes after the last source event moves', async () => {
+        const s = await setup();
+        const sourceId = await s.create('Old');
+        const destinationId = await s.create('Kept');
+        await s.agree(sourceId, ['email']);
+        await s.t.run(async ctx => {
+            const event = (await ctx.db.query('customerConsents').withIndex('by_customerId_and_at', q => q.eq('customerId', sourceId)).first())!;
+            const { customerId, channel, granted, source, wording, by, byName } = event;
+            for (let i = 0; i < 100; i++) await ctx.db.insert('customerConsents', { customerId, channel, granted, source, wording, by, byName, at: event.at + i + 1 });
+        });
+        await s.owner.mutation(api.pos.customers.mergeCustomers, {
+            sourceId, destinationId, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-consent-stage',
+        });
+        const job = await s.t.run(async ctx => (await ctx.db.query('customerMergeJobs')
+            .withIndex('by_sourceId', q => q.eq('sourceId', sourceId)).unique())!);
+        expect(job).toMatchObject({ status: 'running', stage: 'consent' });
+        await s.owner.mutation(api.pos.customers.resumeCustomerMerge, { sourceId });
+        expect(await s.t.run(ctx => ctx.db.get(job._id))).toMatchObject({ status: 'completed' });
+        expect(await s.t.run(ctx => ctx.db.query('customerConsents').withIndex('by_customerId_and_at', q => q.eq('customerId', sourceId)).first())).toBeNull();
+    });
+
 	it('holds outreach while a merge into the customer runs, then works it out against the final consent', async () => {
 		const s = await setup();
 		const [kept, old] = [await s.create('Kept'), await s.create('Old')];

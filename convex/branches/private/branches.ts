@@ -5,6 +5,28 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import type { ReadBudget } from '../../lib/readBudget';
 
 type Branch = Doc<'branches'>;
+type Profile = Pick<Branch, 'name' | 'slug' | 'issuer'>;
+export function slugValue(raw: string, label: string) {
+  const value = raw.trim().toLowerCase();
+  if (value.length > 80 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value)) {
+    throw new ConvexError(`Enter a branch ${label} of 1–80 characters using letters, numbers and single hyphens.`);
+  }
+  return value;
+}
+
+export function cleanBranchProfile({ name, slug, issuer }: Profile): Profile {
+  const branchName = name.trim();
+  const clean = { legalName: issuer.legalName.trim(), taxId: issuer.taxId.trim(), branchCode: issuer.branchCode.trim(), address: issuer.address.trim() };
+  if (!branchName) throw new ConvexError('Enter a branch name.');
+  if (branchName.length > 120) throw new ConvexError('Enter a branch name of at most 120 characters.');
+  if (!clean.legalName || !clean.taxId || !clean.address) throw new ConvexError('Enter the issuer legal name, tax ID and address.');
+  if (clean.legalName.length > 120) throw new ConvexError('Enter an issuer legal name of at most 120 characters.');
+  if (clean.taxId.length > 32) throw new ConvexError('Enter an issuer tax ID of at most 32 characters.');
+  if (clean.address.length > 500) throw new ConvexError('Enter an issuer address of at most 500 characters.');
+  if (!/^[0-9]{5}$/.test(clean.branchCode)) throw new ConvexError('Enter a five-digit issuer branch code.');
+  return { name: branchName, slug: slugValue(slug, 'slug'), issuer: clean };
+}
+
 type BranchScope = { companyScope: boolean; branchIds: Id<'branches'>[] };
 export const BRANCH_LIST_LIMIT = 500;
 const BRANCH_LIST_LIMIT_MESSAGE = 'There are more than 500 branches to list. Contact support.';

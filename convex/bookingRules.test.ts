@@ -594,3 +594,71 @@ it('follows configured pre-arrival and review windows, with catch-up and one-tim
 	]);
 	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'review', today: day(0) })).toBe(0);
 });
+
+describe('guest booking recovery', () => {
+  it('resumes the same payable hold after reload and validates retries before checking availability', async () => {
+    const { t } = await setup({ unpaidHoldMinutes: 10 });
+    const retryCredential = 'x'.repeat(43);
+    const args = { ...webStay, retryCredential };
+    const original = await t.mutation(api.bookings.bookings.create, args);
+    const recover = (credential: string) => t.mutation(api.bookings.bookings.resumeGuestBooking, { credential });
+    expect(await recover(retryCredential)).toEqual(original);
+    expect(await recover('y'.repeat(43))).toBeNull();
+    expect(await t.mutation(api.bookings.bookings.create, args)).toEqual(original);
+    await expect(t.mutation(api.bookings.bookings.create, { ...args, guests: 1 })).rejects.toThrow('different details');
+    expect(await t.run(ctx => ctx.db.query('bookings').take(5))).toHaveLength(1);
+    vi.setSystemTime(now + 11 * minute);
+    expect(await recover(retryCredential)).toBe('closed');
+    await expect(t.mutation(api.bookings.bookings.create, args)).rejects.toThrow('no longer payable');
+  });
+});
+
+describe('late Stripe captures', () => {
+  it('locks desk edits and tender while the Stripe session request is in flight', async () => {
+    const { t, admin, propertyId } = await setup();
+    const booking = await t.mutation(api.bookings.bookings.create, webStay);
+    const req = await startCheckout(t, booking, false);
+    const before = await t.run(ctx => ctx.db.get(booking.bookingId));
+    await expect(admin.mutation(api.bookings.commands.editBooking.editBooking, {
+      bookingId: booking.bookingId, propertyId, guestName: 'Changed guest', guestPhone: stay.guestPhone,
+      checkIn: stay.checkIn, checkOut: stay.checkOut, guests: stay.guests,
+    })).rejects.toThrow('Stripe checkout open');
+    await expect(admin.mutation(api.bookings.commands.recordPayment.recordPayment, {
+      bookingId: booking.bookingId, expectedRevision: before!.revision ?? 0,
+      expectedAmount: req.total, method: 'cash', idempotencyKey: 'desk-payment-during-checkout',
+    })).rejects.toThrow('active Stripe checkout');
+  });
+
+  it.each([false, true])('applies the same capture once to an unchanged expired desk checkout (confirmed %s)', async confirmed => {
+    const { t, admin } = await setup();
+    const bookingId = await admin.mutation(api.bookings.commands.createBooking.createBooking, { ...stay, confirmed });
+    const accessToken = (await t.run(ctx => ctx.db.get(bookingId)))!.accessToken!;
+    const req = await startCheckout(t, { bookingId, accessToken });
+    vi.setSystemTime(req.expiresAt + 1);
+    await t.mutation(internal.bookings.payments.stripe.expireCheckout, { bookingId, sessionId: 'cs_test' });
+    const event = { bookingId, sessionId: 'cs_test', amountTotal: req.total, currency: 'thb', paymentIntentId: 'pi_late', priorToCutover: false };
+    await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
+    await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
+    expect(await t.run(ctx => ctx.db.query('bookingPayments').take(5))).toHaveLength(1);
+    expect(await t.run(ctx => ctx.db.query('stripeCaptureReviews').take(5))).toHaveLength(0);
+  });
+
+  it('keeps a sold night with its new booking and queues one resolvable staff review for the captured payment', async () => {
+    const { t, admin } = await setup();
+    const original = await t.mutation(api.bookings.bookings.create, webStay);
+    const req = await startCheckout(t, original);
+    vi.setSystemTime(req.expiresAt + 1);
+    await t.mutation(internal.bookings.payments.stripe.expireCheckout, { bookingId: original.bookingId, sessionId: 'cs_test' });
+    await admin.mutation(api.bookings.commands.createBooking.createBooking, { ...stay, confirmed: true });
+    const event = { bookingId: original.bookingId, sessionId: 'cs_test', amountTotal: req.total, currency: 'thb', paymentIntentId: 'pi_conflict', priorToCutover: false };
+    await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
+    await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
+    expect(await t.run(ctx => ctx.db.get(original.bookingId))).toMatchObject({ status: 'cancelled' });
+    expect(await t.run(ctx => ctx.db.query('bookingPayments').take(5))).toHaveLength(0);
+    const reviews = await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, {});
+    expect(reviews).toHaveLength(1);
+    await admin.mutation(api.bookings.payments.stripe.resolveCaptureReview, { id: reviews[0]._id, resolution: 'Refunded in Stripe' });
+    await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
+    expect(await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, {})).toEqual([]);
+  });
+});

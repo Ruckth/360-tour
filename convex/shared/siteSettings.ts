@@ -303,11 +303,14 @@ export function validateSettingsInput(input: SettingsInput) {
 	return { business, ai, email: emailValues, bookingRules, chatReplyLimits, errors };
 }
 
+export function checkoutExpiresAt(booking: Doc<'bookings'>): number {
+  return Math.max(booking.stripeCheckoutExpiresAt ?? 0, booking.checkoutRequest?.expiresAt ?? 0);
+}
+
 /** A reserved Stripe request also protects dates if its HTTP response was lost. */
 export function bookingHoldExpiresAt(booking: Doc<'bookings'>): number {
 	return Math.max(
 		booking.unpaidHoldExpiresAt ?? booking.createdAt + 24 * 60 * 60_000,
-		booking.stripeCheckoutExpiresAt ?? 0,
-		booking.checkoutRequest?.expiresAt ?? 0
+		checkoutExpiresAt(booking)
 	);
 }

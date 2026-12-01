@@ -1,3 +1,4 @@
+import { confirmationDetails, confirmationRecipient } from './validators';
 import { intakeAnswersValidator } from '../shared/intakeRules';
 import { availabilityStatus, cancellationExceptionValidator, registrationRevealPurpose, termsAcceptanceValidator } from './validators';
 import { affiliateSnapshot } from '../shared/affiliateTypes';
@@ -8,6 +9,16 @@ import { marketingAttributionValidator } from '../shared/marketingAttribution';
 
 // Owned by bookings; assembled only by convex/schema.ts.
 export const bookingsTables = {
+  bookingConfirmationDeliveries: defineTable({
+    bookingId: v.id('bookings'), recipient: confirmationRecipient,
+    generation: v.string(), attempt: v.number(),
+    status: v.union(v.literal('queued'), v.literal('sending'), v.literal('accepted'), v.literal('failed'), v.literal('review')),
+    details: v.object(confirmationDetails),
+    guestPhone: v.optional(v.string()),
+    envelope: v.optional(v.object({ from: v.string(), to: v.string(), subject: v.string(), html: v.string() })),
+    firstSendAt: v.optional(v.number()), providerId: v.optional(v.string()), issue: v.optional(v.string()),
+  }).index('by_bookingId_and_recipient', ['bookingId', 'recipient']),
+
   stayingGuests: defineTable({
     bookingId: v.id('bookings'),
     propertyId: v.id('properties'),
@@ -38,6 +49,20 @@ export const bookingsTables = {
     requestId: v.optional(v.string()),
     at: v.number(),
   }).index('by_occupantId_and_kind_and_requestId', ['occupantId', 'kind', 'requestId']),
+
+ stripeCheckoutAttempts: defineTable({
+  bookingId: v.id('bookings'), sessionId: v.optional(v.string()), attempt: v.number(),
+  amount: v.number(), currency: v.string(), propertyId: v.id('properties'),
+  checkIn: v.string(), checkOut: v.string(), expiresAt: v.number(),
+  expiredRevision: v.optional(v.number()),
+ }).index('by_sessionId', ['sessionId']).index('by_bookingId_and_attempt', ['bookingId', 'attempt']),
+
+ stripeCaptureReviews: defineTable({
+  bookingReference: v.string(), sessionId: v.string(), paymentIntentId: v.string(),
+  amount: v.number(), currency: v.string(), reason: v.string(),
+  status: v.union(v.literal('open'), v.literal('resolved')),
+  resolution: v.optional(v.string()), resolvedBy: v.optional(v.string()), resolvedAt: v.optional(v.number()),
+ }).index('by_sessionId', ['sessionId']).index('by_status', ['status']),
 
  bookingCreateAttempts: defineTable({
   key: v.string(), actor: v.string(), bookingId: v.id('bookings'), fingerprint: v.string(), recordedAt: v.number()
