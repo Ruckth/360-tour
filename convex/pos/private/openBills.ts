@@ -13,6 +13,7 @@ import { isSourceRow, orderReads, sourceIssue, type JoinTable, type OrderReads }
 import { needsPaymentCheck } from './paymentAttempt';
 import { prepareCommercePayment } from './paymentCommerce';
 import { couponCheck, isCommerceLine } from './paymentReview';
+import { fundedAmounts } from './creditSpend';
 import { pendingApproval } from './staffApprovalState';
 
 /**
@@ -115,7 +116,7 @@ async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderL
 		if (attempt && attempt.orderId === order._id) {
 			// Checkout's desk asks to check any part whose outcome isn't known, and recovers anything but collecting.
 			if (attempt.status !== 'collecting' || attempt.legs.some(needsPaymentCheck)) return { due, state: 'checkPayment' };
-			still = stillToCollect(attempt.reviewedRequest.due, attempt.reviewedRequest.vouchers, attempt.legs);
+			still = stillToCollect(attempt.reviewedRequest.due, fundedAmounts(attempt.reviewedRequest), attempt.legs);
 			if (await pendingApproval(ctx, order._id)) return { due: still, state: 'awaitingApproval' };
 			// Once a part was instructed, its amount was fixed when the payment started (rows, coupon and
 			// catalogue were reviewed then), so only a manager request still waiting can hold it.

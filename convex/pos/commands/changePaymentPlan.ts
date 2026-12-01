@@ -7,6 +7,7 @@ import {
   checkoutPaymentSettings, needsPaymentCheck, paymentError, paymentPlanArgs, paymentRefusal,
 } from '../private/paymentAttempt';
 import { assertRecoveryPlan, paymentEvidence } from '../private/paymentRecovery';
+import { fundedAmounts, reviewedCredit } from '../private/creditSpend';
 import { preflightAttempt } from '../private/attemptPreflight';
 
 export const changePaymentPlan = staffMutation({
@@ -30,8 +31,8 @@ export const changePaymentPlan = staffMutation({
       const { kept } = await paymentEvidence(ctx, attempt);
       const { vouchers, due } = attempt.reviewedRequest;
       const live = [...protectedLegs.filter(leg => leg.state === 'taken'), ...args.legs];
-      if (!attempt.parentAttemptId) assertPaymentPlan(live, vouchers, due);
-      const combined = assertRecoveryPlan(kept, args.legs, vouchers, due);
+      if (!attempt.parentAttemptId) assertPaymentPlan(live, vouchers, due, reviewedCredit(attempt.reviewedRequest)?.amount);
+      const combined = assertRecoveryPlan(kept, args.legs, fundedAmounts(attempt.reviewedRequest), due);
       const settings = await checkoutPaymentSettings(ctx);
       assertNewPayments(settings);
       await preflightAttempt(ctx, order, attempt, settings, ctx.staff, attempt.parentAttemptId ? combined : live, Date.now(), kept.length > 0);

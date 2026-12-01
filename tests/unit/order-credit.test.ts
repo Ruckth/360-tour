@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { creditCanPay, creditToUse } from "@/components/checkout/OrderCredit";
+import { deskStep, funded, stillToCharge } from "@/components/checkout/pay-desk-rules";
+import { destinations } from "@/components/checkout/returns-desk";
+import { destinationText } from "@/components/checkout/returns-desk-copy";
+import type { PaymentAttemptView } from "@/components/checkout/backend";
+
+const attempt = (extra: Partial<PaymentAttemptView> = {}) => ({
+  attemptId: "a1", orderId: "o1", status: "collecting", ownerRevision: 0, tillLabel: "", staffName: "", mine: true, due: 100000,
+  legs: [], vouchers: [], refusal: null, recovery: null, startedAt: 0, ...extra,
+}) as unknown as PaymentAttemptView;
+
+describe("prepaid credit at Checkout (Customers Phase 4c)", () => {
+  it("uses what the payer holds, at most what is due, only on rows credit can pay", () => {
+    expect(creditToUse(50000, 30000)).toBe(30000);
+    expect(creditToUse(20000, 30000)).toBe(20000);
+    expect(creditToUse(0, 30000)).toBe(0);
+    expect(creditCanPay([{ kind: "extra" }, { kind: "service" }])).toBe(true);
+    expect(creditCanPay([{ kind: "extra" }, { kind: "voucher" }])).toBe(false);
+    expect(creditCanPay([{ kind: "booking" }])).toBe(false);
+    expect(creditCanPay([])).toBe(false);
+  });
+
+  it("counts credit with vouchers in what is still to charge, and settles once credit covers the bill", () => {
+    const paidByCredit = attempt({ credit: { paid: 60000, goodwill: 10000 } });
+    expect(funded(paidByCredit)).toEqual([{ paid: 60000, goodwill: 10000 }]);
+    expect(stillToCharge(paidByCredit, 100000)).toBe(30000);
+    expect(deskStep(attempt({ credit: { paid: 100000, goodwill: 0 } }), new Set())).toEqual({ kind: "settle" });
+    expect(deskStep(paidByCredit, new Set())).toEqual({ kind: "plan" });
+    // Without credit, as before.
+    expect(stillToCharge(attempt(), 100000)).toBe(100000);
+  });
+
+  it("names a return to credit by amount only", () => {
+    const list = destinations({ external: null, voucherCredits: [], creditReturns: [{ paid: 20000, goodwill: 5000 }] });
+    expect(list).toEqual([{ kind: "credit", amount: 25000 }]);
+    expect(destinationText(list[0])).toBe("฿250 back to credit");
+  });
+});

@@ -4,7 +4,8 @@
       "products": "商品",
       "vouchers": "ギフト券",
       "sessionPackages": "回数パッケージ",
-      "mixedPackages": "組み合わせパッケージ"
+      "mixedPackages": "組み合わせパッケージ",
+      "credit": "前払いクレジット"
     },
     "switches": {
       "off": "オフ",
@@ -315,6 +316,7 @@
       },
       "whereItGoes": "返金先",
       "toVoucherUncoded": "{amount} をギフト券に戻す",
+      "toCredit": "{amount} をクレジットに戻す",
       "waiting": "マネージャーの承認待ち",
       "goodwillToVoucher": "無償分 {amount} をギフト券 {code} に戻す",
       "noPayout": "返金するお金はありません",

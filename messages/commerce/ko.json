@@ -4,7 +4,8 @@
       "products": "상품",
       "vouchers": "상품권",
       "sessionPackages": "회차 패키지",
-      "mixedPackages": "혼합 패키지"
+      "mixedPackages": "혼합 패키지",
+      "credit": "선불 크레딧"
     },
     "switches": {
       "off": "끄기",
@@ -315,6 +316,7 @@
       },
       "whereItGoes": "환불 대상",
       "toVoucherUncoded": "상품권에 {amount} 복구",
+      "toCredit": "{amount} 크레딧으로 환불",
       "waiting": "매니저 승인 대기",
       "goodwillToVoucher": "상품권 {code}에 무료 {amount} 복구",
       "noPayout": "돌려줄 돈이 없습니다",

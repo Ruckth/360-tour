@@ -4,7 +4,8 @@
       "products": "Produits",
       "vouchers": "Bons cadeaux",
       "sessionPackages": "Forfaits de séances",
-      "mixedPackages": "Forfaits mixtes"
+      "mixedPackages": "Forfaits mixtes",
+      "credit": "Crédit prépayé"
     },
     "switches": {
       "off": "Désactivé",
@@ -315,6 +316,7 @@
       },
       "whereItGoes": "Où va l’argent",
       "toVoucherUncoded": "{amount} recrédités sur le bon",
+      "toCredit": "{amount} recrédités sur le solde",
       "waiting": "En attente d’un responsable",
       "goodwillToVoucher": "{amount} offerts recrédités sur le bon {code}",
       "noPayout": "Aucun argent à rendre",

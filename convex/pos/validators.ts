@@ -100,6 +100,11 @@ export const paymentAttemptReview = v.object({
   due: v.number(),
   customers: v.array(v.object({ customerId: v.id('customers'), revision: v.number() })),
   vouchers: v.array(reviewedVoucher),
+  /**
+   * Prepaid credit paying part of the bill (Customers Phase 4c): the payer's own credit at the selling
+   * branch, split goodwill first. Never an account id: the server finds the accounts again at every step.
+   */
+  credit: v.optional(v.object({ paid: v.number(), goodwill: v.number() })),
   businessDate: v.string(),
   settingsRevision: v.number(),
 });

@@ -98,12 +98,25 @@ export function byMonth(events: readonly TimelineEvent[]) {
 
 const STATE_LABELS: Record<LedgerItem["state"], string> = { active: "Active", paused: "Paused", held: "Held for a return", expired: "Ended", used: "Used up", disabled: "Turned off" };
 
-/** A ledger row in plain words: what is left, when it ends, and when it was last used. */
-export function ledgerText(item: LedgerItem) {
-  const left = item.kind === "credit" ? `${formatMoney(item.balance)} recorded` : item.kind === "voucher" ? `${formatMoney(item.balance)} of ${formatMoney(item.total)} left` : `${item.balance} of ${sessions(item.total)} left`;
+/**
+ * A ledger row in plain words: what is left, when it ends, and when it was last used. `creditUsable`:
+ * Checkout takes credit now; until then credit is "Recorded", not "Available".
+ */
+export function ledgerText(item: LedgerItem, creditUsable = false) {
+  const credit = item.kind === "credit";
+  const left = credit ? `${formatMoney(item.balance)} ${creditUsable ? "available" : "recorded"}` : item.kind === "voucher" ? `${formatMoney(item.balance)} of ${formatMoney(item.total)} left` : `${item.balance} of ${sessions(item.total)} left`;
   const ends = item.validThrough === null ? "No end date" : `${item.state === "expired" ? "Ended" : "Valid through"} ${staffDate(item.validThrough)}`;
   const used = item.lastUsedAt === null ? "Not used yet" : `Last used ${staffDate(item.lastUsedAt)}`;
-  return { left, ends, used, state: STATE_LABELS[item.state] };
+  const state = credit && item.state === "active" ? (creditUsable ? "Available" : "Recorded") : STATE_LABELS[item.state];
+  return { left, ends, used, state };
+}
+
+/** The Balances tile's hint: what can be used now, without suggesting vouchers or sessions can't when only credit is waiting. */
+export function balancesHint(summary: Balances["summary"]) {
+  const others = summary.voucherBalance > 0 || summary.sessions > 0;
+  if (!summary.creditBalance) return others ? "Vouchers and package sessions that can be used now" : "No packages, vouchers or credit that can be used now";
+  if (summary.creditUsable) return "Vouchers, credit and package sessions that can be used now";
+  return others ? "Vouchers and package sessions can be used now. Credit can't be used at Checkout yet." : "Recorded credit. It can't be used at Checkout yet.";
 }
 
 /** The Money card's Balances line: "฿1,700 in vouchers · ฿500 credit · 6 sessions", or null when nothing is usable. */

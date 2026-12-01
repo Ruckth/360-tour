@@ -12,12 +12,13 @@ import { sha256 } from '../../shared/displayTokens';
 import { orderTotals } from '../../shared/orderMath';
 import {
   assertActiveAttempt, assertNewPayments, assertOperatorLoad, attemptForOwner, attemptOwnerArgs, attemptView,
-  checkoutPaymentSettings, defaultPaymentBranch, instructionOrigin, ownsPaymentAttempt, paymentError, paymentLoadArgs, paymentPlanArgs,
+  checkoutPaymentSettings, defaultPaymentBranch, instructionOrigin, ownsPaymentAttempt, paymentError, paymentGet, paymentLoadArgs, paymentPlanArgs,
   paymentRefusal, readAttemptByKey, type Attempt,
 } from '../private/paymentAttempt';
 import { prepareCommercePayment } from '../private/paymentCommerce';
 import { checkPaymentCart, readPaymentLines } from '../private/paymentReview';
 import { assertRecoveryPlan, availableRecoveryVouchers, MAX_PAYMENT_ATTEMPT_DEPTH, paymentEvidence } from '../private/paymentRecovery';
+import { creditFunding, fundedAmounts, reviewedCredit } from '../private/creditSpend';
 
 const reviewFields = {
   expectedRevision: v.number(),
@@ -45,15 +46,33 @@ async function recoveryQuote(
   const lines = await readPaymentLines(ctx, order, { allowEmpty: true });
   const branch = review.vouchers.length ? await defaultPaymentBranch(ctx) : undefined;
   const vouchers = await availableRecoveryVouchers(ctx, review.vouchers, branch?._id, now);
+  const credit = await carriedCredit(ctx, order, lines, attempt);
   const due = orderTotals(lines).due;
   const keptAmount = kept.reduce((sum, tender) => sum + tender.amount, 0);
-  const paidByVoucher = vouchers.reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
+  const paidByVoucher = [...vouchers, ...(credit ? [credit] : [])].reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
   if (paidByVoucher > due) paymentError('voucher_amount', 'Voucher value exceeds what the order owes.');
   const reviewedRequest = {
-    revision: review.expectedRevision, due, customers: review.customers, vouchers,
+    revision: review.expectedRevision, due, customers: review.customers, vouchers, ...(credit ? { credit } : {}),
     settingsRevision: settings.revision, businessDate: attempt.reviewedRequest.businessDate,
   };
   return { settings, now, lines, kept, keptAmount, reviewedRequest, depth, balance: due - paidByVoucher - keptAmount, actor };
+}
+
+/**
+ * The parent payment's prepaid credit carries over to its recovery only while the payer's credit still
+ * covers exactly the same split (found again on the server, never from the request); otherwise it drops
+ * out and the balance is collected another way. Nothing was spent yet: credit is spent at settlement.
+ */
+async function carriedCredit(ctx: MutationCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], attempt: Attempt) {
+  const reviewed = reviewedCredit(attempt.reviewedRequest);
+  if (!reviewed) return undefined;
+  const branch = order.stockBranchId ? await paymentGet(ctx, order.stockBranchId) : await defaultPaymentBranch(ctx);
+  try {
+    return (await creditFunding(ctx, { order, lines, branch, amount: reviewed.amount, issuesVoucher: false, expected: reviewed.expected })).split;
+  } catch (error) {
+    if (error instanceof ConvexError) return undefined;
+    throw error;
+  }
 }
 
 async function checkRecoveryCart(
@@ -61,10 +80,11 @@ async function checkRecoveryCart(
 ) {
   const { settings, now, reviewedRequest, actor, kept } = quote;
   assertNewPayments(settings);
-  const tenders = assertRecoveryPlan(kept, legs, reviewedRequest.vouchers, reviewedRequest.due);
+  const tenders = assertRecoveryPlan(kept, legs, fundedAmounts(reviewedRequest), reviewedRequest.due);
   const cart = await checkPaymentCart(ctx, order, reviewedRequest, { lines: quote.lines });
   return await prepareCommercePayment(ctx, {
     order, settings, actor, tenders, now, lines: cart.lines, appointment: cart.appointment, vouchers: reviewedRequest.vouchers,
+    credit: reviewedCredit(reviewedRequest),
   });
 }
 
@@ -89,7 +109,7 @@ export const previewPaymentRecovery = staffMutation({
         }
       }
       return {
-        status: 'recovery' as const, kept, balance, vouchers: reviewedRequest.vouchers, refusal,
+        status: 'recovery' as const, kept, balance, vouchers: reviewedRequest.vouchers, credit: reviewedRequest.credit ?? null, refusal,
         next: refusal ? 'swap_or_give_back' as const : balance > 0 ? 'collect' as const : balance < 0 ? 'give_back' as const : 'finish' as const,
       };
     } catch (error) {

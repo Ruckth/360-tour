@@ -264,6 +264,8 @@ export function voucherMasks(view: { voucherPayments?: VoucherTender[] }, known?
 export type IssuedBenefit = { lineId: Id<"orderLines">; contentKey: string; issuedExpiresAt: number | null; codeMask?: string; editHistory: AdjustTarget };
 export type ReceiptCommerceFields = {
   voucherPayments?: VoucherTender[];
+  /** The payer's prepaid credit that paid (Customers Phase 4c), by amount only. */
+  creditPayments?: { _id: string; amount: Satang }[];
   commerce?: {
     returnedAmountSatang: Satang;
     /** Benefits with an end date. Those that never expire come apart, so a reader from before D20 never sees a null date. */

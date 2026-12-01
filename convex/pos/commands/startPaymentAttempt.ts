@@ -1,4 +1,5 @@
 import { ConvexError, v } from 'convex/values';
+import type { Doc } from '../../_generated/dataModel';
 import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { staffMutation } from '../../auth/model';
 import { reserveWrites } from '../../lib/readBudget';
@@ -34,6 +35,8 @@ export const startPaymentAttempt = staffMutation({
         args.customers.map(({ customerId, revision }) => [customerId, revision]).sort(),
         args.vouchers.map(({ voucherId, paid, goodwill }) => [voucherId, paid, goodwill]),
         args.legs.map(({ key, method, amount }) => [key, method, amount]),
+        // Prepaid credit joins the fingerprint only when used, so every other key is as before.
+        ...(args.credit ? [['credit', args.credit.amount]] : []),
       ]);
       if (new TextEncoder().encode(serialized).length > COMMERCE_LIMITS.sale.requestBytes) {
         paymentError('request_limit', 'The payment request is too large.');
@@ -65,8 +68,8 @@ export const startPaymentAttempt = staffMutation({
       }
       if (!isOpenOrder(order)) paymentError('order_closed', 'This order is already closed.');
       assertBusinessDate(args.businessDate);
-      assertPaymentPlan(args.legs, args.vouchers, args.expectedDue);
-      const reviewedRequest = {
+      assertPaymentPlan(args.legs, args.vouchers, args.expectedDue, args.credit?.amount);
+      const reviewedRequest: Doc<'paymentAttempts'>['reviewedRequest'] = {
         revision: args.expectedRevision, due: args.expectedDue, businessDate: args.businessDate,
         customers: args.customers, vouchers: args.vouchers, settingsRevision: settings.revision,
       };
@@ -74,7 +77,9 @@ export const startPaymentAttempt = staffMutation({
       const { lines, appointment } = await checkPaymentCart(ctx, order, reviewedRequest);
       const sale = await prepareCommercePayment(ctx, {
         order, lines, appointment, settings, planning: true, actor: ctx.staff, vouchers: args.vouchers, tenders: args.legs, now,
+        ...(args.credit?.amount ? { credit: { amount: args.credit.amount } } : {}),
       });
+      if (sale.credit) reviewedRequest.credit = sale.credit;
       const fields = {
         orderId: order._id, key, fingerprint: `${fingerprint}:${sale.catalogFingerprint}`, reviewedRequest,
         legs: args.legs.map(leg => ({ ...leg, state: 'planned' as const })),

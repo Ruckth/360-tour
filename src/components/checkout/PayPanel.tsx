@@ -57,6 +57,7 @@ type PayPanelProps = {
   onSubmittingChange?: (submitting: boolean) => void;
   /** Opens another order (the stay's Shop & spa bill after Pay the room first). */
   onOpenOrder?: (orderId: OrderId) => void;
+  credit?: number; // Prepaid credit to use first (new payments only; the direct panel never has it).
 };
 
 // The attempt flow and its words load only once a till is on the new payments.

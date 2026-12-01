@@ -4,7 +4,7 @@ import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import { bumpOrderCommerceRevision } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
-import { apportionMoney, COMMERCE_LIMITS, incrementalShare, quotePackageVoucherReturn } from '../../shared/commerce';
+import { apportionMoney, COMMERCE_LIMITS, incrementalShare, isCredit, quotePackageVoucherReturn } from '../../shared/commerce';
 import { lineNet } from '../../shared/orderMath';
 import { handoverForLine } from './handoverCustody';
 import { readOrderProjection, voucherOrderPayments } from './orderLifecycle';
@@ -26,8 +26,16 @@ function requireReconciliation(message: string): never {
 async function loadOwnedBenefits(ctx: MutationCtx, order: Order, lines: Line[]) {
   const grants: Doc<'sessionGrants'>[] = [];
   const vouchers: Voucher[] = [];
+  /** Prepaid credit top-ups (Customers Phase 4c): each credit account and how much this receipt added to it. */
+  const topUps = new Map<Id<'vouchers'>, { account: Voucher; amount: number }>();
   for (const line of lines) {
     for (const content of line.saleSnapshot?.contents ?? []) {
+      if (content.voucherId && line.topUp) {
+        const account = topUps.get(content.voucherId)?.account ?? await returnGet(ctx, content.voucherId);
+        if (!account || !isCredit(account) || account.pendingReturnId) requireReconciliation('Finish the open return on this credit before voiding this sale.');
+        topUps.set(account._id, { account, amount: (topUps.get(account._id)?.amount ?? 0) + content.paidShare - content.returnedAmount });
+        continue;
+      }
       if (content.grantId) {
         const grant = await returnGet(ctx, content.grantId);
         if (!grant || grant.orderId !== order._id || grant.lineId !== line._id ||
@@ -53,7 +61,11 @@ async function loadOwnedBenefits(ctx: MutationCtx, order: Order, lines: Line[]) 
       new Set(grants.map(row => row._id)).size !== grants.length || new Set(vouchers.map(row => row._id)).size !== vouchers.length) {
     requireReconciliation('The receipt exceeds the limits for an automatic void.');
   }
-  return { grants, vouchers };
+  // Only unspent credit is reversed: the account must still hold every top-up on this receipt.
+  for (const { account, amount } of topUps.values()) {
+    if (account.paidBalance < amount) throw new ConvexError({ code: 'COMMERCE_VOID_CREDIT_USED', message: 'Credit already used.' });
+  }
+  return { grants, vouchers, topUps: [...topUps.values()] };
 }
 
 async function loadFunding(ctx: MutationCtx, order: Order, lines: Line[]) {
@@ -166,7 +178,7 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
     ...goods.flatMap(({ previous }) => previous ? [previous.orderId] : []),
   ]);
   const writeCount = benefits.grants.reduce((sum, grant) => sum + 2 + grant.grantServiceIds.length, 0) +
-    benefits.vouchers.length * 2 + credits.reduce((sum, credit) => sum + (credit.reusable ? 2 : credit.paid ? 4 : 0), 0) +
+    benefits.vouchers.length * 2 + benefits.topUps.length * 2 + credits.reduce((sum, credit) => sum + (credit.reusable ? 2 : credit.paid ? 4 : 0), 0) +
     (goods.length ? 3 + goods.length * 2 : 0) + changedOrders.size;
   const apply = async (actor: StaffActor, key: string): Promise<Pick<Correction, 'recollectionOrderId' | 'voucherRestorations'>> => {
     for (const grant of benefits.grants) {
@@ -191,6 +203,16 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
         voucherId: voucher._id, kind: 'revoke', sourceKey: `void:${key}:${voucher._id}`,
         before: { paid: voucher.paidBalance, goodwill: voucher.goodwillBalance }, after: { paid: 0, goodwill: 0 },
         guestFact: 'Unused voucher reversed with the mistaken sale', actor: actor.email, createdAt: now,
+      });
+    }
+    for (const { account, amount } of benefits.topUps) {
+      const before = { paid: account.paidBalance, goodwill: account.goodwillBalance };
+      const after = { paid: before.paid - amount, goodwill: before.goodwill };
+      reserveWrites(ctx, 2);
+      await ctx.db.patch(account._id, { paidBalance: after.paid, revision: account.revision + 1 });
+      await ctx.db.insert('voucherEntries', {
+        voucherId: account._id, kind: 'revoke', sourceKey: `void:${key}:${account._id}`, before, after,
+        guestFact: 'Credit reversed with the mistaken sale', actor: actor.email, createdAt: now,
       });
     }
     const voucherRestorations: NonNullable<Correction['voucherRestorations']> = [];

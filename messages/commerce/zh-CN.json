@@ -4,7 +4,8 @@
       "products": "商品",
       "vouchers": "礼券",
       "sessionPackages": "次卡套餐",
-      "mixedPackages": "组合套餐"
+      "mixedPackages": "组合套餐",
+      "credit": "预付余额"
     },
     "switches": {
       "off": "关闭",
@@ -315,6 +316,7 @@
       },
       "whereItGoes": "退款去向",
       "toVoucherUncoded": "{amount} 退回礼券",
+      "toCredit": "{amount} 退回余额",
       "waiting": "等待经理批准",
       "goodwillToVoucher": "赠送额度 {amount} 退回礼券 {code}",
       "noPayout": "无需退款",

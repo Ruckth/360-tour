@@ -95,7 +95,7 @@ describe('credit adjustments', () => {
 		await expect(s.adjust(customerId, 'remove', 30001)).rejects.toThrow(/Only credit added by an adjustment/);
 		expect(await s.adjust(customerId, 'remove', 30000)).toEqual({ balance: 100000 });
 		const options = await s.owner.query(api.pos.customerCredit.creditOptions, { customerId });
-		expect(options).toEqual({ branches: [{ branchId: s.branchId, name: 'Koh Samui', balance: 100000 }], selected: { branchId: s.branchId, balance: 100000, removable: 0, partial: false }, partial: false });
+		expect(options).toEqual({ branches: [{ branchId: s.branchId, name: 'Koh Samui', balance: 100000 }], selected: { branchId: s.branchId, balance: 100000, removable: 0, partial: false }, partial: false, usable: false });
 		await expect(s.adjust(customerId, 'add', 0)).rejects.toThrow();
 		await expect(s.adjust(customerId, 'add', 100, { reasonText: '  ' })).rejects.toThrow(/describe/);
 	});

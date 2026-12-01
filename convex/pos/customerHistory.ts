@@ -9,6 +9,7 @@ import { ledgerList, ledgerRows, ledgerSummary, ownedBenefits, ownedList, type L
 import type { Doc } from '../_generated/dataModel';
 import { budgetedReads, mergedProfiles } from './private/customerReads';
 import { parseCursor, readTimeline } from './private/customerTimeline';
+import { creditUsable } from './private/customerCredit';
 import { countsTowardUnpaid, readUnpaid, type BillState } from './private/openBills';
 
 /**
@@ -76,7 +77,8 @@ export const customerBalances = staffQuery({
 			if (owned.liveCut || owned.historyCut) partial = true;
 			if (await ledgerRows(ctx, owned, read, now, rows)) partial = true;
 		}
-		return { items: ledgerList(rows), summary: { ...ledgerSummary(rows), incomplete: balanceIncomplete }, partial };
+		// `creditUsable`: Checkout takes credit now (the credit switch is on), so the profile can say it is available.
+		return { items: ledgerList(rows), summary: { ...ledgerSummary(rows), incomplete: balanceIncomplete, creditUsable: await creditUsable(ctx) }, partial };
 	}
 });
 

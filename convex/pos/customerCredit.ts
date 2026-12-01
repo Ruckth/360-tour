@@ -5,7 +5,7 @@ import { adjust } from '../commerce/model';
 import { editReasons } from '../shared/commerce/reasons';
 import { requireCompanyScope } from './private/customerAccess';
 import { maskVoucherCodes } from '../shared/voucherCode';
-import { CREDIT_ACCOUNTS_ALL, creditAccounts, creditAt, creditWriter, openCreditAccount } from './private/customerCredit';
+import { CREDIT_ACCOUNTS_ALL, creditAccounts, creditAt, creditUsable, creditWriter, openCreditAccount } from './private/customerCredit';
 
 /**
  * Prepaid guest credit on the customer profile (Customers Phase 4c-a): what each branch holds and a
@@ -42,6 +42,7 @@ export const creditOptions = staffQuery({
 			})),
 			selected: chosen && selected ? { branchId: chosen, balance: selected.balance, removable: selected.removable, partial: selected.partial } : null,
 			partial: accounts.length > CREDIT_ACCOUNTS_ALL,
+			usable: await creditUsable(ctx),
 		};
 	}
 });

@@ -4,7 +4,8 @@
       "products": "प्रोडक्ट",
       "vouchers": "गिफ्ट वाउचर",
       "sessionPackages": "सेशन पैकेज",
-      "mixedPackages": "मिक्स्ड पैकेज"
+      "mixedPackages": "मिक्स्ड पैकेज",
+      "credit": "प्रीपेड क्रेडिट"
     },
     "switches": {
       "off": "बंद",
@@ -315,6 +316,7 @@
       },
       "whereItGoes": "पैसा कहाँ जाएगा",
       "toVoucherUncoded": "{amount} वाउचर में वापस",
+      "toCredit": "{amount} क्रेडिट में वापस",
       "waiting": "मैनेजर का इंतज़ार",
       "goodwillToVoucher": "{amount} कॉम्प्लिमेंटरी वाउचर {code} में वापस",
       "noPayout": "लौटाने के लिए कोई पैसा नहीं",

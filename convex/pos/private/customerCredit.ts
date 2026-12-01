@@ -46,10 +46,20 @@ export async function creditAt(ctx: ReadCtx, customerId: Id<'customers'>, branch
 	const read = accounts.slice(0, CREDIT_ACCOUNTS);
 	const primary = read[0] ?? null;
 	return {
-		primary, partial: accounts.length > CREDIT_ACCOUNTS,
+		primary, accounts: read, partial: accounts.length > CREDIT_ACCOUNTS,
 		balance: read.reduce((sum, account) => sum + account.paidBalance + account.goodwillBalance, 0),
 		removable: primary?.goodwillBalance ?? 0,
 	};
+}
+
+/**
+ * Whether Checkout takes credit now (Customers Phase 4c-b): the `credit` sale switch is on (for
+ * everyone or managers) and tills are on the new payments. Until then the profile says credit is
+ * recorded but can't be used at Checkout yet.
+ */
+export async function creditUsable(ctx: ReadCtx) {
+	const settings = await readCommerceSettings(ctx);
+	return (settings.saleSwitches.credit ?? 'off') !== 'off' && settings.paymentsMode === 'attempts';
 }
 
 /** The customer's credit accounts at every branch (at most 51: more marks the list cut). */

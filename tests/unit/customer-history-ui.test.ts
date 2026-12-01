@@ -30,7 +30,7 @@ vi.mock("convex/react", () => ({
 
 import { CustomerLedger } from "@/components/admin/customers/CustomerLedger";
 import { CustomerTimeline } from "@/components/admin/customers/CustomerTimeline";
-import { balancesText, eventText, ledgerText, type LedgerItem, type TimelineEvent } from "@/components/admin/customers/customer-history";
+import { balancesHint, balancesText, eventText, ledgerText, type LedgerItem, type TimelineEvent } from "@/components/admin/customers/customer-history";
 import { readCreditDraft } from "@/components/admin/customers/CreditAdjust";
 import { stillToCharge } from "@/components/checkout/pay-desk-rules";
 import { headerDue } from "@/components/checkout/order-due";
@@ -143,7 +143,7 @@ describe("Packages & vouchers", () => {
         ledgerItem({ id: "g2", balance: 0, state: "used" }),
         ledgerItem({ kind: "voucher", id: "v2", label: "Held gift", balance: 30000, total: 30000, state: "held" }),
       ],
-      summary: { voucherBalance: 120000, sessions: 3, instruments: 2, expiringSoon: 1, incomplete: false }, partial: true,
+      summary: { voucherBalance: 120000, sessions: 3, instruments: 2, expiringSoon: 1, incomplete: false, creditUsable: false }, partial: true,
     };
     await render();
     const rows = [...document.querySelectorAll("li")].map((li) => li.textContent);
@@ -165,7 +165,7 @@ describe("Packages & vouchers", () => {
   it("says when it is loading and when there is nothing", async () => {
     await render();
     expect(document.querySelector('[role="status"]')?.textContent).toBe("Loading packages and vouchers");
-    state.balances = { items: [], summary: { voucherBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false }, partial: false };
+    state.balances = { items: [], summary: { voucherBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false, creditUsable: false }, partial: false };
     await render();
     expect(document.body.textContent).toContain("No packages, vouchers or credit on this profile.");
     // Adjust credit is a manager's action: hidden unless the profile allows it.
@@ -177,14 +177,14 @@ describe("Packages & vouchers", () => {
   it("shows credit by its branch, with what is available and no end date", async () => {
     state.balances = {
       items: [ledgerItem({ kind: "credit", id: "credit:0", label: "Credit", branch: "Koh Samui", balance: 70000, total: 0, validThrough: null, expiresAt: null, lastUsedAt: null })],
-      summary: { voucherBalance: 0, creditBalance: 70000, sessions: 0, instruments: 1, expiringSoon: 0, incomplete: false }, partial: false,
+      summary: { voucherBalance: 0, creditBalance: 70000, sessions: 0, instruments: 1, expiringSoon: 0, incomplete: false, creditUsable: false }, partial: false,
     };
     await render();
     const row = document.querySelector("li")?.textContent ?? "";
     expect(row).toContain("Credit");
     expect(row).toContain("฿700 recorded");
     expect(row).toContain("No end date · Not used yet · Koh Samui");
-    expect(balancesText({ voucherBalance: 120000, creditBalance: 70000, sessions: 3, instruments: 3, expiringSoon: 0, incomplete: false })).toBe("฿1,200 in vouchers · ฿700 credit · 3 sessions");
+    expect(balancesText({ voucherBalance: 120000, creditBalance: 70000, sessions: 3, instruments: 3, expiringSoon: 0, incomplete: false, creditUsable: false })).toBe("฿1,200 in vouchers · ฿700 credit · 3 sessions");
   });
 
   it("says an ended item ended rather than is valid", () => {
@@ -204,7 +204,7 @@ describe("Credit", () => {
   });
 
   it("adds credit from the dialog with a reason, sending the branch but no account id", async () => {
-    state.balances = { items: [], summary: { voucherBalance: 0, creditBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false }, partial: false };
+    state.balances = { items: [], summary: { voucherBalance: 0, creditBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false, creditUsable: false }, partial: false };
     state.options = { branches: [{ branchId: "b1", name: "Koh Samui", balance: 70000 }], selected: { branchId: "b1", balance: 70000, removable: 70000, partial: false }, partial: false };
     const saved = vi.fn();
     await act(async () => root.render(createElement(CustomerLedger, { customerId, canAdjust: true, onSaved: saved })));
@@ -231,13 +231,39 @@ describe("Credit", () => {
   });
 
   it("says when a credit balance may be low, and offers removal only up to what the server allows", async () => {
-    state.balances = { items: [], summary: { voucherBalance: 0, creditBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false }, partial: false };
+    state.balances = { items: [], summary: { voucherBalance: 0, creditBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false, creditUsable: false }, partial: false };
     state.options = { branches: [{ branchId: "b1", name: "Koh Samui", balance: 90000 }], selected: { branchId: "b1", balance: 90000, removable: 10000, partial: true }, partial: false };
     await act(async () => root.render(createElement(CustomerLedger, { customerId, canAdjust: true })));
     await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent === "Adjust credit")!.click());
     await act(async () => (document.querySelector('input[value="remove"]') as HTMLInputElement).click());
     expect(document.body.textContent).toContain("฿900 recorded at Koh Samui · ฿100 added by adjustments can be removed");
     expect(document.body.textContent).toContain("Not every credit account could be read, so a balance shown here may be low.");
+  });
+
+  it("says credit is recorded until Checkout takes it, without suggesting vouchers or sessions can't be used", () => {
+    const item = ledgerItem({ kind: "credit", id: "credit:0", label: "Credit", balance: 70000, total: 0, validThrough: null, expiresAt: null });
+    expect(ledgerText(item)).toMatchObject({ left: "฿700 recorded", state: "Recorded" });
+    expect(ledgerText(item, true)).toMatchObject({ left: "฿700 available", state: "Available" });
+    const summary = { voucherBalance: 0, creditBalance: 70000, sessions: 0, instruments: 1, expiringSoon: 0, incomplete: false, creditUsable: false };
+    expect(balancesHint(summary)).toBe("Recorded credit. It can't be used at Checkout yet.");
+    expect(balancesHint({ ...summary, sessions: 3 })).toBe("Vouchers and package sessions can be used now. Credit can't be used at Checkout yet.");
+    expect(balancesHint({ ...summary, creditUsable: true })).toBe("Vouchers, credit and package sessions that can be used now");
+    expect(balancesHint({ ...summary, creditBalance: 0, voucherBalance: 5000 })).toBe("Vouchers and package sessions that can be used now");
+    expect(balancesHint({ ...summary, creditBalance: 0 })).toBe("No packages, vouchers or credit that can be used now");
+  });
+
+  it("keeps the dialog in place while a chosen branch reloads", async () => {
+    state.balances = { items: [], summary: { voucherBalance: 0, creditBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false, creditUsable: false }, partial: false };
+    state.options = { branches: [{ branchId: "b1", name: "Koh Samui", balance: 0 }, { branchId: "b2", name: "Beach", balance: 0 }], selected: null, partial: false, usable: false };
+    await act(async () => root.render(createElement(CustomerLedger, { customerId, canAdjust: true })));
+    await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent === "Adjust credit")!.click());
+    const select = document.querySelector("select") as HTMLSelectElement;
+    select.focus();
+    state.options = undefined;
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+    await act(async () => { setter.call(select, "b2"); select.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(document.querySelector('[role="status"]')?.textContent ?? "").not.toBe("Loading branches");
+    expect(document.activeElement).toBe(select);
   });
 
   it("checks the adjustment before sending it", () => {

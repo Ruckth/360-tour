@@ -4,7 +4,8 @@
       "products": "Produkte",
       "vouchers": "Geschenkgutscheine",
       "sessionPackages": "Anwendungspakete",
-      "mixedPackages": "Gemischte Pakete"
+      "mixedPackages": "Gemischte Pakete",
+      "credit": "Prepaid-Guthaben"
     },
     "switches": {
       "off": "Aus",
@@ -315,6 +316,7 @@
       },
       "whereItGoes": "Wohin das Geld geht",
       "toVoucherUncoded": "{amount} zurück auf den Gutschein",
+      "toCredit": "{amount} zurück aufs Guthaben",
       "waiting": "Wartet auf einen Manager",
       "goodwillToVoucher": "{amount} Kulanz zurück auf Gutschein {code}",
       "noPayout": "Kein Geld zurückzugeben",

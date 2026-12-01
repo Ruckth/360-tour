@@ -52,7 +52,7 @@ export function deskStep(attempt: PaymentAttemptView, armedHere: ReadonlySet<str
     return parts.every((leg) => leg.state === "taken") ? { kind: "settle" } : { kind: "plan" };
   }
   const taken = parts.filter((leg) => leg.state === "taken").reduce((sum, leg) => sum + leg.amount, 0);
-  const vouchers = attempt.vouchers.reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
+  const vouchers = funded(attempt).reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
   return taken + vouchers === attempt.due && !parts.some((leg) => leg.state === "planned") ? { kind: "settle" } : { kind: "plan" };
 }
 
@@ -73,5 +73,10 @@ export function stillToCharge(attempt: PaymentAttemptView | null, due: number) {
   if (!attempt) return due;
   const parts = collected(attempt.legs);
   if (attempt.status === "recovering") return parts.filter((leg) => leg.state === "declined").at(-1)?.amount ?? 0;
-  return stillToCollect(attempt.due, attempt.vouchers, parts);
+  return stillToCollect(attempt.due, funded(attempt), parts);
+}
+
+/** What vouchers and the payer's prepaid credit pay of the attempt, each as an amount. */
+export function funded(attempt: Pick<PaymentAttemptView, "vouchers" | "credit">) {
+  return attempt.credit ? [...attempt.vouchers, attempt.credit] : attempt.vouchers;
 }

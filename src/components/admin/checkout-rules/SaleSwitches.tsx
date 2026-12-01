@@ -14,7 +14,7 @@ const TONE: Record<SwitchState, Tone> = { off: "muted", managers: "info", everyo
 const HELP: Record<SwitchState, string> = { off: "switches.offHelp", managers: "switches.managersHelp", everyone: "switches.everyoneHelp" };
 
 /**
- * The four sale switches (Off · Managers only · Everyone, all Off by default). Raising one needs new
+ * The sale switches (Off · Managers only · Everyone, all Off by default), prepaid credit included. Raising one needs new
  * payments on and every till reloaded; lowering is instant and is rollback step 1. Owner only.
  */
 export function SaleSwitches({ view, onSaved }: { view: RulesView; onSaved: (message: string) => void }) {
@@ -24,7 +24,7 @@ export function SaleSwitches({ view, onSaved }: { view: RulesView; onSaved: (mes
   const lockText = view.mode === "attempts" && view.tills.pending.length
     ? `${t("sell.raiseLocked")} ${t("sell.raiseLockedTills", { count: view.tills.pending.length })}`
     : t("sell.raiseLocked");
-  const raising = change ? switchRank(change.to) > switchRank(view.switches[change.kind]) : false;
+  const raising = change ? switchRank(change.to) > switchRank(view.switches[change.kind] ?? "off") : false;
 
   return (
     <Card role="region" aria-labelledby="rules-sell-title" className="grid gap-4 p-5 lg:p-6" data-testid="sale-switches">
@@ -40,7 +40,8 @@ export function SaleSwitches({ view, onSaved }: { view: RulesView; onSaved: (mes
       ) : null}
       <ul className="-mx-5 -mb-5 divide-y divide-border border-t border-border lg:-mx-6 lg:-mb-6">
         {SALE_KINDS.map((kind) => {
-          const state = view.switches[kind];
+          // Prepaid credit is newer than the stored rules: absent reads as Off.
+          const state = view.switches[kind] ?? "off";
           const label = t(`kinds.${kind}`);
           return (
             <li key={kind} className="grid gap-3 px-5 py-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] md:items-center md:gap-6 lg:px-6" data-testid={`switch-${kind}`}>

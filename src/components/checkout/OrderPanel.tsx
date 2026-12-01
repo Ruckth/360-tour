@@ -2,6 +2,7 @@
 
 import { OrderLineRow } from "./OrderLineRow";
 import { CloseNothingDue } from "./CloseNothingDue";
+import { OrderCredit, creditCanPay, creditToUse } from "./OrderCredit";
 import { ArrowLeft, ChevronDown, ReceiptText, TicketPercent, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { formatMoney } from "@/components/admin/labels";
@@ -111,6 +112,11 @@ export function OrderPanel({
   const orderId = view?.order._id;
   const itemCount = lines.reduce((n, line) => n + line.qty, 0);
   const { now, stale, couponBlocked, approvals, waiting, cannotPay, payMode: mode, attemptActive, payDesk, offline } = usePayState(view);
+  // The payer's prepaid credit (Customers Phase 4c), used first when staff tick Use credit for this order.
+  const payerCredit = useCommerce().usePayerCredit(view?.order.customerId ? orderId ?? null : null);
+  const [creditFor, setCreditFor] = useState<string | null>(null);
+  const creditUsed = creditFor === orderId && payerCredit && !payerCredit.merging && creditCanPay(lines) ? creditToUse(payerCredit.available, totals.due) : 0;
+  const rest = roundMoney(totals.due - creditUsed);
   // Part of a split already taken, or vouchers applied: the header shows what is still to collect.
   const stillDue = headerDue(view);
   // While a payment holds the order its rows can't change; a swap after a refusal reopens them for its owning tab only.
@@ -271,7 +277,7 @@ export function OrderPanel({
       {discountNotice}
       {paying && view ? (
         <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner /></div>}>
-          <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} onSubmittingChange={setPaymentSubmitting} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
+          <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} credit={creditUsed} onSubmittingChange={setPaymentSubmitting} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
         </Suspense>
       ) : (
         <>
@@ -355,11 +361,17 @@ export function OrderPanel({
                 </p>
               ) : null}
               {/* A waiting request shows once, on its bar (the line's, or the one above); the tenders stay off meanwhile. */}
+              {view && payerCredit && !payDesk && totals.due > 0 ? (
+                <OrderCredit view={view} credit={payerCredit} run={run} use={creditFor === orderId} disabled={payLocked}
+                  onUseChange={(use) => setCreditFor(use && orderId ? orderId : null)} />
+              ) : null}
               {payDesk && view ? payNotice : lines.length && totals.due === 0 ? (
                 <CloseNothingDue view={view!} disabled={payLocked} onPaid={onPaid} onReview={() => { void openPayment("none"); }} />
+              ) : creditUsed > 0 && rest <= 0 ? (
+                <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("none"); }}>Pay {formatMoney(totals.due)} with credit</Button>
               ) : (
                 <>
-                  <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("cash"); }}>Cash {formatMoney(totals.due)}</Button>
+                  <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("cash"); }}>Cash {formatMoney(rest)}</Button>
                   <div className="mt-2 grid grid-cols-2 gap-2 @min-[28rem]:grid-cols-4 lg:grid-cols-4">
                     {(["promptpay", "card", "transfer"] as const).map((method) => (
                       <Button key={method} className="h-auto min-h-11 min-w-0 whitespace-normal px-2 py-2 text-sm text-balance lg:px-1 lg:text-[13px]" variant="outline" disabled={payLocked} onClick={() => { void openPayment(method); }}>{TENDER_LABELS[method].short}</Button>

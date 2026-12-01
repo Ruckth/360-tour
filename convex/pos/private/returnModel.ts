@@ -7,7 +7,7 @@ import { bumpOrderCommerceRevision } from '../../commerce/model';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { applyAffiliatePayout } from '../../marketing/model';
 import { cashierRules } from '../../settings/model';
-import { COMMERCE_LIMITS, refundDueOn, type ExternalTender } from '../../shared/commerce';
+import { COMMERCE_LIMITS, isCredit, refundDueOn, type ExternalTender } from '../../shared/commerce';
 import { addDays } from '../../shared/dates';
 import { excludesAffiliateCredit } from '../../shared/tenderProjection';
 import { sha256 } from '../../shared/displayTokens';
@@ -102,10 +102,31 @@ export function publicReturnClaim({ key, instructionId, state, method, amount, i
   return { key: claimViewKey({ key, instructionId, state }), state, method, amount, instructedAt, dueAt, reference };
 }
 
+/**
+ * Which of a return's voucher credits go back to prepaid credit (Customers Phase 4c): each funding
+ * voucher read once (at most the receipt's two), unless the caller already holds it.
+ */
+async function creditAccountsOf(ctx: ReadCtx, credits: OrderReturn['voucherCredits'], known?: ReadonlyMap<Id<'vouchers'>, Doc<'vouchers'>>) {
+  const ids = new Set<Id<'vouchers'>>();
+  for (const { voucherId } of credits.slice(0, COMMERCE_LIMITS.sale.distinctFundingVouchers)) {
+    const voucher = known?.get(voucherId) ?? await returnGet(ctx, voucherId);
+    if (voucher && isCredit(voucher)) ids.add(voucherId);
+  }
+  return ids;
+}
+
+/** A return's voucher credits as sent: gift vouchers as stored, credit by amount only, never its account id. */
+function splitCredits<T extends OrderReturn['voucherCredits'][number]>(credits: readonly T[], credit: ReadonlySet<Id<'vouchers'>>) {
+  return {
+    voucherCredits: credits.filter(item => !credit.has(item.voucherId)),
+    creditReturns: credits.filter(item => credit.has(item.voucherId)).map(({ paid, goodwill }) => ({ paid, goodwill })),
+  };
+}
+
 async function returnView(ctx: ReadCtx, row: OrderReturn, actor: StaffActor, tillId?: string) {
   return {
     returnId: row._id, orderId: row.orderId, status: row.status, parts: row.parts, reason: row.reason,
-    claims: row.claims.map(publicReturnClaim), voucherCredits: row.voucherCredits, operatorRevision: row.operatorRevision,
+    claims: row.claims.map(publicReturnClaim), ...splitCredits(row.voucherCredits, await creditAccountsOf(ctx, row.voucherCredits)), operatorRevision: row.operatorRevision,
     isOperator: row.operator === actor.tokenIdentifier, claimed: !!row.tillId,
     isOperatorTill: row.operator === actor.tokenIdentifier && tillId === row.tillId, approvalId: row.approvalId,
     createdAt: row.createdAt, completedAt: row.completedAt, giftSlips: await replacementSlips(ctx, row),
@@ -256,11 +277,12 @@ async function pendingPayoutSummary(ctx: ReadCtx, order: Order, money: Awaited<R
     const mask = await voucherCodeMask(ctx, money.funding.get(credit.voucherId)!);
     const destinationMask = mask && /^GV-••••-[A-Z0-9]{4}$/.test(mask) ? mask : undefined;
     const existing = destinationMask ? { destinationMask } : {};
+    const prepaid = isCredit(money.funding.get(credit.voucherId)!);
     if (credit.paid) payouts.push({
-      label: credit.destination?.kind === 'newVoucher' ? 'Replacement voucher' : 'Voucher',
+      label: prepaid ? 'Credit' : credit.destination?.kind === 'newVoucher' ? 'Replacement voucher' : 'Voucher',
       amount: credit.paid, ...existing,
     });
-    if (credit.goodwill) payouts.push({ label: 'Goodwill voucher', amount: credit.goodwill, ...existing });
+    if (credit.goodwill) payouts.push({ label: prepaid ? 'Credit' : 'Goodwill voucher', amount: credit.goodwill, ...existing });
   }
   return payouts;
 }
@@ -269,24 +291,33 @@ export async function previewReturn(ctx: ReadCtx, actor: StaffActor, input: Retu
   const args = validateInput(input);
   const order = await returnOrder(ctx, args.orderId, actor);
   const { parts, money, amount } = await prepare(ctx, order, args, Date.now(), actor);
-  const voucherCredits = await Promise.all(money.credits.map(async credit => {
-    const maskedCode = await voucherCodeMask(ctx, money.funding.get(credit.voucherId)!);
-    const destination = credit.destination?.kind === 'existingVoucher' ? { ...credit.destination, codeMask: maskedCode } : credit.destination;
-    return { ...credit, maskedCode, destination };
+  const credit = await creditAccountsOf(ctx, money.credits, money.funding);
+  const voucherCredits = await Promise.all(money.credits.filter(item => !credit.has(item.voucherId)).map(async item => {
+    const maskedCode = await voucherCodeMask(ctx, money.funding.get(item.voucherId)!);
+    const destination = item.destination?.kind === 'existingVoucher' ? { ...item.destination, codeMask: maskedCode } : item.destination;
+    return { ...item, maskedCode, destination };
   }));
+  const { creditReturns } = splitCredits(money.credits, credit);
   return {
     amount, external: money.external,
     rows: parts.rows.map(row => ({ lineId: row.line._id, label: row.snapshot.label, amount: row.amount, parts: row.parts })),
-    voucherCredits,
-    destinations: payoutDestinations(money.external ? [money.external] : [], voucherCredits),
+    voucherCredits, creditReturns,
+    destinations: payoutDestinations(money.external ? [money.external] : [], voucherCredits, creditReturns),
   };
 }
 
-function payoutDestinations<T extends OrderReturn['voucherCredits'][number]>(external: ExternalTender[], vouchers: T[]) {
+function payoutDestinations<T extends OrderReturn['voucherCredits'][number]>(external: ExternalTender[], vouchers: T[], credit: { paid: number }[] = []) {
   return [
     ...external.map(({ method, amount }) => ({ kind: 'external' as const, method, amount })),
     ...vouchers.map(voucher => ({ ...voucher, kind: 'voucher' as const, amount: voucher.paid })),
+    ...credit.flatMap(item => item.paid ? [{ kind: 'credit' as const, amount: item.paid }] : []),
   ];
+}
+
+/** A stored return's payout destinations as sent: its prepaid credit by amount only. */
+async function storedDestinations(ctx: ReadCtx, claims: ExternalTender[], credits: OrderReturn['voucherCredits']) {
+  const { voucherCredits, creditReturns } = splitCredits(credits, await creditAccountsOf(ctx, credits));
+  return payoutDestinations(claims, voucherCredits, creditReturns);
 }
 
 async function setApproval(ctx: MutationCtx, requestId: Approval['_id'], status: Approval['status'], now: number, actor?: StaffActor) {
@@ -356,7 +387,7 @@ async function startReturn(
   return {
     ...await returnView(ctx, row, actor, args.tillId), replayed: false,
     instruction: firstInstruction ? publicReturnClaim(claims[0]) : null,
-    destinations: payoutDestinations(claims, row.voucherCredits),
+    destinations: await storedDestinations(ctx, claims, row.voucherCredits),
   };
 }
 
@@ -374,11 +405,14 @@ export async function authorizeReturn(ctx: MutationCtx, actor: StaffActor, input
     checkFingerprint(previous, payloadFingerprint);
     return {
       ...await returnView(ctx, previous, actor, args.tillId), replayed: true, instruction: null,
-      destinations: payoutDestinations(previous.claims, previous.voucherCredits),
+      destinations: await storedDestinations(ctx, previous.claims, previous.voucherCredits),
     };
   }
   const now = Date.now();
-  return await startReturn(ctx, order, args, await prepare(ctx, order, args, now, actor), actor,
+  const prepared = await prepare(ctx, order, args, now, actor);
+  // Refunding prepaid credit to the original payment needs a manager (Customers Phase 4c); a cashier asks for approval.
+  if (prepared.parts.creditTaken.size && !manager(actor)) returnError('RETURN_MANAGER_REQUIRED', 'Ask a manager to refund credit.');
+  return await startReturn(ctx, order, args, prepared, actor,
     actor.tokenIdentifier, key, payloadFingerprint, now, input.destinations);
 }
 

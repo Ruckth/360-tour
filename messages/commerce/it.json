@@ -4,7 +4,8 @@
       "products": "Prodotti",
       "vouchers": "Buoni regalo",
       "sessionPackages": "Pacchetti di sedute",
-      "mixedPackages": "Pacchetti misti"
+      "mixedPackages": "Pacchetti misti",
+      "credit": "Credito prepagato"
     },
     "switches": {
       "off": "Disattivato",
@@ -315,6 +316,7 @@
       },
       "whereItGoes": "Dove va il denaro",
       "toVoucherUncoded": "{amount} riaccreditati sul buono",
+      "toCredit": "{amount} riaccreditati sul credito",
       "waiting": "In attesa di un responsabile",
       "goodwillToVoucher": "{amount} in omaggio riaccreditati sul buono {code}",
       "noPayout": "Nessun denaro da restituire",

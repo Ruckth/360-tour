@@ -24,6 +24,8 @@ export type FundingVoucher = Infer<typeof reviewedVoucher>;
 export const paymentPlanArgs = {
   legs: v.array(v.object({ key: v.string(), method: tenderMethod, amount: v.number() })),
   vouchers: v.array(reviewedVoucher),
+  /** Prepaid credit (Customers Phase 4c): only an amount; the server finds the payer's own credit. */
+  credit: v.optional(v.object({ amount: v.number() })),
 };
 
 export { ownsPaymentAttempt, paymentTabArgs };
@@ -133,7 +135,8 @@ export function assertBusinessDate(date: string) {
   effectiveTime(date === today ? now : resortMidnight(date), now);
 }
 
-export function assertPaymentPlan(legs: Infer<typeof paymentPlanArgs.legs>, vouchers: FundingVoucher[], due: number) {
+/** `credit`: prepaid credit paying part of the bill (its amount; the payer's accounts are checked when the sale is prepared). */
+export function assertPaymentPlan(legs: Infer<typeof paymentPlanArgs.legs>, vouchers: FundingVoucher[], due: number, credit = 0) {
   if (vouchers.length > COMMERCE_LIMITS.sale.distinctFundingVouchers ||
       new Set(vouchers.map(voucher => voucher.voucherId)).size !== vouchers.length) {
     paymentError('voucher_limit', 'Choose at most two distinct vouchers.');
@@ -151,7 +154,8 @@ export function assertPaymentPlan(legs: Infer<typeof paymentPlanArgs.legs>, vouc
     assertMoney(voucher.paid + voucher.goodwill, 'Voucher value');
     voucherTotal += voucher.paid + voucher.goodwill;
   }
-  assertTenders(legs, due - voucherTotal);
+  if (credit) assertMoney(credit, 'Credit');
+  assertTenders(legs, due - voucherTotal - credit);
 }
 
 export async function checkFundingVouchers(

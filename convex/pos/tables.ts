@@ -527,6 +527,11 @@ export const posTables = {
 		})),
 		/** The appointment a fee row is for (with `fee`). Deliberately not `appointmentId`, which means "charges it". */
 		feeAppointmentId: v.optional(v.id('appointments')),
+		/**
+		 * A prepaid credit top-up (Customers Phase 4c), on a `voucher` row: paying it adds its amount to the
+		 * payer's credit at the selling branch instead of issuing a gift voucher.
+		 */
+		topUp: v.optional(v.literal(true)),
 		createdAt: v.number()
 	})
 		.index('by_orderId', ['orderId'])

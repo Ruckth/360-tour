@@ -30,7 +30,7 @@ import {
 } from "./backend";
 import { amountInput, cashNotes } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
-import { collected, deskStep, isUnchecked, methodsWithinRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate } from "./pay-desk-rules";
+import { collected, deskStep, funded, isUnchecked, methodsWithinRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate } from "./pay-desk-rules";
 import { instruction, methodName, payCopy, payRefusalText } from "./pay-desk-copy";
 import { CashChange, CheckPrevious, ConnectionNotice, DeskButton, HandOver, InProgressElsewhere, Notice, ProblemNotice, payProblem, type Problem } from "./PayRecovery";
 
@@ -60,9 +60,11 @@ function readCashDraft(attempt: PaymentAttemptView, leg: PaymentLeg) {
   } catch { /* The server keeps the last saved tender. */ }
 }
 
-export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSubmittingChange, onOpenOrder }: {
+export default function PayDeskPanel({ mode: opened, view, credit = 0, onBack, onPaid, onSubmittingChange, onOpenOrder }: {
   mode: Mode;
   view: OrderView;
+  /** The payer's prepaid credit to use first (Customers Phase 4c), chosen on the order; the rest is charged. */
+  credit?: number;
   onBack: () => void;
   onPaid: (orderId: OrderId) => void;
   onSubmittingChange?: (submitting: boolean) => void;
@@ -116,7 +118,7 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
   const step = attempt ? deskStep(attempt, armedHere) : null;
   const moneyHeld = attempt ? attempt.legs.some((leg) => leg.state === "taken" || isUnchecked(leg)) : false;
   const instructing = step?.kind === "instruct";
-  const remaining = stillToCharge(attempt, view.totals.due);
+  const remaining = attempt ? stillToCharge(attempt, view.totals.due) : view.totals.due - credit;
   const submitting = busy || moneyHeld || instructing || step?.kind === "settle";
   useEffect(() => {
     onSubmittingChange?.(submitting);
@@ -178,7 +180,7 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
       try {
         current = await actions.startAttempt({
           clientKey: startKey.current, orderId, orderRevision: view.order.revision, due: view.totals.due, businessDate,
-          customers: reviewedCustomers(view), legs: plan, vouchers: [],
+          customers: reviewedCustomers(view), legs: plan, vouchers: [], ...(credit ? { credit: { amount: credit } } : {}),
         });
       } catch (err) {
         if (!("lost" in payProblem(err))) startKey.current = null;
@@ -215,6 +217,15 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
     opening.current = true;
     chooseMethod(opened);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the method the panel opened on
+  }, []);
+
+  // Prepaid credit that covers the whole bill (Customers Phase 4c): start with no part to charge; it then settles.
+  const creditOnly = useRef(false);
+  useEffect(() => {
+    if (creditOnly.current || active || opened !== "none" || credit <= 0 || credit < view.totals.due) return;
+    creditOnly.current = true;
+    void run(() => charge([], ""));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the panel opens on credit alone
   }, []);
 
   // After Pay the room first the room order is re-quoted: charge its new total by the same method.
@@ -646,7 +657,7 @@ function Recovery({ attempt, view, busy, run, nextKey, arm, onLeave }: {
           <div role="group" aria-label={t("pay.payRestBy")} className="grid gap-2">
             <p className="text-sm font-medium">{t("pay.payRestBy")}</p>
             <div className="grid grid-cols-2 gap-2">
-              {methodsWithinRows(kept, attempt.vouchers.filter((voucher) => voucher.paid > 0).length, TENDER_METHODS).map((method) => (
+              {methodsWithinRows(kept, funded(attempt).filter((voucher) => voucher.paid > 0).length, TENDER_METHODS).map((method) => (
                 <Button key={method} variant="outline" className="h-12 bg-transparent" disabled={busy}
                   onClick={() => void act({ action: "collectRest", legs: [{ key: nextKey(), method, amount: preview.balance }] })}>{methodName(method)}</Button>
               ))}

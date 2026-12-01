@@ -4,7 +4,8 @@
       "products": "Productos",
       "vouchers": "Vales regalo",
       "sessionPackages": "Paquetes de sesiones",
-      "mixedPackages": "Paquetes mixtos"
+      "mixedPackages": "Paquetes mixtos",
+      "credit": "Saldo prepago"
     },
     "switches": {
       "off": "Desactivado",
@@ -315,6 +316,7 @@
       },
       "whereItGoes": "A dónde va el dinero",
       "toVoucherUncoded": "{amount} de vuelta al vale",
+      "toCredit": "{amount} de vuelta al saldo",
       "waiting": "Esperando a un gerente",
       "goodwillToVoucher": "{amount} de cortesía de vuelta al vale {code}",
       "noPayout": "No hay dinero que devolver",
