@@ -3,13 +3,15 @@ import { internal } from '../../_generated/api';
 import type { Id } from '../../_generated/dataModel';
 import { type ActionCtx } from '../../auth/model';
 import { escapeHtml, footerHtml, fromHeader, loadSettings } from '../../settings/model';
+import { satangToBaht } from '../../shared/money';
 
 export function escapedFields<T extends { guestName: string; propertyName: string; checkIn: string; checkOut: string; currency: string }>(args: T) {
 	return { ...args, guestName: escapeHtml(args.guestName), propertyName: escapeHtml(args.propertyName), checkIn: escapeHtml(args.checkIn), checkOut: escapeHtml(args.checkOut), currency: escapeHtml(args.currency), ...('guestEmail' in args ? { guestEmail: escapeHtml(String(args.guestEmail)) } : {}), ...('guestPhone' in args ? { guestPhone: escapeHtml(String(args.guestPhone)) } : {}) };
 }
 
-function formatMoney(amount: number, currency: string) {
-	return `${currency === 'THB' ? '฿' : `${currency} `}${(amount / 100).toLocaleString('en-US')}`;
+/** Integer satang (minor units) printed the way the guest booking pages print it: "฿12,345", "USD 300". */
+export function formatMoney(amount: number, currency: string) {
+	return `${currency === 'THB' ? '฿' : `${currency} `}${satangToBaht(amount).toLocaleString('en-US')}`;
 }
 
 type LifecycleKind = 'cancellation' | 'preArrival' | 'review' | 'updated';

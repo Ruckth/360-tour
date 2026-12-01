@@ -2,7 +2,7 @@ import { v } from 'convex/values';
 import { Resend } from 'resend';
 import { internalAction } from '../auth/model';
 import { escapeHtml, footerHtml, fromHeader, loadSettings, ownerNotificationEmail } from '../settings/model';
-import { escapedFields, sendLifecycleEmail } from './private/emails';
+import { escapedFields, formatMoney, sendLifecycleEmail } from './private/emails';
 
 export const sendBookingConfirmation = internalAction({
 	args: {
@@ -59,7 +59,7 @@ export const sendBookingConfirmation = internalAction({
 							<tr style="border-top: 1px solid #ddd;">
 								<td style="padding: 12px 0 0; font-weight: 700; font-size: 16px;">Total</td>
 								<td style="padding: 12px 0 0; text-align: right; font-weight: 700; font-size: 16px; color: #0ea5e9;">
-					${safe.currency === 'THB' ? '฿' : safe.currency}${safe.total.toLocaleString()}
+					${escapeHtml(formatMoney(args.total, args.currency))}
 								</td>
 							</tr>
 						</table>
@@ -145,7 +145,7 @@ export const sendOwnerNotification = internalAction({
 							<tr style="border-top: 1px solid #bbf7d0;">
 								<td style="padding: 12px 0 0; font-weight: 700; font-size: 16px;">Revenue</td>
 								<td style="padding: 12px 0 0; text-align: right; font-weight: 700; font-size: 16px; color: #16a34a;">
-					${safe.currency === 'THB' ? '฿' : safe.currency}${safe.total.toLocaleString()}
+					${escapeHtml(formatMoney(args.total, args.currency))}
 								</td>
 							</tr>
 						</table>

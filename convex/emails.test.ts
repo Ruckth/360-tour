@@ -45,6 +45,31 @@ it.each([false, true])('sends confirmation through the real Resend SDK using fet
 	expect(payload.html).toContain('Guest &lt;script&gt;');
 });
 
+// The booking pages print `${currencyPrefix}${satangToBaht(total).toLocaleString()}`; both emails must match.
+it.each([
+	{ total: 1_234_500, currency: 'THB', printed: '฿12,345' },
+	{ total: 0, currency: 'THB', printed: '฿0' },
+	{ total: 30_000, currency: 'USD', printed: 'USD 300' }
+])('prints the same satang total $printed in the guest and owner emails', async ({ total, currency, printed }) => {
+	vi.stubEnv('RESEND_API_KEY', 're_test_only');
+	vi.stubEnv('EMAIL_FROM', 'booking@example.com');
+	vi.stubEnv('OWNER_NOTIFICATION_EMAIL', 'owner@example.com');
+	const html: string[] = [];
+	vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+		html.push(JSON.parse(String(init?.body)).html);
+		return new Response(JSON.stringify({ id: 'test-email' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+	}));
+	const t = convexTest(schema, modules);
+	const booking = {
+		guestName: 'Guest', guestEmail: 'guest@example.com', propertyName: 'Pool Villa',
+		checkIn: '2027-01-10', checkOut: '2027-01-12', nights: 2, guests: 2, total, currency
+	};
+	expect(await t.action(internal.bookings.emails.sendBookingConfirmation, booking)).toEqual({ sent: true });
+	expect(await t.action(internal.bookings.emails.sendOwnerNotification, { ...booking, guestPhone: '+66812345678' })).toEqual({ sent: true });
+	const totals = html.map(body => body.match(/>(?:Total|Revenue)<\/td>\s*<td[^>]*>\s*([^<]*?)\s*<\/td>/)?.[1]);
+	expect(totals).toEqual([printed, printed]);
+});
+
 async function bookingTest(checkInOffset = 2, checkOutOffset = 5) {
 	const t = convexTest(schema, modules);
 	const bookingId = await t.run(async (ctx) => {
