@@ -354,7 +354,7 @@ describe('outreach, worked out from the source records', () => {
 		const destinationId = await s.create('Kept');
 		await s.agree(sourceId, ['email']);
 		if (credit) await s.owner.mutation(api.pos.customerCredit.adjustCredit, {
-			customerId: sourceId, branchId: s.branchId, change: 'add', amount: 100, reasonCode: 'serviceRecovery', clientKey: 'merge-credit',
+			customerId: sourceId, branchId: s.branchId, change: 'add', amount: 100, reasonCode: 'serviceRecovery', reasonText: 'Delayed service', clientKey: 'merge-credit',
 		});
 		await s.t.run(async ctx => {
 			for (let i = 0; i < 25; i++) await insertFixture(ctx, 'orders', {
