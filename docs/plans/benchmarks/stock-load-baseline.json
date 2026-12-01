@@ -1,0 +1,1119 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-29T14:10:16.765Z",
+  "commit": "acc731bee3896b6a7f7a49de476443839c8d4ad4",
+  "preset": "pilot",
+  "runtime": {
+    "node": "v22.22.3",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "config": {
+    "orders1x": 10000,
+    "linesPerOrder": 5,
+    "movements1x": 100000,
+    "variants": 2000,
+    "hotBranchShare": 0.55,
+    "hotVariantMovements1x": 20000,
+    "hotVariantLines1x": 500,
+    "requests1x": 1000,
+    "extraBranches": 18,
+    "durationSeconds": 300,
+    "minSamplesPerPath": 200,
+    "sessions": 10,
+    "writePaceMs": 600,
+    "run2x": true
+  },
+  "scales": {
+    "1x": {
+      "hostLoad": {
+        "cpus": 10,
+        "atStart": [
+          25.32,
+          23.62,
+          21.53
+        ],
+        "atEnd": [
+          56.72,
+          34.67,
+          26.47
+        ]
+      },
+      "elapsedSec": 313.24,
+      "latency": {
+        "list_balances": {
+          "n": 254,
+          "median": 149.19,
+          "p95": 1044.63,
+          "max": 2543.11
+        },
+        "list_balances_search": {
+          "n": 254,
+          "median": 41.62,
+          "p95": 760.57,
+          "max": 2185.89
+        },
+        "list_balances_recount": {
+          "n": 254,
+          "median": 1.82,
+          "p95": 130.91,
+          "max": 1217.7
+        },
+        "list_balances_20branch": {
+          "n": 254,
+          "median": 88.19,
+          "p95": 1004.74,
+          "max": 2570.1
+        },
+        "list_activity_all": {
+          "n": 254,
+          "median": 1432.81,
+          "p95": 2956.5,
+          "max": 3802.21
+        },
+        "list_activity_hot_variant": {
+          "n": 252,
+          "median": 582.98,
+          "p95": 1537.41,
+          "max": 2818.87
+        },
+        "list_activity_rare_write_off": {
+          "n": 251,
+          "median": 3.37,
+          "p95": 46.16,
+          "max": 1028.2
+        },
+        "list_orders_open": {
+          "n": 251,
+          "median": 107.71,
+          "p95": 758.63,
+          "max": 1487.3
+        },
+        "list_orders_on_order_hot": {
+          "n": 251,
+          "median": 80.16,
+          "p95": 782.85,
+          "max": 2582.44
+        },
+        "list_requests_hot_item": {
+          "n": 251,
+          "median": 2.53,
+          "p95": 20.19,
+          "max": 190.57
+        },
+        "retail_browse": {
+          "n": 251,
+          "median": 142.9,
+          "p95": 1074.42,
+          "max": 3018.54
+        },
+        "pos_checkout_sale": {
+          "n": 83,
+          "median": 5006.74,
+          "p95": 9687.44,
+          "max": 13546.81
+        },
+        "order_create_and_issue": {
+          "n": 106,
+          "median": 2387.26,
+          "p95": 4050.86,
+          "max": 4621.03
+        },
+        "receipt_50_lines": {
+          "n": 7,
+          "median": 7750.82,
+          "p95": 36075.01,
+          "max": 36075.01
+        },
+        "live_refresh_ms": {
+          "n": 88,
+          "median": 282.67,
+          "p95": 1337.24,
+          "max": 2328
+        }
+      },
+      "unrecoveredFailures": 16,
+      "failureCountsByOp": {
+        "receipt_50_lines": 5,
+        "pos_checkout_sale": 11
+      },
+      "failureSamplesByOp": {
+        "receipt_50_lines": [
+          "{\"code\":\"OptimisticConcurrencyControlFailure\",\"message\":\"Documents read from or written to the \\\"stockIncoming\\\" table changed while this mutation was being run and on every subsequent retry. A call to \\\"commerce/purchasing.js:issuePurchaseOrder\\\" changed the document with ID \\\"z1701anmx2vgnnw95mtzrm40jh8k5wjg\\\". See https://docs.convex.dev/error#1\"}",
+          "{\"code\":\"OptimisticConcurrencyControlFailure\",\"message\":\"Documents read from or written to the \\\"stockIncoming\\\" table changed while this mutation was being run and on every subsequent retry. Another call to this mutation changed the document with ID \\\"z1701anmx2vgnnw95mtzrm40jh8k5wjg\\\". See https://docs.convex.dev/error#1\"}",
+          "{\"code\":\"OptimisticConcurrencyControlFailure\",\"message\":\"Documents read from or written to the \\\"stockIncoming\\\" table changed while this mutation was being run and on every subsequent retry. Another call to this mutation changed the document with ID \\\"z1701anmx2vgnnw95mtzrm40jh8k5wjg\\\". See https://docs.convex.dev/error#1\"}"
+        ],
+        "pos_checkout_sale": [
+          "{\"code\":\"OptimisticConcurrencyControlFailure\",\"message\":\"Documents read from or written to the \\\"stockLevels\\\" table changed while this mutation was being run and on every subsequent retry. A call to \\\"commerce/purchasing.js:receivePurchaseOrder\\\" changed the document with ID \\\"z578fqak5zfsh9ymycdjrzxp818k4m9t\\\". See https://docs.convex.dev/error#1\"}",
+          "{\"code\":\"OptimisticConcurrencyControlFailure\",\"message\":\"Documents read from or written to the \\\"stockLevels\\\" table changed while this mutation was being run and on every subsequent retry. A call to \\\"commerce/purchasing.js:receivePurchaseOrder\\\" changed the document with ID \\\"z578fqak5zfsh9ymycdjrzxp818k4m9t\\\". See https://docs.convex.dev/error#1\"}",
+          "{\"code\":\"OptimisticConcurrencyControlFailure\",\"message\":\"Documents read from or written to the \\\"stockLevels\\\" table changed while this mutation was being run and on every subsequent retry. A call to \\\"commerce/purchasing.js:receivePurchaseOrder\\\" changed the document with ID \\\"z578fqak5zfsh9ymycdjrzxp818k4m9t\\\". See https://docs.convex.dev/error#1\"}"
+        ]
+      },
+      "competing": {
+        "races": 91,
+        "exactOneWinner": 91,
+        "cleanStaleOrOverReceipt": 91,
+        "unexpectedErrors": 0,
+        "errorCodes": {
+          "OVER_RECEIPT": 91
+        }
+      },
+      "isolated": true,
+      "reconcile": {
+        "balanceDriftCount": 0,
+        "incomingDriftCount": 0,
+        "variantsChecked": 248
+      },
+      "listBudgets": {
+        "balances_default": {
+          "category": "stock_list",
+          "bytes": 21883,
+          "documents": 77,
+          "ranges": 55,
+          "writes": 0
+        },
+        "balances_search_name": {
+          "category": "stock_list",
+          "bytes": 2596,
+          "documents": 8,
+          "ranges": 9,
+          "writes": 0
+        },
+        "balances_search_sku": {
+          "category": "stock_list",
+          "bytes": 10988,
+          "documents": 38,
+          "ranges": 29,
+          "writes": 0
+        },
+        "balances_search_new_nobal": {
+          "category": "stock_list",
+          "bytes": 13511,
+          "documents": 47,
+          "ranges": 35,
+          "writes": 0
+        },
+        "balances_needs_recount": {
+          "category": "stock_list",
+          "bytes": 22346,
+          "documents": 79,
+          "ranges": 55,
+          "writes": 0
+        },
+        "balances_20branch_buyer": {
+          "category": "stock_list",
+          "bytes": 22548,
+          "documents": 77,
+          "ranges": 55,
+          "writes": 0
+        },
+        "activity_all": {
+          "category": "stock_list",
+          "bytes": 14871,
+          "documents": 29,
+          "ranges": 5,
+          "writes": 0
+        },
+        "activity_hot_variant": {
+          "category": "stock_list",
+          "bytes": 14831,
+          "documents": 29,
+          "ranges": 5,
+          "writes": 0
+        },
+        "activity_rare_write_off": {
+          "category": "stock_list",
+          "bytes": 15844,
+          "documents": 29,
+          "ranges": 5,
+          "writes": 0
+        },
+        "orders_open": {
+          "category": "stock_list",
+          "bytes": 17803,
+          "documents": 29,
+          "ranges": 5,
+          "writes": 0
+        },
+        "orders_open_20branch_buyer": {
+          "category": "stock_list",
+          "bytes": 18468,
+          "documents": 29,
+          "ranges": 5,
+          "writes": 0
+        },
+        "orders_hot_variant_on_order": {
+          "category": "stock_list",
+          "bytes": 28044,
+          "documents": 54,
+          "ranges": 30,
+          "writes": 0
+        },
+        "orders_hot_variant_all": {
+          "category": "stock_list",
+          "bytes": 28044,
+          "documents": 54,
+          "ranges": 30,
+          "writes": 0
+        },
+        "requests_all": {
+          "category": "stock_list",
+          "bytes": 10077,
+          "documents": 29,
+          "ranges": 5,
+          "writes": 0
+        },
+        "requests_hot_variant": {
+          "category": "stock_list",
+          "bytes": 21431,
+          "documents": 54,
+          "ranges": 30,
+          "writes": 0
+        },
+        "retail_browse_default": {
+          "category": "pos_browse",
+          "bytes": 16788,
+          "documents": 50,
+          "ranges": 28,
+          "writes": 0
+        },
+        "retail_browse_search": {
+          "category": "pos_browse",
+          "bytes": 8926,
+          "documents": 26,
+          "ranges": 16,
+          "writes": 0
+        }
+      },
+      "receiptBudget": {
+        "bytes": 64575,
+        "documents": 205,
+        "ranges": 211,
+        "writes": 307,
+        "standaloneMs": 249.67
+      },
+      "telemetry": {
+        "commerce/purchasing:issuePurchaseOrder": {
+          "total": 121,
+          "fresh": 121,
+          "errors": 0,
+          "occRetriesTotal": 1,
+          "occRetryEvents": 1,
+          "executionMsP95": 1792.83,
+          "readDocsMedian": 24,
+          "readDocsP95": 24,
+          "writeDocsMedian": 10,
+          "conflictTables": {
+            "stockIncoming": 13,
+            "supplierActivity": 2
+          },
+          "conflictWriters": {
+            "commerce/purchasing.js:receivePurchaseOrder": 15
+          }
+        },
+        "commerce/purchasing:receivePurchaseOrder": {
+          "total": 554,
+          "fresh": 554,
+          "errors": 110,
+          "occRetriesTotal": 335,
+          "occRetryEvents": 191,
+          "executionMsP95": 3151.12,
+          "readDocsMedian": 21,
+          "readDocsP95": 409,
+          "writeDocsMedian": 0,
+          "conflictTables": {
+            "stockIncoming": 232,
+            "stockLevels": 128,
+            "supplierActivity": 5
+          },
+          "conflictWriters": {
+            "commerce/purchasing.js:receivePurchaseOrder": 145,
+            "commerce/stock.js:postOperation": 102,
+            "commerce/purchasing.js:issuePurchaseOrder": 92,
+            "pos/commands/settleOrder.js:settlePaymentAttempt": 26
+          }
+        },
+        "commerce/purchasing:saveOrder": {
+          "total": 106,
+          "fresh": 106,
+          "errors": 0,
+          "occRetriesTotal": 0,
+          "occRetryEvents": 0,
+          "executionMsP95": 2666.08,
+          "readDocsMedian": 14,
+          "readDocsP95": 14,
+          "writeDocsMedian": 5,
+          "conflictTables": {},
+          "conflictWriters": {}
+        },
+        "commerce/stock:listActivity": {
+          "total": 1009,
+          "fresh": 761,
+          "errors": 0,
+          "occRetriesTotal": 0,
+          "occRetryEvents": 0,
+          "executionMsP95": 2418.18,
+          "readDocsMedian": 29,
+          "readDocsP95": 549,
+          "writeDocsMedian": 0,
+          "conflictTables": {},
+          "conflictWriters": {}
+        },
+        "commerce/stock:listBalances": {
+          "total": 1287,
+          "fresh": 823,
+          "errors": 0,
+          "occRetriesTotal": 0,
+          "occRetryEvents": 0,
+          "executionMsP95": 1128.69,
+          "readDocsMedian": 47,
+          "readDocsP95": 77,
+          "writeDocsMedian": 0,
+          "conflictTables": {},
+          "conflictWriters": {}
+        },
+        "commerce/stock:postOperation": {
+          "total": 178,
+          "fresh": 178,
+          "errors": 49,
+          "occRetriesTotal": 0,
+          "occRetryEvents": 0,
+          "executionMsP95": 1714.68,
+          "readDocsMedian": 10,
+          "readDocsP95": 10,
+          "writeDocsMedian": 0,
+          "conflictTables": {
+            "stockLevels": 41
+          },
+          "conflictWriters": {
+            "commerce/purchasing.js:receivePurchaseOrder": 30,
+            "pos/commands/settleOrder.js:settlePaymentAttempt": 11
+          }
+        },
+        "pos/commands/armPaymentLeg:armPaymentLeg": {
+          "total": 138,
+          "fresh": 138,
+          "errors": 3,
+          "occRetriesTotal": 53,
+          "occRetryEvents": 27,
+          "executionMsP95": 2369.7,
+          "readDocsMedian": 18,
+          "readDocsP95": 28,
+          "writeDocsMedian": 3,
+          "conflictTables": {
+            "stockLevels": 38,
+            "stockReservations": 11
+          },
+          "conflictWriters": {
+            "commerce/purchasing.js:receivePurchaseOrder": 19,
+            "commerce/stock.js:postOperation": 19,
+            "pos/commands/settleOrder.js:settlePaymentAttempt": 9,
+            "pos/commands/armPaymentLeg.js:armPaymentLeg": 2
+          }
+        },
+        "pos/commands/recordPaymentLeg:recordPaymentLeg": {
+          "total": 89,
+          "fresh": 89,
+          "errors": 0,
+          "occRetriesTotal": 0,
+          "occRetryEvents": 0,
+          "executionMsP95": 1309.95,
+          "readDocsMedian": 5,
+          "readDocsP95": 5,
+          "writeDocsMedian": 1,
+          "conflictTables": {},
+          "conflictWriters": {}
+        },
+        "pos/commands/settleOrder:settlePaymentAttempt": {
+          "total": 154,
+          "fresh": 154,
+          "errors": 6,
+          "occRetriesTotal": 80,
+          "occRetryEvents": 38,
+          "executionMsP95": 2743.47,
+          "readDocsMedian": 24,
+          "readDocsP95": 34,
+          "writeDocsMedian": 9,
+          "conflictTables": {
+            "stockLevels": 56,
+            "orderCounters": 8,
+            "stockReservations": 7
+          },
+          "conflictWriters": {
+            "commerce/purchasing.js:receivePurchaseOrder": 27,
+            "commerce/stock.js:postOperation": 29,
+            "pos/commands/settleOrder.js:settlePaymentAttempt": 11,
+            "pos/commands/armPaymentLeg.js:armPaymentLeg": 4
+          }
+        },
+        "pos/commands/startPaymentAttempt:startPaymentAttempt": {
+          "total": 92,
+          "fresh": 92,
+          "errors": 0,
+          "occRetriesTotal": 0,
+          "occRetryEvents": 0,
+          "executionMsP95": 1657.93,
+          "readDocsMedian": 9,
+          "readDocsP95": 9,
+          "writeDocsMedian": 2,
+          "conflictTables": {},
+          "conflictWriters": {}
+        },
+        "pos/retail:add": {
+          "total": 145,
+          "fresh": 145,
+          "errors": 2,
+          "occRetriesTotal": 32,
+          "occRetryEvents": 18,
+          "executionMsP95": 2534.88,
+          "readDocsMedian": 15,
+          "readDocsP95": 20,
+          "writeDocsMedian": 5,
+          "conflictTables": {
+            "stockLevels": 26,
+            "orderCounters": 17,
+            "stockReservations": 10
+          },
+          "conflictWriters": {
+            "commerce/purchasing.js:receivePurchaseOrder": 12,
+            "pos/retail.js:add": 17,
+            "commerce/stock.js:postOperation": 14,
+            "pos/commands/armPaymentLeg.js:armPaymentLeg": 6,
+            "pos/commands/settleOrder.js:settlePaymentAttempt": 4
+          }
+        }
+      }
+    },
+    "2x": {
+      "hostLoad": {
+        "cpus": 10,
+        "atStart": [
+          24.31,
+          31.06,
+          26.58
+        ],
+        "atEnd": [
+          31.42,
+          26.77,
+          25.41
+        ]
+      },
+      "elapsedSec": 306.42,
+      "latency": {
+        "list_balances": {
+          "n": 156,
+          "median": 105.15,
+          "p95": 1220.21,
+          "max": 3320.19
+        },
+        "list_balances_search": {
+          "n": 154,
+          "median": 28.88,
+          "p95": 1124.07,
+          "max": 3312.6
+        },
+        "list_balances_recount": {
+          "n": 154,
+          "median": 1.64,
+          "p95": 100.96,
+          "max": 2343.47
+        },
+        "list_balances_20branch": {
+          "n": 154,
+          "median": 84.9,
+          "p95": 2179.04,
+          "max": 4701.84
+        },
+        "list_activity_all": {
+          "n": 154,
+          "median": 2420.32,
+          "p95": 6006.31,
+          "max": 7604.76
+        },
+        "list_activity_hot_variant": {
+          "n": 154,
+          "median": 989.59,
+          "p95": 3102.63,
+          "max": 5353.79
+        },
+        "list_activity_rare_write_off": {
+          "n": 153,
+          "median": 3.07,
+          "p95": 288.04,
+          "max": 1036.12
+        },
+        "list_orders_open": {
+          "n": 153,
+          "median": 106.63,
+          "p95": 1388.88,
+          "max": 3463.53
+        },
+        "list_orders_on_order_hot": {
+          "n": 153,
+          "median": 78.77,
+          "p95": 1058.42,
+          "max": 1582.24
+        },
+        "list_requests_hot_item": {
+          "n": 153,
+          "median": 2.17,
+          "p95": 27.54,
+          "max": 330.62
+        },
+        "retail_browse": {
+          "n": 153,
+          "median": 125.52,
+          "p95": 1440.9,
+          "max": 7681.19
+        },
+        "pos_checkout_sale": {
+          "n": 52,
+          "median": 6829.13,
+          "p95": 18551.42,
+          "max": 26399.23
+        },
+        "order_create_and_issue": {
+          "n": 72,
+          "median": 3428.99,
+          "p95": 7936.55,
+          "max": 9000.21
+        },
+        "receipt_50_lines": {
+          "n": 3,
+          "median": 46712.71,
+          "p95": 52417.34,
+          "max": 52417.34
+        },
+        "live_refresh_ms": {
+          "n": 56,
+          "median": 489.6,
+          "p95": 2815.93,
+          "max": 4692.61
+        }
+      },
+      "unrecoveredFailures": 14,
+      "failureCountsByOp": {
+        "live_refresh_ms": 4,
+        "pos_checkout_sale": 7,
+        "receipt_50_lines": 3
+      },
+      "failureSamplesByOp": {
+        "live_refresh_ms": [
+          "Live view did not reflect onHand>=71890 within 5000ms (start=632677)",
+          "Live view did not reflect onHand>=74422 within 5000ms (start=833179)",
+          "Live view did not reflect onHand>=74595 within 5000ms (start=854462)"
+        ],
+        "pos_checkout_sale": [
+          "{\"code\":\"OptimisticConcurrencyControlFailure\",\"message\":\"Documents read from or written to the \\\"stockLevels\\\" table changed while this mutation was being run and on every subsequent retry. A call to \\\"commerce/stock.js:postOperation\\\" changed the document with ID \\\"z578fqak5zfsh9ymycdjrzxp818k4m9t\\\". See https://docs.convex.dev/error#1\"}",
+          "{\"code\":\"OptimisticConcurrencyControlFailure\",\"message\":\"Documents read from or written to the \\\"stockLevels\\\" table changed while this mutation was being run and on every subsequent retry. A call to \\\"commerce/stock.js:postOperation\\\" changed the document with ID \\\"z578fqak5zfsh9ymycdjrzxp818k4m9t\\\". See https://docs.convex.dev/error#1\"}",
+          "{\"code\":\"OptimisticConcurrencyControlFailure\",\"message\":\"Documents read from or written to the \\\"stockLevels\\\" table changed while this mutation was being run and on every subsequent retry. A call to \\\"commerce/purchasing.js:receivePurchaseOrder\\\" changed the document with ID \\\"z578fqak5zfsh9ymycdjrzxp818k4m9t\\\". See https://docs.convex.dev/error#1\"}"
+        ],
+        "receipt_50_lines": [
+          "{\"code\":\"OptimisticConcurrencyControlFailure\",\"message\":\"Documents read from or written to the \\\"stockLevels\\\" table changed while this mutation was being run and on every subsequent retry. A call to \\\"commerce/stock.js:postOperation\\\" changed the document with ID \\\"z578fqak5zfsh9ymycdjrzxp818k4m9t\\\". See https://docs.convex.dev/error#1\"}",
+          "{\"code\":\"OptimisticConcurrencyControlFailure\",\"message\":\"Documents read from or written to the \\\"stockLevels\\\" table changed while this mutation was being run and on every subsequent retry. A call to \\\"commerce/stock.js:postOperation\\\" changed the document with ID \\\"z578fqak5zfsh9ymycdjrzxp818k4m9t\\\". See https://docs.convex.dev/error#1\"}",
+          "{\"code\":\"OptimisticConcurrencyControlFailure\",\"message\":\"Documents read from or written to the \\\"stockIncoming\\\" table changed while this mutation was being run and on every subsequent retry. A call to \\\"commerce/purchasing.js:issuePurchaseOrder\\\" changed the document with ID \\\"z1701anmx2vgnnw95mtzrm40jh8k5wjg\\\". See https://docs.convex.dev/error#1\"}"
+        ]
+      },
+      "competing": {
+        "races": 58,
+        "exactOneWinner": 58,
+        "cleanStaleOrOverReceipt": 58,
+        "unexpectedErrors": 0,
+        "errorCodes": {
+          "OVER_RECEIPT": 58
+        }
+      },
+      "isolated": true,
+      "reconcile": {
+        "balanceDriftCount": 0,
+        "incomingDriftCount": 0,
+        "variantsChecked": 248
+      },
+      "listBudgets": {
+        "balances_default": {
+          "category": "stock_list",
+          "bytes": 22000,
+          "documents": 77,
+          "ranges": 55,
+          "writes": 0
+        },
+        "balances_search_name": {
+          "category": "stock_list",
+          "bytes": 2598,
+          "documents": 8,
+          "ranges": 9,
+          "writes": 0
+        },
+        "balances_search_sku": {
+          "category": "stock_list",
+          "bytes": 11040,
+          "documents": 38,
+          "ranges": 29,
+          "writes": 0
+        },
+        "balances_search_new_nobal": {
+          "category": "stock_list",
+          "bytes": 13581,
+          "documents": 47,
+          "ranges": 35,
+          "writes": 0
+        },
+        "balances_needs_recount": {
+          "category": "stock_list",
+          "bytes": 22471,
+          "documents": 79,
+          "ranges": 55,
+          "writes": 0
+        },
+        "balances_20branch_buyer": {
+          "category": "stock_list",
+          "bytes": 22665,
+          "documents": 77,
+          "ranges": 55,
+          "writes": 0
+        },
+        "activity_all": {
+          "category": "stock_list",
+          "bytes": 17368,
+          "documents": 29,
+          "ranges": 5,
+          "writes": 0
+        },
+        "activity_hot_variant": {
+          "category": "stock_list",
+          "bytes": 18357,
+          "documents": 29,
+          "ranges": 5,
+          "writes": 0
+        },
+        "activity_rare_write_off": {
+          "category": "stock_list",
+          "bytes": 15884,
+          "documents": 29,
+          "ranges": 5,
+          "writes": 0
+        },
+        "orders_open": {
+          "category": "stock_list",
+          "bytes": 20686,
+          "documents": 29,
+          "ranges": 5,
+          "writes": 0
+        },
+        "orders_open_20branch_buyer": {
+          "category": "stock_list",
+          "bytes": 21351,
+          "documents": 29,
+          "ranges": 5,
+          "writes": 0
+        },
+        "orders_hot_variant_on_order": {
+          "category": "stock_list",
+          "bytes": 28046,
+          "documents": 54,
+          "ranges": 30,
+          "writes": 0
+        },
+        "orders_hot_variant_all": {
+          "category": "stock_list",
+          "bytes": 28046,
+          "documents": 54,
+          "ranges": 30,
+          "writes": 0
+        },
+        "requests_all": {
+          "category": "stock_list",
+          "bytes": 10078,
+          "documents": 29,
+          "ranges": 5,
+          "writes": 0
+        },
+        "requests_hot_variant": {
+          "category": "stock_list",
+          "bytes": 21430,
+          "documents": 54,
+          "ranges": 30,
+          "writes": 0
+        },
+        "retail_browse_default": {
+          "category": "pos_browse",
+          "bytes": 16833,
+          "documents": 50,
+          "ranges": 28,
+          "writes": 0
+        },
+        "retail_browse_search": {
+          "category": "pos_browse",
+          "bytes": 8947,
+          "documents": 26,
+          "ranges": 16,
+          "writes": 0
+        }
+      },
+      "receiptBudget": {
+        "bytes": 65099,
+        "documents": 206,
+        "ranges": 211,
+        "writes": 307,
+        "standaloneMs": 463.67
+      },
+      "telemetry": {
+        "commerce/purchasing:issuePurchaseOrder": {
+          "total": 91,
+          "fresh": 91,
+          "errors": 0,
+          "occRetriesTotal": 0,
+          "occRetryEvents": 0,
+          "executionMsP95": 3373.96,
+          "readDocsMedian": 26,
+          "readDocsP95": 26,
+          "writeDocsMedian": 10,
+          "conflictTables": {
+            "supplierActivity": 2,
+            "stockIncoming": 17
+          },
+          "conflictWriters": {
+            "commerce/purchasing.js:receivePurchaseOrder": 19
+          }
+        },
+        "commerce/purchasing:receivePurchaseOrder": {
+          "total": 344,
+          "fresh": 344,
+          "errors": 72,
+          "occRetriesTotal": 213,
+          "occRetryEvents": 115,
+          "executionMsP95": 5585.98,
+          "readDocsMedian": 21,
+          "readDocsP95": 409,
+          "writeDocsMedian": 0,
+          "conflictTables": {
+            "stockIncoming": 139,
+            "supplierActivity": 8,
+            "stockLevels": 78
+          },
+          "conflictWriters": {
+            "commerce/purchasing.js:receivePurchaseOrder": 92,
+            "commerce/purchasing.js:issuePurchaseOrder": 55,
+            "commerce/stock.js:postOperation": 66,
+            "pos/commands/settleOrder.js:settlePaymentAttempt": 12
+          }
+        },
+        "commerce/purchasing:saveOrder": {
+          "total": 72,
+          "fresh": 72,
+          "errors": 0,
+          "occRetriesTotal": 0,
+          "occRetryEvents": 0,
+          "executionMsP95": 4282.75,
+          "readDocsMedian": 14,
+          "readDocsP95": 14,
+          "writeDocsMedian": 5,
+          "conflictTables": {},
+          "conflictWriters": {}
+        },
+        "commerce/stock:listActivity": {
+          "total": 635,
+          "fresh": 482,
+          "errors": 0,
+          "occRetriesTotal": 0,
+          "occRetryEvents": 0,
+          "executionMsP95": 3962.77,
+          "readDocsMedian": 29,
+          "readDocsP95": 276,
+          "writeDocsMedian": 0,
+          "conflictTables": {},
+          "conflictWriters": {}
+        },
+        "commerce/stock:listBalances": {
+          "total": 791,
+          "fresh": 510,
+          "errors": 0,
+          "occRetriesTotal": 0,
+          "occRetryEvents": 0,
+          "executionMsP95": 2143.89,
+          "readDocsMedian": 47,
+          "readDocsP95": 77,
+          "writeDocsMedian": 0,
+          "conflictTables": {},
+          "conflictWriters": {}
+        },
+        "commerce/stock:postOperation": {
+          "total": 118,
+          "fresh": 118,
+          "errors": 31,
+          "occRetriesTotal": 0,
+          "occRetryEvents": 0,
+          "executionMsP95": 3218.13,
+          "readDocsMedian": 10,
+          "readDocsP95": 10,
+          "writeDocsMedian": 4,
+          "conflictTables": {
+            "stockLevels": 27
+          },
+          "conflictWriters": {
+            "commerce/purchasing.js:receivePurchaseOrder": 20,
+            "pos/commands/settleOrder.js:settlePaymentAttempt": 7
+          }
+        },
+        "pos/commands/armPaymentLeg:armPaymentLeg": {
+          "total": 109,
+          "fresh": 109,
+          "errors": 3,
+          "occRetriesTotal": 49,
+          "occRetryEvents": 29,
+          "executionMsP95": 3629.75,
+          "readDocsMedian": 30,
+          "readDocsP95": 36,
+          "writeDocsMedian": 3,
+          "conflictTables": {
+            "stockLevels": 44,
+            "stockReservations": 9
+          },
+          "conflictWriters": {
+            "commerce/stock.js:postOperation": 23,
+            "pos/commands/armPaymentLeg.js:armPaymentLeg": 5,
+            "commerce/purchasing.js:receivePurchaseOrder": 21,
+            "pos/commands/settleOrder.js:settlePaymentAttempt": 4
+          }
+        },
+        "pos/commands/recordPaymentLeg:recordPaymentLeg": {
+          "total": 56,
+          "fresh": 56,
+          "errors": 0,
+          "occRetriesTotal": 0,
+          "occRetryEvents": 0,
+          "executionMsP95": 1833.06,
+          "readDocsMedian": 5,
+          "readDocsP95": 5,
+          "writeDocsMedian": 1,
+          "conflictTables": {},
+          "conflictWriters": {}
+        },
+        "pos/commands/settleOrder:settlePaymentAttempt": {
+          "total": 93,
+          "fresh": 93,
+          "errors": 4,
+          "occRetriesTotal": 57,
+          "occRetryEvents": 26,
+          "executionMsP95": 4637.76,
+          "readDocsMedian": 36,
+          "readDocsP95": 42,
+          "writeDocsMedian": 9,
+          "conflictTables": {
+            "stockLevels": 31,
+            "orderCounters": 8,
+            "stockReservations": 2
+          },
+          "conflictWriters": {
+            "commerce/purchasing.js:receivePurchaseOrder": 15,
+            "commerce/stock.js:postOperation": 16,
+            "pos/commands/settleOrder.js:settlePaymentAttempt": 9,
+            "pos/commands/armPaymentLeg.js:armPaymentLeg": 1
+          }
+        },
+        "pos/commands/startPaymentAttempt:startPaymentAttempt": {
+          "total": 59,
+          "fresh": 59,
+          "errors": 0,
+          "occRetriesTotal": 0,
+          "occRetryEvents": 0,
+          "executionMsP95": 3655.03,
+          "readDocsMedian": 9,
+          "readDocsP95": 9,
+          "writeDocsMedian": 2,
+          "conflictTables": {},
+          "conflictWriters": {}
+        },
+        "pos/retail:add": {
+          "total": 86,
+          "fresh": 86,
+          "errors": 0,
+          "occRetriesTotal": 8,
+          "occRetryEvents": 7,
+          "executionMsP95": 3970.21,
+          "readDocsMedian": 21,
+          "readDocsP95": 24,
+          "writeDocsMedian": 5,
+          "conflictTables": {
+            "orderCounters": 8,
+            "stockLevels": 13,
+            "stockReservations": 6
+          },
+          "conflictWriters": {
+            "pos/retail.js:add": 8,
+            "commerce/stock.js:postOperation": 8,
+            "commerce/purchasing.js:receivePurchaseOrder": 5,
+            "pos/commands/armPaymentLeg.js:armPaymentLeg": 3,
+            "pos/commands/settleOrder.js:settlePaymentAttempt": 1,
+            "commerce/stockExpansion.js:expireReservation": 2
+          }
+        }
+      }
+    }
+  },
+  "scaling": {
+    "balances_default": {
+      "docs1x": 77,
+      "docs2x": 77,
+      "docGrowthPct": 0,
+      "ranges1x": 55,
+      "ranges2x": 55,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "balances_search_name": {
+      "docs1x": 8,
+      "docs2x": 8,
+      "docGrowthPct": 0,
+      "ranges1x": 9,
+      "ranges2x": 9,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "balances_search_sku": {
+      "docs1x": 38,
+      "docs2x": 38,
+      "docGrowthPct": 0,
+      "ranges1x": 29,
+      "ranges2x": 29,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "balances_search_new_nobal": {
+      "docs1x": 47,
+      "docs2x": 47,
+      "docGrowthPct": 0,
+      "ranges1x": 35,
+      "ranges2x": 35,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "balances_needs_recount": {
+      "docs1x": 79,
+      "docs2x": 79,
+      "docGrowthPct": 0,
+      "ranges1x": 55,
+      "ranges2x": 55,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "balances_20branch_buyer": {
+      "docs1x": 77,
+      "docs2x": 77,
+      "docGrowthPct": 0,
+      "ranges1x": 55,
+      "ranges2x": 55,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "activity_all": {
+      "docs1x": 29,
+      "docs2x": 29,
+      "docGrowthPct": 0,
+      "ranges1x": 5,
+      "ranges2x": 5,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "activity_hot_variant": {
+      "docs1x": 29,
+      "docs2x": 29,
+      "docGrowthPct": 0,
+      "ranges1x": 5,
+      "ranges2x": 5,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "activity_rare_write_off": {
+      "docs1x": 29,
+      "docs2x": 29,
+      "docGrowthPct": 0,
+      "ranges1x": 5,
+      "ranges2x": 5,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "orders_open": {
+      "docs1x": 29,
+      "docs2x": 29,
+      "docGrowthPct": 0,
+      "ranges1x": 5,
+      "ranges2x": 5,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "orders_open_20branch_buyer": {
+      "docs1x": 29,
+      "docs2x": 29,
+      "docGrowthPct": 0,
+      "ranges1x": 5,
+      "ranges2x": 5,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "orders_hot_variant_on_order": {
+      "docs1x": 54,
+      "docs2x": 54,
+      "docGrowthPct": 0,
+      "ranges1x": 30,
+      "ranges2x": 30,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "orders_hot_variant_all": {
+      "docs1x": 54,
+      "docs2x": 54,
+      "docGrowthPct": 0,
+      "ranges1x": 30,
+      "ranges2x": 30,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "requests_all": {
+      "docs1x": 29,
+      "docs2x": 29,
+      "docGrowthPct": 0,
+      "ranges1x": 5,
+      "ranges2x": 5,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "requests_hot_variant": {
+      "docs1x": 54,
+      "docs2x": 54,
+      "docGrowthPct": 0,
+      "ranges1x": 30,
+      "ranges2x": 30,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "retail_browse_default": {
+      "docs1x": 50,
+      "docs2x": 50,
+      "docGrowthPct": 0,
+      "ranges1x": 28,
+      "ranges2x": 28,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    },
+    "retail_browse_search": {
+      "docs1x": 26,
+      "docs2x": 26,
+      "docGrowthPct": 0,
+      "ranges1x": 16,
+      "ranges2x": 16,
+      "rangeGrowthPct": 0,
+      "within10Pct": true
+    }
+  },
+  "evaluation": {
+    "staticBudgetGates": true,
+    "localTimingGates": false,
+    "correctnessGates": false,
+    "pilotScopeMet": false,
+    "fullPilotGateMet": false,
+    "pendingPilotRequirements": [
+      "Minimum path sample count 3 < required 200 samples/path pilot gate"
+    ]
+  }
+}

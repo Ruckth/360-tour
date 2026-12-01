@@ -98,6 +98,8 @@ export const posTables = {
 		stockBranchId: v.optional(v.id('branches')),
 
 		orderNumber: v.number(),
+		/** Branch whose number run issued orderNumber (D8); absent for the default branch's original run. */
+		orderNumberBranchId: v.optional(v.id('branches')),
 		activeAttemptId: v.optional(v.id('paymentAttempts')),
 		vatVersion: v.optional(v.number()),
 		returnedTotal: v.optional(v.number()),
@@ -131,6 +133,8 @@ export const posTables = {
 		commerceRevision: v.optional(v.number()),
 		/** Sequential, issued once when paid and never reused (also not after a void). */
 		receiptNumber: v.optional(v.number()),
+		/** Branch whose receipt run issued receiptNumber (D8); absent for the default branch's original run. */
+		receiptNumberBranchId: v.optional(v.id('branches')),
 		/** Idempotency key of the payment attempt that settled the bill. */
 		settleKey: v.optional(v.string()),
 		/** The order revision a direct settlement (settleOrder) reviewed and paid. Absent on older receipts and on attempt settlements. */
@@ -193,6 +197,9 @@ export const posTables = {
 		.index('by_hasItems_and_status_and_updatedAt', ['hasItems', 'status', 'updatedAt'])
 		.index('by_orderNumber', ['orderNumber'])
 		.index('by_receiptNumber', ['receiptNumber'])
+		// D8: a number within one branch's run (the default branch's original run has no run branch).
+		.index('by_orderNumberBranchId_and_orderNumber', ['orderNumberBranchId', 'orderNumber'])
+		.index('by_receiptNumberBranchId_and_receiptNumber', ['receiptNumberBranchId', 'receiptNumber'])
 		.index('by_bookingId_and_status', ['bookingId', 'status'])
 		.index('by_appointmentId_and_status', ['appointmentId', 'status'])
 		.index('by_customerId_and_updatedAt', ['customerId', 'updatedAt'])

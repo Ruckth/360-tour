@@ -193,7 +193,7 @@ async function postReceipt(
   if (acceptedUnits + rejectedUnits + heldUnits === 0) fail('EMPTY_RECEIPT', 'Enter accepted, rejected or held units.');
   const kind = header.kind === 'order' && acceptedUnits === 0 && heldUnits === 0 ? 'rejected' : header.kind;
   if (kind === 'rejected' && !header.reason && !lines.some(line => line.rejectReason || line.rejectReasonCode)) fail('REASON_REQUIRED', 'Enter why the delivery was rejected.');
-  reserveWrites(ctx, 2 + lines.length * 2 + held.length);
+  reserveWrites(ctx, 2 + lines.length + held.length);
   // Value at each line's recorded unit cost; absent when no accepted line is priced.
   const priced = lines.filter(line => line.accepted > 0 && line.unitCost !== undefined);
   const acceptedValue = priced.length ? priced.reduce((sum, line) => sum + line.accepted * line.unitCost!, 0) : undefined;
@@ -205,17 +205,15 @@ async function postReceipt(
     ...actor, createdAt: now, revision: 1, supplierActivityApplied: true,
   });
   await projectSupplierDelivery(ctx, { ...header, createdAt: now, rejectedUnits, undercountOf: undercount?._id }, issuedExpectedDate);
-  // Each line is a distinct item with a fresh source key (the new line id; retries replay through runOnce), so line
-  // inserts, their movements and per-item balances run concurrently; holds too. Promise.all keeps line order.
+  // Each line is a distinct item with a fresh source key (receipt and item; retries replay through runOnce), so movements,
+  // balances and lines (each written once, with its movement) run concurrently; holds too. Promise.all keeps line order.
   const posted = await Promise.all(lines.map(async ({ lot, ...line }) => {
-    const lineId = await ctx.db.insert('supplierReceiptLines', { ...line, receiptId, corrected: 0, returned: 0 });
-    if (line.accepted <= 0) return null;
-    const { movementId } = await writeNewReceiptMovement(ctx, lineId, {
+    const movementId = line.accepted > 0 ? (await writeNewReceiptMovement(ctx, receiptId, {
       branchId: header.branchId, variantId: line.variantId, delta: line.accepted, kind: movementKind,
       actor: actor.actorKey, actorLabel: actor.actorLabel, reason: header.reason, sourceRef: reference, sourceId: receiptId, ...lot,
-    });
-    await ctx.db.patch(lineId, { movementId });
-    return movementId;
+    })).movementId : undefined;
+    await ctx.db.insert('supplierReceiptLines', { ...line, receiptId, corrected: 0, returned: 0, ...(movementId ? { movementId } : {}) });
+    return movementId ?? null;
   }));
   const movementIds = posted.filter((id): id is Id<'stockMovements'> => id !== null);
   await Promise.all(held.map(line => ctx.db.insert('purchaseHolds', {
@@ -382,14 +380,34 @@ export async function receiveOrder(ctx: MutationCtx, staff: StaffActor, args: Re
     const key = deliveryKey(args.deliveryReference);
     const duplicate = await checkDuplicate(ctx, order.branchId, order.supplierId, key, args.confirmDuplicate, undercount);
     const followUp = await checkFollowUp(ctx, order.branchId, args.followUp, sourceAdjustment, { supplierId: order.supplierId, orderId: order._id, lines: plans });
-    const result = await postReceipt(ctx, actor, {
+    // Validated before any write starts below.
+    const header: ReceiptHeader = {
       branchId: order.branchId, kind: 'order', orderId: order._id, orderReference: order.reference, orderRevision: order.issuedRevision,
       supplierId: order.supplierId, supplier: order.supplier, ...(selfReceipt ? { selfReceipt: true } : {}),
       deliveryReference: text(args.deliveryReference, 'Delivery reference', 'reference'), deliveryKey: key,
       ...duplicate, reason: duplicate ? `${duplicate.duplicateReason}${headerReason ? ` · ${headerReason}` : ''}` : headerReason,
       note: text(args.note, 'Note', 'note'), ...invoiceField(args.invoiceTotal),
       ...(overDeliveredUnits ? { overDeliveredUnits } : {}),
-    }, plans, held, followUp, PURCHASING_MOVEMENT_KINDS.receive, undercount, order.expectedDate);
+    };
+    reserveWrites(ctx, plans.length + holds.size + 2);
+    // Each plan is a distinct order line and item, so line and On order updates are independent of each other and of
+    // the receipt's own lines and movements: they run alongside posting, which keeps this transaction short. Accepted
+    // value is kept at this receipt's recorded unit cost (P18); rejections are counted on the line and stay due (P15).
+    // On order falls only by units that were due; a tolerated overage was never on order.
+    const lineUpdates = Promise.all(plans.filter(plan => plan.accepted > 0 || plan.rejected > 0).map(async plan => {
+      const line = orderLines.get(plan.orderLineId!)!;
+      const total = line.accepted + plan.accepted;
+      const patch = { accepted: total, open: lineDue({ ...line, accepted: total }) > 0, rejected: (line.rejected ?? 0) + plan.rejected,
+        acceptedValue: lineAcceptedValue(line) + plan.accepted * (plan.unitCost ?? 0) };
+      orderLines.set(line._id, { ...line, ...patch });
+      await Promise.all([ctx.db.patch(line._id, patch),
+        plan.accepted > 0 && adjustIncoming(ctx, order.branchId, line.variantId, -Math.min(plan.accepted, lineDue(line)))]);
+    }));
+    // Both finish before any refusal propagates, so no write is issued after the transaction ends.
+    const settled = await Promise.allSettled([
+      postReceipt(ctx, actor, header, plans, held, followUp, PURCHASING_MOVEMENT_KINDS.receive, undercount, order.expectedDate), lineUpdates]);
+    for (const outcome of settled) if (outcome.status === 'rejected') throw outcome.reason;
+    const result = (settled[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof postReceipt>>>).value;
     if (overDeliveredUnits) {
       await recordEvent(ctx, actor, {
         entity: 'order', entityId: order._id, branchId: order.branchId, action: 'over_delivered', relatedId: result.id,
@@ -398,23 +416,7 @@ export async function receiveOrder(ctx: MutationCtx, staff: StaffActor, args: Re
       });
     }
 
-    reserveWrites(ctx, plans.length + holds.size + 2);
     const accepted = plans.filter(plan => plan.accepted > 0);
-    // Each plan is a distinct order line and item, so line and On order updates are independent. Accepted value is
-    // kept at this receipt's recorded unit cost (P18); rejections are counted on the line and stay due (P15).
-    await Promise.all(plans.filter(plan => plan.accepted > 0 || plan.rejected > 0).map(async plan => {
-      const line = orderLines.get(plan.orderLineId!)!;
-      const total = line.accepted + plan.accepted;
-      const open = lineDue({ ...line, accepted: total }) > 0;
-      const patch = {
-        accepted: total, open, rejected: (line.rejected ?? 0) + plan.rejected,
-        acceptedValue: lineAcceptedValue(line) + plan.accepted * (plan.unitCost ?? 0),
-      };
-      orderLines.set(line._id, { ...line, ...patch });
-      await ctx.db.patch(line._id, patch);
-      // On order falls only by units that were due; a tolerated overage was never on order.
-      if (plan.accepted > 0) await adjustIncoming(ctx, order.branchId, line.variantId, -Math.min(plan.accepted, lineDue(line)));
-    }));
     if (selfReceipt) {
       await recordEvent(ctx, actor, { entity: 'order', entityId: order._id, branchId: order.branchId, action: 'self_received', relatedId: result.id,
         changes: [{ field: 'issuedRevision', before: null, after: order.issuedRevision }] });

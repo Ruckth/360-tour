@@ -22,7 +22,7 @@ export async function insertFixture<T extends Tables>(ctx: MutationCtx, table: T
   }
   if (table === 'orders') {
     const o = data as unknown as Fixture<'orders'>;
-    return await ctx.db.insert('orders', { orderNumber: await nextCounter(ctx, 'order'), due: o.status === 'draft' ? o.total : 0, ...o }) as Id<T>;
+    return await ctx.db.insert('orders', { orderNumber: (await nextCounter(ctx, 'order')).value, due: o.status === 'draft' ? o.total : 0, ...o }) as Id<T>;
   }
   const l = data as unknown as Fixture<'orderLines'>;
   return await ctx.db.insert('orderLines', { catalogUnitPrice: l.unitPrice, ...l }) as Id<T>;

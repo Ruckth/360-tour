@@ -4,6 +4,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "convex/server";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { postStockWithRetry } from "@/lib/stock-posting";
 import {
   COMMERCE_OFF,
   type CommerceActions,
@@ -42,6 +43,9 @@ type FnsAll = {
   answerPanel: typeof api.commerce.paymentCutover.answerDirectPanel;
   takeOverPanel: typeof api.commerce.paymentCutover.takeOverDirectPanel;
 };
+
+const retryConflict = <A, R>(call: (args: A) => Promise<R>) => (args: A) => postStockWithRetry(() => call(args));
+
 export type Fns = FnsAll;
 type Call<K extends keyof Fns> = (args: FunctionArgs<Fns[K]>) => Promise<FunctionReturnType<Fns[K]>>;
 export type AttemptCalls = { [K in keyof Fns]: Call<K> };
@@ -242,7 +246,10 @@ export function payDeskCommerce(transport: PayDeskTransport, useAccess: Commerce
       };
       const off = COMMERCE_OFF.useActions();
       // Stable for as long as the transport's mutation functions are.
-      return useMemo(() => ({ ...off, ...lazyAttemptActions(calls), ...directPanel(calls) }) satisfies CommerceActions,
+      // A refused write conflict committed nothing, so the stock-touching sale steps retry it with the same arguments.
+      return useMemo(() => ({ ...off, ...lazyAttemptActions({
+        ...calls, start: retryConflict(calls.start), arm: retryConflict(calls.arm), record: retryConflict(calls.record), settle: retryConflict(calls.settle),
+      }), ...directPanel(calls) }) satisfies CommerceActions,
         // eslint-disable-next-line react-hooks/exhaustive-deps -- one entry per fixed function reference
         Object.values(calls));
     },

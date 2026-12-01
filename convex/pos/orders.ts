@@ -1,5 +1,5 @@
 import { requireBranchAccess } from '../branches/model';
-import { readStockAvailability } from '../commerce/model';
+import { readDefaultBranch, readStockAvailability } from '../commerce/model';
 import { packedPart } from './validators';
 import { defaultPaymentBranch } from './private/paymentAttempt';
 import { assertHandoverEditable } from './private/handoverCustody';
@@ -14,7 +14,7 @@ import { couponVersion } from '../marketing/model';
 import { orderLineLinks } from './private/lineLinks';
 import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, orderPaymentRecord, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
 import { orderLines } from './private/orderLines';
-import { activeOrderFor, orderState, ordersForSource } from './private/orderLinks';
+import { activeOrderFor, counterBranch, orderState, ordersForSource } from './private/orderLinks';
 import { isOpenOrder } from './private/orderLinks';
 import { MAX_ORDER_REFUNDS, lineNet, orderTitle, roundMoney } from '../shared/orderMath';
 import { isWalkInLine, orderRefundTotal, orderRefundView, orderRefunds } from './private/orderRefunds';
@@ -364,20 +364,56 @@ export const listOrders = staffQuery({
 	}
 });
 
-/** The order with this number, for "go to order #". */
+/** Orders sharing one number: one per branch run, plus the default run's history (D8). */
+const NUMBER_MATCH_SCAN = 100;
+const NUMBER_CHOICES = 10;
+
+/**
+ * The order with this number, for "go to order #". Each branch numbers its own orders and receipts (D8), so a number
+ * can match an order in several branches. Only orders this staff member may open count. `branchId` is Checkout's
+ * working branch: when it has exactly one such match, that order opens. Otherwise one match opens and several are
+ * offered as choices. A receipt issued before per-branch runs belongs to its selling branch (default: the default branch).
+ */
 export const findOrderByNumber = staffQuery({
   capability: 'checkout',
-	args: { orderNumber: v.number(), receipt: v.optional(v.boolean()) },
+	args: { orderNumber: v.number(), receipt: v.optional(v.boolean()), branchId: v.optional(v.id('branches')) },
 	handler: async (ctx, args) => {
 		const actor = ctx.staff;
-		if (!Number.isSafeInteger(args.orderNumber) || args.orderNumber < 1) return null;
-		const order = await readOrderProjection(ctx, () => args.receipt
-      ? ctx.db.query('orders').withIndex('by_receiptNumber', q => q.eq('receiptNumber', args.orderNumber)).first()
-      : ctx.db.query('orders').withIndex('by_orderNumber', q => q.eq('orderNumber', args.orderNumber)).first());
-    if (!order || !canAccessCheckoutOrderBranch(actor, order)) return null;
-    if (canReadCheckoutOrder(actor, order)) return order._id;
-    const active = order.status === 'paid' ? await openOrderReturn(ctx, order._id) : null;
-    return active?.operator === actor.tokenIdentifier ? order._id : null;
+		const { orderNumber: number, receipt } = args;
+		if (!Number.isSafeInteger(number) || number < 1) return null;
+		const inRun = (run: Id<'branches'> | undefined) => receipt
+			? ctx.db.query('orders').withIndex('by_receiptNumberBranchId_and_receiptNumber', q => q.eq('receiptNumberBranchId', run).eq('receiptNumber', number)).take(NUMBER_CHOICES)
+			: ctx.db.query('orders').withIndex('by_orderNumberBranchId_and_orderNumber', q => q.eq('orderNumberBranchId', run).eq('orderNumber', number)).take(NUMBER_CHOICES);
+		const working = args.branchId && (actor.companyScope || actor.branchIds.includes(args.branchId)) ? args.branchId : undefined;
+		const workingRun = working && (await counterBranch(ctx, working))?._id;
+		const rows = await readOrderProjection(ctx, async () => [
+			...await (receipt
+				? ctx.db.query('orders').withIndex('by_receiptNumber', q => q.eq('receiptNumber', number)).take(NUMBER_MATCH_SCAN)
+				: ctx.db.query('orders').withIndex('by_orderNumber', q => q.eq('orderNumber', number)).take(NUMBER_MATCH_SCAN)),
+			// The working branch's own run and the default run's history are always checked, however many runs match.
+			...working ? [...await inRun(workingRun), ...workingRun ? await inRun(undefined) : []] : [],
+		]);
+		const candidates = [...new Map(rows.map(row => [row._id, row])).values()];
+		// The full read policy applies before choosing: a cashier's earlier receipts never hide another readable match.
+		const readable: Doc<'orders'>[] = [];
+		for (const order of candidates) {
+			if (canReadCheckoutOrder(actor, order)) readable.push(order);
+			else if (order.status === 'paid' && canAccessCheckoutOrderBranch(actor, order)
+				&& (await openOrderReturn(ctx, order._id))?.operator === actor.tokenIdentifier) readable.push(order);
+		}
+		const owner = (order: Doc<'orders'>) => (receipt ? order.receiptNumberBranchId : order.orderNumberBranchId) ?? order.stockBranchId;
+		const inWorking = working ? readable.filter(order => owner(order) === working || !workingRun && owner(order) === undefined) : [];
+		if (inWorking.length === 1) return inWorking[0]._id;
+		if (readable.length <= 1) return readable[0]?._id ?? null;
+		const fallback = await readDefaultBranch(ctx);
+		const names = new Map<string, string>();
+		const choices = [];
+		for (const order of readable.slice(0, NUMBER_CHOICES)) {
+			const branchId = owner(order) ?? fallback?._id;
+			if (branchId && !names.has(branchId)) names.set(branchId, (await ctx.db.get(branchId))?.name ?? 'Branch');
+			choices.push({ orderId: order._id, branchName: branchId ? names.get(branchId)! : 'Branch', status: orderState(order), at: order.paidAt ?? order.updatedAt });
+		}
+		return { choices };
 	}
 });
 

@@ -18,8 +18,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
+import os from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ConvexClient, ConvexHttpClient } from 'convex/browser';
 import { makeFunctionReference } from 'convex/server';
@@ -46,6 +47,9 @@ const PRESETS = {
     minSamplesPerPath: 200,
     sessions: 10,
     writePaceMs: 600,
+    // User-approved realistic busy-product Checkout rate (docs/plans/stock-workflows.html): the busiest product at the
+    // pilot branch sells about once a minute at peak; six times that is one sale every 10 s across all tills.
+    hotSalesPerMinute: 6,
     run2x: true,
   },
   // Full 1x & 2x pilot dataset scale, shorter timed load window for staged qualification.
@@ -63,6 +67,7 @@ const PRESETS = {
     minSamplesPerPath: 20,
     sessions: 10,
     writePaceMs: 850,
+    hotSalesPerMinute: 6,
     run2x: true,
   },
   // Fast functional/smoke proof of the entire probe at smaller scale.
@@ -80,6 +85,7 @@ const PRESETS = {
     minSamplesPerPath: 10,
     sessions: 10,
     writePaceMs: 250,
+    hotSalesPerMinute: 6,
     run2x: true,
   },
 };
@@ -107,6 +113,7 @@ function parseArgs(argv) {
   let presetName = 'staged';
   const overrides = {};
   let outPath = null;
+  let gateReportPath = null;
   let keepWorkdir = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -119,12 +126,13 @@ function parseArgs(argv) {
     else if (arg === '--write-pace-ms') overrides.writePaceMs = Number(argv[++i]);
     else if (arg === '--skip-2x') overrides.run2x = false;
     else if (arg === '--out') outPath = argv[++i];
+    else if (arg === '--gate-report') gateReportPath = argv[++i];
     else if (arg === '--keep-workdir') keepWorkdir = true;
     else throw new Error(`Unknown argument: ${arg}`);
   }
   const base = PRESETS[presetName];
   if (!base) throw new Error(`Unknown preset "${presetName}". Choose pilot, staged, or smoke.`);
-  return { presetName, config: { ...base, ...overrides }, outPath, keepWorkdir };
+  return { presetName, config: { ...base, ...overrides }, outPath, gateReportPath, keepWorkdir };
 }
 
 function summarize(values) {
@@ -223,17 +231,21 @@ class LogCollector {
     this.adminKey = adminKey;
     this.seen = new Set();
     this.byFunction = new Map();
-    this.timer = null;
+    // Follow the stream's cursor: re-reading the whole log buffer from 0 every poll loads the backend under test.
+    this.cursor = 0;
+    this.running = null;
+    this.stopped = false;
   }
 
   async poll() {
     try {
-      const response = await fetch(`${this.backendUrl}/api/stream_function_logs?cursor=0`, {
+      const response = await fetch(`${this.backendUrl}/api/stream_function_logs?cursor=${this.cursor}`, {
         headers: { Authorization: `Convex ${this.adminKey}` },
         signal: AbortSignal.timeout(5_000),
       });
       if (!response.ok) return;
       const payload = await response.json();
+      if (Number.isFinite(payload.newCursor)) this.cursor = payload.newCursor;
       for (const entry of payload.entries ?? []) {
         if (entry.kind !== 'Completion' || entry.componentPath) continue;
         const id = `${entry.requestId}:${entry.executionId}`;
@@ -257,6 +269,10 @@ class LogCollector {
             readBytes: [],
             writeDocs: [],
             writeBytes: [],
+            // OCC conflicts this function hit: which table/document and which function wrote it.
+            conflictTables: {},
+            conflictWriters: {},
+            conflictDocuments: {},
           };
           this.byFunction.set(fn, bucket);
         }
@@ -264,6 +280,17 @@ class LogCollector {
         if (entry.cachedResult === true) bucket.cached++;
         else bucket.fresh++;
         if (entry.error != null) bucket.errors++;
+        const occ = entry.occInfo;
+        if (occ && (occ.tableName || occ.writeSource)) {
+          const table = occ.tableName ?? 'unknown';
+          const writer = occ.writeSource ?? 'unknown';
+          bucket.conflictTables[table] = (bucket.conflictTables[table] ?? 0) + 1;
+          bucket.conflictWriters[writer] = (bucket.conflictWriters[writer] ?? 0) + 1;
+          if (occ.documentId) {
+            const doc = `${table}:${occ.documentId}`;
+            bucket.conflictDocuments[doc] = (bucket.conflictDocuments[doc] ?? 0) + 1;
+          }
+        }
         const retries = Number(entry.occInfo?.retryCount ?? 0);
         if (retries > 0) {
           bucket.occRetriesTotal += retries;
@@ -283,14 +310,20 @@ class LogCollector {
   }
 
   start() {
-    this.timer = setInterval(() => {
-      void this.poll();
-    }, 500);
+    this.stopped = false;
+    // One request at a time: the endpoint long-polls until entries newer than the cursor exist.
+    this.running = (async () => {
+      while (!this.stopped) {
+        await this.poll();
+        await delay(250);
+      }
+    })();
   }
 
   async stop() {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+    this.stopped = true;
+    await this.running;
+    this.running = null;
     await this.poll();
   }
 
@@ -314,14 +347,78 @@ class LogCollector {
         readDocs: summarize(b.readDocs),
         readBytes: summarize(b.readBytes),
         writeDocs: summarize(b.writeDocs),
+        conflictTables: b.conflictTables,
+        conflictWriters: b.conflictWriters,
+        // The ten most conflicted documents (table:id → count).
+        conflictDocuments: Object.fromEntries(Object.entries(b.conflictDocuments).sort(([, x], [, y]) => y - x).slice(0, 10)),
       };
     }
     return out;
   }
 }
 
+/** Mutating paths whose conflicts the gate report names (the 5a conflict inventory). */
+const CONFLICT_PATHS = [
+  'commerce/purchasing:receivePurchaseOrder', 'commerce/purchasing:issuePurchaseOrder', 'commerce/purchasing:saveOrder',
+  'commerce/stock:postOperation', 'pos/retail:add', 'pos/commands/startPaymentAttempt:startPaymentAttempt',
+  'pos/commands/armPaymentLeg:armPaymentLeg', 'pos/commands/recordPaymentLeg:recordPaymentLeg', 'pos/commands/settleOrder:settlePaymentAttempt',
+];
+
+/** The compact, committed evidence `scripts/arch-scorecard.mjs` (stock-load-gate) reads. */
+function gateReport(report) {
+  let commit = null;
+  try {
+    commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  } catch {
+    // Not a git checkout.
+  }
+  const scale = (budgets, load, reconcile) => budgets && load && reconcile ? {
+    hostLoad: load.hostLoad,
+    elapsedSec: load.elapsedSec,
+    hotSales: load.hotSales,
+    hotSalesPerMinute: load.hotSalesPerMinute,
+    latency: Object.fromEntries(Object.entries(load.latencySummary).map(([key, value]) => [key, { n: value.n, median: value.median, p95: value.p95, max: value.max }])),
+    unrecoveredFailures: load.unrecoveredFailures,
+    failureCountsByOp: load.failureCountsByOp,
+    failureSamplesByOp: load.failureSamplesByOp,
+    competing: load.competing,
+    isolated: load.unrelatedBranchIsolation.isolated,
+    reconcile: { balanceDriftCount: reconcile.balanceDriftCount, incomingDriftCount: reconcile.incomingDriftCount, variantsChecked: reconcile.variantsChecked },
+    listBudgets: Object.fromEntries(Object.entries(budgets.listBudgets).map(([name, value]) => [name, { category: value.category, ...value.db }])),
+    receiptBudget: { ...budgets.receipt50Budget.db, standaloneMs: budgets.receipt50Budget.standaloneMs },
+    telemetry: Object.fromEntries(Object.entries(load.convexTelemetry).filter(([fn]) => CONFLICT_PATHS.includes(fn) || fn.startsWith('commerce/stock:list'))
+      .map(([fn, value]) => [fn, {
+        total: value.total, fresh: value.fresh, errors: value.errors, occRetriesTotal: value.occRetriesTotal, occRetryEvents: value.occRetryEvents,
+        executionMsP95: value.executionMs.p95, readDocsMedian: value.readDocs.median, readDocsP95: value.readDocs.p95, writeDocsMedian: value.writeDocs.median,
+        // Totals per table and per writing function, and the ten most conflicted documents (table:id → count).
+        conflictTables: value.conflictTables, conflictWriters: value.conflictWriters, conflictDocuments: value.conflictDocuments,
+      }])),
+  } : null;
+  return {
+    schemaVersion: 1,
+    generatedAt: report.generatedAt,
+    commit,
+    preset: report.preset,
+    runtime: report.runtime,
+    config: report.config,
+    scales: {
+      '1x': scale(report.budgets1x, report.load1x, report.reconcile1x),
+      '2x': scale(report.budgets2x, report.load2x, report.reconcile2x),
+    },
+    scaling: report.scalingComparison,
+    evaluation: {
+      staticBudgetGates: report.evaluation.staticBudgetGates.passed,
+      localTimingGates: report.evaluation.localTimingGates.passed,
+      correctnessGates: report.evaluation.correctnessGates.passed,
+      pilotScopeMet: report.evaluation.pilotScopeMet,
+      fullPilotGateMet: report.evaluation.fullPilotGateMet,
+      pendingPilotRequirements: report.evaluation.pendingPilotRequirements,
+    },
+  };
+}
+
 async function main() {
-  const { presetName, config, outPath, keepWorkdir } = parseArgs(process.argv.slice(2));
+  const { presetName, config, outPath, gateReportPath, keepWorkdir } = parseArgs(process.argv.slice(2));
   const runId = new Date().toISOString().replaceAll(':', '-').replaceAll('.', '-');
   await fs.mkdir(path.join(root, 'output'), { recursive: true, mode: 0o700 });
   const work = await fs.mkdtemp(path.join(root, 'output', 'stock-bench-'));
@@ -878,7 +975,12 @@ async function main() {
         errorCodes: {},
       };
 
+      // Busy-product Checkout sales are paced across both tills at the approved rate; other sales use other items.
+      const hotSaleIntervalMs = 60_000 / config.hotSalesPerMinute;
+      let nextHotSaleAt = performance.now();
+      let hotSales = 0;
       const startMs = performance.now();
+      const loadAverageAtStart = os.loadavg().map(n => Number(n.toFixed(2)));
       const deadline = startMs + config.durationSeconds * 1000;
       const shouldContinue = () => performance.now() < deadline;
 
@@ -942,7 +1044,8 @@ async function main() {
         }
       };
 
-      // POS checkout sales (sessions 3, 4) — cash tender only, zero external payment calls.
+      // POS checkout sales (sessions 3, 4) — cash tender only, zero external payment calls. Each stock-touching step uses
+      // Checkout's production conflict retry (pay-desk-backend retryConflict, CheckoutProducts add).
       // Shares hotVariantId 50% of the time; other 50% uses non-overlapping catalog variants (not the other 49 receipt lines).
       const runPosCashier = async (sessionIdx) => {
         const client = httpSessions[sessionIdx];
@@ -950,36 +1053,40 @@ async function main() {
         const today = resortTodayIso();
         let seq = 0;
         while (shouldContinue()) {
-          const variantId = seq % 2 === 0
-            ? hotVariantId
-            : otherWriterVariantIds[(sessionIdx * 31 + seq) % otherWriterVariantIds.length];
+          // A fixed timeline (catching up at most one late slot) so the rate holds while both tills are busy.
+          const hot = performance.now() >= nextHotSaleAt;
+          if (hot) nextHotSaleAt = Math.max(nextHotSaleAt, performance.now() - hotSaleIntervalMs) + hotSaleIntervalMs;
+          const variantId = hot ? hotVariantId : otherWriterVariantIds[(sessionIdx * 31 + seq) % otherWriterVariantIds.length];
           touchedVariants.add(variantId);
           const unitPrice = 25000 + ((variantIds.indexOf(variantId)) % 20) * 1000;
           const opSeq = `${scaleLabel}-${sessionIdx}-${seq++}`;
+          // Same keys on every retry, as Checkout sends them (a refused write conflict committed nothing).
+          const addKey = `pos-add-${opSeq}-${randomUUID().slice(0, 8)}`;
+          const payKey = `pos-pay-${opSeq}-${randomUUID().slice(0, 8)}`;
           await recordLatency('pos_checkout_sale', async () => {
-            const added = await client.mutation(API.retailAdd, {
+            const added = await postStockWithRetry(() => client.mutation(API.retailAdd, {
               branchId: boot.hotBranchId,
               variantId,
               quantity: 1,
               expectedPrice: unitPrice,
-              clientKey: `pos-add-${opSeq}-${randomUUID().slice(0, 8)}`,
-            });
+              clientKey: addKey,
+            }));
             const orderView = await client.query(API.getOrder, { orderId: added.orderId, view: 'checkout' });
             const order = orderView?.order;
             if (!order) throw new Error('Order disappeared before settlement');
-            const started = await client.mutation(API.startPaymentAttempt, {
+            const started = await postStockWithRetry(() => client.mutation(API.startPaymentAttempt, {
               orderId: added.orderId,
               tillId: till.tillId,
               tabKey: till.tabKey,
               load: till.load,
-              clientKey: `pos-pay-${opSeq}-${randomUUID().slice(0, 8)}`,
+              clientKey: payKey,
               expectedRevision: order.revision,
               expectedDue: order.due,
               businessDate: today,
               customers: [],
               vouchers: [],
               legs: [{ key: 'cash', method: 'cash', amount: order.due }],
-            });
+            }));
             if (started.status !== 'ready') throw new Error(`startPaymentAttempt returned ${JSON.stringify(started)}`);
             const attempt = {
               attemptId: started.attempt.attemptId,
@@ -987,17 +1094,18 @@ async function main() {
               tillId: till.tillId,
               tabKey: till.tabKey,
             };
-            const armed = await client.mutation(API.armPaymentLeg, { ...attempt, load: till.load, legKey: 'cash' });
+            const armed = await postStockWithRetry(() => client.mutation(API.armPaymentLeg, { ...attempt, load: till.load, legKey: 'cash' }));
             if (armed.status !== 'instruct') throw new Error(`armPaymentLeg returned ${JSON.stringify(armed)}`);
-            const recorded = await client.mutation(API.recordPaymentLeg, {
+            const recorded = await postStockWithRetry(() => client.mutation(API.recordPaymentLeg, {
               ...attempt,
               legKey: 'cash',
               outcome: 'taken',
               received: order.due,
-            });
+            }));
             if (recorded.status !== 'recorded') throw new Error(`recordPaymentLeg returned ${JSON.stringify(recorded)}`);
-            const settled = await client.mutation(API.settlePaymentAttempt, attempt);
+            const settled = await postStockWithRetry(() => client.mutation(API.settlePaymentAttempt, attempt));
             if (settled.status !== 'settled') throw new Error(`settlePaymentAttempt returned ${JSON.stringify(settled)}`);
+            if (hot) hotSales++;
             return settled;
           });
           await delay(config.writePaceMs);
@@ -1220,7 +1328,11 @@ async function main() {
       return {
         scaleLabel,
         elapsedSec,
+        // Host load (1/5/15-minute averages) so timing gates can be read against other work on the machine.
+        hostLoad: { cpus: os.cpus().length, atStart: loadAverageAtStart, atEnd: os.loadavg().map(n => Number(n.toFixed(2))) },
         sessions: config.sessions,
+        hotSales,
+        hotSalesPerMinute: Number((hotSales / (elapsedSec / 60)).toFixed(2)),
         latencySummary,
         competing,
         unrelatedBranchIsolation: {
@@ -1493,6 +1605,11 @@ async function main() {
     };
 
     await fs.writeFile(jsonFile, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
+    if (gateReportPath) {
+      const gateFile = path.resolve(root, gateReportPath);
+      await fs.writeFile(gateFile, JSON.stringify(gateReport(report), null, 2) + '\n', { mode: 0o644 });
+      console.log(`Gate report written to: ${gateFile}`);
+    }
 
     console.log('\n=== STOCK LOAD & ACCEPTANCE SUMMARY ===');
     console.log(`Report written to: ${jsonFile}`);

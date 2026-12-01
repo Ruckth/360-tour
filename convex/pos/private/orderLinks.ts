@@ -2,6 +2,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { orderTitle } from '../../shared/orderMath';
+import { RESORT_BRANCH_KEY } from '../../shared/resortBranch';
 
 import { sourceLineLinks } from './lineLinks';
 
@@ -27,18 +28,39 @@ export function orderState(order: Pick<Doc<'orders'>, 'status'>): 'unpaid' | 'pa
 
 const SOURCE_SCAN = 20;
 
-/** Running numbers in orderCounters: "order" and "receipt". */
+/**
+ * Running numbers in orderCounters, one run per branch so branches selling at once share no write (D8).
+ * The default branch, and orders without a branch, keep the original deployment-wide keys "order" and "receipt",
+ * so every existing number and its sequence stay as they are. Another branch counts under "order:<branchKey>" and
+ * "receipt:<branchKey>"; its orders record that branch in `orderNumberBranchId` / `receiptNumberBranchId`.
+ */
 export const ORDER_COUNTER = 'order';
 
 export const RECEIPT_COUNTER = 'receipt';
 
-/** Next number for the key, written in the caller's transaction so two orders can't share one. */
-export async function nextCounter(ctx: MutationCtx, key: string) {
+type CounterKind = typeof ORDER_COUNTER | typeof RECEIPT_COUNTER;
+
+/** The branch whose run a number comes from; undefined for the default branch's original run. */
+export async function counterBranch(ctx: ReadCtx, branchId: Id<'branches'> | undefined) {
+	if (!branchId) return undefined;
+	const branch = await ctx.db.get(branchId);
+	if (!branch) throw new ConvexError('This branch no longer exists.');
+	return branch.key === RESORT_BRANCH_KEY ? undefined : branch;
+}
+
+function counterKey(kind: CounterKind, branch: Pick<Doc<'branches'>, 'key'> | undefined) {
+	return branch ? `${kind}:${branch.key}` : kind;
+}
+
+/** Next number in the branch's run, written in the caller's transaction so two orders can't share one. */
+export async function nextCounter(ctx: MutationCtx, kind: CounterKind, branchId?: Id<'branches'>) {
+	const branch = await counterBranch(ctx, branchId);
+	const key = counterKey(kind, branch);
 	const row = await ctx.db.query('orderCounters').withIndex('by_key', (q) => q.eq('key', key)).unique();
 	const value = (row?.value ?? 0) + 1;
 	if (row) await ctx.db.patch(row._id, { value });
 	else await ctx.db.insert('orderCounters', { key, value });
-	return value;
+	return { value, branchId: branch?._id };
 }
 
 function sourceLines(ctx: ReadCtx, source: OrderSource) {
@@ -104,13 +126,13 @@ export async function ordersForSource(ctx: ReadCtx, source: OrderSource, limit =
 
 type OrderLinks = Partial<Pick<Doc<'orders'>, 'bookingId' | 'appointmentId' | 'parentOrderId' | 'customerId' | 'stockBranchId'>>;
 
-/** A new unpaid order with its permanent number. */
-export async function insertOrder(ctx: MutationCtx, actor: string, links: OrderLinks = {}): Promise<Doc<'orders'>> {
+/** A new unpaid order with its permanent number, from its branch's run (`numberBranchId` names it before the order has products). */
+export async function insertOrder(ctx: MutationCtx, actor: string, links: OrderLinks = {}, numberBranchId?: Id<'branches'>): Promise<Doc<'orders'>> {
 	const now = Date.now();
-	const orderNumber = await nextCounter(ctx, ORDER_COUNTER);
+	const number = await nextCounter(ctx, ORDER_COUNTER, links.stockBranchId ?? numberBranchId);
 	const set = Object.fromEntries(Object.entries(links).filter(([, value]) => value !== undefined)) as OrderLinks;
 	const id = await ctx.db.insert('orders', {
-		status: 'draft', orderNumber, currency: 'THB', itemCount: 0, total: 0, due: 0, hasItems: false, revision: 0,
+		status: 'draft', orderNumber: number.value, ...(number.branchId ? { orderNumberBranchId: number.branchId } : {}), currency: 'THB', itemCount: 0, total: 0, due: 0, hasItems: false, revision: 0,
 		createdBy: actor, createdAt: now, updatedAt: now, ...set
 	});
 	return (await ctx.db.get(id))!;

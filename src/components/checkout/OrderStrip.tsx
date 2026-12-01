@@ -4,6 +4,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { CalendarDays, ChevronRight, Link2, ListOrdered, Plus, Search, UserRound, UserRoundPlus, X } from "lucide-react";
 import { useDeferredValue, useEffect, useRef, useState, type FormEvent } from "react";
 import { formatMoney } from "@/components/admin/labels";
+import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -595,16 +596,31 @@ function OrderNumberLookup({ cashier = false, onOpen }: { cashier?: boolean; onO
 
 /** Query failures stay inside the result, preserving the number typed in the form. */
 function OrderLookupResult({ number, receipt, cashier, onOpen }: { number: number; receipt: boolean; cashier: boolean; onOpen: (id: OrderId) => void }) {
-  const found = useCheckoutBackend().useFindOrder(number, receipt);
+  // Branches number their own orders and receipts: the working branch's match opens first.
+  const workingBranchId = useAdminBranch().current?.id;
+  const found = useCheckoutBackend().useFindOrder(number, receipt, workingBranchId);
+  const single = typeof found === "string" ? found : null;
   const opened = useRef<number | null>(null);
   useEffect(() => {
-    if (!found || opened.current === number) return;
+    if (!single || opened.current === number) return;
     opened.current = number;
-    onOpen(found);
-  }, [number, found, onOpen]);
+    onOpen(single);
+  }, [number, single, onOpen]);
   if (found === undefined) return <Spinner label="Finding order" />;
   if (found === null) return <p role="status" className="text-sm text-pretty text-muted-foreground">{cashier ? "Not available. Check the number or pick an open order above." : "No order found. Check the number or browse by status."}</p>;
-  return null;
+  if (typeof found === "string") return null;
+  const label = receipt ? formatReceiptNumber(number) : `Order #${number}`;
+  return (
+    <div role="group" aria-label={`${label} in several branches`} className="grid gap-1.5">
+      <p className="text-sm text-muted-foreground">{label} exists in more than one branch. Choose one.</p>
+      {found.choices.map(choice => (
+        <Button key={choice.orderId} type="button" variant="outline" className="min-h-11 justify-between" onClick={() => onOpen(choice.orderId)}>
+          <span className="truncate">{choice.branchName}</span>
+          <span className="text-xs text-muted-foreground">{orderTime(choice.at)}</span>
+        </Button>
+      ))}
+    </div>
+  );
 }
 
 /**

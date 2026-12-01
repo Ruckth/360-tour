@@ -12,6 +12,7 @@
 import { execSync } from 'node:child_process';
 import ts from 'typescript';
 import { runRequiredSuites } from './lib/scorecard-tests.mjs';
+import { STOCK_LOAD_REPORT, stockLoadGateFailures } from './lib/stock-load-gate.mjs';
 import { inspectArchitecture, SOURCE_EXTENSION, isConvexEntryFile } from './lib/architecture.mjs';
 import { inspectConvexAccess } from './lib/convex-access.mjs';
 import { COMMERCE_TABLE_NAMES, SCHEMA_DOMAINS, inspectSchema, reviewedTableDifferences, schemaSourceReader } from './lib/convex-schema.mjs';
@@ -21,10 +22,10 @@ import { join, relative, sep } from 'node:path';
 const ROOT = new URL('..', import.meta.url).pathname;
 const args = process.argv.slice(2);
 // Accept the task's --phase2 spelling as well as the documented --phase 2 form.
-const compactPhase = args.find(arg => /^--phase[0-4]$/.test(arg));
+const compactPhase = args.find(arg => /^--phase[0-5]$/.test(arg));
 const phaseArg = args.includes('--phase') ? Number(args[args.indexOf('--phase') + 1]) : compactPhase ? Number(compactPhase.slice(7)) : null;
-if (phaseArg !== null && (!Number.isInteger(phaseArg) || phaseArg < 0 || phaseArg > 4)) {
-  console.error('Expected --phase 0..4 or --phase0..4');
+if (phaseArg !== null && (!Number.isInteger(phaseArg) || phaseArg < 0 || phaseArg > 5)) {
+  console.error('Expected --phase 0..5 or --phase0..5');
   process.exit(2);
 }
 const asJson = args.includes('--json');
@@ -137,6 +138,7 @@ const requiredSuites = [
   ]],
   [2, 'convex/concierge/prompt.test.ts', ['builds the concierge prompt']],
   [4, 'convex/queryScale.test.ts', ['lists the inbox within the read budget']],
+  [5, 'convex/pos/branchCounters.test.ts', ['gives each branch its own number runs: concurrent sales share no counter write and never repeat a number']],
 ].filter(([phase]) => phaseArg === null || phase <= phaseArg);
 const suiteResults = runRequiredSuites(ROOT, requiredSuites.map(([, file]) => file), Object.fromEntries(requiredSuites.map(([, file, titles]) => [file, titles])));
 const suiteMetric = (phase, id, label) => {
@@ -210,6 +212,17 @@ add('files-over-1000', 3, 'Handwritten source files over 1,000 lines (schema exc
 const missing = missingReturns();
 add('no-login-without-returns', 4, 'No-login public functions without a return validator', missing.length, 0, missing.slice(0, 20));
 suiteMetric(4, 'phase4-tests', 'Required read-budget test files executed and passing');
+
+// Phase 5: the committed Stock mixed-load report must meet the pilot criteria at 1x and 2x history, with every path,
+// budget and comparison present (scripts/lib/stock-load-gate.mjs fixes the targets).
+function stockLoadGateReport() {
+  const path = join(ROOT, STOCK_LOAD_REPORT);
+  if (!existsSync(path)) return [`${STOCK_LOAD_REPORT} is missing`];
+  try { return stockLoadGateFailures(JSON.parse(read(path))); } catch (error) { return [`${STOCK_LOAD_REPORT} is not valid JSON: ${error.message}`]; }
+}
+const stockLoadFailures = phaseArg === null || phaseArg >= 5 ? stockLoadGateReport() : [];
+add('stock-load-gate', 5, `Stock mixed-load pilot criteria unmet in ${STOCK_LOAD_REPORT}`, stockLoadFailures.length, 0, stockLoadFailures);
+suiteMetric(5, 'phase5-tests', 'Required two-branch numbering test executed and passing');
 
 // A zero is only meaningful once the thing it measures exists.
 const byId = Object.fromEntries(m.map((x) => [x.id, x]));

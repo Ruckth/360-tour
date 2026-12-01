@@ -125,9 +125,13 @@ export async function writeStockMovement(ctx: MutationCtx, input: StockMovementI
   return applyStockMovement(ctx, input, fingerprint, knownStock);
 }
 
-/** The receipt command deduplicates retries before inserting new receipt lines. */
-export async function writeNewReceiptMovement(ctx: MutationCtx, lineId: Id<'supplierReceiptLines'>, movement: Omit<StockMovementInput, 'sourceKey'>) {
-  const input = { ...movement, sourceKey: `purchasing:receipt:${lineId}` };
+/**
+ * The receipt command deduplicates retries before posting, so a new receipt's movement needs no key lookup. Each item
+ * appears once per receipt, so the receipt and item name the movement and its line can be written with it in one insert.
+ * Movements posted before this keep their `purchasing:receipt:<lineId>` keys.
+ */
+export async function writeNewReceiptMovement(ctx: MutationCtx, receiptId: Id<'supplierReceipts'>, movement: Omit<StockMovementInput, 'sourceKey'>) {
+  const input = { ...movement, sourceKey: `purchasing:receipt:${receiptId}:${movement.variantId}` };
   stockQuantity(input.delta, 'Received quantity', 1);
   return applyStockMovement(ctx, input, await movementFingerprint(input));
 }

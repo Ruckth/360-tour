@@ -123,15 +123,15 @@ type EditActor = Pick<StaffActor, 'email'> & Partial<Pick<StaffActor, 'tokenIden
  * ?customer= payer) is checked and linked in the same transaction, as linkCustomer would; a refused
  * customer creates no order. With an existing order, `customerId` is ignored.
  */
-export async function orderForWrite(ctx: MutationCtx, args: { orderId?: Id<'orders'>; customerId?: Id<'customers'>; swapOwner?: SwapOwner }, actor: EditActor): Promise<Order> {
-	if (args.orderId || !args.customerId) return await editableOrder(ctx, args.orderId, actor, args.swapOwner);
+export async function orderForWrite(ctx: MutationCtx, args: { orderId?: Id<'orders'>; customerId?: Id<'customers'>; swapOwner?: SwapOwner; numberBranchId?: Id<'branches'> }, actor: EditActor): Promise<Order> {
+	if (args.orderId || !args.customerId) return await editableOrder(ctx, args.orderId, actor, args.swapOwner, args.numberBranchId);
 	const customer = assertCustomerCanLink(await ctx.db.get(args.customerId));
-	return await linkOrderCustomer(ctx, await insertOrder(ctx, actor.email), customer, actor.email);
+	return await linkOrderCustomer(ctx, await insertOrder(ctx, actor.email, {}, args.numberBranchId), customer, actor.email);
 }
 
 /** The order to change, created on first use. Paid and void orders never change. */
-export async function editableOrder(ctx: MutationCtx, orderId: Id<'orders'> | undefined, actor: EditActor, swap?: SwapOwner): Promise<Order> {
-	if (!orderId) return await insertOrder(ctx, actor.email);
+export async function editableOrder(ctx: MutationCtx, orderId: Id<'orders'> | undefined, actor: EditActor, swap?: SwapOwner, numberBranchId?: Id<'branches'>): Promise<Order> {
+	if (!orderId) return await insertOrder(ctx, actor.email, {}, numberBranchId);
 	const order = await ctx.db.get(orderId);
 	if (!order || order.stockBranchId && !actor.companyScope && !actor.branchIds?.includes(order.stockBranchId)) {
 		throw new ConvexError('Order not found');
