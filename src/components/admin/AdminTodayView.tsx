@@ -67,7 +67,7 @@ export function AdminTodayView() {
   // Convex refreshes its subscription when the request object changes identity.
   const deskQueries = useMemo(() => ({
     ...(canOpenHotel ? { stays: { query: api.bookings.admin.listForAdmin, args: todayBookingArgs(today) } } : {}),
-    ...(canOpenSpa ? { spa: { query: api.services.admin.listSchedule, args: { from: start, to: start + DAY_MS } } } : {}),
+    ...(canOpenSpa ? { spa: { query: api.services.admin.listSchedule, args: { from: start, to: start + DAY_MS, appointmentsOnly: true } } } : {}),
   }), [canOpenHotel, canOpenSpa, start, today]);
   const { stays: stayResult, spa: scheduleResult } = useQueries(deskQueries) as {
     stays?: FunctionReturnType<typeof api.bookings.admin.listForAdmin> | Error;

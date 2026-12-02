@@ -150,6 +150,9 @@ describe("Today home (D01)", () => {
     expect(linkCount(`/admin/staff/calendar?date=${today}&scope=open`)).toBeUndefined();
     expect(linkCount(`/admin/staff/calendar?date=${tomorrow}&scope=open`)).toBeDefined();
     expect(host.querySelector("time")?.dateTime).toBe(tomorrow);
+    expect(mocks.calls).toContainEqual(["services/admin:listSchedule", {
+      from: resortMidnight(tomorrow), to: resortMidnight(addDaysIso(tomorrow, 1)), appointmentsOnly: true,
+    }]);
     expect(mocks.calls).toContainEqual(["bookings/admin:listForAdmin", {
       from: today, to: addDaysIso(tomorrow, 1), bookingsOnly: true, includeRecordedStays: true,
     }]);

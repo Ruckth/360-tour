@@ -174,8 +174,12 @@ export const listServices = adminQuery({
 	}
 });
 
+/** The Today summary needs the calendar's appointment selection without its roster metadata. */
 export const listSchedule = adminQuery({
-	args: { from: v.number(), to: v.number(), staffIds: v.optional(v.array(v.id('staff'))) },
+	args: {
+		from: v.number(), to: v.number(), staffIds: v.optional(v.array(v.id('staff'))),
+		appointmentsOnly: v.optional(v.boolean())
+	},
 	handler: async (ctx, args) => {
 		if (!Number.isSafeInteger(args.from) || !Number.isSafeInteger(args.to) || args.to <= args.from || args.to - args.from > 14 * DAY) throw new Error('Schedule range must be at most 14 days');
 		const selected = args.staffIds ? new Set(args.staffIds) : undefined;
@@ -208,6 +212,9 @@ export const listSchedule = adminQuery({
 		const staff = [...active, ...archived];
 		const staffSet = new Set(staff.map((person) => person._id));
 		const appointments = inRange.filter((appointment) => staffSet.has(appointment.staffId));
+		if (args.appointmentsOnly) {
+			return { staff: [], services: [], appointments, blocks: [], shifts: [], patternHistory: [] };
+		}
 		const services = await ctx.db.query('services').take(201);
 		if (services.length > 200) throw new Error('Too many services to show safely. Contact support.');
 		const blocks: ScheduleBlock[] = [];

@@ -5,7 +5,9 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import type { WithoutSystemFields } from 'convex/server';
+import type { FunctionArgs, FunctionReturnType, WithoutSystemFields } from 'convex/server';
+import type { QueryCtx } from './_generated/server';
+import { listSchedule } from './services/admin';
 import { createAppointmentRecord, localDateTimeUtc, validateService } from './services/model';
 import { addDays } from './shared/dates';
 import schema from './schema';
@@ -289,6 +291,39 @@ describe('admin services', () => {
 		expect((await admin.query(api.services.admin.listSchedule, { from: at('09:00'), to: at('17:00') })).blocks.some((block) => block.kind === 'time_off')).toBe(false);
 	});
 
+	it('reads only appointments and staff for the Today summary', async () => {
+		const { admin, booking } = await setup();
+		for (let i = 1; i < 12; i++) {
+			await admin.mutation(api.services.commands.createStaff.createStaff, {
+				name: `Therapist ${i}`, role: 'Therapist', color: '#abc',
+				workingHours: weekdays.map((weekday) => ({ weekday, start: '09:00', end: '18:00' })),
+				breaks: weekdays.map((weekday) => ({ weekday, start: '12:00', end: '13:00', label: 'Lunch' }))
+			});
+		}
+		const first = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('09:00') });
+		const second = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('14:00') });
+		const range = { from: at('00:00'), to: at('00:00') + 86_400_000 };
+		const measure = (params: FunctionArgs<typeof api.services.admin.listSchedule>) => admin.run(async ctx => {
+			const queries = vi.spyOn(ctx.db, 'query');
+			const invoke: (ctx: QueryCtx, args: typeof params) => Promise<FunctionReturnType<typeof api.services.admin.listSchedule>> =
+				Reflect.get(listSchedule, '_handler');
+			const schedule = await invoke(ctx, params);
+			const tables = queries.mock.calls.map(([table]) => table);
+			queries.mockRestore();
+			return { schedule, tables };
+		});
+
+		const calendar = await measure(range);
+		const today = await measure({ ...range, appointmentsOnly: true });
+		expect(calendar.schedule.appointments.map(row => row._id)).toEqual([first.appointmentId, second.appointmentId]);
+		expect(calendar.schedule.staff).toHaveLength(12);
+		expect(calendar.schedule.blocks).toHaveLength(12);
+		expect(today.tables).toEqual(['staffGrants', 'appointments', 'staff']);
+		expect(today.schedule).toEqual({
+			appointments: calendar.schedule.appointments, staff: [], services: [], blocks: [], shifts: [], patternHistory: []
+		});
+	});
+
 	it('reschedules with conflict checks and enforces status transitions', async () => {
 		const { admin, booking, staffId, revision, appointment } = await setup();
 		const first = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('09:00') });
@@ -523,9 +558,12 @@ describe('admin services', () => {
 		await admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId, status: 'completed' });
 		vi.setSystemTime(at('12:00'));
 		await admin.mutation(api.services.commands.archiveStaff.archiveStaff, { staffId });
-		const schedule = await admin.query(api.services.admin.listSchedule, { from: at('00:00'), to: at('23:00') });
+		const range = { from: at('00:00'), to: at('23:00') };
+		const schedule = await admin.query(api.services.admin.listSchedule, range);
 		expect(schedule.staff).toMatchObject([{ _id: staffId, status: 'archived' }]);
 		expect(schedule.appointments.map((a) => a._id)).toEqual([appointmentId]);
+		const summary = await admin.query(api.services.admin.listSchedule, { ...range, appointmentsOnly: true });
+		expect(summary.appointments).toEqual(schedule.appointments);
 		// Archived staff with nothing in range stay hidden.
 		const nextDay = at('00:00') + 86_400_000;
 		expect((await admin.query(api.services.admin.listSchedule, { from: nextDay, to: nextDay + 86_400_000 })).staff).toEqual([]);
