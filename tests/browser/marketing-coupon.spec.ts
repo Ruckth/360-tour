@@ -297,11 +297,20 @@ test("a valid discount reveals a summary below the stable single-column form", a
 test("each date window stays paired where it fits and wraps on a smaller phone", async ({ page }) => {
   await open(page, SIZES.phone);
   await page.locator("summary").filter({ hasText: "campaign, dates" }).click();
+  for (const windowName of ["Booking window", "Stay or treatment window"]) {
+    const triggers = page.getByRole("group", { name: windowName, exact: true }).getByRole("button");
+    for (const trigger of [triggers.first(), triggers.last()]) {
+      await trigger.click();
+      await page.getByRole("gridcell").getByRole("button").filter({ hasText: /^28$/ }).first().click();
+      await expect(trigger).toContainText("28");
+    }
+  }
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     for (const windowName of ["Booking window", "Stay or treatment window"]) {
       const triggers = page.getByRole("group", { name: windowName, exact: true }).getByRole("button");
       await expect(triggers).toHaveCount(2);
+      expect(await triggers.locator("span.truncate").evaluateAll(labels => labels.every(label => label.scrollWidth <= label.clientWidth))).toBe(true);
       const [first, second] = await triggers.evaluateAll(buttons => buttons.map(button => {
         const { x, y, height, right } = button.getBoundingClientRect();
         return { x, y, height, right };

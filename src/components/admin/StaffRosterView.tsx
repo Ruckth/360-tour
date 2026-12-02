@@ -26,7 +26,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { adminStaffTabPath } from "@/components/admin/admin-routes";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
@@ -103,6 +103,7 @@ export function StaffRosterView() {
   const [customOpen, setCustomOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
   const dayListRef = useRef<HTMLUListElement>(null);
+  const previousWeekRef = useRef<HTMLButtonElement>(null);
   const gridRef = useRef<HTMLTableElement>(null);
   const drag = useRef<{ start: Pos; last: Pos; mode: "add" | "remove"; base: Set<string> } | null>(null);
   // The selection when the anchor was set: Shift extends from it, so the range can shrink as well as grow.
@@ -112,7 +113,7 @@ export function StaffRosterView() {
   const phone = useIsMobile(640);
   const [showWeek, setShowWeek] = useState(false);
   const [weekFits, setWeekFits] = useState<boolean | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const table = gridRef.current;
     const panel = table?.parentElement;
     if (!table || !panel || typeof ResizeObserver === "undefined") return;
@@ -122,6 +123,8 @@ export function StaffRosterView() {
     };
     const observer = new ResizeObserver(measure);
     observer.observe(panel);
+    // This rem-sized control also changes when the root text size changes.
+    if (previousWeekRef.current) observer.observe(previousWeekRef.current);
     measure();
     return () => observer.disconnect();
   }, []);
@@ -412,7 +415,7 @@ export function StaffRosterView() {
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
         {/* A long week label wraps under the arrows (truncating only past a full line) instead of widening the page. */}
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
-          <Button size="icon" variant="ghost" className="size-9" aria-label="Previous week" onClick={() => goToWeek(addDays(weekStart, -7))}>
+          <Button ref={previousWeekRef} size="icon" variant="ghost" className="size-9" aria-label="Previous week" onClick={() => goToWeek(addDays(weekStart, -7))}>
             <ChevronLeft aria-hidden className="size-4" />
           </Button>
           <Button size="sm" variant="outline" onClick={() => goToWeek(mondayOf(today))} disabled={weekStart === mondayOf(today)}>
@@ -536,7 +539,7 @@ export function StaffRosterView() {
         </div>
       ) : null}
 
-      {dayView && !data ? <Skeleton role="status" aria-label="Loading day roster" className="m-4 h-40" /> : null}
+      {dayView && !data ? <div role="status" className="m-4"><span className="sr-only">Loading day roster</span><Skeleton className="h-40" /></div> : null}
       {dayView && data ? (
         // grid-cols-1 (minmax(0, 1fr)) here and on the list: a long name truncates instead of widening the phone layout.
         <div className="grid grid-cols-1 gap-3 px-4 py-3">

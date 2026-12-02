@@ -333,7 +333,13 @@ function EventCalendarEvent<TData = unknown>({
     customContent ??
     (view === "agenda" ? agendaDefaultContent : defaultContent)
 
-  const action = !preview && viewConfig.renderEventAction?.({ occurrence, segment, view, isDragging, isSelected })
+  const renderAction = viewConfig.renderEventAction
+  const hasActionSlot = !preview && Boolean(renderAction)
+  const action = useMemo(
+    () => !preview && renderAction?.({ occurrence, segment, view, isDragging, isSelected }),
+    [preview, renderAction, occurrence, segment, view, isDragging, isSelected]
+  )
+  const agendaActionRow = hasActionSlot && view === "agenda"
 
   const timeLabel = settings.i18n.functions.formatEventTime(
     toZoned(occurrence.start, settings.timeZone),
@@ -511,8 +517,8 @@ function EventCalendarEvent<TData = unknown>({
             segment.continuesAfter && "rounded-e-none"
           ),
       viewConfig.classNames?.event,
-      className,
-      action && view !== "agenda" && "@[6rem]:pe-10 @[16rem]:pe-28"
+      agendaActionRow ? "min-h-11 flex-1" : className,
+      action && view !== "agenda" && "@[6rem]:pe-14 @[16rem]:pe-28"
     ),
     children: (
       <>
@@ -541,12 +547,21 @@ function EventCalendarEvent<TData = unknown>({
 
   return (
     <EventCalendarChipContext.Provider value={{ occurrence, segment, isDragging, isSelected }}>
-      {action ? (
-        <div className={view === "agenda" ? "flex min-w-0 items-center gap-2 pe-3" : "@container relative h-full min-w-0"}>
+      {hasActionSlot ? (
+        <div className={agendaActionRow ? cn("flex min-w-0 items-center gap-2", className, "py-0") : "@container relative h-full min-w-0"}>
           {opener}
-          <div className={view === "agenda" ? "shrink-0" : "absolute end-1.5 top-1/2 hidden max-w-full -translate-y-1/2 @[6rem]:block"}>
-            {action}
-          </div>
+          {action && (
+            <div
+              data-slot="event-calendar-action"
+              onPointerDownCapture={markChipPress}
+              className={cn(
+                agendaActionRow ? "max-w-1/2 shrink-0" : "absolute end-1.5 top-1/2 hidden max-w-full -translate-y-1/2 @[6rem]:block",
+                isDragging && "invisible"
+              )}
+            >
+              {action}
+            </div>
+          )}
         </div>
       ) : opener}
     </EventCalendarChipContext.Provider>

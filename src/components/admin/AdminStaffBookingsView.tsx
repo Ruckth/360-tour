@@ -820,12 +820,13 @@ function StaffCalendar() {
           ) : null}
           <EventCalendarContent />
         </EventCalendar>
-        {view !== "agenda" && (phone ? (
-          <details className="shrink-0 border-t border-border px-4 py-1 text-xs text-muted-foreground">
-            <summary className="min-h-9 cursor-pointer content-center">Key</summary>
+        {view !== "agenda" && (<>
+          <details className="shrink-0 border-t border-border px-4 py-1 text-xs text-muted-foreground open:pb-3 sm:hidden">
+            <summary className="min-h-9 cursor-pointer content-center rounded-sm focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11">Key</summary>
             {scheduleKey}
           </details>
-        ) : <div className="shrink-0 border-t border-border px-4 py-3">{scheduleKey}</div>)}
+        <div className="hidden shrink-0 border-t border-border px-4 py-3 sm:block">{scheduleKey}</div>
+        </>)}
       </Card>
 
       {linked === null ? <p role="alert" className="text-sm text-destructive">This appointment is unavailable.</p> : null}
@@ -933,22 +934,30 @@ export function InlineNextStatus({ appointment, compact = false }: { appointment
   // Chips open the sheet on click and start drags on pointer down; this control does neither.
   const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
   return (
-    <span className="inline-flex items-center gap-1" onPointerDown={stop} onClick={stop} onKeyDown={stop}>
+    <span className="inline-flex max-w-full flex-wrap items-center gap-1" onPointerDown={stop} onClick={stop} onKeyDown={stop}>
       <Button
         type="button"
         size="sm"
         variant="outline"
         className={cn("h-7 px-2 text-xs", compact && "max-w-28 px-1.5 @[16rem]:px-2")}
         title={INLINE_LABELS[next]}
-        disabled={pending}
+        aria-disabled={pending}
         aria-label={`${INLINE_LABELS[next]}: ${appointmentGuestLabel(appointment)}`}
-        onClick={async () => {
+        onClick={async (event) => {
+          if (pending) return;
+          const button = event.currentTarget;
+          // Starting service removes the shortcut. Keep keyboard focus on this appointment.
+          const opener = next === "in_service" && document.activeElement === button
+            ? button.closest('[data-slot="event-calendar-action"]')?.parentElement?.querySelector<HTMLElement>('[data-slot="event-calendar-event"]')
+            : null;
+          opener?.focus({ preventScroll: true });
           setPending(true);
           setError("");
           try {
             await updateStatus({ appointmentId: appointment._id, status: next, expectedRevision: appointmentRevision(appointment) });
           } catch (err) {
             setError(errorText(err, "Could not update the appointment."));
+            if (opener && document.activeElement === opener) button.focus({ preventScroll: true });
           } finally {
             setPending(false);
           }
@@ -958,7 +967,7 @@ export function InlineNextStatus({ appointment, compact = false }: { appointment
         {compact && !pending && (next === "arrived" ? <UserCheck aria-hidden className="size-4 @[16rem]:hidden" /> : <Play aria-hidden className="size-4 @[16rem]:hidden" />)}
         <span className={compact ? "hidden @[16rem]:inline" : undefined}>{INLINE_LABELS[next]}</span>
       </Button>
-      {error ? <span role="alert" className="text-xs text-destructive">{error}</span> : null}
+      {error ? <span role="alert" className="max-w-full wrap-anywhere text-xs text-destructive">{error}</span> : null}
     </span>
   );
 }

@@ -395,7 +395,7 @@ export function OrderPanel({
               ) : (
                 <>
                   <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("cash"); }}>Cash {formatMoney(rest)}</Button>
-                  <div className="mt-2 grid grid-cols-2 gap-1.5 @min-[20rem]:grid-cols-4">
+                  <div className="mt-2 grid grid-cols-2 gap-1.5 @min-[22rem]:grid-cols-4">
                     {(["promptpay", "card", "transfer"] as const).map((method) => (
                       <Button key={method} className="h-auto min-h-11 min-w-0 whitespace-normal px-1 py-2 text-sm text-balance lg:text-[13px]" variant="outline" disabled={payLocked} onClick={() => { void openPayment(method); }}>{TENDER_LABELS[method].short}</Button>
                     ))}

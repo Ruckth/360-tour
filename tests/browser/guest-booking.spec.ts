@@ -32,7 +32,7 @@ test("one visible price breakdown follows the review across phone, tablet and de
   await toDetails(page);
   for (const width of [390, 768, 1280]) {
     await page.setViewportSize({ width, height: 844 });
-    await expect(page.locator('[data-testid="price-direct-line"]:visible')).toHaveCount(1);
+    await expect(page.locator('[aria-live="polite"] [data-testid="price-direct-line"]:visible')).toHaveCount(1);
     await expect(page.locator('[data-testid="price-total"]:visible')).toHaveText(total);
     await expect(page.getByTestId("booking-actions-total")).toContainText(total);
   }

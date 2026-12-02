@@ -89,7 +89,7 @@ test("D16 D22 mobile desk advances an appointment inline and counts hidden appoi
   await expect(row).toBeVisible();
 });
 
-test("D18 keyboard opens the calendar's off-shift explanation and follows the selected roster cell", async ({ page }) => {
+test("D18 keyboard opens the calendar's off-shift explanation and follows the selected roster shift", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 720 });
   await signedInBackend(page);
   const date = addDaysIso(resortTodayIso(), 140);
@@ -105,10 +105,13 @@ test("D18 keyboard opens the calendar's off-shift explanation and follows the se
   expect(offShiftTitle).toContain(person);
   await explanation.getByRole("link", { name: "Open roster week" }).press("Enter");
   await expect(page).toHaveURL(new RegExp(`/admin/staff/roster\\?date=${date}&staff=`));
+  const dayShift = page.getByRole("button", { name: new RegExp(`^${person},`), pressed: true });
+  await expect(dayShift).toBeFocused();
+  await expect(dayShift).toBeInViewport();
+  await page.getByRole("group", { name: "Roster view" }).getByRole("button", { name: "Week" }).click();
   const cell = page.getByRole("gridcell", { selected: true });
   await expect(cell).toHaveAccessibleName(new RegExp(`^${person},`));
-  await expect(cell).toBeFocused();
-  await expect(cell).toBeInViewport();
+  await expect(cell).toBeVisible();
 });
 
 test("D44 D25 keyboard tabs protect an unsaved assignment before opening therapist and Team settings", async ({ page }) => {
