@@ -17,6 +17,7 @@ import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { InfoTip } from "@/components/ui/info-tip";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Toast, useToast } from "@/components/ui/toast";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -50,6 +51,7 @@ const DIALOG_COPY = {
 
 const CARD = "grid min-w-0 content-start gap-3 rounded-xl border border-border bg-card p-4 sm:p-6";
 const TEXT_LINK = cn("inline-flex items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH);
+const POS_SPEND_NOTE = "POS spend is what this customer paid at Checkout, minus refunds. Stays (including stays paid at Checkout) and vouchers spent aren't counted here; receipts from before stay payments were itemised may still include stay money.";
 
 /** A customer's page: who they are, their money, orders, notes and change history. */
 export function CustomerProfile({ customerId }: { customerId: string }) {
@@ -407,19 +409,18 @@ function MoneyTiles({ money, unpaid, balances, onChoose }: { money: Money; unpai
   const notes = [...partialNotes(money), ...(unpaid ? unpaidNotes(unpaid) : [])];
   const balance = balances ? balancesText(balances.summary) : null;
   return <>
-    <dl className="grid gap-2 sm:grid-cols-3 sm:gap-3">
+    <dl className="grid sm:grid-cols-3 sm:gap-3">
       <MoneyItem label="Unpaid" value={unpaid ? unpaidHeadline(unpaid).value : "…"} hint={unpaid ? unpaidHeadline(unpaid).hint : "Loading open bills"}>
         {unpaid?.bills.length ? <UnpaidBills unpaid={unpaid} onChoose={onChoose} /> : null}
       </MoneyItem>
-      <MoneyItem className="sm:order-first" label="POS spend" value={formatMoney(money.posSpend)} hint={money.lastPaidAt === null ? "No paid orders" : `${pluralize(money.paidOrders, "paid order")} · last ${staffDate(money.lastPaidAt)}`} />
+      <MoneyItem className="sm:order-first" label="POS spend" value={formatMoney(money.posSpend)} hint={money.lastPaidAt === null ? "No paid orders" : `${pluralize(money.paidOrders, "paid order")} · last ${staffDate(money.lastPaidAt)}`}
+        info={<InfoTip label="About POS spend" className="sm:hidden">{POS_SPEND_NOTE}</InfoTip>} />
       <MoneyItem label="Balances" value={balances === undefined ? "…" : balance ?? "None"}
         hint={balances === undefined ? "Loading packages and vouchers" : balances.summary.incomplete ? "May be more: not every package or voucher could be read"
           : balances.summary.expiringSoon ? `${pluralize(balances.summary.expiringSoon, "ends", "end")} within 30 days`
           : balancesHint(balances.summary)} />
     </dl>
-    <p className="text-xs text-muted-foreground">
-      POS spend is what this customer paid at Checkout, minus refunds. Stays (including stays paid at Checkout) and vouchers spent aren&apos;t counted here; receipts from before stay payments were itemised may still include stay money.
-    </p>
+    <p className="hidden text-xs text-muted-foreground sm:block">{POS_SPEND_NOTE}</p>
     {notes.length ? (
       <ul aria-label="About these totals" className="grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-400/40 dark:bg-amber-400/10 dark:text-amber-200">
         {notes.map((note) => <li key={note} className="flex gap-1.5"><TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />{note}</li>)}
@@ -431,7 +432,7 @@ function MoneyTiles({ money, unpaid, balances, onChoose }: { money: Money; unpai
 /** Each open bill with what it still owes, linking to it in Checkout. */
 function UnpaidBills({ unpaid, onChoose }: { unpaid: Unpaid; onChoose: ChooseBill }) {
   return (
-    <div className="grid gap-1">
+    <div className="grid items-start gap-1 max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-3">
       <ul aria-label="Open bills" className="grid max-h-48 gap-1 overflow-y-auto">
         {unpaid.bills.map((bill) => {
           const text = billText(bill);
@@ -450,10 +451,10 @@ function UnpaidBills({ unpaid, onChoose }: { unpaid: Unpaid; onChoose: ChooseBil
   );
 }
 
-function MoneyItem({ label, value, hint, children, className }: { label: string; value: string; hint: string; children?: ReactNode; className?: string }) {
+function MoneyItem({ label, value, hint, children, info, className }: { label: string; value: string; hint: string; children?: ReactNode; info?: ReactNode; className?: string }) {
   return (
-    <div className={cn("grid min-w-0 content-start items-baseline gap-x-2 gap-y-1 rounded-lg border border-border p-3 max-sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]", className)}>
-      <dt className="text-sm text-muted-foreground">{label}</dt>
+    <div className={cn("grid min-w-0 content-start items-baseline gap-x-2 gap-y-1 border-border max-sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] max-sm:border-b max-sm:py-2 max-sm:first:pt-0 max-sm:last:border-b-0 max-sm:last:pb-0 sm:rounded-lg sm:border sm:p-3", className)}>
+      <dt className="flex items-center gap-2 text-sm text-muted-foreground">{label}{info}</dt>
       <dd className="min-w-0 text-lg font-semibold tabular-nums [overflow-wrap:anywhere] max-sm:text-right sm:text-2xl">{value}</dd>
       <dd className="text-xs text-muted-foreground max-sm:col-span-2">{hint}</dd>
       {children ? <dd className="min-w-0 max-sm:col-span-2">{children}</dd> : null}
