@@ -86,6 +86,7 @@ export function PriceLines({
 
 export function BookingPriceSummary({
   property,
+  hasInlinePrice = false,
   nights,
   subtotal,
   lines,
@@ -93,6 +94,7 @@ export function BookingPriceSummary({
   note,
 }: {
   property: BookingProperty;
+  hasInlinePrice?: boolean;
   nights: number;
   subtotal: number;
   lines: PriceLine[];
@@ -103,7 +105,7 @@ export function BookingPriceSummary({
   const comparison = useOtaComparison(property.slug);
   const money = (amount: number) => `${currencyPrefix(property.currency)}${satangToBaht(amount).toLocaleString()}`;
   return (
-    <Card className="h-fit min-w-0 p-4 shadow-lg md:p-5">
+    <Card className={cn("h-fit min-w-0 p-4 shadow-lg md:p-5", hasInlinePrice && !comparison && "hidden lg:block")}>
       <div className="flex gap-3 lg:block">
         <div className="relative h-20 w-24 shrink-0 overflow-hidden rounded-lg lg:aspect-[4/3] lg:h-auto lg:w-full lg:rounded-xl">
           <PropertyImage
@@ -121,7 +123,7 @@ export function BookingPriceSummary({
           </p>
         </div>
       </div>
-      <div aria-live="polite" className="mt-3 text-xs text-muted-foreground lg:mt-4 lg:text-sm">
+      <div aria-live="polite" className={cn("mt-3 text-xs text-muted-foreground lg:mt-4 lg:text-sm", hasInlinePrice && "hidden lg:block")}>
         <PriceLines
           currency={property.currency}
           priceLabel={`${money(property.pricePerNight)} ${villaT("perNight")} x ${nights || 0}`}

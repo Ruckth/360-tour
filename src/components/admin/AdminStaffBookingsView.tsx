@@ -468,7 +468,7 @@ function StaffCalendar() {
             {!appointment.guestName ? <span className="font-mono text-xs text-muted-foreground">Ref {appointment.confirmationCode.slice(-6)}</span> : null}
             <span className="text-xs text-muted-foreground">{staffTime(occurrence.event.start.getTime())}–{staffTime(occurrence.event.end.getTime())} · {appointmentServiceLabel(service, appointment)}{staffName ? ` · ${staffName}` : ""}</span>
           </span>
-          <span className="grid shrink-0 justify-items-end gap-1"><StatusBadge {...appointmentStatus(status)} /><InlineNextStatus appointment={appointment} /></span>
+          <StatusBadge {...appointmentStatus(status)} />
         </span>
       );
       return (
@@ -485,11 +485,18 @@ function StaffCalendar() {
             {staffTime(occurrence.event.start.getTime())} · {appointmentServiceLabel(service, appointment)}
             {staffName ? ` · ${staffName}` : ""}
           </span>
-          {occurrence.event.end.getTime() - occurrence.event.start.getTime() >= 60 * 60_000 ? <InlineNextStatus appointment={appointment} className="mt-auto self-start" /> : null}
         </span>
       );
     },
     [serviceById, staffById],
+  );
+
+  const renderEventAction = useCallback(
+    ({ occurrence: { event }, view: currentView }: { occurrence: { event: CalendarEvent<EventData> }; view: CalendarView }) => {
+      if (event.data?.kind !== "appointment" || !inlineNextStatus(event.data.appointment)) return null;
+      if (currentView !== "agenda" && event.end.getTime() - event.start.getTime() < 60 * 60_000) return null;
+      return <InlineNextStatus appointment={event.data.appointment} compact={currentView !== "agenda"} />;
+    }, [],
   );
 
   const renderResourceHeader = useCallback(
@@ -580,6 +587,27 @@ function StaffCalendar() {
   const startNew = () => setDraft({ date: resortIsoDate(Math.max(range.from, Date.now())) });
   useNewShortcut(startNew, Boolean(data) && activeServices.length > 0);
 
+  const scheduleKey = (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+      {prefs.colorBy === "status" ? APPOINTMENT_STATUSES.map((key) => {
+        const StatusIcon = STATUS_ICONS[key];
+        return <span key={key} className="flex items-center gap-1.5">
+          <StatusIcon aria-hidden className="size-3" style={{ color: statusSwatch(key) }} />
+          {appointmentStatus(key).label}
+        </span>;
+      }) : <CalendarLegend items={legend} className="contents" />}
+      <span className="flex items-center gap-1.5">
+        <Coffee aria-hidden className="size-3" />
+        Break or time off
+      </span>
+      <span className="flex items-center gap-1.5"><Timer aria-hidden className="size-3 rounded-sm border border-dashed border-border bg-muted/60" />Turnaround</span>
+      <span className="flex items-center gap-1.5"><span aria-hidden className="size-3 rounded-sm bg-muted bg-[repeating-linear-gradient(135deg,transparent_0_3px,color-mix(in_oklab,var(--color-foreground)_20%,transparent)_3px_4px)]" />Not working</span>
+      <span className="ms-auto hidden sm:inline pointer-coarse:hidden">
+        Drag a booking or break to propose a change · Bangkok time
+      </span>
+    </div>
+  );
+
   return (
     <>
       {link.appointmentId && linked === null && (
@@ -615,6 +643,7 @@ function StaffCalendar() {
           interactions={{ drag: true, resize: true, selectSlot: false }}
           classNames={{ noEvents: noSearchMatches ? "hidden" : undefined, event: "[&:has([data-appointment-chip])]:border-l-[3px] [&:has([data-appointment-chip])]:border-l-(--ec-event-color) [&:has([data-appointment-chip])]:bg-card [&:has([data-appointment-chip])]:hover:bg-muted", dayColumn: "[&>div:has([data-calendar-off])]:w-full! [&>div:has([data-calendar-off])]:left-0!" }}
           renderEvent={renderEvent}
+          renderEventAction={renderEventAction}
           renderAgendaEvent={renderEvent}
           renderResourceHeader={renderResourceHeader}
           renderNoEvents={() => <div className="grid justify-items-center gap-3"><p className="text-sm text-muted-foreground">No appointments.</p>{data && layout.ready && !scopedDay && !search.trim() ? <NextAppointmentJump key={`${view}:${date.getTime()}`} from={range.to} filters={{ hiddenStaffIds: [...hiddenStaff] as Id<"staff">[], hiddenServiceIds: [...hiddenServices] as Id<"services">[], hiddenStatuses: [...hiddenStatuses], includeCancelled: showCancelled }} filtered={hiddenStaff.size + filterCount > 0} onOpen={(start) => setDate(new Date(start))} /> : null}<Button disabled={!data || activeServices.length === 0} onClick={() => setDraft({ date: resortIsoDate(range.from) })}>New appointment</Button></div>}
@@ -791,24 +820,12 @@ function StaffCalendar() {
           ) : null}
           <EventCalendarContent />
         </EventCalendar>
-        <div className={view === "agenda" ? "hidden" : "hidden shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-xs text-muted-foreground sm:flex"}>
-          {prefs.colorBy === "status" ? APPOINTMENT_STATUSES.map((key) => {
-            const StatusIcon = STATUS_ICONS[key];
-            return <span key={key} className="flex items-center gap-1.5">
-              <StatusIcon aria-hidden className="size-3" style={{ color: statusSwatch(key) }} />
-              {appointmentStatus(key).label}
-            </span>;
-          }) : <CalendarLegend items={legend} className="contents" />}
-          <span className="flex items-center gap-1.5">
-            <Coffee aria-hidden className="size-3" />
-            Break or time off
-          </span>
-          <span className="flex items-center gap-1.5"><Timer aria-hidden className="size-3 rounded-sm border border-dashed border-border bg-muted/60" />Turnaround</span>
-          <span className="flex items-center gap-1.5"><span aria-hidden className="size-3 rounded-sm bg-muted bg-[repeating-linear-gradient(135deg,transparent_0_3px,color-mix(in_oklab,var(--color-foreground)_20%,transparent)_3px_4px)]" />Not working</span>
-          <span className="ms-auto hidden sm:inline pointer-coarse:hidden">
-            Drag a booking or break to propose a change · Bangkok time
-          </span>
-        </div>
+        {view !== "agenda" && (phone ? (
+          <details className="shrink-0 border-t border-border px-4 py-1 text-xs text-muted-foreground">
+            <summary className="min-h-9 cursor-pointer content-center">Key</summary>
+            {scheduleKey}
+          </details>
+        ) : <div className="shrink-0 border-t border-border px-4 py-3">{scheduleKey}</div>)}
       </Card>
 
       {linked === null ? <p role="alert" className="text-sm text-destructive">This appointment is unavailable.</p> : null}
@@ -907,7 +924,7 @@ export function inlineNextStatus(appointment: Pick<Appointment, "status">): "arr
 const INLINE_LABELS = { arrived: "Mark arrived", in_service: "Start service" } as const;
 
 /** D16: one genuine next-status action on the calendar chip, through the same mutation and revision check as the sheet. */
-export function InlineNextStatus({ appointment, className }: { appointment: Appointment; className?: string }) {
+export function InlineNextStatus({ appointment, compact = false }: { appointment: Appointment; compact?: boolean }) {
   const updateStatus = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -916,12 +933,13 @@ export function InlineNextStatus({ appointment, className }: { appointment: Appo
   // Chips open the sheet on click and start drags on pointer down; this control does neither.
   const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
   return (
-    <span className={cn("inline-flex items-center gap-1", className)} onPointerDown={stop} onClick={stop} onKeyDown={stop}>
+    <span className="inline-flex items-center gap-1" onPointerDown={stop} onClick={stop} onKeyDown={stop}>
       <Button
         type="button"
         size="sm"
         variant="outline"
-        className="h-7 px-2 text-xs"
+        className={cn("h-7 px-2 text-xs", compact && "max-w-28 px-1.5 @[16rem]:px-2")}
+        title={INLINE_LABELS[next]}
         disabled={pending}
         aria-label={`${INLINE_LABELS[next]}: ${appointmentGuestLabel(appointment)}`}
         onClick={async () => {
@@ -937,7 +955,8 @@ export function InlineNextStatus({ appointment, className }: { appointment: Appo
         }}
       >
         {pending ? <Spinner className="text-current" /> : null}
-        {INLINE_LABELS[next]}
+        {compact && !pending && (next === "arrived" ? <UserCheck aria-hidden className="size-4 @[16rem]:hidden" /> : <Play aria-hidden className="size-4 @[16rem]:hidden" />)}
+        <span className={compact ? "hidden @[16rem]:inline" : undefined}>{INLINE_LABELS[next]}</span>
       </Button>
       {error ? <span role="alert" className="text-xs text-destructive">{error}</span> : null}
     </span>

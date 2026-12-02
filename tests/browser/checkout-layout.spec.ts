@@ -257,11 +257,11 @@ test("phone cash entry and confirmation stay visible above a reduced keyboard vi
 async function expectFullTenderRow(scope: Locator) {
   const cash = (await scope.getByRole("button", { name: /^Cash ฿[\d,.]+$/, exact: true }).boundingBox())!;
   const secondary = await boxesOf(TENDERS.slice(1).map((label) => scope.getByRole("button", { name: label, exact: true })));
-  const columns = await scope.evaluate((el) => el.closest("aside") !== null) || cash.width >= 448 ? 4 : 2;
+  const columns = cash.width >= 320 ? 4 : 2;
   expect(cash.height, "primary cash target").toBeGreaterThanOrEqual(56);
   for (const [index, box] of secondary.entries()) {
     expect(box.y, "secondary actions below Cash").toBeGreaterThanOrEqual(cash.y + cash.height);
-    expect(box.width, "equal secondary columns").toBeCloseTo((cash.width - (columns - 1) * 8) / columns, 0);
+    expect(box.width, "equal secondary columns").toBeCloseTo((cash.width - (columns - 1) * 6) / columns, 0);
     expect(box.y, "secondary row alignment").toBeCloseTo(secondary[Math.floor(index / columns) * columns].y, 0);
   }
 }

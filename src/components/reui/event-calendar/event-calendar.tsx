@@ -1489,6 +1489,8 @@ interface EventCalendarViewConfig<TData = unknown> {
   classNames?: EventCalendarClassNames
   components?: Partial<Record<CalendarView, ComponentType>>
   renderEvent?: (props: EventCalendarRenderEventProps<TData>) => ReactNode
+  /** Independent control beside the event opener, excluded from drag previews. */
+  renderEventAction?: (props: EventCalendarRenderEventProps<TData>) => ReactNode
   renderAgendaEvent?: (props: EventCalendarRenderEventProps<TData>) => ReactNode
   /**
    * Content for the styled hover tooltip (viewConfig.eventTooltip). Return a
@@ -1681,6 +1683,7 @@ const VIEW_CONFIG_KEYS: Array<keyof EventCalendarViewConfig> = [
   "components",
   "renderEvent",
   "renderAgendaEvent",
+  "renderEventAction",
   "renderEventTooltip",
   "renderDragPreview",
   "renderMonthCell",

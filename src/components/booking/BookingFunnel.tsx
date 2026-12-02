@@ -730,6 +730,7 @@ function LiveBookingFunnel({
                     currency={property.currency}
                     priceLabel={`${couponCopy.format.money(property.pricePerNight)} ${villaT("perNight")} x ${nights || 0}`}
                     subtotal={price.subtotal}
+                    note={couponNote}
                     lines={price.lines}
                     total={price.total}
                   />
@@ -849,6 +850,7 @@ function LiveBookingFunnel({
         </Card>
 
         {villaMissing ? null : <BookingPriceSummary
+          hasInlinePrice={step === "info"}
           property={property}
           nights={nights}
           subtotal={price.subtotal}

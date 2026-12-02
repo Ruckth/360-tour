@@ -333,6 +333,8 @@ function EventCalendarEvent<TData = unknown>({
     customContent ??
     (view === "agenda" ? agendaDefaultContent : defaultContent)
 
+  const action = !preview && viewConfig.renderEventAction?.({ occurrence, segment, view, isDragging, isSelected })
+
   const timeLabel = settings.i18n.functions.formatEventTime(
     toZoned(occurrence.start, settings.timeZone),
     toZoned(occurrence.end, settings.timeZone),
@@ -509,7 +511,8 @@ function EventCalendarEvent<TData = unknown>({
             segment.continuesAfter && "rounded-e-none"
           ),
       viewConfig.classNames?.event,
-      className
+      className,
+      action && view !== "agenda" && "@[6rem]:pe-10 @[16rem]:pe-28"
     ),
     children: (
       <>
@@ -525,25 +528,27 @@ function EventCalendarEvent<TData = unknown>({
     props: mergeProps<"button">(defaultProps, props),
   })
 
+  const opener = tooltipOn ? (
+    <TooltipProvider delay={tooltipOpts?.delay ?? 600}>
+      <Tooltip>
+        <TooltipTrigger render={chip} />
+        <TooltipContent side={tooltipOpts?.side ?? "top"} className={viewConfig.classNames?.eventTooltip}>
+          {tooltipContent}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  ) : chip
+
   return (
-    <EventCalendarChipContext.Provider
-      value={{ occurrence, segment, isDragging, isSelected }}
-    >
-      {tooltipOn ? (
-        <TooltipProvider delay={tooltipOpts?.delay ?? 600}>
-          <Tooltip>
-            <TooltipTrigger render={chip} />
-            <TooltipContent
-              side={tooltipOpts?.side ?? "top"}
-              className={viewConfig.classNames?.eventTooltip}
-            >
-              {tooltipContent}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      ) : (
-        chip
-      )}
+    <EventCalendarChipContext.Provider value={{ occurrence, segment, isDragging, isSelected }}>
+      {action ? (
+        <div className={view === "agenda" ? "flex min-w-0 items-center gap-2 pe-3" : "@container relative h-full min-w-0"}>
+          {opener}
+          <div className={view === "agenda" ? "shrink-0" : "absolute end-1.5 top-1/2 hidden max-w-full -translate-y-1/2 @[6rem]:block"}>
+            {action}
+          </div>
+        </div>
+      ) : opener}
     </EventCalendarChipContext.Provider>
   )
 }

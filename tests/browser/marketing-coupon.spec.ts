@@ -293,3 +293,27 @@ test("a valid discount reveals a summary below the stable single-column form", a
   await discount.fill("20");
   await expect(page.locator('[data-admin-bottom-bar="sm"]')).toContainText("20% off · Stays");
 });
+
+test("each date window stays paired where it fits and wraps on a smaller phone", async ({ page }) => {
+  await open(page, SIZES.phone);
+  await page.locator("summary").filter({ hasText: "campaign, dates" }).click();
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const windowName of ["Booking window", "Stay or treatment window"]) {
+      const triggers = page.getByRole("group", { name: windowName, exact: true }).getByRole("button");
+      await expect(triggers).toHaveCount(2);
+      const [first, second] = await triggers.evaluateAll(buttons => buttons.map(button => {
+        const { x, y, height, right } = button.getBoundingClientRect();
+        return { x, y, height, right };
+      }));
+      expect(Math.min(first.height, second.height)).toBeGreaterThanOrEqual(44);
+      if (width === 390) {
+        expect(first.y).toBe(second.y);
+        expect(second.x).toBeGreaterThan(first.right);
+      } else {
+        expect(second.y).toBeGreaterThan(first.y);
+        expect(second.x).toBe(first.x);
+      }
+    }
+  }
+});

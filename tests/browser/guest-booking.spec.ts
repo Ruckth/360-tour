@@ -27,6 +27,17 @@ async function fillContact(page: Page) {
   await page.locator("#booking-terms-agree").check();
 }
 
+test("one visible price breakdown follows the review across phone, tablet and desktop", async ({ page }) => {
+  await open(page);
+  await toDetails(page);
+  for (const width of [390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.locator('[data-testid="price-direct-line"]:visible')).toHaveCount(1);
+    await expect(page.locator('[data-testid="price-total"]:visible')).toHaveText(total);
+    await expect(page.getByTestId("booking-actions-total")).toContainText(total);
+  }
+});
+
 for (const viewport of viewports) {
   test.describe(`guest booking at ${viewport.width}px`, () => {
     test.use({ viewport });
