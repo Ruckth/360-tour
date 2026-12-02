@@ -568,6 +568,8 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
       await expect(dialog.getByRole("button", { name: "Block these dates instead" })).toBeVisible();
       const customPrice = dialog.getByRole("switch", { name: "Custom price" });
+      await customPrice.press("Control+Enter");
+      await expect(customPrice).not.toBeChecked();
       await customPrice.press("Enter");
       await expect(customPrice).toBeChecked();
       await expect(dialog.getByLabel(/Stay total/)).toBeVisible();

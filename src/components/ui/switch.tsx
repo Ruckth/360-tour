@@ -17,6 +17,7 @@ export function Switch({ checked, onCheckedChange, onKeyDown, ...props }: Switch
         onKeyDown={(event) => {
           onKeyDown?.(event);
           if (event.defaultPrevented || event.key !== "Enter") return;
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
           if (!event.repeat) event.currentTarget.click();
         }}

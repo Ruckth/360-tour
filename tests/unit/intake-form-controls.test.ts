@@ -131,16 +131,18 @@ describe("Intake profile choices", () => {
     expect(placementTrigger.getAttribute("role")).toBe("combobox");
     expect(placementTrigger.textContent).toContain("Default (At booking · desk, chat and guest)");
 
-    // Open requirement Select and pick "Required"
-    await act(async () => {
-      reqTrigger.focus();
-      reqTrigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    });
-    const requiredOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      (o) => o.textContent?.trim() === "Required",
-    )!;
-    expect(requiredOption).toBeDefined();
-    await act(async () => requiredOption.click());
+    async function chooseRequirement(label: string) {
+      await act(async () => {
+        reqTrigger.focus();
+        reqTrigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (item) => item.textContent?.trim() === label,
+      );
+      expect(option).toBeDefined();
+      await act(async () => option!.click());
+    }
+    await chooseRequirement("Required");
     expect(reqTrigger.textContent).toContain("Required");
 
     // Save publishes the explicit override
@@ -159,16 +161,14 @@ describe("Intake profile choices", () => {
     // Selecting "Default (optional)" maps back to omitting the key from preferences
     mockConvex.query.mockReturnValue({ ...profile, revision: "rev-2", preferences: { allergies: "required" as const } });
     await act(async () => root.render(createElement(AppointmentDefaultsEditor, { onDirtyChange: vi.fn() })));
-    await act(async () => {
-      reqTrigger.focus();
-      reqTrigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    });
-    const inheritOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) =>
-      o.textContent?.includes("Default (optional)"),
-    )!;
-    await act(async () => inheritOption.click());
+    await chooseRequirement("Default (optional)");
+    expect(reqTrigger.textContent).toContain("Default (optional)");
+    await act(async () => saveBtn.click());
+    expect(mockConvex.mutation.mock.lastCall?.[0]).toMatchObject({ expectedRevision: "rev-2" });
+    expect(mockConvex.mutation.mock.lastCall?.[0]).toHaveProperty("preferences", {});
 
-    // If revision changes underneath while dirty, triggers become disabled (stale state)
+    // Another editor publishes while there is an unsaved draft.
+    await chooseRequirement("Optional");
     mockConvex.query.mockReturnValue({ ...profile, revision: "rev-3", preferences: { allergies: "required" as const } });
     await act(async () => root.render(createElement(AppointmentDefaultsEditor, { onDirtyChange: vi.fn() })));
     expect(reqTrigger.disabled).toBe(true);
