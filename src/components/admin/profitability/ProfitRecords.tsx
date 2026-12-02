@@ -2,6 +2,8 @@ import { type ComponentProps, useEffect, useLayoutEffect, useRef, useState } fro
 import { useConvex } from 'convex/react';
 import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 import { toCsv } from '@/lib/admin/csv';
 import { metricNames } from 'convex/shared/profitability';
 import { thb, marketingErrorText } from '../marketing/marketing-format';
@@ -10,7 +12,6 @@ import { useMarketingAccess } from '../marketing/MarketingAccess';
 import { CustomerAssignment } from './CustomerAssignment';
 import { VisitCosts } from './VisitCosts';
 import { collectExportRows } from './export-rows';
-import { inputStyle } from './report-controls';
 import { endpoint, box, money, type Report, type Request } from './report-model';
 export function Details(props: ComponentProps<typeof AuthorizedDetails>) {
   const { role, email } = useMarketingAccess();
@@ -195,20 +196,19 @@ function AuthorizedDetails({
     <section className={box + ' min-w-0'}>
       <header className="grid gap-3 border-b border-border p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">Supporting records</h2>
+          <h3 className="text-base font-semibold">Supporting records</h3>
           {canWrite && (
             <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:flex sm:w-auto sm:flex-wrap">
               <label className="grid min-w-0 gap-1 text-xs">
                 CSV export scope
-                <select
-                  className={inputStyle + ' w-full'}
+                <NativeSelect
                   value={includeCustomer ? 'identifiable' : 'operational'}
                   disabled={busy || exporting}
                   onChange={(event) => setExportChoice({ scope: exportScope, identifiable: event.target.value === 'identifiable' })}
                 >
                   <option value="operational">Operational (without customer names)</option>
                   <option value="identifiable">Identifiable (includes customer names)</option>
-                </select>
+                </NativeSelect>
               </label>
               <Button
                 size="sm"
@@ -246,8 +246,7 @@ function AuthorizedDetails({
           >
             <label className="grid min-w-0 max-w-full gap-1 text-xs">
               Search records
-              <input
-                className={inputStyle + ' w-full'}
+              <Input
                 type="search"
                 maxLength={120}
                 placeholder="Customer, service, reference"
@@ -281,23 +280,23 @@ function AuthorizedDetails({
           </form>
           <label className="grid min-w-0 max-w-full gap-1 text-xs">
             Record category
-            <select className={inputStyle + ' w-full sm:w-auto'} value={category} onChange={(e) => setCategory(e.target.value)}>
+            <NativeSelect className="sm:w-auto" value={category} onChange={(e) => setCategory(e.target.value)}>
               <option value="">All categories</option>
               {[...new Set([...detail.categories, ...(category ? [category] : [])])].map((v) => (
                 <option key={v}>{v}</option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label className="grid min-w-0 gap-1 text-xs">
             Transaction sort
-            <select
-              className={inputStyle + ' w-full sm:w-auto'}
+            <NativeSelect
+              className="sm:w-auto"
               value={request.descending ? 'desc' : 'asc'}
               onChange={(event) => setDescending(event.target.value === 'desc')}
             >
               <option value="desc">Newest first</option>
               <option value="asc">Oldest first</option>
-            </select>
+            </NativeSelect>
           </label>
         </div>
       </header>

@@ -6,23 +6,23 @@ import { api } from 'convex/_generated/api';
 import type { Id } from 'convex/_generated/dataModel';
 import { isIsoDate } from 'convex/shared/dates';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 import { parseMoneyInput } from '@/lib/money-input';
 import { marketingErrorText } from '../marketing/marketing-format';
-import { inputStyle } from './report-controls';
 
 type Inputs = FunctionReturnType<typeof api.marketing.profitability.financeInputs>;
 export function AmountField({ name, label, amount }: { name: string; label: string; amount?: number }) {
   return (
     <label className="grid gap-1 text-sm">
       {label} (฿)
-      <input
+      <Input
         name={name}
         required
         type="number"
         step="0.01"
         min="0"
         max="10000000"
-        className={inputStyle}
         defaultValue={amount === undefined ? '' : amount / 100}
       />
     </label>
@@ -174,9 +174,8 @@ function FinanceForm({
             </p>
             <label className="mt-3 grid max-w-sm gap-1 text-sm">
               Search campaigns
-              <input
+              <Input
                 type="search"
-                className={inputStyle}
                 value={campaignSearch}
                 onChange={(event) => setCampaignSearch(event.target.value)}
               />
@@ -203,8 +202,7 @@ function FinanceForm({
                 .map((c) => (
                   <label key={c.id} className="grid gap-1">
                     {c.name}
-                    <select
-                      className={inputStyle}
+                    <NativeSelect
                       value={campaignChoices[c.id] ?? ''}
                       onChange={(event) =>
                         setCampaignChoices({
@@ -216,7 +214,7 @@ function FinanceForm({
                       <option value="">Unclassified</option>
                       <option value="included">Service acquisition</option>
                       <option value="excluded">Outside service business</option>
-                    </select>
+                    </NativeSelect>
                   </label>
                 ))}
             </div>
@@ -234,8 +232,7 @@ function FinanceForm({
       )}
       <label className="grid gap-1 text-sm">
         Entry note
-        <input
-          className={inputStyle}
+        <Input
           name="reason"
           maxLength={300}
           required={Boolean(mode === 'month' ? initial.statement : initial.schedule)}
@@ -319,8 +316,8 @@ export function FinanceInputs({
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-xs">
           Finance entry
-          <select
-            className={inputStyle}
+          <NativeSelect
+            className="w-auto"
             value={mode}
             onChange={(e) => {
               const next = e.target.value === 'month' ? 'month' : 'cost';
@@ -330,12 +327,12 @@ export function FinanceInputs({
           >
             <option value="cost">Service cost schedule</option>
             <option value="month">Monthly accounts</option>
-          </select>
+          </NativeSelect>
         </label>
         <label className="grid gap-1 text-xs">
           {mode === 'cost' ? 'Effective from' : 'Accounting month'}
-          <input
-            className={inputStyle}
+          <Input
+            className="w-auto"
             type={mode === 'cost' ? 'date' : 'month'}
             value={mode === 'cost' ? date : date.slice(0, 7)}
             onChange={(e) => {
@@ -348,8 +345,8 @@ export function FinanceInputs({
         {mode === 'cost' && (
           <label className="grid max-w-full gap-1 text-xs">
             Service
-            <select
-              className={inputStyle}
+            <NativeSelect
+              className="w-auto max-w-full"
               value={id ?? ''}
               onChange={(e) => {
                 const next = (e.target.value as Id<'services'>) || null;
@@ -363,7 +360,7 @@ export function FinanceInputs({
                   {s.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
         )}
       </div>

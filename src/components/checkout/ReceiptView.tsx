@@ -11,6 +11,7 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { InfoTip } from "@/components/ui/info-tip";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Spinner } from "@/components/ui/spinner";
+import { Textarea } from "@/components/ui/textarea";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { useStoredState } from "@/lib/use-stored-state";
 import { changeDue, formatReceiptNumber, lineCouponDiscount, lineGross, lineMemberDiscount, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
@@ -381,7 +382,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
           )}
         </div>
       </header>
-      {manualShare?.orderId === orderId ? <textarea aria-label="Receipt text" className="col-span-full min-h-40 w-full rounded-md border p-3 print:hidden" readOnly value={manualShare.text} onFocus={(event) => event.currentTarget.select()} /> : null}
+      {manualShare?.orderId === orderId ? <Textarea aria-label="Receipt text" className="col-span-full min-h-40 p-3 print:hidden" readOnly value={manualShare.text} onFocus={(event) => event.currentTarget.select()} /> : null}
 
       <div className={cn("grid w-full min-w-0 content-start justify-items-center gap-3 lg:sticky lg:top-6 lg:justify-items-start lg:self-start", shownTask && "max-sm:hidden")}>
         <Disclosure label="Receipt preview" open={!phone} className={cn("receipt-preview sm:[&>summary]:hidden print:[&>summary]:hidden", viewport === "pending" && "max-sm:[&>div:not(:has([data-print-measure]))]:hidden")} contentClassName="flex justify-center pb-0 lg:justify-start">

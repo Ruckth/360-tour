@@ -15,7 +15,7 @@ import { adminAccessRedirect, adminNoAccess, adminTillOnly, type StaffAccessView
 import { AdminBranchProvider, useAdminBranch } from "@/components/admin/branch/branch-context";
 import { BranchChooser, BranchReturnBanner, BranchRevokedBanner, GateCard, NoAccessCard } from "@/components/admin/branch/BranchScreens";
 import { HeaderBranchPill } from "@/components/admin/branch/BranchSwitcher";
-import { adminNavItem } from "@/components/admin/admin-routes";
+import { ADMIN_MARKETING_PAGES, adminNavItem } from "@/components/admin/admin-routes";
 import { ROLE_LABELS, StaffAccessProvider, useStaffAccess } from "@/components/admin/staff-access";
 import type { CheckoutBackend } from "@/components/checkout/backend";
 import { CheckoutHeaderStaff } from "@/components/checkout/CheckoutHeaderStaff";
@@ -189,6 +189,10 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
   // The chat inbox and checkout fill the viewport and scroll their panes; other views scroll the page.
   const checkout = pathname.startsWith("/admin/checkout");
   const fitsViewport = pathname.startsWith("/admin/chats") || checkout;
+  const [, , section, report] = pathname.split("/");
+  const reportLabel = section === "marketing" && (report === "dashboard" || report === "profitability")
+    ? ADMIN_MARKETING_PAGES.find(page => page.id === report)?.label
+    : undefined;
   // Checkout opens with the sidebar as an icon rail, leaving room for the catalog and order. Opening
   // it there (trigger, ⌘B, search) is kept while on checkout and its receipts, so paying doesn't
   // expand the rail; other pages keep their own state.
@@ -231,6 +235,7 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
           {tillOnly ? null : <SidebarTrigger className="-ml-1 hidden xl:inline-flex" />}
           <h1 className="min-w-0 flex-1 truncate font-serif text-2xl font-semibold tracking-tight text-foreground">
             {adminNavItem(pathname)?.label ?? "Admin"}
+            {reportLabel && <span className="sr-only"> · {reportLabel}</span>}
           </h1>
           <HeaderBranchPill tillOnly={tillOnly} />
           {/* Page tools render here (checkout ?timing=1), so they never sit over the page. */}

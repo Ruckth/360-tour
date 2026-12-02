@@ -1,5 +1,6 @@
 "use client";
 
+import { Disclosure } from "@/components/ui/disclosure";
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
@@ -146,10 +147,9 @@ export function TimeOffConflictLinks({ staffId, conflicts, onOpen }: { staffId: 
       <p className="text-destructive">{conflicts.length === 1 ? "1 booked appointment" : `${conflicts.length} booked appointments`} in the way. Reassign or cancel them first:</p>
       <ul className="flex flex-wrap gap-x-3 gap-y-1">{conflicts.slice(0, 3).map(link)}</ul>
       {conflicts.length > 3 ? (
-        <details>
-          <summary className="cursor-pointer text-muted-foreground">Show {conflicts.length - 3} more</summary>
+        <Disclosure label={`Show ${conflicts.length - 3} more`}>
           <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">{conflicts.slice(3).map(link)}</ul>
-        </details>
+        </Disclosure>
       ) : null}
     </div>
   );

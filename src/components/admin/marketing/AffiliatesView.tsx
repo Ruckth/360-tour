@@ -13,6 +13,7 @@ import type { AffiliateRow, CreditRow } from 'convex/shared/marketingAffiliateTy
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import {
   Callout,
@@ -563,10 +564,9 @@ function PartnerEditor({
             </Field>
           </div>
           <Field label="Notes" id="partner-notes">
-            <textarea
+            <Textarea
               id="partner-notes"
               maxLength={4000}
-              className={fieldClass}
               value={form.notes}
               onChange={(e) => set("notes", e.target.value)}
             />
@@ -876,9 +876,8 @@ export function CreditReview({
                   </select>
                 </Field>
                 <Field label="Decision reason" id="credit-reason">
-                  <textarea
+                  <Textarea
                     id="credit-reason"
-                    className={fieldClass}
                     maxLength={1000}
                     required
                     value={reason}

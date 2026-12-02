@@ -1,5 +1,6 @@
 "use client";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
@@ -489,10 +490,12 @@ function HotelBookings() {
             </div>
           ) : null}
           {data && !data.complete ? (
-            <p role="alert" className="border-b border-border bg-destructive/10 px-4 py-2 text-sm text-destructive">
-              Some bookings or blocks may be missing here: a villa has more records around these dates than one load
-              can check. Try a shorter view, or search for the guest.
-            </p>
+            <Alert variant="destructive" layout="strip">
+              <AlertDescription>
+                Some bookings or blocks may be missing here: a villa has more records around these dates than one load
+                can check. Try a shorter view, or search for the guest.
+              </AlertDescription>
+            </Alert>
           ) : null}
           <EventCalendarContent />
         </EventCalendar>

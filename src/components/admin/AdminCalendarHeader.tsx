@@ -1,7 +1,7 @@
 "use client";
 
 import { format } from "date-fns";
-import { ChevronDown, Loader2, SearchIcon, X } from "lucide-react";
+import { ChevronDown, SearchIcon, X } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import {
   useEventCalendarNavigation,
@@ -15,6 +15,7 @@ import {
   EventCalendarNavToday,
   EventCalendarTitle,
 } from "@/components/reui/event-calendar/event-calendar-nav";
+// eslint-disable-next-line no-restricted-imports -- EventCalendar navigation consumes this Base UI provider.
 import { TooltipProvider } from "@/components/reui/ui/tooltip";
 import {
   Select,
@@ -25,6 +26,7 @@ import {
 } from "@/components/ui/select";
 import { toZoned } from "@/components/reui/event-calendar/event-calendar-lib";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -67,7 +69,7 @@ export function AdminCalendarHeader({
   // Visible text from `sm` up; on a phone the spinner keeps it as a tooltip and for screen readers.
   const loading = layoutLoading ? (
     <span role="status" title={t("loadingLayout")} className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-      <Loader2 aria-hidden className="size-4 animate-spin" />
+      <Spinner aria-hidden />
       <span className="max-sm:sr-only">{t("loadingLayout")}</span>
     </span>
   ) : null;

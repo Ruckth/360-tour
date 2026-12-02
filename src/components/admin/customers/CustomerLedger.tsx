@@ -1,5 +1,7 @@
 "use client";
 
+import { TONES } from "@/components/admin/status-tones";
+import { StatusBadge } from "@/components/admin/StatusBadge";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -38,7 +40,7 @@ export function CustomerLedger({ customerId, className, canAdjust = false, onSav
         : balances.items.length === 0 ? <EmptyState compact>No packages, vouchers or credit on this profile.</EmptyState>
         : <ul className="grid gap-2">{balances.items.map((item) => <LedgerRow key={item.id} item={item} creditUsable={balances.summary.creditUsable} />)}</ul>}
       {balances?.partial ? (
-        <p className="flex gap-1.5 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-400/40 dark:bg-amber-400/10 dark:text-amber-200">
+        <p className={cn("flex gap-1.5 rounded-lg border p-2 text-xs", TONES.warning.bg, TONES.warning.border, TONES.warning.text)}>
           <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
           Not every package or voucher could be read.
         </p>
@@ -63,7 +65,7 @@ function LedgerRow({ item, creditUsable }: { item: LedgerItem; creditUsable: boo
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium [overflow-wrap:anywhere]">{item.label}</span>
           <Badge variant="muted">{text.state}</Badge>
-          {item.expiringSoon ? <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-400/40 dark:bg-amber-400/10 dark:text-amber-200">Ends within 30 days</Badge> : null}
+          {item.expiringSoon ? <StatusBadge tone="warning" label="Ends within 30 days" /> : null}
         </div>
         <span className={cn("tabular-nums", usable && "font-medium")}>{text.left}</span>
         <span className="text-xs">{text.ends} · {text.used}{item.branch ? ` · ${item.branch}` : ""}</span>

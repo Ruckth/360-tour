@@ -1,5 +1,6 @@
 "use client";
 
+import { ApprovalRow } from "./ApprovalRow";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -21,13 +22,13 @@ export function ReturnQueueItem({ request, onSelect }: { request: ReturnQueueRow
   const now = useNow(10_000);
   return (
     <li data-testid="approval-request" data-approval-selected="false" data-return-queued={request._id}>
-      <button type="button" onClick={onSelect} className="grid w-full gap-0.5 rounded-xl border border-border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <ApprovalRow onSelect={onSelect}>
         <span className="text-xs text-muted-foreground">{t("returns.title")}</span>
         <span className="text-[15px] font-semibold text-balance [overflow-wrap:anywhere]">
           {personName(request.requesterEmail)} {t("returns.approvalAsk", { count: request.summary.partCount, amount: money(request.summary.amount) })}
         </span>
         <span className="text-xs text-muted-foreground">{request.actionable !== false && now < request.expiresAt ? "Action required · " : "Unavailable · "}{now >= request.expiresAt ? "Expired" : `Expires in ${minutesLeft(request.expiresAt, now)} min`}</span>
-      </button>
+      </ApprovalRow>
     </li>
   );
 }

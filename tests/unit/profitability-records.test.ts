@@ -76,14 +76,15 @@ it.each([
   ['Record actual costs', 'Actual costs for'],
   ['Identify customer', 'Identify customer for'],
 ])('closes %s on downgrade and preserves it during loading', async (button, heading) => {
-  const currentHeading = () => document.querySelector('h3')?.textContent;
+  const editorTitle = heading + ' ' + row.ref;
+  const editorHeading = () => [...document.querySelectorAll('h4')].find((node) => node.textContent === editorTitle);
   await show('finance');
   await click(button);
-  expect(currentHeading()).toContain(heading + ' ' + row.ref);
+  expect(editorHeading()).toBeDefined();
   await show('finance', { busy: true });
-  expect(currentHeading()).toContain(row.ref);
+  expect(editorHeading()).toBeDefined();
   await show('manager', { busy: true });
-  expect(currentHeading()).toBeUndefined();
+  expect(editorHeading()).toBeUndefined();
   expect(registerCorrectionGuard).toHaveBeenLastCalledWith(null);
   await show('manager', { report: {
     ...report, detail: { ...detail, rows: [{
@@ -94,7 +95,7 @@ it.each([
   expect(document.body.textContent).not.toContain(row.ref);
   expect(document.body.textContent).not.toContain(row.customer);
   await show('finance');
-  expect(currentHeading()).toBeUndefined();
+  expect(editorHeading()).toBeUndefined();
 });
 
 it('downloads complete 10,000-row evidence through the export button with bounded parallel reads', async () => {

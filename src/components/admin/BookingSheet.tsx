@@ -1,4 +1,5 @@
 "use client";
+import { Switch } from "@/components/ui/switch";
 import { satangToBaht } from "convex/shared/money";
 
 
@@ -672,10 +673,10 @@ export function EditBookingDialog({
           </div>
 
           <div className="grid gap-3 rounded-lg border border-border p-3">
-            <button id="eb-custom" type="button" role="switch" aria-checked={custom} disabled={saving} onClick={() => setCustom(!custom)} className="flex min-h-12 items-center justify-between rounded-md text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring">
+            <label htmlFor="eb-custom" className="flex min-h-12 items-center justify-between rounded-md text-sm font-medium">
               Custom price
-              <span aria-hidden className={`flex h-6 w-10 items-center rounded-full p-0.5 ${custom ? "bg-foreground justify-end" : "bg-muted-foreground/70 justify-start"}`}><span className="size-5 rounded-full bg-background shadow-sm" /></span>
-            </button>
+              <Switch id="eb-custom" checked={custom} disabled={saving} onCheckedChange={setCustom} />
+            </label>
             {custom ? (
               <>
                 <div className="grid gap-2">

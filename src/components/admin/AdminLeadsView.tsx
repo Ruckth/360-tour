@@ -9,7 +9,7 @@ import { Download, Search, X } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DisabledReason } from "@/components/admin/DisabledReason";
-import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
+import { EmptyState, SkeletonRows, STACKED_TABLE } from "@/components/admin/admin-bulk";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -242,59 +242,41 @@ export function AdminLeadsView() {
             </EmptyState>
           )
         ) : (
-          <>
-            {/* Phones: one two-line card per lead, so every field and the action fit without panning. */}
-            <ul className="divide-y divide-border sm:hidden" aria-label="Leads">
+          <table role="table" aria-label="Leads" className={STACKED_TABLE.table}>
+            <thead role="rowgroup" className="admin-eyebrow max-lg:sr-only border-b border-border bg-muted/40">
+              <tr role="row">
+                <th scope="col" role="columnheader" className={STACKED_TABLE.th}>Email</th>
+                <th scope="col" role="columnheader" className={STACKED_TABLE.th}>Source</th>
+                <th scope="col" role="columnheader" className={STACKED_TABLE.th}>Villa</th>
+                <th scope="col" role="columnheader" className={STACKED_TABLE.th}>Created</th>
+                <th scope="col" role="columnheader" className={STACKED_TABLE.th}>
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup" className={STACKED_TABLE.body}>
               {results.map((lead) => (
-                <li key={lead._id} className="flex min-w-0 items-start gap-2 px-4 py-3">
-                  <div className="min-w-0 flex-1">
-                    <a href={`mailto:${lead.email}`} className="break-all text-sm font-medium text-foreground hover:underline">
+                <tr role="row" key={lead._id} className={STACKED_TABLE.row}>
+                  <th scope="row" role="rowheader" data-label="Email" className={`${STACKED_TABLE.cell} ${STACKED_TABLE.labelled} break-all text-left font-medium text-foreground`}>
+                    <a
+                      href={`mailto:${lead.email}`}
+                      className="rounded hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
                       {lead.email}
                     </a>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {[SOURCES[lead.source], villaName(lead), staffDateTime(lead.createdAt)].filter(Boolean).join(" · ")}
-                    </p>
-                  </div>
-                  <LeadActions lead={lead} pending={pendingDeletes.has(lead._id)} onCopy={() => void copyLeadEmail(lead.email)} onDelete={() => void deleteLead(lead)} />
-                </li>
-              ))}
-            </ul>
-            <table className="hidden w-full text-left text-sm sm:table">
-              <thead className="admin-eyebrow border-b border-border bg-muted/40">
-                <tr>
-                  <th className="px-4 py-3">Email</th>
-                  <th className="px-4 py-3">Source</th>
-                  <th className="px-4 py-3">Villa</th>
-                  <th className="px-4 py-3">Created</th>
-                  <th className="px-4 py-3">
-                    <span className="sr-only">Actions</span>
                   </th>
+                  <td role="cell" data-label="Source" className={`${STACKED_TABLE.cell} ${STACKED_TABLE.labelled}`}>
+                    <Badge variant="outline">{SOURCES[lead.source]}</Badge>
+                  </td>
+                  <td role="cell" data-label="Villa" className={`${STACKED_TABLE.cell} ${STACKED_TABLE.labelled} text-muted-foreground`}>{villaName(lead) ?? "—"}</td>
+                  <td role="cell" data-label="Created" className={`${STACKED_TABLE.cell} ${STACKED_TABLE.labelled} text-muted-foreground`}>{staffDateTime(lead.createdAt)}</td>
+                  <td role="cell" className={`${STACKED_TABLE.cell} lg:text-right`}>
+                    <LeadActions lead={lead} pending={pendingDeletes.has(lead._id)} onCopy={() => void copyLeadEmail(lead.email)} onDelete={() => void deleteLead(lead)} />
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {results.map((lead) => (
-                  <tr key={lead._id} className="border-b border-border last:border-b-0">
-                    <td className="break-all px-4 py-3 font-medium text-foreground">
-                      <a
-                        href={`mailto:${lead.email}`}
-                        className="rounded hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        {lead.email}
-                      </a>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge variant="outline">{SOURCES[lead.source]}</Badge>
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">{villaName(lead) ?? "—"}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{staffDateTime(lead.createdAt)}</td>
-                    <td className="px-2 py-2 text-right">
-                      <LeadActions lead={lead} pending={pendingDeletes.has(lead._id)} onCopy={() => void copyLeadEmail(lead.email)} onDelete={() => void deleteLead(lead)} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
+              ))}
+            </tbody>
+          </table>
         )}
 
         {status === "CanLoadMore" || status === "LoadingMore" ? (

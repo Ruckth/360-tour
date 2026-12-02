@@ -1,5 +1,6 @@
 "use client";
 
+import { Switch } from "@/components/ui/switch";
 import { useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -153,13 +154,9 @@ export function NotifyGuestField({
     <div className="grid gap-1">
       <label htmlFor={id} className="flex min-h-12 items-center justify-between gap-3 text-sm">
         <span>Email guest about {action}</span>
-        <span className="relative inline-flex h-6 w-10 shrink-0">
-          <input id={id} type="checkbox" role="switch" className="peer absolute inset-0 z-10 cursor-pointer opacity-0" checked={checked} onChange={(event) => onChange(event.target.checked)} />
-          <span aria-hidden className="absolute inset-0 rounded-full bg-muted-foreground/70 peer-checked:bg-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring" />
-          <span aria-hidden className="pointer-events-none absolute left-0.5 top-0.5 size-5 rounded-full bg-background shadow-sm transition-transform peer-checked:translate-x-4" />
-        </span>
+        <Switch id={id} checked={checked} onCheckedChange={onChange} aria-describedby={`${id}-email`} />
       </label>
-      <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{guestEmail}</p>
+      <p id={`${id}-email`} className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{guestEmail}</p>
     </div>
   );
 }

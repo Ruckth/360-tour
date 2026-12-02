@@ -1,5 +1,6 @@
 "use client";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { CustomShiftDialog, type Plan } from "./CustomShiftDialog";
 import { CopyWeekDialog, type CopyResult } from "./RosterCopyWeekDialog";
 import { cellKey, fullDay, plural, weekRange } from "./roster-format";
@@ -30,6 +31,7 @@ import { adminStaffTabPath } from "@/components/admin/admin-routes";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { TONES } from "@/components/admin/status-tones";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
@@ -481,9 +483,9 @@ export function StaffRosterView() {
       </div>
 
       {error ? (
-        <p role="alert" className="border-b border-border bg-destructive/10 px-4 py-2 text-sm text-destructive">
-          {error}
-        </p>
+        <Alert variant="destructive" layout="strip">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
       {warnings.length || lastBatch ? (
         <div role="status" className="flex flex-wrap items-start gap-x-3 gap-y-1 border-b border-border px-4 py-2 text-sm">
@@ -751,9 +753,9 @@ export function StaffRosterView() {
       {data?.cells.some(cell => !cell.patternHistoryKnown) ? <p className="text-xs text-muted-foreground">Some earlier weekly defaults are unknown. Those cells show the earliest observed pattern, not a verified historical schedule.</p> : null}
       {historyStaff.length ? <div className="space-y-3 border-t border-border pt-4">
         <label htmlFor="roster-history-person" className="block text-sm font-medium">Roster history for</label>
-        <select id="roster-history-person" className="min-h-10 max-w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={historyPerson || historyStaff[0]._id} onChange={event => setHistoryPerson(event.target.value)}>
+        <NativeSelect id="roster-history-person" className="w-fit max-w-full" value={historyPerson || historyStaff[0]._id} onChange={event => setHistoryPerson(event.target.value)}>
           {historyStaff.map(person => <option key={person._id} value={person._id}>{person.name}{person.status === "archived" ? " (archived)" : ""}</option>)}
-        </select>
+        </NativeSelect>
         <RecordHistoryPanel key={historyPerson || historyStaff[0]._id} entityType="roster" entityId={historyPerson || historyStaff[0]._id} title="Roster change history" />
       </div> : null}
       {customOpen ? (

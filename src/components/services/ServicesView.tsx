@@ -4,6 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
 import { allowedImageUrl } from "convex/shared/imageUrls";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { localizeHref, type Locale } from "@/i18n/routing";
 import type { PublicMessages } from "@/lib/i18n/public-content";
 import type { ServicesQuery } from "@/lib/services-query";
@@ -51,12 +52,12 @@ export function ServicesView({
         {category && <input type="hidden" name="category" value={category} />}
         <label className="grid min-w-0 flex-1 gap-1.5 text-sm font-medium">
           {t.search}
-          <input
+          <Input
             name="q"
             defaultValue={query}
             maxLength={100}
             placeholder={t.searchPlaceholder}
-            className="min-h-11 min-w-0 rounded-lg border border-border bg-background px-3 text-foreground focus-visible:outline-2 focus-visible:outline-primary md:px-4"
+            className="h-11 min-h-11 min-w-0 md:px-4"
           />
         </label>
         <Button type="submit" className="h-11 min-h-11 md:px-6">

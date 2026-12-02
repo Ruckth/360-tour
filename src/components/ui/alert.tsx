@@ -3,8 +3,8 @@ import { cn } from "@/lib/utils";
 
 export const Alert = forwardRef<
   HTMLDivElement,
-  HTMLAttributes<HTMLDivElement> & { variant?: "default" | "destructive" | "warning" }
->(({ className, variant = "default", ...props }, ref) => (
+  HTMLAttributes<HTMLDivElement> & { variant?: "default" | "destructive" | "warning"; layout?: "box" | "strip" }
+>(({ className, variant = "default", layout = "box", ...props }, ref) => (
     <div
       ref={ref}
       role="alert"
@@ -13,6 +13,7 @@ export const Alert = forwardRef<
         variant === "default" && "border-border bg-muted/50 text-foreground",
         variant === "destructive" && "border-destructive/30 bg-destructive/10 text-destructive",
         variant === "warning" && "border-gold/40 bg-gold/10 text-foreground",
+        layout === "strip" && "rounded-none border-0 border-b border-border py-2 [&>p]:leading-normal",
         className,
       )}
       {...props}

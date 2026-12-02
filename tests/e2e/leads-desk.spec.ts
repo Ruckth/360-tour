@@ -14,11 +14,11 @@ test("a phone lead search exposes the same row for export and cancelling deletio
   await chooseBranchIfPrompted(page, input);
   await input.fill(email);
   await input.press("Enter");
-  const cards = page.getByRole("list", { name: "Leads" });
-  const actions = cards.getByRole("button", { name: `Actions for lead ${email}` });
-  for (const width of [390, 320]) {
+  const leads = page.getByRole("table", { name: "Leads" });
+  const actions = leads.getByRole("button", { name: `Actions for lead ${email}` });
+  for (const width of [1024, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    await expect(cards.getByRole("link", { name: email })).toBeVisible();
+    await expect(leads.getByRole("link", { name: email })).toBeVisible();
     await expect(actions).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
@@ -26,7 +26,7 @@ test("a phone lead search exposes the same row for export and cancelling deletio
   await page.getByRole("menuitem", { name: "Delete permanently" }).click();
   const confirmation = page.getByRole("alertdialog").or(page.getByRole("dialog", { name: "Delete this lead permanently?" }));
   await confirmation.getByRole("button", { name: "Cancel" }).click();
-  await expect(cards.getByRole("listitem")).toHaveCount(1);
+  await expect(leads.getByRole("rowheader")).toHaveCount(1);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Export CSV" }).click(),

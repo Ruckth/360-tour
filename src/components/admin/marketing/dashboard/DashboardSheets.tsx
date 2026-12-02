@@ -1,5 +1,6 @@
 "use client";
 
+import { Disclosure } from "@/components/ui/disclosure";
 import { Download, ExternalLink, Undo2 } from "lucide-react";
 import { canReadMarketingPersonalData } from "convex/shared/marketingPrivacy";
 import { staffCalendarHref } from "@/lib/staff-links";
@@ -34,7 +35,7 @@ function SaleItem({ line, p, onOpenStay, orderHref }: { line: SaleLine; p: Prepa
   const action = role !== "admin" ? null :
     sale.kind === "stay" ? (
       <div className="flex flex-wrap gap-x-3">
-        <button type="button" onClick={() => onOpenStay(sale.id)} className="inline-flex w-fit items-center gap-1 rounded text-xs font-semibold underline-offset-2 hover:underline pointer-coarse:min-h-11">Open booking</button>
+        <Button type="button" variant="link" onClick={() => onOpenStay(sale.id)} className="h-auto w-fit rounded p-0 text-xs underline-offset-2 pointer-coarse:min-h-11">Open booking</Button>
         <Link href={`/admin/hotel?booking=${encodeURIComponent(sale.id)}`} className="inline-flex w-fit items-center gap-1 rounded text-xs font-semibold underline-offset-2 hover:underline pointer-coarse:min-h-11">Open in Hotel bookings <ExternalLink aria-hidden className="size-3.5" /></Link>
       </div>
     ) : sale.kind === "order" ? (
@@ -306,7 +307,9 @@ export function ExportDialog({
                 <tbody>{model.rows.slice(0, model.rows.length <= 4 ? 4 : 3).map((row, index) => <tr key={index}>{row.map((cell, column) => <td key={column} className="min-w-20 whitespace-pre-wrap border-b px-3 py-2">{cell}</td>)}</tr>)}</tbody>
               </table>
             </div>
-            <details className="text-xs text-muted-foreground"><summary className="cursor-pointer pointer-coarse:min-h-11 pointer-coarse:content-center">File metadata</summary><ul className="mt-2 grid gap-1">{model.metadata.map(([line]) => <li key={line}>{line}</li>)}</ul></details>
+            <Disclosure label="File metadata" className="text-xs text-muted-foreground">
+              <ul className="mt-2 grid gap-1">{model.metadata.map(([line]) => <li key={line}>{line}</li>)}</ul>
+            </Disclosure>
           </> : null}
         </div>
         {stale || p.report.truncated ? <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{stale ? "Refresh failed. This download uses the retained snapshot. " : ""}{p.report.truncated ? "The read limit was reached. The exported figures are partial." : ""}</p> : null}

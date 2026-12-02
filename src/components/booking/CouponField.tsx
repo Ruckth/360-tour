@@ -1,5 +1,6 @@
 "use client";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   CalendarX,
   Check,
@@ -108,19 +109,20 @@ export function CouponField({
       ) : null}
 
       {!attached && !formOpen ? (
-        <button
+        <Button
           type="button"
+          variant="link"
           aria-expanded={false}
           aria-controls={`${id}-form`}
           onClick={() => {
             wantsInputFocus.current = true;
             onOpenChange(true);
           }}
-          className="inline-flex min-h-10 items-center gap-2 rounded-md text-sm font-semibold text-gold-text underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-auto min-h-10 rounded-md p-0 text-gold-text pointer-coarse:min-h-11"
         >
           <TicketPercent aria-hidden className="size-4" />
           {t("haveCode")}
-        </button>
+        </Button>
       ) : null}
 
       {formOpen ? (
@@ -186,27 +188,28 @@ export function CouponField({
         {notice?.kind === "removed" ? (
           <div role="status" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-border bg-muted/50 px-4 py-2 text-sm text-foreground">
             <span className="min-w-0">{t("removedNotice")}</span>
-            <button
+            <Button
               ref={undoRef}
+              variant="link"
               type="button"
               onClick={onUndo}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-md font-semibold text-gold-text underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-auto min-h-10 gap-1.5 rounded-md p-0 text-gold-text underline-offset-2 pointer-coarse:min-h-11"
             >
               <Undo2 aria-hidden className="size-4" />
               {t("undo")}
-            </button>
+            </Button>
           </div>
         ) : notice?.kind === "ran_out" ? (
-          <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-gold/40 bg-gold/10 px-4 py-3 text-sm">
+          <Alert variant="warning" className="flex items-start gap-2.5">
             <TicketX aria-hidden className="mt-0.5 size-4 shrink-0 text-gold-text" />
             <div className="min-w-0">
               <p className="font-semibold text-foreground">{t("ranOutTitle", { code: notice.code })}</p>
-              <p className="mt-0.5 leading-relaxed text-muted-foreground">
+              <AlertDescription className="mt-0.5 text-muted-foreground">
                 {notice.detail ? `${notice.detail}. ` : ""}
                 {t("ranOutBody")}
-              </p>
+              </AlertDescription>
             </div>
-          </div>
+          </Alert>
         ) : null}
       </div>
     </section>

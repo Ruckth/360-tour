@@ -495,7 +495,7 @@ export function DashboardView({
 
   return (
     <div className={cn("mx-auto grid w-full min-w-0 max-w-7xl gap-4 px-4 py-4 sm:px-6", CHART_COLOR_VARS)}>
-      <h1 className="text-xl font-semibold">Marketing dashboard</h1>
+      <h2 className="text-base font-semibold">Marketing dashboard</h2>
       {toolbar}
       <section aria-label="Report scope" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <p><strong>{formatRange(request.range.from, request.range.to)}</strong> · Bangkok · {request.basis === "cash" ? "Payments, refunds & coupon settlements in range" : "Sales in range · cash to date"}</p>

@@ -1,12 +1,12 @@
 import { useRef, useState } from 'react';
 import { ListFilter, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 import { parseMoneyInput } from '@/lib/money-input';
 import { emptyFilters, type ProfitFilters, type ProfitRule } from 'convex/shared/profitability';
 import { thb } from '../marketing/marketing-format';
 
-export const inputStyle =
-  'min-h-10 pointer-coarse:min-h-11 min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring';
 const labels = {
   service: 'Service',
   source: 'Booking source',
@@ -131,9 +131,9 @@ export function RuleEditor({
           Add filter
         </Button>
         {group.rules.length > 1 && (
-          <select
+          <NativeSelect
             aria-label="Combine rules"
-            className={inputStyle}
+            className="w-auto"
             value={group.join}
             onChange={(e) =>
               onChange({
@@ -144,7 +144,7 @@ export function RuleEditor({
           >
             <option value="and">Match all (AND)</option>
             <option value="or">Match any (OR)</option>
-          </select>
+          </NativeSelect>
         )}
         {group.rules.map((rule, index) => (
           <span
@@ -184,8 +184,8 @@ export function RuleEditor({
         >
           <label className="grid gap-1 text-xs">
             Field
-            <select
-              className={inputStyle}
+            <NativeSelect
+              className="w-auto"
               value={field}
               onChange={(e) => {
                 setField(e.target.value as ProfitRule['field']);
@@ -200,27 +200,26 @@ export function RuleEditor({
                   {v}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label className="grid gap-1 text-xs">
             Condition
-            <select
-              className={inputStyle}
+            <NativeSelect
+              className="w-auto"
               value={negate ? '1' : '0'}
               onChange={(e) => setNegate(e.target.value === '1')}
             >
               <option value="0">{field === 'revenue' ? 'at least' : 'is'}</option>
               <option value="1">{field === 'revenue' ? 'at most' : 'is not'}</option>
-            </select>
+            </NativeSelect>
           </label>
           {field === 'revenue' ? (
             <label className="grid min-w-24 max-w-full gap-1 text-xs">
               Revenue in baht
-              <input
+              <Input
                 required
                 type="number"
                 step=".01"
-                className={inputStyle}
                 value={raw}
                 onChange={(e) => setRaw(e.target.value)}
               />
@@ -231,9 +230,8 @@ export function RuleEditor({
               {(field === 'service' || field === 'source') && (
                 <label className="grid gap-1 text-xs">
                   Search {labels[field].toLowerCase()} values
-                  <input
+                  <Input
                     type="search"
-                    className={inputStyle}
                     value={lookup}
                     onChange={(e) => setLookup(e.target.value)}
                   />

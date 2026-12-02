@@ -4,6 +4,7 @@ import { api } from "convex/_generated/api";
 import { Component, type ReactNode } from "react";
 import { useQuery } from "convex/react";
 import { BedDouble, CalendarClock, MessageCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import Link from "@/platform/link";
 import { staffCalendarHref } from "@/lib/staff-links";
 import { staffDate, staffTime } from "@/lib/staff-time";
@@ -56,9 +57,9 @@ class SearchSource extends Component<{ label: string; children: ReactNode }, { f
     return (
       <section aria-label={label} className="grid gap-1 px-2 text-xs">
         <p role="alert">Could not search {label.toLowerCase()}.</p>
-        <button type="button" className="min-h-9 justify-self-start underline" onClick={() => this.setState({ failed: false })}>
+        <Button variant="link" type="button" className="h-auto min-h-9 justify-self-start p-0 text-xs underline pointer-coarse:min-h-11" onClick={() => this.setState({ failed: false })}>
           Retry {label.toLowerCase()} search
-        </button>
+        </Button>
       </section>
     );
   }

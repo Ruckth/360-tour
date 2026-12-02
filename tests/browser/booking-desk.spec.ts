@@ -204,7 +204,9 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await page.getByRole("menuitem", { name: "Cancel stay" }).click();
       const dialog = page.getByRole("dialog", { name: "Cancel this stay?" });
       await expect(dialog).toBeVisible();
-      await expect(dialog.getByRole("radio", { name: "Keep the payment" })).toBeVisible();
+      const keepPayment = dialog.getByRole("radio", { name: "Keep the payment" });
+      await expect(keepPayment).toBeChecked();
+      await expect(dialog.locator('[aria-labelledby="cancel-money"]')).toHaveAttribute("data-tone", "strong");
       await expect(dialog.getByRole("button", { name: "Keep stay" })).toBeVisible();
       await dialog.getByRole("button", { name: "Cancel stay" }).click();
       await expect(dialog).toHaveCount(0);
@@ -565,6 +567,14 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       const box = await create.boundingBox();
       expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
       await expect(dialog.getByRole("button", { name: "Block these dates instead" })).toBeVisible();
+      const customPrice = dialog.getByRole("switch", { name: "Custom price" });
+      await customPrice.press("Control+Enter");
+      await expect(customPrice).not.toBeChecked();
+      await customPrice.press("Enter");
+      await expect(customPrice).toBeChecked();
+      await expect(dialog.getByLabel(/Stay total/)).toBeVisible();
+      await customPrice.press("Space");
+      await expect(customPrice).not.toBeChecked();
       // The email choice shows once there is an email to send to.
       await dialog.getByLabel("Email (optional)").fill("guest@example.com");
       await expect(dialog.getByLabel(/Email guest about this booking/)).toBeVisible();

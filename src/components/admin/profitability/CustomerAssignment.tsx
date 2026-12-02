@@ -3,7 +3,8 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from 'convex/_generated/api';
 import type { Id } from 'convex/_generated/dataModel';
 import { Button } from '@/components/ui/button';
-import { inputStyle } from './report-controls';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 import { marketingErrorText } from '../marketing/marketing-format';
 
 export function CustomerAssignment({
@@ -52,15 +53,14 @@ export function CustomerAssignment({
   }
   return (
     <div className="grid gap-3 border-y border-border bg-muted/40 p-4" onChange={onDirty}>
-      <h3 className="font-semibold">Identify customer for {reference}</h3>
+      <h4 className="font-semibold">Identify customer for {reference}</h4>
       <p className="text-sm text-muted-foreground">
         Confirm who received this service. This correction applies on the delivery date and recalculates
         historical LTV and CAC. The visit history records who made the change.
       </p>
       <label className="grid gap-1 text-sm">
         Find customer
-        <input
-          className={inputStyle}
+        <Input
           type="search"
           ref={field}
           maxLength={100}
@@ -76,8 +76,7 @@ export function CustomerAssignment({
         (matches.length ? (
           <label className="grid gap-1 text-sm">
             Matching profiles
-            <select
-              className={inputStyle}
+            <NativeSelect
               value={selected ?? ''}
               onChange={(e) => setSelected((e.target.value as Id<'customers'>) || null)}
             >
@@ -88,7 +87,7 @@ export function CustomerAssignment({
                   {m.phoneEnding ? ' · phone ending ' + m.phoneEnding : ''}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
         ) : (
           <p className="text-sm">No active customers match. Customer profiles can be created in Checkout.</p>

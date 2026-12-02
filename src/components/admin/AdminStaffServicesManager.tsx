@@ -1,5 +1,6 @@
 "use client";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { useRouter } from "@/platform/navigation";
 import { api } from "convex/_generated/api";
@@ -279,9 +280,9 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
         </DisabledReason>
       </div>
       {error ? (
-        <p role="alert" className="border-b border-border bg-destructive/10 px-4 py-2 text-sm text-destructive">
-          {error}
-        </p>
+        <Alert variant="destructive" layout="strip">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
 
       {section === "services" && view === "matrix" ? (

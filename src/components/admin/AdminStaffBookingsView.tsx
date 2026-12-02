@@ -1,5 +1,7 @@
 "use client";
 
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { StaffCalendarFilter } from "./StaffCalendarFilter";
 import { useMutation, useQuery } from "convex/react";
 import { useRouter, useSearchParams, useSelectedLayoutSegment } from "@/platform/navigation";
@@ -8,7 +10,7 @@ import type { Doc, Id } from "convex/_generated/dataModel";
 import { AllDatesResults, NextAppointmentJump, type SearchResult } from "./StaffCalendarLookup";
 import { appointmentRevision, canEditTurnaround, canCorrectAppointmentTime, turnaroundMinutes } from "convex/shared/appointmentWindow";
 import { Ban, CalendarDays, Check, CircleDollarSign, Clock, Coffee, Filter, Play, PlusIcon, Timer, UserCheck, UserX, Users } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EventCalendar } from "@/components/reui/event-calendar/event-calendar";
 import { EventCalendarContent } from "@/components/reui/event-calendar/event-calendar-content";
 import { AdminCalendarHeader, AdminCalendarSearch } from "@/components/admin/AdminCalendarHeader";
@@ -123,7 +125,7 @@ export function staffFilterLabel(visible: number, total: number, hiddenAppointme
   return `${visible} of ${total} staff${hiddenAppointments ? ` · ${hiddenAppointments} hidden ${hiddenAppointments === 1 ? "appt" : "appts"}` : ""}`;
 }
 
-const TABS = ADMIN_STAFF_TABS.map((tab) => [tab, ADMIN_STAFF_TAB_LABELS[tab]] as const);
+const TABS = ADMIN_STAFF_TABS.map((tab) => ({ value: tab, label: ADMIN_STAFF_TAB_LABELS[tab] }));
 
 /**
  * The Staff bookings tab strip and panel. It lives in the staff layout, so it stays mounted
@@ -133,12 +135,9 @@ export function AdminStaffTabs({ children }: { children: ReactNode }) {
   const router = useRouter();
   const segment = useSelectedLayoutSegment("/admin/staff");
   const tab = segment && isAdminStaffTab(segment) ? segment : null;
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const confirm = useConfirm();
 
-  async function openTab(index: number) {
-    const target = (index + TABS.length) % TABS.length;
-    const key = TABS[target][0];
+  async function openTab(key: AdminStaffTab) {
     if (key === tab) return;
     if (hasUnsavedChanges()) {
       const discard = await confirm({
@@ -151,18 +150,9 @@ export function AdminStaffTabs({ children }: { children: ReactNode }) {
       });
       if (!discard) return;
     } else {
-      tabRefs.current[target]?.focus();
+      document.getElementById(`staff-tab-${key}`)?.focus();
     }
     router.push(adminStaffTabPath(key));
-  }
-
-  // Manual activation: arrows, Home and End only move focus; Enter or Space (the button's click) opens the
-  // focused route through openTab, which keeps the unsaved-draft confirmation.
-  function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const moves: Record<string, number> = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: TABS.length - 1 };
-    if (!(event.key in moves)) return;
-    event.preventDefault();
-    tabRefs.current[(moves[event.key] + TABS.length) % TABS.length]?.focus();
   }
 
   return (
@@ -173,31 +163,9 @@ export function AdminStaffTabs({ children }: { children: ReactNode }) {
         tab === "calendar" && "md:h-[calc(100dvh-4rem)] md:min-h-[40rem]",
       )}
     >
-      <div role="tablist" aria-label="Staff bookings sections" className="mb-4 flex shrink-0 gap-6 overflow-x-auto border-b border-border">
-        {TABS.map(([key, label], index) => (
-          <button
-            key={key}
-            ref={(el) => {
-              tabRefs.current[index] = el;
-            }}
-            id={`staff-tab-${key}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            aria-controls="staff-tabpanel"
-            tabIndex={tab === key ? 0 : -1}
-            onClick={() => void openTab(index)}
-            onKeyDown={(event) => onTabKeyDown(event, index)}
-            className={cn(
-              "-mb-px min-h-11 shrink-0 border-b-2 px-1 pb-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              tab === key
-                ? "border-foreground text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="mb-4 shrink-0">
+        <SegmentedTabs id="staff" controls="staff-tabpanel" label="Staff bookings sections"
+          activation="manual" verticalArrowKeys={false} tabs={TABS} value={tab} onValueChange={openTab} />
       </div>
       <div
         role="tabpanel"
@@ -776,9 +744,9 @@ function StaffCalendar() {
               <>
                 {noSearchMatches ? "No matching appointments" : "Searching"} in {scopeLabel(range)}.{" "}
                 {search.trim().length >= 2 ? (
-                  <button type="button" className="font-medium text-foreground underline underline-offset-2" onClick={() => setAllDatesQuery(search.trim())}>
+                  <Button type="button" variant="link" className="h-auto p-0 font-medium text-foreground underline underline-offset-2 pointer-coarse:min-h-11" onClick={() => setAllDatesQuery(search.trim())}>
                     Search all dates
-                  </button>
+                  </Button>
                 ) : null}
               </>
             ) : null}
@@ -817,9 +785,9 @@ function StaffCalendar() {
             </div>
           ) : null}
           {error ? (
-            <p role="alert" className="border-b border-border bg-destructive/10 px-4 py-2 text-sm text-destructive">
-              {error}
-            </p>
+            <Alert variant="destructive" layout="strip">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           ) : null}
           <EventCalendarContent />
         </EventCalendar>

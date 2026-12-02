@@ -1,5 +1,6 @@
 "use client";
 
+import { Switch } from "@/components/ui/switch";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
@@ -14,7 +15,6 @@ import { Input } from "@/components/ui/input";
 import { InfoTip } from "@/components/ui/info-tip";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
-import { cn } from "@/lib/utils";
 import { parseOptionalSatang, parseStockError, STOCK_PAGE_SIZE } from "./stock-format";
 import type { StockRoles } from "./stock-types";
 
@@ -566,39 +566,19 @@ export function BranchStockAccessSheet({
                               <div key={key} className="flex min-h-11 items-center justify-between gap-3 py-1.5">
                                 <div className="min-w-0 flex-1">
                                   <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-                                    <span>{label}</span>
+                                    <label htmlFor={`stock-role-${cellKey}`}>{label}</label>
                                     {renderSaveBadge(cellKey)}
                                   </span>
-                                  <span className="block text-xs text-muted-foreground">{description}</span>
+                                  <span id={`role-description-${cellKey}`} className="block text-xs text-muted-foreground">{description}</span>
                                 </div>
-                                <button
-                                  type="button"
-                                  role="switch"
-                                  aria-checked={checked}
+                                <Switch
+                                  id={`stock-role-${cellKey}`}
+                                  checked={checked}
+                                  aria-describedby={`role-description-${cellKey}`}
                                   aria-label={`${label} for ${row.email}`}
                                   disabled={busy}
-                                  onClick={() => void toggleRole(row, key)}
-                                  className={cn(
-                                    "relative inline-flex h-11 w-14 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
-                                  )}
-                                >
-                                  <span
-                                    aria-hidden
-                                    className={cn(
-                                      "flex h-6 w-11 items-center rounded-full border p-0.5 transition-colors",
-                                      checked
-                                        ? "border-foreground bg-foreground justify-end"
-                                        : "border-border bg-muted justify-start",
-                                    )}
-                                  >
-                                    <span
-                                      className={cn(
-                                        "size-5 rounded-full shadow-sm transition-transform",
-                                        checked ? "bg-background" : "bg-card",
-                                      )}
-                                    />
-                                  </span>
-                                </button>
+                                  onCheckedChange={() => void toggleRole(row, key)}
+                                />
                               </div>
                             );
                           })}
