@@ -458,8 +458,6 @@
     "themeSystem": "Sistema",
     "themeLight": "Claro",
     "themeDark": "Oscuro",
-    "pauseHero": "Pausar animación",
-    "playHero": "Reproducir animación",
     "ratingOutOfFive": "{rating} de 5 estrellas",
     "galleryThumbnails": "Fotos de la villa"
   },

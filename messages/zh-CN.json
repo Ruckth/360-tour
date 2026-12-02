@@ -458,8 +458,6 @@
     "themeSystem": "跟随系统",
     "themeLight": "浅色",
     "themeDark": "深色",
-    "pauseHero": "暂停动画",
-    "playHero": "播放动画",
     "ratingOutOfFive": "{rating} / 5 星",
     "galleryThumbnails": "房间照片"
   },

@@ -458,8 +458,6 @@
     "themeSystem": "Системная",
     "themeLight": "Светлая",
     "themeDark": "Тёмная",
-    "pauseHero": "Приостановить анимацию",
-    "playHero": "Воспроизвести анимацию",
     "ratingOutOfFive": "{rating} из 5 звёзд",
     "galleryThumbnails": "Фотографии виллы"
   },

@@ -458,8 +458,6 @@
     "themeSystem": "ตามระบบ",
     "themeLight": "สว่าง",
     "themeDark": "มืด",
-    "pauseHero": "หยุดแอนิเมชันชั่วคราว",
-    "playHero": "เล่นแอนิเมชันต่อ",
     "ratingOutOfFive": "{rating} จาก 5 ดาว",
     "galleryThumbnails": "รูปภาพห้องพัก"
   },
