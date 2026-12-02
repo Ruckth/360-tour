@@ -37,7 +37,7 @@ export function ChaseCard({ customerId, name, canAdd, className, onSaved }: {
       </div>
       {chase === undefined ? <SkeletonRows label="Loading To chase" rows={2} /> : <ChaseList data={chase} customerId={customerId} name={name} onSaved={onSaved} />}
       <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); addButton.current?.focus(); }}>
+        <DialogContent className="max-sm:px-4" onCloseAutoFocus={(event) => { event.preventDefault(); addButton.current?.focus(); }}>
           {adding ? <AddFollowUpForm customerId={customerId} onCancel={() => setAdding(false)} onSaved={(message) => { setAdding(false); onSaved(message); }} /> : null}
         </DialogContent>
       </Dialog>

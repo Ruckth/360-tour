@@ -44,7 +44,7 @@ export function CustomerLedger({ customerId, className, canAdjust = false, onSav
         </p>
       ) : null}
       <Dialog open={adjusting} onOpenChange={setAdjusting}>
-        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); adjustButton.current?.focus(); }}>
+        <DialogContent className="max-sm:px-4" onCloseAutoFocus={(event) => { event.preventDefault(); adjustButton.current?.focus(); }}>
           {adjusting ? <CreditAdjustForm customerId={customerId} onCancel={() => setAdjusting(false)} onSaved={(message) => { setAdjusting(false); onSaved?.(message); }} /> : null}
         </DialogContent>
       </Dialog>

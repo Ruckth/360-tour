@@ -3,7 +3,7 @@
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { EmptyState, pluralize, SkeletonRows, STACKED_TABLE } from "@/components/admin/admin-bulk";
 import { SegmentedTabs } from "@/components/admin/SegmentedTabs";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +15,7 @@ import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { ChaseItemActions } from "./ChaseActions";
 import { chasePath, CHASE_FILTERS, dueText, FILTER_LABELS, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseFilter, type ChaseQueuePage, type ChaseRow } from "./customer-chase";
-import { contactLabel, customerPath, initials, TOUCH } from "./customer-ui";
+import { contactLabel, CUSTOMER_SELECT, customerPath, initials, TOUCH } from "./customer-ui";
 
 const PAGE_SIZE = 20;
 const EMPTY: Record<ChaseFilter, string> = {
@@ -34,6 +34,7 @@ const EMPTY: Record<ChaseFilter, string> = {
  */
 export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
   const router = useRouter();
+  const filterId = useId();
   const today = useResortBusinessDate();
   const key = `${filter}:${today}`;
   const [paging, setPaging] = useState({ key, cursors: [null] as (string | null)[] });
@@ -57,8 +58,19 @@ export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
   const hasNext = Boolean(shown && !shown.isDone && shown.continueCursor);
 
   return (
-    <div className="grid gap-3">
-      <SegmentedTabs label="To chase filter" tabs={CHASE_FILTERS.map((value) => ({ value, label: FILTER_LABELS[value] }))} value={filter} onValueChange={(next) => router.replace(chasePath(next))} />
+    <div className="grid min-w-0 gap-3">
+      <div className="hidden min-w-0 sm:block">
+        <SegmentedTabs label="To chase filter" tabs={CHASE_FILTERS.map((value) => ({ value, label: FILTER_LABELS[value] }))} value={filter} onValueChange={(next) => router.replace(chasePath(next))} />
+      </div>
+      <div className="grid min-w-0 gap-1 text-sm text-muted-foreground sm:hidden">
+        <label htmlFor={filterId}>To chase filter</label>
+        <select id={filterId} className={cn(CUSTOMER_SELECT, "text-foreground")} value={filter} onChange={(event) => {
+          const next = CHASE_FILTERS.find((value) => value === event.target.value);
+          if (next) router.replace(chasePath(next));
+        }}>
+          {CHASE_FILTERS.map((value) => <option key={value} value={value}>{FILTER_LABELS[value]}</option>)}
+        </select>
+      </div>
       <section aria-label={`To chase: ${FILTER_LABELS[filter]}`} className="overflow-hidden rounded-xl border border-border bg-card">
         <p role="status" className="sr-only">{loading || !shown ? "" : pluralize(shown.page.length, "customer") + (shown.isDone ? "" : " on this page")}</p>
         {shown === undefined || (loading && shown.page.length === 0) ? <SkeletonRows label="Loading To chase" rows={4} />
@@ -103,17 +115,17 @@ export function QueueRow({ row, onSaved }: { row: ChaseRow; onSaved: (message: s
   const outcome = lastOutcomeText(item);
   const consent = outreachNote(item);
   return (
-    <tr className={cn(STACKED_TABLE.row, "lg:align-middle")}>
-      <td className={STACKED_TABLE.cell}>
+    <tr className={cn(STACKED_TABLE.row, "max-sm:grid-cols-2 max-sm:gap-y-2 lg:align-middle")}>
+      <td className={cn(STACKED_TABLE.cell, "max-sm:col-span-2")}>
         <div className="flex items-center gap-3">
           <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold">{initials(row.name)}</span>
           <div className="min-w-0">
             <Link href={customerPath(row.customerId)} className={cn("inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{row.name}</Link>
-            <p className="text-xs text-muted-foreground">{contactLabel(row.contact)}</p>
+            <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{contactLabel(row.contact)}</p>
           </div>
         </div>
       </td>
-      <td data-label="Reason" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled)}>
+      <td data-label="Reason" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "[overflow-wrap:anywhere] max-sm:col-span-2")}>
         <span className="[overflow-wrap:anywhere]">{reasonText(item)}</span>
         {consent ? <span className="block text-xs text-muted-foreground">{consent}</span> : null}
         {row.more > 0 ? <span className="block text-xs text-muted-foreground">+{pluralize(row.more, "more item")}</span> : null}
@@ -124,8 +136,8 @@ export function QueueRow({ row, onSaved }: { row: ChaseRow; onSaved: (message: s
         <span className={DUE_STYLE[item.dueState]}>{dueText(item)}</span>
         {item.snoozedUntil ? <Badge variant="muted" className="ml-2">Snoozed</Badge> : null}
       </td>
-      <td data-label="Owner" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, !item.owner && "text-muted-foreground")}>{ownerText(item)}</td>
-      <td className={STACKED_TABLE.cell}>
+      <td data-label="Owner" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "[overflow-wrap:anywhere]", !item.owner && "text-muted-foreground")}>{ownerText(item)}</td>
+      <td className={cn(STACKED_TABLE.cell, "max-sm:col-span-2")}>
         <div className="flex flex-wrap items-center gap-2">
           {action.href ? <ButtonLink href={action.href} variant={item.kind === "balance" ? "default" : "outline"} aria-label={`${action.label}: ${row.name}`}>{action.label}</ButtonLink> : null}
           <ChaseItemActions customerId={row.customerId} item={item} name={row.name} onSaved={onSaved} outcomeButton={!action.href} />

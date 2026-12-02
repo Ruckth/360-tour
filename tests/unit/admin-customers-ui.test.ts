@@ -845,10 +845,13 @@ describe("Customer profile", () => {
     expect(button("Hide contact")?.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("phone Contact reveals the number and focuses the call link", async () => {
+  it("keeps the contact disclosure focused and its revealed links available", async () => {
     await render();
-    await act(async () => button("Contact")!.click());
-    expect(document.activeElement?.getAttribute("href")).toBe("tel:+66 81 234 4821");
+    const reveal = button("Show contact")!;
+    reveal.focus();
+    await act(async () => reveal.click());
+    expect(document.activeElement).toBe(reveal);
+    expect(document.getElementById(reveal.getAttribute("aria-controls")!)?.querySelector('a[href^="tel:"]')).not.toBeNull();
   });
 
   it("shows POS spend, what open bills owe and balances, and with one bill lets staff open it or start a new one", async () => {
@@ -858,10 +861,13 @@ describe("Customer profile", () => {
     expect(tile("Balances")).toEqual({ value: "None", hint: "No packages, vouchers or credit that can be used now" });
     expect(notes()).toEqual([]);
     expect(checkoutLinks()).toEqual([]);
-    await act(async () => buttons("Open checkout…")[0].click());
+    const checkout = button("Open checkout…")!;
+    await act(async () => checkout.click());
     const dialog = document.querySelector('[role="dialog"]')!;
     expect([...dialog.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?order=order_open", "/admin/checkout?customer=cust_1"]);
     expect(dialog.textContent).toContain("Start a new bill");
+    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await vi.waitFor(() => expect(document.activeElement).toBe(checkout));
   });
 
   it("starts a new sale for the customer only once no open bill is confirmed, and says why money is partial", async () => {
@@ -872,7 +878,7 @@ describe("Customer profile", () => {
     state.unpaid = { ...oneUnpaid, total: 0, counted: 0, bills: [] };
     state.money = { ...money, openBills: 0, receiptsCounted: 100, partial: { ...noPartial, olderOrders: true, merging: true } };
     await render();
-    expect(checkoutLinks().map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?customer=cust_1", "/admin/checkout?customer=cust_1"]);
+    expect(checkoutLinks().map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?customer=cust_1"]);
     expect(notes()).toEqual(["A merge into this profile is still moving orders.", "POS spend counts only the latest 100 receipts."]);
     expect(tile("Unpaid")).toEqual({ value: "฿0", hint: "No open bills" });
     expect(buttons("Choose open bill")).toEqual([]);
@@ -982,7 +988,7 @@ describe("Customer profile", () => {
     expect(text()).toContain("Archived");
     expect(checkoutLinks()).toEqual([]);
     const restore = buttons("Restore customer");
-    expect(restore).toHaveLength(2);
+    expect(restore).toHaveLength(1);
     await act(async () => restore[0].click());
     expect(state.mutations.get("pos/customers:setCustomerArchived")).toHaveBeenCalledWith({ customerId: "cust_1", expectedRevision: 2, archived: false });
     expect(text()).toContain("Customer restored.");
@@ -1117,6 +1123,12 @@ describe("Customer profile", () => {
     await render();
     expect(document.querySelector('nav[aria-label="Breadcrumb"] a')?.getAttribute("href")).toBe("/admin/customers?view=archived");
   });
+
+  it("returns to the filter selected in To chase", async () => {
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, chase: "balances" })));
+    await render();
+    expect(document.querySelector('nav[aria-label="Breadcrumb"] a')?.getAttribute("href")).toBe("/admin/customers?view=chase&filter=balances");
+  });
 });
 
 describe("Customer value", () => {
@@ -1239,7 +1251,8 @@ describe("Customer value", () => {
     vi.useFakeTimers();
     state.pages.set(null, { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" });
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
-    const select = document.querySelector<HTMLSelectElement>("select")!;
+    const sortControl = () => [...document.querySelectorAll<HTMLLabelElement>("label")].find((label) => label.textContent === "Sort")?.control as HTMLSelectElement | undefined;
+    const select = sortControl()!;
     expect(document.querySelector(`label[for="${select.id}"]`)?.textContent).toBe("Sort");
     await act(async () => { select.value = "spend"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(state.push).toHaveBeenCalledWith("/admin/customers?sort=spend");
@@ -1250,7 +1263,21 @@ describe("Customer value", () => {
     await type(searchInput(), "Nicha");
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     expect(state.listArgs.at(-1)).toMatchObject({ query: "Nicha", archived: false });
-    expect(document.querySelector("select")).toBeNull();
+    expect(sortControl()).toBeUndefined();
+  });
+
+  it("opens the same saved views from the phone picker, including review and chase", async () => {
+    state.reviewCount = { count: 3, more: false };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
+    const label = [...document.querySelectorAll<HTMLLabelElement>("label")].find((candidate) => candidate.textContent === "View");
+    const select = label?.control as HTMLSelectElement;
+    expect(select.value).toBe("all");
+    expect([...select.options].map((option) => option.textContent)).not.toContain("VIP");
+    expect([...select.options].map((option) => option.textContent)).toContain("Needs review (3)");
+    await act(async () => { select.value = "review"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(state.push).toHaveBeenLastCalledWith("/admin/customers?view=review");
+    await act(async () => { select.value = "chase"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(state.push).toHaveBeenLastCalledWith("/admin/customers?view=chase");
   });
 
   it("shows the tier badge, without VIP, on the booking's customer card", async () => {

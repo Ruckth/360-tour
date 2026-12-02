@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Label } from "@/components/ui/label";
 import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
+import { CUSTOMER_SELECT } from "./customer-ui";
 
 /** Birthday and anniversary as stored (`MM-DD`) or null. */
 export type Occasions = { birthday: string | null; anniversary: string | null };
@@ -44,7 +45,7 @@ export function occasionsText(occasions: Occasions | null | undefined) {
   return parts.length ? parts.join(" · ") : null;
 }
 
-const SELECT = "h-11 min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
+const SELECT = cn(CUSTOMER_SELECT, "h-11");
 
 /** Birthday and anniversary in the Edit dialog: a month and a day each, never a year. */
 export function OccasionFields({ value, onChange, disabled }: { value: OccasionDraft; onChange: (next: OccasionDraft) => void; disabled?: boolean }) {
@@ -102,7 +103,7 @@ export function OccasionsCard({ customerId, canEdit, className, onSaved }: { cus
       </div>
       {occasions === undefined ? <SkeletonRows label="Loading occasions" rows={1} /> : <p className={cn("text-sm", !text && "text-muted-foreground")}>{text ?? "No birthday or anniversary yet."}</p>}
       <Dialog open={editing} onOpenChange={setEditing}>
-        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); editButton.current?.focus(); }}>
+        <DialogContent className="max-sm:px-4" onCloseAutoFocus={(event) => { event.preventDefault(); editButton.current?.focus(); }}>
           {editing && occasions ? <OccasionsForm customerId={customerId} saved={occasions} onCancel={() => setEditing(false)} onSaved={(message) => { setEditing(false); onSaved(message); }} /> : null}
         </DialogContent>
       </Dialog>

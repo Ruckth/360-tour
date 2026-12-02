@@ -1,4 +1,5 @@
 import type { MaskedContact } from "convex/shared/phone";
+import type { ChaseFilter } from "./customer-chase";
 
 /** Profile links carry the opaque customer id only, never a name or contact. */
 export const customerPath = (customerId: string) => `/admin/customers/${customerId}`;
@@ -25,7 +26,9 @@ export function viewPath(view: ValueView | "all", sort?: DirectorySort) {
 export const REVIEW_PATH = "/admin/customers?view=review";
 
 /** Link-styled buttons and text links get the 44px target on touch screens; buttons already have it. */
-export const TOUCH = "pointer-coarse:min-h-11";
+export const TOUCH = "pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+
+export const CUSTOMER_SELECT = "h-10 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm max-sm:h-11 max-md:text-base pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
 
 export function contactLabel(contact: MaskedContact) {
   switch (contact.kind) {
@@ -46,7 +49,7 @@ export function initials(name: string) {
  * saved together. Kept in this tab's session storage, never the URL. Another account signing in
  * on the tab replaces it rather than inheriting it. Storage can be unavailable; then nothing is kept.
  */
-export type DirectoryState = { owner: string; archived: boolean; search: string; cursors: (string | null)[]; view?: ValueView; sort?: DirectorySort; today?: string };
+export type DirectoryState = { owner: string; archived: boolean; search: string; cursors: (string | null)[]; view?: ValueView; sort?: DirectorySort; today?: string; review?: boolean; chase?: ChaseFilter };
 
 const KEY = "admin:customers:directory";
 

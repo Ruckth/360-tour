@@ -66,7 +66,7 @@ export function ChaseItemActions({ customerId, item, name, onSaved, outcomeButto
   const done = async (task: Promise<boolean>) => { if (await task) setDialog(null); };
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex min-w-0 flex-wrap items-center gap-1">
       {outcomeButton ? <Button ref={outcomeRef} variant="outline" disabled={pending} onClick={() => open("outcome", outcomeRef)}>Log outcome</Button> : null}
       <MoreMenu
         buttonRef={menuButton}
@@ -79,9 +79,9 @@ export function ChaseItemActions({ customerId, item, name, onSaved, outcomeButto
           { label: "Mark done", hidden: item.kind !== "manual" && item.kind !== "outreach", onSelect: () => void send({ type: "done" }, item.kind === "outreach" ? "Outreach done." : "Follow-up done.") },
         ]}
       />
-      {error && !dialog ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
+      {error && !dialog ? <p role="alert" className="basis-full text-xs text-destructive [overflow-wrap:anywhere]">{error}</p> : null}
       <Dialog open={dialog !== null} onOpenChange={(next) => { if (!next) close(); }}>
-        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); opener.current.current?.focus(); }}>
+        <DialogContent className="max-sm:px-4" onCloseAutoFocus={(event) => { event.preventDefault(); opener.current.current?.focus(); }}>
           {dialog === "outcome" ? (
             <OutcomeForm item={item} name={name} pending={pending} error={error} onCancel={close}
               onSave={(outcome, note, channel) => void done(send({ type: "outcome", outcome, ...(note ? { note } : {}), ...(channel ? { channel } : {}) }, "Outcome saved.", shown))} />
@@ -132,10 +132,10 @@ export function OutcomeForm({ item, name, pending, error, onCancel, onSave }: {
           <fieldset aria-labelledby={channelLegendId} className="grid gap-2">
             <legend id={channelLegendId} className="text-sm font-medium">Channel used</legend>
             <p className="text-xs text-muted-foreground">Only channels this guest agreed to for marketing.</p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
               {channels.map((option) => (
-                <label key={option} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-3 text-sm has-[:checked]:border-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
-                  <input type="radio" name="channel" value={option} checked={channel === option} onChange={() => setChannel(option)} className="size-4" />
+                <label key={option} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-2 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring sm:px-3">
+                  <input type="radio" name="channel" value={option} checked={channel === option} onChange={() => setChannel(option)} className="size-4 shrink-0" />
                   {CHANNEL_LABELS[option]}
                 </label>
               ))}
@@ -145,10 +145,10 @@ export function OutcomeForm({ item, name, pending, error, onCancel, onSave }: {
       ) : null}
       <fieldset aria-labelledby={legendId} className="grid gap-2">
         <legend id={legendId} className="text-sm font-medium">What happened?</legend>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
           {outcomesFor(item.kind).map((option) => (
-            <label key={option.value} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-3 text-sm has-[:checked]:border-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
-              <input type="radio" name="outcome" value={option.value} checked={outcome === option.value} onChange={() => setOutcome(option.value)} className="size-4" />
+            <label key={option.value} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-2 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring sm:px-3">
+              <input type="radio" name="outcome" value={option.value} checked={outcome === option.value} onChange={() => setOutcome(option.value)} className="size-4 shrink-0" />
               {option.label}
             </label>
           ))}

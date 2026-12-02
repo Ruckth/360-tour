@@ -91,6 +91,10 @@ describe("To chase queue", () => {
     expect(document.body.textContent).toContain("No packages or vouchers end within 14 days.");
     await act(async () => button("Balances")!.click());
     expect(state.replaced).toEqual(["/admin/customers?view=chase&filter=balances"]);
+    const select = document.querySelector<HTMLSelectElement>("select")!;
+    expect(select.value).toBe("expiring");
+    await act(async () => { select.value = "followUps"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(state.replaced.at(-1)).toBe("/admin/customers?view=chase&filter=followUps");
   });
 
   it("shows loading rows before the first page arrives", async () => {

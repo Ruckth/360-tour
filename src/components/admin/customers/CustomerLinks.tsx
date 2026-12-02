@@ -15,7 +15,7 @@ import { errorText } from "@/lib/staff-bookings";
 import { staffDate, staffDateTime } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import { CHANNELS, ratingText } from "./customer-history";
-import { chatPath, contactLabel, TOUCH } from "./customer-ui";
+import { chatPath, contactLabel, CUSTOMER_SELECT, TOUCH } from "./customer-ui";
 import { resortDateLabel } from "./customer-value";
 
 const TEXT_LINK = cn("inline-flex items-center text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH);
@@ -92,7 +92,7 @@ export function CustomerChats({ customerId, canLink, className, onSaved }: { cus
       {chats?.more ? <p className="text-xs text-muted-foreground">Showing the latest 20 chats.</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <Dialog open={choosing} onOpenChange={setChoosing}>
-        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); linkButton.current?.focus(); }}>
+        <DialogContent className="max-sm:px-4" onCloseAutoFocus={(event) => { event.preventDefault(); linkButton.current?.focus(); }}>
           <DialogHeader>
             <DialogTitle>Link a chat</DialogTitle>
             <DialogDescription>Chats from this customer’s phone or email are listed first. Search to find another.</DialogDescription>
@@ -118,7 +118,7 @@ function ChatChoices({ customerId, onLinked }: { customerId: Id<"customers">; on
         <Input id={id} value={query} maxLength={100} placeholder="Name, phone or email" onChange={(event) => setQuery(event.target.value)} className="h-11" />
       </div>
       {choices === undefined ? <SkeletonRows label="Loading chats" rows={2} /> : choices.length === 0 ? <EmptyState compact>No matching chats.</EmptyState> : (
-        <ul className="grid max-h-80 gap-1 overflow-y-auto">
+        <ul className="grid gap-1 sm:max-h-80 sm:overflow-y-auto">
           {choices.map((chat) => (
             <li key={chat._id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2 text-sm">
               <div className="grid min-w-0 gap-0.5">
@@ -161,7 +161,7 @@ export function CustomerReviews({ customerId, canLink, className, onSaved }: { c
       )}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <Dialog open={choosing} onOpenChange={setChoosing}>
-        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); linkButton.current?.focus(); }}>
+        <DialogContent className="max-sm:px-4" onCloseAutoFocus={(event) => { event.preventDefault(); linkButton.current?.focus(); }}>
           <DialogHeader>
             <DialogTitle>Link a review</DialogTitle>
             <DialogDescription>Latest reviews first. Link one only when you know this customer wrote it: a matching name isn’t enough.</DialogDescription>
@@ -191,7 +191,7 @@ function ReviewChoices({ customerId, onLinked }: { customerId: Id<"customers">; 
     <div className="grid gap-1">
       <Label htmlFor={villaId}>Villa</Label>
       <select id={villaId} value={villa ?? ""} onChange={(event) => { setVilla((event.target.value || null) as Id<"properties"> | null); setCursors([null]); }}
-        className="h-11 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring">
+        className={cn(CUSTOMER_SELECT, "h-11")}>
         <option value="">All villas</option>
         {villas.map((option) => <option key={option._id} value={option._id}>{option.name}</option>)}
       </select>
@@ -204,7 +204,7 @@ function ReviewChoices({ customerId, onLinked }: { customerId: Id<"customers">; 
     <div className="grid gap-2">
       {filter}
       {results.length === 0 ? <EmptyState compact>{cursors.length > 1 ? "No more reviews." : villa ? "No reviews for this villa yet." : "No reviews yet."}</EmptyState> : (
-        <ul className="grid max-h-80 gap-1 overflow-y-auto">
+        <ul className="grid gap-1 sm:max-h-80 sm:overflow-y-auto">
           {results.map((review) => {
             const here = review.link.customerId === customerId;
             return (

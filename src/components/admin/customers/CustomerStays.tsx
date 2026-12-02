@@ -87,7 +87,7 @@ export function CustomerStays({ customerId, canLink, readOnly, toast }: {
                             <span className="text-xs text-muted-foreground">{stay.nights} {stay.nights === 1 ? "night" : "nights"} · {stayStatusText(stay)} · {linkSourceText(stay.link)}</span>
                           </div>
                           {stay.status === "cancelled" ? <Badge variant="muted">Cancelled</Badge> : null}
-                          <div className="flex flex-wrap gap-2">
+                          <div className="flex flex-wrap gap-2 max-sm:basis-full">
                             <ButtonLink href={bookingPath(stay._id)} variant="outline" size="sm" aria-label={`Open booking: ${name}`}>Open booking</ButtonLink>
                             {readOnly ? null : <Button variant="ghost" size="sm" disabled={write.busy} aria-label={`Unlink stay: ${name}`} onClick={() => void remove(stay)}>{write.pending === stay._id ? "Unlinking…" : "Unlink"}</Button>}
                           </div>
@@ -106,7 +106,7 @@ export function CustomerStays({ customerId, canLink, readOnly, toast }: {
         )}
       <Dialog open={linking} onOpenChange={setLinking}>
         {/* After a link, focus goes to the stay; dismissing returns it to Link a stay. */}
-        <DialogContent onCloseAutoFocus={(event) => {
+        <DialogContent className="max-sm:px-4" onCloseAutoFocus={(event) => {
           event.preventDefault();
           const id = linked.current;
           linked.current = null;
@@ -161,14 +161,14 @@ function StaySuggestions({ customerId, write, onLinked, onUndone }: {
     return <p className="text-sm text-muted-foreground">No other stays match this customer&apos;s phone or email. To link any other stay, open it in Hotel and choose this customer.</p>;
   }
   return (
-    <ul className="grid max-h-96 gap-2 overflow-y-auto">
+    <ul className="grid gap-2 sm:max-h-96 sm:overflow-y-auto">
       {suggestions.map((stay) => {
         const name = `${stay.guestName}, ${stay.propertyName}, ${stayDates(stay)}`;
         const other = stay.currentCustomer;
         return (
           <li key={stay._id} className="grid gap-2 rounded-lg border border-border p-3 text-sm">
             <div className="flex flex-wrap items-center gap-3">
-              <div className="grid min-w-0 flex-1 gap-0.5">
+              <div className="grid min-w-0 flex-1 gap-0.5 max-sm:basis-full">
                 <span className="font-medium [overflow-wrap:anywhere]">{stay.guestName} · {stay.propertyName}</span>
                 <span className="text-xs text-muted-foreground">{stayDates(stay)} · {stayStatusText(stay)}</span>
                 {other ? (

@@ -20,7 +20,7 @@ import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { looksLikePhone } from "convex/shared/phone";
 import { Failure } from "./customer-parts";
-import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, REVIEW_PATH, saveDirectoryState, TOUCH, viewPath, type DirectorySort, type ValueView } from "./customer-ui";
+import { contactLabel, CUSTOMER_SELECT, customerPath, DIRECTORY_SORTS, directoryPath, initials, readDirectoryState, REVIEW_PATH, saveDirectoryState, TOUCH, viewPath, type DirectorySort, type ValueView } from "./customer-ui";
 import { resortDateLabel, stayStatusLabel } from "./customer-value";
 import { TierBadge } from "./TierBadge";
 import { clearReviewPage, LinkReview } from "./LinkReview";
@@ -54,7 +54,7 @@ const EMPTY_VIEW: Record<ValueView, string> = {
   lapsed: "No lapsed customers: everyone with a stay has visited in the last year or has one booked.",
   vip: "No VIP customers yet. VIP starts at Gold, ฿75,000 lifetime spend.",
 };
-const SELECT = "h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring";
+type SavedView = ValueView | "all" | "archived" | "chase" | "review";
 
 function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | Error | undefined) {
   if (!count || count instanceof Error || !count.count) return "Needs review";
@@ -68,6 +68,7 @@ function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.li
 export function CustomersDirectory({ archived, review = false, chase, view: requested, sort }: { archived: boolean; review?: boolean; chase?: ChaseFilter; view?: ValueView; sort?: DirectorySort }) {
   const router = useRouter();
   const listId = useId();
+  const viewId = useId();
   const sortId = useId();
   // A failed count or access read only drops it from the tabs; the directory keeps working.
   const { count: reviewCount, access } = useQueries(TAB_READS) as {
@@ -82,13 +83,15 @@ export function CustomersDirectory({ archived, review = false, chase, view: requ
   useEffect(() => { if (noVip) router.replace(viewPath("all")); }, [noVip, router]);
   const owner = useStaffAccess().email ?? "";
   const searchBox = useRef<HTMLDivElement>(null);
+  const createTrigger = useRef<HTMLButtonElement>(null);
   // Coming back from a profile restores this person's last applied search and page for the same view and sort.
   const today = useResortBusinessDate();
   // A value view's or sort's cursors belong to that business date's ranges, so they reset at midnight.
   const dated = view || sort ? today : undefined;
   const [restored] = useState(() => {
     const state = readDirectoryState(owner);
-    return state?.archived === archived && state.view === view && state.sort === sort && state.today === dated ? state : null;
+    return state?.archived === archived && state.view === view && state.sort === sort && state.today === dated
+      && !state.review && !state.chase ? state : null;
   });
   const [query, setQuery] = useState(restored?.search ?? "");
   const [creating, setCreating] = useState<string | null>(null);
@@ -102,35 +105,62 @@ export function CustomersDirectory({ archived, review = false, chase, view: requ
   if (paging.key !== key) setPaging({ key, cursors: [null] });
   const cursors = paging.cursors;
   const hintId = useId();
-  useEffect(() => saveDirectoryState({ owner, archived, search, cursors, view, sort, today: dated }), [owner, archived, search, cursors, view, sort, dated]);
+  useEffect(() => saveDirectoryState({ owner, archived, search, cursors, view, sort, today: dated, review, chase }), [owner, archived, search, cursors, view, sort, dated, review, chase]);
   // A value view lists its own index; a search uses search order, so a sort applies to the unsearched All view only.
   const source: Source = view ? { kind: "value", view }
     : !archived && sort && !search ? { kind: "value", view: sort === "spend" ? "bySpend" : "byLastStay" }
     : { kind: "search", query: search, archived };
-  const tabs = [
-    { value: "all", label: "All" }, ...VIEW_TABS, { value: "chase", label: "To chase" }, ...(finance ? [{ value: "vip", label: "VIP" }] : []),
+  const tabs: { value: SavedView; label: string }[] = [
+    { value: "all", label: "All" }, ...VIEW_TABS, { value: "chase", label: "To chase" }, ...(finance ? [{ value: "vip" as const, label: "VIP" }] : []),
     { value: "archived", label: "Archived" }, { value: "review", label: reviewLabel(reviewCount) },
   ];
+  const selectedView = review ? "review" : chase ? "chase" : archived ? "archived" : view ?? "all";
+  const canSearch = !view && !review && !chase;
+  const canSort = canSearch && !archived && !search;
+  function changeView(next: SavedView) {
+    router.replace(next === "review" ? REVIEW_PATH : next === "chase" ? chasePath() : next === "archived" ? directoryPath(true) : viewPath(next));
+  }
   function clearSearch() {
     setQuery("");
     searchBox.current?.querySelector("input")?.focus();
   }
+  function startCreate(draft: string, trigger: HTMLButtonElement) {
+    createTrigger.current = trigger;
+    setCreating(draft);
+  }
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-4 px-4 py-4 sm:px-6">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 flex-1">
-          <SegmentedTabs
-            label="Saved views"
-            tabs={tabs}
-            value={review ? "review" : chase ? "chase" : archived ? "archived" : view ?? "all"}
-            controls={listId}
-            onValueChange={(next) => router.replace(next === "review" ? REVIEW_PATH : next === "chase" ? chasePath() : next === "archived" ? directoryPath(true) : viewPath(next as ValueView | "all"))}
-          />
+    <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-1 gap-4 px-4 py-4 sm:px-6">
+      <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="hidden min-w-0 sm:block">
+          <SegmentedTabs label="Saved views" tabs={tabs} value={selectedView} controls={listId} onValueChange={changeView} />
         </div>
-        <Button onClick={() => setCreating(query.trim())}>
+        <Button className="col-start-2 row-start-1 justify-self-end max-sm:min-h-11" onClick={(event) => startCreate(canSearch ? query.trim() : "", event.currentTarget)}>
           <UserRoundPlus aria-hidden className="size-4" /> New customer
         </Button>
+        {canSearch ? (
+          <div ref={searchBox} className={cn("col-span-2 row-start-2 grid min-w-0 gap-1", canSort && "sm:col-span-1")}>
+            <SearchBox value={query} onChange={setQuery} label="Name, phone or email" maxLength={200} className="min-w-0 max-sm:[&_input]:h-11" describedBy={query.trim().length === 1 ? hintId : undefined} />
+            {query.trim().length === 1 ? <p id={hintId} className="text-xs text-muted-foreground">Type at least 2 characters to search.</p> : null}
+          </div>
+        ) : null}
+        <div className={cn("grid min-w-0 gap-1 text-sm text-muted-foreground sm:hidden", canSearch ? "row-start-3" : "row-start-2", !canSort && "col-span-2")}>
+          <label htmlFor={viewId}>View</label>
+          <select id={viewId} className={cn(CUSTOMER_SELECT, "text-foreground")} value={selectedView} aria-controls={listId} onChange={(event) => {
+            const option = tabs.find(({ value }) => value === event.target.value);
+            if (option) changeView(option.value);
+          }}>
+            {tabs.map(({ value, label }) => <option key={value} value={value}>{value === "all" ? "All customers" : label}</option>)}
+          </select>
+        </div>
+        {canSort ? (
+          <div className="col-start-2 row-start-3 grid min-w-0 gap-1 text-sm text-muted-foreground sm:row-start-2 sm:flex sm:items-center sm:gap-2">
+            <label htmlFor={sortId}>Sort</label>
+            <select id={sortId} className={cn(CUSTOMER_SELECT, "text-foreground")} value={sort ?? "newest"} onChange={(event) => router.replace(viewPath("all", DIRECTORY_SORTS.find((value) => value === event.target.value)))}>
+              {Object.entries(SORT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </div>
+        ) : null}
       </div>
       {chase ? (
         <div id={listId}>
@@ -144,24 +174,7 @@ export function CustomersDirectory({ archived, review = false, chase, view: requ
             <LinkReview />
           </InlineErrorBoundary>
         </section>
-      ) : <>
-      {view ? null : (
-        <div className="flex flex-wrap items-start gap-3">
-          <div ref={searchBox} className="grid min-w-0 flex-1 basis-64 gap-1">
-            <SearchBox value={query} onChange={setQuery} label="Name, phone or email" maxLength={200} className="min-w-0" describedBy={query.trim().length === 1 ? hintId : undefined} />
-            {query.trim().length === 1 ? <p id={hintId} className="text-xs text-muted-foreground">Type at least 2 characters to search.</p> : null}
-          </div>
-          {archived || search ? null : (
-            <div className="flex items-center gap-2">
-              <label htmlFor={sortId} className="text-sm text-muted-foreground">Sort</label>
-              <select id={sortId} className={SELECT} value={sort ?? "newest"} onChange={(event) => router.replace(viewPath("all", event.target.value === "newest" ? undefined : event.target.value as DirectorySort))}>
-                {Object.entries(SORT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </div>
-          )}
-        </div>
-      )}
-      <section id={listId} aria-label={archived ? "Archived customers" : view ? `${tabs.find((tab) => tab.value === view)?.label ?? ""} customers` : "Customers"} className="overflow-hidden rounded-xl border border-border bg-card">
+      ) : <section id={listId} aria-label={archived ? "Archived customers" : view ? `${tabs.find((tab) => tab.value === view)?.label ?? ""} customers` : "Customers"} className="overflow-hidden rounded-xl border border-border bg-card">
         <InlineErrorBoundary
           resetKey={key}
           message="Couldn't load customers."
@@ -179,24 +192,28 @@ export function CustomersDirectory({ archived, review = false, chase, view: requ
             empty={
               view ? <EmptyState>{EMPTY_VIEW[view]}</EmptyState> : search.length >= 2 ? (
                 <EmptyState action={<div className="flex flex-wrap justify-center gap-2">
-                  {archived ? null : <Button className="h-auto min-h-10 whitespace-normal [overflow-wrap:anywhere]" onClick={() => setCreating(search)}>Add “{search}” as new customer</Button>}
+                  {archived ? null : <Button className="h-auto min-h-10 whitespace-normal [overflow-wrap:anywhere]" onClick={(event) => startCreate(search, event.currentTarget)}>Add “{search}” as new customer</Button>}
                   <Button variant="outline" onClick={clearSearch}>Clear search</Button>
                 </div>}>
                   {`No ${archived ? "archived " : ""}customers match “${search}”.`}
                   {looksLikePhone(search) ? " Enter the full phone number." : ""}
                 </EmptyState>
               ) : archived ? <EmptyState>No archived customers.</EmptyState> : (
-                <EmptyState action={<Button onClick={() => setCreating("")}><UserRoundPlus aria-hidden className="size-4" /> New customer</Button>}>
+                <EmptyState action={<Button onClick={(event) => startCreate("", event.currentTarget)}><UserRoundPlus aria-hidden className="size-4" /> New customer</Button>}>
                   No customers yet. Add one here, or at Checkout.
                 </EmptyState>
               )
             }
           />
         </InlineErrorBoundary>
-      </section>
-      </>}
+      </section>}
       <Dialog open={creating !== null} onOpenChange={(open) => { if (!open) setCreating(null); }}>
-        <DialogContent>
+        <DialogContent className="max-sm:px-4" onCloseAutoFocus={(event) => {
+          const trigger = createTrigger.current;
+          if (!trigger?.isConnected) return;
+          event.preventDefault();
+          trigger.focus();
+        }}>
           {creating !== null ? (
             <Suspense fallback={<><DialogTitle className="sr-only">New customer</DialogTitle><Spinner label="Loading form" /></>}>
               <NewCustomerForm query={creating} onCancel={() => setCreating(null)} />
@@ -290,31 +307,32 @@ function CustomerRow({ row, today }: { row: Row; today: string }) {
   const counting = !row.mergedInto && !value;
   const status = stayStatusLabel(value, today);
   return (
-    <tr className={cn(STACKED_TABLE.row, "hover:bg-muted/50 max-lg:relative")}>
-      <td className={STACKED_TABLE.cell}>
+    <tr className={cn(STACKED_TABLE.row, "hover:bg-muted/50 max-lg:relative max-sm:grid-cols-3 max-sm:gap-2 max-sm:px-3 max-sm:py-3")}>
+      <td className={cn(STACKED_TABLE.cell, "max-sm:col-span-3")}>
         <div className="flex items-center gap-3">
           <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold">{initials(row.name)}</span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Link href={customerPath(row._id)} className={cn("inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring max-lg:after:absolute max-lg:after:inset-0 max-lg:after:content-['']", TOUCH)}>{row.name}</Link>
+              <Link href={customerPath(row._id)} className="inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring max-lg:after:absolute max-lg:after:inset-0 max-lg:after:content-[''] sm:pointer-coarse:min-h-11">{row.name}</Link>
               <TierBadge tier={value?.tier} />
               {row.mergedInto ? <Badge variant="muted">Merged</Badge> : null}
             </div>
-            <p className="text-sm text-muted-foreground">{contactLabel(row.contact)}</p>
+            <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{contactLabel(row.contact)}</p>
             {/* In the Customer cell, so it stays visible when the row stacks on a phone. */}
             {counting || value?.updating ? <p className="text-xs text-muted-foreground">Updating…</p> : null}
             {row.mergedInto ? <Link href={customerPath(row.mergedInto)} className={cn("inline-flex items-center text-sm font-medium underline underline-offset-4 max-lg:relative max-lg:z-10", TOUCH)}>Open kept customer</Link> : null}
           </div>
+          <ChevronRight aria-hidden className="ml-auto size-4 shrink-0 text-muted-foreground sm:hidden" />
         </div>
       </td>
       {/* Merged profiles have no value of their own: it moved to the kept customer. */}
-      <td data-label="Stay status" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, !value && "max-lg:hidden")}>
+      <td data-label="Stay status" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "max-sm:text-xs", !value && "max-lg:hidden")}>
         {status ?? <span className="text-muted-foreground">—</span>}
       </td>
-      <td data-label="Last stay" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, !value && "max-lg:hidden")}>
+      <td data-label="Last stay" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "max-sm:text-xs", !value && "max-lg:hidden")}>
         {value?.lastStay ? resortDateLabel(value.lastStay) : <span className="text-muted-foreground">{value ? "No stay yet" : "—"}</span>}
       </td>
-      <td data-label="Lifetime spend" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "tabular-nums", !value && "max-lg:hidden")}>
+      <td data-label="Lifetime spend" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "tabular-nums [overflow-wrap:anywhere] max-sm:text-xs", !value && "max-lg:hidden")}>
         {value ? formatMoney(value.spend) : "—"}
       </td>
       <td className="hidden w-12 px-2 align-middle lg:table-cell">

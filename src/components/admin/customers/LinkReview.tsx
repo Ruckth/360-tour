@@ -6,7 +6,7 @@ import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
+import { EmptyState, pluralize, SkeletonRows } from "@/components/admin/admin-bulk";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Toast } from "@/components/ui/toast";
 import { bookingPath, stayDates, stayStatusText } from "./customer-stays";
@@ -57,11 +57,21 @@ export function LinkReview() {
   // A new business date changes both ranges: start again at page one.
   if (paging.today !== today) setPaging({ today, cursors: [null] });
   const cursors = paging.cursors;
-  const setCursors = (next: (string | null)[]) => setPaging({ today, cursors: next });
+  const movedPage = useRef(false);
+  const setCursors = (next: (string | null)[]) => {
+    movedPage.current = true;
+    setPaging({ today, cursors: next });
+  };
   useEffect(() => savePage(owner, paging.today, paging.cursors), [owner, paging]);
   const result = useQuery(api.bookings.guestLinks.linkReviewQueue, { today, paginationOpts: { numItems: PAGE, cursor: cursors.at(-1) ?? null } });
   const [shown, setShown] = useState<Result | undefined>(result);
   if (result !== undefined && result !== shown) setShown(result);
+  useEffect(() => {
+    if (result === undefined || !movedPage.current) return;
+    movedPage.current = false;
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: "start" });
+  }, [result]);
   const write = useGuestLinks();
   const focus = useRowFocus(shown?.page.map((row) => row._id) ?? [], heading);
   // A resolved row leaves the list; Undo puts it back (here, if it is on this page).
@@ -77,12 +87,13 @@ export function LinkReview() {
   return (
     <div className="grid gap-3 p-3">
       <h2 ref={heading} id={headingId} tabIndex={-1} className="text-sm font-semibold outline-none">Stays to review</h2>
+      <p role="status" className="sr-only">{result ? `${pluralize(result.page.length, "stay")} to review on this page` : ""}</p>
       {shown === undefined ? <SkeletonRows label="Loading stays to review" rows={3} />
         : shown.page.length === 0 && first && !hasNext ? <EmptyState>No stays need review. A stay appears here when its guest&apos;s contact matches more than one customer or doesn&apos;t confirm a match.</EmptyState>
         : shown.page.length === 0 && !hasNext ? (
           <EmptyState action={<Button variant="outline" onClick={() => setCursors([null])}>Back to the first page</Button>}>No more stays to review on this page.</EmptyState>
         ) : (
-          <ul aria-labelledby={headingId} aria-busy={result === undefined} className="grid gap-3">
+          <ul aria-labelledby={headingId} aria-busy={result === undefined} inert={result === undefined} className="grid gap-3 aria-busy:opacity-60">
             {shown.page.map((row) => (
               <ReviewRow key={row._id} row={row} write={write} resolve={resolve} rowRef={focus.rowRef(row._id)} />
             ))}
@@ -112,10 +123,10 @@ function ReviewRow({ row, write, resolve, rowRef }: {
   return (
     <li ref={rowRef} tabIndex={-1} aria-label={label} className="grid gap-2 rounded-lg border border-border p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="grid min-w-0 gap-0.5">
+        <div className="grid min-w-0 flex-1 basis-48 gap-0.5">
           <span className="font-semibold [overflow-wrap:anywhere]">{guest} · {dates}</span>
           <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{[row.guest.phone, row.guest.email].filter(Boolean).join(" · ")}</span>
-          <span className="text-xs text-muted-foreground">{row.propertyName} · {stayStatusText(row)}</span>
+          <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{row.propertyName} · {stayStatusText(row)}</span>
         </div>
         <ButtonLink href={bookingPath(row._id)} size="sm" variant="outline" aria-label={`Open booking: ${label}`}>Open booking</ButtonLink>
       </div>

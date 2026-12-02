@@ -58,7 +58,7 @@ function useContactMatches(phone: string, email: string) {
 }
 
 const MATCH_BOX = "grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm dark:border-amber-400/40 dark:bg-amber-400/10";
-const MATCH_ROW = "flex min-h-11 items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left hover:bg-amber-100 disabled:opacity-60 dark:hover:bg-amber-400/20";
+const MATCH_ROW = "flex min-h-11 flex-col items-start gap-1 rounded-md px-2 py-1.5 text-left hover:bg-amber-100 disabled:opacity-60 sm:flex-row sm:items-center sm:justify-between sm:gap-3 dark:hover:bg-amber-400/20";
 
 /**
  * Linking a stay: the same contact's active customers (merged ones by their kept customer) to link

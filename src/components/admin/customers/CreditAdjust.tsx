@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/lib/staff-bookings";
 import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
-import { TOUCH } from "./customer-ui";
+import { CUSTOMER_SELECT, TOUCH } from "./customer-ui";
 
 /** Why credit was adjusted: Checkout's edit reasons that fit credit, in plain words. */
 export const CREDIT_REASONS = [
@@ -39,8 +39,6 @@ export function readCreditDraft(draft: CreditDraft, removable: number | null): {
   if (!draft.note.trim()) return { problem: "Describe why, for the record." };
   return { problem: null, amount };
 }
-
-const SELECT = "h-11 min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
 
 /**
  * Add or remove credit with a reason (a manager's adjustment, audited). Removing takes only credit
@@ -110,7 +108,7 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
         {branches.length > 1 ? (
           <div className="grid gap-1">
             <Label htmlFor={`${id}-branch`}>Branch</Label>
-            <select id={`${id}-branch`} className={SELECT} value={branchId} disabled={pending} onChange={(event) => set({ branchId: event.target.value })}>
+            <select id={`${id}-branch`} className={cn(CUSTOMER_SELECT, "h-11")} value={branchId} disabled={pending} onChange={(event) => set({ branchId: event.target.value })}>
               <option value="">Choose a branch</option>
               {branches.map((item) => <option key={item.branchId} value={item.branchId}>{item.name} · {formatMoney(item.balance)}</option>)}
             </select>
@@ -130,7 +128,7 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
         </div>
         <div className="grid gap-1">
           <Label htmlFor={`${id}-reason`}>Reason</Label>
-          <select id={`${id}-reason`} className={SELECT} value={draft.reason} disabled={pending} onChange={(event) => set({ reason: event.target.value })}>
+          <select id={`${id}-reason`} className={cn(CUSTOMER_SELECT, "h-11")} value={draft.reason} disabled={pending} onChange={(event) => set({ reason: event.target.value })}>
             <option value="">Choose a reason</option>
             {CREDIT_REASONS.map((reason) => <option key={reason.code} value={reason.code}>{reason.label}</option>)}
           </select>
