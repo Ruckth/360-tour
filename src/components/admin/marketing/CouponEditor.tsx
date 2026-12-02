@@ -917,18 +917,19 @@ function DateWindow({
   return (
     <fieldset className="grid min-w-0 content-start gap-2">
       <legend className="mb-2 text-sm font-medium text-foreground">{legend}</legend>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))] gap-2">
         <div className="grid min-w-0 gap-1.5">
           <Label htmlFor={fromId} className="text-xs text-muted-foreground">
             {fromLabel}
           </Label>
-          <DatePicker id={fromId} value={from} onValueChange={onFrom} clearable placeholder="Any time" disabled={disabled} />
+          <DatePicker className="min-h-11 px-2" id={fromId} value={from} onValueChange={onFrom} clearable placeholder="Any time" disabled={disabled} />
         </div>
         <div className="grid min-w-0 gap-1.5">
           <Label htmlFor={toId} className="text-xs text-muted-foreground">
             {toLabel}
           </Label>
           <DatePicker
+            className="min-h-11 px-2"
             id={toId}
             value={to}
             onValueChange={onTo}

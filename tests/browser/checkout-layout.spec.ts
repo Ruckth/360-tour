@@ -256,18 +256,22 @@ test("phone cash entry and confirmation stay visible above a reduced keyboard vi
 /** Cash spans the pane; secondary tenders form equal columns at the pane’s container width. */
 async function expectFullTenderRow(scope: Locator) {
   const cash = (await scope.getByRole("button", { name: /^Cash ฿[\d,.]+$/, exact: true }).boundingBox())!;
-  const secondary = await boxesOf(TENDERS.slice(1).map((label) => scope.getByRole("button", { name: label, exact: true })));
-  const columns = await scope.evaluate((el) => el.closest("aside") !== null) || cash.width >= 448 ? 4 : 2;
+  const buttons = TENDERS.slice(1).map((label) => scope.getByRole("button", { name: label, exact: true }));
+  const secondary = await boxesOf(buttons);
+  for (const button of buttons) {
+    expect(await button.evaluate(el => el.scrollWidth <= el.clientWidth), "payment label fits its button").toBe(true);
+  }
+  const columns = cash.width >= 352 ? 4 : 2;
   expect(cash.height, "primary cash target").toBeGreaterThanOrEqual(56);
   for (const [index, box] of secondary.entries()) {
     expect(box.y, "secondary actions below Cash").toBeGreaterThanOrEqual(cash.y + cash.height);
-    expect(box.width, "equal secondary columns").toBeCloseTo((cash.width - (columns - 1) * 8) / columns, 0);
+    expect(box.width, "equal secondary columns").toBeCloseTo((cash.width - (columns - 1) * 6) / columns, 0);
     expect(box.y, "secondary row alignment").toBeCloseTo(secondary[Math.floor(index / columns) * columns].y, 0);
   }
 }
 
 test.describe("order panel at normal text keeps its compact layout", () => {
-  for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 844, height: 390 }]) {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 360, height: 800 }, { width: 844, height: 390 }]) {
     test(`phone ${viewport.width}x${viewport.height}`, async ({ page }) => {
       await open(page, viewport, "?lines=13");
       const sheet = await openOrderSheet(page);

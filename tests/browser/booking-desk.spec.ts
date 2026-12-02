@@ -782,3 +782,27 @@ test("Ctrl+Enter saves a stay note once, even when the keys are held", async ({ 
   expect(saved).toHaveLength(1);
   expect(saved[0].args).toMatchObject({ bookingId: "fxbkg000003", notes: "Late arrival, around 22:00n" });
 });
+
+test("resource and agenda appointment shortcuts work independently of the opener", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const view of ["resource", "agenda"]) {
+    const prefs = encodeURIComponent(JSON.stringify({ staff: { calendar: "staff", view, updatedAt: 1 } }));
+    await openDesk(page, `?view=staff&account=${view}&prefs=${prefs}`);
+    await expect(page.locator(`[data-slot=event-calendar-${view}-view]`)).toBeVisible();
+    if (view === "resource") {
+      await page.getByText("Key", { exact: true }).click();
+      await expect(page.locator("details[open]").getByText("Break or time off", { exact: true })).toBeVisible();
+    }
+    const action = page.getByRole("button", { name: "Mark arrived: Ken Tanaka", exact: true });
+    await expect(action).toBeVisible();
+    expect(await action.evaluate(el => el.parentElement?.closest("button") === null)).toBe(true);
+    await action.press(view === "agenda" ? "Space" : "Enter");
+    const start = page.getByRole("button", { name: "Start service: Ken Tanaka", exact: true });
+    await expect(start).toBeFocused();
+    await start.press("Space");
+    await expect(chip(page, "Ken Tanaka")).toBeFocused();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await chip(page, "Ken Tanaka").press("Enter");
+    await expect(page.getByRole("dialog", { name: /Ken Tanaka/ })).toBeVisible();
+  }
+});

@@ -26,7 +26,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { adminStaffTabPath } from "@/components/admin/admin-routes";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
@@ -102,15 +102,34 @@ export function StaffRosterView() {
   const [conflicts, setConflicts] = useState<ConflictState | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
+  const dayListRef = useRef<HTMLUListElement>(null);
+  const previousWeekRef = useRef<HTMLButtonElement>(null);
   const gridRef = useRef<HTMLTableElement>(null);
   const drag = useRef<{ start: Pos; last: Pos; mode: "add" | "remove"; base: Set<string> } | null>(null);
   // The selection when the anchor was set: Shift extends from it, so the range can shrink as well as grow.
   const anchorBase = useRef<Set<string>>(new Set());
   const confirm = useConfirm();
-  // Phones get one day at a time (no 56rem grid to pan); selection, presets and Custom… are the same.
+  // Before layout is measured, retain the phone default. The panel can be narrower than the screen.
   const phone = useIsMobile(640);
   const [showWeek, setShowWeek] = useState(false);
-  const dayView = phone && !showWeek;
+  const [weekFits, setWeekFits] = useState<boolean | null>(null);
+  useLayoutEffect(() => {
+    const table = gridRef.current;
+    const panel = table?.parentElement;
+    if (!table || !panel || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const minimum = parseFloat(getComputedStyle(table).minWidth);
+      if (panel.clientWidth && minimum > 0) setWeekFits(panel.clientWidth >= minimum);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    // This rem-sized control also changes when the root text size changes.
+    if (previousWeekRef.current) observer.observe(previousWeekRef.current);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  const offerDay = weekFits === null ? phone : !weekFits;
+  const dayView = offerDay && !showWeek;
   const [dayCol, setDayCol] = useState(() => (new Date(utcDay(link.date ?? today)).getUTCDay() + 6) % 7);
 
   const data = useQuery(api.services.roster.getWeek, { weekStart });
@@ -158,12 +177,15 @@ export function StaffRosterView() {
     if (focusedLink.current || !link.staffId || !link.date) return;
     const row = staff.findIndex((person) => person._id === link.staffId);
     const col = dates.indexOf(link.date);
-    const target = gridRef.current?.querySelector<HTMLElement>(`[data-row="${row}"][data-col="${col}"]`);
+    if (weekFits === null && gridRef.current?.parentElement?.clientWidth && typeof ResizeObserver !== "undefined") return;
+    const target = dayView
+      ? dayListRef.current?.querySelector<HTMLButtonElement>(`[data-staff-id="${CSS.escape(link.staffId)}"]`)
+      : gridRef.current?.querySelector<HTMLElement>(`[data-row="${row}"][data-col="${col}"]`);
     if (!target) return;
     focusedLink.current = true;
     setFocus({ row, col });
     target.focus();
-  }, [staff, dates, link.staffId, link.date]);
+  }, [staff, dates, link.staffId, link.date, dayView, weekFits]);
 
   /** Starts a new Shift range at `pos`, on top of the current selection. */
   function placeAnchor(pos: Pos) {
@@ -393,7 +415,7 @@ export function StaffRosterView() {
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
         {/* A long week label wraps under the arrows (truncating only past a full line) instead of widening the page. */}
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
-          <Button size="icon" variant="ghost" className="size-9" aria-label="Previous week" onClick={() => goToWeek(addDays(weekStart, -7))}>
+          <Button ref={previousWeekRef} size="icon" variant="ghost" className="size-9" aria-label="Previous week" onClick={() => goToWeek(addDays(weekStart, -7))}>
             <ChevronLeft aria-hidden className="size-4" />
           </Button>
           <Button size="sm" variant="outline" onClick={() => goToWeek(mondayOf(today))} disabled={weekStart === mondayOf(today)}>
@@ -414,7 +436,7 @@ export function StaffRosterView() {
           />
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:ms-auto">
-          {phone ? (
+          {offerDay ? (
             <div role="group" aria-label="Roster view" className="flex rounded-lg border border-border p-0.5">
               <Button type="button" size="sm" variant={dayView ? "secondary" : "ghost"} aria-pressed={dayView} onClick={() => setShowWeek(false)}>Day</Button>
               <Button type="button" size="sm" variant={dayView ? "ghost" : "secondary"} aria-pressed={!dayView} onClick={() => setShowWeek(true)}>Week</Button>
@@ -517,6 +539,7 @@ export function StaffRosterView() {
         </div>
       ) : null}
 
+      {dayView && !data ? <div role="status" className="m-4"><span className="sr-only">Loading day roster</span><Skeleton className="h-40" /></div> : null}
       {dayView && data ? (
         // grid-cols-1 (minmax(0, 1fr)) here and on the list: a long name truncates instead of widening the phone layout.
         <div className="grid grid-cols-1 gap-3 px-4 py-3">
@@ -541,7 +564,7 @@ export function StaffRosterView() {
               );
             })}
           </div>
-          <ul aria-label={`Roster for ${dates[dayCol] ? fullDay.format(dates[dayCol]) : ""}`} className="grid grid-cols-1 gap-2">
+          <ul ref={dayListRef} aria-label={`Roster for ${dates[dayCol] ? fullDay.format(dates[dayCol]) : ""}`} className="grid grid-cols-1 gap-2">
             {staff.map((person) => {
               const date = dates[dayCol];
               const key = cellKey(person._id, date);
@@ -553,6 +576,7 @@ export function StaffRosterView() {
                   <button
                     type="button"
                     aria-pressed={isSelected}
+                    data-staff-id={person._id}
                     aria-label={cellLabel(person.name, cell)}
                     onClick={() => toggleKeys([key])}
                     className={cn(
@@ -577,7 +601,7 @@ export function StaffRosterView() {
           aria-multiselectable="true"
           aria-busy={data === undefined}
           aria-label={`Roster for ${weekRange(weekStart, weekEnd)}`}
-          className={cn("w-full min-w-[56rem] table-fixed border-collapse text-sm", dayView && data && "hidden")}
+          className={cn("w-full min-w-[56rem] table-fixed border-collapse text-sm", dayView && "hidden")}
           onPointerMove={onGridPointerMove}
         >
           <colgroup>

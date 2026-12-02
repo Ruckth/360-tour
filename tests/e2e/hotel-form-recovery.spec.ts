@@ -169,7 +169,7 @@ test("F12 repeated time-off conflict opens the same appointment and F13 focuses 
   const rosterLink = page.getByRole("link", { name: "Open roster week" });
   await expect(rosterLink).toHaveAttribute("href", `/admin/staff/roster?date=${date}&staff=${person._id}`);
   await rosterLink.press("Enter");
-  const target = page.getByRole("gridcell", { selected: true });
+  const target = page.getByRole("button", { name: new RegExp(person.name), pressed: true });
   await expect(target).toHaveAccessibleName(new RegExp(person.name));
   await expect(target).toBeFocused();
   await expect(target).toBeInViewport();

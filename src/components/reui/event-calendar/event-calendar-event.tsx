@@ -333,6 +333,14 @@ function EventCalendarEvent<TData = unknown>({
     customContent ??
     (view === "agenda" ? agendaDefaultContent : defaultContent)
 
+  const renderAction = viewConfig.renderEventAction
+  const hasActionSlot = !preview && Boolean(renderAction)
+  const action = useMemo(
+    () => !preview && renderAction?.({ occurrence, segment, view, isDragging, isSelected }),
+    [preview, renderAction, occurrence, segment, view, isDragging, isSelected]
+  )
+  const agendaActionRow = hasActionSlot && view === "agenda"
+
   const timeLabel = settings.i18n.functions.formatEventTime(
     toZoned(occurrence.start, settings.timeZone),
     toZoned(occurrence.end, settings.timeZone),
@@ -509,7 +517,8 @@ function EventCalendarEvent<TData = unknown>({
             segment.continuesAfter && "rounded-e-none"
           ),
       viewConfig.classNames?.event,
-      className
+      agendaActionRow ? "min-h-11 flex-1" : className,
+      action && view !== "agenda" && "@[6rem]:pe-14 @[16rem]:pe-28"
     ),
     children: (
       <>
@@ -525,25 +534,36 @@ function EventCalendarEvent<TData = unknown>({
     props: mergeProps<"button">(defaultProps, props),
   })
 
+  const opener = tooltipOn ? (
+    <TooltipProvider delay={tooltipOpts?.delay ?? 600}>
+      <Tooltip>
+        <TooltipTrigger render={chip} />
+        <TooltipContent side={tooltipOpts?.side ?? "top"} className={viewConfig.classNames?.eventTooltip}>
+          {tooltipContent}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  ) : chip
+
   return (
-    <EventCalendarChipContext.Provider
-      value={{ occurrence, segment, isDragging, isSelected }}
-    >
-      {tooltipOn ? (
-        <TooltipProvider delay={tooltipOpts?.delay ?? 600}>
-          <Tooltip>
-            <TooltipTrigger render={chip} />
-            <TooltipContent
-              side={tooltipOpts?.side ?? "top"}
-              className={viewConfig.classNames?.eventTooltip}
+    <EventCalendarChipContext.Provider value={{ occurrence, segment, isDragging, isSelected }}>
+      {hasActionSlot ? (
+        <div className={agendaActionRow ? cn("flex min-w-0 items-center gap-2", className, "py-0") : "@container relative h-full min-w-0"}>
+          {opener}
+          {action && (
+            <div
+              data-slot="event-calendar-action"
+              onPointerDownCapture={markChipPress}
+              className={cn(
+                agendaActionRow ? "max-w-1/2 shrink-0" : "absolute end-1.5 top-1/2 hidden max-w-full -translate-y-1/2 @[6rem]:block",
+                isDragging && "invisible"
+              )}
             >
-              {tooltipContent}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      ) : (
-        chip
-      )}
+              {action}
+            </div>
+          )}
+        </div>
+      ) : opener}
     </EventCalendarChipContext.Provider>
   )
 }

@@ -396,7 +396,7 @@ export function ReviewPanel({
           })}
         </ul>
       </div>
-      {price ? <div className="rounded-xl border border-border px-4 py-3 text-xs text-muted-foreground lg:hidden">{price}</div> : null}
+      {price ? <div aria-live="polite" className="rounded-xl border border-border px-4 py-3 text-xs text-muted-foreground lg:hidden">{price}</div> : null}
       {coupon}
       <p className="flex items-start gap-2 text-sm text-muted-foreground">
         <Shield className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden="true" />
