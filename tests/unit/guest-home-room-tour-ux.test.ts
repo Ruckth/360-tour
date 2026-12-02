@@ -119,40 +119,27 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
     vi.unstubAllGlobals();
   });
 
-  it("G07: HomeHero provides Pause/Play toggle that halts slide timers and hides under reduced motion", async () => {
+  it.each([
+    { motion: "full", reducedMotion: false, elapsed: 900, videoSources: 1 },
+    { motion: "reduced", reducedMotion: true, elapsed: 15_000, videoSources: 0 },
+  ])("G07: HomeHero shows no playback button with $motion motion", async ({ motion, reducedMotion, elapsed, videoSources }) => {
     vi.useFakeTimers();
-    let reduced = false;
     vi.stubGlobal("matchMedia", () => ({
-      get matches() {
-        return reduced;
-      },
+      matches: reducedMotion,
       addEventListener: () => {},
       removeEventListener: () => {},
     }));
 
     const container = await renderIntl(React.createElement(HomeHero));
-    const toggle = container.querySelector<HTMLButtonElement>('[data-testid="hero-motion-toggle"]');
-    expect(toggle).not.toBeNull();
-    expect(toggle!.getAttribute("aria-pressed")).toBe("false");
-
-    await act(async () => toggle!.click());
-    expect(toggle!.getAttribute("aria-pressed")).toBe("true");
-    expect(container.querySelector('[data-testid="home-hero"]')?.getAttribute("data-hero-motion")).toBe("paused");
-
-    const stepWhilePaused = container.querySelector('[data-testid="home-hero"]')?.getAttribute("data-hero-step");
+    const hero = container.querySelector('[data-testid="home-hero"]')!;
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(15000);
+      await vi.advanceTimersByTimeAsync(elapsed);
     });
-    expect(container.querySelector('[data-testid="home-hero"]')?.getAttribute("data-hero-step")).toBe(stepWhilePaused);
 
-    // Unmount and verify reduced motion hides forced animation toggle.
-    await act(async () => root!.unmount());
-    root = null;
-    document.body.innerHTML = "";
-    reduced = true;
-    const reducedContainer = await renderIntl(React.createElement(HomeHero));
-    expect(reducedContainer.querySelector('[data-testid="hero-motion-toggle"]')).toBeNull();
-    expect(reducedContainer.querySelector('[data-testid="home-hero"]')?.getAttribute("data-hero-motion")).toBe("reduced");
+    expect(hero.querySelector("button[aria-pressed]")).toBeNull();
+    expect(hero.getAttribute("data-hero-motion")).toBe(motion);
+    expect(hero.getAttribute("data-hero-step")).toBe("0");
+    expect(hero.querySelectorAll("video source")).toHaveLength(videoSources);
   });
 
   it("G08: HomeQuickBooking opens Check-in calendar on blank Book submit without showing an error", async () => {

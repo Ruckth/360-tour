@@ -458,8 +458,6 @@
     "themeSystem": "System",
     "themeLight": "Light",
     "themeDark": "Dark",
-    "pauseHero": "Pause animation",
-    "playHero": "Play animation",
     "ratingOutOfFive": "{rating} out of 5 stars",
     "galleryThumbnails": "Room photos"
   },
