@@ -1,5 +1,6 @@
 "use client";
 
+import { Switch } from "@/components/ui/switch";
 import { staffDateTime } from "@/lib/staff-time";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
@@ -285,11 +286,7 @@ function FastRepliesCard({ checked, disabled, onChange }: { checked: boolean; di
           <span id={`${id}-label`} className="text-[15px] font-semibold">Fast replies</span>
           <span id={`${id}-cost`} className="text-[13px] leading-5 text-muted-foreground">2× OpenAI token rates</span>
         </span>
-        <span className="relative inline-flex h-6 w-10 shrink-0">
-          <input id={id} type="checkbox" role="switch" aria-labelledby={`${id}-label`} aria-describedby={`${id}-cost`} className="peer absolute inset-0 z-10 cursor-pointer opacity-0 disabled:cursor-not-allowed" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
-          <span aria-hidden className="absolute inset-0 rounded-full bg-muted-foreground/70 peer-checked:bg-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-disabled:opacity-50" />
-          <span aria-hidden className="pointer-events-none absolute left-0.5 top-0.5 size-5 rounded-full bg-background shadow-sm transition-transform peer-checked:translate-x-4" />
-        </span>
+        <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} aria-labelledby={`${id}-label`} aria-describedby={`${id}-cost`} />
       </label>
     </Card>
   );

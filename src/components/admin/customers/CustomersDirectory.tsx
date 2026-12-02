@@ -11,6 +11,7 @@ import { formatMoney } from "@/components/admin/labels";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Badge } from "@/components/ui/badge";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
@@ -54,7 +55,6 @@ const EMPTY_VIEW: Record<ValueView, string> = {
   lapsed: "No lapsed customers: everyone with a stay has visited in the last year or has one booked.",
   vip: "No VIP customers yet. VIP starts at Gold, ฿75,000 lifetime spend.",
 };
-const SELECT = "h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring";
 
 function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | Error | undefined) {
   if (!count || count instanceof Error || !count.count) return "Needs review";
@@ -154,9 +154,9 @@ export function CustomersDirectory({ archived, review = false, chase, view: requ
           {archived || search ? null : (
             <div className="flex items-center gap-2">
               <label htmlFor={sortId} className="text-sm text-muted-foreground">Sort</label>
-              <select id={sortId} className={SELECT} value={sort ?? "newest"} onChange={(event) => router.replace(viewPath("all", event.target.value === "newest" ? undefined : event.target.value as DirectorySort))}>
+              <NativeSelect id={sortId} className="w-auto" value={sort ?? "newest"} onChange={(event) => router.replace(viewPath("all", event.target.value === "newest" ? undefined : event.target.value as DirectorySort))}>
                 {Object.entries(SORT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
+              </NativeSelect>
             </div>
           )}
         </div>

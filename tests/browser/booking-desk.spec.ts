@@ -204,7 +204,9 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await page.getByRole("menuitem", { name: "Cancel stay" }).click();
       const dialog = page.getByRole("dialog", { name: "Cancel this stay?" });
       await expect(dialog).toBeVisible();
-      await expect(dialog.getByRole("radio", { name: "Keep the payment" })).toBeVisible();
+      const keepPayment = dialog.getByRole("radio", { name: "Keep the payment" });
+      await expect(keepPayment).toBeChecked();
+      await expect(dialog.locator('[aria-labelledby="cancel-money"]')).toHaveAttribute("data-tone", "strong");
       await expect(dialog.getByRole("button", { name: "Keep stay" })).toBeVisible();
       await dialog.getByRole("button", { name: "Cancel stay" }).click();
       await expect(dialog).toHaveCount(0);

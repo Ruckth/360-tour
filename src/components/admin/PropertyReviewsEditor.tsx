@@ -12,13 +12,14 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "./ConfirmDialog";
-import { Field, IMAGE_ACCEPT, NATIVE_SELECT, SaveBar, Section, Thumb, useImageUpload, useSaver } from "./property-form";
+import { Field, IMAGE_ACCEPT, SaveBar, Section, Thumb, useImageUpload, useSaver } from "./property-form";
 
 type Review = Doc<"reviews">;
 
@@ -224,13 +225,13 @@ function ReviewForm({
           <Input id="rv-country" name="authorCountry" defaultValue={review?.authorCountry} />
         </Field>
         <Field label="Rating" htmlFor="rv-rating">
-          <select id="rv-rating" name="rating" defaultValue={review?.rating ?? 5} className={NATIVE_SELECT}>
+          <NativeSelect id="rv-rating" name="rating" defaultValue={review?.rating ?? 5}>
             {[5, 4, 3, 2, 1].map((value) => (
               <option key={value} value={value}>
                 {"★".repeat(value)} ({value})
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
         <Field label="Date of stay or review" htmlFor="rv-date">
           <DatePicker id="rv-date" name="date" clearable defaultValue={review?.date ?? format(new Date(), "yyyy-MM-dd")} required />

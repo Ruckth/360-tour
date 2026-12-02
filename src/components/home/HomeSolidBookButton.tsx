@@ -15,10 +15,9 @@ export function HomeSolidBookButton({
     <Button
       {...props}
       data-testid="home-book-solid-button"
-      variant="ghost"
+      variant="gold"
       className={cn(
-        "h-12 w-full rounded-xl border border-gold bg-gold px-8 text-navy shadow-lg shadow-gold/20 transition-all hover:bg-gold-light md:h-11 md:w-auto",
-        "dark:border-gold dark:bg-gold dark:text-navy dark:shadow-black/20 dark:hover:bg-gold-light",
+        "h-12 w-full rounded-xl border-gold px-8 dark:shadow-black/20 md:h-11 md:w-auto",
         className,
       )}
     >

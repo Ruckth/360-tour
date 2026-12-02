@@ -460,7 +460,7 @@ function PeoplePanel({
           </div>
         </div>
         {visiblePeople.size === 0 ? (
-          <p role="status" className="py-4 text-sm text-muted-foreground">No people match. <button type="button" className="underline underline-offset-2" onClick={() => { setPeopleSearch(""); setPeopleFilter({ kind: "all" }); }}>Show everyone</button></p>
+          <p role="status" className="py-4 text-sm text-muted-foreground">No people match. <Button type="button" variant="link" className="h-auto p-0 underline underline-offset-2 pointer-coarse:min-h-11" onClick={() => { setPeopleSearch(""); setPeopleFilter({ kind: "all" }); }}>Show everyone</Button></p>
         ) : null}
         <ul ref={peopleList} className="min-w-0 divide-y divide-border" aria-label="People with access">
           {people.map((person) => (

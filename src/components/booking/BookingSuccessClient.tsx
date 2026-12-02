@@ -3,11 +3,12 @@ import { api } from 'convex/_generated/api';
 import { ConvexError } from 'convex/values';
 
 import Link from "@/platform/link";
-import { CheckCircle2, CircleAlert, Clock, Loader2, RotateCw } from "lucide-react";
+import { CheckCircle2, CircleAlert, Clock, RotateCw } from "lucide-react";
 import { useLocale, useTranslations } from "@/platform/intl";
 import { useEffect, useState } from "react";
 import { BookedPrice } from "@/components/booking/BookedPrice";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import { type PublicBooking } from '@/lib/booking/backend-types';
@@ -129,7 +130,7 @@ export function BookingSuccessClient({
       <div data-testid="booking-success" data-phase={phase} className="w-full rounded-2xl border border-border bg-card p-6 text-center shadow-xl">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gold/10">
           {verifying ? (
-            <Loader2 className="h-7 w-7 animate-spin text-gold motion-reduce:animate-none" aria-hidden="true" />
+            <Spinner className="size-7 text-gold motion-reduce:animate-none" aria-hidden />
           ) : confirmed ? (
             <CheckCircle2 className="h-7 w-7 text-gold" aria-hidden="true" />
           ) : phase === "pending" ? (

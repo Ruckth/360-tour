@@ -1,5 +1,6 @@
 "use client";
 
+import { Disclosure } from "@/components/ui/disclosure";
 import { staffDateTime } from "@/lib/staff-time";
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { api } from 'convex/_generated/api';
@@ -148,17 +149,14 @@ export function IcalSourcesPanel({ propertyId }: { propertyId: Id<'properties'> 
             {copyState === 'copied' ? <span role="status" className="text-xs font-medium text-foreground">Copied</span> : null}
             {copyState === 'failed' ? <span role="alert" className="text-xs text-destructive">Could not copy automatically. Copy the selected URL above.</span> : null}
           </div>
-          <details className="mt-1 rounded-md border border-border px-3 py-2 text-xs">
-            <summary className="cursor-pointer font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              Manage feed URL
-            </summary>
+          <Disclosure label="Manage feed URL" className="mt-1 rounded-md border border-border px-3 py-2 text-xs">
             <p className="mt-2 text-muted-foreground">
               Rotating replaces this URL and stops existing OTA subscriptions from updating until you paste the new link.
             </p>
             <Button type="button" variant="outline" size="sm" className="mt-2" disabled={busy} onClick={() => void rotateExportUrl()}>
               Rotate export URL
             </Button>
-          </details>
+          </Disclosure>
         </>
       ) : (
         <>

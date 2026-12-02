@@ -1,5 +1,6 @@
 "use client";
 
+import { ApprovalRow } from "./ApprovalRow";
 import { Card } from "@/components/ui/card";
 import { useNow } from "@/lib/staff-bookings";
 import { Spinner } from "@/components/ui/spinner";
@@ -57,10 +58,10 @@ export default function TargetApprovalItem({ row, detail, onSelect }: { row: Tar
   if (onSelect) {
     return (
       <li data-testid="approval-request" data-approval-scope="target" data-approval-selected="false">
-        <button type="button" onClick={onSelect} className="grid w-full gap-0.5 rounded-xl border border-border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <ApprovalRow onSelect={onSelect}>
           <span className="text-[15px] font-semibold text-balance [overflow-wrap:anywhere]">{personName(request.requesterEmail)} {ask}</span>
           <span className="text-xs text-muted-foreground">{row.actionable !== false && now < row.expiresAt ? "Action required · " : "Unavailable · "}{expiry}</span>
-        </button>
+        </ApprovalRow>
       </li>
     );
   }

@@ -1,5 +1,6 @@
 "use client";
 
+import { TONES } from "@/components/admin/status-tones";
 import type { Id } from "convex/_generated/dataModel";
 import { ChevronUp, ReceiptText, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -234,7 +235,7 @@ function CheckoutContent({
   }
 
   const discountAlert = discountNotice ? (
-    <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200">
+    <div role="alert" className={cn("flex flex-wrap items-center gap-2 border-b px-4 py-3 text-sm", TONES.warning.bg, TONES.warning.border, TONES.warning.text)}>
       <span className="flex-1 basis-40">{discountNotice.message}</span>
       <button type="button" disabled={paymentSubmitting || busy} className="min-h-11 rounded px-2 font-medium underline disabled:opacity-50" onClick={() => {
         void (async () => {

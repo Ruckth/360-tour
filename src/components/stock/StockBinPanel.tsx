@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 
 const unassigned = "unassigned";
 
@@ -79,10 +80,10 @@ export function StockBinPanel({ branchId, variantId, label, onClose, pendingRelo
         Move picked units to Unassigned before selling, transferring or adjusting them.
       </p> : null}
       {data.tracking ? <label className="flex flex-wrap items-center gap-2">Lot
-        <select className="h-9 rounded-md border bg-background px-2" value={selectedLot} onChange={event => setSelectedLot(event.target.value)}>
+        <NativeSelect className="w-auto" value={selectedLot} onChange={event => setSelectedLot(event.target.value)}>
           <option value="">All lots</option>
           {data.lots.map(item => <option key={item.id} value={item.id}>{item.code}</option>)}
-        </select>
+        </NativeSelect>
       </label> : null}
       <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
         {locations.map(location => <div className="contents" key={location.id}>
@@ -108,14 +109,14 @@ export function StockBinPanel({ branchId, variantId, label, onClose, pendingRelo
           void move({ ...change, requestKey: crypto.randomUUID() });
         }}>
           <label className="grid gap-1">From
-            <select className="h-9 rounded-md border bg-background px-2" value={from} onChange={event => setFrom(event.target.value)}>
+            <NativeSelect className="w-auto" value={from} onChange={event => setFrom(event.target.value)}>
               {locations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}
-            </select>
+            </NativeSelect>
           </label>
           <label className="grid gap-1">To
-            <select className="h-9 rounded-md border bg-background px-2" value={to} onChange={event => setTo(event.target.value)}>
+            <NativeSelect className="w-auto" value={to} onChange={event => setTo(event.target.value)}>
               {locations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}
-            </select>
+            </NativeSelect>
           </label>
           <label>Units <Input className="w-24" type="number" min={1} step={1} required value={units} onChange={event => setUnits(event.target.value)} /></label>
           <Button disabled={pending || from === to || !units || (data.tracking && !lot)}>Relocate stock</Button>

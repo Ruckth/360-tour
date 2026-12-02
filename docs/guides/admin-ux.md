@@ -2,7 +2,7 @@
 
 Keep these settled choices consistent when changing the admin interface.
 
-- Use strong selected styling only for the checkout payment/mode track, including Split. Use subtle styling for other choices, filters and chips. Cash quick amounts use a light fill and ring so Confirm stays prominent.
+- Use strong selected styling for the checkout payment/mode track, including Split, and for the cancellation choice between keeping a payment and recording a refund. Use subtle styling for other choices, filters and chips. Cash quick amounts use a light fill and ring so Confirm stays prominent.
 - Put secondary explanations behind the information disclosure. Keep required context, validation, amounts and primary actions visible.
 - Receipt-line Refund is a neutral ghost button; Link appointment is outlined. Refund forms retain the order number and service context.
 - The hotel month grid grows with its content and uses page scrolling. Show “+N more” only when content actually overflows.
@@ -20,3 +20,17 @@ Keep these settled choices consistent when changing the admin interface.
 - New appointment keeps a tapped calendar slot’s time when the service changes. Typing a guest name suggests staying guests; picking one attaches the stay and fills the name.
 - Guest counts use −/+ beside the number. Edit booking keeps Save changes in a footer below its scrolling fields.
 - On a keyboard, N opens New booking or New appointment on the calendars, and Ctrl/⌘+Enter saves stay notes.
+
+## Choosing a component
+
+| Interaction | Component | Example |
+| --- | --- | --- |
+| Text or multiline entry | `Input` or `Textarea` | Service search and manual receipt copying |
+| Browser-managed choices | `NativeSelect` | Birthday month and day, finance forms |
+| Controlled popup choices | `Select` | Intake field requirements |
+| On/off setting | `Switch` | Emailing a guest about a cancellation |
+| Secondary settings or history | `Disclosure` | Calendar feed settings |
+| Business status | `StatusBadge` with a semantic tone | Expiring customer credit |
+| Loading feedback | `Spinner` with a localized label, or `aria-hidden` beside an existing status announcement | Booking verification |
+
+Use the controls in `src/components/ui` for product forms. The tour scene picker keeps native fullscreen behavior and ReUI calendar navigation uses its own provider. When migrating a control, exercise keyboard operation, phone layout and both themes in its existing fixture.

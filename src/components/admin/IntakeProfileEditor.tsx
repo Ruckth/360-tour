@@ -11,6 +11,7 @@ import type { IntakeDocumentType, IntakeField } from "convex/shared/intakeRules"
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/lib/staff-bookings";
@@ -184,43 +185,66 @@ function IntakeProfileEditor({ profile, target, save, services, moreServices, on
       {policy ? <ScannerPolicy policy={policy} qualifiedDocuments={profile.qualifiedScannerDocuments ?? []} disabled={busy || stale} onChange={(next) => update(preferences, next)} /> : null}
       <fieldset disabled={busy || stale} className="grid gap-2">
         <legend className="mb-2 text-sm font-medium">Questions</legend>
-        {base.catalog.map((field) => (
-          <div key={field.key} className="grid items-center gap-2 rounded-md border p-2 text-sm sm:grid-cols-[1fr_minmax(8rem,auto)]">
-            <span>
-              <span className="font-medium">{field.label}</span>
-              <span className="block text-xs text-muted-foreground">{field.purpose}</span>
-            </span>
-            {property && lockArrival.has(field.key) ? <span className="text-xs text-muted-foreground">Required · locked</span> : (
-              <select aria-label={field.label + " requirement"} className="min-h-9 min-w-0 rounded-md border bg-background px-2 pointer-coarse:min-h-11" value={preferences[field.key] ?? "inherit"} onChange={(event) => {
-                const next = { ...preferences };
-                const value = event.target.value as IntakePreference | "inherit";
-                if (value === "inherit") delete next[field.key];
-                else next[field.key] = value;
-                update(next);
-              }}>
-                <option value="inherit">{target === "service" ? "Inherit" : "Default"} ({base.baseline[field.key]})</option>
-                <option value="off">Off</option>
-                <option value="optional">Optional</option>
-                <option value="required">Required</option>
-              </select>
-            )}
-            {!property && (preferences[field.key] ?? base.baseline[field.key]) !== "off" ? (
-              <label className="grid gap-1 text-xs text-muted-foreground sm:col-span-2">
-                When to ask for {field.label}
-                <select className="min-h-9 min-w-0 rounded-md border bg-background px-2 pointer-coarse:min-h-11 text-sm text-foreground" value={placements[field.key] ?? "inherit"} onChange={(event) => {
-                  const next = { ...placements };
-                  const value = event.target.value as IntakePlacement | "inherit";
-                  if (value === "inherit") delete next[field.key];
-                  else next[field.key] = value;
-                  update(preferences, policy, next);
-                }}>
-                  <option value="inherit">{target === "service" ? "Inherit" : "Default"} ({placementLabels[base.baselinePlacements?.[field.key] ?? "booking"]})</option>
-                  {Object.entries(placementLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                </select>
-              </label>
-            ) : null}
-          </div>
-        ))}
+        {base.catalog.map((field) => {
+          const placementId = `${heading}-${field.key}-placement`;
+          return (
+            <div key={field.key} className="grid items-center gap-2 rounded-md border p-2 text-sm sm:grid-cols-[1fr_minmax(8rem,auto)]">
+              <span>
+                <span className="font-medium">{field.label}</span>
+                <span className="block text-xs text-muted-foreground">{field.purpose}</span>
+              </span>
+              {property && lockArrival.has(field.key) ? <span className="text-xs text-muted-foreground">Required · locked</span> : (
+                <Select
+                  disabled={busy || stale}
+                  value={preferences[field.key] ?? "inherit"}
+                  onValueChange={(nextValue) => {
+                    const next = { ...preferences };
+                    const value = nextValue as IntakePreference | "inherit";
+                    if (value === "inherit") delete next[field.key];
+                    else next[field.key] = value;
+                    update(next);
+                  }}
+                >
+                  <SelectTrigger aria-label={field.label + " requirement"} className="w-full min-w-0">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="inherit">{target === "service" ? "Inherit" : "Default"} ({base.baseline[field.key]})</SelectItem>
+                    <SelectItem value="off">Off</SelectItem>
+                    <SelectItem value="optional">Optional</SelectItem>
+                    <SelectItem value="required">Required</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+              {!property && (preferences[field.key] ?? base.baseline[field.key]) !== "off" ? (
+                <div className="grid gap-1 sm:col-span-2">
+                  <label htmlFor={placementId} className="text-xs text-muted-foreground">
+                    When to ask for {field.label}
+                  </label>
+                  <Select
+                    disabled={busy || stale}
+                    value={placements[field.key] ?? "inherit"}
+                    onValueChange={(nextValue) => {
+                      const next = { ...placements };
+                      const value = nextValue as IntakePlacement | "inherit";
+                      if (value === "inherit") delete next[field.key];
+                      else next[field.key] = value;
+                      update(preferences, policy, next);
+                    }}
+                  >
+                    <SelectTrigger id={placementId} className="w-full min-w-0">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="inherit">{target === "service" ? "Inherit" : "Default"} ({placementLabels[base.baselinePlacements?.[field.key] ?? "booking"]})</SelectItem>
+                      {Object.entries(placementLabels).map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
       </fieldset>
       <ProfilePreview fields={effectiveIntakeFields(base.catalog, base.baseline, preferences, { ...base.baselinePlacements, ...placements })} property={property} label="Effective form preview" />
       {target === "defaults" && (affectedKeys.length > 0 || placementKeys.length > 0) ? (

@@ -169,9 +169,20 @@ it("has one closed History, and each tab's ledgers load only when first shown", 
   await toggle("History");
   expect([...document.querySelectorAll('[role="tab"]')].map(t => t.textContent)).toEqual(["Items", "Payments", "Refunds"]);
   expect(mounted.mock.calls.map(c => c[0]).sort()).toEqual(["useAuditHistory", "useOrderHistory"]);
-  await tab("Payments");
+  const tabs = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  for (const trigger of tabs) {
+    const panel = document.getElementById(trigger.getAttribute("aria-controls")!);
+    expect(panel?.getAttribute("aria-labelledby")).toBe(trigger.id);
+  }
+  tabs[0].focus();
+  const pressKey = (key: string) => act(async () => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+  await pressKey("ArrowRight");
+  expect(document.activeElement).toBe(tabs[1]);
   expect(mounted).toHaveBeenLastCalledWith("useCorrectionHistory");
-  await tab("Refunds");
+  await pressKey("End");
+  expect(document.activeElement).toBe(tabs[2]);
   expect(mounted).toHaveBeenLastCalledWith("useOrderRefundHistory");
   // A plain sale paid for no stay or appointment: their ledgers don't load.
   expect(mounted).toHaveBeenCalledTimes(4);

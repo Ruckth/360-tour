@@ -68,13 +68,16 @@ describe("Leads view", () => {
 
   it("shows phone cards with every field and puts permanent deletion in a row menu (D40, D41)", async () => {
     await render();
-    const card = host.querySelector('ul[aria-label="Leads"] li')!;
+    const card = host.querySelector('table[aria-label="Leads"] tbody tr')!;
     expect(card.textContent).toContain("guest@example.com");
-    expect(card.textContent).toContain("Chat · Villa 3 ·");
+    expect(card.querySelector('[data-label="Source"]')?.textContent).toBe("Chat");
+    expect(card.querySelector('[data-label="Villa"]')?.textContent).toBe("Villa 3");
+    expect(card.querySelector('[data-label="Created"]')?.textContent).toBeTruthy();
     // No bare trash button: the action is a labelled ⋯ menu trigger.
     expect(host.querySelector('[aria-label="Delete lead guest@example.com"]')).toBeNull();
     expect(card.querySelector('[aria-label="Actions for lead guest@example.com"]')).not.toBeNull();
-    expect(host.querySelector("table")?.className).toContain("hidden");
+    expect(card.querySelectorAll('a[href^="mailto:"]')).toHaveLength(1);
+    expect(host.querySelectorAll('[aria-label="Actions for lead guest@example.com"]')).toHaveLength(1);
     expect(host.querySelector("table")?.className).not.toContain("min-w-");
   });
 
@@ -85,7 +88,7 @@ describe("Leads view", () => {
       const press = async (element: Element) => act(async () => {
         for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) element.dispatchEvent(new MouseEvent(type, { bubbles: true }));
       });
-      await press(host.querySelector('ul[aria-label="Leads"] [aria-label="Actions for lead guest@example.com"]')!);
+      await press(host.querySelector('table[aria-label="Leads"] [aria-label="Actions for lead guest@example.com"]')!);
       await press([...document.querySelectorAll('[role="menuitem"]')].find((element) => element.textContent === "Copy email address")!);
       expect(writeText).toHaveBeenCalledWith(lead.email);
       expect(host.textContent).toContain("Email copied.");
@@ -110,7 +113,7 @@ describe("Leads view", () => {
       for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) el.dispatchEvent(new MouseEvent(type, { bubbles: true }));
     });
     async function remove(email: string) {
-      const trigger = host.querySelector(`ul[aria-label="Leads"] [aria-label="Actions for lead ${email}"]`)!;
+      const trigger = host.querySelector(`table[aria-label="Leads"] [aria-label="Actions for lead ${email}"]`)!;
       await press(trigger);
       const item = [...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === "Delete permanently")!;
       await press(item);
@@ -121,12 +124,12 @@ describe("Leads view", () => {
     expect(exportButton.disabled).toBe(true);
     await act(async () => first.resolve());
     expect(exportButton.disabled).toBe(true);
-    expect(host.querySelector('ul [aria-label="Actions for lead other@example.com"]')).toBeNull();
+    expect(host.querySelector('table [aria-label="Actions for lead other@example.com"]')).toBeNull();
     await act(async () => csv.resolve({ rows: [], truncated: false, limit: 5000 }));
     expect(exportButton.disabled).toBe(false);
-    expect(host.querySelector('ul [aria-label="Actions for lead other@example.com"]')).toBeNull();
+    expect(host.querySelector('table [aria-label="Actions for lead other@example.com"]')).toBeNull();
     await act(async () => second.resolve());
-    expect(host.querySelector('ul [aria-label="Actions for lead other@example.com"]')).not.toBeNull();
+    expect(host.querySelector('table [aria-label="Actions for lead other@example.com"]')).not.toBeNull();
   });
 
   it("asks to confirm a permanent delete from the row menu and keeps the lead on cancel (D40)", async () => {
@@ -135,7 +138,7 @@ describe("Leads view", () => {
       for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) el.dispatchEvent(new MouseEvent(type, { bubbles: true }));
     });
     mocks.confirm.mockResolvedValueOnce(false);
-    await press(host.querySelector('ul[aria-label="Leads"] [aria-label="Actions for lead guest@example.com"]')!);
+    await press(host.querySelector('table[aria-label="Leads"] [aria-label="Actions for lead guest@example.com"]')!);
     const item = [...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === "Delete permanently")!;
     await press(item);
     expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: "Delete permanently", destructive: true }));

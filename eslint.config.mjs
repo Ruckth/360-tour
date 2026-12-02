@@ -43,7 +43,18 @@ const config = [
     files: ["src/**/*.{ts,tsx,js,mjs,cjs,mts,cts,jsx}"],
     rules: {
       "no-restricted-imports": ["error", {
-        patterns: [{ group: ["convex/lib/**", "convex/*/model", "convex/*/model.*", "convex/*/private/**"], message: "Use convex/shared rules or generated API/data types in browser code." }],
+        patterns: [{ group: ["convex/lib/**", "convex/*/model", "convex/*/model.*", "convex/*/private/**"], message: "Use convex/shared rules or generated API/data types in browser code." },
+          { group: ["**/reui/ui/**"], message: "Use the project UI primitives. ReUI primitives belong to calendar adapters." }],
+      }],
+    },
+  },
+  {
+    files: ["src/**/*.tsx"],
+    ignores: ["src/components/ui/textarea.tsx"],
+    rules: {
+      "no-restricted-syntax": ["error", {
+        selector: "JSXOpeningElement[name.type='JSXIdentifier'][name.name='textarea']",
+        message: "Use Textarea from @/components/ui/textarea for multiline fields.",
       }],
     },
   },

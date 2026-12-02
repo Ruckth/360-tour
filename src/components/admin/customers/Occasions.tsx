@@ -9,6 +9,7 @@ import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 
@@ -44,8 +45,6 @@ export function occasionsText(occasions: Occasions | null | undefined) {
   return parts.length ? parts.join(" · ") : null;
 }
 
-const SELECT = "h-11 min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
-
 /** Birthday and anniversary in the Edit dialog: a month and a day each, never a year. */
 export function OccasionFields({ value, onChange, disabled }: { value: OccasionDraft; onChange: (next: OccasionDraft) => void; disabled?: boolean }) {
   const id = useId();
@@ -67,15 +66,15 @@ export function OccasionFields({ value, onChange, disabled }: { value: OccasionD
             <span id={`${id}-${key}`} className="text-sm">{label}</span>
             <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-2">
               <Label htmlFor={`${id}-${key}-month`} className="sr-only">{label} month</Label>
-              <select id={`${id}-${key}-month`} aria-describedby={`${id}-${key}`} className={SELECT} value={month} disabled={disabled} onChange={(event) => set({ month: event.target.value })}>
+              <NativeSelect id={`${id}-${key}-month`} aria-describedby={`${id}-${key}`} className="h-11" value={month} disabled={disabled} onChange={(event) => set({ month: event.target.value })}>
                 <option value="">Month</option>
                 {MONTHS.map((name, index) => <option key={name} value={String(index + 1)}>{name}</option>)}
-              </select>
+              </NativeSelect>
               <Label htmlFor={`${id}-${key}-day`} className="sr-only">{label} day</Label>
-              <select id={`${id}-${key}-day`} aria-describedby={`${id}-${key}`} className={SELECT} value={day} disabled={disabled} onChange={(event) => set({ day: event.target.value })}>
+              <NativeSelect id={`${id}-${key}-day`} aria-describedby={`${id}-${key}`} className="h-11" value={day} disabled={disabled} onChange={(event) => set({ day: event.target.value })}>
                 <option value="">Day</option>
                 {Array.from({ length: days }, (_, index) => String(index + 1)).map((value) => <option key={value} value={value}>{value}</option>)}
-              </select>
+              </NativeSelect>
             </div>
           </div>
         );

@@ -3,8 +3,8 @@ import { useMutation } from 'convex/react';
 import { api } from 'convex/_generated/api';
 import type { EvidenceRow } from 'convex/shared/profitability';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { AmountField, amount } from './FinanceInputs';
-import { inputStyle } from './report-controls';
 import { marketingErrorText } from '../marketing/marketing-format';
 
 export function VisitCosts({
@@ -70,7 +70,7 @@ export function VisitCosts({
       </div>
       <label className="grid gap-1 text-sm">
         Reason
-        <input className={inputStyle} required maxLength={300} name="reason" />
+        <Input required maxLength={300} name="reason" />
       </label>
       {error && <p role="alert">{error}</p>}
       <div className="flex gap-2">

@@ -14,10 +14,11 @@ import Link from '@/platform/link';
 import { useSearchParams } from '@/platform/navigation';
 import { staffDateTime } from '@/lib/staff-time';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useMarketingAccess } from '../marketing/MarketingAccess';
 import { thb, marketingErrorText } from '../marketing/marketing-format';
 import { FinanceInputs, type FinanceInputsHandle } from './FinanceInputs';
-import { inputStyle, readGroup, RuleEditor, ruleLabel } from './report-controls';
+import { readGroup, RuleEditor, ruleLabel } from './report-controls';
 import { retryTransactionPreparation } from './prepare-transaction-retry';
 
 declare module '@tanstack/react-router' {
@@ -280,9 +281,9 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
       )}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
+          <h2 className="text-base font-semibold">
             {detailPage ? metricNames[metric] + ' transactions' : 'Service profitability'}
-          </h1>
+          </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Delivered services and fees · THB excl. VAT · Bangkok time
           </p>
@@ -371,18 +372,18 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
             />
             <label className="col-span-3 grid min-w-0 gap-1 text-xs">
               From
-              <input
+              <Input
                 type="date"
-                className={inputStyle + ' w-full'}
+                className="min-w-0"
                 value={dates.start}
                 onChange={(e) => setDateDraft({ ...dates, start: e.target.value })}
               />
             </label>
             <label className="col-span-3 grid min-w-0 gap-1 text-xs">
               Through
-              <input
+              <Input
                 type="date"
-                className={inputStyle + ' w-full'}
+                className="min-w-0"
                 value={dates.end}
                 onChange={(e) => setDateDraft({ ...dates, end: e.target.value })}
               />

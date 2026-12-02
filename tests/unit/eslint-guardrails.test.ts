@@ -67,3 +67,15 @@ it.each([
   const exempt = await eslint.lintText(`// eslint-disable-next-line react-app/${name} -- fixture\n${bad}`, { filePath });
   expect(exempt[0].messages.map(m => m.ruleId)).not.toContain(`react-app/${name}`);
 });
+
+it('keeps multiline fields and calendar primitives behind their shared UI boundaries', async () => {
+  const eslint = new ESLint();
+  const messages = async (filePath: string, source: string) =>
+    (await eslint.lintText(source, { filePath }))[0].messages.map(message => message.ruleId);
+  const view = 'src/components/checkout/ReceiptView.tsx';
+  const raw = 'export const Field = () => <textarea readOnly />;';
+  expect(await messages(view, raw)).toContain('no-restricted-syntax');
+  expect(await messages('src/components/ui/textarea.tsx', raw)).not.toContain('no-restricted-syntax');
+  expect(await messages(view, "import { Button } from '@/components/reui/ui/button'; export { Button };")).toContain('no-restricted-imports');
+  expect(await messages(view, "import { Button } from '@/components/ui/button'; export { Button };")).not.toContain('no-restricted-imports');
+});

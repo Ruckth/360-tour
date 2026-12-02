@@ -1,5 +1,6 @@
 "use client";
 
+import { ApprovalRow } from "./ApprovalRow";
 import { lazy, Suspense } from "react";
 import { formatMoney } from "@/components/admin/labels";
 import { useStaffAccess } from "@/components/admin/staff-access";
@@ -134,11 +135,11 @@ function QueueRow({ row, onSelect }: { row: OrderRow; onSelect: () => void }) {
   const now = useNow(10_000);
   return (
     <li data-testid="approval-request" data-approval-selected="false">
-      <button type="button" onClick={onSelect} className="grid w-full gap-0.5 rounded-xl border border-border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <ApprovalRow onSelect={onSelect}>
         <span className="text-[15px] font-semibold text-balance [overflow-wrap:anywhere]">{personName(row.requesterEmail)} {queueAsk(row)}</span>
         <span className="text-xs [overflow-wrap:anywhere]">{row.orderTitle ?? `Order reference ${row.orderId}`}</span>
         <span className="text-xs text-muted-foreground">{row.actionable !== false && now < row.expiresAt ? "Action required · " : "Unavailable · "}{now >= row.expiresAt ? "Expired" : `Expires in ${minutesLeft(row.expiresAt, now)} min`}</span>
-      </button>
+      </ApprovalRow>
     </li>
   );
 }
