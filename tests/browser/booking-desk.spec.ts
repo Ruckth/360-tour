@@ -787,7 +787,8 @@ test("resource and agenda appointment shortcuts work independently of the opener
   await page.setViewportSize({ width: 390, height: 844 });
   for (const view of ["resource", "agenda"]) {
     const prefs = encodeURIComponent(JSON.stringify({ staff: { calendar: "staff", view, updatedAt: 1 } }));
-    await openDesk(page, `?view=staff&prefs=${prefs}`);
+    await openDesk(page, `?view=staff&account=${view}&prefs=${prefs}`);
+    await expect(page.locator(`[data-slot=event-calendar-${view}-view]`)).toBeVisible();
     if (view === "resource") {
       await page.getByText("Key", { exact: true }).click();
       await expect(page.getByText("Break or time off", { exact: true })).toBeVisible();
