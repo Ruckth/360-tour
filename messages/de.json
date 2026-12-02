@@ -458,8 +458,6 @@
     "themeSystem": "System",
     "themeLight": "Hell",
     "themeDark": "Dunkel",
-    "pauseHero": "Animation pausieren",
-    "playHero": "Animation abspielen",
     "ratingOutOfFive": "{rating} von 5 Sternen",
     "galleryThumbnails": "Zimmerfotos"
   },

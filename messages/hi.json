@@ -458,8 +458,6 @@
     "themeSystem": "सिस्टम",
     "themeLight": "हल्का",
     "themeDark": "गहरा",
-    "pauseHero": "एनीमेशन रोकें",
-    "playHero": "एनीमेशन चलाएँ",
     "ratingOutOfFive": "5 में से {rating} स्टार",
     "galleryThumbnails": "कमरे की तस्वीरें"
   },

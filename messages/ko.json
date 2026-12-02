@@ -458,8 +458,6 @@
     "themeSystem": "시스템",
     "themeLight": "라이트",
     "themeDark": "다크",
-    "pauseHero": "애니메이션 일시정지",
-    "playHero": "애니메이션 재생",
     "ratingOutOfFive": "5점 만점에 {rating}점",
     "galleryThumbnails": "객실 사진"
   },
