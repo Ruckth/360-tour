@@ -165,7 +165,7 @@ export function AdminStaffTabs({ children }: { children: ReactNode }) {
     >
       <div className="mb-4 shrink-0">
         <SegmentedTabs id="staff" controls="staff-tabpanel" label="Staff bookings sections"
-          activation="manual" tabs={TABS} value={tab} onValueChange={openTab} />
+          activation="manual" verticalArrowKeys={false} tabs={TABS} value={tab} onValueChange={openTab} />
       </div>
       <div
         role="tabpanel"

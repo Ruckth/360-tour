@@ -331,9 +331,9 @@ function ReportScreen({ detailPage }: { detailPage: boolean }) {
       </header>
       {financeEntry && !detailPage && canWrite && (
         <section className={box}>
-          <h2 ref={financeHeading} tabIndex={-1} className="px-4 pt-4 text-lg font-semibold sm:px-6">
+          <h3 ref={financeHeading} tabIndex={-1} className="px-4 pt-4 text-base font-semibold sm:px-6">
             Service finance inputs
-          </h2>
+          </h3>
           <FinanceInputs
             ref={financeInputs}
             key={financeEntry.mode + financeEntry.date + (financeEntry.instance ?? 0)}

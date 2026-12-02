@@ -196,7 +196,7 @@ function AuthorizedDetails({
     <section className={box + ' min-w-0'}>
       <header className="grid gap-3 border-b border-border p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">Supporting records</h2>
+          <h3 className="text-base font-semibold">Supporting records</h3>
           {canWrite && (
             <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:flex sm:w-auto sm:flex-wrap">
               <label className="grid min-w-0 gap-1 text-xs">

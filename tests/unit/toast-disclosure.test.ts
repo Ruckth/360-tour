@@ -128,6 +128,23 @@ describe("Disclosure", () => {
     expect(document.body.textContent).toContain("Inside");
   });
 
+  it("releases while-open content when a section closes", async () => {
+    const cleanup = vi.fn();
+    function Metrics() {
+      useEffect(() => () => { cleanup(); }, []);
+      return null;
+    }
+    await act(async () => root.render(createElement(Disclosure, { label: "Metrics", lazy: "while-open" }, createElement(Metrics))));
+    const details = container.querySelector("details")!;
+    for (const open of [true, false]) {
+      await act(async () => {
+        details.open = open;
+        details.dispatchEvent(new Event("toggle"));
+      });
+    }
+    expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps its default open state and reports changes when controlled", async () => {
     const onOpenChange = vi.fn();
     await act(async () => root.render(createElement(Disclosure, { label: "More", open: true, onOpenChange }, "Body")));

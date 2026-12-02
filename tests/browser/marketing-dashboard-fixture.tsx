@@ -54,6 +54,8 @@ function Fixture() {
         : { status: "ready", report: reportFor(request) };
   return (
     <main className="min-h-dvh bg-background text-foreground">
+      {/* AdminShell supplies the page heading on the dashboard route. */}
+      <h1 className="sr-only">Marketing</h1>
       <DashboardView
         request={request}
         onRequestChange={(next) => {

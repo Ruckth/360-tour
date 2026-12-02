@@ -5,7 +5,7 @@ type SwitchProps = Omit<ComponentProps<"input">, "type" | "role" | "className" |
   onCheckedChange: (checked: boolean) => void;
 };
 
-export function Switch({ checked, onCheckedChange, ...props }: SwitchProps) {
+export function Switch({ checked, onCheckedChange, onKeyDown, ...props }: SwitchProps) {
   return (
     <span className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center">
       <input
@@ -14,9 +14,15 @@ export function Switch({ checked, onCheckedChange, ...props }: SwitchProps) {
         role="switch"
         checked={checked}
         onChange={(event) => onCheckedChange(event.currentTarget.checked)}
-        className="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          if (event.defaultPrevented || event.key !== "Enter") return;
+          event.preventDefault();
+          if (!event.repeat) event.currentTarget.click();
+        }}
+        className="peer absolute inset-0 z-10 h-full w-full cursor-pointer appearance-none rounded-md bg-transparent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed"
       />
-      <span aria-hidden className="h-6 w-10 rounded-full bg-muted-foreground/70 peer-checked:bg-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-disabled:opacity-50" />
+      <span aria-hidden className="h-6 w-10 rounded-full bg-muted-foreground/70 peer-checked:bg-foreground peer-disabled:opacity-50" />
       <span aria-hidden className="pointer-events-none absolute left-1 size-5 rounded-full bg-background shadow-sm transition-transform peer-checked:translate-x-4 peer-disabled:opacity-50" />
     </span>
   );

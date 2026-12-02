@@ -149,7 +149,7 @@ export function IcalSourcesPanel({ propertyId }: { propertyId: Id<'properties'> 
             {copyState === 'copied' ? <span role="status" className="text-xs font-medium text-foreground">Copied</span> : null}
             {copyState === 'failed' ? <span role="alert" className="text-xs text-destructive">Could not copy automatically. Copy the selected URL above.</span> : null}
           </div>
-          <Disclosure label="Manage feed URL" className="mt-1 rounded-md border border-border px-3 py-2 text-xs">
+          <Disclosure label="Manage feed URL" className="mt-1 rounded-md border border-border px-3 text-xs">
             <p className="mt-2 text-muted-foreground">
               Rotating replaces this URL and stops existing OTA subscriptions from updating until you paste the new link.
             </p>

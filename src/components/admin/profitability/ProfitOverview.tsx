@@ -111,7 +111,7 @@ export function Overview({
     <>
       <section aria-label="Gross margin" className={box + ' grid gap-2 p-3 sm:p-4'}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <h2 className="text-sm font-medium">Gross margin</h2>
+          <h3 className="text-sm font-medium">Gross margin</h3>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3">
           <div>
@@ -130,7 +130,7 @@ export function Overview({
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {metricCard('revenue')}
         <div className={box + ' grid content-start gap-2 p-4'}>
-          <h2 className="text-sm font-medium">Service COGS</h2>
+          <h3 className="text-sm font-medium">Service COGS</h3>
           <strong
             className={
               'break-words font-semibold tracking-tight tabular-nums ' +
@@ -186,7 +186,7 @@ export function Overview({
       </div>
       <section className={box + ' overflow-hidden'}>
         <header className="border-b border-border p-4 sm:p-5">
-          <h2 className="text-lg font-semibold">Revenue and costs by service</h2>
+          <h3 className="text-base font-semibold">Revenue and costs by service</h3>
           <p className="mt-1 text-sm text-muted-foreground">
             {s.count} financial {s.count === 1 ? 'row' : 'rows'} · {s.customerCount} identified{' '}
             {s.customerCount === 1 ? 'customer' : 'customers'}
@@ -288,7 +288,7 @@ export function Overview({
       </section>
       {!narrowed && report.expenses.length > 0 && (
         <section className={box + ' p-4 sm:p-5'}>
-          <h2 className="text-lg font-semibold">From gross to net profit</h2>
+          <h3 className="text-base font-semibold">From gross to net profit</h3>
           <dl className="mt-2 divide-y divide-border text-sm">
             <div className="flex justify-between gap-3 py-2">
               <dt>Gross profit</dt>

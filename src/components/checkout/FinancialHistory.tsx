@@ -57,7 +57,7 @@ function ReceiptHistoryDetails({ view, className }: { view: OrderView; className
     setVisited((seen) => (seen.has(next) ? seen : new Set(seen).add(next)));
   }
   const panel = (id: HistoryTab, children: ReactNode) => (
-    <div key={id} {...tabPanelProps(tabId, id)} hidden={tab !== id} className="grid gap-5 pt-3">
+    <div key={id} {...tabPanelProps(tabId, id)} tabIndex={0} hidden={tab !== id} className="grid gap-5 pt-3">
       {visited.has(id) ? children : null}
     </div>
   );
@@ -70,7 +70,7 @@ function ReceiptHistoryDetails({ view, className }: { view: OrderView; className
       contentClassName="pb-0"
     >
         <div className="pb-3">
-          <SegmentedTabs id={tabId} tabs={HISTORY_TABS} value={tab} onValueChange={show} label="History" />
+          <SegmentedTabs id={tabId} tabs={HISTORY_TABS} verticalArrowKeys={false} value={tab} onValueChange={show} label="History" />
           {panel("items", <>
             <OrderHistoryList orderId={orderId} intro={false} />
             <Ledger title="Receipt activity"><Audit orderId={orderId} view={view} /></Ledger>

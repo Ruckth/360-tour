@@ -30,6 +30,7 @@ export function SegmentedTabs<T extends string>({
   id,
   controls,
   activation = "automatic",
+  verticalArrowKeys = true,
   fill = false,
   className,
 }: {
@@ -42,6 +43,8 @@ export function SegmentedTabs<T extends string>({
   /** Id of one shared panel (e.g. a filtered list), when the tabs filter instead of switching panels. */
   controls?: string;
   activation?: "manual" | "automatic";
+  /** Allow Up and Down to navigate this strip in addition to Left and Right. */
+  verticalArrowKeys?: boolean;
   /** Stretch the tabs to fill the row. */
   fill?: boolean;
   className?: string;
@@ -86,10 +89,11 @@ export function SegmentedTabs<T extends string>({
     const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
     const index = buttons.findIndex((button) => button === event.target);
     if (index < 0) return;
+    const useVerticalArrows = activation === "automatic" && verticalArrowKeys;
     const next =
-      event.key === "ArrowRight" || (activation === "automatic" && event.key === "ArrowDown")
+      event.key === "ArrowRight" || (useVerticalArrows && event.key === "ArrowDown")
         ? (index + 1) % tabs.length
-        : event.key === "ArrowLeft" || (activation === "automatic" && event.key === "ArrowUp")
+        : event.key === "ArrowLeft" || (useVerticalArrows && event.key === "ArrowUp")
           ? (index - 1 + tabs.length) % tabs.length
           : event.key === "Home"
             ? 0

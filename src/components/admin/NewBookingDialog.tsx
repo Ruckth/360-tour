@@ -376,13 +376,15 @@ export function NewBookingDialog({
             <section aria-labelledby="nb-price-title" className="grid gap-4 sm:grid-cols-2 sm:items-start">
               <h3 id="nb-price-title" className="text-base font-semibold sm:col-span-2">Price</h3>
               <div className="grid content-start gap-1.5">
-                <Label id="nb-custom-label" htmlFor="nb-custom">Custom price</Label>
-                <label htmlFor="nb-custom" className="flex h-11 shrink-0 items-center justify-between gap-3 rounded-md border border-input bg-card px-3 text-sm outline-none">
-                  <span className="grid min-w-0 gap-0.5 text-left font-normal">
-                    {!custom && property && dates.checkIn && dates.checkOut && !conflicts ? <span className="font-sans text-xs tabular-nums text-muted-foreground">{formatMoney(property.pricePerNight, property.currency)}/night{property.directDiscountPercent ? ` · direct −${basisPointsToPercent(property.directDiscountPercent)}%` : ""}</span> : null}
+                <Label htmlFor="nb-custom" className="grid cursor-pointer gap-1.5">
+                  <span id="nb-custom-label">Custom price</span>
+                  <span className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-input bg-card px-3 font-normal">
+                    <span className="grid min-w-0 gap-0.5 text-left font-normal">
+                      {!custom && property && dates.checkIn && dates.checkOut && !conflicts ? <span className="font-sans text-xs tabular-nums text-muted-foreground">{formatMoney(property.pricePerNight, property.currency)}/night{property.directDiscountPercent ? ` · direct −${basisPointsToPercent(property.directDiscountPercent)}%` : ""}</span> : null}
+                    </span>
+                    <Switch id="nb-custom" checked={custom} disabled={saving} onCheckedChange={setCustom} aria-labelledby="nb-custom-label" />
                   </span>
-                  <Switch id="nb-custom" checked={custom} disabled={saving} onCheckedChange={setCustom} aria-labelledby="nb-custom-label" />
-                </label>
+                </Label>
                 {custom ? (
                   <>
                     <div className="grid gap-1.5 pb-3">

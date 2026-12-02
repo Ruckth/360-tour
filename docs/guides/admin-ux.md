@@ -2,7 +2,7 @@
 
 Keep these settled choices consistent when changing the admin interface.
 
-- Use strong selected styling for the checkout payment/mode track, including Split, and for the cancellation choice between keeping a payment and recording a refund. Use subtle styling for other choices, filters and chips. Cash quick amounts use a light fill and ring so Confirm stays prominent.
+- Use strong selected styling for the checkout payment/mode track, including Split, and for the cancellation choice between keeping a payment and recording a refund. Choose the subtle tone explicitly for low-emphasis filters and chips. Cash quick amounts use a light fill and ring so Confirm stays prominent.
 - Put secondary explanations behind the information disclosure. Keep required context, validation, amounts and primary actions visible.
 - Receipt-line Refund is a neutral ghost button; Link appointment is outlined. Refund forms retain the order number and service context.
 - The hotel month grid grows with its content and uses page scrolling. Show “+N more” only when content actually overflows.

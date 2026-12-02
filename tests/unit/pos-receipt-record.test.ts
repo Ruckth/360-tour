@@ -178,6 +178,9 @@ it("has one closed History, and each tab's ledgers load only when first shown", 
   const pressKey = (key: string) => act(async () => {
     document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   });
+  await pressKey("ArrowDown");
+  expect(document.activeElement).toBe(tabs[0]);
+  expect(mounted).toHaveBeenCalledTimes(2);
   await pressKey("ArrowRight");
   expect(document.activeElement).toBe(tabs[1]);
   expect(mounted).toHaveBeenLastCalledWith("useCorrectionHistory");

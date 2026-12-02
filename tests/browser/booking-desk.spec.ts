@@ -567,6 +567,12 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       const box = await create.boundingBox();
       expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
       await expect(dialog.getByRole("button", { name: "Block these dates instead" })).toBeVisible();
+      const customPrice = dialog.getByRole("switch", { name: "Custom price" });
+      await customPrice.press("Enter");
+      await expect(customPrice).toBeChecked();
+      await expect(dialog.getByLabel(/Stay total/)).toBeVisible();
+      await customPrice.press("Space");
+      await expect(customPrice).not.toBeChecked();
       // The email choice shows once there is an email to send to.
       await dialog.getByLabel("Email (optional)").fill("guest@example.com");
       await expect(dialog.getByLabel(/Email guest about this booking/)).toBeVisible();
