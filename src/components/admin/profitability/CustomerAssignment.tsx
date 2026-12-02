@@ -53,7 +53,7 @@ export function CustomerAssignment({
   }
   return (
     <div className="grid gap-3 border-y border-border bg-muted/40 p-4" onChange={onDirty}>
-      <h3 className="font-semibold">Identify customer for {reference}</h3>
+      <h4 className="font-semibold">Identify customer for {reference}</h4>
       <p className="text-sm text-muted-foreground">
         Confirm who received this service. This correction applies on the delivery date and recalculates
         historical LTV and CAC. The visit history records who made the change.

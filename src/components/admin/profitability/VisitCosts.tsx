@@ -59,7 +59,7 @@ export function VisitCosts({
         }
       }}
     >
-      <h3 className="font-semibold">Actual costs for {reference}</h3>
+      <h4 className="font-semibold">Actual costs for {reference}</h4>
       <p className="text-sm text-muted-foreground">
         Enter all three amounts. Use 0 for a component with no cost.
       </p>
