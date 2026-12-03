@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
-import { SelectField } from "@/components/ui/select-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
@@ -225,9 +224,9 @@ function ReviewForm({
           <Input id="rv-country" name="authorCountry" defaultValue={review?.authorCountry} />
         </Field>
         <Field label="Rating" htmlFor="rv-rating">
-          <SelectField id="rv-rating" name="rating" defaultValue={String(review?.rating ?? 5)}
-            options={[5, 4, 3, 2, 1].map(rating => ({ value: String(rating), label: `${"★".repeat(rating)} (${rating})` }))}
-          />
+          <select id="rv-rating" name="rating" defaultValue={review?.rating ?? 5}>
+            {[5, 4, 3, 2, 1].map(rating => <option key={rating} value={rating}>{rating}</option>)}
+          </select>
         </Field>
         <Field label="Date of stay or review" htmlFor="rv-date">
           <DatePicker id="rv-date" name="date" clearable defaultValue={review?.date ?? format(new Date(), "yyyy-MM-dd")} required />
