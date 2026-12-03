@@ -1,7 +1,7 @@
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 export const PANORAMA =
-  /\/(pool-villa-living|pool-villa-pool|garden-suite-interior|garden-dining360|garden-villa-360|penthouse-bedroom)(?:-(2048|4096))?\.(webp|jpe?g)(?:$|\?)/;
+  /(?:\/properties\/[a-zA-Z0-9_-]+\/panorama\/[a-zA-Z0-9_-]+\.(?:png|jpe?g|webp)|\/(pool-villa-living|pool-villa-pool|garden-suite-interior|garden-dining360|garden-villa-360|penthouse-bedroom)(?:-(2048|4096))?\.(webp|jpe?g))(?:$|\?)/;
 
 /** Single shared mobile emulation profile (decimal 1.6 Mbps down, 750 kbps up, 150 ms RTT, 4x CPU). */
 export const MOBILE_PROFILE = {

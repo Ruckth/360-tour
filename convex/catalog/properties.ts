@@ -5,9 +5,10 @@ import { v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import { configurationWriter } from '../settings/model';
 import { appendRecordHistory } from '../settings/model';
-import { amount, imageUrl, required } from '../shared/validation';
+import { amount, required } from '../shared/validation';
 import { toPublicProperty, type PublicProperty } from './model';
-import { propertyNightlyPrice, savePropertyEdit } from './private/propertyEdits';
+import { PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST } from '../shared/imageUrls';
+import { propertyImageUrl, propertyNightlyPrice, savePropertyEdit } from './private/propertyEdits';
 import { assertUncertifiedRoomGrowth, certifyOrdinaryRoom, MAX_TOUR_ROOMS, propertyRooms, roomEditByteGrowth, roomEditWithCertificate, sortTourRooms } from './private/tourRooms';
 import { deliverVillaCacheInvalidation } from './private/villaInvalidation';
 
@@ -215,13 +216,38 @@ export const update = adminMutation({
 		if (args.bathrooms !== undefined) changes.bathrooms = amount(args.bathrooms, 'Bathrooms');
 		if (args.area !== undefined) changes.area = amount(args.area, 'Area');
 		if (args.amenities !== undefined) changes.amenities = textList(args.amenities, 'Amenities', 100);
-		if (args.images !== undefined) changes.images = textList(args.images, 'Images', 30).map(imageUrl);
+		if (args.images !== undefined) changes.images = textList(args.images, 'Images', 30).map(propertyImageUrl);
 		if (args.directDiscountPercent !== undefined) {
 			changes.directDiscountPercent = amount(args.directDiscountPercent, 'Direct discount', { integer: true, max: 10000 });
 		}
 		if (args.status !== undefined) changes.status = args.status;
 		await savePropertyEdit(ctx, existing, changes, admin.email, expectedRevision);
 	}
+});
+
+export const appendUploadedPhotos = adminMutation({
+	args: { propertyId: v.id('properties'), urls: v.array(v.string()) },
+	handler: async (ctx, { propertyId, urls }) => {
+		const property = await ctx.db.get(propertyId);
+		if (!property) throw new Error('Property not found');
+		const additions: string[] = [];
+		for (const url of new Set(textList(urls, 'Images', 30).map(propertyImageUrl))) {
+			if ([PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST].some(host => url.startsWith(`https://${host}/`))) {
+				const filename = new URL(url).pathname.split('/').pop() ?? '';
+				const receiptId = ctx.db.normalizeId('propertyMediaUploads', filename.split('.')[0]);
+				const receipt = receiptId && await ctx.db.get(receiptId);
+				if (!receipt || receipt.url !== url || receipt.kind !== 'photo' || receipt.propertyId !== propertyId ||
+					receipt.owner !== ctx.operationsAccess.tokenIdentifier) throw new Error('Gallery upload unavailable');
+				if (receipt.galleryAppended) continue;
+				// Commit receipt consumption and the gallery revision in the same transaction.
+				await ctx.db.patch(receipt._id, { galleryAppended: true });
+			}
+			if (!property.images.includes(url)) additions.push(url);
+		}
+		if (!additions.length) return;
+		const images = textList([...property.images, ...additions], 'Images', 30);
+		await savePropertyEdit(ctx, property, { images }, ctx.admin.email);
+	},
 });
 
 export const updateRoom = adminMutation({
@@ -233,7 +259,7 @@ export const updateRoom = adminMutation({
 		if (!room) throw new Error('Room not found');
 		const patch = {
 			...(args.name !== undefined ? { name: required(args.name, 'Room name') } : {}),
-			...(args.imagePath !== undefined ? { imagePath: imageUrl(required(args.imagePath, 'Room image')) } : {})
+			...(args.imagePath !== undefined ? { imagePath: propertyImageUrl(required(args.imagePath, 'Room image')) } : {})
 		};
 		if (room.ordinaryTourCertified) {
 			await history.patchRoom(room, roomEditWithCertificate(room, patch));
