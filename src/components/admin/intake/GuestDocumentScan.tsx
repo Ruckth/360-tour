@@ -1,5 +1,6 @@
 "use client";
 
+import { SelectField } from "@/components/ui/select-field";
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Camera, Expand, ImagePlus, LoaderCircle, RotateCcw, ScanLine, TriangleAlert } from "lucide-react";
 import { scanLatencyBucket, type ScanCorrection, type ScanDevice, type ScanEvent, type ScanFallback, type ScanOutcome } from "convex/shared/guestDocumentScanMetrics";
@@ -398,14 +399,14 @@ function ScanSession({
           <>
             <div className="flex items-center justify-between gap-3">
               {allowed.length > 1 && !values.documentType ? (
-                <select aria-label="Document type" className="min-h-11 rounded-md border bg-background px-2 text-base"
-                  value={kind} onChange={e => {
+                <SelectField aria-label="Document type" className="min-h-11 w-auto"
+                  value={kind} onValueChange={chosen => {
                     discardRead(); finishAttempt("retaken"); reviewed.current = null;
-                    setKind(e.target.value as DocumentKind);
+                    setKind(chosen as DocumentKind);
                     if (!stream && phase.step !== "starting") setPhase({ step: "idle" });
-                  }}>
-                  {allowed.map(doc => <option key={doc} value={doc}>{names[doc]}</option>)}
-                </select>
+                  }}
+                  options={allowed.map(doc => ({ value: doc, label: names[doc] }))}
+                />
               ) : <span className="text-sm font-medium text-stone-200">{names[kind]}</span>}
             </div>
             {phase.step !== "problem" && <DocumentViewfinder stream={stream} video={video} kind={kind} requesting={phase.step === "starting"}

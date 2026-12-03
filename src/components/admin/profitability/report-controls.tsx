@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { ListFilter, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
+import { SelectField } from '@/components/ui/select-field';
 import { parseMoneyInput } from '@/lib/money-input';
 import { emptyFilters, type ProfitFilters, type ProfitRule } from 'convex/shared/profitability';
 import { thb } from '../marketing/marketing-format';
@@ -131,20 +131,18 @@ export function RuleEditor({
           Add filter
         </Button>
         {group.rules.length > 1 && (
-          <NativeSelect
+          <SelectField
             aria-label="Combine rules"
             className="w-auto"
             value={group.join}
-            onChange={(e) =>
+            onValueChange={chosen =>
               onChange({
                 ...group,
-                join: e.target.value === 'or' ? 'or' : 'and',
+                join: chosen === 'or' ? 'or' : 'and',
               })
             }
-          >
-            <option value="and">Match all (AND)</option>
-            <option value="or">Match any (OR)</option>
-          </NativeSelect>
+            options={[{ value: "and", label: "Match all (AND)" }, { value: "or", label: "Match any (OR)" }]}
+          />
         )}
         {group.rules.map((rule, index) => (
           <span
@@ -184,34 +182,30 @@ export function RuleEditor({
         >
           <label className="grid gap-1 text-xs">
             Field
-            <NativeSelect
+            <SelectField
               className="w-auto"
               value={field}
-              onChange={(e) => {
-                setField(e.target.value as ProfitRule['field']);
+              onValueChange={chosen => {
+                setField(chosen as ProfitRule['field']);
                 setLookup('');
                 setRaw('');
                 setNegate(false);
                 setSelected([]);
               }}
-            >
-              {Object.entries(labels).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </NativeSelect>
+              options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
+            />
           </label>
           <label className="grid gap-1 text-xs">
             Condition
-            <NativeSelect
+            <SelectField
               className="w-auto"
               value={negate ? '1' : '0'}
-              onChange={(e) => setNegate(e.target.value === '1')}
-            >
-              <option value="0">{field === 'revenue' ? 'at least' : 'is'}</option>
-              <option value="1">{field === 'revenue' ? 'at most' : 'is not'}</option>
-            </NativeSelect>
+              onValueChange={chosen => setNegate(chosen === '1')}
+              options={[
+                { value: "0", label: field === "revenue" ? "at least" : "is" },
+                { value: "1", label: field === "revenue" ? "at most" : "is not" },
+              ]}
+            />
           </label>
           {field === 'revenue' ? (
             <label className="grid min-w-24 max-w-full gap-1 text-xs">

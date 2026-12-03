@@ -8,7 +8,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Dia
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectField } from "@/components/ui/select-field";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { ReturnLotChoice } from "./ReturnLotChoice";
 import { newAttemptKey, type OrderLine, type OrderView } from "./backend";
@@ -104,14 +104,13 @@ function TakeBackForm({ handover, line, disabled, saving, onSaving, onClose }: {
       <form onSubmit={submit} className="grid gap-3">
         <div className="grid gap-2">
           <Label htmlFor={`${id}-item`}>Item</Label>
-          <NativeSelect id={`${id}-item`} value={contentKey}
-            disabled={frozen || contents.length < 2} onChange={event => { setContentKey(event.target.value); setChoice({ units: 1, condition: null }); }}>
-            {contents.map(content => (
-              <option key={content.contentKey} value={content.contentKey}>
-                {line.saleSnapshot?.contents.find(part => part.contentKey === content.contentKey)?.label ?? content.contentKey}
-              </option>
-            ))}
-          </NativeSelect>
+          <SelectField id={`${id}-item`} value={contentKey}
+            disabled={frozen || contents.length < 2} onValueChange={chosen => { setContentKey(chosen); setChoice({ units: 1, condition: null }); }}
+            options={contents.map(content => ({
+              value: content.contentKey,
+              label: line.saleSnapshot?.contents.find(part => part.contentKey === content.contentKey)?.label ?? content.contentKey,
+            }))}
+          />
         </div>
         <div className="grid gap-2">
           <Label htmlFor={`${id}-units`}>Units received ({max} available)</Label>

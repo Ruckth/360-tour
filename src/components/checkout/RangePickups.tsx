@@ -7,7 +7,7 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectField } from "@/components/ui/select-field";
 import { errorText } from "@/lib/staff-bookings";
 import { parseMoneyInput } from "@/lib/money-input";
 import { useCommerceCopy } from "./commerce-copy";
@@ -30,10 +30,12 @@ function PickupList({ branchId, onOpenOrder }: Props) {
   const rows = usePaginatedQuery(api.pos.retail.pickups, { branchId, state }, { initialNumItems: 10 });
   const { t, money, date } = useCommerceCopy();
   return <div className="mt-3 grid gap-3">
-    <label>{t("range.reservations")} <NativeSelect value={state} onChange={e => {
-      const next = states.find(key => key === e.target.value);
+    <label>{t("range.reservations")} <SelectField value={state} onValueChange={chosen => {
+      const next = states.find(key => key === chosen);
       if (next) setState(next);
-    }}>{states.map(key => <option value={key} key={key}>{t(`range.${key}`)}</option>)}</NativeSelect></label>
+    }}
+      options={states.map(key => ({ value: key, label: t(`range.${key}`) }))}
+    /></label>
     {rows.status === "Exhausted" && !rows.results.length && <p>{t("range.noReservations")}</p>}
     {rows.results.map(row => <div className="grid gap-2 rounded border p-2" key={row.id}>
       <strong>{row.name} · #{row.orderNumber}</strong>
@@ -91,9 +93,9 @@ export function ReservationActions({ branchId, row, onOpenOrder }: Props & {
   </div>;
   return <form className="grid gap-2" onSubmit={submit}>
     {action === "cancel" && <label>{t("range.requestedBy")}
-      <NativeSelect value={byBusiness ? "business" : "guest"} onChange={e => setByBusiness(e.target.value === "business")}>
-        <option value="guest">{t("range.customer")}</option><option value="business">{t("range.business")}</option>
-      </NativeSelect></label>}
+      <SelectField value={byBusiness ? "business" : "guest"} onValueChange={chosen => setByBusiness(chosen === "business")}
+        options={[{ value: "guest", label: t("range.customer") }, { value: "business", label: t("range.business") }]}
+      /></label>}
     {action === "quote" || customRefund ? <label>{t(customRefund ? "range.refundPolicy" : "range.finalPrice", { currency: "THB" })}
       <Input required inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} /></label>
       : <p>{t("range.fullRefund", { amount: money(paid) })}</p>}

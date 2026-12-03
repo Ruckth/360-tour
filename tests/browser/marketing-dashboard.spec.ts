@@ -264,12 +264,11 @@ test("the jump, drill back and date inspector move keyboard focus", async ({ pag
   await chart.getByRole("button", { name: "Inspect dates" }).press("Enter");
   const dates = chart.getByRole("combobox", { name: "Inspect date" });
   await expect(dates).toBeFocused();
-  const initial = await dates.inputValue();
-  const next = await dates.locator("option").nth(1).getAttribute("value");
+  const initial = await dates.innerText();
   await dates.press("ArrowDown");
-  await expect(dates).toHaveValue(next!);
+  await expect(dates).not.toHaveText(initial);
   await dates.press("ArrowUp");
-  await expect(dates).toHaveValue(initial);
+  await expect(dates).toHaveText(initial);
   await expect(chart.getByRole("status")).toContainText("Total");
   await chart.getByRole("button", { name: "Close date inspector" }).press("Enter");
   await expect(chart.getByRole("group", { name: /^Net collected by source\./ })).toBeFocused();

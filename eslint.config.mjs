@@ -55,6 +55,9 @@ const config = [
       "no-restricted-syntax": ["error", {
         selector: "JSXOpeningElement[name.type='JSXIdentifier'][name.name='textarea']",
         message: "Use Textarea from @/components/ui/textarea for multiline fields.",
+      }, {
+        selector: "JSXOpeningElement[name.type='JSXIdentifier'][name.name='select']",
+        message: "Use SelectField or the shared Select primitives for dropdowns.",
       }],
     },
   },

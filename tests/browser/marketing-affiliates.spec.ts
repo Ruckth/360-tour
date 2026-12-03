@@ -54,7 +54,8 @@ for (const width of [390, 1180])
       await expect(
         review.getByRole("button", { name: "Approve referral credit" }),
       ).toBeDisabled();
-      await review.getByLabel("Partner to credit").selectOption("ben");
+      await review.getByLabel("Partner to credit").click();
+      await page.getByRole('option', { name: "Ben (coupon)", exact: true }).click();
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
@@ -114,7 +115,8 @@ test("newly eligible referral buttons are immediately readable", async ({
   await review
     .getByLabel("Decision reason")
     .fill("Guest confirmed partner Ben");
-  await review.getByLabel("Partner to credit").selectOption("ben");
+  await review.getByLabel("Partner to credit").click();
+  await page.getByRole('option', { name: "Ben (coupon)", exact: true }).click();
   const approve = review.getByRole("button", {
     name: "Approve referral credit",
   });

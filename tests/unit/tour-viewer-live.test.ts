@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Property } from "@/lib/data/properties";
+import { openSelect } from "../support/select-field";
 import { fakeTourClient } from "./tour-live-client";
 
 const env = vi.hoisted(() => ({
@@ -106,7 +107,7 @@ describe("live tour freshness and selection", () => {
     expect(viewer()?.getAttribute("aria-busy")).toBe("true");
     expect(document.body.textContent).toContain("loading");
   };
-  const neighbors = () => [...document.querySelectorAll("button")]
+  const neighbors = () => [...document.querySelectorAll('button[aria-disabled]:not([role="combobox"])')]
     .map((b) => b.textContent?.trim()).filter((text) => text?.startsWith("Room "));
 
   it("opens exactly one subscription per open viewer and closes it on unmount", async () => {
@@ -118,6 +119,25 @@ describe("live tour freshness and selection", () => {
     await act(async () => root.unmount());
     expect(convex.open()).toEqual([]);
     root = createRoot(document.body.appendChild(document.createElement("div")));
+  });
+
+  it("chooses a scene inside the tour dialog and dismisses just the menu with Escape", async () => {
+    const onClose = vi.fn();
+    await act(async () => root.render(createElement(TourViewer, { property: villa("a"), onClose })));
+    await deliver("a", scenes("x", "y"));
+    const trigger = viewer()!.querySelector<HTMLButtonElement>('button[role="combobox"]')!;
+    const rooms = await openSelect(trigger);
+    expect(rooms.map(room => room.textContent)).toEqual(["Room x", "Room y"]);
+    expect(viewer()!.contains(rooms[1])).toBe(true);
+    await act(async () => rooms[1].click());
+    expect(shown()).toBe("y");
+
+    const reopened = await openSelect(trigger);
+    await act(async () => {
+      reopened[1].dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("starts over for a different villa or identity without showing the previous scenes", async () => {

@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { SelectField } from "@/components/ui/select-field";
 import { useTranslations } from "@/platform/intl";
 import { Button } from "@/components/ui/button";
 
@@ -16,27 +18,26 @@ export function TourOverlay({
   onSelectRoom: (roomId: string) => void;
   onFinish: () => void;
 }) {
+  const [menuContainer, setMenuContainer] = useState<HTMLDivElement | null>(null);
   const navT = useTranslations("Nav");
   const tourT = useTranslations("Tour");
 
   return (
     <>
-      <div className="pointer-events-none absolute left-3 right-16 top-4 z-20 flex min-w-0 flex-wrap items-center gap-2 md:left-6 md:top-5">
+      <div ref={setMenuContainer} className="pointer-events-none absolute left-3 right-16 top-4 z-20 flex min-w-0 flex-wrap items-center gap-2 md:left-6 md:top-5">
         <div className="rounded-full border border-white/10 bg-black/35 px-4 py-2 text-xs font-semibold text-white backdrop-blur-md">
           {tourT("roomsExplored", { visited: visitedCount, total: rooms.length })}
         </div>
         {rooms.length > 1 ? (
-          <select
+          <SelectField
             aria-label={tourT("scene")}
             aria-disabled={navigationLocked}
+            container={menuContainer}
             value={currentRoomId}
-            onChange={(event) => {
-              if (!navigationLocked) onSelectRoom(event.currentTarget.value);
-            }}
-            className="pointer-events-auto min-h-11 min-w-0 max-w-full truncate rounded-full border border-white/25 bg-black/70 px-3 text-sm font-semibold text-white focus-visible:ring-2 focus-visible:ring-white"
-          >
-            {rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
-          </select>
+            onValueChange={room => { if (!navigationLocked) onSelectRoom(room); }}
+            className="pointer-events-auto w-auto hover:bg-black/80 min-h-11 min-w-0 max-w-full truncate rounded-full border border-white/25 bg-black/70 px-3 text-sm font-semibold text-white focus-visible:ring-2 focus-visible:ring-white"
+            options={rooms.map(room => ({ value: room.id, label: room.name }))}
+          />
         ) : rooms[0] ? (
           <p className="max-w-full truncate rounded-full bg-black/50 px-3 py-2 text-sm font-semibold text-white">{rooms[0].name}</p>
         ) : null}

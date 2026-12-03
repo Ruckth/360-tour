@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseOption } from "../support/select-field";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1239,9 +1240,9 @@ describe("Customer value", () => {
     vi.useFakeTimers();
     state.pages.set(null, { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" });
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
-    const select = document.querySelector<HTMLSelectElement>("select")!;
+    const select = document.querySelector<HTMLButtonElement>('button[role="combobox"]')!;
     expect(document.querySelector(`label[for="${select.id}"]`)?.textContent).toBe("Sort");
-    await act(async () => { select.value = "spend"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await chooseOption(select, "Lifetime spend");
     expect(state.push).toHaveBeenCalledWith("/admin/customers?sort=spend");
     state.valuePage = { page: [row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" };
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false, sort: "spend" })));
@@ -1250,7 +1251,7 @@ describe("Customer value", () => {
     await type(searchInput(), "Nicha");
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     expect(state.listArgs.at(-1)).toMatchObject({ query: "Nicha", archived: false });
-    expect(document.querySelector("select")).toBeNull();
+    expect(document.getElementById(select.id)).toBeNull();
   });
 
   it("shows the tier badge, without VIP, on the booking's customer card", async () => {

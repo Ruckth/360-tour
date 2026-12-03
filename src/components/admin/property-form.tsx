@@ -23,10 +23,6 @@ export const PROPERTY_STATUS: Record<PropertyStatus, StatusMeta> = {
   archived: { label: "Archived", tone: "muted" },
 };
 
-/** Native select styled like `Input`, for places a Radix Select can't go (e.g. inside the 3D canvas). */
-export const NATIVE_SELECT =
-  "h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground shadow-sm focus-visible:border-ring focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
-
 /** The one admin panel: square card, header row with the section title and actions, padded body. */
 export function Section({ title, description, actions, children }: { title: string; description?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (

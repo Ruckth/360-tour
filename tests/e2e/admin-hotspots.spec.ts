@@ -54,6 +54,8 @@ test("the visual editor opens from the keyboard, places and moves a hotspot, and
       await canvas.click();
       return label.isVisible();
     }).toBe(true);
+    await editor.getByRole("combobox", { name: "Leads to room" }).click();
+    await page.getByRole("option", { name: "Pool", exact: true }).click();
     await label.fill("Walk to the pool");
     await editor.getByRole("button", { name: "Done" }).click();
 

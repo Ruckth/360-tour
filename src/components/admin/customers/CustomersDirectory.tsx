@@ -11,7 +11,7 @@ import { formatMoney } from "@/components/admin/labels";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Badge } from "@/components/ui/badge";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectField } from "@/components/ui/select-field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
@@ -154,9 +154,9 @@ export function CustomersDirectory({ archived, review = false, chase, view: requ
           {archived || search ? null : (
             <div className="flex items-center gap-2">
               <label htmlFor={sortId} className="text-sm text-muted-foreground">Sort</label>
-              <NativeSelect id={sortId} className="w-auto" value={sort ?? "newest"} onChange={(event) => router.replace(viewPath("all", event.target.value === "newest" ? undefined : event.target.value as DirectorySort))}>
-                {Object.entries(SORT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </NativeSelect>
+              <SelectField id={sortId} className="w-auto" value={sort ?? "newest"} onValueChange={chosen => router.replace(viewPath("all", chosen === "newest" ? undefined : chosen as DirectorySort))}
+                options={Object.entries(SORT_LABELS).map(([value, label]) => ({ value, label }))}
+              />
             </div>
           )}
         </div>

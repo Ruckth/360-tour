@@ -1,5 +1,6 @@
 "use client";
 
+import { SelectField } from "@/components/ui/select-field";
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
@@ -8,7 +9,7 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HOTSPOT_RADIUS, SPHERE_RADIUS } from "@/lib/tour-geometry";
-import { NATIVE_SELECT, SaveBar, useSaver } from "./property-form";
+import { SaveBar, useSaver } from "./property-form";
 
 type Room = Doc<"tourScenes">;
 type Draft = { id?: string; label: string; targetRoomSlug: string; position: [string, string, string] };
@@ -60,22 +61,13 @@ export function RoomHotspotList({ room, rooms }: { room: Room; rooms: Room[] }) 
       {drafts.map((draft, index) => (
         <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_repeat(3,5rem)_auto] sm:items-center">
           <Input aria-label="Hotspot label" placeholder="Label, e.g. Pool" value={draft.label} onChange={(event) => change(index, { label: event.target.value })} required />
-          <select
+          <SelectField
             aria-label="Target room"
-            className={NATIVE_SELECT}
             value={draft.targetRoomSlug}
-            onChange={(event) => change(index, { targetRoomSlug: event.target.value })}
+            onValueChange={chosen => change(index, { targetRoomSlug: chosen })}
             required
-          >
-            <option value="" disabled>
-              Goes to…
-            </option>
-            {targets.map((target) => (
-              <option key={target._id} value={target.slug}>
-                {target.name}
-              </option>
-            ))}
-          </select>
+            options={[{ value: "", label: "Goes to…", disabled: true }, ...targets.map(room => ({ value: room.slug, label: room.name }))]}
+          />
           {AXES.map((axis, axisIndex) => (
             <Input
               key={axis}

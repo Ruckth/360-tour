@@ -113,7 +113,7 @@ function LiveTourViewer({ property, onClose, onFirstSceneDrawn, onReady, standar
 
   useEffect(() => {
     function onKeydown(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      if (event.defaultPrevented || event.key !== "Escape") return;
       if (phase === "leadCapture") setPhase("conclusion");
       else if (phase === "conclusion") setPhase("tour");
       else onClose();

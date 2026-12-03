@@ -26,11 +26,11 @@ Keep these settled choices consistent when changing the admin interface.
 | Interaction | Component | Example |
 | --- | --- | --- |
 | Text or multiline entry | `Input` or `Textarea` | Service search and manual receipt copying |
-| Browser-managed choices | `NativeSelect` | Birthday month and day, finance forms |
-| Controlled popup choices | `Select` | Intake field requirements |
+| Single-choice dropdown | `SelectField` | Birthday month and day, finance forms |
+| Custom option layouts | `Select` | Intake field requirements |
 | On/off setting | `Switch` | Emailing a guest about a cancellation |
 | Secondary settings or history | `Disclosure` | Calendar feed settings |
 | Business status | `StatusBadge` with a semantic tone | Expiring customer credit |
 | Loading feedback | `Spinner` with a localized label, or `aria-hidden` beside an existing status announcement | Booking verification |
 
-Use the controls in `src/components/ui` for product forms. The tour scene picker keeps native fullscreen behavior and ReUI calendar navigation uses its own provider. When migrating a control, exercise keyboard operation, phone layout and both themes in its existing fixture.
+Use the controls in `src/components/ui` for product forms. The tour scene menu opens inside the tour dialog. ReUI calendar navigation uses its own provider. When migrating a control, exercise keyboard operation, phone layout and both themes in its existing fixture.

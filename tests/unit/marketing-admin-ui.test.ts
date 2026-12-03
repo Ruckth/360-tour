@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseOption } from "../support/select-field";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -380,11 +381,7 @@ it("quotes a selected catalog service by identity and blocks an unavailable sele
   await click(button("Add a service"));
   await click(button("Run quote"));
   expect(testQuote).not.toHaveBeenCalled();
-  const picker = document.querySelector<HTMLSelectElement>('select[aria-label="Service 1"]')!;
-  await act(async () => {
-    picker.value = more.id;
-    picker.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await chooseOption(document.querySelector<HTMLElement>('button[aria-label="Service 1"]')!, `${more.name} · Spa · 60 min`);
   await type(document.querySelector('input[aria-label="Price of service 1"]'), "340");
   await click(button("Run quote"));
   expect(testQuote).toHaveBeenCalledWith(expect.objectContaining({ services: [{ serviceId: more.id, amount: 34000 }] }));
@@ -417,11 +414,7 @@ it("previews the edited spa rules without requiring a villa and flags earlier re
   await click(button("Run quote"));
   expect(document.body.textContent).toContain("Add a service to run this quote.");
   await click(button("Add a service"));
-  const picker = document.querySelector<HTMLSelectElement>('select[aria-label="Service 1"]')!;
-  await act(async () => {
-    picker.value = choice.id;
-    picker.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await chooseOption(document.querySelector<HTMLElement>('button[aria-label="Service 1"]')!, `${choice.name} · Spa · 60 min`);
   await type(document.querySelector('input[aria-label="Price of service 1"]'), "1000");
   await click(button("Run quote"));
   expect(testQuote).toHaveBeenCalledExactlyOnceWith({

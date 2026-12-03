@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import Link from '@/platform/link';
-import { NativeSelect } from '@/components/ui/native-select';
+import { SelectField } from '@/components/ui/select-field';
 import { costTotal, metricNames, type ProfitFilters, type ProfitMetric } from 'convex/shared/profitability';
 import { thb } from '../marketing/marketing-format';
 import { box, money, type Report, type Href } from './report-model';
@@ -195,11 +195,13 @@ export function Overview({
           {breakdown.length > 0 && (
             <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
               Sort services by
-              <NativeSelect className="w-auto" value={sort} onChange={(event) => setSort(event.target.value)}>
-                <option value="revenue">Revenue</option>
-                <option value="gross">Gross profit</option>
-                <option value="missing">Missing cost count</option>
-              </NativeSelect>
+              <SelectField className="w-auto" value={sort} onValueChange={setSort}
+                options={[
+                  { value: "revenue", label: "Revenue" },
+                  { value: "gross", label: "Gross profit" },
+                  { value: "missing", label: "Missing cost count" },
+                ]}
+              />
             </label>
           )}
         </header>

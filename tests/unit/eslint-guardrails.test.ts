@@ -75,6 +75,7 @@ it('keeps multiline fields and calendar primitives behind their shared UI bounda
   const view = 'src/components/checkout/ReceiptView.tsx';
   const raw = 'export const Field = () => <textarea readOnly />;';
   expect(await messages(view, raw)).toContain('no-restricted-syntax');
+  expect(await messages(view, 'export const Choice = () => <select />;')).toContain('no-restricted-syntax');
   expect(await messages('src/components/ui/textarea.tsx', raw)).not.toContain('no-restricted-syntax');
   expect(await messages(view, "import { Button } from '@/components/reui/ui/button'; export { Button };")).toContain('no-restricted-imports');
   expect(await messages(view, "import { Button } from '@/components/ui/button'; export { Button };")).not.toContain('no-restricted-imports');

@@ -52,7 +52,7 @@ test('@smoke finance enters historical costs and expenses and reconciles the fil
       idempotencyKey: 'finance-report-payment',
     });
     const name = 'Finance Attendee ' + Date.now();
-    const customer = await client.mutation(api.pos.customers.createCustomer, { name });
+    await client.mutation(api.pos.customers.createCustomer, { name });
     await page.goto(path);
     const card = (text: string) =>
       page
@@ -86,16 +86,17 @@ test('@smoke finance enters historical costs and expenses and reconciles the fil
     const cogs = page.getByRole('heading', { name: 'Service COGS', exact: true }).locator('..');
     await expect(cogs).toContainText('Unavailable');
     await cogs.getByRole('link', { name: /missing costs/ }).click();
-    await expect(page.getByLabel('Record category')).toHaveValue('Awaiting cost');
+    await expect(page.getByLabel('Record category')).toHaveText('Awaiting cost');
     await expect(page.getByRole('row').filter({ hasText: visit.confirmationCode })).toContainText('Awaiting cost');
     await page.getByRole('link', { name: 'Profitability overview' }).click();
     await page.getByRole('link', { name: 'Review missing costs for ' + service }).click();
-    await expect(page.getByLabel('Record category')).toHaveValue('Awaiting cost');
+    await expect(page.getByLabel('Record category')).toHaveText('Awaiting cost');
     await expect(page.getByRole('button', { name: 'Record actual costs' })).toBeVisible();
     await page.getByRole('link', { name: 'Profitability overview' }).click();
     await page.getByRole('button', { name: 'Finance inputs', exact: true }).click();
     await page.getByLabel('Effective from').fill(from);
-    await page.getByRole('combobox', { name: 'Service', exact: true }).selectOption(serviceId);
+    await page.getByRole('combobox', { name: 'Service', exact: true }).click();
+    await page.getByRole('option', { name: service, exact: true }).click();
     for (const [k, v] of [
       ['Staff', '250'],
       ['Materials', '150'],
@@ -135,7 +136,8 @@ test('@smoke finance enters historical costs and expenses and reconciles the fil
     await page.getByRole('link', { name: /without an identified attendee/ }).click();
     await page.getByRole('button', { name: 'Identify customer' }).click();
     await page.getByLabel('Find customer').fill(name);
-    await page.getByRole('combobox', { name: 'Matching profiles', exact: true }).selectOption(customer);
+    await page.getByRole('combobox', { name: 'Matching profiles', exact: true }).click();
+    await page.getByRole('option', { name: name, exact: true }).click();
     await page.getByRole('button', { name: 'Confirm customer' }).last().click();
     await expect(page.getByText('No records match the selected rules and search.')).toBeVisible();
     await page.getByRole('link', { name: 'Profitability overview' }).click();
@@ -194,13 +196,15 @@ test('@smoke finance enters historical costs and expenses and reconciles the fil
     await page.reload();
     await expect(page.getByLabel('Search records')).toHaveValue(visit.confirmationCode);
     const order = page.getByRole('combobox', { name: 'Transaction sort' });
-    await order.selectOption('asc');
-    await expect(order).toHaveValue('asc');
+    await order.click();
+    await page.getByRole('option', { name: 'Oldest first', exact: true }).click();
+    await expect(order).toHaveText('Oldest first');
     await page.goBack();
-    await expect(order).toHaveValue('desc');
+    await expect(order).toHaveText('Newest first');
     await page.getByRole('button', { name: 'Record actual costs' }).click();
     await page.getByLabel('Reason', { exact: true }).fill('Unsaved correction');
-    await page.getByLabel('Record category').selectOption('Service');
+    await page.getByLabel('Record category').click();
+    await page.getByRole('option', { name: 'Service', exact: true }).click();
     await expect(page.getByText('Discard this correction?')).toBeVisible();
     await page.getByRole('button', { name: 'Discard changes' }).click();
     await expect(page.getByRole('heading', { name: /Actual costs for/ })).toHaveCount(0);
@@ -216,16 +220,18 @@ test('@smoke finance enters historical costs and expenses and reconciles the fil
     expect(operationalCsv).not.toContain(name);
     expect(operationalCsv).not.toContain(visit.confirmationCode);
     expect(operationalCsv).toContain('Date,Reference,Service,Category,Evidence basis,Amount (THB)');
-    await page.getByLabel('CSV export scope').selectOption('identifiable');
+    await page.getByLabel('CSV export scope').click();
+    await page.getByRole('option', { name: 'Identifiable (includes customer names)', exact: true }).click();
     const identifiable = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export CSV' }).click();
     const identifiableCsv = await readFile((await (await identifiable).path())!, 'utf8');
     expect(identifiableCsv).toContain(name);
     expect(identifiableCsv).toContain(visit.confirmationCode);
     expect(identifiableCsv).toContain('Date,Reference,Service,Customer,Category,Evidence basis,Amount (THB)');
-    await page.getByLabel('Record category').selectOption('');
+    await page.getByLabel('Record category').click();
+    await page.getByRole('option', { name: 'All categories', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Export CSV' })).toBeEnabled();
-    await expect(page.getByLabel('CSV export scope')).toHaveValue('operational');
+    await expect(page.getByLabel('CSV export scope')).toHaveText('Operational (without customer names)');
     const resetDownload = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export CSV' }).click();
     const resetCsv = await readFile((await (await resetDownload).path())!, 'utf8');

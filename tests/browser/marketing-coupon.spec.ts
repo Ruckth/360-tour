@@ -125,7 +125,8 @@ test("previews an unsaved spa quote without a villa at 360px", async ({ page }) 
   await expect(page.getByText("Unsaved rules · preview only")).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Villa", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Add a service" }).click();
-  await page.getByRole("combobox", { name: "Service 1", exact: true }).selectOption("massage");
+  await page.getByRole("combobox", { name: "Service 1", exact: true }).click();
+  await page.getByRole('option', { name: "Thai massage · Spa · 60 min", exact: true }).click();
   await page.getByRole("textbox", { name: "Price of service 1" }).fill("1000");
   await page.getByRole("button", { name: "Run quote" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Coupon wins" })).toContainText("฿200");

@@ -80,7 +80,12 @@ for (const width of [390, 1280]) {
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveAttribute("aria-modal", "true");
     await expect(dialog.getByRole("button", { name: "Close tour" })).toBeVisible({ timeout: 20_000 });
-    await expect(dialog.getByRole("combobox", { name: "Scene" })).toBeVisible();
+    const scenes = dialog.getByRole("combobox", { name: "Scene" });
+    await scenes.press("Enter");
+    await expect(dialog.getByRole("listbox")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog.getByRole("listbox")).toBeHidden();
+    await expect(scenes).toBeFocused();
     await expect(dialog.getByRole("button", { name: "Book", exact: true })).toBeVisible();
     for (const key of ["Tab", "Shift+Tab"]) {
       await page.keyboard.press(key);

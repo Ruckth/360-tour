@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseOption } from "../support/select-field";
 import { IntlProvider } from "@/platform/intl";
 import commerce from "../../messages/commerce/en.json";
 import { getFunctionName, type FunctionReference } from "convex/server";
@@ -273,10 +274,9 @@ describe("Stock UI components and workflow regressions", () => {
     }
     const button = (name: string) => [...document.querySelectorAll("button")].find(item => item.textContent === name)!;
     await act(async () => root.render(createElement(Host)));
-    const [, to] = document.querySelectorAll("select");
+    const [, to] = document.querySelectorAll<HTMLButtonElement>('button[role="combobox"]');
+    await chooseOption(to, "A");
     await act(async () => {
-      to.value = binId;
-      to.dispatchEvent(new Event("change", { bubbles: true }));
       setInputValue(document.querySelector<HTMLInputElement>('input[type="number"]')!, "3");
     });
     await act(async () => button("Relocate stock").click());
