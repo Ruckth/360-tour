@@ -159,10 +159,10 @@ export function detectImageContentType(bytes: Uint8Array): SupportedImageType | 
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     return 'image/jpeg';
   }
-  const header = Buffer.from(bytes);
-  if (header.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
-  if (header.toString('latin1', 0, 4) === 'RIFF' && header.toString('latin1', 8, 12) === 'WEBP' &&
-      ['VP8 ', 'VP8L', 'VP8X'].includes(header.toString('latin1', 12, 16))) return 'image/webp';
+  const header = String.fromCharCode(...bytes.subarray(0, 16));
+  if (header.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
+  if (header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP' &&
+      ['VP8 ', 'VP8L', 'VP8X'].includes(header.slice(12, 16))) return 'image/webp';
   return null;
 }
 

@@ -276,6 +276,25 @@ describe("R2 gallery upload", () => {
     expect(state.mutations).toContainEqual(["catalog/properties:appendUploadedPhotos", { propertyId: property._id, urls: [url] }]);
   });
 
+  it("reuses the original gallery receipt on a manual retry after an inconclusive finalize", async () => {
+    const property = makeProperty({});
+    const uploadUrl = "https://upload.example.test/retry";
+    const url = "https://media.helpgueststay.com/retry.png";
+    state.mediaAction.mockResolvedValueOnce({ receiptId: "first", uploadUrl })
+      .mockRejectedValueOnce(new Error("missing")).mockRejectedValueOnce(new Error("missing")).mockResolvedValueOnce(url);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new TypeError()).mockRejectedValueOnce(new TypeError())
+      .mockResolvedValue({ status: 412 }));
+    await render(createElement(PropertyPhotosEditor, { property, r2Uploads: true }));
+    const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { value: [new File(["image"], "retry.png", { type: "image/png" })] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    const retry = [...host.querySelectorAll("button")].find(button => button.textContent === "Retry upload");
+    expect(retry).toBeDefined();
+    await act(async () => retry!.click());
+    expect(state.mediaAction.mock.calls.map(([name]) => name.split(":")[1])).toEqual(["start", "finish", "finish", "finish"]);
+    expect(state.mutations).toContainEqual(["catalog/properties:appendUploadedPhotos", { propertyId: property._id, urls: [url] }]);
+  });
+
   it("reconciles an interrupted write and saves the completed part of a batch", async () => {
     const property = makeProperty({});
     const uploadUrl = "https://upload.example.test/fixture";

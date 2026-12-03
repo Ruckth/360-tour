@@ -90,6 +90,7 @@ function RoomCard({
   const save = useSaver();
   const fileInput = useRef<HTMLInputElement>(null);
   const [imagePath, setImagePath] = useState(room.imagePath);
+  const [retryFile, setRetryFile] = useState<File>();
   const [warning, setWarning] = useState<string | null>(null);
   const linkedFrom = rooms.filter((other) => other.hotspots.some((hotspot) => hotspot.targetRoomSlug === room.slug));
 
@@ -101,10 +102,12 @@ function RoomCard({
 
   async function replacePanorama(file: File | undefined) {
     if (!file) return;
-    setWarning(await panoramaWarning(file));
     await save.run(async () => {
+      setRetryFile(file);
+      setWarning(await panoramaWarning(file));
       const url = await upload(file, "panorama");
       // Put the upload in the field first: if saving the room fails, Save retries with it instead of re-uploading.
+      setRetryFile(undefined);
       setImagePath(url);
       await updateRoom({ roomId: room._id, imagePath: url });
     });
@@ -153,6 +156,7 @@ function RoomCard({
           <Upload aria-hidden className="size-4" />
           Replace panorama
         </Button>
+        {retryFile && !save.saving && <Button size="sm" onClick={() => void replacePanorama(retryFile)}>Retry upload</Button>}
         <HotspotEditorButton room={room} rooms={rooms} />
         <span className="flex-1" />
         <Button size="icon" variant="ghost" className="size-9" disabled={!onMoveUp || reordering} onClick={onMoveUp} aria-label={`Move ${room.name} earlier in the tour`}>

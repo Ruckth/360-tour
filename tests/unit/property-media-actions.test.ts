@@ -7,16 +7,16 @@ import type { AddressInfo } from 'node:net';
 import { convexTest } from 'convex-test';
 import { makeFunctionReference } from 'convex/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Id } from '../_generated/dataModel';
-import { MAX_UPLOAD_BYTES } from '../shared/imageUploads';
-import { PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST } from '../shared/imageUrls';
-import { asTestOwner } from '../testing/staff.test-support';
-import { createHarness } from '../testing/harness';
+import type { Id } from '../../convex/_generated/dataModel';
+import { MAX_UPLOAD_BYTES } from '../../convex/shared/imageUploads';
+import { PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST } from '../../convex/shared/imageUrls';
+import { asTestOwner } from '../../convex/testing/staff.test-support';
+import { createHarness } from '../../convex/testing/harness';
 import {
   assertSignedPutUrl,
   deriveMediaKeys,
   detectImageContentType,
-} from './propertyMediaActions';
+} from '../../convex/catalog/propertyMediaActions';
 
 const createTest = () => createHarness(convexTest);
 

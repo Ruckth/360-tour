@@ -25,6 +25,7 @@ export function PropertyPhotosEditor({ property, r2Uploads = false }: { property
   const [url, setUrl] = useState("");
   const [uploading, setUploading] = useState("");
   const [pendingPhotos, setPendingPhotos] = useState<string[]>([]);
+  const [retryFiles, setRetryFiles] = useState<File[]>([]);
   const images = property.images;
 
   const saveImages = (next: string[]) => save.run(() => update({ propertyId: property._id, images: next, expectedRevision: property.revision ?? 0 }));
@@ -56,12 +57,16 @@ export function PropertyPhotosEditor({ property, r2Uploads = false }: { property
     if (!files.length) return;
     await save.run(async () => {
       if (files.length + images.length > 30) throw new Error("A gallery can contain at most 30 photos.");
+      setRetryFiles([]);
       const urls: string[] = [];
       try {
         for (const [index, file] of files.entries()) {
           setUploading(`Uploading ${index + 1} of ${files.length}…`);
           urls.push(await upload(file, "photo"));
         }
+      } catch (error) {
+        setRetryFiles(files.slice(urls.length));
+        throw error;
       } finally {
         setUploading("");
         // Keep whatever finished, even if a later file failed.
@@ -97,6 +102,9 @@ export function PropertyPhotosEditor({ property, r2Uploads = false }: { property
               <Button size="sm" onClick={() => void save.run(() => appendBatch(pendingPhotos))}>Retry saving photos</Button>
               <Button size="sm" variant="ghost" onClick={() => setPendingPhotos([])}>Discard pending photos</Button>
             </>
+          )}
+          {retryFiles.length > 0 && !save.saving && !pendingPhotos.length && (
+            <Button size="sm" onClick={() => void uploadFiles(retryFiles)}>Retry upload</Button>
           )}
           <Button size="sm" disabled={save.saving || pendingPhotos.length > 0} onClick={() => fileInput.current?.click()}>
             {uploading ? <Spinner className="text-current" /> : <Upload aria-hidden className="size-4" />}
@@ -147,7 +155,7 @@ export function PropertyPhotosEditor({ property, r2Uploads = false }: { property
         ) : (
           <div className="grid justify-items-start gap-3">
             <p className="text-sm text-muted-foreground">No photos yet. Upload some or add one by URL below.</p>
-            <Button size="sm" variant="outline" disabled={save.saving} onClick={() => fileInput.current?.click()}>
+            <Button size="sm" variant="outline" disabled={save.saving || pendingPhotos.length > 0} onClick={() => fileInput.current?.click()}>
               <Upload aria-hidden className="size-4" />
               Upload photos
             </Button>
