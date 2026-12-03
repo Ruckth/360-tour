@@ -1,5 +1,7 @@
 "use client";
 
+import { usePropertyMediaUpload } from "./use-property-media-upload";
+
 import { Disclosure } from "@/components/ui/disclosure";
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
@@ -17,12 +19,13 @@ import { HotspotEditorButton } from "./HotspotEditorButton";
 import { ConfigurationHistoryRecords, HistoryDisclosure, RecordHistoryPanel } from "./RecordHistoryPanel";
 import { RoomHotspotList } from "./RoomHotspotList";
 import { TONES } from "./status-tones";
-import { Field, IMAGE_ACCEPT, panoramaWarning, SaveBar, SaveStatus, Section, Thumb, useImageUpload, useSaver } from "./property-form";
+import { Field, IMAGE_ACCEPT, panoramaWarning, SaveBar, SaveStatus, Section, Thumb, useSaver } from "./property-form";
 
 type Room = Doc<"tourScenes">;
 
 /** 360° tour rooms in tour order: add, rename, replace panorama, reorder, delete, edit hotspots. */
-export function PropertyRoomsEditor({ propertyId, rooms }: { propertyId: Id<"properties">; rooms: Room[] }) {
+export function PropertyRoomsEditor({ propertyId, rooms, r2Uploads = false }: { propertyId: Id<"properties">; rooms: Room[]; r2Uploads?: boolean }) {
+  const upload = usePropertyMediaUpload(propertyId, r2Uploads);
   const reorderRooms = useMutation(api.catalog.adminProperties.reorderRooms);
   const reorder = useSaver();
 
@@ -44,6 +47,7 @@ export function PropertyRoomsEditor({ propertyId, rooms }: { propertyId: Id<"pro
             {rooms.map((room, index) => (
               <RoomCard
                 key={room._id}
+                upload={upload}
                 room={room}
                 rooms={rooms}
                 position={index + 1}
@@ -57,13 +61,14 @@ export function PropertyRoomsEditor({ propertyId, rooms }: { propertyId: Id<"pro
           <p className="text-sm text-muted-foreground">No rooms yet. Add the first panorama under “Add a room” below.</p>
         )}
       </Section>
-      <AddRoomForm propertyId={propertyId} />
+      <AddRoomForm upload={upload} propertyId={propertyId} />
       <ConfigurationHistoryRecords propertyId={propertyId} />
     </>
   );
 }
 
 function RoomCard({
+  upload,
   room,
   rooms,
   position,
@@ -71,6 +76,7 @@ function RoomCard({
   onMoveDown,
   reordering,
 }: {
+  upload: ReturnType<typeof usePropertyMediaUpload>;
   room: Room;
   rooms: Room[];
   position: number;
@@ -80,7 +86,6 @@ function RoomCard({
 }) {
   const updateRoom = useMutation(api.catalog.properties.updateRoom);
   const deleteRoom = useMutation(api.catalog.adminProperties.deleteRoom);
-  const upload = useImageUpload();
   const confirm = useConfirm();
   const save = useSaver();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -172,9 +177,8 @@ function RoomCard({
   );
 }
 
-function AddRoomForm({ propertyId }: { propertyId: Id<"properties"> }) {
+function AddRoomForm({ propertyId, upload }: { propertyId: Id<"properties">; upload: ReturnType<typeof usePropertyMediaUpload> }) {
   const createRoom = useMutation(api.catalog.adminProperties.createRoom);
-  const upload = useImageUpload();
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [file, setFile] = useState<File | null>(null);

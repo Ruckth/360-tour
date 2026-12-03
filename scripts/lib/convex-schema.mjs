@@ -69,7 +69,7 @@ export const BASE_TABLE_NAMES = [
 export function reviewedTableDifferences(tables) {
   const actual = new Map(tables.map(({ name, source }) => [name, source]));
   const expected = new Set([
-    ...BASE_TABLE_NAMES, ...COMMERCE_TABLE_NAMES, ...PROFITABILITY_TABLE_NAMES, ...CALENDAR_TABLE_NAMES, ...CUSTOMER_TABLE_NAMES,
+    ...BASE_TABLE_NAMES, ...COMMERCE_TABLE_NAMES, ...PROFITABILITY_TABLE_NAMES, ...CALENDAR_TABLE_NAMES, ...CUSTOMER_TABLE_NAMES, 'propertyMediaUploads',
     ...[...STOCK_TABLES, ...INTAKE_TABLES, ...BOOKING_DELIVERY_TABLES].map(({ name }) => name),
   ]);
   return [

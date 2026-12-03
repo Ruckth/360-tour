@@ -3,8 +3,8 @@
 import { asTestOwner } from './testing/staff.test-support';
 import { convexTest } from 'convex-test';
 import { getDocumentSize } from 'convex/values';
-import { describe, expect, it } from 'vitest';
-import { api } from './_generated/api';
+import { describe, expect, it, vi } from 'vitest';
+import { api, internal } from './_generated/api';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -246,4 +246,42 @@ describe('admin property editing', () => {
 		expect(await t.query(api.catalog.properties.getTourRooms, { slug: 'pool-villa' })).toHaveLength(50);
 	});
 
+});
+
+describe('property media publication', () => {
+  it('appends concurrent gallery batches once, preserving the live cover and revision', async () => {
+    const { t, admin, propertyId } = await setup();
+    await admin.mutation(api.catalog.properties.update, { propertyId, images: ['/cover.jpg'] });
+    const append = (url: string) => admin.mutation(api.catalog.properties.appendUploadedPhotos, { propertyId, urls: [url] });
+    const first = 'https://media.helpgueststay.com/a.webp';
+    const second = 'https://media.helpgueststay.com/b.webp';
+    await Promise.all([append(first), append(second)]);
+    await append(first);
+    const property = await t.run(ctx => ctx.db.get(propertyId));
+    expect(property?.images[0]).toBe('/cover.jpg');
+    expect(property?.images.slice(1).sort()).toEqual([first, second]);
+    expect(property?.revision).toBe(3);
+    await expect(append('https://pub-faeea5112d2449d39cd91d93aa4c0603.r2.dev/a.webp')).rejects.toThrow('Images must be');
+  });
+
+  it('binds a receipt to its owner, allows one validated version, and finishes across rollback', async () => {
+    const { t, propertyId } = await setup();
+    const receipts = internal.catalog.propertyMedia;
+    vi.stubEnv('R2_PROPERTY_UPLOADS', '1');
+    try {
+      const args = { propertyId, kind: 'photo' as const, contentType: 'image/png', size: 8 * 1024 * 1024, owner: 'first' };
+      await expect(t.mutation(receipts.issue, { ...args, size: args.size + 1 })).rejects.toThrow('8 MB');
+      const { _id: receiptId } = await t.mutation(receipts.issue, args);
+      const owned = { receiptId, owner: args.owner };
+      await expect(t.query(receipts.read, { receiptId, owner: 'second' })).rejects.toThrow('unavailable');
+      await t.mutation(receipts.pin, { ...owned, etag: 'one' });
+      await expect(t.mutation(receipts.pin, { ...owned, etag: 'two' })).rejects.toThrow('changed');
+      vi.stubEnv('R2_PROPERTY_UPLOADS', '0');
+      await expect(t.mutation(receipts.issue, args)).rejects.toThrow('disabled');
+      const url = 'https://media.helpgueststay.com/a.png';
+      for (let i = 0; i < 2; i++) expect(await t.mutation(receipts.complete, { ...owned, etag: 'one', url })).toBe(url);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

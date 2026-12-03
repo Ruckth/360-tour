@@ -1,5 +1,7 @@
 "use client";
 
+import { usePropertyMediaUpload } from "./use-property-media-upload";
+
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
@@ -10,20 +12,22 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { useConfirm } from "./ConfirmDialog";
-import { IMAGE_ACCEPT, SaveStatus, Section, Thumb, useImageUpload, useSaver } from "./property-form";
+import { IMAGE_ACCEPT, SaveStatus, Section, Thumb, useSaver } from "./property-form";
 
 /** Villa photo gallery: upload or link photos, reorder them, remove them. The first photo is the cover. */
-export function PropertyPhotosEditor({ property }: { property: Doc<"properties"> }) {
+export function PropertyPhotosEditor({ property, r2Uploads = false }: { property: Doc<"properties">; r2Uploads?: boolean }) {
   const update = useMutation(api.catalog.properties.update);
-  const upload = useImageUpload();
+  const upload = usePropertyMediaUpload(property._id, r2Uploads);
+  const appendPhotos = useMutation(api.catalog.properties.appendUploadedPhotos);
   const confirm = useConfirm();
   const save = useSaver();
   const fileInput = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState("");
   const [uploading, setUploading] = useState("");
+  const [pendingPhotos, setPendingPhotos] = useState<string[]>([]);
   const images = property.images;
 
-  const saveImages = (next: string[]) => save.run(() => update({ propertyId: property._id, images: next }));
+  const saveImages = (next: string[]) => save.run(() => update({ propertyId: property._id, images: next, expectedRevision: property.revision ?? 0 }));
 
   function move(index: number, by: -1 | 1) {
     const next = [...images];
@@ -42,9 +46,16 @@ export function PropertyPhotosEditor({ property }: { property: Doc<"properties">
     void saveImages(images.filter((_, i) => i !== index));
   }
 
+  async function appendBatch(urls: string[]) {
+    setPendingPhotos(urls);
+    await appendPhotos({ propertyId: property._id, urls });
+    setPendingPhotos([]);
+  }
+
   async function uploadFiles(files: File[]) {
     if (!files.length) return;
     await save.run(async () => {
+      if (files.length + images.length > 30) throw new Error("A gallery can contain at most 30 photos.");
       const urls: string[] = [];
       try {
         for (const [index, file] of files.entries()) {
@@ -54,7 +65,7 @@ export function PropertyPhotosEditor({ property }: { property: Doc<"properties">
       } finally {
         setUploading("");
         // Keep whatever finished, even if a later file failed.
-        if (urls.length) await update({ propertyId: property._id, images: [...images, ...urls] });
+        if (urls.length) await appendBatch(urls);
       }
     });
   }
@@ -81,7 +92,13 @@ export function PropertyPhotosEditor({ property }: { property: Doc<"properties">
               event.target.value = "";
             }}
           />
-          <Button size="sm" disabled={save.saving} onClick={() => fileInput.current?.click()}>
+          {pendingPhotos.length > 0 && !save.saving && (
+            <>
+              <Button size="sm" onClick={() => void save.run(() => appendBatch(pendingPhotos))}>Retry saving photos</Button>
+              <Button size="sm" variant="ghost" onClick={() => setPendingPhotos([])}>Discard pending photos</Button>
+            </>
+          )}
+          <Button size="sm" disabled={save.saving || pendingPhotos.length > 0} onClick={() => fileInput.current?.click()}>
             {uploading ? <Spinner className="text-current" /> : <Upload aria-hidden className="size-4" />}
             {uploading || "Upload photos"}
           </Button>

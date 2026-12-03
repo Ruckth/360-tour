@@ -1,4 +1,4 @@
-import { allowedImageUrl, IMAGE_HOSTS, IMAGE_HOST_SUFFIX } from "../../convex/shared/imageUrls";
+import { allowedImageUrl, IMAGE_HOSTS, IMAGE_HOST_SUFFIX, PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST } from "../../convex/shared/imageUrls";
 import type { NitroConfig } from "nitro/types";
 
 const deviceSizes = [640, 750, 828, 1080, 1200, 1920, 2048, 3840];
@@ -10,23 +10,33 @@ function escapePattern(value: string) {
 }
 
 // Build Output API allowlists use anchored regular expressions.
-export const vercelImages = {
-  sizes,
-  domains: [],
-  qualities: [72, 75, 82],
-  formats: ["image/avif", "image/webp"],
-  localPatterns: [{ pathname: localImagePath }],
-  remotePatterns: [
-    ...IMAGE_HOSTS.map((hostname) => ({ hostname: "^" + escapePattern(hostname) + "$" })),
-    { hostname: "^[a-z0-9-]+" + escapePattern(IMAGE_HOST_SUFFIX) + "$" },
-  ].map((pattern) => ({ ...pattern, protocol: "https", port: "" })),
-} satisfies NonNullable<NonNullable<NonNullable<NitroConfig["vercel"]>["config"]>["images"]> & {
-  qualities: number[];
-  localPatterns: { pathname: string }[];
-};
+export function vercelImageConfig(mediaHost: string = PRODUCTION_MEDIA_HOST) {
+  return {
+    sizes,
+    domains: [],
+    qualities: [72, 75, 82],
+    formats: ["image/avif", "image/webp"],
+    localPatterns: [{ pathname: localImagePath }],
+    remotePatterns: [
+      ...[...new Set([...IMAGE_HOSTS, PRODUCTION_MEDIA_HOST, mediaHost])].map((hostname) => ({ hostname: "^" + escapePattern(hostname) + "$" })),
+      { hostname: "^[a-z0-9-]+" + escapePattern(IMAGE_HOST_SUFFIX) + "$" },
+    ].map((pattern) => ({ ...pattern, protocol: "https", port: "" })),
+  } satisfies NonNullable<NonNullable<NonNullable<NitroConfig["vercel"]>["config"]>["images"]> & {
+    qualities: number[];
+    localPatterns: { pathname: string }[];
+  };
+}
+
+export function platformMediaHost() {
+  return import.meta.env.VITE_STAGING_PROPERTY_MEDIA === "1" ? STAGING_MEDIA_HOST : PRODUCTION_MEDIA_HOST;
+}
+
+export function allowedPlatformImage(src: string) {
+  return allowedImageUrl(src, platformMediaHost());
+}
 
 export function canOptimizeImage(src: string) {
-  if (!allowedImageUrl(src)) return false;
+  if (!allowedPlatformImage(src)) return false;
   if (src.startsWith("https://")) return !new URL(src).pathname.toLowerCase().endsWith(".svg");
   const pathname = new URL(src, "https://local.invalid").pathname;
   return new RegExp(localImagePath).test(pathname);

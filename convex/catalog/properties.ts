@@ -4,9 +4,9 @@ import { v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import { configurationWriter } from '../settings/model';
 import { appendRecordHistory } from '../settings/model';
-import { amount, imageUrl, required } from '../shared/validation';
+import { amount, required } from '../shared/validation';
 import { toPublicProperty, type PublicProperty } from './model';
-import { propertyNightlyPrice, savePropertyEdit } from './private/propertyEdits';
+import { propertyImageUrl, propertyNightlyPrice, savePropertyEdit } from './private/propertyEdits';
 import { assertUncertifiedRoomGrowth, certifyOrdinaryRoom, MAX_TOUR_ROOMS, propertyRooms, roomEditByteGrowth, roomEditWithCertificate, sortTourRooms } from './private/tourRooms';
 import { deliverVillaCacheInvalidation } from './private/villaInvalidation';
 
@@ -203,13 +203,27 @@ export const update = adminMutation({
 		if (args.bathrooms !== undefined) changes.bathrooms = amount(args.bathrooms, 'Bathrooms');
 		if (args.area !== undefined) changes.area = amount(args.area, 'Area');
 		if (args.amenities !== undefined) changes.amenities = textList(args.amenities, 'Amenities', 100);
-		if (args.images !== undefined) changes.images = textList(args.images, 'Images', 30).map(imageUrl);
+		if (args.images !== undefined) changes.images = textList(args.images, 'Images', 30).map(propertyImageUrl);
 		if (args.directDiscountPercent !== undefined) {
 			changes.directDiscountPercent = amount(args.directDiscountPercent, 'Direct discount', { integer: true, max: 10000 });
 		}
 		if (args.status !== undefined) changes.status = args.status;
 		await savePropertyEdit(ctx, existing, changes, admin.email, expectedRevision);
 	}
+});
+
+export const appendUploadedPhotos = adminMutation({
+	args: { propertyId: v.id('properties'), urls: v.array(v.string()) },
+	handler: async (ctx, { propertyId, urls }) => {
+		const property = await ctx.db.get(propertyId);
+		if (!property) throw new Error('Property not found');
+		// Each finalized receipt has a unique immutable URL. Replaying an append is a no-op.
+		const additions = [...new Set(textList(urls, 'Images', 30).map(propertyImageUrl))]
+			.filter(url => !property.images.includes(url));
+		if (!additions.length) return;
+		const images = textList([...property.images, ...additions], 'Images', 30);
+		await savePropertyEdit(ctx, property, { images }, ctx.admin.email);
+	},
 });
 
 export const updateRoom = adminMutation({
@@ -221,7 +235,7 @@ export const updateRoom = adminMutation({
 		if (!room) throw new Error('Room not found');
 		const patch = {
 			...(args.name !== undefined ? { name: required(args.name, 'Room name') } : {}),
-			...(args.imagePath !== undefined ? { imagePath: imageUrl(required(args.imagePath, 'Room image')) } : {})
+			...(args.imagePath !== undefined ? { imagePath: propertyImageUrl(required(args.imagePath, 'Room image')) } : {})
 		};
 		if (room.ordinaryTourCertified) {
 			await history.patchRoom(room, roomEditWithCertificate(room, patch));

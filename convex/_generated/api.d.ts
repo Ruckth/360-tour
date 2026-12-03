@@ -72,6 +72,8 @@ import type * as catalog_private_propertyEdits from "../catalog/private/property
 import type * as catalog_private_tourRooms from "../catalog/private/tourRooms.js";
 import type * as catalog_private_villaInvalidation from "../catalog/private/villaInvalidation.js";
 import type * as catalog_properties from "../catalog/properties.js";
+import type * as catalog_propertyMedia from "../catalog/propertyMedia.js";
+import type * as catalog_propertyMediaActions from "../catalog/propertyMediaActions.js";
 import type * as catalog_publicProperties from "../catalog/publicProperties.js";
 import type * as catalog_reviewMaintenance from "../catalog/reviewMaintenance.js";
 import type * as catalog_reviewStats from "../catalog/reviewStats.js";
@@ -551,6 +553,8 @@ declare const fullApi: ApiFromModules<{
   "catalog/private/tourRooms": typeof catalog_private_tourRooms;
   "catalog/private/villaInvalidation": typeof catalog_private_villaInvalidation;
   "catalog/properties": typeof catalog_properties;
+  "catalog/propertyMedia": typeof catalog_propertyMedia;
+  "catalog/propertyMediaActions": typeof catalog_propertyMediaActions;
   "catalog/publicProperties": typeof catalog_publicProperties;
   "catalog/reviewMaintenance": typeof catalog_reviewMaintenance;
   "catalog/reviewStats": typeof catalog_reviewStats;

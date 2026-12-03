@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { ReplyCard } from 'convex/shared/replyCards';
+import { platformMediaHost } from '@/platform/image-config';
 import { allowedMessagingImageSource } from 'convex/shared/messagingImages';
 
 
@@ -13,7 +14,7 @@ export function withMessagingImages(card: ReplyCard | undefined, siteUrl: string
   const secret = process.env.MESSAGING_IMAGE_SECRET;
   return { ...card, items: card.items.map(item => {
     const { imageUrl: source, ...rest } = item;
-    if (!source || !secret || !allowedMessagingImageSource(source, siteUrl)) return rest;
+    if (!source || !secret || !allowedMessagingImageSource(source, siteUrl, platformMediaHost())) return rest;
     const url = new URL('/api/messaging/image', siteUrl);
     url.searchParams.set('src', source);
     url.searchParams.set('sig', signature(source, secret));
@@ -23,7 +24,7 @@ export function withMessagingImages(card: ReplyCard | undefined, siteUrl: string
 
 export function authorizedMessagingImage(source: string, supplied: string, siteUrl: string): boolean {
   const secret = process.env.MESSAGING_IMAGE_SECRET;
-  if (!secret || !source || source.length > 2000 || !/^[a-f0-9]{64}$/.test(supplied) || !allowedMessagingImageSource(source, siteUrl)) return false;
+  if (!secret || !source || source.length > 2000 || !/^[a-f0-9]{64}$/.test(supplied) || !allowedMessagingImageSource(source, siteUrl, platformMediaHost())) return false;
   try {
     const url = new URL(source);
     if (url.protocol !== 'https:' || url.username || url.password) return false;

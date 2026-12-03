@@ -1,7 +1,6 @@
 import { preload } from "react-dom";
 import { useState, type ComponentPropsWithoutRef } from "react";
-import { allowedImageUrl } from "convex/shared/imageUrls";
-import { canOptimizeImage, imageSources } from "./image-config";
+import { allowedPlatformImage, canOptimizeImage, imageSources } from "./image-config";
 
 type ImageProps = Omit<ComponentPropsWithoutRef<"img">, "src" | "srcSet" | "width" | "height" | "alt"> & {
   src: string;
@@ -32,7 +31,7 @@ export default function Image({
 }: ImageProps) {
   const [optimizerFailure, setOptimizerFailure] = useState<string>();
   const optimize = optimizer && optimizerFailure !== src && canOptimizeImage(src);
-  const safeSource = allowedImageUrl(src);
+  const safeSource = allowedPlatformImage(src);
   const sources = optimize
     ? imageSources(src, fill ? undefined : width, sizes, quality)
     : { src: safeSource ? src : "data:image/gif;base64,", srcSet: undefined, sizes };

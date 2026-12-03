@@ -88,7 +88,7 @@ it('discovers historical 91/74-table monoliths and matches the assembled runtime
   expect(BASE_TABLE_NAMES).toEqual(base.tables.map(t => t.name).sort());
   expect(STOCK_TABLES).toHaveLength(34);
   expect(current.tables.map(t => t.name).sort()).toEqual([
-    ...BASE_TABLE_NAMES, ...COMMERCE_TABLE_NAMES, ...PROFITABILITY_TABLE_NAMES, ...CALENDAR_TABLE_NAMES, ...CUSTOMER_TABLE_NAMES, ...[...INTAKE_TABLES, ...STOCK_TABLES, ...BOOKING_DELIVERY_TABLES].map(t => t.name),
+    ...BASE_TABLE_NAMES, ...COMMERCE_TABLE_NAMES, ...PROFITABILITY_TABLE_NAMES, ...CALENDAR_TABLE_NAMES, ...CUSTOMER_TABLE_NAMES, 'propertyMediaUploads', ...[...INTAKE_TABLES, ...STOCK_TABLES, ...BOOKING_DELIVERY_TABLES].map(t => t.name),
   ].sort());
   expect(reviewedTableDifferences(current.tables)).toEqual([]);
   expect(current.tables.map(t => t.name).sort()).toEqual(Object.keys(schema.tables).sort());
@@ -112,7 +112,7 @@ it('creates complete reset/rollback ZIPs and hashes the composed schema source g
   const out = mkdtempSync(join(tmpdir(), 'schema-reset-')); scratch.push(out);
   const result = spawnSync(process.execPath, ['scripts/architecture-reset.mjs', '--old-ref', '72a657f', '--out', out], { encoding: 'utf8' });
   expect(result.stderr).toBe(''); expect(result.status).toBe(0);
-  for (const [name, count] of [['old', 91], ['new', 153]] as const) {
+  for (const [name, count] of [['old', 91], ['new', 154]] as const) {
     const tables = JSON.parse(readFileSync(join(out, `${name}-tables.json`), 'utf8')) as string[];
     expect(tables).toHaveLength(count);
     const zip = name === 'old' ? 'empty-root.zip' : 'empty-new-root.zip';
@@ -122,7 +122,7 @@ it('creates complete reset/rollback ZIPs and hashes the composed schema source g
     expect(snapshot.tables.map(t => t.name).sort()).toEqual(tables.sort());
   }
   const manifest = JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8'));
-  expect(manifest).toMatchObject({ oldTableCount: 91, newTableCount: 153 });
+  expect(manifest).toMatchObject({ oldTableCount: 91, newTableCount: 154 });
   const current = inspectSchema(schemaSourceReader('.'));
   expect(JSON.parse(readFileSync(join(out, 'new-tables.json'), 'utf8')).sort()).toEqual(current.tables.map(table => table.name).sort());
   expect(Object.keys(manifest.schemaSources.new).sort()).toEqual(Object.keys(current.sources).sort());

@@ -1,6 +1,6 @@
-import { allowedImageUrl } from './imageUrls';
-export function allowedMessagingImageSource(source: string, siteUrl: string): boolean {
-  if (allowedImageUrl(source) && source.startsWith('https://')) return true;
+import { allowedImageUrl, PRODUCTION_MEDIA_HOST } from './imageUrls';
+export function allowedMessagingImageSource(source: string, siteUrl: string, mediaHost: string = PRODUCTION_MEDIA_HOST): boolean {
+  if (allowedImageUrl(source, mediaHost) && source.startsWith('https://')) return true;
   try {
     const url = new URL(source);
     // Local public photo assets only; never sign arbitrary application endpoints.

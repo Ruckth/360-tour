@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
   mutations: [] as [string, unknown][],
   mutationError: null as unknown,
   failNextCreateRoom: false,
-  uploadUrl: vi.fn(),
+  mediaAction: vi.fn(),
   confirm: vi.fn(),
 }));
 
@@ -42,6 +42,7 @@ vi.mock("@/components/admin/PropertyReviewsEditor", () => ({
   PropertyReviewsEditor: () => createElement("div", { "data-testid": "reviews-panel" }, "Reviews panel"),
 }));
 vi.mock("convex/react", () => ({
+  useAction: (ref: FunctionReference<"action">) => (args: unknown) => state.mediaAction(getFunctionName(ref), args),
   useQuery: (ref: FunctionReference<"query">) => {
     const name = getFunctionName(ref);
     if (name === "catalog/properties:adminList") return state.properties;
@@ -243,9 +244,31 @@ describe("Gallery cover one-step reorder (M35)", () => {
     expect(state.mutations).toEqual([
       [
         "catalog/properties:update",
-        { propertyId: "prop-1", images: ["/5.jpg", "/1.jpg", "/2.jpg", "/3.jpg", "/4.jpg"] },
+        { propertyId: "prop-1", expectedRevision: 0, images: ["/5.jpg", "/1.jpg", "/2.jpg", "/3.jpg", "/4.jpg"] },
       ],
     ]);
+  });
+});
+
+describe("R2 gallery upload", () => {
+  it("reconciles an interrupted write and saves the completed part of a batch", async () => {
+    const property = makeProperty({});
+    const uploadUrl = "https://upload.example.test/fixture";
+    const url = "https://media.helpgueststay.com/one.png";
+    state.mediaAction.mockImplementation(async (name: string) => name.endsWith(":start") ? { receiptId: "receipt", uploadUrl } : url);
+    const put = vi.fn().mockRejectedValueOnce(new TypeError("connection lost")).mockResolvedValue({ ok: false, status: 412 });
+    vi.stubGlobal("fetch", put);
+    await render(createElement(PropertyPhotosEditor, { property, r2Uploads: true }));
+    const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File(["image"], "one.png", { type: "image/png" });
+    Object.defineProperty(input, "files", { value: [file, new File(["bad"], "bad.txt", { type: "text/plain" })] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(put).toHaveBeenCalledWith(uploadUrl, {
+      method: "PUT", body: file, headers: { "Content-Type": "image/png", "If-None-Match": "*" },
+    });
+    expect(state.mutations).toContainEqual(["catalog/properties:appendUploadedPhotos", { propertyId: property._id, urls: [url] }]);
+    expect(host.textContent).toContain("bad.txt");
   });
 });
 
