@@ -280,3 +280,34 @@ it('offers presets until six lengths, then says so', async () => {
   expect(document.body.textContent).toContain('Maximum of 6 lengths');
   expect(button('Other…')).toBeUndefined();
 });
+
+it('corrects a malformed range before saving and preserves the other duration prices', async () => {
+  await open(thai);
+  const mode = document.querySelector<HTMLSelectElement>('fieldset select')!;
+  await act(async () => {
+    mode.value = 'range';
+    mode.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const rangeInput = (field: string) => mode.closest('fieldset')!.querySelector<HTMLInputElement>(`input[id$="${field}"]`)!;
+  expect(rangeInput('minimum').value).toBe('800');
+  const maximum = rangeInput('maximum');
+  await type(maximum, '1,00');
+  await type(rangeInput('deposit'), '300');
+  const conditions = mode.closest('fieldset')!.querySelector<HTMLTextAreaElement>('textarea[id$="conditions"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(conditions, 'Extra materials');
+    conditions.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await save();
+  expect(state.save).not.toHaveBeenCalled();
+  expect(maximum.value).toBe('1,00');
+  await type(maximum, '1,200.01');
+  await save();
+  expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    defaultDurationMin: 60,
+    options: [
+      { durationMin: 60, price: 80000, rangedPrice: { minimum: 80000, maximum: 120001, deposit: 30000, conditions: 'Extra materials' } },
+      ...thai.options.slice(1),
+    ],
+  }));
+});

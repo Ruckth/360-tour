@@ -30,7 +30,7 @@ type Appointment = Doc<"appointments">;
 type Finance = FunctionReturnType<typeof api.services.admin.getAppointmentFinancials>;
 type Dialog =
   | { kind: "pay"; amount?: number }
-  | { kind: "deposit" }
+  | { kind: "deposit"; offer: NonNullable<Finance["payableDepositOffer"]> }
   | { kind: "finalize" }
   | { kind: "refund"; paymentId?: Id<"appointmentPayments">; orderId?: Id<"orders">; max: number; initialAmount?: number }
   | { kind: "linkStripeRefund"; refund: Doc<"appointmentRefunds"> }
@@ -100,25 +100,30 @@ export function AppointmentMoneyBlock({ appointment, disabled }: { appointment: 
   const router = useRouter();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [copied, setCopied] = useState(false);
-  const offer = appointment.rangeOffer;
+  const payableOffer = data?.payableDepositOffer;
+  const savedOffer = appointment.rangeOffer;
+  const offer = payableOffer ?? (appointment.rangeReview || appointment.amountPaid > 0 || appointment.coverage ? savedOffer : undefined);
   const final = appointment.rangeFinal;
   const depositDue = data?.money.depositDue ?? 0;
+  const depositCheckoutActive = data?.depositCheckoutActive;
   const surplus = data?.money.surplus ?? 0;
   const closed = appointment.status === "cancelled" || appointment.status === "no_show" || appointment.paymentStatus === "refunded";
   const format = (amount: number) => formatMoney(amount, appointment.currency);
 
-  const headline = offer
-    ? depositDue > 0
-      ? { label: "Deposit due", amount: depositDue }
-      : !final && data && data.money.net > 0
-        ? { label: "Deposit paid · set final price", amount: data.money.net }
-        : owed > 0
-          ? { label: "Balance due", amount: owed }
-          : surplus > 0
-            ? { label: "Overpayment to refund", amount: surplus }
-            : data && data.money.net > 0
-              ? { label: "Paid", amount: data.money.net }
-              : { label: "Nothing due", amount: 0 }
+  const headline = savedOffer
+    ? depositCheckoutActive
+      ? { label: "Online deposit checkout in progress", amount: savedOffer.dueNow }
+      : depositDue > 0
+        ? { label: "Deposit due", amount: depositDue }
+        : !final && data && data.money.net > 0
+          ? { label: "Deposit paid · set final price", amount: data.money.net }
+          : owed > 0
+            ? { label: "Balance due", amount: owed }
+            : surplus > 0
+              ? { label: "Overpayment to refund", amount: surplus }
+              : data && data.money.net > 0
+                ? { label: "Paid", amount: data.money.net }
+                : { label: "Nothing due", amount: 0 }
     : owed > 0
       ? { label: "Balance due", amount: owed }
       : data && data.money.net > 0
@@ -146,7 +151,7 @@ export function AppointmentMoneyBlock({ appointment, disabled }: { appointment: 
     {offer ? (
       <div className="grid gap-1.5 rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-muted-foreground">
         <p className="font-medium text-foreground tabular-nums">
-          Agreed range: {format(offer.minimum)}–{format(offer.maximum)} · Deposit: {format(offer.dueNow)}
+          {payableOffer ? "Current range" : "Saved range"}: {format(offer.minimum)}–{format(offer.maximum)} · Deposit: {format(offer.dueNow)}
           {appointment.receiptNumber ? ` · Receipt ${appointment.receiptNumber}` : ""}
         </p>
         <p>Conditions: {offer.conditions}</p>
@@ -161,7 +166,7 @@ export function AppointmentMoneyBlock({ appointment, disabled }: { appointment: 
       </div>
     ) : null}
     <div className="grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap">
-      {!offer ? (
+      {!savedOffer ? (
         <>
           {owed > 0 ? <Button disabled={disabled} onClick={() => router.push(`/admin/checkout?appointment=${appointment._id}`)}>Take payment</Button> : null}
           {data && appointment.paymentStatus === "unpaid" && appointment.status !== "cancelled" ? (
@@ -170,11 +175,11 @@ export function AppointmentMoneyBlock({ appointment, disabled }: { appointment: 
         </>
       ) : (
         <>
-          {data && depositDue > 0 && !closed ? (
-            <>
-              <Button disabled={disabled} onClick={() => setDialog({ kind: "deposit" })}>Record desk deposit…</Button>
-              <Button variant="outline" disabled={disabled} onClick={() => void copyPayLink()}>{copied ? "Payment link copied" : "Copy guest payment link"}</Button>
-            </>
+          {payableOffer && !closed ? (
+            <Button disabled={disabled} onClick={() => setDialog({ kind: "deposit", offer: payableOffer })}>Record desk deposit…</Button>
+          ) : null}
+          {(payableOffer || depositCheckoutActive) && !closed ? (
+            <Button variant="outline" disabled={disabled} onClick={() => void copyPayLink()}>{copied ? "Payment link copied" : "Copy guest payment link"}</Button>
           ) : null}
           {data && !closed && (data.money.net > 0 || appointment.coverage) && !final ? (
             <Button disabled={disabled} onClick={() => setDialog({ kind: "finalize" })}>Set final price…</Button>
@@ -203,13 +208,13 @@ export function AppointmentMoneyBlock({ appointment, disabled }: { appointment: 
 
 /** Captures the reviewed revision, attempt key and draft once, including ambiguous network retries. */
 export function AppointmentMoneyDialog({ appointment, revision, data, dialog, onClose }: { appointment: Appointment; revision: number; data?: Finance; dialog: Dialog; onClose: () => void }) {
-  const [original] = useState({ appointment, revision, dialog });
+  const [original] = useState({ appointment, revision });
   const [key] = useState(() => crypto.randomUUID());
   const retry = useRef<(() => Promise<unknown>) | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [attempt, setAttempt] = useState<Parameters<typeof refund>[0] | null>(null);
   const payableAmount = dialog.kind === "pay" ? (dialog.amount ?? appointment.price) : appointment.price;
-  const offer = appointment.rangeOffer;
+  const offer = dialog.kind === "deposit" ? dialog.offer : original.appointment.rangeOffer;
   const [amount, setAmount] = useState(
     dialog.kind === "refund"
       ? String(satangToBaht(dialog.initialAmount ?? dialog.max))

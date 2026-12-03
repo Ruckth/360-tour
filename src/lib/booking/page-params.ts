@@ -24,9 +24,11 @@ export function bookingAccessParams(params: PageSearch) {
   };
 }
 
+export type ServicePaymentReturn = "1" | "deposit" | "balance";
+
 export type PayPageProps =
   | { kind: "proposal"; token: string }
-  | { kind: "appointment"; appointmentId: string; accessToken: string }
+  | { kind: "appointment"; appointmentId: string; accessToken: string; paymentReturn?: ServicePaymentReturn }
   | { kind: "booking"; bookingId: string; accessToken: string; quotedTotal: number | null };
 
 /** `?proposal=` selects proposal payment; `?appointmentId=` selects ranged service payment; otherwise stay payment. */
@@ -35,10 +37,12 @@ export function payPageProps(params: PageSearch): PayPageProps {
   if (proposal !== undefined) return { kind: "proposal", token: proposal };
   const appointmentId = firstParam(params, "appointmentId") ?? firstParam(params, "appointment_id");
   if (appointmentId !== undefined) {
+    const paid = firstParam(params, "paid");
     return {
       kind: "appointment",
       appointmentId,
       accessToken: firstParam(params, "token") ?? firstParam(params, "accessToken") ?? "",
+      ...(paid === "1" || paid === "deposit" || paid === "balance" ? { paymentReturn: paid } : {}),
     };
   }
   // `quoted` is the total the booking funnel showed, so the pay page can flag a different booked total.

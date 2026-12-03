@@ -114,3 +114,19 @@ export function appointmentHoldExpiresAt(appointment: CheckoutWindow & {
 		serviceCheckoutExpiresAt(appointment),
 	);
 }
+
+type DepositState = {
+	rangeOffer?: ServiceRangeOffer;
+	coverage?: unknown;
+	amountPaid: number;
+};
+
+export function needsServiceDeposit(appointment: DepositState): boolean {
+	return Boolean(appointment.rangeOffer && !appointment.coverage && appointment.amountPaid === 0);
+}
+
+/** Arrival or service start alone does not settle a deposit. Completed visits are final. */
+export function isPendingServiceHold(appointment: DepositState & { status: string; paymentStatus: string }): boolean {
+	return needsServiceDeposit(appointment) && appointment.paymentStatus === 'unpaid'
+		&& (appointment.status === 'booked' || appointment.status === 'arrived' || appointment.status === 'in_service');
+}

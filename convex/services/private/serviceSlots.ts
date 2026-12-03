@@ -14,7 +14,7 @@ import type { IntakeAnswers } from '../../shared/intakeRules';
 import { appendRecordHistory, resolveAppointmentIntake } from '../../settings/model';
 import { resortLocalParts } from '../../shared/time';
 import type { RangedPrice } from '../../shared/rangedPrice';
-import { APPOINTMENT_HOLD_MS, buildServiceRangeOffer } from '../../shared/serviceRange';
+import { APPOINTMENT_HOLD_MS, appointmentHoldExpiresAt, buildServiceRangeOffer, isPendingServiceHold } from '../../shared/serviceRange';
 import { patternForDate, patternsForRange } from './rosterHistory';
 import { validateAppointmentIntake } from './intake';
 import { assertServiceOptionMatch, resolveServiceOption } from './serviceCatalog';
@@ -26,6 +26,10 @@ const DAY = 24 * 60 * MINUTE;
 export const TIME_OFF_LOOKBACK = MAX_TIME_OFF_DAYS * DAY; // time off is capped at 60 days
 
 export const APPOINTMENT_LOOKBACK = DAY; // duration + buffer is capped at 24 hours
+
+function blocksStaffTime(appointment: Doc<'appointments'>, rangeEnd: number, now: number): boolean {
+	return blocksTime(appointment) && (rangeEnd <= now || !isPendingServiceHold(appointment) || now < appointmentHoldExpiresAt(appointment));
+}
 
 export const SLOT_CONFLICT = 'That time was just taken. Please choose another time.';
 
@@ -121,10 +125,11 @@ async function staffAvailability(
 	))) {
 		if (row.end > from) busy.push([Math.max(row.start, from), Math.min(row.end, to)]);
 	}
+	const now = Date.now();
 	for await (const row of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', (q) =>
 		q.eq('staffId', staff._id).gte('start', from - APPOINTMENT_LOOKBACK).lt('start', to)
 	))) {
-		if (row._id === ignoreAppointmentId || !blocksTime(row)) continue;
+		if (row._id === ignoreAppointmentId || !blocksStaffTime(row, to, now)) continue;
 		if (row.start >= from && row.start < countStartsBefore) appointmentCount++;
 		if (row.blockedUntil > from) {
 			appointmentOverlap = true;
@@ -151,10 +156,11 @@ export async function firstStaffBlocker(ctx: ReadCtx, staff: Doc<'staff'>, from:
 	for await (const row of boundedIntegrityRows(ctx.db.query('staffTimeOff').withIndex('by_staff_start', (q) =>
 		q.eq('staffId', staff._id).gte('start', from - TIME_OFF_LOOKBACK).lt('start', to)
 	))) consider('time_off', row.start, row.end);
+	const now = Date.now();
 	for await (const row of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', (q) =>
 		q.eq('staffId', staff._id).gte('start', from - APPOINTMENT_LOOKBACK).lt('start', to)
 	))) {
-		if (row._id !== ignoreAppointmentId && blocksTime(row)) consider('appointment', row.start, row.blockedUntil);
+		if (row._id !== ignoreAppointmentId && blocksStaffTime(row, to, now)) consider('appointment', row.start, row.blockedUntil);
 	}
 	return first;
 }

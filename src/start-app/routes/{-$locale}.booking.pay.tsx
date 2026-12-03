@@ -17,6 +17,6 @@ export const Route = createFileRoute("/{-$locale}/booking/pay")({
 function StartPay() {
   const props = payPageProps(Route.useSearch());
   if (props.kind === "proposal") return <ProposalPayClient token={props.token} />;
-  if (props.kind === "appointment") return <ServicePayClient appointmentId={props.appointmentId} accessToken={props.accessToken} />;
+  if (props.kind === "appointment") return <ServicePayClient appointmentId={props.appointmentId} accessToken={props.accessToken} paymentReturn={props.paymentReturn} />;
   return <PayClient bookingId={props.bookingId} accessToken={props.accessToken} quotedTotal={props.quotedTotal} />;
 }

@@ -216,7 +216,16 @@ export const getById = publicQuery({
         ? { version: rangeOffer.termsVersion, cancellationPolicy: rangeOffer.cancellationPolicy }
         : !booking.termsAcceptance ? await currentBookingTerms(ctx) : undefined
       : undefined;
-		return { ...toPublicBooking(booking), pendingTerms, propertyName: rangeOffer?.propertyName ?? property?.name, payState,
+		const depositLimit = 20;
+		const deposits = booking.rangeOffer ? await ctx.db.query('bookingPayments')
+			.withIndex('by_bookingId_and_priceStage_and_status', q => q
+				.eq('bookingId', booking._id).eq('priceStage', 'deposit').eq('status', 'recorded'))
+			.take(depositLimit + 1) : undefined;
+		const rangeDeposits = deposits?.slice(0, depositLimit).map(({ _id, amount, currency, depositOffer }) => ({
+			id: _id, amount, currency, offer: depositOffer,
+		}));
+		return { ...toPublicBooking(booking), pendingTerms, rangeDeposits,
+      rangeDepositsTruncated: deposits ? deposits.length > depositLimit : undefined, propertyName: rangeOffer?.propertyName ?? property?.name, payState,
       amountDue: rangeOffer && !booking.rangeFinal && payState === 'payable' ? stayDepositDue(rangeOffer, stayMoney(booking).net, booking.providerRefundWaived) : checkoutBalance(booking), holdExpiresAt,
       rangeOffer, rangeFinal: booking.rangeFinal ? { rate: booking.rangeFinal.rate, condition: booking.rangeFinal.condition } : undefined,
       rangeRevision: rangeOffer ? booking.revision ?? 0 : undefined, netPaid: rangeOffer ? stayMoney(booking).net : undefined };

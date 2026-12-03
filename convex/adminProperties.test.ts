@@ -344,3 +344,20 @@ describe('360 rooms', () => {
 		await expect(stranger.mutation(api.catalog.adminProperties.setHotspots, { roomId: living, hotspots: [] })).rejects.toThrow('Not authorized');
 	});
 });
+
+it('keeps the saved nightly range after an invalid edit and clears it when Fixed is saved', async () => {
+	const { admin } = await setup();
+	const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Range villa' });
+	const rangedPrice = { minimum: 90000, maximum: 120000, deposit: 30000, conditions: 'Extra guests' };
+	const read = () => admin.query(api.catalog.adminProperties.get, { propertyId });
+	await admin.mutation(api.catalog.properties.update, { propertyId, rangedPrice });
+	expect((await read())?.property).toMatchObject({ pricePerNight: 90000, rangedPrice });
+	await expect(admin.mutation(api.catalog.properties.update, {
+		propertyId, rangedPrice: { ...rangedPrice, maximum: 90000 },
+	})).rejects.toThrow('maximum above the minimum');
+	expect((await read())?.property).toMatchObject({ pricePerNight: 90000, rangedPrice });
+	await admin.mutation(api.catalog.properties.update, { propertyId, rangedPrice: null, pricePerNight: 0 });
+	const fixed = (await read())?.property;
+	expect(fixed?.pricePerNight).toBe(0);
+	expect(fixed?.rangedPrice).toBeUndefined();
+});

@@ -78,3 +78,46 @@ it("shows the applied condition, remaining balance and refund state in Thai", as
   expect(host.textContent).toContain(th.ServicePayment.pending);
   expect(button(th.Booking.stayPayBalance.replace("{amount}", "฿800"))?.disabled).toBe(false);
 });
+
+it("checks a provider return without offering to charge the deposit again", async () => {
+  convex.query.mockResolvedValueOnce(appointment).mockResolvedValue({
+    ...appointment,
+    payState: "awaiting_final_price",
+    money: { net: 30000, owed: 0, surplus: 0 },
+    payments: [{ kind: "deposit", method: "stripe", amount: 30000, currency: "THB" }],
+  });
+  await show(createElement(ServicePayClient, { appointmentId: "a1", accessToken: "secret", paymentReturn: "deposit" }));
+  expect(host.querySelector("h1")?.textContent).toBe(th.Booking.paymentPendingTitle);
+  expect(host.querySelector("#service-range-agree")).toBeNull();
+  await act(async () => button(th.Booking.checkAgain)!.click());
+  expect(host.querySelector('[data-testid="service-pay-state"]')?.getAttribute("data-state")).toBe("awaiting_final_price");
+  expect(button(th.Booking.checkAgain)).toBeUndefined();
+  expect(convex.action).not.toHaveBeenCalled();
+});
+
+it("blocks a repeat charge on a balance return and shows the settled receipt after checking", async () => {
+  const balance = {
+    ...appointment,
+    payState: "balance_payable",
+    rangeFinal: { price: 110000, condition: conditions },
+    finalTotal: 110000,
+    money: { net: 30000, owed: 80000, surplus: 0 },
+  };
+  convex.query.mockResolvedValueOnce(balance).mockResolvedValue({
+    ...balance, payState: "settled", money: { net: 110000, owed: 0, surplus: 0 },
+  });
+  await show(createElement(ServicePayClient, { appointmentId: "a1", accessToken: "secret", paymentReturn: "balance" }));
+  expect(button(th.Booking.stayPayBalance.replace("{amount}", "฿800"))).toBeUndefined();
+  await act(async () => button(th.Booking.checkAgain)!.click());
+  expect(host.querySelector("h1")?.textContent).toBe(th.ServicePayment.receipt);
+  expect(button(th.Booking.checkAgain)).toBeUndefined();
+  expect(convex.action).not.toHaveBeenCalled();
+});
+
+it.each(["deposit", "1"] as const)("allows a subsequently issued balance on a deposit return (%s)", async paymentReturn => {
+  convex.query.mockResolvedValue({
+    ...appointment, payState: "balance_payable", latestCheckoutKind: "deposit", money: { net: 30000, owed: 80000, surplus: 0 },
+  });
+  await show(createElement(ServicePayClient, { appointmentId: "a1", accessToken: "secret", paymentReturn }));
+  expect(button(th.Booking.stayPayBalance.replace("{amount}", "฿800"))?.disabled).toBe(false);
+});

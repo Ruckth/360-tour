@@ -229,7 +229,7 @@ export async function refreshOrder(ctx: MutationCtx, orderId: Id<'orders'>, coup
 	}
 	await ctx.db.patch(orderId, {
 		...(releaseSource ? { bookingId: undefined, appointmentId: undefined, implicitSourceLink: undefined } : {}),
-		...(order.stockBranchId && !lines.some(line => line.kind === 'product' || line.kind === 'package') ? { stockBranchId: undefined } : {}),
+		...(order.stockBranchId && !lines.some(line => line.kind === 'product' || line.kind === 'package' || line.retailRange) ? { stockBranchId: undefined } : {}),
 		// A prepaid credit branch lasts while a top-up row or a payment (which may spend credit) holds it.
 		...(order.creditBranchId && !order.activeAttemptId && !lines.some(line => line.topUp) ? { creditBranchId: undefined } : {}),
 		itemCount: lines.reduce((n, line) => n + line.qty, 0),
@@ -333,8 +333,11 @@ export function lineDuration(line: Pick<Line, 'durationMin' | 'kind' | 'detail'>
 	return detailDuration ? Number(detailDuration[1]) : undefined;
 }
 
+export async function bookedServiceName(ctx: ReadCtx, appointment: Doc<'appointments'>, reads: OrderReads = directReads(ctx)) {
+	return appointment.serviceNameSnapshot ?? (await reads.service(appointment.serviceId))?.name ?? 'Appointment';
+}
+
 export async function appointmentLine(ctx: ReadCtx, appointment: Doc<'appointments'>) {
-	const service = await ctx.db.get(appointment.serviceId);
 	const { date, time } = resortLocalParts(appointment.start);
 	const durationMin = (appointment.end - appointment.start) / 60_000;
 	return {
@@ -342,7 +345,7 @@ export async function appointmentLine(ctx: ReadCtx, appointment: Doc<'appointmen
 		appointmentId: appointment._id,
 		serviceId: appointment.serviceId,
 		durationMin,
-		name: service?.name ?? 'Appointment',
+		name: await bookedServiceName(ctx, appointment),
 		detail: `${date} ${time} · ${durationMin} min · ${appointment.confirmationCode}`,
 		unitPrice: appointment.price,
 		catalogUnitPrice: appointment.price,
@@ -502,10 +505,9 @@ export async function stayRef(ctx: ReadCtx, bookingId: Id<'bookings'>, linked: b
 export async function appointmentRef(ctx: ReadCtx, appointmentId: Id<'appointments'>, linked: boolean, found?: Doc<'appointments'> | null, reads: OrderReads = directReads(ctx)): Promise<SourceRef> {
 	const appointment = found === undefined ? await reads.appointment(appointmentId) : found;
 	if (!appointment) return { kind: 'appointment', id: appointmentId, reference: 'Deleted appointment', guestName: undefined, guestPhone: undefined, guestEmail: undefined, name: 'Appointment', linked };
-	const service = await reads.service(appointment.serviceId);
 	return {
 		kind: 'appointment', id: appointment._id, reference: appointment.confirmationCode,
-		guestName: appointment.guestName || undefined, guestPhone: appointment.guestPhone || undefined, guestEmail: appointment.guestEmail, name: service?.name ?? 'Appointment', linked
+		guestName: appointment.guestName || undefined, guestPhone: appointment.guestPhone || undefined, guestEmail: appointment.guestEmail, name: await bookedServiceName(ctx, appointment, reads), linked
 	};
 }
 

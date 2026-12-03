@@ -1,11 +1,11 @@
 import type { Doc } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { lineCouponDiscount, lineDiscount, lineNet, linePrice } from '../../shared/orderMath';
+import { lineAppliedDeposit, lineCouponDiscount, lineDepositSurplus, lineDiscount, lineNet, linePrice } from '../../shared/orderMath';
 import { getEffectiveSettings } from '../../settings/model';
 import type { DisplayCoupon, DisplayOrderState, Shared } from '../../shared/displayTypes';
 import { isOpenOrder } from './orderLinks';
 import { orderLines } from './orderLines';
-import { lineGoodwillDiscount, readOrderProjection, receiptTotals, voucherCodeMask } from './orderLifecycle';
+import { draftExemptVariants, lineGoodwillDiscount, readOrderProjection, receiptTotals, voucherCodeMask } from './orderLifecycle';
 import { COMMERCE_LIMITS } from '../../shared/commerce/caps';
 
 async function issuedVoucherMasks(ctx: QueryCtx, lines: readonly Doc<'orderLines'>[]) {
@@ -51,7 +51,7 @@ export async function displayOrderState(ctx: QueryCtx, till: Doc<'tills'> | null
 	const lines = await orderLines(ctx, order._id);
 	if (!lines.length) return { state: 'idle', businessName };
 
-	const totals = receiptTotals(order, lines);
+	const totals = receiptTotals(order, lines, isOpenOrder(order) ? await draftExemptVariants(ctx, lines) : undefined);
 	const coupon: DisplayCoupon | null = order.promotion && !order.promotion.problem && totals.coupon > 0 ? { code: order.promotion.code, saving: totals.coupon } : null;
 	const shared: Shared = { businessName, customerFirstName: await customerFirstName(ctx, order), orderNumber: order.orderNumber ?? null, currency: order.currency };
 	const goodwill = totals.goodwillDiscount ? { goodwillDiscount: totals.goodwillDiscount } : {};
@@ -68,6 +68,7 @@ export async function displayOrderState(ctx: QueryCtx, till: Doc<'tills'> | null
 		...goodwill,
 		lines: lines.map((line) => {
 			const discount = lineGoodwillDiscount(line);
+			const depositSurplus = line.retailRange?.sourceLineId ? lineDepositSurplus(line, discount) : 0;
 			return {
 				name: line.topUp ? 'Credit top-up' : line.kind === 'voucher' ? 'Gift voucher' : line.saleSnapshot?.label ?? line.name,
 				detail: !line.retailRange && (line.kind === 'voucher' || line.kind === 'package' || line.kind === 'product') ? null : line.detail ?? null,
@@ -77,7 +78,8 @@ export async function displayOrderState(ctx: QueryCtx, till: Doc<'tills'> | null
 				discount: lineDiscount(line) + discount,
 				couponDiscount: lineCouponDiscount(line),
 				total: lineNet(line) - discount,
-				deposit: line.deposit ?? 0
+				deposit: lineAppliedDeposit(line, discount),
+				...(depositSurplus ? { depositSurplus } : {})
 			};
 		}),
 		subtotal: totals.subtotal,

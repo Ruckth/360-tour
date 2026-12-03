@@ -20,7 +20,7 @@ import { durableToolValidator, withDurableTool } from '../messaging/model';
 import { MINUTE, NOT_SCHEDULED } from './private/administration';
 import { serviceOptions } from '../shared/serviceOptions';
 import { DEFAULT_RANGE_CANCELLATION, sameRangedPrice } from '../shared/rangedPrice';
-import { buildServiceRangeOffer } from '../shared/serviceRange';
+import { appointmentHoldExpiresAt, buildServiceRangeOffer } from '../shared/serviceRange';
 import { resolveServiceOption } from './private/serviceCatalog';
 
 type ReadCtx = QueryCtx | MutationCtx;
@@ -331,7 +331,8 @@ export const listChatGuestServiceBookings = internalQuery({
 		return await Promise.all(appointments.map(async (row) => {
 			const payable = Boolean(
 				row.rangeOffer && row.status === 'booked' && row.paymentStatus === 'unpaid' && !row.coverage
-				&& (row.amountPaid === 0 || (row.rangeFinal && row.price > row.amountPaid - row.amountRefunded))
+				&& ((row.amountPaid === 0 && !row.rangeFinal && Date.now() < appointmentHoldExpiresAt(row))
+					|| (row.rangeFinal && row.price > row.amountPaid - row.amountRefunded))
 			);
 			return {
 				appointmentId: row._id,

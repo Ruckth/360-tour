@@ -150,17 +150,31 @@ export async function visitRecognizedRevenue(ctx: QueryCtx, visit: Visit) {
   const tax = (await receipt.visitTax(visit)) ?? includedServiceVat(visit.price);
   let revenue = (timeline?.earned ?? visit.price - tax) + (timeline?.events ?? []).reduce((sum, event) => sum + event.revenue, 0);
   if (visit.amountRefunded <= 0) return revenue;
+  for (const event of await visitRefundRevenue(ctx, visit, tax)) revenue += event.revenue;
+  return revenue;
+}
+
+async function visitRefundRevenue(ctx: QueryCtx, visit: Visit, tax: number) {
   const refunds = await readRangeWithinBudget(ctx, ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', (q) => q.eq('appointmentId', visit._id)));
-  const events = refunds.map((row) => ({ id: String(row._id), at: row.effectiveAt, amount: row.amount }));
-  const unitemized = visit.amountRefunded - events.reduce((sum, row) => sum + row.amount, 0);
+  const events = refunds.filter(row => row.status !== 'pending').map(row => ({
+    id: String(row._id), at: row.effectiveAt, amount: row.amount,
+  }));
+  // Pending provider refunds already reserve money in the appointment rollup.
+  const unitemized = visit.amountRefunded - refunds.reduce((sum, row) => sum + row.amount, 0);
   if (unitemized > 0) events.push({ id: 'unitemized-refund-' + visit._id, at: visit.refundedAt ?? visit.end, amount: unitemized });
   events.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
-  let balance = visit.price;
-  for (const event of events) {
-    revenue += revenueRemaining(balance - event.amount, visit.price, tax) - revenueRemaining(balance, visit.price, tax);
+  // Money collected above the final price is refundable surplus, outside earned revenue and VAT.
+  let balance = visit.rangeFinal ? Math.max(visit.price, visit.amountPaid) : visit.price;
+  const remaining = (value: number) => revenueRemaining(
+    visit.rangeFinal ? Math.max(0, Math.min(visit.price, value)) : value,
+    visit.price,
+    tax,
+  );
+  return events.map(event => {
+    const revenue = remaining(balance - event.amount) - remaining(balance);
     balance -= event.amount;
-  }
-  return revenue;
+    return { ...event, revenue };
+  });
 }
 
 function budgetedGet(ctx: QueryCtx) {
@@ -350,36 +364,14 @@ async function projectVisitFinance(
         });
     }
     if (visit.amountRefunded <= 0) continue;
-    const refunds = await readRangeWithinBudget(
-      ctx,
-      ctx.db
-        .query('appointmentRefunds')
-        .withIndex('by_appointmentId_and_recordedAt', (q) => q.eq('appointmentId', visit._id)),
-    );
-    const events = refunds.map((row) => ({ id: String(row._id), at: row.effectiveAt, amount: row.amount }));
-    const unitemizedRefund = visit.amountRefunded - events.reduce((sum, row) => sum + row.amount, 0);
-    if (unitemizedRefund > 0) {
-      events.push({
-        id: 'unitemized-refund-' + visit._id,
-        at: visit.refundedAt ?? visit.end,
-        amount: unitemizedRefund,
-      });
-    }
-    events.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
-    let balance = visit.price;
-    for (const event of events) {
-      const at = Math.max(visit.end, event.at);
-      if (at >= end) continue;
-      const refundVat = tax;
-      const revenue =
-        revenueRemaining(balance - event.amount, visit.price, refundVat) -
-        revenueRemaining(balance, visit.price, refundVat);
-      balance -= event.amount;
+    for (const { id, at: refundedAt, revenue } of await visitRefundRevenue(ctx, visit, tax)) {
+      const at = Math.max(visit.end, refundedAt);
+      if (at >= end || !revenue) continue;
       if (history) history.lifetime += revenue;
       if (at >= start)
         lines.push({
           ...base,
-          id: event.id,
+          id,
           day: resortTodayIso(at),
           kind: 'Refund',
           cost: (await directCosts(visit, day)) ? zeroCosts : null,

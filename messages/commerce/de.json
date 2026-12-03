@@ -1,6 +1,9 @@
 {
   "Commerce": {
     "range": {
+      "depositSurplusReceipt": "Anzahlungsüberschuss auf Beleg {receipt}",
+      "depositSurplusOriginal": "Anzahlungsüberschuss auf dem ursprünglichen Anzahlungsbeleg",
+      "advanceApplied": "{amount} aus der Anzahlung angerechnet",
       "priceRange": "Preisspanne",
       "packageReference": "Pakete mit diesem Artikel benötigen einen festen Referenzpreis pro Einheit.",
       "depositAmount": "Anzahlung pro Einheit {amount}",
@@ -45,6 +48,10 @@
       "whichCondition": "Welche Preisbedingung gilt?",
       "cancelReason": "Stornogrund",
       "cancelHelp": "Die Stornierung gibt den Bestand frei. Erfassen Sie die Erstattung unter Artikel zurückgeben auf dem ursprünglichen Anzahlungsbeleg.",
+      "unavailablePickup": "Die Abholreservierung ist abgelaufen oder nicht verfügbar. Prüfen Sie die Stornobedingungen.",
+      "expiredQuote": "Die Abholreservierung ist abgelaufen oder nicht verfügbar. Entfernen Sie die unbezahlte Position und prüfen Sie die Stornierung unter Reserviert.",
+      "openBalanceForRemoval": "Offenen Restbetrag zum Entfernen der Position öffnen",
+      "receiptAccessNeeded": "Bitten Sie Mitarbeitende mit Zugriff auf den Originalbeleg, die Erstattung zu erfassen.",
       "reviewBalance": "Restbetrag prüfen",
       "confirmCancel": "Stornierung bestätigen",
       "back": "Zurück"

@@ -1,7 +1,7 @@
-import type { RangedPrice } from "convex/shared/rangedPrice";
+import { sameRangedPrice, type RangedPrice } from "convex/shared/rangedPrice";
 import type { Id } from "convex/_generated/dataModel";
 import type { CatalogueStatus } from "./stock-types";
-import { parseOptionalSatang } from "./stock-format";
+import { parseMoneyInput } from "@/lib/money-input";
 
 export type VariantDraft = {
   key: string;
@@ -29,9 +29,19 @@ type FieldChange = {
   conflict: boolean;
 };
 
-function priceValue(value: string) {
-  const parsed = parseOptionalSatang(value);
-  return parsed.ok && parsed.value !== undefined ? String(parsed.value) : value.trim();
+function samePrice(a: VariantDraft, b: VariantDraft) {
+  if (a.rangedPrice || b.rangedPrice) return sameRangedPrice(a.rangedPrice, b.rangedPrice);
+  const amount = parseMoneyInput(a.priceBaht);
+  return Number.isFinite(amount) ? amount === parseMoneyInput(b.priceBaht) : a.priceBaht.trim() === b.priceBaht.trim();
+}
+
+function describePrice(variant: VariantDraft) {
+  const range = variant.rangedPrice;
+  if (range) {
+    return `Range ฿${range.minimum / 100}–฿${range.maximum / 100}, deposit ฿${range.deposit / 100} · ${range.conditions}${range.cancellationPolicy ? ` · ${range.cancellationPolicy}` : ""}`;
+  }
+  const amount = parseMoneyInput(variant.priceBaht);
+  return `Fixed · ${Number.isFinite(amount) ? `฿${amount / 100}` : variant.priceBaht.trim()}`;
 }
 
 export function reviewProductDraft(
@@ -79,15 +89,23 @@ export function reviewProductDraft(
       continue;
     }
     const local = draftByKey.get(live.key) ?? base;
-    const rangeKey = live.key + "-range";
-    const describe = (r: RangedPrice | undefined) => r ? JSON.stringify([r.minimum, r.maximum, r.deposit, r.conditions, r.cancellationPolicy]) : "Fixed";
-    const rangeChoice = reviewField(rangeKey, base.label + " pricing terms", describe(base.rangedPrice), describe(live.rangedPrice), describe(local.rangedPrice));
+    const priceKey = live.key + "-price";
+    const localPriceChanged = !samePrice(local, base);
+    const remotePriceChanged = !samePrice(live, base);
+    const pricing = localPriceChanged && !useLatest.has(priceKey) ? local : live;
+    if (localPriceChanged || remotePriceChanged) {
+      changes.push({
+        key: priceKey, label: base.label + " pricing terms",
+        opened: describePrice(base), latest: describePrice(live), draft: describePrice(local),
+        conflict: localPriceChanged && remotePriceChanged && !samePrice(local, live),
+      });
+    }
     merged.variants.push({
       ...live,
-      rangedPrice: rangeChoice === describe(local.rangedPrice) ? local.rangedPrice : live.rangedPrice,
+      rangedPrice: pricing.rangedPrice,
+      priceBaht: pricing.priceBaht,
       label: reviewField(`${live.key}-label`, `${base.label} label`, base.label, live.label, local.label),
       sku: reviewField(`${live.key}-sku`, `${base.label} SKU`, base.sku, live.sku, local.sku),
-      priceBaht: reviewField(`${live.key}-price`, `${base.label} price (THB)`, base.priceBaht, live.priceBaht, local.priceBaht, priceValue),
       status: reviewField(`${live.key}-status`, `${base.label} status`, base.status, live.status, local.status),
     });
   }

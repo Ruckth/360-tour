@@ -342,6 +342,8 @@ function useVillaFormSaver(onDirtyChange: (dirty: boolean) => void) {
 function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Property; priceInputRef: RefObject<HTMLInputElement | null>; onDirtyChange: (dirty: boolean) => void }) {
   const update = useMutation(api.catalog.properties.update);
   const [rangedPrice, setRangedPrice] = useState(property.rangedPrice);
+  const [fixedPrice, setFixedPrice] = useState(() => String(satangToBaht(property.pricePerNight)));
+  const [currency, setCurrency] = useState(property.currency);
   const save = useVillaFormSaver(onDirtyChange);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -385,10 +387,10 @@ function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Pro
         </Field>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {!rangedPrice && <Field label="Price per night" htmlFor="pr-price">
-            <Input ref={priceInputRef} id="pr-price" name="pricePerNight" type="number" step="0.01" min={0} defaultValue={satangToBaht(property.pricePerNight)} required />
+            <Input ref={priceInputRef} id="pr-price" name="pricePerNight" type="number" step="0.01" min={0} value={fixedPrice} onChange={event => setFixedPrice(event.target.value)} required />
           </Field>}
           <Field label="Currency" htmlFor="pr-currency">
-            <Input id="pr-currency" name="currency" maxLength={3} defaultValue={property.currency} required />
+            <Input id="pr-currency" name="currency" maxLength={3} value={currency} onChange={event => setCurrency(event.target.value)} required />
           </Field>
           <Field label="Direct discount (%)" htmlFor="pr-discount">
             <Input id="pr-discount" name="directDiscountPercent" type="number" step="0.01" min={0} max={100} defaultValue={basisPointsToPercent(property.directDiscountPercent)} required />
@@ -406,7 +408,7 @@ function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Pro
             <Input id="pr-area" name="area" type="number" min={0} defaultValue={property.area} required />
           </Field>
         </div>
-        <RangePriceFields value={rangedPrice} onChange={(value) => { setRangedPrice(value); save.markEdited(); }} fixedAmount={property.pricePerNight} currency={property.currency} showCancellationPolicy={false} />
+        <RangePriceFields value={rangedPrice} onChange={(value) => { setRangedPrice(value); save.markEdited(); }} fixedAmount={parseMoneyInput(fixedPrice)} currency={currency.trim().toUpperCase()} showCancellationPolicy={false} />
         <Field label="Amenities (one per line)" htmlFor="pr-amenities">
           <Textarea id="pr-amenities" name="amenities" defaultValue={property.amenities.join("\n")} className="min-h-40" />
         </Field>

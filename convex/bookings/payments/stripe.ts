@@ -64,7 +64,7 @@ export const beginCheckout = internalMutation({
         const review = assertStayRangeReviewed(offer, args.rangeReview);
         if (!booking.rangeReview) {
           const terms = booking.termsAcceptance?.version === offer!.termsVersion ? booking.termsAcceptance
-            : await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'payment_link');
+            : await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'payment_link', offer!.cancellationPolicy);
           if (terms?.version !== offer!.termsVersion) {
             throw new ConvexError({ code: 'terms_changed', message: 'Agree to the current booking terms before payment.' });
           }
@@ -381,6 +381,7 @@ export const receiveCheckout = internalMutation({
           bookingId: stay._id, providerPaymentIntentId: args.paymentIntentId, amount: args.amountTotal, currency: stay.currency,
           origin: 'online', method: 'stripe', effectiveAt: now, recordedAt: now, recordedBy: 'system:stripe',
           idempotencyKey: `stripe-checkout:${args.sessionId}`, refunded: 0, status: 'recorded', priceStage: 'deposit',
+          depositOffer: stay.rangeOffer,
         });
         const payment = (await ctx.db.get(paymentId))!;
         await writeBooking(ctx, stay, { amountPaid: roundMoney(stay.amountPaid + args.amountTotal) },

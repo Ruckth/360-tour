@@ -13,6 +13,7 @@ import { useLocale, useTranslations } from "@/platform/intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
+import type { ServicePaymentReturn } from "@/lib/booking/page-params";
 import { currencyPrefix } from "@/lib/villas";
 
 type GuestAppointmentPay = NonNullable<FunctionReturnType<typeof api.services.payments.stripe.getForGuestPay>>;
@@ -20,9 +21,11 @@ type GuestAppointmentPay = NonNullable<FunctionReturnType<typeof api.services.pa
 export function ServicePayClient({
   appointmentId = "",
   accessToken = "",
+  paymentReturn,
 }: {
   appointmentId?: string;
   accessToken?: string;
+  paymentReturn?: ServicePaymentReturn;
 }) {
   const locale = useLocale();
   const t = useTranslations("ServicePayment");
@@ -65,9 +68,10 @@ export function ServicePayClient({
         setAppointment(result);
         setNeedsStatusCheck(false);
         setError(result ? "" : t("notFound"));
-      } catch {
+      } catch (error) {
         if (!active) return;
         setAppointment(null);
+        setNeedsStatusCheck(!(error instanceof ConvexError));
         setError(t("unavailable"));
       } finally {
         if (active) setChecking(false);
@@ -91,11 +95,15 @@ export function ServicePayClient({
 
   const depositPayable = appointment?.payState === "deposit_payable";
   const balancePayable = appointment?.payState === "balance_payable";
+  const awaitingProvider = Boolean(
+    (depositPayable && (paymentReturn === "deposit" || paymentReturn === "1")) ||
+    (balancePayable && (paymentReturn === "balance" || (paymentReturn === "1" && appointment?.latestCheckoutKind !== "deposit"))),
+  );
   const offer = appointment?.offer;
   const depositReady = !depositPayable || (Boolean(offer) && agreedVersion === offer!.version);
 
   async function startPayment() {
-    if (!appointment || loading || checking || needsStatusCheck) return;
+    if (!appointment || loading || checking || needsStatusCheck || awaitingProvider) return;
     if (!depositPayable && !balancePayable) return;
     if (depositPayable && (!offer || !depositReady)) return;
     setLoading(true);
@@ -143,13 +151,17 @@ export function ServicePayClient({
           )}
         </div>
         <h1 className="mt-5 font-serif text-3xl font-semibold text-foreground">
-          {appointment?.payState === "settled"
+          {awaitingProvider ? bookingT("paymentPendingTitle") : appointment?.payState === "settled"
             ? t("receipt")
             : appointment?.payState === "awaiting_final_price"
               ? t("depositReceived")
               : balancePayable
                 ? t("payBalanceTitle")
-                : t("payDepositTitle")}
+                : appointment?.payState === "expired"
+                  ? t("expiredTitle")
+                  : appointment && !depositPayable
+                    ? t("receipt")
+                    : t("payDepositTitle")}
         </h1>
 
         {appointment ? (
@@ -259,7 +271,7 @@ export function ServicePayClient({
           </div>
         ) : null}
 
-        {depositPayable && offer ? (
+        {depositPayable && offer && !awaitingProvider ? (
           <div className="mt-4 space-y-2">
             {(termsChanged || appointment?.offerChanged) ? (
               <Alert variant="warning">
@@ -293,6 +305,12 @@ export function ServicePayClient({
           </Alert>
         ) : null}
 
+        {awaitingProvider ? (
+          <Alert role="status" data-testid="service-pay-state" data-state="processing" className="mt-4">
+            <AlertDescription>{bookingT("paymentPendingCopy")}</AlertDescription>
+          </Alert>
+        ) : null}
+
         {appointment && !depositPayable && !balancePayable ? (
           <Alert data-testid="service-pay-state" data-state={appointment.payState} className="mt-4">
             <AlertDescription>
@@ -310,7 +328,7 @@ export function ServicePayClient({
         ) : null}
 
         <div className="mt-6 grid gap-3">
-          {needsStatusCheck ? (
+          {needsStatusCheck || awaitingProvider ? (
             <Button
               type="button"
               disabled={checking}

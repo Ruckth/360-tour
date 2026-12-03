@@ -1,6 +1,9 @@
 {
   "Commerce": {
     "range": {
+      "depositSurplusReceipt": "領収書 {receipt} の前払金の余剰",
+      "depositSurplusOriginal": "前払金の元の領収書に残る余剰",
+      "advanceApplied": "前払金から {amount} を充当",
       "priceRange": "価格帯",
       "packageReference": "この項目を含むパッケージには、固定の基準単価が必要です。",
       "depositAmount": "1点あたりの予約金 {amount}",
@@ -45,6 +48,10 @@
       "whichCondition": "適用される価格条件はどれですか？",
       "cancelReason": "キャンセル理由",
       "cancelHelp": "キャンセルすると在庫の確保が解除されます。元の予約金の領収書で商品を返品する操作から返金を記録してください。",
+      "unavailablePickup": "商品のお取り置き期限が切れたか、お取り置きが無効です。キャンセル条件を確認してください。",
+      "expiredQuote": "商品のお取り置き期限が切れたか、お取り置きが無効です。未払い残額の行を削除し、予約済み一覧でキャンセルを確認してください。",
+      "openBalanceForRemoval": "未払い残額を開いて行を削除",
+      "receiptAccessNeeded": "元の領収書にアクセスできるスタッフに返金処理の記録を依頼してください。",
       "reviewBalance": "残額を確認",
       "confirmCancel": "キャンセルを確定",
       "back": "戻る"

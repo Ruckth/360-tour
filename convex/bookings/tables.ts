@@ -265,6 +265,8 @@ export const bookingsTables = {
 			status: v.union(v.literal('pending'), v.literal('failed'), v.literal('succeeded')),
 		})),
 		priceStage: v.optional(v.union(v.literal("deposit"), v.literal("balance"))),
+		// Older deposits may have no provable per-payment disclosure.
+		depositOffer: v.optional(stayRangeOfferValidator),
 		status: v.union(v.literal('recorded'), v.literal('cancelled')),
 		cancelledAt: v.optional(v.number()),
 		cancelledBy: v.optional(v.string()),
@@ -273,6 +275,7 @@ export const bookingsTables = {
 		amendedBy: v.optional(v.string())
 	})
 		.index('by_bookingId_and_recordedAt', ['bookingId', 'recordedAt'])
+		.index('by_bookingId_and_priceStage_and_status', ['bookingId', 'priceStage', 'status'])
 		.index('by_orderId', ['orderId'])
 		.index('by_providerPaymentIntentId', ['providerPaymentIntentId'])
 		.index('by_idempotencyKey', ['idempotencyKey'])

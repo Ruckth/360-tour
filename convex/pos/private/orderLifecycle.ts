@@ -1,7 +1,7 @@
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { lineAppliedDeposit, lineDepositSurplus, lineVatBase, orderTitle, orderTotals } from '../../shared/orderMath';
+import { includedVat, lineAppliedDeposit, lineDepositSurplus, lineVatBase, orderTitle, orderTotals } from '../../shared/orderMath';
 import { assertMoney } from '../../shared/money';
 import { receiptVat } from '../../shared/commerce/vat';
 import { readBudget } from '../../lib/readBudget';
@@ -114,7 +114,18 @@ export function lineGoodwillDiscount(line: Doc<'orderLines'>) {
 	return line.saleSnapshot?.goodwillDiscounts.reduce((sum, discount) => sum + discount.amount, 0) ?? 0;
 }
 
-export function receiptTotals(order: Doc<'orders'>, lines: readonly Doc<'orderLines'>[]) {
+/** Draft fixed products use the same current catalog VAT profile as payment review. */
+export async function draftExemptVariants(ctx: ReadCtx, lines: readonly Doc<'orderLines'>[]) {
+	const variantIds = new Set(lines.flatMap(line =>
+		line.kind === 'product' && line.variantId && !line.retailRange && !line.saleSnapshot ? [line.variantId] : []));
+	const variants = await Promise.all([...variantIds].map(id => readOrderProjection(ctx, () => ctx.db.get(id))));
+	const productIds = new Set(variants.flatMap(variant => variant ? [variant.productId] : []));
+	const products = await Promise.all([...productIds].map(id => readOrderProjection(ctx, () => ctx.db.get(id))));
+	const exempt = new Set(products.flatMap(product => product?.vatProfile === 'exempt' ? [product._id] : []));
+	return new Set(variants.flatMap(variant => variant && exempt.has(variant.productId) ? [variant._id] : []));
+}
+
+export function receiptTotals(order: Doc<'orders'>, lines: readonly Doc<'orderLines'>[], exemptVariants?: ReadonlySet<Id<'productVariants'>>) {
 	const totals = orderTotals(lines);
 	const goodwillDiscount = lines.reduce((sum, line) => sum + lineGoodwillDiscount(line), 0);
 	const total = totals.total - goodwillDiscount;
@@ -123,7 +134,10 @@ export function receiptTotals(order: Doc<'orders'>, lines: readonly Doc<'orderLi
 	const surplus = lines.reduce((sum, line) => sum + lineDepositSurplus(line, lineGoodwillDiscount(line)), 0);
 	const vat = order.vatVersion === 2
 		? receiptVat({ vatVersion: 2, lines: lines.map(line => ({ vatBase: line.saleSnapshot?.vatBase ?? lineVatBase(line, lineGoodwillDiscount(line)) })) })
-		: null;
+		: exemptVariants?.size
+			? { vat: includedVat(lines.reduce((base, line) => base + (line.kind === 'product' && !line.retailRange && !line.saleSnapshot &&
+				line.variantId && exemptVariants.has(line.variantId) ? 0 : lineVatBase(line, lineGoodwillDiscount(line))), 0)) }
+			: null;
 	return {
 		...totals,
 		...(goodwillDiscount ? { goodwillDiscount, discount: totals.discount + goodwillDiscount, total, deposit, due: total - deposit, ...(surplus ? { surplus } : {}) } : {}),

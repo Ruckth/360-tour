@@ -74,10 +74,11 @@ export function PayClient({
         setBooking(result);
         setNeedsStatusCheck(false);
         setError(result ? "" : t("bookingNotFound"));
-      } catch {
+      } catch (error) {
         if (!active) return;
         // A refused token or an outage: either way nothing about the stay is shown.
         setBooking(null);
+        setNeedsStatusCheck(!(error instanceof ConvexError));
         setError(t("unableToVerify"));
       } finally {
         if (active) setChecking(false);
@@ -180,13 +181,21 @@ export function PayClient({
             {t("reference", { reference: booking.confirmationCode })}
           </div>
         ) : null}
-        {depositOffer ? <StayRangeSummary offer={depositOffer} className="mt-3 space-y-1 rounded-xl bg-muted p-3 text-sm" /> : booking?.subtotal !== undefined ? <BookedPrice booking={booking} className="mt-3" /> : booking ? (
+        {depositOffer ? (
+          <div className="mt-3 space-y-1 rounded-xl bg-muted p-3 text-sm">
+            {payable && depositOffer.nights > 1 ? (
+              <p>{t("stayDeposit", { amount: `${amount(depositOffer.deposit)} × ${depositOffer.nights} = ${amount(depositOffer.dueNow)}` })}</p>
+            ) : null}
+            <StayRangeSummary offer={depositOffer} showDeposit={payable && depositOffer.nights <= 1} />
+            {!payable && (booking?.netPaid ?? 0) > 0 ? <p>{t("stayDepositPaid", { amount: amount(booking?.netPaid ?? 0) })}</p> : null}
+          </div>
+        ) : booking?.subtotal !== undefined ? <BookedPrice booking={booking} className="mt-3" /> : booking ? (
           <p className="mt-3 flex flex-wrap justify-between gap-1 rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
             <span>{t("total")}</span>
             <span>{currencyPrefix(booking.currency)}{satangToBaht(booking.total).toLocaleString(locale)}</span>
           </p>
         ) : null}
-        {booking?.rangeFinal ? <div className="mt-3 text-sm"><p>{booking.rangeFinal.condition}</p><p>{t("stayDepositCredit", { amount: amount(booking.netPaid ?? 0) })}</p></div> : null}
+        {booking?.rangeFinal ? <div className="mt-3 text-sm"><p>{booking.rangeFinal.condition}</p>{payable && (booking.netPaid ?? 0) > 0 ? <p>{t("stayDepositCredit", { amount: amount(booking.netPaid ?? 0) })}</p> : null}</div> : null}
         {payable && !booking.rangeOffer && quotedTotal !== null && booking.total !== quotedTotal ? (
           <Alert variant="warning" className="mt-3">
             <AlertDescription>

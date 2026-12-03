@@ -2,7 +2,7 @@ import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import { internalMutation } from '../_generated/server';
 import { maintenancePaused } from '../lib/maintenance';
-import { appointmentHoldExpiresAt } from '../shared/serviceRange';
+import { appointmentHoldExpiresAt, isPendingServiceHold } from '../shared/serviceRange';
 import { STAFF_AVATAR_UPLOAD_TTL_MS } from './private/administration';
 import { recordAppointmentChange } from './private/appointmentChanges';
 
@@ -26,7 +26,7 @@ export const expireAppointmentHold = internalMutation({
   handler: async (ctx, args) => {
     if (maintenancePaused()) return false;
     const appointment = await ctx.db.get(args.appointmentId);
-    if (!appointment || appointment.status !== 'booked' || !appointment.rangeOffer || appointment.coverage || appointment.amountPaid > 0) {
+    if (!appointment || !isPendingServiceHold(appointment)) {
       return false;
     }
     if (args.expectedRevision !== undefined && (appointment.revision ?? 0) !== args.expectedRevision) return false;
@@ -57,7 +57,7 @@ export const expirePendingHolds = internalMutation({
       .take(100);
     let expired = 0;
     for (const appointment of candidates) {
-      if (appointment.status !== 'booked' || !appointment.rangeOffer || appointment.coverage || appointment.amountPaid > 0) {
+      if (!isPendingServiceHold(appointment)) {
         await ctx.db.patch(appointment._id, { holdExpiresAt: undefined });
         continue;
       }

@@ -1,6 +1,9 @@
 {
   "Commerce": {
     "range": {
+      "depositSurplusReceipt": "Deposit surplus on {receipt}",
+      "depositSurplusOriginal": "Deposit surplus on original deposit receipt",
+      "advanceApplied": "{amount} applied from advance payment",
       "priceRange": "Price range",
       "packageReference": "Packages that include this item need a fixed reference price per unit.",
       "depositAmount": "Deposit per unit {amount}",
@@ -45,6 +48,10 @@
       "whichCondition": "Which pricing condition applies?",
       "cancelReason": "Cancellation reason",
       "cancelHelp": "Cancellation releases the stock. Record the payout under Return items on the original deposit receipt.",
+      "unavailablePickup": "The pickup hold expired or is unavailable. Review the cancellation terms.",
+      "expiredQuote": "The pickup hold expired or is unavailable. Remove the unpaid balance line, then review cancellation under Reserved.",
+      "openBalanceForRemoval": "Open unpaid balance to remove line",
+      "receiptAccessNeeded": "Ask a staff member with access to the original receipt to record the refund.",
       "reviewBalance": "Review balance",
       "confirmCancel": "Confirm cancellation",
       "back": "Back"

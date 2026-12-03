@@ -226,6 +226,7 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
       return [
         row(`${line.name}${line.qty > 1 ? ` ×${line.qty}` : ""}`, formatMoney(roundMoney(line.net + share + member))),
         ...(line.retailRange && line.detail ? [line.detail] : []),
+        ...(line.depositSurplus ? [row(`  ${depositSurplusLabel(line.depositReceiptNumber, copy)}`, formatMoney(line.depositSurplus))] : []),
         ...(member ? [row("  Member discount", formatMoney(-member))] : []),
         ...(share ? [row(`  ${coupon}`, formatMoney(-share))] : []),
         ...(when ? [`  ${when}`] : []),
@@ -382,6 +383,14 @@ export function contentLabel(content: Pick<ReceiptContent, "kind" | "label" | "u
   return content.units > 1 ? `${content.label} ×${content.units}` : content.label;
 }
 
+export function depositSurplusLabel(receiptNumber: number | undefined, copy?: CommerceCopy) {
+  if (receiptNumber === undefined) {
+    return copy?.t("range.depositSurplusOriginal") ?? "Deposit surplus on original deposit receipt";
+  }
+  const receipt = formatReceiptNumber(receiptNumber);
+  return copy?.t("range.depositSurplusReceipt", { receipt }) ?? `Deposit surplus on ${receipt}`;
+}
+
 /** The shared text of one commerce row, in the printed receipt's order. */
 function commerceTextRows(line: OrderView["lines"][number], extras: ReceiptRowExtras, share: number, coupon: string, copy: CommerceCopy, row: (left: string, right: string) => string, refunds: boolean) {
   const refunded = refunds ? line.refundedAmountSatang || extras.returned : 0;
@@ -390,6 +399,7 @@ function commerceTextRows(line: OrderView["lines"][number], extras: ReceiptRowEx
   return [
     row(`${line.name}${line.qty > 1 ? ` ×${line.qty}` : ""}`, formatMoney(gross)),
     ...(line.retailRange && line.detail ? [line.detail] : []),
+    ...(line.depositSurplus ? [row(`  ${depositSurplusLabel(line.depositReceiptNumber, copy)}`, formatMoney(line.depositSurplus))] : []),
     ...(line.pickupRefundDue ? [copy.t("range.refundDue", { amount: copy.money(line.pickupRefundDue) })] : []),
     ...extras.contents.flatMap((content) => [
       row(`  ${contentLabel(content, copy)}`, formatMoney(content.amount)),

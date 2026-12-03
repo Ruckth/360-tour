@@ -43,7 +43,18 @@ async function setup(directDiscountPercent = 0) {
   const complete = (sessionId: string, amountTotal: number) => t.mutation(internal.bookings.payments.stripe.completeCheckout, {
     bookingId, sessionId, amountTotal, currency: 'thb', paymentIntentId: `pi_${sessionId}`,
   });
-  return { t, admin, create, view, read, setRange, begin, save, complete, bookingId, propertyId };
+  async function revise(checkOut: string) {
+    const booking = (await read())!;
+    const next = { ...dates, checkOut, propertySlug: 'villa', guests: 2 };
+    const quote = await admin.query(api.bookings.admin.quoteBookingEdit, { ...next, bookingId, revision: booking.revision });
+    await admin.mutation(api.bookings.commands.editBooking.editBooking, {
+      ...dates, checkOut, bookingId, propertyId, expectedRevision: booking.revision!,
+      expectedRangeVersion: quote.rangeOffer!.version, expectedPrice: { total: quote.total, currency: quote.currency },
+      guests: 2, guestEmail: 'guest@example.com', guestPhone: '+66812345678', guestName: 'Guest', notifyGuest: false,
+    });
+    return (await view())!;
+  }
+  return { t, admin, create, view, read, setRange, revise, begin, save, complete, bookingId, propertyId, accessToken };
 }
 
 it('freezes the reviewed range, reserves every paid night and applies one deposit to the final balance', async () => {
@@ -147,24 +158,12 @@ it('queues a full refund through the original payment for a resort cancellation'
 });
 
 it('reviews revised dates at the original nightly bounds, collecting just a top-up or retaining credit', async () => {
-  const { t, admin, view, read, begin, save, complete, setRange, bookingId, propertyId } = await setup();
+  const { t, admin, view, read, begin, save, complete, setRange, revise, bookingId, propertyId, accessToken } = await setup();
   const original = (await view())!;
   const request = (await begin(original.rangeOffer!.version, original.pendingTerms!.version)).request!;
   await save(request, 'cs_deposit');
   await complete('cs_deposit', 150000);
   await setRange({ minimum: 600000, maximum: 900000, deposit: 100000, conditions: 'New terms after first payment.' });
-
-  async function revise(checkOut: string) {
-    const booking = (await read())!;
-    const next = { ...dates, checkOut, propertySlug: 'villa', guests: 2 };
-    const quote = await admin.query(api.bookings.admin.quoteBookingEdit, { ...next, bookingId, revision: booking.revision });
-    await admin.mutation(api.bookings.commands.editBooking.editBooking, {
-      ...dates, checkOut, bookingId, propertyId, expectedRevision: booking.revision!,
-      expectedRangeVersion: quote.rangeOffer!.version, expectedPrice: { total: quote.total, currency: quote.currency },
-      guests: 2, guestEmail: 'guest@example.com', guestPhone: '+66812345678', guestName: 'Guest', notifyGuest: false,
-    });
-    return (await view())!;
-  }
 
   const extended = await revise('2026-12-16');
   expect(extended).toMatchObject({ amountDue: 50000, netPaid: 150000, rangeOffer: { nights: 4, minimum: 300000, maximum: 450000, dueNow: 200000, previousVersion: original.rangeOffer!.version } });
@@ -180,11 +179,90 @@ it('reviews revised dates at the original nightly bounds, collecting just a top-
   const accepted = await begin(reduced.rangeOffer!.version);
   expect(accepted).toMatchObject({ request: null });
   expect(accepted.checkoutUrl).toContain('/booking/success');
+  const confirmation = (await view())!;
+  expect(confirmation.rangeDeposits).toEqual([
+    { id: expect.any(String), amount: 150000, currency: 'THB', offer: original.rangeOffer },
+    { id: expect.any(String), amount: 50000, currency: 'THB', offer: extended.rangeOffer },
+  ]);
+  await expect(t.query(api.bookings.bookings.getById, { id: bookingId, accessToken: accessToken + 'x' }))
+    .rejects.toThrow('Booking access denied');
+
   await admin.mutation(api.bookings.commands.finalizeStayRange.finalizeStayRange, {
     bookingId, expectedRevision: (await read())!.revision!, rate: 380000, condition: 'Pool access', offerVersion: reduced.rangeOffer!.version,
   });
   expect(await view()).toMatchObject({ total: 760000, amountDue: 560000, netPaid: 200000 });
   expect(await t.query(api.bookings.calendar.availability.isAvailable, { propertyId, checkIn: '2026-12-14', checkOut: '2026-12-16' })).toBe(true);
+});
+
+it('refuses to reset a legacy scalar override to a villa that now uses ranged pricing', async () => {
+  const { t, admin, read, bookingId, propertyId } = await setup();
+  const priceOverride = { total: 60000, quotedTotal: 60000, reason: 'Legacy rate', by: 'manager', at: Date.now() };
+  await t.run(ctx => ctx.db.patch(bookingId, { rangeOffer: undefined, subtotal: 60000, total: 60000, priceOverride }));
+  const booking = (await read())!;
+  await expect(admin.query(api.bookings.admin.quoteBookingEdit, {
+    ...dates, propertySlug: 'villa', guests: 2, bookingId, revision: booking.revision, clearPriceOverride: true,
+  })).rejects.toThrow('Create a new booking to use the villa rate');
+  await expect(admin.mutation(api.bookings.commands.editBooking.editBooking, {
+    ...dates, bookingId, propertyId, guests: 2, guestName: 'Guest', guestPhone: '+66812345678',
+    expectedRevision: booking.revision, priceOverride: null,
+  })).rejects.toThrow('Create a new booking to use the villa rate');
+  expect(await read()).toMatchObject({ total: 60000, priceOverride });
+});
+
+it('accepts a credit-only amendment under the original desk deposit policy after settings change', async () => {
+  const { t, admin, view, read, begin, revise, bookingId } = await setup();
+  const settingsId = await t.run(ctx => ctx.db.insert('siteSettings', {
+    key: 'default', cancellationPolicy: 'Policy A', updatedAt: Date.now(), updatedByEmail: 'manager@example.com',
+  }));
+  const before = (await view())!;
+  const originalOffer = before.rangeOffer!;
+  const { paymentId } = await admin.mutation(api.bookings.commands.recordPayment.recordPayment, {
+    bookingId, expectedRevision: before.rangeRevision!, expectedAmount: originalOffer.dueNow, method: 'cash',
+    idempotencyKey: 'desk-policy-a', rangeReview: { version: originalOffer.version, locale: 'en' },
+    note: 'Internal note',
+  });
+  expect((await read())!.termsAcceptance).toBeUndefined();
+  await t.run(ctx => ctx.db.patch(settingsId, { cancellationPolicy: 'Policy B' }));
+  const amended = await revise('2026-12-14');
+  expect(amended).toMatchObject({ amountDue: 0, pendingTerms: { cancellationPolicy: 'Policy A' } });
+  const liveTerms = await t.query(api.bookings.bookings.getBookingTerms, {});
+  await expect(begin(amended.rangeOffer!.version, liveTerms.version)).rejects.toThrow('terms changed');
+  await expect(begin(amended.rangeOffer!.version, amended.pendingTerms!.version)).resolves.toMatchObject({ request: null });
+  expect((await read())!.termsAcceptance).toMatchObject({ cancellationPolicy: 'Policy A' });
+  expect((await view())!.rangeDeposits).toEqual([{ id: paymentId, amount: 150000, currency: 'THB', offer: originalOffer }]);
+
+  await t.run(ctx => ctx.db.patch(paymentId!, { depositOffer: undefined }));
+  expect((await view())!.rangeDeposits).toEqual([{ id: paymentId, amount: 150000, currency: 'THB' }]);
+});
+
+it('queues a delayed superseded top-up for review separately from another capture review', async () => {
+  const { t, view, read, begin, save, complete, revise, bookingId } = await setup();
+  const original = (await view())!;
+  const deposit = (await begin(original.rangeOffer!.version, original.pendingTerms!.version)).request!;
+  await save(deposit, 'cs_deposit');
+  await complete('cs_deposit', deposit.total);
+  const extended = await revise('2026-12-16');
+  const topup = (await begin(extended.rangeOffer!.version)).request!;
+  await save(topup, 'cs_topup');
+
+  const receive = (sessionId: string) => t.mutation(internal.bookings.payments.stripe.receiveCheckout, {
+    bookingId, sessionId, amountTotal: topup.total, currency: 'thb',
+    paymentIntentId: `pi_${sessionId}`, priorToCutover: false,
+  });
+  await receive('cs_other_review');
+  vi.setSystemTime(topup.expiresAt);
+  await t.mutation(internal.bookings.payments.stripe.expireCheckout, { bookingId, sessionId: 'cs_topup' });
+  const reduced = await revise('2026-12-14');
+  await begin(reduced.rangeOffer!.version);
+  await receive('cs_topup');
+  await receive('cs_topup');
+  const reviews = await t.run(ctx => ctx.db.query('stripeCaptureReviews').withIndex('by_status', q => q.eq('status', 'open')).take(3));
+  expect(reviews.map(({ sessionId, reason }) => ({ sessionId, reason }))).toEqual([
+    { sessionId: 'cs_other_review', reason: 'Checkout session mismatch' },
+    { sessionId: 'cs_topup', reason: 'Checkout session mismatch' },
+  ]);
+  expect(await read()).toMatchObject({ amountPaid: deposit.total, status: 'confirmed', checkOut: '2026-12-14' });
+  expect((await view())!.rangeDeposits).toHaveLength(1);
 });
 
 it('settles a discounted final price covered by the deposit and returns the surplus once', async () => {
