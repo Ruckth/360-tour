@@ -5,7 +5,7 @@ import { satangToBaht } from "convex/shared/money";
 
 import { staffDateTime } from "@/lib/staff-time";
 import { Disclosure } from "@/components/ui/disclosure";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
@@ -722,8 +722,19 @@ export function CreditReview({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const credit = detail?.credit;
-  const eligible = credit?.candidates.filter(c => c.eligible) ?? [];
-  const partners = new Map(eligible.map(c => [c.affiliateId, c.name]));
+  const candidates = credit?.candidates;
+  const partnerOptions = useMemo(() => {
+    const partners = new Map<string, { name: string; origins: Set<string> }>();
+    for (const { affiliateId, name, origin, eligible } of candidates ?? []) {
+      if (!eligible) continue;
+      const partner = partners.get(affiliateId);
+      if (partner) partner.origins.add(origin);
+      else partners.set(affiliateId, { name, origins: new Set([origin]) });
+    }
+    return Array.from(partners, ([value, { name, origins }]) => ({
+      value, label: `${name} (${[...origins].join(", ")})`,
+    }));
+  }, [candidates]);
   async function decide(decision: "approved" | "rejected") {
     if (!credit) return;
     setBusy(true);
@@ -842,10 +853,7 @@ export function CreditReview({
                     onValueChange={setCandidate}
                     options={[
                       { value: "", label: credit.flags.includes("affiliate_conflict") ? "Choose a partner to resolve conflict" : "Use saved partner" },
-                      ...[...partners].map(([value, name]) => ({
-                        value,
-                        label: `${name} (${eligible.filter(c => c.affiliateId === value).map(c => c.origin).join(", ")})`,
-                      })),
+                      ...partnerOptions,
                     ]}
                   />
                 </Field>

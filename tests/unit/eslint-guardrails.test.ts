@@ -75,8 +75,32 @@ it('keeps multiline fields and calendar primitives behind their shared UI bounda
   const view = 'src/components/checkout/ReceiptView.tsx';
   const raw = 'export const Field = () => <textarea readOnly />;';
   expect(await messages(view, raw)).toContain('no-restricted-syntax');
-  expect(await messages(view, 'export const Choice = () => <select />;')).toContain('no-restricted-syntax');
   expect(await messages('src/components/ui/textarea.tsx', raw)).not.toContain('no-restricted-syntax');
   expect(await messages(view, "import { Button } from '@/components/reui/ui/button'; export { Button };")).toContain('no-restricted-imports');
   expect(await messages(view, "import { Button } from '@/components/ui/button'; export { Button };")).not.toContain('no-restricted-imports');
+});
+
+it('requires app dropdowns across JSX and element factories, including in the textarea primitive', async () => {
+  const eslint = new ESLint();
+  async function violations(path: string, source: string) {
+    const [result] = await eslint.lintText(source, { filePath: path });
+    expect(result.fatalErrorCount).toBe(0);
+    return result.messages.filter(message => message.ruleId === 'forms/no-native-select');
+  }
+  for (const path of ['src/views/choice.tsx', 'src/views/choice.jsx', 'src/components/ui/textarea.tsx']) {
+    expect(await violations(path, 'export const Field = () => <select />;')).toHaveLength(1);
+    expect(await violations(path, 'import { SelectField } from "@/components/ui/select-field"; export const Field = () => <SelectField />;')).toHaveLength(0);
+  }
+  for (const [extension, source] of [
+    ['ts', 'import { createElement } from "react"; createElement("select");'],
+    ['ts', 'import { createElement as h } from "react"; const tag = "select"; h(tag);'],
+    ['js', 'import React from "react"; React.createElement("select");'],
+    ['mjs', 'import * as R from "react"; R.createElement("select");'],
+    ['js', 'document.createElement("select");'],
+  ]) {
+    expect(await violations(`src/views/choice.${extension}`, source), source).toHaveLength(1);
+  }
+  expect(await violations('src/views/choice.ts', 'import { createElement } from "react"; createElement("section");')).toHaveLength(0);
+  expect(await violations('src/views/choice.ts', 'import { createElement } from "other"; createElement("select");')).toHaveLength(0);
+  expect(await violations('tests/unit/fixture.tsx', 'export const Mock = () => <select />;')).toHaveLength(0);
 });

@@ -100,7 +100,9 @@ it("requires a reason and an explicit partner for conflicts, submitting the disp
   await act(async () =>
     root.render(
       createElement(CreditReview, {
-        detail,
+        detail: { ...detail, credit: { ...row, candidates: [
+          ...row.candidates, { ...row.candidates[1], origin: "link" }, row.candidates[1],
+        ] } },
         canReview: true,
         onReview: review,
         onRefresh: vi.fn(),
@@ -111,7 +113,7 @@ it("requires a reason and an explicit partner for conflicts, submitting the disp
   expect(button("Approve referral credit").disabled).toBe(true);
   await field("#credit-reason", "Verified source with guest");
   expect(button("Approve referral credit").disabled).toBe(true);
-  await chooseOption(document.getElementById("credit-candidate")!, "Ben (coupon)");
+  await chooseOption(document.getElementById("credit-candidate")!, "Ben (coupon, link)");
   expect(button("Approve referral credit").disabled).toBe(false);
   await act(async () => button("Approve referral credit").click());
   expect(review).toHaveBeenCalledWith({

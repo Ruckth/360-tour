@@ -31,7 +31,10 @@ export function SelectField({
     <Select
       value={selected ? ITEM_PREFIX + selected.value : ""}
       onValueChange={item => {
-        if (item.startsWith(ITEM_PREFIX) && !disabled) field.change(item.slice(ITEM_PREFIX.length));
+        // A surrounding fieldset can become disabled while the portalled list is open.
+        if (item.startsWith(ITEM_PREFIX) && !disabled && !trigger.current?.matches(":disabled")) {
+          field.change(item.slice(ITEM_PREFIX.length));
+        }
       }}
       disabled={disabled}
       autoComplete={autoComplete}
