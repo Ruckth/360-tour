@@ -11,6 +11,7 @@ import { AdminPropertyEditor } from '@/components/admin/AdminPropertyEditor';
 import { AdminStaffServicesManager } from '@/components/admin/AdminStaffServicesManager';
 import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { chooseOption } from '../support/select-field';
 
 const intl = { locale: "en", messages: commerce, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
 
@@ -146,17 +147,13 @@ it('shows a service price error for three decimals, then saves an exact two-deci
 it('uses the current villa price and currency when switching pricing modes', async () => {
   await render(createElement(AdminPropertyEditor, { propertyId: 'villa' }));
   const form = document.querySelector<HTMLInputElement>('#pr-price')!.form!;
-  const mode = form.querySelector<HTMLSelectElement>('fieldset select')!;
-  const switchTo = (value: string) => act(async () => {
-    mode.value = value;
-    mode.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  const mode = form.querySelector<HTMLButtonElement>('fieldset button[role="combobox"]')!;
   await setValue(form.querySelector<HTMLInputElement>('#pr-price')!, '123.45');
   await setValue(form.querySelector<HTMLInputElement>('#pr-currency')!, 'usd');
-  await switchTo('range');
+  await chooseOption(mode, 'Range');
   expect(form.querySelector<HTMLInputElement>('input[id$="minimum"]')?.value).toBe('123.45');
   expect(form.querySelector('label[for$="minimum"]')?.textContent).toContain('USD');
-  await switchTo('fixed');
+  await chooseOption(mode, 'Fixed');
   expect(form.querySelector<HTMLInputElement>('#pr-price')?.value).toBe('123.45');
   await submit(form);
   expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -177,16 +174,10 @@ it('rejects malformed Standard variant prices and seeds a grouped price into Ran
   expect(state.save).not.toHaveBeenCalled();
   expect(form.textContent).toContain('Enter a valid THB amount with up to 2 decimal places.');
   await setValue(price, '1,234.56');
-  const mode = form.querySelector<HTMLSelectElement>('fieldset select')!;
-  await act(async () => {
-    mode.value = 'range';
-    mode.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  const mode = form.querySelector<HTMLButtonElement>('fieldset button[role="combobox"]')!;
+  await chooseOption(mode, 'Range');
   expect(form.querySelector<HTMLInputElement>('input[id$="minimum"]')?.value).toBe('1234.56');
-  await act(async () => {
-    mode.value = 'fixed';
-    mode.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  await chooseOption(mode, 'Fixed');
   expect(form.querySelector<HTMLInputElement>('input[id^="var-price-"]')?.value).toBe('1,234.56');
   await submit(form);
   expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({

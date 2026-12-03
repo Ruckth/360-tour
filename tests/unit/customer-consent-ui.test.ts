@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseOption, openSelect } from "../support/select-field";
 import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -183,20 +184,20 @@ describe("occasions", () => {
     return createElement("div", null, createElement(OccasionFields, { value, onChange: setValue }), createElement("output", null, JSON.stringify(readOccasions(value))));
   }
   const pick = async (label: string, value: string) => {
-    const select = document.querySelector<HTMLSelectElement>(`select[id$="${label}"]`)!;
-    await act(async () => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await chooseOption(document.querySelector<HTMLButtonElement>(`button[id$="${label}"]`)!, value);
   };
 
   it("edits a month and a day each, never a year, and offers 29 Feb", async () => {
     await act(async () => root.render(createElement(Harness, { start: occasionDraft({ birthday: "01-31", anniversary: null }) })));
     expect(document.body.textContent).toContain("Month and day only. We never ask for the year.");
-    expect(document.querySelector('select[id$="birthday-month"]')).not.toBeNull();
-    expect(document.querySelectorAll("select")).toHaveLength(4);
+    expect(document.querySelector('button[id$="birthday-month"]')).not.toBeNull();
+    expect(document.querySelectorAll('button[role="combobox"]')).toHaveLength(4);
     // February offers 29 days; moving 31 Jan to February clears the day rather than keeping one February lacks.
-    await pick("birthday-month", "2");
-    expect([...document.querySelector<HTMLSelectElement>('select[id$="birthday-day"]')!.options].at(-1)?.value).toBe("29");
+    await pick("birthday-month", "February");
+    const days = await openSelect(document.querySelector<HTMLButtonElement>('button[id$="birthday-day"]')!);
+    expect(days.at(-1)?.textContent).toBe("29");
     expect(JSON.parse(document.querySelector("output")!.textContent!)).toEqual({ value: null, problem: "Birthday: choose both a month and a day, or neither." });
-    await pick("birthday-day", "29");
+    await act(async () => days.at(-1)!.click());
     expect(JSON.parse(document.querySelector("output")!.textContent!)).toEqual({ value: { birthday: "02-29", anniversary: null }, problem: null });
   });
 

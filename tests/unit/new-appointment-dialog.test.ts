@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseOption } from "../support/select-field";
 import { act, createElement, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { getFunctionName } from 'convex/server';
@@ -295,16 +296,16 @@ it('discards the unsaved arrival flight when staff switches a transfer to an air
   }))));
   const setAnswer = (key: string, value: string) => act(async () => {
     const control = document.getElementById(`na-intake-${key}`)!;
-    const prototype = control instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    const prototype = HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(control, value);
-    control.dispatchEvent(new Event(control instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+    control.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await setAnswer('party', '2');
   await setAnswer('pickup', 'Villa reception');
   await setAnswer('drop', 'Samui airport');
-  await setAnswer('airport', 'true');
+  await chooseOption(document.getElementById('na-intake-airport')!, 'Yes');
   await setAnswer('flight', 'PG123');
-  await setAnswer('airport', 'false');
+  await chooseOption(document.getElementById('na-intake-airport')!, 'No');
   expect(document.getElementById('na-intake-flight')).toBeNull();
   await act(async () => document.querySelector('form')!.requestSubmit());
   expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({

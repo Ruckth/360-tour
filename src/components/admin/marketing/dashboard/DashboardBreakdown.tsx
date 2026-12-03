@@ -1,8 +1,9 @@
 "use client";
 
+import { SelectField } from "@/components/ui/select-field";
 import { Card } from "@/components/ui/card";
 
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Plus } from "lucide-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { SegmentedTabs, tabPanelProps } from "../../SegmentedTabs";
@@ -362,21 +363,13 @@ export function DashboardBreakdown({
             <label htmlFor="breakdown-sort" className="whitespace-nowrap text-xs font-medium text-muted-foreground">
               Sort by
             </label>
-            <div className="relative">
-              <select
-                id="breakdown-sort"
-                value={sort.key}
-                onChange={(event) => onSort({ key: event.target.value as SortKey, dir: event.target.value === "name" ? "asc" : "desc" })}
-                className="h-10 pointer-coarse:min-h-11 appearance-none rounded-lg border border-input bg-background pl-3 pr-8 text-sm font-semibold text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:[color-scheme:dark]"
-              >
-                {sortable.map((col) => (
-                  <option key={col.key} value={col.key}>
-                    {col.key === "name" ? "Name" : col.label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 opacity-75" />
-            </div>
+            <SelectField
+              id="breakdown-sort"
+              value={sort.key}
+              onValueChange={chosen => onSort({ key: chosen as SortKey, dir: chosen === "name" ? "asc" : "desc" })}
+              className="w-auto font-semibold"
+              options={sortable.map(col => ({ value: col.key, label: col.key === "name" ? "Name" : col.label }))}
+            />
             <button
               type="button"
               onClick={() => onSort({ ...sort, dir: sort.dir === "asc" ? "desc" : "asc" })}

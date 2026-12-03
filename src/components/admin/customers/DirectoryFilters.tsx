@@ -4,12 +4,17 @@ import { SlidersHorizontal } from "lucide-react";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectField } from "@/components/ui/select-field";
 import { useRouter } from "@/platform/navigation";
 import { CHASE_FILTERS, chasePath, FILTER_LABELS, type ChaseFilter } from "./customer-chase";
 import { DIRECTORY_SORTS, viewPath, type DirectorySort } from "./customer-ui";
 
 const SORT_LABELS = { lastStay: "Last stay", spend: "Lifetime spend" } satisfies Record<DirectorySort, string>;
+const SORT_OPTIONS = [
+  { value: "newest", label: "Newest first" },
+  ...DIRECTORY_SORTS.map(value => ({ value, label: SORT_LABELS[value] })),
+];
+const CHASE_OPTIONS = CHASE_FILTERS.map(value => ({ value, label: FILTER_LABELS[value] }));
 
 export function DirectoryFilters({ views, currentView, canSort, sort, chase }: {
   views: { value: string; label: string; href: string }[];
@@ -20,6 +25,8 @@ export function DirectoryFilters({ views, currentView, canSort, sort, chase }: {
 }) {
   const router = useRouter();
   const viewGroup = useId();
+  const sortId = useId();
+  const chaseId = useId();
   const active = currentView !== "all" || Boolean(canSort && sort);
 
   return (
@@ -42,19 +49,18 @@ export function DirectoryFilters({ views, currentView, canSort, sort, chase }: {
           ))}
         </fieldset>
         {canSort ? (
-          <label className="grid gap-2 text-sm font-medium">Sort
-            <NativeSelect value={sort ?? "newest"} onChange={(event) => router.replace(viewPath("all", DIRECTORY_SORTS.find((value) => value === event.target.value)))}>
-              <option value="newest">Newest first</option>
-              {DIRECTORY_SORTS.map((value) => <option key={value} value={value}>{SORT_LABELS[value]}</option>)}
-            </NativeSelect>
-          </label>
+          <div className="grid gap-2 text-sm font-medium">
+            <label htmlFor={sortId}>Sort</label>
+            <SelectField id={sortId} value={sort ?? "newest"} options={SORT_OPTIONS}
+              onValueChange={chosen => router.replace(viewPath("all", DIRECTORY_SORTS.find(value => value === chosen)))} />
+          </div>
         ) : null}
         {chase ? (
-          <label className="grid gap-2 text-sm font-medium">To chase filter
-            <NativeSelect value={chase} onChange={(event) => router.replace(chasePath(CHASE_FILTERS.find((value) => value === event.target.value)))}>
-              {CHASE_FILTERS.map((value) => <option key={value} value={value}>{FILTER_LABELS[value]}</option>)}
-            </NativeSelect>
-          </label>
+          <div className="grid gap-2 text-sm font-medium">
+            <label htmlFor={chaseId}>To chase filter</label>
+            <SelectField id={chaseId} value={chase} options={CHASE_OPTIONS}
+              onValueChange={chosen => router.replace(chasePath(CHASE_FILTERS.find(value => value === chosen)))} />
+          </div>
         ) : null}
         <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
           {active ? <Button variant="ghost" onClick={() => router.replace(viewPath("all"))}>Reset</Button> : null}

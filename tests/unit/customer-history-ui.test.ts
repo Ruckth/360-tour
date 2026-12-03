@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseOption } from "../support/select-field";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -215,12 +216,13 @@ describe("Credit", () => {
     expect(document.body.textContent).not.toContain("Not every credit account could be read");
     const type = async (label: string, value: string) => {
       const field = [...document.querySelectorAll("label")].find((item) => item.textContent === label)!;
-      const input = document.getElementById(field.htmlFor) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+      const input = document.getElementById(field.htmlFor) as HTMLInputElement | HTMLButtonElement | HTMLTextAreaElement;
+      if (input instanceof HTMLButtonElement) return chooseOption(input, value);
       const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!;
-      await act(async () => { setter.call(input, value); input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? "change" : "input", { bubbles: true })); });
+      await act(async () => { setter.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); });
     };
     await type("Amount (฿)", "500");
-    await type("Reason", "guestRequest");
+    await type("Reason", "Guest request");
     await type("Description", "Birthday treat");
     const submit = [...document.querySelectorAll('button[type="submit"]')][0] as HTMLButtonElement;
     await act(async () => submit.click());
@@ -257,11 +259,10 @@ describe("Credit", () => {
     state.options = { branches: [{ branchId: "b1", name: "Koh Samui", balance: 0 }, { branchId: "b2", name: "Beach", balance: 0 }], selected: null, partial: false, usable: false };
     await act(async () => root.render(createElement(CustomerLedger, { customerId, canAdjust: true })));
     await act(async () => [...document.querySelectorAll("button")].find((button) => button.textContent === "Adjust credit")!.click());
-    const select = document.querySelector("select") as HTMLSelectElement;
+    const select = document.querySelector<HTMLButtonElement>('button[id$="-branch"]')!;
     select.focus();
     state.options = undefined;
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
-    await act(async () => { setter.call(select, "b2"); select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await chooseOption(select, "Beach · ฿0");
     expect(document.querySelector('[role="status"]')?.textContent ?? "").not.toBe("Loading branches");
     expect(document.activeElement).toBe(select);
   });

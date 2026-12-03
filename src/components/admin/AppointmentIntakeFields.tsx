@@ -1,3 +1,4 @@
+import { SelectField } from "@/components/ui/select-field";
 import { chefMenuPrivacy } from "convex/shared/intakeCatalog";
 import { applicableIntakeFields, type IntakeAnswers, type IntakeField, type IntakeStage } from "convex/shared/intakeRules";
 import { Input } from "@/components/ui/input";
@@ -36,11 +37,10 @@ export function AppointmentIntakeFields({
           <div key={field.key} className="grid gap-1.5">
             <Label htmlFor={id}>{field.label}{field.required ? "" : " (optional)"}</Label>
             {options ? (
-              <select id={id} className="h-9 rounded-md border border-input bg-background px-3 text-sm" value={value} required={field.required}
-                onChange={event => update(field, event.target.value)}>
-                <option value="">Choose an answer</option>
-                {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
+              <SelectField id={id} className="h-9" value={value} required={field.required}
+                onValueChange={chosen => update(field, chosen)}
+                options={[{ value: "", label: "Choose an answer" }, ...options]}
+              />
             ) : (
               <Input id={id} value={value} required={field.required}
                 type={field.type === "count" ? "number" : field.type === "date" ? "date" : "text"}

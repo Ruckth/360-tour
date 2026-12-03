@@ -4,7 +4,7 @@ import { api } from 'convex/_generated/api';
 import type { Id } from 'convex/_generated/dataModel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
+import { SelectField } from '@/components/ui/select-field';
 import { marketingErrorText } from '../marketing/marketing-format';
 
 export function CustomerAssignment({
@@ -76,18 +76,14 @@ export function CustomerAssignment({
         (matches.length ? (
           <label className="grid gap-1 text-sm">
             Matching profiles
-            <NativeSelect
+            <SelectField
               value={selected ?? ''}
-              onChange={(e) => setSelected((e.target.value as Id<'customers'>) || null)}
-            >
-              <option value="">Choose the attendee</option>
-              {matches.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                  {m.phoneEnding ? ' · phone ending ' + m.phoneEnding : ''}
-                </option>
-              ))}
-            </NativeSelect>
+              onValueChange={chosen => setSelected((chosen as Id<'customers'>) || null)}
+              options={[
+                { value: "", label: "Choose the attendee" },
+                ...matches.map(m => ({ value: m.id, label: m.name + (m.phoneEnding ? " · phone ending " + m.phoneEnding : "") })),
+              ]}
+            />
           </label>
         ) : (
           <p className="text-sm">No active customers match. Customer profiles can be created in Checkout.</p>

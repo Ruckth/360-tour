@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
+import { chooseOption, openSelect } from "../support/select-field";
 import { act, createElement, createRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppointmentDefaultsEditor } from "@/components/admin/IntakeProfileEditor";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectField } from "@/components/ui/select-field";
 
 const mockConvex = vi.hoisted(() => ({
   query: vi.fn<() => unknown>(),
@@ -33,9 +34,9 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("NativeSelect", () => {
-  it("forwards ref, native defaults, disabled, required validation, FormData and changing options", async () => {
-    const ref = createRef<HTMLSelectElement>();
+describe("SelectField", () => {
+  it("keeps defaults, required validation, reset and FormData in sync with menu choices", async () => {
+    const ref = createRef<HTMLButtonElement>();
     function Harness() {
       const [options, setOptions] = useState([
         { value: "a", label: "Alpha" },
@@ -47,12 +48,11 @@ describe("NativeSelect", () => {
         null,
         createElement(
           "form",
-          { id: "native-form" },
+          { id: "choice-form" },
           createElement(
-            NativeSelect,
-            { ref, name: "choice", defaultValue: "", required: true, disabled, "aria-label": "Choice" },
-            createElement("option", { value: "" }, "Pick one"),
-            ...options.map((opt) => createElement("option", { key: opt.value, value: opt.value }, opt.label)),
+            SelectField,
+            { ref, name: "choice", defaultValue: "", required: true, disabled, "aria-label": "Choice",
+              options: [{ value: "", label: "Pick one" }, ...options] },
           ),
         ),
         createElement(
@@ -69,27 +69,34 @@ describe("NativeSelect", () => {
     }
 
     await act(async () => root.render(createElement(Harness)));
-    expect(ref.current).toBeInstanceOf(HTMLSelectElement);
-    expect(ref.current!.className).toContain("max-md:text-base");
-    expect(ref.current!.className).toContain("pointer-coarse:min-h-11");
-    expect(ref.current!.checkValidity()).toBe(false);
+    const form = document.querySelector<HTMLFormElement>("#choice-form")!;
+    const trigger = ref.current!;
+    expect(trigger).toBeInstanceOf(HTMLButtonElement);
+    expect(trigger.getAttribute("role")).toBe("combobox");
+    expect(trigger.textContent).toBe("Pick one");
+    expect(form.checkValidity()).toBe(false);
 
-    await act(async () => {
-      ref.current!.value = "b";
-      ref.current!.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(ref.current!.checkValidity()).toBe(true);
-    const form = document.querySelector<HTMLFormElement>("#native-form")!;
+    await chooseOption(trigger, "Beta");
+    expect(form.checkValidity()).toBe(true);
     expect(new FormData(form).get("choice")).toBe("b");
 
-    const swapBtn = [...document.querySelectorAll("button")].find((b) => b.textContent === "Swap options")!;
+    const swapBtn = [...document.querySelectorAll("button")].find(b => b.textContent === "Swap options")!;
     await act(async () => swapBtn.click());
-    expect([...ref.current!.options].map((o) => o.value)).toEqual(["", "b", "c"]);
-    expect(ref.current!.value).toBe("b");
+    expect(trigger.textContent).toBe("Beta");
+    const options = await openSelect(trigger);
+    expect(options.map(option => option.textContent)).toEqual(["Pick one", "Beta", "Gamma"]);
+    await act(async () => options[0].click());
+    expect(form.checkValidity()).toBe(false);
+    expect(new FormData(form).get("choice")).toBe("");
+    await chooseOption(trigger, "Gamma");
+    await act(async () => form.reset());
+    expect(trigger.textContent).toBe("Pick one");
 
     const disableBtn = [...document.querySelectorAll("button")].find((b) => b.textContent === "Disable")!;
     await act(async () => disableBtn.click());
-    expect(ref.current!.disabled).toBe(true);
+    expect(trigger.disabled).toBe(true);
+    expect(form.checkValidity()).toBe(true);
+    expect(new FormData(form).has("choice")).toBe(false);
   });
 });
 

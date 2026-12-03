@@ -1,5 +1,6 @@
 "use client";
 
+import { SelectField } from "@/components/ui/select-field";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
@@ -219,14 +220,13 @@ function RemoveGuestForm({ target, guest, onClose, onWorkingChange }: EditorProp
       <p className="text-sm text-muted-foreground">This removes the guest from the roster. Saved details expire on their existing retention schedule.</p>
       <div className="grid gap-2">
         <Label htmlFor={id}>Correction reason</Label>
-        <select id={id} required value={reason} disabled={working} className="min-h-11 rounded-md border bg-background px-2 max-md:text-base"
-          onChange={event => {
+        <SelectField id={id} required value={reason} disabled={working} className="min-h-11"
+          onValueChange={chosen => {
             requestId.current = null;
-            setReason(REASONS.find(item => item.value === event.target.value)?.value ?? "");
-          }}>
-          <option value="">Choose a reason</option>
-          {REASONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-        </select>
+            setReason(REASONS.find(item => item.value === chosen)?.value ?? "");
+          }}
+          options={[{ value: "", label: "Choose a reason" }, ...REASONS]}
+        />
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <DialogFooter className="flex-row flex-wrap justify-end [&>button]:max-md:min-h-11">
@@ -298,7 +298,7 @@ function RegistrationForm({ target, initial, onClose, onReload, onWorkingChange,
       {initial.purgeAt === null && !initial.hasSavedDocumentNumber && scannerDocuments.length > 0 && !saving && !conflict ? <GuestDocumentScan
         key={guestKey + scannerDocuments.join(',')} guestKey={guestKey} guestContext={guestContext} documents={scannerDocuments} fields={fields} values={values} onApply={update}
         focusManualField={() => {
-          const controls = form.current?.querySelectorAll<HTMLInputElement | HTMLSelectElement>("fieldset input, fieldset select");
+          const controls = form.current?.querySelectorAll<HTMLInputElement | HTMLButtonElement>('fieldset input:not([aria-hidden="true"]), fieldset button[role="combobox"]');
           const field = Array.from(controls ?? []).find(control => !control.disabled && !control.value);
           field?.focus();
           return Boolean(field);
@@ -373,13 +373,15 @@ function RegistrationField({ field, value, onChange, placeholder, after }: {
     <div className="grid gap-1.5">
       <Label htmlFor={id}>{field.label}{field.required ? " *" : ""}</Label>
       {field.type === "choice" || field.type === "boolean" ? (
-        <select id={id} autoComplete="off" required={field.required} value={value === undefined ? "" : String(value)}
-          onChange={event => onChange(event.target.value === "" ? undefined : field.type === "boolean" ? event.target.value === "true" : event.target.value)}
-          className="min-h-11 rounded-md border bg-background px-2 max-md:text-base">
-          <option value="">Choose…</option>
-          {field.type === "boolean" ? <><option value="true">Yes</option><option value="false">No</option></> :
-            field.choices?.map(choice => <option key={choice} value={choice}>{CHOICE_LABELS.get(choice) ?? choice}</option>)}
-        </select>
+        <SelectField id={id} autoComplete="off" required={field.required} value={value === undefined ? "" : String(value)}
+          onValueChange={chosen => onChange(chosen === "" ? undefined : field.type === "boolean" ? chosen === "true" : chosen)}
+          className="min-h-11"
+          options={[
+            { value: "", label: "Choose…" },
+            ...(field.type === "boolean" ? [{ value: "true", label: "Yes" }, { value: "false", label: "No" }] :
+              (field.choices ?? []).map(choice => ({ value: choice, label: CHOICE_LABELS.get(choice) ?? choice }))),
+          ]}
+        />
       ) : (
         <Input id={id} className="max-md:min-h-11" placeholder={placeholder} autoComplete="off" spellCheck={false} required={field.required} maxLength={300}
           type={field.type === "count" ? "number" : field.type} min={field.type === "count" ? 1 : undefined}

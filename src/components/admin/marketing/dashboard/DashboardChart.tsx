@@ -1,5 +1,6 @@
 "use client";
 
+import { SelectField } from "@/components/ui/select-field";
 import { Card } from "@/components/ui/card";
 
 import { Table2, BarChart3 } from "lucide-react";
@@ -28,7 +29,7 @@ export function DashboardChart({ p }: { p: Prepared }) {
   const [selection, setMetric] = useState<ChartMetric>(p.cash ? "collected" : "net");
   const metric = !p.cash && selection !== "paid" ? "net" : selection;
   const [inspected, setInspected] = useState(0);
-  const inspector = useRef<HTMLSelectElement>(null);
+  const inspector = useRef<HTMLButtonElement>(null);
   const [inspecting, setInspecting] = useState(false);
   const chart = useRef<HTMLDivElement>(null);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
@@ -212,10 +213,10 @@ export function DashboardChart({ p }: { p: Prepared }) {
           {bucket ? <div className="grid gap-2 border-t px-4 py-3 text-sm">
             {inspecting ? <>
             <label className="flex flex-wrap items-center gap-2">Inspect date
-              <select
+              <SelectField
                 ref={inspector}
                 value={bucket.from}
-                onChange={(event) => setInspected(event.currentTarget.selectedIndex)}
+                onValueChange={chosen => setInspected(data.buckets.findIndex(entry => entry.from === chosen))}
                 onKeyDown={(event) => {
                   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
                   if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -223,10 +224,9 @@ export function DashboardChart({ p }: { p: Prepared }) {
                   const next = bucketIndex + (event.key === "ArrowDown" ? 1 : -1);
                   setInspected(Math.max(0, Math.min(next, data.buckets.length - 1)));
                 }}
-                className="rounded-md border border-input bg-background px-2 py-1.5 pointer-coarse:min-h-11"
-              >
-                {data.buckets.map((entry) => <option key={entry.from} value={entry.from}>{entry.long}</option>)}
-              </select>
+                className="w-auto"
+                options={data.buckets.map(entry => ({ value: entry.from, label: entry.long }))}
+              />
             </label>
             <p role="status" className="flex flex-wrap gap-x-4 gap-y-1"><strong>Total {fmt(totals[bucketIndex])}</strong>{visible.filter((series) => bucket.values[series.key]).map((series) => <span key={series.key}>{series.label} {fmt(bucket.values[series.key])}</span>)}</p>
             <Button type="button" size="sm" variant="ghost" className="w-fit" onClick={() => { setInspecting(false); chart.current?.focus(); }}>Close date inspector</Button>

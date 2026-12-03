@@ -9,6 +9,7 @@ import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
 import { IntlProvider } from '@/platform/intl';
 import commerce from '../../messages/commerce/en.json';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { chooseOption } from '../support/select-field';
 
 const thai = {
   _id: 'thai', slug: 'thai-massage', name: 'Thai massage', description: '', category: 'Wellness', status: 'active',
@@ -283,11 +284,8 @@ it('offers presets until six lengths, then says so', async () => {
 
 it('corrects a malformed range before saving and preserves the other duration prices', async () => {
   await open(thai);
-  const mode = document.querySelector<HTMLSelectElement>('fieldset select')!;
-  await act(async () => {
-    mode.value = 'range';
-    mode.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  const mode = document.querySelector<HTMLButtonElement>('fieldset button[role="combobox"]')!;
+  await chooseOption(mode, 'Range');
   const rangeInput = (field: string) => mode.closest('fieldset')!.querySelector<HTMLInputElement>(`input[id$="${field}"]`)!;
   expect(rangeInput('minimum').value).toBe('800');
   const maximum = rangeInput('maximum');

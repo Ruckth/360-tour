@@ -1,4 +1,5 @@
 import reactApp from "./scripts/eslint-react-app.mjs";
+import formControls from "./scripts/eslint-form-controls.mjs";
 import architecture from "./scripts/eslint-architecture.mjs";
 
 const config = [
@@ -41,7 +42,9 @@ const config = [
   },
   {
     files: ["src/**/*.{ts,tsx,js,mjs,cjs,mts,cts,jsx}"],
+    plugins: { forms: formControls },
     rules: {
+      "forms/no-native-select": "error",
       "no-restricted-imports": ["error", {
         patterns: [{ group: ["convex/lib/**", "convex/*/model", "convex/*/model.*", "convex/*/private/**"], message: "Use convex/shared rules or generated API/data types in browser code." },
           { group: ["**/reui/ui/**"], message: "Use the project UI primitives. ReUI primitives belong to calendar adapters." }],

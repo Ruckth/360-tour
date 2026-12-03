@@ -1,5 +1,6 @@
 "use client";
 
+import { SelectField } from "@/components/ui/select-field";
 import { Html } from "@react-three/drei";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useMutation } from "convex/react";
@@ -25,7 +26,7 @@ import {
   type HotspotPosition,
 } from "@/lib/tour-geometry";
 import { useConfirm } from "./ConfirmDialog";
-import { NATIVE_SELECT, SaveStatus, useSaver } from "./property-form";
+import { SaveStatus, useSaver } from "./property-form";
 
 type Room = Doc<"tourScenes">;
 type Draft = { key: number; id?: string; label: string; targetRoomSlug: string; position: HotspotPosition };
@@ -742,24 +743,15 @@ function HotspotForm({
         onChange={(event) => onChange({ label: event.target.value })}
         autoFocus={!inline}
       />
-      <select
+      <SelectField
         aria-label="Leads to room"
-        className={NATIVE_SELECT}
         value={draft.targetRoomSlug}
-        onChange={(event) => {
-          const target = targets.find((room) => room.slug === event.target.value);
-          onChange({ targetRoomSlug: event.target.value, ...(!draft.label.trim() && target ? { label: target.name } : {}) });
+        onValueChange={chosen => {
+          const target = targets.find((room) => room.slug === chosen);
+          onChange({ targetRoomSlug: chosen, ...(!draft.label.trim() && target ? { label: target.name } : {}) });
         }}
-      >
-        <option value="" disabled>
-          Leads to…
-        </option>
-        {targets.map((target) => (
-          <option key={target._id} value={target.slug}>
-            {target.name}
-          </option>
-        ))}
-      </select>
+        options={[{ value: "", label: "Leads to…", disabled: true }, ...targets.map(room => ({ value: room.slug, label: room.name }))]}
+      />
       <div className="flex items-center justify-between gap-2">
         <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={onDelete}>
           <Trash2 aria-hidden className="size-4" />

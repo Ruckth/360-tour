@@ -1,5 +1,6 @@
 "use client";
 
+import { SelectField } from "@/components/ui/select-field";
 import { useMemo, useState } from "react";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,6 @@ import { ReceiptView } from "./ReceiptView";
  */
 // The pickers are touch targets too: at least 44 × 44 px, label and select alike.
 const PICKER_LABEL = "flex min-h-11 items-center gap-2";
-const PICKER_SELECT = "h-11 min-w-11 rounded-md border border-input bg-background px-2 text-sm";
 
 const COMMERCE_RECEIPTS = new Set<OrderId>([COMMERCE_RECEIPT_ID, COMMERCE_REDEMPTION_ID]);
 
@@ -48,26 +48,25 @@ export function CheckoutPreview({ embedded = false, initial }: { embedded?: bool
         <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2 text-sm print:hidden">
           <label className={PICKER_LABEL}>
             Design state
-            <select className={PICKER_SELECT} value={state} onChange={(event) => {
-              const design = checkoutDesignStates.find(({ key }) => key === event.target.value);
+            <SelectField className="h-11 w-auto" value={state} onValueChange={chosen => {
+              const design = checkoutDesignStates.find(({ key }) => key === chosen);
               if (!design) return;
               setState(design.key);
               setOrderId(design.orderId);
               setReceiptId(null);
-            }}>
-              {checkoutDesignStates.map(({ key }) => <option key={key} value={key}>{key}</option>)}
-            </select>
+            }}
+              options={checkoutDesignStates.map(({ key }) => ({ value: key, label: key }))}
+            />
           </label>
           <label className={PICKER_LABEL}>
             Commerce
-            <select className={PICKER_SELECT} data-testid="commerce-state" value={commerce ?? ""} onChange={(event) => {
-              const next = commerceDesignStates.find((key) => key === event.target.value) ?? null;
+            <SelectField className="h-11 w-auto" data-testid="commerce-state" value={commerce ?? ""} onValueChange={chosen => {
+              const next = commerceDesignStates.find((key) => key === chosen) ?? null;
               setCommerce(next);
               if (!next && receiptId && COMMERCE_RECEIPTS.has(receiptId)) setReceiptId(null);
-            }}>
-              <option value="">none (today)</option>
-              {commerceDesignStates.map((key) => <option key={key} value={key}>{key}</option>)}
-            </select>
+            }}
+              options={[{ value: "", label: "none (today)" }, ...commerceDesignStates.map(key => ({ value: key, label: key }))]}
+            />
           </label>
           {commerce ? (
             <>

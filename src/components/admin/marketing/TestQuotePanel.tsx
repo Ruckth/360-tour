@@ -1,5 +1,6 @@
 "use client";
 
+import { SelectField } from "@/components/ui/select-field";
 import type { Id } from 'convex/_generated/dataModel';
 import { addDays } from 'convex/shared/dates';
 
@@ -191,18 +192,19 @@ export function TestQuotePanel({
           {services.map((line, index) => (
             <div key={line.key} className="grid gap-1">
               <div className="grid grid-cols-[minmax(0,1fr)_6.5rem_auto] items-center gap-2">
-                <select
+                <SelectField
                   aria-label={`Service ${index + 1}`}
                   aria-describedby={`${id}-service-${line.key}`}
                   aria-invalid={submitted && !!serviceErrors[index]}
-                  className="min-h-11 min-w-0 rounded-md border border-input bg-background px-2 text-sm"
+                  className="min-h-11"
                   value={line.serviceId}
-                  onChange={(event) => setServices((current) => current.map((item) => item.key === line.key ? { ...item, serviceId: event.target.value } : item))}
-                >
-                  <option value="">Choose a service</option>
-                  {line.serviceId && !validServices.has(line.serviceId) && <option value={line.serviceId} disabled>Service unavailable</option>}
-                  {catalog.map((service) => <option key={service.id} value={service.id}>{service.name} · {service.category} · {service.durationMin} min</option>)}
-                </select>
+                  onValueChange={chosen => setServices((current) => current.map((item) => item.key === line.key ? { ...item, serviceId: chosen } : item))}
+                  options={[
+                    { value: "", label: "Choose a service" },
+                    ...(line.serviceId && !validServices.has(line.serviceId) ? [{ value: line.serviceId, label: "Service unavailable", disabled: true }] : []),
+                    ...catalog.map(service => ({ value: service.id, label: `${service.name} · ${service.category} · ${service.durationMin} min` })),
+                  ]}
+                />
                 <NumberField
                   aria-label={`Price of service ${index + 1}`}
                   className="min-h-11"

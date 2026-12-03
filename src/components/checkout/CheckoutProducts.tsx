@@ -10,7 +10,7 @@ import { useDeferredValue, useId, useRef, useState, type FormEvent } from "react
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectField } from "@/components/ui/select-field";
 import { defaultRangeCancellation } from 'convex/shared/rangedPrice';
 import { RangePickups } from "./RangePickups";
 import { MAX_QTY } from "convex/shared/orderMath";
@@ -47,12 +47,12 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
         <div className="grid gap-1.5">
           <Label htmlFor={branchLabel}>{t("retail.branch")}</Label>
           {orderBranchId ? <p id={branchLabel} className="flex min-h-11 items-center rounded-md border px-3 text-sm">{selected.name}</p> : (
-            <NativeSelect id={branchLabel} className="h-11 min-h-11" value={selected.branchId} disabled={busy} onChange={event => {
-              const next = branches.find(branch => branch.branchId === event.target.value);
+            <SelectField id={branchLabel} className="h-11 min-h-11" value={selected.branchId} disabled={busy} onValueChange={chosen => {
+              const next = branches.find(branch => branch.branchId === chosen);
               if (next) setChosen(next.branchId);
-            }}>
-              {branches.map(branch => <option key={branch.branchId} value={branch.branchId}>{branch.name}</option>)}
-            </NativeSelect>
+            }}
+              options={branches.map(branch => ({ value: branch.branchId, label: branch.name }))}
+            />
           )}
         </div>
         <div className="grid gap-1.5"><Label htmlFor={`${branchLabel}-search`}>{t("retail.search")}</Label><Input id={`${branchLabel}-search`} type="search" className="min-h-11" placeholder={t("retail.searchPlaceholder")} value={search} maxLength={120} onChange={event => setSearch(event.target.value)} /></div>

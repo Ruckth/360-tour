@@ -3,7 +3,7 @@ import { useConvex } from 'convex/react';
 import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
+import { SelectField } from '@/components/ui/select-field';
 import { toCsv } from '@/lib/admin/csv';
 import { metricNames } from 'convex/shared/profitability';
 import { thb, marketingErrorText } from '../marketing/marketing-format';
@@ -201,14 +201,15 @@ function AuthorizedDetails({
             <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:flex sm:w-auto sm:flex-wrap">
               <label className="grid min-w-0 gap-1 text-xs">
                 CSV export scope
-                <NativeSelect
+                <SelectField
                   value={includeCustomer ? 'identifiable' : 'operational'}
                   disabled={busy || exporting}
-                  onChange={(event) => setExportChoice({ scope: exportScope, identifiable: event.target.value === 'identifiable' })}
-                >
-                  <option value="operational">Operational (without customer names)</option>
-                  <option value="identifiable">Identifiable (includes customer names)</option>
-                </NativeSelect>
+                  onValueChange={chosen => setExportChoice({ scope: exportScope, identifiable: chosen === 'identifiable' })}
+                  options={[
+                    { value: "operational", label: "Operational (without customer names)" },
+                    { value: "identifiable", label: "Identifiable (includes customer names)" },
+                  ]}
+                />
               </label>
               <Button
                 size="sm"
@@ -280,23 +281,21 @@ function AuthorizedDetails({
           </form>
           <label className="grid min-w-0 max-w-full gap-1 text-xs">
             Record category
-            <NativeSelect className="sm:w-auto" value={category} onChange={(e) => setCategory(e.target.value)}>
-              <option value="">All categories</option>
-              {[...new Set([...detail.categories, ...(category ? [category] : [])])].map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </NativeSelect>
+            <SelectField className="sm:w-auto" value={category} onValueChange={setCategory}
+              options={[
+                { value: "", label: "All categories" },
+                ...[...new Set([...detail.categories, ...(category ? [category] : [])])].map(value => ({ value, label: value })),
+              ]}
+            />
           </label>
           <label className="grid min-w-0 gap-1 text-xs">
             Transaction sort
-            <NativeSelect
+            <SelectField
               className="sm:w-auto"
               value={request.descending ? 'desc' : 'asc'}
-              onChange={(event) => setDescending(event.target.value === 'desc')}
-            >
-              <option value="desc">Newest first</option>
-              <option value="asc">Oldest first</option>
-            </NativeSelect>
+              onValueChange={chosen => setDescending(chosen === 'desc')}
+              options={[{ value: "desc", label: "Newest first" }, { value: "asc", label: "Oldest first" }]}
+            />
           </label>
         </div>
       </header>

@@ -31,7 +31,7 @@ import { adminStaffTabPath } from "@/components/admin/admin-routes";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { TONES } from "@/components/admin/status-tones";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectField } from "@/components/ui/select-field";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
@@ -777,9 +777,9 @@ export function StaffRosterView() {
       {data?.cells.some(cell => !cell.patternHistoryKnown) ? <p className="text-xs text-muted-foreground">Some earlier weekly defaults are unknown. Those cells show the earliest observed pattern, not a verified historical schedule.</p> : null}
       {historyStaff.length ? <div className="space-y-3 border-t border-border pt-4">
         <label htmlFor="roster-history-person" className="block text-sm font-medium">Roster history for</label>
-        <NativeSelect id="roster-history-person" className="w-fit max-w-full" value={historyPerson || historyStaff[0]._id} onChange={event => setHistoryPerson(event.target.value)}>
-          {historyStaff.map(person => <option key={person._id} value={person._id}>{person.name}{person.status === "archived" ? " (archived)" : ""}</option>)}
-        </NativeSelect>
+        <SelectField id="roster-history-person" className="w-fit max-w-full" value={historyPerson || historyStaff[0]._id} onValueChange={setHistoryPerson}
+          options={historyStaff.map(person => ({ value: person._id, label: person.name + (person.status === "archived" ? " (archived)" : "") }))}
+        />
         <RecordHistoryPanel key={historyPerson || historyStaff[0]._id} entityType="roster" entityId={historyPerson || historyStaff[0]._id} title="Roster change history" />
       </div> : null}
       {customOpen ? (

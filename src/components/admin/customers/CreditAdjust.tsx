@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectField } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/lib/staff-bookings";
 import { parseMoneyInput } from "@/lib/money-input";
@@ -109,10 +109,9 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
         {branches.length > 1 ? (
           <div className="grid gap-1">
             <Label htmlFor={`${id}-branch`}>Branch</Label>
-            <NativeSelect id={`${id}-branch`} className="h-11" value={branchId} disabled={pending} onChange={(event) => set({ branchId: event.target.value })}>
-              <option value="">Choose a branch</option>
-              {branches.map((item) => <option key={item.branchId} value={item.branchId}>{item.name} · {formatMoney(item.balance)}</option>)}
-            </NativeSelect>
+            <SelectField id={`${id}-branch`} className="h-11" value={branchId} disabled={pending} onValueChange={chosen => set({ branchId: chosen })}
+              options={[{ value: "", label: "Choose a branch" }, ...branches.map(item => ({ value: item.branchId, label: `${item.name} · ${formatMoney(item.balance)}` }))]}
+            />
           </div>
         ) : null}
         {branch ? (
@@ -129,10 +128,9 @@ export function CreditAdjustForm({ customerId, onCancel, onSaved }: { customerId
         </div>
         <div className="grid gap-1">
           <Label htmlFor={`${id}-reason`}>Reason</Label>
-          <NativeSelect id={`${id}-reason`} className="h-11" value={draft.reason} disabled={pending} onChange={(event) => set({ reason: event.target.value })}>
-            <option value="">Choose a reason</option>
-            {CREDIT_REASONS.map((reason) => <option key={reason.code} value={reason.code}>{reason.label}</option>)}
-          </NativeSelect>
+          <SelectField id={`${id}-reason`} className="h-11" value={draft.reason} disabled={pending} onValueChange={chosen => set({ reason: chosen })}
+            options={[{ value: "", label: "Choose a reason" }, ...CREDIT_REASONS.map(reason => ({ value: reason.code, label: reason.label }))]}
+          />
         </div>
         <div className="grid gap-1">
           <Label htmlFor={`${id}-note`}>Description</Label>

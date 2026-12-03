@@ -338,12 +338,12 @@ describe("dashboard view", () => {
     render(ready(report), { request: { ...DEFAULT_REQUEST(FIXTURE_TODAY), basis: "cash" } });
     click(buttons("Inspect dates")[0]);
     const chart = document.querySelector('[aria-labelledby="chart-title"]')!;
-    const select = chart.querySelector("select")!;
+    const select = chart.querySelector<HTMLButtonElement>('button[role="combobox"]')!;
     const total = () => chart.querySelector('[role="status"]')?.textContent;
     expect(select.value).toBe(data.from);
     expect(total()).toContain("฿1.01");
     act(() => { select.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
-    expect(select.value).toBe(select.options[1].value);
+    expect(select.value).not.toBe(data.from);
     expect(total()).toBe("Total ฿0");
     act(() => { select.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
     expect(select.value).toBe(data.from);

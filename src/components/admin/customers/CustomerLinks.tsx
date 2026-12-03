@@ -1,5 +1,6 @@
 "use client";
 
+import { SelectField } from "@/components/ui/select-field";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -190,11 +191,10 @@ function ReviewChoices({ customerId, onLinked }: { customerId: Id<"customers">; 
   const filter = villas.length > 1 ? (
     <div className="grid gap-1">
       <Label htmlFor={villaId}>Villa</Label>
-      <select id={villaId} value={villa ?? ""} onChange={(event) => { setVilla((event.target.value || null) as Id<"properties"> | null); setCursors([null]); }}
-        className="h-11 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring">
-        <option value="">All villas</option>
-        {villas.map((option) => <option key={option._id} value={option._id}>{option.name}</option>)}
-      </select>
+      <SelectField id={villaId} value={villa ?? ""} onValueChange={chosen => { setVilla((chosen || null) as Id<"properties"> | null); setCursors([null]); }}
+        className="h-11"
+        options={[{ value: "", label: "All villas" }, ...villas.map(villa => ({ value: villa._id, label: villa.name }))]}
+      />
     </div>
   ) : null;
   if (page === undefined) return <div className="grid gap-2">{filter}<SkeletonRows label="Loading reviews" rows={3} /></div>;

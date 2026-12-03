@@ -7,7 +7,7 @@ import type { Id } from 'convex/_generated/dataModel';
 import { isIsoDate } from 'convex/shared/dates';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
+import { SelectField } from '@/components/ui/select-field';
 import { parseMoneyInput } from '@/lib/money-input';
 import { marketingErrorText } from '../marketing/marketing-format';
 
@@ -202,19 +202,20 @@ function FinanceForm({
                 .map((c) => (
                   <label key={c.id} className="grid gap-1">
                     {c.name}
-                    <NativeSelect
+                    <SelectField
                       value={campaignChoices[c.id] ?? ''}
-                      onChange={(event) =>
+                      onValueChange={chosen =>
                         setCampaignChoices({
                           ...campaignChoices,
-                          [c.id]: event.target.value,
+                          [c.id]: chosen,
                         })
                       }
-                    >
-                      <option value="">Unclassified</option>
-                      <option value="included">Service acquisition</option>
-                      <option value="excluded">Outside service business</option>
-                    </NativeSelect>
+                      options={[
+                        { value: "", label: "Unclassified" },
+                        { value: "included", label: "Service acquisition" },
+                        { value: "excluded", label: "Outside service business" },
+                      ]}
+                    />
                   </label>
                 ))}
             </div>
@@ -316,18 +317,15 @@ export function FinanceInputs({
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-xs">
           Finance entry
-          <NativeSelect
+          <SelectField
             className="w-auto"
             value={mode}
-            onChange={(e) => {
-              const next = e.target.value === 'month' ? 'month' : 'cost';
-              e.target.value = mode;
+            onValueChange={chosen => {
+              const next = chosen === 'month' ? 'month' : 'cost';
               void changeContext(() => setMode(next));
             }}
-          >
-            <option value="cost">Service cost schedule</option>
-            <option value="month">Monthly accounts</option>
-          </NativeSelect>
+            options={[{ value: "cost", label: "Service cost schedule" }, { value: "month", label: "Monthly accounts" }]}
+          />
         </label>
         <label className="grid gap-1 text-xs">
           {mode === 'cost' ? 'Effective from' : 'Accounting month'}
@@ -345,22 +343,15 @@ export function FinanceInputs({
         {mode === 'cost' && (
           <label className="grid max-w-full gap-1 text-xs">
             Service
-            <NativeSelect
+            <SelectField
               className="w-auto max-w-full"
               value={id ?? ''}
-              onChange={(e) => {
-                const next = (e.target.value as Id<'services'>) || null;
-                e.target.value = id ?? '';
+              onValueChange={chosen => {
+                const next = (chosen as Id<'services'>) || null;
                 void changeContext(() => setId(next));
               }}
-            >
-              <option value="">Choose a service</option>
-              {data?.services.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </NativeSelect>
+              options={[{ value: "", label: "Choose a service" }, ...(data?.services ?? []).map(s => ({ value: s.id, label: s.name }))]}
+            />
           </label>
         )}
       </div>

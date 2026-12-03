@@ -7,7 +7,7 @@ import type { RangedPrice } from "convex/shared/rangedPrice";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SelectField } from "@/components/ui/select-field";
 
 type Props = {
   value: RangedPrice | undefined;
@@ -23,10 +23,12 @@ export function RangePriceFields({ value, onChange, fixedAmount, currency, showC
   const t = useTranslations("Commerce.range");
   return <fieldset className="grid min-w-0 gap-3">
     <div className="grid gap-1"><Label htmlFor={id}>{t("mode")}</Label>
-      <NativeSelect id={id} value={value ? "range" : "fixed"} onChange={event => {
-        if (event.target.value === "fixed") onChange(undefined);
+      <SelectField id={id} value={value ? "range" : "fixed"} onValueChange={chosen => {
+        if (chosen === "fixed") onChange(undefined);
         else onChange({ minimum: Number.isFinite(fixedAmount) ? fixedAmount : 0, maximum: 0, deposit: 0, conditions: "" });
-      }}><option value="fixed">{t("fixed")}</option><option value="range">{t("range")}</option></NativeSelect>
+      }}
+        options={[{ value: "fixed", label: t("fixed") }, { value: "range", label: t("range") }]}
+      />
     </div>
     {value && <>
       {showPackageReferenceHint && <p className="text-sm text-muted-foreground">{t("packageReference")}</p>}
