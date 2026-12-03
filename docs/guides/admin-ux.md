@@ -34,3 +34,5 @@ Keep these settled choices consistent when changing the admin interface.
 | Loading feedback | `Spinner` with a localized label, or `aria-hidden` beside an existing status announcement | Booking verification |
 
 Use the controls in `src/components/ui` for product forms. The required `static` check flags native dropdowns in app code, including JSX and React element factories. The tour scene menu opens inside the tour dialog. ReUI calendar navigation uses its own provider. When migrating a control, exercise keyboard operation, phone layout and both themes in its existing fixture.
+
+In DOM tests, pass the visible combobox trigger and option label to `chooseOption` from `tests/support/select-field.ts`. This exercises the same selection path as the form.
