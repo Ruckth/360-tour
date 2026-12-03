@@ -109,7 +109,7 @@ export async function prepareCommercePayment(
     packageValidityDays: terms.packageValidityDays, voucherValidityDays: terms.voucherValidityDays,
   };
   const hasGoods = lines.some(isCommerceLine);
-  // Legacy deposit-only drafts may still carry their branch only on the pickup lines.
+  // A pickup line pins the selling branch when the order has no branch of its own.
   const pickupBranch = lines.find(line => line.retailRange)?.retailRange?.branchId;
   const sellsAt = orderSellingBranch(order) ?? pickupBranch;
   const branch = sellsAt ? await requireBranchAccess(ctx, actor, sellsAt) :
