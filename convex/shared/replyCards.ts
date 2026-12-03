@@ -1,5 +1,5 @@
 import { chatCouponSummary } from './chatCouponCopy';
-import { allowedImageUrl } from './imageUrls';
+import { allowedImageUrl, PRODUCTION_MEDIA_HOST } from './imageUrls';
 
 /** Presentation data comes only from successful tool results, never model prose. */
 export type ReplyCardAction =
@@ -57,11 +57,11 @@ function siteLink(value: string, siteUrl?: string): string | undefined {
   const url = secureUrl(value, siteUrl);
   try { return url && new URL(url).origin === new URL(siteUrl ?? '').origin ? url : undefined; } catch { return; }
 }
-function image(value: unknown, siteUrl?: string): string | undefined {
-  if (!allowedImageUrl(str(value))) return;
+function image(value: unknown, siteUrl?: string, mediaHost: string = PRODUCTION_MEDIA_HOST): string | undefined {
+  if (!allowedImageUrl(str(value), mediaHost)) return;
   const url = secureUrl(value, siteUrl);
   if (str(value).startsWith('/')) return url && siteLink(url, siteUrl) ? url : undefined;
-  return url && allowedImageUrl(url) ? url : undefined;
+  return url && allowedImageUrl(url, mediaHost) ? url : undefined;
 }
 
 /** Only read-only browsing intents can be generated or accepted as button callbacks. */
@@ -126,7 +126,7 @@ export function cardBrowseMessage(id: unknown): string | undefined {
     : `${phrases[1]} ${slug}${duration}.${locale === 'en' ? ' Ask me which date and time I would like.' : ''}`;
 }
 
-export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: string; locale?: string }): ReplyCard | undefined {
+export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: string; locale?: string; mediaHost?: string }): ReplyCard | undefined {
   let result: Record<string, unknown>;
   try { result = record(JSON.parse(trace.result)); } catch { return; }
   if (result.error || result.ok === false) return;
@@ -135,7 +135,7 @@ export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: st
   const items: ReplyCardItem[] = [];
   const add = (title: unknown, lines: string[], actions: Array<ReplyCardAction | undefined>, photo?: unknown, presentation?: Pick<ReplyCardItem, 'hasDurationChoices'>) => {
     if (!str(title)) return;
-    const photoUrl = image(photo, options.siteUrl);
+    const photoUrl = image(photo, options.siteUrl, options.mediaHost);
     items.push({ title: cardText(str(title).replace(/\s+/g, ' '), 80), lines: lines.filter(Boolean).map(line => cardText(line, 200)).slice(0, 6),
       actions: actions.filter((a): a is ReplyCardAction => !!a).slice(0, 6), ...(photoUrl ? { imageUrl: photoUrl } : {}), ...presentation });
   };

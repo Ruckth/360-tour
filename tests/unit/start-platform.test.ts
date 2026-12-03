@@ -3,7 +3,7 @@ import { renderToString } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { localizeHref } from "@/i18n/routing";
 import dynamic from "@/platform/dynamic";
-import { canOptimizeImage, imageSources, vercelImages } from "@/platform/image-config";
+import { canOptimizeImage, imageSources, vercelImageConfig } from "@/platform/image-config";
 import { parseUrlSearch, stringifyUrlSearch } from "@/platform/search";
 
 it("keeps locale changes and Start search round trips compatible with URLSearchParams", () => {
@@ -28,8 +28,11 @@ it("emits only supported Vercel image widths and scopes optimizer requests to al
     "https://demo-resort.convex.cloud/api/storage/image",
     "https://qr-official.line.me/gs/code.png?param=value",
     "https://images.unsplash.com/photo-123",
+    "https://media.helpgueststay.com/property/image.webp",
   ]) expect(canOptimizeImage(src)).toBe(true);
   for (const src of [
+    "https://pub-faeea5112d2449d39cd91d93aa4c0603.r2.dev/preview.webp",
+    "https://other.r2.dev/preview.webp",
     "//images.unsplash.com/photo-123",
     "/\\images.unsplash.com/photo-123",
     "/admin/report.png",
@@ -47,7 +50,7 @@ it("emits only supported Vercel image widths and scopes optimizer requests to al
     const [url, width] = candidate.split(" ");
     const params = new URL(url, "https://local.invalid").searchParams;
     expect(params.get("url")).toBe(src);
-    expect(vercelImages.sizes).toContain(Number(params.get("w")));
+    expect(vercelImageConfig().sizes).toContain(Number(params.get("w")));
     expect(width).toBe(params.get("w") + "w");
     expect(params.get("q")).toBe("82");
   }

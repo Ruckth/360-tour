@@ -22,4 +22,5 @@ crons.cron('refresh customer value', '15 17 * * *', internal.pos.customerValue.r
 crons.cron('refresh to chase', '20 17 * * *', internal.pos.customerFollowUps.refreshChaseNightly, {});
 // 00:30 resort time, after To chase: Marketing's count-only outreach audiences, from the To chase rows.
 crons.cron('outreach audiences', '30 17 * * *', internal.pos.customerOutreach.audiencesNightly, {});
+crons.interval('purge expired property upload receipts', { minutes: 15 }, internal.catalog.propertyMedia.purgeExpired, {});
 export default crons;
