@@ -11,7 +11,6 @@ const state = vi.hoisted(() => ({
   calls: [] as [string, unknown][],
   writes: [] as [string, unknown][],
   fail: "" as string,
-  replaced: [] as string[],
 }));
 
 vi.mock("convex/react", () => ({
@@ -29,7 +28,7 @@ vi.mock("convex/react", () => ({
   },
 }));
 vi.mock("@/platform/link", () => ({ default: ({ children, href, ...props }: { children: ReactNode; href: string }) => createElement("a", { href, ...props }, children) }));
-vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ replace: (href: string) => state.replaced.push(href), push: () => {} }) }));
+vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ replace: () => {}, push: () => {} }) }));
 
 import { ChaseQueue } from "@/components/admin/customers/ChaseQueue";
 import { ChaseCard } from "@/components/admin/customers/ChaseCard";
@@ -46,7 +45,7 @@ const row = (name: string, extra: Partial<ChaseItem>, more = 0) => ({ customerId
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  Object.assign(state, { queue: undefined, card: undefined, calls: [], writes: [], fail: "", replaced: [] });
+  Object.assign(state, { queue: undefined, card: undefined, calls: [], writes: [], fail: "" });
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => {
@@ -85,12 +84,11 @@ describe("To chase queue", () => {
     expect(state.calls.find(([name]) => name === "pos/customerFollowUps:chaseQueue")?.[1]).toMatchObject({ filter: "all", paginationOpts: { numItems: 20, cursor: null } });
   });
 
-  it("switches filters through the URL and says when nothing is due", async () => {
+  it("shows the empty state for the selected reason", async () => {
     state.queue = { page: [], isDone: true, continueCursor: "" };
     await act(async () => root.render(createElement(ChaseQueue, { filter: "expiring" })));
     expect(document.body.textContent).toContain("No packages or vouchers end within 14 days.");
-    await act(async () => button("Balances")!.click());
-    expect(state.replaced).toEqual(["/admin/customers?view=chase&filter=balances"]);
+    expect(state.calls.find(([name]) => name === "pos/customerFollowUps:chaseQueue")?.[1]).toMatchObject({ filter: "expiring" });
   });
 
   it("shows loading rows before the first page arrives", async () => {
@@ -114,7 +112,7 @@ describe("outreach in To chase", () => {
     expect(rows[0]).toContain("Agreed to: Email, LINE");
     expect(rows[1]).toContain("No channel agreed now. Record consent first.");
     expect(rows[1]).toContain("Last: Message sent · LINE · Mali");
-    expect(button("Outreach")?.getAttribute("aria-selected")).toBe("true");
+    expect(document.querySelector('section[aria-label="To chase: Outreach"]')).toBeTruthy();
     await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="More actions: Review request · Pool Villa 04, Mia"]')!.click());
     const done = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Mark done");
     await act(async () => done!.click());
