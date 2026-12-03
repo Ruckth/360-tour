@@ -6,6 +6,7 @@ import Link from "@/platform/link";
 import { CheckCircle2, CircleAlert, Clock, RotateCw } from "lucide-react";
 import { useLocale, useTranslations } from "@/platform/intl";
 import { useEffect, useState } from "react";
+import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { BookedPrice } from "@/components/booking/BookedPrice";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
@@ -79,7 +80,7 @@ export function BookingSuccessClient({
           setBooking(result);
           setError("");
           if (result.status === "cancelled" || result.paymentStatus === "failed" || result.paymentStatus === "refunded") return setPhase("cancelled");
-          if (result.paymentStatus === "paid" && result.status === "confirmed") return setPhase("confirmed");
+          if (result.status === "confirmed" && (result.paymentStatus === "paid" || (result.rangeOffer && (result.netPaid ?? 0) > 0))) return setPhase("confirmed");
           if (attempt < SUCCESS_POLL_ATTEMPTS - 1) await wait();
           if (!active) return;
         }
@@ -120,7 +121,7 @@ export function BookingSuccessClient({
   const copy = verifying
     ? t("verifyingCopy")
     : confirmed
-      ? t("confirmedCopy")
+      ? t(booking?.rangeOffer && !booking.rangeFinal ? "stayDepositHeld" : "confirmedCopy")
       : phase === "pending"
         ? t("paymentPendingCopy")
         : t("notConfirmedCopy");
@@ -150,7 +151,7 @@ export function BookingSuccessClient({
             <p>{formatPickerDate(booking.checkIn, locale)} – {formatPickerDate(booking.checkOut, locale)}</p>
           </div>
         ) : null}
-        {booking && !verifying ? <BookedPrice booking={booking} showSaving={confirmed} className="mt-4" /> : null}
+        {booking && !verifying ? booking.rangeOffer && !booking.rangeFinal ? <StayRangeSummary offer={booking.rangeOffer} className="mt-4 text-sm" /> : <BookedPrice booking={booking} showSaving={confirmed} className="mt-4" /> : null}
         {error ? (
           <Alert variant="destructive" className="mt-4 text-left">
             <AlertDescription>{error}</AlertDescription>

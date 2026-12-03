@@ -14,6 +14,8 @@ import { assertCapacity, assertStayDates, assertStayFree } from './private/booki
 import { nightsBetween } from '../shared/dates';
 import { readBudget } from '../lib/readBudget';
 import { stayFinancials } from './private/stayCorrections';
+import { rangedPriceValidator } from '../shared/rangedPrice';
+import { payableStayRangeOffer } from './private/stayRange';
 import { currentBookingTerms } from './private/bookingTerms';
 import { MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks } from './private/stayOverlap';
 import { assertValidIsoDate } from '../shared/validation';
@@ -28,6 +30,7 @@ function calendarProperty(property: Doc<'properties'>) {
 		maxGuests: property.maxGuests,
 		status: property.status,
 		pricePerNight: property.pricePerNight,
+		...(property.rangedPrice ? { rangedPrice: property.rangedPrice } : {}),
 		directDiscountPercent: property.directDiscountPercent,
 		currency: property.currency,
 		...(property.calendarColor ? { calendarColor: property.calendarColor } : {})
@@ -40,7 +43,7 @@ export const listCalendarProperties = adminQuery({
 	returns: v.array(v.object({
 		_id: v.id('properties'), slug: v.string(), name: v.string(), imageUrl: v.optional(v.string()),
 		maxGuests: v.number(), status: v.union(v.literal('active'), v.literal('draft'), v.literal('archived')),
-		pricePerNight: v.number(), directDiscountPercent: v.number(), currency: v.string(), calendarColor: v.optional(v.string())
+		pricePerNight: v.number(), rangedPrice: v.optional(rangedPriceValidator), directDiscountPercent: v.number(), currency: v.string(), calendarColor: v.optional(v.string())
 	})),
 	handler: async (ctx) => (await ctx.db.query('properties').take(MAX_CALENDAR_VILLAS)).map(calendarProperty)
 });
@@ -161,11 +164,13 @@ export const getForAdmin = adminQuery({
 		const property = await ctx.db.get(booking.propertyId);
 		const confirmationDeliveries = await deliverySummaries(ctx, booking);
 		const guestDelivery = confirmationDeliveries.find(row => row.recipient === 'guest');
-		const payable = booking.paymentStatus === 'pending' && booking.status !== 'cancelled';
+		const payable = booking.status !== 'cancelled' && (booking.paymentStatus === 'pending' || (booking.rangeOffer && booking.rangeFinal && stayMoney(booking).owed > 0));
+		const reviewableRange = await payableStayRangeOffer(ctx, booking, property);
 		const redemption = booking.promotion ? await ctx.db.get(booking.promotion.redemptionId) : null;
 		return {
 			...toAdminBooking(booking),
 			stayAttendanceEnabled: stayAttendanceEnabled(),
+			...(reviewableRange ? { reviewableRange, rangedReviewComplete: Boolean(booking.rangeReview) } : {}),
 			redemption: redemption ? { state: redemption.state, overLimit: redemption.overLimit ?? false } : null,
 			/** Release 3a: which marketing link brought the booking (frozen at creation); null when none. */
 			marketingAttribution: booking.marketingAttribution ?? null,
@@ -188,6 +193,7 @@ export const getForAdmin = adminQuery({
 			cancelledAt: booking.cancelledAt,
 			cancelledBy: booking.cancelledBy,
 			cancelReason: booking.cancelReason,
+			...(booking.rangeCancelRefundTarget ? { rangeCancelRefundTarget: booking.rangeCancelRefundTarget } : {}),
 			cancellationException: booking.cancellationException ?? null,
 			/** What the guest agreed to online; null for staff-entered, chat-only and older stays. */
 			termsAcceptance: booking.termsAcceptance ?? null,
@@ -382,7 +388,8 @@ export const quoteBookingEdit = adminQuery({
 		return {
 			subtotal: next.subtotal, discountAmount: next.discountAmount, total: next.total, currency: next.currency,
 			promotion: promotion ? { code: promotion.code, couponVersion: promotion.couponVersion, discount: promotion.discount } : null,
-			couponRemoved: Boolean(booking.promotion && !next.promotion), repriced: pricing.total !== undefined
+			couponRemoved: Boolean(booking.promotion && !next.promotion), repriced: pricing.total !== undefined,
+			...(pricing.rangeOffer ? { rangeOffer: pricing.rangeOffer } : {})
 		};
 	}
 });

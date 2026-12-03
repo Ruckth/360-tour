@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { IntlProvider } from "@/platform/intl";
+import commerce from "../../messages/commerce/en.json";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { ConvexError } from "convex/values";
 import { getFunctionName, type FunctionReference } from "convex/server";
@@ -7,6 +9,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withCommerceMessages } from "../support/commerce-intl";
 import { validateAdminPropertySearch } from "@/start-app/admin/admin-route";
+
+const intl = { locale: "en", messages: commerce, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
 
 const state = vi.hoisted(() => ({
   properties: [] as Doc<"properties">[],
@@ -97,7 +101,7 @@ function makeProperty(overrides: Partial<Doc<"properties">> = {}): Doc<"properti
 let root: Root;
 let host: HTMLDivElement;
 
-const render = (node: ReactNode) => act(async () => root.render(node));
+const render = (node: ReactNode) => act(async () => root.render(createElement(IntlProvider, intl, node)));
 const setInput = async (el: HTMLInputElement, value: string) => {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);

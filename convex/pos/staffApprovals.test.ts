@@ -124,7 +124,10 @@ it('pages both request shapes at 500 pending while another till pays, reading no
   expect(payment.replayed).toBe(false);
   expect(first.page).toHaveLength(20);
   expect(new Set(first.page.map(row => row.kind))).toEqual(new Set(['discount', 'adjustment', 'returnItems']));
-  expect(reads.mock.calls).toHaveLength(21); // Requests plus one shared cashier-rule read.
+  // The concurrent fixed service sale rechecks the current pricing mode before it can take money.
+  const saleReads = reads.mock.calls.filter(([row]) => row && typeof row === 'object' && '_id' in row && row._id === serviceId);
+  expect(saleReads).toHaveLength(1);
+  expect(reads.mock.calls.length - saleReads.length).toBe(21); // Requests plus one shared cashier-rule read.
   expect(reads.mock.calls.map(([row]) => row)).toEqual(expect.arrayContaining([
     expect.objectContaining({ kind: 'adjustment' }), expect.objectContaining({ kind: 'returnItems' }),
   ]));

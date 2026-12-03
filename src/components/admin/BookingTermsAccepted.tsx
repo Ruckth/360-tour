@@ -9,7 +9,8 @@ type Acceptance = NonNullable<BookingDetail["termsAcceptance"]>;
 const VIA: Record<Acceptance["via"], string> = { booking_form: "on the booking form", proposal_link: "on the chat summary page", payment_link: "on the payment page" };
 
 /** The policy that governs a cancellation: what the guest agreed to, else today's, labelled as such. */
-export function governingPolicy(booking: Pick<BookingDetail, "termsAcceptance" | "currentCancellationPolicy">) {
+export function governingPolicy(booking: Pick<BookingDetail, "termsAcceptance" | "currentCancellationPolicy" | "rangeOffer">) {
+  if (booking.rangeOffer) return { label: "Cancellation policy in the saved offer", text: booking.rangeOffer.cancellationPolicy };
   return booking.termsAcceptance
     ? { label: "Cancellation policy the guest agreed to", text: booking.termsAcceptance.cancellationPolicy }
     : { label: "Current cancellation policy (the guest's agreement isn't recorded)", text: booking.currentCancellationPolicy };

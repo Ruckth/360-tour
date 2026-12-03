@@ -162,6 +162,70 @@ describe('report money', () => {
 		expect((await s.report('cash')).events.map(e => e.amount)).toEqual([60000]);
 	});
 
+	it.each([0, 10000])('reports ranged appointment deposits and a later settlement with %i of new tender', async (balance) => {
+		const s = await setup();
+		const range = { minimum: 30000, maximum: 50000, deposit: 30000, conditions: 'The finish determines the price.' };
+		await s.t.run(ctx => ctx.db.patch(s.serviceId, { price: range.minimum, options: [{ durationMin: 60, price: range.minimum, rangedPrice: range }] }));
+		const { appointmentId } = await s.admin.mutation(api.services.commands.createAppointment.createAppointment, {
+			serviceId: s.serviceId, staffId: s.staffId, start: now + 5 * day - 3 * 3600000,
+			guestName: 'Ranged service guest', guestPhone: '', expectedRange: range,
+		});
+		const appointment = () => s.t.run(ctx => ctx.db.get(appointmentId));
+		const original = (await appointment())!;
+		const offered = { appointmentId, offerVersion: original.rangeOffer!.version };
+		const deposit = await s.admin.mutation(api.services.commands.recordAppointmentDeposit.recordAppointmentDeposit, {
+			...offered, expectedRevision: original.revision ?? 0, method: 'cash', idempotencyKey: 'ranged-report-deposit',
+		});
+		const initial = await s.report('cash');
+		expect(initial.sales).toMatchObject([{ id: appointmentId, paid: false, collected: 30000 }]);
+		expect(initial.sales[0]).not.toHaveProperty('settlementDay');
+		expect(initial.events).toEqual([{ saleId: appointmentId, kind: 'payment', day: '2026-11-09', amount: 30000 }]);
+
+		vi.setSystemTime(now + day);
+		await s.admin.mutation(api.services.commands.correctAppointmentPaymentEntry.correctAppointmentPaymentEntry, {
+			appointmentId, paymentId: deposit.paymentId, expectedRevision: (await appointment())!.revision ?? 0,
+			action: 'amend', method: 'transfer', effectiveAt: now + day, reason: 'Corrected tender slip and date',
+			idempotencyKey: 'ranged-report-deposit-correction',
+		});
+		expect((await s.report('cash')).sales).toEqual([]);
+		expect((await s.report('cash', '2026-11-10')).events).toEqual([{ saleId: appointmentId, kind: 'payment', day: '2026-11-10', amount: 30000 }]);
+
+		vi.setSystemTime(now + 2 * day);
+		await s.admin.mutation(api.services.commands.finalizeAppointmentRange.finalizeAppointmentRange, {
+			...offered, expectedRevision: (await appointment())!.revision ?? 0, price: range.minimum + balance, condition: 'Agreed finish',
+		});
+		let settlementPaymentId = deposit.paymentId;
+		if (balance > 0) {
+			expect((await s.report('cash', '2026-11-11')).sales).toEqual([]);
+			const paid = await s.admin.mutation(api.services.commands.markAppointmentPaid.markAppointmentPaid, {
+				appointmentId, expectedRevision: (await appointment())!.revision ?? 0, method: 'cash', idempotencyKey: 'ranged-report-balance',
+			});
+			settlementPaymentId = paid.paymentId;
+		}
+		const settled = await s.report('cash', '2026-11-11');
+		expect(settled.sales).toMatchObject([{ id: appointmentId, paid: true, paidDay: '2026-11-11', settlementDay: '2026-11-11', collected: 30000 + balance }]);
+		expect(settled.events).toEqual(balance ? [{ saleId: appointmentId, kind: 'payment', day: '2026-11-11', amount: balance }] : []);
+
+		vi.setSystemTime(now + 3 * day);
+		await s.admin.mutation(api.services.commands.refundAppointment.refundAppointment, {
+			appointmentId, paymentId: settlementPaymentId, expectedRevision: (await appointment())!.revision ?? 0, amount: 5000,
+			currency: 'THB', method: balance ? 'cash' : 'transfer', reason: 'Agreed courtesy refund', idempotencyKey: 'ranged-report-refund',
+		});
+		const refunds = await s.report('cash', '2026-11-12');
+		expect(refunds.sales).toMatchObject([{ id: appointmentId, paid: true, paidDay: '2026-11-11', refunded: 5000 }]);
+		expect(refunds.events).toEqual([{ saleId: appointmentId, kind: 'refund', day: '2026-11-12', amount: 5000 }]);
+
+		const pendingRefundId = await s.t.run(ctx => ctx.db.insert('appointmentRefunds', {
+			appointmentId, amount: 1000, currency: 'THB', method: 'stripe', status: 'pending', reason: 'Awaiting provider confirmation',
+			recordedAt: now - 3 * day, effectiveAt: now + 4 * day, recordedBy: email,
+			idempotencyKey: 'provider-ranged-refund', netBefore: 25000 + balance, netAfter: 24000 + balance,
+		}));
+		vi.setSystemTime(now + 4 * day);
+		expect((await s.report('cash', '2026-11-13')).sales).toEqual([]);
+		await s.t.run(ctx => ctx.db.patch(pendingRefundId, { status: 'confirmed' }));
+		expect((await s.report('cash', '2026-11-13')).events).toEqual([{ saleId: appointmentId, kind: 'refund', day: '2026-11-13', amount: 1000 }]);
+	});
+
 	it('counts desk appointment payments/refunds and routes receipt refunds exclusively to the order', async () => {
 		const s = await setup();
 		const appointmentId = await s.appointment();

@@ -1,3 +1,4 @@
+import { reviewRetailRange, settleRetailRange } from './retailRange';
 import { eligibleGoodwill } from '../../shared/membership';
 import { orderSellingBranch } from '../../shared/branchTypes';
 import { v, type Infer } from 'convex/values';
@@ -15,7 +16,7 @@ import {
 } from '../../shared/commerce';
 import { recordAppointmentChange, serviceOptions } from '../../services/model';
 import { sha256 } from '../../shared/displayTokens';
-import { lineNet, linePrice, type Tender } from '../../shared/orderMath';
+import { MAX_PRICE, lineAppliedDeposit, lineBalance, lineNet, linePrice, type Tender } from '../../shared/orderMath';
 import { checkFundingVouchers, defaultPaymentBranch, paymentError, paymentGet, paymentRange, type FundingVoucher, type PaymentCtx } from './paymentAttempt';
 import { isCommerceLine } from './paymentReview';
 import { grantUsable } from './benefitUse';
@@ -26,7 +27,7 @@ import { creditAt, openCreditAccount } from './customerCredit';
 type Line = Doc<'orderLines'>;
 type Snapshot = NonNullable<Line['saleSnapshot']>;
 type Part = Snapshot['contents'][number];
-type Variant = { id: Id<'productVariants'>; productId: Id<'products'>; label: string; price: number; exempt: boolean; active: boolean };
+type Variant = { id: Id<'productVariants'>; productId: Id<'products'>; label: string; price: number; exempt: boolean; ranged?: boolean; active: boolean };
 type IssuedBenefit =
   | { kind: 'voucher'; face: number; expiresAt: number; packageVersionId?: Id<'packageVersions'> }
   | { kind: 'sessions'; ownerId: Id<'customers'>; serviceIds: Id<'services'>[]; durationMins?: number[]; expiresAt: number; allowTransfer: boolean; packageVersionId: Id<'packageVersions'> }
@@ -141,7 +142,7 @@ export async function prepareCommercePayment(
       // Planning reviews the variant price. Parent availability and VAT are checked and frozen before
       // any external instruction (or at settlement for a sale without an external instruction).
       const product = planning ? undefined : await currentProduct(variant.productId);
-      facts = { id, productId: variant.productId, price: variant.price, label: variant.label, exempt: product?.vatProfile === 'exempt',
+      facts = { id, productId: variant.productId, price: variant.price, label: variant.label, ...(variant.rangedPrice ? { ranged: true } : {}), exempt: product?.vatProfile === 'exempt',
         active: variant.status === 'active' && (!product || product.status === 'active') };
       variants.set(id, facts);
     }
@@ -185,6 +186,16 @@ export async function prepareCommercePayment(
           (line.kind === 'product' && handover.unpaid !== line.qty)) {
         paymentError('handover_changed', 'Review the handed-over items before collecting payment.');
       }
+    } else if (line.retailRange) {
+      if (!line.retailRange.sourceLineId) assertSwitch(settings, actor, 'products');
+      await reviewRetailRange(ctx, line, !!frozen, now);
+      row.catalogEvidence = line.retailRange;
+      if (line.retailRange.sourceLineId) {
+        // Only this row's own deposit is credited; any surplus stays a returnable advance on the deposit receipt.
+        const payable = lineBalance(line);
+        parts.push({ contentKey: 'product', label: line.name, units: line.qty, paidShare: payable,
+          vatProfile: line.retailRange.exempt ? 'exempt' : 'standard', vatBase: line.retailRange.exempt ? 0 : payable });
+      }
     } else if (line.membershipPlanId) {
       assertSwitch(settings, actor, 'memberships');
     } else if (line.kind === 'product') {
@@ -192,7 +203,7 @@ export async function prepareCommercePayment(
       if (!line.variantId) paymentError('catalogue_changed', 'Choose a product variant.');
       const variant = await variantFacts(line.variantId, !!handover);
       if (handover ? handover.unpaid !== line.qty || handover.variantId !== line.variantId || handover.unitPrice !== line.unitPrice :
-          variant.price !== line.catalogUnitPrice) {
+          (variant.ranged || variant.price !== line.catalogUnitPrice)) {
         paymentError('catalogue_changed', 'The product price or handover changed. Review it again.');
       }
       parts.push({ contentKey: 'product', label: variant.label, units: line.qty, variant, paidShare: net,
@@ -234,12 +245,16 @@ export async function prepareCommercePayment(
       const items: PackageContent[] = [];
       for (const content of version.contents) {
         const common = { contentKey: content.contentKey, paidShare: 0, vatBase: 0, vatProfile: 'standard' as const };
+        const reference = content.kind === 'voucher' ? undefined : content.referenceUnitPrice;
+        if (reference !== undefined && (!Number.isSafeInteger(reference) || reference < 1 || reference > MAX_PRICE)) {
+          paymentError('package_review_required', 'Enter a valid reference unit price on the package.');
+        }
         if (content.kind === 'session') {
           const first = content.serviceIds[0];
           if (!first) paymentError('package_review_required', 'The package has no service for its sessions.');
           const { durationMins } = content;
           const sessionKey = `${version._id}:${content.contentKey}`;
-          let price = durationMins ? sessionPrices.get(sessionKey) : servicePrices.get(first);
+          let price = reference ?? (durationMins ? sessionPrices.get(sessionKey) : servicePrices.get(first));
           if (price === undefined && durationMins) {
             for (const serviceId of content.serviceIds) {
               let service = sessionServices.get(serviceId);
@@ -250,7 +265,9 @@ export async function prepareCommercePayment(
               if (!service) continue;
               const shortest = serviceOptions(service).find(option => durationMins.includes(option.durationMin));
               if (!shortest) continue;
-              price = durationMins.includes(service.durationMin) ? service.price : shortest.price;
+              const selected = durationMins.includes(service.durationMin) ? service : shortest;
+              if (selected.rangedPrice) paymentError('package_review_required', 'Set a reference price on the package for this ranged service.');
+              price = selected.price;
               break;
             }
             if (price === undefined) paymentError('catalogue_changed', 'None of the package services offers a covered duration.');
@@ -258,6 +275,7 @@ export async function prepareCommercePayment(
           } else if (price === undefined) {
             const service = await paymentGet(ctx, first);
             if (!service) paymentError('catalogue_changed', 'A package service was removed.');
+            if (service.rangedPrice) paymentError('package_review_required', 'Set a reference price on the package for this ranged service.');
             price = service.price;
             servicePrices.set(first, price);
           }
@@ -278,7 +296,8 @@ export async function prepareCommercePayment(
           if (content.kind === 'chooseProduct' && variant.productId !== content.productId) {
             paymentError('package_review_required', 'Choose a variant of the product included in the package.');
           }
-          items.push({ kind: 'product', contentKey: content.contentKey, quantity: content.units, variantUnitPrice: variant.price, chooseAtSale: content.kind === 'chooseProduct' });
+          if (variant.ranged && reference === undefined) paymentError('package_review_required', 'Set a reference price on the package for this ranged product.');
+          items.push({ kind: 'product', contentKey: content.contentKey, quantity: content.units, variantUnitPrice: reference ?? variant.price, chooseAtSale: content.kind === 'chooseProduct' });
           parts.push({ ...common, label: variant.label, variant, units: content.units, vatProfile: variant.exempt ? 'exempt' : 'standard' });
         }
       }
@@ -422,10 +441,12 @@ export async function prepareCommercePayment(
   }
 
   const voucherTenders = vouchers.filter(voucher => voucher.paid > 0).map(({ voucherId, paid: amount }) => ({ method: 'voucher' as const, voucherId, amount }));
-  const paymentRows = lines.map(line => ({ net: lineNet(line), deposit: line.deposit ?? 0 }));
+  // Each row's deposit covers that row alone (never more than its net), so a surplus never pays for other rows.
+  const paymentRows = lines.map(line => ({ net: lineNet(line), deposit: lineAppliedDeposit(line) }));
   const goodwill = lines.map(() => [] as Snapshot['goodwillDiscounts']);
   for (const voucher of vouchers) {
-    const discounts = allocateGoodwillDiscount(voucher.goodwill, paymentRows.map(({ net, deposit }, index) => lines[index].membershipPlanId ? 0 : net - deposit));
+    // Goodwill discounts only what a row still owes: it never reduces a deposit already taken or a deposit being collected.
+    const discounts = allocateGoodwillDiscount(voucher.goodwill, paymentRows.map(({ net, deposit }, index) => (lines[index].membershipPlanId || (lines[index].retailRange && !lines[index].retailRange.sourceLineId)) ? 0 : net - deposit));
     discounts.forEach((amount, index) => {
       if (amount) goodwill[index].push({ voucherId: voucher.voucherId, amount });
       paymentRows[index].net -= amount;
@@ -451,7 +472,7 @@ export async function prepareCommercePayment(
     const { net, deposit } = paymentRows[index];
     return {
       label: line.name, settingsRevision, terms, paidShare: net - deposit,
-      vatBase: contents.length ? contents.reduce((sum, part) => sum + part.vatBase, 0) : freezeRowVatBase({ kind: 'taxable', net }).vatBase,
+      vatBase: line.retailRange?.exempt ? 0 : contents.length ? contents.reduce((sum, part) => sum + part.vatBase, 0) : freezeRowVatBase({ kind: 'taxable', net }).vatBase,
       chosenVariants: parts.flatMap(part => part.variant ? [{ contentKey: part.contentKey, variantId: part.variant.id }] : []),
       contents, tenderCells: storedCells(allocated.cells, voucherTenders), goodwillDiscounts: goodwill[index], ...blankReturn,
     };
@@ -548,6 +569,13 @@ export async function writeCommercePayment(ctx: MutationCtx, sale: SalePlan, act
   }
   for (const [index, { line, parts, handover }] of rows.entries()) {
     const snapshot = snapshots[index];
+    if (line.retailRange) {
+      const movementId = await settleRetailRange(ctx, line, actor);
+      if (movementId && line.retailRange.sourceLineId) {
+        snapshot.contents[0].stockMovementId = movementId;
+        snapshot.chosenVariants = [{ contentKey: 'product', variantId: line.retailRange.variantId }];
+      }
+    }
     for (const [partIndex, part] of parts.entries()) {
       const record = snapshot.contents[partIndex];
       const source = { orderId: line.orderId, lineId: line._id, contentKey: part.contentKey };

@@ -1,4 +1,4 @@
-import { serviceOptions, type ServiceOption } from "convex/shared/serviceOptions";
+import { serviceOptionBounds, serviceOptions, type ServiceOption } from "convex/shared/serviceOptions";
 
 export { serviceOptions, type ServiceOption };
 type Priced = ServiceOption & { options?: readonly ServiceOption[] };
@@ -25,22 +25,39 @@ export function durationSpan(service: Priced, unit = "min") {
   return `${first === last ? first : `${first}–${last}`} ${unit}`;
 }
 
-function priceBounds(service: Priced) {
-  const prices = serviceOptions(service).map((option) => option.price);
-  return [Math.min(...prices), Math.max(...prices)] as const;
-}
-
-/** "฿800–1,400" (the symbol once), or "฿800" when every length costs the same. */
-export function priceSpan(service: Priced, format: (amount: number) => string) {
-  const [low, high] = priceBounds(service);
+export function formatMoneySpan(low: number, high: number, format: (amount: number) => string) {
   if (low === high) return format(low);
   const [lowText, highText] = [format(low), format(high)];
   const symbol = /^\D*/.exec(lowText)![0];
   return `${lowText}–${symbol && highText.startsWith(symbol) ? highText.slice(symbol.length) : highText}`;
 }
 
-/** "from ฿800" when prices differ by length, else just the price. */
+/** Single option price: "฿900" for fixed or "฿900–฿1,200" for ranged. */
+export function formatOptionPrice(option: Pick<ServiceOption, "price" | "rangedPrice">, format: (amount: number) => string) {
+  if (!option.rangedPrice) return format(option.price);
+  return `${format(option.rangedPrice.minimum)}–${format(option.rangedPrice.maximum)}`;
+}
+
+function priceBounds(service: Priced) {
+  const bounds = serviceOptions(service).map(serviceOptionBounds);
+  return [
+    Math.min(...bounds.map((item) => item.minimum)),
+    Math.max(...bounds.map((item) => item.maximum)),
+  ] as const;
+}
+
+/** "฿800–1,400" (the symbol once), or "฿800" when every length costs the same fixed amount. */
+export function priceSpan(service: Priced, format: (amount: number) => string) {
+  const [low, high] = priceBounds(service);
+  return formatMoneySpan(low, high, format);
+}
+
+/** "from ฿800" when prices differ across lengths or ranges, else just the price. */
 export function priceFrom(service: Priced, format: (amount: number) => string, from = (price: string) => `from ${price}`) {
+  const options = serviceOptions(service);
+  if (options.length === 1 && options[0].rangedPrice) {
+    return formatOptionPrice(options[0], format);
+  }
   const [low, high] = priceBounds(service);
   return low === high ? format(low) : from(format(low));
 }

@@ -1,5 +1,6 @@
 import { propertiesListResult, propertiesGetTourRoomsResult, propertiesGetOtaComparisonResult } from './validators';
 import { publicQuery, adminQuery, adminMutation, internalAction } from '../auth/model';
+import { assertRangedPrice, rangedPriceValidator } from '../shared/rangedPrice';
 import { v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import { configurationWriter } from '../settings/model';
@@ -72,6 +73,7 @@ export const getOtaComparison = publicQuery({
 		return {
 			currency: property.currency,
 			pricePerNight: property.pricePerNight,
+			...(property.rangedPrice ? { rangedPrice: property.rangedPrice } : {}),
 			directDiscountPercent: property.directDiscountPercent,
 			rates: rates.map(({ platform, nightlyRate, url, updatedAt }) => ({ platform, nightlyRate, url, updatedAt }))
 		};
@@ -175,6 +177,7 @@ export const update = adminMutation({
 		tagline: v.optional(v.string()),
 		description: v.optional(v.string()),
 		pricePerNight: v.optional(v.number()),
+		rangedPrice: v.optional(v.union(rangedPriceValidator, v.null())),
 		currency: v.optional(v.string()),
 		maxGuests: v.optional(v.number()),
 		bedrooms: v.optional(v.number()),
@@ -194,7 +197,16 @@ export const update = adminMutation({
 		if (args.name !== undefined) changes.name = required(args.name, 'Name');
 		if (args.tagline !== undefined) changes.tagline = args.tagline.trim();
 		if (args.description !== undefined) changes.description = args.description.trim();
-		if (args.pricePerNight !== undefined) changes.pricePerNight = propertyNightlyPrice(args.pricePerNight);
+		if (args.rangedPrice) {
+			assertRangedPrice(args.rangedPrice);
+			if (args.rangedPrice.maximum > MAX_NIGHTLY_RATE) throw new Error('Nightly rate exceeds the limit.');
+			const { minimum, maximum, deposit, conditions } = args.rangedPrice;
+			changes.rangedPrice = { minimum, maximum, deposit, conditions: conditions.trim() };
+			changes.pricePerNight = minimum;
+		} else if (args.pricePerNight !== undefined || args.rangedPrice === null) {
+			changes.pricePerNight = propertyNightlyPrice(args.pricePerNight ?? existing.pricePerNight);
+			changes.rangedPrice = undefined;
+		}
 		if (args.currency !== undefined) {
 			changes.currency = args.currency.trim().toUpperCase();
 			if (!/^[A-Z]{3}$/.test(changes.currency)) throw new Error('Currency must be a 3-letter code');

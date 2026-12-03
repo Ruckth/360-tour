@@ -26,6 +26,7 @@ function publicVilla(property: Doc<'properties'>, proof: Doc<'reviewStats'> | nu
 		tagline: property.tagline,
 		description: property.description,
 		pricePerNight: property.pricePerNight,
+			...(property.rangedPrice ? { rangedPrice: property.rangedPrice } : {}),
 		currency: property.currency,
 		maxGuests: property.maxGuests,
 		bedrooms: property.bedrooms,

@@ -1,0 +1,107 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { useMutation, usePaginatedQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { api } from "convex/_generated/api";
+import type { Id } from "convex/_generated/dataModel";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
+import { errorText } from "@/lib/staff-bookings";
+import { parseMoneyInput } from "@/lib/money-input";
+import { useCommerceCopy } from "./commerce-copy";
+
+type Props = { branchId: Id<"branches">; onOpenOrder: (id: Id<"orders">) => Promise<boolean> };
+type Pickup = FunctionReturnType<typeof api.pos.retail.pickups>["page"][number];
+const states = ["reserved", "quoted", "cancelled", "fulfilled"] as const;
+
+export function RangePickups(props: Props) {
+  const [open, setOpen] = useState(false);
+  const { t } = useCommerceCopy();
+  return <details onToggle={event => setOpen(event.currentTarget.open)} className="rounded-md border p-3 text-sm">
+    <summary className="cursor-pointer font-medium">{t("range.pickupTitle")}</summary>
+    {open && <PickupList key={props.branchId} {...props} />}
+  </details>;
+}
+
+function PickupList({ branchId, onOpenOrder }: Props) {
+  const [state, setState] = useState<(typeof states)[number]>("reserved");
+  const rows = usePaginatedQuery(api.pos.retail.pickups, { branchId, state }, { initialNumItems: 10 });
+  const { t, money, date } = useCommerceCopy();
+  return <div className="mt-3 grid gap-3">
+    <label>{t("range.reservations")} <NativeSelect value={state} onChange={e => {
+      const next = states.find(key => key === e.target.value);
+      if (next) setState(next);
+    }}>{states.map(key => <option value={key} key={key}>{t(`range.${key}`)}</option>)}</NativeSelect></label>
+    {rows.status === "Exhausted" && !rows.results.length && <p>{t("range.noReservations")}</p>}
+    {rows.results.map(row => <div className="grid gap-2 rounded border p-2" key={row.id}>
+      <strong>{row.name} · #{row.orderNumber}</strong>
+      <p>{t("range.units", { quantity: row.quantity, minimum: money(row.range.minimum), maximum: money(row.range.maximum) })} · {t("range.depositPaid", { amount: money(row.range.deposit * row.quantity) })}</p>
+      <p>{row.range.conditions}</p>
+      <p>{row.disclosedCancellation ?? (row.range.cancellationPolicy?.trim() || t("range.defaultCancellation"))} · {t("range.pickupBy", { date: date(row.pickupBy) })}</p>
+      {row.refundDue > 0 && <strong>{t("range.refundDue", { amount: money(row.refundDue) })}</strong>}
+      <button type="button" className="text-left underline" onClick={() => void onOpenOrder(row.orderId)}>{t("range.openDeposit")}</button>
+      {row.balanceOrderId && <Button type="button" onClick={() => void onOpenOrder(row.balanceOrderId!)}>{t("range.openBalance")}</Button>}
+      {state === "reserved" && <ReservationActions branchId={branchId} row={row} onOpenOrder={onOpenOrder} />}
+    </div>)}
+    {rows.status === "CanLoadMore" && <Button type="button" onClick={() => rows.loadMore(10)}>{t("range.more")}</Button>}
+  </div>;
+}
+
+export function ReservationActions({ branchId, row, onOpenOrder }: Props & {
+  row: Pick<Pickup, "id" | "range" | "quantity" | "canQuote">;
+}) {
+  const [action, setAction] = useState<"quote" | "cancel">();
+  const [byBusiness, setByBusiness] = useState(false);
+  const [price, setPrice] = useState("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const quote = useMutation(api.pos.retail.quotePickup);
+  const cancel = useMutation(api.pos.retail.cancelPickup);
+  const { t, money } = useCommerceCopy();
+  const paid = row.range.deposit * row.quantity;
+  const customRefund = action === "cancel" && !byBusiness && !!row.range.cancellationPolicy?.trim();
+  function choose(next?: typeof action) {
+    setAction(next);
+    setPrice("");
+    setReason("");
+    setError("");
+    setByBusiness(false);
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const receipt = action === "quote" ? await quote({ branchId, lineId: row.id, unitPrice: parseMoneyInput(price), reason })
+        : await cancel({ branchId, lineId: row.id, byBusiness, refundDue: customRefund ? parseMoneyInput(price) : paid, reason });
+      await onOpenOrder(receipt);
+    } catch (cause) {
+      setError(errorText(cause, t("range.updateFailed")));
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!action) return <div className="flex flex-wrap gap-2">
+    <Button type="button" disabled={!row.canQuote} onClick={() => choose("quote")}>{t("range.setPrice")}</Button>
+    <Button type="button" variant="outline" onClick={() => choose("cancel")}>{t("range.cancelReservation")}</Button>
+  </div>;
+  return <form className="grid gap-2" onSubmit={submit}>
+    {action === "cancel" && <label>{t("range.requestedBy")}
+      <NativeSelect value={byBusiness ? "business" : "guest"} onChange={e => setByBusiness(e.target.value === "business")}>
+        <option value="guest">{t("range.customer")}</option><option value="business">{t("range.business")}</option>
+      </NativeSelect></label>}
+    {action === "quote" || customRefund ? <label>{t(customRefund ? "range.refundPolicy" : "range.finalPrice", { currency: "THB" })}
+      <Input required inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} /></label>
+      : <p>{t("range.fullRefund", { amount: money(paid) })}</p>}
+    <label>{t(action === "quote" ? "range.whichCondition" : "range.cancelReason")}
+      <Input required maxLength={action === "quote" ? 1000 : 500} value={reason} onChange={e => setReason(e.target.value)} /></label>
+    {action === "cancel" && <p>{t("range.cancelHelp")}</p>}
+    {error && <p role="alert">{error}</p>}
+    <div className="flex flex-wrap gap-2"><Button disabled={busy}>{t(action === "quote" ? "range.reviewBalance" : "range.confirmCancel")}</Button>
+      <Button type="button" variant="outline" disabled={busy} onClick={() => choose()}>{t("range.back")}</Button></div>
+  </form>;
+}

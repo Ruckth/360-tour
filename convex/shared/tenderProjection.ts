@@ -129,7 +129,7 @@ export function projectVoucherMovement(
 	return paid || goodwill ? { day: tenderDay(entry.createdAt), kind, paid, goodwill } : null;
 }
 
-type SaleLine = Pick<Doc<'orderLines'>, 'kind' | 'saleSnapshot' | 'unitPrice' | 'qty' | 'priceOverride' | 'discount' | 'couponDiscount'>;
+type SaleLine = Pick<Doc<'orderLines'>, 'kind' | 'saleSnapshot' | 'unitPrice' | 'qty' | 'priceOverride' | 'discount' | 'couponDiscount' | 'memberDiscount' | 'retailRange' | 'deposit'>;
 
 /** The row VAT base already includes its package contents, frozen under its sale-time VAT setting. */
 export function projectOrderSale(lines: readonly SaleLine[]) {
@@ -139,12 +139,17 @@ export function projectOrderSale(lines: readonly SaleLine[]) {
 		// The booking ledger owns the accommodation charged on an attached booking row.
 		if (line.kind === 'booking') continue;
 		vatBase += line.saleSnapshot?.vatBase ?? 0;
-		saleValue += line.saleSnapshot?.paidShare ?? lineNet(line);
+		if (!line.retailRange) {
+      saleValue += line.saleSnapshot?.paidShare ?? lineNet(line);
+    } else if (line.retailRange.sourceLineId) {
+      // Report the completed product once, on collection day. The original deposit is already in the tender ledger.
+      saleValue += lineNet(line) - (line.saleSnapshot?.goodwillDiscounts.reduce((sum, share) => sum + share.amount, 0) ?? 0);
+    }
 	}
 	return { saleValue, vatBase, vat: orderTotals([{ unitPrice: vatBase, qty: 1 }]).vat };
 }
 
 /** D1 excludes product and package rows. v27 explicitly allows credit on a standalone voucher sale. */
-export function excludesAffiliateCredit(kind: SaleLine['kind']) {
-	return kind === 'product' || kind === 'package';
+export function excludesAffiliateCredit(line: Pick<SaleLine, 'kind' | 'retailRange'>) {
+  return Boolean(line.retailRange) || line.kind === 'product' || line.kind === 'package';
 }

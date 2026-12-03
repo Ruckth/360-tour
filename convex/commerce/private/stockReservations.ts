@@ -13,7 +13,7 @@ const checkoutHoldLines = COMMERCE_LIMITS.sale.distinctVariants;
 const maxReservationMs = 60 * 60 * 1000;
 
 export async function reserveStock(ctx: MutationCtx, args: StockScope & {
-  orderId?: Id<'orders'>; checkout?: true; sourceKey: string; actor: string; quantity: number; expiresAt: number; lotAllocations?: Allocation[];
+  orderId?: Id<'orders'>; checkout?: true; sourceKey: string; actor: string; quantity: number; expiresAt: number; lotAllocations?: Allocation[]; protectLotsUntil?: number;
 }): Promise<Id<'stockReservations'>> {
   const sourceKey = stockText(args.sourceKey, 200, 'a hold reference');
   const actor = stockText(args.actor, 300, 'the operator');
@@ -63,7 +63,7 @@ export async function reserveStock(ctx: MutationCtx, args: StockScope & {
         position.lotId === lot.lotId && position.available >= lot.quantity && position.expiresAt > args.expiresAt)))) {
     expansionError('INSUFFICIENT_STOCK', 'A packed lot is unavailable for the duration of the hold.');
   }
-  const allocations = requestedLots ?? (availability.tracking ? allocateStockLots(availability.lots, quantity, args.expiresAt) : []);
+  const allocations = requestedLots ?? (availability.tracking ? allocateStockLots(availability.lots, quantity, args.protectLotsUntil ?? args.expiresAt) : []);
   reserveWrites(ctx, 1);
   const reservationId = await ctx.db.insert('stockReservations', {
     branchId: args.branchId, variantId: args.variantId, orderId: args.orderId, checkout: args.checkout,
@@ -71,6 +71,22 @@ export async function reserveStock(ctx: MutationCtx, args: StockScope & {
   });
   await ctx.scheduler.runAt(args.expiresAt, internal.commerce.stockExpansion.expireReservation, { reservationId });
   return reservationId;
+}
+
+export async function extendPaidPickupHold(ctx: MutationCtx, reservationId: Id<'stockReservations'>, pickupBy: number) {
+  const row = await ctx.db.get(reservationId);
+  const now = Date.now();
+  if (!row || row.state !== 'active' || row.expiresAt <= now || pickupBy <= now) {
+    expansionError('STOCK_HOLD_EXPIRED', 'The pickup hold expired. Review stock before collecting money.');
+  }
+  if (row.expiresAt >= pickupBy) return row.expiresAt;
+  for (const allocation of row.allocations) {
+    const lot = await ctx.db.get(allocation.lotId);
+    if (!lot || lot.expiresAt <= pickupBy) expansionError('STOCK_HOLD_LOT_EXPIRY', 'The reserved lot expires before pickup.');
+  }
+  await ctx.db.patch(reservationId, { expiresAt: pickupBy });
+  await ctx.scheduler.runAt(pickupBy, internal.commerce.stockExpansion.expireReservation, { reservationId });
+  return pickupBy;
 }
 
 export async function releaseStock(ctx: MutationCtx, reservationId: Id<'stockReservations'>, actor: string) {

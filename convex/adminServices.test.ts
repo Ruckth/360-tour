@@ -3,7 +3,7 @@
 import { asTestOwner } from './testing/staff.test-support';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { FunctionArgs, FunctionReturnType, WithoutSystemFields } from 'convex/server';
 import type { QueryCtx } from './_generated/server';
@@ -42,6 +42,66 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 const durationOptions = [{ durationMin: 60, price: 80000 }, { durationMin: 90, price: 110000 }, { durationMin: 120, price: 140000 }];
+
+it('blocks desk deposits while an online request is in flight and after a hold expires', async () => {
+	const { t, admin, serviceId, booking, appointment, revision } = await setup();
+	const rangedPrice = { minimum: 90000, maximum: 120000, deposit: 30000, conditions: 'Oil selection' };
+	await admin.mutation(api.services.commands.updateService.updateService, {
+		serviceId, options: [{ durationMin: 60, price: 90000, rangedPrice }], defaultDurationMin: 60,
+	});
+	const create = api.services.commands.createAppointment.createAppointment;
+	const first = await admin.mutation(create, { ...booking, start: at('09:00') });
+	const second = await admin.mutation(create, { ...booking, start: at('13:00') });
+	const deskDeposit = async (appointmentId: Id<'appointments'>) => {
+		const row = await appointment(appointmentId);
+		return admin.mutation(api.services.commands.recordAppointmentDeposit.recordAppointmentDeposit, {
+			appointmentId, expectedRevision: await revision(appointmentId), offerVersion: row.rangeOffer!.version,
+			locale: 'th', method: 'cash', idempotencyKey: `desk-deposit-${appointmentId}`,
+		});
+	};
+	const row = await appointment(first.appointmentId);
+	await t.mutation(internal.services.payments.stripe.beginCheckout, {
+		appointmentId: row._id, accessToken: row.accessToken!, siteUrl: 'https://example.com',
+		rangeReview: { version: row.rangeOffer!.version, locale: 'th' },
+	});
+	await expect(deskDeposit(row._id)).rejects.toThrow('Online checkout is in progress');
+	vi.setSystemTime((await appointment(second.appointmentId)).holdExpiresAt! + 1);
+	await expect(deskDeposit(second.appointmentId)).rejects.toThrow('hold expired');
+	expect(await t.run(ctx => ctx.db.query('appointmentPayments').collect())).toHaveLength(0);
+});
+
+it('reverses only the mistaken ranged desk tender and reopens a deposit hold when no funds remain', async () => {
+	const { admin, serviceId, booking, appointment, revision } = await setup();
+	const rangedPrice = { minimum: 90000, maximum: 120000, deposit: 30000, conditions: 'Oil selection' };
+	await admin.mutation(api.services.commands.updateService.updateService, {
+		serviceId, options: [{ durationMin: 60, price: 90000, rangedPrice }], defaultDurationMin: 60,
+	});
+	const { appointmentId } = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('09:00') });
+	const offerVersion = (await appointment(appointmentId)).rangeOffer!.version;
+	const deposit = await admin.mutation(api.services.commands.recordAppointmentDeposit.recordAppointmentDeposit, {
+		appointmentId, expectedRevision: await revision(appointmentId), offerVersion, locale: 'th', method: 'cash', idempotencyKey: 'desk-cash-deposit',
+	});
+	await admin.mutation(api.services.commands.finalizeAppointmentRange.finalizeAppointmentRange, {
+		appointmentId, expectedRevision: await revision(appointmentId), offerVersion, price: 120000, condition: 'Premium oil',
+	});
+	const pay = api.services.commands.markAppointmentPaid.markAppointmentPaid;
+	const paymentArgs = { appointmentId, expectedRevision: await revision(appointmentId), method: 'cash' as const };
+	await expect(admin.mutation(pay, { ...paymentArgs, idempotencyKey: 'desk-cash-deposit' })).rejects.toThrow('attempt key');
+	const balance = await admin.mutation(pay, { ...paymentArgs, idempotencyKey: 'desk-cash-balance' });
+	const reverse = async (paymentId: Id<'appointmentPayments'>) => admin.mutation(api.services.commands.correctAppointmentPaymentEntry.correctAppointmentPaymentEntry, {
+		appointmentId, paymentId, expectedRevision: await revision(appointmentId), idempotencyKey: `reverse-${paymentId}`,
+		action: 'cancel', reason: 'Tender recorded in error',
+	});
+	await expect(reverse(deposit.paymentId)).rejects.toThrow('Other payments');
+	await reverse(balance.paymentId);
+	expect(await appointment(appointmentId)).toMatchObject({ amountPaid: 30000, price: 120000, paymentStatus: 'unpaid', rangeFinal: { price: 120000 } });
+	await reverse(deposit.paymentId);
+	const reopened = await appointment(appointmentId);
+	expect(reopened).toMatchObject({ amountPaid: 0, price: 90000, paymentStatus: 'unpaid' });
+	expect(reopened.rangeReview).toBeUndefined();
+	expect(reopened.rangeFinal).toBeUndefined();
+	expect(reopened.holdExpiresAt).toBeGreaterThan(Date.now());
+});
 
 describe('service duration options', () => {
 	it.each([

@@ -143,6 +143,11 @@ export async function prepareRecollectionTakeBack(
         ...next, contents: nextParts, revision: revisionAfter, status: next.withGuest ? 'open' : 'closed',
         movementIds: [...handover.movementIds, movementId],
       });
+      if (line.recollectionDepositLineId) {
+        const source = await ctx.db.get(line.recollectionDepositLineId);
+        if (!source) throw new Error('The original deposit receipt is missing.');
+        await ctx.db.patch(source._id, { rangeReturnedUnits: (source.rangeReturnedUnits ?? 0) + quantity });
+      }
       if (next.unpaid) {
         const unitPrice = Math.ceil(total / qty);
         const discount = unitPrice * qty - total;

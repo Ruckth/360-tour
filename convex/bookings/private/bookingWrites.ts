@@ -17,6 +17,7 @@ import { resortLocalParts } from '../../shared/time';
 import { blockBookingDates } from './availabilityWrites';
 import { appendBookingHistory, bookingSnapshot } from './money';
 import { assertNoBookingOverlap, findBlockingNight, STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR } from './stayOverlap';
+import { currentStayRangeOffer } from './stayRange';
 import { applyGuestRule } from './guestLinks';
 
 export type BookingSource = 'web' | 'whatsapp' | 'messenger' | 'line' | 'instagram' | 'admin';
@@ -198,8 +199,9 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	const { guestName, guestPhone, guestEmail } = cleanGuestDetails(input);
 	const { property, nights, quote } = await quoteBookableStay(ctx, input, { ...policy, admin: input.source === 'admin' });
 	const code = normalizeCouponCode(input.couponCode ?? '');
-	const coupon = code ? await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique() : null;
-	if (code && !coupon) couponUnavailable({ code: 'not_found' });
+	const rangeOffer = await currentStayRangeOffer(ctx, property, { checkIn: input.checkIn, checkOut: input.checkOut, nights }, code || undefined);
+	const coupon = code && !rangeOffer ? await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique() : null;
+	if (code && !coupon && !rangeOffer) couponUnavailable({ code: 'not_found' });
 	const rules = coupon ? await couponVersion(ctx, coupon._id, coupon.currentVersion) : null;
 	const offer = coupon && rules ? evaluateOffer({
 		lines: [{ id: 'accommodation', kind: 'accommodation', propertySlug: property.slug, checkIn: input.checkIn, checkOut: input.checkOut, nights, amount: quote.subtotal }],
@@ -217,7 +219,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	const createdAt = Date.now();
 	const marketingAttribution = input.source !== 'admin' && input.marketing
 		? await resolveMarketingAttribution(ctx, input.marketing, createdAt) : undefined;
-	const unpaidHoldExpiresAt = input.source === 'admin' ? undefined
+	const unpaidHoldExpiresAt = input.source === 'admin' && !rangeOffer ? undefined
 		: createdAt + (await getEffectiveSettings(ctx)).bookingRules.unpaidHoldMinutes * 60_000;
 	const bookingId = await ctx.db.insert('bookings', {
 		propertyId: property._id,
@@ -233,10 +235,11 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		checkOut: input.checkOut,
 		guests: input.guests,
 		nights,
-		subtotal: offer?.subtotal ?? quote.subtotal,
-		discountAmount: offer?.discount ?? quote.discountAmount,
-		total: offer?.total ?? quote.directTotal,
+		subtotal: rangeOffer ? 0 : (offer?.subtotal ?? quote.subtotal),
+		discountAmount: rangeOffer ? 0 : (offer?.discount ?? quote.discountAmount),
+		total: rangeOffer ? 0 : (offer?.total ?? quote.directTotal),
 		currency: quote.currency,
+		rangeOffer,
 		accessToken,
 		amountPaid: 0, amountRefunded: 0,
 		paymentStatus: 'pending',
@@ -262,7 +265,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	// The staying guest's customer profile, when the contact matches exactly one (guestLinks.ts).
 	await applyGuestRule(ctx, (await ctx.db.get(bookingId))!, actor);
 	const created = (await ctx.db.get(bookingId))!;
-	if (input.source !== 'admin') {
+	if (input.source !== 'admin' || rangeOffer) {
 		await blockBookingDates(ctx, created, bookingId);
 		await ctx.scheduler.runAt(
 			unpaidHoldExpiresAt!,

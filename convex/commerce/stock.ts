@@ -1,3 +1,4 @@
+import { assertRangedPrice, rangedPriceValidator, sameRangedPrice } from '../shared/rangedPrice';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { mergedStream, stream } from 'convex-helpers/server/stream';
 import schema from '../schema';
@@ -124,7 +125,7 @@ async function stockBalanceRow(ctx: QueryCtx, branchId: Id<'branches'>, variant:
     variantId: variant._id, productId: variant.productId,
     productName: variant.productName ?? product?.name ?? variant.label, label: variant.label, sku: variant.sku,
     status: productStatus === 'active' ? variant.status : productStatus,
-    price: variant.price, onHand: balance?.onHand ?? 0, onOrder: incoming?.quantity ?? 0,
+    price: variant.price, ...(variant.rangedPrice ? { rangedPrice: variant.rangedPrice } : {}), onHand: balance?.onHand ?? 0, onOrder: incoming?.quantity ?? 0,
     revision: balance?.revision ?? 0, needsRecount: balance?.needsRecount ?? false, hasBalance: balance !== null,
     lotTracked: variant.lotTracked === true,
     ...(reorderPoint ? {
@@ -641,11 +642,11 @@ export const productHistory = staffQuery({
 
 const productVariantInput = v.object({
   variantId: v.optional(v.id('productVariants')), label: v.string(), sku: v.optional(v.string()),
-  price: v.number(), status: v.optional(catalogueStatus),
+  price: v.number(), rangedPrice: v.optional(rangedPriceValidator), status: v.optional(catalogueStatus),
 });
 
 type ProductEdit = Pick<Doc<'products'>, 'categoryId' | 'name' | 'status' | 'vatProfile' | 'minPrice' | 'maxPrice' | 'variantCount'>;
-type VariantEdit = Pick<Doc<'productVariants'>, 'label' | 'sku' | 'price' | 'status'>;
+type VariantEdit = Pick<Doc<'productVariants'>, 'label' | 'sku' | 'price' | 'status' | 'rangedPrice'>;
 
 async function queueVariantSearchRefresh(ctx: MutationCtx, productId: Id<'products'>) {
   await ctx.scheduler.runAfter(0, internal.commerce.stock.backfillVariantSearch, {
@@ -677,7 +678,7 @@ export const saveProduct = staffMutation({
         const old = row.variantId ? byId.get(row.variantId) : undefined;
         return !old || normalizeStockSku(row.label) !== normalizeStockSku(old.label) ||
           normalizeStockSku(row.sku ?? '') !== normalizeStockSku(old.sku ?? '') ||
-          row.price !== old.price || (row.status ?? old.status) !== old.status;
+          !sameRangedPrice(row.rangedPrice, old.rangedPrice) || row.price !== old.price || (row.status ?? old.status) !== old.status;
       });
       if (editedVariant) stockError('STOCK_PRODUCT_LIMIT', 'This imported product has over 50 variants. Save the product details without changing its variants.');
       const fields = {
@@ -709,17 +710,19 @@ export const saveProduct = staffMutation({
       if (oldVariant) seen.add(oldVariant._id);
       const label = stockText(inputVariant.label, 'Variant label', 100, true)!;
       const sku = stockText(inputVariant.sku, 'SKU', 80);
-      const price = stockQuantity(inputVariant.price, 'Price in satang');
+      const rangedPrice = inputVariant.rangedPrice;
+      if (rangedPrice) assertRangedPrice(rangedPrice);
+      const price = rangedPrice?.minimum ?? stockQuantity(inputVariant.price, 'Price in satang');
       const status = inputVariant.status ?? oldVariant?.status ?? 'active';
       if (sku && (sku !== oldVariant?.sku || oldVariant?.normalizedSku !== normalizeStockSku(sku))) {
         await requireUniqueStockSku(ctx, sku, pendingSkus, oldVariant?._id);
       }
-      const fields: VariantEdit = { label, sku, price, status };
+      const fields: VariantEdit = { label, sku, price, status, rangedPrice };
       variants.push({ fields, oldVariant });
     }
     for (const oldVariant of oldVariants) {
       if (!seen.has(oldVariant._id)) variants.push({ fields: {
-        label: oldVariant.label, sku: oldVariant.sku, price: oldVariant.price, status: oldVariant.status,
+        label: oldVariant.label, sku: oldVariant.sku, price: oldVariant.price, rangedPrice: oldVariant.rangedPrice, status: oldVariant.status,
       }, oldVariant });
     }
     if (variants.length > STOCK_LINE_LIMIT) stockError('STOCK_PRODUCT_LIMIT', 'Products can have at most 50 variants.');
@@ -734,7 +737,7 @@ export const saveProduct = staffMutation({
     const fields: ProductEdit = {
       categoryId: await getProductCategory(ctx, input.categoryId ?? previous?.categoryId),
       name: stockText(input.name, 'Product name', 150, true)!, vatProfile: input.vatProfile, status: 'active',
-      minPrice: Math.min(...prices), maxPrice: Math.max(...prices), variantCount: variants.length,
+      minPrice: Math.min(...prices), maxPrice: Math.max(...activeVariants.map(({ fields }) => fields.rangedPrice?.maximum ?? fields.price)), variantCount: variants.length,
     };
     const productId = previous?._id ?? await ctx.db.insert('products', { ...fields, options: [], sort: 0, revision: 1 });
     const productChange = await catalogueFields(previous ?? {}, fields);

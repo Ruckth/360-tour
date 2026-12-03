@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { durationList, hasDurations, priceFrom, serviceOptions, type ServiceOption } from "@/lib/service-options";
+import { durationList, formatOptionPrice, hasDurations, priceFrom, serviceOptions, type ServiceOption } from "@/lib/service-options";
 import { cn } from "@/lib/utils";
 import { MAX_PRICE } from "convex/shared/orderMath";
 import type { Catalog, CatalogItem, OrderLine } from "./backend";
@@ -29,6 +29,7 @@ type Tile = {
   group: string;
   meta: string;
   price: number;
+  rangedPrice?: ServiceOption["rangedPrice"];
   currency: string;
   imageUrl?: string;
   item: CatalogItem;
@@ -53,19 +54,27 @@ export function sectionCount(tiles: readonly Pick<Tile, "kind">[]) {
 }
 
 function catalogTiles(catalog: Catalog) {
-  const services: Tile[] = catalog.services.map((s) => ({
-    key: `service:${s._id}`, kind: "service", name: s.name, group: s.category || "Services", meta: durationList(s),
-    price: s.price, currency: s.currency, imageUrl: s.imageUrl, item: { kind: "service", serviceId: s._id, expectedPrice: s.price },
-    ...(hasDurations(s) ? { options: serviceOptions(s), price: Math.min(...serviceOptions(s).map((o) => o.price)) } : {}),
-  }));
+  const services: Tile[] = catalog.services.map((s) => {
+    const opts = serviceOptions(s);
+    const singleRange = opts.length === 1 ? opts[0].rangedPrice : undefined;
+    return {
+      key: `service:${s._id}`, kind: "service", name: s.name, group: s.category || "Services",
+      meta: singleRange ? `${durationList(s)} · Book appointment for deposit` : durationList(s),
+      price: s.price, rangedPrice: singleRange, currency: s.currency, imageUrl: s.imageUrl,
+      item: { kind: "service", serviceId: s._id, expectedPrice: s.price },
+      ...(hasDurations(s) ? { options: opts, price: Math.min(...opts.map((o) => o.price)) } : {}),
+    };
+  });
   // Frequent ranks each length on its own ("service:id:90"), and such a tile adds that length in one tap.
   const lengths: Tile[] = catalog.services.flatMap((s) => serviceOptions(s).map((o): Tile => ({
-    key: `service:${s._id}:${o.durationMin}`, kind: "service", name: s.name, group: s.category || "Services", meta: `${o.durationMin} min`,
-    price: o.price, currency: s.currency, imageUrl: s.imageUrl, item: { kind: "service", serviceId: s._id, durationMin: o.durationMin, expectedPrice: o.price },
+    key: `service:${s._id}:${o.durationMin}`, kind: "service", name: s.name, group: s.category || "Services",
+    meta: o.rangedPrice ? `${o.durationMin} min · Book appointment for deposit` : `${o.durationMin} min`,
+    price: o.price, rangedPrice: o.rangedPrice, currency: s.currency, imageUrl: s.imageUrl,
+    item: { kind: "service", serviceId: s._id, durationMin: o.durationMin, expectedPrice: o.price },
   })));
   const rooms: Tile[] = catalog.rooms.map((r) => ({
-    key: `room:${r._id}`, kind: "room", name: r.name, group: "Villas", meta: `per night · up to ${r.maxGuests} guests`,
-    price: r.price, currency: r.currency, imageUrl: r.imageUrl, item: { kind: "room", propertyId: r._id },
+    key: `room:${r._id}`, kind: "room", name: r.name, group: "Villas", meta: r.rangedPrice ? "Book a stay to collect the nightly deposit" : `per night · up to ${r.maxGuests} guests`,
+    price: r.price, rangedPrice: r.rangedPrice, currency: r.currency, imageUrl: r.imageUrl, item: { kind: "room", propertyId: r._id },
   }));
   const extras: Tile[] = catalog.extras.map((x) => ({
     key: `extra:${x.name}`, kind: "extra", name: x.name, group: x.category, meta: "each",
@@ -137,7 +146,7 @@ export function CatalogPane({
     ), 250);
     return () => window.clearTimeout(timer);
   }, [searching, query, count, catalog, tab]);
-  const singleMatch = searching && tiles.length === 1 ? tiles[0] : undefined;
+  const singleMatch = searching && tiles.length === 1 && (!tiles[0].rangedPrice || tiles[0].options) ? tiles[0] : undefined;
   const flat = searching || tab === "frequent";
   const sections = flat
     ? []
@@ -310,7 +319,10 @@ function CatalogTile({ tile, count, onAdd, picking, onPick, pickerId }: {
   }, [picking]);
   const options = tile.options;
   const format = (amount: number) => formatMoney(amount, tile.currency);
-  const price = options ? priceFrom({ durationMin: options[0].durationMin, price: tile.price, options }, format) : format(tile.price);
+  const price = options
+    ? priceFrom({ durationMin: options[0].durationMin, price: tile.price, options }, format)
+    : formatOptionPrice({ price: tile.price, rangedPrice: tile.rangedPrice }, format);
+  const directRangedBlocked = !options && Boolean(tile.rangedPrice);
   const close = () => {
     onPick(false);
     trigger.current?.focus();
@@ -320,7 +332,8 @@ function CatalogTile({ tile, count, onAdd, picking, onPick, pickerId }: {
       <button
         ref={trigger}
         type="button"
-        onClick={() => (options ? onPick(!picking) : onAdd(tile.item))}
+        disabled={directRangedBlocked}
+        onClick={() => (options ? onPick(!picking) : !directRangedBlocked && onAdd(tile.item))}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || !picking) return;
           event.stopPropagation();
@@ -373,15 +386,19 @@ function CatalogTile({ tile, count, onAdd, picking, onPick, pickerId }: {
                 key={option.durationMin}
                 type="button"
                 variant="outline"
+                disabled={Boolean(option.rangedPrice)}
                 ref={index === 0 ? firstOption : undefined}
                 className="h-auto min-h-11 flex-col gap-0 px-4 py-1.5 tabular-nums"
                 onClick={() => {
+                  if (option.rangedPrice) return;
                   if (tile.item.kind === "service") onAdd({ ...tile.item, durationMin: option.durationMin, expectedPrice: option.price });
                   close();
                 }}
               >
                 <span className="font-semibold">{option.durationMin} min</span>
-                <span className="text-xs font-normal text-muted-foreground">{formatMoney(option.price, tile.currency)}</span>
+                <span className="text-xs font-normal text-muted-foreground">
+                  {formatOptionPrice(option, format)}{option.rangedPrice ? " · Book appointment" : ""}
+                </span>
               </Button>
             ))}
           </div>

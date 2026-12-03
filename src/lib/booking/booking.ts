@@ -1,9 +1,11 @@
+import type { RangedPrice } from "convex/shared/rangedPrice";
 import type { Property } from "@/lib/data/properties";
 
 export type BookingProperty = Property & {
   _id?: string;
   slug: string;
   currency: string;
+  rangedPrice?: RangedPrice;
   directDiscountPercent: number;
   source: "live";
 };

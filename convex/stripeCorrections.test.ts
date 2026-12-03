@@ -160,3 +160,25 @@ it('supplies the real refund date when a cancelled stay becomes fully refunded a
   expect(patch).toMatchObject({ amountPaid: 20000, paymentStatus: 'refunded', refundedAt: now - 10000 });
   expect(patch).not.toHaveProperty('status');
 });
+
+it('honors an already-started fixed guest checkout when the villa moves to ranged pricing', async () => {
+  const { admin, read, begin, start, complete } = await setup();
+  await start();
+  await admin.mutation(api.catalog.properties.update, {
+    propertyId: (await read())!.propertyId,
+    rangedPrice: { minimum: 12000, maximum: 16000, deposit: 4000, conditions: 'New range for future payments.' },
+  });
+  await expect(begin()).resolves.toMatchObject({ checkoutUrl: 'https://checkout.stripe.com/test', request: null });
+  await complete();
+  expect(await read()).toMatchObject({ amountPaid: 20000, paymentStatus: 'paid' });
+});
+
+it('does not start a stale fixed guest checkout after the villa adopts ranged pricing', async () => {
+  const { admin, read, begin } = await setup();
+  await admin.mutation(api.catalog.properties.update, {
+    propertyId: (await read())!.propertyId,
+    rangedPrice: { minimum: 12000, maximum: 16000, deposit: 4000, conditions: 'New range for future payments.' },
+  });
+  await expect(begin()).rejects.toThrow('The villa now has ranged pricing');
+  expect((await read())?.checkoutRequest).toBeUndefined();
+});

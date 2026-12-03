@@ -1,4 +1,6 @@
 "use client";
+import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
+import { calculateStayRange } from "convex/shared/stayRange";
 import { api } from 'convex/_generated/api';
 
 import dynamic from "@/platform/dynamic";
@@ -372,11 +374,12 @@ function LiveBookingFunnel({
   const blockedDateSet = useMemo(() => new Set(propertyBlockedDates), [propertyBlockedDates]);
   const nights = nightsBetweenIso(checkIn, checkOut);
   const guests = adults + children;
+  const range = property.rangedPrice && { ...calculateStayRange(property.rangedPrice, property, nights), currency: property.currency, conditions: property.rangedPrice.conditions };
   const quote = calculateDirectQuote({ pricePerNight: property.pricePerNight, directDiscountPercent: property.directDiscountPercent, currency: property.currency }, nights);
   const conflicts = rangeIntersectsDates(propertyBlockedDates, checkIn, checkOut);
   const activeCouponCode = couponCode;
   const couponStay =
-    property.source === "live" && nights > 0
+    property.source === "live" && nights > 0 && !range
       ? { propertySlug: property.slug, checkIn, checkOut }
       : null;
   const { preview: couponPreview, retry: retryCoupon, reportRefusal } = useCouponPreview(liveClient, activeCouponCode, couponStay);
@@ -390,7 +393,7 @@ function LiveBookingFunnel({
   const couponCopy = useCouponCopy(property.currency);
   const couponNoteMessage = summaryNote(activeCouponCode, phase, couponCopy.problemText);
   const couponNote = couponNoteMessage ? couponCopy.text(couponNoteMessage) : null;
-  const couponChecking = phase.kind === "checking";
+  const couponChecking = !range && phase.kind === "checking";
   // A raised price stays explained beside Pay, always with the current total (a live rate change
   // re-quotes it), until the booking succeeds or the stay or code changes, even through a failed retry.
   const priceNotice = priceRaise && step === "info"
@@ -567,10 +570,10 @@ function LiveBookingFunnel({
         setSubmitting(false);
         return;
       }
-      retry = beginGuestRetry(price.total);
-      couponSent = couponCodeToSend(activeCouponCode, phase);
+      retry = beginGuestRetry(range?.dueNow ?? price.total);
+      couponSent = range ? activeCouponCode || undefined : couponCodeToSend(activeCouponCode, phase);
       const result = await convex.mutation(api.bookings.bookings.create, {
-        retryCredential: retry.credential, quotedTotal: price.total,
+        retryCredential: retry.credential, quotedTotal: range?.dueNow ?? price.total,
         propertySlug: property.slug,
         guestName: guestName.trim(),
         guestEmail: guestEmail.trim(),
@@ -726,7 +729,7 @@ function LiveBookingFunnel({
                 checkOut={checkOut}
                 onChangeStay={() => setStep("select")}
                 price={
-                  <PriceLines
+                  range ? <StayRangeSummary offer={{ ...range, couponCode: activeCouponCode, cancellationPolicy: terms?.cancellationPolicy }} /> : <PriceLines
                     currency={property.currency}
                     priceLabel={`${couponCopy.format.money(property.pricePerNight)} ${villaT("perNight")} x ${nights || 0}`}
                     subtotal={price.subtotal}
@@ -739,7 +742,7 @@ function LiveBookingFunnel({
                   <CouponField
                     code={activeCouponCode}
                     source={couponSource}
-                    phase={phase}
+                    phase={range ? { kind: "none" } : phase}
                     draft={couponDraft}
                     open={couponOpen}
                     entryError={couponEntryError}
@@ -819,7 +822,7 @@ function LiveBookingFunnel({
               <div data-testid="booking-actions-total" className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-muted-foreground md:text-sm">
                 <span>{t("nightsSelected", { count: nights })}</span>
                 <span className="font-semibold tabular-nums text-foreground">
-                  {t("total")} {couponCopy.format.money(price.total)}
+                  {range ? t("stayDeposit", { amount: couponCopy.format.money(range.dueNow) }) : `${t("total")} ${couponCopy.format.money(price.total)}`}
                 </span>
               </div>
             ) : null}
@@ -837,7 +840,7 @@ function LiveBookingFunnel({
                     ? t("checking")
                     : priceNotice
                       // After a price rise, Pay names the new total so it is seen before paying.
-                      ? `${t("continueToPay")} · ${couponCopy.format.money(price.total)}`
+                      ? `${t("continueToPay")} · ${couponCopy.format.money(range?.dueNow ?? price.total)}`
                       : t("continueToPay")}
                 </Button>
               ) : (

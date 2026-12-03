@@ -1,4 +1,6 @@
 import { intakeAnswersValidator } from '../shared/intakeRules';
+import { rangedPriceValidator } from '../shared/rangedPrice';
+import { serviceRangeOfferValidator } from '../shared/serviceRange';
 import { messagesFields, channelEventsFields, messageDocument, channelEventDocument } from './validators';
 import { chatCouponValidator } from '../shared/chatCouponTypes';
 import { defineTable } from 'convex/server';
@@ -143,6 +145,8 @@ export const messagingTables = {
 			guestName: v.string(),
 			guestPhone: v.string(),
 			price: v.number(),
+			rangedPrice: v.optional(rangedPriceValidator),
+			rangeOffer: v.optional(serviceRangeOfferValidator),
 			currency: v.string(),
 			createdAt: v.number(),
 			appointmentId: v.optional(v.id('appointments'))
