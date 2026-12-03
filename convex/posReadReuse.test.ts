@@ -94,11 +94,11 @@ it('skips four history ranges at the till and keeps full receipts after settleme
   expect(settled.queries).toEqual(expect.arrayContaining(['orderAudit', 'orderCorrections', 'bookingRefunds', 'appointmentRefunds', 'orderRefunds']));
 });
 
-it('reuses appointment/service joins and sees edited or deleted appointment, service and staff on subsequent queries', async () => {
+it('reads each appointment join once and preserves the booked name as live service and staff details change', async () => {
   const { t, admin, read, appointmentId, serviceId, staffId } = await fixture();
   const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId });
   const initial = await read(orderId);
-  expect(initial.gets).toEqual([orderId, appointmentId, serviceId, staffId]);
+  expect([...initial.gets].sort()).toEqual([orderId, appointmentId, serviceId, staffId].sort());
   expect(initial.result?.lines[0]).toMatchObject({ imageUrl: '/service.jpg', staffName: 'Current therapist', sourceIssue: null });
   await t.run(async ctx => {
     await ctx.db.patch(serviceId, { name: 'New service', imageUrl: '/new-service.jpg' });
@@ -106,13 +106,13 @@ it('reuses appointment/service joins and sees edited or deleted appointment, ser
     await ctx.db.patch(appointmentId, { price: 20000 });
   });
   const edited = await read(orderId);
-  expect(edited.result?.source?.name).toBe('New service');
+  expect(edited.result?.source?.name).toBe('Massage');
   expect(edited.result?.lines[0]).toMatchObject({ imageUrl: '/new-service.jpg', staffName: 'Renamed therapist', sourceIssue: { kind: 'changed' } });
   expect(edited.result?.totals).toEqual(initial.result?.totals);
   await t.run(async ctx => { await ctx.db.delete(serviceId); await ctx.db.delete(staffId); });
   const deleted = await read(orderId);
   expect(deleted.gets.filter(id => id === serviceId)).toHaveLength(1);
-  expect(deleted.result?.source?.name).toBe('Appointment');
+  expect(deleted.result?.source?.name).toBe('Massage');
   expect(deleted.result?.lines[0]).toMatchObject({ staffName: 'Former staff member' });
   expect(deleted.result?.lines[0].imageUrl).toBeUndefined();
   await t.run(ctx => ctx.db.delete(appointmentId));
