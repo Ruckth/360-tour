@@ -1,6 +1,7 @@
 import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
-import { type AbstractIntlMessages, createTranslator, IntlProvider } from "@/platform/intl";
+import { IntlProvider } from "@/platform/intl";
+import { useCommerceCopy } from "@/components/checkout/commerce-copy";
 import { createElement, useState, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -111,10 +112,11 @@ describe("commerce receipt", () => {
     expect(rowOf("Spa robe · Blue / L")?.querySelector('[data-testid="receipt-line-deposit-surplus"]')?.textContent)
       .toBe("เงินมัดจำส่วนเกินในใบเสร็จ R-000042฿100");
     expect(article().querySelectorAll('[data-testid="receipt-line-deposit-surplus"]')).toHaveLength(1);
-    const messages: AbstractIntlMessages = commerceTh;
-    const t = createTranslator({ locale: "th", messages, namespace: "Commerce" });
-    const copy = { t, money: String, date: String };
-    expect(receiptText(view, "Auralis Cove Retreat", copy)).toContain("เงินมัดจำส่วนเกินในใบเสร็จ R-000042  ฿100");
+    function SharedReceipt() {
+      return createElement("pre", null, receiptText(view, "Auralis Cove Retreat", useCommerceCopy()));
+    }
+    await render(dark(), createElement(SharedReceipt), thaiIntl);
+    expect(text()).toContain("เงินมัดจำส่วนเกินในใบเสร็จ R-000042  ฿100");
     expect(receiptText(view, "Auralis Cove Retreat")).toContain("Deposit surplus on R-000042  ฿100");
   });
 
