@@ -5,16 +5,14 @@ import { api } from "convex/_generated/api";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EmptyState, pluralize, SkeletonRows, STACKED_TABLE } from "@/components/admin/admin-bulk";
-import { SegmentedTabs } from "@/components/admin/SegmentedTabs";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Toast, useToast } from "@/components/ui/toast";
 import Link from "@/platform/link";
-import { useRouter } from "@/platform/navigation";
 import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { ChaseItemActions } from "./ChaseActions";
-import { chasePath, CHASE_FILTERS, dueText, FILTER_LABELS, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseFilter, type ChaseQueuePage, type ChaseRow } from "./customer-chase";
+import { dueText, FILTER_LABELS, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseFilter, type ChaseQueuePage, type ChaseRow } from "./customer-chase";
 import { contactLabel, customerPath, initials, TOUCH } from "./customer-ui";
 
 const PAGE_SIZE = 20;
@@ -33,7 +31,6 @@ const EMPTY: Record<ChaseFilter, string> = {
  * with Previous and Next; a new filter or business date starts at page one.
  */
 export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
-  const router = useRouter();
   const today = useResortBusinessDate();
   const key = `${filter}:${today}`;
   const [paging, setPaging] = useState({ key, cursors: [null] as (string | null)[] });
@@ -58,7 +55,6 @@ export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
 
   return (
     <div className="grid gap-3">
-      <SegmentedTabs label="To chase filter" tabs={CHASE_FILTERS.map((value) => ({ value, label: FILTER_LABELS[value] }))} value={filter} onValueChange={(next) => router.replace(chasePath(next))} />
       <section aria-label={`To chase: ${FILTER_LABELS[filter]}`} className="overflow-hidden rounded-xl border border-border bg-card">
         <p role="status" className="sr-only">{loading || !shown ? "" : pluralize(shown.page.length, "customer") + (shown.isDone ? "" : " on this page")}</p>
         {shown === undefined || (loading && shown.page.length === 0) ? <SkeletonRows label="Loading To chase" rows={4} />
