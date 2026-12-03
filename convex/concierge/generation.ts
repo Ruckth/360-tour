@@ -4,6 +4,7 @@ import { type ActionCtx } from '../auth/model';
 import { mentionsCoupon, unverifiedCouponReply } from '../shared/chatCouponCopy';
 import { proposalIdentity } from '../shared/chatWriteGuard';
 import type { ReplyOutcome } from '../messaging/model';
+import { propertyMediaHost } from '../shared/imageUrls';
 import { isCardTool, replyCardFromTool, type ReplyCard } from '../shared/replyCards';
 import type { EffectiveSettings } from '../shared/siteSettings';
 import { detectReplyLocale } from "../shared/conciergeCopy";
@@ -196,7 +197,7 @@ export async function generateConciergeReply(
     },
     onTool: async trace => {
       args.toolTrace?.push(trace);
-      if (isCardTool(trace.name)) card = replyCardFromTool(trace, { siteUrl: args.siteUrl, locale: args.locale });
+      if (isCardTool(trace.name)) card = replyCardFromTool(trace, { siteUrl: args.siteUrl, locale: args.locale, mediaHost: propertyMediaHost(process.env.R2_PUBLIC_BASE_URL) });
       toolsUsed.push(trace.name);
       if (trace.name === 'search_business_facts') {
         const evidence = JSON.parse(trace.result) as { error?: string; facts?: Array<{ factId: string; revision: number }> };

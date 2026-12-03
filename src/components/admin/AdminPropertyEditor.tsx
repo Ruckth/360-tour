@@ -172,9 +172,9 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
               </div>
             ) : null}
             {tab === "photos" ? (
-              <PropertyPhotosEditor property={data.property} />
+              <PropertyPhotosEditor r2Uploads={data.r2Uploads} property={data.property} />
             ) : tab === "tourScenes" ? (
-              <PropertyRoomsEditor propertyId={data.property._id} rooms={data.rooms} />
+              <PropertyRoomsEditor r2Uploads={data.r2Uploads} propertyId={data.property._id} rooms={data.rooms} />
             ) : tab === "reviews" ? (
               <PropertyReviewsEditor propertyId={data.property._id} />
             ) : tab === "calendar" ? (
