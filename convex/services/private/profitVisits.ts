@@ -146,7 +146,7 @@ export async function profitVisitPage(
 export async function visitRecognizedRevenue(ctx: QueryCtx, visit: Visit) {
   const receipt = profitReceiptReader(ctx);
   const timeline = await packageTimeline(ctx, visit, receipt);
-  if (!timeline && (visit.amountPaid <= 0 || (visit.rangeOffer && !visit.rangeFinal))) return null;
+  if (!timeline && (visit.amountPaid <= 0 || (visit.rangeOffer && (!visit.rangeFinal || visit.paymentStatus === 'unpaid')))) return null;
   const tax = (await receipt.visitTax(visit)) ?? includedServiceVat(visit.price);
   let revenue = (timeline?.earned ?? visit.price - tax) + (timeline?.events ?? []).reduce((sum, event) => sum + event.revenue, 0);
   if (visit.amountRefunded <= 0) return revenue;

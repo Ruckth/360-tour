@@ -181,6 +181,7 @@ export async function recordAppointmentRefund(ctx: MutationCtx, a: Appointment, 
     else if (data.payments.filter(p => p.status === 'recorded').length === 1) paymentId = data.payments.find(p => p.status === 'recorded')!._id;
   }
   if (orderId) {
+    if (input.pendingProvider) throw new Error('Pending provider refunds require an online Stripe source payment');
     const source = data.orders.find(o => o.orderId === orderId);
     if (!source || amount > source.refundable) throw new Error('Refund exceeds the actual money remaining on this receipt');
     // A commerce receipt's money goes back only through Return items; an open return blocks any refund (v27 Returns).
@@ -189,6 +190,9 @@ export async function recordAppointmentRefund(ctx: MutationCtx, a: Appointment, 
   } else if (paymentId) {
     const p = data.payments.find(p => p._id === paymentId);
     if (!p || p.status !== 'recorded' || amount > roundMoney(p.amount - p.refunded)) throw new Error('Refund exceeds the actual money remaining on this payment');
+    if (input.pendingProvider && (input.method !== 'stripe' || p.origin !== 'online')) {
+      throw new Error('Pending provider refunds require an online Stripe source payment');
+    }
     await ctx.db.patch(p._id, { refunded: roundMoney(p.refunded + amount) });
   } else {
     if (data.orders.length || data.payments.some(p => p.status === 'recorded')) throw new Error('Choose the payment or receipt this refund came from');
