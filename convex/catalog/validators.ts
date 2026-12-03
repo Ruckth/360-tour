@@ -1,3 +1,4 @@
+import { rangedPriceValidator } from '../shared/rangedPrice';
 import { v } from 'convex/values';
 
 export const propertiesFields = {
@@ -6,7 +7,7 @@ export const propertiesFields = {
 		name: v.string(),
 		tagline: v.string(),
 		description: v.string(),
-		pricePerNight: v.number(),
+		pricePerNight: v.number(), rangedPrice: v.optional(rangedPriceValidator),
 		currency: v.string(),
 		maxGuests: v.number(),
 		bedrooms: v.number(),
@@ -100,6 +101,7 @@ const publicPropertyFields = {
   tagline: propertiesFields.tagline,
   description: propertiesFields.description,
   pricePerNight: propertiesFields.pricePerNight,
+  rangedPrice: propertiesFields.rangedPrice,
   currency: propertiesFields.currency,
   maxGuests: propertiesFields.maxGuests,
   bedrooms: propertiesFields.bedrooms,
@@ -115,7 +117,7 @@ const publicPropertyFields = {
 export const publicProperty = v.object({ ...publicPropertyFields, _id: v.id('properties'), _creationTime: v.number(), status: v.literal('active') });
 export const propertiesListResult = v.array(publicProperty);
 export const propertiesGetTourRoomsResult = v.union(v.null(), v.array(v.object({ slug: tourScenesFields.slug, name: tourScenesFields.name, imagePath: tourScenesFields.imagePath, hotspots: tourScenesFields.hotspots })));
-export const propertiesGetOtaComparisonResult = v.union(v.null(), v.object({ currency: v.string(), pricePerNight: v.number(), directDiscountPercent: v.number(), rates: v.array(v.object({ platform: otaRatesFields.platform, nightlyRate: otaRatesFields.nightlyRate, url: otaRatesFields.url, updatedAt: otaRatesFields.updatedAt })) }));
+export const propertiesGetOtaComparisonResult = v.union(v.null(), v.object({ currency: v.string(), pricePerNight: v.number(), rangedPrice: v.optional(rangedPriceValidator), directDiscountPercent: v.number(), rates: v.array(v.object({ platform: otaRatesFields.platform, nightlyRate: otaRatesFields.nightlyRate, url: otaRatesFields.url, updatedAt: otaRatesFields.updatedAt })) }));
 const publicVilla = v.object({ ...publicPropertyFields, _id: v.id('properties'), translations: v.array(v.object({ locale: v.string(), tagline: v.optional(v.string()), description: v.optional(v.string()), amenities: v.optional(v.array(v.string())) })), contentEditedAt: v.union(v.number(), v.null()), reviewCount: v.number(), averageRating: v.union(v.number(), v.null()) });
 const reviewCopy = {
   authorName: reviewsFields.authorName,

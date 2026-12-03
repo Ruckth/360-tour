@@ -1,5 +1,6 @@
 "use client";
 
+import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
 import { useMutation, useQuery } from "convex/react";
@@ -670,6 +671,7 @@ export function MoveBookingDialog({
       : null,
   );
   const price = bookingEditPrice({ current: booking, quote });
+  const revisedRange = quote.status === "ready" ? quote.quote.rangeOffer : undefined;
   const expectedPrice = reviewedPrice(price);
   const newTotal = expectedPrice?.total ?? booking.total;
   const currency = expectedPrice?.currency ?? booking.currency;
@@ -699,6 +701,7 @@ export function MoveBookingDialog({
         guestEmail: booking.guestEmail,
         notifyGuest: notify,
         expectedPrice,
+        ...(revisedRange ? { expectedRangeVersion: revisedRange.version } : {}),
       });
       onMoved(`${booking.guestName}: moved to ${displayDate(checkIn)} → ${displayDate(checkOut)}.`);
     } catch (err) {
@@ -744,6 +747,10 @@ export function MoveBookingDialog({
         ) : (
           <div className="grid gap-3 text-sm">
             <div className="rounded-lg border border-border bg-muted/40 p-3">
+              {revisedRange ? <>
+                <StayRangeSummary offer={revisedRange} />
+                {paid !== undefined ? <p className="text-muted-foreground">Retained payment credit {formatMoney(paid, currency)}.</p> : null}
+              </> : <>
               <p className="font-medium">
                 New total {formatMoney(newTotal, currency)}{" "}
                 <span className="font-normal text-muted-foreground">
@@ -758,6 +765,7 @@ export function MoveBookingDialog({
                   {balance ? <span className={`font-medium ${balance.tone}`}>{balance.text}</span> : "Fully paid."}
                 </p>
               ) : null}
+              </>}
             </div>
             <NotifyGuestField id="move-notify" guestEmail={booking.guestEmail} checked={notify} onChange={setNotifyChoice} action="the new dates" />
           </div>

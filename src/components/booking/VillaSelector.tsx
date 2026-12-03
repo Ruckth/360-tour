@@ -1,5 +1,7 @@
 "use client";
 
+import { stayRangeMoney } from "@/components/booking/StayRangeSummary";
+import { calculateStayRange } from "convex/shared/stayRange";
 import { satangToBaht } from 'convex/shared/money';
 
 import { useTranslations } from "@/platform/intl";
@@ -24,6 +26,7 @@ export function VillaSelector({
   const villaT = useTranslations("Villa");
 
   function renderCard(item: BookingProperty) {
+    const range = item.rangedPrice && calculateStayRange(item.rangedPrice, item, 1);
     const unavailable = !availablePropertyIds.has(item.slug);
     const selected = selectedId === item.slug;
 
@@ -59,8 +62,7 @@ export function VillaSelector({
         <div className="p-3">
           <p className="text-sm font-semibold text-foreground">{item.name}</p>
           <p className="text-xs text-muted-foreground">
-            {currencyPrefix(item.currency)}
-            {satangToBaht(item.pricePerNight).toLocaleString()}
+            {range ? stayRangeMoney(item.currency, range.minimumTotal, range.maximumTotal) : `${currencyPrefix(item.currency)}${satangToBaht(item.pricePerNight).toLocaleString()}`}
             {villaT("perNight")}
           </p>
         </div>

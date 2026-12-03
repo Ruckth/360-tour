@@ -14,7 +14,7 @@ export const expireBookingHold = internalMutation({
     const booking = await ctx.db.get(args.bookingId);
     if (
       !booking ||
-      booking.source === 'admin' ||
+      (booking.source === 'admin' && !booking.rangeOffer) ||
       booking.status !== 'pending' ||
       booking.paymentStatus === 'paid'
     )

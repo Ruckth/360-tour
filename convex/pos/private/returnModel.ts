@@ -713,7 +713,7 @@ export async function recordReturnPayout(ctx: MutationCtx, actor: StaffActor, ar
     await markOrderValueStale(ctx, order);
     if (order.affiliateSnapshot?.candidates.length) {
       // Partner credit follows external money from credit-earning rows only (vouchers and packages don't earn).
-      const credited = planned.rows.reduce((sum, item, rowIndex) => excludesAffiliateCredit(item.line.kind) ? sum : sum + shares[rowIndex], 0);
+      const credited = planned.rows.reduce((sum, item, rowIndex) => excludesAffiliateCredit(item.line) ? sum : sum + shares[rowIndex], 0);
       reserveWrites(ctx, 2);
       await applyAffiliatePayout(ctx, order, credited, actor.email);
     }

@@ -1,7 +1,12 @@
+import { insertOrder } from './private/orderLinks';
+import { assertNoOpenReturn } from './private/returnGuards';
+import { refundablePickupDeposit } from './private/retailRange';
+import { assertFinalRangePrice, rangeAmounts, rangedPriceValidator, sameRangedPrice, defaultRangeCancellation } from '../shared/rangedPrice';
+import { reserveStock, releaseStock } from '../commerce/model';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
 import { v } from 'convex/values';
-import { staffMutation, staffQuery } from '../auth/model';
+import { canReadCheckoutOrder, requireCashierAction, staffMutation, staffQuery } from '../auth/model';
 import { listBranchesForAccess, requireBranchAccess } from '../branches/model';
 import { readCommerceSettings } from '../commerce/model';
 import { readBudget } from '../lib/readBudget';
@@ -14,7 +19,7 @@ import { assertNoPendingApprovals } from './private/staffApprovalState';
 const branchValidator = v.object({ branchId: v.id('branches'), name: v.string() });
 const variantValidator = v.object({
   variantId: v.id('productVariants'), productName: v.string(), label: v.string(),
-  sku: v.union(v.string(), v.null()), price: v.number(), onHand: v.number(), needsRecount: v.boolean(),
+  sku: v.union(v.string(), v.null()), price: v.number(), rangedPrice: v.optional(rangedPriceValidator), onHand: v.number(), needsRecount: v.boolean(),
 });
 
 export const branches = staffQuery({
@@ -51,7 +56,7 @@ export const browse = staffQuery({
         q.eq('variantId', variant._id).eq('branchId', branchId)).unique();
       if (stock) budget.document(stock);
       return { variantId: variant._id, label: variant.label, productName: variant.productName ?? variant.label,
-        sku: variant.sku ?? null, price: variant.price, onHand: stock?.onHand ?? 0, needsRecount: stock?.needsRecount ?? false };
+        sku: variant.sku ?? null, price: variant.price, ...(variant.rangedPrice ? { rangedPrice: variant.rangedPrice } : {}), onHand: stock?.onHand ?? 0, needsRecount: stock?.needsRecount ?? false };
     }));
     budget.assert();
     return { ...page, page: results };
@@ -62,6 +67,7 @@ export const add = staffMutation({
   capability: 'checkout', scope: 'selectedBranch',
   // customerId: the payer to link when this addition starts a new order (orderForWrite).
   args: { branchId: v.id('branches'), orderId: v.optional(v.id('orders')), customerId: v.optional(v.id('customers')), variantId: v.id('productVariants'),
+    acceptedRange: v.optional(rangedPriceValidator), acceptedLocale: v.optional(v.string()), pickupBy: v.optional(v.number()),
     quantity: v.number(), expectedPrice: v.number(), clientKey: v.string() },
   returns: v.object({ orderId: v.id('orders'), lineId: v.id('orderLines') }),
   handler: async (ctx, args) => {
@@ -73,7 +79,9 @@ export const add = staffMutation({
     // The payer counts only when this addition starts the order; without one the fingerprint keeps its
     // original five fields, so a retry of a key stored before payers existed still matches.
     const payer = orderId ? undefined : args.customerId;
-    const fingerprint = JSON.stringify(payer ? [branchId, null, payer, variantId, quantity, expectedPrice] : [branchId, orderId ?? null, variantId, quantity, expectedPrice]);
+    const parts = payer ? [branchId, null, payer, variantId, quantity, expectedPrice] : [branchId, orderId ?? null, variantId, quantity, expectedPrice];
+    const fingerprint = JSON.stringify(args.acceptedRange ? [...parts, args.acceptedRange.minimum, args.acceptedRange.maximum,
+      args.acceptedRange.deposit, args.acceptedRange.conditions, args.acceptedRange.cancellationPolicy ?? '', args.pickupBy, args.acceptedLocale ?? 'en'] : parts);
     const previous = await ctx.db.query('retailCartAdds').withIndex('by_actor_and_clientKey', q =>
       q.eq('actor', actor.tokenIdentifier).eq('clientKey', clientKey)).unique();
     if (previous) {
@@ -89,10 +97,42 @@ export const add = staffMutation({
     const product = variant ? await ctx.db.get('products', variant.productId) : null;
     if (variant?.status !== 'active' || product?.status !== 'active') retailError('catalogue_changed', 'This product is no longer for sale.');
     if (variant.price !== expectedPrice) retailError('price_changed', 'The product price changed. Check the current price and add it again.');
+    if (!sameRangedPrice(variant.rangedPrice, args.acceptedRange)) {
+      retailError('price_changed', 'Review the current range, deposit and terms with the customer before adding this item.');
+    }
     const lines = await orderLines(ctx, order._id);
     const productLines = await retailProductLines(ctx, order, lines, variantId);
     await assertRetailQuantity(ctx, { branchId, variantId, orderId: order._id,
       demand: quantity + productLines.reduce((total, line) => total + line.qty, 0) });
+    if (variant.rangedPrice) {
+      const now = Date.now();
+      const pickupBy = args.pickupBy;
+      if (!pickupBy || !Number.isSafeInteger(pickupBy) || pickupBy <= now || pickupBy > now + 90 * 86400000) {
+        retailError('pickup_date', 'Choose a pickup deadline within the next 90 days.');
+      }
+      const range = variant.rangedPrice;
+      const acceptedLocale = args.acceptedLocale ?? 'en';
+      if (!/^[a-z]{2}(?:-[A-Z]{2})?$/.test(acceptedLocale)) retailError('locale_invalid', 'Choose the language used for the review.');
+      const disclosedCancellation = range.cancellationPolicy?.trim() || defaultRangeCancellation(acceptedLocale);
+      const amounts = rangeAmounts(range, quantity);
+      await assertRoom(ctx, order._id);
+      const reservationId = await reserveStock(ctx, { branchId, variantId, quantity, actor: actor.email,
+        sourceKey: 'range:' + order._id + ':' + clientKey, expiresAt: Math.min(now + 3600000, pickupBy), protectLotsUntil: pickupBy });
+      const display = (value: number) => '฿' + (value / 100).toLocaleString('en-US');
+      const lineId = await ctx.db.insert('orderLines', {
+        kind: 'extra', orderId: order._id, name: product.name + ' · deposit', currency: CURRENCY,
+        unitPrice: range.deposit, catalogUnitPrice: range.deposit, qty: quantity, createdAt: now,
+        detail: [variant.label, display(amounts.minimum) + '–' + display(amounts.maximum), range.conditions,
+          disclosedCancellation, 'Pickup by ' + new Date(pickupBy).toISOString().slice(0, 10)].join(' · '),
+        retailRangeState: 'draft', retailRange: { offer: range, quantity, variantId, branchId, reservationId, pickupBy,
+          acceptedAt: now, acceptedBy: actor.email, acceptedLocale, disclosedCancellation, exempt: product.vatProfile === 'exempt' },
+      });
+      if (!order.stockBranchId) await ctx.db.patch(order._id, { stockBranchId: branchId });
+      await refreshOrder(ctx, order._id);
+      await logOrder(ctx, order._id, actor.email, 'line_added', { after: { lineId, branchId, quantity, unitPrice: range.deposit } });
+      await ctx.db.insert('retailCartAdds', { actor: actor.tokenIdentifier, clientKey, branchId, fingerprint, orderId: order._id, lineId });
+      return { orderId: order._id, lineId };
+    }
     const line = {
       orderId: order._id, kind: 'product' as const, variantId, name: product.name,
       ...(variant.label === product.name ? {} : { detail: variant.label }),
@@ -115,5 +155,106 @@ export const add = staffMutation({
     await refreshOrder(ctx, order._id);
     await ctx.db.insert('retailCartAdds', { actor: actor.tokenIdentifier, clientKey, branchId, fingerprint, orderId: order._id, lineId });
     return { orderId: order._id, lineId };
+  },
+});
+
+/** A paid reservation carries its original conditions through pickup, even if the variant is archived. */
+export const pickups = staffQuery({
+  capability: 'checkout', scope: 'selectedBranch',
+  args: { branchId: v.id('branches'), state: v.union(v.literal('reserved'), v.literal('quoted'), v.literal('cancelled'), v.literal('fulfilled')), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { branchId, state, paginationOpts }) => {
+    await requireBranchAccess(ctx, ctx.staff, branchId);
+    const rows = await ctx.db.query('orderLines').withIndex('by_range_branch_state', q =>
+      q.eq('retailRange.branchId', branchId).eq('retailRangeState', state)).order('desc')
+      .paginate({ ...paginationOpts, numItems: Math.min(25, paginationOpts.numItems) });
+    const page = [];
+    for (const row of rows.page) {
+      const order = await ctx.db.get(row.orderId);
+      const terms = row.retailRange;
+      if (!terms || !order || !canReadCheckoutOrder(ctx.staff, order)) continue;
+      const [balance, hold] = await Promise.all([
+        row.rangeBalanceLineId ? ctx.db.get(row.rangeBalanceLineId) : null,
+        state === 'reserved' ? ctx.db.get(terms.reservationId) : null,
+      ]);
+      page.push({ id: row._id, name: row.name, orderId: row.orderId, orderNumber: order.orderNumber, quantity: row.qty,
+        range: terms.offer, disclosedCancellation: terms.disclosedCancellation, pickupBy: terms.pickupBy, balanceOrderId: balance?.orderId,
+        canQuote: hold?.state === 'active' && hold.expiresAt > Date.now(),
+        refundDue: Math.max(0, refundablePickupDeposit(row) - (row.saleSnapshot?.returnedAmount ?? 0)) });
+    }
+    return { ...rows, page };
+  },
+});
+
+export const quotePickup = staffMutation({
+  capability: 'checkout', scope: 'selectedBranch',
+  args: { branchId: v.id('branches'), lineId: v.id('orderLines'), unitPrice: v.number(), reason: v.string() },
+  returns: v.id('orders'),
+  handler: async (ctx, args) => {
+    await requireBranchAccess(ctx, ctx.staff, args.branchId);
+    const line = await ctx.db.get(args.lineId);
+    const terms = line?.retailRange;
+    const order = line && await ctx.db.get(line.orderId);
+    if (!line || !terms || terms.branchId !== args.branchId || terms.sourceLineId || order?.status !== 'paid' ||
+        !canReadCheckoutOrder(ctx.staff, order)) retailError('pickup_missing', 'Choose a paid reservation in this branch.');
+    await assertNoOpenReturn(ctx, order);
+    assertFinalRangePrice(terms.offer, args.unitPrice, args.reason);
+    const reason = args.reason.trim();
+    if (line.rangeBalanceLineId) {
+      const previous = await ctx.db.get(line.rangeBalanceLineId);
+      if (previous && previous.unitPrice === args.unitPrice && previous.retailRange?.finalReason === reason) return previous.orderId;
+      retailError('pickup_changed', 'Remove the old balance line before quoting a different price.');
+    }
+    const hold = await ctx.db.get(terms.reservationId);
+    if (line.retailRangeState !== 'reserved' || !hold || hold.state !== 'active' || hold.expiresAt <= Date.now() || line.saleSnapshot?.returnedAmount) {
+      retailError('pickup_expired', 'This reservation is unavailable. Review its deposit receipt.');
+    }
+    const balance = await insertOrder(ctx, ctx.staff.email, { stockBranchId: args.branchId, customerId: order.customerId, parentOrderId: order._id });
+    const balanceLine = await ctx.db.insert('orderLines', {
+      orderId: balance._id, kind: 'product', variantId: terms.variantId, name: line.name.replace(/ · deposit$/, '') + ' · pickup',
+      detail: terms.offer.conditions + ' · ' + reason + ' · deposit receipt #' + order.orderNumber,
+      currency: line.currency, qty: line.qty, unitPrice: args.unitPrice, catalogUnitPrice: args.unitPrice,
+      deposit: terms.offer.deposit * line.qty, createdAt: Date.now(),
+      retailRange: { ...terms, sourceLineId: line._id, finalReason: reason, finalizedAt: Date.now(), finalizedBy: ctx.staff.email },
+    });
+    await ctx.db.patch(line._id, { rangeBalanceLineId: balanceLine, retailRangeState: 'quoted' });
+    await logOrder(ctx, balance._id, ctx.staff.email, 'line_added', { after: { lineId: balanceLine, sourceLineId: line._id, unitPrice: args.unitPrice, reason } });
+    await refreshOrder(ctx, balance._id);
+    return balance._id;
+  },
+});
+
+/** Record the policy decision. Return items on the original receipt records the actual payout. */
+export const cancelPickup = staffMutation({
+  capability: 'checkout', scope: 'selectedBranch',
+  args: { branchId: v.id('branches'), lineId: v.id('orderLines'), byBusiness: v.boolean(), reason: v.string(), refundDue: v.number() },
+  handler: async (ctx, args) => {
+    await requireBranchAccess(ctx, ctx.staff, args.branchId);
+    await requireCashierAction(ctx, ctx.staff, 'refund');
+    const line = await ctx.db.get(args.lineId);
+    const terms = line?.retailRange;
+    const receipt = line && await ctx.db.get(line.orderId);
+    if (!line || !terms || terms.sourceLineId || terms.branchId !== args.branchId || !receipt || receipt.status !== 'paid' ||
+        !canReadCheckoutOrder(ctx.staff, receipt)) retailError('pickup_missing', 'Choose a paid reservation in this branch.');
+    if (line.rangeCancellation) {
+      const prior = line.rangeCancellation;
+      if (prior.refundDue === args.refundDue && prior.reason === args.reason.trim() && prior.byBusiness === args.byBusiness) return receipt._id;
+      retailError('pickup_changed', 'This cancellation was already recorded.');
+    }
+    await assertNoOpenReturn(ctx, receipt);
+    const reason = args.reason.trim();
+    const paid = terms.quantity * terms.offer.deposit;
+    if (line.retailRangeState !== 'reserved' || !reason || reason.length > 500) {
+      retailError('pickup_changed', 'Choose a reserved item and enter the cancellation reason.');
+    }
+    if (!Number.isSafeInteger(args.refundDue) || args.refundDue < 0 || args.refundDue > paid ||
+        ((args.byBusiness || !terms.offer.cancellationPolicy?.trim()) && args.refundDue !== paid)) {
+      retailError('refund_policy', 'Refund the full deposit for a business cancellation or when no policy was disclosed.');
+    }
+    await releaseStock(ctx, terms.reservationId, ctx.staff.email);
+    await ctx.db.patch(line._id, { retailRangeState: 'cancelled', rangeCancellation: {
+      reason, actor: ctx.staff.email, at: Date.now(), refundDue: args.refundDue, byBusiness: args.byBusiness,
+    } });
+    await logOrder(ctx, receipt._id, ctx.staff.email, 'line_updated', { reason, after: { lineId: line._id, refundDue: args.refundDue } });
+    return receipt._id;
   },
 });

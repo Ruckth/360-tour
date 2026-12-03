@@ -1,7 +1,7 @@
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { lineNet, orderTitle, orderTotals } from '../../shared/orderMath';
+import { lineAppliedDeposit, lineDepositSurplus, lineVatBase, orderTitle, orderTotals } from '../../shared/orderMath';
 import { assertMoney } from '../../shared/money';
 import { receiptVat } from '../../shared/commerce/vat';
 import { readBudget } from '../../lib/readBudget';
@@ -118,19 +118,21 @@ export function receiptTotals(order: Doc<'orders'>, lines: readonly Doc<'orderLi
 	const totals = orderTotals(lines);
 	const goodwillDiscount = lines.reduce((sum, line) => sum + lineGoodwillDiscount(line), 0);
 	const total = totals.total - goodwillDiscount;
-	const deposit = Math.min(total, totals.deposit);
+	// Goodwill only discounts what a row still owed, so each deposit stays on its own row.
+	const deposit = lines.reduce((sum, line) => sum + lineAppliedDeposit(line, lineGoodwillDiscount(line)), 0);
+	const surplus = lines.reduce((sum, line) => sum + lineDepositSurplus(line, lineGoodwillDiscount(line)), 0);
 	const vat = order.vatVersion === 2
-		? receiptVat({ vatVersion: 2, lines: lines.map(line => ({ vatBase: line.saleSnapshot?.vatBase ?? lineNet(line) })) })
+		? receiptVat({ vatVersion: 2, lines: lines.map(line => ({ vatBase: line.saleSnapshot?.vatBase ?? lineVatBase(line, lineGoodwillDiscount(line)) })) })
 		: null;
 	return {
 		...totals,
-		...(goodwillDiscount ? { goodwillDiscount, discount: totals.discount + goodwillDiscount, total, deposit, due: total - deposit } : {}),
+		...(goodwillDiscount ? { goodwillDiscount, discount: totals.discount + goodwillDiscount, total, deposit, due: total - deposit, ...(surplus ? { surplus } : {}) } : {}),
 		...vat,
 	};
 }
 
 export function isCommerceLine(line: Doc<'orderLines'>) {
-	return line.kind === 'product' || line.kind === 'package' || line.kind === 'voucher' || line.coverage !== undefined ||
+	return !!line.retailRange || line.kind === 'product' || line.kind === 'package' || line.kind === 'voucher' || line.coverage !== undefined ||
 		lineGoodwillDiscount(line) > 0 || line.saleSnapshot?.tenderCells.some(cell => cell.kind === 'voucher') === true;
 }
 

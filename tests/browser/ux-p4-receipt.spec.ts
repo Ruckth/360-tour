@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { resortTodayIso } from "../../convex/shared/time";
 import { receiptCensus } from "./helpers/receipt-census";
 import { expectAtMostSentences } from "./helpers/sentence-budget";
 import { TaskCounter, UX_VIEWPORTS, controlsOnScreen, type UxViewport } from "./helpers/ux-census";
@@ -18,9 +19,18 @@ import { TaskCounter, UX_VIEWPORTS, controlsOnScreen, type UxViewport } from "./
  */
 
 async function open(page: Page, query: string, fixture = "staff-roles") {
-  await page.goto(`/tests/browser/${fixture}.html${query}`);
+  const startedOn = resortTodayIso();
+  const url = `/tests/browser/${fixture}.html${query}`;
+  await page.goto(url);
   await page.locator("[data-fixture-ready]").waitFor();
-  await page.getByTestId("receipt-view").waitFor();
+  const receiptView = page.getByTestId("receipt-view");
+  if (new URLSearchParams(query).get("role") === "cashier") {
+    const unavailable = page.getByText("Not available.", { exact: true });
+    await receiptView.or(unavailable).first().waitFor();
+    // A cashier can only recall today's receipts. Seeding and first read can straddle Bangkok midnight.
+    if (await unavailable.isVisible() && startedOn !== resortTodayIso()) await page.goto(url);
+  }
+  await receiptView.waitFor();
   await page.waitForTimeout(300);
 }
 const receipt = (page: Page) => page.getByRole("article", { name: "Receipt", includeHidden: true });

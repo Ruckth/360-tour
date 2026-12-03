@@ -1,3 +1,4 @@
+import type { RangedPrice } from "convex/shared/rangedPrice";
 import type { Id } from "convex/_generated/dataModel";
 import type { CatalogueStatus } from "./stock-types";
 import { parseOptionalSatang } from "./stock-format";
@@ -8,6 +9,7 @@ export type VariantDraft = {
   label: string;
   sku: string;
   priceBaht: string;
+  rangedPrice?: RangedPrice;
   status: CatalogueStatus;
 };
 
@@ -77,8 +79,12 @@ export function reviewProductDraft(
       continue;
     }
     const local = draftByKey.get(live.key) ?? base;
+    const rangeKey = live.key + "-range";
+    const describe = (r: RangedPrice | undefined) => r ? JSON.stringify([r.minimum, r.maximum, r.deposit, r.conditions, r.cancellationPolicy]) : "Fixed";
+    const rangeChoice = reviewField(rangeKey, base.label + " pricing terms", describe(base.rangedPrice), describe(live.rangedPrice), describe(local.rangedPrice));
     merged.variants.push({
       ...live,
+      rangedPrice: rangeChoice === describe(local.rangedPrice) ? local.rangedPrice : live.rangedPrice,
       label: reviewField(`${live.key}-label`, `${base.label} label`, base.label, live.label, local.label),
       sku: reviewField(`${live.key}-sku`, `${base.label} SKU`, base.sku, live.sku, local.sku),
       priceBaht: reviewField(`${live.key}-price`, `${base.label} price (THB)`, base.priceBaht, live.priceBaht, local.priceBaht, priceValue),

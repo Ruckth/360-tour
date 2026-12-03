@@ -229,7 +229,7 @@ function Order({ order }: { order: OrderState }) {
                     <p className="break-words text-2xl font-medium leading-snug xl:text-3xl">{maskVoucherCodes(line.name)}</p>
                     {notes.length ? (
                       <p className="mt-1.5 flex flex-wrap gap-x-5 text-lg tabular-nums text-muted-foreground xl:text-xl">
-                        {notes.map((note, i) => <span key={i}>{note}</span>)}
+                        {notes.map((note, i) => <span key={i} className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{note}</span>)}
                       </p>
                     ) : null}
                   </div>

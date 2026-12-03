@@ -2,6 +2,7 @@ import { confirmationDetails, confirmationRecipient } from './validators';
 import { intakeAnswersValidator } from '../shared/intakeRules';
 import { availabilityStatus, cancellationExceptionValidator, registrationRevealPurpose, termsAcceptanceValidator } from './validators';
 import { affiliateSnapshot } from '../shared/affiliateTypes';
+import { stayRangeFinalValidator, stayRangeOfferValidator } from '../shared/stayRange';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { bookingPriceOverride, stayPaymentOrigin, storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
@@ -54,6 +55,7 @@ export const bookingsTables = {
   bookingId: v.id('bookings'), sessionId: v.optional(v.string()), attempt: v.number(),
   amount: v.number(), currency: v.string(), propertyId: v.id('properties'),
   checkIn: v.string(), checkOut: v.string(), expiresAt: v.number(),
+  rangeOfferVersion: v.optional(v.string()),
   expiredRevision: v.optional(v.number()),
  }).index('by_sessionId', ['sessionId']).index('by_bookingId_and_attempt', ['bookingId', 'attempt']),
 
@@ -107,6 +109,9 @@ export const bookingsTables = {
 		checkOut: v.string(),
 		guests: v.number(),
 		nights: v.number(),
+		rangeOffer: v.optional(stayRangeOfferValidator),
+		rangeReview: v.optional(v.object({ version: v.string(), locale: v.string(), acceptedAt: v.number() })),
+		rangeFinal: v.optional(stayRangeFinalValidator),
 		subtotal: v.number(),
 		discountAmount: v.number(),
 		total: v.number(),
@@ -145,6 +150,7 @@ export const bookingsTables = {
 		cancelledAt: v.optional(v.number()),
 		cancelledBy: v.optional(v.string()),
 		cancelReason: v.optional(v.string()),
+		rangeCancelRefundTarget: v.optional(v.number()),
 		/** Set when an owner or manager cancelled outside the cancellation policy; cleared on reopen (history keeps it). */
 		cancellationException: v.optional(cancellationExceptionValidator),
 		/**
@@ -254,6 +260,11 @@ export const bookingsTables = {
 		note: v.optional(v.string()),
 		/** Sum of refunds recorded against this payment. */
 		refunded: v.number(),
+		rangeRefund: v.optional(v.object({
+			amount: v.number(), reason: v.string(), refundedBefore: v.number(),
+			status: v.union(v.literal('pending'), v.literal('failed'), v.literal('succeeded')),
+		})),
+		priceStage: v.optional(v.union(v.literal("deposit"), v.literal("balance"))),
 		status: v.union(v.literal('recorded'), v.literal('cancelled')),
 		cancelledAt: v.optional(v.number()),
 		cancelledBy: v.optional(v.string()),

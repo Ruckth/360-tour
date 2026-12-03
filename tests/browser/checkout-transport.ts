@@ -307,6 +307,8 @@ export async function createFixtureBackend(
       await call("setCommerceSettings", [patch]);
       await refresh();
     },
+    readFixtureQuery: <Ref extends Q>(ref: Ref, args: FunctionArgs<Ref>) =>
+      call<FunctionReturnType<Ref>>("readFixtureQuery", [getFunctionName(ref), args]),
     runFixtureMutation: async (...args: Parameters<ServerBackend["runFixtureMutation"]>) => {
       const result = await call("runFixtureMutation", args);
       await refresh();

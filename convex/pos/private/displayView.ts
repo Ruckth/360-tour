@@ -70,7 +70,7 @@ export async function displayOrderState(ctx: QueryCtx, till: Doc<'tills'> | null
 			const discount = lineGoodwillDiscount(line);
 			return {
 				name: line.topUp ? 'Credit top-up' : line.kind === 'voucher' ? 'Gift voucher' : line.saleSnapshot?.label ?? line.name,
-				detail: line.kind === 'voucher' || line.kind === 'package' || line.kind === 'product' ? null : line.detail ?? null,
+				detail: !line.retailRange && (line.kind === 'voucher' || line.kind === 'package' || line.kind === 'product') ? null : line.detail ?? null,
 				qty: line.qty,
 				unitPrice: line.unitPrice,
 				price: linePrice(line),

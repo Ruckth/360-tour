@@ -4,23 +4,27 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
+import { useLocale } from "@/platform/intl";
 import { Package, Plus } from "lucide-react";
 import { useDeferredValue, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { defaultRangeCancellation } from 'convex/shared/rangedPrice';
+import { RangePickups } from "./RangePickups";
 import { MAX_QTY } from "convex/shared/orderMath";
 import type { Run } from "./useOrderWrites";
 import { useCommerceCopy } from "./commerce-copy";
 
 type Variant = FunctionReturnType<typeof api.pos.retail.browse>["page"][number];
 
-export default function CheckoutProducts({ orderBranchId, preferredBranchId, busy, run }: {
+export default function CheckoutProducts({ orderBranchId, preferredBranchId, busy, run, onOpenOrder }: {
   orderBranchId?: Id<"branches">;
   preferredBranchId?: Id<"branches">;
   busy: boolean;
   run: Run;
+  onOpenOrder: (id: Id<"orders">) => Promise<boolean>;
 }) {
   const { t } = useCommerceCopy();
   const branches = useQuery(api.pos.retail.branches, {});
@@ -38,6 +42,7 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
 
   return (
     <section aria-label={t("kinds.products")} className="grid gap-3">
+      <RangePickups branchId={selected.branchId} onOpenOrder={onOpenOrder} />
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="grid gap-1.5">
           <Label htmlFor={branchLabel}>{t("retail.branch")}</Label>
@@ -56,8 +61,8 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
       {variants.status === "Exhausted" && !variants.results.length ? <p role="status" className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">{t("retail.noResults")}</p> : null}
       <div className="grid gap-2 @min-[34rem]:grid-cols-2 @min-[60rem]:grid-cols-3">
         {variants.results.map(variant => (
-          <ProductTile key={`${selected.branchId}:${variant.variantId}`} variant={variant} busy={busy} add={async (quantity, clientKey) =>
-            await run((orderId, payerArgs) => add({ branchId: selected.branchId, orderId, ...payerArgs, variantId: variant.variantId, expectedPrice: variant.price, quantity, clientKey }))} />
+          <ProductTile key={`${selected.branchId}:${variant.variantId}`} variant={variant} busy={busy} add={async (quantity, clientKey, pickupBy, acceptedLocale) =>
+            await run((orderId, payerArgs) => add({ branchId: selected.branchId, orderId, ...payerArgs, variantId: variant.variantId, expectedPrice: variant.price, acceptedRange: variant.rangedPrice, acceptedLocale, pickupBy, quantity, clientKey }))} />
         ))}
       </div>
       {variants.status === "CanLoadMore" || variants.status === "LoadingMore" ? <Button type="button" variant="outline" className="min-h-11 justify-self-start" disabled={variants.status === "LoadingMore"} onClick={() => variants.loadMore(24)}>{t("retail.loadMore")}</Button> : null}
@@ -65,26 +70,35 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
   );
 }
 
-function ProductTile({ variant, busy, add }: { variant: Variant; busy: boolean; add(quantity: number, clientKey: string): Promise<boolean> }) {
+function ProductTile({ variant, busy, add }: { variant: Variant; busy: boolean; add(quantity: number, clientKey: string, pickupBy?: number, acceptedLocale?: string): Promise<boolean> }) {
   const { t, money } = useCommerceCopy();
+  const locale = useLocale();
   const [quantity, setQuantity] = useState("1");
-  const intent = useRef<{ quantity: number; price: number; key: string } | null>(null);
+  const intent = useRef<{ termsKey: string; price: number; key: string } | null>(null);
+  const [pickupDate, setPickupDate] = useState("");
+  const range = variant.rangedPrice;
+  const pickupBy = pickupDate ? Date.parse(pickupDate + "T23:59:59+07:00") : undefined;
+  const termsKey = JSON.stringify([range?.minimum, range?.maximum, range?.deposit, range?.conditions, range?.cancellationPolicy, quantity, pickupDate, locale]);
+  const [review, setReview] = useState({ termsKey, accepted: false });
+  if (review.termsKey !== termsKey) setReview({ termsKey, accepted: false });
+  const reviewed = review.termsKey === termsKey && review.accepted;
   const sending = useRef(false);
   const count = Number(quantity);
-  const valid = Number.isSafeInteger(count) && count > 0 && count <= MAX_QTY;
+  const valid = Number.isSafeInteger(count) && count > 0 && count <= MAX_QTY && (!range || (reviewed && !!pickupBy));
   const name = variant.label === variant.productName ? variant.productName : `${variant.productName} · ${variant.label}`;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || sending.current || !valid) return;
     sending.current = true;
-    if (intent.current?.quantity !== count || intent.current.price !== variant.price) {
-      intent.current = { quantity: count, price: variant.price, key: crypto.randomUUID() };
+    if (intent.current?.termsKey !== termsKey || intent.current.price !== variant.price) {
+      intent.current = { termsKey, price: variant.price, key: crypto.randomUUID() };
     }
     try {
-      if (await add(count, intent.current.key)) {
+      if (await add(count, intent.current.key, pickupBy, range ? locale : undefined)) {
         intent.current = null;
         setQuantity("1");
+        setReview({ termsKey, accepted: false });
       }
     } finally {
       sending.current = false;
@@ -95,7 +109,18 @@ function ProductTile({ variant, busy, add }: { variant: Variant; busy: boolean; 
     <form onSubmit={event => void submit(event)} className="grid min-w-0 gap-2 rounded-xl border bg-card p-3">
       <div className="flex items-start gap-2"><Package aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" /><p className="min-w-0 break-words text-sm font-medium">{name}</p></div>
       <p className="text-xs text-muted-foreground">{variant.sku ? `${variant.sku} · ` : ""}{t("retail.onHand", { count: variant.onHand })}{variant.needsRecount ? ` · ${t("stock.states.needsRecount")}` : ""}</p>
-      <p className="text-sm font-medium tabular-nums">{money(variant.price)}</p>
+      <p className="text-sm font-medium tabular-nums">{range ? money(range.minimum) + "–" + money(range.maximum) : money(variant.price)}</p>
+      {range && <div className="grid gap-2 rounded-md border p-3 text-sm">
+        <p><b>{t("range.conditions")}</b><br />{range.conditions}</p>
+        <p><b>{t("range.cancellation")}</b><br />{range.cancellationPolicy?.trim() || defaultRangeCancellation(locale)}</p>
+        {Number.isSafeInteger(count) && count > 0 && <>
+          <p>{t("range.totalRange", { minimum: money(range.minimum * count), maximum: money(range.maximum * count) })}</p>
+          <p className="font-semibold">{t("range.dueNow", { unit: money(range.deposit), quantity: count, total: money(range.deposit * count) })}</p>
+        </>}
+        <label>{t("range.deadline")}<Input type="date" required value={pickupDate} onChange={e => setPickupDate(e.target.value)} /></label>
+        <label className="flex items-start gap-2"><input type="checkbox" checked={reviewed}
+          onChange={e => setReview({ termsKey, accepted: e.target.checked })} />{t("range.acknowledged")}</label>
+      </div>}
       <div className="flex flex-wrap items-center gap-2">
         <Input type="number" min={1} max={MAX_QTY} step={1} inputMode="numeric" aria-label={t("retail.quantityFor", { name })} className="min-h-11 w-16" value={quantity} disabled={busy} onChange={event => setQuantity(event.target.value)} />
         <Button type="submit" className="min-h-11 flex-1" disabled={busy || !valid} aria-label={t("retail.addNamed", { name })}><Plus aria-hidden className="size-4" /> {t("retail.add")}</Button>

@@ -16,6 +16,7 @@ export function toPublicProperty(property: Doc<'properties'> | null) {
 		tagline: property.tagline,
 		description: property.description,
 		pricePerNight: property.pricePerNight,
+			...(property.rangedPrice ? { rangedPrice: property.rangedPrice } : {}),
 		currency: property.currency,
 		maxGuests: property.maxGuests,
 		bedrooms: property.bedrooms,

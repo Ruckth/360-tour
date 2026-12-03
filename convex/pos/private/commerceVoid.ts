@@ -2,7 +2,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
-import { bumpOrderCommerceRevision } from '../../commerce/model';
+import { bumpOrderCommerceRevision, releaseStock } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { apportionMoney, COMMERCE_LIMITS, incrementalShare, isCredit, quotePackageVoucherReturn } from '../../shared/commerce';
 import { lineNet } from '../../shared/orderMath';
@@ -152,6 +152,7 @@ async function recollectionRows(ctx: MutationCtx, order: Order, lines: Line[], n
     const roundingDiscount = unitPrice * qty - amount;
     const successorLine: Omit<Line, '_id' | '_creationTime' | 'orderId'> = {
       kind: line.kind, currency: line.currency, name: snapshot.label, detail: line.detail, qty, createdAt: now,
+      recollectionDepositLineId: line.retailRange?.sourceLineId ?? line.recollectionDepositLineId,
       variantId: line.variantId, packageVersionId: line.packageVersionId, unitPrice, catalogUnitPrice: unitPrice,
       discount: roundingDiscount ? { type: 'amount', value: roundingDiscount } : undefined,
       saleSnapshot: {
@@ -168,6 +169,10 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
   if (await readOrderProjection(ctx, () => ctx.db.query('orderReturns')
     .withIndex('by_orderId_and_status', q => q.eq('orderId', order._id).eq('status', 'completed')).first())) {
     requireReconciliation('This receipt has a completed return. Reconcile what remains owed before voiding it.');
+  }
+  const depositRows = lines.filter(line => line.retailRange && !line.retailRange.sourceLineId);
+  if (depositRows.some(line => line.retailRangeState === 'quoted' || line.retailRangeState === 'fulfilled')) {
+    requireReconciliation('The deposit is linked to a pickup balance. Resolve that balance before reversing the deposit receipt.');
   }
   const [benefits, funding, goods] = await Promise.all([
     loadOwnedBenefits(ctx, order, lines), loadFunding(ctx, order, lines), recollectionRows(ctx, order, lines, now),
@@ -187,11 +192,15 @@ export async function prepareCommerceVoid(ctx: MutationCtx, order: Order, lines:
   ]);
   const writeCount = benefits.grants.reduce((sum, grant) => sum + 2 + grant.grantServiceIds.length, 0) +
     benefits.vouchers.length * 2 + benefits.topUps.length * 2 + credits.reduce((sum, credit) => sum + credit.writes, 0) +
-    (goods.length ? 3 + goods.length * 2 : 0) + changedOrders.size;
+    (goods.length ? 3 + goods.length * 2 : 0) + changedOrders.size + depositRows.length * 2;
   const apply = async (actor: StaffActor, key: string): Promise<Pick<Correction, 'recollectionOrderId' | 'voucherRestorations'>> => {
     // Prepaid credit belongs to its selling branch: only staff who work there reverse or restore it.
     if ([...benefits.topUps.map(item => item.account), ...credits.map(item => item.voucher)].some(account => isCredit(account) && !coversBranch(actor, account.branchId))) {
       throw new ConvexError({ code: 'COMMERCE_VOID_BRANCH_FORBIDDEN', message: "You don't have access to this branch." });
+    }
+    for (const line of depositRows) {
+      await releaseStock(ctx, line.retailRange!.reservationId, actor.email);
+      await ctx.db.patch(line._id, { retailRangeState: 'cancelled', rangeCancellation: undefined });
     }
     for (const grant of benefits.grants) {
       const before = { paid: grant.paidUnits, goodwill: grant.goodwillUnits };

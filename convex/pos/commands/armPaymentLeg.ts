@@ -1,6 +1,6 @@
 import { ConvexError, v } from 'convex/values';
 import { markOrderChaseStale } from '../private/customerChaseQueue';
-import { placeCheckoutHolds } from '../../commerce/model';
+import { extendPaidPickupHold, placeCheckoutHolds } from '../../commerce/model';
 import { staffMutation } from '../../auth/model';
 import { CHECKOUT_STOCK_HOLD_MS } from '../../shared/commerce/caps';
 import { assertTenders } from '../../shared/orderMath';
@@ -60,6 +60,10 @@ export const armPaymentLeg = staffMutation({
       }
       const stayBookingIds = await reserveAttemptStays(ctx, attempt, cart.stays);
       const currentHoldTimes = sale.restock.flatMap(row => row.reservationExpiresAt === undefined ? [] : [row.reservationExpiresAt]);
+      for (const line of cart.lines) {
+        const terms = line.retailRange;
+        if (terms) currentHoldTimes.push(await extendPaidPickupHold(ctx, terms.reservationId, Math.min(stockHoldUntil, terms.pickupBy)));
+      }
       if (sale.branch) {
         const lines = sale.restock
           .filter(row => row.holdAtArm)

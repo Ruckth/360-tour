@@ -21,7 +21,7 @@ export async function preflightAttempt(
     if (!frozen && settings.revision !== attempt.reviewedRequest.settingsRevision) {
       paymentError('settings_changed', 'Checkout rules changed. Review the payment again.');
     }
-    const cart = await checkPaymentCart(ctx, order, attempt.reviewedRequest);
+    const cart = await checkPaymentCart(ctx, order, attempt.reviewedRequest, { catalogueInstructed: Boolean(frozen) });
     const sale = await prepareCommercePayment(ctx, {
       order, settings, actor, tenders, now, frozen, stockHoldUntil, lines: cart.lines, appointment: cart.appointment,
       vouchers: attempt.reviewedRequest.vouchers, credit: reviewedCredit(attempt.reviewedRequest),

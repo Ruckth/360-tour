@@ -1,3 +1,4 @@
+import { stayRangeOfferValidator } from '../shared/stayRange';
 import { v } from 'convex/values';
 import { chatCouponValidator } from '../shared/chatCouponTypes';
 
@@ -49,6 +50,10 @@ export const bookingsGetByIdResult = v.union(v.null(), v.object({
 "invoiceNumber": v.optional(v.string()),
 "receiptNumber": v.optional(v.string()),
 "propertyName": v.optional(v.string()),
+"rangeOffer": v.optional(stayRangeOfferValidator),
+"rangeFinal": v.optional(v.object({ rate: v.number(), condition: v.string() })),
+"rangeRevision": v.optional(v.number()),
+"netPaid": v.optional(v.number()),
 "pendingTerms": v.optional(bookingsGetBookingTermsResult),
 "payState": v.union(v.literal("payable"), v.literal("settled"), v.literal("expired"), v.literal("closed")),
 "amountDue": v.number(),

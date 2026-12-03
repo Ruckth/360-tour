@@ -1,0 +1,81 @@
+import { internal } from '../../_generated/api';
+import { ConvexError, v } from 'convex/values';
+import { adminMutation } from '../../auth/model';
+import { couponVersion, holdCouponRedemption, quoteCouponBooking, repriceCouponBooking } from '../../marketing/model';
+import { assertNotOnOpenOrder } from '../../pos/model';
+import { assertBookingRevision, assertNoLiveCheckout, cleanReason } from '../../shared/bookingMoney';
+import { demoCode } from '../../shared/codes';
+import { evaluateOffer } from '../../shared/offers';
+import { calculateDirectQuote } from '../../shared/pricing';
+import { stayDepositDue } from '../../shared/stayRange';
+import { stayMoney } from '../../shared/stayMoney';
+import { resortTodayIso } from '../../shared/time';
+import { requestStayStripeRefund } from '../private/rangeRefunds';
+import { writeBooking } from '../private/money';
+import { loadBooking, queueBookingEmails } from '../private/stays';
+
+export const finalizeStayRange = adminMutation({
+  args: { bookingId: v.id('bookings'), expectedRevision: v.number(), offerVersion: v.string(), rate: v.number(), condition: v.string() },
+  handler: async (ctx, args) => {
+    const booking = await loadBooking(ctx, args.bookingId);
+    const offer = booking.rangeOffer;
+    const condition = cleanReason(args.condition, 'Applicable pricing condition')!;
+    if (booking.rangeFinal && offer?.version === args.offerVersion && booking.rangeFinal.rate === args.rate && booking.rangeFinal.condition === condition) return;
+    assertBookingRevision(booking, args.expectedRevision);
+    if (booking.rangeFinal && booking.paymentStatus === 'paid') throw new ConvexError('The final stay is already settled.');
+    if (!offer || offer.version !== args.offerVersion || !booking.rangeReview || booking.status !== 'confirmed' || stayMoney(booking).net <= 0 ||
+      stayDepositDue(offer, stayMoney(booking).net, booking.providerRefundWaived) > 0) {
+      throw new ConvexError('A reviewed stay deposit is required before setting the final rate.');
+    }
+    if (!Number.isSafeInteger(args.rate) || args.rate < offer.minimum || args.rate > offer.maximum) {
+      throw new ConvexError('The nightly rate must be within the range the guest reviewed.');
+    }
+    assertNoLiveCheckout(booking);
+    await assertNotOnOpenOrder(ctx, { bookingId: booking._id }, 'This stay');
+
+    const quote = calculateDirectQuote({ ...offer, pricePerNight: args.rate }, offer.nights);
+    const code = offer.couponCode;
+    const property = booking.promotion ? await ctx.db.get(booking.propertyId) : null;
+    const priorCoupon = property ? await quoteCouponBooking(ctx, booking, { ...property, slug: offer.propertySlug, pricePerNight: args.rate, directDiscountPercent: offer.directDiscountPercent }, offer) : null;
+    const coupon = code && !priorCoupon ? await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique() : null;
+    const rules = coupon ? await couponVersion(ctx, coupon._id, coupon.currentVersion) : null;
+    const discount = coupon && rules ? evaluateOffer({
+      lines: [{ id: 'accommodation', kind: 'accommodation', propertySlug: offer.propertySlug,
+        checkIn: offer.checkIn, checkOut: offer.checkOut, nights: offer.nights, amount: quote.subtotal }],
+      directDiscountPercent: offer.directDiscountPercent, today: resortTodayIso(),
+      coupon: { ...rules, code: coupon.code, version: coupon.currentVersion, status: coupon.status,
+        used: coupon.used, discountGranted: coupon.discountGranted, held: coupon.held, heldDiscount: coupon.heldDiscount },
+    }) : undefined;
+    let promotion = priorCoupon?.pricing.promotion;
+    if (priorCoupon) await repriceCouponBooking(ctx, priorCoupon);
+    if (coupon && discount?.couponStatus === 'applied') {
+      const redemptionId = await holdCouponRedemption(ctx, { coupon, couponVersion: coupon.currentVersion, discount: discount.discount, bookingId: booking._id });
+      promotion = { couponId: coupon._id, couponVersion: coupon.currentVersion, code: coupon.code, discount: discount.discount, redemptionId };
+    }
+    const total = priorCoupon?.pricing.total ?? (discount?.couponStatus === 'applied' ? discount.total : quote.directTotal);
+    const netPaid = stayMoney(booking).net;
+    const settled = netPaid >= total;
+    const now = Date.now();
+    const updated = await writeBooking(ctx, booking, {
+      rangeFinal: { rate: args.rate, condition, by: ctx.admin.email, at: now, couponApplied: code ? Boolean(promotion) : undefined },
+      subtotal: quote.subtotal, discountAmount: quote.subtotal - total, total, promotion,
+      ...(settled ? { paymentStatus: 'paid' as const, paidAt: now, receiptNumber: demoCode('REC', booking._id) } : {}),
+    }, { actor: ctx.admin.email, kind: 'range_finalized', reason: condition });
+    if (netPaid > total) {
+      let credit = netPaid - total;
+      const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).order('desc').take(201);
+      if (payments.length > 200) throw new Error('Review the payment history before finalizing the price.');
+      for (const payment of payments) {
+        if (credit === 0) break;
+        const refundable = Math.min(credit, payment.amount - payment.refunded);
+        if (payment.status !== 'recorded' || payment.rangeRefund?.status === 'pending' || refundable <= 0) continue;
+        if (payment.origin === 'online') await requestStayStripeRefund(ctx, payment, refundable, 'Paid credit exceeds the final stay total');
+        credit -= refundable;
+      }
+    }
+    if (!booking.guestEmailsOff) {
+      if (settled) await queueBookingEmails(ctx, updated);
+      else if (booking.guestEmail) await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingUpdated, { bookingId: booking._id });
+    }
+  },
+});

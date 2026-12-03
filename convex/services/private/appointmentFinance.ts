@@ -1,7 +1,11 @@
+import { internal } from '../../_generated/api';
+import { APPOINTMENT_HOLD_MS, serviceCheckoutExpiresAt } from '../../shared/serviceRange';
+import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { includedServiceVat } from '../../shared/serviceVat';
 import { attemptKey, cleanReason, effectiveTime } from '../../shared/bookingMoney';
+import { demoCode } from '../../shared/codes';
 import { MANUAL_PAYMENT_METHODS } from '../../shared/financeValidators';
 import { sourceLineLinks, assertExistingMoneyFlow, assertNotOnOpenOrder, markOrderValueStale } from '../../pos/model';
 import { lineNet, roundMoney } from '../../shared/orderMath';
@@ -19,7 +23,34 @@ const LIMIT = 200;
 export function appointmentMoney(a: Appointment) {
   const gross = a.amountPaid ?? 0;
   const refunded = a.amountRefunded ?? 0;
-  return { gross, refunded, net: roundMoney(gross - refunded), owed: a.paymentStatus === 'unpaid' && a.status !== 'cancelled' && a.status !== 'no_show' ? a.price : 0 };
+  const net = roundMoney(gross - refunded);
+  const closed = a.status === 'cancelled' || a.status === 'no_show' || a.paymentStatus === 'refunded';
+  if (a.rangeOffer) {
+    if (!a.rangeFinal) {
+      return {
+        gross,
+        refunded,
+        net,
+        // Unknown final price stays out of collectible balances until finalized.
+        owed: 0,
+        depositDue: !closed && !a.coverage && gross === 0 ? a.rangeOffer.dueNow : 0,
+        surplus: 0,
+        pendingFinalPrice: !closed && !a.coverage,
+      };
+    }
+    const owed = closed || a.paymentStatus === 'paid' ? 0 : Math.max(0, roundMoney(a.price - net));
+    const surplus = closed ? 0 : Math.max(0, roundMoney(net - a.price));
+    return { gross, refunded, net, owed, depositDue: 0, surplus, pendingFinalPrice: false };
+  }
+  return {
+    gross,
+    refunded,
+    net,
+    owed: a.paymentStatus === 'unpaid' && a.status !== 'cancelled' && a.status !== 'no_show' ? a.price : 0,
+    depositDue: 0,
+    surplus: 0,
+    pendingFinalPrice: false,
+  };
 }
 
 async function rows(ctx: ReadCtx, a: Appointment) {
@@ -62,26 +93,65 @@ export async function recordAppointmentPayment(ctx: MutationCtx, a: Appointment,
   const key = attemptKey(input.idempotencyKey ?? `manual-payment:${a._id}:${a.revision ?? 0}`);
   const replay = await ctx.db.query('appointmentPayments').withIndex('by_idempotencyKey', q => q.eq('idempotencyKey', key)).unique();
   if (replay) {
-    if (replay.appointmentId !== a._id || replay.method !== (input.method ?? 'unrecorded') || (input.effectiveAt !== undefined && replay.effectiveAt !== input.effectiveAt)) throw new Error('Payment attempt key was already used for different details');
+    if ((replay.kind ?? 'full') !== (a.rangeOffer ? 'balance' : 'full') || replay.appointmentId !== a._id || replay.method !== (input.method ?? 'unrecorded') || (input.effectiveAt !== undefined && replay.effectiveAt !== input.effectiveAt)) throw new Error('Payment attempt key was already used for different details');
     return { paymentId: replay._id, replayed: true };
   }
   assertVisitReturnAvailable(a);
   if (input.expectedRevision !== undefined) assertFresh(a, input.expectedRevision);
   if (a.status === 'cancelled') throw new Error('Cancelled appointment cannot be paid');
-  if (a.paymentStatus !== 'unpaid' || appointmentMoney(a).refunded > 0) throw new Error('Only unpaid appointments can be marked paid; refunded payments require the payment correction workflow');
+  if (serviceCheckoutExpiresAt(a) > Date.now()) {
+    throw new ConvexError('Online checkout is in progress. Wait for it to finish or expire before taking payment at the desk.');
+  }
+  const money = appointmentMoney(a);
+  if (a.rangeOffer) {
+    if (!a.rangeFinal) {
+      throw new ConvexError('Set the final price within the agreed range before taking the balance.');
+    }
+    if (a.paymentStatus !== 'unpaid' || money.refunded > 0) {
+      throw new Error('Only unpaid balances can be settled; refunded payments require the payment correction workflow');
+    }
+    if (money.owed <= 0) {
+      throw new ConvexError('No balance remains on this appointment.');
+    }
+  } else if (a.paymentStatus !== 'unpaid' || money.refunded > 0) {
+    throw new Error('Only unpaid appointments can be marked paid; refunded payments require the payment correction workflow');
+  }
   await assertNotOnOpenOrder(ctx, { appointmentId: a._id }, 'This appointment');
   // A paid POS source must never be relabelled as a manual entry after a mistaken status write.
   if ((await rows(ctx, a)).orders.length) throw new Error('This appointment has receipt-owned money. Correct its receipt first.');
-  assertMoney(a.price);
+  const amount = a.rangeOffer ? money.owed : a.price;
+  assertMoney(amount);
   const effectiveAt = effectiveTime(input.effectiveAt);
-  const paymentId = await ctx.db.insert('appointmentPayments', { appointmentId: a._id, amount: a.price, currency: a.currency, method: input.method ?? 'unrecorded', effectiveAt, recordedAt: Date.now(), recordedBy: actor, idempotencyKey: key, status: 'recorded', refunded: 0 });
-  await write(ctx, a, { paymentStatus: 'paid', receiptVatShare: includedServiceVat(a.price), amountPaid: a.price, amountRefunded: 0, paidAt: effectiveAt, paidBy: actor, refundedAt: undefined }, actor, 'Payment recorded at the desk', effectiveAt, [{ field: 'paymentId', from: null, to: paymentId }, { field: 'method', from: null, to: input.method ?? 'unrecorded' }]);
+  const kind = a.rangeOffer ? 'balance' as const : 'full' as const;
+  const paymentId = await ctx.db.insert('appointmentPayments', {
+    appointmentId: a._id, amount, currency: a.currency, method: input.method ?? 'unrecorded',
+    origin: 'desk', kind, effectiveAt, recordedAt: Date.now(), recordedBy: actor, idempotencyKey: key, status: 'recorded', refunded: 0,
+  });
+  const totalPaid = a.rangeOffer ? roundMoney(money.gross + amount) : amount;
+  await write(
+    ctx,
+    a,
+    {
+      paymentStatus: 'paid',
+      receiptVatShare: includedServiceVat(a.price),
+      amountPaid: totalPaid,
+      amountRefunded: money.refunded,
+      paidAt: effectiveAt,
+      paidBy: actor,
+      refundedAt: undefined,
+      ...(a.rangeOffer && !a.receiptNumber ? { receiptNumber: demoCode('SREC', a._id) } : {}),
+    },
+    actor,
+    a.rangeOffer ? 'Final balance recorded at the desk' : 'Payment recorded at the desk',
+    effectiveAt,
+    [{ field: 'paymentId', from: null, to: paymentId }, { field: 'method', from: null, to: input.method ?? 'unrecorded' }],
+  );
   return { paymentId, replayed: false };
 }
 
 export async function recordAppointmentRefund(ctx: MutationCtx, a: Appointment, input: {
   expectedRevision?: number; amount?: number; currency?: string; method?: Exclude<Doc<'appointmentRefunds'>['method'], 'voucher'>; reason?: string;
-  effectiveAt?: number; idempotencyKey?: string; paymentId?: Id<'appointmentPayments'>; orderId?: Id<'orders'>;
+  effectiveAt?: number; idempotencyKey?: string; paymentId?: Id<'appointmentPayments'>; orderId?: Id<'orders'>; pendingProvider?: boolean;
 }, actor: string) {
   const modern = [input.amount, input.currency, input.method, input.reason, input.idempotencyKey, input.paymentId, input.orderId].some(value => value !== undefined);
   if (modern && (input.amount === undefined || input.expectedRevision === undefined || !input.idempotencyKey || !input.method || !input.reason || !input.currency)) throw new Error('Refund requires revision, attempt key, currency, method and reason');
@@ -96,9 +166,10 @@ export async function recordAppointmentRefund(ctx: MutationCtx, a: Appointment, 
   if (input.expectedRevision !== undefined) assertFresh(a, input.expectedRevision);
   const money = appointmentMoney(a);
   const amount = input.amount ?? money.net;
-  if (a.paymentStatus !== 'paid') throw new Error('Only paid appointments can be refunded');
+  const hasRefundableDeposit = Boolean(a.rangeOffer && money.net > 0);
+  if (a.paymentStatus !== 'paid' && !hasRefundableDeposit) throw new Error('Only paid appointments can be refunded');
   assertMoney(amount, 'Refund');
-  if (a.paymentStatus !== 'paid' || amount > money.net) throw new Error(`At most ${money.net / 100} is left to refund`);
+  if (amount > money.net) throw new Error(`At most ${money.net / 100} is left to refund`);
   if (input.currency !== undefined && input.currency !== a.currency) throw new Error(`Refund currency must be ${a.currency}`);
   if (input.paymentId && input.orderId) throw new Error('Choose one source payment or receipt');
   const data = await rows(ctx, a);
@@ -110,6 +181,7 @@ export async function recordAppointmentRefund(ctx: MutationCtx, a: Appointment, 
     else if (data.payments.filter(p => p.status === 'recorded').length === 1) paymentId = data.payments.find(p => p.status === 'recorded')!._id;
   }
   if (orderId) {
+    if (input.pendingProvider) throw new Error('Pending provider refunds require an online Stripe source payment');
     const source = data.orders.find(o => o.orderId === orderId);
     if (!source || amount > source.refundable) throw new Error('Refund exceeds the actual money remaining on this receipt');
     // A commerce receipt's money goes back only through Return items; an open return blocks any refund (v27 Returns).
@@ -118,6 +190,9 @@ export async function recordAppointmentRefund(ctx: MutationCtx, a: Appointment, 
   } else if (paymentId) {
     const p = data.payments.find(p => p._id === paymentId);
     if (!p || p.status !== 'recorded' || amount > roundMoney(p.amount - p.refunded)) throw new Error('Refund exceeds the actual money remaining on this payment');
+    if (input.pendingProvider && (input.method !== 'stripe' || p.origin !== 'online')) {
+      throw new Error('Pending provider refunds require an online Stripe source payment');
+    }
     await ctx.db.patch(p._id, { refunded: roundMoney(p.refunded + amount) });
   } else {
     if (data.orders.length || data.payments.some(p => p.status === 'recorded')) throw new Error('Choose the payment or receipt this refund came from');
@@ -126,7 +201,12 @@ export async function recordAppointmentRefund(ctx: MutationCtx, a: Appointment, 
   const reason = cleanReason(input.reason ?? 'Full refund recorded at the desk', 'Refund reason')!;
   const effectiveAt = effectiveTime(input.effectiveAt);
   const netAfter = roundMoney(money.net - amount);
-  const refundId = await ctx.db.insert('appointmentRefunds', { appointmentId: a._id, amount, currency: a.currency, method: input.method ?? 'unrecorded', reason, effectiveAt, recordedAt: Date.now(), recordedBy: actor, idempotencyKey: key, ...(paymentId ? { paymentId } : {}), ...(orderId ? { orderId } : {}), netBefore: money.net, netAfter });
+  const refundStatus = input.method === 'stripe' && input.pendingProvider ? 'pending' as const : 'recorded' as const;
+  const refundId = await ctx.db.insert('appointmentRefunds', {
+    appointmentId: a._id, amount, currency: a.currency, method: input.method ?? 'unrecorded', status: refundStatus,
+    reason, effectiveAt, recordedAt: Date.now(), recordedBy: actor, idempotencyKey: key,
+    ...(paymentId ? { paymentId } : {}), ...(orderId ? { orderId } : {}), netBefore: money.net, netAfter,
+  });
   await write(ctx, a, { amountPaid: money.gross, amountRefunded: roundMoney(money.refunded + amount), ...(netAfter === 0 ? { paymentStatus: 'refunded', refundedAt: effectiveAt } : {}) }, actor, reason, effectiveAt, [{ field: 'refundId', from: null, to: refundId }, { field: 'refundMethod', from: null, to: input.method ?? 'unrecorded' }, { field: 'refundAmount', from: null, to: amount }]);
   if (orderId) {
     await syncAffiliateCredit(ctx, {orderId}, actor);
@@ -154,18 +234,36 @@ export async function correctAppointmentPayment(ctx: MutationCtx, a: Appointment
   if (data.orders.length) throw new Error('Correct the tender/date or void an unreceived payment from the original order receipt');
   const payment = data.payments.find(p => p._id === input.paymentId);
   if (!payment || payment.status !== 'recorded') throw new Error('Choose an active manual payment entry');
-  if (payment.method !== 'unrecorded' && !MANUAL_PAYMENT_METHODS.some(method => method === payment.method)) throw new Error('Provider or receipt-owned money cannot be corrected as a manual payment');
+  if (payment.origin === 'online' || (payment.method !== 'unrecorded' && !MANUAL_PAYMENT_METHODS.some(method => method === payment.method))) {
+    throw new Error('Provider or receipt-owned money cannot be corrected as a manual payment');
+  }
   const money = appointmentMoney(a);
   if (input.action === 'cancel') {
     if (payment.refunded > 0 || money.refunded > 0 || data.refunds.length || a.refundedAt !== undefined) throw new Error('Refunded money cannot be cancelled as unreceived');
     await assertNotOnOpenOrder(ctx, { appointmentId: a._id }, 'This appointment');
-    if (money.gross !== payment.amount) throw new Error('Other payments need review before reversing this entry');
-    await ctx.db.patch(payment._id, { status: 'cancelled', cancelledAt: Date.now(), cancelledBy: actor, cancelReason: reason });
-    await write(ctx, a, { paymentStatus: 'unpaid', amountPaid: 0, amountRefunded: 0, paidAt: undefined, paidBy: undefined }, actor, reason, Date.now());
+    if (serviceCheckoutExpiresAt(a) > Date.now()) throw new Error('Wait for the online checkout to finish or expire before correcting this payment');
+    const remaining = money.gross - payment.amount;
+    const otherPayments = data.payments.filter(entry => entry.status === 'recorded' && entry._id !== payment._id);
+    const depositLeft = otherPayments.reduce((sum, entry) => sum + (entry.kind === 'deposit' ? entry.amount : 0), 0);
+    if (remaining !== 0 && !(a.rangeOffer && payment.kind === 'balance' && remaining === depositLeft)) {
+      throw new Error('Other payments need review before reversing this entry');
+    }
+    const now = Date.now();
+    const reopenedOffer = payment.kind === 'deposit' && a.status !== 'cancelled' && a.status !== 'no_show' ? a.rangeOffer : undefined;
+    await ctx.db.patch(payment._id, { status: 'cancelled', cancelledAt: now, cancelledBy: actor, cancelReason: reason });
+    await write(ctx, a, {
+      paymentStatus: 'unpaid', amountPaid: remaining, amountRefunded: 0, paidAt: undefined, paidBy: undefined,
+      ...(a.rangeOffer ? { receiptNumber: undefined, receiptVatShare: undefined } : {}),
+      ...(payment.kind === 'deposit' ? { depositPaidAt: undefined } : {}),
+      ...(reopenedOffer ? { rangeReview: undefined, rangeFinal: undefined, price: reopenedOffer.minimum, holdExpiresAt: now + APPOINTMENT_HOLD_MS } : {}),
+    }, actor, reason, now);
+    if (reopenedOffer && a.status === 'booked') {
+      await ctx.scheduler.runAt(now + APPOINTMENT_HOLD_MS, internal.services.maintenance.expireAppointmentHold, { appointmentId: a._id });
+    }
   } else {
     const effectiveAt = effectiveTime(input.effectiveAt ?? payment.effectiveAt);
     await ctx.db.patch(payment._id, { method: input.method ?? payment.method, effectiveAt, amendedAt: Date.now(), amendedBy: actor });
-    await write(ctx, a, { paidAt: effectiveAt }, actor, reason, effectiveAt, [{ field: 'method', from: payment.method, to: input.method ?? payment.method }, { field: 'paymentId', from: null, to: payment._id }]);
+    await write(ctx, a, { ...(payment.kind === 'deposit' ? { depositPaidAt: effectiveAt } : { paidAt: effectiveAt }) }, actor, reason, effectiveAt, [{ field: 'method', from: payment.method, to: input.method ?? payment.method }, { field: 'paymentId', from: null, to: payment._id }]);
   }
   await ctx.db.insert('appointmentPaymentCorrections', { appointmentId: a._id, paymentId: input.paymentId, idempotencyKey: key, requestFingerprint, actor, recordedAt: Date.now(), reason });
   return { replayed: false };

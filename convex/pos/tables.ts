@@ -1,3 +1,4 @@
+import { rangedPriceValidator } from '../shared/rangedPrice';
 import { storedApprovalPayload, approvalStatus, storedApprovalStatus } from '../shared/staffTypes';
 import { affiliateSnapshot } from '../shared/affiliateTypes';
 import { defineTable } from 'convex/server';
@@ -532,6 +533,22 @@ export const posTables = {
 	orderLines: defineTable({
 		orderId: v.id('orders'),
 		kind: orderLineKind,
+    retailRange: v.optional(v.object({
+      offer: rangedPriceValidator, quantity: v.number(), variantId: v.id('productVariants'), branchId: v.id('branches'),
+      reservationId: v.id('stockReservations'), pickupBy: v.number(), acceptedAt: v.number(), acceptedBy: v.string(),
+      acceptedLocale: v.optional(v.string()), disclosedCancellation: v.optional(v.string()),
+      exempt: v.boolean(), sourceLineId: v.optional(v.id('orderLines')), finalReason: v.optional(v.string()),
+      finalizedBy: v.optional(v.string()), finalizedAt: v.optional(v.number()),
+    })),
+    retailRangeState: v.optional(v.union(v.literal('draft'), v.literal('reserved'), v.literal('quoted'), v.literal('fulfilled'), v.literal('cancelled'))),
+    rangeSurplus: v.optional(v.number()),
+    rangeReturnedUnits: v.optional(v.number()),
+    rangeCancellation: v.optional(v.object({
+      reason: v.string(), actor: v.string(), at: v.number(), refundDue: v.number(), byBusiness: v.boolean(),
+    })),
+    rangeBalanceLineId: v.optional(v.id('orderLines')),
+    // A voided balance may be recollected without consuming its goods again.
+    recollectionDepositLineId: v.optional(v.id('orderLines')),
 		variantId: v.optional(v.id('productVariants')),
 		packageVersionId: v.optional(v.id('packageVersions')),
 		coverage: v.optional(orderLineCoverage),
@@ -593,6 +610,7 @@ export const posTables = {
 		createdAt: v.number()
 	})
 		.index('by_orderId', ['orderId'])
+		.index('by_range_branch_state', ['retailRange.branchId', 'retailRangeState'])
 		.index('by_feeAppointmentId', ['feeAppointmentId'])
 		// The booking and appointment rows of an order, for the booking references the orders list shows.
 		.index('by_orderId_and_kind', ['orderId', 'kind'])

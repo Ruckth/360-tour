@@ -43,6 +43,8 @@ test("opens the chat via click and mounts the panel", async ({ page }) => {
 test("@smoke opens the chat via keyboard (focus + Enter)", async ({ page }) => {
   await page.goto("/");
   const launcher = page.locator(LAUNCHER);
+  // The server renders the launcher disabled until its keyboard handler is ready.
+  await expect(launcher).toBeEnabled();
   await launcher.focus();
   await expect(launcher).toBeFocused();
   await page.keyboard.press("Enter");

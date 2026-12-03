@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { IntlProvider } from "@/platform/intl";
+import commerce from "../../messages/commerce/en.json";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
 import { act, createElement } from "react";
@@ -6,6 +8,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { StockProductsView } from "@/components/stock/StockProductsView";
+
+const intl = { locale: "en", messages: commerce, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
 
 const mockConvex = vi.hoisted(() => ({
   query: vi.fn<(name: string) => unknown>(),
@@ -56,7 +60,7 @@ describe("Stock product focus", () => {
       status: "Exhausted",
       loadMore: vi.fn(),
     }));
-    const render = () => act(async () => root.render(createElement(ConfirmProvider, null, createElement(StockProductsView))));
+    const render = () => act(async () => root.render(createElement(IntlProvider, intl, createElement(ConfirmProvider, null, createElement(StockProductsView)))));
     const button = (name: string) => [...document.querySelectorAll("button")].find(item => item.textContent === name)!;
     const escape = async () => {
       await act(async () => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));

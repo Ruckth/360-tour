@@ -1,5 +1,8 @@
 "use client";
 
+import type { RangedPrice } from "convex/shared/rangedPrice";
+import { stayRangeMoney } from "@/components/booking/StayRangeSummary";
+import { calculateStayRange } from "convex/shared/stayRange";
 import { satangToBaht } from "convex/shared/money";
 import { calculateDirectQuote } from "convex/shared/pricing";
 import Link from "@/platform/link";
@@ -16,11 +19,13 @@ import { currencyPrefix } from "@/lib/villas";
 export function MobileStickyBar({
   propertyId,
   pricePerNight,
+  rangedPrice,
   directDiscountPercent = 0,
   currency = "THB",
 }: {
   propertyId: string;
   pricePerNight?: number;
+  rangedPrice?: RangedPrice;
   directDiscountPercent?: number;
   currency?: string;
 }) {
@@ -35,6 +40,8 @@ export function MobileStickyBar({
   const effectivePrice = comparison?.pricePerNight ?? pricePerNight;
   const effectiveDiscount = comparison?.directDiscountPercent ?? directDiscountPercent;
   const effectiveCurrency = comparison?.currency ?? currency;
+  const effectiveRange = comparison ? comparison.rangedPrice : rangedPrice;
+  const range = effectiveRange && calculateStayRange(effectiveRange, { currency: effectiveCurrency, directDiscountPercent: effectiveDiscount }, 1);
   const directRate =
     effectivePrice !== undefined
       ? calculateDirectQuote(
@@ -72,8 +79,7 @@ export function MobileStickyBar({
             className="shrink-0 pl-2 pr-1 text-left leading-tight"
           >
             <p className="text-sm font-bold tabular-nums text-foreground">
-              {currencyPrefix(effectiveCurrency)}
-              {satangToBaht(directRate).toLocaleString()}
+              {range ? stayRangeMoney(effectiveCurrency, range.minimumTotal, range.maximumTotal, locale) : `${currencyPrefix(effectiveCurrency)}${satangToBaht(directRate).toLocaleString(locale)}`}
             </p>
             <p className="text-[11px] text-muted-foreground">{villaT("perNight")}</p>
           </div>

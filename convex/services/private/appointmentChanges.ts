@@ -30,12 +30,17 @@ const REASON_MAX = 500;
 const TRACKED = [
 	'reportCustomerId', 'staffId', 'serviceId', 'start', 'end', 'blockedUntil', 'price', 'currency',
 	'amountPaid', 'amountRefunded', 'financialRevision', 'status', 'paymentStatus', 'guestName', 'guestPhone', 'guestEmail', 'notes',
-	'staffNameSnapshot', 'serviceNameSnapshot', 'paidAt', 'paidBy', 'refundedAt', 'cancelledAt', 'cancelledBy', 'cancellationReason'
+	'staffNameSnapshot', 'serviceNameSnapshot', 'paidAt', 'paidBy', 'depositPaidAt', 'receiptNumber', 'refundedAt', 'cancelledAt', 'cancelledBy', 'cancellationReason'
 ] as const;
 
 type Tracked = (typeof TRACKED)[number];
 
-export type AppointmentPatch = Partial<Pick<Appointment, Tracked | 'receiptVatShare' | 'actualCosts' | 'coverage' | 'pendingReturn' | 'restoredCoverageAt' | 'intakeRevision'>>;
+export type AppointmentPatch = Partial<Pick<Appointment,
+	Tracked
+	| 'receiptVatShare' | 'actualCosts' | 'coverage' | 'pendingReturn' | 'restoredCoverageAt' | 'intakeRevision'
+	| 'rangeOffer' | 'rangeReview' | 'rangeFinal' | 'holdExpiresAt'
+	| 'checkoutAttempt' | 'checkoutRequest' | 'stripeCheckoutSessionId' | 'stripeCheckoutUrl' | 'stripeCheckoutExpiresAt' | 'stripeCheckoutAmount' | 'stripePaymentIntentId'
+>>;
 
 /** Fields customer value reads (pos/private/customerValue.ts): only a change to one queues a recompute. */
 const VALUE_FIELDS = [
@@ -62,7 +67,8 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 	const changes = [...TRACKED
 		.filter((field) => field in patch && (patch[field] ?? null) !== (appointment[field] ?? null))
 		.map((field) => ({ field, from: appointment[field] ?? null, to: patch[field] ?? null })), ...(entry.details ?? [])];
-	if (!changes.length) return false;
+	const untrackedKeys = Object.keys(patch).filter((field) => !(TRACKED as readonly string[]).includes(field));
+	if (!changes.length && !untrackedKeys.length) return false;
 	if (patch.status !== appointment.status && (patch.status === 'in_service' || patch.status === 'completed')) {
 		await assertBeforeServiceComplete(ctx, appointment);
 	}

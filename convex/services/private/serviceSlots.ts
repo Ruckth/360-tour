@@ -5,6 +5,7 @@ import { type Range, localDayRange, mergeRanges, effectivePlan, planBusy, blocks
 import { addDays as nextLocalDate } from '../../shared/dates';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { internal } from '../../_generated/api';
 import { requireAdmin } from '../../auth/model';
 import { demoCode } from '../../shared/codes';
 import { ensureLinkedOrder } from '../../pos/model';
@@ -12,9 +13,11 @@ import { assertValidEmail } from '../../shared/validation';
 import type { IntakeAnswers } from '../../shared/intakeRules';
 import { appendRecordHistory, resolveAppointmentIntake } from '../../settings/model';
 import { resortLocalParts } from '../../shared/time';
+import type { RangedPrice } from '../../shared/rangedPrice';
+import { APPOINTMENT_HOLD_MS, buildServiceRangeOffer } from '../../shared/serviceRange';
 import { patternForDate, patternsForRange } from './rosterHistory';
 import { validateAppointmentIntake } from './intake';
-import { assertServicePrice, resolveServiceOption } from './serviceCatalog';
+import { assertServiceOptionMatch, resolveServiceOption } from './serviceCatalog';
 
 const MINUTE = 60_000;
 
@@ -225,6 +228,7 @@ export type AppointmentInput = {
 	serviceId: Id<'services'>;
 	durationMin?: number;
 	expectedPrice?: number;
+	expectedRange?: RangedPrice | null;
 	intakeRevision?: string;
 	intakeAnswers?: IntakeAnswers;
 	contactOnlyChatQuote?: boolean;
@@ -273,7 +277,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	const service = await ctx.db.get(input.serviceId);
 	if (!service) throw new Error('Service unavailable');
 	const option = resolveServiceOption(service, input.durationMin);
-	assertServicePrice(option.price, service.currency, input.expectedPrice);
+	assertServiceOptionMatch(option, service.currency, input.expectedPrice, input.expectedRange);
 	const end = input.start + option.durationMin * MINUTE;
 	const blockedUntil = end + service.bufferMin * MINUTE;
 	const historical = Boolean(policy && blockedUntil <= Date.now());
@@ -314,7 +318,20 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	const actor = admin?.email ?? input.actor ?? `system:${input.source}`;
 	const accessToken = crypto.randomUUID();
 	const lookup = appointmentLookupFields({ guestPhone, guestEmail });
+	const now = Date.now();
 	const status = completed ? 'completed' as const : 'booked' as const;
+	const rangeOffer = option.rangedPrice
+		? buildServiceRangeOffer({
+			serviceId: service._id,
+			serviceSlug: service.slug,
+			serviceName: service.name,
+			durationMin: option.durationMin,
+			start: input.start,
+			currency: service.currency,
+			rangedPrice: option.rangedPrice,
+		})
+		: undefined;
+	const holdExpiresAt = rangeOffer && !completed ? now + APPOINTMENT_HOLD_MS : undefined;
 	const appointmentId = await ctx.db.insert('appointments', {
 		...(status === 'completed' ? await deliveryCostVersion(ctx, service._id, end) : {}),
 		...(intake ? { intakeRevision: intake.revision } : {}),
@@ -338,10 +355,18 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		paymentStatus: 'unpaid',
 		price: option.price,
 		currency: service.currency,
+		...(rangeOffer ? { rangeOffer } : {}),
+		...(holdExpiresAt !== undefined ? { holdExpiresAt } : {}),
 		confirmationCode: '',
 		accessToken,
-		createdAt: Date.now()
+		createdAt: now
 	});
+	if (holdExpiresAt !== undefined) {
+		await ctx.scheduler.runAt(holdExpiresAt, internal.services.maintenance.expireAppointmentHold, {
+			appointmentId,
+			expectedRevision: 0,
+		});
+	}
 	if (intake?.fields.length) {
 		await ctx.db.insert('appointmentIntakeAnswers', { appointmentId, subject: 'activity', snapshot: intake, bookingAnswers, revision: 1 });
 	}
@@ -362,5 +387,5 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 
 	// Its order from the start (the stay's order for an appointment that is part of a stay), empty until opened at checkout.
 	await ensureLinkedOrder(ctx, input.bookingId ? { bookingId: input.bookingId } : { appointmentId }, actor);
-	return { appointmentId, staffId: chosen._id, confirmationCode, accessToken };
+	return { appointmentId, staffId: chosen._id, confirmationCode, accessToken, ...(rangeOffer ? { rangeOffer } : {}), ...(holdExpiresAt !== undefined ? { holdExpiresAt } : {}) };
 }

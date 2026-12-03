@@ -1,3 +1,4 @@
+import { rangedPriceValidator } from '../shared/rangedPrice';
 import { purchasingTables } from './purchasingTables';
 import { stockExpansionTables } from './stockExpansionTables';
 import { defineTable } from 'convex/server';
@@ -74,6 +75,7 @@ export const commerceTables = {
     barcode: v.optional(v.string()),
     photoId: v.optional(v.id('_storage')),
     price: v.number(),
+    rangedPrice: v.optional(rangedPriceValidator),
     status: catalogueStatus,
     revision: v.number(),
     productName: v.optional(v.string()),

@@ -14,7 +14,7 @@ import type { AdminProperty } from "./admin-bookings-shared";
 import { formatMoney } from "./labels";
 
 function villaSummary(property: AdminProperty) {
-  return `Up to ${property.maxGuests} guests · ${formatMoney(property.pricePerNight, property.currency)} / night`;
+  return `Up to ${property.maxGuests} guests · ${property.rangedPrice ? `${formatMoney(property.rangedPrice.minimum, property.currency)} – ${formatMoney(property.rangedPrice.maximum, property.currency)}` : formatMoney(property.pricePerNight, property.currency)} / night`;
 }
 
 function VillaThumb({

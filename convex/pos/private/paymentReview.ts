@@ -7,6 +7,7 @@ import { assertNoBookingOverlap, nightRows, NIGHT_ROWS_ERROR, OVERLAP_INCOMPLETE
 import { stayDates } from '../../shared/dates';
 import { orderTotals } from '../../shared/orderMath';
 import { ReadBudgetExceeded, readBudget } from '../../lib/readBudget';
+import { assertCatalogueCollection } from './catalogueCollection';
 import { assertCustomerReviewed } from './customerModel';
 import { ATTACHED_PRICE, isSourceRow, orderCouponUnavailable, quoteOrderCoupon, sourceIssue } from './orderModel';
 import { assertNoPendingApprovals } from './staffApprovalState';
@@ -14,7 +15,7 @@ import { checkMembershipPayment } from './membershipModel';
 import { paymentError, paymentGet, paymentRange, type Attempt, type PaymentCtx } from './paymentAttempt';
 
 export function isCommerceLine(line: Doc<'orderLines'>) {
-  return line.kind === 'product' || line.kind === 'package' || line.kind === 'voucher' || !!line.coverage;
+  return !!line.retailRange || line.kind === 'product' || line.kind === 'package' || line.kind === 'voucher' || !!line.coverage;
 }
 
 export async function readPaymentLines(ctx: PaymentCtx, order: Doc<'orders'>, { allowEmpty = false } = {}) {
@@ -70,11 +71,12 @@ export function assertCurrentPaymentSource(issue: Awaited<ReturnType<typeof sour
 
 export async function checkPaymentCart(
   ctx: MutationCtx, order: Doc<'orders'>, expected: Pick<Attempt['reviewedRequest'], 'revision' | 'due' | 'customers'>,
-  options: { lines?: Doc<'orderLines'>[] } = {},
+  options: { lines?: Doc<'orderLines'>[]; catalogueInstructed?: boolean } = {},
 ) {
   await assertNoPendingApprovals(ctx, order._id);
   const lines = options.lines ?? await readPaymentLines(ctx, order);
   if (!lines.length) paymentError('empty_order', 'Add an item first');
+  if (!options.catalogueInstructed) await assertCatalogueCollection(ctx, lines);
   const bookingReads = new Map<Id<'bookings'>, Promise<Doc<'bookings'> | null>>();
   const appointmentReads = new Map<Id<'appointments'>, Promise<Doc<'appointments'> | null>>();
   const booking = (id: Id<'bookings'>) => {

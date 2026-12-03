@@ -79,11 +79,11 @@ export type ReportSale = {
 	coupon?: { couponId: Id<'coupons'>; code: string; campaignId?: Id<'marketingCampaigns'> };
 	/** Stays: the day booked. Orders: settlement day. Appointments: the day first paid. */
 	createdDay: string;
-	/** Day the first own money was received; absent without actual cash, including coupon-only orders. */
+	/** Day of first recorded money for fixed stays and other sales. For ranged stays, day the final amount was covered. */
 	paidDay?: string;
-	/** Checkout orders: day settled, including fully coupon-covered orders; corrected business date. */
+	/** Checkout orders and ranged stays: settlement day, including settlement with no additional tender. */
 	settlementDay?: string;
-	/** Stays/appointments: at least one recorded payment. Orders: settled, including coupon-only. Refunds keep it paid. */
+	/** Fixed stays and appointments: at least one recorded payment. Ranged stays: final amount covered. Orders: settled. Refunds keep it paid. */
 	paid: boolean;
 	/** Money received to date, every date. A stay's equals its stay money gross, less any old order's part (see above). */
 	collected: number;
@@ -154,7 +154,9 @@ const reportSale = v.object({
   coupon: v.optional(v.object({ couponId: v.id('coupons'), code: v.string(), campaignId: v.optional(v.id('marketingCampaigns')) })),
   createdDay: v.string(), paidDay: v.optional(v.string()), settlementDay: v.optional(v.string()),
   paid: v.boolean(), collected: v.number(), refunded: v.number(), discount: v.number(),
-  saleValue: v.optional(v.number()), vatBase: v.optional(v.number()), vat: v.optional(v.number())
+  saleValue: v.optional(v.number()), vatBase: v.optional(v.number()), vat: v.optional(v.number()),
+  // Ranged POS return credits dated within the cash selection, or lifetime for cohort views.
+  refundedVatBase: v.optional(v.number()), refundedVat: v.optional(v.number())
 });
 
 export const reportDataValidator = v.object({

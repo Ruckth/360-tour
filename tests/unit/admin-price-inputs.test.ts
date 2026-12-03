@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { IntlProvider } from "@/platform/intl";
+import commerce from "../../messages/commerce/en.json";
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { getFunctionName, type FunctionReference } from 'convex/server';
@@ -7,6 +9,8 @@ import { AdminPropertyEditor } from '@/components/admin/AdminPropertyEditor';
 import { AdminStaffServicesManager } from '@/components/admin/AdminStaffServicesManager';
 import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
 import { TooltipProvider } from '@/components/ui/tooltip';
+
+const intl = { locale: "en", messages: commerce, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
 
 const state = vi.hoisted(() => ({ save: vi.fn<() => Promise<unknown>>(async () => undefined) }));
 vi.mock('@/platform/navigation', () => ({
@@ -43,7 +47,7 @@ vi.mock('convex/react', () => ({
 
 let root: Root;
 const render = (node: ReactNode) => act(async () => root.render(
-  createElement(TooltipProvider, null, createElement(ConfirmProvider, null, node)),
+  createElement(IntlProvider, intl, createElement(TooltipProvider, null, createElement(ConfirmProvider, null, node))),
 ));
 const submit = (form: HTMLFormElement) => act(async () => {
   form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));

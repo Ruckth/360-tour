@@ -1,0 +1,94 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import { api } from "convex/_generated/api";
+import CheckoutProducts from "@/components/checkout/CheckoutProducts";
+import type { Run } from "@/components/checkout/useOrderWrites";
+import { IntlProvider } from "@/platform/intl";
+import commerceTh from "../../messages/commerce/th.json";
+
+const calls = vi.hoisted(() => ({ add: vi.fn(), results: vi.fn() }));
+
+vi.mock("convex/react", () => ({
+  useQuery: () => [{ branchId: "branch_1", name: "สมุย" }],
+  usePaginatedQuery: (ref: FunctionReference<"query">) => ({
+    results: getFunctionName(ref) === getFunctionName(api.pos.retail.browse) ? calls.results() : [],
+    status: "Exhausted",
+    loadMore: vi.fn(),
+  }),
+  useMutation: () => calls.add,
+}));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  calls.add.mockReset();
+  calls.results.mockReset();
+});
+
+it("shows Thai deposit and conditions, and clears approval after any change or return to prior inputs", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const variant = {
+    variantId: "variant_1", productName: "Tea", label: "Tea", price: 10000, onHand: 8,
+    rangedPrice: { minimum: 10000, maximum: 15000, deposit: 3000, conditions: "ราคาขึ้นอยู่กับบรรจุภัณฑ์" },
+  };
+  calls.results.mockReturnValue([variant]);
+  const run: Run = async task => { await task(undefined, {}); return true; };
+  const intl = { locale: "th", messages: commerceTh, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
+  const render = () => act(async () => root.render(createElement(IntlProvider, intl,
+    createElement(CheckoutProducts, { busy: false, run, onOpenOrder: async () => true }),
+  )));
+  const input = (type: string) => host.querySelector<HTMLInputElement>(`input[type="${type}"]`)!;
+  const submit = () => host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  const acknowledge = () => act(async () => input("checkbox").click());
+  const update = (type: string, value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(type), value);
+    input(type).dispatchEvent(new Event("input", { bubbles: true }));
+    input(type).dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  try {
+    await render();
+    expect(host.textContent).toContain("ราคาขึ้นอยู่กับบรรจุภัณฑ์");
+    expect(host.textContent).toContain("เงินมัดจำที่ต้องจ่ายตอนนี้ ฿30 × 1 = ฿30");
+    expect(host.textContent).toContain("คืนเงินมัดจำเต็มจำนวนเมื่อยกเลิก");
+    expect(submit().disabled).toBe(true);
+
+    await update("date", "2026-12-15");
+    await acknowledge();
+    expect(submit().disabled).toBe(false);
+
+    await update("number", "2");
+    expect(host.textContent).toContain("฿30 × 2 = ฿60");
+    expect(input("checkbox").checked).toBe(false);
+    expect(submit().disabled).toBe(true);
+    await update("number", "1");
+    expect(submit().disabled).toBe(true);
+
+    await acknowledge();
+    await update("date", "2026-12-16");
+    expect(input("checkbox").checked).toBe(false);
+    expect(submit().disabled).toBe(true);
+    await acknowledge();
+
+    const updated = { ...variant.rangedPrice, conditions: "ราคาขึ้นอยู่กับชนิดกล่อง" };
+    calls.results.mockReturnValue([{ ...variant, rangedPrice: updated }]);
+    await render();
+    expect(host.textContent).toContain(updated.conditions);
+    expect(input("checkbox").checked).toBe(false);
+    expect(submit().disabled).toBe(true);
+    expect(calls.add).not.toHaveBeenCalled();
+
+    await acknowledge();
+    await act(async () => submit().click());
+    expect(calls.add).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      quantity: 1, pickupBy: Date.parse("2026-12-16T23:59:59+07:00"), acceptedRange: updated,
+    }));
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
