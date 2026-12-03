@@ -7,6 +7,7 @@ import { GuestChatPage } from "@/components/chat/GuestChatPage";
 import { ServicesView } from "@/components/services/ServicesView";
 import type { Locale } from "@/i18n/routing";
 import { getServiceCatalog, getPublicService } from "@/lib/server/services";
+import { IntlProvider } from "@/platform/intl";
 import { getPublicMessages } from "@/lib/i18n/server-content";
 import type { PageSearch } from "@/lib/page-search";
 import { servicesQuery } from "@/lib/services-query";
@@ -33,8 +34,10 @@ const service = {
 async function ServicesPage({ searchParams }: { searchParams: Promise<PageSearch> }) {
   const query = servicesQuery(guestSearch(await searchParams));
   const [directory, result] = await getServiceCatalog(validateServicesInput(query));
-  const t = getPublicMessages(state.locale).ServiceCatalog;
-  return createElement(ServicesView, { locale: state.locale, t, query, directory, result });
+  const messages = getPublicMessages(state.locale);
+  const view = createElement(ServicesView, { locale: state.locale, t: messages.ServiceCatalog, query, directory, result });
+  const intl = { locale: state.locale, messages, children: null };
+  return createElement(IntlProvider, intl, view);
 }
 async function render(params: Record<string, string> = {}) {
   document.body.innerHTML = renderToStaticMarkup(

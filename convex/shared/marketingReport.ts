@@ -154,7 +154,9 @@ const reportSale = v.object({
   coupon: v.optional(v.object({ couponId: v.id('coupons'), code: v.string(), campaignId: v.optional(v.id('marketingCampaigns')) })),
   createdDay: v.string(), paidDay: v.optional(v.string()), settlementDay: v.optional(v.string()),
   paid: v.boolean(), collected: v.number(), refunded: v.number(), discount: v.number(),
-  saleValue: v.optional(v.number()), vatBase: v.optional(v.number()), vat: v.optional(v.number())
+  saleValue: v.optional(v.number()), vatBase: v.optional(v.number()), vat: v.optional(v.number()),
+  // Ranged POS return credits dated within the cash selection, or lifetime for cohort views.
+  refundedVatBase: v.optional(v.number()), refundedVat: v.optional(v.number())
 });
 
 export const reportDataValidator = v.object({

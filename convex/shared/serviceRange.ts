@@ -97,16 +97,20 @@ export function buildServiceRangeOffer(input: {
 	};
 }
 
+type CheckoutWindow = { stripeCheckoutExpiresAt?: number; checkoutRequest?: { expiresAt: number } };
+
+/** A provider request can already be in flight before its session URL is saved. */
+export function serviceCheckoutExpiresAt(appointment: CheckoutWindow): number {
+	return Math.max(appointment.stripeCheckoutExpiresAt ?? 0, appointment.checkoutRequest?.expiresAt ?? 0);
+}
+
 /** Effective expiry for an unpaid ranged appointment hold (extended during active Stripe checkout). */
-export function appointmentHoldExpiresAt(appointment: {
+export function appointmentHoldExpiresAt(appointment: CheckoutWindow & {
 	createdAt: number;
 	holdExpiresAt?: number;
-	stripeCheckoutExpiresAt?: number;
-	checkoutRequest?: { expiresAt: number };
 }): number {
 	return Math.max(
 		appointment.holdExpiresAt ?? appointment.createdAt + APPOINTMENT_HOLD_MS,
-		appointment.stripeCheckoutExpiresAt ?? 0,
-		appointment.checkoutRequest?.expiresAt ?? 0,
+		serviceCheckoutExpiresAt(appointment),
 	);
 }

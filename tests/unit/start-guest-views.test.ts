@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ExperiencesView } from "@/components/experiences/ExperiencesView";
 import { ServicesView, type ServiceResults } from "@/components/services/ServicesView";
+import { IntlProvider } from "@/platform/intl";
 import { getPublicMessages } from "@/lib/i18n/server-content";
 
 vi.mock("@/platform/link", () => ({
@@ -15,6 +16,7 @@ vi.mock("@/platform/image", () => ({
 }));
 
 const th = getPublicMessages("th");
+const thaiIntl = { locale: "th", messages: th, children: null };
 
 describe("shared guest views", () => {
   it("renders localized experiences with locale-prefixed navigation", () => {
@@ -38,9 +40,9 @@ describe("shared guest views", () => {
   });
 
   it("renders the service catalog's unavailable, empty and paged states", () => {
-    const render = (result: ServiceResults, query = {}) => renderToStaticMarkup(React.createElement(ServicesView, {
+    const render = (result: ServiceResults, query = {}) => renderToStaticMarkup(React.createElement(IntlProvider, thaiIntl, React.createElement(ServicesView, {
       locale: "th", t: th.ServiceCatalog, query, directory: { categories: [{ name: "Spa" }], nextCategory: null } as never, result,
-    }));
+    })));
     expect(render(null)).toContain(th.ServiceCatalog.unavailable);
     expect(render({ page: [], isDone: true, continueCursor: "" } as never)).toContain(th.ServiceCatalog.empty);
 

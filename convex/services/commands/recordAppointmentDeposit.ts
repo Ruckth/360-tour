@@ -5,7 +5,7 @@ import { attemptKey, effectiveTime } from '../../shared/bookingMoney';
 import { locales } from '../../shared/conciergeCopy';
 import { manualPaymentMethod } from '../../shared/financeValidators';
 import { assertMoney } from '../../shared/money';
-import { buildServiceRangeOffer } from '../../shared/serviceRange';
+import { appointmentHoldExpiresAt, buildServiceRangeOffer, serviceCheckoutExpiresAt } from '../../shared/serviceRange';
 import { loadAppointment, MINUTE } from '../private/administration';
 import { assertFresh, recordAppointmentChange } from '../private/appointmentChanges';
 import { findServiceOption } from '../private/serviceCatalog';
@@ -27,7 +27,7 @@ export const recordAppointmentDeposit = adminMutation({
 		const key = attemptKey(args.idempotencyKey);
 		const replay = await ctx.db.query('appointmentPayments').withIndex('by_idempotencyKey', q => q.eq('idempotencyKey', key)).unique();
 		if (replay) {
-			if (replay.appointmentId !== appointment._id || replay.method !== args.method || (args.effectiveAt !== undefined && replay.effectiveAt !== args.effectiveAt)) {
+			if (replay.kind !== 'deposit' || replay.appointmentId !== appointment._id || replay.method !== args.method || (args.effectiveAt !== undefined && replay.effectiveAt !== args.effectiveAt)) {
 				throw new ConvexError('Deposit attempt key was already used for different details.');
 			}
 			return { paymentId: replay._id, replayed: true };
@@ -42,7 +42,10 @@ export const recordAppointmentDeposit = adminMutation({
 		if (appointment.amountPaid > 0 || appointment.rangeFinal) {
 			throw new ConvexError('A deposit was already recorded for this appointment.');
 		}
-		if ((appointment.stripeCheckoutExpiresAt ?? 0) > Date.now()) {
+		if (Date.now() >= appointmentHoldExpiresAt(appointment)) {
+			throw new ConvexError('This appointment hold expired. Please book a new time.');
+		}
+		if (serviceCheckoutExpiresAt(appointment) > Date.now()) {
 			throw new ConvexError('Online checkout is in progress. Wait for it to finish or expire before recording a desk deposit.');
 		}
 		await assertNotOnOpenOrder(ctx, { appointmentId: appointment._id }, 'This appointment');

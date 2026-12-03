@@ -76,7 +76,7 @@ export const checkServiceAvailability = internalQuery({
 				conditions: option.rangedPrice.conditions,
 				cancellationPolicy: option.rangedPrice.cancellationPolicy ?? DEFAULT_RANGE_CANCELLATION,
 			}
-			: { pricingMode: 'fixed' as const, currency: service.currency, price: option.price };
+			: {};
 		assertValidIsoDate(args.date, 'Date');
 		const staff = await activeServiceStaff(ctx, service);
 		const { slots, rostered } = await serviceDayAvailability(ctx, staff, localDayRange(args.date), (option.durationMin + service.bufferMin) * MINUTE);
@@ -353,7 +353,7 @@ export const cancelChatServiceBooking = internalMutation({
 		if (!appointment) throw new Error('No service booking with that reference was found for this guest.');
 		if (appointment.status === 'cancelled') return { state: 'already_cancelled' as const, reference: appointment.confirmationCode };
 		if (appointment.status !== 'booked' || appointment.start <= Date.now()) throw new Error('Only future booked services can be cancelled in chat.');
-		if (appointment.paymentStatus === 'paid' || appointment.amountPaid > 0) throw new Error('Paid or deposit-paid services cannot be cancelled in chat; offer to connect the guest with the host.');
+		if (appointment.paymentStatus === 'paid' || appointment.amountPaid > 0) throw new Error('Paid services and appointments with a deposit cannot be cancelled in chat; offer to connect the guest with the host.');
 		const summary = {
 			reference: appointment.confirmationCode,
 			service: (await ctx.db.get(appointment.serviceId))?.name ?? 'Unknown service',

@@ -12,7 +12,7 @@ import { APPOINTMENT_LOOKBACK, boundedIntegrityRows, openStarts, staffBusyRanges
 import { assertValidTime, blocksTime, localDayRange } from '../../shared/schedule';
 import { serviceOptions, type ServiceOption } from '../../shared/serviceOptions';
 import { assertRangedPrice, sameRangedPrice, type RangedPrice } from '../../shared/rangedPrice';
-import { buildServiceRangeOffer, APPOINTMENT_HOLD_MS } from '../../shared/serviceRange';
+import { buildServiceRangeOffer, serviceCheckoutExpiresAt, APPOINTMENT_HOLD_MS } from '../../shared/serviceRange';
 import { resolveServiceOption } from './serviceCatalog';
 
 export const DAY = 86_400_000;
@@ -243,8 +243,9 @@ export type ServiceTerms = Pick<Doc<'services'>, 'durationMin' | 'bufferMin' | '
 /** Same staff and start time; the length, turnaround and price follow the reviewed service. */
 export async function serviceChange(ctx: MutationCtx, appointment: Doc<'appointments'>, serviceId: Id<'services'>, expected?: ServiceTerms, durationMin?: number) {
 	if (appointment.status !== 'booked' && appointment.status !== 'arrived') throw new Error('Only booked or arrived appointments can change service');
-	if (appointment.paymentStatus !== 'unpaid' || appointment.amountPaid > 0 || appointment.rangeReview || (appointment.stripeCheckoutExpiresAt ?? 0) > Date.now()) {
-		throw new ConvexError('Paid, deposit-paid, or active-checkout appointments cannot change service');
+	if (appointment.paymentStatus !== 'unpaid') throw new ConvexError('Paid appointments cannot change service');
+	if (appointment.amountPaid > 0 || appointment.rangeReview || serviceCheckoutExpiresAt(appointment) > Date.now()) {
+		throw new ConvexError('An appointment with a deposit or active checkout cannot change service');
 	}
 	const service = await ctx.db.get(serviceId);
 	if (!service || service.status !== 'active') throw new Error('Service unavailable');

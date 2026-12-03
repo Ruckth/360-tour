@@ -5,6 +5,7 @@ import type { Id } from '../_generated/dataModel';
 import { api } from '../_generated/api';
 import { resolveCommerceSettings, writeStockMovement } from '../commerce/model';
 import schema from '../schema';
+import { readMarketingReport } from '../marketing/reportRead';
 import { ReadBudget } from '../lib/readBudget';
 import { projectOrderSale } from '../shared/tenderProjection';
 import { resortTodayIso } from '../shared/time';
@@ -504,6 +505,9 @@ it('collects only the disclosed deposit, reserves both bottles, then settles and
   const saleProjection = (id: typeof orderId) => t.run(async ctx => projectOrderSale(await ctx.db.query('orderLines')
     .withIndex('by_orderId', q => q.eq('orderId', id)).collect()));
   expect(await saleProjection(orderId)).toMatchObject({ saleValue: 15000, vatBase: 35000, vat: 2290 });
+  const day = resortTodayIso();
+  const report = await t.run(ctx => readMarketingReport(ctx, { from: day, to: day, basis: 'cash' }));
+  expect(report.sales.find(sale => sale.id === orderId)).toMatchObject({ paid: true, paidDay: day, collected: 35000, saleValue: 15000 });
   const stock = () => t.run(ctx => ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', branchId)).unique());
   expect((await stock())?.onHand).toBe(2);
   await t.run(ctx => ctx.db.patch(variantId, { rangedPrice: { ...range, conditions: 'New catalog terms.' } }));
@@ -525,6 +529,11 @@ it('collects only the disclosed deposit, reserves both bottles, then settles and
   const authorized = await owner.mutation(returns.authorize, selection);
   await owner.mutation(returns.recordPayout, { returnId: authorized.returnId, tillId, operatorRevision: authorized.operatorRevision,
     destinationKey: authorized.claims[0].key, outcome: 'given' });
+  const afterReturn = await t.run(ctx => readMarketingReport(ctx, { from: day, to: day, basis: 'cash' }));
+  expect(afterReturn.sales.find(sale => sale.id === balanceId)).toMatchObject({
+    vat: 3925, refundedVatBase: 30000, refundedVat: 1962,
+  });
+  expect(afterReturn.sales.find(sale => sale.id === orderId)).not.toHaveProperty('refundedVat');
   const depositReceipt = (await owner.query(api.pos.orders.getOrder, { orderId }))!;
   expect(await owner.query(returns.preview, { orderId, tillId, reason: 'Return deposit for the returned bottle', clientKey: 'range-return-advance',
     expectedRevision: depositReceipt.order.revision, expectedCorrectionRevision: depositReceipt.paymentRecord.correctionRevision,
@@ -536,6 +545,7 @@ it.each([
   { byBusiness: false, policy: undefined, refund: 10000 },
   { byBusiness: false, policy: 'Guest cancellations forfeit half the deposit.', refund: 5000 },
 ])('releases a cancelled pickup and refunds the documented amount ($byBusiness / $refund)', async ({ byBusiness, policy, refund }) => {
+  vi.useFakeTimers();
   const fixture = await stockFixture(1);
   const { t, owner, variantId, branchId, tillId } = fixture;
   const range = { minimum: 30000, maximum: 50000, deposit: 10000, conditions: 'Price depends on finish.', cancellationPolicy: policy };
@@ -554,8 +564,23 @@ it.each([
   const returns = payments.returnItems;
   expect(await owner.query(returns.preview, part)).toMatchObject({ amount: refund });
   const authorization = await owner.mutation(returns.authorize, part);
+  const saleDay = resortTodayIso();
+  const report = (day: string, basis: 'cash' | 'cohort' = 'cash') =>
+    t.run(ctx => readMarketingReport(ctx, { from: day, to: day, basis }));
+  const originalSale = (await report(saleDay)).sales.find(sale => sale.id === orderId);
+  expect(originalSale).toMatchObject({ paid: false, collected: 10000, saleValue: 0, vatBase: 10000, vat: 654 });
+  expect(originalSale).not.toHaveProperty('paidDay');
+  vi.setSystemTime(Date.now() + 86400000);
   expect(await owner.mutation(returns.recordPayout, { returnId: authorization.returnId, tillId, operatorRevision: authorization.operatorRevision,
     destinationKey: authorization.claims[0].key, outcome: 'given' })).toMatchObject({ status: 'completed' });
+  const refundDay = resortTodayIso();
+  const refundReport = await report(refundDay);
+  const refundTax = { refundedVatBase: refund, refundedVat: refund === 10000 ? 654 : 327 };
+  expect(refundReport.sales.find(sale => sale.id === orderId)).toMatchObject(refundTax);
+  expect(refundReport.events).toContainEqual({ saleId: orderId, day: refundDay, kind: 'refund', amount: refund });
+  expect((await report(saleDay)).sales.find(sale => sale.id === orderId)).toEqual({ ...originalSale, refunded: refund });
+  expect((await report(saleDay, 'cohort')).sales.find(sale => sale.id === orderId)).toMatchObject(refundTax);
+  expect((await owner.query(api.pos.orders.getOrder, { orderId }))?.totals).toMatchObject({ vat: 654 });
   const list = await owner.query(retail.pickups, { branchId, state: 'cancelled', paginationOpts: { numItems: 10, cursor: null } });
   expect(list.page).toMatchObject([{ id: lineId, refundDue: 0 }]);
   expect(await t.run(ctx => ctx.db.query('stockReservations').collect())).toMatchObject([{ state: 'released' }]);

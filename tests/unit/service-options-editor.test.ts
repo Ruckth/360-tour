@@ -6,6 +6,8 @@ import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AdminStaffServicesManager } from '@/components/admin/AdminStaffServicesManager';
 import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
+import { IntlProvider } from '@/platform/intl';
+import commerce from '../../messages/commerce/en.json';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
 const thai = {
@@ -51,7 +53,7 @@ const save = () => act(async () => {
 });
 const errorFor = (element: HTMLInputElement) => document.getElementById(element.getAttribute('aria-describedby') ?? '')?.textContent;
 async function open(service?: typeof thai) {
-  await act(async () => root.render(createElement(TooltipProvider, null, createElement(ConfirmProvider, null, createElement(AdminStaffServicesManager, { section: 'services' })))));
+  await rerender();
   await act(async () => button(service ? `Edit ${service.name}` : 'Add service').click());
 }
 
@@ -70,7 +72,7 @@ afterEach(async () => {
 });
 
 it('lists a multi-length service with its lengths, price range, badge and pills; a one-length row reads as before', async () => {
-  await act(async () => root.render(createElement(TooltipProvider, null, createElement(ConfirmProvider, null, createElement(AdminStaffServicesManager, { section: 'services' })))));
+  await rerender();
   const [thaiRow, facialRow] = document.querySelectorAll('ul.divide-y > li');
   expect(thaiRow.textContent).toContain('Wellness · 60 / 90 / 120 min + 15 min turnaround · ฿800–1,400 · Nok');
   expect(thaiRow.textContent).toContain('3 durations');
@@ -155,7 +157,12 @@ it('creates a service with one length by default and "Other…" for a custom one
   expect(Object.keys(state.save.mock.calls[0][0]).sort()).toEqual(['bufferMin', 'category', 'currency', 'defaultDurationMin', 'description', 'imageStorageId', 'name', 'options', 'slug', 'staffIds']);
 });
 
-const rerender = () => act(async () => root.render(createElement(TooltipProvider, null, createElement(ConfirmProvider, null, createElement(AdminStaffServicesManager, { section: 'services' })))));
+const editorIntl = { locale: 'en', messages: commerce, children: null };
+const rerender = () => act(async () => {
+  const manager = createElement(AdminStaffServicesManager, { section: 'services' });
+  const view = createElement(TooltipProvider, null, createElement(ConfirmProvider, null, manager));
+  root.render(createElement(IntlProvider, editorIntl, view));
+});
 const stale = () => new ConvexError({ code: 'STALE_ADJUSTMENT_REVISION', message: 'This record changed.' });
 const checkbox = (name: string) => [...document.querySelectorAll('label')].find(label => label.textContent?.includes(name))!.querySelector<HTMLInputElement>('input[type=checkbox]')!;
 

@@ -1,3 +1,5 @@
+import { internal } from '../../_generated/api';
+import { APPOINTMENT_HOLD_MS, serviceCheckoutExpiresAt } from '../../shared/serviceRange';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -91,13 +93,13 @@ export async function recordAppointmentPayment(ctx: MutationCtx, a: Appointment,
   const key = attemptKey(input.idempotencyKey ?? `manual-payment:${a._id}:${a.revision ?? 0}`);
   const replay = await ctx.db.query('appointmentPayments').withIndex('by_idempotencyKey', q => q.eq('idempotencyKey', key)).unique();
   if (replay) {
-    if (replay.appointmentId !== a._id || replay.method !== (input.method ?? 'unrecorded') || (input.effectiveAt !== undefined && replay.effectiveAt !== input.effectiveAt)) throw new Error('Payment attempt key was already used for different details');
+    if ((replay.kind ?? 'full') !== (a.rangeOffer ? 'balance' : 'full') || replay.appointmentId !== a._id || replay.method !== (input.method ?? 'unrecorded') || (input.effectiveAt !== undefined && replay.effectiveAt !== input.effectiveAt)) throw new Error('Payment attempt key was already used for different details');
     return { paymentId: replay._id, replayed: true };
   }
   assertVisitReturnAvailable(a);
   if (input.expectedRevision !== undefined) assertFresh(a, input.expectedRevision);
   if (a.status === 'cancelled') throw new Error('Cancelled appointment cannot be paid');
-  if ((a.stripeCheckoutExpiresAt ?? 0) > Date.now()) {
+  if (serviceCheckoutExpiresAt(a) > Date.now()) {
     throw new ConvexError('Online checkout is in progress. Wait for it to finish or expire before taking payment at the desk.');
   }
   const money = appointmentMoney(a);
@@ -235,12 +237,25 @@ export async function correctAppointmentPayment(ctx: MutationCtx, a: Appointment
   if (input.action === 'cancel') {
     if (payment.refunded > 0 || money.refunded > 0 || data.refunds.length || a.refundedAt !== undefined) throw new Error('Refunded money cannot be cancelled as unreceived');
     await assertNotOnOpenOrder(ctx, { appointmentId: a._id }, 'This appointment');
-    if (money.gross !== payment.amount) throw new Error('Other payments need review before reversing this entry');
-    await ctx.db.patch(payment._id, { status: 'cancelled', cancelledAt: Date.now(), cancelledBy: actor, cancelReason: reason });
+    if (serviceCheckoutExpiresAt(a) > Date.now()) throw new Error('Wait for the online checkout to finish or expire before correcting this payment');
+    const remaining = money.gross - payment.amount;
+    const otherPayments = data.payments.filter(entry => entry.status === 'recorded' && entry._id !== payment._id);
+    const depositLeft = otherPayments.reduce((sum, entry) => sum + (entry.kind === 'deposit' ? entry.amount : 0), 0);
+    if (remaining !== 0 && !(a.rangeOffer && payment.kind === 'balance' && remaining === depositLeft)) {
+      throw new Error('Other payments need review before reversing this entry');
+    }
+    const now = Date.now();
+    const reopenedOffer = payment.kind === 'deposit' && a.status !== 'cancelled' && a.status !== 'no_show' ? a.rangeOffer : undefined;
+    await ctx.db.patch(payment._id, { status: 'cancelled', cancelledAt: now, cancelledBy: actor, cancelReason: reason });
     await write(ctx, a, {
-      paymentStatus: 'unpaid', amountPaid: 0, amountRefunded: 0, paidAt: undefined, paidBy: undefined,
+      paymentStatus: 'unpaid', amountPaid: remaining, amountRefunded: 0, paidAt: undefined, paidBy: undefined,
+      ...(a.rangeOffer ? { receiptNumber: undefined, receiptVatShare: undefined } : {}),
       ...(payment.kind === 'deposit' ? { depositPaidAt: undefined } : {}),
-    }, actor, reason, Date.now());
+      ...(reopenedOffer ? { rangeReview: undefined, rangeFinal: undefined, price: reopenedOffer.minimum, holdExpiresAt: now + APPOINTMENT_HOLD_MS } : {}),
+    }, actor, reason, now);
+    if (reopenedOffer && a.status === 'booked') {
+      await ctx.scheduler.runAt(now + APPOINTMENT_HOLD_MS, internal.services.maintenance.expireAppointmentHold, { appointmentId: a._id });
+    }
   } else {
     const effectiveAt = effectiveTime(input.effectiveAt ?? payment.effectiveAt);
     await ctx.db.patch(payment._id, { method: input.method ?? payment.method, effectiveAt, amendedAt: Date.now(), amendedBy: actor });

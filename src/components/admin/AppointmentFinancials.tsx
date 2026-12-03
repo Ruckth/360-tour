@@ -125,7 +125,7 @@ export function AppointmentMoneyBlock({ appointment, disabled }: { appointment: 
         ? { label: "Paid", amount: data.money.net }
         : { label: "Nothing due", amount: 0 };
 
-  const refundablePayment = data?.payments.find(p => p.status === "recorded" && p.amount > p.refunded);
+  const refundablePayment = data?.payments?.find(p => p.status === "recorded" && p.amount > p.refunded);
 
   async function copyPayLink() {
     if (!appointment.accessToken) return;

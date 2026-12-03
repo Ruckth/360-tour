@@ -1,3 +1,4 @@
+import { serviceCheckoutExpiresAt } from '../../shared/serviceRange';
 import { ConvexError, v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
 import { assertNotOnOpenOrder } from '../../pos/model';
@@ -57,7 +58,7 @@ export const finalizeAppointmentRange = adminMutation({
 		if (!appointment.coverage && (!appointment.rangeReview || money.net <= 0)) {
 			throw new ConvexError('A reviewed deposit is required before setting the final price.');
 		}
-		if ((appointment.stripeCheckoutExpiresAt ?? 0) > Date.now()) {
+		if (serviceCheckoutExpiresAt(appointment) > Date.now()) {
 			throw new ConvexError('Online checkout is in progress. Wait for it to finish or expire before updating the final price.');
 		}
 		await assertNotOnOpenOrder(ctx, { appointmentId: appointment._id }, 'This appointment');

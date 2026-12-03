@@ -53,4 +53,3 @@ function RangeAmountInput({ id, value, onChange }: { id: string; value: number; 
     onChange(amount);
   }} />;
 }
-
