@@ -125,6 +125,7 @@ export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input
 		const payment = await ctx.db.get(input.paymentId);
 		if (!payment || payment.bookingId !== booking._id) throw new Error('That payment belongs to another booking.');
 		if (payment.status !== 'recorded') throw new Error('That payment entry was cancelled as recorded in error, so it has nothing to refund.');
+		if (booking.rangeOffer && payment.origin === 'online') throw new Error('Refund this ranged payment through Stripe; the provider will reconcile the return.');
 		const left = roundMoney(payment.amount - payment.refunded);
 		if (input.amount > left) throw new Error(`At most ${left} of that payment is left to refund.`);
 		await ctx.db.patch(payment._id, { refunded: roundMoney(payment.refunded + input.amount) });
@@ -179,6 +180,7 @@ export type CancelInput = {
 	refund?: RefundInput;
 	/** A cleaned reason when an owner or manager cancels outside the cancellation policy. */
 	policyException?: string;
+	fullRangeRefund?: number;
 };
 
 /**
@@ -199,6 +201,7 @@ export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input
 	const notify = resolveNotify(input.notifyGuest, booking);
 	let updated = await writeBooking(ctx, booking, {
 		status: 'cancelled', cancelledAt: effectiveAt, cancelledBy: input.actor, cancelReason: reason,
+		rangeCancelRefundTarget: input.fullRangeRefund,
 		...(input.policyException ? { cancellationException: { reason: input.policyException, by: input.actor, at: Date.now() } } : {})
 	}, { actor: input.actor, kind: 'cancelled', reason, effectiveAt, details: { keptPaid: money.net, notifiedGuest: notify } });
 	if (notify) await queueCancellationEmail(ctx, booking);
@@ -250,6 +253,7 @@ export async function stayFinancials(ctx: ReadCtx, booking: Booking) {
 		paymentRows.push({
 			_id: payment._id, origin: payment.origin, amount: payment.amount, currency: payment.currency, method: payment.method,
 			effectiveAt: payment.effectiveAt, recordedAt: payment.recordedAt, recordedBy: payment.recordedBy, note: payment.note,
+			rangeRefund: payment.rangeRefund, priceStage: payment.priceStage,
 			refunded: payment.refunded, refundable: payment.status === 'recorded' ? roundMoney(payment.amount - payment.refunded) : 0,
 			status: payment.status, cancelReason: payment.cancelReason, cancelledAt: payment.cancelledAt, cancelledBy: payment.cancelledBy,
 			amendedAt: payment.amendedAt, amendedBy: payment.amendedBy,

@@ -22,6 +22,7 @@ import type {
 } from "@/components/reui/event-calendar/event-calendar-types";
 import { AdminStaffServicesManager, TimeOffDialog } from "@/components/admin/AdminStaffServicesManager";
 import { AppointmentSheet } from "@/components/admin/AppointmentSheet";
+import { ServiceStripeCaptureReviews } from "@/components/admin/ServiceStripeCaptureReviews";
 import { BreakEditDialog } from "@/components/admin/BreakEditDialog";
 import { ADMIN_STAFF_TABS, ADMIN_STAFF_TAB_LABELS, adminStaffTabPath, isAdminStaffTab, type AdminStaffTab } from "@/components/admin/admin-routes";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
@@ -610,6 +611,7 @@ function StaffCalendar() {
 
   return (
     <>
+      <ServiceStripeCaptureReviews />
       {link.appointmentId && linked === null && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
           <p role="status">This linked appointment is no longer available. You can continue in the calendar or return to Therapists.</p>

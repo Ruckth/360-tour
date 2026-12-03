@@ -24,6 +24,8 @@ import { getEffectiveSettings } from '../settings/model';
 import { assertValidEmail } from '../shared/validation';
 import { currentClaim, durableToolValidator, durableTurnValidator, startDurablePreparation, withDurableTool } from '../messaging/model';
 import { queueCancellationEmail } from './private/stays';
+import { stayDepositDue } from '../shared/stayRange';
+import { payableStayRangeOffer } from './private/stayRange';
 import { checkoutBalance, isPayable } from './payments/stripe';
 
 function assertBookingAccess(
@@ -39,13 +41,14 @@ function assertBookingAccess(
 /** The hold lapsed: still pending past its deadline, or already released by expiry maintenance. */
 function holdExpired(booking: Doc<'bookings'>, now: number) {
 	if (booking.status === 'cancelled') return booking.cancelledBy === 'system:expiry';
-	return booking.status === 'pending' && booking.source !== 'admin' && now >= bookingHoldExpiresAt(booking);
+	return booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && now >= bookingHoldExpiresAt(booking);
 }
 
 /** What online payment can do for this stay, mirroring `beginCheckout`'s own checks. */
 function guestPayState(booking: Doc<'bookings'>, now: number): 'payable' | 'settled' | 'expired' | 'closed' {
 	if (holdExpired(booking, now)) return 'expired';
-	if (isPayable(booking)) return 'payable';
+	if (isPayable(booking) || (booking.status === 'confirmed' && booking.rangeOffer?.previousVersion && !booking.rangeReview)) return 'payable';
+	if (booking.status === 'confirmed' && booking.rangeOffer && !booking.rangeFinal && stayMoney(booking).net > 0) return 'settled';
 	if (booking.status !== 'cancelled' && booking.paymentStatus === 'paid' && checkoutBalance(booking) <= 0) return 'settled';
 	return 'closed';
 }
@@ -180,7 +183,13 @@ export const getLifecycleEmailDetails = internalQuery({
 			checkOut: booking.checkOut,
 			guests: booking.guests,
 			total: booking.total,
-			currency: booking.currency
+			currency: booking.currency,
+			rangeUpdate: args.kind === 'updated' && booking.rangeOffer && booking.accessToken ? {
+				offer: booking.rangeOffer, condition: booking.rangeFinal?.condition,
+				token: booking.accessToken, amountDue: checkoutBalance(booking), credit: stayMoney(booking).net,
+			} : undefined,
+			unavailableRefund: args.kind === 'cancellation' && (booking.cancelledBy === 'system:expiry' || booking.cancelledBy === 'system:stripe')
+				&& booking.rangeOffer && booking.paymentStatus === 'refunded' ? stayMoney(booking).refunded : undefined,
 		};
 	}
 });
@@ -198,11 +207,20 @@ export const getById = publicQuery({
 		else await requireAdmin(ctx);
 		// Read only after access is established, so an unauthorized link learns nothing about the stay.
 		const property = await ctx.db.get(booking.propertyId);
-		const payState = guestPayState(booking, Date.now());
-		const holdExpiresAt = payState === 'payable' && booking.status === 'pending' && booking.source !== 'admin'
+		const rangeOffer = await payableStayRangeOffer(ctx, booking, property);
+		const payState = booking.rangeOffer && !rangeOffer ? 'closed' : guestPayState(booking, Date.now());
+		const holdExpiresAt = payState === 'payable' && booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer)
 			? bookingHoldExpiresAt(booking) : undefined;
-		const pendingTerms = args.accessToken && payState === 'payable' && !booking.termsAcceptance ? await currentBookingTerms(ctx) : undefined;
-		return { ...toPublicBooking(booking), pendingTerms, propertyName: property?.name, payState, amountDue: checkoutBalance(booking), holdExpiresAt };
+		const pendingTerms = args.accessToken && payState === 'payable'
+      ? rangeOffer && !booking.rangeFinal && booking.termsAcceptance?.version !== rangeOffer.termsVersion
+        ? { version: rangeOffer.termsVersion, cancellationPolicy: rangeOffer.cancellationPolicy }
+        : !booking.termsAcceptance ? await currentBookingTerms(ctx) : undefined
+      : undefined;
+		return { ...toPublicBooking(booking), pendingTerms, propertyName: rangeOffer?.propertyName ?? property?.name, payState,
+      amountDue: rangeOffer && !booking.rangeFinal && payState === 'payable' ? stayDepositDue(rangeOffer, stayMoney(booking).net, booking.providerRefundWaived) : checkoutBalance(booking), holdExpiresAt,
+      rangeOffer, rangeFinal: booking.rangeFinal ? { rate: booking.rangeFinal.rate, condition: booking.rangeFinal.condition } : undefined,
+      rangeRevision: rangeOffer ? booking.revision ?? 0 : undefined, netPaid: rangeOffer ? stayMoney(booking).net : undefined };
+
 	}
 });
 
@@ -474,7 +492,7 @@ async function loadConfirmProposal(ctx: QueryCtx | MutationCtx, token: string) {
 	if (pending.bookingId && (!booking
 		|| (booking.status !== 'pending' && booking.status !== 'confirmed')
 		|| stayMoney(booking).net >= booking.total
-		|| (booking.status === 'pending' && booking.source !== 'admin' && bookingHoldExpiresAt(booking) <= Date.now()))) return null;
+		|| (booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && bookingHoldExpiresAt(booking) <= Date.now()))) return null;
 	return { session, pending, booking };
 }
 

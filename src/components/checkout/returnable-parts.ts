@@ -91,6 +91,7 @@ export function returnableParts(view: OrderView): DeskPart[] {
         part: { kind: "content", lineId: line._id, contentKey: content.contentKey, units }, maxUnits: units, needsDisposition: kind === "goods",
       }))];
     }
+    if (line.retailRange && !line.retailRange.sourceLineId && !line.pickupRefundDue) return [];
     const tracked = line.kind === "product" || line.kind === "voucher";
     const units = tracked ? (snapshot.contents[0] ? left(snapshot.contents[0]) : 0) : Math.max(0, line.qty - snapshot.returnedUnits);
     if (!units) return [];

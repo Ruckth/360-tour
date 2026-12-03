@@ -13,10 +13,17 @@ import {
   formatOrderNumber,
   formatReceiptNumber,
   orderTitle,
+  includedVat,
+  lineAppliedDeposit,
+  lineBalance,
+  lineDepositSurplus,
+  lineDepositTaken,
   lineDiscount,
   lineNet,
+  lineVatBase,
   roundMoney,
 } from "convex/shared/orderMath";
+import { allocateSalePayments } from "convex/shared/commerce";
 import { parseCheckoutSource } from "@/components/checkout/checkout-source";
 import { amountInput, orderTime, receiptText } from "@/components/checkout/checkout-ui";
 
@@ -35,6 +42,81 @@ describe("order math", () => {
   it("deducts deposits from what is due, never below zero", () => {
     expect(orderTotals([{ unitPrice: 3000000, qty: 1, deposit: 1000000 }, { unitPrice: 120000, qty: 1 }])).toMatchObject({ total: 3120000, deposit: 1000000, due: 2120000 });
     expect(orderTotals([{ unitPrice: 500000, qty: 1, deposit: 500000, discount: { type: "amount", value: 100000 } }])).toMatchObject({ total: 400000, deposit: 400000, due: 0 });
+  });
+
+  describe("ranged deposits stay on their own row", () => {
+    // A ฿300 deposit on a bottle finally priced ฿300, then discounted ฿100.
+    const balance = { unitPrice: 30000, qty: 1, deposit: 30000, discount: { type: "amount" as const, value: 10000 }, retailRange: { sourceLineId: "deposit-row" } };
+    const wrapping = { unitPrice: 15000, qty: 1 };
+
+    it("never lets one row's surplus pay for another row", () => {
+      expect(lineAppliedDeposit(balance)).toBe(20000);
+      expect(lineDepositSurplus(balance)).toBe(10000);
+      expect(lineBalance(balance)).toBe(0);
+      expect(orderTotals([balance, wrapping])).toMatchObject({ total: 35000, deposit: 20000, surplus: 10000, due: 15000 });
+      // A zero balance settles at once, with the surplus kept as a returnable advance.
+      expect(orderTotals([balance])).toMatchObject({ total: 20000, deposit: 20000, surplus: 10000, due: 0, vat: 0 });
+      // Without a surplus the totals keep their earlier shape.
+      expect(orderTotals([wrapping])).not.toHaveProperty("surplus");
+    });
+
+    it("allocates external and voucher tenders only to what each row still owes", () => {
+      const rows = [balance, wrapping].map(line => ({ net: lineNet(line), deposit: lineAppliedDeposit(line) }));
+      const allocation = allocateSalePayments(rows, [{ method: "voucher", voucherId: "v1", amount: 5000 }, { method: "card", amount: 10000 }]);
+      expect(allocation.rows.map(row => row.cells)).toEqual([
+        { vouchers: [{ voucherId: "v1", amount: 0 }], external: 0 },
+        { vouchers: [{ voucherId: "v1", amount: 5000 }], external: 10000 },
+      ]);
+      // The stale pooled deposit (฿300 against ฿350 of goods) would have collected only ฿50.
+      expect(() => allocateSalePayments(rows, [{ method: "card", amount: 5000 }])).toThrow();
+    });
+
+    it("lets goodwill reduce only what is still owed, never the deposit taken", () => {
+      const line = { unitPrice: 40000, qty: 1, deposit: 10000, retailRange: { sourceLineId: "deposit-row" } };
+      expect(lineDepositTaken(line)).toBe(10000);
+      expect(lineAppliedDeposit(line, 30000)).toBe(10000);
+      expect(lineBalance(line, 30000)).toBe(0);
+      expect(lineDepositSurplus(line, 30000)).toBe(0);
+      // Discounting below the deposit leaves the difference as surplus, never a negative balance.
+      expect(lineAppliedDeposit(line, 35000)).toBe(5000);
+      expect(lineDepositSurplus(line, 35000)).toBe(5000);
+      expect(lineBalance(line, 35000)).toBe(0);
+    });
+
+    it("accepts only whole satang deposits", () => {
+      expect(() => lineDepositTaken({ deposit: 100.5 })).toThrow("whole satang");
+      expect(() => lineDepositTaken({ deposit: -1 })).toThrow("whole satang");
+      expect(() => orderTotals([{ unitPrice: 10000, qty: 1, deposit: 0.1 }])).toThrow("whole satang");
+      expect(() => lineAppliedDeposit({ unitPrice: 10000, qty: 1, deposit: 5000 }, 0.5)).toThrow("safe integer satang");
+    });
+
+    it("taxes the deposit on its receipt and only the collected balance on the final receipt", () => {
+      // Two bottles: ฿100 deposit each, finally ฿400 each.
+      const advance = { unitPrice: 10000, qty: 2, retailRange: {} };
+      const final = { unitPrice: 40000, qty: 2, deposit: 20000, retailRange: { sourceLineId: "deposit-row" } };
+      const depositVat = orderTotals([advance]).vat;
+      const balanceVat = orderTotals([final]).vat;
+      expect(depositVat).toBe(includedVat(20000));
+      expect(depositVat).toBe(1308);
+      expect(balanceVat).toBe(includedVat(60000));
+      expect(balanceVat).toBe(3925);
+      // Each tax receipt rounds its own VAT once, so the two can differ from one ฿800 receipt by a satang.
+      expect(includedVat(80000)).toBe(5234);
+      expect(depositVat + balanceVat).toBe(5233);
+      // On a mixed receipt VAT is rounded once over the whole base, not per row.
+      expect(orderTotals([final, { unitPrice: 15, qty: 1 }, { unitPrice: 15, qty: 1 }]).vat).toBe(includedVat(60030));
+    });
+
+    it("keeps exempt products out of VAT and stays taxed on their full charge", () => {
+      expect(orderTotals([{ unitPrice: 10000, qty: 1, retailRange: { exempt: true } }]).vat).toBe(0);
+      expect(orderTotals([{ unitPrice: 40000, qty: 1, deposit: 10000, retailRange: { sourceLineId: "x", exempt: true } }, wrapping]).vat).toBe(includedVat(15000));
+      expect(lineVatBase({ unitPrice: 40000, qty: 1, deposit: 10000, retailRange: { sourceLineId: "x", exempt: true } })).toBe(0);
+      // A stay deposit is not a ranged-product deposit: the stay row keeps VAT on its whole charge.
+      const stay = { unitPrice: 3000000, qty: 1, deposit: 1000000 };
+      expect(lineVatBase(stay)).toBe(3000000);
+      expect(orderTotals([stay])).toMatchObject({ vat: includedVat(3000000), deposit: 1000000, due: 2000000 });
+      expect(orderTotals([stay])).not.toHaveProperty("surplus");
+    });
   });
 
   it("validates split tenders against what is due", () => {

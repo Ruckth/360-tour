@@ -41,6 +41,8 @@ export function CommerceReceiptRow({ line, extras, coupon, truncated }: { line: 
         <span className="min-w-0">{line.name}{line.qty > 1 ? ` ×${line.qty}` : ""}</span>
         <span className="shrink-0 font-sans tabular-nums">{formatMoney(lineGross(line))}</span>
       </div>
+      {line.retailRange && line.detail ? <p className="whitespace-pre-wrap text-xs [overflow-wrap:anywhere]">{line.detail}</p> : null}
+      {line.pickupRefundDue ? <p className="text-xs font-semibold">{copy.t("range.refundDue", { amount: copy.money(line.pickupRefundDue) })}</p> : null}
       {line.staffName ? <p className="text-xs opacity-70">{line.staffName}</p> : null}
       {extras.contents.length ? (
         <ul className="mt-0.5 space-y-0.5 pl-3" aria-label={`${line.name} contents`}>

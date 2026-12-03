@@ -105,7 +105,7 @@ export function AdminPropertiesView() {
                       <StatusBadge {...PROPERTY_STATUS[property.status]} label={property.status === "active" ? "Published" : PROPERTY_STATUS[property.status].label} />
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {formatMoney(property.pricePerNight, property.currency)} / night · {property.maxGuests} guests ·{" "}
+                      {property.rangedPrice ? `${formatMoney(property.rangedPrice.minimum, property.currency)} – ${formatMoney(property.rangedPrice.maximum, property.currency)}` : formatMoney(property.pricePerNight, property.currency)} / night · {property.maxGuests} guests ·{" "}
                       {property.bedrooms} bedrooms · /{property.slug}
                     </p>
                   </div>

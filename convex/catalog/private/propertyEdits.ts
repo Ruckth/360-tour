@@ -3,12 +3,17 @@ import type { MutationCtx } from '../../_generated/server';
 import { catalogueFields, catalogueRevision, recordCatalogueEdit } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { logConfiguration } from '../../settings/model';
-import { amount } from '../../shared/validation';
+import { allowedImageUrl, propertyMediaHost } from '../../shared/imageUrls';
+import { amount, imageUrl } from '../../shared/validation';
 import { scheduleVillaInvalidation } from './villaInvalidation';
+
+export function propertyImageUrl(value: string) {
+  return allowedImageUrl(value, propertyMediaHost(process.env.R2_PUBLIC_BASE_URL)) ? value : imageUrl(value);
+}
 
 type Property = Doc<'properties'>;
 type PropertyPatch = Partial<Pick<Property,
-  'slug' | 'name' | 'tagline' | 'description' | 'pricePerNight' | 'currency' | 'maxGuests' | 'bedrooms' |
+  'slug' | 'name' | 'tagline' | 'description' | 'pricePerNight' | 'rangedPrice' | 'currency' | 'maxGuests' | 'bedrooms' |
   'bathrooms' | 'area' | 'amenities' | 'images' | 'directDiscountPercent' | 'status' | 'tourRoomIds' | 'calendarColor'
 >>;
 
@@ -41,6 +46,7 @@ export function propertyNightlyPrice(price: number) {
 }
 
 export function preparePropertyPriceEdit(ctx: MutationCtx, before: Property, price: number, actor: string) {
+  if (before.rangedPrice) throw new Error('Edit the nightly range in villa details.');
   return preparePropertyEdit(ctx, before, { pricePerNight: propertyNightlyPrice(price) }, actor);
 }
 

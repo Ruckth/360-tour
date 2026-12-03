@@ -281,7 +281,14 @@ export async function logOrder(ctx: MutationCtx, orderId: Id<'orders'>, actor: s
 }
 
 export function appointmentAttachable(appointment: Doc<'appointments'>) {
+	if (appointment.rangeOffer) return false;
 	return appointment.paymentStatus === 'unpaid' && appointment.status !== 'cancelled' && appointment.status !== 'no_show';
+}
+
+export function appointmentRangePosReason(appointment: Doc<'appointments'>): string | null {
+	if (!appointment.rangeOffer) return null;
+	if (!appointment.rangeFinal) return 'Set the final price within the agreed range on the appointment before taking the balance.';
+	return 'Settle ranged service deposits and balances from the appointment sheet or guest payment link so the deposit is credited accurately.';
 }
 
 export function bookingCheckoutBlock(booking: Doc<'bookings'>) {
@@ -309,7 +316,7 @@ export async function bookingLine(ctx: ReadCtx, booking: Doc<'bookings'>, reads:
 		kind: 'booking' as const,
 		bookingId: booking._id,
 		name: `Stay · ${property?.name ?? 'Villa'}`,
-		detail: `${booking.checkIn} → ${booking.checkOut} · ${booking.nights} ${booking.nights === 1 ? 'night' : 'nights'}${booking.confirmationCode ? ` · ${booking.confirmationCode}` : ''}${booking.providerRefundWaived ? ` · ${booking.providerRefundWaived / 100} ${booking.currency} refunded charge waived` : ''}`,
+		detail: `${booking.checkIn} → ${booking.checkOut} · ${booking.nights} ${booking.nights === 1 ? 'night' : 'nights'}${booking.confirmationCode ? ` · ${booking.confirmationCode}` : ''}${booking.providerRefundWaived ? ` · ${booking.providerRefundWaived / 100} ${booking.currency} refunded charge waived` : ''}${booking.rangeFinal ? ` · ${booking.rangeFinal.condition}` : ''}`,
 		unitPrice: bookingChargeTotal(booking),
 		// Booking overrides are authorized by operations (Owner/Manager); checkout starts at that agreed charge.
 		catalogUnitPrice: bookingChargeTotal(booking),
@@ -371,6 +378,9 @@ export async function sourceIssue(ctx: ReadCtx, line: Line, reads: OrderReads = 
 	if (line.appointmentId) {
 		const appointment = await reads.appointment(line.appointmentId);
 		if (!appointment) return { kind: 'gone', message: 'This appointment no longer exists. Remove it from the order.' };
+		const rangedReason = appointmentRangePosReason(appointment);
+		if (rangedReason) return { kind: 'settled', message: `${rangedReason} Remove it from the order.` };
+		if ((appointment.stripeCheckoutExpiresAt ?? 0) > Date.now()) return { kind: 'online', message: ONLINE_CHECKOUT };
 		if (!appointmentAttachable(appointment)) return { kind: 'settled', message: 'This appointment was paid or cancelled since it was added. Remove it from the order.' };
 		if (line.durationMin === undefined) {
 			return { kind: 'changed', message: 'Update the row to confirm the appointment duration and review the total.' };
@@ -430,6 +440,9 @@ async function prepareAttach(ctx: MutationCtx, order: Order, source: OrderSource
 		appointment = (await ctx.db.get(source.appointmentId)) ?? undefined;
 		if (!appointment) throw new ConvexError('Appointment not found');
 		assertVisitReturnAvailable(appointment);
+		const rangedReason = appointmentRangePosReason(appointment);
+		if (rangedReason) throw new ConvexError(rangedReason);
+		if ((appointment.stripeCheckoutExpiresAt ?? 0) > Date.now()) throw new ConvexError(ONLINE_CHECKOUT);
 		if (!appointmentAttachable(appointment)) throw new ConvexError('This appointment has nothing left to pay');
 		assertBaht(appointment.currency, 'This appointment');
 		line = await appointmentLine(ctx, appointment);
@@ -576,8 +589,8 @@ export async function catalogItems(ctx: QueryCtx) {
 	]);
 	// Only baht prices can go on an order (see assertBaht).
 	return {
-		services: services.filter((s) => s.currency === CURRENCY).map((s) => ({ _id: s._id, name: s.name, category: s.category, description: s.description, durationMin: s.durationMin, price: s.price, options: serviceOptions(s), currency: s.currency, staffIds: s.staffIds, imageUrl: s.imageUrl })),
-		rooms: properties.filter((p) => p.currency === CURRENCY).map((p) => ({ _id: p._id, name: p.name, tagline: p.tagline, price: p.pricePerNight, currency: p.currency, maxGuests: p.maxGuests, imageUrl: villaPhoto(p) })),
+		services: services.filter((s) => s.currency === CURRENCY).map((s) => ({ _id: s._id, name: s.name, category: s.category, description: s.description, durationMin: s.durationMin, price: s.price, ...(s.rangedPrice ? { rangedPrice: s.rangedPrice } : {}), options: serviceOptions(s), currency: s.currency, staffIds: s.staffIds, imageUrl: s.imageUrl })),
+		rooms: properties.filter((p) => p.currency === CURRENCY).map((p) => ({ _id: p._id, name: p.name, tagline: p.tagline, price: p.pricePerNight, ...(p.rangedPrice ? { rangedPrice: p.rangedPrice } : {}), currency: p.currency, maxGuests: p.maxGuests, imageUrl: villaPhoto(p) })),
 		/** No extras catalog exists yet; the Extras tab offers custom items. */
 		extras: [] as Array<{ name: string; price: number; category: string }>,
 		staff: staff.map((s) => ({ _id: s._id, name: s.name, color: s.color }))

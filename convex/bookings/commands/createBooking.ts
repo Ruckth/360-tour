@@ -57,6 +57,7 @@ export const createBooking = adminMutation({
 		);
 		await ctx.db.patch(bookingId, { confirmationCode: demoCode('CONF', bookingId as string) });
 		let booking = (await ctx.db.get(bookingId))!;
+		if (booking.rangeOffer && (custom || confirmed)) throw new Error('Create the ranged stay pending and collect its disclosed deposit before confirming.');
 		if (custom) {
 			booking = await writeBooking(ctx, booking, {
 				total: custom.total,

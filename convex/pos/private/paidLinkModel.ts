@@ -22,6 +22,7 @@ export function linkableRow(order: Order, line: Line | null) {
 
 /** Why this appointment can't take this paid service row, or null. Nothing is written. */
 export async function appointmentLinkProblem(ctx: ReadCtx, line: Line, appointment: Doc<'appointments'>) {
+	if (appointment.rangeOffer) return 'Ranged appointments track their deposit and final price on the appointment sheet, so a walk-in row cannot be linked.';
 	if (!appointmentAttachable(appointment)) return 'This appointment is already paid, cancelled or a no-show.';
 	if (appointment.serviceId !== line.serviceId) return 'This is a different service. Only an appointment for the same service can take this payment.';
 	const durationMin = lineDuration(line);

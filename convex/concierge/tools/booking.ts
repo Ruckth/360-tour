@@ -1,6 +1,6 @@
-import { internal } from '../../_generated/api';
+import { api, internal } from '../../_generated/api';
 import type { ActionCtx } from '../../_generated/server';
-import { bookingPaymentUrl, humanToolResult, presentMutationToolResult } from './presentation';
+import { bookingPaymentUrl, humanToolResult, presentMutationToolResult, servicePaymentUrl } from './presentation';
 import type { ToolArgs, ToolContext } from './types';
 export async function previewCoupon(ctx: ActionCtx, fnArgs: ToolArgs, toolContext: ToolContext): Promise<string> {
   const quote = await ctx.runQuery(internal.bookings.bookings.previewChatCoupon, {
@@ -12,6 +12,17 @@ export async function previewCoupon(ctx: ActionCtx, fnArgs: ToolArgs, toolContex
 }
 
 export async function prepareBooking(ctx: ActionCtx, fnName: 'prepare_booking', fnArgs: ToolArgs, toolContext: ToolContext): Promise<string> {
+  const propertySlug = String(fnArgs.propertySlug ?? '');
+  const property = await ctx.runQuery(api.catalog.properties.getOtaComparison, { slug: propertySlug });
+  if (property?.rangedPrice) {
+    const params = new URLSearchParams({ unit: propertySlug, checkin: String(fnArgs.checkIn ?? ''),
+      checkout: String(fnArgs.checkOut ?? ''), guests: String(fnArgs.guests ?? 1) });
+    return humanToolResult({
+      propertySlug,
+      bookingUrl: `${toolContext.siteUrl?.replace(/\/+$/, '') ?? ''}/booking?${params}`,
+      next: 'Send the booking link so the guest can review the villa price range, deposit and cancellation terms before paying.',
+    });
+  }
   const summary = await ctx.runMutation(internal.bookings.bookings.prepareChatBooking, {
     sessionId: toolContext.sessionId,
     ...(toolContext.durableTool ? { durableTool: toolContext.durableTool } : {}),
@@ -49,7 +60,10 @@ export async function getMyBookings(ctx: ActionCtx, toolContext: ToolContext): P
       ...booking,
       ...(accessToken ? { paymentUrl: bookingPaymentUrl(toolContext.siteUrl, bookingId, accessToken) } : {})
     })),
-    services
+    services: services.map(({ appointmentId, accessToken, ...service }) => ({
+      ...service,
+      ...(accessToken ? { paymentUrl: servicePaymentUrl(toolContext.siteUrl, appointmentId, accessToken) } : {})
+    }))
   });
 }
 

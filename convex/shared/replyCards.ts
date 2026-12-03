@@ -1,5 +1,5 @@
 import { chatCouponSummary } from './chatCouponCopy';
-import { allowedImageUrl } from './imageUrls';
+import { allowedImageUrl, PRODUCTION_MEDIA_HOST } from './imageUrls';
 
 /** Presentation data comes only from successful tool results, never model prose. */
 export type ReplyCardAction =
@@ -49,11 +49,11 @@ function siteLink(value: string, siteUrl?: string): string | undefined {
   const url = secureUrl(value, siteUrl);
   try { return url && new URL(url).origin === new URL(siteUrl ?? '').origin ? url : undefined; } catch { return; }
 }
-function image(value: unknown, siteUrl?: string): string | undefined {
-  if (!allowedImageUrl(str(value))) return;
+function image(value: unknown, siteUrl?: string, mediaHost: string = PRODUCTION_MEDIA_HOST): string | undefined {
+  if (!allowedImageUrl(str(value), mediaHost)) return;
   const url = secureUrl(value, siteUrl);
   if (str(value).startsWith('/')) return url && siteLink(url, siteUrl) ? url : undefined;
-  return url && allowedImageUrl(url) ? url : undefined;
+  return url && allowedImageUrl(url, mediaHost) ? url : undefined;
 }
 
 /** Only read-only browsing intents can be generated or accepted as button callbacks. */
@@ -118,7 +118,7 @@ export function cardBrowseMessage(id: unknown): string | undefined {
     : `${phrases[1]} ${slug}${duration}.${locale === 'en' ? ' Ask me which date and time I would like.' : ''}`;
 }
 
-export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: string; locale?: string }): ReplyCard | undefined {
+export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: string; locale?: string; mediaHost?: string }): ReplyCard | undefined {
   let result: Record<string, unknown>;
   try { result = record(JSON.parse(trace.result)); } catch { return; }
   if (result.error || result.ok === false) return;
@@ -127,7 +127,7 @@ export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: st
   const items: ReplyCardItem[] = [];
   const add = (title: unknown, lines: string[], actions: Array<ReplyCardAction | undefined>, photo?: unknown, presentation?: Pick<ReplyCardItem, 'hasDurationChoices'>) => {
     if (!str(title)) return;
-    const photoUrl = image(photo, options.siteUrl);
+    const photoUrl = image(photo, options.siteUrl, options.mediaHost);
     items.push({ title: cardText(str(title).replace(/\s+/g, ' '), 80), lines: lines.filter(Boolean).map(line => cardText(line, 200)).slice(0, 6),
       actions: actions.filter((a): a is ReplyCardAction => !!a).slice(0, 6), ...(photoUrl ? { imageUrl: photoUrl } : {}), ...presentation });
   };
@@ -163,13 +163,20 @@ export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: st
         break;
       }
       for (const s of rows(result.services)) {
-        const choices = rows(s.options).flatMap(({ durationMin, price }) =>
-          validServiceDuration(durationMin) ? [{ durationMin, price, label: `${durationMin} ${minutes}` }] : []);
+        const optionMoney = (price: unknown, rangedPrice: unknown) => {
+          const range = record(rangedPrice);
+          const min = money(range.minimum, s.currency);
+          const max = money(range.maximum, s.currency);
+          return min && max ? `${min}–${max}` : money(price, s.currency);
+        };
+        const choices = rows(s.options).flatMap(({ durationMin, price, rangedPrice }) =>
+          validServiceDuration(durationMin) ? [{ durationMin, price, rangedPrice, label: `${durationMin} ${minutes}` }] : []);
         if (choices.length > 1) {
-          add(s.name, choices.map(choice => `${choice.label} · ${money(choice.price, s.currency)}`),
+          add(s.name, choices.map(choice => `${choice.label} · ${optionMoney(choice.price, choice.rangedPrice)}`),
             choices.map(choice => cardBrowseAction('service', str(s.slug), choice.label, options.locale, choice.durationMin)), s.imageUrl, { hasDurationChoices: true });
         } else {
-          add(s.name, [money(s.price, s.currency), typeof s.durationMin === 'number' ? `${s.durationMin} ${minutes}` : '', str(s.category)],
+          const single = choices[0];
+          add(s.name, [single ? optionMoney(single.price, single.rangedPrice) : optionMoney(s.price, s.rangedPrice), typeof s.durationMin === 'number' ? `${s.durationMin} ${minutes}` : '', str(s.category)],
             [cardBrowseAction('service', str(s.slug), times, options.locale)], s.imageUrl);
         }
       }
@@ -202,12 +209,32 @@ export function replyCardFromTool(trace: ReplyToolTrace, options: { siteUrl?: st
     case 'confirm_service_booking': {
       kind = 'service';
       const preparing = trace.name === 'prepare_service_booking';
-      const amount = money(result.price, result.currency);
+      const min = money(result.minimum, result.currency);
+      const max = money(result.maximum, result.currency);
+      const deposit = money(result.dueNow ?? result.deposit, result.currency);
+      const ranged = Boolean(min && max && deposit);
+      const amount = ranged ? `${min}–${max}` : money(result.price, result.currency);
       if (!amount) return;
       // No generic yes button: an old card must never confirm a newer proposal.
       const duration = validServiceDuration(result.durationMin) ? `${result.durationMin} ${minutes}` : '';
-      add(result.service, [preparing ? proposal : confirmed, `${str(result.date)} ${str(result.time)}`, duration, `${total}: ${amount}`, atResort,
-        preparing ? yes : str(result.confirmationCode)], []);
+      if (ranged) {
+        const paymentAction = !preparing && str(result.paymentUrl) ? uri(pay, str(result.paymentUrl)) : undefined;
+        add(
+          result.service,
+          [
+            preparing ? proposal : result.status === 'deposit_paid' ? paid : pending,
+            `${str(result.date)} ${str(result.time)}`,
+            duration,
+            `${amount} · ${deposit}`,
+            str(result.conditions),
+            preparing ? yes : str(result.confirmationCode),
+          ],
+          [paymentAction],
+        );
+      } else {
+        add(result.service, [preparing ? proposal : confirmed, `${str(result.date)} ${str(result.time)}`, duration, `${total}: ${amount}`, atResort,
+          preparing ? yes : str(result.confirmationCode)], []);
+      }
       break;
     }
     default: return;

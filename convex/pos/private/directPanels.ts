@@ -1,3 +1,4 @@
+import { assertCatalogueCollection } from './catalogueCollection';
 import { assertNoLiveCheckout } from '../../shared/bookingMoney';
 import { openOrderCharging } from './orderLinks';
 import { ConvexError, v, type Infer } from 'convex/values';
@@ -301,10 +302,11 @@ export async function reserveAttemptStays(ctx: MutationCtx, attempt: Doc<'paymen
 }
 
 /** A direct till must save the booking claim before displaying an external collection instruction. */
-export async function reserveDirectStayCollection(ctx: MutationCtx, order: Doc<'orders'>, instruction: { revision: number; due: number }) {
+export async function reserveDirectStayCollection(ctx: MutationCtx, order: Doc<'orders'>, instruction: { revision: number; due: number }, { catalogueInstructed = false } = {}) {
   if (order.revision !== instruction.revision || order.due !== instruction.due) throw new ConvexError('Review the current order before taking payment.');
   const lines = await readPaymentRows(ctx, () => ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', order._id)).take(101));
   if (lines.length > 100) throw new ConvexError('Split this order into smaller payments.');
+  if (!catalogueInstructed) await assertCatalogueCollection(ctx, lines);
   const bookingIds = [...new Set(lines.flatMap(line => line.bookingId ? [line.bookingId] : []))];
   const stays = [];
   for (const id of bookingIds) {

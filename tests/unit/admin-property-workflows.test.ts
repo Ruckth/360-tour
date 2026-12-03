@@ -1,11 +1,16 @@
 // @vitest-environment happy-dom
+import { IntlProvider } from "@/platform/intl";
+import commerce from "../../messages/commerce/en.json";
 import type { Doc, Id } from "convex/_generated/dataModel";
+import { ConvexError } from "convex/values";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withCommerceMessages } from "../support/commerce-intl";
 import { validateAdminPropertySearch } from "@/start-app/admin/admin-route";
+
+const intl = { locale: "en", messages: commerce, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
 
 const state = vi.hoisted(() => ({
   properties: [] as Doc<"properties">[],
@@ -15,7 +20,7 @@ const state = vi.hoisted(() => ({
   mutations: [] as [string, unknown][],
   mutationError: null as unknown,
   failNextCreateRoom: false,
-  uploadUrl: vi.fn(),
+  mediaAction: vi.fn(),
   confirm: vi.fn(),
 }));
 
@@ -42,6 +47,7 @@ vi.mock("@/components/admin/PropertyReviewsEditor", () => ({
   PropertyReviewsEditor: () => createElement("div", { "data-testid": "reviews-panel" }, "Reviews panel"),
 }));
 vi.mock("convex/react", () => ({
+  useAction: (ref: FunctionReference<"action">) => (args: unknown) => state.mediaAction(getFunctionName(ref), args),
   useQuery: (ref: FunctionReference<"query">) => {
     const name = getFunctionName(ref);
     if (name === "catalog/properties:adminList") return state.properties;
@@ -95,7 +101,7 @@ function makeProperty(overrides: Partial<Doc<"properties">> = {}): Doc<"properti
 let root: Root;
 let host: HTMLDivElement;
 
-const render = (node: ReactNode) => act(async () => root.render(node));
+const render = (node: ReactNode) => act(async () => root.render(createElement(IntlProvider, intl, node)));
 const setInput = async (el: HTMLInputElement, value: string) => {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
@@ -108,6 +114,7 @@ beforeEach(() => {
   state.properties = [];
   state.propertyDetail = { property: makeProperty(), rooms: [], deleteBlocker: null, slugLocked: false };
   state.tabParam = "";
+  state.mediaAction.mockReset();
   state.push.mockReset();
   state.mutations = [];
   state.mutationError = null;
@@ -243,9 +250,69 @@ describe("Gallery cover one-step reorder (M35)", () => {
     expect(state.mutations).toEqual([
       [
         "catalog/properties:update",
-        { propertyId: "prop-1", images: ["/5.jpg", "/1.jpg", "/2.jpg", "/3.jpg", "/4.jpg"] },
+        { propertyId: "prop-1", expectedRevision: 0, images: ["/5.jpg", "/1.jpg", "/2.jpg", "/3.jpg", "/4.jpg"] },
       ],
     ]);
+  });
+});
+
+describe("R2 gallery upload", () => {
+  it("checks the receipt after two lost replies, then renews an expired receipt once", async () => {
+    const property = makeProperty({});
+    const url = "https://media.helpgueststay.com/two.png";
+    state.mediaAction.mockResolvedValueOnce({ receiptId: "old", uploadUrl: "https://upload.example.test/old" })
+      .mockRejectedValueOnce(new ConvexError({ code: "UPLOAD_EXPIRED" }))
+      .mockResolvedValueOnce({ receiptId: "new", uploadUrl: "https://upload.example.test/new" })
+      .mockResolvedValueOnce(url);
+    const put = vi.fn().mockRejectedValueOnce(new TypeError("network")).mockRejectedValueOnce(new TypeError("network"))
+      .mockResolvedValueOnce({ ok: true, status: 200 });
+    vi.stubGlobal("fetch", put);
+    await render(createElement(PropertyPhotosEditor, { property, r2Uploads: true }));
+    const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { value: [new File(["image"], "two.png", { type: "image/png" })] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    expect(put).toHaveBeenCalledTimes(3);
+    expect(state.mediaAction.mock.calls.map(([name]) => name.split(":")[1])).toEqual(["start", "finish", "start", "finish"]);
+    expect(state.mutations).toContainEqual(["catalog/properties:appendUploadedPhotos", { propertyId: property._id, urls: [url] }]);
+  });
+
+  it("reuses the original gallery receipt on a manual retry after an inconclusive finalize", async () => {
+    const property = makeProperty({});
+    const uploadUrl = "https://upload.example.test/retry";
+    const url = "https://media.helpgueststay.com/retry.png";
+    state.mediaAction.mockResolvedValueOnce({ receiptId: "first", uploadUrl })
+      .mockRejectedValueOnce(new Error("missing")).mockRejectedValueOnce(new Error("missing")).mockResolvedValueOnce(url);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new TypeError()).mockRejectedValueOnce(new TypeError())
+      .mockResolvedValue({ status: 412 }));
+    await render(createElement(PropertyPhotosEditor, { property, r2Uploads: true }));
+    const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { value: [new File(["image"], "retry.png", { type: "image/png" })] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    const retry = [...host.querySelectorAll("button")].find(button => button.textContent === "Retry upload");
+    expect(retry).toBeDefined();
+    await act(async () => retry!.click());
+    expect(state.mediaAction.mock.calls.map(([name]) => name.split(":")[1])).toEqual(["start", "finish", "finish", "finish"]);
+    expect(state.mutations).toContainEqual(["catalog/properties:appendUploadedPhotos", { propertyId: property._id, urls: [url] }]);
+  });
+
+  it("reconciles an interrupted write and saves the completed part of a batch", async () => {
+    const property = makeProperty({});
+    const uploadUrl = "https://upload.example.test/fixture";
+    const url = "https://media.helpgueststay.com/one.png";
+    state.mediaAction.mockImplementation(async (name: string) => name.endsWith(":start") ? { receiptId: "receipt", uploadUrl } : url);
+    const put = vi.fn().mockRejectedValueOnce(new TypeError("connection lost")).mockResolvedValue({ ok: false, status: 412 });
+    vi.stubGlobal("fetch", put);
+    await render(createElement(PropertyPhotosEditor, { property, r2Uploads: true }));
+    const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File(["image"], "one.png", { type: "image/png" });
+    Object.defineProperty(input, "files", { value: [file, new File(["bad"], "bad.txt", { type: "text/plain" })] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(put).toHaveBeenCalledWith(uploadUrl, {
+      method: "PUT", body: file, headers: { "Content-Type": "image/png", "If-None-Match": "*" },
+    });
+    expect(state.mutations).toContainEqual(["catalog/properties:appendUploadedPhotos", { propertyId: property._id, urls: [url] }]);
+    expect(host.textContent).toContain("bad.txt");
   });
 });
 

@@ -17,6 +17,7 @@ import { useStoredState } from "@/lib/use-stored-state";
 import { changeDue, formatReceiptNumber, lineCouponDiscount, lineGross, lineMemberDiscount, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
 import { cn } from "@/lib/utils";
 import { OrderApprovalStatus } from "./ApprovalRequest";
+import { ReservationActions } from "./RangePickups";
 import { useCheckoutBackend, useCommerce, type CommerceCopy, type OrderId } from "./backend";
 import { RefundForm } from "./RefundForm";
 import { ReplacementVouchers, ReturnInProgressNotice, ReturnItemsAction } from "./ReturnItemsEntry";
@@ -526,6 +527,12 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                   <p className="shrink-0 text-[15px] font-medium font-sans tabular-nums">{formatMoney(line.net)}</p>
                 </div>
                 {commerce && commerceReaders && commerce.rows.has(line._id) ? <RowHistory line={line} extras={commerce.rows.get(line._id)!} receipt={commerce} /> : null}
+                {paid && line.retailRange && line.retailRangeState === "reserved" ? <div className="mt-3 grid gap-2 text-sm">
+                  <p>{line.detail}</p>
+                  <ReservationActions branchId={line.retailRange.branchId}
+                    row={{ id: line._id, range: line.retailRange.offer, quantity: line.qty, canQuote: Boolean(line.pickupCanQuote) }}
+                    onOpenOrder={async id => { if (id !== orderId) onOpenOrder(id); return true; }} />
+                </div> : null}
                 {unscheduled ? <span className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-400/10 dark:text-amber-300">Not scheduled</span> : null}
                 {elsewhere ? <span className="ml-2"><InfoTip label={`Refunding ${line.name}`}>{elsewhere === "booking" ? "Refund this on the booking." : "Refund this on the appointment."}</InfoTip></span> : null}
                 {note ? (

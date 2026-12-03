@@ -15,19 +15,21 @@ export const updateService = adminMutation({
 		const admin = ctx.admin;
 		const service = await ctx.db.get(args.serviceId);
 		if (!service) throw new Error('Service not found');
-		const { serviceId, imageStorageId, expectedRevision, options, defaultDurationMin, durationMin, price, ...changes } = args;
+		const { serviceId, imageStorageId, expectedRevision, options, defaultDurationMin, durationMin, price, rangedPrice, ...changes } = args;
 		const target = { targetType: 'service', targetId: serviceId } as const;
 		const revision = catalogueRevision(target, service, expectedRevision);
 		const slug = changes.slug !== undefined ? required(changes.slug, 'Slug').toLowerCase() : service.slug;
 		const duplicate = await ctx.db.query('services').withIndex('by_slug', (q) => q.eq('slug', slug)).first();
 		if (duplicate && duplicate._id !== serviceId) throw new Error('Service slug already exists');
-		const defaultTermsChanged = durationMin !== undefined || price !== undefined;
+		const defaultTermsChanged = durationMin !== undefined || price !== undefined || rangedPrice !== undefined;
 		const termsChanged = options !== undefined || defaultDurationMin !== undefined || defaultTermsChanged;
+		const nextDefaultRange = rangedPrice === null ? undefined : rangedPrice !== undefined ? rangedPrice : (price !== undefined ? undefined : service.rangedPrice);
 		const currentOptions = defaultTermsChanged ? service.options?.map(option => option.durationMin === service.durationMin
-			? { durationMin: durationMin ?? option.durationMin, price: price ?? option.price }
+			? { durationMin: durationMin ?? option.durationMin, price: price ?? option.price, ...(nextDefaultRange ? { rangedPrice: nextDefaultRange } : {}) }
 			: option) : service.options;
 		const terms = validateService({
 			durationMin: durationMin ?? service.durationMin, price: price ?? service.price,
+			rangedPrice: nextDefaultRange,
 			bufferMin: changes.bufferMin ?? service.bufferMin, defaultDurationMin,
 			options: options ?? currentOptions
 		});

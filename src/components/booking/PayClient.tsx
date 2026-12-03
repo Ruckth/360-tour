@@ -10,6 +10,7 @@ import { useLocale, useTranslations } from "@/platform/intl";
 import { useEffect, useState } from "react";
 import { BookingTermsAgreement } from "./BookingTermsAgreement";
 import { ConvexError } from "convex/values";
+import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { BookedPrice } from "@/components/booking/BookedPrice";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -95,9 +96,11 @@ export function PayClient({
 
   const payable = booking?.payState === "payable";
   const pendingTerms = booking?.pendingTerms;
+  const depositOffer = booking?.rangeOffer && !booking.rangeFinal ? booking.rangeOffer : undefined;
+  const amount = (value: number) => `${currencyPrefix(booking?.currency ?? "THB")}${satangToBaht(value).toLocaleString(locale)}`;
   const agreementReady = !pendingTerms || agreedVersion === pendingTerms.version;
   const payStateNotice = booking && !payable
-    ? t(booking.payState === "settled" ? "paySettled" : booking.payState === "expired" ? "payHoldExpired" : "payClosed")
+    ? depositOffer && booking.status === "confirmed" ? t("stayDepositHeld") : t(booking.payState === "settled" ? "paySettled" : booking.payState === "expired" ? "payHoldExpired" : "payClosed")
     : "";
 
   async function confirmPayment() {
@@ -106,14 +109,18 @@ export function PayClient({
     setLoading(true);
     setError("");
     try {
-      const checkout = await convex.action(api.bookings.payments.stripe.createCheckout, { bookingId: booking._id, accessToken, ...(pendingTerms ? { acceptedTerms: { version: pendingTerms.version, locale } } : {}) });
+      const checkout = await convex.action(api.bookings.payments.stripe.createCheckout, { bookingId: booking._id, accessToken, ...(pendingTerms ? { acceptedTerms: { version: pendingTerms.version, locale } } : {}), ...(depositOffer ? { rangeReview: { version: depositOffer.version, locale } } : {}), ...(booking.rangeRevision === undefined ? {} : { rangeRevision: booking.rangeRevision }) });
       window.location.assign(checkout.url);
     } catch (err) {
-      if (err instanceof ConvexError && err.data?.code === "terms_changed") {
+      if (err instanceof ConvexError && (err.data?.code === "terms_changed" || err.data?.code === "stay_range_changed")) {
         setAgreedVersion(null);
         setTermsChanged(true);
         setChecking(true);
         setCheckRun((current) => current + 1);
+        return;
+      }
+      if (err instanceof ConvexError && err.data?.code === "stay_range_provider_amount") {
+        setError(String(err.data.message));
         return;
       }
       // The response can be lost after checkout starts. Read the booking before offering Pay again.
@@ -136,8 +143,9 @@ export function PayClient({
         {payable ? (
           <div className="mt-4 rounded-xl border border-gold/30 bg-gold/5 px-3 py-2 text-sm">
             <p data-testid="pay-amount-due" className="font-semibold text-foreground">
-              {t("amountDueNow", { amount: `${currencyPrefix(booking.currency)}${satangToBaht(booking.amountDue).toLocaleString(locale)}` })}
+              {depositOffer && booking.amountDue === 0 ? t("stayDepositCredit", { amount: amount(booking.netPaid ?? 0) }) : t("amountDueNow", { amount: `${currencyPrefix(booking.currency)}${satangToBaht(booking.amountDue).toLocaleString(locale)}` })}
             </p>
+            {depositOffer && booking.amountDue > 0 && (booking.netPaid ?? 0) > 0 ? <p className="mt-1 text-muted-foreground">{t("stayDepositCredit", { amount: amount(booking.netPaid ?? 0) })}</p> : null}
             {booking.holdExpiresAt !== undefined ? (
               <p className="mt-1 text-muted-foreground" data-testid="pay-hold-deadline">
                 {t("holdUntil", { time: new Date(booking.holdExpiresAt).toLocaleString(locale, {
@@ -172,13 +180,14 @@ export function PayClient({
             {t("reference", { reference: booking.confirmationCode })}
           </div>
         ) : null}
-        {booking?.subtotal !== undefined ? <BookedPrice booking={booking} className="mt-3" /> : booking ? (
+        {depositOffer ? <StayRangeSummary offer={depositOffer} className="mt-3 space-y-1 rounded-xl bg-muted p-3 text-sm" /> : booking?.subtotal !== undefined ? <BookedPrice booking={booking} className="mt-3" /> : booking ? (
           <p className="mt-3 flex flex-wrap justify-between gap-1 rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
             <span>{t("total")}</span>
             <span>{currencyPrefix(booking.currency)}{satangToBaht(booking.total).toLocaleString(locale)}</span>
           </p>
         ) : null}
-        {payable && quotedTotal !== null && booking.total !== quotedTotal ? (
+        {booking?.rangeFinal ? <div className="mt-3 text-sm"><p>{booking.rangeFinal.condition}</p><p>{t("stayDepositCredit", { amount: amount(booking.netPaid ?? 0) })}</p></div> : null}
+        {payable && !booking.rangeOffer && quotedTotal !== null && booking.total !== quotedTotal ? (
           <Alert variant="warning" className="mt-3">
             <AlertDescription>
               {couponT("totalChanged", { total: `${currencyPrefix(booking.currency)}${satangToBaht(booking.total).toLocaleString()}` })}
@@ -229,7 +238,7 @@ export function PayClient({
                 ? t("verifying")
                 : loading
                   ? t("confirming")
-                  : t("pay")}
+                  : depositOffer && booking?.amountDue === 0 ? t("stayAcceptUpdatedOffer") : booking?.rangeOffer ? t(depositOffer ? "stayPayDeposit" : "stayPayBalance", { amount: amount(booking.amountDue) }) : t("pay")}
             </Button>
           )}
           <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm font-medium text-muted-foreground">

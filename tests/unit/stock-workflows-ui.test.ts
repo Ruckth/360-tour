@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { IntlProvider } from "@/platform/intl";
+import commerce from "../../messages/commerce/en.json";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -41,6 +43,8 @@ import { StockSectionShell } from "@/components/stock/StockSectionNav";
 import { StockVariantPickerDialog } from "@/components/stock/StockVariantPicker";
 import type { StockLineDraft } from "@/components/stock/stock-types";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
+
+const intl = { locale: "en", messages: commerce, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
 
 const mockNav = vi.hoisted(() => ({
   segment: "balances" as string | null,
@@ -113,7 +117,7 @@ function setInputValue(input: HTMLInputElement, value: string) {
 }
 
 function wrap(node: ReactNode) {
-  return createElement(ConfirmProvider, null, node);
+  return createElement(IntlProvider, intl, createElement(ConfirmProvider, null, node));
 }
 
 function getMutationSpy(ref: FunctionReference<"mutation">) {

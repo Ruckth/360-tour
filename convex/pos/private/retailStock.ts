@@ -26,7 +26,7 @@ export async function requireRetailBranch(ctx: QueryCtx, actor: StaffActor, bran
 export async function retailProductLines(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], variantId: Id<'productVariants'>) {
   const heldLines = new Set((await openHandoversForOrder(ctx, order)).map(handover =>
     handover.successorOrderId === order._id ? handover.successorLineId ?? handover.lineId : handover.lineId));
-  return lines.filter(row => row.kind === 'product' && row.variantId === variantId && !heldLines.has(row._id));
+  return lines.filter(row => row.kind === 'product' && row.variantId === variantId && !row.retailRange && !heldLines.has(row._id));
 }
 
 export async function assertRetailQuantity(ctx: QueryCtx, args: {

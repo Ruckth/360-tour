@@ -219,7 +219,7 @@ export const instructDirectPanel = staffMutation({
       if (holder && (!panel || holder.panelKey !== panel.panelKey || holder.tillId !== panel.tillId)) {
         await refusePanelElsewhere(ctx, holder, ctx.staff.capabilities.approve);
       }
-      stays = await reserveDirectStayCollection(ctx, order, instruction);
+      stays = await reserveDirectStayCollection(ctx, order, instruction, { catalogueInstructed: matchesInstruction(panel?.instruction, instruction) });
     }
     if (!panel) {
       if (stays.length || cutoverStarted(await readCommerceSettings(ctx))) {

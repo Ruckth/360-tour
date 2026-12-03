@@ -1,8 +1,12 @@
 // @vitest-environment happy-dom
+import { IntlProvider } from "@/platform/intl";
+import commerce from "../../messages/commerce/en.json";
 import { act, createElement, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ServiceOptionsEditor, useServiceOptions } from '@/components/admin/ServiceOptionsEditor';
+
+const intl = { locale: "en", messages: commerce, children: null } satisfies import("react").ComponentProps<typeof IntlProvider>;
 
 let root: Root;
 let state!: ReturnType<typeof useServiceOptions>;
@@ -24,7 +28,7 @@ afterEach(async () => {
 const remove = (label: string) => act(async () => document.querySelector<HTMLButtonElement>(`[aria-label="Remove ${label}"]`)!.click());
 
 it('F14: removing the default with several lengths left asks for a replacement instead of assigning one', async () => {
-  await act(async () => root.render(createElement(Harness)));
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(Harness))));
   expect(document.body.textContent).toContain('60 min ฿1,000 (default)');
   await remove('60 min');
   expect(document.querySelector('[role="alert"]')!.textContent).toContain('Choose which remaining length');
@@ -40,7 +44,7 @@ it('F14: removing the default with several lengths left asks for a replacement i
 });
 
 it('F14: with one length left it becomes the default, which is unambiguous', async () => {
-  await act(async () => root.render(createElement(Harness)));
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(Harness))));
   await remove('90 min');
   await remove('60 min');
   expect(document.querySelector('[role="alert"]')).toBeNull();

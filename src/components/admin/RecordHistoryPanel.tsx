@@ -65,6 +65,7 @@ const LABELS: Record<string, string> = {
   name: "Name",
   description: "Description",
   pricePerNight: "Price per night",
+  rangedPrice: "Nightly price range",
   maxGuests: "Maximum guests",
   bedrooms: "Bedrooms",
   bathrooms: "Bathrooms",

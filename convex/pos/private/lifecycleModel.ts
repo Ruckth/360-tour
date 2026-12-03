@@ -31,6 +31,11 @@ export type RestoreConflict = {
 export async function restoreConflicts(ctx: ReadCtx, order: Order, lines: Line[], actor: StaffActor): Promise<RestoreConflict[]> {
 	const out: RestoreConflict[] = [];
 	for (const line of lines) {
+    if (line.retailRange) {
+      out.push({ kind: 'changed', blocking: true, lineId: line._id, name: line.name, order: null,
+        message: line.retailRange.sourceLineId ? 'Reopen the paid reservation to review its pickup balance.' : 'The stock hold was released. Review availability and the deposit for a new reservation.' });
+      continue;
+    }
 		if (!isSourceRow(line)) continue;
 		let other: Order | null = null;
 		if (line.bookingId) other = await openOrderCharging(ctx, { bookingId: line.bookingId }, order._id);

@@ -409,7 +409,10 @@ function AppointmentEditForm({
   useEffect(() => { onBusyChange(saving); return () => onBusyChange(false); }, [saving, onBusyChange]);
   const [error, setError] = useState("");
   const canChangeService =
-    (appointment.status === "booked" || appointment.status === "arrived") && appointment.paymentStatus === "unpaid";
+    (appointment.status === "booked" || appointment.status === "arrived")
+    && appointment.paymentStatus === "unpaid"
+    && (appointment.amountPaid ?? 0) === 0
+    && !appointment.rangeReview;
   // Services this staff member performs, plus the current one so the select shows it.
   const options = intake ? [] : services.filter((s) => s.staffIds.includes(appointment.staffId) && s._id !== appointment.serviceId);
   if (service) options.unshift(service);
@@ -443,7 +446,17 @@ function AppointmentEditForm({
         guestPhone: text("guestPhone"),
         guestEmail: text("guestEmail"),
         notes: text("notes"),
-        ...(serviceChanged && chosen && option ? { serviceId, durationMin: option.durationMin, expectedService: { durationMin: option.durationMin, bufferMin: chosen.bufferMin, price: option.price, currency: chosen.currency } } : {}),
+        ...(serviceChanged && chosen && option ? {
+          serviceId,
+          durationMin: option.durationMin,
+          expectedService: {
+            durationMin: option.durationMin,
+            bufferMin: chosen.bufferMin,
+            price: option.price,
+            currency: chosen.currency,
+            ...(option.rangedPrice ? { rangedPrice: option.rangedPrice } : {}),
+          },
+        } : {}),
       });
       onDone();
     } catch (err) {

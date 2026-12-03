@@ -1,6 +1,6 @@
 import { isStoredCalendarColor } from '../../shared/calendarColors';
 import { assertTimeOffRange } from '../../shared/timeOff';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { attachPhotoUpload } from './photos';
@@ -10,7 +10,9 @@ import { type DayPlan, type RosterBreak } from '../../shared/serviceScheduleType
 import { initializeWeeklyPattern } from './rosterHistory';
 import { APPOINTMENT_LOOKBACK, boundedIntegrityRows, openStarts, staffBusyRanges } from './serviceSlots';
 import { assertValidTime, blocksTime, localDayRange } from '../../shared/schedule';
-import { serviceOptions } from '../../shared/serviceOptions';
+import { serviceOptions, type ServiceOption } from '../../shared/serviceOptions';
+import { assertRangedPrice, sameRangedPrice, type RangedPrice } from '../../shared/rangedPrice';
+import { buildServiceRangeOffer, serviceCheckoutExpiresAt, APPOINTMENT_HOLD_MS } from '../../shared/serviceRange';
 import { resolveServiceOption } from './serviceCatalog';
 
 export const DAY = 86_400_000;
@@ -53,26 +55,56 @@ export function validateHours(rows: Array<{ weekday: number; start: string; end:
 	}
 }
 
+function normalizeRangedPrice(range: RangedPrice): RangedPrice {
+	const normalized: RangedPrice = {
+		minimum: range.minimum,
+		maximum: range.maximum,
+		deposit: range.deposit,
+		conditions: range.conditions.trim(),
+		...(range.cancellationPolicy?.trim() ? { cancellationPolicy: range.cancellationPolicy.trim() } : {}),
+	};
+	assertRangedPrice(normalized);
+	return normalized;
+}
+
 export function validateService(input: Pick<Doc<'services'>, 'options' | 'bufferMin'> & {
-	durationMin?: number; price?: number; defaultDurationMin?: number;
+	durationMin?: number; price?: number; rangedPrice?: RangedPrice | null; defaultDurationMin?: number;
 }) {
 	const options = input.options;
 	if (options && (options.length < 1 || options.length > 6 || new Set(options.map(option => option.durationMin)).size !== options.length)) {
 		throw new Error('Choose 1–6 distinct service durations');
 	}
-	const durations = options ?? [{ durationMin: input.durationMin, price: input.price }];
-	for (const { durationMin, price } of durations) {
+	const raw = options ?? [{
+		durationMin: input.durationMin,
+		price: input.price,
+		...(input.rangedPrice ? { rangedPrice: input.rangedPrice } : {}),
+	}];
+	const normalized: ServiceOption[] = [];
+	for (const entry of raw) {
+		const { durationMin, price, rangedPrice } = entry;
 		if (durationMin === undefined || !Number.isInteger(durationMin) || durationMin <= 0 || durationMin % 15 !== 0) {
 			throw new Error('Duration must be a positive multiple of 15 minutes');
 		}
 		const turnaround = turnaroundProblem(input.bufferMin, durationMin);
 		if (turnaround) throw new Error(turnaround);
-		if (price === undefined || !Number.isSafeInteger(price) || price < 0) throw new Error('Price must be a nonnegative integer in satang');
+		if (rangedPrice) {
+			const clean = normalizeRangedPrice(rangedPrice);
+			// Ranged scalar projects minimum, never a payable amount.
+			normalized.push({ durationMin, price: clean.minimum, rangedPrice: clean });
+		} else {
+			if (price === undefined || !Number.isSafeInteger(price) || price < 0) throw new Error('Price must be a nonnegative integer in satang');
+			normalized.push({ durationMin, price });
+		}
 	}
-	const selected = durations.find(option => option.durationMin === (input.defaultDurationMin ?? input.durationMin));
-	if (selected?.durationMin === undefined || selected.price === undefined) throw new Error('Choose a default duration from the service options');
-	const terms = { durationMin: selected.durationMin, price: selected.price, options };
-	return { ...terms, options: options && serviceOptions(terms) };
+	const selected = normalized.find(option => option.durationMin === (input.defaultDurationMin ?? input.durationMin));
+	if (!selected) throw new Error('Choose a default duration from the service options');
+	const sorted = options ? [...normalized].sort((a, b) => a.durationMin - b.durationMin) : undefined;
+	return {
+		durationMin: selected.durationMin,
+		price: selected.price,
+		rangedPrice: selected.rangedPrice,
+		options: sorted,
+	};
 }
 
 export async function validateStaffIds(ctx: MutationCtx, staffIds: Id<'staff'>[]) {
@@ -88,7 +120,7 @@ export const appointmentCount = (n: number) => (n === 1 ? '1 upcoming appointmen
 
 export const staffSnapshot = (row: Doc<'staff'>) => ({ name: row.name, role: row.role, color: row.color, status: row.status, workingHours: row.workingHours, breaks: row.breaks, archivedServiceIds: row.archivedServiceIds ?? [], hasPhoto: Boolean(row.avatarUrl) });
 
-export const serviceSnapshot = (row: Doc<'services'>) => ({ slug: row.slug, name: row.name, description: row.description, category: row.category, durationMin: row.durationMin, bufferMin: row.bufferMin, price: row.price, options: serviceOptions(row), currency: row.currency, staffIds: row.staffIds, status: row.status, hasPhoto: Boolean(row.imageUrl) });
+export const serviceSnapshot = (row: Doc<'services'>) => ({ slug: row.slug, name: row.name, description: row.description, category: row.category, durationMin: row.durationMin, bufferMin: row.bufferMin, price: row.price, ...(row.rangedPrice ? { rangedPrice: row.rangedPrice } : {}), options: serviceOptions(row), currency: row.currency, staffIds: row.staffIds, status: row.status, hasPhoto: Boolean(row.imageUrl) });
 
 export const timeOffSnapshot = (row: Doc<'staffTimeOff'>) => ({ staffId: row.staffId, start: row.start, end: row.end, label: row.label });
 
@@ -206,16 +238,19 @@ export const transitions: Record<Doc<'appointments'>['status'], Doc<'appointment
 	completed: [], cancelled: [], no_show: []
 };
 
-export type ServiceTerms = Pick<Doc<'services'>, 'durationMin' | 'bufferMin' | 'price' | 'currency'>;
+export type ServiceTerms = Pick<Doc<'services'>, 'durationMin' | 'bufferMin' | 'price' | 'currency'> & { rangedPrice?: RangedPrice };
 
 /** Same staff and start time; the length, turnaround and price follow the reviewed service. */
 export async function serviceChange(ctx: MutationCtx, appointment: Doc<'appointments'>, serviceId: Id<'services'>, expected?: ServiceTerms, durationMin?: number) {
 	if (appointment.status !== 'booked' && appointment.status !== 'arrived') throw new Error('Only booked or arrived appointments can change service');
-	if (appointment.paymentStatus !== 'unpaid') throw new Error('Paid appointments cannot change service');
+	if (appointment.paymentStatus !== 'unpaid') throw new ConvexError('Paid appointments cannot change service');
+	if (appointment.amountPaid > 0 || appointment.rangeReview || serviceCheckoutExpiresAt(appointment) > Date.now()) {
+		throw new ConvexError('An appointment with a deposit or active checkout cannot change service');
+	}
 	const service = await ctx.db.get(serviceId);
 	if (!service || service.status !== 'active') throw new Error('Service unavailable');
 	const option = resolveServiceOption(service, durationMin);
-	if (expected && (option.durationMin !== expected.durationMin || service.bufferMin !== expected.bufferMin || option.price !== expected.price || service.currency !== expected.currency)) {
+	if (expected && (option.durationMin !== expected.durationMin || service.bufferMin !== expected.bufferMin || option.price !== expected.price || service.currency !== expected.currency || !sameRangedPrice(option.rangedPrice, expected.rangedPrice))) {
 		throw new Error('The service changed since you reviewed it. Review the latest service and try again.');
 	}
 	const staff = await ctx.db.get(appointment.staffId);
@@ -227,7 +262,27 @@ export async function serviceChange(ctx: MutationCtx, appointment: Doc<'appointm
 	if ((await staffBusyRanges(ctx, staff, appointment.start, blockedUntil, appointment._id)).length) {
 		throw new Error(`${staff.name} isn't free for the full ${option.durationMin + service.bufferMin} minutes this service needs`);
 	}
-	return { serviceId: service._id, serviceNameSnapshot: service.name, end, blockedUntil, price: option.price, currency: service.currency };
+	const rangeOffer = option.rangedPrice
+		? buildServiceRangeOffer({
+			serviceId: service._id,
+			serviceSlug: service.slug,
+			serviceName: service.name,
+			durationMin: option.durationMin,
+			start: appointment.start,
+			currency: service.currency,
+			rangedPrice: option.rangedPrice,
+		})
+		: undefined;
+	return {
+		serviceId: service._id,
+		serviceNameSnapshot: service.name,
+		end,
+		blockedUntil,
+		price: option.price,
+		currency: service.currency,
+		rangeOffer,
+		holdExpiresAt: rangeOffer ? Date.now() + APPOINTMENT_HOLD_MS : undefined,
+	};
 }
 
 export type RosterConflict = {

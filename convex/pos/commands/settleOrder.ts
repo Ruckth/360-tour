@@ -20,6 +20,7 @@ import { assertCustomerReviewed, CUSTOMER_POS_INTEGRATION_ENABLED } from '../pri
 import { markCustomerValueStale } from '../private/customerValueQueue';
 import { closeSettledDirectPanel } from '../private/directPanels';
 import { assertCurrentPaymentSource, checkPaymentCart, checkPaymentTotals, isCommerceLine } from '../private/paymentReview';
+import { assertCatalogueCollection } from '../private/catalogueCollection';
 import { paymentEvidence } from '../private/paymentRecovery';
 import { preflightAttempt } from '../private/attemptPreflight';
 import { reviewedStock, stockReviewMatches, writeCommercePayment } from '../private/paymentCommerce';
@@ -92,6 +93,7 @@ export const settleOrder = staffMutation({
     const lines = await orderLines(ctx, order._id);
     if (!lines.length) throw new ConvexError('Add an item first');
     if (lines.some(isCommerceLine)) paymentError('sale_disabled', 'Commerce rows require the new payments panel.');
+    if (!panel.catalogueInstructed) await assertCatalogueCollection(ctx, lines);
     const totals = await checkPaymentTotals(ctx, order, lines, { revision: args.expectedRevision, due: roundMoney(args.expectedDue) }, false);
     assertTenders(args.tenders, totals.due);
     const customer = order.customerId ? await ctx.db.get(order.customerId) : null;

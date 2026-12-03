@@ -1,5 +1,7 @@
 "use client";
 
+import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
+import { calculateStayRange } from "convex/shared/stayRange";
 import { satangToBaht } from 'convex/shared/money';
 
 import { Info, TicketPercent } from "lucide-react";
@@ -103,6 +105,8 @@ export function BookingPriceSummary({
 }) {
   const villaT = useTranslations("Villa");
   const comparison = useOtaComparison(property.slug);
+  const rangedPrice = property.rangedPrice;
+  const range = rangedPrice && { ...calculateStayRange(rangedPrice, property, nights || 1), currency: property.currency, conditions: rangedPrice.conditions };
   const money = (amount: number) => `${currencyPrefix(property.currency)}${satangToBaht(amount).toLocaleString()}`;
   return (
     <Card className={cn("h-fit min-w-0 p-4 shadow-lg md:p-5", hasInlinePrice && !comparison && "hidden lg:block")}>
@@ -124,7 +128,7 @@ export function BookingPriceSummary({
         </div>
       </div>
       <div aria-live="polite" className={cn("mt-3 text-xs text-muted-foreground lg:mt-4 lg:text-sm", hasInlinePrice && "hidden lg:block")}>
-        <PriceLines
+        {range ? <StayRangeSummary offer={range} /> : <PriceLines
           currency={property.currency}
           priceLabel={`${money(property.pricePerNight)} ${villaT("perNight")} x ${nights || 0}`}
           subtotal={subtotal}
@@ -133,9 +137,9 @@ export function BookingPriceSummary({
           note={note}
           className="lg:space-y-2"
           totalClassName="lg:pt-3 lg:text-base"
-        />
+        />}
       </div>
-      {comparison ? (
+      {comparison && !range ? (
         <OtaRateComparison
           className="mt-4"
           rates={comparison.rates}

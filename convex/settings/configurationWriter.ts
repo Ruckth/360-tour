@@ -27,6 +27,7 @@ export function propertySnapshot(p: Doc<'properties'>) {
 		tagline: p.tagline,
 		description: p.description,
 		pricePerNight: p.pricePerNight,
+		...(p.rangedPrice ? { rangedPrice: p.rangedPrice } : {}),
 		currency: p.currency,
 		maxGuests: p.maxGuests,
 		bedrooms: p.bedrooms,

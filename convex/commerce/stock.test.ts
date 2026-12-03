@@ -695,3 +695,26 @@ it('relocates tracked lots independently and protects their assigned quantities 
   await expect(t.run(ctx => ctx.db.query('stockLotMovements').withIndex('by_movementId', q => q.eq('movementId', receipt.movementId)).unique()))
     .resolves.toMatchObject({ allocations: [{ lotId: early._id, quantity: 2 }] });
 });
+
+it('summarizes active fixed and ranged variants and replaces terms only after a valid save', async () => {
+  const { manager, branchId } = await fixture();
+  const range = { minimum: 35000, maximum: 50000, deposit: 10000, conditions: 'Hand finishing costs more.' };
+  const input = { branchId, name: 'Two finishes', vatProfile: 'standard' as const };
+  const variants = [{ label: 'Plain', price: 25000 }, { label: 'Finished', price: 35000, rangedPrice: range }];
+  const productId = await manager.mutation(stock.saveProduct, { ...input, variants });
+  const read = async () => (await manager.query(stock.getProduct, { branchId, productId }))!;
+  const saved = await read();
+  expect(saved.product).toMatchObject({ minPrice: 25000, maxPrice: 50000 });
+  const fixed = saved.variants.find(variant => variant.label === 'Plain')!;
+  const ranged = saved.variants.find(variant => variant.label === 'Finished')!;
+  expect(ranged.rangedPrice).toEqual(range);
+  const edit = { ...input, productId, expectedRevision: saved.product.revision };
+  const rows = [{ ...variants[0], variantId: fixed._id }, { ...variants[1], variantId: ranged._id }];
+  await expect(manager.mutation(stock.saveProduct, { ...edit, variants: [rows[0], { ...rows[1], rangedPrice: { ...range, conditions: '  ' } }] }))
+    .rejects.toThrow('Explain how');
+  expect((await read()).product.revision).toBe(saved.product.revision);
+  await manager.mutation(stock.saveProduct, { ...edit, variants: [rows[0], { label: 'Finished', variantId: ranged._id, price: 42000 }] });
+  const reset = await read();
+  expect(reset.product).toMatchObject({ minPrice: 25000, maxPrice: 42000 });
+  expect(reset.variants.find(row => row._id === ranged._id)?.rangedPrice).toBeUndefined();
+});

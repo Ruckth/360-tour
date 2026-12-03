@@ -928,3 +928,40 @@ test("reviews a product shortage before showing the payment instruction", async 
   const balances = await page.evaluate(() => (window as unknown as { payDesk: { fixtureRows(t: string): Promise<unknown[]> } }).payDesk.fixtureRows("stockLevels"));
   expect(balances).toContainEqual(expect.objectContaining({ onHand: -1, needsRecount: true }));
 });
+
+test("reviews a Thai product deposit and collects it with a fixed product", async ({ page }) => {
+  await page.setViewportSize(WIDTHS.landscape);
+  await page.goto("/tests/browser/pay-desk.html?mode=attempts&scenario=range");
+  await page.locator("[data-fixture-ready]").waitFor();
+
+  const panel = page.getByRole("complementary", { name: "Order", exact: true });
+  await expect(panel.getByTestId("order-due")).toHaveText("฿150");
+  await page.getByRole("tab", { name: "สินค้า", exact: true }).click();
+  const offer = page.locator("form").filter({ hasText: "Custom tea box" });
+  const add = offer.getByRole("button", { name: "เพิ่ม Custom tea box" });
+  const terms = "ราคาสุดท้ายขึ้นอยู่กับบรรจุภัณฑ์ที่เลือก";
+  const policy = "คืนเงินมัดจำเต็มจำนวนเมื่อยกเลิกก่อนวันรับสินค้า";
+  await expect(offer).toContainText(terms);
+  await expect(offer).toContainText(policy);
+  await expect(offer).toContainText("เงินมัดจำที่ต้องจ่ายตอนนี้ ฿100 × 1 = ฿100");
+  const deadline = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  await offer.getByLabel("กำหนดรับสินค้า (เวลาไทย)").fill(deadline);
+  await expect(add).toBeDisabled();
+  await offer.getByRole("checkbox").check();
+  await offer.getByRole("spinbutton").fill("2");
+  await expect(offer).toContainText("ช่วงราคารวม ฿700–฿1,000");
+  await expect(offer).toContainText("เงินมัดจำที่ต้องจ่ายตอนนี้ ฿100 × 2 = ฿200");
+  await expect(add).toBeDisabled();
+  await offer.getByRole("checkbox").check();
+  await add.click();
+
+  await expect(panel.getByTestId("order-due")).toHaveText("฿350");
+  await panel.getByRole("button", { name: "Card", exact: true }).click();
+  await expect(panel.getByText("Charge ฿350 on the terminal")).toBeVisible();
+  await panel.getByRole("button", { name: "Confirm ฿350" }).click();
+  const receipt = page.getByTestId("receipt-screen");
+  await expect(receipt).toContainText("Fixed travel case");
+  await expect(receipt).toContainText(terms);
+  await expect(receipt).toContainText(policy);
+  expect(await payments(page)).toMatchObject([{ method: "card", amount: 35000 }]);
+});

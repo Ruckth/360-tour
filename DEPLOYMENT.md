@@ -230,3 +230,20 @@ After an authorized deployment, root owns live acceptance. Coordinate any extern
 - Mobile layout has no visible overlap in hero, booking, chat, or 360 tour views.
 
 Email-based privileged access requires `emailVerified === true`; false or missing claims deny owner, staff and marketing access, including existing grants. Before rollout verify that **each Clerk environment’s convex JWT template** emits boolean `email_verified` for verified users, and rejects missing/unverified claims. Development was previously verified; production template verification remains required and unverified.
+
+### Property gallery and room media
+
+Convex serves new uploads by default. To enable direct R2 uploads on a deployment, configure
+`R2_ENDPOINT`, `R2_STAGING_BUCKET` (private incoming files), `R2_PUBLIC_BUCKET`,
+`R2_PUBLIC_BASE_URL`, and the bucket-scoped server credentials `R2_ACCESS_KEY_ID` and
+`R2_SECRET_ACCESS_KEY`. Set `R2_PROPERTY_UPLOADS=1` only after testing the public media
+host from the deployed editor and guest viewer. Removing the switch stops issuance.
+Existing receipts can finish and previously saved URLs continue to work. Reviews use
+the existing Convex uploader.
+
+Production uses `https://media.helpgueststay.com`. The dedicated staging preview uses
+`https://pub-faeea5112d2449d39cd91d93aa4c0603.r2.dev`. Allow PUT with Content-Type
+and If-None-Match from the exact editor origin on the incoming bucket and expire its
+objects after one day. Allow GET and HEAD from viewer and editor origins on the media
+bucket. Keep published keys immutable so duplicated properties and record history
+can continue referencing them.

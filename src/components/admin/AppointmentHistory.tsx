@@ -25,6 +25,7 @@ const KIND_LABELS: Record<Change["kind"], string> = {
 
 const FIELD_LABELS: Record<string, string> = {
   amountPaid: "Gross paid", amountRefunded: "Refunded", financialRevision: "Financial revision", method: "Payment method", refundMethod: "Refund method", refundAmount: "Refund amount", paymentId: "Payment entry", refundId: "Refund entry",
+  depositPaidAt: "Deposit paid at", receiptNumber: "Receipt", finalPrice: "Final price", discount: "Discount", finalCondition: "Applied condition", providerChargeId: "Stripe charge", providerRefundId: "Stripe refund", sessionId: "Stripe session",
   staffNameSnapshot: "Recorded staff name", serviceNameSnapshot: "Recorded service name", cancelledAt: "Cancelled at", cancelledBy: "Cancelled by", cancellationReason: "Cancellation reason", refundedAt: "Refunded at",
   created: "Reference", effectiveAt: "Effective time", warning: "Historical exception", staffName: "Staff at creation", serviceName: "Service at creation", paidAt: "Paid at", paidBy: "Payment recorded by",
   staffId: "Staff",
@@ -43,7 +44,7 @@ const FIELD_LABELS: Record<string, string> = {
   rebookedAs: "New appointment",
 };
 
-const TIME_FIELDS = new Set(["start", "end", "blockedUntil", "effectiveAt", "paidAt", "refundedAt", "cancelledAt"]);
+const TIME_FIELDS = new Set(["start", "end", "blockedUntil", "effectiveAt", "paidAt", "depositPaidAt", "refundedAt", "cancelledAt"]);
 const appointmentLabels: Record<string, string> = STATUS_LABELS.appointment;
 const paymentLabels: Record<string, string> = STATUS_LABELS.payment;
 
@@ -63,7 +64,7 @@ export function AppointmentHistory({
     if (value === null || value === "") return "—";
     if (typeof value === "number") {
       if (TIME_FIELDS.has(field)) return staffDateTime(value);
-      if (["price", "amountPaid", "amountRefunded", "refundAmount"].includes(field)) return formatMoney(value, currency);
+      if (["price", "amountPaid", "amountRefunded", "refundAmount", "finalPrice", "discount"].includes(field)) return formatMoney(value, currency);
       return String(value);
     }
     if (field === "staffId") return staffName(value);
