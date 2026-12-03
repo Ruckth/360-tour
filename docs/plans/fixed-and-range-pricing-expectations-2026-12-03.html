@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fixed and ranged prices · Product expectations</title>
+<!--
+  feature-docs · expectations template v2
+  Keep the style block. Add page-only rules below the page extras marker.
+  Keep this page self-contained so it works offline and on a hosted Ticket page.
+-->
+<style>
+:root {
+  color-scheme: light;
+  --paper:#f5f7fb; --sheet:#fff; --ink:#1a2233; --muted:#526078; --rule:#dce3ed;
+  --accent:#2647bc; --accent-bg:#edf2ff; --stage:#edf1f7;
+  --blue:#2647bc; --blue-bg:#eaf0ff; --teal:#126655; --teal-bg:#e5f5ed;
+  --plum:#70458a; --plum-bg:#f2eafa; --amber:#874811; --amber-bg:#fff1dc;
+  --slate:#4e5b6e; --slate-bg:#ecf0f5;
+  --sans:system-ui,-apple-system,"Segoe UI","Sukhumvit Set","Noto Sans Thai","Leelawadee UI",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+* {box-sizing:border-box}
+html {background:var(--paper)}
+body {margin:0;color:var(--ink);font:16px/1.65 var(--sans);overflow-wrap:anywhere}
+a {color:var(--accent);text-underline-offset:.2em}
+:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+code {font:13px/1.5 var(--mono);background:var(--slate-bg);padding:2px 5px;border-radius:4px}
+.wrap {width:min(100%,1064px);margin:auto;padding:clamp(22px,4vw,52px) clamp(14px,3.1vw,34px) 50px}
+.hero {border-block-start:4px solid var(--accent);border-radius:4px 4px 16px 16px;background:linear-gradient(125deg,#fff 25%,#eef2ff);padding:clamp(18px,4vw,40px);margin-bottom:20px}
+.eyebrow,.meta {color:var(--muted);font-size:13px}
+.eyebrow {font-weight:700}
+.meta {display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin-top:16px}
+h1 {margin:8px 0 10px;font-size:clamp(28px,4.1vw,46px);line-height:1.25;letter-spacing:-.025em}
+.lede {max-width:62ch;margin:0;font-size:clamp(16px,2.2vw,20px);color:var(--muted)}
+h2 {margin:0 0 5px;font-size:clamp(21px,2.6vw,28px);line-height:1.35}
+h3 {font-size:17px;margin:12px 0 6px}
+p {margin:8px 0}
+section {margin-top:clamp(34px,6vw,64px);scroll-margin-top:16px}
+section:not(#open) {border-top:1px solid var(--rule);padding-top:17px}
+.sub,.small {color:var(--muted);font-size:14px}
+.sub {margin:0 0 14px}
+.icons {position:absolute;width:0;height:0;pointer-events:none}
+.ico {width:1.15em;height:1.15em;display:inline-block;flex:none;vertical-align:-.18em;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+
+/* Cards for the summary, agreed decisions and open questions. */
+.card {margin:12px 0;padding:16px clamp(14px,3vw,26px);background:var(--sheet);border:1px solid var(--rule);border-radius:12px}
+.card h2 {font-size:19px}
+.card ol,.card ul {margin:6px 0 0;padding-inline-start:21px}
+.card li + li {margin-top:4px}
+.summary {border-inline-start:4px solid var(--accent)}
+.agreed-box {border-inline-start:4px solid #27836b;background:#f1faf6}
+.open-box {border-inline-start:4px solid #b57426;background:#fff8e9}
+
+/* Contents with anchors to the numbered sections and open questions. */
+.toc {padding:13px clamp(14px,3vw,26px);margin-top:18px;background:#eaf0fa;border-radius:12px}
+.toc ol {margin:5px 0 0;padding-inline-start:21px;columns:2;column-gap:28px;font-size:14px}
+.toc li {break-inside:avoid;margin-block:2px}
+
+/* Numbered expectations with stable link targets. */
+.exp {list-style:none;margin:14px 0 0;padding:0;border:1px solid var(--rule);border-radius:12px;background:var(--sheet)}
+.exp > li {display:grid;grid-template-columns:2.5em minmax(0,1fr);gap:8px;padding:11px clamp(10px,2vw,16px);scroll-margin-top:16px}
+.exp > li + li {border-top:1px solid var(--rule)}
+.exp > li:target {outline:2px solid var(--accent);outline-offset:-2px;background:var(--accent-bg)}
+.eid {width:max-content;height:max-content;padding:2px 5px;border-radius:4px;background:var(--accent-bg);color:var(--accent);font:700 12.5px/1.65 var(--mono)}
+.exp p {margin:0}
+.who {font-weight:700}
+
+/* Tags for expectation status and chips for short UI or actor labels. */
+.tone-blue {--tone:var(--blue);--wash:var(--blue-bg)}
+.tone-teal {--tone:var(--teal);--wash:var(--teal-bg)}
+.tone-plum {--tone:var(--plum);--wash:var(--plum-bg)}
+.tone-amber {--tone:var(--amber);--wash:var(--amber-bg)}
+.tone-slate {--tone:var(--slate);--wash:var(--slate-bg)}
+.tag,.chip {display:inline-block;justify-self:start;align-self:center;background:var(--wash,var(--slate-bg));color:var(--tone,var(--slate));padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.45;white-space:nowrap}
+.tag.draft,.tag.change {--tone:var(--amber);--wash:var(--amber-bg)}
+.tag.agreed,.tag.exist {--tone:var(--teal);--wash:var(--teal-bg)}
+.tag.new {--tone:var(--accent);--wash:var(--accent-bg)}
+.tag.built {--tone:var(--plum);--wash:var(--plum-bg)}
+.exp .tag {margin-inline-start:5px;vertical-align:1px}
+.open-box ol {list-style:none;padding-inline-start:0}
+/* A known limit that blocks or complicates the item, shown right under it. */
+.exp .blocker {grid-column:2;margin:2px 0 0;padding:6px 10px;border-radius:7px;background:var(--amber-bg);color:var(--amber);font-size:13.5px}
+
+/* Figure with a title, a stage and a caption. */
+.fig {margin:20px 0 22px;border:1px solid var(--rule);border-radius:14px;background:var(--sheet);font-size:14px;line-height:1.55;min-width:0;overflow:hidden}
+.fig > header,.fig > figcaption {padding:11px clamp(10px,2.2vw,18px)}
+.fig > header strong {display:block;font-size:clamp(16px,2.4vw,19px);line-height:1.4}
+.fig > header small,.fig > figcaption {color:var(--muted);font-size:13px}
+.fig-body {padding:clamp(10px,2.4vw,22px);background:var(--stage);border-block:1px solid var(--rule)}
+
+/* Swimlanes with a downward main path and labeled side branches. */
+.flow {--tracks:minmax(50px,.66fr) minmax(0,1.25fr) clamp(31px,7vw,66px) minmax(0,1fr);max-width:760px;margin:auto;border:1px solid #d2dbe9;border-radius:10px;background:#fff}
+.lane {display:grid;grid-template-columns:var(--tracks);padding:10px 8px 0;align-items:center;position:relative}
+.lane + .lane {border-top:1px solid var(--rule)}
+.lane:last-child {padding-bottom:10px}
+.lane-label {grid-area:1/1;align-self:start;justify-self:start;max-width:calc(100% - 5px);padding:3px 6px;border-radius:5px;background:var(--wash);color:var(--tone);font-size:12px;font-weight:750;line-height:1.45}
+.node {grid-column:2;align-self:stretch;display:flex;flex-direction:column;justify-content:center;min-width:0;padding:7px clamp(6px,1.2vw,12px);border:1px solid #ced8e8;border-radius:8px;background:#f8faff;font-size:13px;line-height:1.4}
+.node b,.node small {display:block}
+.node small {font-size:11.5px;color:var(--muted);margin-top:2px}
+.node.branch {grid-column:4;align-self:center}
+.node.decision {background:var(--blue-bg);border-color:#98aaed;color:#203c9a}
+.node.end {background:var(--wash,var(--slate-bg));color:var(--tone,var(--slate));border-color:transparent}
+.node .state {font-size:10px;font-weight:750;letter-spacing:.03em;color:inherit}
+.arrow {position:relative;grid-column:3;display:block;height:0;border-top:2px solid #687b99;z-index:1;color:#425573}
+.arrow::after {content:"";position:absolute;right:2px;top:-5px;width:7px;height:7px;border:solid #687b99;border-width:2px 2px 0 0;transform:rotate(45deg)}
+.arrow span {position:absolute;left:50%;bottom:4px;transform:translateX(-50%);font-size:11px;font-weight:700;white-space:nowrap}
+.arrow.down {grid-column:2;justify-self:center;align-self:stretch;width:0;height:29px;border:0;border-inline-start:2px solid #687b99}
+.arrow.down::after {top:auto;bottom:2px;right:-3.5px;transform:rotate(135deg)}
+.arrow.down span {left:5px;top:50%;bottom:auto;transform:translateY(-50%)}
+.arrow.down.cross {margin-bottom:-10px;height:39px}
+
+/* Compact journeys with a tone chip per row and 3–5 connected steps. */
+.steps {--step-gap:clamp(16px,2.8vw,24px);max-width:760px;margin:auto;border:1px solid #d2dbe9;border-radius:10px;background:var(--sheet)}
+.steps-row {display:grid;grid-template-columns:clamp(76px,14vw,112px) minmax(0,1fr);gap:8px 10px;padding:8px 10px}
+.steps-row + .steps-row {border-top:1px solid var(--rule)}
+.steps-row > .chip {max-width:100%;white-space:normal}
+.steps-list {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(56px,1fr);gap:var(--step-gap);list-style:none;margin:0;padding:0}
+.steps-list > li {position:relative;display:grid;place-items:center;min-height:36px;padding:6px 8px;border:1px solid #ced8e8;border-radius:8px;background:#f8faff;font-size:13px;line-height:1.4;text-align:center;overflow-wrap:anywhere}
+.steps-list .arrow {position:absolute;inset-inline-end:calc(100% + 1px);top:50%;width:calc(var(--step-gap) - 4px)}
+@media (max-width:560px) {
+  .steps-row {grid-template-columns:minmax(0,1fr);padding:10px}
+  .steps-list {grid-auto-flow:row;grid-auto-columns:auto}
+  .steps-list .arrow {inset-inline-end:auto;left:50%;top:calc(var(--step-gap) / -2 - 1px);transform:translateX(-50%) rotate(90deg)}
+}
+
+/* Desktop mock with browser chrome, staff navigation, and reusable rows and surfaces. */
+.mock {min-width:0;--ui:#2d55eb;--ui-ink:#222832;--ui-line:#e0e5ed;--ui-wash:#edf2ff;color:var(--ui-ink);font-size:13px;line-height:1.45}
+.mock p {margin:5px 0}
+.desktop {max-width:880px;margin:auto;border:1px solid #c6d0de;border-radius:11px;background:#fff;overflow:hidden;box-shadow:0 5px 14px #273e6b10}
+.browser {min-height:30px;display:flex;align-items:center;gap:9px;padding:4px 8px;background:#f7f8fb;border-bottom:1px solid var(--ui-line);color:#59657a;font-size:10px}
+.dots {flex:none;width:26px;height:6px;background:radial-gradient(circle at 3px 3px,#a4afbf 2.5px,transparent 3px) 0 0/9px 6px repeat-x}
+.address {padding:2px 9px;margin-inline:auto;background:#fff;border:1px solid var(--ui-line);border-radius:5px}
+.workspace {display:grid;grid-template-columns:clamp(106px,18%,148px) minmax(0,1fr);background:linear-gradient(145deg,#f4f6fc,#f9fbfd)}
+.sidebar {display:flex;flex-direction:column;gap:4px;padding:10px 7px;background:#fbfcff;border-inline-end:1px solid var(--ui-line);font-size:11.5px}
+.sidebar .field {font-size:10.5px;margin-bottom:5px}
+.nav-item {display:flex;gap:6px;align-items:center;padding:5px 6px;border-radius:6px;color:#515c70}
+.nav-item.active {color:var(--ui);background:var(--ui-wash);font-weight:750}
+.account {display:flex;align-items:center;gap:5px;margin-top:auto;padding:8px 0 0;color:#4b5769}
+.avatar {display:inline-grid;place-items:center;flex:none;width:25px;height:25px;border-radius:50%;background:#dce6ff;color:#294aaf;font-weight:750}
+.screen {min-width:0;padding:clamp(8px,1.6vw,16px)}
+.screen-title {display:block;font-size:clamp(16px,2.6vw,22px);line-height:1.3}
+.screen small,.surface small {font-size:11px;color:#526078}
+.nav-toggle {display:none}
+.row,.toolbar {display:flex;min-width:0;gap:6px 10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.toolbar {margin:9px 0}
+.surface {min-width:0;background:#fff;border:1px solid var(--ui-line,#dce3ed);border-radius:8px}
+.surface-head {padding:8px 10px;border-bottom:1px solid var(--ui-line)}
+.surface-head b {display:block}
+.tabs {display:flex;gap:4px 12px;flex-wrap:wrap;border-bottom:1px solid var(--ui-line);padding-inline:9px}
+.tabs span {padding:5px 0;color:#536075;border-bottom:2px solid transparent;font-size:11.5px}
+.tabs .active {border-color:var(--ui);color:var(--ui);font-weight:750}
+.list {border-collapse:collapse;width:100%;font-size:12px}
+.list td,.list th {border-bottom:1px solid var(--ui-line);padding:7px clamp(5px,1vw,10px);text-align:left;vertical-align:top}
+.list th {color:#526078;font-size:10.5px;background:#f6f8fc}
+.list tr:last-child td {border-bottom:0}
+.list small {display:block}
+.mock .chip {font-size:10.5px;padding:2px 6px}
+.empty {display:grid;justify-items:center;align-content:center;gap:4px;text-align:center;padding:16px 8px;color:#525f73}
+.empty .ico {width:21px;height:21px;color:#526a91}
+
+/* Phone mock using the storefront header, a booking summary, and selectable times. */
+.phone {width:min(100%,290px);margin-inline:auto;border:4px solid #293142;border-radius:23px;background:var(--phone-bg,#fff);overflow:hidden;box-shadow:0 6px 13px #273e6b1a}
+.status {display:flex;justify-content:space-between;align-items:center;gap:6px;padding:5px 11px 2px;font-size:10px;font-weight:750}
+.status .ico {width:1.9em;height:1.35em}
+.phone-head {display:flex;align-items:center;gap:7px;min-height:35px;padding:5px 9px;border-bottom:1px solid var(--ui-line)}
+.phone-head b {flex:1}
+.shop {--phone-bg:#fbf8f5;--ui:#4a3a35;--ui-line:#e5d9d1;--ui-ink:#2a2220;--ui-wash:#f1e7e0}
+.shop .phone-head b {font-family:"Noto Serif Thai","Thonburi",Georgia,serif;color:var(--ui)}
+.shop .surface {padding:7px 9px}
+.shop .screen-title {font-size:16px}
+.shop .field {margin-top:3px}
+.shop .toolbar {margin:7px 0}
+.slots {display:flex;gap:4px;flex-wrap:wrap;margin:4px 0 8px}
+.home-bar {width:64px;height:3px;margin:5px auto 6px;border-radius:3px;background:#293142}
+
+/* Portrait tablet or kiosk mock with a header, a large number, and touch-size actions. */
+.mock.tablet {display:flex;flex-direction:column;width:min(100%,370px);aspect-ratio:4/5;margin-inline:auto;border:6px solid #293142;border-radius:23px;background:var(--sheet);overflow:hidden;box-shadow:0 6px 13px #273e6b1a}
+.tablet-head {min-height:46px;padding:8px 14px;border-bottom:1px solid var(--ui-line);font-size:14px}
+.tablet-head b {color:var(--ui)}
+.tablet-head small {color:var(--muted)}
+.tablet .screen {display:flex;flex:1;flex-direction:column;gap:12px;padding:clamp(12px,2.4vw,18px)}
+.tablet-display {display:grid;flex:1;align-content:center;min-height:120px;padding:14px 10px;border-radius:8px;background:var(--ui-wash);text-align:center}
+.tablet-number {display:block;margin-top:3px;color:var(--ui);font:750 clamp(42px,8vw,56px)/1.1 var(--mono)}
+.tablet .screen > .surface {padding:10px 12px}
+.tablet-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.tablet-actions .btn {display:grid;place-items:center;flex:1 1 120px;min-height:48px;padding:8px;border-radius:8px;font-size:14px;text-align:center}
+
+/* LINE chat with an incoming Flex-style message, time and composer. */
+.chat {--phone-bg:#e7effc;--ui-line:#c9d6ea;--ui:#246647}
+.chat .phone-head {background:#e1ebf9}
+.conversation {padding:8px;min-height:218px;background:linear-gradient(#c7d9f2,#d9e5f6)}
+.chat-date {display:table;margin:0 auto 8px;padding:1px 8px;border-radius:999px;background:#ecf3ff;color:#385473;font-size:10.5px}
+.message {display:flex;align-items:flex-start;gap:5px}
+.message .avatar {background:#f3e4e3;color:#763f4b}
+.message-card {flex:1;max-width:208px;min-width:0;background:#fff;border-radius:3px 10px 10px 10px;padding:8px 9px}
+.message-card hr {border:0;border-top:1px solid #e7ebee;margin:6px 0}
+.message time {margin-top:auto;font-size:9px;color:#3d5575;white-space:nowrap}
+.composer {display:flex;align-items:center;gap:6px;padding:6px 8px;background:#fff;color:#465266;border-top:1px solid var(--ui-line)}
+.composer .field {flex:1;border-radius:999px;font-size:11px}
+.chat .home-bar {background:#354761}
+
+/* Settings pane and shared static controls, including a read-only state. */
+.settings {display:grid;grid-template-columns:clamp(102px,22%,146px) minmax(0,1fr);border:1px solid var(--ui-line);border-radius:9px;background:#f9faff}
+.settings-rail {border-inline-end:1px solid var(--ui-line);padding:8px 6px;font-size:11.5px}
+.settings-rail > b {display:block;margin:0 0 5px 5px}
+.settings .screen .surface {margin-top:9px;padding:0 9px}
+.settings .surface .row {padding:7px 0}
+.settings .surface .row + .row {border-top:1px solid var(--ui-line)}
+.settings .row strong,.settings .row small {display:block}
+.settings .locked {margin:9px 0 0;padding:7px 9px;border:1px solid #d7dee9;border-radius:7px}
+.btn,.field {display:inline-block;min-width:0;padding:3px 7px;border:1px solid var(--ui-line,#dce3ed);border-radius:5px;background:#fff;color:inherit;font-size:11.5px;line-height:1.45}
+.btn {font-weight:700}
+.btn.primary {background:var(--ui);color:#fff;border-color:var(--ui)}
+.btn.block {display:block;text-align:center}
+.field.narrow {min-width:55px;text-align:right;font-variant-numeric:tabular-nums}
+.switch {width:28px;height:16px;position:relative;display:inline-block;border-radius:999px;background:var(--ui);vertical-align:middle;flex:none}
+.switch::after {content:"";position:absolute;top:3px;right:3px;width:10px;height:10px;border-radius:50%;background:#fff}
+.switch.off {background:#6f7c90}
+.switch.off::after {right:auto;left:3px}
+.locked {color:#4e5b6e;background:#eef1f6}
+.btn.locked,.field.locked {background:#e7ebf2;border-color:#d0d8e5;color:#566174}
+
+/* Pair for a before/after comparison or two linked screens. */
+.pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(8px,2.3vw,20px);max-width:880px;margin:auto;align-items:start}
+.pair > * {min-width:0}
+.pair-label {display:block;margin:0 0 7px;font-size:13px;text-align:center}
+.pair .pane {display:flex;flex-direction:column;align-self:stretch}
+.pane > .surface {flex:1;min-height:131px}
+.pane .pair-label {text-align:left}
+
+/* Comparison table stays tabular down to 560px and uses data-label below it. */
+.stack {width:100%;margin-top:18px;border-collapse:separate;border-spacing:0;border:1px solid var(--rule);border-radius:10px;background:#fff;font-size:14px;line-height:1.5}
+.stack caption {text-align:left;font-size:16px;font-weight:750;margin-bottom:7px}
+.stack th,.stack td {text-align:left;vertical-align:top;padding:9px 12px}
+.stack th {background:#ecf1f8}
+.stack th:first-child {border-top-left-radius:9px}
+.stack th:last-child {border-top-right-radius:9px}
+.stack td {border-top:1px solid var(--rule)}
+.stack .chip {width:max-content;max-width:100%;white-space:normal}
+
+.appendix {margin-top:34px;border:1px solid var(--rule);border-radius:10px;background:#fff}
+.appendix > summary {padding:13px 15px;font-weight:750;cursor:pointer;color:var(--accent)}
+.appendix[open] > summary {border-bottom:1px solid var(--rule)}
+.appendix-body {padding:0 15px 13px}
+footer {margin-top:32px;padding-top:13px;border-top:1px solid var(--rule);font-size:13px;color:var(--muted)}
+
+@media (max-width:560px) {
+  .toc ol {columns:1}
+  .pair {grid-template-columns:minmax(0,1fr)}
+  .workspace,.settings {grid-template-columns:minmax(0,1fr)}
+  .sidebar,.settings-rail {display:none}
+  .nav-toggle {display:inline-block;margin-inline-end:4px}
+  .stack thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .stack,.stack caption,.stack tbody,.stack tr {display:block}
+  .stack {border:0;background:none}
+  .stack tr {border:1px solid var(--rule);border-radius:8px;background:#fff}
+  .stack tr + tr {margin-top:7px}
+  .stack td {display:grid;grid-template-columns:minmax(0,100px) minmax(0,1fr);gap:6px 8px;padding:7px 9px}
+  .stack td > * {justify-self:start}
+  .stack td:first-child {border-top:0}
+  .stack td::before {content:attr(data-label);font-weight:700;color:var(--muted)}
+}
+@media print {html {background:#fff} .appendix:not([open]) {display:none}}
+/* Appendix evidence: one line per exist, built or change item, linked by data-for. */
+.evidence {padding-inline-start:0;list-style:none}
+.evidence li {margin:4px 0}
+.evidence b {font-family:var(--mono);color:var(--accent);margin-inline-end:8px}
+.evidence code {margin-inline-end:6px}
+
+/* page extras: page-only rules go below this line */
+</style>
+</head>
+<body><div class="wrap">
+<header class="hero">
+  <div class="eyebrow">360 Tour · Product expectations · 3 December 2026</div>
+  <h1>Fixed and ranged prices</h1>
+  <p class="lede">Each service, room, or product can have a fixed price or a range. For a range, the customer sees the deposit due now and how the business will determine the final price before paying.</p>
+  <div class="meta"><span class="tag">Final plan</span><span>For catalog and front desk teams</span></div>
+</header>
+
+<div class="card summary">
+  <h2>What changes</h2>
+  <p>A 60-minute massage could cost ฿900, or the business could list that same 60-minute massage at ฿900–฿1,200. With a ฿300 deposit, the customer can reserve the ranged massage for ฿300 and settle the balance once the final price is known.</p>
+  <ul><li>Today the service editor takes one amount per duration, the villa editor takes one rate per night, and the product editor takes one amount per variant.</li>
+  <li>The product list already summarizes prices across variants. The new choice lets even a product with a single variant have a range.</li></ul>
+</div>
+<div class="card agreed-box">
+  <h2>Pre-launch scope</h2>
+  <p>There are no users yet. The team can replace the old pricing format and recreate affected sample data. Preserving old pricing records is optional.</p>
+</div>
+<nav class="toc" aria-label="Contents"><strong>Contents</strong><ol>
+  <li><a href="#s1">Setting a price</a></li><li><a href="#s2">Reading a price</a></li>
+  <li><a href="#s3">Fixed-price guarantees</a></li><li><a href="#open">Deposit and refund rules</a></li>
+</ol></nav>
+
+<section id="s1"><h2>1 · Setting a price</h2>
+<p class="sub">Use the existing editor for the item. Here, “room” means the bookable villa and its nightly rate.</p>
+<ol class="exp">
+  <li id="e-1-1"><span class="eid">1.1</span><p><span class="who">A catalog editor</span> chooses Fixed or Range for each service duration in the service editor. <span class="tag change">Change</span></p></li>
+  <li id="e-1-2"><span class="eid">1.2</span><p><span class="who">A villa editor</span> chooses Fixed or Range for the villa’s direct nightly rate in its details. <span class="tag change">Change</span></p></li>
+  <li id="e-1-3"><span class="eid">1.3</span><p><span class="who">A product editor</span> chooses Fixed or Range for each sellable variant, including a product with just a Standard variant. <span class="tag change">Change</span></p></li>
+  <li id="e-1-4"><span class="eid">1.4</span><p><span class="who">The editor</span> saves one selling amount in Fixed mode or both selling amounts in Range mode. Fixed accepts zero. For Range, the minimum must cover a positive deposit. All amounts must fit the currency’s precision. <span class="tag new">New</span></p>
+  <p class="blocker"><b>Limit</b> An incomplete or invalid price stays in the editor for correction. The last saved price still applies.</p>
+  <p class="blocker"><b>Limit</b> The maximum must exceed the minimum. Use Fixed for a single amount.</p></li>
+  <li id="e-1-5"><span class="eid">1.5</span><p><span class="who">The editor</span> can switch either way. Reopening the item after saving shows only the selected mode and its saved pricing details. <span class="tag new">New</span></p></li>
+  <li id="e-1-6"><span class="eid">1.6</span><p><span class="who">The editor</span> sets a deposit (มัดจำ) per session, night or product unit. It must be positive and at most the minimum unit price. <span class="tag new">New</span></p></li>
+  <li id="e-1-7"><span class="eid">1.7</span><p><span class="who">The editor</span> writes the customer-facing conditions that explain what determines the final price within the range. Saving a ranged item requires both its deposit and its pricing conditions. <span class="tag new">New</span></p></li>
+</ol>
+<figure class="fig"><header><strong>Editing the price of a 60-minute massage</strong></header><div class="fig-body"><div class="steps">
+  <div class="steps-row"><span class="chip tone-teal">Fixed</span><ol class="steps-list"><li>Choose Fixed</li><li><span class="arrow" aria-hidden="true"></span>Enter ฿900</li><li><span class="arrow" aria-hidden="true"></span>Save price</li></ol></div>
+  <div class="steps-row"><span class="chip tone-teal">Range</span><ol class="steps-list"><li>Choose Range</li><li><span class="arrow" aria-hidden="true"></span>Enter ฿900–฿1,200</li><li><span class="arrow" aria-hidden="true"></span>Set ฿300 deposit and explain the rates</li><li><span class="arrow" aria-hidden="true"></span>Save price</li></ol></div>
+</div></div><figcaption>Fixed and Range are proposed labels for the choice in each editor.</figcaption></figure>
+</section>
+
+<section id="s2"><h2>2 · Reading a price</h2>
+<p class="sub">Each example shows the selling price for one duration, one night, or one unit, before applicable discounts.</p>
+<ol class="exp">
+  <li id="e-2-1"><span class="eid">2.1</span><p><span class="who">Guests and staff</span> see the selected duration’s or villa’s saved amount or both ends of its range wherever its catalog price is shown, including the service card, villa listing, and checkout picker. <span class="tag change">Change</span></p></li>
+  <li id="e-2-2"><span class="eid">2.2</span><p><span class="who">Staff</span> see the selected variant’s own price in stock details and checkout. The product list summarizes its variants from the lowest available price to the highest. <span class="tag change">Change</span></p></li>
+  <li id="e-2-3"><span class="eid">2.3</span><p><span class="who">The buyer</span> sees the item’s range, the deposit per unit and total due now, the cancellation terms, and a warning explaining how the business determines the final price together at the payment step, before choosing to pay the deposit. <span class="tag new">New</span></p></li>
+  <li id="e-2-4"><span class="eid">2.4</span><p><span class="who">The buyer</span> pays only the displayed deposit at this step. The final price can be determined later under the conditions shown at payment. <span class="tag new">New</span></p></li>
+  <li id="e-2-5"><span class="eid">2.5</span><p><span class="who">The buyer</span> sees the final price set by staff, the applicable condition, deposit already paid, and balance due before settling. The final unit price falls within the original range, inclusive, before discounts. <span class="tag new">New</span></p></li>
+</ol>
+<figure class="fig"><header><strong>What the customer sees before payment</strong></header>
+<div class="fig-body"><div class="mock pane"><div class="pane-head"><b>60-minute massage</b><small>Estimated total · ฿900–฿1,200</small></div>
+<p><strong>How we determine your price</strong><br>At your appointment, you choose standard oil (฿900) or premium oil (฿1,200). We apply today’s ฿300 deposit to the option you choose.</p>
+<p>Cancellation terms for this example: full deposit refund on cancellation.</p><p><strong>Pay ฿300 deposit</strong></p></div></div>
+<figcaption>Example wording for one service. If the customer chooses premium oil, the final bill shows ฿1,200 total, ฿300 paid, and ฿900 due.</figcaption></figure>
+<figure class="fig"><header><strong>How the same item reads in either mode</strong></header>
+<div class="fig-body"><table class="stack"><thead><tr><th>Item</th><th>Fixed</th><th>Range</th></tr></thead><tbody>
+<tr><td data-label="Item">Massage · 60 min</td><td data-label="Fixed">฿900</td><td data-label="Range">฿900–฿1,200</td></tr>
+<tr><td data-label="Item">Garden villa</td><td data-label="Fixed">฿3,000 / night</td><td data-label="Range">฿3,000–฿4,500 / night</td></tr>
+<tr><td data-label="Item">Massage oil · 100 ml</td><td data-label="Fixed">฿350 / bottle</td><td data-label="Range">฿350–฿500 / bottle</td></tr>
+</tbody></table></div><figcaption>A villa quoted at ฿3,800 per night for 2 nights has a ฿7,600 subtotal before discounts. The listed range alone does not determine that subtotal.</figcaption></figure>
+</section>
+
+<section id="s3"><h2>3 · Fixed-price guarantees</h2><p class="sub">Fixed items use their saved price. Every receipt preserves the terms of its transaction.</p>
+<ol class="exp"><li id="e-3-1"><span class="eid">3.1</span><p><span class="who">Staff and guests</span> use the saved fixed amount for the selected duration, night, or unit without choosing another amount at booking or checkout. <span class="tag exist">Existing</span></p></li>
+<li id="e-3-2"><span class="eid">3.2</span><p><span class="who">The buyer</span> can see the pricing terms that applied when they paid, even after the catalog changes. A deposit receipt shows the original range, conditions, and amount paid. A settled receipt shows the final amount. <span class="tag new">Expected for both modes</span></p></li></ol></section>
+
+<section id="open"><div class="card agreed-box"><h2>Deposit and refund rules</h2>
+<p><b>Deposit quantity.</b> For a 3-night stay with a ฿500 nightly deposit, the payment step shows ฿500 × 3 = ฿1,500. Use the same calculation for multiple sessions or product units.</p>
+<p><b>Final amount.</b> Staff use the terms shown at deposit payment and identify the condition that applies. The receipt credits each deposit once. A discount that takes the final total below the deposit creates a refund for the difference.</p>
+<p><b>Refunds.</b> Customer cancellations and refusals of a compliant final price follow the terms shown before payment. A business cancellation, failure to honor those terms, or absence of a disclosed policy entitles the customer to a full deposit refund.</p>
+</div></section>
+
+<details class="appendix"><summary>Current behavior and source references</summary><div class="appendix-body">
+<p>Reviewed main at <code>c47d8e8b</code>. The examples are illustrative prices.</p>
+<ul class="evidence">
+<li data-for="e-1-1">Service dialog and duration rows · <code>src/components/admin/AdminStaffServicesManager.tsx:354</code>, <code>src/components/admin/ServiceDialog.tsx:232</code>, <code>src/components/admin/ServiceOptionsEditor.tsx:57</code>.</li>
+<li data-for="e-1-2">Direct price field · <code>src/components/admin/AdminPropertyEditor.tsx:382</code>. OTA rates have a separate editor at line 168.</li>
+<li data-for="e-1-3">Standard variant and editable selling price · <code>src/components/stock/ProductEditorSheet.tsx:109</code> and <code>src/components/stock/ProductEditorSheet.tsx:467</code>.</li>
+<li data-for="e-2-1">Service card, villa card, and checkout catalog · <code>src/components/services/ServiceCardBooking.tsx:36</code>, <code>src/components/home/VillaCard.tsx:56</code>, <code>src/components/checkout/CatalogPane.tsx:58</code>.</li>
+<li data-for="e-2-2">Product summary, variant detail, and checkout · <code>convex/commerce/stock.ts:737</code>, <code>src/components/stock/StockProductsView.tsx:293</code> and line 377, <code>src/components/checkout/CheckoutProducts.tsx:98</code>.</li>
+<li data-for="e-3-1">Current pricing inputs for a stay, a service duration, and a product sale · <code>convex/shared/pricing.ts:19</code>, <code>src/components/checkout/CatalogPane.tsx:379</code>, <code>src/components/checkout/CheckoutProducts.tsx:60</code>.</li>
+</ul></div></details>
+<footer>Product expectations · 360 Tour · Fixed and ranged prices · 3 December 2026</footer>
+</div></body></html>
