@@ -1,3 +1,5 @@
+import { ConvexError } from 'convex/values';
+import { appointmentHoldExpiresAt, needsServiceDeposit } from '../../shared/serviceRange';
 import { mergedStream, stream, type QueryStream } from 'convex-helpers/server/stream';
 import type { PaginationOptions } from 'convex/server';
 import schema from '../../schema';
@@ -53,6 +55,20 @@ export type ChangeEntry = { actor: string; kind: ChangeKind; reason?: string; ef
 /** Refuses a change confirmed against an older version of the appointment. */
 export function assertFresh(appointment: Appointment, expectedRevision: number): void {
 	if (appointmentRevision(appointment) !== expectedRevision) throw new Error(STALE_APPOINTMENT);
+}
+
+export function assertAppointmentStatusPayment(appointment: Appointment, status: Appointment['status']): void {
+	if (status === 'arrived' || status === 'in_service' || status === 'completed') {
+		if (needsServiceDeposit(appointment)) {
+			throw new ConvexError('Record the required deposit or apply package coverage before proceeding.');
+		}
+		if (status === 'completed' && appointment.rangeOffer && !appointment.rangeFinal && !appointment.coverage) {
+			throw new ConvexError('Set the final price within the agreed range before completing this appointment.');
+		}
+	}
+	if (status === 'booked' && needsServiceDeposit(appointment) && Date.now() >= appointmentHoldExpiresAt(appointment)) {
+		throw new ConvexError('This appointment hold expired. Please book a new time.');
+	}
 }
 
 export function cleanReason(reason: string | undefined): string | undefined {

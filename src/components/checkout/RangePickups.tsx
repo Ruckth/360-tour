@@ -8,7 +8,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText, useNow } from "@/lib/staff-bookings";
 import { parseMoneyInput } from "@/lib/money-input";
 import { useCommerceCopy } from "./commerce-copy";
 
@@ -29,6 +29,7 @@ function PickupList({ branchId, onOpenOrder }: Props) {
   const [state, setState] = useState<(typeof states)[number]>("reserved");
   const rows = usePaginatedQuery(api.pos.retail.pickups, { branchId, state }, { initialNumItems: 10 });
   const { t, money, date } = useCommerceCopy();
+  const now = useNow(1_000);
   return <div className="mt-3 grid gap-3">
     <label>{t("range.reservations")} <SelectField value={state} onValueChange={chosen => {
       const next = states.find(key => key === chosen);
@@ -37,22 +38,32 @@ function PickupList({ branchId, onOpenOrder }: Props) {
       options={states.map(key => ({ value: key, label: t(`range.${key}`) }))}
     /></label>
     {rows.status === "Exhausted" && !rows.results.length && <p>{t("range.noReservations")}</p>}
-    {rows.results.map(row => <div className="grid gap-2 rounded border p-2" key={row.id}>
-      <strong>{row.name} · #{row.orderNumber}</strong>
-      <p>{t("range.units", { quantity: row.quantity, minimum: money(row.range.minimum), maximum: money(row.range.maximum) })} · {t("range.depositPaid", { amount: money(row.range.deposit * row.quantity) })}</p>
-      <p>{row.range.conditions}</p>
-      <p>{row.disclosedCancellation ?? (row.range.cancellationPolicy?.trim() || t("range.defaultCancellation"))} · {t("range.pickupBy", { date: date(row.pickupBy) })}</p>
-      {row.refundDue > 0 && <strong>{t("range.refundDue", { amount: money(row.refundDue) })}</strong>}
-      <button type="button" className="text-left underline" onClick={() => void onOpenOrder(row.orderId)}>{t("range.openDeposit")}</button>
-      {row.balanceOrderId && <Button type="button" onClick={() => void onOpenOrder(row.balanceOrderId!)}>{t("range.openBalance")}</Button>}
-      {state === "reserved" && <ReservationActions branchId={branchId} row={row} onOpenOrder={onOpenOrder} />}
-    </div>)}
+    {rows.results.map(row => {
+      const unavailable = (state === "reserved" || state === "quoted") && (row.pickupExpiresAt ?? 0) <= now;
+      return <div className="grid gap-2 rounded border p-2" key={row.id}>
+        <strong>{row.name} · #{row.orderNumber}</strong>
+        <p>{t("range.units", { quantity: row.quantity, minimum: money(row.range.minimum), maximum: money(row.range.maximum) })} · {t("range.depositPaid", { amount: money(row.range.deposit * row.quantity) })}</p>
+        <p>{row.range.conditions}</p>
+        <p>{row.disclosedCancellation ?? (row.range.cancellationPolicy?.trim() || t("range.defaultCancellation"))} · {t("range.pickupBy", { date: date(row.pickupBy) })}</p>
+        {row.refundDue > 0 && <strong>{t("range.refundDue", { amount: money(row.refundDue) })}</strong>}
+        {unavailable && <p>{t(state === "quoted" ? "range.expiredQuote" : "range.unavailablePickup")}</p>}
+        {row.canOpenDeposit
+          ? <button type="button" className="text-left underline" onClick={() => void onOpenOrder(row.orderId)}>{t("range.openDeposit")}</button>
+          : row.refundDue > 0 && <p>{t("range.receiptAccessNeeded")}</p>}
+        {row.balanceOrderId && <Button type="button" onClick={() => void onOpenOrder(row.balanceOrderId!)}>{t("range.openBalance")}</Button>}
+        {row.draftBalanceOrderId && <Button type="button" onClick={() => void onOpenOrder(row.draftBalanceOrderId!)}>
+          {t(unavailable ? "range.openBalanceForRemoval" : "range.openBalance")}
+        </Button>}
+        {state === "reserved" && <ReservationActions branchId={branchId} row={{ id: row.id, range: row.range, quantity: row.quantity, canQuote: row.canQuote && !unavailable }}
+          onOpenOrder={id => id === row.orderId && !row.canOpenDeposit ? Promise.resolve(false) : onOpenOrder(id)} />}
+      </div>;
+    })}
     {rows.status === "CanLoadMore" && <Button type="button" onClick={() => rows.loadMore(10)}>{t("range.more")}</Button>}
   </div>;
 }
 
 export function ReservationActions({ branchId, row, onOpenOrder }: Props & {
-  row: Pick<Pickup, "id" | "range" | "quantity" | "canQuote">;
+  row: Pick<Pickup, "id" | "range" | "quantity" | "canQuote"> & { pickupExpiresAt?: number | null };
 }) {
   const [action, setAction] = useState<"quote" | "cancel">();
   const [byBusiness, setByBusiness] = useState(false);
@@ -63,6 +74,9 @@ export function ReservationActions({ branchId, row, onOpenOrder }: Props & {
   const quote = useMutation(api.pos.retail.quotePickup);
   const cancel = useMutation(api.pos.retail.cancelPickup);
   const { t, money } = useCommerceCopy();
+  const now = useNow(1_000);
+  const unavailable = row.pickupExpiresAt !== undefined && (row.pickupExpiresAt ?? 0) <= now;
+  const canQuote = row.canQuote && !unavailable;
   const paid = row.range.deposit * row.quantity;
   const customRefund = action === "cancel" && !byBusiness && !!row.range.cancellationPolicy?.trim();
   function choose(next?: typeof action) {
@@ -80,6 +94,7 @@ export function ReservationActions({ branchId, row, onOpenOrder }: Props & {
     try {
       const receipt = action === "quote" ? await quote({ branchId, lineId: row.id, unitPrice: parseMoneyInput(price), reason })
         : await cancel({ branchId, lineId: row.id, byBusiness, refundDue: customRefund ? parseMoneyInput(price) : paid, reason });
+      choose();
       await onOpenOrder(receipt);
     } catch (cause) {
       setError(errorText(cause, t("range.updateFailed")));
@@ -88,7 +103,8 @@ export function ReservationActions({ branchId, row, onOpenOrder }: Props & {
     }
   }
   if (!action) return <div className="flex flex-wrap gap-2">
-    <Button type="button" disabled={!row.canQuote} onClick={() => choose("quote")}>{t("range.setPrice")}</Button>
+    {unavailable && <p className="w-full">{t("range.unavailablePickup")}</p>}
+    <Button type="button" disabled={!canQuote} onClick={() => choose("quote")}>{t("range.setPrice")}</Button>
     <Button type="button" variant="outline" onClick={() => choose("cancel")}>{t("range.cancelReservation")}</Button>
   </div>;
   return <form className="grid gap-2" onSubmit={submit}>
@@ -103,7 +119,7 @@ export function ReservationActions({ branchId, row, onOpenOrder }: Props & {
       <Input required maxLength={action === "quote" ? 1000 : 500} value={reason} onChange={e => setReason(e.target.value)} /></label>
     {action === "cancel" && <p>{t("range.cancelHelp")}</p>}
     {error && <p role="alert">{error}</p>}
-    <div className="flex flex-wrap gap-2"><Button disabled={busy}>{t(action === "quote" ? "range.reviewBalance" : "range.confirmCancel")}</Button>
+    <div className="flex flex-wrap gap-2"><Button disabled={busy || action === "quote" && !canQuote}>{t(action === "quote" ? "range.reviewBalance" : "range.confirmCancel")}</Button>
       <Button type="button" variant="outline" disabled={busy} onClick={() => choose()}>{t("range.back")}</Button></div>
   </form>;
 }

@@ -14,6 +14,8 @@ import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import { type PublicBooking } from '@/lib/booking/backend-types';
 import { resort } from "@/lib/data/resort-config";
+import { currencyPrefix } from "@/lib/villas";
+import { satangToBaht } from "convex/shared/money";
 import { formatPickerDate } from "@/lib/dates/format";
 
 import { useConvex } from 'convex/react';
@@ -111,6 +113,9 @@ export function BookingSuccessClient({
 
   const confirmed = phase === "confirmed";
   const verifying = phase === "verifying";
+  const currentRange = booking?.rangeOffer;
+  const showCurrentRange = currentRange && !booking?.rangeFinal &&
+    !booking?.rangeDeposits?.some(payment => payment.offer?.version === currentRange.version);
   const title = verifying
     ? t("verifyingBooking")
     : confirmed
@@ -149,9 +154,25 @@ export function BookingSuccessClient({
             <p>{t("reference", { reference: booking.confirmationCode ?? bookingId })}</p>
             {booking.propertyName ? <p className="font-semibold text-foreground">{booking.propertyName}</p> : null}
             <p>{formatPickerDate(booking.checkIn, locale)} – {formatPickerDate(booking.checkOut, locale)}</p>
+            {showCurrentRange && <StayRangeSummary offer={currentRange} className="mt-2" />}
           </div>
         ) : null}
-        {booking && !verifying ? booking.rangeOffer && !booking.rangeFinal ? <StayRangeSummary offer={booking.rangeOffer} className="mt-4 text-sm" /> : <BookedPrice booking={booking} showSaving={confirmed} className="mt-4" /> : null}
+        {booking && !verifying && (!booking.rangeOffer || booking.rangeFinal)
+          ? <BookedPrice booking={booking} showSaving={confirmed} className="mt-4" /> : null}
+        {!verifying && booking?.rangeDeposits?.map(({ id, amount, currency, offer }) => (
+          <div key={id} className="mt-4 rounded-xl bg-muted px-3 py-2 text-sm">
+            <p className="font-semibold">{t("stayDepositPaid", {
+              amount: `${currencyPrefix(currency)}${satangToBaht(amount).toLocaleString(locale)}`,
+            })}</p>
+            {offer ? (
+              <>
+                <p>{formatPickerDate(offer.checkIn, locale)} – {formatPickerDate(offer.checkOut, locale)}</p>
+                <StayRangeSummary offer={offer} showDeposit={false} className="mt-2" />
+              </>
+            ) : <p>{t("stayDepositTermsUnavailable")}</p>}
+          </div>
+        ))}
+        {!verifying && booking?.rangeDepositsTruncated && <p className="mt-4 text-sm">{t("stayDepositHistoryTruncated")}</p>}
         {error ? (
           <Alert variant="destructive" className="mt-4 text-left">
             <AlertDescription>{error}</AlertDescription>

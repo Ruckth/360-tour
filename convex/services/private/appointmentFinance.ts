@@ -1,5 +1,5 @@
 import { internal } from '../../_generated/api';
-import { APPOINTMENT_HOLD_MS, serviceCheckoutExpiresAt } from '../../shared/serviceRange';
+import { APPOINTMENT_HOLD_MS, appointmentHoldExpiresAt, serviceCheckoutExpiresAt } from '../../shared/serviceRange';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -12,6 +12,7 @@ import { lineNet, roundMoney } from '../../shared/orderMath';
 import { assertMoney } from '../../shared/money';
 import { syncAffiliateCredit } from '../../marketing/model';
 import { assertFresh, recordAppointmentChange, type AppointmentPatch } from './appointmentChanges';
+import { currentServiceDepositOffer } from './serviceCatalog';
 import { assertVisitReturnAvailable } from './visitReturnGuard';
 
 type Appointment = Doc<'appointments'>;
@@ -19,6 +20,13 @@ type Appointment = Doc<'appointments'>;
 type ReadCtx = QueryCtx | MutationCtx;
 
 const LIMIT = 200;
+
+export function fullyRefundedAppointment(a: Appointment, netAfter: number) {
+  // A full discount settles the service at zero. Returning its surplus only clears the deposit.
+  const settledAtZero = a.rangeFinal && a.price === 0 && a.paymentStatus === 'paid'
+    && a.status !== 'cancelled' && a.status !== 'no_show';
+  return netAfter === 0 && !settledAtZero;
+}
 
 export function appointmentMoney(a: Appointment) {
   const gross = a.amountPaid ?? 0;
@@ -79,7 +87,19 @@ async function rows(ctx: ReadCtx, a: Appointment) {
 export async function appointmentFinancials(ctx: ReadCtx, a: Appointment) {
   const data = await rows(ctx, a);
   const money = appointmentMoney(a);
-  return { ...data, money, revision: a.revision ?? 0 };
+  const now = Date.now();
+  const depositPending = money.depositDue > 0 && a.paymentStatus === 'unpaid' && !a.pendingReturn;
+  const depositCheckoutActive = depositPending && now < serviceCheckoutExpiresAt(a);
+  const payableDepositOffer = depositPending && !depositCheckoutActive && now < appointmentHoldExpiresAt(a)
+    ? await currentServiceDepositOffer(ctx, a)
+    : undefined;
+  return {
+    ...data,
+    money: { ...money, depositDue: payableDepositOffer?.dueNow ?? 0 },
+    depositCheckoutActive,
+    ...(payableDepositOffer ? { payableDepositOffer } : {}),
+    revision: a.revision ?? 0,
+  };
 }
 
 async function write(ctx: MutationCtx, a: Appointment, patch: AppointmentPatch, actor: string, reason: string | undefined, effectiveAt: number, details?: Array<{ field: string; from: string | number | null; to: string | number | null }>) {
@@ -207,7 +227,7 @@ export async function recordAppointmentRefund(ctx: MutationCtx, a: Appointment, 
     reason, effectiveAt, recordedAt: Date.now(), recordedBy: actor, idempotencyKey: key,
     ...(paymentId ? { paymentId } : {}), ...(orderId ? { orderId } : {}), netBefore: money.net, netAfter,
   });
-  await write(ctx, a, { amountPaid: money.gross, amountRefunded: roundMoney(money.refunded + amount), ...(netAfter === 0 ? { paymentStatus: 'refunded', refundedAt: effectiveAt } : {}) }, actor, reason, effectiveAt, [{ field: 'refundId', from: null, to: refundId }, { field: 'refundMethod', from: null, to: input.method ?? 'unrecorded' }, { field: 'refundAmount', from: null, to: amount }]);
+  await write(ctx, a, { amountPaid: money.gross, amountRefunded: roundMoney(money.refunded + amount), ...(fullyRefundedAppointment(a, netAfter) ? { paymentStatus: 'refunded', refundedAt: effectiveAt } : {}) }, actor, reason, effectiveAt, [{ field: 'refundId', from: null, to: refundId }, { field: 'refundMethod', from: null, to: input.method ?? 'unrecorded' }, { field: 'refundAmount', from: null, to: amount }]);
   if (orderId) {
     await syncAffiliateCredit(ctx, {orderId}, actor);
     // A refund from a receipt comes off its payer's value.

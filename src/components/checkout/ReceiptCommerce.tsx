@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { lastUsableAt } from "convex/shared/commerce/validity";
 import { lineCouponDiscount, lineGross, lineMemberDiscount, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
 import { refusalText, useCommerce, type AdjustTarget, type CommerceCopy, type ExternalMethod, type LegState, type OrderId, type OrderLine } from "./backend";
-import { contentLabel, formatResort, voucherTenderLabel, type ReceiptCommerce, type ReceiptRowExtras, type VoucherTender } from "./checkout-ui";
+import { contentLabel, depositSurplusLabel, formatResort, voucherTenderLabel, type ReceiptCommerce, type ReceiptRowExtras, type VoucherTender } from "./checkout-ui";
 import { useCommerceCopy } from "./commerce-copy";
 
 /**
@@ -42,6 +42,12 @@ export function CommerceReceiptRow({ line, extras, coupon, truncated }: { line: 
         <span className="shrink-0 font-sans tabular-nums">{formatMoney(lineGross(line))}</span>
       </div>
       {line.retailRange && line.detail ? <p className="whitespace-pre-wrap text-xs [overflow-wrap:anywhere]">{line.detail}</p> : null}
+      {line.depositSurplus ? (
+        <div className={small} data-testid="receipt-line-deposit-surplus">
+          <span>{depositSurplusLabel(line.depositReceiptNumber, copy)}</span>
+          <span className="font-sans tabular-nums">{formatMoney(line.depositSurplus)}</span>
+        </div>
+      ) : null}
       {line.pickupRefundDue ? <p className="text-xs font-semibold">{copy.t("range.refundDue", { amount: copy.money(line.pickupRefundDue) })}</p> : null}
       {line.staffName ? <p className="text-xs opacity-70">{line.staffName}</p> : null}
       {extras.contents.length ? (

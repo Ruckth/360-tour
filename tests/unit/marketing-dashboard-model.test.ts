@@ -420,6 +420,15 @@ describe("sales CSV numbers", () => {
 });
 
 
+it("counts a discounted pickup paid by its deposit as a paid sale", () => {
+  const pickup = sale({
+    kind: "order", channel: "pos", id: "pickup", bucket: "staff", paidDay: "2026-10-10",
+    settlementDay: "2026-10-10", collected: 0, discount: 5000,
+  });
+  const p = prepareReport(report({ basis: "cash", sales: [pickup] }), LAST);
+  expect(businessTotals(p).all).toMatchObject({ collected: 0, discount: 5000, paid: 1, couponOnlySettlements: 0 });
+});
+
 it("counts coupon-only Finance settlements separately throughout totals, breakdowns and CSV", () => {
   const covered = sale({ kind: "order", channel: "pos", id: "covered", bucket: "staff", paidDay: undefined, settlementDay: "2026-10-10", collected: 0, discount: 50000 });
   const p = prepareReport(report({ basis: "cash", sales: [covered] }), LAST);

@@ -7,7 +7,7 @@ export function stayRangeMoney(currency: string, minimum: number, maximum: numbe
   return `${money(minimum)} – ${money(maximum)}`;
 }
 
-export function StayRangeSummary({ offer, className }: {
+export function StayRangeSummary({ offer, className, showDeposit = true }: {
   offer: {
     currency: string;
     minimumTotal: number;
@@ -18,6 +18,7 @@ export function StayRangeSummary({ offer, className }: {
     couponCode?: string | null;
   };
   className?: string;
+  showDeposit?: boolean;
 }) {
   const locale = useLocale();
   const t = useTranslations("Booking");
@@ -25,7 +26,7 @@ export function StayRangeSummary({ offer, className }: {
   return (
     <div className={className}>
       <p className="font-semibold">{t("stayPriceRange", { range: stayRangeMoney(offer.currency, offer.minimumTotal, offer.maximumTotal, locale) })}</p>
-      <p>{t("stayDeposit", { amount: deposit })}</p>
+      {showDeposit && <p>{t("stayDeposit", { amount: deposit })}</p>}
       <p className="mt-2 whitespace-pre-wrap break-words">{offer.conditions}</p>
       {offer.couponCode && <p>{t("stayCouponLater", { code: offer.couponCode })}</p>}
       {offer.cancellationPolicy && <p className="mt-2 whitespace-pre-wrap break-words">{offer.cancellationPolicy}</p>}

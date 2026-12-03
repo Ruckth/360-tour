@@ -184,6 +184,7 @@ function Order({ order }: { order: OrderState }) {
   // The coupon has its own row; "Discounts" is what staff took off.
   const coupon = order.coupon && order.coupon.saving > 0 ? order.coupon : null;
   const staffDiscount = order.discount - (coupon?.saving ?? 0);
+  const hasDepositSurplus = order.lines.some((line) => line.depositSurplus);
 
   // Also on switching orders: another order with the same line count can have taller rows.
   useEffect(() => {
@@ -213,7 +214,8 @@ function Order({ order }: { order: OrderState }) {
                 line.price !== line.unitPrice ? t("priceWas", { price: money(line.unitPrice) }) : null,
                 line.discount - line.couponDiscount > 0 ? t("lineDiscount", { amount: money(line.discount - line.couponDiscount) }) : null,
                 line.couponDiscount > 0 && order.coupon ? t("lineCoupon", { amount: money(line.couponDiscount), code: order.coupon.code }) : null,
-                line.deposit > 0 ? t("lineDeposit", { amount: money(line.deposit) }) : null,
+                line.deposit > 0 ? t(line.depositSurplus ? "lineDepositApplied" : "lineDeposit", { amount: money(line.deposit) }) : null,
+                line.depositSurplus ? t("lineDepositSurplus", { amount: money(line.depositSurplus) }) : null,
               ].filter(Boolean);
               return (
                 <li
@@ -248,7 +250,7 @@ function Order({ order }: { order: OrderState }) {
               {staffDiscount > 0 ? <TotalRow label={t("discounts")} value={`−${money(staffDiscount)}`} /> : null}
               {coupon ? <TotalRow label={t("couponRow", { code: coupon.code })} value={`−${money(coupon.saving)}`} highlight /> : null}
               <TotalRow label={t("vatIncluded")} value={money(order.vat)} />
-              {order.deposit > 0 ? <TotalRow label={t("paidInAdvance")} value={`−${money(order.deposit)}`} /> : null}
+              {order.deposit > 0 ? <TotalRow label={t(hasDepositSurplus ? "advanceApplied" : "paidInAdvance")} value={`−${money(order.deposit)}`} /> : null}
             </dl>
             <div className="my-6 h-px bg-border" />
             <div className="flex flex-col gap-2">

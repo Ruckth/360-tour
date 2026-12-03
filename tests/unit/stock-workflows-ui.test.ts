@@ -441,7 +441,7 @@ describe("Stock UI components and workflow regressions", () => {
     product.revision = 6;
     variants[0].price = 22000;
     await render();
-    expect(document.body.textContent).toContain("250 ml price (THB)Opened 200 · Latest 220 · Your draft 200");
+    expect(document.body.textContent).toContain("250 ml pricing termsOpened Fixed · ฿200 · Latest Fixed · ฿220 · Your draft Fixed · ฿200");
     expect(document.body.textContent).toContain("Your draft Organic Massage Oil");
     await act(async () => button("Apply review")?.click());
     await act(async () => button("Save product")?.click());

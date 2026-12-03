@@ -206,6 +206,7 @@ export const displaysCurrentResult = v.union(v.object({
 "couponDiscount": v.number(),
 "total": v.number(),
 "deposit": v.number(),
+"depositSurplus": v.optional(v.number()),
 })),
 "subtotal": v.number(),
 "discount": v.number(),

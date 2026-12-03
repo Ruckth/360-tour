@@ -1,6 +1,6 @@
 import { insertOrder } from './private/orderLinks';
 import { assertNoOpenReturn } from './private/returnGuards';
-import { refundablePickupDeposit } from './private/retailRange';
+import { matchesPickupBalance, matchesPickupHold, matchesPickupOrder, pickupHoldDeadline, refundablePickupDeposit } from './private/retailRange';
 import { assertFinalRangePrice, rangeAmounts, rangedPriceValidator, sameRangedPrice, defaultRangeCancellation } from '../shared/rangedPrice';
 import { reserveStock, releaseStock } from '../commerce/model';
 import { orderSellingBranch } from '../shared/branchTypes';
@@ -101,6 +101,9 @@ export const add = staffMutation({
       retailError('price_changed', 'Review the current range, deposit and terms with the customer before adding this item.');
     }
     const lines = await orderLines(ctx, order._id);
+    if (lines.some(line => line.retailRange && line.retailRange.branchId !== branchId)) {
+      retailError('branch_changed', 'This order belongs to a different branch.');
+    }
     const productLines = await retailProductLines(ctx, order, lines, variantId);
     await assertRetailQuantity(ctx, { branchId, variantId, orderId: order._id,
       demand: quantity + productLines.reduce((total, line) => total + line.qty, 0) });
@@ -168,17 +171,26 @@ export const pickups = staffQuery({
       q.eq('retailRange.branchId', branchId).eq('retailRangeState', state)).order('desc')
       .paginate({ ...paginationOpts, numItems: Math.min(25, paginationOpts.numItems) });
     const page = [];
+    const now = Date.now();
     for (const row of rows.page) {
-      const order = await ctx.db.get(row.orderId);
-      const terms = row.retailRange;
-      if (!terms || !order || !canReadCheckoutOrder(ctx.staff, order)) continue;
-      const [balance, hold] = await Promise.all([
+      const [order, hold, balance] = await Promise.all([
+        ctx.db.get(row.orderId),
+        row.retailRange ? ctx.db.get(row.retailRange.reservationId) : null,
         row.rangeBalanceLineId ? ctx.db.get(row.rangeBalanceLineId) : null,
-        state === 'reserved' ? ctx.db.get(terms.reservationId) : null,
       ]);
+      const terms = row.retailRange;
+      if (!terms || !order || order.status !== 'paid' || terms.sourceLineId ||
+          !matchesPickupOrder(order, terms) || !matchesPickupHold(row, hold)) continue;
+      const balanceOrder = balance && await ctx.db.get(balance.orderId);
+      const canOpenBalance = balance && balanceOrder && matchesPickupBalance(balanceOrder, balance, order, row) &&
+        canReadCheckoutOrder(ctx.staff, balanceOrder);
+      const pickupExpiresAt = pickupHoldDeadline(row, hold);
       page.push({ id: row._id, name: row.name, orderId: row.orderId, orderNumber: order.orderNumber, quantity: row.qty,
-        range: terms.offer, disclosedCancellation: terms.disclosedCancellation, pickupBy: terms.pickupBy, balanceOrderId: balance?.orderId,
-        canQuote: hold?.state === 'active' && hold.expiresAt > Date.now(),
+        range: terms.offer, disclosedCancellation: terms.disclosedCancellation, pickupBy: terms.pickupBy,
+        canOpenDeposit: canReadCheckoutOrder(ctx.staff, order),
+        balanceOrderId: canOpenBalance && state === 'fulfilled' ? balanceOrder._id : undefined,
+        draftBalanceOrderId: canOpenBalance && state === 'quoted' && balanceOrder.status === 'draft' ? balanceOrder._id : undefined,
+        pickupExpiresAt, canQuote: state === 'reserved' && !row.saleSnapshot?.returnedAmount && (pickupExpiresAt ?? 0) > now,
         refundDue: Math.max(0, refundablePickupDeposit(row) - (row.saleSnapshot?.returnedAmount ?? 0)) });
     }
     return { ...rows, page };
@@ -195,19 +207,23 @@ export const quotePickup = staffMutation({
     const terms = line?.retailRange;
     const order = line && await ctx.db.get(line.orderId);
     if (!line || !terms || terms.branchId !== args.branchId || terms.sourceLineId || order?.status !== 'paid' ||
-        !canReadCheckoutOrder(ctx.staff, order)) retailError('pickup_missing', 'Choose a paid reservation in this branch.');
+        !matchesPickupOrder(order, terms)) retailError('pickup_missing', 'Choose a paid reservation in this branch.');
     await assertNoOpenReturn(ctx, order);
     assertFinalRangePrice(terms.offer, args.unitPrice, args.reason);
     const reason = args.reason.trim();
+    const hold = await ctx.db.get(terms.reservationId);
+    if ((pickupHoldDeadline(line, hold) ?? 0) <= Date.now() || line.saleSnapshot?.returnedAmount) {
+      retailError('pickup_expired', 'The pickup hold expired or is unavailable. Remove any unpaid balance, then review cancellation.');
+    }
     if (line.rangeBalanceLineId) {
       const previous = await ctx.db.get(line.rangeBalanceLineId);
-      if (previous && previous.unitPrice === args.unitPrice && previous.retailRange?.finalReason === reason) return previous.orderId;
+      const balance = previous && await ctx.db.get(previous.orderId);
+      if (line.retailRangeState === 'quoted' && previous && balance?.status === 'draft' &&
+          matchesPickupBalance(balance, previous, order, line) &&
+          previous.unitPrice === args.unitPrice && previous.retailRange?.finalReason === reason) return balance._id;
       retailError('pickup_changed', 'Remove the old balance line before quoting a different price.');
     }
-    const hold = await ctx.db.get(terms.reservationId);
-    if (line.retailRangeState !== 'reserved' || !hold || hold.state !== 'active' || hold.expiresAt <= Date.now() || line.saleSnapshot?.returnedAmount) {
-      retailError('pickup_expired', 'This reservation is unavailable. Review its deposit receipt.');
-    }
+    if (line.retailRangeState !== 'reserved') retailError('pickup_changed', 'Choose an open pickup reservation.');
     const balance = await insertOrder(ctx, ctx.staff.email, { stockBranchId: args.branchId, customerId: order.customerId, parentOrderId: order._id });
     const balanceLine = await ctx.db.insert('orderLines', {
       orderId: balance._id, kind: 'product', variantId: terms.variantId, name: line.name.replace(/ · deposit$/, '') + ' · pickup',
@@ -234,7 +250,7 @@ export const cancelPickup = staffMutation({
     const terms = line?.retailRange;
     const receipt = line && await ctx.db.get(line.orderId);
     if (!line || !terms || terms.sourceLineId || terms.branchId !== args.branchId || !receipt || receipt.status !== 'paid' ||
-        !canReadCheckoutOrder(ctx.staff, receipt)) retailError('pickup_missing', 'Choose a paid reservation in this branch.');
+        !matchesPickupOrder(receipt, terms)) retailError('pickup_missing', 'Choose a paid reservation in this branch.');
     if (line.rangeCancellation) {
       const prior = line.rangeCancellation;
       if (prior.refundDue === args.refundDue && prior.reason === args.reason.trim() && prior.byBusiness === args.byBusiness) return receipt._id;
@@ -250,7 +266,9 @@ export const cancelPickup = staffMutation({
         ((args.byBusiness || !terms.offer.cancellationPolicy?.trim()) && args.refundDue !== paid)) {
       retailError('refund_policy', 'Refund the full deposit for a business cancellation or when no policy was disclosed.');
     }
-    await releaseStock(ctx, terms.reservationId, ctx.staff.email);
+    const hold = await ctx.db.get(terms.reservationId);
+    if (!matchesPickupHold(line, hold)) retailError('pickup_changed', 'The stock hold does not match this reservation.');
+    await releaseStock(ctx, hold._id, ctx.staff.email);
     await ctx.db.patch(line._id, { retailRangeState: 'cancelled', rangeCancellation: {
       reason, actor: ctx.staff.email, at: Date.now(), refundDue: args.refundDue, byBusiness: args.byBusiness,
     } });

@@ -1,6 +1,9 @@
 {
   "Commerce": {
     "range": {
+      "depositSurplusReceipt": "Excedente del depósito en el recibo {receipt}",
+      "depositSurplusOriginal": "Excedente del depósito en el recibo original del depósito",
+      "advanceApplied": "{amount} del pago anticipado aplicado",
       "priceRange": "Rango de precio",
       "packageReference": "Los paquetes que incluyan este artículo necesitan un precio fijo de referencia por unidad.",
       "depositAmount": "Depósito por unidad {amount}",
@@ -45,6 +48,10 @@
       "whichCondition": "¿Qué condición de precio aplica?",
       "cancelReason": "Motivo de cancelación",
       "cancelHelp": "La cancelación libera el inventario. Registra el reembolso en Devolver artículos en el recibo original del depósito.",
+      "unavailablePickup": "La reserva para recogida caducó o no está disponible. Revisa las condiciones de cancelación.",
+      "expiredQuote": "La reserva para recogida caducó o no está disponible. Elimina la línea del saldo pendiente y revisa la cancelación en Reservadas.",
+      "openBalanceForRemoval": "Abrir el saldo pendiente para eliminar la línea",
+      "receiptAccessNeeded": "Pide a un empleado con acceso al recibo original que registre el reembolso.",
       "reviewBalance": "Revisar saldo",
       "confirmCancel": "Confirmar cancelación",
       "back": "Volver"

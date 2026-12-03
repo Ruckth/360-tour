@@ -37,6 +37,19 @@ describe('member shares', () => {
     { _id: 'covered', kind: 'service' as const, coverage: {} },
     { _id: 'voucher', kind: 'voucher' as const },
   ];
+  it('discounts the final retail price and leaves the deposit collection intact', () => {
+    const deposit = { _id: 'deposit', kind: 'extra' as const, unitPrice: 30000, qty: 1, retailRange: {} };
+    const pickup = {
+      _id: 'pickup', kind: 'product' as const, unitPrice: 35000, qty: 1, deposit: 30000,
+      retailRange: { sourceLineId: deposit._id },
+    };
+    const shares = memberShares([deposit, pickup], [gold, silver]);
+    expect(shares.has(deposit._id)).toBe(false);
+    const priced = { ...pickup, memberDiscount: shares.get(pickup._id) };
+    expect(lineNet(deposit)).toBe(30000);
+    expect(lineNet(priced)).toBe(28000);
+    expect(orderTotals([priced])).toMatchObject({ due: 0, member: 7000 });
+  });
   it('gives each covered row the best active percent and nothing else', () => {
     const shares = memberShares(rows, [gold, silver]);
     expect(Object.fromEntries(shares)).toEqual({

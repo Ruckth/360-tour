@@ -1,6 +1,9 @@
 {
   "Commerce": {
     "range": {
+      "depositSurplusReceipt": "Excédent d’acompte sur le reçu {receipt}",
+      "depositSurplusOriginal": "Excédent d’acompte sur le reçu d’origine de l’acompte",
+      "advanceApplied": "{amount} déduits de l’acompte",
       "priceRange": "Fourchette de prix",
       "packageReference": "Les forfaits qui incluent cet article nécessitent un prix unitaire de référence fixe.",
       "depositAmount": "Acompte par unité {amount}",
@@ -45,6 +48,10 @@
       "whichCondition": "Quelle condition tarifaire s’applique ?",
       "cancelReason": "Motif de l’annulation",
       "cancelHelp": "L’annulation libère le stock. Enregistrez le versement dans Retourner les articles sur le reçu d’acompte d’origine.",
+      "unavailablePickup": "La réservation pour le retrait a expiré ou est indisponible. Vérifiez les conditions d’annulation.",
+      "expiredQuote": "La réservation pour le retrait a expiré ou est indisponible. Supprimez la ligne de solde impayée, puis vérifiez l’annulation parmi les réservations.",
+      "openBalanceForRemoval": "Ouvrir le solde impayé pour supprimer la ligne",
+      "receiptAccessNeeded": "Demandez à un membre du personnel ayant accès au reçu d’origine d’enregistrer le remboursement.",
       "reviewBalance": "Vérifier le solde",
       "confirmCancel": "Confirmer l’annulation",
       "back": "Retour"

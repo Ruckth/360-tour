@@ -1,6 +1,9 @@
 {
   "Commerce": {
     "range": {
+      "depositSurplusReceipt": "영수증 {receipt}의 선결제 잔액",
+      "depositSurplusOriginal": "원래 선결제 영수증의 잔액",
+      "advanceApplied": "선결제 금액 중 {amount} 적용",
       "priceRange": "가격 범위",
       "packageReference": "이 항목이 포함된 패키지에는 고정 기준 단가가 필요합니다.",
       "depositAmount": "개당 예약금 {amount}",
@@ -45,6 +48,10 @@
       "whichCondition": "어떤 가격 조건이 적용되나요?",
       "cancelReason": "취소 사유",
       "cancelHelp": "취소하면 재고 예약이 해제됩니다. 원래 예약금 영수증의 상품 반품에서 환불 지급을 기록하세요.",
+      "unavailablePickup": "상품 보관 기한이 지났거나 보관 상태가 유효하지 않습니다. 취소 조건을 확인하세요.",
+      "expiredQuote": "상품 보관 기한이 지났거나 보관 상태가 유효하지 않습니다. 미결제 잔액 항목을 제거한 후 예약 목록에서 취소를 검토하세요.",
+      "openBalanceForRemoval": "미결제 잔액을 열어 항목 제거",
+      "receiptAccessNeeded": "원본 영수증에 접근할 수 있는 직원에게 환불 기록을 요청하세요.",
       "reviewBalance": "잔액 검토",
       "confirmCancel": "취소 확정",
       "back": "뒤로"

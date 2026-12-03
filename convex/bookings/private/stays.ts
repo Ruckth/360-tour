@@ -110,7 +110,9 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 		...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
 		...(input.note ? { note: input.note } : {}),
 		refunded: 0, status: 'recorded',
-		...(booking.rangeOffer ? { priceStage: unpriced ? 'deposit' : 'balance' } : {})
+		...(booking.rangeOffer && unpriced
+			? { priceStage: 'deposit', depositOffer: booking.rangeOffer }
+			: booking.rangeOffer ? { priceStage: 'balance' } : {})
 	});
 	const bookingIdText = bookingId as string;
 	const updated = await writeBooking(ctx, booking, {
@@ -297,6 +299,9 @@ export async function planBookingEditPricing(
 			subtotal: 0, discountAmount: 0, total: 0, paidAt: undefined, receiptNumber: undefined, providerRefundWaived: undefined,
 		};
 		return { pricing, priceReason: 'Revised stay dates require a new guest review', couponQuote: null };
+	}
+	if (property.rangedPrice && priceOverride === null && booking.priceOverride) {
+		throw new ConvexError('This villa now has ranged pricing. Create a new booking to use the villa rate.');
 	}
 	if (stayChanged && property.rangedPrice) throw new ConvexError('Create a new booking to move a fixed stay to a villa with ranged pricing.');
 	// Price: villa rate on a stay change, a custom price, or back to the villa rate.

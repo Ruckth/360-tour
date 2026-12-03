@@ -18,12 +18,47 @@ export function refundablePickupDeposit(line: Line, returnedUnits = line.rangeRe
   return surplus + incrementalShare(applied, { unitsSold: line.qty, unitsBefore: 0, unitsThrough: returnedUnits }).total;
 }
 
-export async function reviewRetailRange(ctx: QueryCtx, line: Line, frozen: boolean, now: number) {
+export function matchesPickupOrder(order: Doc<'orders'>, terms: NonNullable<Line['retailRange']>) {
+  return (!order.stockBranchId || order.stockBranchId === terms.branchId) &&
+    (!order.creditBranchId || order.creditBranchId === terms.branchId);
+}
+
+export function matchesPickupHold(line: Line, hold: Doc<'stockReservations'> | null): hold is Doc<'stockReservations'> {
+  const terms = line.retailRange;
+  return !!terms && !!hold && !hold.orderId && !hold.checkout &&
+    hold.sourceKey.startsWith('range:') && hold._id === terms.reservationId &&
+    hold.branchId === terms.branchId && hold.variantId === terms.variantId &&
+    hold.quantity === terms.quantity && terms.quantity === line.qty;
+}
+
+export function pickupHoldDeadline(line: Line, hold: Doc<'stockReservations'> | null) {
+  const terms = line.retailRange;
+  return terms && matchesPickupHold(line, hold) && hold.state === 'active'
+    ? Math.min(hold.expiresAt, terms.pickupBy) : null;
+}
+
+export function matchesPickupBalance(order: Doc<'orders'>, line: Line, receipt: Doc<'orders'>, source: Line) {
+  const terms = line.retailRange;
+  const original = source.retailRange;
+  return !!terms && !!original && !original.sourceLineId && line.kind === 'product' &&
+    line.orderId === order._id && source.orderId === receipt._id &&
+    terms.sourceLineId === source._id && source.rangeBalanceLineId === line._id &&
+    matchesPickupOrder(order, terms) && matchesPickupOrder(receipt, original) &&
+    line.variantId === terms.variantId && terms.variantId === original.variantId &&
+    terms.branchId === original.branchId && terms.reservationId === original.reservationId &&
+    terms.quantity === original.quantity && original.quantity === source.qty && terms.quantity === line.qty &&
+    terms.pickupBy === original.pickupBy && sameRangedPrice(terms.offer, original.offer);
+}
+
+export async function reviewRetailRange(ctx: QueryCtx, order: Doc<'orders'>, line: Line, frozen: boolean, now: number) {
   const terms = line.retailRange;
   if (!terms) return;
   const hold = await ctx.db.get(terms.reservationId);
-  if (terms.quantity !== line.qty || !hold || hold.state !== 'active' || hold.expiresAt <= now || terms.pickupBy <= now) {
-    throw new ConvexError('The pickup hold expired or its quantity changed. Review availability before collection.');
+  if (!matchesPickupOrder(order, terms) || line.orderId !== order._id) {
+    throw new ConvexError('The pickup order does not match its reservation branch.');
+  }
+  if ((pickupHoldDeadline(line, hold) ?? 0) <= now) {
+    throw new ConvexError('The pickup hold expired or is unavailable. Review the reservation before collection.');
   }
   if (terms.sourceLineId) {
     const source = await ctx.db.get(terms.sourceLineId);
@@ -33,10 +68,10 @@ export async function reviewRetailRange(ctx: QueryCtx, line: Line, frozen: boole
       throw new ConvexError('The deposit or settlement price changed. Reopen this reservation.');
     }
     const receipt = await ctx.db.get(source.orderId);
-    if (!receipt || receipt.status !== 'paid') throw new ConvexError('The original deposit receipt is unavailable.');
+    if (!receipt || receipt.status !== 'paid' || !matchesPickupBalance(order, line, receipt, source)) throw new ConvexError('The original deposit receipt is unavailable.');
     await assertNoOpenReturn(ctx, receipt);
   } else {
-    if (line.unitPrice !== terms.offer.deposit || lineNet(line) !== terms.offer.deposit * terms.quantity) {
+    if (line.kind !== 'extra' || line.retailRangeState !== 'draft' || line.unitPrice !== terms.offer.deposit || lineNet(line) !== terms.offer.deposit * terms.quantity) {
       throw new ConvexError('Collect the agreed deposit in full. Apply discounts to the final price.');
     }
     if (!frozen) {
@@ -52,6 +87,8 @@ export async function reviewRetailRange(ctx: QueryCtx, line: Line, frozen: boole
 export async function settleRetailRange(ctx: MutationCtx, line: Line, actor: string) {
   const terms = line.retailRange;
   if (!terms) return;
+  const order = await ctx.db.get(line.orderId);
+  if (order && !order.stockBranchId) await ctx.db.patch(order._id, { stockBranchId: terms.branchId });
   if (terms.sourceLineId) {
     const stock = await consumeStock(ctx, terms.reservationId, line._id, actor);
     await ctx.db.patch(terms.sourceLineId, { retailRangeState: 'fulfilled', rangeSurplus: lineDepositSurplus(line) });
@@ -71,6 +108,7 @@ export async function releaseDraftRange(ctx: MutationCtx, line: Line, actor: str
       await ctx.db.patch(source._id, { rangeBalanceLineId: undefined, retailRangeState: 'reserved' });
     }
   } else {
-    await releaseStock(ctx, terms.reservationId, actor);
+    const hold = await ctx.db.get(terms.reservationId);
+    if (matchesPickupHold(line, hold)) await releaseStock(ctx, hold._id, actor);
   }
 }

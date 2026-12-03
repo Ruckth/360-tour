@@ -4,7 +4,7 @@ import type { QueryCtx } from '../_generated/server';
 import { MAX_REPORT_DAYS, reportDayCount, reportRangeBounds, type ReportBasis, type ReportData, type ReportMoneyEvent, type ReportSale, type ReportTouch } from '../shared/marketingReport';
 import { orderPaymentRecord } from '../pos/model';
 import { isSettledOrder } from '../pos/model';
-import { includedVat, orderTitle } from '../shared/orderMath';
+import { includedVat, lineAppliedDeposit, orderTitle } from '../shared/orderMath';
 import { ReadBudget, ReadBudgetExceeded } from '../lib/readBudget';
 import { stayMoney } from '../shared/stayMoney';
 import { ATTRIBUTION_MODEL, touchFromLink } from '../shared/marketingAttribution';
@@ -323,6 +323,7 @@ export async function readMarketingReport(
 			: undefined;
 		const saleAmounts = lines ? projectOrderSale(lines) : undefined;
 		const depositOnly = Boolean(lines?.length && lines.every(line => line.retailRange && !line.retailRange.sourceLineId));
+		const pickupSettled = lines?.some(line => line.retailRange?.sourceLineId && lineAppliedDeposit(line) > 0);
 		const taxableRangeLines = new Set(lines?.filter(line => line.retailRange && (line.saleSnapshot?.vatBase ?? 0) > 0).map(line => line._id));
 		// The refund mirrors retain the original line and the date each source was credited.
 		let rangeRefundsBefore = 0;
@@ -344,7 +345,7 @@ export async function readMarketingReport(
 		const booking = bookingId ? await get(bookingId) : null;
 		const link = bill.promotion?.viaLinkId ? await get(bill.promotion.viaLinkId) : null;
 		const campaign = link ? await get(link.campaignId) : null;
-		const sale: ProjectedSale = { kind: 'order', id, label: record.customer?.name ?? 'Walk-in', ref: orderTitle(bill.orderNumber), ...(booking ? { propertyId: booking.propertyId } : {}), channel: 'pos', bucket: link && campaign ? 'tracked' : 'staff', ...(link && campaign ? { evidence: 'scanned', last: touch(touchFromLink(link, campaign)) } : {}), coupon: await coupon(bill.promotion), createdDay: day, ...(!depositOnly && collected > 0 ? { paidDay: day } : {}), ...(!depositOnly ? { settlementDay: day } : {}), paid: !depositOnly, collected, refunded, discount, ...saleAmounts, ...refundTax };
+		const sale: ProjectedSale = { kind: 'order', id, label: record.customer?.name ?? 'Walk-in', ref: orderTitle(bill.orderNumber), ...(booking ? { propertyId: booking.propertyId } : {}), channel: 'pos', bucket: link && campaign ? 'tracked' : 'staff', ...(link && campaign ? { evidence: 'scanned', last: touch(touchFromLink(link, campaign)) } : {}), coupon: await coupon(bill.promotion), createdDay: day, ...(!depositOnly && (collected > 0 || pickupSettled) ? { paidDay: day } : {}), ...(!depositOnly ? { settlementDay: day } : {}), paid: !depositOnly, collected, refunded, discount, ...saleAmounts, ...refundTax };
 		const events: ReportMoneyEvent[] = collected ? [{ saleId: id, kind: 'payment', day, amount: collected }] : [];
 		events.push(...projection.moneyOut.map(({ kind, day, amount }) => ({ saleId: id, kind, day, amount })));
 		return include(sale, events, projection);

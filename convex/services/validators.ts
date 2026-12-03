@@ -82,6 +82,7 @@ export const publicAppointmentPayResult = v.union(
     revision: v.number(),
     offer: v.optional(serviceRangeOfferValidator),
     offerChanged: v.boolean(),
+    latestCheckoutKind: v.optional(v.union(v.literal('deposit'), v.literal('balance'))),
     rangeReview: v.optional(serviceRangeAcceptedValidator),
     rangeFinal: v.optional(serviceRangeFinalValidator),
     finalTotal: v.optional(v.number()),

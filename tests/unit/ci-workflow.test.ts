@@ -65,21 +65,26 @@ it("fails Clerk preflight for forks, missing fields and live tenant keys", () =>
   ]) expect(run(script, { ...env, ...mutation }).status).not.toBe(0);
 });
 
-it("requires every parallel job and propagates failure, cancellation and skips through the verify check", () => {
+const verifyJobs = ["audit_deps", "components", "devcheck", "guards", "integration_start", "semgrep", "static", "unit"];
+const successfulJobs = Object.fromEntries(verifyJobs.map(name => [name, { result: "success" }]));
+
+it("requires every parallel job to succeed through the verify check", () => {
   const gate = workflow.split(/^  verify:/m)[1];
   expect(gate).toMatch(/^    name: verify$/m);
   expect(gate).toMatch(/^    if: always\(\)$/m);
   const dependencies = gate.match(/^    needs: \[(.*)\]$/m)?.[1].split(", ").sort();
   const jobNames = [...workflow.split("\njobs:\n")[1].matchAll(/^  (\w+):\n    /gm)].map(match => match[1]).filter(name => name !== "verify").sort();
   expect(dependencies).toEqual(jobNames);
-  expect(jobNames).toEqual(["audit_deps", "components", "devcheck", "guards", "integration_start", "semgrep", "static", "unit"]);
-  const results = Object.fromEntries(jobNames.map(name => [name, { result: "success" }]));
+  expect(jobNames).toEqual(verifyJobs);
   const script = stepScript("Require every job to succeed");
-  expect(run(script, { NEEDS_JSON: JSON.stringify(results) }).status).toBe(0);
-  for (const name of jobNames) {
-    for (const result of ["failure", "cancelled", "skipped"]) {
-      expect(run(script, { NEEDS_JSON: JSON.stringify({ ...results, [name]: { result } }) }).status).toBe(1);
-    }
+  expect(run(script, { NEEDS_JSON: JSON.stringify(successfulJobs) }).status).toBe(0);
+});
+
+it.each(verifyJobs)("propagates failure, cancellation and skips from %s through the verify check", name => {
+  const script = stepScript("Require every job to succeed");
+  for (const result of ["failure", "cancelled", "skipped"]) {
+    const jobs = { ...successfulJobs, [name]: { result } };
+    expect(run(script, { NEEDS_JSON: JSON.stringify(jobs) }).status).toBe(1);
   }
 });
 

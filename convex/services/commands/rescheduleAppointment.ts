@@ -1,8 +1,9 @@
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
 import { assertFresh, cleanReason, recordAppointmentChange } from '../private/appointmentChanges';
 import { canCorrectAppointmentTime, movedWindow } from '../../shared/appointmentWindow';
 import { assertAppointmentStart, assertStaffFree, historicalWarnings } from '../private/serviceSlots';
+import { serviceCheckoutExpiresAt } from '../../shared/serviceRange';
 import { blocksTime } from '../../shared/schedule';
 import { loadAppointment } from '../private/administration';
 
@@ -18,6 +19,9 @@ export const rescheduleAppointment = adminMutation({
 		assertFresh(appointment, args.expectedRevision);
 		if (!canCorrectAppointmentTime(appointment, Date.now())) throw new Error('This appointment cannot be rescheduled');
 		if (args.start === appointment.start && args.staffId === appointment.staffId) throw new Error('Nothing to change: choose another time or staff member');
+		if (appointment.rangeOffer && args.start !== appointment.start && serviceCheckoutExpiresAt(appointment) > Date.now()) {
+			throw new ConvexError('Online checkout is in progress. Wait for it to finish or expire before changing the start time.');
+		}
 		assertAppointmentStart(args.start, { kind: 'admin_historical' });
 		const service = await ctx.db.get(appointment.serviceId);
 		if (!service) throw new Error('Service unavailable');

@@ -21,11 +21,12 @@ import { isTimeValue } from "@/lib/dates/values";
 import { useNow } from "@/lib/staff-bookings";
 import { serviceScheduleValue, serviceStartLabel } from "./service-row-dates";
 import { cn } from "@/lib/utils";
-import { MAX_PRICE, MAX_QTY, MERGES_QTY, lineCouponDiscount, lineMemberDiscount, roundMoney } from "convex/shared/orderMath";
+import { MAX_PRICE, MAX_QTY, MERGES_QTY, lineAppliedDeposit, lineCouponDiscount, lineMemberDiscount, retailRangeDiscountAllowed, roundMoney } from "convex/shared/orderMath";
 import type { ApprovalPayload } from "convex/shared/staffTypes";
 import { ApprovalInline, ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
 import { useCheckoutBackend, type ApprovalRequest, type Catalog, type OrderLine } from "./backend";
-import { amountInput, scheduleLabel } from "./checkout-ui";
+import { amountInput, depositSurplusLabel, scheduleLabel } from "./checkout-ui";
+import { useCommerceCopy } from "./commerce-copy";
 import { CheckoutPhoto } from "./CheckoutPhoto";
 import { discountText, parseDiscount } from "./discount-input";
 import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice } from "./CheckoutDrafts";
@@ -50,6 +51,21 @@ function lineSubtitle(line: OrderLine, now: number) {
   if (line.kind === "service" || line.kind === "appointment") parts.push(scheduleLabel(line.schedule, now) === "Not scheduled" ? line.staffName ?? "Any therapist" : scheduleSummary(line, now));
   if (MERGES_QTY[line.kind] && line.qty > 1) parts.push(`${formatMoney(line.priceOverride?.price ?? line.unitPrice)} each`);
   return parts.filter(Boolean).join(" · ");
+}
+
+function PickupAdvance({ line, surplus }: { line: OrderLine; surplus: number }) {
+  const copy = useCommerceCopy();
+  const applied = lineAppliedDeposit(line, line.goodwillDiscount);
+  return (
+    <>
+      {applied > 0 ? <span className="block text-xs text-emerald-700 dark:text-emerald-300">
+        {copy.t("range.advanceApplied", { amount: copy.money(applied) })}
+      </span> : null}
+      <span className="block text-xs text-amber-800 dark:text-amber-300">
+        {depositSurplusLabel(line.depositReceiptNumber, copy)} · {copy.money(surplus)}
+      </span>
+    </>
+  );
 }
 
 export function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting, request, onSent, takeBack, canEditProductQuantity }: {
@@ -90,7 +106,9 @@ export function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting,
           </span>
           <span className="block text-pretty text-xs leading-4 text-muted-foreground">{lineSubtitle(line, now)}</span>
           {!open && line.kind === "service" && scheduleLabel(line.schedule, now) === "Not scheduled" ? <span className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-400/10 dark:text-amber-300">Not scheduled</span> : null}
-          {line.deposit ? <span className="block text-xs text-emerald-700 dark:text-emerald-300">{formatMoney(line.deposit)} paid in advance</span> : null}
+          {line.depositSurplus ? <PickupAdvance line={line} surplus={line.depositSurplus} /> : line.deposit ? (
+            <span className="block text-xs text-emerald-700 dark:text-emerald-300">{formatMoney(line.deposit)} paid in advance</span>
+          ) : null}
           {line.priceOverride ? <span className="block truncate text-xs text-amber-700 dark:text-amber-300">Price changed: {line.priceOverride.note}</span> : null}
           {line.stayCoupon ? (
             <span className="mt-0.5 flex items-start gap-1 text-xs text-muted-foreground">
@@ -109,7 +127,7 @@ export function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting,
       </button>
       {line.fee ? <div className="px-4 pb-3 text-xs text-muted-foreground"><p>Appointment fee · service not given. Appointment status, price and payment are unchanged.</p>{line.fee.reason ? <p>{line.fee.reason}</p> : null}<Button size="sm" variant="ghost" onClick={() => run(() => actions.removeLine({ lineId: line._id }))}>Remove fee</Button></div> : null}
       {/* Rooms, extras and products can carry a quantity. Service and appointment rows keep their own schedules. */}
-      {MERGES_QTY[line.kind] && !line.fee && !line.membershipPlanId && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} run={run} /> : null}
+      {MERGES_QTY[line.kind] && !line.retailRange && !line.fee && !line.membershipPlanId && (line.kind !== "product" || canEditProductQuantity) ? <QtyStepper line={line} run={run} /> : null}
       {issue ? (
         <div className="flex items-start gap-2 px-4 pb-2.5 text-xs text-amber-800 dark:text-amber-300">
           <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
@@ -373,12 +391,12 @@ function LineEditor({ line, catalog, run, waiting, onSent }: { line: OrderLine; 
     <div ref={editor} className="mx-3 mb-3 divide-y divide-border overflow-hidden rounded-xl bg-muted/50 px-3">
       {line.kind === "product" || line.kind === "package" ? <PackedLotEditor key={line._id} line={line} disabled={waiting} /> : null}
       {/* The discount first: it is what a cashier opens a row for most often. */}
-      {line.kind === "booking" || line.membershipPlanId ? null : <DiscountField line={line} run={run} waiting={waiting} onSent={() => { if (!priceDirty && !approvalDirty) onSent(); }} />}
+      {line.kind === "booking" || line.membershipPlanId || !retailRangeDiscountAllowed(line) ? null : <DiscountField line={line} run={run} waiting={waiting} onSent={() => { if (!priceDirty && !approvalDirty) onSent(); }} />}
       {line.kind === "service" ? (
         <ScheduleRow line={line} eligible={eligible} catalogLoaded={Boolean(catalog)} run={run} />
       ) : null}
 
-      {line.membershipPlanId ? null : line.kind === "booking" ? (
+      {line.membershipPlanId || line.retailRange ? null : line.kind === "booking" ? (
         // The booking records the stay as paid in full, so its price is changed on the booking.
         <p className="text-xs text-muted-foreground">A stay is charged at its booked price. To change it, edit the booking, then update the row here.</p>
       ) : (

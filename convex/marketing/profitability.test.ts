@@ -12,8 +12,9 @@ import { resortMidnight } from '../shared/time';
 import type { FunctionArgs } from 'convex/server';
 import { readServiceFinanceFacts } from './private/serviceFinanceFacts';
 import { ReadBudget, readBudget } from '../lib/readBudget';
-import { profitVisitPage, profitVisits, recordAppointmentChange } from '../services/model';
+import { profitVisitPage, profitVisits, recordAppointmentChange, visitRecognizedRevenue } from '../services/model';
 import { serviceReceiptShares } from '../shared/serviceVat';
+import { buildServiceRangeOffer } from '../shared/serviceRange';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const finance = api.marketing.profitability;
@@ -981,4 +982,38 @@ it('projects disjoint visit pages with exact merged history, period refunds and 
     lifetime: history.reduce((sum, customer) => sum + customer.lifetime, 0),
     firstDay: history.flatMap((customer) => customer.firstDay ?? []).sort()[0],
   }]);
+});
+
+it('preserves service revenue when returning a ranged deposit surplus', async () => {
+  const { t, ids } = await setup();
+  const visitId = await t.run(async ctx => {
+    const rangeOffer = buildServiceRangeOffer({
+      serviceId: ids.serviceId, serviceSlug: 'a', serviceName: 'Service A',
+      durationMin: 60, start: nov - 3600000, currency: 'THB',
+      rangedPrice: { minimum: 32100, maximum: 42800, deposit: 32100, conditions: 'Finish determines price.' },
+    });
+    const appointmentId = await deliver(ctx, ids, nov, 21400, {
+      rangeOffer, rangeFinal: { price: 32100, discount: 10700, condition: 'Agreed finish', by: email, at: nov },
+      amountPaid: 32100, amountRefunded: 16050,
+    });
+    for (const [status, amount, offset] of [['recorded', 10700, 1], ['pending', 5350, 2]] as const) {
+      await ctx.db.insert('appointmentRefunds', {
+        appointmentId, amount, status, currency: 'THB', method: 'stripe', reason: 'Return deposit money',
+        effectiveAt: nov + offset * day, recordedAt: nov + offset * day, recordedBy: email,
+        idempotencyKey: status, netBefore: status === 'recorded' ? 32100 : 21400,
+        netAfter: status === 'recorded' ? 21400 : 16050,
+      });
+    }
+    return appointmentId;
+  });
+  const recognized = () => t.run(async ctx => visitRecognizedRevenue(ctx, (await ctx.db.get(visitId))!));
+  const report = () => t.run(ctx => profitVisits(ctx, nov, nov + 3 * day));
+  expect(await recognized()).toBe(20000);
+  expect((await report()).lines).toMatchObject([{ kind: 'Service', revenue: 20000 }]);
+  await t.run(async ctx => {
+    const pending = await ctx.db.query('appointmentRefunds').withIndex('by_idempotencyKey', q => q.eq('idempotencyKey', 'pending')).unique();
+    await ctx.db.patch(pending!._id, { status: 'confirmed' });
+  });
+  expect(await recognized()).toBe(15000);
+  expect((await report()).lines).toMatchObject([{ kind: 'Service', revenue: 20000 }, { kind: 'Refund', revenue: -5000 }]);
 });

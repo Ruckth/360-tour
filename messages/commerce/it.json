@@ -1,6 +1,9 @@
 {
   "Commerce": {
     "range": {
+      "depositSurplusReceipt": "Eccedenza dell’acconto sulla ricevuta {receipt}",
+      "depositSurplusOriginal": "Eccedenza dell’acconto sulla ricevuta originale dell’acconto",
+      "advanceApplied": "{amount} scalati dall’acconto",
       "priceRange": "Fascia di prezzo",
       "packageReference": "I pacchetti che includono questo articolo richiedono un prezzo di riferimento fisso per unità.",
       "depositAmount": "Acconto per unità {amount}",
@@ -45,6 +48,10 @@
       "whichCondition": "Quale condizione di prezzo si applica?",
       "cancelReason": "Motivo dell’annullamento",
       "cancelHelp": "L’annullamento libera le scorte. Registra il rimborso in Restituisci articoli sulla ricevuta originale dell’acconto.",
+      "unavailablePickup": "La prenotazione per il ritiro è scaduta o non è disponibile. Verifica le condizioni di annullamento.",
+      "expiredQuote": "La prenotazione per il ritiro è scaduta o non è disponibile. Rimuovi la riga del saldo non pagato, poi verifica l’annullamento tra le prenotazioni.",
+      "openBalanceForRemoval": "Apri il saldo non pagato per rimuovere la riga",
+      "receiptAccessNeeded": "Chiedi a un addetto con accesso alla ricevuta originale di registrare il rimborso.",
       "reviewBalance": "Verifica il saldo",
       "confirmCancel": "Conferma annullamento",
       "back": "Indietro"

@@ -207,7 +207,7 @@ it('enforces ranged catalog validation, requires reviewed terms before deposit, 
 	expect(depositParams.get('payment_intent_data[metadata][appointmentId]')).toBe(appointmentId);
 	expect(depositParams.get('line_items[0][price_data][unit_amount]')).toBe('30000');
 	expect(depositParams.get('line_items[0][price_data][currency]')).toBe('thb');
-	expect(depositParams.get('success_url')).toContain(`/booking/pay?appointmentId=${appointmentId}&token=${accessToken}&paid=1`);
+	expect(depositParams.get('success_url')).toContain(`/booking/pay?appointmentId=${appointmentId}&token=${accessToken}&paid=deposit`);
 
 	// Unsigned / invalid-signature webhook must be rejected before mutating state.
 	const badSig = await postSignedWebhook(t, {
@@ -326,7 +326,7 @@ it('enforces ranged catalog validation, requires reviewed terms before deposit, 
 
 	const balanceView = (await guestPay(appointmentId, accessToken))!;
 	expect(balanceView).toMatchObject({
-		payState: 'balance_payable',
+		payState: 'balance_payable', latestCheckoutKind: 'deposit',
 		finalTotal: 120000,
 		rangeFinal: { price: 120000, condition: 'Premium organic oil' },
 		money: { gross: 30000, refunded: 0, net: 30000, owed: 90000, depositDue: 0, surplus: 0 },
@@ -340,8 +340,11 @@ it('enforces ranged catalog validation, requires reviewed terms before deposit, 
 		expectedRevision: balanceView.revision,
 	});
 	expect(balanceCheckout.url).toBe('https://checkout.stripe.com/c/pay/cs_bal_900');
+	expect((await guestPay(appointmentId, accessToken))?.latestCheckoutKind).toBe('balance');
 	expect(balanceStripe.requests[0].params.get('line_items[0][price_data][unit_amount]')).toBe('90000');
 	expect(balanceStripe.requests[0].params.get('metadata[paymentKind]')).toBe('balance');
+	expect(new URL(balanceStripe.requests[0].params.get('success_url')!).searchParams.get('paid')).toBe('balance');
+	expect(new URL(balanceStripe.requests[0].params.get('cancel_url')!).searchParams.has('paid')).toBe(false);
 
 	const balanceEvent = {
 		id: 'evt_bal_900',
@@ -586,12 +589,9 @@ it('handles slot races, hold expiry, delayed Stripe recovery on free slots, and 
 		rangeReview: { version: guestC.rangeOffer!.version, locale: 'en' },
 	});
 	vi.setSystemTime((await read(guestC.appointmentId))!.stripeCheckoutExpiresAt! + 1000);
-	expect((await postSignedWebhook(t, {
-		id: 'evt_exp_taken',
-		created: Math.floor(Date.now() / 1000),
-		type: 'checkout.session.expired',
-		data: { object: { id: 'cs_late_taken', client_reference_id: guestC.appointmentId, metadata: { entityType: 'appointment', appointmentId: guestC.appointmentId } } },
-	})).status).toBe(200);
+	// Older sweeps could clear the indexed expiry after an unpaid visit was marked arrived.
+	// The provider expiry webhook has not run yet.
+	await t.run(ctx => ctx.db.patch(guestC.appointmentId, { status: 'arrived', holdExpiresAt: undefined }));
 
 	const replacement = await createAppointment(laterSlot, { guestName: 'Guest D' });
 	const lateTakenEvent = {
@@ -609,7 +609,7 @@ it('handles slot races, hold expiry, delayed Stripe recovery on free slots, and 
 	expect((await postSignedWebhook(t, lateTakenEvent)).status).toBe(200);
 	expect((await postSignedWebhook(t, lateTakenEvent)).status).toBe(200);
 
-	expect(await read(guestC.appointmentId)).toMatchObject({ status: 'cancelled', amountPaid: 0 });
+	expect(await read(guestC.appointmentId)).toMatchObject({ status: 'arrived', amountPaid: 0 });
 	expect(await read(replacement.appointmentId)).toMatchObject({ status: 'booked', guestName: 'Guest D' });
 
 	// Access control and admin reconciliation on capture reviews.
@@ -644,7 +644,7 @@ it('handles slot races, hold expiry, delayed Stripe recovery on free slots, and 
 	})).page).toHaveLength(0);
 });
 
-it('settles zero-balance finalization immediately and refunds post-settlement discount surplus through the original Stripe payment', async () => {
+it.each([10000, 90000])('settles zero-balance finalization immediately and refunds post-settlement discount surplus through the original Stripe payment (discount %i)', async discount => {
 	const fullDepositRange = { ...MASSAGE_RANGE, deposit: 90000 };
 	const { t, admin, createAppointment, guestPay, read } = await setup(fullDepositRange);
 	const { appointmentId, accessToken, rangeOffer } = await createAppointment();
@@ -678,7 +678,7 @@ it('settles zero-balance finalization immediately and refunds post-settlement di
 	});
 	expect((await read(appointmentId))!.receiptNumber).toMatch(/^SREC-/);
 
-	// Changing unit price after settlement is rejected, while a subsequent 100 THB discount records a 100 THB surplus.
+	// Changing unit price after settlement is rejected, while a subsequent discount creates an equal surplus.
 	const revAfterSettle = (await read(appointmentId))!.revision!;
 	await expect(admin.mutation(api.services.commands.finalizeAppointmentRange.finalizeAppointmentRange, {
 		appointmentId, expectedRevision: revAfterSettle, offerVersion: rangeOffer!.version,
@@ -686,16 +686,16 @@ it('settles zero-balance finalization immediately and refunds post-settlement di
 	})).rejects.toThrow('already settled');
 	const surplusResult = await admin.mutation(api.services.commands.finalizeAppointmentRange.finalizeAppointmentRange, {
 		appointmentId, expectedRevision: revAfterSettle, offerVersion: rangeOffer!.version,
-		price: 90000, discount: 10000, condition: 'Standard oil · loyalty discount',
+		price: 90000, discount, condition: 'Standard oil · loyalty discount',
 	});
-	expect(surplusResult).toEqual({ settled: true, finalTotal: 80000, owed: 0, surplus: 10000, replayed: false });
+	expect(surplusResult).toEqual({ settled: true, finalTotal: 90000 - discount, owed: 0, surplus: discount, replayed: false });
 	expect(await guestPay(appointmentId, accessToken)).toMatchObject({
 		payState: 'settled',
-		finalTotal: 80000,
-		money: { gross: 90000, refunded: 0, net: 90000, owed: 0, surplus: 10000 },
+		finalTotal: 90000 - discount,
+		money: { gross: 90000, refunded: 0, net: 90000, owed: 0, surplus: discount },
 	});
 
-	// Signed charge.refunded returns the 100 THB surplus through the original Stripe payment once.
+	// Signed charge.refunded returns the surplus through the original Stripe payment once.
 	const surplusRefundEvent = {
 		id: 'evt_surplus_100',
 		created: Math.floor(Date.now() / 1000),
@@ -705,9 +705,9 @@ it('settles zero-balance finalization immediately and refunds post-settlement di
 				id: 'ch_dep_900',
 				payment_intent: 'pi_dep_900',
 				amount: 90000,
-				amount_refunded: 10000,
+				amount_refunded: discount,
 				currency: 'thb',
-				refunds: { data: [{ id: 're_surplus_100', amount: 10000, currency: 'thb', status: 'succeeded' }] },
+				refunds: { data: [{ id: 're_surplus_100', amount: discount, currency: 'thb', status: 'succeeded' }] },
 			},
 		},
 	};
@@ -716,8 +716,27 @@ it('settles zero-balance finalization immediately and refunds post-settlement di
 	expect(await guestPay(appointmentId, accessToken)).toMatchObject({
 		payState: 'settled',
 		paymentStatus: 'paid',
-		money: { gross: 90000, refunded: 10000, net: 80000, owed: 0, surplus: 0 },
-		refunds: [{ amount: 10000, method: 'stripe', status: 'confirmed' }],
+		money: { gross: 90000, refunded: discount, net: 90000 - discount, owed: 0, surplus: 0 },
+		refunds: [{ amount: discount, method: 'stripe', status: 'confirmed' }],
+	});
+});
+
+it('keeps a fully discounted service receipt settled after returning its cash deposit', async () => {
+	const { admin, createAppointment, guestPay } = await setup(MASSAGE_RANGE);
+	const { appointmentId, rangeOffer, accessToken } = await createAppointment();
+	const deposit = await admin.mutation(api.services.commands.recordAppointmentDeposit.recordAppointmentDeposit, {
+		appointmentId, expectedRevision: 0, offerVersion: rangeOffer!.version, method: 'cash', idempotencyKey: 'zero-total-deposit',
+	});
+	await admin.mutation(api.services.commands.finalizeAppointmentRange.finalizeAppointmentRange, {
+		appointmentId, expectedRevision: 1, offerVersion: rangeOffer!.version, price: 90000, discount: 90000, condition: 'Standard oil',
+	});
+	await admin.mutation(api.services.commands.refundAppointment.refundAppointment, {
+		appointmentId, expectedRevision: 2, amount: 30000, currency: 'THB', paymentId: deposit.paymentId,
+		method: 'cash', reason: 'Return surplus after full discount', idempotencyKey: 'zero-total-refund',
+	});
+	expect(await guestPay(appointmentId, accessToken)).toMatchObject({
+		payState: 'settled', paymentStatus: 'paid', finalTotal: 0,
+		money: { gross: 30000, refunded: 30000, net: 0, owed: 0, surplus: 0 },
 	});
 });
 
@@ -1090,4 +1109,100 @@ it('rejects online Stripe service checkout below the currency minimum', async ()
 		accessToken,
 		rangeReview: { version: rangeOffer!.version, locale: 'en' },
 	})).rejects.toThrow('require at least');
+});
+
+it('blocks moving the start during an in-flight deposit request or an active balance session', async () => {
+	const { t, admin, staffId, createAppointment, read } = await setup();
+	const { appointmentId, accessToken, rangeOffer } = await createAppointment();
+	const reschedule = api.services.commands.rescheduleAppointment.rescheduleAppointment;
+	const newStart = localDateTimeUtc(DATE, '14:00');
+	await t.mutation(internal.services.payments.stripe.beginCheckout, {
+		appointmentId, accessToken, rangeReview: { version: rangeOffer!.version, locale: 'en' },
+		siteUrl: 'https://example.com',
+	});
+	const financials = await admin.query(api.services.admin.getAppointmentFinancials, { appointmentId });
+	expect(financials.depositCheckoutActive).toBe(true);
+	expect(financials.payableDepositOffer).toBeUndefined();
+	await expect(admin.mutation(reschedule, {
+		appointmentId, staffId, start: newStart, expectedRevision: 0,
+	})).rejects.toThrow('Online checkout is in progress');
+	expect((await read(appointmentId))?.start).toBe(SLOT_START);
+
+	const second = await createAppointment(newStart);
+	await admin.mutation(api.services.commands.recordAppointmentDeposit.recordAppointmentDeposit, {
+		appointmentId: second.appointmentId, expectedRevision: 0, offerVersion: second.rangeOffer!.version,
+		method: 'cash', idempotencyKey: 'reschedule-balance-deposit',
+	});
+	await admin.mutation(api.services.commands.finalizeAppointmentRange.finalizeAppointmentRange, {
+		appointmentId: second.appointmentId, expectedRevision: 1, offerVersion: second.rangeOffer!.version,
+		price: 105000, condition: 'Aromatherapy oil',
+	});
+	mockStripeCheckout('cs_reschedule_balance');
+	await t.action(api.services.payments.stripe.createCheckout, {
+		appointmentId: second.appointmentId, accessToken: second.accessToken, expectedRevision: 2,
+	});
+	await expect(admin.mutation(reschedule, {
+		appointmentId: second.appointmentId, staffId, start: localDateTimeUtc(DATE, '15:30'), expectedRevision: 2,
+	})).rejects.toThrow('Online checkout is in progress');
+	expect((await read(second.appointmentId))?.start).toBe(newStart);
+});
+
+it('quotes the desk deposit at the current start and catalog terms and saves the accepted disclosure', async () => {
+	const { admin, staffId, serviceId, createAppointment, read } = await setup();
+	const { appointmentId, rangeOffer } = await createAppointment();
+	const finance = () => admin.query(api.services.admin.getAppointmentFinancials, { appointmentId });
+	const start = localDateTimeUtc(DATE, '14:00');
+	await admin.mutation(api.services.commands.rescheduleAppointment.rescheduleAppointment, {
+		appointmentId, staffId, start, expectedRevision: 0,
+	});
+	await admin.mutation(api.services.commands.updateService.updateService, {
+		serviceId, rangedPrice: { ...MASSAGE_RANGE, deposit: 45000, conditions: 'Updated oil options.', cancellationPolicy: 'Full deposit refund.' },
+	});
+	const quote = await finance();
+	expect(quote).toMatchObject({
+		money: { depositDue: 45000 },
+		payableDepositOffer: { start, dueNow: 45000, conditions: 'Updated oil options.', cancellationPolicy: 'Full deposit refund.' },
+	});
+	const args = { appointmentId, expectedRevision: quote.revision, method: 'cash' as const, idempotencyKey: 'updated-desk-deposit' };
+	const record = api.services.commands.recordAppointmentDeposit.recordAppointmentDeposit;
+	await expect(admin.mutation(record, { ...args, offerVersion: rangeOffer!.version })).rejects.toThrow('pricing range or conditions changed');
+	await admin.mutation(record, { ...args, offerVersion: quote.payableDepositOffer!.version });
+	await admin.mutation(api.services.commands.updateService.updateService, {
+		serviceId, rangedPrice: { ...MASSAGE_RANGE, deposit: 50000 },
+	});
+	expect((await finance()).payableDepositOffer).toBeUndefined();
+	expect(await read(appointmentId)).toMatchObject({ rangeOffer: quote.payableDepositOffer!, amountPaid: 45000 });
+	await admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, {
+		appointmentId, expectedRevision: quote.revision + 1, status: 'arrived',
+	});
+	expect((await read(appointmentId))?.status).toBe('arrived');
+});
+
+it('requires a deposit for operational status changes and releases legacy unpaid arrivals after expiry', async () => {
+	const { t, admin, createAppointment, guestPay, read } = await setup();
+	const { appointmentId, accessToken, rangeOffer, holdExpiresAt } = await createAppointment();
+	for (const status of ['arrived', 'in_service', 'completed'] as const) {
+		await expect(admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, {
+			appointmentId, status, expectedRevision: 0,
+		})).rejects.toThrow('required deposit');
+		await expect(admin.mutation(api.services.commands.correctAppointmentStatus.correctAppointmentStatus, {
+			appointmentId, status, expectedRevision: 0, effectiveAt: Date.now(),
+		})).rejects.toThrow('required deposit');
+	}
+
+	await t.run(ctx => ctx.db.patch(appointmentId, { status: 'arrived' }));
+	vi.setSystemTime(holdExpiresAt!);
+	expect(await guestPay(appointmentId, accessToken)).toMatchObject({ payState: 'expired', money: { depositDue: 0 } });
+	await expect(t.mutation(internal.services.payments.stripe.beginCheckout, {
+		appointmentId, accessToken, rangeReview: { version: rangeOffer!.version, locale: 'en' }, siteUrl: 'https://example.com',
+	})).rejects.toThrow('hold expired');
+	await expect(admin.mutation(api.services.commands.recordAppointmentDeposit.recordAppointmentDeposit, {
+		appointmentId, expectedRevision: 0, offerVersion: rangeOffer!.version, method: 'cash', idempotencyKey: 'expired-desk-deposit',
+	})).rejects.toThrow('hold expired');
+	await expect(admin.mutation(api.services.commands.correctAppointmentStatus.correctAppointmentStatus, {
+		appointmentId, expectedRevision: 0, status: 'booked', effectiveAt: Date.now(),
+	})).rejects.toThrow('hold expired');
+	expect(await t.mutation(internal.services.maintenance.expirePendingHolds, {})).toBe(1);
+	expect(await read(appointmentId)).toMatchObject({ status: 'cancelled', cancelledBy: 'system:expiry' });
+	await createAppointment();
 });

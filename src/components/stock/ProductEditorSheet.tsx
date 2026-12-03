@@ -16,8 +16,10 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { parseMoneyInput } from "@/lib/money-input";
+import { MAX_MONEY } from "convex/shared/money";
 import { useStockDirtyGuard } from "./StockFormGuard";
-import { CATALOGUE_STATUS_META, parseOptionalSatang, parseStockError, STOCK_MAX_LINES } from "./stock-format";
+import { CATALOGUE_STATUS_META, parseStockError, STOCK_MAX_LINES } from "./stock-format";
 import { useTranslations } from "@/platform/intl";
 import { RangePriceFields } from "@/components/pricing/RangePriceFields";
 import { formatMoney } from "@/components/admin/labels";
@@ -208,9 +210,11 @@ function ProductEditorForm({
           continue;
         }
       }
-      const parsedPrice = row.rangedPrice ? { ok: true as const, value: row.rangedPrice.minimum } : parseOptionalSatang(row.priceBaht);
-      if (!parsedPrice.ok || parsedPrice.value === undefined) {
-        nextVariantErrors[row.key] = parsedPrice.ok ? "Enter a selling price in THB." : parsedPrice.error;
+      const price = row.rangedPrice?.minimum ?? parseMoneyInput(row.priceBaht);
+      if (!Number.isFinite(price) || price > MAX_MONEY) {
+        nextVariantErrors[row.key] = price > MAX_MONEY
+          ? `Amount cannot exceed ฿${(MAX_MONEY / 100).toLocaleString("en-US")}.`
+          : row.priceBaht.trim() ? "Enter a valid THB amount with up to 2 decimal places." : "Enter a selling price in THB.";
         firstInvalidId ??= `var-price-${row.key}`;
         continue;
       }
@@ -218,7 +222,7 @@ function ProductEditorForm({
         ...(row.variantId ? { variantId: row.variantId } : {}),
         label: row.label.trim(),
         ...(row.sku.trim() ? { sku: row.sku.trim() } : {}),
-        price: parsedPrice.value, rangedPrice: row.rangedPrice,
+        price, rangedPrice: row.rangedPrice,
         status: row.status,
       });
     }
@@ -502,7 +506,7 @@ function VariantEditorRows({
       </tr>
       <tr className={cn("block", collapsible && !expanded && "hidden", archived ? expanded && "sm:table-row" : "sm:table-row")}>
         <td colSpan={5} className="block py-2 sm:table-cell">
-          <RangePriceFields currency="THB" showPackageReferenceHint fixedAmount={Number(row.priceBaht) * 100} value={row.rangedPrice}
+          <RangePriceFields currency="THB" showPackageReferenceHint fixedAmount={parseMoneyInput(row.priceBaht)} value={row.rangedPrice}
             onChange={rangedPrice => onChange({ rangedPrice })} />
         </td>
       </tr>

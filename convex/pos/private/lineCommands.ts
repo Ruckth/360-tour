@@ -13,7 +13,7 @@ import { syncOrderCouponRedemption } from '../../marketing/model';
 import { orderLineLinks } from './lineLinks';
 import { orderLines } from './orderLines';
 import { assertRetailQuantity, requireRetailBranch, retailError, retailProductLines } from './retailStock';
-import { MAX_QTY, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, roundMoney } from '../../shared/orderMath';
+import { MAX_QTY, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, retailRangeDiscountAllowed, roundMoney } from '../../shared/orderMath';
 import { assertNoPosRefunds } from './orderRefunds';
 import { markOrderValueStale } from './customerValueQueue';
 import { changeSchedule } from '../../shared/serviceSchedule';
@@ -23,6 +23,15 @@ import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, LineFields, addItemArgs, app
 /** A credit top-up (Customers Phase 4c) is added at its full amount: remove it and add another to change it. */
 const TOP_UP_FIXED = 'A credit top-up has no discount or quantity. Remove it and add the amount you want.';
 
+
+export function assertRetailRangeAdjustment(line: Line, adjustment: 'discount' | 'price') {
+	if (adjustment === 'discount' && !retailRangeDiscountAllowed(line)) {
+		throw new ConvexError('Review a new offer to change a deposit or its reserved quantity.');
+	}
+	if (adjustment === 'price' && line.retailRange) {
+		throw new ConvexError('Use the agreed range to finalize this price.');
+	}
+}
 
 /** New nights and extras stack with the first matching row unless that row is already full. */
 export function stackableOrderLine(lines: Line[], line: LineFields) {
@@ -90,9 +99,10 @@ export async function executeAttach(ctx: MutationCtx, args: Infer<typeof attachA
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeUpdateLine(ctx: MutationCtx, args: Infer<typeof updateLineArgs>, admin: StaffActor) {
 		const { line, order } = await editableLine(ctx, args.lineId, admin, args.swapOwner);
-    if (line.retailRange && (args.qtyChange !== undefined || (!line.retailRange.sourceLineId && args.discount))) {
+    if (line.retailRange && args.qtyChange !== undefined) {
       throw new ConvexError('Review a new offer to change a deposit or its reserved quantity.');
     }
+		if (args.discount) assertRetailRangeAdjustment(line, 'discount');
 		if (args.qtyChange !== undefined || args.discount !== undefined) await assertHandoverEditable(ctx, order, line);
 		if (line.fee && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(FEE_FIXED);
 		if (line.topUp && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(TOP_UP_FIXED);
@@ -149,7 +159,7 @@ export async function executeUpdateLine(ctx: MutationCtx, args: Infer<typeof upd
 export async function executeOverrideLinePrice(ctx: MutationCtx, args: Infer<typeof overrideLinePriceArgs>, admin: StaffActor) {
  await requireCashierAction(ctx, admin, 'customPrice');
 		const { line, order } = await editableLine(ctx, args.lineId, admin, args.swapOwner);
-    if (line.retailRange) throw new ConvexError('Use the agreed range to finalize this price.');
+    assertRetailRangeAdjustment(line, 'price');
 		if (line.topUp) throw new ConvexError(TOP_UP_FIXED);
 		if (line.membershipPlanId) throw new ConvexError(MEMBERSHIP_FIXED);
 		await assertHandoverEditable(ctx, order, line);

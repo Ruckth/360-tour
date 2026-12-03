@@ -1,6 +1,9 @@
 {
   "Commerce": {
     "range": {
+      "depositSurplusReceipt": "收据 {receipt} 上的剩余预付款",
+      "depositSurplusOriginal": "原预付款收据上的剩余预付款",
+      "advanceApplied": "已抵扣预付款 {amount}",
       "priceRange": "价格区间",
       "packageReference": "包含此项目的套餐需要设置固定的参考单价。",
       "depositAmount": "每件订金 {amount}",
@@ -45,6 +48,10 @@
       "whichCondition": "适用哪项定价条件？",
       "cancelReason": "取消原因",
       "cancelHelp": "取消后释放库存。请通过原订金收据上的退货功能记录退款。",
+      "unavailablePickup": "提货预留已过期或不可用。请查看取消条款。",
+      "expiredQuote": "提货预留已过期或不可用。请移除未支付的尾款项目，然后在已预留列表中查看取消选项。",
+      "openBalanceForRemoval": "打开未支付尾款以移除项目",
+      "receiptAccessNeeded": "请有权查看原始收据的员工记录退款。",
       "reviewBalance": "核对尾款",
       "confirmCancel": "确认取消",
       "back": "返回"

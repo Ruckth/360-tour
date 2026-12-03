@@ -484,6 +484,60 @@ async function pay(fixture: Awaited<ReturnType<typeof stockFixture>>, id: Id<'or
   expect(await owner.mutation(payments.settleOrder.settlePaymentAttempt, attempt)).toMatchObject({ status: 'settled', replayed: true });
 }
 
+it.each([false, true])('uses exempt VAT on draft and paid fixed products (preexisting line: %s)', async preexisting => {
+  const fixture = await stockFixture(1);
+  const { t, owner, branchId, variantId } = fixture;
+  const add = () => owner.mutation(retail.add, { branchId, variantId, quantity: 1, expectedPrice: 30000, clientKey: 'exempt-fixed-product' });
+  const earlier = preexisting ? await add() : null;
+  const product = (await t.run(ctx => ctx.db.get(variantId)))!.productId;
+  await t.run(ctx => ctx.db.patch(product, { vatProfile: 'exempt' }));
+  const { orderId, lineId } = earlier ?? await add();
+  await owner.mutation(payments.overrideLinePrice.overrideLinePrice, { lineId, price: 25000, note: 'Audited floor sample price' });
+  await owner.mutation(payments.addItem.addItem, { orderId, item: { kind: 'extra', name: 'Gift wrapping', price: 10700 } });
+  const query = () => owner.query(api.pos.orders.getOrder, { orderId });
+  await expect(query()).resolves.toMatchObject({ totals: { vat: 700, due: 35700 }, lines: [{ priceOverride: { price: 25000 } }, {}] });
+  const clientId = 'vat-display-checkout';
+  const link = await owner.mutation(api.pos.displays.createPairLink, { clientId });
+  const display = await t.mutation(api.pos.displays.claimLink, { secret: link.secret });
+  if (!display.ok) throw new Error('Expected paired display');
+  await owner.mutation(api.pos.displays.showOrder, { clientId, orderId });
+  const displayView = () => t.query(api.pos.displays.current, { token: display.token });
+  await expect(displayView()).resolves.toMatchObject({ state: 'order', vat: 700, due: 35700 });
+  await pay(fixture, orderId, 35700, 'exempt-fixed-payment');
+  await t.run(ctx => ctx.db.patch(product, { vatProfile: 'standard' }));
+  await expect(query()).resolves.toMatchObject({ totals: { vat: 700, due: 35700 }, lines: [{ saleSnapshot: { vatBase: 0 } }, {}] });
+});
+
+it('rejects manager requests for fixed deposit adjustments and pickup price overrides', async () => {
+  const fixture = await stockFixture(1);
+  const { t, owner, branchId, variantId } = fixture;
+  const offer = { minimum: 30000, maximum: 50000, deposit: 10000, conditions: 'Standard finish costs the minimum.' };
+  const identity = { email: 'range.cashier@example.com', emailVerified: true, tokenIdentifier: 'range-request-cashier' };
+  await t.run(async ctx => {
+    await ctx.db.patch(variantId, { rangedPrice: offer });
+    await ctx.db.insert('staffGrants', {
+      email: identity.email, tokenIdentifier: identity.tokenIdentifier, role: 'cashier', branchIds: [branchId], createdAt: Date.now(), updatedAt: Date.now(), updatedByEmail: 'stockowner@example.com',
+    });
+  });
+  const cashier = t.withIdentity(identity);
+  const { lineId, orderId } = await owner.mutation(retail.add, { branchId, variantId, quantity: 1, expectedPrice: 30000,
+    acceptedRange: offer, pickupBy: Date.now() + 86400000, clientKey: 'approval-range-deposit' });
+  const discount = { kind: 'discount' as const, lineId, discount: { type: 'amount' as const, value: 10000 } };
+  const price = { kind: 'customPrice' as const, action: 'overrideLinePrice' as const, lineId, price: 20000, note: 'Price change' };
+  const approve = api.pos.staffApprovals.create;
+  await expect(cashier.mutation(approve, { orderId, payload: discount, reason: 'Review discount' })).rejects.toThrow('Review a new offer');
+  await expect(cashier.mutation(approve, { orderId, payload: price, reason: 'Review price' })).rejects.toThrow('Use the agreed range');
+  await pay(fixture, orderId, 10000, 'approval-pay-deposit');
+  const balanceId = await owner.mutation(retail.quotePickup, { branchId, lineId, unitPrice: 30000, reason: 'Standard finish.' });
+  const balanceLineId = (await t.run(ctx => ctx.db.get(lineId)))!.rangeBalanceLineId!;
+  for (const proposedPrice of [20000, null]) {
+    await expect(cashier.mutation(approve, { orderId: balanceId, payload: { ...price, lineId: balanceLineId, price: proposedPrice }, reason: 'Review price' }))
+      .rejects.toThrow('Use the agreed range');
+  }
+  await expect(cashier.mutation(approve, { orderId: balanceId, payload: { ...discount, lineId: balanceLineId }, reason: 'Review discount' }))
+    .resolves.toMatchObject({ status: 'pending' });
+});
+
 it('collects only the disclosed deposit, reserves both bottles, then settles and consumes the hold once', async () => {
   const fixture = await stockFixture(2);
   const { t, owner, branchId, variantId, tillId } = fixture;
@@ -614,7 +668,27 @@ it.each([0, 15000])('keeps a surplus on its deposit receipt with %i of other goo
   await owner.mutation(payments.updateLine.updateLine, { lineId: source.rangeBalanceLineId!, discount: { type: 'amount', value: 10000 } });
   if (fixed) await owner.mutation(payments.addItem.addItem, { orderId: balanceId, item: { kind: 'extra', name: 'Gift wrapping', price: fixed } });
   expect((await t.run(ctx => ctx.db.get(balanceId)))?.due).toBe(fixed);
+  const depositReceiptNumber = (await t.run(ctx => ctx.db.get(orderId)))!.receiptNumber;
+  const settlementView = () => owner.query(api.pos.orders.getOrder, { orderId: balanceId, view: 'checkout' });
+  const surplusSummary = { _id: source.rangeBalanceLineId, depositSurplus: 10000, depositReceiptNumber };
+  expect((await settlementView())?.lines).toEqual(expect.arrayContaining([expect.objectContaining(surplusSummary)]));
+  const clientId = 'surplus-display-checkout';
+  const link = await owner.mutation(api.pos.displays.createPairLink, { clientId });
+  const display = await t.mutation(api.pos.displays.claimLink, { secret: link.secret });
+  if (!display.ok) throw new Error('Expected paired display');
+  await owner.mutation(api.pos.displays.showOrder, { clientId, orderId: balanceId });
+  const displayView = await t.query(api.pos.displays.current, { token: display.token });
+  expect(displayView).toMatchObject({
+    state: 'order', deposit: 20000, due: fixed,
+    lines: [{ deposit: 20000, depositSurplus: 10000 }, ...(fixed ? [{ name: 'Gift wrapping', deposit: 0, total: fixed }] : [])],
+  });
   await pay(fixture, balanceId, fixed, 'close-discounted-balance');
+  const day = resortTodayIso();
+  const report = await t.run(ctx => readMarketingReport(ctx, { from: day, to: day, basis: 'cash' }));
+  expect(report.sales.find(sale => sale.id === balanceId)).toMatchObject({
+    paid: true, paidDay: day, settlementDay: day, collected: fixed, saleValue: 20000 + fixed,
+  });
+  expect(report.events.filter(event => event.saleId === balanceId).map(event => event.amount)).toEqual(fixed ? [fixed] : []);
   expect(await t.run(ctx => ctx.db.get(source.rangeBalanceLineId!))).toMatchObject({ saleSnapshot: { paidShare: 0 } });
   expect(await t.run(ctx => ctx.db.get(lineId))).toMatchObject({ retailRangeState: 'fulfilled', rangeSurplus: 10000 });
   const pickups = await owner.query(retail.pickups, { branchId, state: 'fulfilled', paginationOpts: { numItems: 10, cursor: null } });
@@ -628,6 +702,7 @@ it.each([0, 15000])('keeps a surplus on its deposit receipt with %i of other goo
     operatorRevision: refund.operatorRevision, destinationKey: refund.claims[0].key, outcome: 'given' });
   expect((await owner.query(retail.pickups, { branchId, state: 'fulfilled', paginationOpts: { numItems: 10, cursor: null } })).page)
     .toMatchObject([{ id: lineId, refundDue: 0 }]);
+  expect((await settlementView())?.lines).toEqual(expect.arrayContaining([expect.objectContaining(surplusSummary)]));
 });
 
 it('reserves only stock whose shelf life covers the agreed pickup deadline', async () => {
@@ -657,4 +732,83 @@ it('voids a deposit marked received by mistake and releases the reserved product
   expect(await t.run(ctx => ctx.db.get(lineId))).toMatchObject({ retailRangeState: 'cancelled' });
   expect(await t.run(ctx => ctx.db.query('stockReservations').collect())).toMatchObject([{ state: 'released' }]);
   expect(await t.run(ctx => ctx.db.query('returnPayouts').collect())).toHaveLength(0);
+});
+
+it('keeps a standalone deposit at its branch and lets that branch quote a past-day pickup', async () => {
+  const fixture = await stockFixture(2);
+  const { t, owner, branchId, primary, variantId } = fixture;
+  const range = { minimum: 30000, maximum: 50000, deposit: 10000, conditions: 'Premium finish.' };
+  await t.run(ctx => ctx.db.patch(variantId, { rangedPrice: range }));
+  const { orderId, lineId } = await owner.mutation(retail.add, {
+    branchId, variantId, quantity: 1, expectedPrice: 30000, acceptedRange: range,
+    pickupBy: Date.now() + 2 * 86400000, clientKey: 'standalone-branch-deposit',
+  });
+  expect(await t.run(ctx => ctx.db.get(orderId))).toMatchObject({ stockBranchId: branchId });
+  await t.run(ctx => ctx.db.patch(orderId, { stockBranchId: undefined }));
+  await pay(fixture, orderId, 10000, 'standalone-branch-deposit-pay');
+  expect(await t.run(ctx => ctx.db.get(orderId))).toMatchObject({ status: 'paid', stockBranchId: branchId });
+
+  async function cashierAt(assignedBranch: typeof branchId, name: string) {
+    const identity = { email: name + '@example.com', emailVerified: true, tokenIdentifier: name };
+    await t.run(ctx => ctx.db.insert('staffGrants', {
+      email: identity.email, role: 'cashier', tokenIdentifier: identity.tokenIdentifier, branchIds: [assignedBranch],
+      createdAt: Date.now(), updatedAt: Date.now(), updatedByEmail: 'stockowner@example.com',
+    }));
+    return t.withIdentity(identity);
+  }
+  const cashier = await cashierAt(branchId, 'pickup-cashier');
+  const other = await cashierAt(primary, 'other-pickup-cashier');
+  // Legacy paid deposits had no stock branch, and yesterday's receipt is outside cashier recall.
+  await t.run(ctx => ctx.db.patch(orderId, { stockBranchId: undefined, paymentEffectiveAt: Date.now() - 86400000 }));
+  const list = { branchId, state: 'reserved' as const, paginationOpts: { numItems: 10, cursor: null } };
+  const quote = { branchId, lineId, unitPrice: 40000, reason: 'Premium finish' };
+  expect(await cashier.query(api.pos.orders.getOrder, { orderId })).toBeNull();
+  expect(await cashier.query(retail.pickups, list)).toMatchObject({ page: [{ id: lineId, canOpenDeposit: false, canQuote: true }] });
+  await expect(other.query(retail.pickups, list)).rejects.toThrow();
+  await expect(other.mutation(retail.quotePickup, quote)).rejects.toThrow();
+  await expect(cashier.mutation(retail.cancelPickup, {
+    branchId, lineId, byBusiness: true, refundDue: 10000, reason: 'Pickup cancelled',
+  })).rejects.toThrow('Ask a manager');
+  const balanceId = await cashier.mutation(retail.quotePickup, quote);
+  expect(await cashier.query(api.pos.orders.getOrder, { orderId: balanceId })).toMatchObject({ order: { stockBranchId: branchId } });
+  await pay(fixture, balanceId, 30000, 'past-day-pickup-balance-pay');
+});
+
+it('refuses an expired quote replay and lets staff remove its unpaid line and cancel', async () => {
+  const fixture = await stockFixture(2);
+  const { t, owner, branchId, primary, variantId } = fixture;
+  const range = { minimum: 30000, maximum: 50000, deposit: 10000, conditions: 'Premium finish.' };
+  await t.run(ctx => ctx.db.patch(variantId, { rangedPrice: range }));
+  const { orderId, lineId } = await owner.mutation(retail.add, {
+    branchId, variantId, quantity: 1, expectedPrice: 30000, acceptedRange: range,
+    pickupBy: Date.now() + 2 * 86400000, clientKey: 'expiring-pickup-deposit',
+  });
+  await pay(fixture, orderId, 10000, 'expiring-pickup-deposit-pay');
+  const quote = { branchId, lineId, unitPrice: 40000, reason: 'Premium finish' };
+  const source = (await t.run(ctx => ctx.db.get(lineId)))!;
+  const holdId = source.retailRange!.reservationId;
+  await t.run(ctx => ctx.db.patch(orderId, { stockBranchId: primary }));
+  await expect(owner.mutation(retail.quotePickup, quote)).rejects.toThrow('Choose a paid reservation');
+  await t.run(async ctx => {
+    await ctx.db.patch(orderId, { stockBranchId: branchId });
+    await ctx.db.patch(holdId, { branchId: primary });
+  });
+  await expect(owner.mutation(retail.quotePickup, quote)).rejects.toThrow('hold expired or is unavailable');
+  await t.run(ctx => ctx.db.patch(holdId, { branchId }));
+  const balanceId = await owner.mutation(retail.quotePickup, quote);
+  const balanceLineId = (await t.run(ctx => ctx.db.get(lineId)))!.rangeBalanceLineId!;
+  const expiresAt = Date.now() - 1;
+  await t.run(ctx => ctx.db.patch(holdId, { expiresAt }));
+
+  const list = { branchId, paginationOpts: { numItems: 10, cursor: null } };
+  const { page } = await owner.query(retail.pickups, { ...list, state: 'quoted' });
+  expect(page).toMatchObject([{ id: lineId, draftBalanceOrderId: balanceId, pickupExpiresAt: expiresAt, canQuote: false }]);
+  expect(page[0].balanceOrderId).toBeUndefined();
+  await expect(owner.mutation(retail.quotePickup, quote)).rejects.toThrow('hold expired or is unavailable');
+  await owner.mutation(payments.removeLine.removeLine, { lineId: balanceLineId });
+  expect(await owner.query(retail.pickups, { ...list, state: 'reserved' })).toMatchObject({ page: [{ id: lineId, canQuote: false }] });
+  await expect(owner.mutation(retail.cancelPickup, {
+    branchId, lineId, byBusiness: true, refundDue: 10000, reason: 'Pickup hold expired',
+  })).resolves.toBe(orderId);
+  expect(await owner.query(retail.pickups, { ...list, state: 'cancelled' })).toMatchObject({ page: [{ id: lineId, refundDue: 10000 }] });
 });

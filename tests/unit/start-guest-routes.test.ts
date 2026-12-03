@@ -242,6 +242,14 @@ describe("shared page rules", () => {
     expect(payPageProps({ quoted: "12.5" })).toMatchObject({ quotedTotal: null });
   });
 
+  it.each(["1", "deposit", "balance"])("preserves the service success marker %s on the appointment route", (paid) => {
+    expect(payPageProps({ appointment_id: "a1", accessToken: "service-token", paid }))
+      .toEqual({ kind: "appointment", appointmentId: "a1", accessToken: "service-token", paymentReturn: paid });
+    expect(payPageProps({ appointmentId: "a1", token: "service-token" }))
+      .toEqual({ kind: "appointment", appointmentId: "a1", accessToken: "service-token" });
+    expect(payPageProps({ bookingId: "b1", token: "stay-token", paid })).toMatchObject({ kind: "booking" });
+  });
+
   it("computes home highlights only from live data", () => {
     const labels = getPublicMessages("en").Resort.highlights;
     expect(resortHighlights([villa()], labels)).toEqual([{ stat: "1", label: labels.villaTypes }]);

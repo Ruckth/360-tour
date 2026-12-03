@@ -19,7 +19,10 @@ export type DisplayLine = {
 	/** R2b: the row's share of the order coupon (part of `discount`). */
 	couponDiscount: number;
 	total: number;
+	/** Advance payment applied to this line. */
 	deposit: number;
+	/** Unapplied advance from a pickup, kept on its original deposit receipt. */
+	depositSurplus?: number;
 };
 
 /** R2b: the order's coupon as the guest may see it: the code and what it saves. */
