@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils";
 import { BookingFinancials } from "./BookingFinancials";
 import { BookingTermsAccepted } from "./BookingTermsAccepted";
 import { BookingMarketingSource } from "./BookingMarketingSource";
+import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { bookingEditPrice, reviewedPrice, type BookingEditQuote, type BookingEditQuoteState } from "./booking-edit-price";
 import { bookingPromotion } from "@/lib/booking/coupon";
 import { CancelStayDialog, ReopenBookingDialog } from "./BookingCorrectionDialogs";
@@ -607,6 +608,7 @@ export function EditBookingDialog({
         guestEmail: guestEmail.trim() || undefined,
         notifyGuest: notify,
         expectedPrice,
+        ...(quote.status === "ready" && quote.quote.rangeOffer ? { expectedRangeVersion: quote.quote.rangeOffer.version } : {}),
         ...(priceChanged ? { priceOverride: custom ? { total: customAmount!, reason: customReason } : null } : {}),
         ...(archivedVilla ? { archivedVillaReason: villaReason } : {}),
       });
@@ -623,7 +625,7 @@ export function EditBookingDialog({
         <DialogHeader>
           <DialogTitle className="font-serif text-2xl font-semibold">Edit booking</DialogTitle>
           <DialogDescription>
-            Changing the villa or dates recalculates the price, with the booking’s coupon if it still applies, unless you set a custom price.
+            {booking.rangeOffer ? "Changing the stay dates issues a new offer using the original nightly terms and credits any funds already received." : "Changing the villa or dates recalculates the price, with the booking’s coupon if it still applies, unless you set a custom price."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex min-h-0 min-w-0 flex-col">
@@ -672,7 +674,7 @@ export function EditBookingDialog({
             <Input id="eb-email" type="email" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} />
           </div>
 
-          <div className="grid gap-3 rounded-lg border border-border p-3">
+          {!booking.rangeOffer && <div className="grid gap-3 rounded-lg border border-border p-3">
             <label htmlFor="eb-custom" className="flex min-h-12 items-center justify-between rounded-md text-sm font-medium">
               Custom price
               <Switch id="eb-custom" checked={custom} disabled={saving} onCheckedChange={setCustom} />
@@ -698,10 +700,12 @@ export function EditBookingDialog({
             ) : booking.priceOverride ? (
               <p className="text-xs text-muted-foreground">Saving returns this stay to the villa rate.</p>
             ) : null}
-          </div>
+          </div>}
 
           <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm">
-            {price.kind === "changed" ? (
+            {quote.status === "ready" && (quote.quote.rangeOffer || (booking.rangeOffer && !booking.rangeFinal)) ? (
+              <StayRangeSummary offer={quote.quote.rangeOffer ?? booking.rangeOffer!} />
+            ) : price.kind === "changed" ? (
               <>
                 <p className="font-medium">
                   New total {formatMoney(price.total, price.currency)}{" "}
@@ -726,7 +730,9 @@ export function EditBookingDialog({
             ) : (
               <p className="text-muted-foreground">Price unchanged: {formatMoney(booking.total, booking.currency)}</p>
             )}
-            {paid !== undefined && (custom || price.kind === "changed" || price.kind === "unchanged") && sameCurrency ? (
+            {booking.rangeOffer && paid !== undefined && (stayChanged || !booking.rangeFinal) ? (
+              <p className="mt-1 text-muted-foreground">Retained payment credit {formatMoney(paid, booking.currency)}.</p>
+            ) : paid !== undefined && (custom || price.kind === "changed" || price.kind === "unchanged") && sameCurrency ? (
               <p className="mt-1 text-muted-foreground">
                 Guest paid {formatMoney(paid, booking.currency)}.{" "}
                 {balance ? <span className={`font-medium ${balance.tone}`}>{balance.text}</span> : "Fully paid."}

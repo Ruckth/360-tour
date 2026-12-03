@@ -13,6 +13,7 @@ import {
 export type RatingSummary = { average: number; count: number };
 
 export type PublicVilla = LocalizableProperty & {
+  rangedPrice?: DbVilla["rangedPrice"];
   currency: string;
   directDiscountPercent: number;
   /** Null when the villa has no reviews: we never show invented ratings. */
@@ -45,6 +46,7 @@ export function villaFromDb(row: DbVilla, messages: PublicMessages, localeTag: s
       tagline: row.tagline,
       description: row.description,
       pricePerNight: row.pricePerNight,
+      rangedPrice: row.rangedPrice,
       currency: row.currency,
       maxGuests: row.maxGuests,
       bedrooms: row.bedrooms,

@@ -7,8 +7,8 @@ export const MEMBERSHIP_FIXED = 'A membership is sold at its plan price, one per
 export const MEMBERSHIP_PAYER_FIXED = 'To change the guest on a membership sale, refund the membership and sell it to the correct guest.';
 
 /** Goodwill is a discount. The paid balance remains available as tender for the whole bill. */
-export function goodwillCapacity(line: PricedLine & { membershipPlanId?: unknown }) {
-  return line.membershipPlanId ? 0 : Math.max(0, lineNet(line) - (line.deposit ?? 0));
+export function goodwillCapacity(line: PricedLine & { membershipPlanId?: unknown; retailRange?: { sourceLineId?: unknown } }) {
+  return line.membershipPlanId || (line.retailRange && !line.retailRange.sourceLineId) ? 0 : Math.max(0, lineNet(line) - (line.deposit ?? 0));
 }
 
 export function eligibleGoodwill(lines: readonly (PricedLine & { membershipPlanId?: unknown })[]) {
@@ -75,6 +75,7 @@ export function membershipEndsOn(startsOn: string, months: number): string {
 
 /** The Checkout category a row belongs to, if any. Stays, rooms, packages and vouchers never get a member price. */
 export function membershipCategory(line: MemberLine): MembershipCategory | null {
+  if (line.retailRange) return line.retailRange.sourceLineId ? 'products' : null;
   if (line.saleSnapshot || line.coverage || line.fee || line.membershipPlanId || line.topUp || line.bookingId) return null;
   if (line.kind === 'service' || line.kind === 'appointment') return 'services';
   if (line.kind === 'product') return 'products';
@@ -85,6 +86,7 @@ export function membershipCategory(line: MemberLine): MembershipCategory | null 
 export type MemberLine = {
   _id: string;
   kind: LineKind;
+  retailRange?: { sourceLineId?: unknown };
   /** Draft rows with a sale snapshot are fixed charges for previously handed-over stock. */
   saleSnapshot?: unknown;
   coverage?: unknown;

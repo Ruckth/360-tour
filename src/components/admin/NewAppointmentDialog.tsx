@@ -37,7 +37,8 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { hasDurations, priceFrom, serviceOption, serviceOptions } from "@/lib/service-options";
+import { formatOptionPrice, hasDurations, priceFrom, serviceOption, serviceOptions } from "@/lib/service-options";
+import { DEFAULT_RANGE_CANCELLATION } from "convex/shared/rangedPrice";
 import {
   DAY_MS,
   errorText,
@@ -240,8 +241,9 @@ export function NewAppointmentDialog({
         serviceId,
         ...(intake ? { intakeRevision: intake.revision, intakeAnswers: answers } : {}),
         ...durationArg,
-        // The server refuses the booking if this price changed since staff saw it.
+        // The server refuses the booking if this price or range changed since staff saw it.
         expectedPrice: option?.price ?? service?.price,
+        expectedRange: option ? (option.rangedPrice ?? null) : undefined,
         start: selectedSlot.start,
         historicalReason: historicalReason.trim() || undefined,
         // Book exactly who the preview showed.
@@ -390,10 +392,21 @@ export function NewAppointmentDialog({
                   />
                 ) : null}
                 {service && option ? (
-                  <p className="text-xs text-muted-foreground">
-                    {option.durationMin} min · {formatMoney(option.price, service.currency)}
-                    {service.bufferMin ? ` · ${service.bufferMin} min turnaround` : ""}
-                  </p>
+                  <div className="grid gap-1 text-xs text-muted-foreground">
+                    <p>
+                      {option.durationMin} min · {formatOptionPrice(option, (amount) => formatMoney(amount, service.currency))}
+                      {service.bufferMin ? ` · ${service.bufferMin} min turnaround` : ""}
+                    </p>
+                    {option.rangedPrice ? (
+                      <div className="rounded-lg border border-border/70 bg-muted/40 p-2.5 text-xs">
+                        <p className="font-medium text-foreground">
+                          Disclosed deposit: {formatMoney(option.rangedPrice.deposit, service.currency)} · Final price set within {formatOptionPrice(option, (amount) => formatMoney(amount, service.currency))}
+                        </p>
+                        <p className="mt-1">{option.rangedPrice.conditions}</p>
+                        <p className="mt-1">{option.rangedPrice.cancellationPolicy ?? DEFAULT_RANGE_CANCELLATION}</p>
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
               <div className="grid gap-3 sm:grid-cols-2">

@@ -1,5 +1,9 @@
+import type { api } from "convex/_generated/api";
+import type { FunctionReturnType } from "convex/server";
+
 /** What adminBookings.quoteBookingEdit returns: the price editBooking will save for these inputs. */
 export type BookingEditQuote = {
+  rangeOffer?: FunctionReturnType<typeof api.bookings.admin.quoteBookingEdit>["rangeOffer"];
   subtotal: number;
   discountAmount: number;
   total: number;

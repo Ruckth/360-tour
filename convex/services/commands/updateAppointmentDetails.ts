@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
+import { rangedPriceValidator } from '../../shared/rangedPrice';
 import { assertFresh, recordAppointmentChange } from '../private/appointmentChanges';
 import { guestDetails } from '../private/serviceSlots';
 import { resolveAppointmentIntake } from '../../settings/model';
@@ -11,7 +12,7 @@ export const updateAppointmentDetails = adminMutation({
 	args: {
 		appointmentId: v.id('appointments'), expectedRevision: v.number(), guestName: v.string(), guestPhone: v.string(),
 		guestEmail: v.optional(v.string()), notes: v.optional(v.string()), serviceId: v.optional(v.id('services')), durationMin: v.optional(v.number()),
-		expectedService: v.optional(v.object({ durationMin: v.number(), bufferMin: v.number(), price: v.number(), currency: v.string() }))
+		expectedService: v.optional(v.object({ durationMin: v.number(), bufferMin: v.number(), price: v.number(), currency: v.string(), rangedPrice: v.optional(rangedPriceValidator) }))
 	},
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;

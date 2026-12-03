@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { percentageOf, roundMoney, roundRatio } from './money';
 import {
   MAX_ORDER, MAX_PRICE, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, assertTenders,
-  bookingBalance, bookingChargeTotal, bookingPayable,
+  bookingBalance, bookingChargeTotal, bookingPayable, orderTotals, lineBalance, lineDepositSurplus,
 } from './orderMath';
 
 // Edges StrykerJS found unpinned (bun run test:mutation): rounding sign, discount caps, tenders, refunds.
@@ -84,5 +84,25 @@ describe('booking balance with refunds', () => {
     for (const change of [{ status: 'cancelled' }, { paymentStatus: 'refunded' }, { paymentStatus: 'failed' }]) {
       expect(bookingPayable({ ...booking, amountPaid: 6000, ...change })).toBe(false);
     }
+  });
+});
+
+
+describe('line-specific deposits', () => {
+  const pickup = { unitPrice: 10001, qty: 1, deposit: 9000, retailRange: { sourceLineId: 'advance' } };
+  it('uses the existing receipt rounding only on the taxable balance', () => {
+    expect(orderTotals([pickup])).toMatchObject({ due: 1001, vat: 65 });
+    expect(orderTotals([{ ...pickup, retailRange: { ...pickup.retailRange, exempt: true } }])).toMatchObject({ due: 1001, vat: 0 });
+  });
+
+  it('preserves the original funding after a discount and charges unrelated lines in full', () => {
+    const discounted = { ...pickup, discount: { type: 'amount' as const, value: 2001 } };
+    expect(orderTotals([discounted, { unitPrice: 2500, qty: 1 }])).toMatchObject({ deposit: 8000, surplus: 1000, due: 2500 });
+    expect(lineBalance(pickup, 1001)).toBe(0);
+    expect(lineDepositSurplus(pickup, 1101)).toBe(100);
+  });
+
+  it('rejects a negative or fractional deposit', () => {
+    for (const deposit of [-1, 0.1]) expect(() => orderTotals([{ ...pickup, deposit }])).toThrow('whole satang');
   });
 });

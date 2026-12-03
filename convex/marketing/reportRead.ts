@@ -212,7 +212,7 @@ export async function readMarketingReport(
 	function include(sale: ProjectedSale, events: ReportMoneyEvent[], projection: ReturnType<typeof projectTender>) {
 		const selected = events.filter(e => inRange(e.day));
 		const saleActivity = sale.discount > 0 || (sale.saleValue ?? 0) > 0 || (sale.vatBase ?? 0) > 0;
-		const settledSale = sale.kind === 'order' && saleActivity && sale.settlementDay !== undefined && inRange(sale.settlementDay);
+		const settledSale = (sale.kind === 'stay' || (sale.kind === 'order' && saleActivity)) && sale.settlementDay !== undefined && inRange(sale.settlementDay);
 		if (basis === 'cash' ? selected.length > 0 || settledSale : inRange(sale.createdDay)) {
 			if (data.sales.length >= 8000 || (basis === 'cash' && data.events.length + selected.length > 8000)) throw new ReadBudgetExceeded();
 			data.sales.push(sale);
@@ -263,7 +263,10 @@ export async function readMarketingReport(
   const refunds = allRefunds;
   if (!recorded.length) return null;
   const dates = recorded.map(p => p.effectiveAt);
-		const paidDay = dates.length ? dayOf(Math.min(...dates)) : undefined;
+		const paid = !booking.rangeOffer || Boolean(booking.rangeFinal && booking.paidAt);
+		const paidDay = booking.rangeOffer
+			? paid && booking.paidAt !== undefined ? dayOf(booking.paidAt) : undefined
+			: dates.length ? dayOf(Math.min(...dates)) : undefined;
 		const channel: ReportSale['channel'] = booking.source === 'admin' ? 'admin' : booking.source && booking.source !== 'web' ? 'messaging' : booking.chatSessionId ? 'web_chat' : 'web';
 		const attribution = booking.marketingAttribution;
 		const tracked = (channel === 'web' || channel === 'web_chat') && attribution?.last;
@@ -278,9 +281,10 @@ export async function readMarketingReport(
 			...(tracked ? { evidence: attribution.evidence, last: touch(tracked), ...(attribution.evidence === 'tracked' && attribution.first ? { first: touch(attribution.first) } : {}) } : {}),
 			...(session ? { session } : {}),
 			customPrice: !!booking.priceOverride,
-			coupon: await coupon(booking.promotion), createdDay: dayOf(booking.createdAt), paidDay, paid: true,
+			coupon: await coupon(booking.promotion), createdDay: dayOf(booking.createdAt), paidDay, paid,
+			...(booking.rangeOffer && paidDay ? { settlementDay: paidDay } : {}),
 			collected: projection.collected,
-			refunded: projection.refunded, discount: booking.priceOverride ? 0 : booking.promotion?.discount ?? 0
+			refunded: projection.refunded, discount: booking.priceOverride || !paid ? 0 : booking.promotion?.discount ?? 0
 		};
 		return include(sale, reportEvents(id, projection), projection);
 	}

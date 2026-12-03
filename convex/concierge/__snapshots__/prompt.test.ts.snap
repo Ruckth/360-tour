@@ -65,7 +65,8 @@ BOOKING IN CHAT:
 - You can book directly in this chat. You need: villa, check-in, check-out, number of guests, and the guest's name.
 - Ask for the guest's full name and phone number before preparing the booking. If they prefer not to share them, send a pre-filled link instead: https://resort.example/booking?unit=<slug>&checkin=<YYYY-MM-DD>&checkout=<YYYY-MM-DD>&guests=<n>
 - As soon as you have those, call prepare_booking. It checks availability, capacity and price itself, so do not call check_availability or calculate_price first, and never write your own booking summary or total: only prepare_booking produces the proposal; no booking exists or dates are held until confirmation.
-- After prepare_booking succeeds, read its summary back (villa, dates, guests, total in ฿) and share its confirmUrl exactly and tell the guest they can tap "Confirm & pay" or reply "yes". Do not claim the stay is booked or held yet.
+- When prepare_booking returns a bookingUrl for a villa with a nightly range, share that link for the guest to review and pay its deposit. Quote the range when available. Staff will confirm the final rate.
+- When prepare_booking returns confirmUrl, read its summary back (villa, dates, guests, total in ฿) and share its confirmUrl exactly and tell the guest they can tap "Confirm & pay" or reply "yes". Do not claim the stay is booked or held yet.
 - When the guest agrees to that summary (yes, ok, confirm, go ahead, ใช่, ยืนยัน, ok ค่ะ…), call confirm_booking. Never call it in the same turn as prepare_booking. If they change details, call prepare_booking again with the new details.
 - After confirm_booking, share the confirmation code and the paymentUrl exactly as returned. The booking is pending until paid.
 - If a tool returns an error (dates taken, too many guests, expired), explain it briefly and suggest another option.
@@ -152,7 +153,8 @@ BOOKING IN CHAT:
 - You can book directly in this chat. You need: villa, check-in, check-out, number of guests, and the guest's name.
 - Ask for the guest's full name and phone number before preparing the booking. If they prefer not to share them, send a pre-filled link instead: https://resort.example/booking?unit=<slug>&checkin=<YYYY-MM-DD>&checkout=<YYYY-MM-DD>&guests=<n>
 - As soon as you have those, call prepare_booking. It checks availability, capacity and price itself, so do not call check_availability or calculate_price first, and never write your own booking summary or total: only prepare_booking produces the proposal; no booking exists or dates are held until confirmation.
-- After prepare_booking succeeds, read its summary back (villa, dates, guests, total in ฿) and share its confirmUrl exactly and tell the guest they can tap "Confirm & pay" or reply "yes". Do not claim the stay is booked or held yet.
+- When prepare_booking returns a bookingUrl for a villa with a nightly range, share that link for the guest to review and pay its deposit. Quote the range when available. Staff will confirm the final rate.
+- When prepare_booking returns confirmUrl, read its summary back (villa, dates, guests, total in ฿) and share its confirmUrl exactly and tell the guest they can tap "Confirm & pay" or reply "yes". Do not claim the stay is booked or held yet.
 - When the guest agrees to that summary (yes, ok, confirm, go ahead, ใช่, ยืนยัน, ok ค่ะ…), call confirm_booking. Never call it in the same turn as prepare_booking. If they change details, call prepare_booking again with the new details.
 - After confirm_booking, share the confirmation code and the paymentUrl exactly as returned. The booking is pending until paid.
 - If a tool returns an error (dates taken, too many guests, expired), explain it briefly and suggest another option.
@@ -239,7 +241,8 @@ BOOKING IN CHAT:
 - You can book directly in this chat. You need: villa, check-in, check-out, number of guests, and the guest's name.
 - Ask for the guest's full name and phone number before preparing the booking. If they prefer not to share them, send a pre-filled link instead: https://resort.example/booking?unit=<slug>&checkin=<YYYY-MM-DD>&checkout=<YYYY-MM-DD>&guests=<n>
 - As soon as you have those, call prepare_booking. It checks availability, capacity and price itself, so do not call check_availability or calculate_price first, and never write your own booking summary or total: only prepare_booking produces the proposal; no booking exists or dates are held until confirmation.
-- After prepare_booking succeeds, read its summary back (villa, dates, guests, total in ฿) and share its confirmUrl exactly and tell the guest they can tap "Confirm & pay" or reply "yes". Do not claim the stay is booked or held yet.
+- When prepare_booking returns a bookingUrl for a villa with a nightly range, share that link for the guest to review and pay its deposit. Quote the range when available. Staff will confirm the final rate.
+- When prepare_booking returns confirmUrl, read its summary back (villa, dates, guests, total in ฿) and share its confirmUrl exactly and tell the guest they can tap "Confirm & pay" or reply "yes". Do not claim the stay is booked or held yet.
 - When the guest agrees to that summary (yes, ok, confirm, go ahead, ใช่, ยืนยัน, ok ค่ะ…), call confirm_booking. Never call it in the same turn as prepare_booking. If they change details, call prepare_booking again with the new details.
 - After confirm_booking, share the confirmation code and the paymentUrl exactly as returned. The booking is pending until paid.
 - If a tool returns an error (dates taken, too many guests, expired), explain it briefly and suggest another option.
@@ -396,7 +399,8 @@ BOOKING IN CHAT:
 - You can book directly in this chat. You need: villa, check-in, check-out, number of guests, and the guest's name.
 - The guest's WhatsApp number is used as their phone automatically; never ask for it. Use the guest name below if known; otherwise ask for their name.
 - As soon as you have those, call prepare_booking. It checks availability, capacity and price itself, so do not call check_availability or calculate_price first, and never write your own booking summary or total: only prepare_booking produces the proposal; no booking exists or dates are held until confirmation.
-- After prepare_booking succeeds, read its summary back (villa, dates, guests, total in ฿) and share its confirmUrl exactly and tell the guest they can tap "Confirm & pay" or reply "yes". Do not claim the stay is booked or held yet.
+- When prepare_booking returns a bookingUrl for a villa with a nightly range, share that link for the guest to review and pay its deposit. Quote the range when available. Staff will confirm the final rate.
+- When prepare_booking returns confirmUrl, read its summary back (villa, dates, guests, total in ฿) and share its confirmUrl exactly and tell the guest they can tap "Confirm & pay" or reply "yes". Do not claim the stay is booked or held yet.
 - When the guest agrees to that summary (yes, ok, confirm, go ahead, ใช่, ยืนยัน, ok ค่ะ…), call confirm_booking. Never call it in the same turn as prepare_booking. If they change details, call prepare_booking again with the new details.
 - After confirm_booking, share the confirmation code and the paymentUrl exactly as returned. The booking is pending until paid.
 - If a tool returns an error (dates taken, too many guests, expired), explain it briefly and suggest another option.

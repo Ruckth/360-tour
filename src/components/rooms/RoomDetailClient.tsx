@@ -300,6 +300,7 @@ export function RoomDetailClient({ property, reviews, renderer = "three" }: {
       <MobileStickyBar
         propertyId={property.id}
         pricePerNight={property.pricePerNight}
+        rangedPrice={property.rangedPrice}
         directDiscountPercent={property.directDiscountPercent}
         currency={property.currency}
       />

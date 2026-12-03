@@ -1,3 +1,4 @@
+import { ConvexError } from 'convex/values';
 import type { Doc } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { catalogueFields } from '../../commerce/model';
@@ -29,6 +30,10 @@ export async function prepareServiceEdit(
 }
 
 export function prepareServicePriceEdit(ctx: MutationCtx, service: Service, price: number, actor: string) {
+  const defaultOption = serviceOptions(service).find(option => option.durationMin === service.durationMin);
+  if (service.rangedPrice || defaultOption?.rangedPrice) {
+    throw new ConvexError('This service uses ranged pricing. Edit its range and deposit in the service editor.');
+  }
   const options = service.options?.map(option => option.durationMin === service.durationMin ? { ...option, price } : option);
   const terms = validateService({ ...service, price, options });
   return prepareServiceEdit(ctx, service, terms, actor);

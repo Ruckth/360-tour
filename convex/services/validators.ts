@@ -1,9 +1,16 @@
 import { v } from 'convex/values';
+import { rangedPriceValidator } from '../shared/rangedPrice';
+import { serviceRangeAcceptedValidator, serviceRangeFinalValidator, serviceRangeOfferValidator } from '../shared/serviceRange';
 
-export const serviceOption = v.object({ durationMin: v.number(), price: v.number() });
+export const serviceOption = v.object({
+  durationMin: v.number(),
+  price: v.number(),
+  rangedPrice: v.optional(rangedPriceValidator),
+});
 export const serviceOptionArgs = {
   durationMin: v.optional(v.number()),
   price: v.optional(v.number()),
+  rangedPrice: v.optional(v.union(rangedPriceValidator, v.null())),
   options: v.optional(v.array(serviceOption)),
   defaultDurationMin: v.optional(v.number()),
 };
@@ -16,6 +23,7 @@ export const publicServiceFields = {
 "category": v.string(),
 "durationMin": v.number(),
 "price": v.number(),
+"rangedPrice": v.optional(rangedPriceValidator),
 "options": v.array(serviceOption),
 "currency": v.string(),
 };
@@ -39,3 +47,70 @@ export const publicServicesListResult = v.object({
 });
 
 export const publicServicesGetBySlugResult = v.union(v.null(), publicService);
+
+export const appointmentPayStateValidator = v.union(
+  v.literal('deposit_payable'),
+  v.literal('awaiting_final_price'),
+  v.literal('balance_payable'),
+  v.literal('settled'),
+  v.literal('refunded'),
+  v.literal('expired'),
+  v.literal('closed'),
+  v.literal('not_payable'),
+);
+
+export const publicAppointmentPayResult = v.union(
+  v.null(),
+  v.object({
+    _id: v.id('appointments'),
+    confirmationCode: v.string(),
+    serviceName: v.string(),
+    durationMin: v.number(),
+    start: v.number(),
+    end: v.number(),
+    currency: v.string(),
+    status: v.union(
+      v.literal('booked'),
+      v.literal('arrived'),
+      v.literal('in_service'),
+      v.literal('completed'),
+      v.literal('cancelled'),
+      v.literal('no_show'),
+    ),
+    paymentStatus: v.union(v.literal('unpaid'), v.literal('paid'), v.literal('refunded')),
+    payState: appointmentPayStateValidator,
+    revision: v.number(),
+    offer: v.optional(serviceRangeOfferValidator),
+    offerChanged: v.boolean(),
+    rangeReview: v.optional(serviceRangeAcceptedValidator),
+    rangeFinal: v.optional(serviceRangeFinalValidator),
+    finalTotal: v.optional(v.number()),
+    holdExpiresAt: v.optional(v.number()),
+    receiptNumber: v.optional(v.string()),
+    money: v.object({
+      gross: v.number(),
+      refunded: v.number(),
+      net: v.number(),
+      owed: v.number(),
+      depositDue: v.number(),
+      surplus: v.number(),
+    }),
+    payments: v.array(v.object({
+      amount: v.number(),
+      currency: v.string(),
+      kind: v.string(),
+      method: v.string(),
+      effectiveAt: v.number(),
+    })),
+    refunds: v.array(v.object({
+      amount: v.number(),
+      currency: v.string(),
+      method: v.string(),
+      reason: v.string(),
+      status: v.string(),
+      effectiveAt: v.number(),
+    })),
+  }),
+);
+
+export const serviceStripeCheckoutResult = v.object({ url: v.string() });

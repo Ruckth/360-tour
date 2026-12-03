@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "@/platform/intl";
 import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
@@ -33,6 +34,7 @@ type ProductRow = FunctionReturnType<typeof api.commerce.stock.listProducts>["pa
 type ProductDetail = FunctionReturnType<typeof api.commerce.stock.getProduct>;
 
 export function StockProductsView() {
+  const rangeT = useTranslations("Commerce.range");
   const { current: branch } = useAdminBranch();
   const confirm = useConfirm();
   const client = useConvex();
@@ -266,7 +268,7 @@ export function StockProductsView() {
                 <th scope="col">Product</th>
                 <th scope="col">Category</th>
                 <th scope="col">Variants</th>
-                <th scope="col">Price range</th>
+                <th scope="col">{rangeT("priceRange")}</th>
                 <th scope="col">VAT</th>
                 <th scope="col" className={list.hideCompact}>Status</th>
                 <th scope="col" className="text-right">Actions</th>
@@ -289,7 +291,7 @@ export function StockProductsView() {
                     {product.variantCount}
                     {expandedProduct === product._id && <ProductVariants branchId={branch.id} product={product} />}
                   </td>
-                  <td data-label="Price range" className="tabular-nums">
+                  <td data-label={rangeT("priceRange")} className="tabular-nums">
                     {product.minPrice === product.maxPrice
                       ? formatSatang(product.minPrice)
                       : `${formatSatang(product.minPrice)} – ${formatSatang(product.maxPrice)}`}
@@ -366,6 +368,7 @@ export function StockProductsView() {
 }
 
 function ProductVariants({ branchId, product }: { branchId: Id<"branches">; product: ProductRow }) {
+  const rangeT = useTranslations("Commerce.range");
   const detail = useQuery(api.commerce.stock.getProduct, { branchId, productId: product._id, includeStock: true });
   return (
     <div aria-live="polite">
@@ -374,7 +377,7 @@ function ProductVariants({ branchId, product }: { branchId: Id<"branches">; prod
           {detail.balances.map(variant => (
             <li key={variant.variantId}>
               <strong>{variant.label}</strong>
-              <span className="block text-muted-foreground">{variant.sku ?? "No SKU"} · {formatSatang(variant.price)} · {variant.onHand} on hand</span>
+              <span className="block text-muted-foreground">{variant.sku ?? "No SKU"} · {formatSatang(variant.price)}{variant.rangedPrice && `–${formatSatang(variant.rangedPrice.maximum)} · ${rangeT("depositAmount", { amount: formatSatang(variant.rangedPrice.deposit) })}`} · {variant.onHand} on hand</span>
             </li>
           ))}
           {detail.hasMoreVariants && <li>Showing the first 50 variants.</li>}

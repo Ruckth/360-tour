@@ -1,3 +1,4 @@
+import { releaseDraftRange } from '../private/retailRange';
 import { assertStayRowsRemovable } from '../private/directPanels';
 import { assertNoActivePayment } from '../private/paymentAttempt';
 import { assertHandoverEditable } from '../private/handoverCustody';
@@ -17,6 +18,7 @@ export const clearOrder = staffMutation({
 		await assertHandoverEditable(ctx, order);
 		const lines = await orderLines(ctx, order._id);
 		await assertStayRowsRemovable(ctx, order._id, lines);
+		for (const line of lines) if (line.retailRange) await releaseDraftRange(ctx, line, admin.email);
 		for (const line of lines) await ctx.db.delete(line._id);
 		await ctx.db.patch(order._id, { promotion: undefined });
 		await ctx.db.insert('orderAudit', { orderId: order._id, at: Date.now(), actor: admin.email, kind: 'cleared' });

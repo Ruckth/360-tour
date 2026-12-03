@@ -39,7 +39,9 @@ export const restoreOrder = staffMutation({
 		if (blocking.length && !args.removeConflictingRows) {
 			throw new ConvexError(`Not restored: ${blocking.map((conflict) => conflict.message).join(' ')} Restore without ${blocking.length === 1 ? 'that row' : 'those rows'}, or leave the order discarded.`);
 		}
-		if (blocking.length >= lines.length) throw new ConvexError('Not restored: every item on this order is now on another order.');
+		if (blocking.length >= lines.length) throw new ConvexError(lines.some(line => line.retailRange)
+      ? 'No items can be restored. Review the deposit reservation or add the products to a new order.'
+      : 'Not restored: every item on this order is now on another order.');
 
 
 		const removedIds = new Set(blocking.map(conflict => conflict.lineId));

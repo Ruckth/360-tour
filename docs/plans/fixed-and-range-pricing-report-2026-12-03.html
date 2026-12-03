@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fixed and ranged pricing · Implementation review</title>
+<style>
+:root{color-scheme:light;--text:#192c2b;--muted:#455d59;--line:#cddbd6;--accent:#13634a}
+*{box-sizing:border-box}body{margin:0;background:#f8faf8;color:var(--text);font:16px/1.55 system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:clamp(18px,4vw,52px)}h1,h2{line-height:1.15;letter-spacing:-.025em;margin:0 0 .55em}
+h1{font-size:clamp(32px,4.8vw,58px)}h2{font-size:24px;margin-top:1.6em}p{max-width:80ch;margin:.65em 0;color:var(--muted)}
+table{width:100%;border-spacing:0;background:#fff;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin:1.2em 0}
+caption{text-align:left;font-weight:650;margin-bottom:.6em}th,td{text-align:left;vertical-align:top;padding:.9rem 1rem;border-bottom:1px solid var(--line)}
+thead th{background:#174e43;color:#fff}tbody th{color:var(--accent);width:16%}tbody tr:last-child>*{border-bottom:none}a{color:var(--accent);text-underline-offset:3px}
+.case{border-left:4px solid var(--accent);padding:.15em 0 .15em 1em;margin:1.3em 0}footer{margin:2em 0 0;border-top:1px solid var(--line);padding-top:.8em;font-size:.9em}
+@media(max-width:690px){table,tbody,tr,td,tbody th{display:block}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}tbody th{width:auto;background:#edf4ef}td{border-bottom:0}td::before{content:attr(data-label);display:block;font-weight:650;color:var(--muted)}tr+tr{border-top:1px solid var(--line)}}
+@media print{main{max-width:none;padding:0}tr{break-inside:avoid}body{background:white}}
+</style>
+<main>
+<header><h1>Fixed and ranged pricing</h1><p>Implementation review for room bookings, service appointments and counter sales.</p></header>
+<div class="case"><strong>Two products and a fixed item</strong><p>A customer orders two ฿300–฿500 products with a ฿100 deposit each and buys a ฿150 fixed item. The first payment is ฿350. At pickup, the products are finalized at ฿400 each. The second payment is ฿600. The completed sale totals ฿950 across both receipts.</p></div>
+<h2>What changed</h2>
+<table><thead><tr><th scope="col">Change</th><th scope="col">What works well and why</th><th scope="col">Cost or limitation and why it matters</th></tr></thead><tbody>
+<tr><th scope="row">Catalog setup</th><td data-label="What works well">Staff choose a fixed amount or enter a minimum, maximum, deposit and written pricing conditions for a duration, villa night or product variant. Invalid terms leave the saved offer intact.</td><td data-label="Cost or limitation">Staff must keep the conditions specific enough to explain the final quote. Each ranged component used in a package also needs a fixed reference price for allocation.</td></tr>
+<tr><th scope="row">Customer review</th><td data-label="What works well">The customer can see what determines the price and how much is due before paying. A paid reservation retains its disclosed terms even when staff later change the catalog.</td><td data-label="Cost or limitation">Staff at the counter must present the terms to the customer. The system records the acknowledgement, but the store still needs to give customers time to read them.</td></tr>
+<tr><th scope="row">Rooms</th><td data-label="What works well">The deposit scales with nights. Amending dates on the same villa preserves the original nightly terms and applies money already received to the revised stay.</td><td data-label="Cost or limitation">Moving a paid guest to a different villa requires a new booking. Its availability and nightly terms are checked separately.</td></tr>
+<tr><th scope="row">Services</th><td data-label="What works well">A guest can reserve a selected duration and review the deposit before payment. Staff finalize the price against the saved bounds and explain it on the appointment.</td><td data-label="Cost or limitation">The appointment owns the deposit and balance. Staff handling a ranged service use its payment link or appointment sheet, which adds a step at the till.</td></tr>
+<tr><th scope="row">Product pickup</th><td data-label="What works well">A paid deposit reserves stock through the chosen pickup deadline. Final collection consumes those units once. A mixed basket can fulfill its fixed items immediately.</td><td data-label="Cost or limitation">Staff collect one final unit price per reservation line. Items expected to finish at different prices need separate lines. Pickup requires a deadline so the store can release uncollected stock.</td></tr>
+<tr><th scope="row">Refunds</th><td data-label="What works well">Each product deposit stays attached to its own receipt. When a discount leaves excess money, staff can see the amount owed. A business cancellation of a product reservation qualifies for a full deposit refund. The same applies when the business supplied no product cancellation policy.</td><td data-label="Cost or limitation">A counter cancellation releases stock first. Staff then record the payout on the deposit receipt. Returning collected goods can require a second refund when the customer paid the deposit and balance separately.</td></tr>
+</tbody></table>
+<h2>Recommendation</h2><p>Start with one ranged item in each category and use concrete conditions customers can recognize. For example, give each service finish a price and state when it applies. Keep a fixed price for items the business already quotes exactly.</p>
+<h2>Verification</h2><ul id="verification">
+<li>A focused run passed 116 tests across ten files. It included catalog validation, same-villa date changes after payment, Stripe callback replay, mixed counter sales, separate refunds after returning a product, receipt VAT, zero balances and deposit surpluses.</li>
+<li>The Thai product and service component tests require a fresh acknowledgement after the terms change. Staff-entered pricing explanations appear in their original language.</li>
+<li>Gateway tests use simulated payment events. No live customer charge or refund was made during this work.</li>
+</ul>
+<footer><a href="fixed-and-range-pricing-expectations-2026-12-03.html">Expectations</a> · <a href="fixed-and-range-pricing-implementation-2026-12-03.html">Audited implementation plan</a></footer></main></html>

@@ -166,6 +166,7 @@ export async function quote(ctx: QueryCtx, args: TestQuoteArgs, adminTest: boole
 		}
 		const property = propertySlug && await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', propertySlug)).unique();
 		if (!property || (!adminTest && property.status !== 'active')) throw new ConvexError({ code: 'property_not_found', message: 'Property not found. Choose an available villa.' });
+		if (property.rangedPrice) throw new ConvexError({ code: 'ranged_stay_price', message: 'This stay has a price range. The coupon is evaluated when staff set the final rate.' });
 		const nights = nightsBetween(checkIn, checkOut);
 		const amount = property.pricePerNight * nights;
 		if (!Number.isSafeInteger(amount) || amount < 0) {

@@ -1,10 +1,12 @@
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { Id } from '../_generated/dataModel';
 import { api } from '../_generated/api';
 import { resolveCommerceSettings, writeStockMovement } from '../commerce/model';
 import schema from '../schema';
 import { ReadBudget } from '../lib/readBudget';
+import { projectOrderSale } from '../shared/tenderProjection';
 import { resortTodayIso } from '../shared/time';
 import { asTestOwner, seedTestBranch } from '../testing/staff.test-support';
 
@@ -462,4 +464,172 @@ it('replays a key stored before payers existed, and keeps the original fingerpri
   // A pre-deploy row (same five fields) replays to its original order and line.
   await t.run(ctx => ctx.db.patch(stored[0]._id, { fingerprint: JSON.stringify([branchId, null, variantId, 1, 30000]) }));
   await expect(owner.mutation(retail.add, args)).resolves.toEqual(first);
+});
+
+async function pay(fixture: Awaited<ReturnType<typeof stockFixture>>, id: Id<'orders'>, due: number, key: string) {
+  const { t, owner, load, tillId } = fixture;
+  const order = await t.run(ctx => ctx.db.get(id));
+  const opened = await owner.mutation(payments.startPaymentAttempt.startPaymentAttempt, {
+    orderId: id, tillId, tabKey, load, clientKey: key, expectedRevision: order!.revision, expectedDue: due,
+    businessDate: resortTodayIso(), customers: [], vouchers: [], legs: due ? [{ key: 'card', method: 'card', amount: due }] : [],
+  });
+  if (opened.status !== 'ready') throw new Error(JSON.stringify(opened));
+  const attempt = { attemptId: opened.attempt.attemptId, ownerRevision: opened.attempt.ownerRevision, tillId, tabKey };
+  if (due) {
+    expect(await owner.mutation(payments.armPaymentLeg.armPaymentLeg, { ...attempt, load, legKey: 'card' })).toMatchObject({ status: 'instruct' });
+    await owner.mutation(payments.recordPaymentLeg.recordPaymentLeg, { ...attempt, legKey: 'card', outcome: 'taken' });
+  }
+  expect(await owner.mutation(payments.settleOrder.settlePaymentAttempt, attempt)).toMatchObject({ status: 'settled' });
+  expect(await owner.mutation(payments.settleOrder.settlePaymentAttempt, attempt)).toMatchObject({ status: 'settled', replayed: true });
+}
+
+it('collects only the disclosed deposit, reserves both bottles, then settles and consumes the hold once', async () => {
+  const fixture = await stockFixture(2);
+  const { t, owner, branchId, variantId, tillId } = fixture;
+  const range = { minimum: 30000, maximum: 50000, deposit: 10000, conditions: 'Premium finish costs ฿400.' };
+  await t.run(ctx => ctx.db.patch(variantId, { rangedPrice: range }));
+  const args = { branchId, variantId, quantity: 2, expectedPrice: 30000, clientKey: 'range-cart-example-01', pickupBy: Date.now() + 86400000 };
+  await expect(owner.mutation(retail.add, args)).rejects.toThrow('Review the current range');
+  const { lineId, orderId } = await owner.mutation(retail.add, { ...args, acceptedRange: range });
+  await expect(owner.mutation(retail.add, { ...args, acceptedRange: range, clientKey: 'range-second-buyer' })).rejects.toThrow();
+  const fixed = await t.run(async ctx => {
+    const variant = (await ctx.db.get(variantId))!;
+    const id = await ctx.db.insert('productVariants', { productId: variant.productId, label: 'Travel soap', price: 15000,
+      status: 'active', revision: 0, optionValueIds: [], productName: 'Travel soap', productStatus: 'active', searchText: 'Travel soap' });
+    await writeStockMovement(ctx, { branchId, variantId: id, delta: 1, kind: 'opening', sourceKey: 'soap-stock', actor: 'owner' });
+    return id;
+  });
+  await owner.mutation(retail.add, { orderId, branchId, variantId: fixed, quantity: 1, expectedPrice: 15000, clientKey: 'fixed-soap-mixed-sale' });
+  await pay(fixture, orderId, 35000, 'range-deposit-payment');
+  const saleProjection = (id: typeof orderId) => t.run(async ctx => projectOrderSale(await ctx.db.query('orderLines')
+    .withIndex('by_orderId', q => q.eq('orderId', id)).collect()));
+  expect(await saleProjection(orderId)).toMatchObject({ saleValue: 15000, vatBase: 35000, vat: 2290 });
+  const stock = () => t.run(ctx => ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q => q.eq('variantId', variantId).eq('branchId', branchId)).unique());
+  expect((await stock())?.onHand).toBe(2);
+  await t.run(ctx => ctx.db.patch(variantId, { rangedPrice: { ...range, conditions: 'New catalog terms.' } }));
+  const quote = { lineId, branchId, unitPrice: 40000, reason: 'Premium finish' };
+  await expect(owner.mutation(retail.quotePickup, { ...quote, unitPrice: 55000 })).rejects.toThrow('inside the agreed range');
+  const balanceId = await owner.mutation(retail.quotePickup, quote);
+  expect(await owner.mutation(retail.quotePickup, quote)).toBe(balanceId);
+  await pay(fixture, balanceId, 60000, 'range-balance-payment');
+  expect(await saleProjection(balanceId)).toMatchObject({ saleValue: 80000, vatBase: 60000, vat: 3925 });
+  expect((await stock())?.onHand).toBe(0);
+  const source = (await t.run(ctx => ctx.db.get(lineId)))!;
+  expect(source.retailRangeState).toBe('fulfilled');
+  const returns = payments.returnItems;
+  const balance = (await owner.query(api.pos.orders.getOrder, { orderId: balanceId }))!;
+  const selection = { orderId: balanceId, tillId, reason: 'One bottle returned', clientKey: 'range-return-one-bottle',
+    expectedRevision: balance.order.revision, expectedCorrectionRevision: balance.paymentRecord.correctionRevision,
+    parts: [{ kind: 'line' as const, lineId: source.rangeBalanceLineId!, units: 1, disposition: 'sellable' as const }] };
+  expect(await owner.query(returns.preview, selection)).toMatchObject({ amount: 30000 });
+  const authorized = await owner.mutation(returns.authorize, selection);
+  await owner.mutation(returns.recordPayout, { returnId: authorized.returnId, tillId, operatorRevision: authorized.operatorRevision,
+    destinationKey: authorized.claims[0].key, outcome: 'given' });
+  const depositReceipt = (await owner.query(api.pos.orders.getOrder, { orderId }))!;
+  expect(await owner.query(returns.preview, { orderId, tillId, reason: 'Return deposit for the returned bottle', clientKey: 'range-return-advance',
+    expectedRevision: depositReceipt.order.revision, expectedCorrectionRevision: depositReceipt.paymentRecord.correctionRevision,
+    parts: [{ kind: 'line', lineId, units: 1 }] })).toMatchObject({ amount: 10000 });
+});
+
+it.each([
+  { byBusiness: true, policy: 'Guest cancellations forfeit half the deposit.', refund: 10000 },
+  { byBusiness: false, policy: undefined, refund: 10000 },
+  { byBusiness: false, policy: 'Guest cancellations forfeit half the deposit.', refund: 5000 },
+])('releases a cancelled pickup and refunds the documented amount ($byBusiness / $refund)', async ({ byBusiness, policy, refund }) => {
+  const fixture = await stockFixture(1);
+  const { t, owner, variantId, branchId, tillId } = fixture;
+  const range = { minimum: 30000, maximum: 50000, deposit: 10000, conditions: 'Price depends on finish.', cancellationPolicy: policy };
+  await t.run(ctx => ctx.db.patch(variantId, { rangedPrice: range }));
+  const { lineId, orderId } = await owner.mutation(retail.add, { branchId, variantId, quantity: 1, expectedPrice: 30000,
+    acceptedRange: range, pickupBy: Date.now() + 86400000, clientKey: 'cancel-range-one' });
+  await pay(fixture, orderId, 10000, 'pay-cancel-range-one');
+  const cancel = { branchId, lineId, reason: 'Pickup cancelled before collection', byBusiness, refundDue: refund };
+  if (byBusiness || !policy) await expect(owner.mutation(retail.cancelPickup, { ...cancel, refundDue: 1 })).rejects.toThrow('full deposit');
+  expect(await owner.mutation(retail.cancelPickup, cancel)).toBe(orderId);
+  expect(await owner.mutation(retail.cancelPickup, cancel)).toBe(orderId);
+  const receipt = (await owner.query(api.pos.orders.getOrder, { orderId }))!;
+  const part = { orderId, tillId, reason: cancel.reason, clientKey: 'refund-cancelled-range',
+    expectedRevision: receipt.order.revision, expectedCorrectionRevision: receipt.paymentRecord.correctionRevision,
+    parts: [{ kind: 'line' as const, lineId, units: 1 }] };
+  const returns = payments.returnItems;
+  expect(await owner.query(returns.preview, part)).toMatchObject({ amount: refund });
+  const authorization = await owner.mutation(returns.authorize, part);
+  expect(await owner.mutation(returns.recordPayout, { returnId: authorization.returnId, tillId, operatorRevision: authorization.operatorRevision,
+    destinationKey: authorization.claims[0].key, outcome: 'given' })).toMatchObject({ status: 'completed' });
+  const list = await owner.query(retail.pickups, { branchId, state: 'cancelled', paginationOpts: { numItems: 10, cursor: null } });
+  expect(list.page).toMatchObject([{ id: lineId, refundDue: 0 }]);
+  expect(await t.run(ctx => ctx.db.query('stockReservations').collect())).toMatchObject([{ state: 'released' }]);
+});
+
+it('requires fresh review when only the pricing condition changes before money is taken', async () => {
+  const { t, owner, variantId, branchId, tillId, load } = await stockFixture(1);
+  const range = { minimum: 30000, maximum: 50000, deposit: 10000, conditions: 'Price depends on size.' };
+  await t.run(ctx => ctx.db.patch(variantId, { rangedPrice: range }));
+  const { orderId } = await owner.mutation(retail.add, { branchId, variantId, quantity: 1, expectedPrice: 30000,
+    acceptedRange: range, pickupBy: Date.now() + 86400000, clientKey: 'range-stale-offer-cart' });
+  await t.run(ctx => ctx.db.patch(variantId, { rangedPrice: { ...range, conditions: 'Price depends on engraving.' } }));
+  const order = (await t.run(ctx => ctx.db.get(orderId)))!;
+  expect(await owner.mutation(payments.startPaymentAttempt.startPaymentAttempt, {
+    orderId, tillId, tabKey, load, clientKey: 'range-stale-offer-payment', expectedRevision: order.revision, expectedDue: 10000,
+    businessDate: resortTodayIso(), customers: [], vouchers: [], legs: [{ key: 'card', method: 'card', amount: 10000 }],
+  })).toMatchObject({ status: 'refused' });
+});
+
+it.each([0, 15000])('keeps a surplus on its deposit receipt with %i of other goods due', async fixed => {
+  const fixture = await stockFixture(1);
+  const { t, owner, branchId, variantId } = fixture;
+  const offer = { minimum: 30000, maximum: 50000, deposit: 30000, conditions: 'Standard finish costs the minimum.' };
+  await t.run(ctx => ctx.db.patch(variantId, { rangedPrice: offer }));
+  const { lineId, orderId } = await owner.mutation(retail.add, { branchId, variantId, quantity: 1, expectedPrice: 30000,
+    acceptedRange: offer, acceptedLocale: 'th', pickupBy: Date.now() + 86400000, clientKey: 'discounted-range-cart' });
+  await pay(fixture, orderId, 30000, 'collect-full-range-deposit');
+  const balanceId = await owner.mutation(retail.quotePickup, { branchId, lineId, unitPrice: 30000, reason: 'Standard finish.' });
+  const source = (await t.run(ctx => ctx.db.get(lineId)))!;
+  expect(source.retailRange?.disclosedCancellation).toContain('มัดจำ');
+  await owner.mutation(payments.updateLine.updateLine, { lineId: source.rangeBalanceLineId!, discount: { type: 'amount', value: 10000 } });
+  if (fixed) await owner.mutation(payments.addItem.addItem, { orderId: balanceId, item: { kind: 'extra', name: 'Gift wrapping', price: fixed } });
+  expect((await t.run(ctx => ctx.db.get(balanceId)))?.due).toBe(fixed);
+  await pay(fixture, balanceId, fixed, 'close-discounted-balance');
+  expect(await t.run(ctx => ctx.db.get(source.rangeBalanceLineId!))).toMatchObject({ saleSnapshot: { paidShare: 0 } });
+  expect(await t.run(ctx => ctx.db.get(lineId))).toMatchObject({ retailRangeState: 'fulfilled', rangeSurplus: 10000 });
+  const pickups = await owner.query(retail.pickups, { branchId, state: 'fulfilled', paginationOpts: { numItems: 10, cursor: null } });
+  expect(pickups.page).toMatchObject([{ id: lineId, refundDue: 10000 }]);
+  const receipt = (await owner.query(api.pos.orders.getOrder, { orderId }))!;
+  const refund = await owner.mutation(payments.returnItems.authorize, { orderId, tillId: fixture.tillId,
+    expectedRevision: receipt.order.revision, expectedCorrectionRevision: receipt.paymentRecord.correctionRevision,
+    clientKey: 'refund-original-deposit-surplus', reason: 'Deposit exceeds the discounted price', parts: [{ kind: 'line', lineId, units: 1 }] });
+  expect(refund.claims[0].amount).toBe(10000);
+  await owner.mutation(payments.returnItems.recordPayout, { returnId: refund.returnId, tillId: fixture.tillId,
+    operatorRevision: refund.operatorRevision, destinationKey: refund.claims[0].key, outcome: 'given' });
+  expect((await owner.query(retail.pickups, { branchId, state: 'fulfilled', paginationOpts: { numItems: 10, cursor: null } })).page)
+    .toMatchObject([{ id: lineId, refundDue: 0 }]);
+});
+
+it('reserves only stock whose shelf life covers the agreed pickup deadline', async () => {
+  const now = Date.now();
+  const { owner, t, branchId, variantId } = await stockFixture(1, now + 86400000);
+  const offer = { minimum: 30000, maximum: 60000, deposit: 15000, conditions: 'Price depends on the finish.' };
+  await t.run(ctx => ctx.db.patch(variantId, { rangedPrice: offer }));
+  const args = { branchId, variantId, quantity: 1, expectedPrice: 30000, acceptedRange: offer, clientKey: 'range-perishable' };
+  await expect(owner.mutation(retail.add, { ...args, pickupBy: now + 2 * 86400000 })).rejects.toThrow('stock');
+  await owner.mutation(retail.add, { ...args, pickupBy: now + 1800000 });
+  expect(await t.run(ctx => ctx.db.query('stockReservations').collect())).toHaveLength(1);
+});
+
+it('voids a deposit marked received by mistake and releases the reserved product without a payout', async () => {
+  const fixture = await stockFixture(1);
+  const { t, owner, branchId, variantId } = fixture;
+  const offer = { minimum: 30000, maximum: 50000, deposit: 10000, conditions: 'Finish determines the price.' };
+  await t.run(ctx => ctx.db.patch(variantId, { rangedPrice: offer }));
+  const { orderId, lineId } = await owner.mutation(retail.add, { branchId, variantId, quantity: 1, expectedPrice: 30000,
+    acceptedRange: offer, pickupBy: Date.now() + 86400000, clientKey: 'void-range-cart-at-register' });
+  await pay(fixture, orderId, 10000, 'incorrectly-received-deposit');
+  const receipt = (await owner.query(api.pos.orders.getOrder, { orderId }))!;
+  await owner.mutation(payments.voidUnreceivedOrder.voidUnreceivedOrder, {
+    orderId, reason: 'The terminal did not collect the payment', idempotencyKey: 'void-range-deposit',
+    expectedCorrectionRevision: receipt.paymentRecord.correctionRevision,
+  });
+  expect(await t.run(ctx => ctx.db.get(lineId))).toMatchObject({ retailRangeState: 'cancelled' });
+  expect(await t.run(ctx => ctx.db.query('stockReservations').collect())).toMatchObject([{ state: 'released' }]);
+  expect(await t.run(ctx => ctx.db.query('returnPayouts').collect())).toHaveLength(0);
 });

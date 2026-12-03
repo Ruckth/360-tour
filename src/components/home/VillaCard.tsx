@@ -1,5 +1,7 @@
 "use client";
 
+import { stayRangeMoney } from "@/components/booking/StayRangeSummary";
+import { calculateStayRange } from "convex/shared/stayRange";
 import { satangToBaht } from 'convex/shared/money';
 import { calculateDirectQuote } from 'convex/shared/pricing';
 
@@ -51,6 +53,7 @@ export function VillaCard({
   const { begin, cancel, finish } = useTourOpenTiming(false);
   const images = property.images.length ? property.images : [resort.heroImage];
   const hasMultiple = images.length > 1;
+  const range = property.rangedPrice && calculateStayRange(property.rangedPrice, property, 1);
   const directQuote = calculateDirectQuote(
     {
       pricePerNight: property.pricePerNight,
@@ -60,7 +63,7 @@ export function VillaCard({
     1,
   );
   const hasDirectDiscount =
-    property.directDiscountPercent > 0 && directQuote.directTotal < property.pricePerNight;
+    !range && property.directDiscountPercent > 0 && directQuote.directTotal < property.pricePerNight;
 
   function goTo(next: number) {
     setIndex(clampIndex(next, images.length));
@@ -114,7 +117,7 @@ export function VillaCard({
             {hasDirectDiscount ? (
               <span className="text-[10px] font-medium text-gold-light">{t("directRate")}</span>
             ) : null}
-            {currencyPrefix(property.currency)}{satangToBaht(directQuote.directTotal).toLocaleString(locale)}
+            {range ? stayRangeMoney(property.currency, range.minimumTotal, range.maximumTotal, locale) : `${currencyPrefix(property.currency)}${satangToBaht(directQuote.directTotal).toLocaleString(locale)}`}
             <span className="text-[10px] font-normal text-white/75 md:text-xs">{t("perNight")}</span>
           </span>
         </div>

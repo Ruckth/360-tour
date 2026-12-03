@@ -1,4 +1,5 @@
 import type { Doc, Id } from '../../_generated/dataModel';
+import { catalogueCollectionIssue } from './catalogueCollection';
 import { ConvexError } from 'convex/values';
 import type { QueryCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
@@ -137,6 +138,7 @@ async function billState(ctx: QueryCtx, order: Doc<'orders'>, lines: Doc<'orderL
 			budget.range(); budget.range(); budget.range();
 			if (order.promotion.problem || await couponCheck(ctx, order, lines, settings.attempts, reads.booking, settings.today)) return { due: still, state: 'couponReview' };
 		}
+		if (await catalogueCollectionIssue(lines, reads)) return { due: still, state: 'reviewRows' };
 		if (settings.attempts && lines.some(isCommerceLine) && await saleRowsChanged(ctx, order, lines, settings, due)) return { due: still, state: 'reviewRows' };
 		for (const line of lines.filter(isSourceRow)) {
 			if (budget.exhausted) return { due: still, state: 'unchecked' };

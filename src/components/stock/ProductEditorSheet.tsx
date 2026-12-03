@@ -18,6 +18,10 @@ import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { useStockDirtyGuard } from "./StockFormGuard";
 import { CATALOGUE_STATUS_META, parseOptionalSatang, parseStockError, STOCK_MAX_LINES } from "./stock-format";
+import { useTranslations } from "@/platform/intl";
+import { RangePriceFields } from "@/components/pricing/RangePriceFields";
+import { formatMoney } from "@/components/admin/labels";
+import { assertRangedPrice, type RangedPrice } from "convex/shared/rangedPrice";
 import { reviewProductDraft, type ProductDraft, type VariantDraft } from "./stock-product-draft";
 import type { CatalogueStatus } from "./stock-types";
 
@@ -38,6 +42,7 @@ function productDraft(detail: NonNullable<ProductDetail>): ProductDraft {
       variantId: variant._id,
       label: variant.label,
       sku: variant.sku ?? "",
+      rangedPrice: variant.rangedPrice,
       priceBaht: (variant.price / 100).toString(),
       status: variant.status,
     })),
@@ -99,6 +104,7 @@ function ProductEditorForm({
   onCloseAutoFocus: (event: Event) => void;
   onSaved: (productId: Id<"products">) => void;
 }) {
+  const t = useTranslations("Commerce.range");
   const saveProduct = useMutation(api.commerce.stock.saveProduct);
   const [reviewed, setReviewed] = useState(() => ({
     revision: detail?.product.revision,
@@ -183,6 +189,7 @@ function ProductEditorForm({
       label: string;
       sku?: string;
       price: number;
+      rangedPrice?: RangedPrice;
       status?: CatalogueStatus;
     }[] = [];
 
@@ -193,7 +200,15 @@ function ProductEditorForm({
         firstInvalidId ??= `var-label-${row.key}`;
         continue;
       }
-      const parsedPrice = parseOptionalSatang(row.priceBaht);
+      if (row.rangedPrice) {
+        try { assertRangedPrice(row.rangedPrice); }
+        catch {
+          nextVariantErrors[row.key] = t("invalidPrice");
+          firstInvalidId ??= `var-label-${row.key}`;
+          continue;
+        }
+      }
+      const parsedPrice = row.rangedPrice ? { ok: true as const, value: row.rangedPrice.minimum } : parseOptionalSatang(row.priceBaht);
       if (!parsedPrice.ok || parsedPrice.value === undefined) {
         nextVariantErrors[row.key] = parsedPrice.ok ? "Enter a selling price in THB." : parsedPrice.error;
         firstInvalidId ??= `var-price-${row.key}`;
@@ -203,7 +218,7 @@ function ProductEditorForm({
         ...(row.variantId ? { variantId: row.variantId } : {}),
         label: row.label.trim(),
         ...(row.sku.trim() ? { sku: row.sku.trim() } : {}),
-        price: parsedPrice.value,
+        price: parsedPrice.value, rangedPrice: row.rangedPrice,
         status: row.status,
       });
     }
@@ -445,7 +460,7 @@ function VariantEditorRows({
           <td colSpan={5} className="block sm:table-cell">
             <button type="button" aria-expanded={expanded} onClick={onToggle}
               className="min-h-11 w-full rounded border px-3 text-left text-sm font-medium">
-              {label} · {CATALOGUE_STATUS_META[row.status].label} · {row.priceBaht ? `฿${row.priceBaht}` : "No price"}
+              {label} · {CATALOGUE_STATUS_META[row.status].label} · {row.rangedPrice ? `${formatMoney(row.rangedPrice.minimum)}–${formatMoney(row.rangedPrice.maximum)}` : row.priceBaht ? `฿${row.priceBaht}` : "No price"}
             </button>
           </td>
         </tr>
@@ -465,8 +480,9 @@ function VariantEditorRows({
         </td>
         <td className={cell}>
           <Label className="sm:sr-only" htmlFor={`var-price-${row.key}`}>Price (THB)</Label>
-          <NumberField id={`var-price-${row.key}`} prefix="฿" inputMode="decimal" value={row.priceBaht}
-            onChange={event => onChange({ priceBaht: event.target.value })} />
+          {!row.rangedPrice && <NumberField id={`var-price-${row.key}`} prefix="฿" inputMode="decimal" value={row.priceBaht}
+            onChange={event => onChange({ priceBaht: event.target.value })} />}
+          {row.rangedPrice && <span className="tabular-nums">{formatMoney(row.rangedPrice.minimum)}–{formatMoney(row.rangedPrice.maximum)}</span>}
         </td>
         <td className={cell}>
           <Select value={row.status} onValueChange={value => onChange({ status: value as CatalogueStatus })}>
@@ -482,6 +498,12 @@ function VariantEditorRows({
         </td>
         <td className={cell}>
           {canRemove ? <MoreMenu label={`Actions for ${label}`} items={[{ label: "Remove", onSelect: onRemove }]} /> : null}
+        </td>
+      </tr>
+      <tr className={cn("block", collapsible && !expanded && "hidden", archived ? expanded && "sm:table-row" : "sm:table-row")}>
+        <td colSpan={5} className="block py-2 sm:table-cell">
+          <RangePriceFields currency="THB" showPackageReferenceHint fixedAmount={Number(row.priceBaht) * 100} value={row.rangedPrice}
+            onChange={rangedPrice => onChange({ rangedPrice })} />
         </td>
       </tr>
       {error ? <tr className="block sm:table-row"><td colSpan={5}><FieldError id={`var-err-${row.key}`}>{error}</FieldError></td></tr> : null}

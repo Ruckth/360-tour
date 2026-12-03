@@ -19,6 +19,8 @@ import { getEffectiveSettings, resolveAppointmentIntake } from '../settings/mode
 import { durableToolValidator, withDurableTool } from '../messaging/model';
 import { MINUTE, NOT_SCHEDULED } from './private/administration';
 import { serviceOptions } from '../shared/serviceOptions';
+import { DEFAULT_RANGE_CANCELLATION, sameRangedPrice } from '../shared/rangedPrice';
+import { buildServiceRangeOffer } from '../shared/serviceRange';
 import { resolveServiceOption } from './private/serviceCatalog';
 
 type ReadCtx = QueryCtx | MutationCtx;
@@ -63,22 +65,34 @@ export const checkServiceAvailability = internalQuery({
 		const bookingQuestions = intake.fields.filter(field => field.stage === 'booking' && field.audience.includes('chat') && field.visibility === 'standard')
 			.map(({ key, label, type, choices, required, condition }) => ({ key, label, type, choices, required, condition }));
 		const intakeInfo = bookingQuestions.length ? { bookingQuestions } : {};
+		const pricingInfo = option.rangedPrice
+			? {
+				pricingMode: 'range' as const,
+				currency: service.currency,
+				minimum: option.rangedPrice.minimum,
+				maximum: option.rangedPrice.maximum,
+				deposit: option.rangedPrice.deposit,
+				dueNow: option.rangedPrice.deposit,
+				conditions: option.rangedPrice.conditions,
+				cancellationPolicy: option.rangedPrice.cancellationPolicy ?? DEFAULT_RANGE_CANCELLATION,
+			}
+			: { pricingMode: 'fixed' as const, currency: service.currency, price: option.price };
 		assertValidIsoDate(args.date, 'Date');
 		const staff = await activeServiceStaff(ctx, service);
 		const { slots, rostered } = await serviceDayAvailability(ctx, staff, localDayRange(args.date), (option.durationMin + service.bufferMin) * MINUTE);
 		const openTimes = slots.map((slot) => resortLocalParts(slot.start).time);
 		// Nobody rostered yet is not the same as fully booked.
 		if (!slots.length && !rostered) {
-			return { service: service.name, date: args.date, ...(args.time === undefined ? {} : { time: args.time, available: false, alternatives: [] }), openTimes, scheduled: false, note: NOT_SCHEDULED, ...intakeInfo };
+			return { service: service.name, date: args.date, ...(args.time === undefined ? {} : { time: args.time, available: false, alternatives: [] }), openTimes, scheduled: false, note: NOT_SCHEDULED, ...pricingInfo, ...intakeInfo };
 		}
-		if (args.time === undefined) return { service: service.name, date: args.date, openTimes, ...intakeInfo };
+		if (args.time === undefined) return { service: service.name, date: args.date, openTimes, ...pricingInfo, ...intakeInfo };
 		const requested = localDateTimeUtc(args.date, args.time);
 		const available = slots.some((slot) => slot.start === requested);
 		return {
 			service: service.name, date: args.date, time: args.time,
 			available,
 			openTimes,
-			alternatives: available ? [] : nearestTimes(slots, requested), ...intakeInfo
+			alternatives: available ? [] : nearestTimes(slots, requested), ...pricingInfo, ...intakeInfo
 		};
 	}
 });
@@ -148,13 +162,27 @@ async function prepareQuote(
 	const needsPrivateFollowUp = applicableIntakeFields(intake.fields, 'beforeService', 'desk', answers)
 		.some(field => field.required && (!field.audience.includes('chat') || field.visibility === 'restricted'));
 	const intakeProposalId = intake.fields.length ? crypto.randomUUID() : undefined;
+	const rangeOffer = option.rangedPrice
+		? buildServiceRangeOffer({
+			serviceId: service._id,
+			serviceSlug: service.slug,
+			serviceName: service.name,
+			durationMin: option.durationMin,
+			start,
+			currency: service.currency,
+			rangedPrice: option.rangedPrice,
+		})
+		: undefined;
 	const now = Date.now();
 	await ctx.db.patch(args.sessionId, {
 		bookingFlowAt: now,
 		confirmedServiceContact: retainedServiceContact(session),
 		pendingServiceQuote: {
 			serviceSlug: service.slug, serviceName: service.name, durationMin: option.durationMin, ...(preferred ? { staffId: preferred._id } : {}),
-			start, guestName, guestPhone, price: option.price, currency: service.currency, createdAt: now,
+			start, guestName, guestPhone, price: option.price,
+			...(option.rangedPrice ? { rangedPrice: option.rangedPrice } : {}),
+			...(rangeOffer ? { rangeOffer } : {}),
+			currency: service.currency, createdAt: now,
 			intakeRevision: intake.revision, ...(intakeProposalId ? { intakeProposalId } : {}), ...(Object.keys(answers).length ? { intakeAnswers: answers } : {})
 		}
 	});
@@ -163,6 +191,16 @@ async function prepareQuote(
 		staff: preferred ? firstName(preferred.name) : 'any available therapist/staff',
 		...(requestedName && !preferred ? { staffPreferenceIgnored: `No active ${requestedName} offers this service; any available staff member will be assigned.` } : {}),
 		guestName, guestPhone, price: option.price, currency: service.currency,
+		...(rangeOffer ? {
+			pricingMode: 'range' as const,
+			minimum: rangeOffer.minimum,
+			maximum: rangeOffer.maximum,
+			deposit: rangeOffer.deposit,
+			dueNow: rangeOffer.dueNow,
+			conditions: rangeOffer.conditions,
+			cancellationPolicy: rangeOffer.cancellationPolicy,
+			offerVersion: rangeOffer.version,
+		} : {}),
 		...(intakeProposalId ? { intakeProposalId } : {}),
 		...(bookedQuestions.length ? { bookedQuestions } : {}),
 		...(needsPrivateFollowUp ? { privateFollowUp: 'Arrange to provide the remaining details privately with the resort desk before the service.' } : {})
@@ -182,6 +220,19 @@ export const confirmChatServiceBooking = internalMutation({
 			if (existing.status === 'cancelled') throw new Error('That appointment has been cancelled. Prepare a new booking if the guest requests one.');
 			return {
 				appointmentId: existing._id, confirmationCode: existing.confirmationCode,
+				accessToken: existing.accessToken,
+				paymentRequired: Boolean(existing.rangeOffer),
+				depositPaid: existing.amountPaid > 0,
+				...(existing.rangeOffer ? {
+					pricingMode: 'range' as const,
+					minimum: existing.rangeOffer.minimum,
+					maximum: existing.rangeOffer.maximum,
+					deposit: existing.rangeOffer.deposit,
+					dueNow: existing.rangeOffer.dueNow,
+					conditions: existing.rangeOffer.conditions,
+					cancellationPolicy: existing.rangeOffer.cancellationPolicy,
+					offerVersion: existing.rangeOffer.version,
+				} : {}),
 				service: quote.serviceName, durationMin: quote.durationMin ?? (existing.end - existing.start) / MINUTE, price: existing.price, currency: existing.currency, ...resortLocalParts(existing.start),
 				staff: firstName((await ctx.db.get(existing.staffId))?.name ?? 'Staff'), alreadyConfirmed: true
 			};
@@ -198,7 +249,19 @@ export const confirmChatServiceBooking = internalMutation({
 			if (!(error instanceof ConvexError)) throw error;
 			return stale;
 		}
-		if (option.price !== quote.price || service.currency !== quote.currency) return stale;
+		if (option.price !== quote.price || service.currency !== quote.currency || !sameRangedPrice(option.rangedPrice, quote.rangedPrice)) return stale;
+		if (option.rangedPrice) {
+			const freshOffer = buildServiceRangeOffer({
+				serviceId: service._id,
+				serviceSlug: service.slug,
+				serviceName: service.name,
+				durationMin: option.durationMin,
+				start: quote.start,
+				currency: service.currency,
+				rangedPrice: option.rangedPrice,
+			});
+			if (quote.rangeOffer?.version !== freshOffer.version) return stale;
+		}
 		const intake = await resolveAppointmentIntake(ctx, service);
 		if (quote.intakeRevision === undefined ? intake.fields.length > 0 : intake.revision !== quote.intakeRevision) return stale;
 		const date = resortLocalParts(quote.start).date;
@@ -213,7 +276,7 @@ export const confirmChatServiceBooking = internalMutation({
 		let created: Awaited<ReturnType<typeof createAppointmentRecord>>;
 		try {
 			created = await createAppointmentRecord(ctx, {
-				serviceId: service._id, durationMin: option.durationMin, start: quote.start, ...(quote.staffId ? { staffId: quote.staffId } : {}),
+				serviceId: service._id, durationMin: option.durationMin, expectedPrice: quote.price, expectedRange: quote.rangedPrice ?? null, start: quote.start, ...(quote.staffId ? { staffId: quote.staffId } : {}),
 				guestName: quote.guestName, guestPhone: quote.guestPhone,
 				...(quote.intakeRevision === undefined ? { contactOnlyChatQuote: true } : { intakeRevision: quote.intakeRevision, intakeAnswers: quote.intakeAnswers }),
 				...(session.visitorEmail ? { guestEmail: session.visitorEmail } : {}),
@@ -232,6 +295,19 @@ export const confirmChatServiceBooking = internalMutation({
 		});
 		return {
 			appointmentId: created.appointmentId, confirmationCode: created.confirmationCode,
+			accessToken: created.accessToken,
+			paymentRequired: Boolean(created.rangeOffer),
+			depositPaid: false,
+			...(created.rangeOffer ? {
+				pricingMode: 'range' as const,
+				minimum: created.rangeOffer.minimum,
+				maximum: created.rangeOffer.maximum,
+				deposit: created.rangeOffer.deposit,
+				dueNow: created.rangeOffer.dueNow,
+				conditions: created.rangeOffer.conditions,
+				cancellationPolicy: created.rangeOffer.cancellationPolicy,
+				offerVersion: created.rangeOffer.version,
+			} : {}),
 			service: service.name, durationMin: option.durationMin, price: option.price, currency: service.currency, ...resortLocalParts(quote.start),
 			staff: firstName((await ctx.db.get(created.staffId))?.name ?? 'Staff'), alreadyConfirmed: false
 		};
@@ -252,10 +328,19 @@ export const listChatGuestServiceBookings = internalQuery({
 	handler: async (ctx, args) => {
 		const appointments = (await guestAppointments(ctx, await sessionFor(ctx, args.sessionId)))
 			.filter((row) => row.start > Date.now()).sort((a, b) => a.start - b.start).slice(0, 10);
-		return await Promise.all(appointments.map(async (row) => ({
-			reference: row.confirmationCode, service: (await ctx.db.get(row.serviceId))?.name ?? 'Unknown service',
-			date: resortLocalParts(row.start).date, time: resortLocalParts(row.start).time, status: row.status
-		})));
+		return await Promise.all(appointments.map(async (row) => {
+			const payable = Boolean(
+				row.rangeOffer && row.status === 'booked' && row.paymentStatus === 'unpaid' && !row.coverage
+				&& (row.amountPaid === 0 || (row.rangeFinal && row.price > row.amountPaid - row.amountRefunded))
+			);
+			return {
+				appointmentId: row._id,
+				...(payable ? { accessToken: row.accessToken } : {}),
+				reference: row.confirmationCode, service: (await ctx.db.get(row.serviceId))?.name ?? 'Unknown service',
+				date: resortLocalParts(row.start).date, time: resortLocalParts(row.start).time, status: row.status,
+				...(row.rangeOffer ? { paymentStatus: row.paymentStatus, depositPaid: row.amountPaid > 0 } : {}),
+			};
+		}));
 	}
 });
 
@@ -268,7 +353,7 @@ export const cancelChatServiceBooking = internalMutation({
 		if (!appointment) throw new Error('No service booking with that reference was found for this guest.');
 		if (appointment.status === 'cancelled') return { state: 'already_cancelled' as const, reference: appointment.confirmationCode };
 		if (appointment.status !== 'booked' || appointment.start <= Date.now()) throw new Error('Only future booked services can be cancelled in chat.');
-		if (appointment.paymentStatus === 'paid') throw new Error('Paid services cannot be cancelled in chat; offer to connect the guest with the host.');
+		if (appointment.paymentStatus === 'paid' || appointment.amountPaid > 0) throw new Error('Paid or deposit-paid services cannot be cancelled in chat; offer to connect the guest with the host.');
 		const summary = {
 			reference: appointment.confirmationCode,
 			service: (await ctx.db.get(appointment.serviceId))?.name ?? 'Unknown service',

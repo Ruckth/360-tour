@@ -14,6 +14,7 @@ import { MAX_LINES, orderLines } from './orderLines';
 import { hasCommerceReceipt, returnPayments } from './returnGuards';
 import type { encodeReturnApprovalReview } from './staffApprovalState';
 import type { returnPart } from '../validators';
+import { refundablePickupDeposit } from './retailRange';
 import { creditHolder } from './customerCredit';
 import { readReturnMovementLots, packedReturnLots, remainingReturnLots, selectReturnLots, type LotAllocation, type ReturnLot, type ReturnLotState } from './returnLots';
 
@@ -249,7 +250,21 @@ export async function planReturnParts(
     const [lineSelection] = lineSelections;
     if (!tracksContents && lineSelection) {
       if (lineSelections.some(item => item.disposition)) returnError('RETURN_INVALID_PART', 'Only goods have a stock disposition.');
+      if (line.retailRange && !line.retailRange.sourceLineId) {
+        if (line.retailRangeState === 'quoted') returnError('RETURN_RANGE_QUOTED', 'Remove the open balance line before cancelling this reservation.');
+        if (line.retailRangeState === 'reserved') returnError('RETURN_RANGE_POLICY', 'Record the cancellation decision under Product deposits and pickups first.');
+        if (line.retailRangeState !== 'fulfilled' && lineSelection.units !== line.qty) returnError('RETURN_RANGE_UNITS', 'Return the deposit for this complete reservation.');
+      }
       const progress = progressFor(snapshot, line.qty, lineSelection.units);
+      if (line.rangeCancellation) {
+        if (!line.rangeCancellation.refundDue) returnError('RETURN_RANGE_POLICY', 'No refund is due under the recorded cancellation decision.');
+        progress.returnedAmount = line.rangeCancellation.refundDue;
+      }
+      if (line.retailRangeState === 'fulfilled') {
+        progress.returnedUnits = Math.min(progress.returnedUnits, line.rangeReturnedUnits ?? 0);
+        progress.returnedAmount = refundablePickupDeposit(line, progress.returnedUnits);
+        if (progress.returnedAmount <= before.returnedAmount) returnError('RETURN_RANGE_SETTLED', 'Return the collected goods on their balance receipt first.');
+      }
       Object.assign(snapshot, progress);
       parts.push({ kind: 'line', label: before.label, amount: progress.returnedAmount - before.returnedAmount });
       addGoodwill(goodwill, before.goodwillDiscounts, line.qty, before.returnedUnits, lineSelection.units);

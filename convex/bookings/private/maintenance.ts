@@ -5,7 +5,7 @@ import { releaseBookingDates } from './availabilityWrites';
 import { writeBooking } from './money';
 
 export async function expireHold(ctx: MutationCtx, booking: Doc<'bookings'>) {
-  if (booking.source === 'admin' || booking.status !== 'pending' || booking.paymentStatus === 'paid') return false;
+  if ((booking.source === 'admin' && !booking.rangeOffer) || booking.status !== 'pending' || booking.paymentStatus === 'paid') return false;
   if (bookingHoldExpiresAt(booking) > Date.now()) return false;
   await releaseBookingDates(ctx, booking);
   // Keep the session identity/amount: a delayed signed payment webhook may still recover

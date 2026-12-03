@@ -1,5 +1,7 @@
 "use client";
 
+import { RangePriceFields } from "@/components/pricing/RangePriceFields";
+import { assertRangedPrice } from "convex/shared/rangedPrice";
 import { satangToBaht, percentToBasisPoints, basisPointsToPercent } from 'convex/shared/money';
 
 import { useMutation, useQuery } from "convex/react";
@@ -339,6 +341,7 @@ function useVillaFormSaver(onDirtyChange: (dirty: boolean) => void) {
 
 function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Property; priceInputRef: RefObject<HTMLInputElement | null>; onDirtyChange: (dirty: boolean) => void }) {
   const update = useMutation(api.catalog.properties.update);
+  const [rangedPrice, setRangedPrice] = useState(property.rangedPrice);
   const save = useVillaFormSaver(onDirtyChange);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -347,7 +350,8 @@ function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Pro
     const text = (name: string) => String(form.get(name) ?? "").trim();
     const lines = (name: string) => text(name).split("\n").map((line) => line.trim()).filter(Boolean);
     void save.run(() => {
-      const pricePerNight = parseMoneyInput(text("pricePerNight"));
+      if (rangedPrice) assertRangedPrice(rangedPrice);
+      const pricePerNight = rangedPrice?.minimum ?? parseMoneyInput(text("pricePerNight"));
       if (!Number.isFinite(pricePerNight)) throw new Error("Enter a price with at most 2 decimals.");
       return update({
         propertyId: property._id,
@@ -355,6 +359,7 @@ function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Pro
         tagline: text("tagline"),
         description: text("description"),
         pricePerNight,
+        rangedPrice: rangedPrice ?? null,
         currency: text("currency"),
         directDiscountPercent: percentToBasisPoints(Number(text("directDiscountPercent"))),
         maxGuests: Number(text("maxGuests")),
@@ -379,9 +384,9 @@ function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Pro
           <Textarea id="pr-description" name="description" defaultValue={property.description} className="min-h-24" />
         </Field>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <Field label="Price per night" htmlFor="pr-price">
+          {!rangedPrice && <Field label="Price per night" htmlFor="pr-price">
             <Input ref={priceInputRef} id="pr-price" name="pricePerNight" type="number" step="0.01" min={0} defaultValue={satangToBaht(property.pricePerNight)} required />
-          </Field>
+          </Field>}
           <Field label="Currency" htmlFor="pr-currency">
             <Input id="pr-currency" name="currency" maxLength={3} defaultValue={property.currency} required />
           </Field>
@@ -401,6 +406,7 @@ function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Pro
             <Input id="pr-area" name="area" type="number" min={0} defaultValue={property.area} required />
           </Field>
         </div>
+        <RangePriceFields value={rangedPrice} onChange={(value) => { setRangedPrice(value); save.markEdited(); }} fixedAmount={property.pricePerNight} currency={property.currency} showCancellationPolicy={false} />
         <Field label="Amenities (one per line)" htmlFor="pr-amenities">
           <Textarea id="pr-amenities" name="amenities" defaultValue={property.amenities.join("\n")} className="min-h-40" />
         </Field>

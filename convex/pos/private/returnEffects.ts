@@ -258,6 +258,14 @@ export async function finishReturnEffects(
   const effects = [...row.effectsApplied];
   for (const item of planned.rows) {
     reserveWrites(ctx, 1);
+    const depositLineId = item.line.retailRange?.sourceLineId ?? item.line.recollectionDepositLineId;
+    if (depositLineId) {
+      reserveWrites(ctx, 1);
+      const source = await ctx.db.get(depositLineId);
+      if (!source) throw new Error('The original deposit receipt is missing.');
+      const newUnits = item.snapshot.returnedUnits - (item.line.saleSnapshot?.returnedUnits ?? 0);
+      await ctx.db.patch(depositLineId, { rangeReturnedUnits: (source.rangeReturnedUnits ?? 0) + newUnits });
+    }
     await ctx.db.patch(item.line._id, { saleSnapshot: item.snapshot });
   }
   const stockGroups = new Map<Id<'stockLevels'>, number>();

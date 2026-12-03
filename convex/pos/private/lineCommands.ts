@@ -27,7 +27,7 @@ const TOP_UP_FIXED = 'A credit top-up has no discount or quantity. Remove it and
 /** New nights and extras stack with the first matching row unless that row is already full. */
 export function stackableOrderLine(lines: Line[], line: LineFields) {
  const same = lines.find(row =>
-  row.kind === line.kind && !row.fee && !row.membershipPlanId && !row.priceOverride && !row.discount && row.unitPrice === line.unitPrice &&
+  row.kind === line.kind && !row.retailRange && !row.fee && !row.membershipPlanId && !row.priceOverride && !row.discount && row.unitPrice === line.unitPrice &&
   (line.kind === 'room' ? row.propertyId === line.propertyId : row.name === line.name)
  );
  return same && same.qty < MAX_QTY ? same : undefined;
@@ -45,11 +45,15 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 			assertBaht(service.currency, service.name);
 			// Not scheduled until staff set a date or time (lib/serviceSchedule.ts); never "now".
 			const option = resolveServiceOption(service, item.durationMin);
+			if (option.rangedPrice) {
+				throw new ConvexError({ code: 'RANGED_SERVICE_DIRECT_SALE', message: 'This service uses ranged pricing. Book an appointment to collect the disclosed deposit and finalize the price.' });
+			}
 			assertServicePrice(option.price, service.currency, item.expectedPrice);
 			line = { kind: 'service', serviceId: service._id, name: service.name, durationMin: option.durationMin, detail: `${option.durationMin} min`, unitPrice: option.price, currency: CURRENCY, qty: 1, schedule: {} };
 		} else if (item.kind === 'room') {
 			const property = await ctx.db.get(item.propertyId);
 			if (!property || property.status !== 'active') throw new ConvexError('This villa is not available');
+			if (property.rangedPrice) throw new ConvexError('Create a stay booking to review the nightly range and collect its deposit.');
 			assertBaht(property.currency, property.name);
 			line = { kind: 'room', propertyId: property._id, name: property.name, detail: 'per night', unitPrice: property.pricePerNight, currency: CURRENCY, qty: 1 };
 		} else {
@@ -86,6 +90,9 @@ export async function executeAttach(ctx: MutationCtx, args: Infer<typeof attachA
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeUpdateLine(ctx: MutationCtx, args: Infer<typeof updateLineArgs>, admin: StaffActor) {
 		const { line, order } = await editableLine(ctx, args.lineId, admin, args.swapOwner);
+    if (line.retailRange && (args.qtyChange !== undefined || (!line.retailRange.sourceLineId && args.discount))) {
+      throw new ConvexError('Review a new offer to change a deposit or its reserved quantity.');
+    }
 		if (args.qtyChange !== undefined || args.discount !== undefined) await assertHandoverEditable(ctx, order, line);
 		if (line.fee && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(FEE_FIXED);
 		if (line.topUp && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(TOP_UP_FIXED);
@@ -142,6 +149,7 @@ export async function executeUpdateLine(ctx: MutationCtx, args: Infer<typeof upd
 export async function executeOverrideLinePrice(ctx: MutationCtx, args: Infer<typeof overrideLinePriceArgs>, admin: StaffActor) {
  await requireCashierAction(ctx, admin, 'customPrice');
 		const { line, order } = await editableLine(ctx, args.lineId, admin, args.swapOwner);
+    if (line.retailRange) throw new ConvexError('Use the agreed range to finalize this price.');
 		if (line.topUp) throw new ConvexError(TOP_UP_FIXED);
 		if (line.membershipPlanId) throw new ConvexError(MEMBERSHIP_FIXED);
 		await assertHandoverEditable(ctx, order, line);

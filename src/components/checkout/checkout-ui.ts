@@ -165,7 +165,7 @@ export function couponRefusal(err: unknown): CouponRefusal | null {
 
 type MaskableReceipt = {
   order: { title: string; voidReason?: string };
-  lines: readonly { name: string; staffName?: string; saleSnapshot?: { label: string; contents: readonly { label: string }[] } }[];
+  lines: readonly { name: string; detail?: string; staffName?: string; saleSnapshot?: { label: string; contents: readonly { label: string }[] } }[];
   receiptCustomer?: { name: string } | null;
 };
 
@@ -177,7 +177,7 @@ type MaskableReceipt = {
 export function maskReceiptCodes<V extends MaskableReceipt>(view: V): V {
   const mask = (text: string) => maskVoucherCodes(text);
   const has = (text: string | undefined) => text !== undefined && mask(text) !== text;
-  const lineHas = (line: V["lines"][number]) => has(line.name) || has(line.staffName) || has(line.saleSnapshot?.label) || Boolean(line.saleSnapshot?.contents.some((content) => has(content.label)));
+  const lineHas = (line: V["lines"][number]) => has(line.name) || has(line.detail) || has(line.staffName) || has(line.saleSnapshot?.label) || Boolean(line.saleSnapshot?.contents.some((content) => has(content.label)));
   if (!has(view.order.title) && !has(view.order.voidReason) && !has(view.receiptCustomer?.name) && !view.lines.some(lineHas)) return view;
   return {
     ...view,
@@ -186,6 +186,7 @@ export function maskReceiptCodes<V extends MaskableReceipt>(view: V): V {
     lines: view.lines.map((line) => !lineHas(line) ? line : {
       ...line,
       name: mask(line.name),
+      ...(line.detail !== undefined ? { detail: mask(line.detail) } : {}),
       ...(line.staffName !== undefined ? { staffName: mask(line.staffName) } : {}),
       ...(line.saleSnapshot ? { saleSnapshot: { ...line.saleSnapshot, label: mask(line.saleSnapshot.label), contents: line.saleSnapshot.contents.map((content) => ({ ...content, label: mask(content.label) })) } } : {}),
     }),
@@ -224,6 +225,7 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
       const member = lineMemberDiscount(line);
       return [
         row(`${line.name}${line.qty > 1 ? ` ×${line.qty}` : ""}`, formatMoney(roundMoney(line.net + share + member))),
+        ...(line.retailRange && line.detail ? [line.detail] : []),
         ...(member ? [row("  Member discount", formatMoney(-member))] : []),
         ...(share ? [row(`  ${coupon}`, formatMoney(-share))] : []),
         ...(when ? [`  ${when}`] : []),
@@ -387,6 +389,8 @@ function commerceTextRows(line: OrderView["lines"][number], extras: ReceiptRowEx
   const gross = roundMoney(line.net + share + extras.goodwill + member);
   return [
     row(`${line.name}${line.qty > 1 ? ` ×${line.qty}` : ""}`, formatMoney(gross)),
+    ...(line.retailRange && line.detail ? [line.detail] : []),
+    ...(line.pickupRefundDue ? [copy.t("range.refundDue", { amount: copy.money(line.pickupRefundDue) })] : []),
     ...extras.contents.flatMap((content) => [
       row(`  ${contentLabel(content, copy)}`, formatMoney(content.amount)),
       ...(content.codeMask ? [`    ${content.codeMask}`] : []),

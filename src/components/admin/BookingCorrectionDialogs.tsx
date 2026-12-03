@@ -44,6 +44,7 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
   const { money } = booking;
   const [reviewed] = useState(() => ({ revision: booking.revision, key: newAttemptKey("cancel-refund") }));
   const [choice, setChoice] = useState<"keep" | "refund">("keep");
+  const [rangeCancellation, setRangeCancellation] = useState<"guest" | "resort">("guest");
   const data = useQuery(api.bookings.admin.bookingFinancials, choice === "refund" ? { bookingId: booking._id } : "skip");
   const sources = data ? bookingRefundSources(data) : [];
   const [target, setTarget] = useState<string | null>(null);
@@ -61,17 +62,18 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
   const policy = governingPolicy(booking);
   const when = useEffectiveTime();
   const paid = money.net > 0;
-  const refunding = paid && choice === "refund";
+  const fullRefund = booking.rangeOffer && paid && (rangeCancellation === "resort" || !booking.rangeOffer.cancellationPolicy.trim());
+  const refunding = paid && choice === "refund" && !fullRefund;
   const amount = parseAmount(amountText);
   const cap = Math.min(money.net, source?.left ?? 0);
   const amountProblem = !refunding ? null : amount === null || amount <= 0 ? "Enter an amount, at most 2 decimals." : amount > cap ? `At most ${formatMoney(cap, money.currency)} from this payment. Record other refunds separately.` : null;
-  const kept = refunding && amount !== null ? money.net - amount : money.net;
+  const kept = fullRefund ? 0 : refunding && amount !== null ? money.net - amount : money.net;
 
   return (
     <ChangeConfirmDialog
       title="Cancel this stay?"
       description={
-        paid
+        fullRefund ? "The nights are released and all funds must go back through their original payment sources." : paid
           ? "Cancelling refunds nothing: keep the payment, or record the refund you give back."
           : "Its nights are released."
       }
@@ -79,14 +81,15 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
         { label: "Status", before: hotelLabels[booking.status] ?? booking.status, after: "Cancelled" },
         ...(paid ? [{ label: "Kept", before: formatMoney(money.net, money.currency), after: formatMoney(kept, money.currency) }] : []),
       ]}
-      confirmLabel={refunding ? "Cancel & record refund" : "Cancel stay"}
+      confirmLabel={refunding ? booking.rangeOffer && method === "stripe" ? "Cancel & request Stripe refund" : "Cancel & record refund" : fullRefund ? "Cancel & start full refund" : "Cancel stay"}
       keepLabel="Keep stay"
       destructive
       confirmDisabled={!attempt && (when.at === null || Boolean(amountProblem) || (exception && !exceptionReason.trim()) || (refunding && (!refundReason.trim() || !source || !data?.complete)))}
-      footnote={refunding ? "Recording does not return money. For Stripe payments, refund in the Stripe dashboard first." : undefined}
+      footnote={refunding ? booking.rangeOffer && method === "stripe" ? "The refund is pending until Stripe confirms the return." : "Recording does not return money. For Stripe payments, refund in the Stripe dashboard first." : undefined}
       onConfirm={async () => {
         const args = attempt ?? {
           bookingId: booking._id, expectedRevision: reviewed.revision, reason: reason.trim() || undefined, effectiveAt: when.at!, notifyGuest: notify,
+          ...(booking.rangeOffer && paid ? { rangeCancellation } : {}),
           ...(exception ? { policyExceptionReason: exceptionReason } : {}),
           ...(refunding ? { refund: { amount: amount!, currency: money.currency, method, reason: refundReason, effectiveAt: when.at!, idempotencyKey: reviewed.key, ...source!.reference } } : {}),
         };
@@ -98,7 +101,15 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
       <StaySummary booking={booking} nightsLabel="Nights released" />
       {attempt ? <p className="text-sm text-muted-foreground">Retry sends the same cancellation and refund details. Reopen to review a different correction.</p> : null}
       <fieldset disabled={Boolean(attempt)} className="grid min-w-0 gap-4 disabled:opacity-70">
-      {paid ? (
+      {booking.rangeOffer && paid ? <div className="grid gap-2">
+        <span id="range-cancel-source" className="text-sm font-medium">Who cancelled?</span>
+        <ToggleGroup value={rangeCancellation} onValueChange={setRangeCancellation} aria-labelledby="range-cancel-source">
+          <ToggleGroupItem value="guest">Guest</ToggleGroupItem>
+          <ToggleGroupItem value="resort">Resort</ToggleGroupItem>
+        </ToggleGroup>
+        {fullRefund ? <p className="text-sm">Return {formatMoney(money.net, money.currency)} to the original payment source. Online-only payments are sent back through Stripe.</p> : null}
+      </div> : null}
+      {paid && !fullRefund ? (
         <div className="grid gap-2">
           <span id="cancel-money" className="text-sm font-medium">The guest paid {formatMoney(money.net, money.currency)}</span>
           <ToggleGroup value={choice} onValueChange={setChoice} aria-labelledby="cancel-money">

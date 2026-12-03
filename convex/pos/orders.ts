@@ -1,3 +1,4 @@
+import { refundablePickupDeposit } from './private/retailRange';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { requireBranchAccess } from '../branches/model';
 import { readStockAvailability } from '../commerce/model';
@@ -254,6 +255,10 @@ export const getOrder = staffQuery({
 			const durationMin = lineDuration(line);
 			rows.push({
 				...withoutCreditIds(line, credit),
+        ...(line.retailRange && !line.retailRange.sourceLineId ? {
+          pickupCanQuote: line.retailRangeState === 'reserved' && line.retailRange.pickupBy > Date.now(),
+          pickupRefundDue: Math.max(0, refundablePickupDeposit(line) - (line.saleSnapshot?.returnedAmount ?? 0)),
+        } : {}),
 				...(durationMin === undefined ? {} : { durationMin }),
 				name: line.saleSnapshot?.label ?? line.name,
 				net: lineNet(line) - goodwillDiscount,

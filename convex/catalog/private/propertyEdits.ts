@@ -8,7 +8,7 @@ import { scheduleVillaInvalidation } from './villaInvalidation';
 
 type Property = Doc<'properties'>;
 type PropertyPatch = Partial<Pick<Property,
-  'slug' | 'name' | 'tagline' | 'description' | 'pricePerNight' | 'currency' | 'maxGuests' | 'bedrooms' |
+  'slug' | 'name' | 'tagline' | 'description' | 'pricePerNight' | 'rangedPrice' | 'currency' | 'maxGuests' | 'bedrooms' |
   'bathrooms' | 'area' | 'amenities' | 'images' | 'directDiscountPercent' | 'status' | 'tourRoomIds' | 'calendarColor'
 >>;
 
@@ -41,6 +41,7 @@ export function propertyNightlyPrice(price: number) {
 }
 
 export function preparePropertyPriceEdit(ctx: MutationCtx, before: Property, price: number, actor: string) {
+  if (before.rangedPrice) throw new Error('Edit the nightly range in villa details.');
   return preparePropertyEdit(ctx, before, { pricePerNight: propertyNightlyPrice(price) }, actor);
 }
 

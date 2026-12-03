@@ -1,36 +1,73 @@
 "use client";
 
 import { satangToBaht } from "convex/shared/money";
+import { MAX_PRICE } from "convex/shared/orderMath";
+import { sameRangedPrice, type RangedPrice } from "convex/shared/rangedPrice";
 import type { Doc } from "convex/_generated/dataModel";
 import { Plus, Trash2 } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { currencySymbol, formatMoney } from "@/components/admin/labels";
+import { RangePriceFields } from "@/components/pricing/RangePriceFields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { parseMoneyInput } from "@/lib/money-input";
-import { serviceOptions, suggestedPrice, type ServiceOption } from "@/lib/service-options";
+import { formatOptionPrice, serviceOptions, suggestedPrice, type ServiceOption } from "@/lib/service-options";
 
 const PRESETS = [30, 45, 60, 75, 90, 120, 150, 180];
 export const MAX_OPTIONS = 6;
 const DAY_MIN = 1440;
 
-type Row = { key: number; duration: string; price: string; savedDuration?: number };
-type Problem = { field: "duration" | "price"; message: string };
+type Row = { key: number; duration: string; price: string; rangedPrice?: RangedPrice; savedDuration?: number };
+type Problem = { field: "duration" | "price" | "range"; message: string };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-function rowOption(row: Row): ServiceOption {
-  return { durationMin: row.duration.trim() ? Number(row.duration) : NaN, price: parseMoneyInput(row.price) };
+function normalizeRowRange(range: RangedPrice | undefined): RangedPrice | undefined {
+  if (!range) return undefined;
+  return {
+    minimum: range.minimum,
+    maximum: range.maximum,
+    deposit: range.deposit,
+    conditions: range.conditions.trim(),
+    ...(range.cancellationPolicy?.trim() ? { cancellationPolicy: range.cancellationPolicy.trim() } : {}),
+  };
 }
 
-/** Each row's first problem, in the order staff fix them: length, repeat, day limit, then price. */
+function rowOption(row: Row): ServiceOption {
+  const rangedPrice = normalizeRowRange(row.rangedPrice);
+  return {
+    durationMin: row.duration.trim() ? Number(row.duration) : NaN,
+    price: rangedPrice ? rangedPrice.minimum : parseMoneyInput(row.price),
+    ...(rangedPrice ? { rangedPrice } : {}),
+  };
+}
+
+function rangeProblem(range: RangedPrice): string | null {
+  if (![range.deposit, range.minimum, range.maximum].every(Number.isSafeInteger)
+    || range.deposit < 1
+    || range.minimum < range.deposit
+    || range.maximum <= range.minimum
+    || range.maximum > MAX_PRICE) {
+    return "Enter a positive deposit at or below the minimum and a maximum above the minimum.";
+  }
+  if (!range.conditions.trim() || range.conditions.trim().length > 1000) {
+    return "Explain how the final price is determined (1–1,000 characters).";
+  }
+  if ((range.cancellationPolicy?.trim().length ?? 0) > 1000) {
+    return "Cancellation terms must be at most 1,000 characters.";
+  }
+  return null;
+}
+
+/** Each row's first problem, in the order staff fix them: length, repeat, day limit, then price/range. */
 export function optionProblems(rows: readonly Row[], bufferMin: number) {
   const problems = new Map<number, Problem>();
   const seen = new Set<number>();
   for (const row of rows) {
-    const { durationMin, price } = rowOption(row);
+    const { durationMin, price, rangedPrice } = rowOption(row);
+    const rangeError = rangedPrice ? rangeProblem(rangedPrice) : null;
     const problem: Problem | null =
       !Number.isInteger(durationMin) || durationMin <= 0 || durationMin % 15
         ? { field: "duration", message: "Duration must be a multiple of 15 minutes" }
@@ -38,23 +75,29 @@ export function optionProblems(rows: readonly Row[], bufferMin: number) {
           ? { field: "duration", message: `${durationMin} min is already listed` }
           : durationMin + (Number.isFinite(bufferMin) ? bufferMin : 0) > DAY_MIN
             ? { field: "duration", message: "Duration plus turnaround must fit in one day" }
-            : !row.price.trim()
-              ? { field: "price", message: "Enter a price (0 or more)" }
-              : !Number.isFinite(price)
-                ? { field: "price", message: "Enter a price with at most 2 decimals." }
-                : null;
+            : rangedPrice
+              ? (rangeError ? { field: "range", message: rangeError } : null)
+              : !row.price.trim()
+                ? { field: "price", message: "Enter a price (0 or more)" }
+                : !Number.isFinite(price)
+                  ? { field: "price", message: "Enter a price with at most 2 decimals." }
+                  : null;
     if (Number.isFinite(durationMin)) seen.add(durationMin);
     if (problem) problems.set(row.key, problem);
   }
   return problems;
 }
 
-type Saved = Pick<Doc<"services">, "durationMin" | "price" | "options">;
+type Saved = Pick<Doc<"services">, "durationMin" | "price" | "options" | "rangedPrice">;
 
 function savedRows(service?: Saved): Row[] {
   return service
     ? serviceOptions(service).map((option, key) => ({
-        key, duration: String(option.durationMin), price: String(satangToBaht(option.price)), savedDuration: option.durationMin,
+        key,
+        duration: String(option.durationMin),
+        price: String(satangToBaht(option.price)),
+        ...(option.rangedPrice ? { rangedPrice: option.rangedPrice } : {}),
+        savedDuration: option.durationMin,
       }))
     : [{ key: 0, duration: "60", price: "" }];
 }
@@ -70,12 +113,15 @@ export function useServiceOptions(service?: Saved) {
     rows, defaultKey, setDefaultKey, checked,
     /** Shows each row's problem, e.g. when the browser finds an invalid field on submit. */
     reveal: () => setChecked(true),
-    /** Whether the lengths, prices and default are still exactly this saved version's. */
+    /** Whether the lengths, prices, ranges and default are still exactly this saved version's. */
     matches(saved: Saved) {
       const options = serviceOptions(saved);
       const current = rows.map(rowOption).sort((a, b) => a.durationMin - b.durationMin);
       return current.length === options.length
-        && current.every((option, index) => option.durationMin === options[index].durationMin && option.price === options[index].price)
+        && current.every((option, index) =>
+          option.durationMin === options[index].durationMin
+          && option.price === options[index].price
+          && sameRangedPrice(option.rangedPrice, options[index].rangedPrice))
         && Number(rows.find((row) => row.key === defaultKey)?.duration) === saved.durationMin;
     },
     /** Replaces the rows and default with this saved version's. */
@@ -86,6 +132,22 @@ export function useServiceOptions(service?: Saved) {
     },
     update: (key: number, field: "duration" | "price", value: string) =>
       setRows((current) => current.map((row) => (row.key === key ? { ...row, [field]: value } : row))),
+    updateRange: (key: number, nextRange: RangedPrice | undefined) =>
+      setRows((current) => current.map((row) => {
+        if (row.key !== key) return row;
+        if (nextRange) {
+          return {
+            ...row,
+            rangedPrice: nextRange,
+            price: nextRange.minimum > 0 ? String(satangToBaht(nextRange.minimum)) : row.price,
+          };
+        }
+        return {
+          ...row,
+          rangedPrice: undefined,
+          price: row.rangedPrice && row.rangedPrice.minimum > 0 ? String(satangToBaht(row.rangedPrice.minimum)) : row.price,
+        };
+      })),
     /** Adds a length in order by duration, priced at the per-minute rate; returns its key. */
     add(durationMin: number) {
       const key = Math.max(...rows.map((row) => row.key)) + 1;
@@ -113,7 +175,7 @@ export function useServiceOptions(service?: Saved) {
   };
 }
 
-/** "Durations & prices": one row per length (minutes, price, default, remove), quick-add lengths below. */
+/** "Durations & prices": one row per length (minutes, fixed or ranged price, default, remove), quick-add lengths below. */
 export function ServiceOptionsEditor({
   state,
   bufferMin,
@@ -139,11 +201,17 @@ export function ServiceOptionsEditor({
   const upcoming = (row: Row) => usage?.find((entry) => entry.durationMin === row.savedDuration)?.count ?? 0;
   const field = (key: number, name: "duration" | "price") => list.current?.querySelector<HTMLInputElement>(`[data-row="${key}"][data-field="${name}"]`);
   const defaultDuration = Number(rows.find((row) => row.key === defaultKey)?.duration);
+  const format = (amount: number) => formatMoney(amount, currency);
   const guestsSee = rows
     .map(rowOption)
-    .filter((option) => option.durationMin > 0 && option.price >= 0)
+    .filter((option) => option.durationMin > 0 && (option.rangedPrice ? option.rangedPrice.maximum > option.rangedPrice.minimum && option.rangedPrice.deposit > 0 : option.price >= 0))
     .sort((a, b) => a.durationMin - b.durationMin)
-    .map((option) => `${option.durationMin} min ${formatMoney(option.price, currency)}${option.durationMin === defaultDuration ? " (default)" : ""}`);
+    .map((option) => {
+      const priceLabel = option.rangedPrice
+        ? `${formatOptionPrice(option, format)} (${format(option.rangedPrice.deposit)} deposit)`
+        : format(option.price);
+      return `${option.durationMin} min ${priceLabel}${option.durationMin === defaultDuration ? " (default)" : ""}`;
+    });
 
   function add(durationMin?: number) {
     const minutes = durationMin ?? (() => {
@@ -190,7 +258,7 @@ export function ServiceOptionsEditor({
         Durations &amp; prices
         <span className="text-xs font-normal text-muted-foreground">Up to {MAX_OPTIONS}</span>
       </legend>
-      <div ref={list} className="grid gap-2">
+      <div ref={list} className="grid gap-3">
         <div aria-hidden className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_3.5rem_2.25rem] gap-2 text-xs text-muted-foreground">
           <span>Duration</span>
           <span>Price</span>
@@ -203,8 +271,9 @@ export function ServiceOptionsEditor({
           const count = upcoming(row);
           const describedBy = problem ? errorId : count ? noteId : undefined;
           const label = row.duration.trim() ? `${row.duration} min` : `length ${index + 1}`;
+          const parsedFixed = parseMoneyInput(row.price);
           return (
-            <div key={row.key} className="grid gap-1">
+            <div key={row.key} className="grid gap-2 rounded-lg border border-border/60 p-2.5">
               <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_3.5rem_2.25rem] items-center gap-2">
                 <div className="relative">
                   <Input
@@ -224,21 +293,29 @@ export function ServiceOptionsEditor({
                   />
                   <span aria-hidden className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">min</span>
                 </div>
-                <div className="relative">
-                  <Input
-                    data-row={row.key}
-                    data-field="price"
-                    type="text"
-                    inputMode="decimal"
-                    value={row.price}
-                    aria-label={`Price for ${label} (${currency})`}
-                    aria-invalid={problem?.field === "price" || undefined}
-                    aria-describedby={describedBy}
-                    onChange={(event) => state.update(row.key, "price", event.target.value)}
-                    className={cn("pr-2 tabular-nums", symbol.length > 1 ? "pl-12" : "pl-7")}
-                  />
-                  <span aria-hidden className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">{symbol}</span>
-                </div>
+                {row.rangedPrice ? (
+                  <p className="truncate rounded-md border border-border bg-muted/40 px-3 py-2 text-sm tabular-nums text-foreground">
+                    {row.rangedPrice.maximum > row.rangedPrice.minimum
+                      ? `${format(row.rangedPrice.minimum)}–${format(row.rangedPrice.maximum)}`
+                      : "Range"}
+                  </p>
+                ) : (
+                  <div className="relative">
+                    <Input
+                      data-row={row.key}
+                      data-field="price"
+                      type="text"
+                      inputMode="decimal"
+                      value={row.price}
+                      aria-label={`Price for ${label} (${currency})`}
+                      aria-invalid={problem?.field === "price" || undefined}
+                      aria-describedby={describedBy}
+                      onChange={(event) => state.update(row.key, "price", event.target.value)}
+                      className={cn("pr-2 tabular-nums", symbol.length > 1 ? "pl-12" : "pl-7")}
+                    />
+                    <span aria-hidden className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">{symbol}</span>
+                  </div>
+                )}
                 <label className="flex min-h-10 cursor-pointer items-center justify-center">
                   <input
                     type="radio"
@@ -262,8 +339,15 @@ export function ServiceOptionsEditor({
                   <Trash2 aria-hidden className="size-4" />
                 </Button>
               </div>
+              <RangePriceFields
+                showPackageReferenceHint
+                value={row.rangedPrice}
+                onChange={(nextRange) => state.updateRange(row.key, nextRange)}
+                fixedAmount={Number.isFinite(parsedFixed) ? parsedFixed : 0}
+                currency={currency}
+              />
               {problem ? (
-                <p id={errorId} className="text-xs text-destructive">{problem.message}</p>
+                <p id={errorId} role="alert" className="text-xs text-destructive">{problem.message}</p>
               ) : count ? (
                 <p id={noteId} className="text-xs text-muted-foreground">
                   {plural(count, "upcoming booking uses", "upcoming bookings use")} this length. Changing it won&apos;t move {count === 1 ? "it" : "them"}.

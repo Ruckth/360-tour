@@ -21,6 +21,7 @@ export const updateBooking = adminMutation({
 		assertBookingRevision(booking, args.expectedRevision, false);
 
 		if (args.action === 'cancel') {
+			if (booking.rangeOffer && booking.amountPaid > booking.amountRefunded) throw new Error('Review the saved cancellation policy and payment in the cancellation dialog.');
 			await cancelStayRecord(ctx, booking, {
 				actor: admin.email, reason: args.reason, notifyGuest: args.notifyGuest
 			});

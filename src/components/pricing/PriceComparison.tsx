@@ -1,5 +1,7 @@
 "use client";
 
+import { stayRangeMoney } from "@/components/booking/StayRangeSummary";
+import { calculateStayRange } from "convex/shared/stayRange";
 import type { MouseEventHandler } from "react";
 import { satangToBaht } from 'convex/shared/money';
 
@@ -20,7 +22,7 @@ export function PriceComparison({
   onOpen360,
   onPreload360,
 }: {
-  property: Pick<PublicVilla, "id" | "pricePerNight" | "directDiscountPercent" | "currency">;
+  property: Pick<PublicVilla, "id" | "pricePerNight" | "rangedPrice" | "directDiscountPercent" | "currency">;
   onOpen360?: MouseEventHandler<HTMLButtonElement>;
   onPreload360?: () => void;
 }) {
@@ -35,6 +37,8 @@ export function PriceComparison({
   const pricePerNight = comparison?.pricePerNight ?? property.pricePerNight;
   const discountPercent = comparison?.directDiscountPercent ?? property.directDiscountPercent;
   const currency = comparison?.currency ?? property.currency;
+  const rangedPrice = comparison ? comparison.rangedPrice : property.rangedPrice;
+  const range = rangedPrice && calculateStayRange(rangedPrice, { currency, directDiscountPercent: discountPercent }, 1);
   const directRate = calculateDirectQuote({ pricePerNight: pricePerNight, directDiscountPercent: discountPercent, currency: currency }, 1).directTotal;
 
   return (
@@ -46,10 +50,9 @@ export function PriceComparison({
           </p>
           <p className="mt-1 flex items-baseline gap-2">
             <span className="text-3xl font-bold text-foreground">
-              {currencyPrefix(currency)}
-              {satangToBaht(directRate).toLocaleString()}
+              {range ? stayRangeMoney(currency, range.minimumTotal, range.maximumTotal, locale) : `${currencyPrefix(currency)}${satangToBaht(directRate).toLocaleString(locale)}`}
             </span>
-            {discountPercent > 0 ? (
+            {!range && discountPercent > 0 ? (
               <s className="text-sm text-muted-foreground">
                 <span className="sr-only">{pricingT("standardRate")} </span>
                 {currencyPrefix(currency)}
@@ -65,7 +68,7 @@ export function PriceComparison({
           </div>
         ) : null}
       </div>
-      {comparison ? (
+      {comparison && !range ? (
         <OtaRateComparison
           className="mt-5"
           rates={comparison.rates}
