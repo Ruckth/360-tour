@@ -67,33 +67,48 @@ test("mobile villa chat trigger targets the property chat page", async ({ page }
 
 
 for (const width of [390, 1280]) {
-  test(`room tour keeps one gallery action and restores focus at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 844 });
-    await page.goto("/rooms/pool-villa");
+  test.describe(`tour controls at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: width === 390 });
 
-    const opener = page.getByRole("button", { name: /^Explore (in )?360$/ });
-    await expect(opener).toHaveCount(1);
-    await opener.evaluate((element) => element.addEventListener("mousedown", (event) => event.preventDefault()));
-    await opener.click();
+    test(`room tour keeps one gallery action and restores focus at ${width}px`, async ({ page }) => {
+      await page.goto("/rooms/pool-villa");
 
-    const dialog = page.getByRole("dialog", { name: "Tideglass Pool Residence 360 tour" });
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toHaveAttribute("aria-modal", "true");
-    await expect(dialog.getByRole("button", { name: "Close tour" })).toBeVisible({ timeout: 20_000 });
-    const scenes = dialog.getByRole("combobox", { name: "Scene" });
-    await scenes.press("Enter");
-    await expect(dialog.getByRole("listbox")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(dialog.getByRole("listbox")).toBeHidden();
-    await expect(scenes).toBeFocused();
-    await expect(dialog.getByRole("button", { name: "Book", exact: true })).toBeVisible();
-    for (const key of ["Tab", "Shift+Tab"]) {
-      await page.keyboard.press(key);
-      await expect(dialog.locator(":focus")).toHaveCount(1);
-    }
-    await page.keyboard.press("Escape");
-    await expect(dialog).toBeHidden();
-    await expect(opener).toBeFocused();
+      const opener = page.getByRole("button", { name: /^Explore (in )?360$/ });
+      await expect(opener).toHaveCount(1);
+      await opener.evaluate((element) => element.addEventListener("mousedown", (event) => event.preventDefault()));
+      await opener.click();
+
+      const dialog = page.getByRole("dialog", { name: "Tideglass Pool Residence 360 tour" });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toHaveAttribute("aria-modal", "true");
+      await expect(dialog.getByRole("button", { name: "Close tour" })).toBeVisible({ timeout: 20_000 });
+      const scenes = dialog.getByRole("combobox", { name: "Scene" });
+      const menu = dialog.getByRole("listbox");
+      await expect(dialog).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+      const initial = await scenes.innerText();
+      if (width === 390) await scenes.tap();
+      else await scenes.press("Enter");
+      await expect(menu).toBeVisible();
+      const other = menu.getByRole("option").filter({ hasNot: page.getByText(initial, { exact: true }) }).first();
+      const chosen = await other.innerText();
+      if (width === 390) await other.tap();
+      else await other.click();
+      await expect(scenes).toHaveText(chosen);
+      await expect(dialog).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
+      await scenes.press("Enter");
+      await expect(menu).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(scenes).toBeFocused();
+      await expect(dialog.getByRole("button", { name: "Book", exact: true })).toBeVisible();
+      for (const key of ["Tab", "Shift+Tab"]) {
+        await page.keyboard.press(key);
+        await expect(dialog.locator(":focus")).toHaveCount(1);
+      }
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(opener).toBeFocused();
+    });
   });
 }
 

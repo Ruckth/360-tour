@@ -60,6 +60,7 @@
     "@axe-core/playwright": "^4.14.0",
     "@clerk/testing": "^2.2.54",
     "@edge-runtime/vm": "^5.0.0",
+    "@eslint-community/eslint-utils": "4.9.1",
     "@lhci/cli": "0.16.1",
     "@playwright/test": "^1.60.0",
     "@stryker-mutator/core": "10.1.1",
