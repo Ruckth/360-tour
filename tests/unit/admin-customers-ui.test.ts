@@ -170,6 +170,12 @@ const type = (input: HTMLInputElement | HTMLTextAreaElement, value: string) => a
 });
 const searchInput = () => document.querySelector<HTMLInputElement>('input[aria-label="Name, phone or email"]')!;
 
+const filterButton = () => document.querySelector<HTMLButtonElement>('button[title="Customer filters"]')!;
+const openFilters = () => act(async () => filterButton().click());
+const viewOptions = () => [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="radio"]')];
+const viewLabel = (radio: HTMLInputElement) => radio.closest("label")?.textContent?.trim();
+const selectView = (value: string) => act(async () => viewOptions().find((radio) => radio.value === value)!.click());
+
 describe("Customers directory", () => {
   const render = (archived = false) => act(async () => root.render(createElement(CustomersDirectory, { archived })));
   const search = async (value: string) => {
@@ -201,7 +207,9 @@ describe("Customers directory", () => {
     expect(link("Daniel Weber")!.closest("tr")!.textContent).toContain("No stay yet");
     expect(link("Daniel Weber")!.closest("td")!.textContent).toContain("Updating…");
     expect(text()).not.toContain("POS spend");
-    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "true"], ["In house", "false"], ["Arriving", "false"], ["Lapsed", "false"], ["To chase", "false"], ["Archived", "false"], ["Needs review", "false"]]);
+    await openFilters();
+    expect(viewOptions().map((radio) => [viewLabel(radio), radio.checked])).toEqual([["All customers", true], ["In house", false], ["Arriving", false], ["Lapsed", false], ["To chase", false], ["Archived", false], ["Needs review", false]]);
+    await act(async () => button("Done")!.click());
     expect(state.listArgs.at(-1)).toMatchObject({ query: "", archived: false });
   });
 
@@ -211,7 +219,8 @@ describe("Customers directory", () => {
     expect(text()).toContain("Merged");
     expect(link("Open kept customer")?.getAttribute("href")).toBe("/admin/customers/cust_kept");
     expect(state.listArgs.at(-1)).toMatchObject({ archived: true });
-    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === "All")!.click());
+    await openFilters();
+    await selectView("all");
     expect(state.push).toHaveBeenCalledWith("/admin/customers");
   });
 
@@ -247,7 +256,7 @@ describe("Customers directory", () => {
     state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
     await render();
     expect(text()).toContain("No customers yet");
-    expect(buttons("New customer")).toHaveLength(2);
+    expect(buttons("New customer")).toHaveLength(1);
     await search("Z");
     expect(text()).toContain("Type at least 2 characters");
     expect(document.getElementById(searchInput().getAttribute("aria-describedby")!)?.textContent).toContain("at least 2 characters");
@@ -713,11 +722,13 @@ describe("Needs review", () => {
   });
   const page = (...rows: unknown[]) => ({ page: rows, isDone: true, continueCursor: "" });
 
-  it("lists each stay with its dates, guest contact and matches, with a bounded count on the tab", async () => {
+  it("lists each stay with its dates, guest contact and matches, with a bounded count in the view picker", async () => {
     state.review = page(reviewRow("b_review", "Ann Lee"));
     state.reviewCount = { count: 100, more: true };
     await render();
-    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["All", "false"], ["In house", "false"], ["Arriving", "false"], ["Lapsed", "false"], ["To chase", "false"], ["Archived", "false"], ["Needs review (99+)", "true"]]);
+    await openFilters();
+    expect(viewOptions().map((radio) => [viewLabel(radio), radio.checked])).toEqual([["All customers", false], ["In house", false], ["Arriving", false], ["Lapsed", false], ["To chase", false], ["Archived", false], ["Needs review (99+)", true]]);
+    await act(async () => button("Done")!.click());
     expect(document.querySelector('input[aria-label="Name, phone or email"]')).toBeNull();
     expect(text()).toContain("0812344821 · ann@example.com");
     expect(text()).toMatch(/Ann Lee · .+ → .+/);
@@ -809,7 +820,9 @@ describe("Needs review", () => {
     state.reviewCountError = true;
     sessionStorage.setItem("admin:customers:review", JSON.stringify({ owner: "", today, cursors: [null, "stale"] }));
     await render();
-    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(["All", "In house", "Arriving", "Lapsed", "To chase", "Archived", "Needs review"]);
+    await openFilters();
+    expect(viewOptions().map(viewLabel)).toEqual(["All customers", "In house", "Arriving", "Lapsed", "To chase", "Archived", "Needs review"]);
+    await act(async () => button("Done")!.click());
     expect(text()).toContain("Couldn't load stays to review.");
     await act(async () => button("Try again")!.click());
     expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: null } });
@@ -1176,9 +1189,23 @@ describe("Customer value", () => {
   it("shows All for a VIP link while finance access loads, without asking for the VIP list", async () => {
     state.pages.set(null, { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" });
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "vip" })));
-    expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("All");
+    await openFilters();
+    expect(viewOptions().find((radio) => radio.checked)?.value).toBe("all");
     expect(state.valueArgs).toEqual([]);
     expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("changes the chase reason in the same filter sheet and resets to all customers", async () => {
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, chase: "expiring" })));
+    expect(filterButton().getAttribute("aria-label")).toContain("active");
+    await openFilters();
+    const reason = document.querySelector<HTMLSelectElement>('[role="dialog"] select')!;
+    expect(reason.labels?.[0]?.textContent).toMatch(/^To chase filter/);
+    expect(reason.value).toBe("expiring");
+    await act(async () => { reason.value = "balances"; reason.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(state.push).toHaveBeenCalledWith("/admin/customers?view=chase&filter=balances");
+    await act(async () => button("Reset")!.click());
+    expect(state.push).toHaveBeenCalledWith("/admin/customers");
   });
 
   it("shows Updating… for a customer with no value row yet, not blank figures", async () => {
@@ -1187,7 +1214,7 @@ describe("Customer value", () => {
     expect(link("Nicha Sutham")!.closest("td")!.textContent).toContain("Updating…");
   });
 
-  it("sends a shared VIP link to All when this person has no finance access, so a tab stays selected", async () => {
+  it("sends a shared VIP link to All when this person has no finance access, so a view stays selected", async () => {
     state.valueAccess = { finance: false };
     state.valuePage = { page: [], isDone: true, continueCursor: "" };
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "vip" })));
@@ -1225,13 +1252,15 @@ describe("Customer value", () => {
     expect(link("Nicha Sutham")!.closest("tr")!.textContent).toContain("Departing today");
     expect(link("Daniel Weber")!.closest("tr")!.textContent).toContain("In house");
     expect(searchInput()).toBeNull();
-    expect([...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).not.toContain("VIP");
+    await openFilters();
+    expect(viewOptions().map(viewLabel)).not.toContain("VIP");
+    await act(async () => button("Done")!.click());
     state.valueAccess = { finance: true };
     state.valuePage = { page: [], isDone: true, continueCursor: "" };
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "arriving" })));
     expect(text()).toContain("No customers arrive today.");
-    const vip = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === "VIP")!;
-    await act(async () => vip.click());
+    await openFilters();
+    await selectView("vip");
     expect(state.push).toHaveBeenCalledWith("/admin/customers?view=vip");
   });
 
@@ -1239,8 +1268,10 @@ describe("Customer value", () => {
     vi.useFakeTimers();
     state.pages.set(null, { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" });
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
+    expect(document.querySelector("select")).toBeNull();
+    await openFilters();
     const select = document.querySelector<HTMLSelectElement>("select")!;
-    expect(document.querySelector(`label[for="${select.id}"]`)?.textContent).toBe("Sort");
+    expect(select.labels?.[0]?.textContent).toMatch(/^Sort/);
     await act(async () => { select.value = "spend"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(state.push).toHaveBeenCalledWith("/admin/customers?sort=spend");
     state.valuePage = { page: [row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" };

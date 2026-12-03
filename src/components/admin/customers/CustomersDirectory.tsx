@@ -6,12 +6,11 @@ import type { FunctionReturnType } from "convex/server";
 import { ChevronLeft, ChevronRight, UserRoundPlus } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { EmptyState, pluralize, SearchBox, SkeletonRows, STACKED_TABLE, useDebounced } from "@/components/admin/admin-bulk";
-import { SegmentedTabs } from "@/components/admin/SegmentedTabs";
+import { DirectoryFilters } from "./DirectoryFilters";
 import { formatMoney } from "@/components/admin/labels";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Badge } from "@/components/ui/badge";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
@@ -41,14 +40,13 @@ type ValueResultView = ValueView | "byLastStay" | "bySpend";
 const PAGE_SIZE = 20;
 /**
  * "Needs review (3)", "(99+)" from 100 on; just the name while the count loads or is zero. And
- * whether this person sees the VIP view (finance). Either failing only drops it from the tabs.
+ * whether this person sees the VIP view (finance). Either failing only drops it from the view options.
  */
 const TAB_READS = {
   count: { query: api.bookings.guestLinks.linkReviewCount, args: {} },
   access: { query: api.pos.customerValue.customerValueAccess, args: {} },
 };
-const VIEW_TABS: { value: ValueView; label: string }[] = [{ value: "inHouse", label: "In house" }, { value: "arriving", label: "Arriving" }, { value: "lapsed", label: "Lapsed" }];
-const SORT_LABELS: Record<DirectorySort | "newest", string> = { newest: "Newest first", lastStay: "Last stay", spend: "Lifetime spend" };
+const VALUE_OPTIONS: { value: ValueView; label: string }[] = [{ value: "inHouse", label: "In house" }, { value: "arriving", label: "Arriving" }, { value: "lapsed", label: "Lapsed" }];
 const EMPTY_VIEW: Record<ValueView, string> = {
   inHouse: "No customers are in house.",
   arriving: "No customers arrive today.",
@@ -68,14 +66,14 @@ function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.li
 export function CustomersDirectory({ archived, review = false, chase, view: requested, sort }: { archived: boolean; review?: boolean; chase?: ChaseFilter; view?: ValueView; sort?: DirectorySort }) {
   const router = useRouter();
   const listId = useId();
-  const sortId = useId();
-  // A failed count or access read only drops it from the tabs; the directory keeps working.
+  const createButton = useRef<HTMLButtonElement>(null);
+  // A failed count or access read only drops it from the view options; the directory keeps working.
   const { count: reviewCount, access } = useQueries(TAB_READS) as {
     count?: FunctionReturnType<typeof api.bookings.guestLinks.linkReviewCount> | Error;
     access?: FunctionReturnType<typeof api.pos.customerValue.customerValueAccess> | Error;
   };
   const finance = Boolean(access && !(access instanceof Error) && access.finance);
-  // VIP shows only once finance access is confirmed; until then the page is All, so a tab is selected and no
+  // VIP shows only once finance access is confirmed; until then the page is All, so All is selected and no
   // query is sent that the server would refuse. Without access, a shared VIP link goes to All.
   const view = requested === "vip" && !finance ? undefined : requested;
   const noVip = requested === "vip" && access !== undefined && !finance;
@@ -107,10 +105,17 @@ export function CustomersDirectory({ archived, review = false, chase, view: requ
   const source: Source = view ? { kind: "value", view }
     : !archived && sort && !search ? { kind: "value", view: sort === "spend" ? "bySpend" : "byLastStay" }
     : { kind: "search", query: search, archived };
-  const tabs = [
-    { value: "all", label: "All" }, ...VIEW_TABS, { value: "chase", label: "To chase" }, ...(finance ? [{ value: "vip", label: "VIP" }] : []),
-    { value: "archived", label: "Archived" }, { value: "review", label: reviewLabel(reviewCount) },
+  const views = [
+    { value: "all", label: "All customers", href: directoryPath(false) },
+    ...VALUE_OPTIONS.map((item) => ({ ...item, href: viewPath(item.value) })),
+    { value: "chase", label: "To chase", href: chasePath() },
+    ...(finance ? [{ value: "vip", label: "VIP", href: viewPath("vip") }] : []),
+    { value: "archived", label: "Archived", href: directoryPath(true) },
+    { value: "review", label: reviewLabel(reviewCount), href: REVIEW_PATH },
   ];
+  const currentView = review ? "review" : chase ? "chase" : archived ? "archived" : view ?? "all";
+  const viewLabel = views.find((item) => item.value === currentView)?.label;
+  const canSearch = currentView === "all" || archived;
   function clearSearch() {
     setQuery("");
     searchBox.current?.querySelector("input")?.focus();
@@ -118,18 +123,16 @@ export function CustomersDirectory({ archived, review = false, chase, view: requ
 
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-4 px-4 py-4 sm:px-6">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 flex-1">
-          <SegmentedTabs
-            label="Saved views"
-            tabs={tabs}
-            value={review ? "review" : chase ? "chase" : archived ? "archived" : view ?? "all"}
-            controls={listId}
-            onValueChange={(next) => router.replace(next === "review" ? REVIEW_PATH : next === "chase" ? chasePath() : next === "archived" ? directoryPath(true) : viewPath(next as ValueView | "all"))}
-          />
-        </div>
-        <Button onClick={() => setCreating(query.trim())}>
-          <UserRoundPlus aria-hidden className="size-4" /> New customer
+      <div className="flex items-start gap-2">
+        {canSearch ? (
+          <div ref={searchBox} className="grid min-w-0 flex-1 gap-1 [&>div]:min-w-0 [&_input]:h-11">
+            <SearchBox value={query} onChange={setQuery} label="Name, phone or email" placeholder="Search customers" maxLength={200} describedBy={query.trim().length === 1 ? hintId : undefined} />
+            {query.trim().length === 1 ? <p id={hintId} className="text-xs text-muted-foreground">Type at least 2 characters to search.</p> : null}
+          </div>
+        ) : <h2 className="flex min-h-11 min-w-0 flex-1 items-center font-semibold">{viewLabel}</h2>}
+        <DirectoryFilters views={views} currentView={currentView} canSort={currentView === "all" && !search} sort={sort} chase={chase} />
+        <Button ref={createButton} size="icon" className="size-11" title="New customer" onClick={() => setCreating(canSearch ? query.trim() : "")}>
+          <UserRoundPlus aria-hidden className="size-5" /><span className="sr-only">New customer</span>
         </Button>
       </div>
       {chase ? (
@@ -144,59 +147,43 @@ export function CustomersDirectory({ archived, review = false, chase, view: requ
             <LinkReview />
           </InlineErrorBoundary>
         </section>
-      ) : <>
-      {view ? null : (
-        <div className="flex flex-wrap items-start gap-3">
-          <div ref={searchBox} className="grid min-w-0 flex-1 basis-64 gap-1">
-            <SearchBox value={query} onChange={setQuery} label="Name, phone or email" maxLength={200} className="min-w-0" describedBy={query.trim().length === 1 ? hintId : undefined} />
-            {query.trim().length === 1 ? <p id={hintId} className="text-xs text-muted-foreground">Type at least 2 characters to search.</p> : null}
-          </div>
-          {archived || search ? null : (
-            <div className="flex items-center gap-2">
-              <label htmlFor={sortId} className="text-sm text-muted-foreground">Sort</label>
-              <NativeSelect id={sortId} className="w-auto" value={sort ?? "newest"} onChange={(event) => router.replace(viewPath("all", event.target.value === "newest" ? undefined : event.target.value as DirectorySort))}>
-                {Object.entries(SORT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </NativeSelect>
-            </div>
-          )}
-        </div>
+      ) : (
+        <section id={listId} aria-label={archived ? "Archived customers" : view ? `${viewLabel} customers` : "Customers"} className="overflow-hidden rounded-xl border border-border bg-card">
+          <InlineErrorBoundary
+            resetKey={key}
+            message="Couldn't load customers."
+            // A stale saved cursor fails too, so a retry starts again at page one.
+            renderFallback={(retry) => <Failure message="Couldn't load customers. Check your connection and try again." retry={() => { setPaging({ key, cursors: [null] }); retry(); }} />}
+          >
+            <CustomerTable
+              // Not keyed by the search: the last results stay on screen, marked busy, while a new search loads.
+              key={scope}
+              source={source}
+              stale={typed !== search}
+              today={today}
+              cursors={cursors}
+              onCursors={(next) => setPaging({ key, cursors: next })}
+              empty={
+                view ? <EmptyState>{EMPTY_VIEW[view]}</EmptyState> : search.length >= 2 ? (
+                  <EmptyState action={<div className="flex flex-wrap justify-center gap-2">
+                    {archived ? null : <Button className="h-auto min-h-10 whitespace-normal [overflow-wrap:anywhere]" onClick={() => setCreating(search)}>Add “{search}” as new customer</Button>}
+                    <Button variant="outline" onClick={clearSearch}>Clear search</Button>
+                  </div>}>
+                    {`No ${archived ? "archived " : ""}customers match “${search}”.`}
+                    {looksLikePhone(search) ? " Enter the full phone number." : ""}
+                  </EmptyState>
+                ) : archived ? <EmptyState>No archived customers.</EmptyState> : (
+                  <EmptyState>
+                    No customers yet. Use New customer to add one.
+                  </EmptyState>
+                )
+              }
+            />
+          </InlineErrorBoundary>
+        </section>
       )}
-      <section id={listId} aria-label={archived ? "Archived customers" : view ? `${tabs.find((tab) => tab.value === view)?.label ?? ""} customers` : "Customers"} className="overflow-hidden rounded-xl border border-border bg-card">
-        <InlineErrorBoundary
-          resetKey={key}
-          message="Couldn't load customers."
-          // A stale saved cursor fails too, so a retry starts again at page one.
-          renderFallback={(retry) => <Failure message="Couldn't load customers. Check your connection and try again." retry={() => { setPaging({ key, cursors: [null] }); retry(); }} />}
-        >
-          <CustomerTable
-            // Not keyed by the search: the last results stay on screen, marked busy, while a new search loads.
-            key={scope}
-            source={source}
-            stale={typed !== search}
-            today={today}
-            cursors={cursors}
-            onCursors={(next) => setPaging({ key, cursors: next })}
-            empty={
-              view ? <EmptyState>{EMPTY_VIEW[view]}</EmptyState> : search.length >= 2 ? (
-                <EmptyState action={<div className="flex flex-wrap justify-center gap-2">
-                  {archived ? null : <Button className="h-auto min-h-10 whitespace-normal [overflow-wrap:anywhere]" onClick={() => setCreating(search)}>Add “{search}” as new customer</Button>}
-                  <Button variant="outline" onClick={clearSearch}>Clear search</Button>
-                </div>}>
-                  {`No ${archived ? "archived " : ""}customers match “${search}”.`}
-                  {looksLikePhone(search) ? " Enter the full phone number." : ""}
-                </EmptyState>
-              ) : archived ? <EmptyState>No archived customers.</EmptyState> : (
-                <EmptyState action={<Button onClick={() => setCreating("")}><UserRoundPlus aria-hidden className="size-4" /> New customer</Button>}>
-                  No customers yet. Add one here, or at Checkout.
-                </EmptyState>
-              )
-            }
-          />
-        </InlineErrorBoundary>
-      </section>
-      </>}
       <Dialog open={creating !== null} onOpenChange={(open) => { if (!open) setCreating(null); }}>
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); createButton.current?.focus(); }}>
           {creating !== null ? (
             <Suspense fallback={<><DialogTitle className="sr-only">New customer</DialogTitle><Spinner label="Loading form" /></>}>
               <NewCustomerForm query={creating} onCancel={() => setCreating(null)} />
@@ -290,31 +277,32 @@ function CustomerRow({ row, today }: { row: Row; today: string }) {
   const counting = !row.mergedInto && !value;
   const status = stayStatusLabel(value, today);
   return (
-    <tr className={cn(STACKED_TABLE.row, "hover:bg-muted/50 max-lg:relative")}>
-      <td className={STACKED_TABLE.cell}>
+    <tr className={cn(STACKED_TABLE.row, "hover:bg-muted/50 max-lg:relative max-sm:grid-cols-3 max-sm:gap-2 max-sm:px-3 max-sm:py-3")}>
+      <td className={cn(STACKED_TABLE.cell, "max-sm:col-span-3")}>
         <div className="flex items-center gap-3">
           <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold">{initials(row.name)}</span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Link href={customerPath(row._id)} className={cn("inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring max-lg:after:absolute max-lg:after:inset-0 max-lg:after:content-['']", TOUCH)}>{row.name}</Link>
+              <Link href={customerPath(row._id)} className="inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring max-lg:after:absolute max-lg:after:inset-0 max-lg:after:content-[''] sm:pointer-coarse:min-h-11">{row.name}</Link>
               <TierBadge tier={value?.tier} />
               {row.mergedInto ? <Badge variant="muted">Merged</Badge> : null}
             </div>
-            <p className="text-sm text-muted-foreground">{contactLabel(row.contact)}</p>
+            <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{contactLabel(row.contact)}</p>
             {/* In the Customer cell, so it stays visible when the row stacks on a phone. */}
             {counting || value?.updating ? <p className="text-xs text-muted-foreground">Updating…</p> : null}
             {row.mergedInto ? <Link href={customerPath(row.mergedInto)} className={cn("inline-flex items-center text-sm font-medium underline underline-offset-4 max-lg:relative max-lg:z-10", TOUCH)}>Open kept customer</Link> : null}
           </div>
+          <ChevronRight aria-hidden className="ml-auto size-4 shrink-0 text-muted-foreground sm:hidden" />
         </div>
       </td>
       {/* Merged profiles have no value of their own: it moved to the kept customer. */}
-      <td data-label="Stay status" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, !value && "max-lg:hidden")}>
+      <td data-label="Stay status" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "max-sm:text-xs", !value && "max-lg:hidden")}>
         {status ?? <span className="text-muted-foreground">—</span>}
       </td>
-      <td data-label="Last stay" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, !value && "max-lg:hidden")}>
+      <td data-label="Last stay" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "max-sm:text-xs", !value && "max-lg:hidden")}>
         {value?.lastStay ? resortDateLabel(value.lastStay) : <span className="text-muted-foreground">{value ? "No stay yet" : "—"}</span>}
       </td>
-      <td data-label="Lifetime spend" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "tabular-nums", !value && "max-lg:hidden")}>
+      <td data-label="Lifetime spend" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, "tabular-nums [overflow-wrap:anywhere] max-sm:text-xs", !value && "max-lg:hidden")}>
         {value ? formatMoney(value.spend) : "—"}
       </td>
       <td className="hidden w-12 px-2 align-middle lg:table-cell">
