@@ -47,10 +47,13 @@ export async function currentBookingTerms(ctx: QueryCtx) {
 export async function acceptedTermsSnapshot(
 	ctx: QueryCtx,
 	accepted: Infer<typeof acceptedTermsInput> | undefined,
-	via: TermsAcceptance['via']
+	via: TermsAcceptance['via'],
+	frozenCancellationPolicy?: string
 ): Promise<TermsAcceptance | undefined> {
 	if (!accepted) return undefined;
-	const current = await currentBookingTerms(ctx);
+	const current = frozenCancellationPolicy === undefined
+		? await currentBookingTerms(ctx)
+		: bookingTermsForPolicy(frozenCancellationPolicy);
 	if (accepted.version !== current.version) {
 		throw new ConvexError({ code: 'terms_changed', message: 'The booking terms changed. Review them and agree again.' });
 	}

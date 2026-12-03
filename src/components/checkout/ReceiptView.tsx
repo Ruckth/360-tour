@@ -530,7 +530,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                 {paid && line.retailRange && line.retailRangeState === "reserved" ? <div className="mt-3 grid gap-2 text-sm">
                   <p>{line.detail}</p>
                   <ReservationActions branchId={line.retailRange.branchId}
-                    row={{ id: line._id, range: line.retailRange.offer, quantity: line.qty, canQuote: Boolean(line.pickupCanQuote) }}
+                    row={{ id: line._id, range: line.retailRange.offer, quantity: line.qty, canQuote: Boolean(line.pickupCanQuote), pickupExpiresAt: line.pickupExpiresAt ?? null }}
                     onOpenOrder={async id => { if (id !== orderId) onOpenOrder(id); return true; }} />
                 </div> : null}
                 {unscheduled ? <span className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-400/10 dark:text-amber-300">Not scheduled</span> : null}

@@ -779,3 +779,23 @@ describe('admin services', () => {
 		expect(await slotAt('12:00')).toMatchObject({ staffIds: [nokId], autoStaffId: nokId });
 	});
 });
+
+it('switches the default duration between Range and Fixed while preserving its sibling options', async () => {
+	const { t, admin, serviceId } = await setup();
+	const update = api.services.commands.updateService.updateService;
+	const range = { minimum: 100000, maximum: 120000, deposit: 30000, conditions: 'Extra materials' };
+	const sibling = { ...durationOptions[1], price: range.minimum, rangedPrice: range };
+	const options = [durationOptions[0], sibling, durationOptions[2]];
+	const read = () => t.run(ctx => ctx.db.get(serviceId));
+	await admin.mutation(update, { serviceId, options, defaultDurationMin: 60 });
+	await admin.mutation(update, { serviceId, rangedPrice: range });
+	const ranged = [{ ...options[0], price: range.minimum, rangedPrice: range }, ...options.slice(1)];
+	expect(await read()).toMatchObject({ durationMin: 60, rangedPrice: range, options: ranged });
+	await expect(admin.mutation(update, { serviceId, rangedPrice: { ...range, deposit: NaN } }))
+		.rejects.toThrow('positive deposit');
+	expect((await read())?.options).toEqual(ranged);
+	await admin.mutation(update, { serviceId, rangedPrice: null, price: 0 });
+	const fixed = await read();
+	expect(fixed?.rangedPrice).toBeUndefined();
+	expect(fixed?.options).toEqual([{ durationMin: 60, price: 0 }, ...options.slice(1)]);
+});

@@ -1,6 +1,6 @@
 import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
-import { IntlProvider } from "@/platform/intl";
+import { type AbstractIntlMessages, createTranslator, IntlProvider } from "@/platform/intl";
 import { createElement, useState, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import { maskReceiptCodes, receiptCommerce, receiptText, type IssuedBenefit } fr
 import { COMMERCE_RECEIPT_ID, COMMERCE_REDEMPTION_ID, commerceReceipt, commerceRedemptionReceipt } from "@/components/checkout/design/commerce-receipt";
 import { HistoryList } from "@/components/checkout/EditHistory";
 import { createFixtureBackend } from "@/components/checkout/fixture-backend";
+import { OrderLineRow } from "@/components/checkout/OrderLineRow";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { HEADER_TOOLS, p95, resetTiming, TimingReadout, timingRows, withTiming } from "@/components/checkout/timing";
 import { timingOptIn, useCheckoutTiming } from "@/components/checkout/timing-gate";
@@ -21,6 +22,8 @@ import { Screen } from "@/components/display/DisplayScreens";
 import { maskVoucherCodes } from "@/components/display/voucher-mask";
 import en from "../../messages/en.json";
 import commerceEn from "../../messages/commerce/en.json";
+import th from "../../messages/th.json";
+import commerceTh from "../../messages/commerce/th.json";
 import displayEn from "../../messages/display/en.json";
 
 /**
@@ -36,10 +39,11 @@ vi.mock("@/platform/navigation", () => ({ useSearchParams: () => searchParams })
 let root: Root;
 const messages = { ...en, ...commerceEn, ...displayEn };
 const intl = { locale: "en", messages, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
-const render = (backend: CheckoutBackend, node: ReactNode) => act(async () => root.render(
-  createElement(IntlProvider, intl, createElement(ConfirmProvider, null, createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, node))),
+const thaiIntl = { ...intl, locale: "th", messages: { ...th, ...commerceTh } };
+const render = (backend: CheckoutBackend, node: ReactNode, options = intl) => act(async () => root.render(
+  createElement(IntlProvider, options, createElement(ConfirmProvider, null, createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, node))),
 ));
-const receipt = (backend: CheckoutBackend, orderId = COMMERCE_RECEIPT_ID) => render(backend, createElement(ReceiptView, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() }));
+const receipt = (backend: CheckoutBackend, orderId = COMMERCE_RECEIPT_ID, options = intl) => render(backend, createElement(ReceiptView, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() }), options);
 const article = () => document.querySelector<HTMLElement>("article.pos-receipt")!;
 const text = () => document.body.textContent ?? "";
 const buttons = (name: string) => [...document.querySelectorAll("button")].filter((el) => el.textContent?.trim() === name);
@@ -96,6 +100,32 @@ describe("commerce receipt", () => {
     const covered = rowOf("Thai massage 60")!;
     expect(covered.dataset.receiptKind).toBe("covered");
     expect(covered.textContent).toContain("Session used · was ฿1,200");
+  });
+
+  it("prints and shares pickup surplus in Thai and supports shared text without a translator", async () => {
+    const lines = commerceReceipt.lines.map(line => line.name === "Spa robe · Blue / L"
+      ? { ...line, depositSurplus: 10000, depositReceiptNumber: 42 }
+      : line);
+    const view = { ...commerceReceipt, lines };
+    await receipt({ ...dark(), useOrder: () => view }, COMMERCE_RECEIPT_ID, thaiIntl);
+    expect(rowOf("Spa robe · Blue / L")?.querySelector('[data-testid="receipt-line-deposit-surplus"]')?.textContent)
+      .toBe("เงินมัดจำส่วนเกินในใบเสร็จ R-000042฿100");
+    expect(article().querySelectorAll('[data-testid="receipt-line-deposit-surplus"]')).toHaveLength(1);
+    const messages: AbstractIntlMessages = commerceTh;
+    const t = createTranslator({ locale: "th", messages, namespace: "Commerce" });
+    const copy = { t, money: String, date: String };
+    expect(receiptText(view, "Auralis Cove Retreat", copy)).toContain("เงินมัดจำส่วนเกินในใบเสร็จ R-000042  ฿100");
+    expect(receiptText(view, "Auralis Cove Retreat")).toContain("Deposit surplus on R-000042  ฿100");
+  });
+
+  it("shows the applied advance and the surplus separately in Thai at checkout", async () => {
+    const line = { ...commerceReceipt.lines.find(line => line.kind === "product")!, qty: 1, unitPrice: 20000, deposit: 30000, depositSurplus: 10000 };
+    await render(dark(), createElement(OrderLineRow, {
+      line, catalog: undefined, open: false, now: Date.now(), waiting: false, request: null,
+      run: vi.fn(), onToggle: vi.fn(), onSent: vi.fn(), takeBack: null, canEditProductQuantity: false,
+    }), thaiIntl);
+    expect(text()).toContain("ใช้เงินที่ชำระล่วงหน้า ฿200");
+    expect(text()).toContain("เงินมัดจำส่วนเกินในใบเสร็จมัดจำเดิม · ฿100");
   });
 
   // Astra and Sol r3: getOrder puts a voucher that never expires in `unlimitedIssuedBenefits` (D20).
@@ -444,6 +474,22 @@ describe("customer display", () => {
     });
     expect(text()).toContain("Gift voucher GV-••••-Q9XD");
     expect(text()).not.toMatch(FULL_CODE);
+  });
+
+  it("shows advance applied and surplus on the pickup row while the other item remains due", async () => {
+    const line = { detail: null, qty: 1, unitPrice: 30000, price: 30000, discount: 10000, couponDiscount: 0, total: 20000, deposit: 20000 };
+    await show({
+      ...shared, state: "order", subtotal: 45000, discount: 10000, coupon: null, deposit: 20000, total: 35000, vat: 981, due: 15000, activeAt: Date.now(),
+      lines: [
+        { ...line, name: "Pickup", depositSurplus: 10000 },
+        { ...line, name: "Gift wrapping", unitPrice: 15000, price: 15000, discount: 0, total: 15000, deposit: 0 },
+      ],
+    });
+    const [pickup, other] = document.querySelectorAll("ol li");
+    expect(pickup.textContent).toContain("฿200 applied from advance payment");
+    expect(pickup.textContent).toContain("฿100 surplus on the original deposit receipt");
+    expect(other.textContent).toBe("Gift wrapping฿150");
+    expect(document.querySelector("aside")?.textContent).toMatch(/Advance payment applied−฿200To pay฿150/);
   });
 
   it("masks every code shape the display could carry", () => {

@@ -71,6 +71,15 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
+it('settles a booked service under its saved name after the catalog changes', async () => {
+	const { t, admin, serviceId, appointment, settle, order } = await setup();
+	const appointmentId = await appointment({ serviceNameSnapshot: 'Thai massage' });
+	await t.run(ctx => ctx.db.patch(serviceId, { name: 'New service', price: 180000, durationMin: 90 }));
+	const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { appointmentId });
+	await settle({ orderId });
+	expect((await order(orderId)).lines[0]).toMatchObject({ name: 'Thai massage', unitPrice: 120000, durationMin: 60, currency: 'THB' });
+});
+
 describe('discarding unpaid orders', () => {
 	it('moves an order from Unpaid to Discarded, keeping its rows, links, customer and a full history entry', async () => {
 		const { admin, bookingId, order, extra, discard, list, history } = await setup();

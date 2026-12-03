@@ -52,6 +52,11 @@ export type PricedLine = {
 	 */
 	retailRange?: { sourceLineId?: unknown; exempt?: boolean };
 };
+/** The disclosed deposit is fixed. A pickup can take discounts, but its price comes from the agreed range. */
+export function retailRangeDiscountAllowed(line: Pick<PricedLine, 'retailRange'>) {
+	return !line.retailRange || line.retailRange.sourceLineId !== undefined;
+}
+
 export type Tender = { method: TenderMethod; amount: number; received?: number };
 /**
  * `discount` is every discount, the coupon and member discount included; `coupon` and `member` are their parts of it (`member` only when there is one, so other totals keep their shape).

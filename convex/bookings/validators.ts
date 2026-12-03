@@ -54,6 +54,10 @@ export const bookingsGetByIdResult = v.union(v.null(), v.object({
 "rangeFinal": v.optional(v.object({ rate: v.number(), condition: v.string() })),
 "rangeRevision": v.optional(v.number()),
 "netPaid": v.optional(v.number()),
+"rangeDeposits": v.optional(v.array(v.object({
+  id: v.id("bookingPayments"), amount: v.number(), currency: v.string(), offer: v.optional(stayRangeOfferValidator),
+}))),
+"rangeDepositsTruncated": v.optional(v.boolean()),
 "pendingTerms": v.optional(bookingsGetBookingTermsResult),
 "payState": v.union(v.literal("payable"), v.literal("settled"), v.literal("expired"), v.literal("closed")),
 "amountDue": v.number(),

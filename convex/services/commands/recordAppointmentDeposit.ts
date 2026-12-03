@@ -5,10 +5,10 @@ import { attemptKey, effectiveTime } from '../../shared/bookingMoney';
 import { locales } from '../../shared/conciergeCopy';
 import { manualPaymentMethod } from '../../shared/financeValidators';
 import { assertMoney } from '../../shared/money';
-import { appointmentHoldExpiresAt, buildServiceRangeOffer, serviceCheckoutExpiresAt } from '../../shared/serviceRange';
-import { loadAppointment, MINUTE } from '../private/administration';
+import { appointmentHoldExpiresAt, serviceCheckoutExpiresAt } from '../../shared/serviceRange';
+import { loadAppointment } from '../private/administration';
 import { assertFresh, recordAppointmentChange } from '../private/appointmentChanges';
-import { findServiceOption } from '../private/serviceCatalog';
+import { currentServiceDepositOffer } from '../private/serviceCatalog';
 import { assertVisitReturnAvailable } from '../private/visitReturnGuard';
 
 /** Records a disclosed deposit collected at the desk for a ranged service appointment. */
@@ -35,7 +35,7 @@ export const recordAppointmentDeposit = adminMutation({
 		assertVisitReturnAvailable(appointment);
 		assertFresh(appointment, args.expectedRevision);
 		if (!appointment.rangeOffer) throw new ConvexError('This appointment does not use ranged pricing.');
-		if (appointment.status === 'cancelled' || appointment.status === 'no_show' || appointment.paymentStatus === 'refunded') {
+		if (appointment.status === 'cancelled' || appointment.status === 'no_show' || appointment.paymentStatus !== 'unpaid') {
 			throw new ConvexError('Closed appointment cannot accept a deposit.');
 		}
 		if (appointment.coverage) throw new ConvexError('This appointment is covered by a package entitlement and requires no deposit.');
@@ -49,24 +49,8 @@ export const recordAppointmentDeposit = adminMutation({
 			throw new ConvexError('Online checkout is in progress. Wait for it to finish or expire before recording a desk deposit.');
 		}
 		await assertNotOnOpenOrder(ctx, { appointmentId: appointment._id }, 'This appointment');
-		const service = await ctx.db.get(appointment.serviceId);
-		if (!service || service.status !== 'active' || service.currency !== appointment.currency) {
-			throw new ConvexError('This service is no longer active for a new deposit.');
-		}
-		const durationMin = Math.round((appointment.end - appointment.start) / MINUTE);
-		const option = findServiceOption(service, durationMin);
-		if (!option?.rangedPrice) {
-			throw new ConvexError('This service no longer uses ranged pricing.');
-		}
-		const offer = buildServiceRangeOffer({
-			serviceId: service._id,
-			serviceSlug: service.slug,
-			serviceName: service.name,
-			durationMin: option.durationMin,
-			start: appointment.start,
-			currency: service.currency,
-			rangedPrice: option.rangedPrice,
-		});
+		const offer = await currentServiceDepositOffer(ctx, appointment);
+		if (!offer) throw new ConvexError('This service is no longer available for a new deposit.');
 		if (offer.version !== args.offerVersion) {
 			throw new ConvexError({ code: 'service_range_changed', message: 'The pricing range or conditions changed. Review the latest offer with the guest before recording the deposit.' });
 		}

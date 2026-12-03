@@ -127,6 +127,42 @@ describe("G30 pay screen follows the link and the backend payment rules", () => 
     expect(client.action.mock.calls[0][1]).toEqual({ bookingId: "b1", accessToken: "secret" });
   });
 
+  it("retries a temporary verification failure without starting payment", async () => {
+    client.query.mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(booking);
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    const check = [...document.querySelectorAll("button")].find((button) => button.textContent === en.Booking.checkAgain);
+    await act(async () => check!.click());
+    expect(payButton()?.disabled).toBe(false);
+    expect(client.action).not.toHaveBeenCalled();
+  });
+
+  it("shows the nightly deposit calculation and the amount due for a ranged stay", async () => {
+    client.query.mockResolvedValue({
+      ...booking,
+      amountDue: 100000,
+      rangeOffer: {
+        currency: "THB", minimumTotal: 600000, maximumTotal: 900000, nights: 2, deposit: 50000, dueNow: 100000,
+        conditions: "Rate depends on the meal plan", cancellationPolicy: "Full deposit refund on cancellation",
+      },
+    });
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    expect(document.body.textContent).toContain("Deposit: ฿500 × 2 = ฿1,000");
+    expect(document.body.textContent).toContain("Rate depends on the meal plan");
+    expect(text("pay-amount-due")).toContain("฿1,000");
+  });
+
+  it("does not label the full settled stay payment as a deposit credit", async () => {
+    client.query.mockResolvedValue({
+      ...booking, payState: "settled", amountDue: 0, netPaid: 800000, status: "confirmed",
+      rangeOffer: {}, rangeFinal: { rate: 400000, condition: "Breakfast included" },
+      subtotal: 800000, total: 800000,
+    });
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    expect(text("booked-price")).toContain("฿8,000");
+    expect(document.body.textContent).toContain("Breakfast included");
+    expect(document.body.textContent).not.toContain("Deposit credit");
+  });
+
   it("requires a read-only status check after a checkout response is lost", async () => {
     client.query.mockResolvedValueOnce(booking)
       .mockResolvedValue({ ...booking, payState: "settled", status: "confirmed", paymentStatus: "paid", amountDue: 0 });
@@ -161,6 +197,34 @@ describe("G31 confirmation verification states", () => {
     await advance(SUCCESS_POLL_INTERVAL_MS * 2);
     expect(phase()).toBe("confirmed");
     expect(client.query).toHaveBeenCalledTimes(3);
+  });
+
+  it("shows what each deposit paid and preserves the original terms after a stay amendment", async () => {
+    const originalOffer = {
+      version: "original", checkIn: booking.checkIn, checkOut: booking.checkOut, currency: "THB", minimumTotal: 600000,
+      maximumTotal: 900000, dueNow: 150000, conditions: "Original conditions", cancellationPolicy: "Original policy",
+    };
+    client.query.mockResolvedValue({
+      ...booking, status: "confirmed", netPaid: 230000, checkOut: "2030-01-14",
+      rangeOffer: { ...originalOffer, version: "amended", dueNow: 300000, conditions: "Terms of the latest offer" },
+      rangeDeposits: [
+        { id: "original", amount: 150000, currency: "THB", offer: originalOffer },
+        { id: "topup", amount: 50000, currency: "THB", offer: { ...originalOffer, version: "topup", dueNow: 200000, conditions: "Top-up conditions" } },
+        { id: "legacy", amount: 30000, currency: "THB" },
+      ],
+    });
+    await show(createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" }));
+
+    expect(phase()).toBe("confirmed");
+    const paragraphs = Array.from(document.querySelectorAll("p"));
+    const receipt = (amount: string) => paragraphs.find(p => p.textContent === en.Booking.stayDepositPaid.replace("{amount}", amount))?.parentElement;
+    expect(receipt("฿1,500")?.textContent).toContain("Original conditions");
+    expect(receipt("฿1,500")?.textContent).toContain("Original policy");
+    expect(receipt("฿500")?.textContent).toContain("Top-up conditions");
+    expect(receipt("฿300")?.textContent).toContain(en.Booking.stayDepositTermsUnavailable);
+    expect(document.body.textContent).toContain("Terms of the latest offer");
+    expect(receipt("฿1,500")?.textContent).not.toContain("Terms of the latest offer");
+    expect(document.body.textContent).not.toContain("฿2,000");
   });
 
   it("offers Check again only after polling runs out, then restarts one read-only run", async () => {

@@ -250,6 +250,9 @@ export async function serviceChange(ctx: MutationCtx, appointment: Doc<'appointm
 	const service = await ctx.db.get(serviceId);
 	if (!service || service.status !== 'active') throw new Error('Service unavailable');
 	const option = resolveServiceOption(service, durationMin);
+	if (appointment.status === 'arrived' && option.rangedPrice && !appointment.coverage) {
+		throw new ConvexError('Return the appointment to booked before changing to a service that requires a deposit.');
+	}
 	if (expected && (option.durationMin !== expected.durationMin || service.bufferMin !== expected.bufferMin || option.price !== expected.price || service.currency !== expected.currency || !sameRangedPrice(option.rangedPrice, expected.rangedPrice))) {
 		throw new Error('The service changed since you reviewed it. Review the latest service and try again.');
 	}

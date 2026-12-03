@@ -3,6 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { satangToBaht } from '../../shared/money';
 import { sameRangedPrice, type RangedPrice } from '../../shared/rangedPrice';
+import { buildServiceRangeOffer, type ServiceRangeOffer } from '../../shared/serviceRange';
 import { serviceOptions, type ServiceOption } from '../../shared/serviceOptions';
 
 type Service = Pick<Doc<'services'>, 'options' | 'durationMin' | 'price' | 'rangedPrice'>;
@@ -109,4 +110,26 @@ export async function serviceCategories(
     previous = service.category;
   }
   return { categories, nextCategory: null };
+}
+
+/** Rebuilds the disclosure for a new deposit from today's catalog and booked start. */
+export async function currentServiceDepositOffer(ctx: QueryCtx, appointment: Doc<'appointments'>): Promise<ServiceRangeOffer | undefined> {
+	const service = await ctx.db.get(appointment.serviceId);
+	if (!service || service.status !== 'active' || service.currency !== appointment.currency) {
+		return undefined;
+	}
+	const durationMin = Math.round((appointment.end - appointment.start) / 60_000);
+	const option = findServiceOption(service, durationMin);
+	if (!option?.rangedPrice) {
+		return undefined;
+	}
+	return buildServiceRangeOffer({
+		serviceId: service._id,
+		serviceSlug: service.slug,
+		serviceName: service.name,
+		durationMin: option.durationMin,
+		start: appointment.start,
+		currency: service.currency,
+		rangedPrice: option.rangedPrice,
+	});
 }

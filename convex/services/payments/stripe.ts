@@ -2,8 +2,7 @@ import { onlineRangeMinimum } from '../../shared/rangedPrice';
 import { ConvexError, v } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import { internal } from '../../_generated/api';
-import type { Doc } from '../../_generated/dataModel';
-import { adminMutation, adminQuery, internalMutation, internalQuery, type MutationCtx, type QueryCtx, publicAction, publicQuery } from '../../auth/model';
+import { adminMutation, adminQuery, internalMutation, internalQuery, type MutationCtx, publicAction, publicQuery } from '../../auth/model';
 import { assertNotOnOpenOrder } from '../../pos/model';
 import { appendRecordHistory } from '../../settings/model';
 import { appointmentRevision } from '../../shared/appointmentWindow';
@@ -12,52 +11,23 @@ import { locales } from '../../shared/conciergeCopy';
 import { roundMoney } from '../../shared/orderMath';
 import {
 	appointmentHoldExpiresAt,
-	buildServiceRangeOffer,
+	isPendingServiceHold,
+	needsServiceDeposit,
+	serviceCheckoutExpiresAt,
 	serviceRangeReviewValidator,
-	type ServiceRangeOffer,
 } from '../../shared/serviceRange';
 import { includedServiceVat } from '../../shared/serviceVat';
 import { MINUTE } from '../private/administration';
 import { assertFresh, recordAppointmentChange } from '../private/appointmentChanges';
-import { appointmentMoney } from '../private/appointmentFinance';
-import { findServiceOption } from '../private/serviceCatalog';
+import { appointmentMoney, fullyRefundedAppointment } from '../private/appointmentFinance';
+import { currentServiceDepositOffer } from '../private/serviceCatalog';
 import { assertStaffFree, SLOT_CONFLICT } from '../private/serviceSlots';
 import { publicAppointmentPayResult, serviceStripeCheckoutResult } from '../validators';
 
 const CHECKOUT_LIFETIME_SECONDS = 60 * 60;
 
-type Appointment = Doc<'appointments'>;
-
 function needsCaptureReview(message: string): never {
 	throw new ConvexError({ code: 'STRIPE_CAPTURE_REVIEW', message });
-}
-
-async function liveServiceOffer(ctx: QueryCtx | MutationCtx, appointment: Appointment): Promise<{ offer: ServiceRangeOffer | undefined; changed: boolean; unavailable: boolean }> {
-	const saved = appointment.rangeOffer;
-	if (!saved) return { offer: undefined, changed: false, unavailable: false };
-	// Once reviewed, deposit-paid, or finalized, the frozen offer never changes.
-	if (appointment.rangeReview || appointment.amountPaid > 0 || appointment.rangeFinal) {
-		return { offer: saved, changed: false, unavailable: false };
-	}
-	const service = await ctx.db.get(appointment.serviceId);
-	if (!service || service.status !== 'active' || service.currency !== appointment.currency) {
-		return { offer: saved, changed: true, unavailable: true };
-	}
-	const durationMin = Math.round((appointment.end - appointment.start) / MINUTE);
-	const option = findServiceOption(service, durationMin);
-	if (!option?.rangedPrice) {
-		return { offer: saved, changed: true, unavailable: true };
-	}
-	const current = buildServiceRangeOffer({
-		serviceId: service._id,
-		serviceSlug: service.slug,
-		serviceName: service.name,
-		durationMin: option.durationMin,
-		start: appointment.start,
-		currency: service.currency,
-		rangedPrice: option.rangedPrice,
-	});
-	return { offer: current, changed: current.version !== saved.version, unavailable: false };
 }
 
 function assertOnlineStripeMinimum(amount: number, currency: string) {
@@ -81,11 +51,16 @@ export const getForGuestPay = publicQuery({
 		const appointment = await ctx.db.get(id);
 		if (!appointment || !appointment.accessToken || appointment.accessToken !== args.accessToken) return null;
 		const now = Date.now();
-		const { offer, changed, unavailable } = await liveServiceOffer(ctx, appointment);
+		const depositPending = needsServiceDeposit(appointment) && !appointment.rangeFinal;
+		const holdExpires = depositPending ? appointmentHoldExpiresAt(appointment) : undefined;
+		const checkoutActive = appointment.rangeReview && serviceCheckoutExpiresAt(appointment) > now;
+		const refreshOffer = depositPending && appointment.paymentStatus === 'unpaid'
+			&& appointment.status !== 'cancelled' && appointment.status !== 'no_show' && !checkoutActive
+			&& holdExpires !== undefined && now < holdExpires;
+		const current = refreshOffer ? await currentServiceDepositOffer(ctx, appointment) : appointment.rangeOffer;
+		const offer = current ?? appointment.rangeOffer;
+		const changed = refreshOffer && current?.version !== appointment.rangeOffer?.version;
 		const money = appointmentMoney(appointment);
-		const holdExpires = appointment.rangeOffer && !appointment.coverage && appointment.amountPaid === 0 && appointment.status === 'booked'
-			? appointmentHoldExpiresAt(appointment)
-			: undefined;
 		const holdExpired = holdExpires !== undefined && now >= holdExpires;
 		let payState:
 			| 'deposit_payable'
@@ -108,8 +83,8 @@ export const getForGuestPay = publicQuery({
 			payState = 'not_payable';
 		} else if (appointment.coverage) {
 			payState = 'settled';
-		} else if (appointment.amountPaid === 0) {
-			payState = holdExpired ? 'expired' : unavailable ? 'closed' : 'deposit_payable';
+		} else if (depositPending) {
+			payState = holdExpired ? 'expired' : !current ? 'closed' : 'deposit_payable';
 		} else if (!appointment.rangeFinal) {
 			payState = 'awaiting_final_price';
 		} else if (money.owed > 0) {
@@ -117,6 +92,13 @@ export const getForGuestPay = publicQuery({
 		} else {
 			payState = 'settled';
 		}
+		// Older Stripe return links did not include a stage. The last issued checkout
+		// distinguishes a completed deposit from a balance that may still be processing.
+		const latestCheckoutKind = payState === 'balance_payable' ? appointment.checkoutRequest?.kind ?? (
+			await ctx.db.query('serviceStripeCheckoutAttempts')
+				.withIndex('by_appointmentId_and_attempt', q => q.eq('appointmentId', appointment._id))
+				.order('desc').first()
+		)?.kind : undefined;
 		const [paymentRows, refundRows] = await Promise.all([
 			ctx.db.query('appointmentPayments').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', appointment._id)).take(50),
 			ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', appointment._id)).take(50),
@@ -135,6 +117,7 @@ export const getForGuestPay = publicQuery({
 			revision: appointmentRevision(appointment),
 			...(offer ? { offer } : {}),
 			offerChanged: changed,
+			...(latestCheckoutKind ? { latestCheckoutKind } : {}),
 			...(appointment.rangeReview ? { rangeReview: appointment.rangeReview } : {}),
 			...(appointment.rangeFinal ? { rangeFinal: appointment.rangeFinal, finalTotal: appointment.price } : {}),
 			...(payState === 'deposit_payable' && holdExpires !== undefined ? { holdExpiresAt: holdExpires } : {}),
@@ -144,7 +127,7 @@ export const getForGuestPay = publicQuery({
 				refunded: money.refunded,
 				net: money.net,
 				owed: money.owed,
-				depositDue: payState === 'deposit_payable' && offer ? offer.dueNow : money.depositDue,
+				depositDue: payState === 'deposit_payable' && offer ? offer.dueNow : 0,
 				surplus: money.surplus,
 			},
 			payments: paymentRows
@@ -199,8 +182,10 @@ export const beginCheckout = internalMutation({
 			if (now >= appointmentHoldExpiresAt(appointment)) {
 				throw new ConvexError({ code: 'hold_expired', message: 'This appointment hold expired. Please book a new time.' });
 			}
-			const { offer, unavailable } = await liveServiceOffer(ctx, appointment);
-			if (!offer || unavailable) {
+			const offer = appointment.rangeReview && serviceCheckoutExpiresAt(appointment) > now
+				? appointment.rangeOffer
+				: await currentServiceDepositOffer(ctx, appointment);
+			if (!offer) {
 				throw new ConvexError({ code: 'service_range_changed', message: 'This service offer is no longer available. Please choose another option.' });
 			}
 			if (!args.rangeReview || args.rangeReview.version !== offer.version || !locales.some(l => l === args.rangeReview!.locale)) {
@@ -423,7 +408,7 @@ export const expireCheckout = internalMutation({
 			if (attempt) await ctx.db.patch(attempt._id, { expiredRevision: appointmentRevision(appointment) + 1 });
 			return;
 		}
-		if (appointmentHoldExpiresAt(appointment) > now) return;
+		if (!isPendingServiceHold(appointment) || appointmentHoldExpiresAt(appointment) > now) return;
 		await recordAppointmentChange(ctx, appointment, {
 			status: 'cancelled',
 			cancelledAt: now,
@@ -463,7 +448,7 @@ export const createCheckout = publicAction({
 		returnUrl.searchParams.set('appointmentId', args.appointmentId);
 		returnUrl.searchParams.set('token', args.accessToken);
 		const successUrl = new URL(returnUrl.toString());
-		successUrl.searchParams.set('paid', '1');
+		successUrl.searchParams.set('paid', request.kind);
 		const label = request.kind === 'deposit'
 			? `${request.serviceName} (${request.durationMin} min) · Deposit`
 			: `${request.serviceName} (${request.durationMin} min) · Final balance`;
@@ -570,13 +555,11 @@ async function applyCapture(ctx: MutationCtx, args: Capture) {
 
 	const now = Date.now();
 	if (saved.kind === 'deposit') {
-		// Delayed completion after automatic hold expiry: recover atomically only if the slot is still free.
-		if (
-			appointment.status === 'cancelled'
-			&& (appointment.cancelledBy === 'system:expiry' || appointment.cancelledBy === 'system:stripe')
-			&& appointment.amountPaid === 0
-			&& !appointment.rangeFinal
-		) {
+		// Availability can release an expired hold before the cleanup mutation runs.
+		const cancelledByExpiry = appointment.status === 'cancelled'
+			&& (appointment.cancelledBy === 'system:expiry' || appointment.cancelledBy === 'system:stripe');
+		const expiredUnpaidHold = isPendingServiceHold(appointment) && now >= appointmentHoldExpiresAt(appointment);
+		if ((cancelledByExpiry || expiredUnpaidHold) && appointment.amountPaid === 0 && !appointment.rangeFinal) {
 			const [service, staff] = await Promise.all([ctx.db.get(appointment.serviceId), ctx.db.get(appointment.staffId)]);
 			if (!service || service.status !== 'active' || !staff || staff.status !== 'active' || appointment.start <= now) {
 				needsCaptureReview('Service or appointment slot is no longer available after hold expired');
@@ -589,14 +572,16 @@ async function applyCapture(ctx: MutationCtx, args: Capture) {
 				}
 				throw error;
 			}
-			await recordAppointmentChange(ctx, appointment, {
-				status: 'booked',
-				cancelledAt: undefined,
-				cancelledBy: undefined,
-				cancellationReason: undefined,
-				holdExpiresAt: undefined,
-			}, { actor: 'system:stripe', kind: 'status', reason: 'Recovered expired hold after delayed Stripe deposit capture' });
-			appointment = (await ctx.db.get(appointment._id))!;
+			if (appointment.status !== 'booked') {
+				await recordAppointmentChange(ctx, appointment, {
+					status: 'booked',
+					cancelledAt: undefined,
+					cancelledBy: undefined,
+					cancellationReason: undefined,
+					holdExpiresAt: undefined,
+				}, { actor: 'system:stripe', kind: 'status', reason: 'Recovered expired hold after delayed Stripe deposit capture' });
+				appointment = (await ctx.db.get(appointment._id))!;
+			}
 		}
 		if (
 			appointment.status === 'cancelled'
@@ -853,7 +838,7 @@ export const recordRefund = internalMutation({
 			await recordAppointmentChange(ctx, appointment, {
 				amountPaid: money.gross,
 				amountRefunded: roundMoney(money.refunded + delta),
-				...(netAfter === 0 ? { paymentStatus: 'refunded', refundedAt: appointment.refundedAt ?? effectiveAt } : {}),
+				...(fullyRefundedAppointment(appointment, netAfter) ? { paymentStatus: 'refunded', refundedAt: appointment.refundedAt ?? effectiveAt } : {}),
 				financialRevision: (appointment.financialRevision ?? 0) + 1,
 			}, {
 				actor: 'system:stripe',

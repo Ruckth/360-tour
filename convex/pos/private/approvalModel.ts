@@ -10,7 +10,7 @@ import { assertDiscount, assertOrderSize, assertPrice, assertPriceOverride, orde
 import { executeOrderRefund, refundState } from './orderRefunds';
 import { manualReduction, type StaffActor } from '../../auth/model';
 import { type ApprovalPayload } from '../../shared/staffTypes';
-import { executeAddItem, executeAttach, executeOverrideLinePrice, executeUpdateLine, executeUpdateSourceLine, executeVoidOrder, stackableOrderLine } from './lineCommands';
+import { assertRetailRangeAdjustment, executeAddItem, executeAttach, executeOverrideLinePrice, executeUpdateLine, executeUpdateSourceLine, executeVoidOrder, stackableOrderLine } from './lineCommands';
 import { ATTACHED_PRICE, FEE_FIXED, Line, Order, ReadCtx, appointmentLine, assertRoom, bookingLine, cleanText, isSourceRow, oneSource, orderCouponUnavailable, quoteOrderCoupon, sourceIssue } from './orderModel';
 import { linkableRow } from './paidLinkModel';
 import { executeLinkPaidLine, executeUnlinkPaidLine } from './paidLinks';
@@ -38,11 +38,13 @@ export async function previewStaffApproval(ctx: MutationCtx, order: Order, paylo
    if (line.membershipPlanId) throw new ConvexError(MEMBERSHIP_FIXED);
    let next: Line = { ...line };
    if (payload.kind === 'discount') {
+    assertRetailRangeAdjustment(line, 'discount');
     if (line.fee) throw new ConvexError(FEE_FIXED);
     if (line.kind === 'booking') throw new ConvexError(ATTACHED_PRICE);
     assertDiscount(payload.discount);
     next.discount = payload.discount;
    } else if (payload.action === 'overrideLinePrice') {
+    assertRetailRangeAdjustment(line, 'price');
     if (payload.price !== null) {
      if (line.kind === 'booking') throw new ConvexError(ATTACHED_PRICE);
      if (line.fee) throw new ConvexError(FEE_FIXED);

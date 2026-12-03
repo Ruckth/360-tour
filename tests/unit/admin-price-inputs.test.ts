@@ -5,6 +5,8 @@ import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { getFunctionName, type FunctionReference } from 'convex/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { Id } from 'convex/_generated/dataModel';
+import { ProductEditorSheet } from '@/components/stock/ProductEditorSheet';
 import { AdminPropertyEditor } from '@/components/admin/AdminPropertyEditor';
 import { AdminStaffServicesManager } from '@/components/admin/AdminStaffServicesManager';
 import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
@@ -71,11 +73,11 @@ it('shows a villa price error for three decimals, then saves an exact two-decima
   await render(createElement(AdminPropertyEditor, { propertyId: 'villa' }));
   const price = document.querySelector<HTMLInputElement>('#pr-price')!;
   expect(price.value).toBe('100.5');
-  price.value = '100.505';
+  await setValue(price, '100.505');
   await submit(price.form!);
   expect(document.querySelector('[role="alert"]')?.textContent).toBe('Enter a price with at most 2 decimals.');
   expect(state.save).not.toHaveBeenCalled();
-  price.value = '100.51';
+  await setValue(price, '100.51');
   await submit(price.form!);
   expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ propertyId: 'villa', pricePerNight: 10051 }));
 });
@@ -139,4 +141,55 @@ it('shows a service price error for three decimals, then saves an exact two-deci
   await setPrice('100.51');
   await submit(price.form!);
   expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'Massage', category: 'Wellness', options: [{ durationMin: 60, price: 10051 }], defaultDurationMin: 60 }));
+});
+
+it('uses the current villa price and currency when switching pricing modes', async () => {
+  await render(createElement(AdminPropertyEditor, { propertyId: 'villa' }));
+  const form = document.querySelector<HTMLInputElement>('#pr-price')!.form!;
+  const mode = form.querySelector<HTMLSelectElement>('fieldset select')!;
+  const switchTo = (value: string) => act(async () => {
+    mode.value = value;
+    mode.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await setValue(form.querySelector<HTMLInputElement>('#pr-price')!, '123.45');
+  await setValue(form.querySelector<HTMLInputElement>('#pr-currency')!, 'usd');
+  await switchTo('range');
+  expect(form.querySelector<HTMLInputElement>('input[id$="minimum"]')?.value).toBe('123.45');
+  expect(form.querySelector('label[for$="minimum"]')?.textContent).toContain('USD');
+  await switchTo('fixed');
+  expect(form.querySelector<HTMLInputElement>('#pr-price')?.value).toBe('123.45');
+  await submit(form);
+  expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    pricePerNight: 12345, rangedPrice: null, currency: 'usd',
+  }));
+});
+
+it('rejects malformed Standard variant prices and seeds a grouped price into Range exactly', async () => {
+  await render(createElement(ProductEditorSheet, {
+    branchId: 'branch' as Id<'branches'>, categories: [], onClose: vi.fn(),
+    onCloseAutoFocus: vi.fn(), onSaved: vi.fn(),
+  }));
+  const price = document.querySelector<HTMLInputElement>('input[id^="var-price-"]')!;
+  const form = price.form!;
+  await setValue(form.querySelector<HTMLInputElement>('#prod-name')!, 'Massage oil');
+  await setValue(price, '1,2');
+  await submit(form);
+  expect(state.save).not.toHaveBeenCalled();
+  expect(form.textContent).toContain('Enter a valid THB amount with up to 2 decimal places.');
+  await setValue(price, '1,234.56');
+  const mode = form.querySelector<HTMLSelectElement>('fieldset select')!;
+  await act(async () => {
+    mode.value = 'range';
+    mode.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(form.querySelector<HTMLInputElement>('input[id$="minimum"]')?.value).toBe('1234.56');
+  await act(async () => {
+    mode.value = 'fixed';
+    mode.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(form.querySelector<HTMLInputElement>('input[id^="var-price-"]')?.value).toBe('1,234.56');
+  await submit(form);
+  expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    variants: [expect.objectContaining({ label: 'Standard', price: 123456, rangedPrice: undefined })],
+  }));
 });

@@ -221,7 +221,7 @@ export function prepareReport(report: ReportData, filters: ReportFilters): Prepa
       const money = events.get(sale.id) ?? { collected: 0, refunded: 0 };
       const paidInRange = inRange(sale.paidDay);
       const discountInRange = inRange(sale.settlementDay ?? sale.paidDay);
-      const couponOnly = sale.kind === "order" && sale.collected === 0 && sale.discount > 0 && discountInRange;
+      const couponOnly = sale.kind === "order" && !sale.paidDay && sale.collected === 0 && sale.discount > 0 && discountInRange;
       lines.push({ sale, touch, group, paid: paidInRange ? 1 : 0, paidOther: 0, couponOnlySettlements: couponOnly ? 1 : 0, ...money, discount: discountInRange ? sale.discount : 0 });
     } else {
       const isStay = sale.kind === "stay";

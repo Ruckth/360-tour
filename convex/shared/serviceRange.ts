@@ -114,3 +114,19 @@ export function appointmentHoldExpiresAt(appointment: CheckoutWindow & {
 		serviceCheckoutExpiresAt(appointment),
 	);
 }
+
+type DepositState = {
+	rangeOffer?: ServiceRangeOffer;
+	coverage?: unknown;
+	amountPaid: number;
+};
+
+export function needsServiceDeposit(appointment: DepositState): boolean {
+	return Boolean(appointment.rangeOffer && !appointment.coverage && appointment.amountPaid === 0);
+}
+
+/** Legacy unpaid arrivals and starts are still holds. Preserve completed historical records. */
+export function isPendingServiceHold(appointment: DepositState & { status: string; paymentStatus: string }): boolean {
+	return needsServiceDeposit(appointment) && appointment.paymentStatus === 'unpaid'
+		&& (appointment.status === 'booked' || appointment.status === 'arrived' || appointment.status === 'in_service');
+}

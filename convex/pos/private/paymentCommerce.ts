@@ -109,8 +109,9 @@ export async function prepareCommercePayment(
     packageValidityDays: terms.packageValidityDays, voucherValidityDays: terms.voucherValidityDays,
   };
   const hasGoods = lines.some(isCommerceLine);
-  // The stock branch, else the branch prepaid credit was pinned to (top-up or credit spend), else the default.
-  const sellsAt = orderSellingBranch(order);
+  // Legacy deposit-only drafts may still carry their branch only on the pickup lines.
+  const pickupBranch = lines.find(line => line.retailRange)?.retailRange?.branchId;
+  const sellsAt = orderSellingBranch(order) ?? pickupBranch;
   const branch = sellsAt ? await requireBranchAccess(ctx, actor, sellsAt) :
     hasGoods || giftVouchers.length || spendsCredit || lines.some(line => line.coverage) ? await defaultPaymentBranch(ctx) : null;
   if (sellsAt && branch?.state !== 'active' && !frozen) {
@@ -188,7 +189,8 @@ export async function prepareCommercePayment(
       }
     } else if (line.retailRange) {
       if (!line.retailRange.sourceLineId) assertSwitch(settings, actor, 'products');
-      await reviewRetailRange(ctx, line, !!frozen, now);
+      if (line.retailRange.branchId !== sellsAt) paymentError('branch_unavailable', 'This pickup belongs to a different branch.');
+      await reviewRetailRange(ctx, order, line, !!frozen, now);
       row.catalogEvidence = line.retailRange;
       if (line.retailRange.sourceLineId) {
         // Only this row's own deposit is credited; any surplus stays a returnable advance on the deposit receipt.

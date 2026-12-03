@@ -1,5 +1,6 @@
 "use client";
 
+import { needsServiceDeposit } from "convex/shared/serviceRange";
 import { AppointmentIntakeDetails } from "@/components/admin/AppointmentIntakeDetails";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
@@ -157,7 +158,9 @@ export function AppointmentSheet({
   }
 
   const actions = appointment
-    ? NEXT_ACTIONS[appointment.status].filter((action) => action !== "no_show" || appointment.start <= now)
+    ? NEXT_ACTIONS[appointment.status].filter((action) => action === "no_show"
+        ? appointment.start <= now
+        : !needsServiceDeposit(appointment))
     : [];
   // One next step on screen; the other moves and corrections are in ⋯.
   const next: StatusAction | "book_again" | null = appointment

@@ -7,7 +7,7 @@ import { bookingRevision } from '../shared/bookingMoney';
 import { openOrderCharging, type OrderSource } from './private/orderLinks';
 import { bookingBalance, bookingChargeTotal, lineNet, orderTitle } from '../shared/orderMath';
 import { resortLocalParts } from '../shared/time';
-import { ATTACH_SCAN, LINK_TARGET, appointmentAttachable, bookingCheckoutBlock, bookingClosed, bookingPayable } from './private/orderModel';
+import { ATTACH_SCAN, LINK_TARGET, appointmentAttachable, bookedServiceName, bookingCheckoutBlock, bookingClosed, bookingPayable } from './private/orderModel';
 import { appointmentLinkProblem, bookingLinkProblem } from './private/paidLinkModel';
 import { attachContacts, contactBookings, findSources } from './private/sourceModel';
 import { assertReceiptCorrectionSupported } from './private/orderLifecycle';
@@ -67,12 +67,11 @@ export const listAttachable = staffQuery({
 		}
 		for (const appointment of appointments.values()) {
 			if (!appointmentAttachable(appointment)) continue;
-			const service = await ctx.db.get(appointment.serviceId);
 			const { date, time } = resortLocalParts(appointment.start);
 			rows.push({
 				kind: 'appointment' as const,
 				id: appointment._id as string,
-				name: service?.name ?? 'Appointment',
+				name: await bookedServiceName(ctx, appointment),
 				detail: `${date} ${time} · ${appointment.confirmationCode}`,
 				guestName: appointment.guestName,
 				price: appointment.price,
@@ -111,10 +110,9 @@ export const linkCandidates = staffQuery({
 		if (LINK_TARGET[line.kind] === 'appointment') {
 			for (const appointment of appointments.values()) {
 				if (appointment.paymentStatus === 'refunded') continue;
-				const service = await ctx.db.get(appointment.serviceId);
 				const { date, time } = resortLocalParts(appointment.start);
 				rows.push({
-					kind: 'appointment', id: appointment._id, name: service?.name ?? 'Appointment', detail: `${date} ${time} · ${appointment.confirmationCode}`, reference: appointment.confirmationCode,
+					kind: 'appointment', id: appointment._id, name: await bookedServiceName(ctx, appointment), detail: `${date} ${time} · ${appointment.confirmationCode}`, reference: appointment.confirmationCode,
 					guestName: appointment.guestName, price: appointment.price, owed: appointmentMoney(appointment).owed, currency: appointment.currency,
 					date, revision: appointment.revision ?? 0, problem: await appointmentLinkProblem(ctx, line, appointment)
 				});

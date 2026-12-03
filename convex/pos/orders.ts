@@ -1,4 +1,4 @@
-import { refundablePickupDeposit } from './private/retailRange';
+import { matchesPickupOrder, pickupHoldDeadline, refundablePickupDeposit } from './private/retailRange';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { requireBranchAccess } from '../branches/model';
 import { readStockAvailability } from '../commerce/model';
@@ -14,11 +14,11 @@ import { appointmentMoney } from '../services/model';
 import { stayMoney } from '../shared/stayMoney';
 import { couponVersion } from '../marketing/model';
 import { orderLineLinks } from './private/lineLinks';
-import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, orderPaymentRecord, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
+import { correctionPreviewBlocker, draftExemptVariants, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, orderPaymentRecord, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
 import { orderLines } from './private/orderLines';
 import { activeOrderFor, orderState, ordersForSource } from './private/orderLinks';
 import { isOpenOrder } from './private/orderLinks';
-import { MAX_ORDER_REFUNDS, lineNet, orderTitle, roundMoney } from '../shared/orderMath';
+import { MAX_ORDER_REFUNDS, lineDepositSurplus, lineNet, orderTitle, roundMoney } from '../shared/orderMath';
 import { isWalkInLine, orderRefundTotal, orderRefundView, orderRefunds } from './private/orderRefunds';
 import { COMMERCE_LIMITS } from '../shared/commerce/caps';
 import { type OrderPromotionView } from '../shared/posCoupons';
@@ -208,7 +208,7 @@ export const getOrder = staffQuery({
 		const returnCredits = activeReturn ? splitReturnCredits(activeReturn.voucherCredits, credit) : null;
 		const returnVoucherCredits = returnCredits ? await readReturnVoucherCredits(ctx, returnCredits.vouchers, giftTenders) : [];
 		const unlimitedIssuedBenefits = issuedBenefits.filter(benefit => benefit.issuedExpiresAt === null);
-		const totals = receiptTotals(order, lines);
+		const totals = receiptTotals(order, lines, open ? await draftExemptVariants(ctx, lines) : undefined);
 		const commerce = isCommerceReceipt(order, lines, voucherPayments.length > 0);
 		const correctionBlocker = settled ? correctionPreviewBlocker(commerce, activeReturn) : null;
 		const posRefunds = await readReceiptRefunds(ctx, order, settled, commerce);
@@ -251,17 +251,27 @@ export const getOrder = staffQuery({
 					? Math.max(0, lineNet(line) - refunded) : 0,
 			};
 			const goodwillDiscount = lineGoodwillDiscount(line);
+			// Use the settlement row's recorded deposit and discounts, even after the original deposit is refunded.
+			const depositSourceId = line.retailRange?.sourceLineId;
+			const depositSurplus = depositSourceId ? lineDepositSurplus(line, goodwillDiscount) : 0;
+			const depositSource = depositSurplus && depositSourceId ? await read(() => ctx.db.get(depositSourceId)) : null;
+			const depositReceiptNumber = depositSource ? (await read(() => ctx.db.get(depositSource.orderId)))?.receiptNumber : undefined;
 			const draftPackage = !line.saleSnapshot && line.packageVersionId ? draftPackages?.get(line.packageVersionId) : undefined;
 			const durationMin = lineDuration(line);
+      const pickupExpiresAt = line.retailRange && line.retailRangeState === 'reserved' &&
+        !line.retailRange.sourceLineId && matchesPickupOrder(order, line.retailRange)
+        ? pickupHoldDeadline(line, await read(() => ctx.db.get(line.retailRange!.reservationId))) : null;
 			rows.push({
 				...withoutCreditIds(line, credit),
         ...(line.retailRange && !line.retailRange.sourceLineId ? {
-          pickupCanQuote: line.retailRangeState === 'reserved' && line.retailRange.pickupBy > Date.now(),
+          pickupExpiresAt,
+          pickupCanQuote: (pickupExpiresAt ?? 0) > Date.now() && !line.saleSnapshot?.returnedAmount,
           pickupRefundDue: Math.max(0, refundablePickupDeposit(line) - (line.saleSnapshot?.returnedAmount ?? 0)),
         } : {}),
 				...(durationMin === undefined ? {} : { durationMin }),
 				name: line.saleSnapshot?.label ?? line.name,
 				net: lineNet(line) - goodwillDiscount,
+				...(depositSurplus ? { depositSurplus, depositReceiptNumber } : {}),
 				...(goodwillDiscount ? { goodwillDiscount } : {}),
 				...(draftPackage ? { draftPackage } : {}),
 				...refundAmounts,
