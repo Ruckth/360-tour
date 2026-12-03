@@ -30,7 +30,7 @@ export function DirectoryFilters({ views, currentView, canSort, sort, chase }: {
           {active ? <span aria-hidden className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary ring-2 ring-background" /> : null}
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-sm" aria-describedby={undefined}>
+      <DialogContent className="md:max-w-sm" aria-describedby={undefined}>
         <DialogTitle>Customer filters</DialogTitle>
         <fieldset className="grid grid-cols-2 gap-2">
           <legend className="mb-2 text-sm font-medium">View</legend>

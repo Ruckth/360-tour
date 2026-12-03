@@ -65,7 +65,6 @@ function reviewLabel(count: FunctionReturnType<typeof api.bookings.guestLinks.li
  */
 export function CustomersDirectory({ archived, review = false, chase, view: requested, sort }: { archived: boolean; review?: boolean; chase?: ChaseFilter; view?: ValueView; sort?: DirectorySort }) {
   const router = useRouter();
-  const listId = useId();
   const createButton = useRef<HTMLButtonElement>(null);
   // A failed count or access read only drops it from the view options; the directory keeps working.
   const { count: reviewCount, access } = useQueries(TAB_READS) as {
@@ -126,7 +125,7 @@ export function CustomersDirectory({ archived, review = false, chase, view: requ
       <div className="flex items-start gap-2">
         {canSearch ? (
           <div ref={searchBox} className="grid min-w-0 flex-1 gap-1 [&>div]:min-w-0 [&_input]:h-11">
-            <SearchBox value={query} onChange={setQuery} label="Name, phone or email" placeholder="Search customers" maxLength={200} describedBy={query.trim().length === 1 ? hintId : undefined} />
+            <SearchBox value={query} onChange={setQuery} label="Search customers by name, phone or email" placeholder="Search customers" maxLength={200} describedBy={query.trim().length === 1 ? hintId : undefined} />
             {query.trim().length === 1 ? <p id={hintId} className="text-xs text-muted-foreground">Type at least 2 characters to search.</p> : null}
           </div>
         ) : <h2 className="flex min-h-11 min-w-0 flex-1 items-center font-semibold">{viewLabel}</h2>}
@@ -136,19 +135,17 @@ export function CustomersDirectory({ archived, review = false, chase, view: requ
         </Button>
       </div>
       {chase ? (
-        <div id={listId}>
-          <InlineErrorBoundary resetKey={chase} message="Couldn't load To chase." renderFallback={(retry) => <Failure message="Couldn't load To chase. Check your connection and try again." retry={retry} />}>
-            <ChaseQueue filter={chase} />
-          </InlineErrorBoundary>
-        </div>
+        <InlineErrorBoundary resetKey={chase} message="Couldn't load To chase." renderFallback={(retry) => <Failure message="Couldn't load To chase. Check your connection and try again." retry={retry} />}>
+          <ChaseQueue filter={chase} />
+        </InlineErrorBoundary>
       ) : review ? (
-        <section id={listId} aria-label="Stays that need review" className="overflow-hidden rounded-xl border border-border bg-card">
+        <section aria-label="Stays that need review" className="overflow-hidden rounded-xl border border-border bg-card">
           <InlineErrorBoundary resetKey="review" message="Couldn't load stays to review." renderFallback={(retry) => <Failure message="Couldn't load stays to review. Check your connection and try again." retry={() => { clearReviewPage(); retry(); }} />}>
             <LinkReview />
           </InlineErrorBoundary>
         </section>
       ) : (
-        <section id={listId} aria-label={archived ? "Archived customers" : view ? `${viewLabel} customers` : "Customers"} className="overflow-hidden rounded-xl border border-border bg-card">
+        <section aria-label={archived ? "Archived customers" : view ? `${viewLabel} customers` : "Customers"} className="overflow-hidden rounded-xl border border-border bg-card">
           <InlineErrorBoundary
             resetKey={key}
             message="Couldn't load customers."
@@ -165,10 +162,7 @@ export function CustomersDirectory({ archived, review = false, chase, view: requ
               onCursors={(next) => setPaging({ key, cursors: next })}
               empty={
                 view ? <EmptyState>{EMPTY_VIEW[view]}</EmptyState> : search.length >= 2 ? (
-                  <EmptyState action={<div className="flex flex-wrap justify-center gap-2">
-                    {archived ? null : <Button className="h-auto min-h-10 whitespace-normal [overflow-wrap:anywhere]" onClick={() => setCreating(search)}>Add “{search}” as new customer</Button>}
-                    <Button variant="outline" onClick={clearSearch}>Clear search</Button>
-                  </div>}>
+                  <EmptyState action={<Button variant="outline" onClick={clearSearch}>Clear search</Button>}>
                     {`No ${archived ? "archived " : ""}customers match “${search}”.`}
                     {looksLikePhone(search) ? " Enter the full phone number." : ""}
                   </EmptyState>

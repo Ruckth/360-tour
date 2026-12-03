@@ -168,7 +168,7 @@ const type = (input: HTMLInputElement | HTMLTextAreaElement, value: string) => a
   Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
 });
-const searchInput = () => document.querySelector<HTMLInputElement>('input[aria-label="Name, phone or email"]')!;
+const searchInput = () => document.querySelector<HTMLInputElement>('input[aria-label="Search customers by name, phone or email"]')!;
 
 const filterButton = () => document.querySelector<HTMLButtonElement>('button[title="Customer filters"]')!;
 const openFilters = () => act(async () => filterButton().click());
@@ -182,8 +182,8 @@ describe("Customers directory", () => {
     await type(searchInput(), value);
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   };
-  const openNewCustomer = async (label: string) => {
-    await act(async () => button(label)!.click());
+  const openNewCustomer = async () => {
+    await act(async () => button("New customer")!.click());
     // The form is loaded on demand.
     await act(async () => { await import("@/components/admin/customers/NewCustomerForm"); await vi.advanceTimersByTimeAsync(50); });
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
@@ -263,7 +263,8 @@ describe("Customers directory", () => {
     await search("Zed");
     expect(state.listArgs.at(-1)).toMatchObject({ query: "Zed" });
     expect(text()).toContain("No customers match “Zed”.");
-    expect(button("Add “Zed” as new customer")).toBeDefined();
+    expect(button("Add “Zed” as new customer")).toBeUndefined();
+    expect(buttons("New customer")).toHaveLength(1);
     await search("0812");
     expect(text()).toContain("Enter the full phone number");
     await act(async () => button("Clear search")!.click());
@@ -327,7 +328,7 @@ describe("Customers directory", () => {
     await render();
     await search("081.234.5678");
     expect(text()).toContain("Enter the full phone number");
-    await openNewCustomer("Add “081.234.5678” as new customer");
+    await openNewCustomer();
     expect(document.querySelector<HTMLInputElement>("#customer-phone")!.value).toBe("081.234.5678");
     expect(document.querySelector<HTMLInputElement>("#customer-name")!.value).toBe("");
   });
@@ -363,7 +364,7 @@ describe("Customers directory", () => {
     state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
     await render();
     await search("Mali Chan");
-    await openNewCustomer("Add “Mali Chan” as new customer");
+    await openNewCustomer();
     const name = document.querySelector<HTMLInputElement>("#customer-name")!;
     expect(name.value).toBe("Mali Chan");
     expect(button("Cancel")).toBeDefined();
@@ -380,7 +381,7 @@ describe("Customers directory", () => {
     state.matches.set("ann@example.com", [row("cust_old", "Merged Match", { archived: true, mergedInto: "cust_kept", contact: { kind: "email", masked: "a***@example.com" } })]);
     state.matches.set("ann@", [row("cust_never", "Too Early")]);
     await render();
-    await openNewCustomer("New customer");
+    await openNewCustomer();
     await type(document.querySelector<HTMLInputElement>("#customer-phone")!, "081.234.5678");
     // An email is only checked once it looks like one.
     await type(document.querySelector<HTMLInputElement>("#customer-email")!, "ann@");
@@ -729,7 +730,7 @@ describe("Needs review", () => {
     await openFilters();
     expect(viewOptions().map((radio) => [viewLabel(radio), radio.checked])).toEqual([["All customers", false], ["In house", false], ["Arriving", false], ["Lapsed", false], ["To chase", false], ["Archived", false], ["Needs review (99+)", true]]);
     await act(async () => button("Done")!.click());
-    expect(document.querySelector('input[aria-label="Name, phone or email"]')).toBeNull();
+    expect(searchInput()).toBeNull();
     expect(text()).toContain("0812344821 · ann@example.com");
     expect(text()).toMatch(/Ann Lee · .+ → .+/);
     expect(link("Open booking")?.getAttribute("href")).toBe("/admin/hotel?booking=b_review");
