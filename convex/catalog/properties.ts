@@ -6,6 +6,7 @@ import { configurationWriter } from '../settings/model';
 import { appendRecordHistory } from '../settings/model';
 import { amount, required } from '../shared/validation';
 import { toPublicProperty, type PublicProperty } from './model';
+import { PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST } from '../shared/imageUrls';
 import { propertyImageUrl, propertyNightlyPrice, savePropertyEdit } from './private/propertyEdits';
 import { assertUncertifiedRoomGrowth, certifyOrdinaryRoom, MAX_TOUR_ROOMS, propertyRooms, roomEditByteGrowth, roomEditWithCertificate, sortTourRooms } from './private/tourRooms';
 import { deliverVillaCacheInvalidation } from './private/villaInvalidation';
@@ -217,9 +218,20 @@ export const appendUploadedPhotos = adminMutation({
 	handler: async (ctx, { propertyId, urls }) => {
 		const property = await ctx.db.get(propertyId);
 		if (!property) throw new Error('Property not found');
-		// Each finalized receipt has a unique immutable URL. Replaying an append is a no-op.
-		const additions = [...new Set(textList(urls, 'Images', 30).map(propertyImageUrl))]
-			.filter(url => !property.images.includes(url));
+		const additions: string[] = [];
+		for (const url of new Set(textList(urls, 'Images', 30).map(propertyImageUrl))) {
+			if ([PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST].some(host => url.startsWith(`https://${host}/`))) {
+				const filename = new URL(url).pathname.split('/').pop() ?? '';
+				const receiptId = ctx.db.normalizeId('propertyMediaUploads', filename.split('.')[0]);
+				const receipt = receiptId && await ctx.db.get(receiptId);
+				if (!receipt || receipt.url !== url || receipt.kind !== 'photo' || receipt.propertyId !== propertyId ||
+					receipt.owner !== ctx.operationsAccess.tokenIdentifier) throw new Error('Gallery upload unavailable');
+				if (receipt.galleryAppended) continue;
+				// Commit receipt consumption and the gallery revision in the same transaction.
+				await ctx.db.patch(receipt._id, { galleryAppended: true });
+			}
+			if (!property.images.includes(url)) additions.push(url);
+		}
 		if (!additions.length) return;
 		const images = textList([...property.images, ...additions], 'Images', 30);
 		await savePropertyEdit(ctx, property, { images }, ctx.admin.email);

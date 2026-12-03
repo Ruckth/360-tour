@@ -8,6 +8,7 @@ export const catalogTables = {
 		propertyId: v.id('properties'), owner: v.string(),
 		kind: v.union(v.literal('photo'), v.literal('panorama')), contentType: v.string(),
 		size: v.number(), expiresAt: v.number(), etag: v.optional(v.string()), url: v.optional(v.string()),
+		galleryAppended: v.optional(v.boolean()),
 	}).index('by_expiresAt', ['expiresAt']),
 
 

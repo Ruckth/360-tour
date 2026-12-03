@@ -253,8 +253,8 @@ describe('property media publication', () => {
     const { t, admin, propertyId } = await setup();
     await admin.mutation(api.catalog.properties.update, { propertyId, images: ['/cover.jpg'] });
     const append = (url: string) => admin.mutation(api.catalog.properties.appendUploadedPhotos, { propertyId, urls: [url] });
-    const first = 'https://media.helpgueststay.com/a.webp';
-    const second = 'https://media.helpgueststay.com/b.webp';
+    const first = '/a.webp';
+    const second = '/b.webp';
     await Promise.all([append(first), append(second)]);
     await append(first);
     const property = await t.run(ctx => ctx.db.get(propertyId));
@@ -262,6 +262,23 @@ describe('property media publication', () => {
     expect(property?.images.slice(1).sort()).toEqual([first, second]);
     expect(property?.revision).toBe(3);
     await expect(append('https://pub-faeea5112d2449d39cd91d93aa4c0603.r2.dev/a.webp')).rejects.toThrow('Images must be');
+  });
+
+  it('does not resurrect a removed R2 photo when an append acknowledgement is lost', async () => {
+    const { t, admin, propertyId } = await setup();
+    const url = await t.run(async ctx => {
+      const receipt = await ctx.db.insert('propertyMediaUploads', {
+        owner: 'admin', propertyId, kind: 'photo', contentType: 'image/png', size: 32, expiresAt: Date.now() + 300000,
+      });
+      const value = `https://media.helpgueststay.com/properties/${propertyId}/photo/${receipt}.png`;
+      await ctx.db.patch(receipt, { url: value, etag: 'one' });
+      return value;
+    });
+    const append = () => admin.mutation(api.catalog.properties.appendUploadedPhotos, { propertyId, urls: [url] });
+    await append();
+    await admin.mutation(api.catalog.properties.update, { propertyId, images: [] });
+    await append();
+    expect((await t.run(ctx => ctx.db.get(propertyId)))?.images).toEqual([]);
   });
 
   it('binds a receipt to its owner, allows one validated version, and finishes across rollback', async () => {

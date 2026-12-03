@@ -1,4 +1,4 @@
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import { internalMutation, internalQuery, type QueryCtx } from '../auth/model';
 import { uploadProblem } from '../shared/imageUploads';
@@ -39,7 +39,7 @@ export const pin = internalMutation({
       if (receipt.etag !== args.etag) throw new Error('Upload changed during verification');
       return;
     }
-    if (receipt.expiresAt <= Date.now()) throw new Error('Upload expired. Select the image again.');
+    if (receipt.expiresAt <= Date.now()) throw new ConvexError({ code: 'UPLOAD_EXPIRED', message: 'Upload expired. Select the image again.' });
     await ctx.db.patch(receipt._id, { etag: args.etag });
   },
 });

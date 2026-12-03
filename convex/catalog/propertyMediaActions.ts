@@ -8,7 +8,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { adminAction } from '../auth/model';
@@ -159,36 +159,10 @@ export function detectImageContentType(bytes: Uint8Array): SupportedImageType | 
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     return 'image/jpeg';
   }
-  if (
-    bytes.length >= 8 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  ) {
-    return 'image/png';
-  }
-  if (
-    bytes.length >= 16 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50 &&
-    bytes[12] === 0x56 &&
-    bytes[13] === 0x50 &&
-    bytes[14] === 0x38 &&
-    (bytes[15] === 0x20 || bytes[15] === 0x4c || bytes[15] === 0x58)
-  ) {
-    return 'image/webp';
-  }
+  const header = Buffer.from(bytes);
+  if (header.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
+  if (header.toString('latin1', 0, 4) === 'RIFF' && header.toString('latin1', 8, 12) === 'WEBP' &&
+      ['VP8 ', 'VP8L', 'VP8X'].includes(header.toString('latin1', 12, 16))) return 'image/webp';
   return null;
 }
 
@@ -309,53 +283,72 @@ function formatCopySource(bucket: string, key: string): string {
   return `${encodeURIComponent(bucket)}/${encodedKey}`;
 }
 
-async function readBoundedPrefix(body: unknown, maxBytes: number): Promise<Uint8Array> {
-  if (!body) return new Uint8Array(0);
-  if (body instanceof Uint8Array) return body.subarray(0, maxBytes);
-
-  if (typeof body === 'object' && Symbol.asyncIterator in body) {
-    const out = new Uint8Array(maxBytes);
-    let offset = 0;
-    const iterable = body as AsyncIterable<Uint8Array | string> & { destroy?: () => void };
-    try {
-      for await (const rawChunk of iterable) {
-        const chunk =
-          typeof rawChunk === 'string'
-            ? new TextEncoder().encode(rawChunk)
-            : rawChunk instanceof Uint8Array
-              ? rawChunk
-              : new Uint8Array(rawChunk);
-        const take = Math.min(chunk.byteLength, maxBytes - offset);
-        if (take > 0) {
-          out.set(chunk.subarray(0, take), offset);
-          offset += take;
-        }
-        if (offset >= maxBytes) break;
-      }
-    } finally {
-      iterable.destroy?.();
-    }
-    return out.subarray(0, offset);
+async function verifyStagedImage(client: S3Client, bucket: string, stagingKey: string, receipt: MediaReceipt) {
+  const stagedHead = await headObjectOrNull(client, bucket, stagingKey);
+  if (!stagedHead) {
+    throw new Error('Uploaded image not found. Please retry.');
   }
 
   if (
-    typeof body === 'object' &&
-    'transformToByteArray' in body &&
-    typeof (body as { transformToByteArray?: unknown }).transformToByteArray === 'function'
+    typeof stagedHead.ContentLength !== 'number' ||
+    !Number.isSafeInteger(stagedHead.ContentLength) ||
+    stagedHead.ContentLength <= 0
   ) {
-    const bytes = await (body as { transformToByteArray: () => Promise<Uint8Array> }).transformToByteArray();
-    return bytes.subarray(0, maxBytes);
+    throw new Error('Select a nonempty image');
+  }
+  if (stagedHead.ContentLength !== receipt.size) {
+    throw new ConvexError('Uploaded image size does not match');
+  }
+  const actualProblem = uploadProblem(
+    receipt.kind,
+    receipt.contentType,
+    stagedHead.ContentLength,
+  );
+  if (actualProblem) throw new Error(actualProblem);
+
+  if (normalizeContentType(stagedHead.ContentType) !== receipt.contentType) {
+    throw new ConvexError('Uploaded image type does not match');
   }
 
-  return new Uint8Array(0);
-}
+  const etag = normalizeEtag(stagedHead.ETag);
 
-function parseContentRangeTotal(contentRange: string | undefined): number | null {
-  if (!contentRange) return null;
-  const match = /\/(\d+)$/.exec(contentRange.trim());
-  if (!match) return null;
-  const total = Number(match[1]);
-  return Number.isSafeInteger(total) ? total : null;
+  let rangeResponse;
+  try {
+    rangeResponse = await client.send(
+      new GetObjectCommand({
+        Bucket: bucket,
+        Key: stagingKey,
+        IfMatch: etag,
+        Range: `bytes=0-${MAGIC_BYTE_LIMIT - 1}`,
+      }),
+    );
+  } catch (error) {
+    if (isPreconditionFailedError(error)) {
+      throw new Error('Upload changed during verification');
+    }
+    if (isNotFoundError(error)) {
+      throw new Error('Uploaded image not found. Please retry.');
+    }
+    if (isInvalidRangeError(error)) {
+      throw new Error('Select a nonempty image');
+    }
+    throw new Error('Could not verify uploaded image. Please retry.');
+  }
+
+  if (rangeResponse.ETag && normalizeEtag(rangeResponse.ETag) !== etag) {
+    throw new Error('Upload changed during verification');
+  }
+  const prefixLength = Math.min(receipt.size, MAGIC_BYTE_LIMIT);
+  if (rangeResponse.ContentLength !== prefixLength ||
+      rangeResponse.ContentRange !== `bytes 0-${prefixLength - 1}/${receipt.size}` || !rangeResponse.Body) {
+    throw new ConvexError('Uploaded image size does not match');
+  }
+  const prefix = await rangeResponse.Body.transformToByteArray();
+  const detected = detectImageContentType(prefix);
+  if (!detected || detected !== receipt.contentType) {
+    throw new ConvexError('Uploaded file bytes do not match an accepted JPEG, PNG or WebP image');
+  }
+  return etag;
 }
 
 async function copyValidatedObject(
@@ -385,14 +378,6 @@ async function copyValidatedObject(
   );
 }
 
-async function requireOwnerToken(ctx: {
-  auth: { getUserIdentity: () => Promise<{ tokenIdentifier: string } | null> };
-}): Promise<string> {
-  const identity = await ctx.auth.getUserIdentity();
-  if (!identity?.tokenIdentifier) throw new Error('Not authenticated');
-  return identity.tokenIdentifier;
-}
-
 export const start = adminAction({
   args: {
     propertyId: v.id('properties'),
@@ -420,7 +405,7 @@ export const start = adminAction({
     if (problem) throw new Error(problem);
 
     const config = readR2Config();
-    const owner = await requireOwnerToken(ctx);
+    const owner = ctx.operationsAccess.tokenIdentifier;
     const receipt: MediaReceipt = await ctx.runMutation(internal.catalog.propertyMedia.issue, {
       propertyId: args.propertyId,
       kind: args.kind,
@@ -431,7 +416,7 @@ export const start = adminAction({
 
     const remainingMs = receipt.expiresAt - Date.now();
     if (remainingMs <= 0) {
-      throw new Error('Upload expired. Select the image again.');
+      throw new ConvexError({ code: 'UPLOAD_EXPIRED', message: 'Upload expired. Select the image again.' });
     }
     const expiresIn = Math.max(1, Math.min(PRESIGN_MAX_SECONDS, Math.floor(remainingMs / 1000)));
     const { stagingKey } = deriveMediaKeys(receipt);
@@ -464,7 +449,7 @@ export const finish = adminAction({
   },
   returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
-    const owner = await requireOwnerToken(ctx);
+    const owner = ctx.operationsAccess.tokenIdentifier;
     const receipt: MediaReceipt = await ctx.runQuery(internal.catalog.propertyMedia.read, {
       receiptId: args.receiptId,
       owner,
@@ -484,93 +469,25 @@ export const finish = adminAction({
 
     const client = createR2Client(config);
     try {
-      let etag: string;
-
-      if (receipt.etag) {
-        etag = normalizeEtag(receipt.etag);
-        const existingDestination = await headObjectOrNull(client, config.publicBucket, publicKey);
-        if (existingDestination) {
-          if (!destinationMatchesReceipt(existingDestination, receipt, etag)) {
-            throw new Error('Published image does not match this upload');
-          }
-          const completedUrl: string = await ctx.runMutation(
-            internal.catalog.propertyMedia.complete,
-            { receiptId: receipt._id, owner, etag, url: publicUrl },
-          );
-          return completedUrl;
-        }
+      let etag = receipt.etag;
+      async function alreadyPublished(version: string) {
+        const destination = await headObjectOrNull(client, config.publicBucket, publicKey);
+        if (!destination) return false;
+        if (!destinationMatchesReceipt(destination, receipt, version)) throw new Error('Published image does not match this upload');
+        return true;
+      }
+      let published = false;
+      if (etag) {
+        published = await alreadyPublished(etag);
       } else {
         if (receipt.expiresAt <= Date.now()) {
-          throw new Error('Upload expired. Select the image again.');
+          throw new ConvexError({ code: 'UPLOAD_EXPIRED', message: 'Upload expired. Select the image again.' });
         }
 
-        const stagedHead = await headObjectOrNull(client, config.stagingBucket, stagingKey);
-        if (!stagedHead) {
-          throw new Error('Uploaded image not found. Please retry.');
-        }
-
-        if (
-          typeof stagedHead.ContentLength !== 'number' ||
-          !Number.isSafeInteger(stagedHead.ContentLength) ||
-          stagedHead.ContentLength <= 0
-        ) {
-          throw new Error('Select a nonempty image');
-        }
-        if (stagedHead.ContentLength !== receipt.size) {
-          throw new Error('Uploaded image size does not match');
-        }
-        const actualProblem = uploadProblem(
-          receipt.kind,
-          receipt.contentType,
-          stagedHead.ContentLength,
-        );
-        if (actualProblem) throw new Error(actualProblem);
-
-        if (normalizeContentType(stagedHead.ContentType) !== receipt.contentType) {
-          throw new Error('Uploaded image type does not match');
-        }
-
-        etag = normalizeEtag(stagedHead.ETag);
-
-        let rangeResponse;
-        try {
-          rangeResponse = await client.send(
-            new GetObjectCommand({
-              Bucket: config.stagingBucket,
-              Key: stagingKey,
-              IfMatch: etag,
-              Range: `bytes=0-${MAGIC_BYTE_LIMIT - 1}`,
-            }),
-          );
-        } catch (error) {
-          if (isPreconditionFailedError(error)) {
-            throw new Error('Upload changed during verification');
-          }
-          if (isNotFoundError(error)) {
-            throw new Error('Uploaded image not found. Please retry.');
-          }
-          if (isInvalidRangeError(error)) {
-            throw new Error('Select a nonempty image');
-          }
-          throw new Error('Could not verify uploaded image. Please retry.');
-        }
-
-        if (rangeResponse.ETag && normalizeEtag(rangeResponse.ETag) !== etag) {
-          throw new Error('Upload changed during verification');
-        }
-        const rangeTotal = parseContentRangeTotal(rangeResponse.ContentRange);
-        if (rangeTotal !== null && rangeTotal !== receipt.size) {
-          throw new Error('Uploaded image size does not match');
-        }
-
-        const prefix = await readBoundedPrefix(rangeResponse.Body, MAGIC_BYTE_LIMIT);
-        const detected = detectImageContentType(prefix);
-        if (!detected || detected !== receipt.contentType) {
-          throw new Error('Uploaded file bytes do not match an accepted JPEG, PNG or WebP image');
-        }
+        etag = await verifyStagedImage(client, config.stagingBucket, stagingKey, receipt);
 
         if (receipt.expiresAt <= Date.now()) {
-          throw new Error('Upload expired. Select the image again.');
+          throw new ConvexError({ code: 'UPLOAD_EXPIRED', message: 'Upload expired. Select the image again.' });
         }
 
         await ctx.runMutation(internal.catalog.propertyMedia.pin, {
@@ -580,40 +497,28 @@ export const finish = adminAction({
         });
       }
 
-      try {
-        await copyValidatedObject(client, config, stagingKey, publicKey, etag, receipt);
-      } catch (error) {
-        if (isNotFoundError(error) || isPreconditionFailedError(error)) {
-          const reconciled = await headObjectOrNull(client, config.publicBucket, publicKey);
-          if (reconciled) {
-            if (!destinationMatchesReceipt(reconciled, receipt, etag)) {
-              throw new Error('Published image does not match this upload');
+      if (!published) {
+        try {
+          await copyValidatedObject(client, config, stagingKey, publicKey, etag, receipt);
+        } catch (error) {
+          if (!isNotFoundError(error) && !isPreconditionFailedError(error)) {
+            throw new Error('Could not publish uploaded image. Please retry.');
+          }
+          if (!await alreadyPublished(etag)) {
+            if (isNotFoundError(error) && receipt.expiresAt <= Date.now()) {
+              throw new ConvexError({ code: 'UPLOAD_EXPIRED', message: 'Upload expired. Select the image again.' });
             }
-            const completedUrl: string = await ctx.runMutation(
-              internal.catalog.propertyMedia.complete,
-              { receiptId: receipt._id, owner, etag, url: publicUrl },
-            );
-            return completedUrl;
+            throw new Error(isPreconditionFailedError(error) ? 'Upload changed during verification' : 'Uploaded image not found. Please retry.');
           }
-          if (isPreconditionFailedError(error)) {
-            throw new Error('Upload changed during verification');
-          }
-          throw new Error(
-            receipt.expiresAt <= Date.now()
-              ? 'Upload expired. Select the image again.'
-              : 'Uploaded image not found. Please retry.',
-          );
         }
-        throw new Error('Could not publish uploaded image. Please retry.');
       }
 
-      const completedUrl: string = await ctx.runMutation(internal.catalog.propertyMedia.complete, {
+      return await ctx.runMutation(internal.catalog.propertyMedia.complete, {
         receiptId: receipt._id,
         owner,
         etag,
         url: publicUrl,
       });
-      return completedUrl;
     } finally {
       client.destroy();
     }

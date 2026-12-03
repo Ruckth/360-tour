@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { Doc, Id } from "convex/_generated/dataModel";
+import { ConvexError } from "convex/values";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -109,6 +110,7 @@ beforeEach(() => {
   state.properties = [];
   state.propertyDetail = { property: makeProperty(), rooms: [], deleteBlocker: null, slugLocked: false };
   state.tabParam = "";
+  state.mediaAction.mockReset();
   state.push.mockReset();
   state.mutations = [];
   state.mutationError = null;
@@ -251,6 +253,25 @@ describe("Gallery cover one-step reorder (M35)", () => {
 });
 
 describe("R2 gallery upload", () => {
+  it("checks the receipt after two lost replies, then renews an expired receipt once", async () => {
+    const property = makeProperty({});
+    const url = "https://media.helpgueststay.com/two.png";
+    state.mediaAction.mockResolvedValueOnce({ receiptId: "old", uploadUrl: "https://upload.example.test/old" })
+      .mockRejectedValueOnce(new ConvexError({ code: "UPLOAD_EXPIRED" }))
+      .mockResolvedValueOnce({ receiptId: "new", uploadUrl: "https://upload.example.test/new" })
+      .mockResolvedValueOnce(url);
+    const put = vi.fn().mockRejectedValueOnce(new TypeError("network")).mockRejectedValueOnce(new TypeError("network"))
+      .mockResolvedValueOnce({ ok: true, status: 200 });
+    vi.stubGlobal("fetch", put);
+    await render(createElement(PropertyPhotosEditor, { property, r2Uploads: true }));
+    const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { value: [new File(["image"], "two.png", { type: "image/png" })] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    expect(put).toHaveBeenCalledTimes(3);
+    expect(state.mediaAction.mock.calls.map(([name]) => name.split(":")[1])).toEqual(["start", "finish", "start", "finish"]);
+    expect(state.mutations).toContainEqual(["catalog/properties:appendUploadedPhotos", { propertyId: property._id, urls: [url] }]);
+  });
+
   it("reconciles an interrupted write and saves the completed part of a batch", async () => {
     const property = makeProperty({});
     const uploadUrl = "https://upload.example.test/fixture";
