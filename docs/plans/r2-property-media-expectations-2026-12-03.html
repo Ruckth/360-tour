@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>360-tour · R2 property media expectations and rollout</title>
+<!--
+  feature-docs · expectations template v2
+  Keep the style block. Add page-only rules below the page extras marker.
+  Keep this page self-contained so it works offline and on a hosted Ticket page.
+-->
+<style>
+:root {
+  color-scheme: light;
+  --paper:#f5f7fb; --sheet:#fff; --ink:#1a2233; --muted:#526078; --rule:#dce3ed;
+  --accent:#2647bc; --accent-bg:#edf2ff; --stage:#edf1f7;
+  --blue:#2647bc; --blue-bg:#eaf0ff; --teal:#126655; --teal-bg:#e5f5ed;
+  --plum:#70458a; --plum-bg:#f2eafa; --amber:#874811; --amber-bg:#fff1dc;
+  --slate:#4e5b6e; --slate-bg:#ecf0f5;
+  --sans:system-ui,-apple-system,"Segoe UI","Sukhumvit Set","Noto Sans Thai","Leelawadee UI",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+* {box-sizing:border-box}
+html {background:var(--paper)}
+body {margin:0;color:var(--ink);font:16px/1.65 var(--sans);overflow-wrap:anywhere}
+a {color:var(--accent);text-underline-offset:.2em}
+:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+code {font:13px/1.5 var(--mono);background:var(--slate-bg);padding:2px 5px;border-radius:4px}
+.wrap {width:min(100%,1064px);margin:auto;padding:clamp(22px,4vw,52px) clamp(14px,3.1vw,34px) 50px}
+.hero {border-block-start:4px solid var(--accent);border-radius:4px 4px 16px 16px;background:linear-gradient(125deg,#fff 25%,#eef2ff);padding:clamp(18px,4vw,40px);margin-bottom:20px}
+.eyebrow,.meta {color:var(--muted);font-size:13px}
+.eyebrow {font-weight:700}
+.meta {display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin-top:16px}
+h1 {margin:8px 0 10px;font-size:clamp(28px,4.1vw,46px);line-height:1.25;letter-spacing:-.025em}
+.lede {max-width:62ch;margin:0;font-size:clamp(16px,2.2vw,20px);color:var(--muted)}
+h2 {margin:0 0 5px;font-size:clamp(21px,2.6vw,28px);line-height:1.35}
+h3 {font-size:17px;margin:12px 0 6px}
+p {margin:8px 0}
+section {margin-top:clamp(34px,6vw,64px);scroll-margin-top:16px}
+section:not(#open) {border-top:1px solid var(--rule);padding-top:17px}
+.sub,.small {color:var(--muted);font-size:14px}
+.sub {margin:0 0 14px}
+.icons {position:absolute;width:0;height:0;pointer-events:none}
+.ico {width:1.15em;height:1.15em;display:inline-block;flex:none;vertical-align:-.18em;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+
+/* Cards for the summary, agreed decisions and open questions. */
+.card {margin:12px 0;padding:16px clamp(14px,3vw,26px);background:var(--sheet);border:1px solid var(--rule);border-radius:12px}
+.card h2 {font-size:19px}
+.card ol,.card ul {margin:6px 0 0;padding-inline-start:21px}
+.card li + li {margin-top:4px}
+.summary {border-inline-start:4px solid var(--accent)}
+.agreed-box {border-inline-start:4px solid #27836b;background:#f1faf6}
+.open-box {border-inline-start:4px solid #b57426;background:#fff8e9}
+
+/* Contents with anchors to the numbered sections and open questions. */
+.toc {padding:13px clamp(14px,3vw,26px);margin-top:18px;background:#eaf0fa;border-radius:12px}
+.toc ol {margin:5px 0 0;padding-inline-start:21px;columns:2;column-gap:28px;font-size:14px}
+.toc li {break-inside:avoid;margin-block:2px}
+
+/* Numbered expectations with stable link targets. */
+.exp {list-style:none;margin:14px 0 0;padding:0;border:1px solid var(--rule);border-radius:12px;background:var(--sheet)}
+.exp > li {display:grid;grid-template-columns:2.5em minmax(0,1fr);gap:8px;padding:11px clamp(10px,2vw,16px);scroll-margin-top:16px}
+.exp > li + li {border-top:1px solid var(--rule)}
+.exp > li:target {outline:2px solid var(--accent);outline-offset:-2px;background:var(--accent-bg)}
+.eid {width:max-content;height:max-content;padding:2px 5px;border-radius:4px;background:var(--accent-bg);color:var(--accent);font:700 12.5px/1.65 var(--mono)}
+.exp p {margin:0}
+.who {font-weight:700}
+
+/* Tags for expectation status and chips for short UI or actor labels. */
+.tone-blue {--tone:var(--blue);--wash:var(--blue-bg)}
+.tone-teal {--tone:var(--teal);--wash:var(--teal-bg)}
+.tone-plum {--tone:var(--plum);--wash:var(--plum-bg)}
+.tone-amber {--tone:var(--amber);--wash:var(--amber-bg)}
+.tone-slate {--tone:var(--slate);--wash:var(--slate-bg)}
+.tag,.chip {display:inline-block;justify-self:start;align-self:center;background:var(--wash,var(--slate-bg));color:var(--tone,var(--slate));padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.45;white-space:nowrap}
+.tag.draft,.tag.change {--tone:var(--amber);--wash:var(--amber-bg)}
+.tag.agreed,.tag.exist {--tone:var(--teal);--wash:var(--teal-bg)}
+.tag.new {--tone:var(--accent);--wash:var(--accent-bg)}
+.tag.built {--tone:var(--plum);--wash:var(--plum-bg)}
+.exp .tag {margin-inline-start:5px;vertical-align:1px}
+.open-box ol {list-style:none;padding-inline-start:0}
+/* A known limit that blocks or complicates the item, shown right under it. */
+.exp .blocker {grid-column:2;margin:2px 0 0;padding:6px 10px;border-radius:7px;background:var(--amber-bg);color:var(--amber);font-size:13.5px}
+
+/* Figure with a title, a stage and a caption. */
+.fig {margin:20px 0 22px;border:1px solid var(--rule);border-radius:14px;background:var(--sheet);font-size:14px;line-height:1.55;min-width:0;overflow:hidden}
+.fig > header,.fig > figcaption {padding:11px clamp(10px,2.2vw,18px)}
+.fig > header strong {display:block;font-size:clamp(16px,2.4vw,19px);line-height:1.4}
+.fig > header small,.fig > figcaption {color:var(--muted);font-size:13px}
+.fig-body {padding:clamp(10px,2.4vw,22px);background:var(--stage);border-block:1px solid var(--rule)}
+
+/* Swimlanes with a downward main path and labeled side branches. */
+.flow {--tracks:minmax(50px,.66fr) minmax(0,1.25fr) clamp(31px,7vw,66px) minmax(0,1fr);max-width:760px;margin:auto;border:1px solid #d2dbe9;border-radius:10px;background:#fff}
+.lane {display:grid;grid-template-columns:var(--tracks);padding:10px 8px 0;align-items:center;position:relative}
+.lane + .lane {border-top:1px solid var(--rule)}
+.lane:last-child {padding-bottom:10px}
+.lane-label {grid-area:1/1;align-self:start;justify-self:start;max-width:calc(100% - 5px);padding:3px 6px;border-radius:5px;background:var(--wash);color:var(--tone);font-size:12px;font-weight:750;line-height:1.45}
+.node {grid-column:2;align-self:stretch;display:flex;flex-direction:column;justify-content:center;min-width:0;padding:7px clamp(6px,1.2vw,12px);border:1px solid #ced8e8;border-radius:8px;background:#f8faff;font-size:13px;line-height:1.4}
+.node b,.node small {display:block}
+.node small {font-size:11.5px;color:var(--muted);margin-top:2px}
+.node.branch {grid-column:4;align-self:center}
+.node.decision {background:var(--blue-bg);border-color:#98aaed;color:#203c9a}
+.node.end {background:var(--wash,var(--slate-bg));color:var(--tone,var(--slate));border-color:transparent}
+.node .state {font-size:10px;font-weight:750;letter-spacing:.03em;color:inherit}
+.arrow {position:relative;grid-column:3;display:block;height:0;border-top:2px solid #687b99;z-index:1;color:#425573}
+.arrow::after {content:"";position:absolute;right:2px;top:-5px;width:7px;height:7px;border:solid #687b99;border-width:2px 2px 0 0;transform:rotate(45deg)}
+.arrow span {position:absolute;left:50%;bottom:4px;transform:translateX(-50%);font-size:11px;font-weight:700;white-space:nowrap}
+.arrow.down {grid-column:2;justify-self:center;align-self:stretch;width:0;height:29px;border:0;border-inline-start:2px solid #687b99}
+.arrow.down::after {top:auto;bottom:2px;right:-3.5px;transform:rotate(135deg)}
+.arrow.down span {left:5px;top:50%;bottom:auto;transform:translateY(-50%)}
+.arrow.down.cross {margin-bottom:-10px;height:39px}
+
+/* Compact journeys with a tone chip per row and 3–5 connected steps. */
+.steps {--step-gap:clamp(16px,2.8vw,24px);max-width:760px;margin:auto;border:1px solid #d2dbe9;border-radius:10px;background:var(--sheet)}
+.steps-row {display:grid;grid-template-columns:clamp(76px,14vw,112px) minmax(0,1fr);gap:8px 10px;padding:8px 10px}
+.steps-row + .steps-row {border-top:1px solid var(--rule)}
+.steps-row > .chip {max-width:100%;white-space:normal}
+.steps-list {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(56px,1fr);gap:var(--step-gap);list-style:none;margin:0;padding:0}
+.steps-list > li {position:relative;display:grid;place-items:center;min-height:36px;padding:6px 8px;border:1px solid #ced8e8;border-radius:8px;background:#f8faff;font-size:13px;line-height:1.4;text-align:center;overflow-wrap:anywhere}
+.steps-list .arrow {position:absolute;inset-inline-end:calc(100% + 1px);top:50%;width:calc(var(--step-gap) - 4px)}
+@media (max-width:560px) {
+  .steps-row {grid-template-columns:minmax(0,1fr);padding:10px}
+  .steps-list {grid-auto-flow:row;grid-auto-columns:auto}
+  .steps-list .arrow {inset-inline-end:auto;left:50%;top:calc(var(--step-gap) / -2 - 1px);transform:translateX(-50%) rotate(90deg)}
+}
+
+/* Desktop mock with browser chrome, staff navigation, and reusable rows and surfaces. */
+.mock {min-width:0;--ui:#2d55eb;--ui-ink:#222832;--ui-line:#e0e5ed;--ui-wash:#edf2ff;color:var(--ui-ink);font-size:13px;line-height:1.45}
+.mock p {margin:5px 0}
+.desktop {max-width:880px;margin:auto;border:1px solid #c6d0de;border-radius:11px;background:#fff;overflow:hidden;box-shadow:0 5px 14px #273e6b10}
+.browser {min-height:30px;display:flex;align-items:center;gap:9px;padding:4px 8px;background:#f7f8fb;border-bottom:1px solid var(--ui-line);color:#59657a;font-size:10px}
+.dots {flex:none;width:26px;height:6px;background:radial-gradient(circle at 3px 3px,#a4afbf 2.5px,transparent 3px) 0 0/9px 6px repeat-x}
+.address {padding:2px 9px;margin-inline:auto;background:#fff;border:1px solid var(--ui-line);border-radius:5px}
+.workspace {display:grid;grid-template-columns:clamp(106px,18%,148px) minmax(0,1fr);background:linear-gradient(145deg,#f4f6fc,#f9fbfd)}
+.sidebar {display:flex;flex-direction:column;gap:4px;padding:10px 7px;background:#fbfcff;border-inline-end:1px solid var(--ui-line);font-size:11.5px}
+.sidebar .field {font-size:10.5px;margin-bottom:5px}
+.nav-item {display:flex;gap:6px;align-items:center;padding:5px 6px;border-radius:6px;color:#515c70}
+.nav-item.active {color:var(--ui);background:var(--ui-wash);font-weight:750}
+.account {display:flex;align-items:center;gap:5px;margin-top:auto;padding:8px 0 0;color:#4b5769}
+.avatar {display:inline-grid;place-items:center;flex:none;width:25px;height:25px;border-radius:50%;background:#dce6ff;color:#294aaf;font-weight:750}
+.screen {min-width:0;padding:clamp(8px,1.6vw,16px)}
+.screen-title {display:block;font-size:clamp(16px,2.6vw,22px);line-height:1.3}
+.screen small,.surface small {font-size:11px;color:#526078}
+.nav-toggle {display:none}
+.row,.toolbar {display:flex;min-width:0;gap:6px 10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.toolbar {margin:9px 0}
+.surface {min-width:0;background:#fff;border:1px solid var(--ui-line,#dce3ed);border-radius:8px}
+.surface-head {padding:8px 10px;border-bottom:1px solid var(--ui-line)}
+.surface-head b {display:block}
+.tabs {display:flex;gap:4px 12px;flex-wrap:wrap;border-bottom:1px solid var(--ui-line);padding-inline:9px}
+.tabs span {padding:5px 0;color:#536075;border-bottom:2px solid transparent;font-size:11.5px}
+.tabs .active {border-color:var(--ui);color:var(--ui);font-weight:750}
+.list {border-collapse:collapse;width:100%;font-size:12px}
+.list td,.list th {border-bottom:1px solid var(--ui-line);padding:7px clamp(5px,1vw,10px);text-align:left;vertical-align:top}
+.list th {color:#526078;font-size:10.5px;background:#f6f8fc}
+.list tr:last-child td {border-bottom:0}
+.list small {display:block}
+.mock .chip {font-size:10.5px;padding:2px 6px}
+.empty {display:grid;justify-items:center;align-content:center;gap:4px;text-align:center;padding:16px 8px;color:#525f73}
+.empty .ico {width:21px;height:21px;color:#526a91}
+
+/* Phone mock using the storefront header, a booking summary, and selectable times. */
+.phone {width:min(100%,290px);margin-inline:auto;border:4px solid #293142;border-radius:23px;background:var(--phone-bg,#fff);overflow:hidden;box-shadow:0 6px 13px #273e6b1a}
+.status {display:flex;justify-content:space-between;align-items:center;gap:6px;padding:5px 11px 2px;font-size:10px;font-weight:750}
+.status .ico {width:1.9em;height:1.35em}
+.phone-head {display:flex;align-items:center;gap:7px;min-height:35px;padding:5px 9px;border-bottom:1px solid var(--ui-line)}
+.phone-head b {flex:1}
+.shop {--phone-bg:#fbf8f5;--ui:#4a3a35;--ui-line:#e5d9d1;--ui-ink:#2a2220;--ui-wash:#f1e7e0}
+.shop .phone-head b {font-family:"Noto Serif Thai","Thonburi",Georgia,serif;color:var(--ui)}
+.shop .surface {padding:7px 9px}
+.shop .screen-title {font-size:16px}
+.shop .field {margin-top:3px}
+.shop .toolbar {margin:7px 0}
+.slots {display:flex;gap:4px;flex-wrap:wrap;margin:4px 0 8px}
+.home-bar {width:64px;height:3px;margin:5px auto 6px;border-radius:3px;background:#293142}
+
+/* Portrait tablet or kiosk mock with a header, a large number, and touch-size actions. */
+.mock.tablet {display:flex;flex-direction:column;width:min(100%,370px);aspect-ratio:4/5;margin-inline:auto;border:6px solid #293142;border-radius:23px;background:var(--sheet);overflow:hidden;box-shadow:0 6px 13px #273e6b1a}
+.tablet-head {min-height:46px;padding:8px 14px;border-bottom:1px solid var(--ui-line);font-size:14px}
+.tablet-head b {color:var(--ui)}
+.tablet-head small {color:var(--muted)}
+.tablet .screen {display:flex;flex:1;flex-direction:column;gap:12px;padding:clamp(12px,2.4vw,18px)}
+.tablet-display {display:grid;flex:1;align-content:center;min-height:120px;padding:14px 10px;border-radius:8px;background:var(--ui-wash);text-align:center}
+.tablet-number {display:block;margin-top:3px;color:var(--ui);font:750 clamp(42px,8vw,56px)/1.1 var(--mono)}
+.tablet .screen > .surface {padding:10px 12px}
+.tablet-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.tablet-actions .btn {display:grid;place-items:center;flex:1 1 120px;min-height:48px;padding:8px;border-radius:8px;font-size:14px;text-align:center}
+
+/* LINE chat with an incoming Flex-style message, time and composer. */
+.chat {--phone-bg:#e7effc;--ui-line:#c9d6ea;--ui:#246647}
+.chat .phone-head {background:#e1ebf9}
+.conversation {padding:8px;min-height:218px;background:linear-gradient(#c7d9f2,#d9e5f6)}
+.chat-date {display:table;margin:0 auto 8px;padding:1px 8px;border-radius:999px;background:#ecf3ff;color:#385473;font-size:10.5px}
+.message {display:flex;align-items:flex-start;gap:5px}
+.message .avatar {background:#f3e4e3;color:#763f4b}
+.message-card {flex:1;max-width:208px;min-width:0;background:#fff;border-radius:3px 10px 10px 10px;padding:8px 9px}
+.message-card hr {border:0;border-top:1px solid #e7ebee;margin:6px 0}
+.message time {margin-top:auto;font-size:9px;color:#3d5575;white-space:nowrap}
+.composer {display:flex;align-items:center;gap:6px;padding:6px 8px;background:#fff;color:#465266;border-top:1px solid var(--ui-line)}
+.composer .field {flex:1;border-radius:999px;font-size:11px}
+.chat .home-bar {background:#354761}
+
+/* Settings pane and shared static controls, including a read-only state. */
+.settings {display:grid;grid-template-columns:clamp(102px,22%,146px) minmax(0,1fr);border:1px solid var(--ui-line);border-radius:9px;background:#f9faff}
+.settings-rail {border-inline-end:1px solid var(--ui-line);padding:8px 6px;font-size:11.5px}
+.settings-rail > b {display:block;margin:0 0 5px 5px}
+.settings .screen .surface {margin-top:9px;padding:0 9px}
+.settings .surface .row {padding:7px 0}
+.settings .surface .row + .row {border-top:1px solid var(--ui-line)}
+.settings .row strong,.settings .row small {display:block}
+.settings .locked {margin:9px 0 0;padding:7px 9px;border:1px solid #d7dee9;border-radius:7px}
+.btn,.field {display:inline-block;min-width:0;padding:3px 7px;border:1px solid var(--ui-line,#dce3ed);border-radius:5px;background:#fff;color:inherit;font-size:11.5px;line-height:1.45}
+.btn {font-weight:700}
+.btn.primary {background:var(--ui);color:#fff;border-color:var(--ui)}
+.btn.block {display:block;text-align:center}
+.field.narrow {min-width:55px;text-align:right;font-variant-numeric:tabular-nums}
+.switch {width:28px;height:16px;position:relative;display:inline-block;border-radius:999px;background:var(--ui);vertical-align:middle;flex:none}
+.switch::after {content:"";position:absolute;top:3px;right:3px;width:10px;height:10px;border-radius:50%;background:#fff}
+.switch.off {background:#6f7c90}
+.switch.off::after {right:auto;left:3px}
+.locked {color:#4e5b6e;background:#eef1f6}
+.btn.locked,.field.locked {background:#e7ebf2;border-color:#d0d8e5;color:#566174}
+
+/* Pair for a before/after comparison or two linked screens. */
+.pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(8px,2.3vw,20px);max-width:880px;margin:auto;align-items:start}
+.pair > * {min-width:0}
+.pair-label {display:block;margin:0 0 7px;font-size:13px;text-align:center}
+.pair .pane {display:flex;flex-direction:column;align-self:stretch}
+.pane > .surface {flex:1;min-height:131px}
+.pane .pair-label {text-align:left}
+
+/* Comparison table stays tabular down to 560px and uses data-label below it. */
+.stack {width:100%;margin-top:18px;border-collapse:separate;border-spacing:0;border:1px solid var(--rule);border-radius:10px;background:#fff;font-size:14px;line-height:1.5}
+.stack caption {text-align:left;font-size:16px;font-weight:750;margin-bottom:7px}
+.stack th,.stack td {text-align:left;vertical-align:top;padding:9px 12px}
+.stack th {background:#ecf1f8}
+.stack th:first-child {border-top-left-radius:9px}
+.stack th:last-child {border-top-right-radius:9px}
+.stack td {border-top:1px solid var(--rule)}
+.stack .chip {width:max-content;max-width:100%;white-space:normal}
+
+.appendix {margin-top:34px;border:1px solid var(--rule);border-radius:10px;background:#fff}
+.appendix > summary {padding:13px 15px;font-weight:750;cursor:pointer;color:var(--accent)}
+.appendix[open] > summary {border-bottom:1px solid var(--rule)}
+.appendix-body {padding:0 15px 13px}
+footer {margin-top:32px;padding-top:13px;border-top:1px solid var(--rule);font-size:13px;color:var(--muted)}
+
+@media (max-width:560px) {
+  .toc ol {columns:1}
+  .pair {grid-template-columns:minmax(0,1fr)}
+  .workspace,.settings {grid-template-columns:minmax(0,1fr)}
+  .sidebar,.settings-rail {display:none}
+  .nav-toggle {display:inline-block;margin-inline-end:4px}
+  .stack thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .stack,.stack caption,.stack tbody,.stack tr {display:block}
+  .stack {border:0;background:none}
+  .stack tr {border:1px solid var(--rule);border-radius:8px;background:#fff}
+  .stack tr + tr {margin-top:7px}
+  .stack td {display:grid;grid-template-columns:minmax(0,100px) minmax(0,1fr);gap:6px 8px;padding:7px 9px}
+  .stack td > * {justify-self:start}
+  .stack td:first-child {border-top:0}
+  .stack td::before {content:attr(data-label);font-weight:700;color:var(--muted)}
+}
+@media print {html {background:#fff} .appendix:not([open]) {display:none}}
+/* Appendix evidence: one line per exist, built or change item, linked by data-for. */
+.evidence {padding-inline-start:0;list-style:none}
+.evidence li {margin:4px 0}
+.evidence b {font-family:var(--mono);color:var(--accent);margin-inline-end:8px}
+.evidence code {margin-inline-end:6px}
+
+/* page extras: page-only rules go below this line */
+pre {white-space:pre-wrap;overflow-wrap:anywhere;background:var(--sheet);border:1px solid var(--rule);border-radius:8px;padding:12px 16px;font:13px/1.7 var(--mono)}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header class="hero">
+  <div class="eyebrow">360-tour · Product expectations · 3 December 2026</div>
+  <h1>Property photos and panoramas on R2</h1>
+  <p class="lede">Admins upload from the villa editor. Guests open the same villa and tour pages. Cloudflare serves new panorama files directly to the viewer.</p>
+  <div class="meta"><span class="tag draft">Proposed</span><span>Scope · New gallery photos and room panoramas</span></div>
+</header>
+<div class="card summary">
+  <h2>What changes first</h2>
+  <p>New uploads go into private staging. Accepted images get a permanent media address. Anyone with that address can open the image, even before it appears on a villa page. Convex continues to store which image belongs to each villa or room.</p>
+  <p>Existing tour images already work. The first release needs no bulk transfer. Savings depend on traffic to uploaded media. We have not measured the production bill or viewer speed.</p>
+</div>
+<nav class="toc" aria-label="Contents"><b>Contents</b><ol>
+<li><a href="#editor">Uploading and saving</a></li><li><a href="#viewer">Opening a tour</a></li><li><a href="#compat">Compatibility</a></li><li><a href="#delivery">Implementation and verification</a></li><li><a href="#setup">What to send</a></li><li><a href="#open">Scope decision</a></li>
+</ol></nav>
+<section id="editor"><h2>1 · Uploading and saving</h2>
+<p class="sub">The villa editor already has file pickers for gallery photos and for adding or replacing a room panorama.</p>
+<ol class="exp">
+<li id="e-1-1"><span class="eid">1.1</span><p><span class="who">An admin</span> uploads gallery photos through <b>Upload photos</b>. Once enabled, each new upload gets a permanent R2 media address. <span class="tag change">Change</span></p><p class="blocker"><b>Limit</b> Gallery photos must be JPEG, PNG or WebP and at most 8 MiB each.</p></li>
+<li id="e-1-2"><span class="eid">1.2</span><p><span class="who">An admin</span> uses an uploaded R2 panorama when adding a room or choosing <b>Replace panorama</b>. <span class="tag change">Change</span></p><p class="blocker"><b>Limit</b> Each JPEG, PNG or WebP panorama can be up to 12 MiB.</p></li>
+<li id="e-1-3"><span class="eid">1.3</span><p><span class="who">An admin</span> gets a warning when the panorama’s shape falls outside the current 2:1 tolerance. The warning allows the upload to proceed. <span class="tag exist">Existing</span></p></li>
+<li id="e-1-4"><span class="eid">1.4</span><p><span class="who">An admin</span> gets a file error if the uploaded bytes do not match an accepted image format. The previous picture stays on the villa or room. <span class="tag new">New</span></p></li>
+<li id="e-1-5"><span class="eid">1.5</span><p><span class="who">An admin</span> can retry a room save using the panorama that already finished uploading. <span class="tag exist">Existing</span></p></li>
+<li id="e-1-6"><span class="eid">1.6</span><p><span class="who">An admin</span> keeps the gallery photos that finished uploading before another file in the batch failed, when the gallery save succeeds. <span class="tag exist">Existing</span></p></li>
+</ol>
+<figure class="fig">
+  <header><strong>Replacing a room panorama</strong></header>
+  <div class="fig-body">
+    <div class="flow">
+      <div class="lane">
+        <span class="lane-label tone-plum">Property admin</span>
+        <div class="node"><small class="state">เริ่ม</small><b>Choose Replace panorama</b></div>
+        <div class="arrow down cross" aria-hidden="true"></div>
+      </div>
+      <div class="lane">
+        <span class="lane-label tone-blue">360-tour</span>
+        <div class="node decision"><b>Does the image pass the file checks?</b></div>
+        <div class="arrow"><span>No</span></div>
+        <div class="node branch end"><small class="state">จบ</small><b>Ask for a valid image</b><small>The current room picture stays visible.</small></div>
+        <div class="arrow down"><span>Yes</span></div>
+        <div class="node"><b>Save the room picture</b></div>
+        <div class="arrow down cross" aria-hidden="true"></div>
+      </div>
+      <div class="lane">
+        <span class="lane-label tone-teal">Guest</span>
+        <div class="node end tone-teal"><small class="state">จบขั้นตอน</small><b>Open the updated room</b></div>
+      </div>
+    </div>
+  </div>
+  <figcaption>A guest sees the replacement after the room save succeeds. The admin can retry a failed save with the image already uploaded.</figcaption>
+</figure>
+
+</section>
+<section id="viewer"><h2>2 · Opening a tour</h2><p class="sub">Turn through a room in the guest tour and in the admin hotspot editor to verify that the uploaded image really renders.</p>
+<ol class="exp">
+<li id="e-2-1"><span class="eid">2.1</span><p><span class="who">A guest</span> opens a saved R2 panorama after the admin’s upload link has expired. The viewer uses the permanent media address directly. <span class="tag new">New</span></p></li>
+<li id="e-2-2"><span class="eid">2.2</span><p><span class="who">An admin</span> sees the same replacement panorama when placing hotspots in the room. <span class="tag new">New</span></p></li>
+<li id="e-2-3"><span class="eid">2.3</span><p><span class="who">A guest</span> sees the saved gallery cover on the villa card and detail page. The existing photo sizes still work for R2 images. <span class="tag change">Change</span></p></li>
+</ol>
+<figure class="fig"><header><strong>After the room is saved</strong></header><div class="fig-body"><div class="steps"><div class="steps-row"><span class="chip tone-teal">Guest</span><ol class="steps-list"><li>Open the villa</li><li>Enter the tour</li><li>Turn through the room</li></ol></div></div></div><figcaption>A thumbnail alone cannot establish that the browser can draw the image onto a 360° scene.</figcaption></figure>
+</section>
+<section id="compat"><h2>3 · Compatibility</h2><p class="sub">The first release changes where two upload controls send new files.</p>
+<ol class="exp">
+<li id="e-3-1"><span class="eid">3.1</span><p><span class="who">A guest</span> can open previously saved Convex images and bundled tour scenes while new R2 images are being added. <span class="tag new">New</span></p></li>
+<li id="e-3-2"><span class="eid">3.2</span><p><span class="who">An admin</span> can still paste a supported image URL in the gallery or room editor. <span class="tag exist">Existing</span></p></li>
+<li id="e-3-3"><span class="eid">3.3</span><p><span class="who">An admin</span> uploads review photos through the existing Convex path, including the option to retry the remaining photos. <span class="tag exist">Existing</span></p></li>
+<li id="e-3-4"><span class="eid">3.4</span><p><span class="who">A guest</span> can still open an already published R2 picture after operators switch new uploads back to Convex. <span class="tag new">New</span></p></li>
+</ol></section>
+<section id="delivery"><h2>Implementation and verification</h2>
+<p class="sub">Proposed sequence for the engineer. Each step has a result to check before proceeding.</p>
+<table class="stack"><thead><tr><th>Work</th><th>Acceptance</th></tr></thead><tbody>
+<tr><td data-label="Work"><b>1 · Establish the baseline</b><br>Record existing upload, gallery and viewer behaviour.</td><td data-label="Acceptance">Run the same photo and panorama on the current and pilot paths. Record successful bytes, upload-to-save time and time to the first rendered room on mobile.</td></tr>
+<tr><td data-label="Work"><b>2 · Prepare delivery</b><br>Configure a private staging bucket and a public media bucket in the test environment. Extend the shared URL rules and Vercel image settings.</td><td data-label="Acceptance">The exact media host works for optimized photos and anonymous panorama reads. Staged files have no public delivery address. Existing image hosts pass their tests. Covers 2.1–3.2.</td></tr>
+<tr><td data-label="Work"><b>3 · Build the upload path</b><br>Use the AWS SDK in catalog-owned Convex actions for signing, checking and publishing. Keep the SDK out of the browser bundle.</td><td data-label="Acceptance">An authorized admin uploads directly to staging. Finalization checks the stored file, publishes the checked bytes and returns the same URL on retry. Duplicate attempts, expired requests and interrupted saves are covered. Covers 1.1–1.6.</td></tr>
+<tr><td data-label="Work"><b>4 · Switch the two callers</b><br>Use the existing gallery and room forms. Exercise all three photo-related tabs and the real guest viewer.</td><td data-label="Acceptance">CI passes the scoped regressions, and a real staging browser renders the room on first visit and repeat visit. The review tab still takes its original path. Covers 2.1–3.3.</td></tr>
+<tr><td data-label="Work"><b>5 · Enable production writes</b><br>Release read support first. Turn on R2 writes after the live staging checks pass.</td><td data-label="Acceptance">A test replacement shows the new image. Switching writes back to Convex preserves all saved R2 images. Compare errors, transfer charges and viewer timing. Covers 3.4.</td></tr>
+</tbody></table>
+<p>Engineering detail, test cases and repository references are in the <a href="../research/r2-property-media.md">research and implementation notes</a>.</p>
+</section>
+<section id="setup"><h2>What to send</h2><p>Implementation can start with local fixtures. For the first live test, send the following <strong>non-secret staging values</strong>. Repeat with separate production resources when ready to launch.</p>
+<pre>ENVIRONMENT=staging
+R2_ENDPOINT=
+R2_STAGING_BUCKET=
+R2_PUBLIC_BUCKET=
+R2_PUBLIC_BASE_URL=
+ADMIN_APP_ORIGINS=
+GUEST_APP_ORIGINS=
+CONVEX_DEPLOYMENT_NAME=</pre>
+<p>Copy the S3 endpoint from R2 in the Cloudflare dashboard. Enter the public HTTPS custom domain for the media bucket and the exact origins where admins upload and guests open tours. One stable preview alias works for both if they share the same app. The Convex field is the deployment name.</p>
+<div class="card"><h3>Credentials go into secret storage</h3><p>In Cloudflare, create an R2 credential with <b>Object Read &amp; Write</b> on just the two staging buckets. Put <code>R2_ACCESS_KEY_ID</code> and <code>R2_SECRET_ACCESS_KEY</code> in the target Convex deployment’s environment settings, or use the secure credential prompt at setup time. In chat, send only the deployment name and confirmation that both values are set.</p><p>The Cloudflare account owner enables R2 billing, creates the buckets, connects the media domain and applies the CORS and lifecycle settings in the notes. Runtime object credentials cover file operations. Production uses its own credential pair.</p></div>
+</section>
+<section id="open"><div class="card open-box"><h2>Scope decision</h2><p><b>Q1 · Include photos attached to property reviews?</b> The proposed first release covers the villa gallery and room panoramas. Review uploads share code today and have a separate batch-retry flow. They stay on Convex by default, along with staff and service photos.</p></div></section>
+<details class="appendix"><summary>Code evidence and upstream sources</summary><div class="appendix-body">
+<p>360-tour baseline <code>c47d8e8b</code>. The property route opens the editor, which mounts the gallery, rooms and review tabs in <code>src/components/admin/AdminPropertyEditor.tsx:173</code>.</p>
+<ul class="evidence">
+<li data-for="e-1-1"><b>1.1</b><code>src/components/admin/PropertyPhotosEditor.tsx:47</code> and <code>convex/catalog/adminProperties.ts:284</code> · Gallery uploads use Convex today.</li>
+<li data-for="e-1-2"><b>1.2</b><code>src/components/admin/PropertyRoomsEditor.tsx:97</code> and <code>src/components/admin/PropertyRoomsEditor.tsx:223</code> · Replace and create paths. <code>convex/shared/imageUploads.ts:5</code> sets byte limits.</li>
+<li data-for="e-1-3"><b>1.3</b><code>src/components/admin/property-form.tsx:129</code> and <code>src/components/admin/PropertyRoomsEditor.tsx:99</code> · Dimensions trigger a warning.</li>
+<li data-for="e-1-5"><b>1.5</b><code>src/components/admin/PropertyRoomsEditor.tsx:102</code> and <code>src/components/admin/PropertyRoomsEditor.tsx:224</code> · Both flows retain a successful upload for a save retry.</li>
+<li data-for="e-1-6"><b>1.6</b><code>src/components/admin/PropertyPhotosEditor.tsx:56</code> · The finally block saves completed uploads.</li>
+<li data-for="e-2-3"><b>2.3</b><code>src/components/home/VillaCard.tsx:52</code>, <code>src/components/rooms/RoomDetailClient.tsx:63</code> and <code>src/platform/image-config.ts:19</code> · Villa image consumers and optimizer configuration.</li>
+<li data-for="e-3-2"><b>3.2</b><code>src/components/admin/PropertyPhotosEditor.tsx:63</code> and <code>src/components/admin/PropertyRoomsEditor.tsx:219</code> · URL entry paths.</li>
+<li data-for="e-3-3"><b>3.3</b><code>src/components/admin/PropertyReviewsEditor.tsx:147</code> and <code>src/components/admin/PropertyReviewsEditor.tsx:311</code> · Independent review form and retry controls.</li>
+</ul>
+<p><a href="https://github.com/convex/r2/tree/v0.11.0">Convex R2 component v0.11.0</a> · <a href="https://github.com/aws/aws-sdk-js-v3">AWS SDK for JavaScript v3</a> · <a href="https://developers.cloudflare.com/r2/examples/aws/aws-sdk-js-v3/">Cloudflare SDK example</a> · <a href="https://developers.cloudflare.com/r2/buckets/cors/">R2 browser access</a></p>
+</div></details>
+<footer>360-tour · Property media expectations · 3 December 2026</footer></main>
+</body></html>

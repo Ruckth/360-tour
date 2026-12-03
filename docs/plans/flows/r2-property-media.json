@@ -1,0 +1,15 @@
+{
+  "title": "Replacing a room panorama",
+  "caption": "A guest sees the replacement after the room save succeeds. The admin can retry a failed save with the image already uploaded.",
+  "lanes": {
+    "admin": { "label": "Property admin", "tone": "plum" },
+    "tour": { "label": "360-tour", "tone": "blue" },
+    "guest": { "label": "Guest", "tone": "teal" }
+  },
+  "path": [
+    { "lane": "admin", "start": "Choose Replace panorama" },
+    { "lane": "tour", "ask": "Does the image pass the file checks?", "next": "Yes", "branch": { "label": "No", "end": "Ask for a valid image", "sub": "The current room picture stays visible." } },
+    { "lane": "tour", "step": "Save the room picture" },
+    { "lane": "guest", "end": "Open the updated room" }
+  ]
+}
