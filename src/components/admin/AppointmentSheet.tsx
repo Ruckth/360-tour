@@ -1,6 +1,9 @@
 "use client";
 
 import { needsServiceDeposit } from "convex/shared/serviceRange";
+import { AppointmentAttendeeDialog } from "@/components/admin/AppointmentAttendeeDialog";
+import { canOpenResortDesk } from "./admin-access";
+import { useStaffAccess } from "./staff-access";
 import { AppointmentIntakeDetails } from "@/components/admin/AppointmentIntakeDetails";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
@@ -89,7 +92,7 @@ const ACTION_LABELS: Record<StatusAction, string> = {
 
 const CANCELLABLE: AppointmentStatus[] = ["booked", "arrived"];
 
-type Dialog = "choose" | "reschedule" | "turnaround" | "cancel" | "correct" | null;
+type Dialog = "choose" | "reschedule" | "turnaround" | "cancel" | "correct" | "attendee" | null;
 
 export function AppointmentSheet({
   appointment,
@@ -108,6 +111,8 @@ export function AppointmentSheet({
   onClose: () => void;
 }) {
   const t = useTranslations("Commerce.calendar");
+  const access = useStaffAccess();
+  const canLinkAttendee = access.capabilities.checkout && canOpenResortDesk(access, "bookings");
   const updateStatus = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
   const originalReference = useQuery(api.services.admin.getAppointmentReference, appointment?.rebookedFromId ? { appointmentId: appointment.rebookedFromId } : "skip");
   const [feePending, setFeePending] = useState(false);
@@ -208,6 +213,7 @@ export function AppointmentSheet({
                       // Date or time, turnaround, status and details: one item, then a choice.
                       { label: "Fix time, turnaround or status…", onSelect: () => setDialog("choose") },
                       { label: "Book again", onSelect: () => onBookAgain(appointment), hidden: !canBookAgain(appointment) || next === "book_again", disabled: services.length === 0 },
+                      { label: "Verify attendee…", onSelect: () => setDialog("attendee"), hidden: !canLinkAttendee, disabled: Boolean(appointment.coverage || appointment.restoredCoverageAt !== undefined) },
                       { label: "Copy reference", onSelect: () => void copyReference() },
                       { label: "Cancel appointment", onSelect: () => setDialog("cancel"), destructive: true, hidden: !CANCELLABLE.includes(appointment.status) },
                     ]}
@@ -314,6 +320,7 @@ export function AppointmentSheet({
             }}
           />
         ) : null}
+        {appointment && dialog === "attendee" ? <AppointmentAttendeeDialog key={appointment._id} appointment={appointment} onClose={() => setDialog(null)} /> : null}
         {appointment && dialog === "correct" ? <AppointmentCorrectionDialog appointment={appointment} onClose={() => setDialog(null)} /> : null}
         {appointment && dialog === "reschedule" ? (
           <RescheduleDialog appointment={appointment} serviceName={serviceName} staffById={staffById} onClose={() => setDialog(null)} />

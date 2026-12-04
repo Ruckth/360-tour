@@ -39,7 +39,7 @@ export async function startDurablePreparation(ctx: MutationCtx, sessionId: Id<'c
   return true;
 }
 /** Tool effects and their result commit in the SAME transaction. Old claims cannot write. */
-export async function withDurableTool<T>(ctx: MutationCtx, sessionId: Id<'conversations'>, tool: DurableTool | undefined, execute: () => Promise<T>): Promise<T> {
+export async function withDurableTool<T>(ctx: MutationCtx, sessionId: Id<'conversations'>, tool: DurableTool | undefined, execute: (event?: Doc<'channelEvents'>) => Promise<T>): Promise<T> {
   if (!tool) return await execute(); // Internal evals and existing trusted callers.
   const event = await currentClaim(ctx, tool.eventId, tool.claimToken);
   if (event.sessionId !== sessionId) throw new Error('Tool conversation mismatch');
@@ -49,7 +49,7 @@ export async function withDurableTool<T>(ctx: MutationCtx, sessionId: Id<'conver
     return JSON.parse(cached.resultJson) as T;
   }
   if (!cached && (event.toolResults?.length ?? 0) >= 16) throw new Error('Tool write budget exceeded');
-  const result = await execute();
+  const result = await execute(event);
   const results = [...(event.toolResults ?? [])];
   const completed = { key: tool.key, name: tool.name, resultJson: JSON.stringify(result ?? null) };
   if (index >= 0) results[index] = completed;

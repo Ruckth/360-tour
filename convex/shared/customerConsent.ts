@@ -10,10 +10,15 @@ export type ConsentChannel = (typeof CONSENT_CHANNELS)[number];
 export const consentChannel = v.union(v.literal('email'), v.literal('phone'), v.literal('line'), v.literal('whatsapp'), v.literal('messenger'));
 export const CHANNEL_LABELS: Record<ConsentChannel, string> = { email: 'Email', phone: 'Phone or SMS', line: 'LINE', whatsapp: 'WhatsApp', messenger: 'Messenger' };
 
-/** How the guest gave or withdrew consent. */
+/** How the guest gave or withdrew consent, as staff record it. */
 export const consentSource = v.union(v.literal('in_person'), v.literal('phone_call'), v.literal('written_form'), v.literal('guest_message'));
 export type ConsentSource = Infer<typeof consentSource>;
-export const SOURCE_LABELS: Record<ConsentSource, string> = { in_person: 'In person', phone_call: 'Phone call', written_form: 'Written form', guest_message: 'Message from the guest' };
+/** Every stored source: staff sources, plus `guest_account` (the signed-in guest changed it themselves; never a staff choice). */
+export const storedConsentSource = v.union(consentSource, v.literal('guest_account'));
+export type StoredConsentSource = Infer<typeof storedConsentSource>;
+/** The sources a staff member may pick when recording consent. */
+export const STAFF_CONSENT_SOURCES: readonly ConsentSource[] = ['in_person', 'phone_call', 'written_form', 'guest_message'];
+export const SOURCE_LABELS: Record<StoredConsentSource, string> = { in_person: 'In person', phone_call: 'Phone call', written_form: 'Written form', guest_message: 'Message from the guest', guest_account: 'Guest account (signed in)' };
 
 /**
  * The wording staff show or read to the guest before recording consent. A new version gets a new

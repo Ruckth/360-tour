@@ -6,8 +6,9 @@ import { v } from 'convex/values';
 import { correctedTender, receiptCustomer, tenderMethod } from '../shared/financeValidators';
 import { posCouponProblemValidator } from '../shared/posCoupons';
 import { tierValidator } from '../shared/customerValue';
-import { consentChannel, consentSource, outreachTrigger } from '../shared/customerConsent';
+import { consentChannel, storedConsentSource, outreachTrigger } from '../shared/customerConsent';
 import { MEMBERSHIP_CATEGORIES } from '../shared/membership';
+import { guestAccountTables } from './guestAccountTables';
 import { tillPaymentRollout } from './private/tillPayments';
 import { directPanelFields } from './private/directPanels';
 
@@ -454,7 +455,7 @@ export const posTables = {
 		customerId: v.id('customers'),
 		channel: consentChannel,
 		granted: v.boolean(),
-		source: consentSource,
+		source: storedConsentSource,
 		/** The consent wording version shown (shared/customerConsent). */
 		wording: v.string(),
 		at: v.number(),
@@ -869,5 +870,6 @@ export const posTables = {
 		generation: v.optional(v.number())
 	})
 		.index('by_secretHash', ['secretHash'])
-		.index('by_expiresAt', ['expiresAt'])
+		.index('by_expiresAt', ['expiresAt']),
+	...guestAccountTables,
 };

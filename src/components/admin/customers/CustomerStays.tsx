@@ -28,8 +28,8 @@ type Write = ReturnType<typeof useGuestLinks>;
  * soonest first; stays in progress and past ones from another, latest first.
  * `canLink`: false for archived and merged profiles.
  */
-export function CustomerStays({ customerId, canLink, readOnly, toast }: {
-  customerId: Id<"customers">; canLink: boolean; readOnly: boolean; toast: ReturnType<typeof useToast>;
+export function CustomerStays({ customerId, canLink, readOnly, toast, id }: {
+  customerId: Id<"customers">; canLink: boolean; readOnly: boolean; toast: ReturnType<typeof useToast>; id?: string;
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -61,7 +61,7 @@ export function CustomerStays({ customerId, canLink, readOnly, toast }: {
     { label: "Past", rows: past, more: earlier },
   ];
   return (
-    <section aria-labelledby={headingId} className="grid content-start gap-3 rounded-xl border border-border bg-card p-4 sm:p-6">
+    <section id={id} aria-labelledby={headingId} className="grid scroll-mt-16 content-start gap-3 rounded-xl border border-border bg-card p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 ref={heading} id={headingId} tabIndex={-1} className="text-lg font-semibold outline-none">Stays</h3>
         {canLink ? <Button ref={opener} variant="outline" onClick={() => { linked.current = null; setLinking(true); }}>Link a stay…</Button> : null}

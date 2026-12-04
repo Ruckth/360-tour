@@ -27,15 +27,52 @@ function readMessages(locale: string) {
   return JSON.parse(readFileSync(join(process.cwd(), "messages", `${locale}.json`), "utf8")) as Messages;
 }
 
+// ICU argument names. Plural/select branches may differ by language (Thai has only `other`, Russian adds
+// `few`/`many`), so only the arguments a message reads must match English. Unbalanced braces throw.
 function placeholders(value: string) {
-  return [...value.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]).sort();
+  const names = new Set<string>();
+  let at = 0;
+  const message = (nested: boolean) => {
+    while (at < value.length) {
+      const char = value[at];
+      if (char === "}") {
+        if (!nested) throw new Error(`Unbalanced "}" in ${JSON.stringify(value)}`);
+        return;
+      }
+      at += 1;
+      if (char === "{") argument();
+    }
+    if (nested) throw new Error(`Unclosed "{" in ${JSON.stringify(value)}`);
+  };
+  const argument = () => {
+    const head = /^\s*([^\s,{}]+)\s*(?:,\s*(\w+)\s*)?/.exec(value.slice(at));
+    if (!head) throw new Error(`Empty argument in ${JSON.stringify(value)}`);
+    names.add(head[1]!);
+    at += head[0].length;
+    if (["plural", "select", "selectordinal"].includes(head[2] ?? "")) {
+      at += /^,\s*/.exec(value.slice(at))?.[0].length ?? 0;
+      for (let branch; (branch = /^\s*(?:offset:\d+\s+)?(=?[\w-]+)\s*\{/.exec(value.slice(at))); ) {
+        at += branch[0].length;
+        message(true);
+        at += 1;
+      }
+    } else if (head[2]) {
+      at += /^,[^}]*/.exec(value.slice(at))?.[0].length ?? 0;
+    }
+    at += /^\s*/.exec(value.slice(at))![0].length;
+    if (value[at] !== "}") throw new Error(`Malformed argument in ${JSON.stringify(value)}`);
+    at += 1;
+  };
+  message(false);
+  return [...names].sort();
 }
 
 // Valid local spellings that happen to match English.
 const sameSpellingByLocale: Record<string, readonly string[]> = {
-  de: ["Nav.services", "A11y.themeSystem"],
-  fr: ["Nav.services"],
-  it: ["Tour.emailLabel"],
+  de: ["Nav.services", "A11y.themeSystem", "Account.sections.wallet", "Account.tabs.wallet", "Account.walletTitle", "Account.state"],
+  es: ["Account.referenceShort", "Account.total"],
+  fr: ["Nav.services", "Account.tabs.points", "Account.points", "Account.pointsBalance", "Account.total"],
+  it: ["Tour.emailLabel", "Account.tabs.overview", "Account.email"],
 };
 
 function isAllowedSameAsEnglish(key: string, locale: string) {

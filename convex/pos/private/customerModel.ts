@@ -1,3 +1,4 @@
+import { mergeGuestBinding } from './guestIdentity';
 import type { PaginationOptions } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import { customerPhoneError, looksLikePhone, phoneLookupDigits } from '../../shared/phone';
@@ -10,6 +11,7 @@ import { assertValidEmail } from '../../shared/validation';
 import { canSeeCustomerStays, pageSize } from './customerAccess';
 import { markCustomerValueStale, mergeCustomerValue } from './customerValueQueue';
 import { markChaseStale } from './customerChaseQueue';
+import { scheduleCustomerPoints } from './loyaltyQueue';
 import { moveFollowUps, removeChaseRow } from './followUpModel';
 import { moveConsent } from './consentModel';
 import { CREDIT_MERGE_BATCH, moveCredit } from './customerCredit';
@@ -135,18 +137,22 @@ export function expectRevision(customer: Doc<'customers'>, expectedRevision: num
 }
 
 /** One refusal for every protected kind, so staff without access can't tell which the profile holds. */
+const MERGE_ALIAS_ACCESS_LIMIT = 100;
+
 export const MERGE_NEEDS_OWNER = 'This merge needs an owner.';
 
 /**
- * Merging a profile that holds Customers data (linked stays, marketing consent, occasions, prepaid credit or memberships) moves it,
+ * Merging a profile that holds Customers data moves it,
  * so it needs the same access as reading it: company-wide staff with Customers. Their access is
  * checked first: they never look at which data the profile holds; anyone else gets one refusal
  * whatever kind is present. Checkout's other merges keep their owner/manager access.
  */
 export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'customers'>) {
     if (canSeeCustomerStays(await requireStaff(ctx, 'operations'))) return;
-    const [stay, consent, credit, source, membership] = await Promise.all([
+    const [stay, service, points, consent, credit, source, membership] = await Promise.all([
         ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', sourceId)).first(),
+        ctx.db.query('appointments').withIndex('by_attendeeId_and_start', q => q.eq('attendeeId', sourceId)).first(),
+        ctx.db.query('pointsHoldings').withIndex('by_customerId', q => q.eq('customerId', sourceId)).first(),
         ctx.db.query('customerConsents').withIndex('by_customerId_and_at', q => q.eq('customerId', sourceId)).first(),
         // A credit account, emptied or not, moves with the merge (Phase 4c): the same access as adjusting it.
         ctx.db.query('vouchers').withIndex('by_customerId_and_sourceKind_and_branchId', q => q.eq('customerId', sourceId).eq('source.kind', 'credit')).first(),
@@ -154,7 +160,23 @@ export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'cus
         // A membership, current or past, moves with the merge (Phase 4d).
         ctx.db.query('customerMemberships').withIndex('by_customerId_and_endsOn', q => q.eq('customerId', sourceId)).first(),
     ]);
-    if (stay || consent || credit || membership || source?.birthday || source?.anniversary) throw new ConvexError(MERGE_NEEDS_OWNER);
+    if (stay || service || points || consent || credit || membership || source?.birthday || source?.anniversary) throw new ConvexError(MERGE_NEEDS_OWNER);
+    // Appointment ownership follows merged aliases without rewriting historical appointments.
+    // Check the same ownership chain before a branch-scoped merge can move it again.
+    const owners = new Set([sourceId]);
+    for (const owner of owners) {
+        const limit = MERGE_ALIAS_ACCESS_LIMIT - owners.size;
+        const aliases = await ctx.db.query('customers').withIndex('by_mergedInto', q => q.eq('mergedInto', owner)).take(limit + 1);
+        if (aliases.length > limit) throw new ConvexError(MERGE_NEEDS_OWNER);
+        for (const alias of aliases) {
+            const [visit, holding] = await Promise.all([
+                ctx.db.query('appointments').withIndex('by_attendeeId_and_start', q => q.eq('attendeeId', alias._id)).first(),
+                ctx.db.query('pointsHoldings').withIndex('by_customerId', q => q.eq('customerId', alias._id)).first(),
+            ]);
+            if (visit || holding) throw new ConvexError(MERGE_NEEDS_OWNER);
+            owners.add(alias._id);
+        }
+    }
 }
 
 /** The shrinking source index is the durable work queue: no mutable-index cursor can skip a row. */
@@ -225,6 +247,8 @@ export async function moveMergeBatch(ctx: MutationCtx, jobId: Id<'customerMergeJ
     if (completed) {
         // Outreach was held while records moved: work it out again against the final consent and stays.
         await markChaseStale(ctx, [job.destinationId]);
+        // Points the merged profile holds, or its stays and visits still owe, move to the kept customer.
+        await scheduleCustomerPoints(ctx, [job.sourceId, job.destinationId]);
         for (const entityId of [job.sourceId, job.destinationId]) await appendRecordHistory(ctx, { entityType: 'customer', entityId, actor: job.actor, kind: 'merged', reason: job.reason, before: job.before, after: { sourceId: job.sourceId, destinationId: job.destinationId, movedOrders, movedBookings } });
     } else {
         await ctx.scheduler.runAfter(0, internal.pos.customers.continueMerge, { jobId });
@@ -258,6 +282,7 @@ export async function mergeCustomerRecords(ctx: MutationCtx, args: {
     const now = Date.now();
     const before = { sourceId: source._id, destinationId: destination._id, source: customerValues(source), destination: customerValues(destination) };
     // Freeze before moving any references. Concurrent links/payment must observe this revision or conflict.
+    await mergeGuestBinding(ctx, source, destination);
     await ctx.db.patch(source._id, { mergedInto: destination._id, mergedAt: now, mergeKey: args.idempotencyKey, mergeReason: reason, archivedAt: source.archivedAt ?? now, revision: (source.revision ?? 0) + 1, updatedAt: now });
     // Occasions the kept customer doesn't have yet come from the merged profile (Phase 4b).
     const occasions = { ...(!destination.birthday && source.birthday ? { birthday: source.birthday } : {}), ...(!destination.anniversary && source.anniversary ? { anniversary: source.anniversary } : {}) };

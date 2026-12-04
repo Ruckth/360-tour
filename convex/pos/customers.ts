@@ -9,6 +9,7 @@ import { appendRecordHistory } from '../settings/model';
 import { cleanCustomer, CUSTOMER_POS_INTEGRATION_ENABLED, customerCard, customerInput, customerValues, expectRevision, findCustomers, mergeCustomerRecords, mergeInput, moveMergeBatch, requireStayMergeAccess, SEARCH_LIMIT } from './private/customerModel';
 import { orderNetPaid } from './private/orderNet';
 import { valueSummary } from './private/customerValue';
+import { scheduleCustomerPoints } from './private/loyaltyQueue';
 import { markCustomerValueStale, valueRow } from './private/customerValueQueue';
 import { mergeStoppedMessage } from '../shared/customerMerge';
 import { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCompanyScope, withoutStayCounts } from './private/customerAccess';
@@ -287,6 +288,7 @@ export const setCustomerArchived = adminMutation({
 		await appendRecordHistory(ctx, { entityType: 'customer', entityId: customer._id, actor: admin.email, kind: args.archived ? 'archived' : 'restored', before: { archived: Boolean(customer.archivedAt) }, after: { archived: args.archived } });
 		// Leaves or rejoins the directory's value views now, not after the recompute.
 		await markCustomerValueStale(ctx, [customer._id]);
+		await scheduleCustomerPoints(ctx, [customer._id]);
 		const row = await valueRow(ctx, customer._id);
 		if (row) await ctx.db.patch(row._id, { active: !args.archived });
 	}

@@ -11,7 +11,7 @@ import { appendRecordHistory } from '../../settings/model';
 import { appointmentLookupFields } from './serviceSlots';
 import { assertBeforeServiceComplete } from './intake';
 import { assertVisitReturnAvailable } from './visitReturnGuard';
-import { markCustomerValueStale } from '../../pos/model';
+import { markCustomerValueStale, schedulePointsSource } from '../../pos/model';
 
 /**
  * Shared recording for calendar edits and guest cancellations. Each tracked change
@@ -30,7 +30,7 @@ const REASON_MAX = 500;
 
 /** Fields whose old and new values are kept in the history. */
 const TRACKED = [
-	'reportCustomerId', 'staffId', 'serviceId', 'start', 'end', 'blockedUntil', 'price', 'currency',
+	'attendeeId', 'reportCustomerId', 'staffId', 'serviceId', 'start', 'end', 'blockedUntil', 'price', 'currency',
 	'amountPaid', 'amountRefunded', 'financialRevision', 'status', 'paymentStatus', 'guestName', 'guestPhone', 'guestEmail', 'notes',
 	'staffNameSnapshot', 'serviceNameSnapshot', 'paidAt', 'paidBy', 'depositPaidAt', 'receiptNumber', 'refundedAt', 'cancelledAt', 'cancelledBy', 'cancellationReason'
 ] as const;
@@ -46,9 +46,11 @@ export type AppointmentPatch = Partial<Pick<Appointment,
 
 /** Fields customer value reads (pos/private/customerValue.ts): only a change to one queues a recompute. */
 const VALUE_FIELDS = [
-	'reportCustomerId', 'serviceId', 'end', 'price', 'currency', 'amountPaid', 'amountRefunded', 'financialRevision', 'status', 'paymentStatus',
+	'attendeeId', 'reportCustomerId', 'serviceId', 'end', 'price', 'currency', 'amountPaid', 'amountRefunded', 'financialRevision', 'status', 'paymentStatus',
 	'receiptVatShare', 'actualCosts', 'coverage', 'restoredCoverageAt',
 ] as const satisfies readonly (keyof AppointmentPatch)[];
+
+const POINTS_FIELDS = new Set(['attendeeId', 'end', 'currency', 'amountPaid', 'amountRefunded', 'status', 'paymentStatus']);
 
 export type ChangeEntry = { actor: string; kind: ChangeKind; reason?: string; effectiveAt?: number; warnings?: string[]; details?: Array<{ field: string; from: string | number | null; to: string | number | null }> };
 
@@ -107,7 +109,12 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 	await ctx.db.patch(appointment._id, { ...patch, ...lookup, ...schedule, ...(patch.paymentStatus === 'unpaid' && {receiptVatShare: undefined}), revision: appointmentRevision(appointment) + 1 });
 	// Completion, payments, refunds and costs feed the visit customer's value (attendee, else the report customer); notes don't.
 	if (VALUE_FIELDS.some(field => field in patch && JSON.stringify(patch[field] ?? null) !== JSON.stringify(appointment[field] ?? null))) {
-		await markCustomerValueStale(ctx, [appointment.attendeeId ?? appointment.reportCustomerId, appointment.attendeeId ?? patch.reportCustomerId]);
+		const nextAttendee = 'attendeeId' in patch ? patch.attendeeId : appointment.attendeeId;
+		const nextReportCustomer = 'reportCustomerId' in patch ? patch.reportCustomerId : appointment.reportCustomerId;
+		await markCustomerValueStale(ctx, [appointment.attendeeId ?? appointment.reportCustomerId, nextAttendee ?? nextReportCustomer]);
+	}
+	if ((appointment.attendeeId || patch.attendeeId) && changes.some(change => POINTS_FIELDS.has(change.field))) {
+		await schedulePointsSource(ctx, `service:${appointment._id}`);
 	}
 	const audit = {
 		appointmentId: appointment._id, at: Date.now(), actor: entry.actor, kind: entry.kind,

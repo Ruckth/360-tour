@@ -25,6 +25,8 @@ const state = vi.hoisted(() => ({
   stays: [] as unknown[],
   suggestions: [] as unknown[],
   review: undefined as unknown,
+  /** When set, the review queue answers per cursor; a cursor without an entry is still loading. */
+  reviewPages: null as Map<string | null, unknown> | null,
   reviewArgs: [] as unknown[],
   reviewCount: undefined as unknown,
   reviewCountError: false,
@@ -79,7 +81,9 @@ vi.mock("convex/react", () => ({
     if (name === "bookings/guestLinks:linkReviewCount") return state.reviewCount;
     if (name === "bookings/guestLinks:linkReviewQueue") {
       state.reviewArgs.push(args);
-      if ((args as { paginationOpts: { cursor: string | null } }).paginationOpts.cursor === "stale") throw new Error("InvalidCursor");
+      const cursor = (args as { paginationOpts: { cursor: string | null } }).paginationOpts.cursor;
+      if (cursor === "stale") throw new Error("InvalidCursor");
+      if (state.reviewPages) return state.reviewPages.get(cursor);
       return state.review ?? { page: [], isDone: true, continueCursor: "" };
     }
     if (name === "pos/customers:getCustomer") {
@@ -148,7 +152,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   sessionStorage.clear();
-  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, valueAccess: undefined, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory });
+  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewPages: null, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, valueAccess: undefined, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory });
   state.push.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -272,6 +276,46 @@ describe("Customers directory", () => {
     expect(searchInput().value).toBe("");
     expect(document.activeElement).toBe(searchInput());
     expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("marks an incomplete or THB-only lifetime spend beside the figure, and leaves a complete one plain", async () => {
+    state.pages.set(null, { page: [
+      row("cust_1", "Nicha Sutham", { value: value({ partial: true, otherCurrency: true }) }),
+      row("cust_2", "Daniel Weber"),
+      row("cust_3", "Mali Chan", { value: value({ otherCurrency: true }) }),
+    ], isDone: true, continueCursor: "" });
+    await render();
+    // The stacked phone row and the desktop row are the same cell.
+    const spend = (name: string) => link(name)!.closest("tr")!.querySelector('[data-label="Lifetime spend"]')!;
+    expect(spend("Nicha Sutham").textContent).toBe("฿86,400Incomplete: Counts the latest 100 receipts, stays and visits onlyTHB only: Money in other currencies isn't counted");
+    expect(spend("Daniel Weber").textContent).toBe("฿86,400");
+    expect(spend("Mali Chan").textContent).toBe("฿86,400THB only: Money in other currencies isn't counted");
+  });
+
+  it("says the current view and sort in words, with the working views one tap away", async () => {
+    state.valuePage = { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, sort: "spend" })));
+    expect(text()).toContain("All customers · Sorted by lifetime spend in THB. Amounts marked Incomplete or THB only may be higher.");
+    const views = [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Customer views"] a')];
+    expect(views.map((a) => a.textContent)).toEqual(["All customers", "In house", "Arriving", "Lapsed", "To chase", "Archived", "Needs review"]);
+    expect(views.filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent)).toEqual(["All customers"]);
+  });
+
+  it("brings focus back to the row staff opened, or the one now in its place once it has gone", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber"), row("cust_3", "Mali Chan")], isDone: true, continueCursor: "" });
+    await render();
+    await act(async () => link("Daniel Weber")!.click());
+    expect(JSON.parse(sessionStorage.getItem("admin:customers:origin")!)).toMatchObject({ href: "/admin/customers", label: "Customers", row: "cust_2", index: 1, today });
+    const remount = async () => { await act(async () => root.unmount()); root = createRoot(document.body.appendChild(document.createElement("div"))); await render(); };
+    await remount();
+    expect(document.activeElement).toBe(link("Daniel Weber"));
+    // Restored once: the next visit doesn't steal focus.
+    await remount();
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => link("Daniel Weber")!.click());
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_3", "Mali Chan")], isDone: true, continueCursor: "" });
+    await remount();
+    expect(document.activeElement).toBe(link("Mali Chan"));
   });
 
   it("returns this person to the same view, applied search and page, but not another person", async () => {
@@ -806,6 +850,34 @@ describe("Needs review", () => {
     expect(document.activeElement?.textContent).toBe("Other or new customer…");
   });
 
+  it("makes the previous page's stays inert while the next page loads: pointer and keyboard can't link or unlink them", async () => {
+    state.reviewPages = new Map<string | null, unknown>([[null, { page: [reviewRow("b_one", "Ann Lee")], isDone: false, continueCursor: "next-1" }]]);
+    await render();
+    const unlinkFn = returns(UNLINK, { state: st(null), changeId: "change_9", customer: null });
+    const linkFn = returns(LINK, changed("change_10"));
+    const oldRow = () => document.querySelector<HTMLElement>('li[aria-label^="Ann Lee, Pool Villa"]');
+    // The old button is captured before Next, as a key press already queued on it would be.
+    const oldUnlink = buttons("Leave unlinked")[0];
+    const oldLink = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "Link Ann Lee to Ann Lee (…1111)")!;
+    await act(async () => button("Next")!.click());
+    expect(oldRow()?.closest("ul")?.hasAttribute("inert")).toBe(true);
+    expect(oldRow()?.closest("ul")?.getAttribute("aria-busy")).toBe("true");
+    expect(text()).toContain("Loading stays…");
+    expect(button("Previous")!.disabled).toBe(true);
+    await act(async () => { oldUnlink.click(); oldLink.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); oldLink.click(); });
+    expect(unlinkFn).not.toHaveBeenCalled();
+    expect(linkFn).not.toHaveBeenCalled();
+    // The requested page arrives: focus moves to the list heading, and its own rows act on their own stays.
+    state.reviewPages.set("next-1", { page: [reviewRow("b_two", "Bo")], isDone: true, continueCursor: "" });
+    await render();
+    expect(document.activeElement?.textContent).toBe("Stays to review");
+    expect(document.querySelector("ul[inert]")).toBeNull();
+    expect(text()).toContain("Page 2");
+    await act(async () => buttons("Leave unlinked")[0].click());
+    expect(unlinkFn).toHaveBeenCalledTimes(1);
+    expect(unlinkFn).toHaveBeenCalledWith({ bookingId: "b_two", expected: st(null, null, true) });
+  });
+
   it("pages with Previous and Next; an emptied later page offers the first page", async () => {
     state.review = { page: [reviewRow("b_one", "Ann Lee")], isDone: false, continueCursor: "next-1" };
     await render();
@@ -907,7 +979,7 @@ describe("Customer profile", () => {
     state.unpaid = { ...oneUnpaid, moreBills: true, otherCurrency: true };
     await render();
     expect(tile("Unpaid").hint).toBe("Across 1 open bill (latest 20)");
-    expect(notes()).toEqual(["Older receipts may be missing from this total.", "Orders in other currencies aren't counted.", "Only the latest 20 open bills are added up.", "Bills in other currencies aren't added up."]);
+    expect(notes()).toEqual(["Older receipts may be missing from this total.", "Orders in other currencies aren't counted.", "Only the latest 20 open bills are added up."]);
     await act(async () => buttons("Choose open bill")[0].click());
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.querySelector("h2")?.textContent).toBe("Choose open bill");
@@ -939,6 +1011,30 @@ describe("Customer profile", () => {
       "1 bill couldn't be checked here, so it isn't added up.",
     ]);
     expect(tile("Balances")).toEqual({ value: "฿1,700 in vouchers · 6 sessions", hint: "1 ends within 30 days" });
+  });
+
+  it("shows a foreign-only open bill in its own currency, never ฿0", async () => {
+    state.unpaid = { ...oneUnpaid, total: 0, counted: 0, otherCurrency: true, bills: [unpaidBill("o_usd", 12000, { currency: "USD" })] };
+    await render();
+    expect(tile("Unpaid")).toEqual({ value: "$120", hint: "Across 1 open bill" });
+    expect(text()).not.toContain("Across 0 open bills");
+    expect([...document.querySelectorAll('[aria-label="Open bills"] a')].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Order #o_usd$120", "/admin/checkout?order=o_usd"]]);
+    expect(notes()).toEqual([]);
+  });
+
+  it("leads with the bill count for mixed currencies and shows each currency's subtotal, never added together", async () => {
+    state.unpaid = { ...oneUnpaid, total: 1250000, counted: 2, otherCurrency: true, checkPayment: 1,
+      bills: [unpaidBill("o1", 850000), unpaidBill("o2", 400000, { state: "paying" }), unpaidBill("o_usd", 18650, { currency: "USD" }), unpaidBill("o_eur", 5000, { currency: "EUR" }), unpaidBill("o_chk", 99000, { state: "checkPayment", currency: "USD" })] };
+    await render();
+    expect(tile("Unpaid")).toEqual({ value: "4 open bills", hint: "฿12,500 · €50 · $186.50, 1 more to check" });
+    expect(notes()).toContain("Bills in different currencies are shown separately, never added together.");
+    expect([...document.querySelectorAll('[aria-label="Open bills"] a')].map((a) => a.getAttribute("href"))).toEqual(["o1", "o2", "o_usd", "o_eur", "o_chk"].map((id) => `/admin/checkout?order=${id}`));
+  });
+
+  it("keeps a foreign bill's amount when another bill awaits review", async () => {
+    state.unpaid = { ...oneUnpaid, total: 0, counted: 0, otherCurrency: true, reviewRows: 1, bills: [unpaidBill("o_usd", 12000, { currency: "USD" }), unpaidBill("o_rev", 50000, { state: "reviewRows" })] };
+    await render();
+    expect(tile("Unpaid")).toEqual({ value: "$120", hint: "Across 1 open bill, 1 more to check" });
   });
 
   it("says how many bills need checking instead of ฿0 when none can be added up", async () => {
@@ -1125,6 +1221,36 @@ describe("Customer profile", () => {
     expect(text()).toContain("Customer not found");
     expect(text()).not.toContain("removed");
     expect(link("Back to customers")?.getAttribute("href")).toBe("/admin/customers");
+  });
+
+  it("returns to the work queue it came from, for this staff member and resort date only", async () => {
+    const origin = (extra: Record<string, unknown>) => sessionStorage.setItem("admin:customers:origin", JSON.stringify({ owner: "", today, href: "/admin/customers?view=chase&filter=balances", label: "To chase · Balances", row: "cust_1", index: 3, ...extra }));
+    const crumbs = () => [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Breadcrumb"] a')].map((a) => [a.textContent?.trim(), a.getAttribute("href")]);
+    origin({});
+    await render();
+    expect(crumbs()).toEqual([["Customers", "/admin/customers"], ["To chase · Balances", "/admin/customers?view=chase&filter=balances"]]);
+    const remount = async () => { await act(async () => root.unmount()); root = createRoot(document.body.appendChild(document.createElement("div"))); await render(); };
+    origin({ owner: "someone@else.test" });
+    await remount();
+    expect(crumbs()).toEqual([["Customers", "/admin/customers"]]);
+    origin({ today: addDaysIso(today, -1) });
+    await remount();
+    expect(crumbs()).toEqual([["Customers", "/admin/customers"]]);
+    state.profile = null;
+    origin({});
+    await remount();
+    expect(link("Back to To chase · Balances")?.getAttribute("href")).toBe("/admin/customers?view=chase&filter=balances");
+  });
+
+  it("jumps to each profile section and focuses it", async () => {
+    await render();
+    const jumps = [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Profile sections"] a')];
+    expect(jumps.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Money", "#money"], ["To chase", "#chase"], ["Value", "#value"], ["Stays", "#stays"], ["Activity", "#activity"], ["Benefits", "#packages"], ["Consent", "#consent"], ["History", "#history"]]);
+    for (const jump of jumps) {
+      const id = jump.getAttribute("href")!.slice(1);
+      await act(async () => jump.click());
+      expect(document.activeElement?.id).toBe(id);
+    }
   });
 
   it("returns to the archived view it came from", async () => {

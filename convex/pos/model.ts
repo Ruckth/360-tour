@@ -18,3 +18,5 @@ export { profitReceiptReader } from './private/profitReceipt';
 export { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCompanyScope, withoutStayCounts } from './private/customerAccess';
 export { customerTiers, markBookingPayersStale, markCustomerValueStale, markOrderValueStale } from './private/customerValueQueue';
 export { markChaseStale, markOrderChaseStale } from './private/customerChaseQueue';
+export { schedulePointsSource } from './private/loyaltyQueue';
+export { serviceAttendeeForTurn, confirmServiceAttendee } from './private/guestIdentity';

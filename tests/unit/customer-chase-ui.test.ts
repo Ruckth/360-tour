@@ -46,6 +46,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   Object.assign(state, { queue: undefined, card: undefined, calls: [], writes: [], fail: "" });
+  sessionStorage.clear();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => {
@@ -82,6 +83,38 @@ describe("To chase queue", () => {
     expect(links()).toContainEqual(["View ledger", "/admin/customers/cust_Krit#packages"]);
     expect(button("Log outcome")).toBeDefined();
     expect(state.calls.find(([name]) => name === "pos/customerFollowUps:chaseQueue")?.[1]).toMatchObject({ filter: "all", paginationOpts: { numItems: 20, cursor: null } });
+  });
+
+  it("reopens the same filter and page, focused on the guest staff left from, for this staff member and date only", async () => {
+    const queueArgs = () => state.calls.filter(([name]) => name === "pos/customerFollowUps:chaseQueue").map(([, args]) => args as { filter: string; today: string; paginationOpts: { cursor: string | null } });
+    state.queue = { page: [row("Ben", {}), row("Nicha", {})], isDone: false, continueCursor: "page-2" };
+    await act(async () => root.render(createElement(ChaseQueue, { filter: "balances" })));
+    await act(async () => button("Next")!.click());
+    expect(queueArgs().at(-1)?.paginationOpts.cursor).toBe("page-2");
+    await act(async () => (document.querySelector('a[href="/admin/customers/cust_Nicha"]') as HTMLAnchorElement).click());
+    const today = queueArgs().at(-1)!.today;
+    expect(JSON.parse(sessionStorage.getItem("admin:customers:origin")!)).toMatchObject({ href: "/admin/customers?view=chase&filter=balances", label: "To chase · Balances", row: "cust_Nicha", index: 1, today });
+    // Back (or the breadcrumb) mounts the queue afresh.
+    const remount = async (filter: "balances" | "all" = "balances") => { await act(async () => root.unmount()); root = createRoot(document.body.appendChild(document.createElement("div"))); state.calls = []; await act(async () => root.render(createElement(ChaseQueue, { filter }))); };
+    await remount();
+    expect(queueArgs()[0].paginationOpts.cursor).toBe("page-2");
+    expect(document.activeElement?.getAttribute("href")).toBe("/admin/customers/cust_Nicha");
+    // Paid in the meantime: the guest now in its place takes focus; with none left, the list itself.
+    await act(async () => (document.querySelector('a[href="/admin/customers/cust_Nicha"]') as HTMLAnchorElement).click());
+    state.queue = { page: [row("Ben", {})], isDone: true, continueCursor: "" };
+    await remount();
+    expect(document.activeElement?.getAttribute("href")).toBe("/admin/customers/cust_Ben");
+    await act(async () => (document.querySelector('a[href="/admin/customers/cust_Ben"]') as HTMLAnchorElement).click());
+    state.queue = { page: [], isDone: true, continueCursor: "" };
+    await remount();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("To chase: Balances");
+    // Another filter starts at its own first page.
+    await remount("all");
+    expect(queueArgs()[0].paginationOpts.cursor).toBeNull();
+    // A page kept from another business date isn't reused.
+    sessionStorage.setItem("admin:customers:chase", JSON.stringify({ scope: `|2000-01-01|balances`, cursors: [null, "page-2"] }));
+    await remount();
+    expect(queueArgs()[0].paginationOpts.cursor).toBeNull();
   });
 
   it("shows the empty state for the selected reason", async () => {

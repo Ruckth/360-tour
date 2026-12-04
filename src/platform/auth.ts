@@ -1,1 +1,1 @@
-export { SignInButton, SignOutButton, UserButton, useAuth, useUser } from "@clerk/tanstack-react-start";
+export { SignIn, SignInButton, SignOutButton, UserButton, useAuth, useClerk, useUser } from "@clerk/tanstack-react-start";

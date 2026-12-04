@@ -43,16 +43,18 @@ export function initials(name: string) {
 
 /**
  * Where the directory was for this staff member: view, the applied search and its page cursors,
- * saved together. Kept in this tab's session storage, never the URL. Another account signing in
- * on the tab replaces it rather than inheriting it. Storage can be unavailable; then nothing is kept.
+ * saved together. Keep searches and their cursors in tab memory because either can contain private
+ * contact information. Unsearched cursors can survive a reload in session storage.
  */
 export type DirectoryState = { owner: string; archived: boolean; search: string; cursors: (string | null)[]; view?: ValueView; sort?: DirectorySort; today?: string };
 
 const KEY = "admin:customers:directory";
+let searchState: DirectoryState | null = null;
 
 export function readDirectoryState(owner: string | null): DirectoryState | null {
   try {
-    const value = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as DirectoryState | null;
+    const value = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as (DirectoryState & { inMemory?: true }) | null;
+    if (value?.inMemory) return searchState?.owner === owner ? searchState : null;
     if (!value || value.owner !== owner || typeof value.search !== "string" || !Array.isArray(value.cursors)) return null;
     return value;
   } catch {
@@ -61,9 +63,63 @@ export function readDirectoryState(owner: string | null): DirectoryState | null 
 }
 
 export function saveDirectoryState(state: DirectoryState) {
+  searchState = state.search ? state : null;
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(state));
+    sessionStorage.setItem(KEY, JSON.stringify(state.search ? { inMemory: true } : state));
   } catch {
     // Private windows and blocked storage: returning to page one is fine.
   }
+}
+
+/**
+ * The list a profile (or a bill) was opened from: its URL, its name as staff read it, and the row
+ * chosen, so the breadcrumb and browser Back return to the same queue, filter, page and row. For this
+ * staff member on this resort business date only; another account or a new day starts afresh.
+ */
+export type ListOrigin = { owner: string; today: string; href: string; label: string; row: string | null; index: number; target?: string };
+
+const ORIGIN_KEY = "admin:customers:origin";
+
+export function readOrigin(owner: string, today: string): ListOrigin | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(ORIGIN_KEY) ?? "null") as ListOrigin | null;
+    if (!value || value.owner !== owner || value.today !== today || typeof value.href !== "string" || !/^\/admin\/customers(?:\?[a-zA-Z=&]+)?$/.test(value.href)) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+export function saveOrigin(origin: ListOrigin) {
+  try {
+    sessionStorage.setItem(ORIGIN_KEY, JSON.stringify(origin));
+  } catch {
+    // Blocked storage: the breadcrumb falls back to the directory.
+  }
+}
+
+export function clearOrigin(origin: ListOrigin) {
+  try {
+    if (sessionStorage.getItem(ORIGIN_KEY) === JSON.stringify(origin)) sessionStorage.removeItem(ORIGIN_KEY);
+  } catch {
+    // Storage unavailable.
+  }
+}
+
+/** A queue's page cursors, saved for one scope (staff member, business date, filter), never the URL. */
+export function readCursors(key: string, scope: string): (string | null)[] {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? "null") as { scope: string; cursors: (string | null)[] } | null;
+    return saved?.scope === scope && Array.isArray(saved.cursors) && saved.cursors.length ? saved.cursors : [null];
+  } catch {
+    return [null];
+  }
+}
+
+export function saveCursors(key: string, scope: string, cursors: (string | null)[]) {
+  try { sessionStorage.setItem(key, JSON.stringify({ scope, cursors })); } catch { /* Page one next time. */ }
+}
+
+export function clearCursors(key: string) {
+  try { sessionStorage.removeItem(key); } catch { /* Nothing kept. */ }
 }
