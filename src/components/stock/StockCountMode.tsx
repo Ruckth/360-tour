@@ -92,8 +92,8 @@ export function StockCountMode({
   const [reviewedByVariant, setReviewedByVariant] = useState<Record<string, { revision: number; onHand: number }>>(() =>
     Object.fromEntries(countableItems.map((item) => [item.variantId, { revision: item.revision, onHand: item.onHand }])),
   );
-  const [counts, setCounts] = useState<Record<string, string>>({});
-  const [skippedIds, setSkippedIds] = useState<Set<string>>(() => new Set());
+  // null records an explicit Skip. A quantity replaces it as soon as staff count the item.
+  const [counts, setCounts] = useState<Record<string, string | null>>({});
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -131,7 +131,7 @@ export function StockCountMode({
   }, [countableItems, counts]);
 
   // Include invalid/partial typed drafts so closing always confirms before discarding work
-  const dirty = Object.values(counts).some((raw) => raw.trim() !== "") || reason.trim() !== "";
+  const dirty = Object.values(counts).some((raw) => raw?.trim()) || reason.trim() !== "";
   const { requestClose } = useStockDirtyGuard(dirty, onClose, saving);
 
   const previewQueries = useMemo(
@@ -188,9 +188,10 @@ export function StockCountMode({
   }, [enteredLines, reviewedByVariant]);
 
   const requiresReason = preview?.requiresReason ?? localHasVariance;
+  const skippedCount = Object.values(counts).filter((value) => value === null).length;
   const unvisitedCount = Math.max(
     0,
-    countableItems.length - enteredLines.length - invalidEntries.length - skippedIds.size,
+    countableItems.length - enteredLines.length - invalidEntries.length - skippedCount,
   );
 
   function toggleBlind() {
@@ -224,15 +225,6 @@ export function StockCountMode({
     setError("");
     if (!currentItem) return;
     if (!validateCurrentDraft()) return;
-    const raw = counts[currentItem.variantId] ?? "";
-    if (raw.trim() !== "") {
-      setSkippedIds((prev) => {
-        if (!prev.has(currentItem.variantId)) return prev;
-        const next = new Set(prev);
-        next.delete(currentItem.variantId);
-        return next;
-      });
-    }
     if (index + 1 < countableItems.length) {
       setIndex(index + 1);
     } else {
@@ -243,13 +235,7 @@ export function StockCountMode({
   function skipCurrent() {
     setError("");
     if (!currentItem) return;
-    setCounts((prev) => {
-      if (!(currentItem.variantId in prev)) return prev;
-      const next = { ...prev };
-      delete next[currentItem.variantId];
-      return next;
-    });
-    setSkippedIds((prev) => new Set(prev).add(currentItem.variantId));
+    setCounts((prev) => ({ ...prev, [currentItem.variantId]: null }));
     if (index + 1 < countableItems.length) {
       setIndex(index + 1);
     } else {
@@ -358,7 +344,7 @@ export function StockCountMode({
                 : ""}
               {" · "}
               {enteredLines.length} counted
-              {skippedIds.size > 0 ? ` · ${skippedIds.size} skipped` : ""}
+              {skippedCount > 0 ? ` · ${skippedCount} skipped` : ""}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -524,7 +510,7 @@ export function StockCountMode({
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
               <div className="mx-auto grid w-full max-w-lg gap-4">
                 <p className="text-xs text-muted-foreground">
-                  {enteredLines.length} counted · {skippedIds.size} skipped
+                  {enteredLines.length} counted · {skippedCount} skipped
                   {unvisitedCount > 0 ? ` · ${unvisitedCount} not visited` : ""}
                   {invalidEntries.length > 0 ? ` · ${invalidEntries.length} invalid` : ""}
                 </p>

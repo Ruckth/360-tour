@@ -112,7 +112,7 @@ const DUE_STYLE = { overdue: "font-medium text-destructive", today: "font-medium
 
 export function QueueRow({ row, onSaved }: { row: ChaseRow; onSaved: (message: string) => void }) {
   const { item } = row;
-  const action = nextAction(item, row.customerId);
+  const action = nextAction(item, customerPath(row.customerId));
   const outcome = lastOutcomeText(item);
   const consent = outreachNote(item);
   return (

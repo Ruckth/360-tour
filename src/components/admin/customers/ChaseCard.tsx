@@ -53,7 +53,7 @@ export function ChaseList({ data, customerId, name, onSaved }: { data: ChaseCard
     {data.items.length === 0 ? <p className="text-sm text-muted-foreground">Nothing to chase. Open balances, packages or vouchers ending within 14 days, follow-ups and outreach show here.</p> : (
       <ul aria-label={`To chase for ${name}`} className="grid divide-y divide-border">
         {data.items.map((item) => {
-          const action = nextAction(item, customerId);
+          const action = nextAction(item);
           const outcome = lastOutcomeText(item);
           const consent = outreachNote(item);
           return (

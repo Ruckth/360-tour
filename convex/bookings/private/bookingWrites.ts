@@ -3,7 +3,7 @@ import type { termsAcceptanceValidator } from '../validators';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { nightsBetween } from '../../shared/dates';
+import { MAX_STAY_NIGHTS, nightsBetween } from '../../shared/dates';
 import { resortTodayIso } from '../../shared/time';
 import { evaluateOffer, normalizeCouponCode } from '../../shared/offers';
 import { findStaffGrantByEmail } from '../../auth/model';
@@ -141,7 +141,7 @@ export function assertStayDates(checkIn: string, checkOut: string, { allowPastCh
 	if (!Number.isFinite(nights) || nights <= 0) {
 		throw new Error('Check-out must be after check-in');
 	}
-	if (nights > 365) throw new Error('A stay cannot exceed 365 nights');
+	if (nights > MAX_STAY_NIGHTS) throw new Error(`A stay cannot exceed ${MAX_STAY_NIGHTS} nights`);
 	return nights;
 }
 

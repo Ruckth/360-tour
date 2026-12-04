@@ -219,6 +219,7 @@ export function RoomDetailClient({ property, reviews, renderer = "three" }: {
                         src={src}
                         fallbackImages={images}
                         alt=""
+                        fetchPriority="low"
                         sizes="80px"
                       />
                     </button>

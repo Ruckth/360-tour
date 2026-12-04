@@ -4,7 +4,6 @@ import { CHANNEL_LABELS, type ConsentChannel } from "convex/shared/customerConse
 import { pluralize } from "@/components/admin/admin-bulk";
 import { formatMoney } from "@/components/admin/labels";
 import { orderPath } from "@/components/checkout/checkout-source";
-import { customerPath } from "./customer-ui";
 import { resortDateLabel } from "./customer-value";
 
 export type ChaseQueuePage = FunctionReturnType<typeof api.pos.customerFollowUps.chaseQueue>;
@@ -64,9 +63,9 @@ export function outreachNote(item: Pick<ChaseItem, "kind" | "channels">) {
 }
 
 /** The one next action a row offers: open the bill, view the ledger, or log what happened. */
-export function nextAction(item: Pick<ChaseItem, "kind" | "billId">, customerId: string): { label: string; href: string } | { label: string; href: null } {
-  if (item.kind === "balance") return { label: "Open checkout", href: item.billId ? orderPath(item.billId) : customerPath(customerId) };
-  if (item.kind === "expiring") return { label: "View ledger", href: `${customerPath(customerId)}#packages` };
+export function nextAction(item: Pick<ChaseItem, "kind" | "billId">, profileHref = ""): { label: string; href: string } | { label: string; href: null } {
+  if (item.kind === "balance") return { label: "Open checkout", href: item.billId ? orderPath(item.billId) : profileHref || "#" };
+  if (item.kind === "expiring") return { label: "View ledger", href: `${profileHref}#packages` };
   return { label: "Log outcome", href: null };
 }
 

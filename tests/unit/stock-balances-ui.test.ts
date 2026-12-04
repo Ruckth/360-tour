@@ -838,6 +838,29 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
     expect(document.body.textContent).toContain("Matches");
   });
 
+  it("stops counting a skipped item as skipped once staff go back and count it", async () => {
+    const items = [
+      makeRow({ variantId: "var_1" as Id<"productVariants">, productName: "Gel 120mL", onHand: 8 }),
+      makeRow({ variantId: "var_2" as Id<"productVariants">, productName: "Balm 50g", onHand: 4 }),
+    ];
+    await act(async () =>
+      root.render(wrap(createElement(StockCountMode, {
+        branchId: "branch_1" as Id<"branches">, branchName: "Koh Samui", items, liveItems: items, onClose: vi.fn(), onSuccess: vi.fn(),
+      }))),
+    );
+    const button = (label: string) =>
+      [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(label)) as HTMLButtonElement;
+    await act(async () => button("Skip").click());
+    expect(document.body.textContent).toContain("Count mode · 2 of 2");
+    await act(async () => button("Back").click());
+    await act(async () => setInputValue(document.getElementById("count-mode-input") as HTMLInputElement, "7"));
+    expect(document.body.textContent).toContain("Koh Samui · 1 counted");
+    expect(document.body.textContent).not.toContain("skipped");
+    await act(async () => button("Review").click());
+    expect(document.body.textContent).toContain("Count summary");
+    expect(document.body.textContent).toContain("1 counted · 0 skipped · 1 not visited");
+  });
+
   it("confirms before enabling direct policies and keeps sibling checkboxes enabled while saving one role (S21-S24)", async () => {
     let resolveGrant!: (v: number) => void;
     const setGrant = getMutationSpy(api.commerce.stock.setGrant).mockImplementation(

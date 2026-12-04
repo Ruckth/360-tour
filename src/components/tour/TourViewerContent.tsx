@@ -325,7 +325,7 @@ function LiveTourViewer({ property, onClose, onFirstSceneDrawn, onReady, standar
             <X className="h-5 w-5" />
           </button>
           <TourOverlay
-            visitedCount={visited.size}
+            visitedCount={activeRooms.filter(room => visited.has(room.id)).length}
             rooms={activeRooms}
             currentRoomId={currentRoomId}
             navigationLocked={navigationLocked}

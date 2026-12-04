@@ -184,12 +184,13 @@ describe("profile To chase card", () => {
     state.card = null;
     await act(async () => root.render(createElement(ChaseCard, { customerId, name: "Nicha", canAdd: true, onSaved: () => {} })));
     expect(document.body.textContent).toContain("Updating…");
-    state.card = { items: [item({}), item({ key: "f1", kind: "manual", followUpId: "f1" as Id<"followUps">, reason: "Send the villa photos", billId: null, amount: null, dueState: "upcoming", due: "2026-12-02", revision: 0 })], more: 0, moreCapped: false, updating: false, counted: true, partial: true };
+    state.card = { items: [item({}), item({ key: "f1", kind: "manual", followUpId: "f1" as Id<"followUps">, reason: "Send the villa photos", billId: null, amount: null, dueState: "upcoming", due: "2026-12-02", revision: 0 }), item({ kind: "expiring", key: "expiry" })], more: 0, moreCapped: false, updating: false, counted: true, partial: true };
     await act(async () => root.render(createElement(ChaseCard, { customerId, name: "Nicha", canAdd: true, onSaved: () => {} })));
     const items = [...document.querySelectorAll('ul[aria-label="To chase for Nicha"] > li')].map((li) => li.textContent);
     expect(items[0]).toContain("Checkout balance · ฿8,500");
     expect(items[1]).toContain("Send the villa photos");
     expect(links()).toContainEqual(["Open checkout", "/admin/checkout?order=order_1"]);
+    expect(links()).toContainEqual(["View ledger", "#packages"]);
     expect(button("Add follow-up")).toBeDefined();
     expect(document.body.textContent).toContain("something may be missing");
     state.card = { items: [], more: 0, moreCapped: false, updating: false, counted: true, partial: false };

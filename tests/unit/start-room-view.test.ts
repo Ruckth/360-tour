@@ -183,13 +183,19 @@ describe("RoomDetailClient SSR and client-only WebGL island", () => {
     expect(html).not.toContain('alt="Pool Villa photo 1"');
   });
 
-  it("keeps an ordinary room visit unchanged: no tour intro and a high-priority first photo", () => {
-    return import("@/components/rooms/RoomDetailClient").then(({ RoomDetailClient }) => {
-      const html = renderToStaticMarkup(React.createElement(RoomDetailClient, { property: sampleVilla, reviews: sampleReviews }));
-      expect(html).not.toContain("tour-viewer-loading");
-      expect(html).toMatch(/<img[^>]*alt="Pool Villa photo 1"[^>]*loading="eager"[^>]*data-priority="true"[^>]*data-quality="82"/);
-      expect(html).not.toContain('fetchpriority="low"');
-    });
+  it("prioritizes the main photo over gallery thumbnails on an ordinary room visit", async () => {
+    const { RoomDetailClient } = await import("@/components/rooms/RoomDetailClient");
+    const property = { ...sampleVilla, images: [...sampleVilla.images, "/pool-view.webp"] };
+    const html = renderToStaticMarkup(React.createElement(RoomDetailClient, { property, reviews: sampleReviews }));
+    const page = new DOMParser().parseFromString(html, "text/html");
+    expect(page.querySelector('[data-testid="tour-viewer-loading"]')).toBeNull();
+    const hero = page.querySelector('img[alt="Pool Villa photo 1"]');
+    expect(hero?.getAttribute("loading")).toBe("eager");
+    expect(hero?.getAttribute("data-priority")).toBe("true");
+    expect(hero?.getAttribute("data-quality")).toBe("82");
+    expect(hero?.getAttribute("fetchpriority")).not.toBe("low");
+    const thumbnails = page.querySelectorAll('[data-testid="room-gallery-thumbnails"] img');
+    expect(Array.from(thumbnails, image => image.getAttribute("fetchpriority"))).toEqual(["low", "low"]);
   });
 
   it("never requests the viewer module on an ordinary room page", async () => {

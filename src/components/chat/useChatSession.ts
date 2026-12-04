@@ -84,10 +84,24 @@ export function useChatSession(props: ChatExperienceProps) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- hydration gate: the stored draft and client-only behaviour start after the server-matching first render
     setHydrated(true);
-    const draft = readDraft(); pending.current = draft;
-    if (!initialDraft && draft) setInput(draft.text);
+    let draft = readDraft();
+    if (initialDraft && window.history.state?.guestChatPrefill !== initialDraft) {
+      // A service link seeds this history entry once. Reloads use the guest's edits or explicit clear.
+      if (draft?.text !== initialDraft) draft = { text: initialDraft };
+      persistDraft(draft);
+      try { window.history.replaceState({ ...window.history.state, guestChatPrefill: initialDraft }, ''); }
+      catch { /* The service link still works when history writes are unavailable. */ }
+    }
+    pending.current = draft;
+    setInput(draft?.text ?? '');
   }, [initialDraft]);
-  useEffect(() => { if (hydrated) persistDraft(input ? { ...pending.current, text: input } : pending.current); }, [hydrated, input]);
+  useEffect(() => {
+    if (!hydrated) return;
+    const retry = pending.current;
+    // A retry identifier belongs to the submitted text. Edits become a new message.
+    if (retry && retry.text.trim() === input.trim() && input) persistDraft({ ...retry, text: input });
+    else persistDraft(input ? { text: input } : null);
+  }, [hydrated, input]);
   useEffect(() => {
     if (!open || villas) return;
     let active = true;
@@ -130,7 +144,9 @@ export function useChatSession(props: ChatExperienceProps) {
   }, [open]);
   useEffect(() => {
     if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape' && window.matchMedia('(min-width: 768px)').matches) closeChat(); };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && window.matchMedia('(min-width: 768px)').matches) closeChat();
+    };
     window.addEventListener('keydown', onKeyDown); return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, closeChat]);
   const lastLength = useRef(0);
@@ -163,7 +179,7 @@ export function useChatSession(props: ChatExperienceProps) {
       if (!credentials) throw new Error('No session');
       sentSession = credentials.sessionId;
       const draft = pending.current;
-      const retry = draft?.text === clean && draft.sessionId === sentSession && draft.clientMessageId ? draft : null;
+      const retry = draft?.text.trim() === clean && draft.sessionId === sentSession && draft.clientMessageId ? draft : null;
       const clientMessageId = retry?.clientMessageId ?? crypto.randomUUID();
       const attendance = retry ? retry.serviceForMe : showServiceAttendance ? serviceForMe : undefined;
       pending.current = { text: clean, clientMessageId, sessionId: sentSession, serviceForMe: attendance }; persistDraft(pending.current);
@@ -174,8 +190,13 @@ export function useChatSession(props: ChatExperienceProps) {
     } catch (error) {
       if (!submission.signal.aborted && (!sentSession || activeSession.current === sentSession)) {
         setInput(clean);
-        const rateLimited = error instanceof ConvexError && error.data && typeof error.data === 'object' && error.data.kind === 'RateLimited';
-        setSendError(t(rateLimited ? 'sendRateLimited' : 'sendFailed'));
+        const failure = error instanceof ConvexError ? error.data : null;
+        if (failure?.code === 'MESSAGE_ID_CONFLICT') {
+          // An older draft can carry the identifier of different text the server already accepted.
+          pending.current = null;
+          persistDraft({ text: clean });
+        }
+        setSendError(t(failure?.kind === 'RateLimited' ? 'sendRateLimited' : 'sendFailed'));
         await guest.recoverInvalidSession(error).catch(() => undefined);
       }
     } finally { if (activeSubmission.current === submission) { activeSubmission.current = null; setSending(false); } }

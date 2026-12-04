@@ -132,7 +132,7 @@ it('deduplicates web sends before charging admission and rejects altered replay 
   const args = { ...guest, clientMessageId: crypto.randomUUID(), content: 'Please help' };
   const first = await t.mutation(api.messaging.chat.sendMessage, args);
   expect(await t.mutation(api.messaging.chat.sendMessage, args)).toMatchObject({ ...first, duplicate: true });
-  await expect(t.mutation(api.messaging.chat.sendMessage, { ...args, content: 'Different' })).rejects.toThrow('different content');
+  await expect(t.mutation(api.messaging.chat.sendMessage, { ...args, content: 'Different' })).rejects.toMatchObject({ data: { code: 'MESSAGE_ID_CONFLICT' } });
   expect(await t.query(api.messaging.chat.getMessages, guest)).toHaveLength(1);
   expect(await t.run(ctx => ctx.db.query('channelEvents').take(10))).toHaveLength(1);
 });

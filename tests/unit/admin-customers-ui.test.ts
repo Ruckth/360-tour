@@ -39,6 +39,7 @@ const state = vi.hoisted(() => ({
   unpaid: undefined as unknown,
   balances: undefined as unknown,
   timeline: undefined as unknown,
+  chase: undefined as unknown,
 }));
 
 vi.mock("convex/react", () => ({
@@ -67,6 +68,7 @@ vi.mock("convex/react", () => ({
     if (name === "pos/customerHistory:customerUnpaid") return state.unpaid;
     if (name === "pos/customerHistory:customerBalances") return state.balances;
     if (name === "pos/customerHistory:customerTimeline") return state.timeline;
+    if (name === "pos/customerFollowUps:chaseQueue") return state.chase;
     if (name === "pos/customerValue:customerValue") return state.value;
     if (name === "pos/customerValue:listCustomerValues") {
       state.valueArgs.push(args);
@@ -152,7 +154,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   sessionStorage.clear();
-  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewPages: null, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, valueAccess: undefined, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory });
+  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewPages: null, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, valueAccess: undefined, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory, chase: undefined });
   state.push.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -1251,6 +1253,23 @@ describe("Customer profile", () => {
     expect(text()).toContain("Customer not found");
     expect(text()).not.toContain("removed");
     expect(link("Back to customers")?.getAttribute("href")).toBe("/admin/customers");
+  });
+
+  it("returns from a customer's profile to the Outreach queue", async () => {
+    state.chase = {
+      page: [{
+        customerId: profile._id, name: profile.name, contact: phoneContact, more: 0, updating: false,
+        item: {
+          key: "review:stay_1", kind: "outreach", reason: "Review request", due: today,
+          dueState: "today", trigger: "review_request", channels: ["email"], owner: null, lastOutcome: null,
+        },
+      }],
+      isDone: true, continueCursor: "",
+    };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, chase: "outreach" })));
+    await act(async () => link(profile.name)!.click());
+    await render();
+    expect(link("To chase · Outreach")?.getAttribute("href")).toBe("/admin/customers?view=chase&filter=outreach");
   });
 
   it("returns to the work queue it came from, for this staff member and resort date only", async () => {

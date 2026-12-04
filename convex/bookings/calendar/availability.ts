@@ -2,7 +2,7 @@ import { availabilityGetBlockedDatesResult, availabilityGetBlockedDatesByPropert
 import { v } from 'convex/values';
 import type { Id } from '../../_generated/dataModel';
 import { type QueryCtx, adminQuery, publicQuery } from '../../auth/model';
-import { nightsBetween, stayDates } from '../../shared/dates';
+import { MAX_STAY_NIGHTS, nightsBetween, stayDates } from '../../shared/dates';
 import { readBudget, ReadBudgetExceeded } from '../../lib/readBudget';
 import { findBlockingNight, findOverlappingBookings, MAX_ROWS_PER_NIGHT } from '../private/stayOverlap';
 import { blocksNewBookings } from '../../shared/overlap';
@@ -183,7 +183,7 @@ export const isAvailable = publicQuery({
 		assertValidIsoDate(args.checkOut, 'Check-out date');
 		if (args.checkOut <= args.checkIn) return false;
 		// Longer stays can't be booked (assertStayDates), so they are never available.
-		if (nightsBetween(args.checkIn, args.checkOut) > 365) return false;
+		if (nightsBetween(args.checkIn, args.checkOut) > MAX_STAY_NIGHTS) return false;
 		if (await findBlockingNight(ctx, args.propertyId, args.checkIn, args.checkOut)) return false;
 
 

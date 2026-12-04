@@ -7,6 +7,7 @@ import { bookingFunnelProps } from "@/lib/booking/page-params";
 import { guestSearch } from "@/start-app/guest/guest-route";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
+import { BOOKING_RULE_DEFAULTS } from "convex/shared/siteSettings";
 
 // The booking funnel in live mode with its panels stubbed: what reaches CouponField and bookings.create.
 const fixture = vi.hoisted(() => ({
@@ -43,7 +44,7 @@ vi.mock("@/lib/booking/use-blocked-dates", () => {
   return { useVillaBlockedMonths: () => months, useStayBlockedDates: () => stay };
 });
 vi.mock("convex/react", () => {
-  const client = { mutation: (ref: Parameters<typeof getFunctionName>[0], args: { marketing?: unknown }) => {
+  const client = { query: async () => ({ bookingRules: BOOKING_RULE_DEFAULTS }), mutation: (ref: Parameters<typeof getFunctionName>[0], args: { marketing?: unknown }) => {
     if (getFunctionName(ref) === "bookings/bookings:resumeGuestBooking") return fixture.resume(args);
     return fixture.createBooking(ref, args);
   } };
@@ -104,6 +105,7 @@ async function book(initialCoupon = "", initialProperty = "pool-villa") {
 }
 
 beforeEach(() => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2030-01-01T05:00:00Z"));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.localStorage.clear();
   window.sessionStorage.clear();
@@ -120,6 +122,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("booking funnel capture", () => {
