@@ -1,6 +1,6 @@
 import { initialInboxProjection, insertChannelEvent } from './inboxProjection';
 import { chatCreateSessionResult, chatTouchSessionResult, chatCloseSessionResult, chatCreateBrowserHandoffResult, chatClaimBrowserHandoffResult, chatIdentifyVisitorResult, chatGetSessionResult, chatGetMessagesResult } from './validators';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
 import { guestMutation, guestQuery, internalQuery, type MutationCtx, publicMutation } from '../auth/model';
@@ -388,7 +388,7 @@ export const sendMessage = guestMutation({
     const eventKey = `${args.sessionId}:${args.clientMessageId}`;
     const prior = await ctx.db.query('channelEvents').withIndex('by_channel_and_eventKey', q => q.eq('channel', 'web').eq('eventKey', eventKey)).unique();
     if (prior?.userMessageId) {
-      if (prior.messageText !== content) throw new Error('This message identifier was used for different content');
+      if (prior.messageText !== content) throw new ConvexError({ code: 'MESSAGE_ID_CONFLICT', message: 'This message identifier was used for different content' });
       return { eventId: prior._id, userMessageId: prior.userMessageId, duplicate: true };
     }
     await consumeChatAdmission(ctx, args.sessionId);

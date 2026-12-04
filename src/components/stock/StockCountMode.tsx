@@ -92,8 +92,8 @@ export function StockCountMode({
   const [reviewedByVariant, setReviewedByVariant] = useState<Record<string, { revision: number; onHand: number }>>(() =>
     Object.fromEntries(countableItems.map((item) => [item.variantId, { revision: item.revision, onHand: item.onHand }])),
   );
-  const [counts, setCounts] = useState<Record<string, string>>({});
-  const [skippedIds, setSkippedIds] = useState<Set<string>>(() => new Set());
+  // null records an explicit Skip. A quantity replaces it as soon as staff count the item.
+  const [counts, setCounts] = useState<Record<string, string | null>>({});
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -131,7 +131,7 @@ export function StockCountMode({
   }, [countableItems, counts]);
 
   // Include invalid/partial typed drafts so closing always confirms before discarding work
-  const dirty = Object.values(counts).some((raw) => raw.trim() !== "") || reason.trim() !== "";
+  const dirty = Object.values(counts).some((raw) => raw?.trim()) || reason.trim() !== "";
   const { requestClose } = useStockDirtyGuard(dirty, onClose, saving);
 
   const previewQueries = useMemo(
@@ -188,8 +188,7 @@ export function StockCountMode({
   }, [enteredLines, reviewedByVariant]);
 
   const requiresReason = preview?.requiresReason ?? localHasVariance;
-  // An item skipped and later given a count (e.g. via Back) is counted, not skipped.
-  const skippedCount = [...skippedIds].filter((id) => !counts[id]?.trim()).length;
+  const skippedCount = Object.values(counts).filter((value) => value === null).length;
   const unvisitedCount = Math.max(
     0,
     countableItems.length - enteredLines.length - invalidEntries.length - skippedCount,
@@ -236,13 +235,7 @@ export function StockCountMode({
   function skipCurrent() {
     setError("");
     if (!currentItem) return;
-    setCounts((prev) => {
-      if (!(currentItem.variantId in prev)) return prev;
-      const next = { ...prev };
-      delete next[currentItem.variantId];
-      return next;
-    });
-    setSkippedIds((prev) => new Set(prev).add(currentItem.variantId));
+    setCounts((prev) => ({ ...prev, [currentItem.variantId]: null }));
     if (index + 1 < countableItems.length) {
       setIndex(index + 1);
     } else {

@@ -11,6 +11,7 @@ import {
   stayMonths,
 } from "convex/shared/calendar";
 import { dateToIso, nightsBetweenIso, rangeIntersectsDates } from '@/lib/booking/dates';
+import { MAX_STAY_NIGHTS } from 'convex/shared/dates';
 import { resortTodayIso } from 'convex/shared/time';
 
 /** One bounded calendar load shared by manual creation and editing, including historical stays. */
@@ -24,7 +25,7 @@ export function useAdminBookingDates(
     monthOf(checkIn || checkOut || today),
   );
   const nights = nightsBetweenIso(checkIn, checkOut);
-  const validStay = nights > 0 && nights <= 365;
+  const validStay = nights > 0 && nights <= MAX_STAY_NIGHTS;
   // Never enumerate an arbitrary multi-year selection. The server enforces the same stay limit.
   const months = calendarMonths({
     visibleMonth,
@@ -43,8 +44,8 @@ export function useAdminBookingDates(
     stayMonths(checkIn, checkOut).some((month) => unknownMonths.has(month));
   const dateError =
     checkIn && checkOut && !validStay
-      ? nights > 365
-        ? "A stay cannot exceed 365 nights."
+      ? nights > MAX_STAY_NIGHTS
+        ? `A stay cannot exceed ${MAX_STAY_NIGHTS} nights.`
         : "Check-out must be after check-in."
       : "";
 

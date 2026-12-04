@@ -12,8 +12,8 @@ import Link from "@/platform/link";
 import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { ChaseItemActions } from "./ChaseActions";
-import { chaseCustomerPath, dueText, FILTER_LABELS, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseFilter, type ChaseQueuePage, type ChaseRow } from "./customer-chase";
-import { contactLabel, initials, TOUCH } from "./customer-ui";
+import { dueText, FILTER_LABELS, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseFilter, type ChaseQueuePage, type ChaseRow } from "./customer-chase";
+import { contactLabel, customerPath, initials, TOUCH } from "./customer-ui";
 
 const PAGE_SIZE = 20;
 const EMPTY: Record<ChaseFilter, string> = {
@@ -95,7 +95,8 @@ const DUE_STYLE = { overdue: "font-medium text-destructive", today: "font-medium
 
 function QueueRow({ row, filter, onSaved }: { row: ChaseRow; filter: ChaseFilter; onSaved: (message: string) => void }) {
   const { item } = row;
-  const action = nextAction(item, row.customerId, filter);
+  const profileHref = `${customerPath(row.customerId)}?fromChase=${filter}`;
+  const action = nextAction(item, profileHref);
   const outcome = lastOutcomeText(item);
   const consent = outreachNote(item);
   return (
@@ -104,7 +105,7 @@ function QueueRow({ row, filter, onSaved }: { row: ChaseRow; filter: ChaseFilter
         <div className="flex items-center gap-3">
           <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold">{initials(row.name)}</span>
           <div className="min-w-0">
-            <Link href={chaseCustomerPath(row.customerId, filter)} className={cn("inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{row.name}</Link>
+            <Link href={profileHref} className={cn("inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{row.name}</Link>
             <p className="text-xs text-muted-foreground">{contactLabel(row.contact)}</p>
           </div>
         </div>

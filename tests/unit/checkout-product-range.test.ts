@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "convex/_generated/api";
@@ -21,20 +21,25 @@ vi.mock("convex/react", () => ({
   useMutation: () => calls.add,
 }));
 
-afterEach(() => {
+let root: Root;
+let host: HTMLDivElement;
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   calls.add.mockReset();
   calls.results.mockReset();
 });
 
-it("shows Thai deposit and conditions, and clears approval after any change or return to prior inputs", async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2026-12-03T18:00:00Z")); // Already December 4 in Bangkok.
+async function mountProducts(at: string) {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  vi.setSystemTime(new Date(at));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const host = document.createElement("div");
+  host = document.createElement("div");
   document.body.append(host);
-  const root = createRoot(host);
+  root = createRoot(host);
   const variant = {
     variantId: "variant_1", productName: "Tea", label: "Tea", price: 10000, onHand: 8,
     rangedPrice: { minimum: 10000, maximum: 15000, deposit: 3000, conditions: "ราคาขึ้นอยู่กับบรรจุภัณฑ์" },
@@ -53,60 +58,98 @@ it("shows Thai deposit and conditions, and clears approval after any change or r
     input(type).dispatchEvent(new Event("input", { bubbles: true }));
     input(type).dispatchEvent(new Event("change", { bubbles: true }));
   });
-  try {
-    await render();
-    expect(host.textContent).toContain("ราคาขึ้นอยู่กับบรรจุภัณฑ์");
-    expect(host.textContent).toContain("เงินมัดจำที่ต้องจ่ายตอนนี้ ฿30 × 1 = ฿30");
-    expect(host.textContent).toContain("คืนเงินมัดจำเต็มจำนวนเมื่อยกเลิก");
+  await render();
+  return { input, submit, acknowledge, update, render, variant };
+}
+
+it("shows Thai deposit and conditions, and clears approval after any change or return to prior inputs", async () => {
+  const { input, submit, acknowledge, update, render, variant } = await mountProducts("2026-12-03T18:00:00Z");
+  expect(host.textContent).toContain("ราคาขึ้นอยู่กับบรรจุภัณฑ์");
+  expect(host.textContent).toContain("เงินมัดจำที่ต้องจ่ายตอนนี้ ฿30 × 1 = ฿30");
+  expect(host.textContent).toContain("คืนเงินมัดจำเต็มจำนวนเมื่อยกเลิก");
+  expect(submit().disabled).toBe(true);
+
+  for (const invalid of ["2026-12-03", "2027-03-04"]) {
+    await update("date", invalid);
+    await acknowledge();
     expect(submit().disabled).toBe(true);
-
-    for (const invalid of ["2026-12-03", "2027-03-04"]) {
-      await update("date", invalid);
-      await acknowledge();
-      expect(submit().disabled).toBe(true);
-      await act(async () => submit().click());
-      expect(calls.add).not.toHaveBeenCalled();
-    }
-    expect(input("date").min).toBe("2026-12-04");
-    expect(input("date").max).toBe("2027-03-03");
-    for (const allowed of [input("date").min, input("date").max]) {
-      await update("date", allowed);
-      await acknowledge();
-      expect(submit().disabled).toBe(false);
-    }
-
-    await update("date", "2026-12-15");
+    await act(async () => submit().click());
+    expect(calls.add).not.toHaveBeenCalled();
+  }
+  expect(input("date").min).toBe("2026-12-04");
+  expect(input("date").max).toBe("2027-03-03");
+  for (const allowed of [input("date").min, input("date").max]) {
+    await update("date", allowed);
     await acknowledge();
     expect(submit().disabled).toBe(false);
-
-    await update("number", "2");
-    expect(host.textContent).toContain("฿30 × 2 = ฿60");
-    expect(input("checkbox").checked).toBe(false);
-    expect(submit().disabled).toBe(true);
-    await update("number", "1");
-    expect(submit().disabled).toBe(true);
-
-    await acknowledge();
-    await update("date", "2026-12-16");
-    expect(input("checkbox").checked).toBe(false);
-    expect(submit().disabled).toBe(true);
-    await acknowledge();
-
-    const updated = { ...variant.rangedPrice, conditions: "ราคาขึ้นอยู่กับชนิดกล่อง" };
-    calls.results.mockReturnValue([{ ...variant, rangedPrice: updated }]);
-    await render();
-    expect(host.textContent).toContain(updated.conditions);
-    expect(input("checkbox").checked).toBe(false);
-    expect(submit().disabled).toBe(true);
-    expect(calls.add).not.toHaveBeenCalled();
-
-    await acknowledge();
-    await act(async () => submit().click());
-    expect(calls.add).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      quantity: 1, pickupBy: Date.parse("2026-12-16T23:59:59+07:00"), acceptedRange: updated,
-    }));
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
   }
+
+  await update("date", "2026-12-15");
+  await acknowledge();
+  expect(submit().disabled).toBe(false);
+
+  await update("number", "2");
+  expect(host.textContent).toContain("฿30 × 2 = ฿60");
+  expect(input("checkbox").checked).toBe(false);
+  expect(submit().disabled).toBe(true);
+  await update("number", "1");
+  expect(submit().disabled).toBe(true);
+
+  await acknowledge();
+  await update("date", "2026-12-16");
+  expect(input("checkbox").checked).toBe(false);
+  expect(submit().disabled).toBe(true);
+  await acknowledge();
+
+  const updated = { ...variant.rangedPrice, conditions: "ราคาขึ้นอยู่กับชนิดกล่อง" };
+  calls.results.mockReturnValue([{ ...variant, rangedPrice: updated }]);
+  await render();
+  expect(host.textContent).toContain(updated.conditions);
+  expect(input("checkbox").checked).toBe(false);
+  expect(submit().disabled).toBe(true);
+  expect(calls.add).not.toHaveBeenCalled();
+
+  await acknowledge();
+  await act(async () => submit().click());
+  expect(calls.add).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    quantity: 1, pickupBy: Date.parse("2026-12-16T23:59:59+07:00"), acceptedRange: updated,
+  }));
+});
+
+it("changes the eligible pickup days at 23:59:59 Bangkok and refreshes when the tab wakes", async () => {
+  const { input, submit, update, acknowledge } = await mountProducts("2026-12-04T16:59:58.998Z");
+  await update("date", "2026-12-04");
+  await acknowledge();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(submit().disabled).toBe(false);
+  expect(input("date").max).toBe("2027-03-03");
+
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(submit().disabled).toBe(true);
+  expect(input("date").getAttribute("aria-invalid")).toBe("true");
+  expect(input("date").min).toBe("2026-12-05");
+  expect(input("date").max).toBe("2027-03-04");
+  await act(async () => submit().click());
+  expect(calls.add).not.toHaveBeenCalled();
+
+  vi.setSystemTime(new Date("2026-12-07T03:00:00Z"));
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  expect(input("date").min).toBe("2026-12-07");
+  expect(input("date").max).toBe("2027-03-06");
+});
+
+it("finishes a product addition that stayed pending across the cutoff", async () => {
+  const { input, submit, update, acknowledge } = await mountProducts("2026-12-04T16:59:58.999Z");
+  await update("date", "2026-12-04");
+  await acknowledge();
+  let confirm!: () => void;
+  calls.add.mockReturnValue(new Promise<void>(resolve => { confirm = resolve; }));
+  await act(async () => submit().click());
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(input("date").min).toBe("2026-12-05");
+  await act(async () => { confirm(); });
+  expect(input("checkbox").checked).toBe(false);
+  expect(calls.add).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    pickupBy: Date.parse("2026-12-04T23:59:59+07:00"),
+  }));
 });

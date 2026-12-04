@@ -77,8 +77,16 @@ export function useChatSession(props: ChatExperienceProps) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- hydration gate: the stored draft and client-only behaviour start after the server-matching first render
     setHydrated(true);
-    const draft = readDraft(); pending.current = draft;
-    if (!initialDraft && draft) setInput(draft.text);
+    let draft = readDraft();
+    if (initialDraft && window.history.state?.guestChatPrefill !== initialDraft) {
+      // A service link seeds this history entry once. Reloads use the guest's edits or explicit clear.
+      if (draft?.text !== initialDraft) draft = { text: initialDraft };
+      persistDraft(draft);
+      try { window.history.replaceState({ ...window.history.state, guestChatPrefill: initialDraft }, ''); }
+      catch { /* The service link still works when history writes are unavailable. */ }
+    }
+    pending.current = draft;
+    setInput(draft?.text ?? '');
   }, [initialDraft]);
   useEffect(() => {
     if (!hydrated) return;
@@ -173,8 +181,13 @@ export function useChatSession(props: ChatExperienceProps) {
     } catch (error) {
       if (!submission.signal.aborted && (!sentSession || activeSession.current === sentSession)) {
         setInput(clean);
-        const rateLimited = error instanceof ConvexError && error.data && typeof error.data === 'object' && error.data.kind === 'RateLimited';
-        setSendError(t(rateLimited ? 'sendRateLimited' : 'sendFailed'));
+        const failure = error instanceof ConvexError ? error.data : null;
+        if (failure?.code === 'MESSAGE_ID_CONFLICT') {
+          // An older draft can carry the identifier of different text the server already accepted.
+          pending.current = null;
+          persistDraft({ text: clean });
+        }
+        setSendError(t(failure?.kind === 'RateLimited' ? 'sendRateLimited' : 'sendFailed'));
         await guest.recoverInvalidSession(error).catch(() => undefined);
       }
     } finally { if (activeSubmission.current === submission) { activeSubmission.current = null; setSending(false); } }

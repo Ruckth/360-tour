@@ -69,9 +69,9 @@
     <div class="cmp">
       <dl><dt class="t">Trigger</dt><dd>Open a booking link with an invalid arrival, checkout or night count.</dd></dl>
       <dl><dt class="b">Before</dt><dd>A malformed checkout or <code>nights=1e100</code> crashed the form. The form prefilled expired arrivals and 366-night stays.</dd></dl>
-      <dl><dt class="a">After</dt><dd>The form keeps a usable arrival and asks for replacement dates. Both link formats accept exactly 365 nights. An arrival beyond the 730-day settings limit is cleared.</dd></dl>
+      <dl><dt class="a">After</dt><dd>The form keeps a valid arrival and applies the resort’s booking window and minimum stay. It accepts 365 whole nights and asks for a new checkout if the night count is fractional.</dd></dl>
     </div>
-    <details class="ev"><summary>Regression test and source</summary><p><a href="../../tests/unit/booking-guest-counts.test.ts">tests/unit/booking-guest-counts.test.ts</a> — “lets the guest repair a booking link” (7 cases, clock fixed at resort 1 Mar 2027) and “prefills a 365-night stay” (2 cases). Implementation in <a href="../../src/components/booking/BookingFunnel.tsx">BookingFunnel.tsx</a>, shared <code>MAX_STAY_NIGHTS</code> in <a href="../../convex/shared/dates.ts">convex/shared/dates.ts</a>, which <a href="../../convex/bookings/private/bookingWrites.ts">bookingWrites.ts</a> also uses.</p></details>
+    <details class="ev"><summary>Regression test and source</summary><p><a href="../../tests/unit/booking-guest-counts.test.ts">tests/unit/booking-guest-counts.test.ts</a> — covers malformed dates, 365 and 366 nights, the minimum stay, settings read failures, and 30- and 500-day booking windows. Implementation in <a href="../../src/components/booking/BookingFunnel.tsx">BookingFunnel.tsx</a>, shared <code>MAX_STAY_NIGHTS</code> in <a href="../../convex/shared/dates.ts">convex/shared/dates.ts</a>, which <a href="../../convex/bookings/private/bookingWrites.ts">bookingWrites.ts</a> also uses.</p></details>
   </article>
 
   <article class="f" id="g2">
@@ -79,7 +79,7 @@
     <div class="cmp">
       <dl><dt class="t">Trigger</dt><dd>Guest sends “Two nights”. The send reaches the server but the acknowledgement is lost. The guest edits the text to “Three nights”, reloads and sends.</dd></dl>
       <dl><dt class="b">Before</dt><dd>The new text reused the previous send identifier. The server rejected “Three nights”.</dd></dl>
-      <dl><dt class="a">After</dt><dd>“Three nights” gets a new identifier and sends successfully. An unchanged retry keeps its original identifier, even after reload.</dd></dl>
+      <dl><dt class="a">After</dt><dd>“Three nights” sends with a new identifier. An unchanged retry keeps its identifier. This also works on service links and lets guests retry older drafts after an identifier conflict.</dd></dl>
     </div>
     <details class="ev"><summary>Regression test and source</summary><p><a href="../../tests/unit/chat-session-lifecycle.test.ts">tests/unit/chat-session-lifecycle.test.ts</a> — “can send an edited draft after a lost acknowledgement and a reload”, and “retries an ambiguous admission with the same identifier” with and without a reload. Implementation in <a href="../../src/components/chat/useChatSession.ts">useChatSession.ts</a>.</p></details>
   </article>
@@ -89,7 +89,7 @@
     <div class="cmp">
       <dl><dt class="t">Trigger</dt><dd>An unsent draft is restored on reload. The guest clears the box and reloads again.</dd></dl>
       <dl><dt class="b">Before</dt><dd>The old question came back after the second reload.</dd></dl>
-      <dl><dt class="a">After</dt><dd>The composer stays empty.</dd></dl>
+      <dl><dt class="a">After</dt><dd>The composer stays empty on reload, including in a service enquiry. Opening a fresh service link still fills in its suggested question.</dd></dl>
     </div>
     <details class="ev"><summary>Regression test and source</summary><p><a href="../../tests/unit/chat-session-lifecycle.test.ts">tests/unit/chat-session-lifecycle.test.ts</a> — “keeps a restored draft empty after the guest clears it and reloads”. Implementation in <a href="../../src/components/chat/useChatSession.ts">useChatSession.ts</a> (draft persistence).</p></details>
   </article>
@@ -121,9 +121,9 @@
     <div class="cmp">
       <dl><dt class="t">Trigger</dt><dd>Staff choose yesterday as the pickup day for a product with a price range, then acknowledge the terms.</dd></dl>
       <dl><dt class="b">Before</dt><dd>The date picker accepted any day and Add stayed enabled. The server then rejected the attempt to add the product.</dd></dl>
-      <dl><dt class="a">After</dt><dd>At 01:00 Bangkok time on 4 Dec 2026, the picker allows 4 Dec 2026 to 3 Mar 2027. 3 Dec and 4 Mar keep Add disabled and are marked invalid. The screen and the server share one 90-day rule.</dd></dl>
+      <dl><dt class="a">After</dt><dd>At 01:00 Bangkok time on 4 Dec 2026, Add accepts 4 Dec–3 Mar. The bounds advance at 23:59:59 and refresh when a suspended tab resumes.</dd></dl>
     </div>
-    <details class="ev"><summary>Regression test and source</summary><p><a href="../../tests/unit/checkout-product-range.test.ts">tests/unit/checkout-product-range.test.ts</a> — “shows Thai deposit and conditions…”, with the clock fixed at 2026-12-03T18:00Z. Implementation in <a href="../../src/components/checkout/CheckoutProducts.tsx">CheckoutProducts.tsx</a>, shared <code>validPickupDeadline</code> in <a href="../../convex/shared/rangedPrice.ts">convex/shared/rangedPrice.ts</a>, used by <a href="../../convex/pos/retail.ts">convex/pos/retail.ts</a>.</p></details>
+    <details class="ev"><summary>Regression test and source</summary><p><a href="../../tests/unit/checkout-product-range.test.ts">tests/unit/checkout-product-range.test.ts</a> covers the Thai checkout form, the exact pickup cutoff, tab resume and a pending addition crossing the cutoff. Implementation in <a href="../../src/components/checkout/CheckoutProducts.tsx">CheckoutProducts.tsx</a>, shared <code>validPickupDeadline</code> in <a href="../../convex/shared/rangedPrice.ts">convex/shared/rangedPrice.ts</a>, used by <a href="../../convex/pos/retail.ts">convex/pos/retail.ts</a>.</p></details>
   </article>
 
   <article class="f" id="s2">
@@ -131,9 +131,9 @@
     <div class="cmp">
       <dl><dt class="t">Trigger</dt><dd>Staff open a customer from the To chase queue filtered to Outreach, then use the breadcrumb.</dd></dl>
       <dl><dt class="b">Before</dt><dd>The breadcrumb went to the All customers directory, so staff lost their filter.</dd></dl>
-      <dl><dt class="a">After</dt><dd>It returns to To chase filtered to Outreach. The queue starts again at page 1. A profile opened any other way keeps the normal breadcrumb.</dd></dl>
+      <dl><dt class="a">After</dt><dd>It returns to To chase filtered to Outreach, including after using View ledger on the profile. The queue starts again at page 1. A profile opened any other way keeps the normal breadcrumb.</dd></dl>
     </div>
-    <details class="ev"><summary>Regression test and source</summary><p><a href="../../tests/unit/admin-customers-ui.test.ts">tests/unit/admin-customers-ui.test.ts</a> — “returns from a customer's profile to the Outreach queue”. The link assertion in <a href="../../tests/unit/customer-chase-ui.test.ts">customer-chase-ui.test.ts</a> was updated to match. Implementation in <a href="../../src/components/admin/customers/customer-chase.ts">customer-chase.ts</a>, <a href="../../src/components/admin/customers/ChaseQueue.tsx">ChaseQueue.tsx</a>, <a href="../../src/components/admin/customers/CustomerProfile.tsx">CustomerProfile.tsx</a>.</p></details>
+    <details class="ev"><summary>Regression test and source</summary><p><a href="../../tests/unit/admin-customers-ui.test.ts">tests/unit/admin-customers-ui.test.ts</a> — “returns from a customer's profile to the Outreach queue”. Queue and same-page ledger links are covered by <a href="../../tests/unit/customer-chase-ui.test.ts">customer-chase-ui.test.ts</a>. Implementation in <a href="../../src/components/admin/customers/customer-chase.ts">customer-chase.ts</a>, <a href="../../src/components/admin/customers/ChaseQueue.tsx">ChaseQueue.tsx</a>, <a href="../../src/components/admin/customers/CustomerProfile.tsx">CustomerProfile.tsx</a>.</p></details>
   </article>
 
   <article class="f" id="s3">
@@ -148,10 +148,9 @@
 
   <h2>Verification</h2>
   <table class="verify">
-    <tr><th scope="row">Focused run</th><td>14 test files, 324 tests passed (local Vitest, 4 Dec 2026).</td></tr>
-    <tr><th scope="row">Full verification</th><td><code>bun run verify</code> passed. Typechecking and lint passed, all 5,912 tests in 487 files passed, and the production build completed locally.</td></tr>
-    <tr><th scope="row">Test upkeep</th><td>Booking tests now pin the clock so the new date checks do not depend on the run date. <a href="../../tests/e2e/booking.spec.ts">booking.spec.ts</a> builds its month header from a date 35 days ahead. The browser run remains unverified.</td></tr>
-    <tr><th scope="row">Models</th><td>Two GPT-6.2 Sol and two GPT-6.2 Astra reviewers investigated booking, customer follow-up, checkout and tours. Gemini 4 Neon (provider variant <code>gemini-4-neon-high</code>) found the Escape issue. The coordinating GPT-6.2 Astra verified it and repaired chat drafts. Claude Opus 5.5 fixed the stock-count summary and wrote this report.</td></tr>
+    <tr><th scope="row">Focused run</th><td>357 tests passed across 16 local Vitest files.</td></tr>
+    <tr><th scope="row">Full verification</th><td><code>bun run verify</code> passed. Typechecking and lint passed, all 5,922 tests in 487 files passed, and the production build completed locally.</td></tr>
+    <tr><th scope="row">Models</th><td>GPT-6.2 Sol and Astra reviewed booking, customer follow-up, checkout, tours and chat drafts. Gemini 4 Neon found the Escape issue. Claude Opus 5.5 repaired the stock-count summary and wrote this report.</td></tr>
   </table>
 
 </main>

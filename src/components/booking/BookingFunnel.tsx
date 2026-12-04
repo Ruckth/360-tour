@@ -37,8 +37,8 @@ import {
 } from "@/lib/booking/booking";
 import { emptyGuestPhone, guestPhoneE164, type GuestPhoneDraft } from "@/lib/booking/guest-phone";
 import { addDaysIso, dateToIso, isDateInIsoList, nightsBetweenIso, rangeIntersectsDates } from '@/lib/booking/dates';
-import { MAX_STAY_NIGHTS } from 'convex/shared/dates';
-import { BOOKING_RULE_RANGES } from 'convex/shared/siteSettings';
+import { isCalendarDate, MAX_STAY_NIGHTS } from 'convex/shared/dates';
+import { BOOKING_RULE_DEFAULTS, type BookingRules } from 'convex/shared/siteSettings';
 import { resortTodayIso as todayIsoResort } from 'convex/shared/time';
 import { calendarMonths, monthOf, stayMonths } from "convex/shared/calendar";
 import {
@@ -67,7 +67,7 @@ import { arrivalCoupon, captureForBooking } from "@/lib/marketing/capture";
 import { finishGuestPerformanceClock, startGuestPerformanceClock } from "@/lib/marketing/analytics";
 
 const BookingDatePicker = dynamic(
-  () => import("@/components/booking/LazyBookingDatePicker"),
+  () => import("@/components/booking/LazyBookingRangePicker"),
   {
     ssr: false,
     loading: () => <BookingDatePickerSkeleton />,
@@ -194,6 +194,17 @@ export function BookingFunnel(props: FunnelProps) {
     return () => clearTimeout(timer);
   }, [savedHref]);
   const convex = useConvex();
+  const [bookingRules, setBookingRules] = useState<BookingRules>();
+  useEffect(() => {
+    let active = true;
+    void convex.query(api.settings.settings.publicProfile, {}).then(profile => {
+      if (active) setBookingRules(profile.bookingRules);
+    }).catch(() => {
+      // The server still enforces the resort rules when its public profile is unavailable.
+      if (active) setBookingRules(BOOKING_RULE_DEFAULTS);
+    });
+    return () => { active = false; };
+  }, [convex]);
   const locale = useLocale();
   const [restoreRun, setRestoreRun] = useState(0);
   const [restoring, setRestoring] = useState<"checking" | "ready" | "failed" | "closed">("checking");
@@ -219,10 +230,10 @@ export function BookingFunnel(props: FunnelProps) {
   if (!preserveDraft && restoring === "checking") return <p role="status">{t("loadingInventory")}</p>;
   return <>
     {recoveryNotice}
-    {!rows?.length ? <div className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
-      <p role={rows ? "alert" : "status"}>{t(rows ? "liveBookingUnavailable" : "loadingInventory")}</p>
+    {!rows?.length || !bookingRules ? <div className="mx-auto max-w-6xl px-4 pb-12 pt-20 md:px-6 md:py-24">
+      <p role={rows?.length === 0 ? "alert" : "status"}>{t(rows?.length === 0 ? "liveBookingUnavailable" : "loadingInventory")}</p>
       <AnalyticsConsentChoice inline className="mt-4 max-w-lg" />
-    </div> : <LiveBookingFunnel key={initialProperty} {...props} rows={rows} record={record} savedHref={savedHref}
+    </div> : <LiveBookingFunnel key={initialProperty} {...props} rows={rows} bookingRules={bookingRules} record={record} savedHref={savedHref}
       onRecoveryState={state => { setPreserveDraft(true); setRestoring(state); }}
       onSaved={(href, recovered) => { setSavedHref(href); if (recovered) setSavedShown(true); }} />}
   </>;
@@ -258,12 +269,14 @@ function LiveBookingFunnel({
   initialProperty = "garden-suite",
   initialCoupon = "",
   rows,
+  bookingRules,
   record,
   savedHref,
   onSaved,
   onRecoveryState,
 }: FunnelProps & {
   rows: FunctionReturnType<typeof api.catalog.properties.list>;
+  bookingRules: BookingRules;
   record: (metric: BookingMetric) => void;
   /** Set once this booking is written; a second write is never sent. */
   savedHref: string | null;
@@ -278,17 +291,17 @@ function LiveBookingFunnel({
   const villaT = useTranslations("Villa");
   const convex = useConvex();
   const todayIso = todayIsoResort();
-  const arrivalLeadDays = nightsBetweenIso(todayIso, initialCheckIn);
-  const validArrival = initialCheckIn === todayIso || (arrivalLeadDays > 0 && arrivalLeadDays <= BOOKING_RULE_RANGES.maxAdvanceDays[1]);
+  const maxCheckIn = addDaysIso(todayIso, bookingRules.maxAdvanceDays);
+  const validArrival = isCalendarDate(initialCheckIn) && initialCheckIn >= todayIso && initialCheckIn <= maxCheckIn;
   const startingCheckIn = validArrival ? initialCheckIn : "";
-  const parsedInitialNights = Math.floor(Number(initialNights));
+  const parsedInitialNights = Number(initialNights);
   const checkoutFromLink =
     initialCheckOut ||
-    (parsedInitialNights > 0 && parsedInitialNights <= MAX_STAY_NIGHTS
+    (Number.isInteger(parsedInitialNights) && parsedInitialNights >= bookingRules.minNights && parsedInitialNights <= MAX_STAY_NIGHTS
       ? addDaysIso(startingCheckIn, parsedInitialNights)
       : "");
   const startingNights = nightsBetweenIso(startingCheckIn, checkoutFromLink);
-  const startingCheckOut = startingNights > 0 && startingNights <= MAX_STAY_NIGHTS ? checkoutFromLink : "";
+  const startingCheckOut = startingNights >= bookingRules.minNights && startingNights <= MAX_STAY_NIGHTS ? checkoutFromLink : "";
   const { adults: startingAdults, children: startingChildren } = initialGuestCounts({
     guests: initialGuests,
     adults: initialAdults,
@@ -682,6 +695,9 @@ function LiveBookingFunnel({
 
               <div className="grid gap-4">
                 <BookingDatePicker
+                  joined
+                  minNights={bookingRules.minNights}
+                  maxCheckIn={maxCheckIn}
                   checkIn={checkIn}
                   checkOut={checkOut}
                   onChange={updateDateRange}

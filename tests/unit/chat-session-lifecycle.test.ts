@@ -41,6 +41,7 @@ function deferred<T>() { let resolve!: (value: T) => void; const promise = new P
 async function publish(rows: typeof mocks.rows) { await act(async () => { mocks.rows = rows; for (const listener of mocks.listeners) listener(); }); }
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); localStorage.clear(); sessionStorage.clear(); vi.clearAllMocks();
+  window.history.replaceState(null, '');
   mocks.rows = []; mocks.session = { aiPaused: false }; mocks.listeners.clear(); mocks.search.delete('handoff');
   mocks.touch.mockResolvedValue(undefined);
   mocks.mutation.mockImplementation(async (ref: FunctionReference<'mutation'>) => getFunctionName(ref) === 'messaging/chat:createSession' ? { sessionId: 'session-one', guestToken: 'token-one' } : { eventId: 'event', userMessageId: 'message', duplicate: false });
@@ -75,7 +76,7 @@ it.each([false, true])('retries an ambiguous admission with the same identifier 
   expect(chat.input).toBe('');
   expect(document.querySelector('[role=alert]')).toBeNull();
 });
-it('can send an edited draft after a lost acknowledgement and a reload', async () => {
+it.each([undefined, 'Massage enquiry'])('can send an edited draft after a lost acknowledgement and a reload (prefill: %s)', async (prefill) => {
   const admitted = new Map<string, string>();
   mocks.mutation.mockImplementation(async (ref: FunctionReference<'mutation'>, args: { clientMessageId: string; content: string }) => {
     if (getFunctionName(ref) !== 'messaging/chat:sendMessage') return { sessionId: 'session-one', guestToken: 'token-one' };
@@ -85,26 +86,48 @@ it('can send an edited draft after a lost acknowledgement and a reload', async (
     if (args.content === 'Two nights') throw new Error('Acknowledgement lost');
     return { eventId: 'event', userMessageId: 'message', duplicate: false };
   });
-  await mount();
+  await mount(prefill);
   await act(async () => chat.sendMessage('Two nights'));
   await act(async () => chat.setInput('Three nights'));
   await unmount();
-  await mount();
+  await mount(prefill);
   expect(chat.input).toBe('Three nights');
   await act(async () => chat.sendMessage(chat.input));
   expect([...admitted.values()]).toEqual(['Two nights', 'Three nights']);
   expect(chat.sendError).toBeNull();
 });
-it('keeps a restored draft empty after the guest clears it and reloads', async () => {
-  await mount();
+it.each([undefined, 'Massage enquiry'])('keeps a restored draft empty after the guest clears it and reloads (prefill: %s)', async (prefill) => {
+  await mount(prefill);
   await act(async () => chat.setInput('Old question'));
   await unmount();
-  await mount();
+  await mount(prefill);
   expect(chat.input).toBe('Old question');
   await act(async () => chat.setInput(''));
   await unmount();
-  await mount();
+  await mount(prefill);
   expect(chat.input).toBe('');
+  if (prefill) {
+    await unmount();
+    window.history.pushState(null, '', '/chat?service=massage');
+    await mount(prefill);
+    expect(chat.input).toBe(prefill);
+  }
+});
+it('recovers a legacy edited draft after the server rejects its conflicting message identifier', async () => {
+  const legacy = { text: 'Three nights', sessionId: 'session-one', clientMessageId: 'legacy-message-id' };
+  sessionStorage.setItem('sv_chat_draft:v2', JSON.stringify(legacy));
+  await mount();
+  mocks.mutation.mockRejectedValueOnce(new ConvexError({ code: 'MESSAGE_ID_CONFLICT', message: 'This message identifier was used for different content' }));
+  await act(async () => chat.sendMessage(chat.input));
+  expect(chat.sendError).toBe('sendFailed');
+  await unmount();
+  await mount();
+  expect(chat.input).toBe(legacy.text);
+  await act(async () => chat.sendMessage(chat.input));
+  const sent = mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === 'messaging/chat:sendMessage');
+  expect(sent[0][1].clientMessageId).toBe(legacy.clientMessageId);
+  expect(sent[1][1].clientMessageId).not.toBe(legacy.clientMessageId);
+  expect(chat.sendError).toBeNull();
 });
 it('does not persist a session created after unmount', async () => {
   const late = deferred<{ sessionId: string; guestToken: string }>(); mocks.mutation.mockReturnValueOnce(late.promise);

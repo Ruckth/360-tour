@@ -4,7 +4,6 @@ import { CHANNEL_LABELS, type ConsentChannel } from "convex/shared/customerConse
 import { pluralize } from "@/components/admin/admin-bulk";
 import { formatMoney } from "@/components/admin/labels";
 import { orderPath } from "@/components/checkout/checkout-source";
-import { customerPath } from "./customer-ui";
 import { resortDateLabel } from "./customer-value";
 
 export type ChaseQueuePage = FunctionReturnType<typeof api.pos.customerFollowUps.chaseQueue>;
@@ -19,9 +18,6 @@ export const FILTER_LABELS: Record<ChaseFilter, string> = { all: "All", dueNow: 
 
 /** The To chase view in the directory: `?view=chase`, with `&filter=` for one reason. */
 export const chasePath = (filter: ChaseFilter = "all") => (filter === "all" ? "/admin/customers?view=chase" : `/admin/customers?view=chase&filter=${filter}`);
-
-/** A profile opened from To chase carries the queue filter for its breadcrumb. */
-export const chaseCustomerPath = (customerId: string, filter: ChaseFilter) => `${customerPath(customerId)}?fromChase=${filter}`;
 
 export const OUTCOMES = [
   { value: "sent", label: "Message sent" },
@@ -67,10 +63,9 @@ export function outreachNote(item: Pick<ChaseItem, "kind" | "channels">) {
 }
 
 /** The one next action a row offers: open the bill, view the ledger, or log what happened. */
-export function nextAction(item: Pick<ChaseItem, "kind" | "billId">, customerId: string, fromChase?: ChaseFilter): { label: string; href: string } | { label: string; href: null } {
-  const profile = fromChase ? chaseCustomerPath(customerId, fromChase) : customerPath(customerId);
-  if (item.kind === "balance") return { label: "Open checkout", href: item.billId ? orderPath(item.billId) : profile };
-  if (item.kind === "expiring") return { label: "View ledger", href: `${profile}#packages` };
+export function nextAction(item: Pick<ChaseItem, "kind" | "billId">, profileHref = ""): { label: string; href: string } | { label: string; href: null } {
+  if (item.kind === "balance") return { label: "Open checkout", href: item.billId ? orderPath(item.billId) : profileHref || "#" };
+  if (item.kind === "expiring") return { label: "View ledger", href: `${profileHref}#packages` };
   return { label: "Log outcome", href: null };
 }
 

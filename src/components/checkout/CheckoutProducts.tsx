@@ -11,8 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
-import { DAY_MS, resortTodayIso } from 'convex/shared/time';
-import { useNow } from '@/lib/staff-bookings';
+import { DAY_MS, resortMidnight, resortTodayIso } from 'convex/shared/time';
+import { useResortBusinessDate } from '@/lib/staff-bookings';
 import { defaultRangeCancellation, PICKUP_WINDOW_MS, validPickupDeadline } from 'convex/shared/rangedPrice';
 import { RangePickups } from "./RangePickups";
 import { MAX_QTY } from "convex/shared/orderMath";
@@ -20,6 +20,8 @@ import type { Run } from "./useOrderWrites";
 import { useCommerceCopy } from "./commerce-copy";
 
 type Variant = FunctionReturnType<typeof api.pos.retail.browse>["page"][number];
+// A selected pickup day expires at 23:59:59 Bangkok, one second before midnight.
+const PICKUP_BEFORE_MIDNIGHT_MS = 1_000;
 
 export default function CheckoutProducts({ orderBranchId, preferredBranchId, busy, run, onOpenOrder }: {
   orderBranchId?: Id<"branches">;
@@ -29,7 +31,7 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
   onOpenOrder: (id: Id<"orders">) => Promise<boolean>;
 }) {
   const { t } = useCommerceCopy();
-  const now = useNow();
+  const firstPickupDate = useResortBusinessDate(PICKUP_BEFORE_MIDNIGHT_MS);
   const branches = useQuery(api.pos.retail.branches, {});
   const [chosen, setChosen] = useState<Id<"branches">>();
   const selected = branches?.find(branch => branch.branchId === (orderBranchId ?? chosen ?? preferredBranchId)) ?? (!orderBranchId ? branches?.[0] : undefined);
@@ -64,7 +66,7 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
       {variants.status === "Exhausted" && !variants.results.length ? <p role="status" className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">{t("retail.noResults")}</p> : null}
       <div className="grid gap-2 @min-[34rem]:grid-cols-2 @min-[60rem]:grid-cols-3">
         {variants.results.map(variant => (
-          <ProductTile key={`${selected.branchId}:${variant.variantId}`} variant={variant} now={now} busy={busy} add={async (quantity, clientKey, pickupBy, acceptedLocale) =>
+          <ProductTile key={`${selected.branchId}:${variant.variantId}`} variant={variant} firstPickupDate={firstPickupDate} busy={busy} add={async (quantity, clientKey, pickupBy, acceptedLocale) =>
             await run((orderId, payerArgs) => add({ branchId: selected.branchId, orderId, ...payerArgs, variantId: variant.variantId, expectedPrice: variant.price, acceptedRange: variant.rangedPrice, acceptedLocale, pickupBy, quantity, clientKey }))} />
         ))}
       </div>
@@ -73,25 +75,24 @@ export default function CheckoutProducts({ orderBranchId, preferredBranchId, bus
   );
 }
 
-function ProductTile({ variant, now, busy, add }: { variant: Variant; now: number; busy: boolean; add(quantity: number, clientKey: string, pickupBy?: number, acceptedLocale?: string): Promise<boolean> }) {
+function ProductTile({ variant, firstPickupDate, busy, add }: { variant: Variant; firstPickupDate: string; busy: boolean; add(quantity: number, clientKey: string, pickupBy?: number, acceptedLocale?: string): Promise<boolean> }) {
   const { t, money } = useCommerceCopy();
   const locale = useLocale();
   const [quantity, setQuantity] = useState("1");
   const intent = useRef<{ termsKey: string; price: number; key: string } | null>(null);
   const [pickupDate, setPickupDate] = useState("");
   const range = variant.rangedPrice;
-  const pickupBy = pickupDate ? Date.parse(pickupDate + "T23:59:59+07:00") : undefined;
-  // Each chosen day commits to 23:59:59 Bangkok time.
-  const dayEndOffset = DAY_MS - 1000;
-  const firstPickupDate = resortTodayIso(now + 1000);
-  const lastPickupDate = resortTodayIso(now + PICKUP_WINDOW_MS - dayEndOffset);
+  const pickupBy = pickupDate ? resortMidnight(pickupDate) + DAY_MS - PICKUP_BEFORE_MIDNIGHT_MS : undefined;
+  const windowStart = resortMidnight(firstPickupDate) - PICKUP_BEFORE_MIDNIGHT_MS;
+  const lastPickupDate = resortTodayIso(windowStart + PICKUP_WINDOW_MS);
+  const pickupAllowed = validPickupDeadline(pickupBy, windowStart);
   const termsKey = JSON.stringify([range?.minimum, range?.maximum, range?.deposit, range?.conditions, range?.cancellationPolicy, quantity, pickupDate, locale]);
   const [review, setReview] = useState({ termsKey, accepted: false });
   if (review.termsKey !== termsKey) setReview({ termsKey, accepted: false });
   const reviewed = review.termsKey === termsKey && review.accepted;
   const sending = useRef(false);
   const count = Number(quantity);
-  const valid = Number.isSafeInteger(count) && count > 0 && count <= MAX_QTY && (!range || (reviewed && validPickupDeadline(pickupBy, now)));
+  const valid = Number.isSafeInteger(count) && count > 0 && count <= MAX_QTY && (!range || (reviewed && pickupAllowed));
   const name = variant.label === variant.productName ? variant.productName : `${variant.productName} · ${variant.label}`;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -124,7 +125,7 @@ function ProductTile({ variant, now, busy, add }: { variant: Variant; now: numbe
           <p>{t("range.totalRange", { minimum: money(range.minimum * count), maximum: money(range.maximum * count) })}</p>
           <p className="font-semibold">{t("range.dueNow", { unit: money(range.deposit), quantity: count, total: money(range.deposit * count) })}</p>
         </>}
-        <label>{t("range.deadline")}<Input type="date" required min={firstPickupDate} max={lastPickupDate} aria-invalid={!!pickupDate && !validPickupDeadline(pickupBy, now)} value={pickupDate} onChange={e => setPickupDate(e.target.value)} /></label>
+        <label>{t("range.deadline")}<Input type="date" required min={firstPickupDate} max={lastPickupDate} aria-invalid={!!pickupDate && !pickupAllowed} value={pickupDate} onChange={e => setPickupDate(e.target.value)} /></label>
         <label className="flex items-start gap-2"><input type="checkbox" checked={reviewed}
           onChange={e => setReview({ termsKey, accepted: e.target.checked })} />{t("range.acknowledged")}</label>
       </div>}

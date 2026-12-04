@@ -101,14 +101,14 @@ export function useNow(intervalMs = 60_000) {
   return now;
 }
 
-/** Advances the desk day at Bangkok midnight, including when a suspended tab wakes. */
-export function useResortBusinessDate() {
-  const [day, setDay] = useState(() => resortTodayIso(Date.now()));
+/** Advances the desk day at Bangkok midnight (or earlier by advanceMs), including on tab resume. */
+export function useResortBusinessDate(advanceMs = 0) {
+  const [day, setDay] = useState(() => resortTodayIso(Date.now() + advanceMs));
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     function update() {
       clearTimeout(timer);
-      const now = Date.now();
+      const now = Date.now() + advanceMs;
       const next = resortTodayIso(now);
       setDay(next);
       timer = setTimeout(update, resortMidnight(next) + DAY_MS - now);
@@ -119,7 +119,7 @@ export function useResortBusinessDate() {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", update);
     };
-  }, []);
+  }, [advanceMs]);
   return day;
 }
 

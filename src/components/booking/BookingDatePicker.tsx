@@ -1,9 +1,7 @@
 "use client";
 
 import { type ComponentProps, type Ref, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
-import { api } from "convex/_generated/api";
 import { BOOKING_RULE_DEFAULTS } from "convex/shared/siteSettings";
-import { useConvex } from 'convex/react';
 import { CalendarDays, X } from "lucide-react";
 import { useLocale, useTranslations } from "@/platform/intl";
 import type { DateRange, DayPickerProps } from "react-day-picker";
@@ -12,7 +10,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { defaultLocale, isLocale } from "@/i18n/routing";
-import { addDaysIso, dateToIso, isoToDate, nightsBetweenIso } from '@/lib/booking/dates';
+import { dateToIso, isoToDate, nightsBetweenIso } from '@/lib/booking/dates';
 import { resortTodayIso as todayIsoResort } from 'convex/shared/time';
 import { formatPickerDate, getCalendarFormatters } from "@/lib/dates/format";
 import { cn } from "@/lib/utils";
@@ -48,53 +46,6 @@ type BookingRangePickerProps = {
   /** Called with the first day of the month the calendar shows, so callers can load that month. */
   onMonthChange?: (month: Date) => void;
 };
-
-export function BookingDatePicker({
-  checkIn,
-  checkOut,
-  onChange,
-  isDateDisabled,
-  unavailableDates = [],
-  helperText,
-  onMonthChange,
-  onReady,
-}: {
-  checkIn: string;
-  checkOut: string;
-  onChange: (range: BookingRange) => void;
-  isDateDisabled: (date: Date) => boolean;
-  unavailableDates?: string[];
-  helperText?: string;
-  onMonthChange?: (month: Date) => void;
-  onReady?: () => void;
-}) {
-  const convex = useConvex();
-  const [rules, setRules] = useState(BOOKING_RULE_DEFAULTS);
-  useEffect(() => {
-    let active = true;
-    if (convex) {
-      void convex.query(api.settings.settings.publicProfile, {}).then(profile => {
-        if (active) setRules(profile.bookingRules);
-      }).catch(() => { /* Calendar hints use defaults; the server always enforces current rules. */ });
-    }
-    return () => { active = false; };
-  }, [convex]);
-  useEffect(() => { onReady?.(); }, [onReady]);
-  return (
-    <BookingRangePicker
-      joined
-      minNights={rules.minNights}
-      maxCheckIn={addDaysIso(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }), rules.maxAdvanceDays)}
-      checkIn={checkIn}
-      checkOut={checkOut}
-      onChange={onChange}
-      isDateDisabled={isDateDisabled}
-      unavailableDates={unavailableDates}
-      helperText={helperText}
-      onMonthChange={onMonthChange}
-    />
-  );
-}
 
 export function BookingRangePicker({
   checkIn,

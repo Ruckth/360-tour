@@ -3,18 +3,15 @@ import { act, createElement, Fragment, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "@/platform/intl";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { BOOKING_RULE_DEFAULTS } from "convex/shared/siteSettings";
-import { BookingDatePicker } from "@/components/booking/BookingDatePicker";
+import { BookingRangePicker } from "@/components/booking/BookingDatePicker";
 import en from "../../messages/en.json";
 
 const state = vi.hoisted(() => ({
-  query: vi.fn(),
   calendar: {} as {
     disabled: (date: Date) => boolean;
     onDayClick: (date: Date) => void;
   },
 }));
-vi.mock('convex/react', async (importOriginal) => ({ ...await importOriginal<typeof import('convex/react')>(), useConvex: () => state }));
 vi.mock("@/components/ui/calendar", () => ({
   Calendar: (props: typeof state.calendar) => {
     state.calendar = props;
@@ -31,15 +28,6 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2026, 10, 3, 19)); // Already Nov 4 in Bangkok.
-  state.query
-    .mockReset()
-    .mockResolvedValue({
-      bookingRules: {
-        ...BOOKING_RULE_DEFAULTS,
-        minNights: 3,
-        maxAdvanceDays: 10,
-      },
-    });
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => {
@@ -56,7 +44,10 @@ const render = (onChange = vi.fn(), checkOut = "") =>
       createElement(IntlProvider, {
         locale: "en",
         messages: en,
-        children: createElement(BookingDatePicker, {
+        children: createElement(BookingRangePicker, {
+          joined: true,
+          minNights: 3,
+          maxCheckIn: "2026-11-14",
           checkIn: "2026-11-14",
           checkOut,
           onChange,
@@ -98,14 +89,13 @@ it("G28: explains the minimum stay and keys available, booked and unselectable d
   expect(state.calendar.disabled(date(15))).toBe(true);
 });
 it("G28: hides the minimum-stay hint for one-night rules and keeps key ids unique per picker", async () => {
-  state.query.mockResolvedValue({ bookingRules: { ...BOOKING_RULE_DEFAULTS, minNights: 1, maxAdvanceDays: 10 } });
   await act(async () =>
     root.render(
       // eslint-disable-next-line react/no-children-prop -- use-intl requires children in createElement props.
       createElement(IntlProvider, {
         locale: "en",
         messages: en,
-        children: [0, 1].map((index) => createElement(BookingDatePicker, { key: index, checkIn: "", checkOut: "", onChange: vi.fn(), isDateDisabled: () => false })),
+        children: [0, 1].map((index) => createElement(BookingRangePicker, { key: index, joined: true, minNights: 1, checkIn: "", checkOut: "", onChange: vi.fn(), isDateDisabled: () => false })),
       }),
     ),
   );

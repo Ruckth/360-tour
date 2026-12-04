@@ -27,6 +27,13 @@ vi.mock("convex/react", () => ({
     return { revision: 1 };
   },
 }));
+// The outcome form also runs outside a dialog when this suite exercises its inputs directly.
+vi.mock("@/components/ui/dialog", async (original) => ({
+  ...(await original<object>()),
+  DialogHeader: ({ children }: { children: ReactNode }) => createElement("div", null, children),
+  DialogTitle: ({ children }: { children: ReactNode }) => createElement("h2", null, children),
+  DialogDescription: ({ children }: { children: ReactNode }) => createElement("p", null, children),
+}));
 vi.mock("@/platform/link", () => ({ default: ({ children, href, ...props }: { children: ReactNode; href: string }) => createElement("a", { href, ...props }, children) }));
 vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ replace: () => {}, push: () => {} }) }));
 
@@ -144,12 +151,13 @@ describe("profile To chase card", () => {
     state.card = null;
     await act(async () => root.render(createElement(ChaseCard, { customerId, name: "Nicha", canAdd: true, onSaved: () => {} })));
     expect(document.body.textContent).toContain("Updating…");
-    state.card = { items: [item({}), item({ key: "f1", kind: "manual", followUpId: "f1" as Id<"followUps">, reason: "Send the villa photos", billId: null, amount: null, dueState: "upcoming", due: "2026-12-02", revision: 0 })], more: 0, moreCapped: false, updating: false, counted: true, partial: true };
+    state.card = { items: [item({}), item({ key: "f1", kind: "manual", followUpId: "f1" as Id<"followUps">, reason: "Send the villa photos", billId: null, amount: null, dueState: "upcoming", due: "2026-12-02", revision: 0 }), item({ kind: "expiring", key: "expiry" })], more: 0, moreCapped: false, updating: false, counted: true, partial: true };
     await act(async () => root.render(createElement(ChaseCard, { customerId, name: "Nicha", canAdd: true, onSaved: () => {} })));
     const items = [...document.querySelectorAll('ul[aria-label="To chase for Nicha"] > li')].map((li) => li.textContent);
     expect(items[0]).toContain("Checkout balance · ฿8,500");
     expect(items[1]).toContain("Send the villa photos");
     expect(links()).toContainEqual(["Open checkout", "/admin/checkout?order=order_1"]);
+    expect(links()).toContainEqual(["View ledger", "#packages"]);
     expect(button("Add follow-up")).toBeDefined();
     expect(document.body.textContent).toContain("something may be missing");
     state.card = { items: [], more: 0, moreCapped: false, updating: false, counted: true, partial: false };
@@ -210,9 +218,6 @@ describe("outcome dialog", () => {
     const shown = outreach === undefined ? { reason: "Checkout balance", kind: "balance" as const, channels: null } : { reason: "Review request · Pool Villa 04", kind: "outreach" as const, channels: outreach };
     return createElement(OutcomeForm, { item: shown, name: "Nicha", pending: false, error: "", onCancel: () => {}, onSave });
   }
-  // The form sits inside a dialog on screen; Radix needs its context, so render the form alone here.
-  vi.mock("@/components/ui/dialog", async (original) => ({ ...(await original<object>()), DialogHeader: ({ children }: { children: ReactNode }) => createElement("div", null, children), DialogTitle: ({ children }: { children: ReactNode }) => createElement("h2", null, children), DialogDescription: ({ children }: { children: ReactNode }) => createElement("p", null, children) }));
-
   it("needs an outcome, and a note for Other, before it saves", async () => {
     const saves: [string, string][] = [];
     await act(async () => root.render(createElement(Harness, { onSave: (outcome, note) => saves.push([outcome, note]) })));
