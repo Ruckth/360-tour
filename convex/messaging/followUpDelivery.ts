@@ -1,20 +1,34 @@
 import { graphVersion } from './channels/adapter';
-import { whatsappAddressFields } from '../shared/richMessages';
+import { INSTAGRAM_TEXT_BYTE_LIMIT, utf8ByteLength, whatsappAddressFields } from '../shared/richMessages';
 import { MAX_ADMIN_REPLY_LENGTH } from '../shared/adminReply';
+import { channelDisplayName, resolveMetaAccount, resolveWhatsAppAccount } from '../shared/socialAccounts';
 
 export type FollowUpChannel = 'facebook' | 'instagram' | 'whatsapp';
 export type UtilityTemplate = { name: string; language: string; text: string };
 type Env = Readonly<Record<string, string | undefined>>;
+
+/** Thrown only when validation or account/token matching fails before any external request is made. */
+export class FollowUpPreSendError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FollowUpPreSendError';
+  }
+}
 
 export function permittedFollowUp(channel: string, lastGuestAt: number | undefined, now: number, env: Env, accountId?: string | null) {
   if (lastGuestAt === undefined || lastGuestAt > now) return null;
   const age = now - lastGuestAt;
   const day = 86_400_000;
   if (age <= day) return null;
-  if (channel === 'whatsapp' && (!accountId || accountId === env.WHATSAPP_PHONE_NUMBER_ID) && env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_BUSINESS_ACCOUNT_ID && env.WHATSAPP_PHONE_NUMBER_ID) return 'utility' as const;
+  if (channel === 'whatsapp') {
+    const account = resolveWhatsAppAccount(accountId, env, { requireConfiguredPhoneId: true });
+    return account.ok && env.WHATSAPP_BUSINESS_ACCOUNT_ID?.trim() ? 'utility' as const : null;
+  }
   const approved = env.MESSAGING_HUMAN_AGENT_CHANNELS?.split(',').map(value => value.trim());
-  if ((channel === 'facebook' || channel === 'instagram') && age < 7 * day && approved?.includes(channel)
-    && env[channel === 'facebook' ? 'FACEBOOK_ACCESS_TOKEN' : 'INSTAGRAM_ACCESS_TOKEN']) return 'manual' as const;
+  if ((channel === 'facebook' || channel === 'instagram') && age < 7 * day && approved?.includes(channel)) {
+    const account = resolveMetaAccount(channel, accountId, env);
+    return account.ok ? 'manual' as const : null;
+  }
   return null;
 }
 
@@ -34,8 +48,9 @@ export function staticUtilityTemplate(template: ProviderTemplate): UtilityTempla
 }
 
 export async function approvedUtilityTemplates(env: Env, send = fetch): Promise<UtilityTemplate[]> {
-  const account = env.WHATSAPP_BUSINESS_ACCOUNT_ID;
-  const token = env.WHATSAPP_ACCESS_TOKEN;
+  const account = env.WHATSAPP_BUSINESS_ACCOUNT_ID?.trim();
+  const resolved = resolveWhatsAppAccount(env.WHATSAPP_PHONE_NUMBER_ID, env, { requireConfiguredPhoneId: true });
+  const token = resolved.ok ? resolved.token : env.WHATSAPP_ACCESS_TOKEN?.trim();
   if (!account || !/^\d+$/.test(account) || !token) return [];
   const url = new URL(`https://graph.facebook.com/${graphVersion(env.WHATSAPP_GRAPH_API_VERSION)}/${account}/message_templates`);
   url.search = new URLSearchParams({ fields: 'name,language,status,category,components', category: '["UTILITY"]', status: '["APPROVED"]', limit: '100' }).toString();
@@ -58,20 +73,28 @@ export async function approvedUtilityTemplates(env: Env, send = fetch): Promise<
 
 export async function deliverFollowUp(channel: FollowUpChannel, recipient: string, text: string, template: UtilityTemplate | undefined, env: Env, accountId?: string | null, send = fetch) {
   let url: string;
-  let token: string | undefined;
+  let token: string;
   let body: object;
   if (channel === 'whatsapp') {
-    if (!template || !env.WHATSAPP_PHONE_NUMBER_ID) throw new Error('Select an approved utility template.');
-    url = `https://graph.facebook.com/${graphVersion(env.WHATSAPP_GRAPH_API_VERSION)}/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
-    token = env.WHATSAPP_ACCESS_TOKEN;
+    if (!template) throw new FollowUpPreSendError('Select an approved utility template.');
+    const account = resolveWhatsAppAccount(accountId, env, { requireConfiguredPhoneId: true });
+    if (!account.ok) throw new FollowUpPreSendError(account.reason);
+    url = `https://graph.facebook.com/${graphVersion(env.WHATSAPP_GRAPH_API_VERSION)}/${account.pathId}/messages`;
+    token = account.token;
     body = { messaging_product: 'whatsapp', ...whatsappAddressFields(recipient), type: 'template', template: { name: template.name, language: { code: template.language } } };
   } else {
     const facebook = channel === 'facebook';
-    if (!facebook && new TextEncoder().encode(text).length > 1000) throw new Error('Instagram follow-ups are limited to 1,000 UTF-8 bytes.');
-    url = `https://graph.${facebook ? 'facebook' : 'instagram'}.com/${graphVersion(facebook ? env.FACEBOOK_GRAPH_API_VERSION : env.INSTAGRAM_GRAPH_API_VERSION)}/${accountId ? encodeURIComponent(accountId) : "me"}/messages`;
-    token = facebook ? env.FACEBOOK_ACCESS_TOKEN : env.INSTAGRAM_ACCESS_TOKEN;
-    body = { ...(facebook ? { messaging_type: 'MESSAGE_TAG' } : {}), tag: 'HUMAN_AGENT', recipient: { id: recipient }, message: {text} };
+    if (!facebook && utf8ByteLength(text) > INSTAGRAM_TEXT_BYTE_LIMIT) {
+      throw new FollowUpPreSendError('Instagram follow-ups are limited to 1,000 UTF-8 bytes.');
+    }
+    const account = resolveMetaAccount(channel, accountId, env);
+    if (!account.ok) throw new FollowUpPreSendError(account.reason);
+    url = `https://graph.${facebook ? 'facebook' : 'instagram'}.com/${graphVersion(facebook ? env.FACEBOOK_GRAPH_API_VERSION : env.INSTAGRAM_GRAPH_API_VERSION)}/${account.pathId}/messages`;
+    token = account.token;
+    body = { ...(facebook ? { messaging_type: 'MESSAGE_TAG' } : {}), tag: 'HUMAN_AGENT', recipient: { id: recipient }, message: { text } };
   }
   const response = await send(url, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error(`The channel returned HTTP ${response.status}. Check the channel before trying again.`);
+  if (!response.ok) {
+    throw new Error(`${channelDisplayName(channel)} returned HTTP ${response.status}. Check the channel before trying again.`);
+  }
 }

@@ -192,6 +192,7 @@ import type * as marketing_report from "../marketing/report.js";
 import type * as marketing_reportRead from "../marketing/reportRead.js";
 import type * as marketing_tables from "../marketing/tables.js";
 import type * as marketing_validators from "../marketing/validators.js";
+import type * as messaging_accountProperties from "../messaging/accountProperties.js";
 import type * as messaging_adminChat from "../messaging/adminChat.js";
 import type * as messaging_adminChatMetadata from "../messaging/adminChatMetadata.js";
 import type * as messaging_adminReply from "../messaging/adminReply.js";
@@ -720,6 +721,7 @@ declare const fullApi: ApiFromModules<{
   "marketing/reportRead": typeof marketing_reportRead;
   "marketing/tables": typeof marketing_tables;
   "marketing/validators": typeof marketing_validators;
+  "messaging/accountProperties": typeof messaging_accountProperties;
   "messaging/adminChat": typeof messaging_adminChat;
   "messaging/adminChatMetadata": typeof messaging_adminChatMetadata;
   "messaging/adminReply": typeof messaging_adminReply;

@@ -6,13 +6,12 @@ import { useCouponCopy } from "@/components/booking/coupon-copy";
 import { couponPhase } from "@/lib/booking/coupon";
 import { CalendarCheck, CheckCircle2, ChevronsRight } from "lucide-react";
 import { useLocale, useTranslations } from "@/platform/intl";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { BookingRangePicker } from "@/components/booking/BookingDatePicker";
 import { PropertyImage } from "@/components/property/PropertyImage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
 import { defaultLocale, isLocale, localizeHref } from "@/i18n/routing";
 import type { BookingProperty } from "@/lib/booking/booking";
 import { calendarMonths, monthOf, stayMonths } from "convex/shared/calendar";
@@ -46,6 +45,7 @@ export function ChatBookingCard({ context }: { context: ChatBookingContext }) {
   const messages = usePublicMessages();
   const convex = useConvex();
   const today = todayIsoResort();
+  const villaLabelId = useId();
   const [properties, setProperties] = useState<BookingProperty[]>([]);
   const [propertiesLoading, setPropertiesLoading] = useState(false);
   const [selectedPropertySlug, setSelectedPropertySlug] = useState(context.propertySlug ?? "");
@@ -204,9 +204,9 @@ export function ChatBookingCard({ context }: { context: ChatBookingContext }) {
 
       <div className="mb-3 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+          <p id={villaLabelId} className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
             {chatT("bookingCardVillaLabel")}
-          </Label>
+          </p>
           <span
             data-testid="chat-villa-swipe-hint"
             className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1 text-[10px] font-semibold text-muted-foreground sm:hidden"
@@ -216,9 +216,10 @@ export function ChatBookingCard({ context }: { context: ChatBookingContext }) {
           </span>
         </div>
         <div
+          role="group"
           data-testid="chat-villa-selector"
           className="flex snap-x snap-mandatory gap-2 overflow-x-auto px-2 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          aria-label={chatT("bookingCardVillaLabel")}
+          aria-labelledby={villaLabelId}
         >
           {properties.map((item) => {
             const isSelected = item.slug === selectedPropertySlug || item.id === selectedPropertySlug;
@@ -237,14 +238,14 @@ export function ChatBookingCard({ context }: { context: ChatBookingContext }) {
                   setSelectedPropertySlug(item.slug);
                   setError("");
                 }}
-                className="group min-w-[72%] snap-start text-left outline-none sm:min-w-[32%]"
+                className="group min-w-[72%] snap-start rounded-xl text-left outline-none focus-visible:ring-3 focus-visible:ring-gold/70 focus-visible:ring-offset-2 sm:min-w-[32%]"
               >
                 <Card
                   className={cn(
-                    "relative h-full min-h-[11.25rem] overflow-hidden rounded-xl p-0 transition focus-within:ring-3 focus-within:ring-gold/25",
+                    "relative h-full min-h-[11.25rem] overflow-hidden rounded-xl p-0 transition",
                     isSelected
                       ? "border-gold shadow-sm shadow-gold/20 ring-1 ring-gold/50"
-                      : "border-white/15 bg-background/80 hover:border-gold/60",
+                      : "border-white/15 bg-background/80 hover:border-gold/60 group-focus-visible:border-gold",
                   )}
                 >
                   <PropertyImage

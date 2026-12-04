@@ -9,6 +9,7 @@ import { checkingDraft } from './staffDraft';
 import { committedReply, proposalReply, toolFailureReply } from '../shared/conciergeCopy';
 import { presentStoredToolResult, storedProposalIsCurrent } from './tools/presentation';
 import { localizedGreetingReply, detectReplyLocale, parseLineLocaleFromPostback } from '../shared/conciergeCopy';
+import { cardBrowseLocale } from '../shared/replyCards';
 
 export const load = internalQuery({
   args: { eventId: v.id('channelEvents'), claimToken: v.string() },
@@ -32,7 +33,7 @@ export async function runTurnHandler(ctx: ActionCtx, args: { eventId: import('..
 
 async function generateTurn(ctx: ActionCtx, args: { eventId: import('../_generated/dataModel').Id<'channelEvents'>; claimToken: string }) {
     const { event, session, callbackHours } = await ctx.runQuery(internal.concierge.runTurn.load, args);
-    const locale = event.locale ?? parseLineLocaleFromPostback(event.postbackData) ?? detectReplyLocale(event.messageText);
+    const locale = event.locale ?? parseLineLocaleFromPostback(event.postbackData) ?? cardBrowseLocale(event.postbackData) ?? detectReplyLocale(event.messageText);
     const done = (reply: ConciergeReply) => ({ event, locale, reply });
     if (callbackHours !== null && callbackHours !== undefined && !event.toolResults?.length) {
       return done({ response: handoffAcceptedReply(locale, callbackHours), model: 'resort_callback', outcome: 'needs_staff' });

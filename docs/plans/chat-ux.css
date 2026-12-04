@@ -173,3 +173,8 @@ button.mailbtn{border:0;min-height:34px}
 #callback-example input,#callback-example select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.4rem;max-width:100%}
 #callback-example small{width:100%}
 #callback-preview{margin:.4rem 0 0}
+
+.effort-filters:not([hidden]) { display:flex; align-items:end; flex-wrap:wrap; gap:.65rem 1rem; margin:1rem 0; }
+.effort-filters label { display:grid; gap:.25rem; font-weight:600; }
+.effort-filters input,.effort-filters select { font:inherit; color:inherit; background:var(--faint); border:1px solid var(--line); padding:.4rem .6rem; border-radius:.35rem; max-width:100%; }
+#effort-count { align-self:center; font-size:.9rem; }

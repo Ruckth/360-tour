@@ -226,10 +226,24 @@ function escapeHtml(text: string) {
   return text.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 }
 
+/** A labelled HTTPS link on its own line becomes a keyboard-accessible email action. */
+function emailReplyLine(line: string) {
+  const action = /^(?:(.{1,80}?)(?:\s*:\s+|\s+[–—-]\s+))?(https:\/\/[^\s<>"']+)$/iu.exec(line.trim());
+  if (!action) return escapeHtml(line);
+  const [, label, destination] = action;
+  try {
+    const url = new URL(destination);
+    if (!url.hostname || url.username || url.password) return escapeHtml(line);
+    return `<a href="${escapeHtml(url.href)}" style="display:inline-block;padding:9px 14px;margin:4px 0;background:#174c50;color:#fff;border-radius:4px;text-decoration:underline">${escapeHtml(label || destination)}</a>`;
+  } catch {
+    return escapeHtml(line);
+  }
+}
+
 type EmailReply = { from: string; to: string; replyTo: string; subject: string; text: string; threadIds: string[] };
 export function buildReplyPayload(reply: EmailReply) {
   const threadIds = reply.threadIds.filter(id => RFC_MESSAGE_ID.test(id)).slice(-10);
-  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5">${escapeHtml(reply.text).replace(/\n/g, '<br>')}</div>`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5">${reply.text.split(/\r?\n/).map(emailReplyLine).join('<br>')}</div>`;
   return {
     from: reply.from, to: [reply.to], reply_to: [reply.replyTo],
     subject: `Re: ${cleanSubject(reply.subject)}`, text: reply.text, html,

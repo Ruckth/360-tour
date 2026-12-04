@@ -1,7 +1,7 @@
 import hi from "../../messages/hi.json" with { type: "json" };
 import { addDaysIso } from "../../convex/shared/dates";
 import { resortTodayIso } from "../../convex/shared/time";
-import { expectServerReplies, expectInitialSuggestionsTracked } from "./backend";
+import { expectServerReplies, expectInitialSuggestionsTracked, serverTranscript } from "./backend";
 import { installMockVisualViewport } from "./chat-viewport";
 import { expect, test, type Locator, type Page } from "./fixtures";
 
@@ -113,6 +113,21 @@ async function expectVillaTileImageVisible(tile: Locator) {
   }
 }
 
+test("a callback survives reload, keeps the unsent draft and acknowledges the request once", async ({ page }) => {
+  await page.goto("/chat");
+  const messages = page.getByTestId("chat-messages");
+  const composer = page.getByPlaceholder("Ask a question");
+  await composer.fill("I also have a question about breakfast.");
+  await page.getByRole("button", { name: "Request a callback", exact: true }).click();
+  const acknowledgement = /We’ll ask the right person at the resort to get back to you as soon as possible/;
+  await expect(messages.getByText(acknowledgement)).toHaveCount(1);
+  await expect(composer).toHaveValue("I also have a question about breakfast.");
+  await page.reload();
+  await expect(messages.getByText(acknowledgement)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Request a callback", exact: true })).toHaveCount(0);
+  expect((await serverTranscript(page)).map(row => row.content)).toEqual(["Request a callback"]);
+});
+
 test("@smoke home page opens chat, shows server replies, and exposes contact capture", async ({ page }) => {
   await page.goto("/");
 
@@ -144,7 +159,7 @@ test("@smoke home page opens chat, shows server replies, and exposes contact cap
 
   // With external model calls disabled, the real backend hands unknown questions to staff.
   // Start a new conversation before testing another automatic reply; never fake a resumed AI turn.
-  await expect(page.getByRole("status").filter({ hasText: "A team member will reply here shortly." })).toBeVisible();
+  await expect(messages.getByText(/We’ll ask the right person at the resort to get back to you as soon as possible/)).toBeVisible();
   await page.getByRole("button", { name: /Restart chat/i }).click();
   // G22: a non-empty conversation asks before it is discarded.
   await page.getByRole("button", { name: "Start a new chat", exact: true }).click();

@@ -84,3 +84,33 @@ if (resortSelect) {
   });
   hours.addEventListener("input", showCallback);
 }
+
+const effortFilters = document.getElementById("effort-filters");
+if (effortFilters) {
+  const rows = Array.from(document.querySelectorAll("#work tbody tr"));
+  const group = document.getElementById("effort-group");
+  const search = document.getElementById("effort-search");
+  const status = document.getElementById("effort-count");
+  for (const name of new Set(rows.map(row => row.cells[0].textContent.trim()).sort())) {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name;
+    group.appendChild(option);
+  }
+  function filterEstimates() {
+    const term = search.value.trim().toLowerCase();
+    let matched = 0;
+    for (const row of rows) {
+      const visible = (!group.value || row.cells[0].textContent.trim() === group.value)
+        && row.cells[1].textContent.toLowerCase().includes(term);
+      row.hidden = !visible;
+      if (visible) matched++;
+    }
+    status.textContent = matched + " of " + rows.length + " files";
+  }
+  effortFilters.hidden = false;
+  effortFilters.addEventListener("submit", event => event.preventDefault());
+  group.addEventListener("change", filterEstimates);
+  search.addEventListener("input", filterEstimates);
+  filterEstimates();
+}

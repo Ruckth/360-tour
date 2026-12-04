@@ -17,6 +17,12 @@ export async function propertyStaffReplyHours(ctx: QueryCtx, ref: { propertyId?:
 	return normalizeStaffReplyHours(property?.staffReplyHours);
 }
 
+/** Server-side lookup for binding a conversation to a configured resort: only an existing, active property. */
+export async function activePropertyRef(ctx: QueryCtx, slug: string) {
+	const property = await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', slug)).unique();
+	return property?.status === 'active' ? { propertyId: property._id, propertySlug: property.slug } : null;
+}
+
 export type PublicProperty = NonNullable<ReturnType<typeof toPublicProperty>>;
 
 /** Public queries never expose the private iCal export token or tenant link. */

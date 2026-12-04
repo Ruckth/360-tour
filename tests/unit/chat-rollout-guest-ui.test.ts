@@ -109,3 +109,39 @@ it('retains the request id on retry and gives no confirmation after a failed cal
   expect(mock.request.mock.calls[1][0]).toEqual(mock.request.mock.calls[0][0]);
   expect(document.querySelector('[role="alert"]')).toBeNull();
 });
+
+it('preserves failure state and retry requestId when a new chat receives its first sessionId mid-callback, and resets on session restart', async () => {
+  mock.request.mockReset();
+  mock.request.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ messageId: 'fixture' });
+  let currentSessionId: string | undefined;
+  const renderButton = () => act(async () => {
+    const intl: ComponentProps<typeof IntlProvider> = {
+      locale: 'en',
+      messages,
+      children: createElement(GuestCallbackButton, {
+        sessionId: currentSessionId,
+        ensureSession: async () => {
+          currentSessionId = 'first-session';
+          return { sessionId: currentSessionId as Id<'conversations'>, guestToken: 'fixture' };
+        },
+      }),
+    };
+    root.render(createElement(IntlProvider, intl));
+  });
+
+  await renderButton();
+  const button = document.querySelector('button')!;
+  await act(async () => button.click());
+  // Parent re-renders with the newly created sessionId; the alert and requestId must survive.
+  await renderButton();
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain('couldn’t confirm');
+
+  await act(async () => document.querySelector('button')!.click());
+  expect(mock.request.mock.calls).toHaveLength(2);
+  expect(mock.request.mock.calls[1][0]).toEqual(mock.request.mock.calls[0][0]);
+
+  // Restarting chat switches to a new sessionId, resetting the button back to enabled/idle.
+  currentSessionId = 'restarted-session';
+  await renderButton();
+  expect((document.querySelector('button') as HTMLButtonElement).disabled).toBe(false);
+});

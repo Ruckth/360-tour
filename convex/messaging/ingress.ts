@@ -11,6 +11,7 @@ import { buildAdminSearchText } from './adminChatMetadata';
 import { currentClaim } from './model';
 import { recordGuest, scheduleNext } from './pipeline';
 import { consumeChatAdmission } from './chatAdmission';
+import { accountPropertyPatch } from './accountProperties';
 
 function normalizeWhatsAppPhone(value?: string): string | undefined {
   if (!value) return undefined;
@@ -21,10 +22,13 @@ function normalizeWhatsAppPhone(value?: string): string | undefined {
 
 function accountCompatible(row: Doc<'conversations'>, accountId?: string): boolean {
   if (!accountId) return true;
-  if (row.channelAccountId && row.channelAccountId !== accountId) return false;
-  if (!row.channelAccountId && row.lastDeliveryStatus?.accountId && row.lastDeliveryStatus.accountId !== accountId) {
-    return false;
-  }
+  const storedAccountId =
+    row.channelAccountId ??
+    row.lastDeliveryStatus?.accountId ??
+    (row.channel === 'facebook' ? row.lastDeliveryStatus?.pageId : undefined) ??
+    (row.channel === 'instagram' ? row.lastDeliveryStatus?.instagramAccountId : undefined) ??
+    (row.channel === 'whatsapp' ? row.lastDeliveryStatus?.phoneNumberId : undefined);
+  if (storedAccountId && storedAccountId !== accountId) return false;
   return true;
 }
 
@@ -87,6 +91,8 @@ async function resolveOrCreateSocialSession(
     if (!session.channelAccountId && accountId) patch.channelAccountId = accountId;
     if (recipientPhone && !session.visitorPhone) patch.visitorPhone = recipientPhone;
     if (profileName && !session.visitorName) patch.visitorName = profileName;
+    // Existing unscoped rows acquire the signed account's resort going forward; an established property stays.
+    Object.assign(patch, await accountPropertyPatch(ctx, session, channel, accountId));
     if (patch.visitorPhone || patch.visitorName) {
       patch.adminSearchText = buildAdminSearchText({ ...session, ...patch });
     }
@@ -99,6 +105,7 @@ async function resolveOrCreateSocialSession(
   const visitorId = accountId ? `${channel}:${accountId}:${recipient}` : `${channel}:${recipient}`;
   return await ctx.db.insert('conversations', {
     ...initialInboxProjection(now),
+    ...await accountPropertyPatch(ctx, null, channel, accountId),
     channel,
     visitorId,
     channelRecipientId: recipient,
@@ -132,8 +139,11 @@ export const accept = internalMutation({
       const usable = !!event.recipient && event.eventType !== 'unsupported' && (event.eventType === 'follow' || !!event.messageText);
       const sessionId = usable ? await resolveOrCreateSocialSession(ctx, channel, event, now) : undefined;
       let userMessageId;
-      if (sessionId && event.messageText) userMessageId = await recordGuest(ctx, sessionId, event.messageText.slice(0, 2000), event.eventTimestamp ?? now,
-        channel === 'line' && event.eventType === 'postback' && parseLineIntentFromPostback(event.postbackData) === 'contact');
+      const explicitCallback =
+        (channel === 'line' || channel === 'facebook' || channel === 'instagram') &&
+        (event.eventType === 'postback' || event.eventType === 'message') &&
+        parseLineIntentFromPostback(event.postbackData) === 'contact';
+      if (sessionId && event.messageText) userMessageId = await recordGuest(ctx, sessionId, event.messageText.slice(0, 2000), event.eventTimestamp ?? now, explicitCallback);
       const eventId = await insertChannelEvent(ctx, { channel, ...event, ...(sessionId ? { sessionId } : {}), ...(userMessageId ? { userMessageId } : {}),
         arrivedAt: now, status: usable ? 'received' : 'ignored', processingStartedAt: now, createdAt: now, updatedAt: now, attempts: 0, nextAttemptAt: now,
       });

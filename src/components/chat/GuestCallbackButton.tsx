@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PhoneCall } from "lucide-react";
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
@@ -9,8 +9,10 @@ import type { GuestCredentials } from "./session/useGuestSession";
 
 export function GuestCallbackButton({
   ensureSession,
+  sessionId,
 }: {
   ensureSession: () => Promise<GuestCredentials | null>;
+  sessionId?: string;
 }) {
   const locale = useLocale();
   const t = useTranslations("Chat");
@@ -20,6 +22,18 @@ export function GuestCallbackButton({
   );
   const active = useRef(false);
   const lastAttempt = useRef<{ sessionId: string; id: string } | null>(null);
+  const previousSessionId = useRef<string | undefined>(sessionId);
+
+  useEffect(() => {
+    const prev = previousSessionId.current;
+    previousSessionId.current = sessionId;
+    // Reset only when switching away from an established session (e.g. Restart chat),
+    // not when a brand-new chat transitions from undefined -> first sessionId mid-submit.
+    if (prev && prev !== sessionId) {
+      lastAttempt.current = null;
+      setState("idle");
+    }
+  }, [sessionId]);
 
   async function submit() {
     if (active.current) return;

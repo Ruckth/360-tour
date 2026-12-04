@@ -186,6 +186,25 @@ Shared development uses the corresponding `optimistic-turtle-573.convex.site` ho
 
 Put `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, each provider's `*_APP_SECRET` (or `META_APP_SECRET`), `*_VERIFY_TOKEN`, `*_ACCESS_TOKEN`, and graph versions in **Convex**. Set Convex `SITE_URL` to the public website origin so confirmation/payment/catalogue links work. WhatsApp stores the signed payload's phone-number ID, with `WHATSAPP_PHONE_NUMBER_ID` as a fallback. `MESSAGING_RICH_CARDS=line,whatsapp` enables cards; `MESSAGING_IMAGE_SECRET` in Convex and Vercel enables JPEG conversion. Existing staff replies still use the authenticated Next admin route, so retain its provider access tokens/graph versions in Vercel until that route moves.
 
+### Resort per channel account (`MESSAGING_ACCOUNT_PROPERTIES`)
+
+Website chat already uses the villa the guest selected. A social, email or SMS conversation has no selected villa, so its callback promise (the villa's **Callback time**) and the email fact-draft scope come from this optional **Convex** variable. It is one line of JSON that maps each channel's authenticated receiving account to an existing property slug:
+
+```sh
+bun run convex env set MESSAGING_ACCOUNT_PROPERTIES '{"line":{"U0123456789abcdef0123456789abcdef":"north-villa"},"facebook":{"<page id>":"north-villa"},"instagram":{"<instagram account id>":"south-villa"},"whatsapp":{"<phone_number_id>":"south-villa"},"email":{"stay@north.example":"north-villa"},"sms":{"+66812345678":"north-villa"}}'
+```
+
+| Channel key | Account key |
+| --- | --- |
+| `line` | The webhook body's `destination` (the bot's user ID, LINE Developers Console → Basic settings → Your user ID). |
+| `facebook` | The Messenger Page ID the signed event was sent to. |
+| `instagram` | The Instagram professional account ID the signed event was sent to. |
+| `whatsapp` | The signed payload's `metadata.phone_number_id`. |
+| `email` | A resort address from `EMAIL_CHANNEL_ADDRESSES` (case-insensitive). |
+| `sms` | An E.164 number from `SMS_TWO_WAY_NUMBERS`. |
+
+A mapping applies only when the slug names an existing **active** property, and only to a conversation that has no villa yet: it never replaces a villa the guest, staff or an SMS consent already set, and never changes a callback time already promised. Older conversations without a villa acquire one on their next inbound message. Unset, malformed or unmapped accounts state no villa and no guessed time, so the guest is promised no specific time. Set each villa's hours in the property editor under **Callback time**. Two accounts mapped to different villas promise their own villa's hours.
+
 Meta GET verification preserves `hub.mode=subscribe`, `hub.verify_token` and plain `hub.challenge`. Facebook and Instagram subscribe to `messages` and `messaging_postbacks`; WhatsApp subscribes to messages. LINE GET reports endpoint health; signed POST verifies actual durable acceptance. Keep client-certificate webhook attachment disabled unless certificate validation is separately implemented.
 
 Ingress checks the signature against the raw request bytes, then awaits one transaction that deduplicates, records the event/user message and schedules work before returning 200. A failed transaction returns 503 for provider retry. No provider send or AI call runs inside ingress. Stripe and `/ical/export` retain their existing Convex paths and Phase 1 cutoff behavior.
@@ -205,6 +224,8 @@ Email and SMS conversations are answered only by staff. Inbound messages go to t
 | `EMAIL_CHANNEL_REPLY_ENABLED` | 2 · reply | `1` lets staff reply from the desk. Otherwise the reply claim is refused and the inbox stays untouched. |
 
 Resend prerequisites: verify the receiving domain (MX to Resend) and enable sending on the same domain so the resort address can be the From address; create a webhook for `email.received` and `email.sent` pointing to `https://<convex-site>/email/webhook` (production `https://wary-toad-189.convex.site/email/webhook`). Verification uses the `svix-id`, `svix-timestamp` and `svix-signature` headers over the raw body, with a five-minute replay window. A duplicate delivery of the same email id is stored once. Each processing attempt claims the inbound row under a two-minute lease and schedules that row's own watchdog, so a crashed worker or a failed record leaves a pending row that is reclaimed when the lease ends; a redelivered webhook also re-kicks a due pending row. There is no global cron. Reading or recording is retried with backoff up to six attempts in total, then the row is marked `failed` for an operator. While `EMAIL_CHANNEL_INBOUND_ENABLED` is off or maintenance is on, pending rows are left untouched; after turning it back on, run `bun run convex run messaging/staffInbox:resumePendingEmail '{}'` until it returns `0` (50 rows per run).
+
+Staff can put a descriptive label and HTTPS link on one line (for example, `Villa tour: https://resort.example/rooms/pool`). The HTML email renders a clickable action, and the plain-text part retains the label and full address.
 
 Threading: a reply joins an existing conversation only when it comes from the same sender to the same resort address (direct To/Cc recipients) **and** either reaches that conversation's private Reply-To alias (and DMARC did not fail) or, with a DMARC pass, references a message already in that conversation: the guest's own earlier mail or a staff reply. Anything else starts a new conversation, so a forged From or copied References header can never land in another guest's thread. Every stored reference is scoped to that resort address and guest address, so a copied Message-ID or the same ID at an independent resort cannot match. After Resend accepts a staff reply, its RFC Message-ID (not the Resend API id) is read with `GET /emails/{id}` (five read-only tries) or taken from the `email.sent` webhook, and stored only when the reported From and To match the conversation's resort→guest pair. A failed lookup never resends; the Reply-To alias still threads replies. The desk's session list and detail never return the Reply-To token; SMS consent appears only in the detail view, read from the live consent ledger. Email bodies are stored as plain text; HTML is converted to text and never rendered. Staff replies send a plain-text part and an escaped HTML part with `In-Reply-To`/`References`, and use the `Idempotency-Key` `staff-reply/<requestId>`. An unconfirmed send fails the attempt with a "check before resending" message; it is never retried automatically.
 

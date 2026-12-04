@@ -38,7 +38,7 @@ describe("admin reply delivery", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("surfaces a rejected provider reply", async () => {
+  it("surfaces a rejected provider reply with a human-friendly channel name", async () => {
     const send = vi.fn<typeof fetch>().mockResolvedValue(new Response("bad", { status: 403 }));
     await expect(
       deliverAdminReply(
@@ -46,6 +46,73 @@ describe("admin reply delivery", () => {
         { LINE_CHANNEL_ACCESS_TOKEN: "test-token" },
         send,
       ),
-    ).rejects.toThrow("line rejected the reply (403)");
+    ).rejects.toThrow("LINE rejected the reply (403)");
+  });
+
+  it("routes Messenger and Instagram replies to the conversation account, rejects mismatches before sending, and preserves legacy /me", async () => {
+    const send = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
+    // Legacy single-provider deployment with no accountId uses /me/messages.
+    await deliverAdminReply(
+      { channel: "facebook", recipient: "psid-1", content: "Hello", requestId: "req-fb-legacy" },
+      { FACEBOOK_ACCESS_TOKEN: "fb-tok" },
+      send,
+    );
+    expect(send.mock.calls[0][0]).toBe("https://graph.facebook.com/v25.0/me/messages");
+
+    // Conversation with accountId targets /{accountId}/messages.
+    await deliverAdminReply(
+      { channel: "facebook", recipient: "psid-1", accountId: "page-1", content: "Hello", requestId: "req-fb-scoped" },
+      { FACEBOOK_ACCESS_TOKEN: "fb-tok", FACEBOOK_PAGE_ID: "page-1" },
+      send,
+    );
+    expect(send.mock.calls[1][0]).toBe("https://graph.facebook.com/v25.0/page-1/messages");
+
+    // Mismatched FACEBOOK_PAGE_ID rejects BEFORE sending.
+    await expect(
+      deliverAdminReply(
+        { channel: "facebook", recipient: "psid-1", accountId: "page-2", content: "Hello", requestId: "req-fb-mismatch" },
+        { FACEBOOK_ACCESS_TOKEN: "fb-tok", FACEBOOK_PAGE_ID: "page-1" },
+        send,
+      ),
+    ).rejects.toThrow(/Facebook Messenger account mismatch/);
+    expect(send).toHaveBeenCalledTimes(2);
+
+    // Multi-account Instagram token map selects the matching account token and rejects unknown accounts before sending.
+    await deliverAdminReply(
+      { channel: "instagram", recipient: "ig-user-1", accountId: "ig-acct-2", content: "Sawasdee", requestId: "req-ig-map" },
+      { INSTAGRAM_ACCESS_TOKENS: JSON.stringify({ "ig-acct-1": "tok-1", "ig-acct-2": "tok-2" }) },
+      send,
+    );
+    expect(send.mock.calls[2][0]).toBe("https://graph.instagram.com/v25.0/ig-acct-2/messages");
+    expect(send.mock.calls[2][1]?.headers).toMatchObject({ authorization: "Bearer tok-2" });
+
+    await expect(
+      deliverAdminReply(
+        { channel: "instagram", recipient: "ig-user-1", accountId: "ig-acct-unknown", content: "Sawasdee", requestId: "req-ig-bad" },
+        { INSTAGRAM_ACCESS_TOKENS: JSON.stringify({ "ig-acct-1": "tok-1" }) },
+        send,
+      ),
+    ).rejects.toThrow(/Instagram account mismatch/);
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
+  it("warns staff to check the channel on 5xx and network failures instead of claiming explicit rejection", async () => {
+    const serverError = vi.fn<typeof fetch>().mockResolvedValue(new Response("upstream", { status: 503 }));
+    await expect(
+      deliverAdminReply(
+        { channel: "facebook", recipient: "psid-1", content: "Hello", requestId: "req-fb-503" },
+        { FACEBOOK_ACCESS_TOKEN: "fb-tok" },
+        serverError,
+      ),
+    ).rejects.toThrow("Facebook Messenger did not confirm delivery (503). Check Facebook Messenger before resending.");
+
+    const timeoutError = vi.fn<typeof fetch>().mockRejectedValue(new DOMException("Timed out", "TimeoutError"));
+    await expect(
+      deliverAdminReply(
+        { channel: "instagram", recipient: "ig-1", content: "Hello", requestId: "req-ig-timeout" },
+        { INSTAGRAM_ACCESS_TOKEN: "ig-tok" },
+        timeoutError,
+      ),
+    ).rejects.toThrow("Instagram delivery could not be confirmed. Check Instagram before resending.");
   });
 });

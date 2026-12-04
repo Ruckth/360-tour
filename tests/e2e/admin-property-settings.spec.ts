@@ -4,6 +4,32 @@ import { chooseBranchIfPrompted } from "../support/choose-branch.mjs";
 import { signedInBackend } from "./backend";
 import { expect, test } from "./fixtures";
 
+test("a resort can save and clear its callback promise in the villa editor", async ({ page }) => {
+  const owner = await signedInBackend(page);
+  const propertyId = await owner.mutation(api.catalog.adminProperties.create, { name: "Callback settings test" });
+  try {
+    await page.goto(`/admin/properties/${propertyId}?tab=details`);
+    const settings = page.locator("section").filter({ has: page.getByRole("heading", { name: "Callback time", exact: true }) }).last();
+    await chooseBranchIfPrompted(page, settings.getByRole("spinbutton", { name: "Hours" }));
+    const hours = settings.getByRole("spinbutton", { name: "Hours" });
+    const save = settings.getByRole("button", { name: "Save", exact: true });
+    await hours.fill("4");
+    await expect(settings.getByText(/within 4 hours/)).toBeVisible();
+    await save.click();
+    await expect(settings.getByRole("status")).toHaveText("Saved");
+    await page.reload();
+    await expect(hours).toHaveValue("4");
+    await hours.fill("");
+    await save.click();
+    await expect(settings.getByRole("status")).toHaveText("Saved");
+    await page.reload();
+    await expect(hours).toHaveValue("");
+    await expect(settings.getByText(/as soon as possible\. Sorry for the inconvenience/)).toBeVisible();
+  } finally {
+    await owner.mutation(api.catalog.adminProperties.deleteDraft, { propertyId });
+  }
+});
+
 test("villa deep links survive hard refresh and the direct pricing shortcut preserves the OTA draft", async ({ page }) => {
   test.setTimeout(60_000);
   const owner = await signedInBackend(page);

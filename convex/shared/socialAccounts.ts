@@ -60,8 +60,8 @@ export type SocialAccountResolution =
  *    exact token for `accountId` and rejects unknown or ambiguous accounts before sending.
  * 2. Single-account with explicit ID (`FACEBOOK_PAGE_ID` / `INSTAGRAM_ACCOUNT_ID`): rejects any
  *    conversation bound to a different account ID before sending, and uses the configured ID for
- *    legacy conversations without a stored `channelAccountId`.
- * 3. Legacy single-provider deployment (only `FACEBOOK_ACCESS_TOKEN` / `INSTAGRAM_ACCESS_TOKEN`):
+ *    conversations without a stored `channelAccountId`.
+ * 3. Single-provider deployment (only `FACEBOOK_ACCESS_TOKEN` / `INSTAGRAM_ACCESS_TOKEN`):
  *    targets `/${encodeURIComponent(accountId)}/messages` when the conversation has an account ID,
  *    or `/me/messages` when no account ID was recorded.
  */
@@ -181,7 +181,7 @@ export function metaAccountConfigConflict(
 
 /**
  * Resolve WhatsApp Cloud API phone number ID and access token.
- * Preserves legacy single-token deployments where one System User token serves the conversation's
+ * Supports single-token deployments where one System User token serves the conversation's
  * `phone_number_id` (falling back to `WHATSAPP_PHONE_NUMBER_ID`), while supporting strict
  * per-account routing via `WHATSAPP_ACCESS_TOKENS` and optional strict phone matching for WABA
  * utility templates (`requireConfiguredPhoneId`).

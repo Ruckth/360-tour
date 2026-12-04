@@ -176,12 +176,12 @@ export const commitTurn = internalMutation({
 });
 
 export const fail = internalMutation({
-  args: { eventId: v.id('channelEvents'), claimToken: v.string(), uncertain: v.optional(v.boolean()), rejected: v.optional(v.boolean()) },
+  args: { eventId: v.id('channelEvents'), claimToken: v.string(), uncertain: v.optional(v.boolean()), rejected: v.optional(v.boolean()), retryable: v.optional(v.boolean()), reason: v.optional(v.string()) },
   handler: async (ctx, args) => {
     if (maintenancePaused()) return;
     const event = await ctx.db.get(args.eventId);
     if (!event || event.status !== 'processing' || event.claimToken !== args.claimToken) return;
-    if (args.rejected && (event.attempts ?? 0) < MAX_ATTEMPTS) {
+    if (args.rejected && args.retryable !== false && (event.attempts ?? 0) < MAX_ATTEMPTS) {
       const delay = 1000 * 2 ** (event.attempts ?? 1);
       // An explicit rejection proves nothing was accepted, so the next attempt starts its request count again.
       await patchChannelEvent(ctx, event._id, { status: 'received', dispatchState: 'prepared', deliveryStartedAt: undefined, providerRequests: undefined,
@@ -190,7 +190,9 @@ export const fail = internalMutation({
       return;
     }
     if (event.deliveryStartedAt !== undefined || args.uncertain || args.rejected) {
-      await reconcile(ctx, event, args.rejected ? 'Provider rejected this reply. Check configuration and reply manually.' : 'Delivery may have succeeded. Check provider history before sending again.');
+      const detail = args.reason?.trim()
+        || (args.rejected ? 'Provider rejected this reply. Check configuration and reply manually.' : 'Delivery may have succeeded. Check provider history before sending again.');
+      await reconcile(ctx, event, detail);
       if (args.rejected) await patchChannelEvent(ctx, event._id, { dispatchState: 'rejected' });
     } else {
       const delay = 1000 * 2 ** (event.attempts ?? 1);
@@ -225,7 +227,7 @@ export const run = internalAction({
       if (event.channel !== 'web' && event.recipient) {
         const session = await ctx.runQuery(internal.messaging.chat.getSessionInternal, { sessionId: event.sessionId! });
         if (!session?.visitorName && !maintenancePaused()) {
-          const name = await profileName(event.channel, event.recipient);
+          const name = await profileName(event.channel, event.recipient, event.accountId);
           if (name) await ctx.runMutation(internal.messaging.worker.updateProfile, { eventId, claimToken, name });
         }
       }
@@ -268,7 +270,14 @@ export const run = internalAction({
       };
       const result: SendResult = await adapters[event.channel].send({ event, text: event.responseText!, card, locale: event.locale, siteUrl, transport });
       if (result.state === 'sent') await ctx.runMutation(internal.messaging.worker.commitTurn, { eventId, claimToken });
-      else await ctx.runMutation(internal.messaging.worker.fail, { eventId, claimToken, uncertain: result.state === 'uncertain', rejected: result.state === 'rejected' });
+      else await ctx.runMutation(internal.messaging.worker.fail, {
+        eventId,
+        claimToken,
+        uncertain: result.state === 'uncertain',
+        rejected: result.state === 'rejected',
+        ...(result.retryable !== undefined ? { retryable: result.retryable } : {}),
+        ...(result.reason ? { reason: result.reason } : {}),
+      });
     } catch {
       await ctx.runMutation(internal.messaging.worker.fail, { eventId, claimToken });
     } finally {

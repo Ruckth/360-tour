@@ -6,6 +6,7 @@ import type { ActionCtx, MutationCtx } from '../_generated/server';
 import { buildAdminSearchText } from './adminChatMetadata';
 import { initialInboxProjection } from './inboxProjection';
 import { recordGuest } from './pipeline';
+import { accountPropertyPatch } from './accountProperties';
 import { receivedEvent, resortRecipient, sentEvent, verifyResendWebhook } from './channels/email';
 import type { StaffChannel } from './channels/staff';
 
@@ -35,9 +36,13 @@ export async function recordStaffInbound(ctx: MutationCtx, inboundId: Id<'staffC
   if (!row || row.status !== 'pending') throw new Error('Inbound message is not pending');
   const now = Date.now();
   let sessionId = turn.sessionId;
+  const existing = sessionId ? await ctx.db.get(sessionId) : null;
+  // The resort address the signed delivery was accepted for scopes the conversation when nothing more specific has.
+  const explicitProperty = turn.conversationFields?.propertyId || turn.conversationFields?.propertySlug;
+  const property = explicitProperty ? {} : await accountPropertyPatch(ctx, existing, row.channel, row.accountAddress);
   if (sessionId) {
     // Staff own these channels even if someone resumed AI; never let guestReceived schedule an automatic answer.
-    await ctx.db.patch(sessionId, { aiPaused: true, ...turn.conversationFields });
+    await ctx.db.patch(sessionId, { aiPaused: true, ...property, ...turn.conversationFields });
   } else {
     const fields = {
       channel: row.channel, visitorId: turn.visitorId, staffChannelAddress: turn.staffChannelAddress,
@@ -47,7 +52,7 @@ export async function recordStaffInbound(ctx: MutationCtx, inboundId: Id<'staffC
       visitorContactHandle: turn.contact.email ?? turn.contact.phone,
     };
     sessionId = await ctx.db.insert('conversations', {
-      ...initialInboxProjection(now), ...fields, ...turn.conversationFields, aiPaused: true,
+      ...initialInboxProjection(now), ...fields, ...property, ...turn.conversationFields, aiPaused: true,
       lastSeenAt: now, createdAt: now, messageCount: 0, adminSortAt: now,
       adminSearchText: `${buildAdminSearchText(fields)} ${turn.searchText ?? ''}`.trim().slice(0, 8000),
     });

@@ -6,7 +6,9 @@ import { createHarness } from '../testing/harness';
 import { asTestOwner } from '../testing/staff.test-support';
 import { adapters } from './channels';
 import { fetchLinePushQuota, startLineLoadingIndicator } from './channels/line';
+import { profileName } from './channels/profile';
 import { richCardsEnabled } from './channels/richCardsEnabled';
+import { runTurnHandler } from '../concierge/runTurn';
 import { lineReplyMessages, metaReplyMessages, splitUtf8Text, utf8ByteLength } from '../shared/richMessages';
 import type { ReplyCard } from '../shared/replyCards';
 
@@ -395,5 +397,145 @@ describe('LINE altText, loading indicator and push quota', () => {
     vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', '');
     const admin = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'owner-line' });
     expect(await admin.action(api.messaging.channels.line.getPushQuota, {})).toEqual({ state: 'unconfigured' });
+  });
+});
+
+describe('Meta account routing, mismatch rejection, cross-channel callbacks and human-friendly labels', () => {
+  it.each(['facebook', 'instagram'] as const)('targets the conversation accountId on %s, rejects mismatches before sending, and supports per-account tokens', async channel => {
+    const isFb = channel === 'facebook';
+    const tokenKey = isFb ? 'FACEBOOK_ACCESS_TOKEN' : 'INSTAGRAM_ACCESS_TOKEN';
+    const accountKey = isFb ? 'FACEBOOK_PAGE_ID' : 'INSTAGRAM_ACCOUNT_ID';
+    const tokensMapKey = isFb ? 'FACEBOOK_ACCESS_TOKENS' : 'INSTAGRAM_ACCESS_TOKENS';
+    const host = isFb ? 'graph.facebook.com' : 'graph.instagram.com';
+
+    const t = createHarness(convexTest);
+    await t.mutation(internal.messaging.ingress.accept, {
+      channel,
+      events: [{ eventKey: `${channel}-acct-1`, recipient: 'guest-1', accountId: 'acct-A', eventType: 'message', messageText: 'Hello' }],
+    });
+    const [event] = await t.run(ctx => ctx.db.query('channelEvents').take(1));
+
+    // Legacy single-provider deployment (no page/account ID env) still succeeds and targets /{accountId}/messages.
+    vi.stubEnv(tokenKey, 'single-tok');
+    const transport = vi.fn<typeof fetch>(async () => new Response('{}'));
+    expect(await adapters[channel].send({ event, text: 'Hi', siteUrl: 'https://resort.example', transport })).toMatchObject({ state: 'sent' });
+    expect(transport.mock.calls[0][0]).toBe(`https://${host}/v25.0/acct-A/messages`);
+
+    // Configured account ID mismatch rejects BEFORE calling transport and marks non-retryable.
+    vi.stubEnv(accountKey, 'acct-B');
+    const mismatchTransport = vi.fn<typeof fetch>(async () => new Response('{}'));
+    const mismatch = await adapters[channel].send({ event, text: 'Hi', siteUrl: 'https://resort.example', transport: mismatchTransport });
+    expect(mismatch).toMatchObject({ state: 'rejected', retryable: false });
+    expect(mismatch.reason).toContain(isFb ? 'Facebook Messenger account mismatch' : 'Instagram account mismatch');
+    expect(mismatchTransport).not.toHaveBeenCalled();
+
+    // Per-account token map selects the exact account token and skips profile lookup on mismatched accounts.
+    vi.stubEnv(accountKey, '');
+    vi.stubEnv(tokenKey, '');
+    vi.stubEnv(tokensMapKey, JSON.stringify({ 'acct-A': 'tok-A', 'acct-B': 'tok-B' }));
+    const multiTransport = vi.fn<typeof fetch>(async () => new Response('{}'));
+    expect(await adapters[channel].send({ event, text: 'Hi', siteUrl: 'https://resort.example', transport: multiTransport })).toMatchObject({ state: 'sent' });
+    expect(multiTransport.mock.calls[0][1]?.headers).toMatchObject({ authorization: 'Bearer tok-A' });
+
+    const profileTransport = vi.fn<typeof fetch>(async () => Response.json({ name: 'Ananda' }));
+    expect(await profileName(channel, 'guest-1', 'acct-A', profileTransport)).toBe('Ananda');
+    expect(profileTransport.mock.calls[0][1]?.headers).toMatchObject({ authorization: 'Bearer tok-A' });
+    expect(await profileName(channel, 'guest-1', 'acct-UNKNOWN', profileTransport)).toBeUndefined();
+    expect(profileTransport).toHaveBeenCalledTimes(1);
+  });
+
+  it('reconciles a non-retryable account mismatch immediately on attempt 1 without scheduling retries', async () => {
+    vi.stubEnv('FACEBOOK_ACCESS_TOKEN', 'fb-tok');
+    vi.stubEnv('FACEBOOK_PAGE_ID', 'configured-page');
+    const t = createHarness(convexTest);
+    await t.mutation(internal.messaging.ingress.accept, {
+      channel: 'facebook',
+      events: [{ eventKey: 'fb-mismatch-worker', recipient: 'guest-1', accountId: 'other-page', eventType: 'message', messageText: 'Hi', eventTimestamp: Date.now() }],
+    });
+    const [event] = await t.run(ctx => ctx.db.query('channelEvents').take(1));
+    await t.mutation(internal.messaging.worker.claim, { eventId: event._id, token: 'claim-1' });
+    await t.mutation(internal.messaging.worker.prepareDispatch, { eventId: event._id, claimToken: 'claim-1', text: 'Prepared reply', model: 'test' });
+    await t.mutation(internal.messaging.worker.beginDispatch, { eventId: event._id, claimToken: 'claim-1' });
+    const sendResult = await adapters.facebook.send({ event, text: 'Prepared reply', siteUrl: 'https://resort.example', transport: vi.fn() });
+    expect(sendResult).toMatchObject({ state: 'rejected', retryable: false });
+
+    await t.mutation(internal.messaging.worker.fail, {
+      eventId: event._id,
+      claimToken: 'claim-1',
+      rejected: true,
+      retryable: sendResult.retryable,
+      reason: sendResult.reason,
+    });
+    const stored = await t.run(ctx => ctx.db.get(event._id));
+    expect(stored).toMatchObject({ status: 'reconciliation', dispatchState: 'rejected' });
+    expect(stored?.error).toContain('Facebook Messenger account mismatch');
+    const session = await t.run(ctx => ctx.db.get(event.sessionId!));
+    expect(session?.inboxSendError).toContain('Facebook Messenger account mismatch');
+  });
+
+  it.each(['facebook', 'instagram'] as const)('treats %s Contact host quick reply as an explicit callback handoff in non-English locales', async channel => {
+    const objectType = channel === 'facebook' ? 'page' : 'instagram';
+    const events = await adapters[channel].normalize({
+      object: objectType,
+      entry: [{
+        id: 'acct-1',
+        messaging: [
+          {
+            sender: { id: 'guest-th' },
+            recipient: { id: 'acct-1' },
+            timestamp: Date.now(),
+            message: { mid: 'qr-contact-th', text: 'ติดต่อโฮสต์', quick_reply: { payload: 'intent=contact&locale=th' } },
+          },
+        ],
+      }],
+    });
+    const t = createHarness(convexTest);
+    await t.mutation(internal.messaging.ingress.accept, { channel, events });
+    const [session] = await t.run(ctx => ctx.db.query('conversations').take(2));
+    const [event] = await t.run(ctx => ctx.db.query('channelEvents').take(2));
+    expect(session).toMatchObject({
+      inboxState: 'needs_staff',
+      inboxReason: 'handoff',
+      inboxHandoff: true,
+      handoffAcceptedMessageId: event.userMessageId,
+    });
+
+    await t.mutation(internal.messaging.worker.claim, { eventId: event._id, token: 'cb-claim' });
+    const reply = await t.action(ctx => runTurnHandler(ctx, { eventId: event._id, claimToken: 'cb-claim' }));
+    expect(reply).toMatchObject({ model: 'resort_callback', outcome: 'needs_staff' });
+    expect(reply.response).toContain('ติดต่อกลับโดยเร็วที่สุด');
+  });
+
+  it('preserves overflow item URLs in Messenger companion text when a card has more than 10 items', () => {
+    const bigCard: ReplyCard = {
+      kind: 'properties',
+      items: Array.from({ length: 12 }, (_, i) => ({
+        title: `Villa ${i + 1}`,
+        lines: ['THB 10,000 / per night'],
+        actions: [{ type: 'uri' as const, label: 'View villa', url: `https://resort.example/rooms/villa-${i + 1}` }],
+      })),
+    };
+    const messages = metaReplyMessages('facebook', 'All villas:', bigCard, { richCards: true, locale: 'en' });
+    const companion = messages.slice(1).map(m => ('text' in m ? m.text : '')).join('');
+    expect(companion).toContain('https://resort.example/rooms/villa-12');
+  });
+
+  it('uses human-friendly channel names in staff handoff alerts', async () => {
+    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'line-tok');
+    vi.stubEnv('STAFF_LINE_USER_ID', 'U-staff');
+    const t = createHarness(convexTest);
+    const sessionId = await t.run(ctx => ctx.db.insert('conversations', { channel: 'facebook', createdAt: Date.now() }));
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+    await t.action(internal.messaging.alerts.sendStaffAlert, {
+      sessionId,
+      channel: 'facebook',
+      guestName: 'Suda',
+      lastMessage: 'Need help',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(body.messages[0].text).toContain('Guest needs help (Facebook Messenger)');
+    expect(body.messages[0].text).not.toContain('(facebook)');
   });
 });

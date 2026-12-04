@@ -93,6 +93,8 @@ export const line: ChannelAdapter = {
   replyWindowMs: 60_000,
   verify: (raw, signature) => verifyHmac(raw, signature, process.env.LINE_CHANNEL_SECRET, 'base64'),
   async normalize(body) {
+    // The signed body's `destination` is the receiving bot's user ID: the LINE account that received the event.
+    const accountId = string(object(body).destination);
     return await Promise.all(array(object(body).events).map(async value => {
       const event = object(value), message = object(event.message), source = object(event.source);
       const postbackData = string(object(event.postback).data);
@@ -100,14 +102,15 @@ export const line: ChannelAdapter = {
       return {
         eventKey: string(event.webhookEventId) ?? (string(message.id) ? `message:${message.id}` : await eventDigest({ source, type: event.type, timestamp: event.timestamp, message, postback: event.postback })),
         eventType: kind, ...(source.type === 'user' && string(source.userId) ? { recipient: string(source.userId) } : {}),
+        ...(accountId ? { accountId } : {}),
         sourceType: string(source.type), replyToken: string(event.replyToken), eventTimestamp: number(event.timestamp), postbackData,
         messageText: kind === 'message' ? string(message.text) : kind === 'postback' ? questionFromLinePostback(postbackData) : undefined,
       } satisfies InboundEvent;
     }));
   },
   async send({ event, text, card, locale, transport = fetch }) {
-    const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
-    if (!token || !event.replyToken) return { state: 'rejected', reason: 'LINE reply is not configured or has no reply token' };
+    const token = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim();
+    if (!token || !event.replyToken) return { state: 'rejected', reason: 'LINE reply is not configured or has no reply token', retryable: false };
     const rich = richCardsEnabled('line');
     const messages = lineReplyMessages(rich ? text : richReplyFallback(text, card), rich ? card : undefined, buildLineQuickReplyItems(locale ?? parseLineLocaleFromPostback(event.postbackData)));
     try {

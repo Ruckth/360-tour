@@ -15,7 +15,7 @@ const STAFF_VERBS = [
 
 const STAFF_PEOPLE = [
   word('staff|agent|host|manager|owner|someone|anyone|(?:a|the|real) (?:person|human)|menschen|mitarbeiter|gastgeber|jemandem|persona|alguien|anfitri[oó]n|humano|personal|encargado|personne|quelqu.un|h[ôo]te|humain|personnel|responsable|qualcuno|umano|responsabile|человеком|кем-нибудь|хозяином|оператором|менеджером|сотрудником|इंसान|व्यक्ति|स्टाफ|मैनेजर|मालिक|상담원|(?:직원|사람)(?:과|이랑|하고|에게|한테)?'),
-  'พนักงาน|เจ้าหน้าที่|แอดมิน|เจ้าของ|คนจริง|スタッフ|担当者|人間|オペレーター|人工|客服|真人|老板|经理'
+  'พนักงาน|เจ้าหน้าที่|แอดมิน|เจ้าของ|โฮสต์|คนจริง|スタッフ|担当者|人間|オペレーター|人工|客服|真人|老板|经理'
 ].join('|');
 
 const STAFF_ALONE = [word('human|real person|live agent|staff member|representative|상담원'), 'คนจริง|真人客服|人工客服|转人工|担当者'].join('|');

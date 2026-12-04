@@ -1,5 +1,6 @@
 import { splitInstagramStaffReply } from "convex/shared/adminReply";
 import { whatsappAddressFields } from "convex/shared/richMessages";
+import { channelDisplayName, resolveMetaAccount, resolveWhatsAppAccount } from "convex/shared/socialAccounts";
 
 export type ReplyChannel = "web" | "line" | "facebook" | "whatsapp" | "instagram";
 
@@ -21,7 +22,8 @@ export class PartialReplyDeliveryError extends Error {
   readonly totalParts: number;
 
   constructor(channel: ReplyChannel, acceptedParts: number, totalParts: number, detail?: string) {
-    const base = `${channel} accepted ${acceptedParts} of ${totalParts} message parts before failing. Check ${channel} before resending.`;
+    const label = channelDisplayName(channel);
+    const base = `${label} accepted ${acceptedParts} of ${totalParts} message parts before failing. Check ${label} before resending.`;
     super(detail ? `${base} (${detail})` : base);
     this.name = "PartialReplyDeliveryError";
     this.channel = channel;
@@ -41,19 +43,28 @@ async function postProviderMessage(
   body: object,
   send: typeof fetch,
 ) {
-  const response = await send(url, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(15000),
-  });
+  const label = channelDisplayName(channel);
+  let response: Response;
+  try {
+    response = await send(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    throw new Error(`${label} delivery could not be confirmed. Check ${label} before resending.`);
+  }
   if (!response.ok) {
     console.error("Admin channel reply rejected", {
       channel,
       status: response.status,
       body: (await response.text()).slice(0, 300),
     });
-    throw new Error(`${channel} rejected the reply (${response.status})`);
+    if (response.status >= 500) {
+      throw new Error(`${label} did not confirm delivery (${response.status}). Check ${label} before resending.`);
+    }
+    throw new Error(`${label} rejected the reply (${response.status})`);
   }
 }
 
@@ -68,10 +79,10 @@ export async function deliverAdminReply(
   const headers: Record<string, string> = { "content-type": "application/json" };
 
   if (reply.channel === "instagram") {
-    const token = env.INSTAGRAM_ACCESS_TOKEN;
-    if (!token) throw new Error("instagram replies are not configured");
-    headers.authorization = `Bearer ${token}`;
-    const url = `https://graph.instagram.com/${graphVersion(env.INSTAGRAM_GRAPH_API_VERSION)}/me/messages`;
+    const account = resolveMetaAccount("instagram", reply.accountId, env);
+    if (!account.ok) throw new Error(account.reason);
+    headers.authorization = `Bearer ${account.token}`;
+    const url = `https://graph.instagram.com/${graphVersion(env.INSTAGRAM_GRAPH_API_VERSION)}/${account.pathId}/messages`;
     const parts = splitInstagramStaffReply(reply.content);
     let acceptedParts = 0;
     for (const part of parts) {
@@ -106,27 +117,31 @@ export async function deliverAdminReply(
   switch (reply.channel) {
     case "line":
       url = "https://api.line.me/v2/bot/message/push";
-      token = env.LINE_CHANNEL_ACCESS_TOKEN;
+      token = env.LINE_CHANNEL_ACCESS_TOKEN?.trim();
+      if (!token) throw new Error("LINE replies are not configured");
       headers["x-line-retry-key"] = reply.requestId;
       body = {
         to: reply.recipient,
         messages: [{ type: "text", text: reply.content }],
       };
       break;
-    case "facebook":
-      url = `https://graph.facebook.com/${graphVersion(env.FACEBOOK_GRAPH_API_VERSION)}/me/messages`;
-      token = env.FACEBOOK_ACCESS_TOKEN;
+    case "facebook": {
+      const account = resolveMetaAccount("facebook", reply.accountId, env);
+      if (!account.ok) throw new Error(account.reason);
+      url = `https://graph.facebook.com/${graphVersion(env.FACEBOOK_GRAPH_API_VERSION)}/${account.pathId}/messages`;
+      token = account.token;
       body = {
         messaging_type: "RESPONSE",
         recipient: { id: reply.recipient },
         message: { text: reply.content },
       };
       break;
+    }
     case "whatsapp": {
-      token = env.WHATSAPP_ACCESS_TOKEN;
-      const phoneNumberId = reply.accountId?.trim() || env.WHATSAPP_PHONE_NUMBER_ID?.trim();
-      if (!phoneNumberId) throw new Error("WhatsApp phone number is not configured");
-      url = `https://graph.facebook.com/${graphVersion(env.WHATSAPP_GRAPH_API_VERSION)}/${encodeURIComponent(phoneNumberId)}/messages`;
+      const account = resolveWhatsAppAccount(reply.accountId, env);
+      if (!account.ok) throw new Error(account.reason);
+      token = account.token;
+      url = `https://graph.facebook.com/${graphVersion(env.WHATSAPP_GRAPH_API_VERSION)}/${account.pathId}/messages`;
       body = {
         messaging_product: "whatsapp",
         recipient_type: "individual",
@@ -138,7 +153,6 @@ export async function deliverAdminReply(
     }
   }
 
-  if (!token) throw new Error(`${reply.channel} replies are not configured`);
   headers.authorization = `Bearer ${token}`;
   await postProviderMessage(reply.channel, url, headers, body, send);
   return { partsSent: 1 };

@@ -256,7 +256,7 @@ function ChatExperienceBody(props: ChatExperienceProps) {
         </div>
       ) : null}
 
-      {hydrated && !callbackAccepted && <GuestCallbackButton key={callbackSessionId ?? "new"} ensureSession={ensureCallbackSession} />}
+      {hydrated && !callbackAccepted && <GuestCallbackButton sessionId={callbackSessionId} ensureSession={ensureCallbackSession} />}
       <ChatComposer
         mode={mode}
         hydrated={hydrated}

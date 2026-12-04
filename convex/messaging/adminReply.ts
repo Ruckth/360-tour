@@ -1,13 +1,15 @@
-import type { Id } from '../_generated/dataModel';
-import { approvedUtilityTemplates, deliverFollowUp, permittedFollowUp, type FollowUpChannel, type UtilityTemplate } from './followUpDelivery';
+import type { Doc, Id } from '../_generated/dataModel';
+import { approvedUtilityTemplates, deliverFollowUp, FollowUpPreSendError, permittedFollowUp, type FollowUpChannel, type UtilityTemplate } from './followUpDelivery';
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
-import { adminAction, adminMutation, canAccessResortDesk, internalMutation, internalQuery, requireStaff, type MutationCtx } from '../auth/model';
+import { adminAction, adminMutation, canAccessResortDesk, internalMutation, internalQuery, requireStaff, type MutationCtx, type QueryCtx } from '../auth/model';
 import { patchSessionAfterMessages } from './adminChatMetadata';
 import { getChannelReplyWindow } from './channelReplyWindow';
 import { answerAccepted, assertNoPendingStaffSend, latestGuestId, sendFailed } from './inboxState';
 
 import { MAX_ADMIN_REPLY_LENGTH } from '../shared/adminReply';
+import { INSTAGRAM_TEXT_BYTE_LIMIT, utf8ByteLength } from '../shared/richMessages';
+import { channelDisplayName, metaAccountConfigConflict } from '../shared/socialAccounts';
 import { sessionWithLiveSmsConsent } from './channels/smsConsent';
 import { staffChannelReplyBlocked } from './channels/staff';
 
@@ -21,18 +23,73 @@ export function recipientForSession(session: {
   const canonical = session.channelRecipientId?.trim();
   if (canonical) return canonical;
   const prefix = `${session.channel}:`;
-  const fromVisitorId = session.visitorId?.startsWith(prefix)
-    ? session.visitorId.slice(prefix.length)
+  let fromVisitorId = session.visitorId?.startsWith(prefix)
+    ? session.visitorId.slice(prefix.length).trim()
     : undefined;
-  return session.visitorContactHandle?.trim() || fromVisitorId?.trim();
+  if (
+    fromVisitorId &&
+    (session.channel === 'facebook' || session.channel === 'instagram' || session.channel === 'whatsapp')
+  ) {
+    const sep = fromVisitorId.indexOf(':');
+    if (sep > 0 && sep < fromVisitorId.length - 1) {
+      fromVisitorId = fromVisitorId.slice(sep + 1).trim();
+    }
+  }
+  return session.visitorContactHandle?.trim() || fromVisitorId || undefined;
 }
 
 export function accountIdForSession(session: {
   channel: 'web' | 'line' | 'facebook' | 'whatsapp' | 'instagram' | 'email' | 'sms';
   channelAccountId?: string;
+  visitorId?: string;
+  lastDeliveryStatus?: {
+    accountId?: string;
+    pageId?: string;
+    instagramAccountId?: string;
+    phoneNumberId?: string;
+  } | null;
 }) {
   if (session.channel === 'web') return null;
-  return session.channelAccountId?.trim() || null;
+  const direct = session.channelAccountId?.trim();
+  if (direct) return direct;
+  const delivery = session.lastDeliveryStatus;
+  const fromDelivery =
+    delivery?.accountId?.trim() ||
+    (session.channel === 'facebook' ? delivery?.pageId?.trim() : undefined) ||
+    (session.channel === 'instagram' ? delivery?.instagramAccountId?.trim() : undefined) ||
+    (session.channel === 'whatsapp' ? delivery?.phoneNumberId?.trim() : undefined);
+  if (fromDelivery) return fromDelivery;
+  const prefix = `${session.channel}:`;
+  if (
+    session.visitorId?.startsWith(prefix) &&
+    (session.channel === 'facebook' || session.channel === 'instagram' || session.channel === 'whatsapp')
+  ) {
+    const rest = session.visitorId.slice(prefix.length);
+    const sep = rest.indexOf(':');
+    if (sep > 0) return rest.slice(0, sep).trim() || null;
+  }
+  return null;
+}
+
+async function resolveSessionAccountId(ctx: QueryCtx | MutationCtx, session: Doc<'conversations'>): Promise<string | null> {
+  const direct = accountIdForSession(session);
+  if (direct) return direct;
+  if (session.channel !== 'facebook' && session.channel !== 'instagram' && session.channel !== 'whatsapp') {
+    return null;
+  }
+  const latestEvent = await ctx.db
+    .query('channelEvents')
+    .withIndex('by_channel_and_sessionId', (q) => q.eq('channel', session.channel as 'facebook' | 'instagram' | 'whatsapp').eq('sessionId', session._id))
+    .order('desc')
+    .first();
+  if (!latestEvent) return null;
+  return (
+    latestEvent.accountId?.trim() ||
+    (session.channel === 'facebook' ? latestEvent.pageId?.trim() : undefined) ||
+    (session.channel === 'instagram' ? latestEvent.instagramAccountId?.trim() : undefined) ||
+    (session.channel === 'whatsapp' ? latestEvent.phoneNumberId?.trim() : undefined) ||
+    null
+  );
 }
 
 const claimArgs = { sessionId: v.id('conversations'), requestId: v.string(), content: v.string(), replyToMessageId: v.optional(v.id('messages')) };
@@ -54,7 +111,8 @@ async function claimReply(ctx: MutationCtx, email: string, args: ClaimArgs) {
       if (existing.adminEmail.toLowerCase() !== email.toLowerCase() || existing.sessionId !== args.sessionId || existing.content !== content || existing.followUpMode !== args.followUpMode || existing.templateKey !== args.templateKey) {
         throw new Error('Reply request ID was already used');
       }
-      return { state: existing.status, channel: null, recipient: null, accountId: null };
+      const existingSession = await ctx.db.get(existing.sessionId);
+      return { state: existing.status, channel: existingSession?.channel ?? null, recipient: null, accountId: null };
     }
 
     const session = await ctx.db.get(args.sessionId);
@@ -80,13 +138,22 @@ async function claimReply(ctx: MutationCtx, email: string, args: ClaimArgs) {
     const staffChannelBlocked = staffChannelReplyBlocked(effectiveSession, process.env, content);
     if (staffChannelBlocked) throw new Error(staffChannelBlocked);
 
+    const accountId = await resolveSessionAccountId(ctx, session);
+    if (session.channel === 'facebook' || session.channel === 'instagram') {
+      const accountConflict = metaAccountConfigConflict(session.channel, accountId, process.env);
+      if (accountConflict) throw new Error(accountConflict);
+    }
+
     const replyWindow = await getChannelReplyWindow(ctx, session);
     if (args.followUpMode) {
-      const allowed = replyWindow.applies ? permittedFollowUp(session.channel, replyWindow.lastGuestMessageAt, Date.now(), process.env, accountIdForSession(session)) : null;
+      if (args.followUpMode === 'manual' && session.channel === 'instagram' && utf8ByteLength(content) > INSTAGRAM_TEXT_BYTE_LIMIT) {
+        throw new Error('Instagram follow-ups are limited to 1,000 UTF-8 bytes.');
+      }
+      const allowed = replyWindow.applies ? permittedFollowUp(session.channel, replyWindow.lastGuestMessageAt, Date.now(), process.env, accountId) : null;
       if (allowed !== args.followUpMode || !replyToMessageId || args.replyToMessageId !== replyToMessageId) throw new Error('This follow-up is no longer available. Refresh the conversation.');
     } else if (replyWindow.applies && (!replyWindow.closesAt || Date.now() > replyWindow.closesAt)) {
       throw new Error(
-        `${session.channel} allows a free-text reply only within 24 hours of the visitor's last message`
+        `${channelDisplayName(session.channel)} allows a free-text reply only within 24 hours of the visitor's last message`
       );
     }
 
@@ -105,7 +172,7 @@ async function claimReply(ctx: MutationCtx, email: string, args: ClaimArgs) {
       inboxSendRequestId: requestId, inboxSendError: undefined, aiPaused: true, assignedAdminEmail: email,
       adminStatus: undefined, ...(args.followUpMode ? {} : {resolvedAt: undefined}) });
     await ctx.scheduler.runAfter(90_000, internal.messaging.inboxLifecycle.expireStaffSend, { requestId });
-    return { state: 'new' as const, channel: session.channel, recipient: recipient ?? null, accountId: accountIdForSession(session) };
+    return { state: 'new' as const, channel: session.channel, recipient: recipient ?? null, accountId };
 }
 
 export const claim = adminMutation({
@@ -132,7 +199,8 @@ export const followUpContext = internalQuery({
     const session = await ctx.db.get(args.sessionId);
     if (!session) throw new Error('Chat session not found');
     const window = await getChannelReplyWindow(ctx, session);
-    return window.applies ? permittedFollowUp(session.channel, window.lastGuestMessageAt, Date.now(), process.env, accountIdForSession(session)) : null;
+    const accountId = await resolveSessionAccountId(ctx, session);
+    return window.applies ? permittedFollowUp(session.channel, window.lastGuestMessageAt, Date.now(), process.env, accountId) : null;
   },
 });
 
@@ -166,7 +234,12 @@ export const sendFollowUp = adminAction({
     try {
       await deliverFollowUp(attempt.channel as FollowUpChannel, attempt.recipient, content, template, process.env, attempt.accountId);
     } catch (error) {
-      const message = error instanceof Error && error.message.startsWith('The channel returned HTTP') ? error.message : 'Follow-up delivery could not be confirmed. Check the channel before resending.';
+      const message =
+        error instanceof FollowUpPreSendError
+          ? error.message
+          : error instanceof Error && / returned HTTP \d+\./.test(error.message)
+            ? error.message
+            : 'Follow-up delivery could not be confirmed. Check the channel before resending.';
       await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId, error: message });
       throw new Error(message);
     }

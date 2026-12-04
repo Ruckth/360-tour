@@ -1,5 +1,5 @@
 import { internalQuery } from '../_generated/server';
-import { propertyStaffReplyHours } from './model';
+import { activePropertyRef, propertyStaffReplyHours } from './model';
 import { type QueryCtx, adminQuery, adminMutation } from '../auth/model';
 import { ConvexError, v } from 'convex/values';
 import { isCalendarColorKey } from '../shared/calendarColors';
@@ -416,4 +416,10 @@ export const setHotspots = adminMutation({
 export const callbackHours = internalQuery({
   args: { propertyId: v.optional(v.id('properties')), propertySlug: v.optional(v.string()) },
   handler: (ctx, args): Promise<number> => propertyStaffReplyHours(ctx, args),
+});
+
+/** Binds a channel account's configured resort only when that property exists and is active. */
+export const activePropertyForAccount = internalQuery({
+  args: { slug: v.string() },
+  handler: (ctx, { slug }) => activePropertyRef(ctx, slug),
 });

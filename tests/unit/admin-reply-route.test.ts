@@ -83,4 +83,46 @@ describe("admin reply endpoint configuration", () => {
     expect(mutation).not.toHaveBeenCalled();
     expect(deliver).not.toHaveBeenCalled();
   });
+
+  it("forwards accountId to deliverAdminReply, handles idempotent replay without duplicate sends, and records partial failure", async () => {
+    vi.stubEnv("PUBLIC_CONVEX_URL", "https://legacy.convex.cloud");
+
+    mutation.mockReset()
+      .mockResolvedValueOnce({ state: "new", channel: "facebook", recipient: "psid-1", accountId: "page-42" })
+      .mockResolvedValueOnce(null);
+    deliver.mockResolvedValueOnce({ partsSent: 1 });
+    const okRes = await POST(request());
+    expect(okRes.status).toBe(200);
+    expect(deliver).toHaveBeenCalledWith(expect.objectContaining({
+      channel: "facebook",
+      recipient: "psid-1",
+      accountId: "page-42",
+    }));
+
+    // Idempotent replay of an already-sent requestId returns 200 with the channel and does not resend.
+    deliver.mockReset();
+    mutation.mockReset().mockResolvedValueOnce({ state: "sent", channel: "facebook", recipient: null, accountId: null });
+    const replayRes = await POST(request());
+    expect(replayRes.status).toBe(200);
+    expect(await replayRes.json()).toEqual({ ok: true, channel: "facebook" });
+    expect(deliver).not.toHaveBeenCalled();
+
+    // Replay of a previously failed/uncertain requestId returns 409 and does not resend.
+    mutation.mockReset().mockResolvedValueOnce({ state: "failed", channel: "instagram", recipient: null, accountId: null });
+    const failedReplay = await POST(request());
+    expect(failedReplay.status).toBe(409);
+    expect(deliver).not.toHaveBeenCalled();
+
+    // Partial send failure marks the attempt failed with the partial-delivery warning and returns 502.
+    mutation.mockReset()
+      .mockResolvedValueOnce({ state: "new", channel: "instagram", recipient: "ig-1", accountId: "ig-acct-1" })
+      .mockResolvedValueOnce(null);
+    deliver.mockRejectedValueOnce(new Error("Instagram accepted 1 of 2 message parts before failing. Check Instagram before resending."));
+    const partialRes = await POST(request());
+    expect(partialRes.status).toBe(502);
+    expect(await partialRes.json()).toEqual({
+      error: "Instagram accepted 1 of 2 message parts before failing. Check Instagram before resending.",
+    });
+    expect(mutation).toHaveBeenCalledTimes(2);
+  });
 });

@@ -77,6 +77,16 @@ describe('email channel adapter', () => {
     expect(payload.headers).toEqual({ 'In-Reply-To': '<b@x>', References: '<a@x> <b@x>' });
   });
 
+  it('renders a staff-labelled tour link as an accessible email action with an identical plain-text alternative', () => {
+    const text = 'Tour & photos: https://resort.example/rooms/pool?from=chat&lang=en\nOther details stay in this reply.';
+    const reply = { from: RESORT, to: GUEST, replyTo: RESORT, subject: 'Tour', text, threadIds: [] };
+    const payload = buildReplyPayload(reply);
+    expect(payload.text).toBe(text);
+    expect(payload.html).toContain('href="https://resort.example/rooms/pool?from=chat&amp;lang=en"');
+    expect(payload.html).toContain('>Tour &amp; photos</a>');
+    expect(buildReplyPayload({...reply, text: 'Open: https://user:pass@resort.example/rooms'}).html).not.toContain('<a ');
+  });
+
   it('sends with an Idempotency-Key and never reports an ambiguous result as rejected', async () => {
     const reply = { from: RESORT, to: GUEST, replyTo: 'r@x.example', subject: 'S', text: 'T', threadIds: [] };
     const transport = vi.fn(async () => Response.json({ id: 'sent-1' }));

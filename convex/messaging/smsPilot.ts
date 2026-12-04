@@ -164,6 +164,7 @@ export const receiveInbound = internalMutation({
 
     const now = Date.now();
     let consentSnapshot: ConversationSmsConsent | undefined;
+    let consentScope: Doc<'smsConsents'> | null = null;
 
     if (args.keyword === 'stop') {
       const updated = await upsertSmsConsentRow(ctx, {
@@ -175,6 +176,7 @@ export const receiveInbound = internalMutation({
         recordedBy: 'webhook:twilio',
       });
       consentSnapshot = updated.snapshot;
+      consentScope = updated.before;
       await appendRecordHistory(ctx, {
         entityType: 'smsConsent',
         entityId: updated.consentId,
@@ -193,6 +195,7 @@ export const receiveInbound = internalMutation({
         recordedBy: 'webhook:twilio',
       });
       consentSnapshot = updated.snapshot;
+      consentScope = updated.before;
       await appendRecordHistory(ctx, {
         entityType: 'smsConsent',
         entityId: updated.consentId,
@@ -211,6 +214,7 @@ export const receiveInbound = internalMutation({
         .unique();
       if (existingConsent) {
         consentSnapshot = toConversationSmsConsent(existingConsent);
+        consentScope = existingConsent;
       }
     }
 
@@ -222,7 +226,12 @@ export const receiveInbound = internalMutation({
       contact: { phone: args.from, ...(args.profileName ? { name: args.profileName } : {}) },
       content: args.body,
       timestamp: now,
-      ...(consentSnapshot ? { conversationFields: { smsConsent: consentSnapshot } } : {}),
+      conversationFields: {
+        ...(consentSnapshot ? { smsConsent: consentSnapshot } : {}),
+        ...(consentScope?.propertyId && !existingThread?.propertyId && !existingThread?.propertySlug
+          ? { propertyId: consentScope.propertyId } : {}),
+        ...(consentScope?.customerId && !existingThread?.customerId ? { customerId: consentScope.customerId } : {}),
+      },
     });
 
     if (!existingThread) {

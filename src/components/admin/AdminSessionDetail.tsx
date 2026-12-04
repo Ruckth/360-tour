@@ -388,8 +388,9 @@ export function AdminSessionDetail({
   const emailDraftHref = buildContactEmailDraftHref(session.emailFollowUpAddress);
   const replyHintId = `${replyInputId}-hint`;
   const status = conversationStatus(session);
+  const latestGuestMessageId = session.latestGuestMessageId ?? messages.filter(message => messageAuthor(message) === "guest").at(-1)?._id;
   // An AI escalation stays flagged (inboxHandoff) even after the guest writes again and the reason becomes staff_reply.
-  const escalatedGuestId = session.needsReply && (session.inboxHandoff || session.inboxReason === "handoff") ? session.latestGuestMessageId ?? messages.filter(message => messageAuthor(message) === "guest").at(-1)?._id : undefined;
+  const escalatedGuestId = session.needsReply && (session.inboxHandoff || session.inboxReason === "handoff") ? latestGuestMessageId : undefined;
   const automationLabel = session.channel === "email" || session.channel === "sms" ? "Staff replies" : session.aiPaused ? "AI paused" : "AI on";
 
 
@@ -519,21 +520,22 @@ export function AdminSessionDetail({
           <div className="border-t border-border/60 bg-card p-3 sm:p-5">
             {aiAssist?.(false)}
             <div
-              role="status"
               className={cn("flex items-start gap-3 rounded-lg border p-4", TONES.warning.bg, TONES.warning.border)}
             >
               <Clock3 aria-hidden="true" className={cn("mt-0.5 size-4 shrink-0", TONES.warning.text)} />
-              <div>
-                <p className="text-sm font-semibold">{sourceLabel(session.channel)} reply window has ended</p>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                  {sourceLabel(session.channel)} allows free-text replies for 24 hours after the guest’s last message. Check the available follow-up options below.
-                </p>
-                {replyWindow?.applies && replyWindow.lastGuestMessageAt ? (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Last guest message {relativeTime(replyWindow.lastGuestMessageAt, now)}.
+              <div className="min-w-0 flex-1">
+                <div role="status">
+                  <p className="text-sm font-semibold">{sourceLabel(session.channel)} reply window has ended</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    {sourceLabel(session.channel)} allows free-text replies for 24 hours after the guest’s last message. Check the available follow-up options below.
                   </p>
-                ) : null}
-                {session.latestGuestMessageId && <ClosedWindowReply key={session.latestGuestMessageId} sessionId={session._id} replyToMessageId={session.latestGuestMessageId} instagram={session.channel === "instagram"} />}
+                  {replyWindow?.applies && replyWindow.lastGuestMessageAt ? (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Last guest message {relativeTime(replyWindow.lastGuestMessageAt, now)}.
+                    </p>
+                  ) : null}
+                </div>
+                {latestGuestMessageId && <ClosedWindowReply key={latestGuestMessageId} sessionId={session._id} replyToMessageId={latestGuestMessageId} instagram={session.channel === "instagram"} />}
                 {emailDraftHref ? <a className="mt-2 inline-block text-sm underline" href={emailDraftHref}>Open email draft</a> : null}
               </div>
             </div>
@@ -592,6 +594,11 @@ export function AdminSessionDetail({
               </Button>
             </div>
             <div id={replyHintId}>
+              {session.channel === "email" && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  To add a clickable action, put its label and link on one line, for example “Villa tour: https://resort.example/tour”.
+                </p>
+              )}
               <span role="status" className="block text-xs text-muted-foreground">
                 {(() => {
                   const counter = adminReplyCounterText(session.channel, replyDraft);
