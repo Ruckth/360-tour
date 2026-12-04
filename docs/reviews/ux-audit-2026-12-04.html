@@ -30,8 +30,6 @@
   a { color: var(--link); }
   code { font: .85em ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
   .lede { color: var(--muted); }
-  .facts { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .5rem 0 0; padding: 0; list-style: none; font-size: .85rem; }
-  .facts b { font-weight: 600; }
   .f { border: 1px solid var(--line); border-radius: var(--radius, 8px); background: var(--panel); padding: 1rem; margin: 0 0 .5rem; }
   .f header { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .5rem; margin-bottom: .35rem; }
   .wf { font-size: .75rem; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 .45rem; }
@@ -56,11 +54,7 @@
 <body>
 <main>
   <h1>UX audit fixes — 4 December 2026</h1>
-  <p class="lede">Five guest-facing fixes and three staff-facing fixes across six workflows. Each issue was reproduced in a local component test.</p>
-  <ul class="facts">
-    <li><b>Branch</b> <code>fix/ux-audit-dec04</code> from <code>488104a2</code></li>
-    <li><b>Evidence</b> local Vitest component tests (happy-dom)</li>
-  </ul>
+  <p class="lede">Six guest fixes, three staff fixes and the tests behind each one.</p>
 
   <h2>Guest workflows</h2>
 
@@ -69,7 +63,7 @@
     <div class="cmp">
       <dl><dt class="t">Trigger</dt><dd>Open a booking link with an invalid arrival, checkout or night count.</dd></dl>
       <dl><dt class="b">Before</dt><dd>A malformed checkout or <code>nights=1e100</code> crashed the form. The form prefilled expired arrivals and 366-night stays.</dd></dl>
-      <dl><dt class="a">After</dt><dd>The form keeps a valid arrival and applies the resort’s booking window and minimum stay. It accepts 365 whole nights and asks for a new checkout if the night count is fractional.</dd></dl>
+      <dl><dt class="a">After</dt><dd>Valid arrivals stay selected. The form enforces the resort’s booking window and minimum stay, accepts up to 365 whole nights and clears invalid checkouts.</dd></dl>
     </div>
     <details class="ev"><summary>Regression test and source</summary><p><a href="../../tests/unit/booking-guest-counts.test.ts">tests/unit/booking-guest-counts.test.ts</a> — covers malformed dates, 365 and 366 nights, the minimum stay, settings read failures, and 30- and 500-day booking windows. Implementation in <a href="../../src/components/booking/BookingFunnel.tsx">BookingFunnel.tsx</a>, shared <code>MAX_STAY_NIGHTS</code> in <a href="../../convex/shared/dates.ts">convex/shared/dates.ts</a>, which <a href="../../convex/bookings/private/bookingWrites.ts">bookingWrites.ts</a> also uses.</p></details>
   </article>
@@ -77,9 +71,9 @@
   <article class="f" id="g2">
     <header><h3>An edited chat message can be sent after a connection drops</h3><span class="wf">Guest chat</span></header>
     <div class="cmp">
-      <dl><dt class="t">Trigger</dt><dd>Guest sends “Two nights”. The send reaches the server but the acknowledgement is lost. The guest edits the text to “Three nights”, reloads and sends.</dd></dl>
+      <dl><dt class="t">Trigger</dt><dd>The server receives “Two nights” but the reply is lost. The guest edits it to “Three nights”, reloads and sends.</dd></dl>
       <dl><dt class="b">Before</dt><dd>The new text reused the previous send identifier. The server rejected “Three nights”.</dd></dl>
-      <dl><dt class="a">After</dt><dd>“Three nights” sends with a new identifier. An unchanged retry keeps its identifier. This also works on service links and lets guests retry older drafts after an identifier conflict.</dd></dl>
+      <dl><dt class="a">After</dt><dd>Edited text gets a new identifier. Unchanged retries keep theirs. Service links and older saved drafts recover too.</dd></dl>
     </div>
     <details class="ev"><summary>Regression test and source</summary><p><a href="../../tests/unit/chat-session-lifecycle.test.ts">tests/unit/chat-session-lifecycle.test.ts</a> — “can send an edited draft after a lost acknowledgement and a reload”, and “retries an ambiguous admission with the same identifier” with and without a reload. Implementation in <a href="../../src/components/chat/useChatSession.ts">useChatSession.ts</a>.</p></details>
   </article>
@@ -89,7 +83,7 @@
     <div class="cmp">
       <dl><dt class="t">Trigger</dt><dd>An unsent draft is restored on reload. The guest clears the box and reloads again.</dd></dl>
       <dl><dt class="b">Before</dt><dd>The old question came back after the second reload.</dd></dl>
-      <dl><dt class="a">After</dt><dd>The composer stays empty on reload, including in a service enquiry. Opening a fresh service link still fills in its suggested question.</dd></dl>
+      <dl><dt class="a">After</dt><dd>Cleared drafts stay empty. A fresh service link still fills in its suggested question.</dd></dl>
     </div>
     <details class="ev"><summary>Regression test and source</summary><p><a href="../../tests/unit/chat-session-lifecycle.test.ts">tests/unit/chat-session-lifecycle.test.ts</a> — “keeps a restored draft empty after the guest clears it and reloads”. Implementation in <a href="../../src/components/chat/useChatSession.ts">useChatSession.ts</a> (draft persistence).</p></details>
   </article>
@@ -114,6 +108,16 @@
     <details class="ev"><summary>Regression test and source</summary><p><a href="../../tests/unit/tour-viewer-live.test.ts">tests/unit/tour-viewer-live.test.ts</a> — “counts only explored rooms still present in the live tour”. Implementation in <a href="../../src/components/tour/TourViewerContent.tsx">TourViewerContent.tsx</a>.</p></details>
   </article>
 
+  <article class="f" id="g6">
+    <header><h3>The main villa photo loads ahead of gallery thumbnails</h3><span class="wf">Room gallery</span></header>
+    <div class="cmp">
+      <dl><dt class="t">Trigger</dt><dd>A guest opens the pool villa page on a slow mobile connection.</dd></dl>
+      <dl><dt class="b">Before</dt><dd>A thumbnail competed with the main photo. CI measured a 16.82-second main photo paint against a 16.40-second budget.</dd></dl>
+      <dl><dt class="a">After</dt><dd>Only the main photo requests high priority. The local three-run median fell from 16.13 to 13.93 seconds.</dd></dl>
+    </div>
+    <details class="ev"><summary>Measurement and source</summary><p>Mobile Lighthouse on <code>/rooms/pool-villa</code>, using the production build and a seeded local backend. The markup regression is covered by <a href="../../tests/unit/start-room-view.test.ts">start-room-view.test.ts</a>. See <a href="../../src/components/rooms/RoomDetailClient.tsx">RoomDetailClient.tsx</a> and <a href="../../src/components/property/PropertyImage.tsx">PropertyImage.tsx</a>.</p></details>
+  </article>
+
   <h2>Staff workflows</h2>
 
   <article class="f" id="s1">
@@ -131,7 +135,7 @@
     <div class="cmp">
       <dl><dt class="t">Trigger</dt><dd>Staff open a customer from the To chase queue filtered to Outreach, then use the breadcrumb.</dd></dl>
       <dl><dt class="b">Before</dt><dd>The breadcrumb went to the All customers directory, so staff lost their filter.</dd></dl>
-      <dl><dt class="a">After</dt><dd>It returns to To chase filtered to Outreach, including after using View ledger on the profile. The queue starts again at page 1. A profile opened any other way keeps the normal breadcrumb.</dd></dl>
+      <dl><dt class="a">After</dt><dd>The breadcrumb restores the Outreach queue, page and row for that resort day. View ledger jumps to packages on the same profile.</dd></dl>
     </div>
     <details class="ev"><summary>Regression test and source</summary><p><a href="../../tests/unit/admin-customers-ui.test.ts">tests/unit/admin-customers-ui.test.ts</a> — “returns from a customer's profile to the Outreach queue”. Queue and same-page ledger links are covered by <a href="../../tests/unit/customer-chase-ui.test.ts">customer-chase-ui.test.ts</a>. Implementation in <a href="../../src/components/admin/customers/customer-chase.ts">customer-chase.ts</a>, <a href="../../src/components/admin/customers/ChaseQueue.tsx">ChaseQueue.tsx</a>, <a href="../../src/components/admin/customers/CustomerProfile.tsx">CustomerProfile.tsx</a>.</p></details>
   </article>
@@ -140,7 +144,7 @@
     <header><h3>The count summary is correct after staff go back and count a skipped item</h3><span class="wf">Stock count</span></header>
     <div class="cmp">
       <dl><dt class="t">Trigger</dt><dd>In a two-item count, staff press Skip, then Back, type 7 and open Review.</dd></dl>
-      <dl><dt class="b">Before</dt><dd>The summary read “1 counted · 1 skipped”. The summary labelled the first item both counted and skipped, hiding the untouched second item.</dd></dl>
+      <dl><dt class="b">Before</dt><dd>“1 counted · 1 skipped” counted the first item twice and hid the untouched second item.</dd></dl>
       <dl><dt class="a">After</dt><dd>“1 counted · 0 skipped · 1 not visited”. The header no longer shows a skipped count.</dd></dl>
     </div>
     <details class="ev"><summary>Regression test and source</summary><p><a href="../../tests/unit/stock-balances-ui.test.ts">tests/unit/stock-balances-ui.test.ts</a> — “stops counting a skipped item as skipped once staff go back and count it”. Implementation in <a href="../../src/components/stock/StockCountMode.tsx">StockCountMode.tsx</a>.</p></details>
@@ -148,9 +152,10 @@
 
   <h2>Verification</h2>
   <table class="verify">
-    <tr><th scope="row">Focused run</th><td>357 tests passed across 16 local Vitest files.</td></tr>
-    <tr><th scope="row">Full verification</th><td><code>bun run verify</code> passed. Typechecking and lint passed, all 5,922 tests in 487 files passed, and the production build completed locally.</td></tr>
-    <tr><th scope="row">Models</th><td>GPT-6.2 Sol and Astra reviewed booking, customer follow-up, checkout, tours and chat drafts. Gemini 4 Neon found the Escape issue. Claude Opus 5.5 repaired the stock-count summary and wrote this report.</td></tr>
+    <tr><th scope="row">Regression tests</th><td>The audit passed 357 tests in 16 files. After integrating the guest-account changes, 173 focused tests passed across six files.</td></tr>
+    <tr><th scope="row">Mobile Lighthouse</th><td>All eight budgets passed after merging main. Three-run median LCP was 14.00 s for the pool villa and 15.50 s for the homepage.</td></tr>
+    <tr><th scope="row">Full verification</th><td><code>bun run verify</code> passed on the combined code. Typechecking, lint, all 6,058 tests in 495 files and the production build passed locally.</td></tr>
+    <tr><th scope="row">Models</th><td>GPT-6.2 Sol and Astra audited guest and staff workflows. Gemini 4 Neon found the Escape issue. Claude Opus 5.5 fixed the stock count and wrote the first eight comparisons. Astra added the gallery measurements.</td></tr>
   </table>
 
 </main>

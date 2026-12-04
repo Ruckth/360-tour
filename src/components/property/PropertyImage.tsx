@@ -14,6 +14,7 @@ export function PropertyImage({
   className,
   imgClassName,
   priority,
+  fetchPriority,
   occluded,
   sizes = "100vw",
 }: {
@@ -24,6 +25,7 @@ export function PropertyImage({
   className?: string;
   imgClassName?: string;
   priority?: boolean;
+  fetchPriority?: "auto" | "high" | "low";
   /** Covered by an overlay at first paint (a direct `?tour=1` open): keep the priority image's exact URL and
    * quality, but drop its high-priority preload so the overlay's own assets go first. */
   occluded?: boolean;
@@ -49,7 +51,7 @@ export function PropertyImage({
           priority={priority && !occluded}
           quality={priority ? 82 : 72}
           loading={priority ? "eager" : undefined}
-          fetchPriority={priority && occluded ? "low" : undefined}
+          fetchPriority={priority && occluded ? "low" : fetchPriority}
           sizes={sizes}
           className={cn(
             "object-cover",
