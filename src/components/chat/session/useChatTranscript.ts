@@ -20,5 +20,11 @@ export function useChatTranscript(credentials: GuestCredentials | null) {
     ...(row.action ? { action: row.action } : {}), ...(session?.aiPaused && row.role === 'user' && row._id === transcript?.findLast(message => message.role === 'user')?._id ? { staffReplyNotice: true } : {}),
   })), [transcript, session?.aiPaused]);
   const isTyping = !session?.aiPaused && messages.at(-1)?.role === 'user';
-  return { messages, isTyping, aiPaused: !!session?.aiPaused, loading: !!credentials && transcript === undefined };
+  return {
+    messages,
+    isTyping,
+    aiPaused: !!session?.aiPaused,
+    pendingServiceConfirmation: Boolean(session?.pendingServiceConfirmation),
+    loading: !!credentials && transcript === undefined,
+  };
 }

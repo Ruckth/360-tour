@@ -23,4 +23,6 @@ crons.cron('refresh to chase', '20 17 * * *', internal.pos.customerFollowUps.ref
 // 00:30 resort time, after To chase: Marketing's count-only outreach audiences, from the To chase rows.
 crons.cron('outreach audiences', '30 17 * * *', internal.pos.customerOutreach.audiencesNightly, {});
 crons.interval('purge expired property upload receipts', { minutes: 15 }, internal.catalog.propertyMedia.purgeExpired, {});
+// Guest points: earn for finished stays and services (last 30 days), then end balances past their last day.
+crons.interval('guest points', { hours: 1 }, internal.pos.loyalty.sweep, { phase: 'stays', cursor: null });
 export default crons;

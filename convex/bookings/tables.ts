@@ -141,7 +141,7 @@ export const bookingsTables = {
 		affiliateSnapshot: v.optional(affiliateSnapshot),
 		/** Bumped on every staff/system write that goes through lib/bookingMoney; absent = 0. */
 		revision: v.optional(v.number()),
-		stayStatusTransition: v.optional(v.object({ revision: v.number(), actor: v.string(), reason: v.optional(v.string()) })),
+		stayStatusTransition: v.optional(v.object({ revision: v.number(), actor: v.string(), reason: v.optional(v.string()), at: v.optional(v.number()) })),
 		stayStatus: v.optional(v.union(v.literal("checked_in"), v.literal("checked_out"))),
 
 		createdBy: v.optional(v.string()),

@@ -41,6 +41,7 @@ let role: ShellRole = "owner";
 const switches = (patch: Partial<Record<string, Switch>> = {}) => ({ products: "off", vouchers: "off", sessionPackages: "off", mixedPackages: "off", ...patch });
 function serve({ revision = 3, terms = DEFAULT_TERMS, sale = switches(), mode = "direct", paused = false, acknowledged = [] as { tillId: string; key: string; at: number }[], pending = [] as { tillId: string; key: string }[], settingsId = null as string | null } = {}) {
   state.queries = {
+    "pos/loyalty:program": { program: null, canEdit: role === "owner" },
     "pos/memberships:listPlans": { plans: [], canEdit: role === "owner" },
     "commerce/settings:getRules": { revision, terms, switches: sale, paymentsMode: mode, canEdit: role === "owner", settingsId },
     "commerce/paymentCutover:status": {
@@ -77,6 +78,33 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ""; });
 
 describe("Settings › Checkout rules, owner", () => {
+  it("only enables points after an owner supplies a valid earning rule", async () => {
+    await render();
+    await click(byText("Set up points"));
+    const form = document.querySelector<HTMLFormElement>('[aria-labelledby="loyalty-program-title"] form')!;
+    const [points, baht] = form.querySelectorAll<HTMLInputElement>('input:not([type=checkbox])');
+    await click(byText("Save points settings", form));
+    expect(mutation("pos/loyalty:setProgram")).not.toHaveBeenCalled();
+    await type(points, "2");
+    await type(baht, "100.50");
+    await click(byText("Save points settings", form));
+    expect(mutation("pos/loyalty:setProgram")).toHaveBeenCalledWith({
+      expectedRevision: 0, status: "on", rule: { points: 2, perAmount: 10050 },
+    });
+  });
+
+  it("asks for the current rule if another owner changes it during an edit", async () => {
+    await render();
+    await click(byText("Set up points"));
+    state.queries["pos/loyalty:program"] = {
+      canEdit: true, program: { revision: 1, status: "on", rule: { points: 3, perAmount: 2500 } },
+    };
+    await render();
+    expect(byText("Save points settings")?.disabled).toBe(true);
+    await click(byText("Load current settings"));
+    expect(byText("Save points settings")?.disabled).toBe(false);
+    expect(document.querySelector<HTMLInputElement>('[aria-labelledby="loyalty-program-title"] [inputmode="numeric"]')?.value).toBe("3");
+  });
   it("shows every D20 rule at its default with the advisers note, and keeps sales locked before the cutover", async () => {
     await render();
     expect(document.body.textContent).toContain("Defaults follow common Thai practice. Check them with your own advisers; you are responsible for the rules you set.");
@@ -415,7 +443,8 @@ describe("Settings › Checkout rules, other roles", () => {
     serve({ revision: 6, sale: switches({ products: "managers" }), settingsId: "settings1" });
     await render();
     const read = state.calls.filter((call) => call.args !== "skip").map((call) => call.name);
-    expect(new Set(read)).toEqual(new Set(["commerce/settings:getRules", "commerce/paymentCutover:status", "commerce/paymentCutover:directPanels", "commerce/history:staffPage", "pos/memberships:listPlans"]));
+    expect(new Set(read)).toEqual(new Set(["commerce/settings:getRules", "commerce/paymentCutover:status", "commerce/paymentCutover:directPanels", "commerce/history:staffPage", "pos/memberships:listPlans", "pos/loyalty:program"]));
+    expect(byText("Set up points")).toBeUndefined();
     expect(row("products").querySelectorAll("button")).toHaveLength(0);
     expect(row("products").textContent).toContain("Managers only");
     // The rules show read-only, with no way to save.

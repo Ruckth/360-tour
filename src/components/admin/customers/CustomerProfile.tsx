@@ -1,6 +1,6 @@
 "use client";
 
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { usePaginatedQuery, useQueries, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { maskContact } from "convex/shared/phone";
@@ -13,6 +13,8 @@ import { CheckoutBackendProvider, useCheckoutBackend, type CustomerDetail, type 
 import { customerCheckoutPath, orderPath } from "@/components/checkout/checkout-source";
 import { convexCheckoutBackend } from "@/components/checkout/convex-backend";
 import { CustomerHistory, EditCustomer, MergeCustomer, MergeProgress, useCustomerWrite } from "@/components/checkout/CustomerDetails";
+import { GuestAccountLink } from "./GuestAccountLink";
+import { GuestSelfServiceCard } from "./GuestSelfServiceCard";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink, buttonVariants } from "@/components/ui/button";
@@ -36,7 +38,7 @@ import { CustomerStays } from "./CustomerStays";
 import { CustomerTimeline } from "./CustomerTimeline";
 import { type Balances, balancesHint, balancesText, billText, type Unpaid, unpaidHeadline, unpaidNotes } from "./customer-history";
 import { ValueCard } from "./customer-value";
-import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, TOUCH, viewPath } from "./customer-ui";
+import { contactLabel, customerPath, directoryPath, initials, readDirectoryState, readOrigin, TOUCH, viewPath } from "./customer-ui";
 
 type Money = FunctionReturnType<typeof api.pos.customers.customerMoney>;
 type Dialogs = "edit" | "notes" | "merge" | "bills" | null;
@@ -48,7 +50,8 @@ const DIALOG_COPY = {
   archivedBills: { title: "Choose open bill", description: "Open one of this customer's unpaid bills." },
 } as const;
 
-const CARD = "grid content-start gap-3 rounded-xl border border-border bg-card p-4 sm:p-6";
+// scroll-mt: a section jumped to clears the sticky section bar.
+const CARD = "grid scroll-mt-16 content-start gap-3 rounded-xl border border-border bg-card p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-6";
 const TEXT_LINK = cn("inline-flex items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring", TOUCH);
 
 /** A customer's page: who they are, their money, orders, notes and change history. */
@@ -58,7 +61,7 @@ export function CustomerProfile({ customerId }: { customerId: string }) {
       <div className="mx-auto grid w-full max-w-6xl gap-4 px-4 pt-4 sm:px-6 sm:pb-6">
         <InlineErrorBoundary
           message="Couldn't load this customer."
-          renderFallback={(retry) => <><Breadcrumb /><Failure className={CARD} message="Couldn't load this customer. Check the link, then try again." retry={retry} /></>}
+          renderFallback={(retry) => <><Breadcrumb customerId={customerId} /><Failure className={CARD} message="Couldn't load this customer. Check the link, then try again." retry={retry} /></>}
         >
           <ProfileLoader customerId={customerId as CustomerId} />
         </InlineErrorBoundary>
@@ -69,37 +72,86 @@ export function CustomerProfile({ customerId }: { customerId: string }) {
 
 function ProfileLoader({ customerId }: { customerId: CustomerId }) {
   const profile = useCheckoutBackend().useCustomer(customerId);
-  if (profile === undefined) return <><Breadcrumb /><SkeletonRows label="Loading customer" rows={5} /></>;
-  if (profile === null) return <><Breadcrumb /><EmptyState action={<BackLink />}>Customer not found. Check the link, or find them in Customers.</EmptyState></>;
+  if (profile === undefined) return <><Breadcrumb customerId={customerId} /><SkeletonRows label="Loading customer" rows={5} /></>;
+  if (profile === null) return <><Breadcrumb customerId={customerId} /><EmptyState action={<BackLink customerId={customerId} />}>Customer not found. Check the link, or find them in Customers.</EmptyState></>;
   return <Profile profile={profile} />;
 }
 
-/** Back to the directory view this person came from in this tab. */
-function useBackHref() {
+/**
+ * Back to the list this person came from in this tab, for this account and resort date: the queue,
+ * view, filter and search it was (To chase · Balances, page two), else the directory view last used.
+ */
+const VIP_ACCESS_QUERY = { access: { query: api.pos.customerValue.customerValueAccess, args: {} } };
+const SKIP_VIP_QUERY = {};
+function useBackTo(customerId: string) {
   const owner = useStaffAccess().email ?? "";
-  const [href] = useState(() => {
-    const state = readDirectoryState(owner);
-    return state?.archived ? directoryPath(true) : viewPath(state?.view ?? "all", state?.sort);
-  });
-  return href;
+  const today = useResortBusinessDate();
+  const origin = readOrigin(owner, today);
+  const state = readDirectoryState(owner, today);
+  const back = origin?.row && (origin.target ?? customerPath(origin.row)) === customerPath(customerId)
+    ? { href: origin.href, label: origin.label }
+    : { href: state?.archived ? directoryPath(true) : viewPath(state?.view ?? "all", state?.sort), label: "Customers" };
+  const vip = back.href === viewPath("vip");
+  const { access } = useQueries(vip ? VIP_ACCESS_QUERY : SKIP_VIP_QUERY) as {
+    access?: FunctionReturnType<typeof api.pos.customerValue.customerValueAccess> | Error;
+  };
+  return vip && (!access || access instanceof Error || !access.finance)
+    ? { href: directoryPath(false), label: "Customers" } : back;
 }
 
-function BackLink() {
-  return <ButtonLink href={useBackHref()} variant="outline">Back to customers</ButtonLink>;
+function BackLink({ customerId }: { customerId: string }) {
+  const back = useBackTo(customerId);
+  return <ButtonLink href={back.href} variant="outline">{back.label === "Customers" ? "Back to customers" : `Back to ${back.label}`}</ButtonLink>;
 }
 
-function Breadcrumb({ name }: { name?: string }) {
-  const href = useBackHref();
+const CRUMB = cn("inline-flex items-center gap-1 rounded-md hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", TOUCH);
+
+function Breadcrumb({ customerId, name }: { customerId: string; name?: string }) {
+  const back = useBackTo(customerId);
+  // A work queue or other view gets its own crumb; on a phone it is the one way back shown.
+  const fromList = back.label !== "Customers";
   return (
     <nav aria-label="Breadcrumb">
-      <ol className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-        <li>
-          <Link href={href} className={cn("inline-flex items-center gap-1 rounded-md hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>
-            <ChevronLeft aria-hidden className="size-4 sm:hidden" /> Customers
-          </Link>
+      <ol className="flex min-w-0 flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+        <li className={cn(fromList && "max-sm:hidden")}>
+          <Link href={fromList ? directoryPath(false) : back.href} className={CRUMB}><ChevronLeft aria-hidden className="size-4 sm:hidden" /> Customers</Link>
         </li>
+        {fromList ? <>
+          <li aria-hidden className="max-sm:hidden">/</li>
+          <li className="min-w-0"><Link href={back.href} className={cn(CRUMB, "[overflow-wrap:anywhere]")}><ChevronLeft aria-hidden className="size-4 shrink-0 sm:hidden" /> {back.label}</Link></li>
+        </> : null}
         {name ? <><li aria-hidden className="max-sm:hidden">/</li><li aria-current="page" className="truncate text-foreground max-sm:hidden">{name}</li></> : null}
       </ol>
+    </nav>
+  );
+}
+
+/** The profile's sections, in page order; a merged profile keeps only what it still shows. */
+const JUMPS = [
+  ["money", "Money"], ["chase", "To chase"], ["value", "Value"], ["stays", "Stays"], ["activity", "Activity"],
+  ["packages", "Benefits"], ["consent", "Consent"], ["history", "History"],
+] as const;
+const MERGED_JUMPS = new Set(["stays", "activity", "history"]);
+
+/** Moves to a section and focuses it, so keyboard and screen reader users land there too. */
+function jumpTo(id: string) {
+  const section = document.getElementById(id);
+  if (!section) return;
+  section.scrollIntoView?.({ block: "start" });
+  if (!section.hasAttribute("tabindex")) section.setAttribute("tabindex", "-1");
+  section.focus({ preventScroll: true });
+}
+
+/** Direct links to each section, sticky above the cards: on a phone they stack far down the page. */
+function SectionNav({ merged }: { merged: boolean }) {
+  return (
+    <nav aria-label="Profile sections" className="sticky top-0 z-10 -mx-4 flex gap-2 overflow-x-auto border-b border-border bg-background/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6">
+      {JUMPS.filter(([id]) => !merged || MERGED_JUMPS.has(id)).map(([id, label]) => (
+        <a key={id} href={`#${id}`} onClick={(event) => { event.preventDefault(); jumpTo(id); }}
+          className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-border bg-card px-3 text-sm whitespace-nowrap hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11">
+          {label}
+        </a>
+      ))}
     </nav>
   );
 }
@@ -163,7 +215,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
 
   return (
     <>
-      <Breadcrumb name={profile.name} />
+      <Breadcrumb customerId={profile._id} name={profile.name} />
       <header className={cn(CARD, "relative grid-cols-[auto_minmax(0,1fr)] items-start gap-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]")} aria-busy={pending}>
         <span aria-hidden className="grid size-14 place-items-center rounded-full bg-muted text-lg font-semibold sm:size-20 sm:text-2xl">{initials(profile.name)}</span>
         <div className="grid min-w-0 gap-1 max-sm:pr-10">
@@ -202,6 +254,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
         )}
       </header>
 
+      <SectionNav merged={merged} />
       {error && !dialog ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <MergeProgress profile={profile} pending={pending} onResume={() => void run(async () => { const { stopped } = await actions.resumeCustomerMerge({ sourceId: profile._id }); if (stopped) throw new Error(stopped); }, "Merge progress refreshed.")} />
       {profile.mergedInto ? (
@@ -217,22 +270,22 @@ function Profile({ profile }: { profile: CustomerDetail }) {
               <MoneyCard customerId={profile._id} onChoose={() => openDialog("bills")} />
             </InlineErrorBoundary>
             <InlineErrorBoundary resetKey={profile._id} message="Couldn't load To chase." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load what to chase for this customer." retry={retry} />}>
-              <ChaseCard customerId={profile._id} name={profile.name} canAdd={!archived} className={CARD} onSaved={(message) => toast.show(message)} />
+              <ChaseCard id="chase" customerId={profile._id} name={profile.name} canAdd={!archived} className={CARD} onSaved={(message) => toast.show(message)} />
             </InlineErrorBoundary>
           </div>
           <InlineErrorBoundary resetKey={profile._id} message="Couldn't load value." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's value." retry={retry} />}>
-            <ValueCard customerId={profile._id} className={CARD} />
+            <ValueCard id="value" customerId={profile._id} className={CARD} />
           </InlineErrorBoundary>
         </>
       )}
 
       <InlineErrorBoundary resetKey={profile._id} message="Couldn't load stays." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's stays." retry={retry} />}>
-        <CustomerStays customerId={profile._id} canLink={!merged && !archived} readOnly={merged} toast={toast} />
+        <CustomerStays id="stays" customerId={profile._id} canLink={!merged && !archived} readOnly={merged} toast={toast} />
       </InlineErrorBoundary>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <InlineErrorBoundary resetKey={profile._id} message="Couldn't load history." renderFallback={(retry) => <Failure className={cn(CARD, "lg:col-span-2")} message="Couldn't load this customer's history." retry={retry} />}>
-          <CustomerTimeline key={profile._id} customerId={profile._id} className={cn(CARD, "lg:col-span-2")} />
+          <CustomerTimeline id="activity" key={profile._id} customerId={profile._id} className={cn(CARD, "lg:col-span-2")} />
         </InlineErrorBoundary>
         <div className="grid content-start gap-4">
           <Section title="Notes">
@@ -247,7 +300,10 @@ function Profile({ profile }: { profile: CustomerDetail }) {
               <OccasionsCard customerId={profile._id} canEdit className={CARD} onSaved={(message) => toast.show(message)} />
             </InlineErrorBoundary>
             <InlineErrorBoundary resetKey={profile._id} message="Couldn't load consent." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load this customer's marketing consent." retry={retry} />}>
-              <ConsentCard customerId={profile._id} canEdit canGrant={!archived} className={CARD} onSaved={(message) => toast.show(message)} />
+              <ConsentCard id="consent" customerId={profile._id} canEdit canGrant={!archived} className={CARD} onSaved={(message) => toast.show(message)} />
+            </InlineErrorBoundary>
+            <InlineErrorBoundary resetKey={profile._id} message="Couldn't load guest preferences." renderFallback={(retry) => <Failure className={CARD} message="Couldn't load what this guest set in their account." retry={retry} />}>
+              <GuestSelfServiceCard id="guest-preferences" customerId={profile._id} className={CARD} />
             </InlineErrorBoundary>
           </>}
         </div>
@@ -268,7 +324,10 @@ function Profile({ profile }: { profile: CustomerDetail }) {
         </InlineErrorBoundary>
       </div>
 
-      <Section title="Duplicates & history">
+      <Section id="history" title="Duplicates & history">
+        {!merged ? <InlineErrorBoundary resetKey={profile._id} message="Couldn't load the guest sign-in." renderFallback={retry => <Failure message="Couldn't load the guest sign-in." retry={retry} />}>
+          <GuestAccountLink customerId={profile._id} />
+        </InlineErrorBoundary> : null}
         {merged ? null : <div className="flex flex-wrap items-center gap-3">
           <p className="flex-1 text-sm text-muted-foreground">Same person saved twice? Merge archives this profile and moves its orders and stays to the one you keep.</p>
           <Button variant="outline" disabled={pending} onClick={() => openDialog("merge")}>Merge into another profile…</Button>
@@ -309,10 +368,10 @@ function Profile({ profile }: { profile: CustomerDetail }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children, id: anchor }: { title: string; children: ReactNode; id?: string }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className={CARD}>
+    <section id={anchor} aria-labelledby={id} className={CARD}>
       <h3 id={id} className="text-lg font-semibold">{title}</h3>
       {children}
     </section>
@@ -387,7 +446,7 @@ function MoneyCard({ customerId, onChoose }: { customerId: CustomerId; onChoose:
   const unpaid = useQuery(api.pos.customerHistory.customerUnpaid, { customerId, today });
   const balances = useQuery(api.pos.customerHistory.customerBalances, { customerId, today });
   return (
-    <Section title="Money">
+    <Section id="money" title="Money">
       {money === undefined ? <SkeletonRows label="Loading money" rows={1} /> : <MoneyTiles money={money} unpaid={unpaid} balances={balances} onChoose={onChoose} />}
     </Section>
   );

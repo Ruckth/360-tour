@@ -1,7 +1,7 @@
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { CONSENT_CHANNELS, CONSENT_WORDING, WITHDRAWAL_WORDING, type ConsentChannel, type ConsentSource } from '../../shared/customerConsent';
+import { CONSENT_CHANNELS, CONSENT_WORDING, WITHDRAWAL_WORDING, type ConsentChannel, type StoredConsentSource } from '../../shared/customerConsent';
 import { syncChase } from './followUpModel';
 import { chaseRow, markChaseStale } from './customerChaseQueue';
 
@@ -42,7 +42,7 @@ export function consentCustomer(customer: Doc<'customers'> | null) {
  * left: its outreach goes), and a recompute is queued. Returns how many events were recorded.
  */
 export async function recordConsent(ctx: MutationCtx, staff: { email: string; name: string }, args: {
-	customerId: Id<'customers'>; channels: readonly ConsentChannel[]; granted: boolean; source: ConsentSource; wording?: string;
+	customerId: Id<'customers'>; channels: readonly ConsentChannel[]; granted: boolean; source: StoredConsentSource; wording?: string;
 }) {
 	const customer = consentCustomer(await ctx.db.get(args.customerId));
 	const channels = [...new Set(args.channels)];

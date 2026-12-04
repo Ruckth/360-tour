@@ -2,7 +2,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import { catalogueCollectionIssue } from './catalogueCollection';
 import { ConvexError } from 'convex/values';
 import type { QueryCtx } from '../../_generated/server';
-import type { StaffActor } from '../../auth/model';
+import { staffCapabilities, type StaffActor } from '../../auth/model';
 import { cutoverStarted, readCommerceSettings, type CommerceSettings } from '../../commerce/model';
 import { readBudget } from '../../lib/readBudget';
 import { orderTitle, stillToCollect } from '../../shared/orderMath';
@@ -179,4 +179,14 @@ export async function readUnpaid(ctx: QueryCtx, customerId: Id<'customers'>, act
 		bills.push({ _id: order._id, title: orderTitle(order.orderNumber), due, currency: order.currency, state, updatedAt: order.updatedAt, createdAt: order.createdAt, stays });
 	}
 	return { bills, more: open.length > UNPAID_BILLS, reads };
+}
+
+/**
+ * The signed-in guest's open bills: the same reader and checks as the staff Money card. Planning is
+ * at manager level for every viewer (planningActor), so this fixed company-wide planner gives the
+ * amount staff see; it grants nothing (the reader never writes or takes payment).
+ */
+export function readGuestUnpaid(ctx: QueryCtx, customerId: Id<'customers'>, today: string) {
+	const planner: StaffActor = { email: 'guest-account', tokenIdentifier: 'guest-account', role: 'manager', capabilities: staffCapabilities('manager'), branchIds: [], companyScope: true, pendingInvitation: null };
+	return readUnpaid(ctx, customerId, planner, today);
 }

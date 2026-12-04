@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "@/platform/link";
-import { usePathname } from "@/platform/navigation";
-import { Menu, X } from "lucide-react";
+import { usePathname, useSearchParams } from "@/platform/navigation";
+import { CircleUserRound, Menu, X } from "lucide-react";
 import { useLocale, useTranslations } from "@/platform/intl";
 import { useEffect, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import {
   localizeHref,
   stripLocalePrefix,
 } from "@/i18n/routing";
+import { accountEntryHref } from "@/lib/account/account-links";
 import { resort } from "@/lib/data/resort-config";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +40,7 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
   const activeLocale = useLocale();
   const locale = isLocale(activeLocale) ? activeLocale : defaultLocale;
   const pathname = usePathname();
+  const search = useSearchParams().toString();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const path = stripLocalePrefix(pathname);
@@ -46,6 +48,9 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
   // On a villa page, Book keeps that villa selected instead of starting over.
   const bookingHref = localizeHref(bookingPathFor(path), locale);
   const solid = scrolled || !isHome || mobileMenuOpen;
+  // The account remembers this page, so "Back to the resort" returns here in the same language.
+  const accountHref = accountEntryHref(path, locale, search);
+  const onAccount = path === "/account" || path.startsWith("/account/");
   const links = hasReviews ? navLinks : navLinks.filter((link) => link.labelKey !== "reviews");
 
   useEffect(() => {
@@ -106,6 +111,18 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
           </ButtonLink>
           <LanguageSwitcher solid={solid} />
           <ThemeToggle solid={solid} />
+          <Link
+            href={accountHref}
+            aria-label={t("account")}
+            aria-current={onAccount ? "page" : undefined}
+            data-testid="header-account"
+            className={cn(
+              "inline-flex size-9 items-center justify-center rounded-full transition-colors pointer-coarse:size-11",
+              solid ? "text-foreground hover:bg-muted" : "text-white hover:bg-white/15",
+            )}
+          >
+            <CircleUserRound className="size-5" aria-hidden="true" />
+          </Link>
         </div>
 
         <div className="flex items-center gap-2 lg:hidden">
@@ -120,6 +137,15 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
           </ButtonLink>
           <LanguageSwitcher solid={solid} compact />
           <ThemeToggle solid={solid} />
+          <Link
+            href={accountHref}
+            aria-label={t("account")}
+            aria-current={onAccount ? "page" : undefined}
+            onClick={() => setMobileMenuOpen(false)}
+            className={cn("inline-flex size-11 items-center justify-center rounded-full", solid ? "text-foreground" : "text-white")}
+          >
+            <CircleUserRound className="size-5" aria-hidden="true" />
+          </Link>
           <Button
             type="button"
             variant="ghost"

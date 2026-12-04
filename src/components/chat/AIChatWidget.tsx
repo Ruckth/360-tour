@@ -144,6 +144,9 @@ function ChatExperienceBody(props: ChatExperienceProps) {
     visibleSuggestions,
     sendMessage,
     sendError,
+    showServiceAttendance,
+    serviceForMe,
+    setServiceForMe,
     chatInputDisabled,
     isTyping,
     messagesStyle,
@@ -270,6 +273,9 @@ function ChatExperienceBody(props: ChatExperienceProps) {
         setInput={setInput}
         sendMessage={sendMessage}
         sendError={sendError}
+        showServiceAttendance={showServiceAttendance}
+        serviceForMe={serviceForMe}
+        setServiceForMe={setServiceForMe}
         contactEmail={contactEmail}
         chatInputDisabled={chatInputDisabled}
         focusFooterInput={focusFooterInput}

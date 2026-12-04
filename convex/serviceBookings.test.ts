@@ -676,3 +676,115 @@ it('cannot confirm a service proposal that was replaced while the yes turn was r
 	await expect(s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: s.sessionId, expectedProposal })).rejects.toThrow('proposal changed');
 	expect(await appointments(s.t)).toHaveLength(0);
 });
+
+describe('verified web service attendance', () => {
+	async function linkedGuest(s: Fixture, name: string, email: string) {
+		const identity = { issuer: 'https://clerk.test', tokenIdentifier: `https://clerk.test|${email}`, subject: email, email, emailVerified: true };
+		const guest = s.t.withIdentity(identity);
+		const id = await s.t.run(ctx => ctx.db.insert('customers', {
+			name, email, emailNormalized: email, phone: '0812345678',
+			revision: 0, createdBy: 'test', createdAt: Date.now(), updatedAt: Date.now(),
+		}));
+		const account = await guest.mutation(api.pos.guestAccount.claim, {});
+		expect(account.status).toBe('linked');
+		if (account.status !== 'linked') throw new Error('Expected linked guest');
+		return { guest, id, identity, serviceForMe: { email, linkedAt: account.linkedAt } };
+	}
+
+	async function proposed(s: Fixture) {
+		const credentials = await s.t.mutation(api.messaging.chat.createSession, { channel: 'web' });
+		const prepared = await s.t.mutation(internal.services.serviceBookings.prepareChatServiceBooking, {
+			...request, sessionId: credentials.sessionId, guestPhone: '0812345678',
+		});
+		expect(prepared).toMatchObject({ service: 'Thai massage' });
+		const quote = (await s.t.run(ctx => ctx.db.get(credentials.sessionId)))?.pendingServiceQuote;
+		const expectedProposal = proposalIdentity(quote);
+		expect(expectedProposal).toBeTruthy();
+		return { credentials, expectedProposal };
+	}
+
+	async function turn(s: Fixture, credentials: Awaited<ReturnType<typeof proposed>>['credentials'], sender: Pick<Fixture['t'], 'mutation'>, serviceForMe?: { email: string; linkedAt: number }) {
+		const { eventId } = await sender.mutation(api.messaging.chat.sendMessage, {
+			...credentials, clientMessageId: 'attendee-confirm-0001', content: 'Yes, book the massage', serviceForMe,
+		});
+		const claimToken = 'service-attendee-test';
+		expect(await s.t.mutation(internal.messaging.worker.claim, { eventId, token: claimToken })).toMatchObject({ claimToken });
+		return { eventId, claimToken, key: 'service-confirm', name: 'confirm_service_booking' };
+	}
+
+	it('puts the self-confirmed booking in the linked guest’s service history', async () => {
+		const s = await setup('web');
+		const self = await linkedGuest(s, 'Rugby', 'guest@example.com');
+		const other = await linkedGuest(s, 'Other Guest', 'other@example.com');
+		const { credentials, expectedProposal } = await proposed(s);
+		expect(await s.t.query(api.messaging.chat.getSession, credentials)).toMatchObject({ pendingServiceConfirmation: true });
+		const durableTool = await turn(s, credentials, self.guest, self.serviceForMe);
+		const confirmed = await s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: credentials.sessionId, expectedProposal, durableTool });
+		expect(confirmed).toHaveProperty('appointmentId');
+		expect(await s.t.query(api.messaging.chat.getSession, credentials)).toMatchObject({ pendingServiceConfirmation: false });
+		const [stored] = await appointments(s.t);
+		expect(stored).toMatchObject({ attendeeId: self.id, guestPhone: '0812345678', source: 'web' });
+		const key = `service:${stored._id}`;
+		expect(await self.guest.query(api.pos.guestAccount.booking, { key })).toMatchObject({ row: { title: 'Thai massage' } });
+		expect(await other.guest.query(api.pos.guestAccount.booking, { key })).toBeNull();
+		const replay = await s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: credentials.sessionId, expectedProposal, durableTool });
+		expect(replay).toEqual(confirmed);
+		expect(await appointments(s.t)).toHaveLength(1);
+	});
+
+	it.each(['no consent', 'anonymous', 'unverified', 'wrong account', 'revoked before commit'] as const)(
+		'keeps the booking available without linking history for %s',
+		async (mode) => {
+			const s = await setup('web');
+			const self = await linkedGuest(s, 'Rugby', 'guest@example.com');
+			const other = await linkedGuest(s, 'Other Guest', 'other@example.com');
+			const { credentials, expectedProposal } = await proposed(s);
+			await s.t.mutation(api.messaging.chat.identifyVisitor, { ...credentials, email: self.serviceForMe.email, phone: '0812345678' });
+			const sender = mode === 'anonymous' ? s.t : mode === 'unverified' ? s.t.withIdentity({ ...self.identity, emailVerified: false }) : mode === 'wrong account' ? other.guest : self.guest;
+			const durableTool = await turn(s, credentials, sender, mode === 'no consent' ? undefined : self.serviceForMe);
+			if (mode === 'revoked before commit') {
+				await s.t.run(async ctx => {
+					const binding = await ctx.db.query('guestAccounts').withIndex('by_customerId', q => q.eq('customerId', self.id)).unique();
+					if (binding) await ctx.db.delete(binding._id);
+				});
+			}
+			await s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: credentials.sessionId, expectedProposal, durableTool });
+			const [stored] = await appointments(s.t);
+			expect(stored).toMatchObject({ guestEmail: self.serviceForMe.email, guestPhone: '0812345678', source: 'web' });
+			expect(stored.attendeeId).toBeUndefined();
+			expect(await self.guest.query(api.pos.guestAccount.booking, { key: `service:${stored._id}` })).toBeNull();
+		},
+	);
+
+	it('requires staff evidence for existing bookings and revokes the former guest’s account access on reassignment', async () => {
+		const s = await setup();
+		const self = await linkedGuest(s, 'Rugby', 'guest@example.com');
+		const other = await linkedGuest(s, 'Other Guest', 'other@example.com');
+		const admin = await asTestOwner(s.t, { email: 'desk@example.com', emailVerified: true });
+		const { appointmentId } = await admin.mutation(api.services.commands.createAppointment.createAppointment, {
+			serviceId: s.serviceId, start: at('14:00'), guestName: 'Rugby', guestPhone: '0812345678', guestEmail: self.serviceForMe.email,
+		});
+		const key = `service:${appointmentId}`;
+		await s.t.run(ctx => ctx.db.patch(appointmentId, { reportCustomerId: self.id }));
+		expect(await self.guest.query(api.pos.guestAccount.booking, { key })).toBeNull();
+		const link = api.services.commands.setAppointmentAttendee.setAppointmentAttendee;
+		const selected = { appointmentId, expectedRevision: 0, customerId: self.id, reason: 'Verified attendee at the resort desk' };
+		await expect(self.guest.mutation(link, selected)).rejects.toThrow('Not authorized');
+		await expect(admin.mutation(link, { ...selected, reason: ' ' })).rejects.toThrow('Record how you verified');
+		await admin.mutation(link, selected);
+		expect(await self.guest.query(api.pos.guestAccount.booking, { key })).not.toBeNull();
+		await expect(admin.mutation(link, { ...selected, customerId: other.id })).rejects.toThrow('appointment changed');
+		await admin.mutation(link, { ...selected, expectedRevision: 1, customerId: other.id, reason: 'Confirmed actual attendee after checking resort record' });
+		expect(await self.guest.query(api.pos.guestAccount.booking, { key })).toBeNull();
+		expect(await self.guest.query(api.pos.guestBookingActions.bookingActions, { key })).toBeNull();
+		expect(await other.guest.query(api.pos.guestAccount.booking, { key })).not.toBeNull();
+		await admin.mutation(link, { ...selected, expectedRevision: 2, customerId: null, reason: 'Removed disputed attendee link' });
+		expect(await other.guest.query(api.pos.guestAccount.booking, { key })).toBeNull();
+		await s.t.run(ctx => ctx.db.patch(appointmentId, { restoredCoverageAt: Date.now() }));
+		await expect(admin.mutation(link, { ...selected, expectedRevision: 3 })).rejects.toThrow('package session in Checkout');
+		const history = await s.t.run(ctx => ctx.db.query('recordChanges').withIndex('by_appointmentId_and_at', q => q.eq('appointmentId', appointmentId)).take(10));
+		expect(history).toEqual(expect.arrayContaining([
+			expect.objectContaining({ reason: selected.reason, after: { attendeeId: self.id } }),
+		]));
+	});
+});

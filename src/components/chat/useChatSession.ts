@@ -28,7 +28,9 @@ export type ChatExperienceProps = {
   lineId?: string; lineUrl?: string; lineQrImage?: string; initialOpen?: boolean; initialDraft?: string;
 };
 /** Only an unsent/retriable command is stored. Acknowledged transcripts always come from Convex. */
-type Draft = { text: string; clientMessageId?: string; sessionId?: string };
+export type ServiceAttendanceAccount = { email: string; linkedAt: number };
+
+type Draft = { text: string; clientMessageId?: string; sessionId?: string; serviceForMe?: ServiceAttendanceAccount };
 const DRAFT_KEY = 'sv_chat_draft:v2';
 function readDraft(): Draft | null {
   try { const draft: unknown = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null');
@@ -37,7 +39,10 @@ function readDraft(): Draft | null {
   return null;
 }
 function persistDraft(draft: Draft | null) {
-  try { if (draft) sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); else sessionStorage.removeItem(DRAFT_KEY); } catch { /* Chat still works without storage. */ }
+  try {
+    if (draft) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ text: draft.text, clientMessageId: draft.clientMessageId, sessionId: draft.sessionId }));
+    else sessionStorage.removeItem(DRAFT_KEY);
+  } catch { /* Chat still works without storage. */ }
 }
 export function useChatSession(props: ChatExperienceProps) {
   const { mode, propertySlug, propertyName, initialOpen = false, initialDraft = '' } = props;
@@ -50,6 +55,7 @@ export function useChatSession(props: ChatExperienceProps) {
   const [mounted, setMounted] = useState(false), [hydrated, setHydrated] = useState(false);
   const [input, setInput] = useState(initialDraft), [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [serviceForMe, setServiceForMe] = useState<ServiceAttendanceAccount>();
   const [villas, setVillas] = useState<ChatVillaRef[]>();
   const [contactForm, setContactFormState] = useState<ContactForm>(emptyContactForm);
   const [contactStatus, setContactStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -63,6 +69,7 @@ export function useChatSession(props: ChatExperienceProps) {
   const claimedHandoff = useCallback(() => router.replace(stripChatHandoffParam(currentPath)), [router, currentPath]);
   const guest = useGuestSession(activePropertySlug, open && hydrated, searchParams.get(CHAT_HANDOFF_PARAM), claimedHandoff);
   const transcript = useChatTranscript(guest.credentials);
+  const showServiceAttendance = transcript.pendingServiceConfirmation || (mode === 'page' && Boolean(searchParams.get('service')));
   const messages = transcript.messages;
   const isTyping = sending || transcript.isTyping;
   const latestExchange = useMemo(() => latestExchangeFromMessages(messages), [messages]);
@@ -104,7 +111,7 @@ export function useChatSession(props: ChatExperienceProps) {
   const restartSession = guest.restartSession;
   const restartChat = useCallback(async () => {
     activeSubmission.current?.abort(); activeSubmission.current = null;
-    pending.current = null; persistDraft(null); setInput(''); setSending(false); setSendError(null); setContactStatus('idle'); setOpen(true);
+    pending.current = null; persistDraft(null); setInput(''); setServiceForMe(undefined); setSending(false); setSendError(null); setContactStatus('idle'); setOpen(true);
     await restartSession().catch(() => setContactStatus('error'));
   }, [restartSession]);
   // Opens once hydrated when the page asks for it (and again only if that request comes back).
@@ -156,11 +163,13 @@ export function useChatSession(props: ChatExperienceProps) {
       if (!credentials) throw new Error('No session');
       sentSession = credentials.sessionId;
       const draft = pending.current;
-      const clientMessageId = draft?.text === clean && draft.sessionId === sentSession && draft.clientMessageId ? draft.clientMessageId : crypto.randomUUID();
-      pending.current = { text: clean, clientMessageId, sessionId: sentSession }; persistDraft(pending.current);
-      await convex.mutation(api.messaging.chat.sendMessage, { ...credentials, clientMessageId, content: clean, propertySlug: activePropertySlug, locale, actionHint, marketing: captureForBooking() ?? {} });
+      const retry = draft?.text === clean && draft.sessionId === sentSession && draft.clientMessageId ? draft : null;
+      const clientMessageId = retry?.clientMessageId ?? crypto.randomUUID();
+      const attendance = retry ? retry.serviceForMe : showServiceAttendance ? serviceForMe : undefined;
+      pending.current = { text: clean, clientMessageId, sessionId: sentSession, serviceForMe: attendance }; persistDraft(pending.current);
+      await convex.mutation(api.messaging.chat.sendMessage, { ...credentials, clientMessageId, content: clean, propertySlug: activePropertySlug, locale, actionHint, marketing: captureForBooking() ?? {}, ...(attendance ? { serviceForMe: attendance } : {}) });
       if (submission.signal.aborted || activeSession.current !== sentSession) return;
-      pending.current = null; persistDraft(null); setInput('');
+      pending.current = null; persistDraft(null); setInput(''); setServiceForMe(undefined);
       if (preset) void convex.mutation(api.messaging.chatSuggestions.markClicked, { sessionId: sentSession, suggestion: { source: 'static', suggestionId: preset.id }, guestToken: getStoredGuestToken(sentSession)! }).catch(() => undefined);
     } catch (error) {
       if (!submission.signal.aborted && (!sentSession || activeSession.current === sentSession)) {
@@ -178,6 +187,6 @@ export function useChatSession(props: ChatExperienceProps) {
     hasConversation: messages.length > 0 || isTyping || input.trim().length > 0,
     messages, messageActionCards, latestAssistantIndex, canShowMessageSuggestions: !isTyping && latestAssistantIndex >= 0 && latestAssistantIndex === messages.length - 1,
     visibleSuggestions, sendMessage, chatInputDisabled, isTyping, hasLatestActionCard: !!latestActionCard && latestActionCard.type !== 'none',
-    contactForm, setContactForm, contactStatus, saveContact, input, setInput, sendError,
+    contactForm, setContactForm, contactStatus, saveContact, input, setInput, sendError, showServiceAttendance, serviceForMe, setServiceForMe,
   };
 }

@@ -54,6 +54,13 @@ const villa = (overrides: Partial<PublicVilla> = {}): PublicVilla => ({
 
 describe("guest route tree", () => {
   const expected: Record<string, string> = {
+    "{-$locale}.account.tsx": "/{-$locale}/account",
+    "{-$locale}.account.index.tsx": "/{-$locale}/account/",
+    "{-$locale}.account.bookings.index.tsx": "/{-$locale}/account/bookings/",
+    "{-$locale}.account.bookings.$bookingKey.tsx": "/{-$locale}/account/bookings/$bookingKey",
+    "{-$locale}.account.points.tsx": "/{-$locale}/account/points",
+    "{-$locale}.account.settings.tsx": "/{-$locale}/account/settings",
+    "{-$locale}.account.wallet.tsx": "/{-$locale}/account/wallet",
     "{-$locale}.index.tsx": "/{-$locale}/",
     "{-$locale}.booking.index.tsx": "/{-$locale}/booking/",
     "{-$locale}.booking.pay.tsx": "/{-$locale}/booking/pay",
@@ -66,13 +73,16 @@ describe("guest route tree", () => {
     "{-$locale}.rooms.$id.tsx": "/{-$locale}/rooms/$id",
   };
 
-  it("maps every localized Next page to an optional-locale file route and has no catch-all", () => {
+  it("maps every localized guest page to an optional-locale file route and has no catch-all", () => {
     const files = readdirSync(routesDir).filter((file) => file.startsWith("{-$locale}"));
     expect(files.sort()).toEqual(Object.keys(expected).sort());
     for (const [file, path] of Object.entries(expected)) {
       const source = readFileSync(resolve(routesDir, file), "utf8");
       expect(source).toContain(`createFileRoute("${path}")`);
-      if (file !== "{-$locale}.rooms.$id.tsx") expect(source).toContain("beforeLoad: guestLocaleContext");
+      // Account children inherit the locale guard from the account layout.
+      if (!path.startsWith("/{-$locale}/account/") && file !== "{-$locale}.rooms.$id.tsx") {
+        expect(source).toContain("beforeLoad: guestLocaleContext");
+      }
     }
     // A global or localized guest splat could swallow the root 404.
     // The separate /admin fallback preserves legacy staff redirects.

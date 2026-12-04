@@ -9,8 +9,8 @@ export const SCHEMA_DOMAINS = ['auth', 'branches', 'catalog', 'bookings', 'servi
 export const PROFITABILITY_TABLE_NAMES = ['serviceCostSchedules','serviceFinanceMonths','serviceProfitViews','serviceProfitViewChunks'];
 /** Per-person admin calendar layout (settings), reviewed in the flexible calendar change. */
 export const CALENDAR_TABLE_NAMES = ['calendarPreferences'];
-/** One value row per customer (pos), reviewed in Customers Phase 3a; To chase rows and follow-up tasks, Phase 4a; consent events and audience snapshots, Phase 4b; membership plans and sold memberships, Phase 4d. */
-export const CUSTOMER_TABLE_NAMES = ['customerMetrics', 'customerChase', 'followUps', 'customerConsents', 'outreachAudiences', 'membershipPlans', 'customerMemberships'];
+/** One value row per customer (pos), reviewed in Customers Phase 3a; To chase rows and follow-up tasks, Phase 4a; consent events and audience snapshots, Phase 4b; membership plans and sold memberships, Phase 4d; guest-account bindings and contact changes, and the guest points programme, accounts, per-source holdings and ledger, guest account; guest stay preferences and data requests, guest self-service. */
+export const CUSTOMER_TABLE_NAMES = ['customerMetrics', 'customerChase', 'followUps', 'customerConsents', 'outreachAudiences', 'membershipPlans', 'customerMemberships', 'guestAccounts', 'guestContactChanges', 'loyaltyProgram', 'pointsAccounts', 'pointsHoldings', 'pointsEntries', 'guestStayPreferences', 'guestDataRequests'];
 export const COMMERCE_TABLE_NAMES = [
   'branches', 'productCategories', 'products', 'productVariants', 'stockLevels', 'stockMovements',
   'handovers', 'packages', 'packageVersions', 'sessionGrants', 'sessionUses', 'grantServices',

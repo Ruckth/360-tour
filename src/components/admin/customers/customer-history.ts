@@ -140,22 +140,40 @@ export function unpaidNotes(unpaid: Unpaid) {
     unpaid.couponReview && `${pluralize(unpaid.couponReview, "bill has", "bills have")} a coupon to check in Checkout, so ${notAdded(unpaid.couponReview)} added up.`,
     unpaid.reviewRows && `${pluralize(unpaid.reviewRows, "bill has", "bills have")} an item that changed since it was added (a stay, appointment, product or package). Update ${unpaid.reviewRows === 1 ? "it" : "them"} in Checkout; until then ${notAdded(unpaid.reviewRows)} added up.`,
     unpaid.unchecked && `${pluralize(unpaid.unchecked, "bill", "bills")} couldn't be checked here, so ${notAdded(unpaid.unchecked)} added up.`,
-    unpaid.otherCurrency && "Bills in other currencies aren't added up.",
+    unpaidByCurrency(unpaid).length > 1 && "Bills in different currencies are shown separately, never added together.",
   ].filter((note): note is string => Boolean(note));
 }
 
 type Bill = Unpaid["bills"][number];
 
+/** A bill Checkout can take payment on as it stands, so its amount is known. */
+const priced = (bill: Bill) => bill.state === "due" || bill.state === "paying";
+
+/** What payable bills owe per currency, THB first, never added across currencies. */
+function unpaidByCurrency(unpaid: Unpaid) {
+  const totals = new Map<string, { due: number; bills: number }>();
+  for (const bill of unpaid.bills.filter(priced)) {
+    const total = totals.get(bill.currency) ?? { due: 0, bills: 0 };
+    totals.set(bill.currency, { due: total.due + bill.due, bills: total.bills + 1 });
+  }
+  return [...totals].map(([currency, total]) => ({ currency, ...total })).sort((a, b) => Number(b.currency === "THB") - Number(a.currency === "THB") || a.currency.localeCompare(b.currency));
+}
+
 /**
- * The Unpaid tile's figure and line: what the bills that can be paid as they stand owe, across how
- * many; when none can, how many need checking instead of "฿0".
+ * The Unpaid tile's figure and line: what the payable bills owe in their own currency ("US$120", never
+ * "฿0" for a foreign bill); with several currencies, the bill count leads and each currency's subtotal
+ * follows. When none can be paid as they stand, how many need checking instead of "฿0".
  */
 export function unpaidHeadline(unpaid: Unpaid) {
   const toCheck = unpaid.checkPayment + unpaid.awaitingApproval + unpaid.couponReview + unpaid.reviewRows + unpaid.unchecked;
   if (!unpaid.bills.length) return { value: formatMoney(0), hint: "No open bills" };
-  if (!unpaid.counted && toCheck) return { value: "To check", hint: `${pluralize(toCheck, "open bill needs", "open bills need")} checking in Checkout` };
-  const latest = unpaid.moreBills ? " (latest 20)" : "";
-  return { value: formatMoney(unpaid.total), hint: `Across ${pluralize(unpaid.counted, "open bill")}${toCheck ? `, ${toCheck} more to check` : ""}${latest}` };
+  const totals = unpaidByCurrency(unpaid);
+  const payable = totals.reduce((sum, total) => sum + total.bills, 0);
+  if (!payable) return { value: "To check", hint: `${pluralize(Math.max(toCheck, unpaid.bills.length), "open bill needs", "open bills need")} checking in Checkout` };
+  const rest = `${toCheck ? `, ${toCheck} more to check` : ""}${unpaid.moreBills ? " (latest 20)" : ""}`;
+  const amounts = totals.map((total) => formatMoney(total.due, total.currency));
+  if (totals.length === 1) return { value: amounts[0], hint: `Across ${pluralize(payable, "open bill")}${rest}` };
+  return { value: pluralize(payable, "open bill"), hint: `${amounts.join(" · ")}${rest}` };
 }
 
 /** A bill's line on the Money card: why it isn't added up, or what it owes. */

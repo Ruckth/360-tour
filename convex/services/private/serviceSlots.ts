@@ -244,6 +244,8 @@ export type AppointmentInput = {
 	guestPhone: string;
 	guestEmail?: string;
 	bookingId?: Id<'bookings'>;
+	/** Derived by the caller from verified self-attendance, never a booking contact. */
+	attendeeId?: Id<'customers'>;
 	chatSessionId?: Id<'conversations'>;
 	rebookedFromId?: Id<'appointments'>;
 	source: Doc<'appointments'>['source'];
@@ -353,6 +355,7 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		guestPhoneDigits: lookup.guestPhoneDigits,
 		...(lookup.guestEmailNormalized ? { guestEmailNormalized: lookup.guestEmailNormalized } : {}),
 		...(input.bookingId ? { bookingId: input.bookingId } : {}),
+		...(input.attendeeId ? { attendeeId: input.attendeeId } : {}),
 		...(input.chatSessionId ? { chatSessionId: input.chatSessionId } : {}),
 		...(input.rebookedFromId ? { rebookedFromId: input.rebookedFromId } : {}),
 		source: input.source,
@@ -386,10 +389,11 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 			{ field: 'end', from: null, to: end }, { field: 'blockedUntil', from: null, to: blockedUntil },
 			{ field: 'status', from: null, to: status }, { field: 'paymentStatus', from: null, to: 'unpaid' },
 			{ field: 'price', from: null, to: option.price }, { field: 'currency', from: null, to: service.currency },
+			...(input.attendeeId ? [{ field: 'attendeeId', from: null, to: input.attendeeId }] : []),
 			{ field: 'guestName', from: null, to: guestName }, { field: 'guestPhone', from: null, to: guestPhone }, { field: 'guestEmail', from: null, to: guestEmail ?? null },
 			...review.warnings.map(warning => ({ field: 'warning', from: null, to: warning }))
 		] };
-	await appendRecordHistory(ctx, { appointmentAudit: audit, entityType: 'appointment', entityId: appointmentId, actor, kind: 'created', effectiveAt: input.start, ...(reason ? { reason } : {}), after: snapshot });
+	await appendRecordHistory(ctx, { appointmentAudit: audit, entityType: 'appointment', entityId: appointmentId, actor, kind: 'created', effectiveAt: input.start, ...(reason ? { reason } : {}), after: { ...snapshot, ...(input.attendeeId ? { attendeeId: input.attendeeId } : {}) } });
 
 	// Its order from the start (the stay's order for an appointment that is part of a stay), empty until opened at checkout.
 	await ensureLinkedOrder(ctx, input.bookingId ? { bookingId: input.bookingId } : { appointmentId }, actor);
