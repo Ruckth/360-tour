@@ -8,6 +8,7 @@ const RESEND_API = 'https://api.resend.com';
 const ADDRESS = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 const TOKEN = /^[a-z0-9]{24}$/;
 const MESSAGE_ID = /<[^<>\s"]{3,250}>/g;
+const HTML_COMMENT = new RegExp('<!--.*?-->', 'gs');
 
 /** Resend signs webhooks with Standard Webhooks (Svix): HMAC-SHA256 over `id.timestamp.body`. */
 export async function verifyResendWebhook(raw: string, headers: Headers, secret: string | undefined, nowMs = Date.now()) {
@@ -123,7 +124,7 @@ function decodeEntities(text: string) {
 function htmlToText(html: string) {
   return decodeEntities(html.slice(0, 200_000)
     .replace(/<(script|style|head|title|template|noscript)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(HTML_COMMENT, ' ')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|h[1-6]|blockquote)\s*>/gi, '\n')
     .replace(/<[^>]*>/g, ''));

@@ -101,9 +101,20 @@ test("the reply counter appears near the limit and pasted text is capped", async
 });
 
 test("the closed window opens a single addressed email draft", async ({ page }) => {
-  await page.goto("/tests/browser/inbox.html?closed");
+  await page.goto("/tests/browser/inbox.html?closed&emailConsent");
   await expect(page.getByRole("link", { name: "Open email draft" })).toHaveAttribute("href", "mailto:guest%2Bchat@example.com");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toHaveCount(0);
+});
+
+test("the closed window requires recorded consent to offer an email draft", async ({ page }) => {
+  await page.goto("/tests/browser/inbox.html?closed");
+  await page.getByRole("button", { name: "Follow-up options" }).click();
+  await expect(page.getByText("No approved follow-up route is available for this conversation.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open email draft" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Chat details", exact: true }).click();
+  const contact = page.getByRole("dialog", { name: "Chat details" }).locator('address[aria-label="Contact"]');
+  await expect(contact).toContainText("guest+chat@example.com");
+  await expect(contact.getByRole("link", { name: "guest+chat@example.com" })).toHaveCount(0);
 });
 
 test("typing leaves automation on and explicit takeover updates the header", async ({ page }) => {

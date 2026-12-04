@@ -66,6 +66,7 @@ describe('email channel adapter', () => {
   it('turns untrusted HTML into plain text and drops quoted history', () => {
     const body = cleanBody(null, '<style>p{}</style><p>Hello &amp; <b>thanks</b><script>alert(1)</script></p><img src=x onerror=alert(1)>Two&#x3c;three<br>On Mon, Dec 1, 2026 Resort wrote:<br>&gt; old text');
     expect(body).toBe('Hello & thanks\nTwo<three');
+    expect(cleanBody(null, 'Welcome<!-- internal\nnote -->back')).toBe('Welcome back');
     expect(cleanBody('New question\n> quoted line', null)).toBe('New question');
   });
 

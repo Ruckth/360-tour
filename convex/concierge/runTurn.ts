@@ -3,6 +3,7 @@ import { handoffAcceptedReply } from '../shared/handoffCopy';
 import { internalQuery, type ActionCtx } from '../auth/model';
 import { maintenancePaused } from '../lib/maintenance';
 import { internal } from '../_generated/api';
+import type { Id } from '../_generated/dataModel';
 import { v } from 'convex/values';
 import { generateConciergeReply, withReplyOutcome, type ConciergeReply } from './generation';
 import { checkingDraft } from './staffDraft';
@@ -23,15 +24,17 @@ export const load = internalQuery({
     return { event, session, callbackHours };
   },
 });
+type TurnClaim = { eventId: Id<'channelEvents'>; claimToken: string };
+
 /** The one internal generation entry point for both web and every social channel. */
-export async function runTurnHandler(ctx: ActionCtx, args: { eventId: import('../_generated/dataModel').Id<'channelEvents'>; claimToken: string }): Promise<ConciergeReply> {
+export async function runTurnHandler(ctx: ActionCtx, args: TurnClaim): Promise<ConciergeReply> {
     const { event, locale, reply } = await generateTurn(ctx, args);
     // Every turn records its evidence (possibly none). A staff-needed turn always carries an editable draft.
     return { ...reply, evidence: reply.evidence ?? [],
       ...(reply.outcome === 'needs_staff' && !reply.staffDraft ? { staffDraft: checkingDraft(event.messageText ?? '', locale) } : {}) };
 }
 
-async function generateTurn(ctx: ActionCtx, args: { eventId: import('../_generated/dataModel').Id<'channelEvents'>; claimToken: string }) {
+async function generateTurn(ctx: ActionCtx, args: TurnClaim) {
     const { event, session, callbackHours } = await ctx.runQuery(internal.concierge.runTurn.load, args);
     const locale = event.locale ?? parseLineLocaleFromPostback(event.postbackData) ?? cardBrowseLocale(event.postbackData) ?? detectReplyLocale(event.messageText);
     const done = (reply: ConciergeReply) => ({ event, locale, reply });

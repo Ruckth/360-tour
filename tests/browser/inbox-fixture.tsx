@@ -6,16 +6,20 @@ import { AdminSessionActions } from "@/components/admin/AdminSessionActions";
 import { AdminSessionDetail } from "@/components/admin/AdminSessionDetail";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import type { AdminSession } from "@/components/admin/admin-chat-types";
+import { registerFixtureFunctions } from "./convex-mock";
 import "@/app.css";
 
 const now = Date.UTC(2026, 10, 11, 8);
 const flags = new URLSearchParams(location.search);
 const closed = flags.has("closed");
+const visitorEmail = "guest+chat@example.com";
 const initialSession: AdminSession = {
   _id: "fixture-inbox" as Id<"conversations">,
   channel: "whatsapp",
   visitorName: "Returning guest with a longer name",
-  visitorEmail: "guest+chat@example.com",
+  visitorEmail,
+  // The detail endpoint projects this address only when consent was recorded for it.
+  emailFollowUpAddress: flags.has("emailConsent") ? visitorEmail : undefined,
 
   propertyName: "Tideglass Pool Residence",
   createdAt: now - 86_400_000,
@@ -30,6 +34,12 @@ const initialSession: AdminSession = {
   staffTaskDueAt: flags.has("overdue") ? now - 60_000 : undefined,
   latestGuestMessageId: "fixture-message" as Id<"messages">,
 };
+
+registerFixtureFunctions({
+  actions: {
+    "messaging/adminReply:followUpOptions": () => ({ mode: null, templates: [] }),
+  },
+});
 
 function Fixture() {
   const [session, setSession] = useState(initialSession);
