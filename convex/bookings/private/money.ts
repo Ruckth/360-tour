@@ -62,10 +62,10 @@ export async function writeBooking(ctx: MutationCtx, booking: Booking, patch: Bo
 	if (updated.promotion && !options.deferCouponSync) await syncCouponRedemption(ctx, updated);
 	await syncAffiliateCredit(ctx, {bookingId: updated._id}, entry.actor, options.paymentUnlinked ? 'payment_unlinked' : undefined);
 	// Only what the guest's value reads (status, attendance, dates, stay money) queues a recompute; notes and evidence don't.
-	if (VALUE_FIELDS.some(field => field in patch && !same(patch[field], booking[field]))) {
-		await markCustomerValueStale(ctx, [updated.customerId]);
-		if (updated.customerId) await schedulePointsSource(ctx, `stay:${updated._id}`);
-	}
+	const valueChanged = VALUE_FIELDS.some(field => field in patch && !same(patch[field], booking[field]));
+	if (valueChanged) await markCustomerValueStale(ctx, [updated.customerId]);
+	const attendeeChanged = updated.guestName !== booking.guestName || updated.guestEmailNormalized !== booking.guestEmailNormalized || updated.guestEmail !== booking.guestEmail;
+	if (updated.customerId && (valueChanged || attendeeChanged)) await schedulePointsSource(ctx, `stay:${updated._id}`);
 	// A status change (cancel, reopen) also changes how the stay counts for the payers of its receipts.
 	if ('status' in patch && patch.status !== booking.status) await markBookingPayersStale(ctx, booking._id);
 	// A status change that changes whether the stay can carry an automatic customer link (cancel,

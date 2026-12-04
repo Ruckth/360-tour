@@ -15,7 +15,7 @@ import { stayMoney } from '../shared/stayMoney';
 import { resortTodayIso } from '../shared/time';
 import { requireCompanyScope } from './private/customerAccess';
 import { syncChase } from './private/followUpModel';
-import { canSeeGuestStay, guestActor, guestOwners, linkedGuest, requireLinkedGuest, type LinkedGuest } from './private/guestSession';
+import { canSeeGuestStay, guestActor, guestOwners, guestPointsSource, linkedGuest, requireLinkedGuest, type LinkedGuest } from './private/guestSession';
 import { readPreferences } from './private/guestPreferences';
 
 /**
@@ -132,7 +132,10 @@ export const exportPage = authenticatedQuery({
 			}
 			case 'points': {
 				const result = await ctx.db.query('pointsEntries').withIndex('by_customerId_and_at', q => q.eq('customerId', ownerId)).order('desc').paginate(opts);
-				out.points = result.page.map(entry => ({ kind: entry.kind, points: entry.points, at: entry.at, businessDate: entry.businessDate, label: entry.label }));
+				out.points = await Promise.all(result.page.map(async entry => {
+					const { label } = await guestPointsSource(ctx, entry, guest);
+					return { kind: entry.kind, points: entry.points, at: entry.at, businessDate: entry.businessDate, label };
+				}));
 				page = result;
 				break;
 			}

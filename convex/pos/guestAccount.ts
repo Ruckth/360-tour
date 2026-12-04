@@ -10,13 +10,15 @@ import { appendRecordHistory } from '../settings/model';
 import { CHANNEL_LABELS, CONSENT_WORDING, consentChannel, isMonthDay, WITHDRAWAL_WORDING } from '../shared/customerConsent';
 import { stayState } from '../shared/customerValue';
 import { isCalendarDate } from '../shared/dates';
+import { sha256 } from '../shared/displayTokens';
 import { LOYALTY_CURRENCY } from '../shared/loyalty';
 import { roundMoney } from '../shared/orderMath';
+import { bookingHoldExpiresAt } from '../shared/siteSettings';
 import { stayMoney } from '../shared/stayMoney';
 import { resortMidnight, resortTodayIso } from '../shared/time';
 import { cappedPage, requireCompanyScope } from './private/customerAccess';
 import { markChaseStale } from './private/customerChaseQueue';
-import { ledgerList, ledgerRows, ownedBenefits, ownedList, type LedgerRow, type Owner } from './private/customerLedger';
+import { ledgerRows, orderedLedgerRows, ownedBenefits, ownedList, type LedgerRow, type Owner } from './private/customerLedger';
 import { NAME_MAX } from './private/customerModel';
 import { budgetedReads } from './private/customerReads';
 import { consentState, recordConsent } from './private/consentModel';
@@ -25,7 +27,7 @@ import { pointsAccount, readProgram } from './private/loyaltyModel';
 import { activeMemberships } from './private/membershipModel';
 import { readGuestUnpaid } from './private/openBills';
 import {
-	canSeeGuestStay, guestActor, guestOwners as ownerRecords, linkedGuest, ownsGuestCustomer, ownsGuestStay,
+	bookingName, canSeeGuestStay, guestActor, guestOwners as ownerRecords, guestPointsSource, linkedGuest, ownsGuestCustomer, ownsGuestStay,
 	requireLinkedGuest as requireGuest, type LinkedGuest as Guest,
 } from './private/guestSession';
 
@@ -48,7 +50,7 @@ const accountResult = v.union(
 function accountView(resolved: GuestResolution): Infer<typeof accountResult> {
 	return resolved.status === 'linked'
 		? { status: 'linked', name: resolved.customer.name, email: resolved.email, guestSince: resolved.customer.createdAt, linkedAt: resolved.binding.linkedAt }
-		: { status: 'unlinked', reason: resolved.reason, email: resolved.email, canClaim: resolved.reason === 'not_claimed' || (resolved.reason === 'contact_changed' && resolved.binding !== null) };
+		: { status: 'unlinked', reason: resolved.reason, email: resolved.email, canClaim: resolved.reason === 'not_claimed' || (resolved.reason === 'contact_changed' && resolved.candidate !== null) };
 }
 
 export const account = authenticatedQuery({
@@ -79,9 +81,12 @@ const bookingRow = v.object({
 type BookingRow = Infer<typeof bookingRow>;
 type BookingStatus = Infer<typeof bookingStatus>;
 
-function stayStatus(booking: Doc<'bookings'>, day: string): BookingStatus {
+function stayStatus(booking: Doc<'bookings'>, day: string, now: number): BookingStatus {
 	if (booking.status === 'cancelled') return 'cancelled';
-	if (booking.status === 'pending') return booking.checkOut < day ? 'ended' : 'pending_payment';
+	if (booking.status === 'pending') {
+		const expires = booking.paymentStatus !== 'paid' && (booking.source !== 'admin' || booking.rangeOffer);
+		return booking.checkOut < day || (expires && bookingHoldExpiresAt(booking) <= now) ? 'ended' : 'pending_payment';
+	}
 	const state = stayState(booking, day);
 	return state === 'completed' ? 'completed' : state === 'in_house' ? 'in_house' : 'upcoming';
 }
@@ -107,9 +112,9 @@ function propertyNames(ctx: QueryCtx) {
 	};
 }
 
-async function stayRow(booking: Doc<'bookings'>, name: (id: Id<'properties'>) => Promise<string>, day: string): Promise<BookingRow> {
+async function stayRow(booking: Doc<'bookings'>, name: (id: Id<'properties'>) => Promise<string>, day: string, now: number): Promise<BookingRow> {
 	return {
-		key: `stay:${booking._id}`, kind: 'stay', title: await name(booking.propertyId), status: stayStatus(booking, day),
+		key: `stay:${booking._id}`, kind: 'stay', title: await name(booking.propertyId), status: stayStatus(booking, day, now),
 		from: booking.checkIn, to: booking.checkOut, startAt: null, guests: booking.guests, reference: booking.confirmationCode ?? null,
 	};
 }
@@ -145,7 +150,7 @@ async function readBookings(ctx: QueryCtx, guest: Guest, day: string) {
 	const name = propertyNames(ctx);
 	const rows = [
 		...await Promise.all([...previousStays.slice(0, LIST), ...nextStays.slice(0, LIST)]
-			.filter(stay => owners.some(owner => canSeeGuestStay(stay, owner, guest))).map(stay => stayRow(stay, name, day))),
+			.filter(stay => owners.some(owner => canSeeGuestStay(stay, owner, guest))).map(stay => stayRow(stay, name, day, now))),
 		...[...previousServices.slice(0, LIST), ...nextServices.slice(0, LIST)].map(appointment => serviceRow(appointment, now)),
 	];
 	const current = rows.filter(row => ACTIVE.has(row.status)).sort((a, b) => (a.startAt ?? Date.parse(a.from)) - (b.startAt ?? Date.parse(b.from)) || a.from.localeCompare(b.from));
@@ -180,7 +185,7 @@ export const bookingHistory = authenticatedQuery({
 		const page = await mergedStream(owners.map(owner => db.query('bookings').withIndex('by_customerId_and_checkIn',
 			q => q.eq('customerId', owner._id)).order('desc')), ['checkIn']).paginate(options);
 		const name = propertyNames(ctx);
-		return { ...page, page: await Promise.all(page.page.filter(stay => owners.some(owner => canSeeGuestStay(stay, owner, guest))).map(item => stayRow(item, name, resortTodayIso(now)))) };
+		return { ...page, page: await Promise.all(page.page.filter(stay => owners.some(owner => canSeeGuestStay(stay, owner, guest))).map(item => stayRow(item, name, resortTodayIso(now), now))) };
 	},
 });
 
@@ -208,15 +213,8 @@ async function readPointsSummary(ctx: QueryCtx, customerId: Id<'customers'>): Pr
 }
 
 async function entryView(ctx: QueryCtx, entry: Doc<'pointsEntries'>, guest: Guest): Promise<Infer<typeof pointsEntry>> {
-	let bookingKey: string | null = null;
-	if (entry.appointmentId) {
-		const appointment = await ctx.db.get(entry.appointmentId);
-		if (appointment && await ownsGuestCustomer(ctx, appointment.attendeeId, guest)) bookingKey = `service:${appointment._id}`;
-	} else if (entry.bookingId) {
-		const booking = await ctx.db.get(entry.bookingId);
-		if (booking && await ownsGuestStay(ctx, booking, guest)) bookingKey = `stay:${booking._id}`;
-	}
-	return { key: entry._id, kind: entry.kind, points: entry.points, at: entry.at, businessDate: entry.businessDate, label: entry.label, bookingKey };
+	const source = await guestPointsSource(ctx, entry, guest);
+	return { key: entry._id, kind: entry.kind, points: entry.points, at: entry.at, businessDate: entry.businessDate, ...source };
 }
 
 /** The balance (equal to the sum of every entry) and one page of entries, newest first. */
@@ -307,7 +305,7 @@ export const booking = authenticatedQuery({
 			const own: BookingRow[] = [];
 			for (const appointment of services) if (await ownsGuestCustomer(ctx, appointment.attendeeId, guest)) own.push(serviceRow(appointment, now));
 			return {
-				row: await stayRow(stay, propertyNames(ctx), day), nights: stay.nights,
+				row: await stayRow(stay, propertyNames(ctx), day, now), nights: stay.nights,
 				money: { currency: money.currency, total: money.total, paid: money.net, refunded: money.refunded, owed: money.owed },
 				cancellationPolicy: stay.termsAcceptance?.cancellationPolicy ?? null,
 				points: await entriesFor(await ctx.db.query('pointsEntries').withIndex('by_bookingId', q => q.eq('bookingId', stay._id)).take(LIST)),
@@ -373,11 +371,11 @@ const walletItem = v.object({
 export const wallet = authenticatedQuery({
 	args: { today: v.string() },
 	returns: v.union(v.null(), v.object({ membership: v.union(v.null(), membershipView), items: v.array(walletItem), partial: v.boolean() })),
-	handler: async (ctx, args) => {
+	handler: async ctx => {
 		const guest = await linkedGuest(ctx);
 		if (!guest) return null;
-		const day = today(args.today);
-		const now = resortMidnight(day);
+		const now = Date.now();
+		const day = resortTodayIso(now);
 		const membership = await currentMembership(ctx, guest.customer._id, day);
 		let partial = membership.partial;
 		const read = budgetedReads(ctx, () => { partial = true; });
@@ -395,11 +393,13 @@ export const wallet = authenticatedQuery({
 		if (await ledgerRows(ctx, owned, read, now, rows)) partial = true;
 		return {
 			membership: membership.membership,
-			items: ledgerList(rows).map(row => ({
-				key: row.id, kind: row.kind, label: row.label, branch: row.branch, balance: row.balance, total: row.total,
+			items: await Promise.all(orderedLedgerRows(rows).map(async row => ({
+				// The selected card must follow the same instrument through a reactive reorder.
+				key: (await sha256(`guest-wallet:${guest.customer._id}:${row.sourceId}`)).slice(0, 32),
+				kind: row.kind, label: row.label, branch: row.branch, balance: row.balance, total: row.total,
 				unit: row.kind === 'package' ? 'sessions' as const : 'satang' as const, currency: row.kind === 'package' ? null : 'THB' as const,
 				state: row.state, expiresAt: row.expiresAt, expiringSoon: row.expiringSoon, lastUsedAt: row.lastUsedAt,
-			})),
+			}))),
 			partial,
 		};
 	},
@@ -439,6 +439,14 @@ export const updateName = authenticatedMutation({
 		if (!name || name.length > NAME_MAX) throw new ConvexError({ code: 'INVALID_NAME', message: `Enter your name (at most ${NAME_MAX} characters).` });
 		if (name === customer.name) return { revision };
 		await ctx.db.patch(customer._id, { name, revision: revision + 1, updatedAt: Date.now() });
+		const normalizedName = bookingName(name);
+		const laterNames = guest.binding.laterStayNames ?? [];
+		if (!laterNames.some(later => later.name === normalizedName)) {
+			await ctx.db.patch(guest.binding._id, { laterStayNames: [
+				{ name: normalizedName, recordedAt: Date.now() }, ...laterNames,
+			].slice(0, 10) });
+		}
+
 		await appendRecordHistory(ctx, { entityType: 'customer', entityId: customer._id, actor: guestActor(guest), kind: 'edited', reason: 'Guest account', before: { name: customer.name }, after: { name } });
 		return { revision: revision + 1 };
 	},

@@ -212,14 +212,16 @@ function WalletSummary({ today }: { today: string }) {
   if (wallet === undefined) return <LoadingBlock lines={1} label={t("loading")} />;
   if (wallet === null) return <Notice role="alert">{t("loadFailed")}</Notice>;
   const { cards } = walletCards(wallet);
-  const held = cards.flatMap((card) => (card.kind === "membership" ? [] : [card.item]));
-  const soon = held.filter((item) => item.expiringSoon).length;
+  const usable = cards.flatMap((card) => (card.kind !== "membership" && card.item.state === "active" ? [card.item] : []));
+  const soon = usable.filter((item) => item.expiringSoon).length;
   return (
     <>
-      <p className="py-2 text-sm text-foreground" data-testid="overview-wallet">
-        {held.length === 0 ? t("walletEmpty") : t("walletCount", { count: held.length })}
-        {soon > 0 ? <b className="ml-1 text-amber-800 dark:text-amber-300">{t("walletExpiringSoon", { count: soon })}</b> : null}
-      </p>
+      {usable.length > 0 || (!wallet.partial && !cards.length) ? (
+        <p className="py-2 text-sm text-foreground" data-testid="overview-wallet">
+          {usable.length === 0 ? t("walletEmpty") : t("walletCount", { count: usable.length })}
+          {soon > 0 ? <b className="ml-1 text-amber-800 dark:text-amber-300">{t("walletExpiringSoon", { count: soon })}</b> : null}
+        </p>
+      ) : null}
       {wallet.partial ? <Notice tone="warn">{t("walletPartial")}</Notice> : null}
     </>
   );

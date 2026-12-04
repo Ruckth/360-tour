@@ -117,7 +117,7 @@ async function writeLink(ctx: MutationCtx, booking: Doc<'bookings'>, next: LinkF
 	await ctx.db.patch(booking._id, { customerId: next.customerId, customerLink: next.customerLink, customerLinkReview: next.customerLinkReview, customerLinkChangeId: changeId });
 	// Every link change goes through here: the stay leaves one customer's value and joins another's.
 	await markCustomerValueStale(ctx, [booking.customerId, next.customerId]);
-	if (entry.kind !== 'merged' && booking.customerId !== next.customerId) await schedulePointsSource(ctx, `stay:${booking._id}`);
+	if (entry.kind !== 'merged' && (booking.customerId !== next.customerId || booking.customerLink?.source !== next.customerLink?.source)) await schedulePointsSource(ctx, `stay:${booking._id}`);
 	return changeId;
 }
 

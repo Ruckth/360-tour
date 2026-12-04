@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { clearOrigin, readOrigin, saveOrigin, type ListOrigin } from "./customer-ui";
@@ -19,13 +19,14 @@ export function useListReturn({ href, label, ids, container, fallback }: {
 }) {
   const owner = useStaffAccess().email ?? "";
   const today = useResortBusinessDate();
+  const [back] = useState(() => readOrigin(owner, today));
+  const restored = useRef(false);
   const latest = useRef(ids);
   useEffect(() => { latest.current = ids; });
 
   useEffect(() => {
-    if (ids === undefined) return;
-    const back = readOrigin(owner, today);
-    if (back?.href !== href || !back.row) return;
+    if (restored.current || ids === undefined || back?.href !== href || back.owner !== owner || back.today !== today || !back.row) return;
+    restored.current = true;
     clearOrigin(back);
     const target = ids.includes(back.row) ? back.row : ids[Math.min(back.index, ids.length - 1)];
     const row = target ? [...(container.current?.querySelectorAll<HTMLElement>("[data-return-id]") ?? [])]
@@ -33,7 +34,7 @@ export function useListReturn({ href, label, ids, container, fallback }: {
     const focus = row ?? fallback.current;
     focus?.focus({ preventScroll: true });
     focus?.scrollIntoView?.({ block: "center" });
-  }, [ids, owner, today, href, container, fallback]);
+  }, [ids, back, owner, today, href, container, fallback]);
 
   return {
     onClickCapture(event: React.MouseEvent) {

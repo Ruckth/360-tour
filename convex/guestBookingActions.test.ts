@@ -100,6 +100,13 @@ describe('guest self-service cancel', () => {
 			customerLink: { source: 'auto', at: 1, by: 'system' },
 			guestName: 'Different guest', guestEmail: 'nicha@example.com', guestEmailNormalized: 'nicha@example.com',
 		}));
+		await t.run(ctx => ctx.db.insert('pointsEntries', {
+			customerId, kind: 'earned', points: 10, at: Date.now(), businessDate: today(), bookingId: id, label: 'Sensitive villa',
+		}));
+		expect(await guest.query(api.pos.guestAccount.points, { paginationOpts: { cursor: null, numItems: 10 } }))
+			.toMatchObject({ entries: [{ points: 10, label: 'Stay', bookingKey: null }] });
+		expect(await guest.query(api.pos.guestPrivacy.exportPage, { part: 'points', owner: 0, cursor: null }))
+			.toMatchObject({ points: [{ points: 10, label: 'Stay' }] });
 		expect(await guest.query(api.pos.guestAccount.booking, { key })).toBeNull();
 		expect(await guest.query(api.pos.guestBookingActions.bookingActions, { key })).toBeNull();
 		await expect(guest.mutation(api.pos.guestBookingActions.cancelBooking, { key, expectedRevision: 0 })).rejects.toThrow('no longer in your account');
@@ -115,6 +122,46 @@ describe('guest self-service cancel', () => {
 		const exported = await guest.query(api.pos.guestPrivacy.exportPage, { part: 'stays', owner: 0, cursor: null });
 		expect(exported?.stays).toHaveLength(1);
 		expect(JSON.stringify(exported)).not.toContain('other@example.com');
+	});
+
+	it('recognizes a new reservation under the guest’s updated profile name', async () => {
+		const { t, linked, stay } = await setup();
+		const { guest, id: customerId } = await linked('Nicha', 'nicha@example.com');
+		await guest.mutation(api.pos.guestAccount.updateName, { name: 'Nicha Sutham', expectedRevision: 0 });
+		const id = await stay(customerId);
+		await t.run(ctx => ctx.db.patch(id, {
+			customerLink: { source: 'auto', at: 1, by: 'system' }, guestName: 'Nicha Sutham',
+			guestEmail: 'nicha@example.com', guestEmailNormalized: 'nicha@example.com', createdAt: Date.now() + 1000,
+		}));
+		expect(await guest.query(api.pos.guestAccount.booking, { key: `stay:${id}` })).toMatchObject({ row: { key: `stay:${id}` } });
+	});
+
+	it('keeps a verified stay from before an email replacement, without using the old email for new bookings', async () => {
+		const { t, linked, stay } = await setup();
+		const { guest, id: customerId } = await linked('Nicha', 'nicha@example.com');
+		const older = await stay(customerId);
+		const newer = await stay(customerId, { checkIn: day(27), checkOut: day(29) });
+		await t.run(async ctx => {
+			for (const id of [older, newer]) await ctx.db.patch(id, {
+				customerLink: { source: 'auto', at: 1, by: 'system' }, guestName: 'Nicha', guestEmail: 'nicha@example.com', guestEmailNormalized: 'nicha@example.com',
+				createdAt: id === older ? Date.now() - HOUR : Date.now() + HOUR,
+			});
+		});
+		const { id: expectedChangeId } = await guest.mutation(api.pos.guestContacts.start, { kind: 'email' });
+		const email = 'new-nicha@example.com';
+		const changed = t.withIdentity(identity('Nicha', email));
+		await changed.mutation(api.pos.guestContacts.confirm, { expectedChangeId, expectedTarget: email });
+		expect(await changed.query(api.pos.guestAccount.booking, { key: `stay:${older}` })).toMatchObject({ row: { key: `stay:${older}` } });
+		expect(await changed.query(api.pos.guestAccount.booking, { key: `stay:${newer}` })).toBeNull();
+	});
+
+	it('shows a lapsed online hold as ended while the expiry worker is still pending', async () => {
+		const { linked, stay } = await setup();
+		const { guest, id: customerId } = await linked('Nicha', 'nicha@example.com');
+		const id = await stay(customerId);
+		const key = `stay:${id}`;
+		expect(await guest.query(api.pos.guestAccount.booking, { key })).toMatchObject({ row: { key, status: 'ended' } });
+		expect(await guest.query(api.pos.guestAccount.bookings, { today: today() })).toMatchObject({ current: [], past: [{ key, status: 'ended' }] });
 	});
 
 	it('cancels an unpaid future service and frees nothing else', async () => {

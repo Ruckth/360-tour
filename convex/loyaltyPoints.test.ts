@@ -24,6 +24,26 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('points rules', () => {
+	it('awards an inferred stay only to a guest with matching email and name, or one confirmed by staff', async () => {
+		const { t, customer, stay, programSince, sourceChanged, consistent } = await setup();
+		const id = await customer('Nicha Sutham', 'nicha@example.com');
+		await programSince(10);
+		const booking = await stay(id, day(-4), day(-2));
+		const key = `stay:${booking}`;
+		await t.run(ctx => ctx.db.patch(booking, { customerLink: { source: 'auto', by: 'system', at: 1 }, guestEmail: 'nicha@example.com', guestName: 'Another guest' }));
+		await sourceChanged(key);
+		expect(await consistent(id)).toBe(0);
+		await t.run(ctx => ctx.db.patch(booking, { guestName: 'Nicha Sutham' }));
+		await sourceChanged(key);
+		expect(await consistent(id)).toBeGreaterThan(0);
+		await t.run(ctx => ctx.db.patch(booking, { guestEmail: undefined, guestEmailNormalized: undefined }));
+		await sourceChanged(key);
+		expect(await consistent(id)).toBe(0);
+		await t.run(ctx => ctx.db.patch(booking, { customerLink: { source: 'staff', by: 'reception', at: 2 } }));
+		await sourceChanged(key);
+		expect(await consistent(id)).toBeGreaterThan(0);
+	});
+
 	it('awards whole steps of THB only and validates the rule', () => {
 		expect(pointsFor(1_234_500, 'THB', RULE)).toBe(123);
 		expect(pointsFor(9_999, 'THB', RULE)).toBe(0);

@@ -8,6 +8,7 @@ import { stayState } from '../../shared/customerValue';
 import { recordAt } from '../../settings/model';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { keptCustomer } from './guestIdentity';
+import { matchesStayIdentity } from './guestSession';
 import { readProgram } from './loyaltyQueue';
 
 /**
@@ -205,12 +206,22 @@ async function owner(ctx: QueryCtx, customerId: Id<'customers'> | undefined) {
 	return kept && kept.archivedAt === undefined ? kept._id : null;
 }
 
+/** A desk's phone-only customer suggestion does not establish who earned a stay. */
+async function stayPointsOwner(ctx: QueryCtx, booking: Doc<'bookings'>) {
+	if (!booking.customerId) return null;
+	const customer = await keptCustomer(ctx, await ctx.db.get(booking.customerId));
+	if (!customer || customer.archivedAt !== undefined) return null;
+	if (booking.customerLink?.source === 'staff') return customer._id;
+	const binding = await ctx.db.query('guestAccounts').withIndex('by_customerId', q => q.eq('customerId', customer._id)).unique();
+	return matchesStayIdentity(booking, customer.emailNormalized, binding?.stayIdentityName ?? customer.name, binding?.previousEmails, binding?.laterStayNames) ? customer._id : null;
+}
+
 /** Earns on net paid THB: cancelled, fully refunded or unfinished stays hold nothing. */
 export async function stayTarget(ctx: QueryCtx, booking: Doc<'bookings'>, today: string): Promise<SourceTarget> {
 	const property = await ctx.db.get(booking.propertyId);
 	const money = stayMoney(booking);
 	return {
-		sourceKey: `stay:${booking._id}`, label: `Stay · ${property?.name ?? 'Villa'}`, customerId: await owner(ctx, booking.customerId),
+		sourceKey: `stay:${booking._id}`, label: `Stay · ${property?.name ?? 'Villa'}`, customerId: await stayPointsOwner(ctx, booking),
 		amount: Math.max(0, money.net), currency: booking.currency, bookingId: booking._id,
 		finished: stayState(booking, today) === 'completed' && booking.status !== 'cancelled' && booking.paymentStatus !== 'refunded',
 		completedAt: booking.stayStatus === 'checked_out' && booking.stayStatusTransition?.at !== undefined

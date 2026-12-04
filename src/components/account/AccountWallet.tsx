@@ -1,3 +1,4 @@
+import { lastUsableAt } from "convex/shared/commerce";
 import { api } from "convex/_generated/api";
 import { useQuery } from "convex/react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -50,17 +51,16 @@ function WalletView({ wallet, name }: { wallet: Wallet; name: string }) {
   const t = useTranslations("Account");
   const locale = useLocale();
   const { cards, ended } = walletCards(wallet);
-  const [selected, setSelected] = useState(cards[0]?.key);
-  const [flipped, setFlipped] = useState(false);
+  const [selection, setSelection] = useState({ key: cards[0]?.key, flipped: false });
   const [announce, setAnnounce] = useState("");
-  const index = Math.max(0, cards.findIndex((card) => card.key === selected));
+  const index = Math.max(0, cards.findIndex((card) => card.key === selection.key));
   const card = cards[index];
+  if (card?.key !== selection.key) setSelection({ key: card?.key, flipped: false });
 
   function choose(next: number) {
     const target = cards[(next + cards.length) % cards.length];
     if (!target) return;
-    setSelected(target.key);
-    setFlipped(false);
+    setSelection({ key: target.key, flipped: false });
     setAnnounce(t("cardPosition", { name: cardName(target), index: cards.indexOf(target) + 1, total: cards.length }));
   }
 
@@ -84,8 +84,8 @@ function WalletView({ wallet, name }: { wallet: Wallet; name: string }) {
                 tone={toneOf(card)}
                 front={<CardFront card={card} />}
                 back={<CardBack card={card} />}
-                flipped={flipped}
-                onFlippedChange={setFlipped}
+                flipped={selection.flipped}
+                onFlippedChange={(flipped) => setSelection({ key: card.key, flipped })}
                 onSwipe={cards.length > 1 ? direction => choose(index + direction) : undefined}
                 labels={{ flip: t("flip"), unflip: t("unflip"), showingFront: t("showingFront"), showingBack: t("showingBack") }}
               />
@@ -129,7 +129,7 @@ function WalletView({ wallet, name }: { wallet: Wallet; name: string }) {
             <div>
               <CardDetail card={card} />
               {(card.kind === "membership" || card.item.state === "active") && (
-                <Dialog>
+                <Dialog key={card.key}>
                   <DialogTrigger asChild>
                     <Button variant="outline" className="mt-3 min-h-11">{t("showAtCheckout")}</Button>
                   </DialogTrigger>
@@ -194,13 +194,13 @@ function CardValidity({ card }: { card: WalletCard }) {
   const locale = useLocale();
   if (card.kind === "membership") return <>{t("validUntilDate", { date: formatBusinessDate(card.membership.endsOn, locale) })}</>;
   const { item } = card;
-  const where = item.branch ?? resort.name;
-  if (item.state !== "active") return <>{where} · {t(`walletState.${item.state}`)}</>;
-  if (item.expiresAt === null) return <>{where} · {t("noExpiry")}</>;
+  const where = item.branch ? `${item.branch} · ` : "";
+  if (item.state !== "active") return <>{where}{t(`walletState.${item.state}`)}</>;
+  if (item.expiresAt === null) return <>{where}{t("noExpiry")}</>;
   return (
     <>
-      {where} · <span className={item.expiringSoon ? "font-semibold text-amber-800 dark:text-amber-300" : undefined}>
-        {t(item.expiringSoon ? "endsSoon" : "endsOn", { date: formatResortInstant(item.expiresAt, locale) })}
+      {where}<span className={item.expiringSoon ? "font-semibold text-amber-800 dark:text-amber-300" : undefined}>
+        {t(item.expiringSoon ? "endsSoon" : "endsOn", { date: formatResortInstant(lastUsableAt(item.expiresAt), locale) })}
       </span>
     </>
   );
@@ -236,8 +236,8 @@ function CardBack({ card }: { card: WalletCard }) {
       [t("memberDiscount"), t("percentOff", { percent: card.membership.discountPercent / 100 })],
     ]
     : [
-      [t("useAt"), card.item.branch ?? resort.name],
-      [t("validUntil"), card.item.expiresAt === null ? t("noExpiry") : formatResortInstant(card.item.expiresAt, locale)],
+      [t("useAt"), card.item.branch ?? t("amountToConfirm")],
+      [t("validUntil"), card.item.expiresAt === null ? t("noExpiry") : formatResortInstant(lastUsableAt(card.item.expiresAt), locale)],
       [t("lastUsed"), card.item.lastUsedAt === null ? t("notUsedYet") : formatResortInstant(card.item.lastUsedAt, locale)],
     ];
   return (
@@ -291,12 +291,12 @@ function CardDetail({ card }: { card: WalletCard }) {
         </div>
       ) : null}
       <dl className="mt-3 grid">
-        <Fact label={t("useAt")} value={item.branch ?? resort.name} />
-        <Fact label={t("validUntil")} value={item.expiresAt === null ? t("noExpiry") : formatResortInstant(item.expiresAt, locale)} />
+        <Fact label={t("useAt")} value={item.branch ?? t("amountToConfirm")} />
+        <Fact label={t("validUntil")} value={item.expiresAt === null ? t("noExpiry") : formatResortInstant(lastUsableAt(item.expiresAt), locale)} />
         <Fact label={t("lastUsed")} value={item.lastUsedAt === null ? t("notUsedYet") : formatResortInstant(item.lastUsedAt, locale)} />
         {item.state !== "active" ? <Fact label={t("state")} value={t(`walletState.${item.state}`)} /> : null}
       </dl>
-      <p className="mt-2 text-sm text-foreground">{item.kind === "credit" ? t("creditUse", { branch: item.branch ?? resort.name }) : t("benefitUse")}</p>
+      <p className="mt-2 text-sm text-foreground">{item.kind === "credit" && item.branch ? t("creditUse", { branch: item.branch }) : t("benefitUse")}</p>
       {item.kind !== "credit" && item.state === "active" ? (
         <Button asChild className="mt-3 min-h-11"><Link href={localizeHref("/services", locale)}>{t("bookWithThis")}</Link></Button>
       ) : null}

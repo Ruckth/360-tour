@@ -51,12 +51,13 @@ export type DirectoryState = { owner: string; archived: boolean; search: string;
 const KEY = "admin:customers:directory";
 let searchState: DirectoryState | null = null;
 
-export function readDirectoryState(owner: string | null): DirectoryState | null {
+export function readDirectoryState(owner: string, today: string): DirectoryState | null {
   try {
-    const value = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as (DirectoryState & { inMemory?: true }) | null;
-    if (value?.inMemory) return searchState?.owner === owner ? searchState : null;
+    const saved = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as (DirectoryState & { inMemory?: true }) | null;
+    const value = saved?.inMemory ? searchState : saved;
     if (!value || value.owner !== owner || typeof value.search !== "string" || !Array.isArray(value.cursors)) return null;
-    return value;
+    // Older unfiltered directory pages did not have a date.
+    return value.today === today || value.today === undefined ? value : null;
   } catch {
     return null;
   }

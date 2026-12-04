@@ -57,21 +57,27 @@ export async function ownsGuestCustomer(ctx: QueryCtx, customerId: Id<'customers
 	return (await keptCustomer(ctx, await ctx.db.get(customerId)))?._id === guest.customer._id;
 }
 
-const bookingName = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+export const bookingName = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** Staff contact matching can rely on a shared phone. Account access needs stronger evidence. */
-export function matchesGuestStay(stay: Doc<'bookings'>, guest: LinkedGuest) {
+export function matchesStayIdentity(
+	stay: Doc<'bookings'>, emailAddress: string | undefined, name: string | undefined,
+	previousEmails?: Doc<'guestAccounts'>['previousEmails'], laterNames?: Doc<'guestAccounts'>['laterStayNames'],
+) {
 	const email = stay.guestEmailNormalized ?? stay.guestEmail?.trim().toLowerCase();
-	const ownsEmail = !!email && (email === guest.email || guest.binding.previousEmails?.some(
+	const ownsEmail = !!email && (email === emailAddress || previousEmails?.some(
 		previous => previous.email === email && stay.createdAt <= previous.replacedAt,
 	));
-	const name = guest.binding.stayIdentityName;
-	return ownsEmail && !!name && bookingName(name) === bookingName(stay.guestName);
+	if (!ownsEmail) return false;
+	const nameOnStay = bookingName(stay.guestName);
+	return (!!name && bookingName(name) === nameOnStay) || laterNames?.some(
+		later => later.name === nameOnStay && stay.createdAt > later.recordedAt,
+	) === true;
 }
 
 /** Use for indexed reads whose owner has already been checked against the authenticated guest. */
 export function canSeeGuestStay(stay: Doc<'bookings'>, owner: Doc<'customers'>, guest: LinkedGuest) {
-	return stay.customerId === owner._id && (stay.customerLink?.source === 'staff' || matchesGuestStay(stay, guest));
+	return stay.customerId === owner._id && (stay.customerLink?.source === 'staff' || matchesStayIdentity(stay, guest.email, guest.binding.stayIdentityName, guest.binding.previousEmails, guest.binding.laterStayNames));
 }
 
 /** Use for direct lookups where no indexed owner is available yet. */
@@ -80,4 +86,21 @@ export async function ownsGuestStay(ctx: QueryCtx, stay: Doc<'bookings'>, guest:
 	if (stay.customerId === guest.customer._id) return canSeeGuestStay(stay, guest.customer, guest);
 	const owner = await ctx.db.get(stay.customerId);
 	return !!owner && (await keptCustomer(ctx, owner))?._id === guest.customer._id && canSeeGuestStay(stay, owner, guest);
+}
+
+/** Booking-derived labels must use the same visibility rules as the links they describe. */
+export async function guestPointsSource(ctx: QueryCtx, entry: Doc<'pointsEntries'>, guest: LinkedGuest) {
+	if (entry.appointmentId) {
+		const appointment = await ctx.db.get(entry.appointmentId);
+		if (appointment && await ownsGuestCustomer(ctx, appointment.attendeeId, guest)) {
+			return { label: entry.label, bookingKey: `service:${appointment._id}` };
+		}
+		return { label: 'Service', bookingKey: null };
+	}
+	if (entry.bookingId) {
+		const stay = await ctx.db.get(entry.bookingId);
+		if (stay && await ownsGuestStay(ctx, stay, guest)) return { label: entry.label, bookingKey: `stay:${stay._id}` };
+		return { label: 'Stay', bookingKey: null };
+	}
+	return { label: entry.label, bookingKey: null };
 }

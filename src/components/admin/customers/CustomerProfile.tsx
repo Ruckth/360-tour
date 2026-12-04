@@ -1,6 +1,6 @@
 "use client";
 
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { usePaginatedQuery, useQueries, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { maskContact } from "convex/shared/phone";
@@ -61,7 +61,7 @@ export function CustomerProfile({ customerId }: { customerId: string }) {
       <div className="mx-auto grid w-full max-w-6xl gap-4 px-4 pt-4 sm:px-6 sm:pb-6">
         <InlineErrorBoundary
           message="Couldn't load this customer."
-          renderFallback={(retry) => <><Breadcrumb /><Failure className={CARD} message="Couldn't load this customer. Check the link, then try again." retry={retry} /></>}
+          renderFallback={(retry) => <><Breadcrumb customerId={customerId} /><Failure className={CARD} message="Couldn't load this customer. Check the link, then try again." retry={retry} /></>}
         >
           <ProfileLoader customerId={customerId as CustomerId} />
         </InlineErrorBoundary>
@@ -72,8 +72,8 @@ export function CustomerProfile({ customerId }: { customerId: string }) {
 
 function ProfileLoader({ customerId }: { customerId: CustomerId }) {
   const profile = useCheckoutBackend().useCustomer(customerId);
-  if (profile === undefined) return <><Breadcrumb /><SkeletonRows label="Loading customer" rows={5} /></>;
-  if (profile === null) return <><Breadcrumb /><EmptyState action={<BackLink />}>Customer not found. Check the link, or find them in Customers.</EmptyState></>;
+  if (profile === undefined) return <><Breadcrumb customerId={customerId} /><SkeletonRows label="Loading customer" rows={5} /></>;
+  if (profile === null) return <><Breadcrumb customerId={customerId} /><EmptyState action={<BackLink customerId={customerId} />}>Customer not found. Check the link, or find them in Customers.</EmptyState></>;
   return <Profile profile={profile} />;
 }
 
@@ -81,27 +81,31 @@ function ProfileLoader({ customerId }: { customerId: CustomerId }) {
  * Back to the list this person came from in this tab, for this account and resort date: the queue,
  * view, filter and search it was (To chase · Balances, page two), else the directory view last used.
  */
-function useBackTo() {
+function useBackTo(customerId: string) {
   const owner = useStaffAccess().email ?? "";
   const today = useResortBusinessDate();
-  const [back] = useState(() => {
-    const origin = readOrigin(owner, today);
-    if (origin) return { href: origin.href, label: origin.label };
-    const state = readDirectoryState(owner);
-    return { href: state?.archived ? directoryPath(true) : viewPath(state?.view ?? "all", state?.sort), label: "Customers" };
-  });
-  return back;
+  const origin = readOrigin(owner, today);
+  const state = readDirectoryState(owner, today);
+  const back = origin?.row && (origin.target ?? customerPath(origin.row)) === customerPath(customerId)
+    ? { href: origin.href, label: origin.label }
+    : { href: state?.archived ? directoryPath(true) : viewPath(state?.view ?? "all", state?.sort), label: "Customers" };
+  const vip = back.href === viewPath("vip");
+  const { access } = useQueries(vip ? { access: { query: api.pos.customerValue.customerValueAccess, args: {} } } : {}) as {
+    access?: FunctionReturnType<typeof api.pos.customerValue.customerValueAccess> | Error;
+  };
+  return vip && (!access || access instanceof Error || !access.finance)
+    ? { href: directoryPath(false), label: "Customers" } : back;
 }
 
-function BackLink() {
-  const back = useBackTo();
+function BackLink({ customerId }: { customerId: string }) {
+  const back = useBackTo(customerId);
   return <ButtonLink href={back.href} variant="outline">{back.label === "Customers" ? "Back to customers" : `Back to ${back.label}`}</ButtonLink>;
 }
 
 const CRUMB = cn("inline-flex items-center gap-1 rounded-md hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", TOUCH);
 
-function Breadcrumb({ name }: { name?: string }) {
-  const back = useBackTo();
+function Breadcrumb({ customerId, name }: { customerId: string; name?: string }) {
+  const back = useBackTo(customerId);
   // A work queue or other view gets its own crumb; on a phone it is the one way back shown.
   const fromList = back.label !== "Customers";
   return (
@@ -209,7 +213,7 @@ function Profile({ profile }: { profile: CustomerDetail }) {
 
   return (
     <>
-      <Breadcrumb name={profile.name} />
+      <Breadcrumb customerId={profile._id} name={profile.name} />
       <header className={cn(CARD, "relative grid-cols-[auto_minmax(0,1fr)] items-start gap-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]")} aria-busy={pending}>
         <span aria-hidden className="grid size-14 place-items-center rounded-full bg-muted text-lg font-semibold sm:size-20 sm:text-2xl">{initials(profile.name)}</span>
         <div className="grid min-w-0 gap-1 max-sm:pr-10">

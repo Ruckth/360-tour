@@ -29,10 +29,10 @@ export function GuestContactChange({ recovery = false }: { recovery?: boolean })
       <p className="break-words text-sm">{pending.target ? t("review", { target: pending.target }) : t("verify")}</p>
       <div className="flex flex-wrap gap-2">
         {pending.target ? <Button disabled={busy} onClick={() => void run(async () => {
-          await confirm({ expectedTarget: pending.target! });
+          await confirm({ expectedChangeId: pending.id, expectedTarget: pending.target! });
           setMessage(t("saved"));
         })}>{t("apply")}</Button> : <Button disabled={busy} variant="outline" onClick={() => clerk.openUserProfile()}>{t("manage")}</Button>}
-        <Button disabled={busy} variant="outline" onClick={() => void run(async () => { await cancel({}); })}>{t("cancel")}</Button>
+        <Button disabled={busy} variant="outline" onClick={() => void run(async () => { await cancel({ expectedChangeId: pending.id }); })}>{t("cancel")}</Button>
       </div>
     </> : <div className="flex flex-wrap gap-2">
       {(["email", "phone"] as const).map(kind => <Button key={kind} variant="outline" disabled={busy} onClick={() => void run(async () => {

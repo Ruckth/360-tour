@@ -190,6 +190,15 @@ describe("overview", () => {
     expect(document.body.textContent).not.toContain(A.walletEmpty);
   });
 
+  it("does not claim a partially read wallet is empty", async () => {
+    backend.results.set("pos/guestAccount:overview", overview());
+    backend.results.set("pos/guestAccount:bills", { bills: [], totals: [], pendingReview: 0, more: false });
+    backend.results.set("pos/guestAccount:wallet", { membership: null, items: [], partial: true });
+    await show(createElement(AccountOverview));
+    expect(document.body.textContent).toContain(A.walletPartial);
+    expect(document.body.textContent).not.toContain(A.walletEmpty);
+  });
+
   it("lists open bills per currency and never adds currencies together", async () => {
     await show(createElement(VillaAccount, { bills: {
       bills: [
@@ -283,6 +292,33 @@ describe("wallet pass", () => {
     const sheet = document.querySelector('[role="dialog"]');
     expect(sheet?.textContent).toContain("Island Circle");
     expect(sheet?.textContent).toContain("Nicha Sutham");
+  });
+
+  it("keeps the selected card through reordering and shows the replacement front after removal", async () => {
+    backend.results.set("pos/guestAccount:wallet", wallet);
+    await show(createElement(AccountWallet));
+    await click($(`button[aria-label="${A.nextCard}"]`));
+    await click($(`button[aria-label="${A.flip}"]`));
+    const packageItem = { ...wallet.items[1], expiresAt: 1 };
+    backend.results.set("pos/guestAccount:wallet", { ...wallet, items: [wallet.items[0], packageItem] });
+    await show(createElement(AccountWallet));
+    expect($('[data-testid="pass-card"]')?.getAttribute("aria-label")).toBe("Gift voucher, card 3 of 3");
+    expect($('[data-testid="pass-card"]')?.getAttribute("data-flipped")).toBe("true");
+    backend.results.set("pos/guestAccount:wallet", { ...wallet, items: [packageItem] });
+    await show(createElement(AccountWallet));
+    expect($('[data-testid="pass-card"]')?.getAttribute("aria-label")).toBe("Island Circle, card 1 of 2");
+    expect($('[data-testid="pass-card"]')?.getAttribute("data-flipped")).toBe("false");
+  });
+
+  it("shows a known branch and leaves an unknown credit branch for the team to confirm", async () => {
+    const credit = { ...wallet.items[2], state: "active", balance: 2800 };
+    backend.results.set("pos/guestAccount:wallet", { membership: null, items: [credit], partial: false });
+    await show(createElement(AccountWallet));
+    expect($('[data-testid="wallet-detail"]')?.textContent).toContain("only at Krabi");
+    backend.results.set("pos/guestAccount:wallet", { membership: null, items: [{ ...credit, branch: null }], partial: true });
+    await show(createElement(AccountWallet));
+    expect($('[data-testid="wallet-detail"]')?.textContent).toContain(A.amountToConfirm);
+    expect($('[data-testid="wallet-detail"]')?.textContent).not.toContain("only at");
   });
 
   it("steps through cards by keyboard buttons, announces the position and lists ended items separately", async () => {

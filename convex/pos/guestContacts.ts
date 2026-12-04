@@ -6,7 +6,7 @@ import { authenticatedMutation, authenticatedQuery } from '../auth/model';
 import { appendRecordHistory } from '../settings/model';
 import { phoneLookupDigits } from '../shared/phone';
 import { cleanCustomer, customerValues } from './private/customerModel';
-import { keptCustomer, resolveGuest, verifiedEmail } from './private/guestIdentity';
+import { changedGuestEmail, keptCustomer, resolveGuest, verifiedEmail } from './private/guestIdentity';
 
 /**
  * The signed-in guest changes the email or phone on their customer record. The new value is never
@@ -60,18 +60,18 @@ function targetFor(identity: Identity, change: Doc<'guestContactChanges'>) {
 
 export const pending = authenticatedQuery({
 	args: {},
-	returns: v.union(v.null(), v.object({ kind, target: v.union(v.string(), v.null()), expiresAt: v.number() })),
+	returns: v.union(v.null(), v.object({ id: v.id('guestContactChanges'), kind, target: v.union(v.string(), v.null()), expiresAt: v.number() })),
 	handler: async ctx => {
 		const change = await pendingChange(ctx, ctx.identity);
 		if (!change || !await changeRecord(ctx, ctx.identity, change)) return null;
-		return { kind: change.kind, target: targetFor(ctx.identity, change), expiresAt: change.expiresAt };
+		return { id: change._id, kind: change.kind, target: targetFor(ctx.identity, change), expiresAt: change.expiresAt };
 	},
 });
 
 /** Starts a change while the account is linked; replaces any earlier one. */
 export const start = authenticatedMutation({
 	args: { kind },
-	returns: v.object({ expiresAt: v.number() }),
+	returns: v.object({ id: v.id('guestContactChanges'), expiresAt: v.number() }),
 	handler: async (ctx, args) => {
 		const resolved = await resolveGuest(ctx, ctx.identity);
 		if (resolved.status !== 'linked') throw new ConvexError({ code: 'GUEST_NOT_LINKED', message: 'Connect your guest account first.' });
@@ -79,19 +79,19 @@ export const start = authenticatedMutation({
 		if (earlier) await ctx.db.delete(earlier._id);
 		const now = Date.now();
 		const from = args.kind === 'email' ? resolved.customer.emailNormalized ?? null : resolved.customer.phoneDigits ?? null;
-		await ctx.db.insert('guestContactChanges', { bindingId: resolved.binding._id, tokenIdentifier: ctx.identity.tokenIdentifier, customerId: resolved.customer._id, kind: args.kind, from, revision: resolved.customer.revision ?? 0, startedAt: now, expiresAt: now + PENDING_MS });
-		return { expiresAt: now + PENDING_MS };
+		const id = await ctx.db.insert('guestContactChanges', { bindingId: resolved.binding._id, tokenIdentifier: ctx.identity.tokenIdentifier, customerId: resolved.customer._id, kind: args.kind, from, revision: resolved.customer.revision ?? 0, startedAt: now, expiresAt: now + PENDING_MS });
+		return { id, expiresAt: now + PENDING_MS };
 	},
 });
 
 /** Copies the Clerk-verified contact onto the record. `expectedTarget`: the value the guest reviewed. */
 export const confirm = authenticatedMutation({
-	args: { expectedTarget: v.string() },
+	args: { expectedChangeId: v.id('guestContactChanges'), expectedTarget: v.string() },
 	returns: v.object({ revision: v.number() }),
 	handler: async (ctx, args) => {
 		const refused = (code: string, message: string) => new ConvexError({ code, message });
 		const change = await pendingChange(ctx, ctx.identity);
-		if (!change) throw refused('NO_CONTACT_CHANGE', 'Start the change again.');
+		if (!change || change._id !== args.expectedChangeId) throw refused('NO_CONTACT_CHANGE', 'Review the current contact change.');
 		const customer = await changeRecord(ctx, ctx.identity, change);
 		if (!customer) throw refused('CONTACT_CHANGE_VOID', 'Your guest record changed. Contact the resort to update it.');
 		const target = targetFor(ctx.identity, change);
@@ -117,13 +117,7 @@ export const confirm = authenticatedMutation({
 		});
 		if (change.kind === 'email') {
 			const binding = await ctx.db.query('guestAccounts').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', ctx.identity.tokenIdentifier)).unique();
-			if (binding) {
-				const previousEmails = [
-					{ email: binding.emailNormalized, replacedAt: Date.now() },
-					...(binding.previousEmails ?? []).filter(previous => previous.email !== binding.emailNormalized && previous.email !== target),
-				].slice(0, 10);
-				await ctx.db.patch(binding._id, { emailNormalized: target, previousEmails });
-			}
+			if (binding) await ctx.db.patch(binding._id, changedGuestEmail(binding, target));
 		}
 		await ctx.db.delete(change._id);
 		return { revision };
@@ -131,11 +125,11 @@ export const confirm = authenticatedMutation({
 });
 
 export const cancel = authenticatedMutation({
-	args: {},
+	args: { expectedChangeId: v.id('guestContactChanges') },
 	returns: v.null(),
-	handler: async ctx => {
+	handler: async (ctx, args) => {
 		const change = await ctx.db.query('guestContactChanges').withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', ctx.identity.tokenIdentifier)).unique();
-		if (change) await ctx.db.delete(change._id);
+		if (change?._id === args.expectedChangeId) await ctx.db.delete(change._id);
 		return null;
 	},
 });

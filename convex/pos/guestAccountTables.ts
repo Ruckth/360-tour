@@ -18,6 +18,8 @@ export const guestAccountTables = {
 		emailNormalized: v.string(),
 		/** Customer name at claim; editable profile names do not grant access to older automatic links. */
 		stayIdentityName: v.optional(v.string()),
+		/** Guest-selected names apply to reservations created after the name was recorded. */
+		laterStayNames: v.optional(v.array(v.object({ name: v.string(), recordedAt: v.number() }))),
 		/** Verified former addresses limited to bookings made before the address was replaced. */
 		previousEmails: v.optional(v.array(v.object({ email: v.string(), replacedAt: v.number() }))),
 		linkedAt: v.number(),

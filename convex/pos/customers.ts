@@ -266,6 +266,7 @@ export const updateCustomer = adminMutation({
 		if (JSON.stringify(customerValues(next)) === JSON.stringify(customerValues(customer))) return;
 		const now = Date.now();
 		await ctx.db.patch(customerId, { ...next, revision: (customer.revision ?? 0) + 1, updatedAt: now });
+		if (next.name !== customer.name || next.emailNormalized !== customer.emailNormalized) await scheduleCustomerPoints(ctx, [customerId]);
 		await appendRecordHistory(ctx, { entityType: 'customer', entityId: customerId, actor: admin.email, kind: 'edited', before: customerValues(customer), after: customerValues(next) });
 	}
 });

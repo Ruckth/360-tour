@@ -231,19 +231,36 @@ describe('guest data', () => {
 		expect(wallet).toMatchObject({ membership: null, partial: false, items: [{ kind: 'voucher', label: 'Spa gift', balance: 40000, total: 100000, unit: 'satang', currency: 'THB', state: 'active' }] });
 		expect(JSON.stringify(wallet)).not.toContain('SECRET-CODE');
 		expect(JSON.stringify(wallet)).not.toContain(voucherId);
+		await t.run(async ctx => {
+			const voucher = (await ctx.db.get(voucherId))!;
+			const end = resortMidnight(day(5));
+			await ctx.db.insert('vouchers', {
+				faceValue: 100000, paidBalance: 100000, goodwillBalance: 0, status: 'active', branchId: voucher.branchId,
+				customerId: a, name: 'New gift', source: voucher.source, issuedExpiresAt: end, effectiveExpiresAt: end,
+				revision: 1, settingsRevision, terms,
+			});
+		});
+		const reordered = await nicha.query(api.pos.guestAccount.wallet, { today: today() });
+		expect(reordered?.items.map(item => item.label)).toEqual(['New gift', 'Spa gift']);
+		expect(reordered?.items[1]?.key).toBe(wallet?.items[0]?.key);
+		expect(reordered?.items[0]?.key).not.toBe(wallet?.items[0]?.key);
 		expect((await somchai.query(api.pos.guestAccount.wallet, { today: today() }))?.items).toEqual([]);
+		const noon = resortMidnight(today()) + 12 * 3_600_000;
+		vi.spyOn(Date, 'now').mockReturnValue(noon);
+		await t.run(ctx => ctx.db.patch(voucherId, { effectiveExpiresAt: noon - 1 }));
+		expect(await nicha.query(api.pos.guestAccount.wallet, { today: today() })).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ label: 'Spa gift', state: 'expired' })]) });
 	});
 
 	it('changes the phone to the Clerk-verified number only, and refuses an unlinked start', async () => {
 		const { t, nicha, a } = await twoGuests();
 		const stranger = t.withIdentity(guestIdentity('stranger', 'stranger@example.com'));
 		await expect(stranger.mutation(api.pos.guestContacts.start, { kind: 'phone' })).rejects.toThrow('Connect your guest account first.');
-		await nicha.mutation(api.pos.guestContacts.start, { kind: 'phone' });
+		const { id: expectedChangeId } = await nicha.mutation(api.pos.guestContacts.start, { kind: 'phone' });
 		expect(await nicha.query(api.pos.guestContacts.pending, {})).toMatchObject({ kind: 'phone', target: null });
 		const verified = t.withIdentity({ ...guestIdentity('nicha', 'nicha@example.com'), phoneNumber: '+66 81 999 0000', phoneNumberVerified: true });
 		expect(await verified.query(api.pos.guestContacts.pending, {})).toMatchObject({ target: '+66 81 999 0000' });
-		await expect(verified.mutation(api.pos.guestContacts.confirm, { expectedTarget: '+66 81 000 0000' })).rejects.toThrow('Verify the new contact');
-		expect(await verified.mutation(api.pos.guestContacts.confirm, { expectedTarget: '+66 81 999 0000' })).toEqual({ revision: 1 });
+		await expect(verified.mutation(api.pos.guestContacts.confirm, { expectedChangeId, expectedTarget: '+66 81 000 0000' })).rejects.toThrow('Verify the new contact');
+		expect(await verified.mutation(api.pos.guestContacts.confirm, { expectedChangeId, expectedTarget: '+66 81 999 0000' })).toEqual({ revision: 1 });
 		expect(await t.run(ctx => ctx.db.get(a))).toMatchObject({ phone: '+66 81 999 0000', phoneDigits: '66819990000', notes: 'STAFF-ONLY prefers sea view; slow payer' });
 		expect(await verified.query(api.pos.guestContacts.pending, {})).toBeNull();
 		expect(await verified.query(api.pos.guestAccount.account, {})).toMatchObject({ status: 'linked' });

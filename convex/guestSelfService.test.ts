@@ -97,6 +97,8 @@ describe('first-time enrollment', () => {
 		const { customerId, guest } = await linked('Moved', 'moved@example.com');
 		await t.run(ctx => ctx.db.patch(customerId, { email: 'other@example.com', emailNormalized: 'other@example.com' }));
 		expect(await guest.query(api.pos.guestAccount.account, {})).toMatchObject({ status: 'unlinked', reason: 'contact_changed' });
+		expect(await guest.mutation(api.pos.guestAccount.claim, {})).toMatchObject({ status: 'unlinked', reason: 'contact_changed', canClaim: false });
+
 		expect(await guest.mutation(api.pos.guestEnrollment.enroll, { name: 'Moved', agreement: ENROLLMENT_WORDING_VERSION })).toEqual({ status: 'ineligible', reason: 'already_bound' });
 		expect(await t.run(ctx => ctx.db.query('customers').collect())).toHaveLength(1);
 	});

@@ -88,7 +88,7 @@ export function StayPreferencesSection() {
       <SectionTitle id="st-preferences">{t("prefs.title")}</SectionTitle>
       <p className="text-sm text-muted-foreground">{t("prefs.intro")}</p>
       {preferences === undefined ? <LoadingBlock label={t("prefs.title")} /> : preferences === null ? null : (
-        <PreferencesForm key={preferences.revision} preferences={preferences} />
+        <PreferencesForm preferences={preferences} />
       )}
     </section>
   );
@@ -98,10 +98,17 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
   const t = useTranslations("AccountSelfService");
   const save = useMutation(api.pos.guestProfileOptions.save);
   const id = useId();
-  const [dietary, setDietary] = useState(preferences.dietary ?? "");
-  const [pillow, setPillow] = useState<Pillow | "">(preferences.pillow ?? "");
-  const [occasion, setOccasion] = useState(preferences.occasion ?? "");
-  const [language, setLanguage] = useState<Language | "">(preferences.messageLanguage ?? "");
+  type Fields = { dietary: string; pillow: Pillow | ""; occasion: string; language: Language | "" };
+  const [draft, setDraft] = useState<{ revision: number; fields: Partial<Fields> } | null>(null);
+  const dietary = draft?.fields.dietary ?? preferences.dietary ?? "";
+  const pillow = draft?.fields.pillow ?? preferences.pillow ?? "";
+  const occasion = draft?.fields.occasion ?? preferences.occasion ?? "";
+  const language = draft?.fields.language ?? preferences.messageLanguage ?? "";
+
+  function edit<K extends keyof Fields>(field: K, value: Fields[K]) {
+    setDraft(current => ({ revision: current?.revision ?? preferences.revision, fields: { ...current?.fields, [field]: value } }));
+  }
+
   const [error, setError] = useState<{ field?: string; text: string } | null>(null);
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
@@ -110,15 +117,20 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     event.preventDefault();
     if (dietary.trim().length > DIETARY_MAX) return setError({ field: "dietary", text: t("prefs.tooLong", { max: DIETARY_MAX }) });
     if (occasion.trim().length > OCCASION_MAX) return setError({ field: "occasion", text: t("prefs.tooLong", { max: OCCASION_MAX }) });
+    if (draft && draft.revision !== preferences.revision) {
+      setDraft({ ...draft, revision: preferences.revision });
+      setError({ text: t("prefs.stale") });
+      return;
+    }
     setPending(true);
     setError(null);
     setStatus("");
     try {
       const result = await save({
         dietary: dietary.trim() || null, pillow: pillow || null, occasion: occasion.trim() || null, messageLanguage: language || null,
-        expectedRevision: preferences.revision,
+        expectedRevision: draft?.revision ?? preferences.revision,
       });
-      // A changed save re-keys this form from the new revision; the message lives in the section's status line.
+      setDraft(null);
       setStatus(result.changed ? t("prefs.saved") : t("prefs.unchanged"));
     } catch (failure) {
       const code = errorCode(failure);
@@ -136,7 +148,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-3" data-testid="preferences-form">
       <div className="grid gap-1">
         <label htmlFor={`${id}-diet`} className="text-sm font-semibold text-foreground">{t("prefs.dietary")}</label>
-        <input id={`${id}-diet`} className={fieldClass} value={dietary} maxLength={DIETARY_MAX} aria-invalid={invalid("dietary")} aria-describedby={`${id}-diet-hint`} onChange={(event) => setDietary(event.target.value)} />
+        <input id={`${id}-diet`} className={fieldClass} value={dietary} disabled={pending} maxLength={DIETARY_MAX} aria-invalid={invalid("dietary")} aria-describedby={`${id}-diet-hint`} onChange={(event) => edit("dietary", event.target.value)} />
         <span id={`${id}-diet-hint`} className="text-xs text-muted-foreground">{t("prefs.dietaryHint", { max: DIETARY_MAX })}</span>
       </div>
       <div className="grid gap-1">
@@ -145,14 +157,14 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
           aria-labelledby={`${id}-pillow`}
           data-testid="prefs-pillow"
           className="min-h-11"
-          value={pillow}
-          onValueChange={(value) => setPillow(value as Pillow | "")}
+          value={pillow} disabled={pending}
+          onValueChange={(value) => edit("pillow", value as Pillow | "")}
           options={[{ value: "", label: t("prefs.noPreference") }, ...PILLOW_OPTIONS.map((option) => ({ value: option, label: t(`prefs.pillows.${option}`) }))]}
         />
       </div>
       <div className="grid gap-1">
         <label htmlFor={`${id}-occasion`} className="text-sm font-semibold text-foreground">{t("prefs.occasion")}</label>
-        <input id={`${id}-occasion`} className={fieldClass} value={occasion} maxLength={OCCASION_MAX} aria-invalid={invalid("occasion")} aria-describedby={`${id}-occasion-hint`} onChange={(event) => setOccasion(event.target.value)} />
+        <input id={`${id}-occasion`} className={fieldClass} value={occasion} disabled={pending} maxLength={OCCASION_MAX} aria-invalid={invalid("occasion")} aria-describedby={`${id}-occasion-hint`} onChange={(event) => edit("occasion", event.target.value)} />
         <span id={`${id}-occasion-hint`} className="text-xs text-muted-foreground">{t("prefs.occasionHint", { max: OCCASION_MAX })}</span>
       </div>
       <div className="grid gap-1">
@@ -161,8 +173,8 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
           aria-labelledby={`${id}-lang`}
           data-testid="prefs-language"
           className="min-h-11"
-          value={language}
-          onValueChange={(value) => setLanguage(value as Language | "")}
+          value={language} disabled={pending}
+          onValueChange={(value) => edit("language", value as Language | "")}
           options={[{ value: "", label: t("prefs.noPreference") }, ...MESSAGE_LANGUAGES.map((code) => ({ value: code, label: MESSAGE_LANGUAGE_NAMES[code] }))]}
         />
       </div>

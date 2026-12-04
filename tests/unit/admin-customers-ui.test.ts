@@ -318,6 +318,36 @@ describe("Customers directory", () => {
     expect(document.activeElement).toBe(link("Mali Chan"));
   });
 
+  it("restores contact search without serializing the contact or its cursor", async () => {
+    vi.useFakeTimers();
+    const email = "private.guest@example.test";
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham")], isDone: false, continueCursor: email });
+    state.pages.set(email, { page: [row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" });
+    await render();
+    await search(email);
+    await act(async () => button("Next")!.click());
+    await act(async () => link("Daniel Weber")!.click());
+    for (const key of Object.keys(sessionStorage)) expect(sessionStorage.getItem(key)).not.toContain(email);
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await render();
+    expect(searchInput().value).toBe(email);
+    expect(state.listArgs.at(-1)).toMatchObject({ paginationOpts: { cursor: email } });
+    expect(document.activeElement).toBe(link("Daniel Weber"));
+  });
+
+  it("focuses the directory when the last result has disappeared", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" });
+    await render();
+    await act(async () => link("Nicha Sutham")!.click());
+    state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await render();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Customers");
+    expect(document.activeElement?.textContent).toContain("No customers yet");
+  });
+
   it("returns this person to the same view, applied search and page, but not another person", async () => {
     sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: false, search: "Ann", cursors: [null, "cursor_2"] }));
     state.pages.set("cursor_2", { page: [row("cust_2", "Ann Second")], isDone: true, continueCursor: "" });
@@ -1242,6 +1272,16 @@ describe("Customer profile", () => {
     expect(link("Back to To chase · Balances")?.getAttribute("href")).toBe("/admin/customers?view=chase&filter=balances");
   });
 
+  it("shows the VIP breadcrumb only with current finance access", async () => {
+    sessionStorage.setItem("admin:customers:origin", JSON.stringify({ owner: "", today, href: "/admin/customers?view=vip", label: "VIP", row: "cust_1", index: 0 }));
+    state.valueAccess = { finance: false };
+    await render();
+    expect(document.querySelector('nav[aria-label="Breadcrumb"] a[href*="vip"]')).toBeNull();
+    state.valueAccess = { finance: true };
+    await render();
+    expect(document.querySelector('nav[aria-label="Breadcrumb"] a[href*="vip"]')?.textContent?.trim()).toBe("VIP");
+  });
+
   it("jumps to each profile section and focuses it", async () => {
     await render();
     const jumps = [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Profile sections"] a')];
@@ -1321,6 +1361,20 @@ describe("Customer value", () => {
     expect(viewOptions().find((radio) => radio.checked)?.value).toBe("all");
     expect(state.valueArgs).toEqual([]);
     expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("keeps a VIP return on its saved page while finance access loads", async () => {
+    const today = resortTodayIso(Date.now());
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: false, search: "", cursors: [null, "vip-page-2"], view: "vip", today }));
+    sessionStorage.setItem("admin:customers:origin", JSON.stringify({ owner: "", today, href: "/admin/customers?view=vip", label: "VIP", row: "cust_1", index: 0 }));
+    state.valuePage = { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" };
+    const renderVip = () => act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "vip" })));
+    await renderVip();
+    expect(state.valueArgs).toEqual([]);
+    state.valueAccess = { finance: true };
+    await renderVip();
+    expect(state.valueArgs.at(-1)).toMatchObject({ view: "vip", paginationOpts: { cursor: "vip-page-2" } });
+    expect(document.activeElement).toBe(link("Nicha Sutham"));
   });
 
   it("changes the chase reason in the same filter sheet and resets to all customers", async () => {
