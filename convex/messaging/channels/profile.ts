@@ -1,5 +1,5 @@
 import { graphVersion, object, string, type SocialChannel } from './adapter';
-import { resolveMetaAccount } from '../../shared/socialAccounts';
+import { resolveLineAccount, resolveMetaAccount } from '../../shared/socialAccounts';
 
 /** Best-effort display metadata; never delays durable ingress or determines identity/authorization. */
 export async function profileName(
@@ -13,7 +13,9 @@ export async function profileName(
   const transport = typeof accountIdOrTransport === 'function' ? accountIdOrTransport : (transportArg ?? fetch);
   let token: string | undefined;
   if (channel === 'line') {
-    token = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim();
+    const resolved = resolveLineAccount(accountId, process.env);
+    if (!resolved.ok) return undefined;
+    token = resolved.token;
   } else {
     const resolved = resolveMetaAccount(channel, accountId, process.env);
     if (!resolved.ok) return undefined;

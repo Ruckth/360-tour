@@ -246,7 +246,7 @@ export const run = internalAction({
           }
         }
         if (newlyAdmitted && event.channel === 'line' && event.recipient && (!event.sourceType || event.sourceType === 'user') && !maintenancePaused()) {
-          loading = startLineLoadingIndicator(event.recipient, { controller: loadingController });
+          loading = startLineLoadingIndicator(event.recipient, { accountId: event.accountId, controller: loadingController });
         }
         const result: ConciergeReply = await runTurnHandler(ctx, { eventId, claimToken });
         if (!await ctx.runMutation(internal.messaging.worker.prepareDispatch, { eventId, claimToken, text: result.response, model: result.model, outcome: result.outcome,

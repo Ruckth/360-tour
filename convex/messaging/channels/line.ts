@@ -1,14 +1,53 @@
+import { v } from 'convex/values';
 import { richCardsEnabled } from './richCardsEnabled';
 import { array, eventDigest, number, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent } from './adapter';
-import { adminAction, canAccessResortDesk, internalQuery } from '../../auth/model';
+import { adminAction, canAccessResortDesk, internalQuery, type QueryCtx } from '../../auth/model';
 import { internal } from '../../_generated/api';
+import type { Doc } from '../../_generated/dataModel';
 import { buildLineQuickReplyItems, parseLineLocaleFromPostback, questionFromLinePostback } from '../../concierge/model';
 import { computeLinePushQuota, linePushQuotaValidator, type LinePushQuota } from '../../shared/lineQuota';
 import { lineReplyMessages, richReplyFallback } from '../../shared/richMessages';
+import {
+  parseScopedVisitorAccountId,
+  resolveLineAccount,
+  resolveLineWebhookSecret,
+  type EnvMap,
+} from '../../shared/socialAccounts';
 
 const LINE_LOADING_URL = 'https://api.line.me/v2/bot/chat/loading/start';
 const LINE_QUOTA_URL = 'https://api.line.me/v2/bot/message/quota';
 const LINE_QUOTA_CONSUMPTION_URL = 'https://api.line.me/v2/bot/message/quota/consumption';
+const LINE_BASE64_HMAC = /^[A-Za-z0-9+/]{43}=$/;
+
+function extractLineDestination(raw: string | ArrayBuffer): string | undefined {
+  try {
+    const text = typeof raw === 'string' ? raw : new TextDecoder('utf-8', { fatal: true }).decode(raw);
+    return string(object(JSON.parse(text)).destination);
+  } catch {
+    return undefined;
+  }
+}
+
+async function resolveLineSessionAccountId(ctx: QueryCtx, session: Doc<'conversations'>): Promise<string | null> {
+  const direct =
+    session.channelAccountId?.trim() ||
+    session.lastDeliveryStatus?.accountId?.trim() ||
+    parseScopedVisitorAccountId('line', session.visitorId);
+  if (direct) return direct;
+  const latestEvent = await ctx.db
+    .query('channelEvents')
+    .withIndex('by_channel_and_sessionId', (q) => q.eq('channel', 'line').eq('sessionId', session._id))
+    .order('desc')
+    .first();
+  return latestEvent?.accountId?.trim() || null;
+}
+
+type LinePushQuotaAccess = {
+  allowed: boolean;
+  sessionFound: boolean;
+  isLine: boolean;
+  accountId: string | null;
+};
 
 function normalizeLoadingSeconds(seconds?: number): number {
   const raw = typeof seconds === 'number' && Number.isFinite(seconds) ? seconds : 20;
@@ -23,9 +62,16 @@ function normalizeLoadingSeconds(seconds?: number): number {
  */
 export async function startLineLoadingIndicator(
   chatId: string,
-  options: { loadingSeconds?: number; token?: string; transport?: typeof fetch; controller?: AbortController } = {},
+  options: { loadingSeconds?: number; accountId?: string | null; token?: string; env?: EnvMap; transport?: typeof fetch; controller?: AbortController } = {},
 ): Promise<boolean> {
-  const token = options.token ?? process.env.LINE_CHANNEL_ACCESS_TOKEN;
+  let token: string | undefined;
+  if (options.token !== undefined) {
+    token = options.token.trim() || undefined;
+  } else {
+    const account = resolveLineAccount(options.accountId, options.env ?? process.env);
+    if (!account.ok) return false;
+    token = account.token;
+  }
   const trimmedChatId = chatId.trim();
   if (!token || !trimmedChatId) return false;
   const transport = options.transport ?? fetch;
@@ -48,12 +94,22 @@ export async function startLineLoadingIndicator(
 
 /** Fetch current monthly LINE push-message quota and usage from LINE's official quota endpoints. */
 export async function fetchLinePushQuota(
-  options: { token?: string; transport?: typeof fetch; now?: number } = {},
+  options: { token?: string; accountId?: string | null; env?: EnvMap; transport?: typeof fetch; now?: number } = {},
 ): Promise<LinePushQuota> {
-  const token = options.token ?? process.env.LINE_CHANNEL_ACCESS_TOKEN;
-  if (!token?.trim()) return { state: 'unconfigured' };
+  let token: string | undefined;
+  if (options.token !== undefined) {
+    token = options.token.trim() || undefined;
+    if (!token) return { state: 'unconfigured' };
+  } else {
+    const account = resolveLineAccount(options.accountId, options.env ?? process.env);
+    if (!account.ok) {
+      if (account.code === 'unconfigured') return { state: 'unconfigured' };
+      throw new Error(account.reason);
+    }
+    token = account.token;
+  }
   const transport = options.transport ?? fetch;
-  const headers = { authorization: `Bearer ${token.trim()}` };
+  const headers = { authorization: `Bearer ${token}` };
   const [quotaResponse, consumptionResponse] = await Promise.all([
     transport(LINE_QUOTA_URL, { method: 'GET', headers, signal: AbortSignal.timeout(8_000) }),
     transport(LINE_QUOTA_CONSUMPTION_URL, { method: 'GET', headers, signal: AbortSignal.timeout(8_000) }),
@@ -75,23 +131,47 @@ export async function fetchLinePushQuota(
 }
 
 export const canReadLinePushQuota = internalQuery({
-  args: {},
-  handler: async (ctx) => await canAccessResortDesk(ctx, 'chats'),
+  args: { sessionId: v.optional(v.id('conversations')) },
+  handler: async (ctx, args): Promise<LinePushQuotaAccess> => {
+    const allowed = await canAccessResortDesk(ctx, 'chats');
+    if (!allowed) return { allowed: false, sessionFound: false, isLine: false, accountId: null };
+    if (!args.sessionId) return { allowed: true, sessionFound: false, isLine: true, accountId: null };
+    const session = await ctx.db.get(args.sessionId);
+    if (!session) return { allowed: true, sessionFound: false, isLine: false, accountId: null };
+    if (session.channel !== 'line') return { allowed: true, sessionFound: true, isLine: false, accountId: null };
+    const accountId = await resolveLineSessionAccountId(ctx, session);
+    return { allowed: true, sessionFound: true, isLine: true, accountId };
+  },
 });
 
 export const getPushQuota = adminAction({
-  args: {},
+  args: { sessionId: v.optional(v.id('conversations')) },
   returns: linePushQuotaValidator,
-  handler: async (ctx): Promise<LinePushQuota> => {
-    const allowed: boolean = await ctx.runQuery(internal.messaging.channels.line.canReadLinePushQuota, {});
-    if (!allowed) throw new Error('Chat desk access required');
-    return await fetchLinePushQuota();
+  handler: async (ctx, args): Promise<LinePushQuota> => {
+    const access: LinePushQuotaAccess = await ctx.runQuery(
+      internal.messaging.channels.line.canReadLinePushQuota,
+      args.sessionId ? { sessionId: args.sessionId } : {},
+    );
+    if (!access.allowed) throw new Error('Chat desk access required');
+    if (args.sessionId && (!access.sessionFound || !access.isLine)) return { state: 'unconfigured' };
+    return await fetchLinePushQuota({ accountId: access.accountId });
   },
 });
 
 export const line: ChannelAdapter = {
   replyWindowMs: 60_000,
-  verify: (raw, signature) => verifyHmac(raw, signature, process.env.LINE_CHANNEL_SECRET, 'base64'),
+  verify: async (raw, signature) => {
+    if (!signature || !LINE_BASE64_HMAC.test(signature)) return false;
+    const scoped = Boolean(
+      process.env.LINE_CHANNEL_SECRETS?.trim() ||
+      process.env.LINE_CHANNEL_DESTINATION?.trim() ||
+      process.env.LINE_CHANNEL_ACCESS_TOKENS?.trim(),
+    );
+    const claimedDestination = scoped ? extractLineDestination(raw) : undefined;
+    const resolved = resolveLineWebhookSecret(claimedDestination, process.env);
+    if (!resolved.ok) return false;
+    return await verifyHmac(raw, signature, resolved.secret, 'base64');
+  },
   async normalize(body) {
     // The signed body's `destination` is the receiving bot's user ID: the LINE account that received the event.
     const accountId = string(object(body).destination);
@@ -109,8 +189,10 @@ export const line: ChannelAdapter = {
     }));
   },
   async send({ event, text, card, locale, transport = fetch }) {
-    const token = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim();
-    if (!token || !event.replyToken) return { state: 'rejected', reason: 'LINE reply is not configured or has no reply token', retryable: false };
+    if (!event.replyToken) return { state: 'rejected', reason: 'LINE reply has no reply token', retryable: false };
+    const account = resolveLineAccount(event.accountId, process.env);
+    if (!account.ok) return { state: 'rejected', reason: account.reason, retryable: false };
+    const token = account.token;
     const rich = richCardsEnabled('line');
     const messages = lineReplyMessages(rich ? text : richReplyFallback(text, card), rich ? card : undefined, buildLineQuickReplyItems(locale ?? parseLineLocaleFromPostback(event.postbackData)));
     try {

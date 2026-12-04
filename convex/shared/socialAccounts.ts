@@ -40,7 +40,7 @@ function parseAccountTokenMap(raw?: string): TokenMapParseResult {
   const tokens: Record<string, string> = {};
   for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
     const cleanKey = key.trim();
-    if (!cleanKey || typeof value !== 'string' || !value.trim()) {
+    if (!cleanKey || typeof value !== 'string' || !value.trim() || Object.prototype.hasOwnProperty.call(tokens, cleanKey)) {
       return { state: 'invalid' };
     }
     tokens[cleanKey] = value.trim();
@@ -237,4 +237,298 @@ export function resolveWhatsAppAccount(
   }
 
   return { ok: true, token: singleToken, pathId: encodeURIComponent(targetId), accountId: targetId };
+}
+
+export type LineSecretResolution =
+  | { ok: true; secret: string; destination?: string }
+  | { ok: false; code: 'unconfigured' | 'mismatch' | 'invalid_config'; reason: string };
+
+export type LineAccountResolution =
+  | { ok: true; token: string; accountId?: string }
+  | { ok: false; code: 'unconfigured' | 'mismatch' | 'invalid_config'; reason: string };
+
+/**
+ * Extract the receiving account ID from a scoped social `visitorId` of the form
+ * `${channel}:${accountId}:${recipient}`; unscoped IDs have no account.
+ */
+export function parseScopedVisitorAccountId(
+  channel: 'line' | 'facebook' | 'instagram' | 'whatsapp',
+  visitorId?: string | null,
+): string | null {
+  const prefix = `${channel}:`;
+  if (!visitorId?.startsWith(prefix)) return null;
+  const rest = visitorId.slice(prefix.length);
+  const sep = rest.indexOf(':');
+  if (sep <= 0 || sep >= rest.length - 1) return null;
+  return rest.slice(0, sep).trim() || null;
+}
+
+/**
+ * Resolve the LINE webhook channel secret for the claimed `destination` bot user ID.
+ *
+ * Supports:
+ * 1. Multi-account JSON map (`LINE_CHANNEL_SECRETS`): requires a non-empty `destination` and
+ *    selects ONLY that destination's signing secret (or pinned `LINE_CHANNEL_DESTINATION` +
+ *    `LINE_CHANNEL_SECRET`). Unknown or missing destinations cannot authenticate.
+ * 2. Single-account pinned destination (`LINE_CHANNEL_DESTINATION` + `LINE_CHANNEL_SECRET`):
+ *    rejects missing or mismatched destinations before verifying.
+ * 3. Single-channel deployment (only `LINE_CHANNEL_SECRET`, no maps or pinned destination):
+ *    preserves existing verification with or without `destination`.
+ */
+export function resolveLineWebhookSecret(
+  destination: string | null | undefined,
+  env: EnvMap,
+): LineSecretResolution {
+  const requestedId = destination?.trim() || undefined;
+  const configuredId = env.LINE_CHANNEL_DESTINATION?.trim() || undefined;
+  const singleSecret = env.LINE_CHANNEL_SECRET?.trim() || undefined;
+  const secretMap = parseAccountTokenMap(env.LINE_CHANNEL_SECRETS);
+
+  if (secretMap.state === 'invalid') {
+    return { ok: false, code: 'invalid_config', reason: 'LINE per-account channel secret configuration is invalid' };
+  }
+
+  if (secretMap.state === 'ok') {
+    if (!requestedId) {
+      return {
+        ok: false,
+        code: 'mismatch',
+        reason: 'LINE webhook has no destination and per-account secrets are configured',
+      };
+    }
+    if (Object.prototype.hasOwnProperty.call(secretMap.tokens, requestedId)) {
+      return { ok: true, secret: secretMap.tokens[requestedId], destination: requestedId };
+    }
+    if (configuredId && requestedId === configuredId && singleSecret) {
+      return { ok: true, secret: singleSecret, destination: configuredId };
+    }
+    return {
+      ok: false,
+      code: 'mismatch',
+      reason: `LINE account mismatch: no channel secret is configured for destination ${requestedId}`,
+    };
+  }
+
+  if (!singleSecret) {
+    return { ok: false, code: 'unconfigured', reason: 'LINE webhook secret is not configured' };
+  }
+
+  if (configuredId) {
+    if (!requestedId) {
+      return {
+        ok: false,
+        code: 'mismatch',
+        reason: `LINE webhook has no destination for configured destination ${configuredId}`,
+      };
+    }
+    if (requestedId !== configuredId) {
+      return {
+        ok: false,
+        code: 'mismatch',
+        reason: `LINE account mismatch: webhook destination ${requestedId} does not match configured destination ${configuredId}`,
+      };
+    }
+    return { ok: true, secret: singleSecret, destination: configuredId };
+  }
+
+  // Guard against misconfigured multi-bot access tokens paired with one unpinned global secret,
+  // which could otherwise let one bot's secret authenticate a webhook claiming another bot's destination.
+  const tokenMap = parseAccountTokenMap(env.LINE_CHANNEL_ACCESS_TOKENS);
+  if (tokenMap.state === 'invalid') {
+    return { ok: false, code: 'invalid_config', reason: 'LINE per-account token configuration is invalid' };
+  }
+  if (tokenMap.state === 'ok') {
+    const entries = Object.entries(tokenMap.tokens);
+    if (entries.length > 1) {
+      return {
+        ok: false,
+        code: 'mismatch',
+        reason: 'LINE per-account tokens are configured without LINE_CHANNEL_SECRETS',
+      };
+    }
+    const [onlyId] = entries[0];
+    if (!requestedId || requestedId !== onlyId) {
+      return {
+        ok: false,
+        code: 'mismatch',
+        reason: requestedId
+          ? `LINE account mismatch: no channel secret is configured for destination ${requestedId}`
+          : `LINE webhook has no destination for configured destination ${onlyId}`,
+      };
+    }
+    return { ok: true, secret: singleSecret, destination: onlyId };
+  }
+
+  return requestedId
+    ? { ok: true, secret: singleSecret, destination: requestedId }
+    : { ok: true, secret: singleSecret };
+}
+
+/**
+ * Resolve the outbound LINE Messaging API channel access token for a destination bot user ID.
+ *
+ * Supports:
+ * 1. Multi-account JSON map (`LINE_CHANNEL_ACCESS_TOKENS`): selects the exact token for
+ *    `accountId` and rejects unknown or ambiguous accounts before sending. Conversations
+ *    without a stored destination use `LINE_CHANNEL_DESTINATION` when configured, or the sole
+ *    configured map entry; when multiple accounts are configured with no pinned destination,
+ *    a conversation with no destination cannot send.
+ * 2. Single-account pinned destination (`LINE_CHANNEL_DESTINATION` + `LINE_CHANNEL_ACCESS_TOKEN`):
+ *    rejects conversations bound to another destination before sending, and uses the configured
+ *    destination for conversations that have none recorded.
+ * 3. Single-channel deployment (only `LINE_CHANNEL_ACCESS_TOKEN`): preserves existing
+ *    behavior with or without a stored destination.
+ */
+export function resolveLineAccount(
+  accountId: string | null | undefined,
+  env: EnvMap,
+): LineAccountResolution {
+  const requestedId = accountId?.trim() || undefined;
+  const configuredId = env.LINE_CHANNEL_DESTINATION?.trim() || undefined;
+  const singleToken = env.LINE_CHANNEL_ACCESS_TOKEN?.trim() || undefined;
+  const tokenMap = parseAccountTokenMap(env.LINE_CHANNEL_ACCESS_TOKENS);
+
+  if (tokenMap.state === 'invalid') {
+    return { ok: false, code: 'invalid_config', reason: 'LINE per-account token configuration is invalid' };
+  }
+
+  if (tokenMap.state === 'ok') {
+    if (requestedId) {
+      if (Object.prototype.hasOwnProperty.call(tokenMap.tokens, requestedId)) {
+        return { ok: true, token: tokenMap.tokens[requestedId], accountId: requestedId };
+      }
+      if (configuredId && requestedId === configuredId && singleToken) {
+        return { ok: true, token: singleToken, accountId: configuredId };
+      }
+      return {
+        ok: false,
+        code: 'mismatch',
+        reason: `LINE account mismatch: no access token is configured for account ${requestedId}`,
+      };
+    }
+
+    if (configuredId) {
+      const token = Object.prototype.hasOwnProperty.call(tokenMap.tokens, configuredId)
+        ? tokenMap.tokens[configuredId]
+        : singleToken;
+      if (token) {
+        return { ok: true, token, accountId: configuredId };
+      }
+      return {
+        ok: false,
+        code: 'unconfigured',
+        reason: `LINE replies are not configured for account ${configuredId}`,
+      };
+    }
+
+    const entries = Object.entries(tokenMap.tokens);
+    if (entries.length === 1) {
+      const [onlyId, onlyToken] = entries[0];
+      return { ok: true, token: onlyToken, accountId: onlyId };
+    }
+
+    return {
+      ok: false,
+      code: 'mismatch',
+      reason: 'LINE conversation has no account ID and multiple accounts are configured',
+    };
+  }
+
+  const secretMap = parseAccountTokenMap(env.LINE_CHANNEL_SECRETS);
+  if (secretMap.state === 'invalid') {
+    return { ok: false, code: 'invalid_config', reason: 'LINE per-account channel secret configuration is invalid' };
+  }
+  if (secretMap.state === 'ok' && !configuredId) {
+    const entries = Object.entries(secretMap.tokens);
+    if (entries.length > 1) {
+      return {
+        ok: false,
+        code: 'mismatch',
+        reason: 'LINE per-account secrets are configured without LINE_CHANNEL_ACCESS_TOKENS',
+      };
+    }
+    const [onlyId] = entries[0];
+    if (requestedId && requestedId !== onlyId) {
+      return {
+        ok: false,
+        code: 'mismatch',
+        reason: `LINE account mismatch: conversation account ${requestedId} does not match configured account ${onlyId}`,
+      };
+    }
+    if (!singleToken) {
+      return { ok: false, code: 'unconfigured', reason: 'LINE replies are not configured' };
+    }
+    return { ok: true, token: singleToken, accountId: onlyId };
+  }
+
+  if (!singleToken) {
+    return { ok: false, code: 'unconfigured', reason: 'LINE replies are not configured' };
+  }
+
+  if (configuredId) {
+    if (requestedId && requestedId !== configuredId) {
+      return {
+        ok: false,
+        code: 'mismatch',
+        reason: `LINE account mismatch: conversation account ${requestedId} does not match configured account ${configuredId}`,
+      };
+    }
+    return { ok: true, token: singleToken, accountId: configuredId };
+  }
+
+  if (requestedId) {
+    return { ok: true, token: singleToken, accountId: requestedId };
+  }
+
+  return { ok: true, token: singleToken };
+}
+
+/**
+ * Checks whether a LINE conversation's destination conflicts with configured account
+ * restrictions in the current environment (without requiring tokens to be present in this env,
+ * e.g. when Convex claims a staff reply that Vercel delivers).
+ */
+export function lineAccountConfigConflict(
+  accountId: string | null | undefined,
+  env: EnvMap,
+): string | null {
+  const requestedId = accountId?.trim() || undefined;
+  const configuredId = env.LINE_CHANNEL_DESTINATION?.trim() || undefined;
+  const tokenMap = parseAccountTokenMap(env.LINE_CHANNEL_ACCESS_TOKENS);
+
+  if (tokenMap.state === 'invalid') {
+    return 'LINE per-account token configuration is invalid';
+  }
+  if (tokenMap.state === 'ok') {
+    if (requestedId) {
+      if (Object.prototype.hasOwnProperty.call(tokenMap.tokens, requestedId)) return null;
+      if (configuredId && requestedId === configuredId) return null;
+      return `LINE account mismatch: no access token is configured for account ${requestedId}`;
+    }
+    if (!configuredId && Object.keys(tokenMap.tokens).length > 1) {
+      return 'LINE conversation has no account ID and multiple accounts are configured';
+    }
+    return null;
+  }
+
+  const secretMap = parseAccountTokenMap(env.LINE_CHANNEL_SECRETS);
+  if (secretMap.state === 'invalid') {
+    return 'LINE per-account channel secret configuration is invalid';
+  }
+  if (secretMap.state === 'ok') {
+    if (requestedId) {
+      if (Object.prototype.hasOwnProperty.call(secretMap.tokens, requestedId)) return null;
+      if (configuredId && requestedId === configuredId) return null;
+      return `LINE account mismatch: no channel secret is configured for destination ${requestedId}`;
+    }
+    if (!configuredId && Object.keys(secretMap.tokens).length > 1) {
+      return 'LINE conversation has no account ID and multiple accounts are configured';
+    }
+    return null;
+  }
+
+  if (configuredId && requestedId && requestedId !== configuredId) {
+    return `LINE account mismatch: conversation account ${requestedId} does not match configured account ${configuredId}`;
+  }
+  return null;
 }

@@ -49,7 +49,7 @@
       <ol class="annot">
         <li><span class="n">1</span>A raw provider ID is shown as if it were a handle. <a href="https://github.com/Ruckth/360-tour/blob/488104a2/convex/messaging/ingress.ts#L30">ingress.ts:30</a> writes <code>visitorContactHandle: event.recipient</code>, and <a href="https://github.com/Ruckth/360-tour/blob/488104a2/src/components/admin/AdminSessionDetail.tsx#L56">ContactLine</a> prints it.</li>
         <li><span class="n">2</span>The Messenger row uses the Facebook “f” and is named “Facebook guest”. <a href="https://github.com/Ruckth/360-tour/blob/488104a2/src/components/admin/labels.ts#L30">labels.ts:30–37</a></li>
-        <li><span class="n">3</span>The guest's own widget does not show the AI/Staff difference at all. The <code>source</code> field is dropped in <a href="https://github.com/Ruckth/360-tour/blob/488104a2/src/components/chat/session/useChatTranscript.ts#L19">useChatTranscript.ts:19</a>.</li>
+        <li><span class="n">3</span>Guests already received replies in one conversation. The desk retains author details, and the guest transcript omits the <code>source</code> field in <a href="https://github.com/Ruckth/360-tour/blob/488104a2/src/components/chat/session/useChatTranscript.ts#L19">useChatTranscript.ts:19</a>.</li>
         <li><span class="n">4</span>The assignee is an email typed by hand. <a href="https://github.com/Ruckth/360-tour/blob/488104a2/src/components/admin/AdminSessionActions.tsx#L223">AdminSessionActions.tsx:223</a> · <a href="https://github.com/Ruckth/360-tour/blob/488104a2/src/components/admin/AdminSessionDetail.tsx#L608">AdminSessionDetail.tsx:608</a></li>
       </ol>
     </figure>

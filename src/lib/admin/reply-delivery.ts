@@ -1,6 +1,6 @@
 import { splitInstagramStaffReply } from "convex/shared/adminReply";
 import { whatsappAddressFields } from "convex/shared/richMessages";
-import { channelDisplayName, resolveMetaAccount, resolveWhatsAppAccount } from "convex/shared/socialAccounts";
+import { channelDisplayName, resolveLineAccount, resolveMetaAccount, resolveWhatsAppAccount } from "convex/shared/socialAccounts";
 
 export type ReplyChannel = "web" | "line" | "facebook" | "whatsapp" | "instagram";
 
@@ -115,16 +115,18 @@ export async function deliverAdminReply(
   let body: object;
 
   switch (reply.channel) {
-    case "line":
+    case "line": {
+      const account = resolveLineAccount(reply.accountId, env);
+      if (!account.ok) throw new Error(account.reason);
       url = "https://api.line.me/v2/bot/message/push";
-      token = env.LINE_CHANNEL_ACCESS_TOKEN?.trim();
-      if (!token) throw new Error("LINE replies are not configured");
+      token = account.token;
       headers["x-line-retry-key"] = reply.requestId;
       body = {
         to: reply.recipient,
         messages: [{ type: "text", text: reply.content }],
       };
       break;
+    }
     case "facebook": {
       const account = resolveMetaAccount("facebook", reply.accountId, env);
       if (!account.ok) throw new Error(account.reason);

@@ -28,6 +28,72 @@ describe("admin reply delivery", () => {
     });
   });
 
+  it("routes multi-resort LINE push messages by destination token and rejects unknown, mismatched or ambiguous accounts before sending", async () => {
+    const send = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
+    const multiEnv = {
+      LINE_CHANNEL_ACCESS_TOKENS: JSON.stringify({ "U-north": "tok-north", "U-south": "tok-south" }),
+    };
+
+    await deliverAdminReply(
+      { channel: "line", recipient: "Uguest1", accountId: "U-north", content: "North hello", requestId: "req-line-north" },
+      multiEnv,
+      send,
+    );
+    await deliverAdminReply(
+      { channel: "line", recipient: "Uguest1", accountId: "U-south", content: "South hello", requestId: "req-line-south" },
+      multiEnv,
+      send,
+    );
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0][1]?.headers).toMatchObject({ authorization: "Bearer tok-north", "x-line-retry-key": "req-line-north" });
+    expect(send.mock.calls[1][1]?.headers).toMatchObject({ authorization: "Bearer tok-south", "x-line-retry-key": "req-line-south" });
+
+    // Unknown destination and legacy empty destination fail BEFORE calling transport in multi-account mode.
+    await expect(
+      deliverAdminReply(
+        { channel: "line", recipient: "Uguest1", accountId: "U-unknown", content: "Hi", requestId: "req-line-unknown" },
+        multiEnv,
+        send,
+      ),
+    ).rejects.toThrow(/LINE account mismatch/);
+    await expect(
+      deliverAdminReply(
+        { channel: "line", recipient: "Uguest1", content: "Hi", requestId: "req-line-legacy" },
+        multiEnv,
+        send,
+      ),
+    ).rejects.toThrow(/multiple accounts are configured/);
+    expect(send).toHaveBeenCalledTimes(2);
+
+    // Pinned LINE_CHANNEL_DESTINATION allows legacy empty threads in multi-account mode and rejects mismatches in single-channel mode.
+    await deliverAdminReply(
+      { channel: "line", recipient: "Uguest1", content: "Legacy pinned", requestId: "req-line-pinned-legacy" },
+      { ...multiEnv, LINE_CHANNEL_DESTINATION: "U-north" },
+      send,
+    );
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(send.mock.calls[2][1]?.headers).toMatchObject({ authorization: "Bearer tok-north" });
+
+    await expect(
+      deliverAdminReply(
+        { channel: "line", recipient: "Uguest1", accountId: "U-south", content: "Wrong bot", requestId: "req-line-pinned-mismatch" },
+        { LINE_CHANNEL_ACCESS_TOKEN: "tok-north", LINE_CHANNEL_DESTINATION: "U-north" },
+        send,
+      ),
+    ).rejects.toThrow(/LINE account mismatch/);
+    expect(send).toHaveBeenCalledTimes(3);
+
+    // Malformed token map rejects before sending even if single token exists.
+    await expect(
+      deliverAdminReply(
+        { channel: "line", recipient: "Uguest1", accountId: "U-north", content: "Bad map", requestId: "req-line-bad-map" },
+        { LINE_CHANNEL_ACCESS_TOKEN: "tok-north", LINE_CHANNEL_ACCESS_TOKENS: "{bad" },
+        send,
+      ),
+    ).rejects.toThrow(/invalid/);
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
   it("does not call a channel API for web replies", async () => {
     const send = vi.fn<typeof fetch>();
     await deliverAdminReply(

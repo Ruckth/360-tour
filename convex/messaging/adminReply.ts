@@ -9,7 +9,7 @@ import { answerAccepted, assertNoPendingStaffSend, latestGuestId, sendFailed } f
 
 import { MAX_ADMIN_REPLY_LENGTH } from '../shared/adminReply';
 import { INSTAGRAM_TEXT_BYTE_LIMIT, utf8ByteLength } from '../shared/richMessages';
-import { channelDisplayName, metaAccountConfigConflict } from '../shared/socialAccounts';
+import { channelDisplayName, lineAccountConfigConflict, metaAccountConfigConflict, parseScopedVisitorAccountId } from '../shared/socialAccounts';
 import { sessionWithLiveSmsConsent } from './channels/smsConsent';
 import { staffChannelReplyBlocked } from './channels/staff';
 
@@ -28,7 +28,7 @@ export function recipientForSession(session: {
     : undefined;
   if (
     fromVisitorId &&
-    (session.channel === 'facebook' || session.channel === 'instagram' || session.channel === 'whatsapp')
+    (session.channel === 'line' || session.channel === 'facebook' || session.channel === 'instagram' || session.channel === 'whatsapp')
   ) {
     const sep = fromVisitorId.indexOf(':');
     if (sep > 0 && sep < fromVisitorId.length - 1) {
@@ -59,14 +59,13 @@ export function accountIdForSession(session: {
     (session.channel === 'instagram' ? delivery?.instagramAccountId?.trim() : undefined) ||
     (session.channel === 'whatsapp' ? delivery?.phoneNumberId?.trim() : undefined);
   if (fromDelivery) return fromDelivery;
-  const prefix = `${session.channel}:`;
   if (
-    session.visitorId?.startsWith(prefix) &&
-    (session.channel === 'facebook' || session.channel === 'instagram' || session.channel === 'whatsapp')
+    session.channel === 'line' ||
+    session.channel === 'facebook' ||
+    session.channel === 'instagram' ||
+    session.channel === 'whatsapp'
   ) {
-    const rest = session.visitorId.slice(prefix.length);
-    const sep = rest.indexOf(':');
-    if (sep > 0) return rest.slice(0, sep).trim() || null;
+    return parseScopedVisitorAccountId(session.channel, session.visitorId);
   }
   return null;
 }
@@ -74,12 +73,12 @@ export function accountIdForSession(session: {
 async function resolveSessionAccountId(ctx: QueryCtx | MutationCtx, session: Doc<'conversations'>): Promise<string | null> {
   const direct = accountIdForSession(session);
   if (direct) return direct;
-  if (session.channel !== 'facebook' && session.channel !== 'instagram' && session.channel !== 'whatsapp') {
+  if (session.channel !== 'line' && session.channel !== 'facebook' && session.channel !== 'instagram' && session.channel !== 'whatsapp') {
     return null;
   }
   const latestEvent = await ctx.db
     .query('channelEvents')
-    .withIndex('by_channel_and_sessionId', (q) => q.eq('channel', session.channel as 'facebook' | 'instagram' | 'whatsapp').eq('sessionId', session._id))
+    .withIndex('by_channel_and_sessionId', (q) => q.eq('channel', session.channel as 'line' | 'facebook' | 'instagram' | 'whatsapp').eq('sessionId', session._id))
     .order('desc')
     .first();
   if (!latestEvent) return null;
@@ -141,6 +140,9 @@ async function claimReply(ctx: MutationCtx, email: string, args: ClaimArgs) {
     const accountId = await resolveSessionAccountId(ctx, session);
     if (session.channel === 'facebook' || session.channel === 'instagram') {
       const accountConflict = metaAccountConfigConflict(session.channel, accountId, process.env);
+      if (accountConflict) throw new Error(accountConflict);
+    } else if (session.channel === 'line') {
+      const accountConflict = lineAccountConfigConflict(accountId, process.env);
       if (accountConflict) throw new Error(accountConflict);
     }
 

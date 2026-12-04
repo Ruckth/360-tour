@@ -539,3 +539,289 @@ describe('Meta account routing, mismatch rejection, cross-channel callbacks and 
     expect(body.messages[0].text).not.toContain('(facebook)');
   });
 });
+
+async function signLineBody(raw: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const bytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)));
+  return btoa(String.fromCharCode(...bytes));
+}
+
+describe('LINE multi-resort provider routing', () => {
+  const BOT_NORTH = 'U0000000000000000000000000000000a';
+  const BOT_SOUTH = 'U0000000000000000000000000000000b';
+  const BOT_UNKNOWN = 'U00000000000000000000000000000099';
+
+  const linePayload = (destination: string | undefined, eventId: string, text = 'Hello') => ({
+    ...(destination ? { destination } : {}),
+    events: [{
+      webhookEventId: eventId,
+      type: 'message',
+      source: { type: 'user', userId: 'U-guest-1' },
+      replyToken: `rt-${eventId}`,
+      timestamp: Date.now(),
+      message: { id: `msg-${eventId}`, type: 'text', text },
+    }],
+  });
+
+  it('verifies real HTTP /line/webhook against the claimed destination secret and blocks cross-bot, unknown, missing and malformed configs', async () => {
+    vi.stubEnv('LINE_CHANNEL_SECRETS', JSON.stringify({ [BOT_NORTH]: 'sec-north', [BOT_SOUTH]: 'sec-south' }));
+    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKENS', JSON.stringify({ [BOT_NORTH]: 'tok-north', [BOT_SOUTH]: 'tok-south' }));
+    // Even if a leftover legacy global secret is present, multi-account mode must never let it authenticate unknown accounts.
+    vi.stubEnv('LINE_CHANNEL_SECRET', 'legacy-global-secret');
+
+    const t = createHarness(convexTest);
+    const postLine = async (payload: object, secret: string) => {
+      const raw = JSON.stringify(payload);
+      return await t.fetch('/line/webhook', {
+        method: 'POST',
+        headers: { 'x-line-signature': await signLineBody(raw, secret) },
+        body: raw,
+      });
+    };
+
+    // Valid signatures for two different bot accounts succeed and create isolated conversations.
+    expect((await postLine(linePayload(BOT_NORTH, 'evt-north'), 'sec-north')).status).toBe(200);
+    expect((await postLine(linePayload(BOT_SOUTH, 'evt-south'), 'sec-south')).status).toBe(200);
+
+    // Cross-bot signing fails with 401 before normalizing.
+    expect((await postLine(linePayload(BOT_NORTH, 'evt-cross-1'), 'sec-south')).status).toBe(401);
+    expect((await postLine(linePayload(BOT_SOUTH, 'evt-cross-2'), 'sec-north')).status).toBe(401);
+
+    // Unknown destination cannot authenticate with another bot's secret or the legacy global secret.
+    expect((await postLine(linePayload(BOT_UNKNOWN, 'evt-unk-1'), 'sec-north')).status).toBe(401);
+    expect((await postLine(linePayload(BOT_UNKNOWN, 'evt-unk-2'), 'legacy-global-secret')).status).toBe(401);
+
+    // Missing destination cannot authenticate in multi-account mode.
+    expect((await postLine(linePayload(undefined, 'evt-empty-1'), 'sec-north')).status).toBe(401);
+    expect((await postLine(linePayload(undefined, 'evt-empty-2'), 'legacy-global-secret')).status).toBe(401);
+
+    // Only the two legitimately signed events were persisted.
+    const events = await t.run(ctx => ctx.db.query('channelEvents').take(10));
+    expect(events.map(e => [e.eventKey, e.accountId])).toEqual([
+      ['evt-north', BOT_NORTH],
+      ['evt-south', BOT_SOUTH],
+    ]);
+    const sessions = await t.run(ctx => ctx.db.query('conversations').take(10));
+    expect(sessions).toHaveLength(2);
+    expect(sessions.map(s => s.channelAccountId).sort()).toEqual([BOT_NORTH, BOT_SOUTH]);
+
+    // Malformed LINE_CHANNEL_SECRETS fails closed even with LINE_CHANNEL_SECRET present.
+    vi.stubEnv('LINE_CHANNEL_SECRETS', '{invalid-json');
+    expect((await postLine(linePayload(BOT_NORTH, 'evt-bad-cfg'), 'legacy-global-secret')).status).toBe(401);
+
+    // Multi-bot access tokens paired with only an unpinned legacy secret also fail closed.
+    vi.stubEnv('LINE_CHANNEL_SECRETS', '');
+    vi.stubEnv('LINE_CHANNEL_DESTINATION', '');
+    expect((await postLine(linePayload(BOT_NORTH, 'evt-unpinned-multi'), 'legacy-global-secret')).status).toBe(401);
+
+    // Pinned single-bot destination accepts only that destination and rejects others or missing destination.
+    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKENS', '');
+    vi.stubEnv('LINE_CHANNEL_DESTINATION', BOT_NORTH);
+    expect((await postLine(linePayload(BOT_NORTH, 'evt-pinned-ok'), 'legacy-global-secret')).status).toBe(200);
+    expect((await postLine(linePayload(BOT_SOUTH, 'evt-pinned-wrong'), 'legacy-global-secret')).status).toBe(401);
+    expect((await postLine(linePayload(undefined, 'evt-pinned-missing'), 'legacy-global-secret')).status).toBe(401);
+  });
+
+  it('uses each destination token for profile lookup, loading indicator, AI reply, and explicit-expiry push fallback while failing closed on unknown or ambiguous accounts', async () => {
+    vi.stubEnv('LINE_CHANNEL_SECRETS', JSON.stringify({ [BOT_NORTH]: 'sec-north', [BOT_SOUTH]: 'sec-south' }));
+    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKENS', JSON.stringify({ [BOT_NORTH]: 'tok-north', [BOT_SOUTH]: 'tok-south' }));
+    const t = createHarness(convexTest);
+
+    const recordCalls: Array<{ url: string; auth: string | null }> = [];
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      recordCalls.push({ url, auth: headers.get('authorization') });
+      if (url.includes('/v2/bot/profile/')) {
+        return Response.json({ displayName: headers.get('authorization') === 'Bearer tok-north' ? 'North Guest' : 'South Guest' });
+      }
+      return Response.json({});
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    // Full worker run for two different LINE bots (follow events trigger profile, loading, and reply with no live LLM call).
+    const postFollow = async (destination: string, secret: string, eventId: string) => {
+      const raw = JSON.stringify({
+        destination,
+        events: [{ webhookEventId: eventId, type: 'follow', source: { type: 'user', userId: 'U-guest-1' }, replyToken: `rt-${eventId}`, timestamp: Date.now() }],
+      });
+      const res = await t.fetch('/line/webhook', {
+        method: 'POST',
+        headers: { 'x-line-signature': await signLineBody(raw, secret) },
+        body: raw,
+      });
+      expect(res.status).toBe(200);
+    };
+
+    await postFollow(BOT_NORTH, 'sec-north', 'follow-north');
+    await postFollow(BOT_SOUTH, 'sec-south', 'follow-south');
+    const [northEvent, southEvent] = await t.run(ctx => ctx.db.query('channelEvents').take(5));
+    await t.action(internal.messaging.worker.run, { eventId: northEvent._id });
+    await t.action(internal.messaging.worker.run, { eventId: southEvent._id });
+
+    expect(recordCalls.filter(c => c.auth === 'Bearer tok-north').map(c => new URL(c.url).pathname)).toEqual([
+      '/v2/bot/profile/U-guest-1',
+      '/v2/bot/chat/loading/start',
+      '/v2/bot/message/reply',
+    ]);
+    expect(recordCalls.filter(c => c.auth === 'Bearer tok-south').map(c => new URL(c.url).pathname)).toEqual([
+      '/v2/bot/profile/U-guest-1',
+      '/v2/bot/chat/loading/start',
+      '/v2/bot/message/reply',
+    ]);
+
+    // Explicit reply-token expiry fallback pushes with that event's destination token.
+    const pushCalls: Array<{ url: string; auth: string | null }> = [];
+    const expiryTransport: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const auth = new Headers(init?.headers).get('authorization');
+      pushCalls.push({ url, auth });
+      if (url.endsWith('/message/reply')) return new Response('{"message":"Reply token expired"}', { status: 400 });
+      return Response.json({});
+    };
+    expect(await adapters.line.send({ event: southEvent, text: 'Welcome to South', siteUrl: 'https://resort.example', transport: expiryTransport })).toMatchObject({ state: 'sent' });
+    expect(pushCalls).toEqual([
+      { url: 'https://api.line.me/v2/bot/message/reply', auth: 'Bearer tok-south' },
+      { url: 'https://api.line.me/v2/bot/message/push', auth: 'Bearer tok-south' },
+    ]);
+
+    // Unknown or empty legacy destination in multi-account mode never calls transport for send, loading, or profile.
+    const unusedTransport = vi.fn<typeof fetch>();
+    expect(await profileName('line', 'U-guest-1', BOT_UNKNOWN, unusedTransport)).toBeUndefined();
+    expect(await profileName('line', 'U-guest-1', undefined, unusedTransport)).toBeUndefined();
+    expect(await startLineLoadingIndicator('U-guest-1', { accountId: BOT_UNKNOWN, transport: unusedTransport })).toBe(false);
+    expect(await startLineLoadingIndicator('U-guest-1', { accountId: undefined, transport: unusedTransport })).toBe(false);
+
+    const unknownSend = await adapters.line.send({
+      event: { ...northEvent, accountId: BOT_UNKNOWN },
+      text: 'Hi',
+      siteUrl: 'https://resort.example',
+      transport: unusedTransport,
+    });
+    expect(unknownSend).toMatchObject({ state: 'rejected', retryable: false });
+    expect(unknownSend.reason).toContain('LINE account mismatch');
+
+    const legacyAmbiguousSend = await adapters.line.send({
+      event: { ...northEvent, accountId: undefined },
+      text: 'Hi',
+      siteUrl: 'https://resort.example',
+      transport: unusedTransport,
+    });
+    expect(legacyAmbiguousSend).toMatchObject({ state: 'rejected', retryable: false });
+    expect(legacyAmbiguousSend.reason).toContain('multiple accounts are configured');
+    expect(unusedTransport).not.toHaveBeenCalled();
+  });
+
+  it('fetches LINE push quota for the selected thread destination and guards legacy/ambiguous threads', async () => {
+    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKENS', JSON.stringify({ [BOT_NORTH]: 'tok-north', [BOT_SOUTH]: 'tok-south' }));
+    const t = createHarness(convexTest);
+    const admin = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'owner-line-multi' });
+
+    const [northSession, southSession, legacySession, webSession] = await t.run(async ctx => [
+      await ctx.db.insert('conversations', { channel: 'line', channelAccountId: BOT_NORTH, channelRecipientId: 'U-1', visitorId: `line:${BOT_NORTH}:U-1`, createdAt: Date.now() }),
+      await ctx.db.insert('conversations', { channel: 'line', channelAccountId: BOT_SOUTH, channelRecipientId: 'U-2', visitorId: `line:${BOT_SOUTH}:U-2`, createdAt: Date.now() }),
+      await ctx.db.insert('conversations', { channel: 'line', channelRecipientId: 'U-3', visitorId: 'line:U-3', createdAt: Date.now() }),
+      await ctx.db.insert('conversations', { channel: 'web', visitorId: 'web:1', createdAt: Date.now() }),
+    ]);
+
+    const seenTokens: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const auth = new Headers(init?.headers).get('authorization') ?? '';
+      seenTokens.push(auth);
+      if (auth === 'Bearer tok-north') {
+        return url.endsWith('/quota') ? Response.json({ type: 'limited', value: 200 }) : Response.json({ totalUsage: 50 });
+      }
+      if (auth === 'Bearer tok-south') {
+        return url.endsWith('/quota') ? Response.json({ type: 'limited', value: 200 }) : Response.json({ totalUsage: 190 });
+      }
+      return new Response('unauthorized', { status: 401 });
+    }));
+
+    expect(await admin.action(api.messaging.channels.line.getPushQuota, { sessionId: northSession })).toMatchObject({
+      state: 'limited', limit: 200, used: 50, remaining: 150, low: false, exhausted: false,
+    });
+    expect(await admin.action(api.messaging.channels.line.getPushQuota, { sessionId: southSession })).toMatchObject({
+      state: 'limited', limit: 200, used: 190, remaining: 10, low: true, exhausted: false,
+    });
+    expect(seenTokens).toEqual(['Bearer tok-north', 'Bearer tok-north', 'Bearer tok-south', 'Bearer tok-south']);
+
+    // Empty legacy thread in multi-account mode without pinned destination fails safely without hitting LINE.
+    await expect(admin.action(api.messaging.channels.line.getPushQuota, { sessionId: legacySession })).rejects.toThrow(/multiple accounts are configured/);
+    await expect(admin.action(api.messaging.channels.line.getPushQuota, {})).rejects.toThrow(/multiple accounts are configured/);
+    expect(await admin.action(api.messaging.channels.line.getPushQuota, { sessionId: webSession })).toEqual({ state: 'unconfigured' });
+    expect(seenTokens).toHaveLength(4);
+
+    // Pinning LINE_CHANNEL_DESTINATION lets legacy threads resolve cleanly to that destination's quota.
+    vi.stubEnv('LINE_CHANNEL_DESTINATION', BOT_NORTH);
+    expect(await admin.action(api.messaging.channels.line.getPushQuota, { sessionId: legacySession })).toMatchObject({
+      state: 'limited', remaining: 150,
+    });
+  });
+
+  it('returns the LINE destination on adminReply.claim, rejects mismatched/ambiguous threads before claiming, and keeps multi-account staff LINE alerts safe', async () => {
+    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKENS', JSON.stringify({ [BOT_NORTH]: 'tok-north', [BOT_SOUTH]: 'tok-south' }));
+    const t = createHarness(convexTest);
+    const admin = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'owner-line-claim' });
+
+    const [northSession, scopedVisitorSession, legacySession, unknownSession] = await t.run(async ctx => [
+      await ctx.db.insert('conversations', { channel: 'line', channelAccountId: BOT_NORTH, channelRecipientId: 'U-1', visitorId: `line:${BOT_NORTH}:U-1`, createdAt: Date.now() }),
+      await ctx.db.insert('conversations', { channel: 'line', visitorId: `line:${BOT_SOUTH}:U-2`, createdAt: Date.now() }),
+      await ctx.db.insert('conversations', { channel: 'line', channelRecipientId: 'U-3', visitorId: 'line:U-3', createdAt: Date.now() }),
+      await ctx.db.insert('conversations', { channel: 'line', channelAccountId: BOT_UNKNOWN, channelRecipientId: 'U-4', visitorId: `line:${BOT_UNKNOWN}:U-4`, createdAt: Date.now() }),
+    ]);
+
+    expect(await admin.mutation(api.messaging.adminReply.claim, {
+      sessionId: northSession,
+      requestId: '00000000-0000-4000-8000-000000000101',
+      content: 'Hello from North',
+    })).toEqual({ state: 'new', channel: 'line', recipient: 'U-1', accountId: BOT_NORTH });
+
+    expect(await admin.mutation(api.messaging.adminReply.claim, {
+      sessionId: scopedVisitorSession,
+      requestId: '00000000-0000-4000-8000-000000000102',
+      content: 'Hello from South',
+    })).toEqual({ state: 'new', channel: 'line', recipient: 'U-2', accountId: BOT_SOUTH });
+
+    await expect(admin.mutation(api.messaging.adminReply.claim, {
+      sessionId: legacySession,
+      requestId: '00000000-0000-4000-8000-000000000103',
+      content: 'Ambiguous reply',
+    })).rejects.toThrow(/multiple accounts are configured/);
+
+    await expect(admin.mutation(api.messaging.adminReply.claim, {
+      sessionId: unknownSession,
+      requestId: '00000000-0000-4000-8000-000000000104',
+      content: 'Unknown bot reply',
+    })).rejects.toThrow(/LINE account mismatch/);
+
+    // Failed claims never write an adminReplyAttempts row.
+    const attempts = await t.run(ctx => ctx.db.query('adminReplyAttempts').take(10));
+    expect(attempts).toHaveLength(2);
+
+    // Staff LINE alerts skip safely when multiple bots are configured without a pinned default destination.
+    vi.stubEnv('STAFF_LINE_USER_ID', 'U-staff');
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+    await t.action(internal.messaging.alerts.sendStaffAlert, {
+      sessionId: northSession,
+      channel: 'line',
+      guestName: 'Suda',
+      lastMessage: 'Need help',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Pinning LINE_CHANNEL_DESTINATION routes staff alerts to that destination's token.
+    vi.stubEnv('LINE_CHANNEL_DESTINATION', BOT_NORTH);
+    await t.action(internal.messaging.alerts.sendStaffAlert, {
+      sessionId: northSession,
+      channel: 'line',
+      guestName: 'Suda',
+      lastMessage: 'Need help',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers).toMatchObject({ authorization: 'Bearer tok-north' });
+    warnSpy.mockRestore();
+  });
+});

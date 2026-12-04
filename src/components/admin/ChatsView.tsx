@@ -338,12 +338,12 @@ export function ChatsView() {
     reply.pending,
   ]);
 
-  const lineQuota = useLinePushQuota(selectedSession?.channel === "line");
+  const isLine = selectedSession?.channel === "line";
+  const lineQuota = useLinePushQuota(isLine, selectedSession?._id);
   const aiAssist = useAiTurnAssist({ session: selectedSession, messages: transcriptMessages, composer: reply,
     inputIds: ["admin-reply-desktop", "admin-reply-mobile"] });
 
   function sendAdminReply() {
-    const isLine = selectedSession?.channel === "line";
     // The transcript stays on screen while the backend moves the conversation to its new queue.
     return reply.send(() => {
       if (isLine) lineQuota.refresh();
