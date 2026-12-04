@@ -13,6 +13,7 @@ import { createGuestToken, hashGuestToken } from './guestToken';
 import { recordLead } from './leadWriter';
 import { recordGuest } from './pipeline';
 import { enforceRateLimit } from './rateLimit';
+import { serviceAttendeeForTurn } from '../pos/model';
 
 const BROWSER_HANDOFF_TTL_MS = 5 * 60 * 1000;
 
@@ -46,7 +47,8 @@ function publicSession(session: Doc<'conversations'>) {
 		messageCount: session.messageCount,
 		latestMessageAt: session.latestMessageAt,
 		createdAt: session.createdAt,
-		aiPaused: Boolean(session.aiPaused)
+		aiPaused: Boolean(session.aiPaused),
+		pendingServiceConfirmation: Boolean(session.pendingServiceQuote && !session.pendingServiceQuote.appointmentId),
 	};
 }
 
@@ -379,6 +381,7 @@ export const sendMessage = guestMutation({
   args: {
     clientMessageId: v.string(), content: v.string(), locale: v.optional(v.string()), propertySlug: v.optional(v.string()),
     actionHint: v.optional(chatActionValidator), marketing: v.optional(marketingCaptureValidator),
+    serviceForMe: v.optional(v.object({ email: v.string(), linkedAt: v.number() })),
   },
   returns: v.object({ eventId: v.id('channelEvents'), userMessageId: v.id('messages'), duplicate: v.boolean() }),
   handler: async (ctx, args) => {
@@ -395,9 +398,12 @@ export const sendMessage = guestMutation({
     if (args.marketing !== undefined) await ctx.db.patch(args.sessionId, { marketingCapture: cleanCapture(args.marketing) });
     const now = Date.now();
     const userMessageId = await recordGuest(ctx, args.sessionId, content);
+    const serviceAttendee = args.serviceForMe && ctx.guestSession.channel === 'web'
+      ? await serviceAttendeeForTurn(ctx, args.serviceForMe)
+      : undefined;
     const eventId = await insertChannelEvent(ctx, {
       channel: 'web', eventKey, sessionId: args.sessionId, eventType: 'message', messageText: content, userMessageId,
-      locale: args.locale, propertySlug: args.propertySlug, actionHint: args.actionHint,
+      locale: args.locale, propertySlug: args.propertySlug, actionHint: args.actionHint, serviceAttendee,
       status: ctx.guestSession.aiPaused ? 'ignored' : 'received', attempts: 0, admittedAt: now, arrivedAt: now,
       processingStartedAt: now, nextAttemptAt: now, createdAt: now, updatedAt: now,
     });

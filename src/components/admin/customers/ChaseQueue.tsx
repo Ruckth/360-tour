@@ -12,8 +12,15 @@ import Link from "@/platform/link";
 import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { ChaseItemActions } from "./ChaseActions";
-import { dueText, FILTER_LABELS, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseFilter, type ChaseQueuePage, type ChaseRow } from "./customer-chase";
-import { contactLabel, customerPath, initials, TOUCH } from "./customer-ui";
+import { chasePath, dueText, FILTER_LABELS, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseFilter, type ChaseQueuePage, type ChaseRow } from "./customer-chase";
+import { clearCursors, contactLabel, customerPath, initials, readCursors, saveCursors, TOUCH } from "./customer-ui";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { useListReturn } from "./useListReturn";
+
+/** This tab's To chase page, kept while staff open a profile or bill and come back. */
+const PAGE_KEY = "admin:customers:chase";
+/** Forgets the saved page, so a page that can't load (a stale cursor) reopens at page one. */
+export const clearChasePage = () => clearCursors(PAGE_KEY);
 
 const PAGE_SIZE = 20;
 const EMPTY: Record<ChaseFilter, string> = {
@@ -28,14 +35,18 @@ const EMPTY: Record<ChaseFilter, string> = {
 /**
  * The directory's To chase view: one row per customer, earliest due first (overdue, then today, then
  * upcoming), with the reason, amount or date, owner, due date and one next action. Fixed pages of 20
- * with Previous and Next; a new filter or business date starts at page one.
+ * with Previous and Next; a new filter or business date starts at page one. The page is kept for this
+ * staff member and date, so coming back from a profile or bill (breadcrumb or Back) reopens it on the
+ * row they left from.
  */
 export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
   const today = useResortBusinessDate();
-  const key = `${filter}:${today}`;
-  const [paging, setPaging] = useState({ key, cursors: [null] as (string | null)[] });
-  if (paging.key !== key) setPaging({ key, cursors: [null] });
+  const owner = useStaffAccess().email ?? "";
+  const key = `${owner}|${today}|${filter}`;
+  const [paging, setPaging] = useState(() => ({ key, cursors: readCursors(PAGE_KEY, key) }));
+  if (paging.key !== key) setPaging({ key, cursors: readCursors(PAGE_KEY, key) });
   const cursors = paging.cursors;
+  useEffect(() => saveCursors(PAGE_KEY, paging.key, paging.cursors), [paging]);
   const result = useQuery(api.pos.customerFollowUps.chaseQueue, { filter, today, paginationOpts: { numItems: PAGE_SIZE, cursor: cursors.at(-1) ?? null } });
   const [shown, setShown] = useState<ChaseQueuePage | undefined>(result);
   if (result !== undefined && result !== shown) setShown(result);
@@ -52,10 +63,15 @@ export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
   const loading = result === undefined;
   const first = cursors.length === 1;
   const hasNext = Boolean(shown && !shown.isDone && shown.continueCursor);
+  const section = useRef<HTMLElement>(null);
+  const back = useListReturn({
+    href: chasePath(filter), label: filter === "all" ? "To chase" : `To chase · ${FILTER_LABELS[filter]}`,
+    ids: loading ? undefined : shown?.page.map((row) => row.customerId), container: region, fallback: section,
+  });
 
   return (
     <div className="grid gap-3">
-      <section aria-label={`To chase: ${FILTER_LABELS[filter]}`} className="overflow-hidden rounded-xl border border-border bg-card">
+      <section ref={section} tabIndex={-1} aria-label={`To chase: ${FILTER_LABELS[filter]}`} className="overflow-hidden rounded-xl border border-border bg-card outline-none" onClickCapture={back.onClickCapture}>
         <p role="status" className="sr-only">{loading || !shown ? "" : pluralize(shown.page.length, "customer") + (shown.isDone ? "" : " on this page")}</p>
         {shown === undefined || (loading && shown.page.length === 0) ? <SkeletonRows label="Loading To chase" rows={4} />
           : shown.page.length === 0 && first && !hasNext ? <EmptyState>{EMPTY[filter]}</EmptyState>
@@ -73,12 +89,13 @@ export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
                     </tr>
                   </thead>
                   <tbody className={STACKED_TABLE.body}>
-                    {shown.page.map((row) => <QueueRow key={`${row.customerId}:${row.item.key}`} row={row} filter={filter} onSaved={(message) => toast.show(message)} />)}
+                    {shown.page.map((row) => <QueueRow key={`${row.customerId}:${row.item.key}`} row={row} onSaved={(message) => toast.show(message)} />)}
                   </tbody>
                 </table>
               )}
               {!first || hasNext ? (
-                <nav aria-label="To chase pages" className="flex justify-end gap-2 border-t border-border p-3">
+                <nav aria-label="To chase pages" className="flex flex-wrap items-center justify-end gap-2 border-t border-border p-3">
+                  <span className="mr-auto text-xs text-muted-foreground">{loading ? "Loading…" : `Page ${cursors.length}`}</span>
                   <Button variant="outline" disabled={first || loading} onClick={() => go(cursors.slice(0, -1))}><ChevronLeft aria-hidden className="size-4" /> Previous</Button>
                   <Button variant="outline" disabled={!hasNext || loading} onClick={() => go([...cursors, shown.continueCursor])}>Next <ChevronRight aria-hidden className="size-4" /></Button>
                 </nav>
@@ -93,19 +110,18 @@ export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
 
 const DUE_STYLE = { overdue: "font-medium text-destructive", today: "font-medium text-emerald-700 dark:text-emerald-400", upcoming: "" } as const;
 
-function QueueRow({ row, filter, onSaved }: { row: ChaseRow; filter: ChaseFilter; onSaved: (message: string) => void }) {
+export function QueueRow({ row, onSaved }: { row: ChaseRow; onSaved: (message: string) => void }) {
   const { item } = row;
-  const profileHref = `${customerPath(row.customerId)}?fromChase=${filter}`;
-  const action = nextAction(item, profileHref);
+  const action = nextAction(item, customerPath(row.customerId));
   const outcome = lastOutcomeText(item);
   const consent = outreachNote(item);
   return (
-    <tr className={cn(STACKED_TABLE.row, "lg:align-middle")}>
+    <tr data-return-id={row.customerId} className={cn(STACKED_TABLE.row, "lg:align-middle")}>
       <td className={STACKED_TABLE.cell}>
         <div className="flex items-center gap-3">
           <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold">{initials(row.name)}</span>
           <div className="min-w-0">
-            <Link href={profileHref} className={cn("inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{row.name}</Link>
+            <Link data-return-focus href={customerPath(row.customerId)} className={cn("inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{row.name}</Link>
             <p className="text-xs text-muted-foreground">{contactLabel(row.contact)}</p>
           </div>
         </div>
@@ -124,7 +140,7 @@ function QueueRow({ row, filter, onSaved }: { row: ChaseRow; filter: ChaseFilter
       <td data-label="Owner" className={cn(STACKED_TABLE.cell, STACKED_TABLE.labelled, !item.owner && "text-muted-foreground")}>{ownerText(item)}</td>
       <td className={STACKED_TABLE.cell}>
         <div className="flex flex-wrap items-center gap-2">
-          {action.href ? <ButtonLink href={action.href} variant={item.kind === "balance" ? "default" : "outline"} aria-label={`${action.label}: ${row.name}`}>{action.label}</ButtonLink> : null}
+          {action.href ? <ButtonLink data-return-link href={action.href} variant={item.kind === "balance" ? "default" : "outline"} aria-label={`${action.label}: ${row.name}`}>{action.label}</ButtonLink> : null}
           <ChaseItemActions customerId={row.customerId} item={item} name={row.name} onSaved={onSaved} outcomeButton={!action.href} />
         </div>
       </td>

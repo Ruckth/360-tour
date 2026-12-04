@@ -107,6 +107,7 @@ registerFixtureFunctions({
       revision: server.revision, terms: server.terms, switches: server.switches, paymentsMode: server.mode,
       canEdit: role === "owner", settingsId: server.revision ? "settings-1" : null,
     }),
+    "pos/loyalty:program": () => ({ program: null, canEdit: role === "owner" }),
     "pos/memberships:listPlans": () => ({
       plans: [...plans].sort((a, b) => Number(a.archived) - Number(b.archived)).map(plan => ({ ...plan, benefit: membershipBenefit(plan) })),
       canEdit: role === "owner",

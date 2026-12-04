@@ -58,6 +58,17 @@ function Fact({ label, value, hint, children }: { label: string; value: ReactNod
   );
 }
 
+/**
+ * Short marks shown beside a lifetime spend figure wherever it appears (directory row, profile), so a
+ * partial or THB-only total never reads as the whole: the label, and why in plain words.
+ */
+export function spendQualifiers(value: Pick<ValueSummary, "partial" | "otherCurrency">) {
+  return [
+    value.partial ? { label: "Incomplete", why: "Counts the latest 100 receipts, stays and visits only" } : null,
+    value.otherCurrency ? { label: "THB only", why: "Money in other currencies isn't counted" } : null,
+  ].filter((mark): mark is { label: string; why: string } => mark !== null);
+}
+
 /** Why the spend (and so the tier) may be low, in plain words. */
 function valueNotes(value: ValueSummary) {
   return [
@@ -67,12 +78,12 @@ function valueNotes(value: ValueSummary) {
 }
 
 /** A profile's Value card: tier, lifecycle, last stay and spend for everyone; the score and its parts for finance. */
-export function ValueCard({ customerId, className }: { customerId: Id<"customers">; className?: string }) {
+export function ValueCard({ customerId, className, id }: { customerId: Id<"customers">; className?: string; id?: string }) {
   const today = useResortBusinessDate();
   const value = useQuery(api.pos.customerValue.customerValue, { customerId, today });
   const titleId = useId();
   return (
-    <section aria-labelledby={titleId} className={className}>
+    <section id={id} aria-labelledby={titleId} className={className}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={titleId} className="text-lg font-semibold">Value</h2>
         {/* Polite: a recompute finishing shouldn't interrupt. */}
@@ -97,7 +108,9 @@ function ValueFacts({ value }: { value: Value }) {
         hint={value.lastVisit ? `${LIFECYCLE[value.lifecycle].hint} Last visit ${resortDateLabel(value.lastVisit)}.` : LIFECYCLE[value.lifecycle].hint} />
       <Fact label="Last stay" value={value.lastStay ? resortDateLabel(value.lastStay) : "No completed stay"}
         hint={value.stays ? `${pluralize(value.stays, "completed stay")}${value.autoStays ? `, ${value.autoStays} linked automatically by exact phone or email` : ""}.` : "Stays count once they're linked to this customer."} />
-      <Fact label="Lifetime spend" value={formatMoney(value.spend)}
+      <Fact label="Lifetime spend" value={<>{formatMoney(value.spend)}{spendQualifiers(value).map((mark) => (
+        <Badge key={mark.label} variant="muted" title={mark.why} className="ml-2 align-middle text-xs font-normal">{mark.label}<span className="sr-only">: {mark.why}</span></Badge>
+      ))}</>}
         hint="Receipts this customer paid, plus their stays and services nobody else paid for. Refunds are taken off." />
     </dl>
     {notes.length ? (

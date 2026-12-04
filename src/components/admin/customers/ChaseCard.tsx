@@ -21,8 +21,9 @@ import { TOUCH } from "./customer-ui";
  * its one next action (Open checkout, View ledger or Log outcome) and its menu, plus Add follow-up.
  * Balances and expiries clear on their own when paid, used or ended.
  */
-export function ChaseCard({ customerId, name, canAdd, className, onSaved }: {
+export function ChaseCard({ customerId, name, canAdd, className, onSaved, id }: {
   customerId: Id<"customers">; name: string; canAdd: boolean; className?: string; onSaved: (message: string) => void;
+  id?: string;
 }) {
   const today = useResortBusinessDate();
   const chase = useQuery(api.pos.customerFollowUps.customerChase, { customerId, today });
@@ -30,7 +31,7 @@ export function ChaseCard({ customerId, name, canAdd, className, onSaved }: {
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   return (
-    <section aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
+    <section id={id} aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={headingId} className="text-lg font-semibold">To chase</h3>
         {canAdd ? <Button ref={addButton} variant="outline" onClick={() => setAdding(true)}><Plus aria-hidden className="size-4" /> Add follow-up</Button> : null}

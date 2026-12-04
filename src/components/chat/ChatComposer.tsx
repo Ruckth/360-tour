@@ -17,6 +17,9 @@ import { ChatInput } from "@/components/ui/chat/chat-input";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { useConvexAuth, useQuery } from "convex/react";
+import { api } from "convex/_generated/api";
+import type { ServiceAttendanceAccount } from "./useChatSession";
 
 type ContactApp = "whatsapp" | "line";
 /** Each app keeps its own draft handle; only the selected app's handle is ever submitted. */
@@ -58,6 +61,9 @@ export function ChatComposer({
   setInput,
   sendMessage,
   sendError,
+  showServiceAttendance,
+  serviceForMe,
+  setServiceForMe,
   contactEmail,
   chatInputDisabled,
   focusFooterInput,
@@ -82,6 +88,9 @@ export function ChatComposer({
   setInput: Dispatch<SetStateAction<string>>;
   sendMessage: (message: string) => void;
   sendError: string | null;
+  showServiceAttendance?: boolean;
+  serviceForMe?: ServiceAttendanceAccount;
+  setServiceForMe?: (account: ServiceAttendanceAccount | undefined) => void;
   contactEmail: string;
   chatInputDisabled: boolean;
   focusFooterInput: (scope: "composer" | "contact") => void;
@@ -209,6 +218,9 @@ export function ChatComposer({
           </form>
         </details>
       ) : null}
+      {showServiceAttendance && setServiceForMe ? (
+        <ServiceAttendance selected={serviceForMe} onChange={setServiceForMe} disabled={chatInputDisabled} />
+      ) : null}
       <form
         className={cn(
           "flex items-end gap-2",
@@ -261,5 +273,32 @@ export function ChatComposer({
         <a href={`mailto:${contactEmail.trim()}?body=${encodeURIComponent(input)}`} className="underline underline-offset-2">{t("email")}</a>
       </div> : null}
     </div>
+  );
+}
+
+function ServiceAttendance({
+  selected,
+  onChange,
+  disabled,
+}: {
+  selected?: ServiceAttendanceAccount;
+  onChange: (account: ServiceAttendanceAccount | undefined) => void;
+  disabled: boolean;
+}) {
+  const { isAuthenticated } = useConvexAuth();
+  const account = useQuery(api.pos.guestAccount.account, isAuthenticated ? {} : "skip");
+  const t = useTranslations("Chat");
+  if (account?.status !== "linked") return null;
+  const { email, linkedAt } = account;
+  return (
+    <label className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground">
+      <input
+        type="checkbox"
+        checked={selected?.linkedAt === linkedAt && selected.email === email}
+        disabled={disabled}
+        onChange={(event) => onChange(event.currentTarget.checked ? { email, linkedAt } : undefined)}
+      />
+      {t("serviceForMe")}
+    </label>
   );
 }

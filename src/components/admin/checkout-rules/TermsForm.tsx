@@ -30,7 +30,7 @@ const RULES: readonly Rule[] = [
   { id: "split", kind: "choice", copy: "terms.split", options: [["voucherFaceValue", "terms.split.face"], ["normalPrice", "terms.split.normal"]], read: (x) => x.packageSplit, write: (v) => ({ packageSplit: v as Terms["packageSplit"] }) },
   { id: "vat", kind: "choice", copy: "terms.vat", options: [["atSale", "terms.vat.sale"], ["atUse", "terms.vat.use"]], read: (x) => x.packageVatTiming, write: (v) => ({ packageVatTiming: v as Terms["packageVatTiming"] }) },
   { id: "points", kind: "choice", copy: "terms.points", loyalty: true, options: [["discount", "terms.points.discount"], ["payment", "terms.points.payment"]], read: (x) => x.pointsVatTreatment, write: (v) => ({ pointsVatTreatment: v as Terms["pointsVatTreatment"] }) },
-  { id: "pointsExpiry", kind: "count", copy: "terms.pointsExpiry", unit: "months", min: 1, loyalty: true, read: (x) => x.pointsExpiryMonths, write: (v) => ({ pointsExpiryMonths: v }) },
+  { id: "pointsExpiry", kind: "count", copy: "terms.pointsExpiry", unit: "months", min: 1, read: (x) => x.pointsExpiryMonths, write: (v) => ({ pointsExpiryMonths: v }) },
 ];
 
 export const DEFAULT_TERMS: Terms = {

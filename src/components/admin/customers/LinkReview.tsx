@@ -14,6 +14,7 @@ import { useStaffAccess } from "@/components/admin/staff-access";
 import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { CandidateList, customerLabel, FindCustomerDialog, reviewReason, RowError, useGuestLinks } from "./GuestCustomer";
 import { useRowFocus } from "./useRowFocus";
+import { cn } from "@/lib/utils";
 
 /** The server serves fixed pages of 10 (its per-row contact reads stay bounded). */
 const PAGE = 10;
@@ -64,8 +65,20 @@ export function LinkReview() {
   if (result !== undefined && result !== shown) setShown(result);
   const write = useGuestLinks();
   const focus = useRowFocus(shown?.page.map((row) => row._id) ?? [], heading);
+  const loading = result === undefined;
+  // Set in the Previous/Next handler, before React re-renders: a click or key press that lands on the
+  // old page in between (or while it is still on screen, inert) must not link or unlink its stays.
+  const moving = useRef(false);
+  useEffect(() => {
+    if (loading || !moving.current) return;
+    moving.current = false;
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView?.({ block: "nearest" });
+  }, [loading, result]);
+  const go = (next: (string | null)[]) => { moving.current = true; setCursors(next); };
   // A resolved row leaves the list; Undo puts it back (here, if it is on this page).
   async function resolve(row: Row, task: (onUndone: () => void) => Promise<string | null>) {
+    if (moving.current) return null;
     focus.leave(row._id);
     const failed = await task(() => focus.show(row._id));
     if (failed) focus.cancel();
@@ -80,18 +93,20 @@ export function LinkReview() {
       {shown === undefined ? <SkeletonRows label="Loading stays to review" rows={3} />
         : shown.page.length === 0 && first && !hasNext ? <EmptyState>No stays need review. A stay appears here when its guest&apos;s contact matches more than one customer or doesn&apos;t confirm a match.</EmptyState>
         : shown.page.length === 0 && !hasNext ? (
-          <EmptyState action={<Button variant="outline" onClick={() => setCursors([null])}>Back to the first page</Button>}>No more stays to review on this page.</EmptyState>
+          <EmptyState action={<Button variant="outline" onClick={() => go([null])}>Back to the first page</Button>}>No more stays to review on this page.</EmptyState>
         ) : (
-          <ul aria-labelledby={headingId} aria-busy={result === undefined} className="grid gap-3">
+          // While another page loads, the old rows stay visible but can't be used (as the directory).
+          <ul aria-labelledby={headingId} aria-busy={loading} inert={loading} className={cn("grid gap-3", loading && "opacity-60")}>
             {shown.page.map((row) => (
               <ReviewRow key={row._id} row={row} write={write} resolve={resolve} rowRef={focus.rowRef(row._id)} />
             ))}
           </ul>
         )}
       {!first || hasNext ? (
-        <nav aria-label="Review pages" className="flex justify-end gap-2">
-          <Button variant="outline" disabled={first || result === undefined} onClick={() => setCursors(cursors.slice(0, -1))}><ChevronLeft aria-hidden className="size-4" /> Previous</Button>
-          <Button variant="outline" disabled={!hasNext || result === undefined} onClick={() => setCursors([...cursors, shown!.continueCursor])}>Next <ChevronRight aria-hidden className="size-4" /></Button>
+        <nav aria-label="Review pages" className="flex flex-wrap items-center justify-end gap-2">
+          <p role="status" className="mr-auto text-xs text-muted-foreground">{loading ? "Loading stays…" : `Page ${cursors.length}`}</p>
+          <Button variant="outline" disabled={first || loading} onClick={() => go(cursors.slice(0, -1))}><ChevronLeft aria-hidden className="size-4" /> Previous</Button>
+          <Button variant="outline" disabled={!hasNext || loading} onClick={() => go([...cursors, shown!.continueCursor])}>Next <ChevronRight aria-hidden className="size-4" /></Button>
         </nav>
       ) : null}
       <Toast {...write.toast} />

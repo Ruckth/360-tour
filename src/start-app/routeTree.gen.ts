@@ -30,6 +30,7 @@ import { Route as DevCheckoutPreviewRouteImport } from './routes/dev.checkout-pr
 import { Route as ServiceFulfillmentIndexRouteImport } from './routes/service-fulfillment.index'
 import { Route as ServiceFulfillmentAppointmentIdRouteImport } from './routes/service-fulfillment.$appointmentId'
 import { Route as Char123LocaleChar125IndexRouteImport } from './routes/{-$locale}.index'
+import { Route as Char123LocaleChar125AccountRouteImport } from './routes/{-$locale}.account'
 import { Route as Char123LocaleChar125ChatRouteImport } from './routes/{-$locale}.chat'
 import { Route as Char123LocaleChar125ExperiencesRouteImport } from './routes/{-$locale}.experiences'
 import { Route as Char123LocaleChar125PrivacyRouteImport } from './routes/{-$locale}.privacy'
@@ -59,6 +60,10 @@ import { Route as AdminStockProductsRouteImport } from './routes/admin.stock.pro
 import { Route as ApiAdminConfigStatusRouteImport } from './routes/api.admin.config-status'
 import { Route as ApiInternalVillaCacheRouteImport } from './routes/api.internal.villa-cache'
 import { Route as ApiMessagingImageRouteImport } from './routes/api.messaging.image'
+import { Route as Char123LocaleChar125AccountIndexRouteImport } from './routes/{-$locale}.account.index'
+import { Route as Char123LocaleChar125AccountPointsRouteImport } from './routes/{-$locale}.account.points'
+import { Route as Char123LocaleChar125AccountSettingsRouteImport } from './routes/{-$locale}.account.settings'
+import { Route as Char123LocaleChar125AccountWalletRouteImport } from './routes/{-$locale}.account.wallet'
 import { Route as Char123LocaleChar125BookingIndexRouteImport } from './routes/{-$locale}.booking.index'
 import { Route as Char123LocaleChar125BookingPayRouteImport } from './routes/{-$locale}.booking.pay'
 import { Route as Char123LocaleChar125BookingSuccessRouteImport } from './routes/{-$locale}.booking.success'
@@ -69,6 +74,8 @@ import { Route as AdminMarketingProfitabilityIndexRouteImport } from './routes/a
 import { Route as AdminMarketingProfitabilityTransactionsRouteImport } from './routes/admin.marketing.profitability.transactions'
 import { Route as AdminStockPurchasingIndexRouteImport } from './routes/admin.stock.purchasing.index'
 import { Route as ApiAdminChatReplyRouteImport } from './routes/api.admin.chat.reply'
+import { Route as Char123LocaleChar125AccountBookingsIndexRouteImport } from './routes/{-$locale}.account.bookings.index'
+import { Route as Char123LocaleChar125AccountBookingsBookingKeyRouteImport } from './routes/{-$locale}.account.bookings.$bookingKey'
 import { Route as AdminStockPurchasingOrdersIdRouteImport } from './routes/admin.stock.purchasing.orders.$id'
 import { Route as AdminStockPurchasingReceiptsIdRouteImport } from './routes/admin.stock.purchasing.receipts.$id'
 import { Route as AdminStockPurchasingRequestsIdRouteImport } from './routes/admin.stock.purchasing.requests.$id'
@@ -178,6 +185,12 @@ const Char123LocaleChar125IndexRoute =
   Char123LocaleChar125IndexRouteImport.update({
     id: '/{-$locale}/',
     path: '/{-$locale}/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const Char123LocaleChar125AccountRoute =
+  Char123LocaleChar125AccountRouteImport.update({
+    id: '/{-$locale}/account',
+    path: '/{-$locale}/account',
     getParentRoute: () => rootRouteImport,
   } as any)
 const Char123LocaleChar125ChatRoute =
@@ -331,6 +344,30 @@ const ApiMessagingImageRoute = ApiMessagingImageRouteImport.update({
   path: '/api/messaging/image',
   getParentRoute: () => rootRouteImport,
 } as any)
+const Char123LocaleChar125AccountIndexRoute =
+  Char123LocaleChar125AccountIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => Char123LocaleChar125AccountRoute,
+  } as any)
+const Char123LocaleChar125AccountPointsRoute =
+  Char123LocaleChar125AccountPointsRouteImport.update({
+    id: '/points',
+    path: '/points',
+    getParentRoute: () => Char123LocaleChar125AccountRoute,
+  } as any)
+const Char123LocaleChar125AccountSettingsRoute =
+  Char123LocaleChar125AccountSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
+    getParentRoute: () => Char123LocaleChar125AccountRoute,
+  } as any)
+const Char123LocaleChar125AccountWalletRoute =
+  Char123LocaleChar125AccountWalletRouteImport.update({
+    id: '/wallet',
+    path: '/wallet',
+    getParentRoute: () => Char123LocaleChar125AccountRoute,
+  } as any)
 const Char123LocaleChar125BookingIndexRoute =
   Char123LocaleChar125BookingIndexRouteImport.update({
     id: '/{-$locale}/booking/',
@@ -389,6 +426,18 @@ const ApiAdminChatReplyRoute = ApiAdminChatReplyRouteImport.update({
   path: '/api/admin/chat/reply',
   getParentRoute: () => rootRouteImport,
 } as any)
+const Char123LocaleChar125AccountBookingsIndexRoute =
+  Char123LocaleChar125AccountBookingsIndexRouteImport.update({
+    id: '/bookings/',
+    path: '/bookings/',
+    getParentRoute: () => Char123LocaleChar125AccountRoute,
+  } as any)
+const Char123LocaleChar125AccountBookingsBookingKeyRoute =
+  Char123LocaleChar125AccountBookingsBookingKeyRouteImport.update({
+    id: '/bookings/$bookingKey',
+    path: '/bookings/$bookingKey',
+    getParentRoute: () => Char123LocaleChar125AccountRoute,
+  } as any)
 const AdminStockPurchasingOrdersIdRoute =
   AdminStockPurchasingOrdersIdRouteImport.update({
     id: '/purchasing/orders/$id',
@@ -427,6 +476,7 @@ export interface FileRoutesByFullPath {
   '/admin/today': typeof AdminTodayRoute
   '/dev/checkout-preview': typeof DevCheckoutPreviewRoute
   '/service-fulfillment/$appointmentId': typeof ServiceFulfillmentAppointmentIdRoute
+  '/{-$locale}/account': typeof Char123LocaleChar125AccountRouteWithChildren
   '/{-$locale}/chat': typeof Char123LocaleChar125ChatRoute
   '/{-$locale}/experiences': typeof Char123LocaleChar125ExperiencesRoute
   '/{-$locale}/privacy': typeof Char123LocaleChar125PrivacyRoute
@@ -452,6 +502,9 @@ export interface FileRoutesByFullPath {
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
+  '/{-$locale}/account/points': typeof Char123LocaleChar125AccountPointsRoute
+  '/{-$locale}/account/settings': typeof Char123LocaleChar125AccountSettingsRoute
+  '/{-$locale}/account/wallet': typeof Char123LocaleChar125AccountWalletRoute
   '/{-$locale}/booking/pay': typeof Char123LocaleChar125BookingPayRoute
   '/{-$locale}/booking/success': typeof Char123LocaleChar125BookingSuccessRoute
   '/{-$locale}/rooms/$id': typeof Char123LocaleChar125RoomsIdRoute
@@ -462,13 +515,16 @@ export interface FileRoutesByFullPath {
   '/admin/receipt/': typeof AdminReceiptIndexRoute
   '/admin/staff/': typeof AdminStaffIndexRoute
   '/admin/stock/': typeof AdminStockIndexRoute
+  '/{-$locale}/account/': typeof Char123LocaleChar125AccountIndexRoute
   '/{-$locale}/booking/': typeof Char123LocaleChar125BookingIndexRoute
   '/admin/marketing/coupons/$id': typeof AdminMarketingCouponsIdRoute
   '/admin/marketing/profitability/transactions': typeof AdminMarketingProfitabilityTransactionsRoute
   '/api/admin/chat/reply': typeof ApiAdminChatReplyRoute
+  '/{-$locale}/account/bookings/$bookingKey': typeof Char123LocaleChar125AccountBookingsBookingKeyRoute
   '/admin/marketing/coupons/': typeof AdminMarketingCouponsIndexRoute
   '/admin/marketing/profitability/': typeof AdminMarketingProfitabilityIndexRoute
   '/admin/stock/purchasing/': typeof AdminStockPurchasingIndexRoute
+  '/{-$locale}/account/bookings/': typeof Char123LocaleChar125AccountBookingsIndexRoute
   '/admin/stock/purchasing/orders/$id': typeof AdminStockPurchasingOrdersIdRoute
   '/admin/stock/purchasing/receipts/$id': typeof AdminStockPurchasingReceiptsIdRoute
   '/admin/stock/purchasing/requests/$id': typeof AdminStockPurchasingRequestsIdRoute
@@ -513,6 +569,9 @@ export interface FileRoutesByTo {
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
+  '/{-$locale}/account/points': typeof Char123LocaleChar125AccountPointsRoute
+  '/{-$locale}/account/settings': typeof Char123LocaleChar125AccountSettingsRoute
+  '/{-$locale}/account/wallet': typeof Char123LocaleChar125AccountWalletRoute
   '/{-$locale}/booking/pay': typeof Char123LocaleChar125BookingPayRoute
   '/{-$locale}/booking/success': typeof Char123LocaleChar125BookingSuccessRoute
   '/{-$locale}/rooms/$id': typeof Char123LocaleChar125RoomsIdRoute
@@ -523,13 +582,16 @@ export interface FileRoutesByTo {
   '/admin/receipt': typeof AdminReceiptIndexRoute
   '/admin/staff': typeof AdminStaffIndexRoute
   '/admin/stock': typeof AdminStockIndexRoute
+  '/{-$locale}/account': typeof Char123LocaleChar125AccountIndexRoute
   '/{-$locale}/booking': typeof Char123LocaleChar125BookingIndexRoute
   '/admin/marketing/coupons/$id': typeof AdminMarketingCouponsIdRoute
   '/admin/marketing/profitability/transactions': typeof AdminMarketingProfitabilityTransactionsRoute
   '/api/admin/chat/reply': typeof ApiAdminChatReplyRoute
+  '/{-$locale}/account/bookings/$bookingKey': typeof Char123LocaleChar125AccountBookingsBookingKeyRoute
   '/admin/marketing/coupons': typeof AdminMarketingCouponsIndexRoute
   '/admin/marketing/profitability': typeof AdminMarketingProfitabilityIndexRoute
   '/admin/stock/purchasing': typeof AdminStockPurchasingIndexRoute
+  '/{-$locale}/account/bookings': typeof Char123LocaleChar125AccountBookingsIndexRoute
   '/admin/stock/purchasing/orders/$id': typeof AdminStockPurchasingOrdersIdRoute
   '/admin/stock/purchasing/receipts/$id': typeof AdminStockPurchasingReceiptsIdRoute
   '/admin/stock/purchasing/requests/$id': typeof AdminStockPurchasingRequestsIdRoute
@@ -554,6 +616,7 @@ export interface FileRoutesById {
   '/admin/today': typeof AdminTodayRoute
   '/dev/checkout-preview': typeof DevCheckoutPreviewRoute
   '/service-fulfillment/$appointmentId': typeof ServiceFulfillmentAppointmentIdRoute
+  '/{-$locale}/account': typeof Char123LocaleChar125AccountRouteWithChildren
   '/{-$locale}/chat': typeof Char123LocaleChar125ChatRoute
   '/{-$locale}/experiences': typeof Char123LocaleChar125ExperiencesRoute
   '/{-$locale}/privacy': typeof Char123LocaleChar125PrivacyRoute
@@ -579,6 +642,9 @@ export interface FileRoutesById {
   '/api/admin/config-status': typeof ApiAdminConfigStatusRoute
   '/api/internal/villa-cache': typeof ApiInternalVillaCacheRoute
   '/api/messaging/image': typeof ApiMessagingImageRoute
+  '/{-$locale}/account/points': typeof Char123LocaleChar125AccountPointsRoute
+  '/{-$locale}/account/settings': typeof Char123LocaleChar125AccountSettingsRoute
+  '/{-$locale}/account/wallet': typeof Char123LocaleChar125AccountWalletRoute
   '/{-$locale}/booking/pay': typeof Char123LocaleChar125BookingPayRoute
   '/{-$locale}/booking/success': typeof Char123LocaleChar125BookingSuccessRoute
   '/{-$locale}/rooms/$id': typeof Char123LocaleChar125RoomsIdRoute
@@ -589,13 +655,16 @@ export interface FileRoutesById {
   '/admin/receipt/': typeof AdminReceiptIndexRoute
   '/admin/staff/': typeof AdminStaffIndexRoute
   '/admin/stock/': typeof AdminStockIndexRoute
+  '/{-$locale}/account/': typeof Char123LocaleChar125AccountIndexRoute
   '/{-$locale}/booking/': typeof Char123LocaleChar125BookingIndexRoute
   '/admin/marketing/coupons/$id': typeof AdminMarketingCouponsIdRoute
   '/admin/marketing/profitability/transactions': typeof AdminMarketingProfitabilityTransactionsRoute
   '/api/admin/chat/reply': typeof ApiAdminChatReplyRoute
+  '/{-$locale}/account/bookings/$bookingKey': typeof Char123LocaleChar125AccountBookingsBookingKeyRoute
   '/admin/marketing/coupons/': typeof AdminMarketingCouponsIndexRoute
   '/admin/marketing/profitability/': typeof AdminMarketingProfitabilityIndexRoute
   '/admin/stock/purchasing/': typeof AdminStockPurchasingIndexRoute
+  '/{-$locale}/account/bookings/': typeof Char123LocaleChar125AccountBookingsIndexRoute
   '/admin/stock/purchasing/orders/$id': typeof AdminStockPurchasingOrdersIdRoute
   '/admin/stock/purchasing/receipts/$id': typeof AdminStockPurchasingReceiptsIdRoute
   '/admin/stock/purchasing/requests/$id': typeof AdminStockPurchasingRequestsIdRoute
@@ -621,6 +690,7 @@ export interface FileRouteTypes {
     | '/admin/today'
     | '/dev/checkout-preview'
     | '/service-fulfillment/$appointmentId'
+    | '/{-$locale}/account'
     | '/{-$locale}/chat'
     | '/{-$locale}/experiences'
     | '/{-$locale}/privacy'
@@ -646,6 +716,9 @@ export interface FileRouteTypes {
     | '/api/admin/config-status'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
+    | '/{-$locale}/account/points'
+    | '/{-$locale}/account/settings'
+    | '/{-$locale}/account/wallet'
     | '/{-$locale}/booking/pay'
     | '/{-$locale}/booking/success'
     | '/{-$locale}/rooms/$id'
@@ -656,13 +729,16 @@ export interface FileRouteTypes {
     | '/admin/receipt/'
     | '/admin/staff/'
     | '/admin/stock/'
+    | '/{-$locale}/account/'
     | '/{-$locale}/booking/'
     | '/admin/marketing/coupons/$id'
     | '/admin/marketing/profitability/transactions'
     | '/api/admin/chat/reply'
+    | '/{-$locale}/account/bookings/$bookingKey'
     | '/admin/marketing/coupons/'
     | '/admin/marketing/profitability/'
     | '/admin/stock/purchasing/'
+    | '/{-$locale}/account/bookings/'
     | '/admin/stock/purchasing/orders/$id'
     | '/admin/stock/purchasing/receipts/$id'
     | '/admin/stock/purchasing/requests/$id'
@@ -707,6 +783,9 @@ export interface FileRouteTypes {
     | '/api/admin/config-status'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
+    | '/{-$locale}/account/points'
+    | '/{-$locale}/account/settings'
+    | '/{-$locale}/account/wallet'
     | '/{-$locale}/booking/pay'
     | '/{-$locale}/booking/success'
     | '/{-$locale}/rooms/$id'
@@ -717,13 +796,16 @@ export interface FileRouteTypes {
     | '/admin/receipt'
     | '/admin/staff'
     | '/admin/stock'
+    | '/{-$locale}/account'
     | '/{-$locale}/booking'
     | '/admin/marketing/coupons/$id'
     | '/admin/marketing/profitability/transactions'
     | '/api/admin/chat/reply'
+    | '/{-$locale}/account/bookings/$bookingKey'
     | '/admin/marketing/coupons'
     | '/admin/marketing/profitability'
     | '/admin/stock/purchasing'
+    | '/{-$locale}/account/bookings'
     | '/admin/stock/purchasing/orders/$id'
     | '/admin/stock/purchasing/receipts/$id'
     | '/admin/stock/purchasing/requests/$id'
@@ -747,6 +829,7 @@ export interface FileRouteTypes {
     | '/admin/today'
     | '/dev/checkout-preview'
     | '/service-fulfillment/$appointmentId'
+    | '/{-$locale}/account'
     | '/{-$locale}/chat'
     | '/{-$locale}/experiences'
     | '/{-$locale}/privacy'
@@ -772,6 +855,9 @@ export interface FileRouteTypes {
     | '/api/admin/config-status'
     | '/api/internal/villa-cache'
     | '/api/messaging/image'
+    | '/{-$locale}/account/points'
+    | '/{-$locale}/account/settings'
+    | '/{-$locale}/account/wallet'
     | '/{-$locale}/booking/pay'
     | '/{-$locale}/booking/success'
     | '/{-$locale}/rooms/$id'
@@ -782,13 +868,16 @@ export interface FileRouteTypes {
     | '/admin/receipt/'
     | '/admin/staff/'
     | '/admin/stock/'
+    | '/{-$locale}/account/'
     | '/{-$locale}/booking/'
     | '/admin/marketing/coupons/$id'
     | '/admin/marketing/profitability/transactions'
     | '/api/admin/chat/reply'
+    | '/{-$locale}/account/bookings/$bookingKey'
     | '/admin/marketing/coupons/'
     | '/admin/marketing/profitability/'
     | '/admin/stock/purchasing/'
+    | '/{-$locale}/account/bookings/'
     | '/admin/stock/purchasing/orders/$id'
     | '/admin/stock/purchasing/receipts/$id'
     | '/admin/stock/purchasing/requests/$id'
@@ -803,6 +892,7 @@ export interface RootRouteChildren {
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   DevCheckoutPreviewRoute: typeof DevCheckoutPreviewRoute
   ServiceFulfillmentAppointmentIdRoute: typeof ServiceFulfillmentAppointmentIdRoute
+  Char123LocaleChar125AccountRoute: typeof Char123LocaleChar125AccountRouteWithChildren
   Char123LocaleChar125ChatRoute: typeof Char123LocaleChar125ChatRoute
   Char123LocaleChar125ExperiencesRoute: typeof Char123LocaleChar125ExperiencesRoute
   Char123LocaleChar125PrivacyRoute: typeof Char123LocaleChar125PrivacyRoute
@@ -967,6 +1057,13 @@ declare module '@tanstack/react-router' {
       path: '/{-$locale}'
       fullPath: '/{-$locale}/'
       preLoaderRoute: typeof Char123LocaleChar125IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/{-$locale}/account': {
+      id: '/{-$locale}/account'
+      path: '/{-$locale}/account'
+      fullPath: '/{-$locale}/account'
+      preLoaderRoute: typeof Char123LocaleChar125AccountRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/{-$locale}/chat': {
@@ -1172,6 +1269,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMessagingImageRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/{-$locale}/account/': {
+      id: '/{-$locale}/account/'
+      path: '/'
+      fullPath: '/{-$locale}/account/'
+      preLoaderRoute: typeof Char123LocaleChar125AccountIndexRouteImport
+      parentRoute: typeof Char123LocaleChar125AccountRoute
+    }
+    '/{-$locale}/account/points': {
+      id: '/{-$locale}/account/points'
+      path: '/points'
+      fullPath: '/{-$locale}/account/points'
+      preLoaderRoute: typeof Char123LocaleChar125AccountPointsRouteImport
+      parentRoute: typeof Char123LocaleChar125AccountRoute
+    }
+    '/{-$locale}/account/settings': {
+      id: '/{-$locale}/account/settings'
+      path: '/settings'
+      fullPath: '/{-$locale}/account/settings'
+      preLoaderRoute: typeof Char123LocaleChar125AccountSettingsRouteImport
+      parentRoute: typeof Char123LocaleChar125AccountRoute
+    }
+    '/{-$locale}/account/wallet': {
+      id: '/{-$locale}/account/wallet'
+      path: '/wallet'
+      fullPath: '/{-$locale}/account/wallet'
+      preLoaderRoute: typeof Char123LocaleChar125AccountWalletRouteImport
+      parentRoute: typeof Char123LocaleChar125AccountRoute
+    }
     '/{-$locale}/booking/': {
       id: '/{-$locale}/booking/'
       path: '/{-$locale}/booking'
@@ -1241,6 +1366,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/admin/chat/reply'
       preLoaderRoute: typeof ApiAdminChatReplyRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/{-$locale}/account/bookings/': {
+      id: '/{-$locale}/account/bookings/'
+      path: '/bookings'
+      fullPath: '/{-$locale}/account/bookings/'
+      preLoaderRoute: typeof Char123LocaleChar125AccountBookingsIndexRouteImport
+      parentRoute: typeof Char123LocaleChar125AccountRoute
+    }
+    '/{-$locale}/account/bookings/$bookingKey': {
+      id: '/{-$locale}/account/bookings/$bookingKey'
+      path: '/bookings/$bookingKey'
+      fullPath: '/{-$locale}/account/bookings/$bookingKey'
+      preLoaderRoute: typeof Char123LocaleChar125AccountBookingsBookingKeyRouteImport
+      parentRoute: typeof Char123LocaleChar125AccountRoute
     }
     '/admin/stock/purchasing/orders/$id': {
       id: '/admin/stock/purchasing/orders/$id'
@@ -1385,6 +1524,36 @@ const AdminRouteChildren: AdminRouteChildren = {
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
 
+interface Char123LocaleChar125AccountRouteChildren {
+  Char123LocaleChar125AccountPointsRoute: typeof Char123LocaleChar125AccountPointsRoute
+  Char123LocaleChar125AccountSettingsRoute: typeof Char123LocaleChar125AccountSettingsRoute
+  Char123LocaleChar125AccountWalletRoute: typeof Char123LocaleChar125AccountWalletRoute
+  Char123LocaleChar125AccountIndexRoute: typeof Char123LocaleChar125AccountIndexRoute
+  Char123LocaleChar125AccountBookingsBookingKeyRoute: typeof Char123LocaleChar125AccountBookingsBookingKeyRoute
+  Char123LocaleChar125AccountBookingsIndexRoute: typeof Char123LocaleChar125AccountBookingsIndexRoute
+}
+
+const Char123LocaleChar125AccountRouteChildren: Char123LocaleChar125AccountRouteChildren =
+  {
+    Char123LocaleChar125AccountPointsRoute:
+      Char123LocaleChar125AccountPointsRoute,
+    Char123LocaleChar125AccountSettingsRoute:
+      Char123LocaleChar125AccountSettingsRoute,
+    Char123LocaleChar125AccountWalletRoute:
+      Char123LocaleChar125AccountWalletRoute,
+    Char123LocaleChar125AccountIndexRoute:
+      Char123LocaleChar125AccountIndexRoute,
+    Char123LocaleChar125AccountBookingsBookingKeyRoute:
+      Char123LocaleChar125AccountBookingsBookingKeyRoute,
+    Char123LocaleChar125AccountBookingsIndexRoute:
+      Char123LocaleChar125AccountBookingsIndexRoute,
+  }
+
+const Char123LocaleChar125AccountRouteWithChildren =
+  Char123LocaleChar125AccountRoute._addFileChildren(
+    Char123LocaleChar125AccountRouteChildren,
+  )
+
 const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRouteWithChildren,
   DisplayRoute: DisplayRoute,
@@ -1394,6 +1563,8 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   DevCheckoutPreviewRoute: DevCheckoutPreviewRoute,
   ServiceFulfillmentAppointmentIdRoute: ServiceFulfillmentAppointmentIdRoute,
+  Char123LocaleChar125AccountRoute:
+    Char123LocaleChar125AccountRouteWithChildren,
   Char123LocaleChar125ChatRoute: Char123LocaleChar125ChatRoute,
   Char123LocaleChar125ExperiencesRoute: Char123LocaleChar125ExperiencesRoute,
   Char123LocaleChar125PrivacyRoute: Char123LocaleChar125PrivacyRoute,

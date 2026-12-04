@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
-import { CHANNEL_LABELS, CONSENT_CHANNELS, SOURCE_LABELS, type ConsentChannel, type ConsentSource } from "convex/shared/customerConsent";
+import { CHANNEL_LABELS, CONSENT_CHANNELS, SOURCE_LABELS, STAFF_CONSENT_SOURCES, type ConsentChannel, type ConsentSource } from "convex/shared/customerConsent";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { Button } from "@/components/ui/button";
@@ -18,8 +18,6 @@ type Consent = FunctionReturnType<typeof api.pos.customerConsent.customerConsent
 type ChannelState = Consent["channels"][number];
 /** `refusal`: a Not asked channel the guest said no to, recorded as a withdrawal so a merge can't turn it into Agreed. */
 type Dialogs = { kind: "record" } | { kind: "withdraw"; channel: ConsentChannel; refusal: boolean } | null;
-
-const SOURCES = Object.keys(SOURCE_LABELS) as ConsentSource[];
 
 /** "Agreed", "Withdrawn" or "Not asked". */
 export const consentStatus = (state: Pick<ChannelState, "granted">) => (state.granted === null ? "Not asked" : state.granted ? "Agreed" : "Withdrawn");
@@ -35,8 +33,9 @@ export function consentDetail(state: Pick<ChannelState, "at" | "source" | "by">)
  * Record consent and Withdraw, and the history. Every channel is off until the guest agrees. Staff
  * record it; nothing here sends a message.
  */
-export function ConsentCard({ customerId, canEdit, canGrant, className, onSaved }: {
+export function ConsentCard({ customerId, canEdit, canGrant, className, onSaved, id }: {
   customerId: Id<"customers">; canEdit: boolean; canGrant: boolean; className?: string; onSaved: (message: string) => void;
+  id?: string;
 }) {
   const consent = useQuery(api.pos.customerConsent.customerConsent, { customerId });
   const headingId = useId();
@@ -49,7 +48,7 @@ export function ConsentCard({ customerId, canEdit, canGrant, className, onSaved 
   const open = (next: Exclude<Dialogs, null>, from: HTMLButtonElement) => { opener.current = from; toHeading.current = false; setDialog(next); };
   const saved = (message: string) => { setDialog(null); onSaved(message); };
   return (
-    <section aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
+    <section id={id} aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 ref={heading} id={headingId} tabIndex={-1} className="text-lg font-semibold outline-none">Marketing consent</h3>
         {canEdit && canGrant ? <Button variant="outline" onClick={(event) => open({ kind: "record" }, event.currentTarget)}>Record consent</Button> : null}
@@ -133,7 +132,7 @@ function SourceField({ value, onChange, label }: { value: ConsentSource | null; 
     <fieldset aria-labelledby={legendId} className="grid gap-2">
       <legend id={legendId} className="text-sm font-medium">{label}</legend>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {SOURCES.map((source) => (
+        {STAFF_CONSENT_SOURCES.map((source) => (
           <label key={source} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-3 text-sm has-[:checked]:border-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
             <input type="radio" name="source" value={source} checked={value === source} onChange={() => onChange(source)} className="size-4" />
             {SOURCE_LABELS[source]}

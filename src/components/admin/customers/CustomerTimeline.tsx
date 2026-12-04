@@ -33,7 +33,7 @@ function eventLink(event: TimelineEvent) {
  * vouchers, stay links, profile changes, linked chats and reviews, including profiles merged into this one. Fixed pages of
  * about 20 with Previous and Next; each page is its own server read below a cursor.
  */
-export function CustomerTimeline({ customerId, className }: { customerId: Id<"customers">; className?: string }) {
+export function CustomerTimeline({ customerId, className, id }: { customerId: Id<"customers">; className?: string; id?: string }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   // The cursors of the pages opened so far; the last one is on screen.
@@ -49,7 +49,7 @@ export function CustomerTimeline({ customerId, className }: { customerId: Id<"cu
   const go = (next: (string | null)[]) => { moved.current = true; setCursors(next); };
 
   return (
-    <section aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
+    <section id={id} aria-labelledby={headingId} className={cn("grid content-start gap-3", className)}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 ref={heading} id={headingId} tabIndex={-1} className="text-lg font-semibold outline-none">Timeline</h3>
         {pageNumber > 1 ? <span className="text-sm text-muted-foreground">Page {pageNumber}</span> : null}

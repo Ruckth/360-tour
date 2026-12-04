@@ -121,7 +121,7 @@ export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedG
 		const balance = grant.paidUnits + grant.goodwillUnits;
 		const itemState = ledgerState(grantUsable(grant, now), balance, { ended: now >= grant.expiresAt, pendingReturnId: grant.pendingReturnId, pause: grant.pause });
 		rows.push({
-			kind: 'package', label: (spent ? null : await name(grant.packageVersionId)) ?? 'Package', branch: spent ? null : await name(grant.branchId),
+			sourceId: grant._id, kind: 'package', label: (spent ? null : await name(grant.packageVersionId)) ?? 'Package', branch: spent ? null : await name(grant.branchId),
 			balance, total: grant.total, state: itemState, expiresAt: grant.expiresAt, ...timing(grant.expiresAt, itemState),
 			lastUsedAt: lastUse?.createdAt ?? null, from: owner.merged ? owner.name : null,
 		});
@@ -139,7 +139,7 @@ export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedG
 		const credit = isCredit(voucher);
 		rows.push({
 			// Prepaid credit (Phase 4c) has no code or name: its row says Credit and names its branch.
-			kind: credit ? 'credit' : 'voucher', branch: spent ? null : await name(voucher.branchId),
+			sourceId: voucher._id, kind: credit ? 'credit' : 'voucher', branch: spent ? null : await name(voucher.branchId),
 			// The masked code read refuses once the budget runs out mid-row: the row keeps its name instead.
 			label: credit ? 'Credit' : spent ? voucher.name ?? 'Gift voucher' : await voucherLabel(ctx, voucher).catch(error => { if (error instanceof ReadBudgetExceeded) return voucher.name ?? 'Gift voucher'; throw error; }),
 			balance, total: voucher.faceValue, state: itemState, expiresAt: voucher.effectiveExpiresAt, ...timing(voucher.effectiveExpiresAt, itemState),
@@ -151,18 +151,23 @@ export async function ledgerRows(ctx: QueryCtx, owned: { grants: readonly OwnedG
 
 /** A ledger row as read; `ledgerList` orders them and keys them for the screen. */
 export type LedgerRow = {
+	sourceId: Id<'sessionGrants'> | Id<'vouchers'>;
 	kind: 'package' | 'voucher' | 'credit'; label: string; branch: string | null; balance: number; total: number; state: LedgerState;
 	expiresAt: number | null; validThrough: number | null; expiringSoon: boolean; lastUsedAt: number | null; from: string | null;
 };
 
-/**
- * The rows in ledger order, each keyed by its place (`voucher:0`). Never the instrument's id: Checkout
- * spends a voucher by id, so ids stay off every Customers screen.
- */
-export function ledgerList(rows: readonly LedgerRow[]) {
+export function orderedLedgerRows(rows: readonly LedgerRow[]) {
 	const end = (item: { expiresAt: number | null }) => item.expiresAt ?? Number.MAX_SAFE_INTEGER;
-	const ordered = [...rows].sort((a, b) => RANK[a.state] - RANK[b.state] || (RANK[a.state] < 2 ? end(a) - end(b) : end(b) - end(a)));
-	return ordered.map((row, index) => ({ ...row, id: `${row.kind}:${index}` }));
+	return [...rows].sort((a, b) => RANK[a.state] - RANK[b.state] || (RANK[a.state] < 2 ? end(a) - end(b) : end(b) - end(a)));
+}
+
+/** Staff ledger keys follow display order. Checkout's spendable instrument ids stay on the server. */
+export function ledgerList(rows: readonly LedgerRow[]) {
+	return orderedLedgerRows(rows).map((row, index) => ({
+		id: `${row.kind}:${index}`, kind: row.kind, label: row.label, branch: row.branch, balance: row.balance,
+		total: row.total, state: row.state, expiresAt: row.expiresAt, validThrough: row.validThrough,
+		expiringSoon: row.expiringSoon, lastUsedAt: row.lastUsedAt, from: row.from,
+	}));
 }
 
 export type LedgerItem = ReturnType<typeof ledgerList>[number];

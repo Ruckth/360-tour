@@ -11,7 +11,7 @@ import { assertStayPrice, bookingRevision, cleanReason, effectiveTime, resolveNo
 import { demoCode } from '../../shared/codes';
 import { resortTodayIso } from '../../shared/time';
 import { refundMethod } from '../../shared/financeValidators';
-import { deletePlaceholderOrders, orderDeleteBlocker } from '../../pos/model';
+import { deletePlaceholderOrders, orderDeleteBlocker, schedulePointsSource } from '../../pos/model';
 import { roundMoney } from '../../shared/orderMath';
 import { calculateDirectQuote } from '../../shared/pricing';
 import { stayMoney } from '../../shared/stayMoney';
@@ -424,6 +424,7 @@ export async function deleteBookingRecord(ctx: MutationCtx, booking: Doc<'bookin
 		before: { ...bookingSnapshot(booking), unlinkedAppointments: appointments.map((a) => a._id) }
 	});
 	await ctx.db.delete(booking._id);
+	if (booking.customerId) await schedulePointsSource(ctx, `stay:${booking._id}`);
 }
 
 export const DAY_MS = 86_400_000;

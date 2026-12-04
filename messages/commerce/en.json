@@ -720,7 +720,7 @@
       "defaultIs": "Default: {value}.",
       "affects": "Affects {who}.",
       "changed": "Changed",
-      "loyaltyRelease": "Applies once loyalty is on",
+      "loyaltyRelease": "Applies when points can be redeemed",
       "unsaved": "{count, plural, one {# change} other {# changes}} not saved",
       "discard": "Discard",
       "save": "Save",
@@ -812,7 +812,7 @@
       },
       "pointsExpiry": {
         "label": "Points expire",
-        "hint": "Months after the customer's last purchase.",
+        "hint": "Months after the most recent stay or service that earned points.",
         "affects": "loyalty members"
       }
     },

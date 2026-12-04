@@ -12,6 +12,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
+import { accountHref } from "@/lib/account/account-links";
 import { type PublicBooking } from '@/lib/booking/backend-types';
 import { resort } from "@/lib/data/resort-config";
 import { currencyPrefix } from "@/lib/villas";
@@ -188,6 +189,15 @@ export function BookingSuccessClient({
           <Button asChild variant={phase === "pending" ? "outline" : undefined}>
             <Link href={localizeHref("/", locale)}>{t("returnHome")}</Link>
           </Button>
+          {booking && !verifying ? (
+            <Link
+              href={accountHref("bookings", locale, "/")}
+              data-testid="success-account-link"
+              className="inline-flex min-h-11 items-center justify-center text-sm font-semibold text-primary hover:underline"
+            >
+              {t("viewInAccount")}
+            </Link>
+          ) : null}
           {booking && !verifying ? (
             <Button asChild variant="ghost" className="min-h-11">
               <a href={`mailto:${resort.contactEmail}`}>{navT("contact")}</a>

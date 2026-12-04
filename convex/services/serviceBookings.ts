@@ -22,6 +22,7 @@ import { serviceOptions } from '../shared/serviceOptions';
 import { DEFAULT_RANGE_CANCELLATION, sameRangedPrice } from '../shared/rangedPrice';
 import { appointmentHoldExpiresAt, buildServiceRangeOffer } from '../shared/serviceRange';
 import { resolveServiceOption } from './private/serviceCatalog';
+import { confirmServiceAttendee } from '../pos/model';
 
 type ReadCtx = QueryCtx | MutationCtx;
 
@@ -209,7 +210,7 @@ async function prepareQuote(
 
 export const confirmChatServiceBooking = internalMutation({
 	args: { durableTool: v.optional(durableToolValidator), sessionId: v.id('conversations'), deadlineAt: v.optional(v.number()), expectedProposal: v.optional(v.string()) },
-	handler: async (ctx, args) => withDurableTool(ctx, args.sessionId, args.durableTool, async () => {
+	handler: async (ctx, args) => withDurableTool(ctx, args.sessionId, args.durableTool, async (event) => {
 		const session = await sessionFor(ctx, args.sessionId);
 		assertChatWriteAllowed(session, args.deadlineAt);
 		const quote = session.pendingServiceQuote;
@@ -273,13 +274,18 @@ export const confirmChatServiceBooking = internalMutation({
 			.sort((a, b) => a.checkIn.localeCompare(b.checkIn))[0];
 		await enforceRateLimit(ctx, `booking-phone:${quote.guestPhone}`, 5, 60 * 60 * 1000);
 		await enforceRateLimit(ctx, 'booking:global', 100, 60 * 60 * 1000);
+		const attendee = args.expectedProposal && session.channel === 'web' && event?.channel === 'web'
+			&& event.admittedAt !== undefined && quote.createdAt <= event.admittedAt
+			? await confirmServiceAttendee(ctx, event.serviceAttendee)
+			: null;
 		let created: Awaited<ReturnType<typeof createAppointmentRecord>>;
 		try {
 			created = await createAppointmentRecord(ctx, {
 				serviceId: service._id, durationMin: option.durationMin, expectedPrice: quote.price, expectedRange: quote.rangedPrice ?? null, start: quote.start, ...(quote.staffId ? { staffId: quote.staffId } : {}),
 				guestName: quote.guestName, guestPhone: quote.guestPhone,
 				...(quote.intakeRevision === undefined ? { contactOnlyChatQuote: true } : { intakeRevision: quote.intakeRevision, intakeAnswers: quote.intakeAnswers }),
-				...(session.visitorEmail ? { guestEmail: session.visitorEmail } : {}),
+				guestEmail: session.visitorEmail,
+				attendeeId: attendee?.customerId,
 				...(stay ? { bookingId: stay._id } : {}), chatSessionId: args.sessionId,
 				source: session.channel === 'facebook' ? 'messenger' : session.channel
 			});

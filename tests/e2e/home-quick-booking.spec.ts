@@ -96,11 +96,13 @@ test("short mobile viewports can scroll the navigation to Book", async ({ page }
   const book = header.getByRole("link", { name: "Book", exact: true });
 
   await expect(page.getByTestId("booking-check-in")).toBeVisible();
+  const headerLinks = header.getByRole("link");
+  const closedLinkCount = await headerLinks.count();
   await menu.focus();
   await page.keyboard.press("Enter");
   await expect(menu).toHaveAttribute("aria-expanded", "true");
   await expect.poll(async () => (await header.boundingBox())!.height).toBeLessThanOrEqual(320);
-  const menuLinkCount = await header.getByRole("link").count() - 1; // The brand link precedes the toggle.
+  const menuLinkCount = (await headerLinks.count()) - closedLinkCount;
   for (let index = 0; index < menuLinkCount; index++) {
     await page.keyboard.press("Tab");
   }
