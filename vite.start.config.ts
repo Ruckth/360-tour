@@ -5,8 +5,10 @@ import tailwindcss from "@tailwindcss/postcss";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { startRouteJsManifest } from "./scripts/bench/start-route-js-manifest.mjs";
 import { startTourModulePreloads } from "./scripts/start-tour-module-preloads";
+import { prepareGuestDocumentAssets } from "./scripts/guest-document-assets";
 import { nitro } from "nitro/vite";
-import { vercelImages } from "./src/platform/image-config";
+import { PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST } from "./convex/shared/imageUrls";
+import { vercelImageConfig } from "./src/platform/image-config";
 
 const here = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const publicKeys = [
@@ -40,9 +42,11 @@ const sentryUploadPlugins: Plugin[] = process.env.SENTRY_AUTH_TOKEN
   : [];
 
 export default defineConfig(({ mode }) => {
+  prepareGuestDocumentAssets(here("./public/guest-ocr-v1"));
   // Only the named public values can be substituted into the browser graph.
   const env = { ...loadEnv(mode, process.cwd(), ["VITE_", "NEXT_PUBLIC_"]), ...process.env };
   const vercel = process.env.VERCEL === "1" || process.env.NITRO_PRESET === "vercel";
+  const stagingMedia = env.VERCEL_ENV === "preview";
   const define: Record<string, string> = {};
   for (const key of publicKeys) {
     const value = env[`VITE_${key}`] ?? env[`NEXT_PUBLIC_${key}`];
@@ -50,9 +54,19 @@ export default defineConfig(({ mode }) => {
     define[`process.env.NEXT_PUBLIC_${key}`] = JSON.stringify(value) ?? "undefined";
   }
   define["import.meta.env.VITE_VERCEL_IMAGE_OPTIMIZATION"] = JSON.stringify(vercel ? "1" : "0");
+  define["import.meta.env.VITE_STAGING_PROPERTY_MEDIA"] = JSON.stringify(stagingMedia ? "1" : "0");
   return {
     envPrefix: [],
     define,
+    // Keep the client entry's static closure in one chunk, as Rolldown 1.0.2 did by default.
+    // From 1.0.3 (always-on reduced-atom cycle check, #9441) and further in 1.1, shared modules
+    // stay out of the entry: ~65 extra small chunks and ~18 KB more gzip on every route
+    // (scripts/bench/start-route-js-size.mjs).
+    environments: {
+      client: {
+        build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: "initial", tags: ["$initial"] }] } } } },
+      },
+    },
     // The Start stylesheet only needs app classes. Browser fixtures use their own Vite config.
     css: { postcss: { plugins: [tailwindcss({ base: here("./src") })] } },
     resolve: {
@@ -82,7 +96,7 @@ export default defineConfig(({ mode }) => {
           functions: { runtime: (process.env.START_SSR_RUNTIME || "bun") === "bun" ? "bun1.4.x" : "nodejs22.x" },
           config: {
             version: 3,
-            images: vercelImages,
+            images: vercelImageConfig(stagingMedia ? STAGING_MEDIA_HOST : PRODUCTION_MEDIA_HOST),
             routes: [{
               src: "/(.*)\\.(png|jpg|jpeg|webp|avif|gif|svg|ico|mp4|woff2|ttf|otf)$",
               headers: { "cache-control": "public, max-age=31536000, immutable" },

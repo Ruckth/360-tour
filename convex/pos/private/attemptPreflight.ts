@@ -1,4 +1,5 @@
 import { ConvexError } from 'convex/values';
+import { markOrderChaseStale } from './customerChaseQueue';
 import type { MutationCtx } from '../../_generated/server';
 import type { StaffActor } from '../../auth/model';
 import type { CommerceSettings } from '../../commerce/model';
@@ -9,20 +10,21 @@ import { appendRecordHistory } from '../../settings/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { prepareCommercePayment, type FrozenCatalogue } from './paymentCommerce';
 import { holdsInstruction, paymentError, paymentRange, paymentRefusal, type Attempt } from './paymentAttempt';
+import { reviewedCredit } from './creditSpend';
 
 export async function preflightAttempt(
   ctx: MutationCtx, order: Doc<'orders'>, attempt: Attempt, settings: CommerceSettings,
-  actor: StaffActor, tenders: Tender[], now: number, persistRefusal = false,
+  actor: StaffActor, tenders: Tender[], now: number, persistRefusal = false, stockHoldUntil?: number,
 ) {
   try {
     const frozen = holdsInstruction(attempt) ? await readFrozenCatalogue(ctx, attempt) : undefined;
     if (!frozen && settings.revision !== attempt.reviewedRequest.settingsRevision) {
       paymentError('settings_changed', 'Checkout rules changed. Review the payment again.');
     }
-    const cart = await checkPaymentCart(ctx, order, attempt.reviewedRequest);
+    const cart = await checkPaymentCart(ctx, order, attempt.reviewedRequest, { catalogueInstructed: Boolean(frozen) });
     const sale = await prepareCommercePayment(ctx, {
-      order, settings, actor, tenders, now, frozen, lines: cart.lines, appointment: cart.appointment,
-      vouchers: attempt.reviewedRequest.vouchers,
+      order, settings, actor, tenders, now, frozen, stockHoldUntil, lines: cart.lines, appointment: cart.appointment,
+      vouchers: attempt.reviewedRequest.vouchers, credit: reviewedCredit(attempt.reviewedRequest),
     });
     const catalogue = attempt.fingerprint.split(':')[1];
     if (!frozen && catalogue && catalogue !== sale.catalogFingerprint) {
@@ -35,6 +37,7 @@ export async function preflightAttempt(
       const { status, code, message } = paymentRefusal(error);
       reserveWrites(ctx, 1);
       await ctx.db.patch(attempt._id, { status, refusal: { code, message }, updatedAt: now });
+      await markOrderChaseStale(ctx, order);
     }
     throw error;
   }

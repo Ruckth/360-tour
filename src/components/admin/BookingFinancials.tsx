@@ -6,6 +6,8 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
+import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
+import { stayDepositDue } from "convex/shared/stayRange";
 import { formatReceiptNumber } from "convex/shared/orderMath";
 import Link from "@/platform/link";
 import { useRef, useState, type ReactNode } from "react";
@@ -112,7 +114,9 @@ function LoadedBookingFinancials({
   const { money } = data;
   const promotion = bookingPromotion(booking);
   const cancelled = booking.status === "cancelled";
-  const canPay = !cancelled && money.owed > 0 && booking.paymentStatus !== "failed";
+  const pendingRange = booking.rangeOffer && !booking.rangeFinal;
+  const depositDue = pendingRange && booking.reviewableRange ? stayDepositDue(booking.reviewableRange, money.net, booking.providerRefundWaived) : 0;
+  const canPay = !cancelled && (money.owed > 0 || depositDue > 0) && booking.paymentStatus !== "failed";
   // Wait for canonical financial data before taking the initial shortcut. A blocked
   // shortcut stays on the details; subsequent query updates never reopen the form.
   const [dialog, setDialog] = useState<Dialog | null>(() =>
@@ -131,7 +135,9 @@ function LoadedBookingFinancials({
   const [opening, setOpening] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const headline = cancelled
-    ? { label: money.net > 0 ? "Kept" : "Settled", amount: money.net }
+    ? { label: money.net > 0 ? booking.rangeCancelRefundTarget ? "Refund still due" : "Kept" : "Settled", amount: money.net }
+    : pendingRange
+      ? { label: money.net > 0 ? "Deposit received · final price pending" : "Deposit due", amount: money.net || depositDue }
     : due > 0
       ? { label: "Balance due", amount: due }
       : money.credit > 0
@@ -189,6 +195,7 @@ function LoadedBookingFinancials({
       ) : null}
       <div className="grid gap-1 font-sans tabular-nums text-muted-foreground">
         <h4 className="admin-eyebrow pt-2">Price</h4>
+        {pendingRange && booking.reviewableRange ? <StayRangeSummary offer={booking.reviewableRange} /> : <>
         <p>{formatMoney(booking.nights > 0 ? Math.round(booking.subtotal / booking.nights) : 0, booking.currency)} × {booking.nights} {booking.nights === 1 ? "night" : "nights"} = {formatMoney(booking.subtotal, booking.currency)}</p>
         {discountLines(booking.discountAmount, promotion ? { code: promotion.code, amount: promotion.discount } : null).map((line) =>
           line.kind === "coupon" && promotion ? (
@@ -197,7 +204,8 @@ function LoadedBookingFinancials({
             <p key="direct">Direct discount −{formatMoney(line.amount, booking.currency)}</p>
           ),
         )}
-        {booking.priceOverride ? <p>Custom price (villa rate {formatMoney(booking.priceOverride.quotedTotal, booking.currency)}): {booking.priceOverride.reason}</p> : null}
+        {booking.rangeFinal ? <p>Pricing condition: {booking.rangeFinal.condition}</p> : null}
+        {booking.priceOverride ? <p>Custom price (villa rate {formatMoney(booking.priceOverride.quotedTotal, booking.currency)}): {booking.priceOverride.reason}</p> : null}</>}
       </div>
     </>
   );
@@ -215,6 +223,7 @@ function LoadedBookingFinancials({
           ) : null}
           {money.refunded > 0 ? <p className="text-xs text-muted-foreground">Refunded {formatMoney(money.refunded, money.currency)}</p> : null}
         </div>
+        {booking.rangeOffer && booking.rangedReviewComplete && money.net > 0 && booking.status === "confirmed" && depositDue === 0 && booking.paymentStatus !== "paid" ? <FinalizeStayPrice booking={booking} /> : null}
         {booking.paymentStatus === "failed" ? <p className="text-sm text-destructive">Payment failed.</p> : null}
         <div className="grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap max-sm:[&>span]:w-full">
           {due > 0 ? (
@@ -229,7 +238,7 @@ function LoadedBookingFinancials({
             <DisabledReason reason={booking.checkoutLive && CHECKOUT_LIVE}>
               <span className="inline-flex w-full items-center justify-center gap-1 sm:w-auto"><Button variant="ghost" className="min-h-11 flex-none" disabled={booking.checkoutLive} onClick={() => setDialog({ kind: "pay" })}>
                 Record external payment…
-              </Button><InfoTip label="About external payments">Record money taken outside checkout, e.g. a bank transfer.</InfoTip></span>
+              </Button><InfoTip className="size-11 after:inset-0" label="About external payments">Record money taken outside checkout, e.g. a bank transfer.</InfoTip></span>
             </DisabledReason>
           ) : null}
           {money.refundable > 0 ? (
@@ -250,7 +259,7 @@ function LoadedBookingFinancials({
       {children}
       {history(records)}
 
-      {dialog?.kind === "pay" ? <RecordPaymentDialog booking={booking} owed={money.owed} onClose={close} /> : null}
+      {dialog?.kind === "pay" ? <RecordPaymentDialog booking={booking} owed={depositDue || money.owed} onClose={close} /> : null}
       {dialog?.kind === "linkStripe" ? <LinkStripeRefundDialog booking={booking} refund={dialog.refund} onClose={close} /> : null}
       {dialog?.kind === "refund" ? <RefundDialog booking={booking} data={data} initialTarget={dialog.target} onClose={close} /> : null}
       {dialog?.kind === "amend" ? <AmendPaymentDialog booking={booking} payment={dialog.payment} onClose={close} /> : null}
@@ -284,6 +293,7 @@ function PaymentRow({ payment, refundable, onAction }: { payment: Payment; refun
       <p className={cn(cancelled && "text-muted-foreground line-through decoration-muted-foreground/50")}>
         {formatMoney(payment.amount, payment.currency)} · {PAYMENT_ORIGIN_LABELS[payment.origin]}
         {method ? ` · ${method}` : ""}
+        {payment.priceStage ? ` · ${payment.priceStage === "deposit" ? "Deposit" : "Balance"}` : ""}
         {payment.order ? (
           <>
             {" · "}
@@ -298,6 +308,7 @@ function PaymentRow({ payment, refundable, onAction }: { payment: Payment; refun
         {payment.amendedBy ? ` · corrected by ${staffLabel(payment.amendedBy)}` : ""}
         {payment.note ? ` · ${payment.note}` : ""}
       </p>
+      {payment.rangeRefund && payment.rangeRefund.status !== "succeeded" ? <p className="text-xs text-muted-foreground">Stripe refund {payment.rangeRefund.status} · {formatMoney(payment.rangeRefund.amount, payment.currency)}</p> : null}
       {payment.refunded > 0 ? <p className="text-xs text-muted-foreground">{formatMoney(payment.refunded, payment.currency)} of it refunded</p> : null}
       {cancelled ? <p className="text-xs text-muted-foreground">Voided, entered by mistake: {payment.cancelReason}</p> : null}
       {!cancelled ? (
@@ -348,10 +359,45 @@ function LinkStripeRefundDialog({ booking, refund, onClose }: { booking: Booking
   </ChangeConfirmDialog>;
 }
 
+function FinalizeStayPrice({ booking }: { booking: BookingDetail }) {
+  const finalize = useMutation(api.bookings.commands.finalizeStayRange.finalizeStayRange);
+  const [rate, setRate] = useState(booking.rangeFinal ? String(satangToBaht(booking.rangeFinal.rate)) : "");
+  const [condition, setCondition] = useState(booking.rangeFinal?.condition ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const offer = booking.rangeOffer;
+  if (!offer) return null;
+  return (
+    <form className="grid gap-2" onSubmit={async event => {
+      event.preventDefault();
+      const amount = parseAmount(rate);
+      if (amount === null) return;
+      setSaving(true);
+      setError("");
+      try {
+        await finalize({ bookingId: booking._id, expectedRevision: booking.revision, offerVersion: offer.version, rate: amount, condition });
+      } catch (err) {
+        setError(errorText(err, "Could not save the final rate."));
+      } finally {
+        setSaving(false);
+      }
+    }}>
+      <StayRangeSummary offer={offer} className="text-sm" />
+      <Label htmlFor="stay-final-rate">Final nightly rate ({offer.currency})</Label>
+      <Input id="stay-final-rate" inputMode="decimal" value={rate} onChange={event => setRate(event.target.value)} required />
+      <Label htmlFor="stay-final-condition">Applicable pricing condition</Label>
+      <Textarea id="stay-final-condition" value={condition} onChange={event => setCondition(event.target.value)} required />
+      <Button type="submit" disabled={saving || booking.checkoutLive}>{booking.rangeFinal ? "Update final price" : "Set final price"}</Button>
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+    </form>
+  );
+}
+
 /** Records money the guest already paid at the desk; one attempt key and the reviewed revision per open. */
 export function RecordPaymentDialog({ booking, owed, onClose }: { booking: BookingDetail; owed: number; onClose: (done?: string) => void }) {
   const recordPayment = useMutation(api.bookings.commands.recordPayment.recordPayment);
-  const [reviewed] = useState(() => ({ revision: booking.revision, owed, key: newAttemptKey("pay") }));
+  const [reviewed] = useState(() => ({ revision: booking.revision, owed, key: newAttemptKey("pay"), offer: !booking.rangeFinal ? booking.reviewableRange : undefined }));
+  const [disclosed, setDisclosed] = useState(false);
   const [method, setMethod] = useState<DeskPaymentMethod>("cash");
   const [note, setNote] = useState("");
   const when = useEffectiveTime();
@@ -371,17 +417,19 @@ export function RecordPaymentDialog({ booking, owed, onClose }: { booking: Booki
       ]}
       confirmLabel={`Record ${formatMoney(reviewed.owed, booking.currency)}`}
       keepLabel={null}
-      confirmDisabled={when.at === null}
+      confirmDisabled={when.at === null || Boolean(reviewed.offer && !disclosed)}
       onConfirm={async () => {
         await recordPayment({
           bookingId: booking._id, expectedRevision: reviewed.revision, expectedAmount: reviewed.owed, method,
           effectiveAt: when.at!, note: note.trim() || undefined, idempotencyKey: reviewed.key,
-          ...(firstConfirmation ? { notifyGuest: notify } : { notifyGuest: false }),
+          ...(firstConfirmation ? { notifyGuest: notify } : {}),
+          ...(reviewed.offer ? { rangeReview: { version: reviewed.offer.version, locale: "en" } } : {}),
         });
         done.saved();
       }}
       onClose={done.close}
     >
+      {reviewed.offer ? <div className="grid gap-2"><StayRangeSummary offer={reviewed.offer} /><label className="flex gap-2 text-sm"><input type="checkbox" checked={disclosed} onChange={event => setDisclosed(event.target.checked)} /> The guest reviewed this offer before paying.</label></div> : null}
       <MethodPicker label="Paid by" methods={DESK_PAYMENT_METHODS} value={method} onChange={setMethod} />
       <ReceivedAtField id="pay-when" label="Received on" value={when} />
       <div className="grid gap-2">

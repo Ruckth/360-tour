@@ -8,6 +8,10 @@ import schema from './schema';
 const modules = import.meta.glob('./**/*.ts');
 const rules = { benefit: { kind: 'percent' as const, percent: 2000 }, scope: 'accommodation' as const, minNights: 2, maxSaving: 300000 };
 const quote = { code: 'dcnt-f1-20 ', propertySlug: 'mossbell', checkIn: '2026-11-10', checkOut: '2026-11-12' };
+const service = {
+  slug: 'massage', name: 'Canonical massage', description: '', category: 'Spa', durationMin: 60, bufferMin: 0,
+  price: 120000, currency: 'THB', staffIds: [], status: 'active' as const, createdAt: 0, updatedAt: 0,
+};
 async function setup() {
   const t = convexTest(schema, modules);
   const admin = await asTestOwner(t, { emailVerified: true, email: 'Admin@example.com', tokenIdentifier: 'admin' });
@@ -38,6 +42,7 @@ describe('marketing admin access', () => {
       () => t.query(api.marketing.queries.getCoupon, { couponId }),
       () => t.query(api.marketing.queries.checkSlug, { slug: 'f' }),
       () => t.query(api.marketing.queries.testQuote, quote),
+      () => t.query(api.marketing.queries.listQuoteServices, { paginationOpts: { cursor: null, numItems: 20 } }),
       () => t.mutation(api.marketing.commands.saveCampaign.saveCampaign, { name: 'x', source: 'x', medium: 'x' }),
       () => t.mutation(api.marketing.commands.setCampaignStatus.setCampaignStatus, { campaignId, status: 'active' }),
       () => t.mutation(api.marketing.commands.saveLink.saveLink, link),
@@ -302,7 +307,78 @@ describe('marketing audit regressions', () => {
     const { t, admin } = await setup();
     const args = { ...quote, services: [{ label: 'Bad', amount }] };
     await expect(t.query(api.marketing.public.previewCoupon, args)).rejects.toThrow('invalid_service_amount');
-    await expect(admin.query(api.marketing.queries.testQuote, args)).rejects.toThrow('invalid_service_amount');
+    const serviceId = await t.run(ctx => ctx.db.insert('services', service));
+    await expect(admin.query(api.marketing.queries.testQuote, { ...quote, services: [{ serviceId, amount }] }))
+      .rejects.toThrow('invalid_service_amount');
+  });
+
+  it('quotes an active service beyond the first catalog page at the supplied scenario price', async () => {
+    const { t, admin } = await setup();
+    const serviceId = await t.run(async ctx => {
+      for (let i = 0; i < 20; i++) await ctx.db.insert('services', { ...service, slug: `earlier-${i}`, category: 'Earlier' });
+      return ctx.db.insert('services', service);
+    });
+    const first = await admin.query(api.marketing.queries.listQuoteServices, { paginationOpts: { cursor: null, numItems: 20 } });
+    expect(first.page.some(({ id }) => id === serviceId)).toBe(false);
+    const next = await admin.query(api.marketing.queries.listQuoteServices, { paginationOpts: { cursor: first.continueCursor, numItems: 20 } });
+    expect(next.page).toEqual([expect.objectContaining({ id: serviceId, name: service.name })]);
+    const args = { ...quote, services: [{ serviceId, amount: 34000 }] };
+    const roomOnly = await admin.query(api.marketing.queries.testQuote, quote);
+    const withService = await admin.query(api.marketing.queries.testQuote, args);
+    expect(withService.total - roomOnly.total).toBe(34000);
+    await t.run(ctx => ctx.db.patch(serviceId, { slug: 'renamed-service' }));
+    expect((await admin.query(api.marketing.queries.testQuote, args)).total).toBe(withService.total);
+    await t.run(ctx => ctx.db.patch(serviceId, { status: 'archived' }));
+    await expect(admin.query(api.marketing.queries.testQuote, args)).rejects.toThrow('service_unavailable');
+    await t.run(ctx => ctx.db.delete(serviceId));
+    await expect(admin.query(api.marketing.queries.testQuote, args)).rejects.toThrow('service_unavailable');
+  });
+
+  it('tests proposed rules without changing the public quote, coupon version, or redemption counts', async () => {
+    const { t, admin, couponId } = await setup();
+    await admin.mutation(api.marketing.commands.setCouponStatus.setCouponStatus, { couponId, status: 'active' });
+    const before = await admin.query(api.marketing.queries.getCoupon, { couponId });
+    const publicQuote = await t.query(api.marketing.public.previewCoupon, quote);
+    const proposed = { couponId, rules: { ...rules, benefit: { kind: 'percent' as const, percent: 3000 } } };
+    expect(publicQuote).toMatchObject({ couponDiscount: 180000, total: 720000 });
+    expect(await admin.query(api.marketing.queries.testQuote, { ...quote, proposed }))
+      .toMatchObject({ couponDiscount: 270000, total: 630000 });
+    expect(await admin.query(api.marketing.queries.getCoupon, { couponId })).toEqual(before);
+    expect(await t.query(api.marketing.public.previewCoupon, quote)).toEqual(publicQuote);
+
+    for (const role of ['viewer', 'marketer'] as const) {
+      const email = `${role}@example.com`;
+      const account = t.withIdentity({ email, emailVerified: true, tokenIdentifier: role });
+      await admin.mutation(api.marketing.access.setGrant, { email, role, expectedGrant: null });
+      await account.mutation(api.marketing.access.claimInvite, {});
+      expect(await account.query(api.marketing.queries.testQuote, quote)).toEqual(publicQuote);
+      await expect(account.query(api.marketing.queries.testQuote, { ...quote, proposed }))
+        .rejects.toThrow(role === 'viewer' ? 'Not authorized' : 'Marketers may edit drafts only');
+    }
+  });
+
+  it('tests unsaved service-only, mixed, invalid and expired rules with the same pricing engine', async () => {
+    const { t, admin } = await setup();
+    const serviceId = await t.run(ctx => ctx.db.insert('services', service));
+    const spa = { code: 'NEW-SPA', services: [{ serviceId, amount: 100000 }] };
+    const spaRules = { benefit: { kind: 'percent' as const, percent: 2000 }, scope: 'services' as const };
+    expect(await admin.query(api.marketing.queries.testQuote, { ...spa, proposed: { rules: spaRules } }))
+      .toMatchObject({ couponStatus: 'applied', total: 80000, directDiscount: 0 });
+    expect(await admin.query(api.marketing.queries.testQuote, { ...spa, proposed: { rules: { ...spaRules, bookTo: '2026-11-06' } } }))
+      .toMatchObject({ couponStatus: 'invalid', problem: { code: 'expired' } });
+    await expect(admin.query(api.marketing.queries.testQuote, { ...spa, proposed: { rules: { ...spaRules, benefit: { kind: 'percent', percent: 15000 } } } }))
+      .rejects.toThrow('invalid_coupon_benefit');
+    const mixed = { ...spa, proposed: { rules: { ...spaRules, scope: 'accommodation_and_services' as const } } };
+    await expect(admin.query(api.marketing.queries.testQuote, mixed)).rejects.toThrow('stay_required');
+    expect(await admin.query(api.marketing.queries.testQuote, { ...quote, ...mixed }))
+      .toMatchObject({ couponStatus: 'applied', couponDiscount: 200000, total: 800000 });
+    await expect(admin.query(api.marketing.queries.testQuote, {
+      ...quote, proposed: { rules: { ...rules, propertySlugs: ['mossbell', 'missing-villa'] } },
+    })).rejects.toThrow('property_not_found');
+    expect(await admin.query(api.marketing.queries.listCoupons, {})).toHaveLength(1);
+
+    await admin.mutation(api.marketing.commands.saveCoupon.saveCoupon, { code: spa.code, ...spaRules });
+    expect(await admin.query(api.marketing.queries.testQuote, spa)).toMatchObject({ total: 80000 });
   });
 
   it('bounds service count at 50 and accepts zero and maximum satang prices', async () => {

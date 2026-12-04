@@ -1,5 +1,7 @@
+import { releaseCheckoutHolds } from '../../commerce/model';
+import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { ConvexError, v } from 'convex/values';
-import { canReadCheckoutOrder, staffMutation, type StaffActor } from '../../auth/model';
+import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, staffMutation, type StaffActor } from '../../auth/model';
 import { markBookingPaid } from '../../bookings/model';
 import { captureAffiliateSnapshot, syncAffiliateCredit } from '../../marketing/model';
 import { assertVisitReturnAvailable, recordAppointmentChange } from '../../services/model';
@@ -15,11 +17,13 @@ import { appendRecordHistory } from '../../settings/model';
 import { isSourceRow, sourceIssue, tenderValidator } from '../private/orderModel';
 import { assertNoPendingApprovals } from '../private/staffApprovalState';
 import { assertCustomerReviewed, CUSTOMER_POS_INTEGRATION_ENABLED } from '../private/customerModel';
+import { markCustomerValueStale } from '../private/customerValueQueue';
 import { closeSettledDirectPanel } from '../private/directPanels';
 import { assertCurrentPaymentSource, checkPaymentCart, checkPaymentTotals, isCommerceLine } from '../private/paymentReview';
+import { assertCatalogueCollection } from '../private/catalogueCollection';
 import { paymentEvidence } from '../private/paymentRecovery';
 import { preflightAttempt } from '../private/attemptPreflight';
-import { writeCommercePayment } from '../private/paymentCommerce';
+import { reviewedStock, stockReviewMatches, writeCommercePayment } from '../private/paymentCommerce';
 import {
   assertActiveAttempt, attemptForOwner, attemptOwnerArgs, checkoutPaymentSettings, externalTenders,
   needsPaymentCheck, paymentError, paymentRefusal,
@@ -28,6 +32,8 @@ import { readBudget, reserveWrites } from '../../lib/readBudget';
 import { assertDirectPaymentAdmission } from '../../commerce/model';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import type { Doc } from '../../_generated/dataModel';
+import { fundedAmounts } from '../private/creditSpend';
+import { issueMemberships } from '../private/membershipModel';
 import type { MutationCtx } from '../../_generated/server';
 
 /**
@@ -66,7 +72,7 @@ export const settleOrder = staffMutation({
 		const key = args.idempotencyKey.trim();
 		if (key.length < 8 || key.length > 100) throw new ConvexError('Invalid payment attempt');
 		const order = await ctx.db.get(args.orderId);
-		if (!order) throw new ConvexError('Order not found');
+		if (!order || !canAccessCheckoutOrderBranch(admin, order)) throw new ConvexError('Order not found');
 		const inScope = canReadCheckoutOrder(admin, order);
 		// The original direct cashier can recover a lost acknowledgement for a backdated sale.
 		if (!isOpenOrder(order) && order.vatVersion !== 2 && order.settleKey === key && order.receiptNumber !== undefined &&
@@ -87,6 +93,7 @@ export const settleOrder = staffMutation({
     const lines = await orderLines(ctx, order._id);
     if (!lines.length) throw new ConvexError('Add an item first');
     if (lines.some(isCommerceLine)) paymentError('sale_disabled', 'Commerce rows require the new payments panel.');
+    if (!panel.catalogueInstructed) await assertCatalogueCollection(ctx, lines);
     const totals = await checkPaymentTotals(ctx, order, lines, { revision: args.expectedRevision, due: roundMoney(args.expectedDue) }, false);
     assertTenders(args.tenders, totals.due);
     const customer = order.customerId ? await ctx.db.get(order.customerId) : null;
@@ -113,7 +120,7 @@ export const settleOrder = staffMutation({
 type SaleTender = Tender | { method: 'voucher'; voucherId: Doc<'vouchers'>['_id']; amount: number };
 
 async function writeOrderPayment(
-  ctx: MutationCtx, order: Doc<'orders'>, cart: Awaited<ReturnType<typeof checkPaymentCart>>,
+  ctx: MutationCtx, order: Doc<'orders'>, cart: Pick<Awaited<ReturnType<typeof checkPaymentCart>>, 'lines' | 'totals' | 'customer' | 'appointment'>,
   tenders: SaleTender[], admin: StaffActor, options: { key: string; now: number; effectiveAt: number; notifyGuest?: boolean; paidShares?: number[]; vatBases?: number[]; settledRevision?: number },
 ) {
     const { key, now, effectiveAt, notifyGuest, paidShares, settledRevision } = options;
@@ -151,12 +158,16 @@ async function writeOrderPayment(
 		const customerSnapshot = customer
 			? { name: customer.name, phone: customer.phone, email: customer.email }
 			: undefined;
+		// A membership sold here starts now, for the payer (Customers Phase 4d).
+		await issueMemberships(ctx, order, lines, admin, now);
 		await ctx.db.patch(order._id, {
 			status: 'paid', affiliateSnapshot, receiptNumber, settleKey: key, total: collected + totals.deposit, due: 0, customerSnapshot, paidAt: now, paidBy: admin.email, updatedAt: now,
 			paymentEffectiveAt: effectiveAt, ...(settledRevision !== undefined ? { settledRevision } : {}), ...(paidShares ? { vatVersion: 2, activeAttemptId: undefined } : {}), ...(customer ? { customerRevisionAtPayment: customer.revision ?? 0 } : {})
 		});
 		if (!paidShares) await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
 		await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor: admin.email, kind: 'paid', toPrice: collected });
+		// The payer's value is recomputed after this transaction; each stay's guest was queued by its stay payment (writeBooking).
+		await markCustomerValueStale(ctx, [order.customerId]);
 		// A fee is noted on its appointment's history; the appointment itself (status, payment) is unchanged.
 		for (const line of lines) {
 			if (!line.fee || !line.feeAppointmentId) continue;
@@ -176,7 +187,7 @@ async function writeOrderPayment(
  */
 export const settlePaymentAttempt = staffMutation({
   capability: 'checkout',
-  args: { ...attemptOwnerArgs, stockInHand: v.optional(v.boolean()), notifyGuest: v.optional(v.boolean()) },
+  args: { ...attemptOwnerArgs, stockInHand: v.optional(v.boolean()), stockReview: v.optional(reviewedStock), notifyGuest: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     let prepared;
     try {
@@ -198,12 +209,13 @@ export const settlePaymentAttempt = staffMutation({
       try {
         const tenders = attempt.parentAttemptId ? (await paymentEvidence(ctx, attempt)).kept :
           externalTenders(attempt.legs.filter(leg => leg.state === 'taken'));
-        if (tenders.reduce((sum, tender) => sum + tender.amount, 0) + attempt.reviewedRequest.vouchers.reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0) !== attempt.reviewedRequest.due) {
+        if (tenders.reduce((sum, tender) => sum + tender.amount, 0) + fundedAmounts(attempt.reviewedRequest).reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0) !== attempt.reviewedRequest.due) {
           paymentError('payment_incomplete', 'Finish recording the payment first.');
         }
         const checks = await preflightAttempt(ctx, order, attempt, settings, ctx.staff, tenders, now);
         for (const line of checks.cart.lines) if (line.appointmentId) assertVisitReturnAvailable(await checks.cart.appointment(line.appointmentId)); // W2B visit return guard (attempt settlement).
-        if (!tenders.length && !args.stockInHand && checks.sale.stockShortages.length) {
+        const confirmed = args.stockInHand && !order.stockBranchId || stockReviewMatches(checks.sale.stockShortages, args.stockReview);
+        if (!tenders.length && !confirmed) {
           return { status: 'confirm_stock' as const, shortages: checks.sale.stockShortages };
         }
         if (readBudget(ctx).documents > 4000) paymentError('pay_room_first', 'Split this order into smaller payments.');
@@ -213,6 +225,7 @@ export const settlePaymentAttempt = staffMutation({
         const { status, code, message } = paymentRefusal(error);
         reserveWrites(ctx, 1);
         await ctx.db.patch(attempt._id, { status, refusal: { code, message }, updatedAt: now });
+        await markOrderChaseStale(ctx, order);
         return { status, code, message };
       }
     } catch (error) {
@@ -225,6 +238,7 @@ export const settlePaymentAttempt = staffMutation({
       key: attempt.key, now, effectiveAt, notifyGuest: args.notifyGuest ?? attempt.notifyGuest, paidShares: sale.snapshots.map(snapshot => snapshot.paidShare), vatBases: sale.snapshots.map(snapshot=>snapshot.vatBase),
     });
     await writeCommercePayment(ctx, sale, ctx.staff.email, now);
+    await releaseCheckoutHolds(ctx, order._id, ctx.staff.email);
     await syncAffiliateCredit(ctx, { orderId: order._id }, ctx.staff.email);
     reserveWrites(ctx, 1);
     await ctx.db.patch(attempt._id, { status: 'settled', updatedAt: now });

@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "@/platform/link";
+import { useNow } from "@/lib/staff-bookings";
 import { ShieldCheck } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
@@ -27,10 +29,10 @@ export const APPROVALS_AREA = "data-approvals";
  * The admin header's staff controls: a Cashier badge for cashiers; for managers and owners, the
  * Approvals button with the number waiting, which opens the approvals panel over the current page.
  */
-export function CheckoutStaffControls() {
+export function CheckoutStaffControls({ heldGoods = null }: { heldGoods?: string | null } = {}) {
   const access = useStaffAccess();
   if (access.role === "cashier") return <Badge variant="outline" data-testid="cashier-badge">Cashier</Badge>;
-  if (access.capabilities.approve) return <ApprovalsButton />;
+  if (access.capabilities.approve) return <ApprovalsButton heldGoods={heldGoods} />;
   return null;
 }
 
@@ -57,14 +59,23 @@ export const AUTO_PAGES = 5;
  * Only the selected request reads its detail, so the panel never fans out to orders or details.
  * "Nothing waiting" shows only once the server says there are no more pages.
  */
-function ApprovalsButton() {
+function ApprovalsButton({ heldGoods }: { heldGoods: string | null }) {
   const backend = useCheckoutBackend();
   const page = backend.usePendingApprovals();
   // Returns and edits need the commerce readers; without them only today's requests show.
   const commerce = backend.commerce !== undefined;
   const rows = useMemo(() => (commerce ? page.results : page.results.filter((row) => !isTarget(row))), [commerce, page.results]);
-  const actionable = useMemo(() => rows.filter(isActionable), [rows]);
   const [open, setOpen] = useState(false);
+  const now = useNow(10_000);
+  const candidates = useMemo(() => rows.filter(row => row.expiresAt > now && isActionable(row)), [rows, now]);
+  const states = backend.useApprovalQueueStates?.(candidates);
+  const history = backend.useExpiredApprovals?.(open);
+  const checking = !!states && candidates.some(row => states[row._id] === undefined);
+  const actionable = useMemo(() => candidates.filter(row => !states || states[row._id] === "pending"), [candidates, states]);
+  const sortedRows = useMemo(() => {
+    const eligible = new Set(actionable.map(row => row._id));
+    return [...actionable, ...rows.filter(row => !eligible.has(row._id))];
+  }, [rows, actionable]);
   const [notice, setNotice] = useState("");
   const [selectedId, setSelectedId] = useState<ApprovalId | null>(null);
   // The one open request: the one tapped, else the one that can be decided and expires first.
@@ -80,11 +91,11 @@ function ApprovalsButton() {
   const [autoPages, setAutoPages] = useState(0);
   const { status, loadMore } = page;
   useEffect(() => {
-    if (status !== "CanLoadMore" || count || autoPages >= AUTO_PAGES) return;
+    if (status !== "CanLoadMore" || count || checking || autoPages >= AUTO_PAGES) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- counts pages this effect asked for, so it stops after AUTO_PAGES; the next page arrives from the server, not from render
     setAutoPages(autoPages + 1);
     loadMore(APPROVAL_PAGE);
-  }, [status, count, autoPages, loadMore]);
+  }, [status, count, checking, autoPages, loadMore]);
   const searching = !count && more && (page.status === "LoadingMore" || autoPages < AUTO_PAGES);
 
   // Read the queue as it is when the decision lands, not as it was when Approve was tapped.
@@ -125,6 +136,7 @@ function ApprovalsButton() {
           >
             <ShieldCheck aria-hidden className="size-4" />
             Approvals
+            {heldGoods ? <span className="sr-only">, {heldGoods}</span> : null}
             {count ? (
               <span data-approval-count="" className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-gold px-1.5 text-xs font-semibold text-navy font-sans tabular-nums">
                 {count}{more ? "+" : ""}
@@ -151,13 +163,14 @@ function ApprovalsButton() {
             <DialogTitle data-approvals-title="" tabIndex={-1} className="outline-none">Approvals</DialogTitle>
             <DialogDescription className="sr-only">Requests from cashiers waiting for a manager.</DialogDescription>
           </DialogHeader>
+          {heldGoods ? <Link href="/admin/stock/purchasing?tab=holds&holdStatus=open" onClick={() => setOpen(false)} className="min-h-11 content-center text-sm font-medium underline">Held goods · {heldGoods}</Link> : null}
           <p role="status" className={notice ? "rounded-lg bg-muted/60 px-3 py-2 text-sm" : "sr-only"}>{notice}</p>
           {page.status === "LoadingFirstPage" ? (
             <Spinner label="Loading approvals" />
           ) : (
             <Suspense fallback={<Spinner label="Loading approvals" />}>
               <ApprovalsList
-                rows={rows} selectedId={selected?._id ?? null} count={count} more={more} searching={searching}
+                rows={sortedRows} states={states} history={history} verifying={checking} selectedId={selected?._id ?? null} count={count} more={more} searching={searching}
                 loadingMore={page.status === "LoadingMore"} onMore={() => page.loadMore(APPROVAL_PAGE)} onSelect={setSelectedId} onDecided={onDecided}
               />
             </Suspense>

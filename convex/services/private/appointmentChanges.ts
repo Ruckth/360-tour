@@ -1,3 +1,5 @@
+import { ConvexError } from 'convex/values';
+import { appointmentHoldExpiresAt, needsServiceDeposit } from '../../shared/serviceRange';
 import { mergedStream, stream, type QueryStream } from 'convex-helpers/server/stream';
 import type { PaginationOptions } from 'convex/server';
 import schema from '../../schema';
@@ -7,7 +9,9 @@ import { deliveryCostVersion } from './costSchedule';
 import { appointmentRevision } from '../../shared/appointmentWindow';
 import { appendRecordHistory } from '../../settings/model';
 import { appointmentLookupFields } from './serviceSlots';
+import { assertBeforeServiceComplete } from './intake';
 import { assertVisitReturnAvailable } from './visitReturnGuard';
+import { markCustomerValueStale } from '../../pos/model';
 
 /**
  * Shared recording for calendar edits and guest cancellations. Each tracked change
@@ -28,18 +32,43 @@ const REASON_MAX = 500;
 const TRACKED = [
 	'reportCustomerId', 'staffId', 'serviceId', 'start', 'end', 'blockedUntil', 'price', 'currency',
 	'amountPaid', 'amountRefunded', 'financialRevision', 'status', 'paymentStatus', 'guestName', 'guestPhone', 'guestEmail', 'notes',
-	'staffNameSnapshot', 'serviceNameSnapshot', 'paidAt', 'paidBy', 'refundedAt', 'cancelledAt', 'cancelledBy', 'cancellationReason'
+	'staffNameSnapshot', 'serviceNameSnapshot', 'paidAt', 'paidBy', 'depositPaidAt', 'receiptNumber', 'refundedAt', 'cancelledAt', 'cancelledBy', 'cancellationReason'
 ] as const;
 
 type Tracked = (typeof TRACKED)[number];
 
-export type AppointmentPatch = Partial<Pick<Appointment, Tracked | 'receiptVatShare' | 'actualCosts' | 'coverage' | 'pendingReturn' | 'restoredCoverageAt'>>;
+export type AppointmentPatch = Partial<Pick<Appointment,
+	Tracked
+	| 'receiptVatShare' | 'actualCosts' | 'coverage' | 'pendingReturn' | 'restoredCoverageAt' | 'intakeRevision'
+	| 'rangeOffer' | 'rangeReview' | 'rangeFinal' | 'holdExpiresAt'
+	| 'checkoutAttempt' | 'checkoutRequest' | 'stripeCheckoutSessionId' | 'stripeCheckoutUrl' | 'stripeCheckoutExpiresAt' | 'stripeCheckoutAmount' | 'stripePaymentIntentId'
+>>;
+
+/** Fields customer value reads (pos/private/customerValue.ts): only a change to one queues a recompute. */
+const VALUE_FIELDS = [
+	'reportCustomerId', 'serviceId', 'end', 'price', 'currency', 'amountPaid', 'amountRefunded', 'financialRevision', 'status', 'paymentStatus',
+	'receiptVatShare', 'actualCosts', 'coverage', 'restoredCoverageAt',
+] as const satisfies readonly (keyof AppointmentPatch)[];
 
 export type ChangeEntry = { actor: string; kind: ChangeKind; reason?: string; effectiveAt?: number; warnings?: string[]; details?: Array<{ field: string; from: string | number | null; to: string | number | null }> };
 
 /** Refuses a change confirmed against an older version of the appointment. */
 export function assertFresh(appointment: Appointment, expectedRevision: number): void {
 	if (appointmentRevision(appointment) !== expectedRevision) throw new Error(STALE_APPOINTMENT);
+}
+
+export function assertAppointmentStatusPayment(appointment: Appointment, status: Appointment['status']): void {
+	if (status === 'arrived' || status === 'in_service' || status === 'completed') {
+		if (needsServiceDeposit(appointment)) {
+			throw new ConvexError('Record the required deposit or apply package coverage before proceeding.');
+		}
+		if (status === 'completed' && appointment.rangeOffer && !appointment.rangeFinal && !appointment.coverage) {
+			throw new ConvexError('Set the final price within the agreed range before completing this appointment.');
+		}
+	}
+	if (status === 'booked' && needsServiceDeposit(appointment) && Date.now() >= appointmentHoldExpiresAt(appointment)) {
+		throw new ConvexError('This appointment hold expired. Please book a new time.');
+	}
 }
 
 export function cleanReason(reason: string | undefined): string | undefined {
@@ -54,7 +83,11 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 	const changes = [...TRACKED
 		.filter((field) => field in patch && (patch[field] ?? null) !== (appointment[field] ?? null))
 		.map((field) => ({ field, from: appointment[field] ?? null, to: patch[field] ?? null })), ...(entry.details ?? [])];
-	if (!changes.length) return false;
+	const untrackedKeys = Object.keys(patch).filter((field) => !(TRACKED as readonly string[]).includes(field));
+	if (!changes.length && !untrackedKeys.length) return false;
+	if (patch.status !== appointment.status && (patch.status === 'in_service' || patch.status === 'completed')) {
+		await assertBeforeServiceComplete(ctx, appointment);
+	}
 	const effectiveAt = entry.effectiveAt ?? Date.now();
 	if (!Number.isSafeInteger(effectiveAt)) throw new Error('Invalid effective time');
 	// Keeps the exact-lookup fields in step with the guest's phone and email (and fills them on a
@@ -72,6 +105,10 @@ export async function recordAppointmentChange(ctx: MutationCtx, appointment: App
 			? await deliveryCostVersion(ctx, patch.serviceId ?? appointment.serviceId, patch.end ?? appointment.end) : {})}
 		: {};
 	await ctx.db.patch(appointment._id, { ...patch, ...lookup, ...schedule, ...(patch.paymentStatus === 'unpaid' && {receiptVatShare: undefined}), revision: appointmentRevision(appointment) + 1 });
+	// Completion, payments, refunds and costs feed the visit customer's value (attendee, else the report customer); notes don't.
+	if (VALUE_FIELDS.some(field => field in patch && JSON.stringify(patch[field] ?? null) !== JSON.stringify(appointment[field] ?? null))) {
+		await markCustomerValueStale(ctx, [appointment.attendeeId ?? appointment.reportCustomerId, appointment.attendeeId ?? patch.reportCustomerId]);
+	}
 	const audit = {
 		appointmentId: appointment._id, at: Date.now(), actor: entry.actor, kind: entry.kind,
 		currencyBefore: appointment.currency, currencyAfter: patch.currency ?? appointment.currency,

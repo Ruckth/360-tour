@@ -1,0 +1,1297 @@
+// @vitest-environment happy-dom
+import { chooseOption } from "../support/select-field";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import type { Id } from "convex/_generated/dataModel";
+
+type ListArgs = { query: string; archived: boolean; paginationOpts: { numItems: number; cursor: string | null } };
+const state = vi.hoisted(() => ({
+  pages: new Map<string | null, unknown>(),
+  listArgs: [] as ListArgs[],
+  listError: null as null | ((args: ListArgs) => boolean),
+  matches: new Map<string, unknown[]>(),
+  matchArgs: [] as { phone: string; email: string }[],
+  candidates: [] as unknown[],
+  money: undefined as unknown,
+  bills: undefined as unknown,
+  billsError: false,
+  orders: [] as unknown[],
+  profile: undefined as unknown,
+  profileError: false,
+  mutations: new Map<string, ReturnType<typeof vi.fn>>(),
+  push: vi.fn(),
+  stays: [] as unknown[],
+  suggestions: [] as unknown[],
+  review: undefined as unknown,
+  reviewArgs: [] as unknown[],
+  reviewCount: undefined as unknown,
+  reviewCountError: false,
+  staysError: false,
+  bookingCustomer: undefined as unknown,
+  value: undefined as unknown,
+  valueAccess: undefined as unknown,
+  valuePage: undefined as unknown,
+  valueArgs: [] as unknown[],
+  unpaid: undefined as unknown,
+  balances: undefined as unknown,
+  timeline: undefined as unknown,
+}));
+
+vi.mock("convex/react", () => ({
+  // The directory's review count reads through useQueries, which reports a failure as an Error.
+  useQueries: (requests: Record<string, { query: FunctionReference<"query">; args: unknown }>) => Object.fromEntries(Object.entries(requests).map(([key, { query }]) => {
+    const name = getFunctionName(query);
+    if (name === "bookings/guestLinks:linkReviewCount") return [key, state.reviewCountError ? new Error("offline") : state.reviewCount];
+    if (name === "pos/customerValue:customerValueAccess") return [key, state.valueAccess];
+    return [key, undefined];
+  })),
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => {
+    if (args === "skip") return undefined;
+    const name = getFunctionName(ref);
+    if (name === "pos/customers:listCustomers") {
+      const listArgs = args as ListArgs;
+      if (state.listError?.(listArgs)) throw new Error("offline");
+      state.listArgs.push(listArgs);
+      return state.pages.get(listArgs.paginationOpts.cursor);
+    }
+    if (name === "pos/customers:contactMatches") {
+      const { phone, email } = args as { phone: string; email: string };
+      state.matchArgs.push({ phone, email });
+      return [...(state.matches.get(phone) ?? []), ...(state.matches.get(email) ?? [])];
+    }
+    if (name === "pos/customers:customerMoney") return state.money;
+    if (name === "pos/customerHistory:customerUnpaid") return state.unpaid;
+    if (name === "pos/customerHistory:customerBalances") return state.balances;
+    if (name === "pos/customerHistory:customerTimeline") return state.timeline;
+    if (name === "pos/customerValue:customerValue") return state.value;
+    if (name === "pos/customerValue:listCustomerValues") {
+      state.valueArgs.push(args);
+      return state.valuePage;
+    }
+    if (name === "pos/customers:customerOpenBills") {
+      if (state.billsError) throw new Error("offline");
+      return state.bills;
+    }
+    if (name === "bookings/guestLinks:staySuggestions") return state.suggestions;
+    if (name === "bookings/guestLinks:bookingCustomer") return state.bookingCustomer;
+    if (name === "bookings/guestLinks:linkReviewCount") return state.reviewCount;
+    if (name === "bookings/guestLinks:linkReviewQueue") {
+      state.reviewArgs.push(args);
+      if ((args as { paginationOpts: { cursor: string | null } }).paginationOpts.cursor === "stale") throw new Error("InvalidCursor");
+      return state.review ?? { page: [], isDone: true, continueCursor: "" };
+    }
+    if (name === "pos/customers:getCustomer") {
+      if (state.profileError) throw new Error("offline");
+      return state.profile;
+    }
+    return undefined;
+  },
+  usePaginatedQuery: (ref: FunctionReference<"query">, args?: { range?: "upcoming" | "earlier"; today?: string }) => {
+    const name = getFunctionName(ref);
+    if (name === "pos/customers:customerOpenBills" && state.billsError) throw new Error("offline");
+    if (name === "pos/customers:customerOpenBills") return { results: (state.bills as { page: unknown[] } | undefined)?.page ?? [], status: "Exhausted", loadMore: () => undefined };
+    if (name === "pos/customers:listCustomerOrders") return { results: state.orders, status: "Exhausted", loadMore: () => undefined };
+    if (name === "pos/customers:browseCustomers") return { results: state.candidates, status: "Exhausted", loadMore: () => undefined };
+    if (name === "bookings/guestLinks:customerStays" && state.staysError) throw new Error("offline");
+    if (name === "bookings/guestLinks:customerStays") {
+      // As the server: upcoming (check-in after today) soonest first, earlier latest first.
+      const rows = (state.stays as { checkIn: string }[]).filter((row) => (args?.range === "upcoming") === (row.checkIn > (args?.today ?? "")));
+      rows.sort((a, b) => (args?.range === "upcoming" ? a.checkIn.localeCompare(b.checkIn) : b.checkIn.localeCompare(a.checkIn)));
+      return { results: rows, status: "Exhausted", loadMore: () => undefined };
+    }
+    return { results: [], status: "Exhausted", loadMore: () => undefined };
+  },
+  useMutation: (ref: FunctionReference<"mutation">) => {
+    const name = getFunctionName(ref);
+    if (!state.mutations.has(name)) state.mutations.set(name, vi.fn(async () => (name.startsWith("bookings/guestLinks:") ? { state: null, changeId: "change_default", customer: { _id: "cust_x", name: "Someone", contact: { kind: "none" } } } : null)));
+    return state.mutations.get(name);
+  },
+  useConvex: () => ({}),
+}));
+vi.mock("@/platform/navigation", () => ({
+  useRouter: () => ({ push: state.push, replace: state.push }),
+  usePathname: () => "/admin/customers",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+import { CustomersDirectory } from "@/components/admin/customers/CustomersDirectory";
+import { CustomerProfile } from "@/components/admin/customers/CustomerProfile";
+import { stayTiming } from "@/components/admin/customers/customer-stays";
+import { BookingGuestCustomer } from "@/components/admin/customers/GuestCustomer";
+import { addDaysIso } from "@/lib/booking/dates";
+import { resortTodayIso } from "convex/shared/time";
+
+const phoneContact = { kind: "phone", last4: "4821" };
+const value = (extra: Record<string, unknown> = {}) => ({ counted: true, tierSpend: 8640000, tier: "gold", tierAt: null, lifecycle: "active", stays: 2, autoStays: 0, lastStay: "2026-11-14", lastVisit: "2026-11-14", stayStatus: "none", stayDate: null, spend: 8640000, partial: false, otherCurrency: false, updating: false, vip: null, ...extra });
+const row = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ _id: id, name, contact: phoneContact, archived: false, mergedInto: null, value: value(), ...extra });
+const bill = (id: string, currency = "THB") => ({ _id: id, title: `Order #${id}`, total: 850000, currency, updatedAt: Date.UTC(2026, 10, 20) });
+const noPartial = { olderOrders: false, refundRecords: false, otherCurrency: false, merging: false };
+const money = { posSpend: 8640000, paidOrders: 3, receiptsCounted: 3, lastPaidAt: Date.UTC(2026, 10, 14, 5), openBills: 1, moreOpenBills: false, partial: noPartial };
+/** A Money card tile's value and hint, read by its label (dt). */
+const tile = (label: string) => {
+  const dt = [...document.querySelectorAll("dt")].find((el) => el.textContent === label);
+  const values = dt ? [...dt.parentElement!.querySelectorAll("dd")].map((dd) => dd.textContent) : [];
+  return { value: values[0], hint: values[1] };
+};
+const notes = () => [...document.querySelectorAll('[aria-label="About these totals"] li')].map((li) => li.textContent);
+const oneBill = { page: [bill("order_open")], isDone: true, continueCursor: "" };
+const unpaidBill = (id: string, due: number, extra: Record<string, unknown> = {}) => ({ _id: id, title: `Order #${id}`, due, currency: "THB", state: "due", updatedAt: Date.UTC(2026, 10, 20), ...extra });
+const oneUnpaid = { total: 850000, counted: 1, bills: [unpaidBill("order_open", 850000)], moreBills: false, otherCurrency: false, checkPayment: 0, awaitingApproval: 0, couponReview: 0, reviewRows: 0, unchecked: 0 };
+const noBalances = { items: [], summary: { voucherBalance: 0, sessions: 0, instruments: 0, expiringSoon: 0, incomplete: false }, partial: false };
+const noHistory = { events: [], next: null, partial: false };
+const profile = { _id: "cust_1", name: "Nicha Sutham", phone: "+66 81 234 4821", email: "nicha@example.com", notes: "", revision: 2, archivedAt: undefined, mergedInto: undefined, mergeEnabled: true, mergeProgress: null };
+
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  sessionStorage.clear();
+  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, valueAccess: undefined, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory });
+  state.push.mockReset();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = "";
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const text = () => document.body.textContent ?? "";
+const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label);
+const buttons = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === label);
+const link = (label: string) => [...document.querySelectorAll<HTMLAnchorElement>("a")].find((a) => a.textContent?.trim() === label);
+const type = (input: HTMLInputElement | HTMLTextAreaElement, value: string) => act(async () => {
+  const proto = input.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const searchInput = () => document.querySelector<HTMLInputElement>('input[aria-label="Search customers by name, phone or email"]')!;
+
+const filterButton = () => document.querySelector<HTMLButtonElement>('button[title="Customer filters"]')!;
+const openFilters = () => act(async () => filterButton().click());
+const viewOptions = () => [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="radio"]')];
+const viewLabel = (radio: HTMLInputElement) => radio.closest("label")?.textContent?.trim();
+const selectView = (value: string) => act(async () => viewOptions().find((radio) => radio.value === value)!.click());
+
+describe("Customers directory", () => {
+  const render = (archived = false) => act(async () => root.render(createElement(CustomersDirectory, { archived })));
+  const search = async (value: string) => {
+    await type(searchInput(), value);
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  };
+  const openNewCustomer = async () => {
+    await act(async () => button("New customer")!.click());
+    // The form is loaded on demand.
+    await act(async () => { await import("@/components/admin/customers/NewCustomerForm"); await vi.advanceTimersByTimeAsync(50); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+  };
+
+  it("lists masked contacts, tier, stay status, last stay and spend, each row linking to its opaque profile", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham"), row("cust_2", "Daniel Weber", { contact: { kind: "email", masked: "d***@weber.com" }, value: value({ tier: "none", lastStay: null, spend: 0, updating: true }) })], isDone: true, continueCursor: "" });
+    await render();
+    expect(link("Nicha Sutham")?.getAttribute("href")).toBe("/admin/customers/cust_1");
+    // The name and, on wide screens, a chevron cell link to the profile; no overlay covers a real table row.
+    expect([...link("Nicha Sutham")!.closest("tr")!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/customers/cust_1", "/admin/customers/cust_1"]);
+    // The chevron repeats the name's link, so it is skipped by Tab.
+    expect(document.querySelector('a[aria-label="Open Nicha Sutham"]')?.getAttribute("tabindex")).toBe("-1");
+    expect(text()).toContain("Phone ending 4821");
+    expect(text()).toContain("Email d***@weber.com");
+    expect(text()).toContain("14 Nov");
+    expect(text()).toContain("฿86,400");
+    // A tier badge, never the word VIP; a customer still being counted says so.
+    expect(link("Nicha Sutham")!.closest("tr")!.textContent).toContain("Gold");
+    expect(text()).not.toContain("VIP");
+    expect(link("Daniel Weber")!.closest("tr")!.textContent).toContain("No stay yet");
+    expect(link("Daniel Weber")!.closest("td")!.textContent).toContain("Updating…");
+    expect(text()).not.toContain("POS spend");
+    await openFilters();
+    expect(viewOptions().map((radio) => [viewLabel(radio), radio.checked])).toEqual([["All customers", true], ["In house", false], ["Arriving", false], ["Lapsed", false], ["To chase", false], ["Archived", false], ["Needs review", false]]);
+    await act(async () => button("Done")!.click());
+    expect(state.listArgs.at(-1)).toMatchObject({ query: "", archived: false });
+  });
+
+  it("switches views in the URL and marks merged rows with a link to the kept customer", async () => {
+    state.pages.set(null, { page: [row("cust_old", "Old Copy", { archived: true, mergedInto: "cust_kept", value: null })], isDone: true, continueCursor: "" });
+    await render(true);
+    expect(text()).toContain("Merged");
+    expect(link("Open kept customer")?.getAttribute("href")).toBe("/admin/customers/cust_kept");
+    expect(state.listArgs.at(-1)).toMatchObject({ archived: true });
+    await openFilters();
+    await selectView("all");
+    expect(state.push).toHaveBeenCalledWith("/admin/customers");
+  });
+
+  it("keeps the current page on screen while the next loads, then focuses the list", async () => {
+    state.pages.set(null, { page: [row("cust_1", "First Page")], isDone: false, continueCursor: "cursor_2" });
+    await render();
+    expect(button("Previous")?.disabled).toBe(true);
+    await act(async () => button("Next")!.click());
+    const list = document.querySelector('[role="group"][aria-label="Customer list"]')!;
+    expect(list.getAttribute("aria-busy")).toBe("true");
+    expect(text()).toContain("First Page");
+    state.pages.set("cursor_2", { page: [row("cust_2", "Second Page")], isDone: true, continueCursor: "" });
+    await render();
+    expect(text()).toContain("Second Page");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Customer list");
+    expect(button("Next")?.disabled).toBe(true);
+    await act(async () => button("Previous")!.click());
+    expect(text()).toContain("First Page");
+  });
+
+  it("says when an archived page has no matches, pointing to the next page or back", async () => {
+    state.pages.set(null, { page: [], isDone: false, continueCursor: "cursor_2" });
+    await render(true);
+    expect(text()).toContain("No matches on this page. Try the next page.");
+    expect(button("Next")?.disabled).toBe(false);
+    state.pages.set("cursor_2", { page: [], isDone: true, continueCursor: "" });
+    await act(async () => button("Next")!.click());
+    expect(text()).toContain("No matches on this page. Go back a page.");
+  });
+
+  it("searches from page state, with hints and next steps when nothing matches", async () => {
+    vi.useFakeTimers();
+    state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
+    await render();
+    expect(text()).toContain("No customers yet");
+    expect(buttons("New customer")).toHaveLength(1);
+    await search("Z");
+    expect(text()).toContain("Type at least 2 characters");
+    expect(document.getElementById(searchInput().getAttribute("aria-describedby")!)?.textContent).toContain("at least 2 characters");
+    await search("Zed");
+    expect(state.listArgs.at(-1)).toMatchObject({ query: "Zed" });
+    expect(text()).toContain("No customers match “Zed”.");
+    expect(button("Add “Zed” as new customer")).toBeUndefined();
+    expect(buttons("New customer")).toHaveLength(1);
+    await search("0812");
+    expect(text()).toContain("Enter the full phone number");
+    await act(async () => button("Clear search")!.click());
+    expect(searchInput().value).toBe("");
+    expect(document.activeElement).toBe(searchInput());
+    expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("returns this person to the same view, applied search and page, but not another person", async () => {
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: false, search: "Ann", cursors: [null, "cursor_2"] }));
+    state.pages.set("cursor_2", { page: [row("cust_2", "Ann Second")], isDone: true, continueCursor: "" });
+    await render();
+    expect(state.listArgs[0]).toMatchObject({ query: "Ann", paginationOpts: { cursor: "cursor_2" } });
+    expect(searchInput().value).toBe("Ann");
+    expect(text()).toContain("Ann Second");
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "someone@else.test", archived: false, search: "Ann", cursors: [null] }));
+    state.listArgs = [];
+    await render();
+    expect(state.listArgs[0]).toMatchObject({ query: "" });
+  });
+
+  it("keeps the last results on screen while a new search loads", async () => {
+    vi.useFakeTimers();
+    state.pages.set(null, { page: [row("cust_1", "Earlier Result")], isDone: true, continueCursor: "" });
+    await render();
+    state.pages.delete(null);
+    await search("Ann");
+    expect(text()).toContain("Earlier Result");
+    const list = document.querySelector('[aria-label="Customer list"]')!;
+    expect(list.getAttribute("aria-busy")).toBe("true");
+    // The old rows can't be used while the new search loads; only the result is announced.
+    expect(list.hasAttribute("inert")).toBe(true);
+    const statuses = () => [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent).filter(Boolean);
+    expect(statuses()).toEqual([]);
+    state.pages.set(null, { page: [row("cust_2", "Ann Lee"), row("cust_3", "Ann Wu")], isDone: true, continueCursor: "" });
+    await render();
+    expect(statuses()).toEqual(["2 customers"]);
+    expect(document.querySelector('[aria-label="Customer list"]')!.hasAttribute("inert")).toBe(false);
+  });
+
+  it("keeps one live region through loading and announces an empty search's count", async () => {
+    vi.useFakeTimers();
+    await render();
+    const region = () => document.querySelector('p[role="status"].sr-only');
+    const first = region();
+    expect(first).not.toBeNull();
+    expect(text()).toContain("Loading customers");
+    state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
+    await render();
+    await search("Zed");
+    // The same element announces, so a screen reader hears the result after an empty search.
+    expect(region()).toBe(first);
+    expect(region()?.textContent).toBe("0 customers");
+  });
+
+  it("treats a dotted phone search as a phone: hint and New customer prefill", async () => {
+    vi.useFakeTimers();
+    state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
+    await render();
+    await search("081.234.5678");
+    expect(text()).toContain("Enter the full phone number");
+    await openNewCustomer();
+    expect(document.querySelector<HTMLInputElement>("#customer-phone")!.value).toBe("081.234.5678");
+    expect(document.querySelector<HTMLInputElement>("#customer-name")!.value).toBe("");
+  });
+
+  it("starts a cleared search at page one, not the page it was on", async () => {
+    vi.useFakeTimers();
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: false, search: "", cursors: [null, "cursor_2"] }));
+    state.pages.set(null, { page: [row("cust_1", "First Page")], isDone: false, continueCursor: "cursor_2" });
+    state.pages.set("cursor_2", { page: [row("cust_2", "Second Page")], isDone: true, continueCursor: "" });
+    await render();
+    expect(text()).toContain("Second Page");
+    await search("Ann");
+    await search("");
+    expect(state.listArgs.at(-1)).toMatchObject({ query: "", paginationOpts: { cursor: null } });
+    expect(text()).toContain("First Page");
+  });
+
+  it("starts again at page one when a saved page can't load", async () => {
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: false, search: "", cursors: [null, "stale"] }));
+    state.listError = (args) => args.paginationOpts.cursor === "stale";
+    state.pages.set(null, { page: [row("cust_1", "Back Again")], isDone: true, continueCursor: "" });
+    await render();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load customers");
+    await act(async () => button("Try again")!.click());
+    expect(text()).toContain("Back Again");
+    expect(state.listArgs.at(-1)).toMatchObject({ paginationOpts: { cursor: null } });
+  });
+
+  it("adds a customer from the search, with notes, and opens the new profile", async () => {
+    vi.useFakeTimers();
+    const create = vi.fn(async () => "cust_new");
+    state.mutations.set("pos/customers:createCustomer", create);
+    state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
+    await render();
+    await search("Mali Chan");
+    await openNewCustomer();
+    const name = document.querySelector<HTMLInputElement>("#customer-name")!;
+    expect(name.value).toBe("Mali Chan");
+    expect(button("Cancel")).toBeDefined();
+    await type(document.querySelector<HTMLTextAreaElement>("#customer-notes")!, "Allergic to nuts");
+    await act(async () => { name.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(create).toHaveBeenCalledWith({ name: "Mali Chan", phone: undefined, email: undefined, notes: "Allergic to nuts" });
+    expect(state.push).toHaveBeenCalledWith("/admin/customers/cust_new");
+  });
+
+  it("offers existing customers with the same phone or email, masked, and opens the kept one for a merged match", async () => {
+    vi.useFakeTimers();
+    state.pages.set(null, { page: [], isDone: true, continueCursor: "" });
+    state.matches.set("0812345678", [row("cust_a", "Active Match")]);
+    state.matches.set("ann@example.com", [row("cust_old", "Merged Match", { archived: true, mergedInto: "cust_kept", contact: { kind: "email", masked: "a***@example.com" } })]);
+    state.matches.set("ann@", [row("cust_never", "Too Early")]);
+    await render();
+    await openNewCustomer();
+    await type(document.querySelector<HTMLInputElement>("#customer-phone")!, "081.234.5678");
+    // An email is only checked once it looks like one.
+    await type(document.querySelector<HTMLInputElement>("#customer-email")!, "ann@");
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    expect(text()).not.toContain("Too Early");
+    await type(document.querySelector<HTMLInputElement>("#customer-email")!, "ann@example.com");
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    expect(state.matchArgs.at(-1)).toEqual({ phone: "0812345678", email: "ann@example.com" });
+    expect(text()).toContain("Already a customer with this contact?");
+    expect(text()).toContain("Active Match");
+    expect(text()).toContain("Merged · Open kept customer");
+    expect(text()).not.toContain("0812345678");
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Merged Match"))!.click());
+    expect(state.push).toHaveBeenCalledWith("/admin/customers/cust_kept");
+  });
+
+  it("shows a loading state while the first page loads", async () => {
+    await render();
+    expect([...document.querySelectorAll('[role="status"]')].map((el) => el.textContent).join(" ")).toContain("Loading customers");
+  });
+});
+
+const today = resortTodayIso();
+type State = { customerId: string | null; source: "auto" | "staff" | null; review: boolean };
+const st = (customerId: string | null, source: State["source"] = null, review = false): State => ({ customerId, source, review });
+const stay = (id: string, checkIn: string, checkOut: string, extra: Record<string, unknown> = {}) => ({
+  _id: id, propertyName: "Pool Villa", guestName: "Nicha", checkIn, checkOut, nights: 2, status: "confirmed", stayStatus: null, confirmationCode: null,
+  link: { source: "auto", at: 1, by: "owner@example.com" }, state: st("cust_1", "auto"), ...extra,
+});
+const mutation = (name: string) => state.mutations.get(name);
+/** A link mutation's result: the new state, the change Undo refers to, and the linked customer. */
+const changed = (changeId: string, customer = { _id: "cust_1", name: "Nicha Sutham", contact: { kind: "phone", last4: "4821" } }) => ({ state: st(null), changeId, customer });
+const returns = (name: string, result: unknown) => { const fn = vi.fn(async () => result); state.mutations.set(name, fn); return fn; };
+const toastText = () => document.querySelector('[data-testid="toast"]')?.textContent ?? "";
+const toastButton = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="toast"] button')].find((b) => b.textContent?.trim() === label);
+const byLabel = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+const LINK = "bookings/guestLinks:linkGuestCustomer";
+const UNLINK = "bookings/guestLinks:unlinkGuestCustomer";
+const UNDO = "bookings/guestLinks:undoGuestLinkChange";
+/** Runs a click, then re-renders with the data the server would send next (the reactive update). */
+const clickThen = async (target: () => HTMLElement | null | undefined, update: () => void, rerender: () => void) => {
+  await act(async () => {
+    target()!.click();
+    await Promise.resolve();
+    update();
+    rerender();
+  });
+  await act(async () => { await Promise.resolve(); });
+};
+
+/** Lets a closing dialog release its focus trap and the next frame's queued focus run. */
+const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 20)); await new Promise((done) => requestAnimationFrame(done)); });
+
+/** Dismisses the open dialog with Escape, as the ⋯ menu test does, and lets it close. */
+const pressEscape = async () => {
+  await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+};
+
+describe("Stay timing", () => {
+  it("uses recorded check-in and check-out first, then the booked dates; a cancelled stay is never current", () => {
+    const base = { status: "confirmed", stayStatus: null } as const;
+    expect(stayTiming({ ...base, checkIn: today, checkOut: addDaysIso(today, 2) }, today)).toBe("current");
+    expect(stayTiming({ ...base, checkIn: addDaysIso(today, 1), checkOut: addDaysIso(today, 2) }, today)).toBe("upcoming");
+    expect(stayTiming({ ...base, checkIn: addDaysIso(today, -3), checkOut: today }, today)).toBe("past");
+    expect(stayTiming({ ...base, stayStatus: "checked_in", checkIn: addDaysIso(today, -3), checkOut: addDaysIso(today, -1) }, today)).toBe("current");
+    expect(stayTiming({ ...base, stayStatus: "checked_out", checkIn: today, checkOut: addDaysIso(today, 2) }, today)).toBe("past");
+    expect(stayTiming({ ...base, status: "cancelled", checkIn: today, checkOut: addDaysIso(today, 2) }, today)).toBe("past");
+  });
+});
+
+describe("Customer stays", () => {
+  const render = () => act(async () => root.render(createElement(CustomerProfile, { customerId: "cust_1" })));
+  const section = () => [...document.querySelectorAll("section")].find((el) => el.querySelector("h3")?.textContent === "Stays")!;
+
+  it("shows staying now, upcoming soonest first and past from their own ranges, with labelled actions", async () => {
+    state.stays = [
+      stay("b_later", addDaysIso(today, 20), addDaysIso(today, 22)),
+      stay("b_next", addDaysIso(today, 10), addDaysIso(today, 12)),
+      stay("b_now", addDaysIso(today, -1), addDaysIso(today, 1), { stayStatus: "checked_in", link: { source: "staff", at: 1, by: "owner@example.com" }, state: st("cust_1", "staff") }),
+      stay("b_old", "2025-01-01", "2025-01-03", { status: "completed" }),
+    ];
+    await render();
+    expect([...section().querySelectorAll("h4")].map((h) => h.textContent)).toEqual(["Staying now", "Upcoming", "Past"]);
+    expect(section().textContent).toContain("Confirmed · Checked in · Linked by staff");
+    expect(section().textContent).toContain("Linked from matching contact");
+    expect([...section().querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/hotel?booking=b_now", "/admin/hotel?booking=b_next", "/admin/hotel?booking=b_later", "/admin/hotel?booking=b_old"]);
+    expect(section().querySelector("a")?.getAttribute("aria-label")).toMatch(/^Open booking: Pool Villa, /);
+    // Stay money never joins POS spend; this section shows none.
+    expect(section().textContent).not.toContain("฿");
+  });
+
+  it("unlinks with a toast; Undo calls the server's Undo and lands back on the restored stay", async () => {
+    const next = stay("b_next", addDaysIso(today, 10), addDaysIso(today, 12));
+    state.stays = [next, stay("b_old", "2025-01-01", "2025-01-03")];
+    const unlink = returns(UNLINK, changed("change_1"));
+    const undo = returns(UNDO, { state: st("cust_1", "auto") });
+    await render();
+    const rerender = () => root.render(createElement(CustomerProfile, { customerId: "cust_1" }));
+    await clickThen(() => [...section().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label")?.startsWith("Unlink stay: Pool Villa")), () => { state.stays = state.stays.slice(1); }, rerender);
+    expect(unlink).toHaveBeenCalledWith({ bookingId: "b_next", expected: st("cust_1", "auto") });
+    expect(toastText()).toMatch(/Stay at Pool Villa \(.+\) unlinked\./);
+    const rowLabel = (id: string) => byLabel(`Open booking: ${[...section().querySelectorAll("li")].find((li) => li.querySelector(`a[href="/admin/hotel?booking=${id}"]`))?.getAttribute("aria-label")}`)?.closest("li")?.getAttribute("aria-label");
+    // The stay that took its place (the past one) has focus.
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(rowLabel("b_old"));
+    await clickThen(() => toastButton("Undo"), () => { state.stays = [next, ...state.stays]; }, rerender);
+    expect(undo).toHaveBeenCalledWith({ bookingId: "b_next", changeId: "change_1" });
+    // Focus lands on the restored stay.
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(rowLabel("b_next"));
+
+    await clickThen(() => [...section().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Unlink"), () => { state.stays = []; }, rerender);
+    expect(document.activeElement?.textContent).toBe("Stays");
+  });
+
+  it("shows the server's conflict message beside the stay when another tab changed it", async () => {
+    state.stays = [stay("b_next", addDaysIso(today, 10), addDaysIso(today, 12))];
+    state.mutations.set(UNLINK, vi.fn(async () => { throw new Error("[Request ID: x] Server Error\nUncaught Error: This stay’s customer changed. Review it again.\n"); }));
+    await render();
+    await act(async () => button("Unlink")!.click());
+    expect(section().querySelector('[role="alert"]')?.textContent).toBe("This stay’s customer changed. Review it again.");
+    expect(toastText()).toBe("");
+  });
+
+  it("asks before moving a stay from another customer, naming them, then closes and focuses it in Stays", async () => {
+    const other = { ...stay("b_other", addDaysIso(today, 7), addDaysIso(today, 8)), guestName: "Nicha S", state: st("cust_other", "auto"), currentCustomer: { _id: "cust_other", name: "Bee", contact: { kind: "phone", last4: "9999" } } };
+    state.suggestions = [other];
+    const link = returns(LINK, changed("change_2"));
+    await render();
+    await act(async () => button("Link a stay…")!.click());
+    let dialog = document.querySelector('[role="dialog"]')!;
+    const move = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Move here…")!;
+    await act(async () => move.click());
+    expect(link).not.toHaveBeenCalled();
+    expect(dialog.querySelector('[role="group"]')?.textContent).toContain("This stay is linked to Bee (Phone ending 9999), linked from matching contact. Move it to this customer?");
+    expect(document.activeElement?.textContent).toBe("Move stay");
+    await act(async () => { [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Cancel")!.click(); await new Promise((resolve) => requestAnimationFrame(resolve)); });
+    expect(document.activeElement?.textContent).toBe("Move here…");
+    await act(async () => (document.activeElement as HTMLButtonElement).click());
+    dialog = document.querySelector('[role="dialog"]')!;
+    await clickThen(() => [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Move stay"),
+      () => { state.stays = [{ ...other, state: st("cust_1", "staff") }]; }, () => root.render(createElement(CustomerProfile, { customerId: "cust_1" })));
+    await settle();
+    expect(link).toHaveBeenCalledWith({ bookingId: "b_other", customerId: "cust_1", expected: st("cust_other", "auto") });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(toastText()).toContain("moved from Bee");
+    expect(toastButton("Undo")).toBeDefined();
+    expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^Pool Villa, /);
+  });
+
+  it("keeps a failed link's error in the dialog only", async () => {
+    state.suggestions = [{ ...stay("b_free", addDaysIso(today, 5), addDaysIso(today, 6)), link: null, state: st(null), currentCustomer: null }];
+    state.stays = [stay("b_free_row", addDaysIso(today, 30), addDaysIso(today, 31))];
+    state.mutations.set(LINK, vi.fn(async () => { throw new Error("Uncaught Error: This stay’s customer changed. Review it again.\n"); }));
+    await render();
+    await act(async () => button("Link a stay…")!.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    await act(async () => [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Link")!.click());
+    expect([...document.querySelectorAll('[role="alert"]')].map((el) => el.textContent)).toEqual(["This stay’s customer changed. Review it again."]);
+    expect(dialog.contains(document.querySelector('[role="alert"]'))).toBe(true);
+  });
+
+  it("shows a stay checked in early under Staying now, though its check-in is still ahead", async () => {
+    state.stays = [stay("b_early", addDaysIso(today, 1), addDaysIso(today, 3), { stayStatus: "checked_in" }), stay("b_next", addDaysIso(today, 10), addDaysIso(today, 12))];
+    await render();
+    const groups = [...section().querySelectorAll("h4")].map((h) => [h.textContent, [...h.parentElement!.querySelectorAll("a")].map((a) => a.getAttribute("href"))]);
+    expect(groups).toEqual([["Staying now", ["/admin/hotel?booking=b_early"]], ["Upcoming", ["/admin/hotel?booking=b_next"]]]);
+  });
+
+  it("after Undo of a Link a stay, focus leaves the gone stay for the next one", async () => {
+    const free = { ...stay("b_free", addDaysIso(today, 5), addDaysIso(today, 6)), link: null, state: st(null), currentCustomer: null };
+    const kept = stay("b_kept", addDaysIso(today, 20), addDaysIso(today, 21));
+    state.suggestions = [free];
+    state.stays = [kept];
+    returns(LINK, changed("change_9"));
+    const undo = returns(UNDO, { state: st(null) });
+    await render();
+    const rerender = () => root.render(createElement(CustomerProfile, { customerId: "cust_1" }));
+    await act(async () => button("Link a stay…")!.click());
+    await clickThen(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Link"), () => { state.stays = [{ ...free, state: st("cust_1", "staff") }, kept]; }, rerender);
+    await settle();
+    expect(document.activeElement?.closest("li")?.querySelector("a")?.getAttribute("href")).toBe("/admin/hotel?booking=b_free");
+    await clickThen(() => toastButton("Undo"), () => { state.stays = [kept]; }, rerender);
+    expect(undo).toHaveBeenCalledWith({ bookingId: "b_free", changeId: "change_9" });
+    expect(document.activeElement?.querySelector("a")?.getAttribute("href")).toBe("/admin/hotel?booking=b_kept");
+  });
+
+  it("returns focus to Link a stay when its dialog is dismissed", async () => {
+    await render();
+    await act(async () => button("Link a stay…")!.click());
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    await pressEscape();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Link a stay…");
+  });
+
+  it("contains a Stays failure to its own card, with a retry, while Money and the timeline still show", async () => {
+    state.staysError = true;
+    await render();
+    expect(text()).toContain("Couldn't load this customer's stays.");
+    expect(tile("POS spend").value).toBe("฿86,400");
+  });
+
+  it("offers no Link a stay on archived or merged profiles; a merged one keeps its stays read-only", async () => {
+    state.profile = { ...profile, archivedAt: 1 };
+    await render();
+    expect(button("Link a stay…")).toBeUndefined();
+    state.profile = { ...profile, archivedAt: 1, mergedInto: "cust_kept" };
+    state.stays = [stay("b_old", "2025-01-01", "2025-01-03")];
+    await render();
+    expect(button("Link a stay…")).toBeUndefined();
+    expect(button("Unlink")).toBeUndefined();
+    expect(link("Open booking")?.getAttribute("href")).toBe("/admin/hotel?booking=b_old");
+    state.stays = [];
+    await render();
+    expect(section().textContent).toContain("No stays on this profile.");
+    expect(section().textContent).not.toContain("moved");
+  });
+});
+
+describe("Booking detail customer", () => {
+  const guest = { name: "Ann", phone: "0812344821", email: "ann@example.com" };
+  const render = () => act(async () => root.render(createElement(BookingGuestCustomer, { bookingId: "b1" as Id<"bookings">, guest })));
+  const ann = { _id: "cust_a", name: "Ann", contact: phoneContact, archived: false, mergedInto: null };
+  const unlinkedCard = (review = false) => ({ customer: null, link: null, state: st(null, null, review), candidates: [ann] });
+
+  it("unlinks with Undo, returning focus to Choose customer after each change", async () => {
+    state.bookingCustomer = { customer: ann, link: { source: "staff", at: Date.UTC(2026, 10, 14, 5), by: "owner@example.com" }, state: st("cust_a", "staff"), candidates: [] };
+    const unlink = returns(UNLINK, changed("change_3"));
+    const undo = returns(UNDO, { state: st("cust_a", "staff") });
+    await render();
+    expect(link("View customer")?.getAttribute("href")).toBe("/admin/customers/cust_a");
+    expect(text()).toContain("Phone ending 4821 · Linked by staff");
+    const linkedCard = state.bookingCustomer;
+    await clickThen(() => button("Unlink"), () => { state.bookingCustomer = { ...unlinkedCard(), state: st(null, "staff"), candidates: [] }; }, render);
+    expect(unlink).toHaveBeenCalledWith({ bookingId: "b1", expected: st("cust_a", "staff") });
+    expect(toastText()).toContain("Ann unlinked from Ann (…4821).");
+    expect(document.activeElement?.textContent).toBe("Choose customer…");
+    await clickThen(() => toastButton("Undo"), () => { state.bookingCustomer = linkedCard; }, render);
+    expect(undo).toHaveBeenCalledWith({ bookingId: "b1", changeId: "change_3" });
+    expect(document.activeElement?.textContent).toBe("Change customer…");
+  });
+
+  it("links a match or leaves it unlinked, moving focus; the review badge opens the queue", async () => {
+    state.bookingCustomer = unlinkedCard(true);
+    const linkFn = returns(LINK, changed("change_4", { _id: "cust_a", name: "Ann", contact: phoneContact }));
+    await render();
+    expect(link("Needs review")?.getAttribute("href")).toBe("/admin/customers?view=review");
+    await clickThen(() => button("Link"), () => { state.bookingCustomer = { customer: ann, link: { source: "staff", at: 2, by: "owner@example.com" }, state: st("cust_a", "staff"), candidates: [] }; }, render);
+    expect(linkFn).toHaveBeenCalledWith({ bookingId: "b1", customerId: "cust_a", expected: st(null, null, true) });
+    expect(toastText()).toContain("Ann linked to Ann (…4821).");
+    expect(document.activeElement?.textContent).toBe("Change customer…");
+
+    state.bookingCustomer = unlinkedCard(true);
+    await render();
+    await clickThen(() => button("Leave unlinked"), () => { state.bookingCustomer = { ...unlinkedCard(), state: st(null, "staff"), candidates: [] }; }, render);
+    expect(mutation(UNLINK)).toHaveBeenCalledWith({ bookingId: "b1", expected: st(null, null, true) });
+    expect(document.activeElement?.textContent).toBe("Choose customer…");
+  });
+
+  it("says why a stay waits: a lone match whose phone differs shows both numbers' country codes", async () => {
+    state.bookingCustomer = { ...unlinkedCard(true), candidates: [{ ...ann, confirms: false, phoneHint: "+66 …1234" }], guestPhoneHint: "+687 …1234" };
+    await render();
+    expect(text()).toContain("Phone doesn't match exactly: guest +687 …1234, customer +66 …1234");
+    state.bookingCustomer = { ...unlinkedCard(true), candidates: [ann, { ...ann, _id: "cust_b", name: "Ann B" }], guestPhoneHint: null };
+    await render();
+    expect(text()).toContain("2 possible customers");
+  });
+
+  it("returns focus to Choose customer when its dialog is dismissed", async () => {
+    state.bookingCustomer = { ...unlinkedCard(), candidates: [] };
+    await render();
+    await act(async () => button("Choose customer…")!.click());
+    await pressEscape();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Choose customer…");
+  });
+
+  it("searches with the directory's masked search, pages it, and shows the guest's own masked contact", async () => {
+    state.bookingCustomer = { ...unlinkedCard(), candidates: [] };
+    state.pages.set(null, { page: [row("cust_x", "Ann"), row("cust_y", "Ann", { contact: { kind: "phone", last4: "9999" } })], isDone: false, continueCursor: "c2" });
+    state.pages.set("c2", { page: [row("cust_z", "Ann Z")], isDone: true, continueCursor: "" });
+    vi.useFakeTimers();
+    await render();
+    await act(async () => button("Choose customer…")!.click());
+    const dialog = () => document.querySelector('[role="dialog"]')!;
+    expect(dialog().textContent).toContain("Ann (Phone ending 4821 · Email a***@example.com)");
+    await type(dialog().querySelector<HTMLInputElement>('input[aria-label="Name, phone or email"]')!, "Ann");
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(state.listArgs.at(-1)).toMatchObject({ query: "Ann", archived: false });
+    expect(dialog().textContent).toContain("Phone ending 9999");
+    expect(dialog().textContent).toContain("More customers match.");
+    expect([...dialog().querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.getAttribute("target")])).toEqual([["/admin/customers/cust_x", "_blank"], ["/admin/customers/cust_y", "_blank"]]);
+    expect([...dialog().querySelectorAll("button")].map((b) => b.getAttribute("aria-label")).filter((name) => name?.startsWith("Link"))).toEqual(["Link Ann to Ann (…4821)", "Link Ann to Ann (…9999)"]);
+    await act(async () => button("Next")!.click());
+    expect(state.listArgs.at(-1)).toMatchObject({ paginationOpts: { numItems: 10, cursor: "c2" } });
+    expect(dialog().textContent).toContain("Ann Z");
+    expect(dialog().textContent).not.toContain("More customers match.");
+  });
+
+  it("links the new-customer form's match instead of opening it, offering no archived match", async () => {
+    state.bookingCustomer = { ...unlinkedCard(), candidates: [] };
+    state.matches.set("0812344821", [
+      { _id: "cust_kept_src", name: "Ann Old", contact: phoneContact, archived: true, mergedInto: "cust_kept" },
+      { _id: "cust_arch", name: "Ann Gone", contact: phoneContact, archived: true, mergedInto: null },
+      { _id: "cust_live", name: "Ann Live", contact: phoneContact, archived: false, mergedInto: null },
+    ]);
+    // A merged profile whose kept customer is archived can't be linked, and one listed beside its kept customer appears once.
+    state.matches.set("0812344821", [...(state.matches.get("0812344821") ?? []),
+      { _id: "cust_src_archived_kept", name: "Ann Gone Kept", contact: phoneContact, archived: true, mergedInto: "cust_kept_archived", keptArchived: true },
+      { _id: "cust_src_live", name: "Ann Copy", contact: phoneContact, archived: true, mergedInto: "cust_live", keptArchived: false },
+    ]);
+    const linkFn = returns(LINK, changed("change_5", { _id: "cust_kept", name: "Ann Kept", contact: phoneContact }));
+    vi.useFakeTimers();
+    await render();
+    await act(async () => button("Choose customer…")!.click());
+    await act(async () => button("New customer from guest details…")!.click());
+    await act(async () => { await import("@/components/admin/customers/NewCustomerForm"); await vi.advanceTimersByTimeAsync(50); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).not.toContain("Ann Gone");
+    expect(dialog.textContent).not.toContain("Ann Copy");
+    expect(dialog.textContent).not.toContain("Open profile");
+    const choices = [...dialog.querySelectorAll<HTMLButtonElement>("button")].filter((b) => /Link (to this|kept) customer/.test(b.textContent ?? ""));
+    expect(choices.map((b) => b.textContent)).toEqual(["Ann OldPhone ending 4821Merged · Link kept customer", "Ann LivePhone ending 4821Link to this customer"]);
+    await act(async () => choices[0].click());
+    expect(linkFn).toHaveBeenCalledWith({ bookingId: "b1", customerId: "cust_kept", expected: st(null) });
+    expect(state.push).not.toHaveBeenCalled();
+    // The toast names the customer the server linked, not the guest.
+    expect(toastText()).toContain("Ann linked to Ann Kept (…4821).");
+  });
+});
+
+describe("Needs review", () => {
+  const render = () => act(async () => root.render(createElement(CustomersDirectory, { archived: false, review: true })));
+  const candidate = (id: string, name: string, last4 = "4821") => ({ _id: id, name, contact: { kind: "phone", last4 }, archived: false, mergedInto: null });
+  const reviewRow = (id: string, guest: string, extra: Record<string, unknown> = {}) => ({
+    ...stay(id, addDaysIso(today, 3), addDaysIso(today, 5)), link: null, state: st(null, null, true),
+    guest: { name: guest, phone: "0812344821", email: "ann@example.com" }, candidates: [candidate("cust_a", "Ann"), candidate("cust_b", "Ann Lee", "1111")], ...extra,
+  });
+  const page = (...rows: unknown[]) => ({ page: rows, isDone: true, continueCursor: "" });
+
+  it("lists each stay with its dates, guest contact and matches, with a bounded count in the view picker", async () => {
+    state.review = page(reviewRow("b_review", "Ann Lee"));
+    state.reviewCount = { count: 100, more: true };
+    await render();
+    await openFilters();
+    expect(viewOptions().map((radio) => [viewLabel(radio), radio.checked])).toEqual([["All customers", false], ["In house", false], ["Arriving", false], ["Lapsed", false], ["To chase", false], ["Archived", false], ["Needs review (99+)", true]]);
+    await act(async () => button("Done")!.click());
+    expect(searchInput()).toBeNull();
+    expect(text()).toContain("0812344821 · ann@example.com");
+    expect(text()).toMatch(/Ann Lee · .+ → .+/);
+    expect(link("Open booking")?.getAttribute("href")).toBe("/admin/hotel?booking=b_review");
+    expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: null } });
+  });
+
+  it("links a match with a toast naming both and the dates; focus moves on, and Undo brings it back focused", async () => {
+    const one = reviewRow("b_one", "Ann Lee");
+    state.review = page(one, reviewRow("b_two", "Bo"));
+    const linkFn = returns(LINK, changed("change_6", { _id: "cust_b", name: "Ann Lee", contact: { kind: "phone", last4: "1111" } }));
+    const undo = returns(UNDO, { state: st(null, null, true) });
+    await render();
+    const rerender = () => root.render(createElement(CustomersDirectory, { archived: false, review: true }));
+    await clickThen(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "Link Ann Lee to Ann Lee (…1111)"), () => { state.review = page(reviewRow("b_two", "Bo")); }, rerender);
+    expect(linkFn).toHaveBeenCalledWith({ bookingId: "b_one", customerId: "cust_b", expected: st(null, null, true) });
+    expect(toastText()).toMatch(/Ann Lee \(.+ → .+\) linked to Ann Lee \(…1111\)\./);
+    expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^Bo, Pool Villa/);
+    await clickThen(() => toastButton("Undo"), () => { state.review = page(one, reviewRow("b_two", "Bo")); }, rerender);
+    expect(undo).toHaveBeenCalledWith({ bookingId: "b_one", changeId: "change_6" });
+    expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^Ann Lee, Pool Villa/);
+
+    await clickThen(() => buttons("Leave unlinked")[0], () => { state.review = page(); }, rerender);
+    expect(mutation(UNLINK)).toHaveBeenCalledWith({ bookingId: "b_one", expected: st(null, null, true) });
+    expect(document.activeElement?.textContent).toBe("Stays to review");
+  });
+
+  it("adds the guest as a new customer from their details, then links the stay to it", async () => {
+    vi.useFakeTimers();
+    const create = vi.fn(async () => "cust_new");
+    state.mutations.set("pos/customers:createCustomer", create);
+    const linkFn = returns(LINK, changed("change_7", { _id: "cust_new", name: "Ann Lee", contact: phoneContact }));
+    state.review = page(reviewRow("b_review", "Ann Lee", { guest: { name: "Ann Lee", phone: "0812344821", email: null }, candidates: [] }));
+    await render();
+    expect(text()).toContain("The customers it matched were archived or changed.");
+    await act(async () => button("Other or new customer…")!.click());
+    await act(async () => button("New customer from guest details…")!.click());
+    await act(async () => { await import("@/components/admin/customers/NewCustomerForm"); await vi.advanceTimersByTimeAsync(50); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    const name = document.querySelector<HTMLInputElement>("#customer-name")!;
+    expect([name.value, document.querySelector<HTMLInputElement>("#customer-phone")!.value]).toEqual(["Ann Lee", "0812344821"]);
+    await act(async () => { name.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(create).toHaveBeenCalledWith({ name: "Ann Lee", phone: "0812344821", email: undefined });
+    expect(linkFn).toHaveBeenCalledWith({ bookingId: "b_review", customerId: "cust_new", expected: st(null, null, true) });
+    expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("links the new-customer form's match from Needs review too", async () => {
+    vi.useFakeTimers();
+    state.matches.set("0812344821", [{ _id: "cust_live", name: "Ann Live", contact: phoneContact, archived: false, mergedInto: null }]);
+    const linkFn = returns(LINK, changed("change_8", { _id: "cust_live", name: "Ann Live", contact: phoneContact }));
+    state.review = page(reviewRow("b_review", "Ann Lee", { candidates: [] }));
+    await render();
+    await act(async () => button("Other or new customer…")!.click());
+    await act(async () => button("New customer from guest details…")!.click());
+    await act(async () => { await import("@/components/admin/customers/NewCustomerForm"); await vi.advanceTimersByTimeAsync(50); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.includes("Link to this customer"))!.click());
+    expect(linkFn).toHaveBeenCalledWith({ bookingId: "b_review", customerId: "cust_live", expected: st(null, null, true) });
+    expect(toastText()).toContain("linked to Ann Live (…4821).");
+  });
+
+  it("keeps its page when staff open a booking and come back, and returns focus on dialog dismissal", async () => {
+    state.review = { page: [reviewRow("b_one", "Ann Lee")], isDone: false, continueCursor: "next-1" };
+    await render();
+    await act(async () => button("Next")!.click());
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await render();
+    expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: "next-1" } });
+    await act(async () => button("Other or new customer…")!.click());
+    await pressEscape();
+    expect(document.activeElement?.textContent).toBe("Other or new customer…");
+  });
+
+  it("pages with Previous and Next; an emptied later page offers the first page", async () => {
+    state.review = { page: [reviewRow("b_one", "Ann Lee")], isDone: false, continueCursor: "next-1" };
+    await render();
+    await act(async () => button("Next")!.click());
+    expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: "next-1" } });
+    state.review = page();
+    await render();
+    expect(text()).toContain("No more stays to review on this page.");
+    await act(async () => button("Back to the first page")!.click());
+    expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: null } });
+  });
+
+  it("keeps the directory working when the review count fails, and Try again reopens a stale page at page one", async () => {
+    state.reviewCountError = true;
+    sessionStorage.setItem("admin:customers:review", JSON.stringify({ owner: "", today, cursors: [null, "stale"] }));
+    await render();
+    await openFilters();
+    expect(viewOptions().map(viewLabel)).toEqual(["All customers", "In house", "Arriving", "Lapsed", "To chase", "Archived", "Needs review"]);
+    await act(async () => button("Done")!.click());
+    expect(text()).toContain("Couldn't load stays to review.");
+    await act(async () => button("Try again")!.click());
+    expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: null } });
+    expect(text()).toContain("No stays need review.");
+  });
+
+  it("doesn't reopen a page saved on another business date: its cursors belong to that day's ranges", async () => {
+    sessionStorage.setItem("admin:customers:review", JSON.stringify({ owner: "", today: addDaysIso(today, -1), cursors: [null, '{"range":"past","cursor":null}'] }));
+    await render();
+    expect(state.reviewArgs.at(-1)).toEqual({ today, paginationOpts: { numItems: 10, cursor: null } });
+  });
+
+  it("says when nothing needs review", async () => {
+    await render();
+    expect(text()).toContain("No stays need review.");
+  });
+});
+
+describe("Customer profile", () => {
+  const render = () => act(async () => root.render(createElement(CustomerProfile, { customerId: "cust_1" })));
+  const checkoutLinks = () => [...document.querySelectorAll<HTMLAnchorElement>("a")].filter((a) => a.textContent?.includes("Open checkout"));
+
+  it("masks contact until Show contact, then offers call and email links", async () => {
+    await render();
+    expect(document.querySelector("h2")?.textContent).toBe("Nicha Sutham");
+    expect(text()).toContain("Phone ending 4821");
+    expect(text()).not.toContain("nicha@example.com");
+    const reveal = button("Show contact")!;
+    expect(reveal.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => reveal.click());
+    expect(document.querySelector('a[href="tel:+66 81 234 4821"]')).not.toBeNull();
+    expect(document.querySelector('a[href="mailto:nicha@example.com"]')).not.toBeNull();
+    expect(button("Hide contact")?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("phone Contact reveals the number and focuses the call link", async () => {
+    await render();
+    await act(async () => button("Contact")!.click());
+    expect(document.activeElement?.getAttribute("href")).toBe("tel:+66 81 234 4821");
+  });
+
+  it("shows POS spend, what open bills owe and balances, and with one bill lets staff open it or start a new one", async () => {
+    await render();
+    expect(tile("POS spend")).toEqual({ value: "฿86,400", hint: "3 paid orders · last 14 Nov" });
+    expect(tile("Unpaid")).toMatchObject({ value: "฿8,500", hint: "Across 1 open bill" });
+    expect(tile("Balances")).toEqual({ value: "None", hint: "No packages, vouchers or credit that can be used now" });
+    expect(notes()).toEqual([]);
+    expect(checkoutLinks()).toEqual([]);
+    await act(async () => buttons("Open checkout…")[0].click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect([...dialog.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?order=order_open", "/admin/checkout?customer=cust_1"]);
+    expect(dialog.textContent).toContain("Start a new bill");
+  });
+
+  it("starts a new sale for the customer only once no open bill is confirmed, and says why money is partial", async () => {
+    state.bills = undefined;
+    await render();
+    expect(button("Open checkout")?.disabled).toBe(true);
+    state.bills = { page: [], isDone: true, continueCursor: "" };
+    state.unpaid = { ...oneUnpaid, total: 0, counted: 0, bills: [] };
+    state.money = { ...money, openBills: 0, receiptsCounted: 100, partial: { ...noPartial, olderOrders: true, merging: true } };
+    await render();
+    expect(checkoutLinks().map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?customer=cust_1", "/admin/checkout?customer=cust_1"]);
+    expect(notes()).toEqual(["A merge into this profile is still moving orders.", "POS spend counts only the latest 100 receipts."]);
+    expect(tile("Unpaid")).toEqual({ value: "฿0", hint: "No open bills" });
+    expect(buttons("Choose open bill")).toEqual([]);
+  });
+
+  it("offers a retry, not a new bill, when the bills can't be checked", async () => {
+    state.billsError = true;
+    await render();
+    expect(checkoutLinks()).toEqual([]);
+    expect(buttons("Retry checkout").length).toBeGreaterThan(0);
+  });
+
+  it("lists every open bill with Checkout's bill total in its own currency, and counts 20+", async () => {
+    state.bills = { page: [bill("o1"), bill("o2", "SGD")], isDone: true, continueCursor: "" };
+    state.money = { ...money, openBills: 20, moreOpenBills: true, receiptsCounted: 40, partial: { ...noPartial, olderOrders: true, otherCurrency: true } };
+    await render();
+    state.unpaid = { ...oneUnpaid, moreBills: true, otherCurrency: true };
+    await render();
+    expect(tile("Unpaid").hint).toBe("Across 1 open bill (latest 20)");
+    expect(notes()).toEqual(["Older receipts may be missing from this total.", "Orders in other currencies aren't counted.", "Only the latest 20 open bills are added up.", "Bills in other currencies aren't added up."]);
+    await act(async () => buttons("Choose open bill")[0].click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector("h2")?.textContent).toBe("Choose open bill");
+    const links = [...dialog.querySelectorAll("a")];
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/admin/checkout?order=o1", "/admin/checkout?order=o2", "/admin/checkout?customer=cust_1"]);
+    expect(links[1].textContent).toContain("Bill total SGD 8,500");
+    expect(links[0].textContent).toContain("Bill total ฿8,500");
+  });
+
+  it("lists each open bill with what it still owes, linking to it in Checkout; bills to check, review or not checked aren't added up", async () => {
+    state.unpaid = {
+      total: 1250000, counted: 2, moreBills: false, otherCurrency: false, checkPayment: 1, awaitingApproval: 1, couponReview: 1, reviewRows: 1, unchecked: 1,
+      bills: [unpaidBill("o1", 850000), unpaidBill("o2", 400000, { state: "paying" }), unpaidBill("o3", 99000, { state: "checkPayment" }),
+        unpaidBill("o4", 50000, { state: "reviewRows" }), unpaidBill("o5", 50000, { state: "unchecked" }),
+        unpaidBill("o6", 50000, { state: "awaitingApproval" }), unpaidBill("o7", 50000, { state: "couponReview" })],
+    };
+    state.balances = { ...noBalances, summary: { voucherBalance: 170000, sessions: 6, instruments: 4, expiringSoon: 1, incomplete: false } };
+    await render();
+    expect(tile("Unpaid")).toMatchObject({ value: "฿12,500", hint: "Across 2 open bills, 5 more to check" });
+    const bills = [...document.querySelectorAll<HTMLAnchorElement>('[aria-label="Open bills"] a')];
+    expect(bills.map((a) => a.getAttribute("href"))).toEqual(["o1", "o2", "o3", "o4", "o5", "o6", "o7"].map((id) => `/admin/checkout?order=${id}`));
+    expect(bills.map((a) => a.textContent)).toEqual(["Order #o1฿8,500", "Order #o2 · Paying฿4,000", "Order #o3 · Check paymentIn Checkout", "Order #o4 · Rows changedIn Checkout",
+      "Order #o5 · Not checkedIn Checkout", "Order #o6 · Waiting for approvalIn Checkout", "Order #o7 · Coupon needs reviewIn Checkout"]);
+    expect(notes()).toEqual([
+      "1 bill has a payment to check in Checkout, so it isn't added up.",
+      "1 bill is waiting for a manager's approval, so it isn't added up.",
+      "1 bill has a coupon to check in Checkout, so it isn't added up.",
+      "1 bill has an item that changed since it was added (a stay, appointment, product or package). Update it in Checkout; until then it isn't added up.",
+      "1 bill couldn't be checked here, so it isn't added up.",
+    ]);
+    expect(tile("Balances")).toEqual({ value: "฿1,700 in vouchers · 6 sessions", hint: "1 ends within 30 days" });
+  });
+
+  it("says how many bills need checking instead of ฿0 when none can be added up", async () => {
+    state.unpaid = { ...oneUnpaid, total: 0, counted: 0, checkPayment: 1, bills: [unpaidBill("o3", 99000, { state: "checkPayment" })] };
+    await render();
+    expect(tile("Unpaid")).toMatchObject({ value: "To check", hint: "1 open bill needs checking in Checkout" });
+  });
+
+  it("says recorded credit can't be used at Checkout yet", async () => {
+    state.balances = { ...noBalances, summary: { voucherBalance: 0, creditBalance: 70000, sessions: 0, instruments: 1, expiringSoon: 0, incomplete: false } };
+    await render();
+    expect(tile("Balances")).toEqual({ value: "฿700 credit", hint: "Recorded credit. It can't be used at Checkout yet." });
+  });
+
+  it("says when Balances may be more than shown", async () => {
+    state.balances = { ...noBalances, summary: { voucherBalance: 5000, sessions: 0, instruments: 1, expiringSoon: 0, incomplete: true }, partial: true };
+    await render();
+    expect(tile("Balances")).toEqual({ value: "฿50 in vouchers", hint: "May be more: not every package or voucher could be read" });
+  });
+
+  it("doesn't offer a new bill for an archived customer", async () => {
+    state.profile = { ...profile, archivedAt: 1 };
+    await render();
+    await act(async () => buttons("Choose open bill")[0].click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).not.toContain("Start a new bill");
+    expect(dialog.textContent).not.toContain("or start a new one");
+  });
+
+  it("keeps a failed open-bills list inside its dialog", async () => {
+    await render();
+    await act(async () => buttons("Choose open bill")[0].click());
+    state.billsError = true;
+    await render();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Couldn't load this customer's open bills.");
+    expect(document.querySelector("h2")?.textContent).toBe("Nicha Sutham");
+  });
+
+  it("returns focus to the ⋯ menu after a dialog opened from it closes", async () => {
+    await render();
+    const more = document.querySelector<HTMLButtonElement>('[aria-label="More customer actions"]')!;
+    await act(async () => more.click());
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Merge into another profile…");
+    expect(item).toBeDefined();
+    await act(async () => item!.click());
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("offers Restore instead of checkout for an archived customer", async () => {
+    state.profile = { ...profile, archivedAt: 1 };
+    await render();
+    expect(text()).toContain("Archived");
+    expect(checkoutLinks()).toEqual([]);
+    const restore = buttons("Restore customer");
+    expect(restore).toHaveLength(2);
+    await act(async () => restore[0].click());
+    expect(state.mutations.get("pos/customers:setCustomerArchived")).toHaveBeenCalledWith({ customerId: "cust_1", expectedRevision: 2, archived: false });
+    expect(text()).toContain("Customer restored.");
+    expect(document.activeElement?.tagName).toBe("H2");
+  });
+
+  it("offers Undo after archiving", async () => {
+    await render();
+    const archive = state.mutations.get("pos/customers:setCustomerArchived") ?? vi.fn(async () => null);
+    state.mutations.set("pos/customers:setCustomerArchived", archive);
+    await render();
+    await act(async () => { await (document.querySelector('[aria-label="More customer actions"]') as HTMLButtonElement).click(); });
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Archive customer");
+    expect(item).toBeDefined();
+    await act(async () => item!.click());
+    expect(archive).toHaveBeenCalledWith({ customerId: "cust_1", expectedRevision: 2, archived: true });
+    expect(text()).toContain("Customer archived.");
+    await act(async () => button("Undo")!.click());
+    expect(archive).toHaveBeenLastCalledWith({ customerId: "cust_1", expectedRevision: 3, archived: false });
+    // The menu item is gone, so focus goes back to ⋯.
+    expect(document.activeElement).toBe(document.querySelector('[aria-label="More customer actions"]'));
+  });
+
+  it("returns focus to the ⋯ menu after Edit opened from it on a phone", async () => {
+    // Phones (below 640px) get Edit in the ⋯ menu instead of a header button.
+    vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+      matches: query.includes("640"), media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {},
+      addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+    }));
+    await render();
+    const more = document.querySelector<HTMLButtonElement>('[aria-label="More customer actions"]')!;
+    await act(async () => more.click());
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === "Edit profile");
+    expect(item).toBeDefined();
+    await act(async () => item!.click());
+    expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe("Edit profile");
+    await act(async () => button("Cancel")!.click());
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("says in plain words why a merge stopped, and Resume shows the reason it still can't run", async () => {
+    const stopped = "Merge stopped: the kept customer is archived. Restore it, then Resume merge.";
+    state.profile = { ...profile, archivedAt: 1, mergedInto: "cust_kept", mergeProgress: { _id: "job_1", status: "running", movedOrders: 100, movedBookings: 0, stopped: "kept_archived" } };
+    const resume = vi.fn(async () => ({ stopped }));
+    state.mutations.set("pos/customers:resumeCustomerMerge", resume);
+    await render();
+    expect(text()).toContain(stopped);
+    expect(text()).toContain("Merge stopped · 100 order references moved.");
+    expect(text()).not.toContain("Merge in progress");
+    await act(async () => button("Resume merge")!.click());
+    expect(resume).toHaveBeenCalledWith({ sourceId: "cust_1" });
+    expect([...document.querySelectorAll('[role="alert"]')].map((el) => el.textContent)).toContain(stopped);
+  });
+
+  it("sends a merged profile to the kept customer and offers no actions", async () => {
+    state.profile = { ...profile, archivedAt: 1, mergedInto: "cust_kept" };
+    await render();
+    expect(link("Open kept customer")?.getAttribute("href")).toBe("/admin/customers/cust_kept");
+    expect(text()).not.toContain("POS spend");
+    expect(button("Edit profile")).toBeUndefined();
+    expect(button("Contact")).toBeUndefined();
+    expect(document.querySelector('[aria-label="More customer actions"]')).toBeNull();
+  });
+
+  it("edits in a dialog with Cancel and Save; Notes opens titled Notes, starting on the notes field", async () => {
+    await render();
+    await act(async () => button("Add notes")!.click());
+    expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe("Notes");
+    expect(document.activeElement?.id).toBe("customer-edit-notes");
+    await act(async () => button("Cancel")!.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => button("Edit profile")!.click());
+    const name = document.querySelector<HTMLInputElement>("#customer-edit-name")!;
+    await type(name, "Nicha S.");
+    await act(async () => { name.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(state.mutations.get("pos/customers:updateCustomer")).toHaveBeenCalledWith(expect.objectContaining({ customerId: "cust_1", expectedRevision: 2, name: "Nicha S." }));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(text()).toContain("Customer saved.");
+  });
+
+  it("clears a failed save's error when the dialog closes", async () => {
+    await render();
+    state.mutations.set("pos/customers:updateCustomer", vi.fn(async () => { throw new Error("This customer changed."); }));
+    await render();
+    await act(async () => button("Edit profile")!.click());
+    const name = document.querySelector<HTMLInputElement>("#customer-edit-name")!;
+    await act(async () => { name.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("changed");
+    await act(async () => button("Cancel")!.click());
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("starts the merge search with this customer's name and masks candidates' contacts", async () => {
+    state.candidates = [{ _id: "cust_2", name: "Nicha Sutham", phone: "+66 81 999 1234", email: undefined, revision: 0, archivedAt: undefined, mergedInto: undefined }];
+    await render();
+    await act(async () => button("Merge into another profile…")!.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Choose the profile to keep");
+    expect(dialog.textContent).not.toContain("is archived");
+    expect(document.querySelector<HTMLInputElement>('[aria-label="Find customer to keep"]')!.value).toBe("Nicha Sutham");
+    expect(dialog.textContent).toContain("Nicha Sutham · Phone ending 1234");
+    expect(dialog.textContent).not.toContain("999");
+  });
+
+  it("keeps history behind Show history", async () => {
+    await render();
+    expect(document.querySelector('[aria-label="Customer history"]')).toBeNull();
+    await act(async () => button("Show history")!.click());
+    expect(document.querySelector('[aria-label="Customer history"] h4')?.textContent).toBe("History");
+  });
+
+  it("keeps the way back when the profile fails, doesn't exist, or is loading", async () => {
+    state.profileError = true;
+    await render();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load this customer");
+    expect(document.querySelector('nav[aria-label="Breadcrumb"] a')?.getAttribute("href")).toBe("/admin/customers");
+    state.profileError = false;
+    state.profile = undefined;
+    await act(async () => button("Try again")!.click());
+    expect(document.querySelector('[role="status"]')?.textContent).toContain("Loading customer");
+    state.profile = null;
+    await render();
+    expect(text()).toContain("Customer not found");
+    expect(text()).not.toContain("removed");
+    expect(link("Back to customers")?.getAttribute("href")).toBe("/admin/customers");
+  });
+
+  it("returns to the archived view it came from", async () => {
+    sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: true, search: "", cursors: [null] }));
+    await render();
+    expect(document.querySelector('nav[aria-label="Breadcrumb"] a')?.getAttribute("href")).toBe("/admin/customers?view=archived");
+  });
+});
+
+describe("Customer value", () => {
+  const summary = { counted: true, tierSpend: 8640000, tier: "gold", tierAt: Date.UTC(2026, 8, 1), lifecycle: "active", stays: 3, autoStays: 2, lastStay: "2026-11-14", lastVisit: "2026-11-20", stayStatus: "none", stayDate: null, spend: 8640000, partial: false, otherCurrency: false, updating: false };
+  const finance = { vip: true, score: 77, revenueScore: 63, retentionScore: 95, marginScore: 93, marginBps: 7600, marginCoverageBps: 1400, serviceRevenue: 1200000, coveredRevenue: 1200000, serviceCost: 288000 };
+  const card = () => [...document.querySelectorAll("section")].find((el) => el.querySelector("h2")?.textContent === "Value")!;
+  const renderProfile = () => act(async () => root.render(createElement(CustomerProfile, { customerId: "cust_1" })));
+
+  it("shows everyone the tier, lifecycle, last stay and spend in plain words, with no score, margin or VIP", async () => {
+    state.value = { ...summary, finance: null };
+    await renderProfile();
+    const content = card().textContent ?? "";
+    expect(content).toContain("Gold");
+    expect(content).toContain("Inactivity and partial refunds don't lower it; a void or full refund within 30 days of reaching it can.");
+    expect(content).not.toContain("never lowered");
+    expect(content).toContain("Active");
+    expect(content).toContain("14 Nov");
+    expect(content).toContain("3 completed stays, 2 linked automatically by exact phone or email");
+    expect(content).toContain("฿86,400");
+    expect(content).toContain("฿113,600 more to Platinum");
+    for (const word of ["Value score", "VIP", "Margin", "score"]) expect(content).not.toContain(word);
+  });
+
+  it("shows finance the score, each part explained, margin as services only, and VIP", async () => {
+    state.value = { ...summary, finance };
+    await renderProfile();
+    const content = card().textContent ?? "";
+    expect(content).toContain("77 / 100");
+    expect(content).toContain("VIP");
+    expect(content).toContain("Margin covers services only: 76%");
+    expect(content).toContain("Referrals aren't recorded yet");
+    expect(content).toContain("Includes 2 stays linked automatically by exact phone or email");
+    // The number carries each part; the bar is decoration.
+    expect([...card().querySelectorAll("li")].map((li) => li.querySelector(".tabular-nums")?.textContent)).toEqual(["63 / 100", "95 / 100", "93 / 100", "Doesn't count"]);
+  });
+
+  it("says Updating… while the value is being counted, and shows no result before the first count", async () => {
+    state.value = { ...summary, updating: true, finance: null };
+    await renderProfile();
+    expect(card().querySelector('[role="status"]')?.textContent).toBe("Updating…");
+    // A row queued but never counted: no ฿0, New or "No tier yet" beside Updating….
+    for (const first of [null, { ...summary, counted: false, updating: true, tier: "none", lifecycle: "new", spend: 0, stays: 0, lastStay: null, finance: null }]) {
+      state.value = first;
+      await renderProfile();
+      expect(card().querySelector('[role="status"]')?.textContent).toBe("Updating…");
+      expect(card().textContent).toContain("Value appears here once this customer's records are counted.");
+      for (const word of ["฿0", "New", "No tier yet", "Lifetime spend"]) expect(card().textContent).not.toContain(word);
+    }
+  });
+
+  it("keeps saying Updating… after a failed first count, until a result exists", async () => {
+    state.value = { ...summary, counted: false, updating: false, finance: null };
+    await renderProfile();
+    expect(card().querySelector('[role="status"]')?.textContent).toBe("Updating…");
+  });
+
+  it("shows All for a VIP link while finance access loads, without asking for the VIP list", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" });
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "vip" })));
+    await openFilters();
+    expect(viewOptions().find((radio) => radio.checked)?.value).toBe("all");
+    expect(state.valueArgs).toEqual([]);
+    expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("changes the chase reason in the same filter sheet and resets to all customers", async () => {
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, chase: "expiring" })));
+    expect(filterButton().getAttribute("aria-label")).toContain("active");
+    await openFilters();
+    const reason = document.querySelector<HTMLButtonElement>('[role="dialog"] button[role="combobox"]')!;
+    expect(document.querySelector(`label[for="${reason.id}"]`)?.textContent).toBe("To chase filter");
+    expect(reason.textContent).toBe("Expiring");
+    await chooseOption(reason, "Balances");
+    expect(state.push).toHaveBeenCalledWith("/admin/customers?view=chase&filter=balances");
+    await act(async () => button("Reset")!.click());
+    expect(state.push).toHaveBeenCalledWith("/admin/customers");
+  });
+
+  it("shows Updating… for a customer with no value row yet, not blank figures", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham", { value: null })], isDone: true, continueCursor: "" });
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
+    expect(link("Nicha Sutham")!.closest("td")!.textContent).toContain("Updating…");
+  });
+
+  it("sends a shared VIP link to All when this person has no finance access, so a view stays selected", async () => {
+    state.valueAccess = { finance: false };
+    state.valuePage = { page: [], isDone: true, continueCursor: "" };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "vip" })));
+    expect(state.push).toHaveBeenCalledWith("/admin/customers");
+  });
+
+  it("shows Updating… in a directory row until its first count lands, not ฿0 or No stay yet", async () => {
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham", { value: value({ counted: false, updating: true, tier: "none", spend: 0, lastStay: null }) })], isDone: true, continueCursor: "" });
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
+    const cells = link("Nicha Sutham")!.closest("tr")!.textContent ?? "";
+    // In the Customer cell, which stays visible when the row stacks at 360px.
+    expect(link("Nicha Sutham")!.closest("td")!.textContent).toContain("Updating…");
+    for (const word of ["฿0", "No stay yet"]) expect(cells).not.toContain(word);
+  });
+
+  it("keeps value view pages for one business date: a page saved yesterday reopens at page one", async () => {
+    const today = resortTodayIso(Date.now());
+    state.valuePage = { page: [row("cust_1", "Nicha Sutham", { value: value({ stayStatus: "in_house", stayDate: today }) })], isDone: false, continueCursor: "c2" };
+    const save = (day: string) => sessionStorage.setItem("admin:customers:directory", JSON.stringify({ owner: "", archived: false, search: "", cursors: [null, "c2"], view: "inHouse", today: day }));
+    save(addDaysIso(today, -1));
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "inHouse" })));
+    expect(state.valueArgs.at(-1)).toMatchObject({ today, paginationOpts: { cursor: null } });
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    save(today);
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "inHouse" })));
+    expect(state.valueArgs.at(-1)).toMatchObject({ today, paginationOpts: { cursor: "c2" } });
+  });
+
+  it("lists value views from the URL without search, labels stay status, and offers VIP to finance only", async () => {
+    const today = resortTodayIso(Date.now());
+    state.valuePage = { page: [row("cust_1", "Nicha Sutham", { value: value({ stayStatus: "in_house", stayDate: today }) }), row("cust_2", "Daniel Weber", { value: value({ stayStatus: "in_house", stayDate: addDaysIso(today, 2) }) })], isDone: true, continueCursor: "" };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "inHouse" })));
+    expect(state.valueArgs.at(-1)).toEqual({ view: "inHouse", today, paginationOpts: { numItems: 20, cursor: null } });
+    expect(link("Nicha Sutham")!.closest("tr")!.textContent).toContain("Departing today");
+    expect(link("Daniel Weber")!.closest("tr")!.textContent).toContain("In house");
+    expect(searchInput()).toBeNull();
+    await openFilters();
+    expect(viewOptions().map(viewLabel)).not.toContain("VIP");
+    await act(async () => button("Done")!.click());
+    state.valueAccess = { finance: true };
+    state.valuePage = { page: [], isDone: true, continueCursor: "" };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "arriving" })));
+    expect(text()).toContain("No customers arrive today.");
+    await openFilters();
+    await selectView("vip");
+    expect(state.push).toHaveBeenCalledWith("/admin/customers?view=vip");
+  });
+
+  it("sorts All by last stay or spend from the URL, and a search uses search order", async () => {
+    vi.useFakeTimers();
+    state.pages.set(null, { page: [row("cust_1", "Nicha Sutham")], isDone: true, continueCursor: "" });
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false })));
+    expect(document.querySelector('[role="combobox"]')).toBeNull();
+    await openFilters();
+    const select = document.querySelector<HTMLButtonElement>('[role="dialog"] button[role="combobox"]')!;
+    expect(document.querySelector(`label[for="${select.id}"]`)?.textContent).toBe("Sort");
+    await chooseOption(select, "Lifetime spend");
+    expect(state.push).toHaveBeenCalledWith("/admin/customers?sort=spend");
+    state.valuePage = { page: [row("cust_2", "Daniel Weber")], isDone: true, continueCursor: "" };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, sort: "spend" })));
+    expect(state.valueArgs.at(-1)).toMatchObject({ view: "bySpend" });
+    expect(link("Daniel Weber")).toBeDefined();
+    await act(async () => button("Done")!.click());
+    await type(searchInput(), "Nicha");
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(state.listArgs.at(-1)).toMatchObject({ query: "Nicha", archived: false });
+    await openFilters();
+    expect(document.querySelector('[role="dialog"] [role="combobox"]')).toBeNull();
+  });
+
+  it("shows the tier badge, without VIP, on the booking's customer card", async () => {
+    state.bookingCustomer = { customer: { _id: "cust_a", name: "Ann", contact: phoneContact, archived: false, mergedInto: null, tier: "platinum" }, link: { source: "auto", at: 1, by: "system" }, state: { customerId: "cust_a", source: "auto", review: false }, candidates: [] };
+    await act(async () => root.render(createElement(BookingGuestCustomer, { bookingId: "b1" as Id<"bookings">, guest: { name: "Ann", phone: "0812344821", email: "ann@example.com" } })));
+    expect(document.querySelector('[title="Platinum tier"]')?.textContent).toBe("Platinum");
+    expect(text()).not.toContain("VIP");
+  });
+});

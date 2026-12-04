@@ -1,5 +1,6 @@
-import { bookingsCreateResult, bookingsGetByIdResult, bookingsGetConfirmProposalResult, bookingsConfirmProposalResult } from './validators';
-import { v } from 'convex/values';
+import { acceptedTermsInput, bookingsCreateResult, bookingsGetBookingTermsResult, bookingsGetByIdResult, bookingsGetConfirmProposalResult, bookingsGetConfirmProposalStatusResult, bookingsConfirmProposalResult } from './validators';
+import { acceptedTermsSnapshot, bookingTermsForPolicy, currentBookingTerms, recordFirstTermsAcceptance, type TermsAcceptance } from './private/bookingTerms';
+import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { internalMutation, internalQuery, publicMutation, publicQuery, requireAdmin } from '../auth/model';
@@ -7,29 +8,49 @@ import { releaseBookingDates } from './private/availabilityWrites';
 import { stayMoney } from '../shared/stayMoney';
 import { writeBooking } from './private/money';
 import { bookingsByPhone } from './private/bookingPhone';
-import { createBookingRecord, loadProperty, type BookingSource } from './private/bookingWrites';
+import { createBookingRecord, guestStayRefusal, loadProperty, type BookingSource } from './private/bookingWrites';
 import { activeGuestCoupon, assertGuestSuppliedCoupon, couponSnapshotIdentity, quoteChatStay } from './private/chatCoupon';
 import type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 import { assertChatWriteAllowed } from '../messaging/model';
+import { retainedServiceContact } from '../shared/serviceChatContact';
 import { assertSameProposal } from '../shared/chatWriteGuard';
 import { demoCode, signProposal, verifyProposal } from '../shared/codes';
-import { randomSecret } from '../shared/displayTokens';
+import { randomSecret, sha256 } from '../shared/displayTokens';
 import { cleanCapture, marketingCaptureValidator, type MarketingCapture } from '../shared/marketingAttribution';
 import { normalizeCouponCode } from '../shared/offers';
 import { enforceRateLimit } from '../messaging/model';
-import { bookingHoldExpiresAt } from '../shared/siteSettings';
+import { bookingHoldExpiresAt, checkoutExpiresAt } from '../shared/siteSettings';
 import { getEffectiveSettings } from '../settings/model';
 import { assertValidEmail } from '../shared/validation';
 import { currentClaim, durableToolValidator, durableTurnValidator, startDurablePreparation, withDurableTool } from '../messaging/model';
 import { queueCancellationEmail } from './private/stays';
+import { stayDepositDue } from '../shared/stayRange';
+import { payableStayRangeOffer } from './private/stayRange';
+import { checkoutBalance, isPayable } from './payments/stripe';
 
 function assertBookingAccess(
 	booking: Doc<'bookings'>,
 	accessToken: string | undefined
 ): void {
 	if (!booking.accessToken || accessToken !== booking.accessToken) {
-		throw new Error('Booking access denied');
+		// ConvexError keeps this refusal (same message) distinguishable from outages in production.
+		throw new ConvexError('Booking access denied');
 	}
+}
+
+/** The hold lapsed: still pending past its deadline, or already released by expiry maintenance. */
+function holdExpired(booking: Doc<'bookings'>, now: number) {
+	if (booking.status === 'cancelled') return booking.cancelledBy === 'system:expiry';
+	return booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && now >= bookingHoldExpiresAt(booking);
+}
+
+/** What online payment can do for this stay, mirroring `beginCheckout`'s own checks. */
+function guestPayState(booking: Doc<'bookings'>, now: number): 'payable' | 'settled' | 'expired' | 'closed' {
+	if (holdExpired(booking, now)) return 'expired';
+	if (isPayable(booking) || (booking.status === 'confirmed' && booking.rangeOffer?.previousVersion && !booking.rangeReview)) return 'payable';
+	if (booking.status === 'confirmed' && booking.rangeOffer && !booking.rangeFinal && stayMoney(booking).net > 0) return 'settled';
+	if (booking.status !== 'cancelled' && booking.paymentStatus === 'paid' && checkoutBalance(booking) <= 0) return 'settled';
+	return 'closed';
 }
 
 function toPublicBooking(booking: Doc<'bookings'>) {
@@ -54,10 +75,37 @@ function toPublicBooking(booking: Doc<'bookings'>) {
 	};
 }
 
+// A recovery credential is a temporary capability held only by the submitting browser tab.
+async function guestRetryKey(credential: string) {
+ if (!/^[a-zA-Z0-9_-]{43}$/.test(credential)) throw new ConvexError('Invalid booking recovery credential');
+ return `guest:${await sha256(credential)}`;
+}
+
+async function recoverGuestStay(ctx: QueryCtx, attempt: Doc<'bookingCreateAttempts'>) {
+ if (attempt.actor !== 'guest:web' || Date.now() >= attempt.recordedAt + 86_400_000) return null;
+ const booking = await ctx.db.get(attempt.bookingId);
+ if (!booking?.accessToken || guestPayState(booking, Date.now()) !== 'payable') return null;
+ return { bookingId: booking._id, accessToken: booking.accessToken, quotedTotal: attempt.quotedTotal };
+}
+
+export const resumeGuestBooking = publicMutation({
+ reason: 'A private high-entropy retry credential recovers only its own payable web booking within 24 hours.',
+ args: { credential: v.string() },
+ returns: v.union(v.null(), v.literal('closed'), bookingsCreateResult),
+ handler: async (ctx, { credential }) => {
+  const key = await guestRetryKey(credential);
+  const attempt = await ctx.db.query('bookingCreateAttempts').withIndex('by_key', q => q.eq('key', key)).unique();
+  return attempt ? await recoverGuestStay(ctx, attempt) ?? 'closed' as const : null;
+ },
+});
+
 export const create = publicMutation({
   returns: bookingsCreateResult,
   reason: "Anonymous booking form; validated contact details and booking rate limits.",
 	args: {
+		retryCredential: v.optional(v.string()),
+		/** Price displayed on the submission that created the hold; used only for the pay-page comparison. */
+		quotedTotal: v.optional(v.number()),
 		propertySlug: v.string(),
 		guestName: v.string(),
 		guestEmail: v.string(),
@@ -68,15 +116,48 @@ export const create = publicMutation({
 		/** Release 2: optional coupon. Throws ConvexError { code: 'coupon_unavailable', message, problem? } when it can't be used now. */
 		couponCode: v.optional(v.string()),
 		/** Release 3a: the link this tab arrived through and, after consent, the visitor key. Untrusted. */
-		marketing: v.optional(marketingCaptureValidator)
+		marketing: v.optional(marketingCaptureValidator),
+		/** The terms version the form showed and the guest agreed to; without it nothing is recorded. */
+		acceptedTerms: v.optional(acceptedTermsInput)
 	},
-	handler: async (ctx, args) => {
+	handler: async (ctx, { acceptedTerms, retryCredential, quotedTotal, ...args }) => {
+    if (quotedTotal !== undefined && (!Number.isSafeInteger(quotedTotal) || quotedTotal < 0)) throw new ConvexError('Invalid displayed price.');
+    const key = retryCredential === undefined ? undefined : await guestRetryKey(retryCredential);
+    // Attribution is captured at first submission. Only material reservation inputs identify a retry.
+    const fingerprint = key ? await sha256(JSON.stringify([args.propertySlug, args.checkIn, args.checkOut, args.guests,
+      args.guestName.trim(), args.guestPhone.trim(), args.guestEmail.trim().toLowerCase(), normalizeCouponCode(args.couponCode ?? ''),
+      acceptedTerms?.version, acceptedTerms?.locale])) : '';
+    if (key) {
+      const previous = await ctx.db.query('bookingCreateAttempts').withIndex('by_key', q => q.eq('key', key)).unique();
+      if (previous) {
+        if (previous.fingerprint !== fingerprint) throw new ConvexError('This reservation was already submitted with different details.');
+        const restored = await recoverGuestStay(ctx, previous);
+        if (!restored) throw new ConvexError('This reservation is no longer payable.');
+        return restored;
+      }
+    }
 		assertValidEmail(args.guestEmail);
 		await enforceRateLimit(ctx, `booking-email:${args.guestEmail.trim().toLowerCase()}`, 5, 60 * 60 * 1000);
 		await enforceRateLimit(ctx, `booking-phone:${args.guestPhone.trim()}`, 5, 60 * 60 * 1000);
 		await enforceRateLimit(ctx, 'booking:global', 100, 60 * 60 * 1000);
-		return await createBookingRecord(ctx, { ...args, source: 'web' });
+		const termsAcceptance = await acceptedTermsSnapshot(ctx, acceptedTerms, 'booking_form');
+		try {
+			const result = await createBookingRecord(ctx, { ...args, source: 'web', termsAcceptance });
+      if (key) await ctx.db.insert('bookingCreateAttempts', { key, actor: 'guest:web', bookingId: result.bookingId, fingerprint, recordedAt: Date.now(), quotedTotal });
+      return { ...result, quotedTotal };
+		} catch (error) {
+			// Expected refusals (dates taken, booking rules) carry a code the form can explain.
+			throw guestStayRefusal(error) ?? error;
+		}
 	}
+});
+
+/** The booking terms version and cancellation policy the booking form shows before the guest agrees. */
+export const getBookingTerms = publicQuery({
+  returns: bookingsGetBookingTermsResult,
+  reason: "Anonymous booking form; the public cancellation policy and the terms version it agrees to.",
+	args: {},
+	handler: async (ctx) => await currentBookingTerms(ctx)
 });
 
 export const getLifecycleEmailDetails = internalQuery({
@@ -102,7 +183,13 @@ export const getLifecycleEmailDetails = internalQuery({
 			checkOut: booking.checkOut,
 			guests: booking.guests,
 			total: booking.total,
-			currency: booking.currency
+			currency: booking.currency,
+			rangeUpdate: args.kind === 'updated' && booking.rangeOffer && booking.accessToken ? {
+				offer: booking.rangeOffer, condition: booking.rangeFinal?.condition,
+				token: booking.accessToken, amountDue: checkoutBalance(booking), credit: stayMoney(booking).net,
+			} : undefined,
+			unavailableRefund: args.kind === 'cancellation' && (booking.cancelledBy === 'system:expiry' || booking.cancelledBy === 'system:stripe')
+				&& booking.rangeOffer && booking.paymentStatus === 'refunded' ? stayMoney(booking).refunded : undefined,
 		};
 	}
 });
@@ -110,16 +197,39 @@ export const getLifecycleEmailDetails = internalQuery({
 export const getById = publicQuery({
   returns: bookingsGetByIdResult,
   reason: "Booking capability token or operations identity; handler checks the specific booking.",
-	args: { id: v.id('bookings'), accessToken: v.optional(v.string()) },
+	// A string, so a malformed link id is a plain "not found" instead of a validator error.
+	args: { id: v.string(), accessToken: v.optional(v.string()) },
 	handler: async (ctx, args) => {
-		const booking = await ctx.db.get(args.id);
+		const id = ctx.db.normalizeId('bookings', args.id);
+		const booking = id ? await ctx.db.get(id) : null;
 		if (!booking) return null;
-		if (args.accessToken) {
-			assertBookingAccess(booking, args.accessToken);
-			return toPublicBooking(booking);
-		}
-		await requireAdmin(ctx);
-		return toPublicBooking(booking);
+		if (args.accessToken) assertBookingAccess(booking, args.accessToken);
+		else await requireAdmin(ctx);
+		// Read only after access is established, so an unauthorized link learns nothing about the stay.
+		const property = await ctx.db.get(booking.propertyId);
+		const rangeOffer = await payableStayRangeOffer(ctx, booking, property);
+		const payState = booking.rangeOffer && !rangeOffer ? 'closed' : guestPayState(booking, Date.now());
+		const holdExpiresAt = payState === 'payable' && booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer)
+			? bookingHoldExpiresAt(booking) : undefined;
+		const pendingTerms = args.accessToken && payState === 'payable'
+      ? rangeOffer && !booking.rangeFinal && booking.termsAcceptance?.version !== rangeOffer.termsVersion
+        ? { version: rangeOffer.termsVersion, cancellationPolicy: rangeOffer.cancellationPolicy }
+        : !booking.termsAcceptance ? await currentBookingTerms(ctx) : undefined
+      : undefined;
+		const depositLimit = 20;
+		const deposits = booking.rangeOffer ? await ctx.db.query('bookingPayments')
+			.withIndex('by_bookingId_and_priceStage_and_status', q => q
+				.eq('bookingId', booking._id).eq('priceStage', 'deposit').eq('status', 'recorded'))
+			.take(depositLimit + 1) : undefined;
+		const rangeDeposits = deposits?.slice(0, depositLimit).map(({ _id, amount, currency, depositOffer }) => ({
+			id: _id, amount, currency, offer: depositOffer,
+		}));
+		return { ...toPublicBooking(booking), pendingTerms, rangeDeposits,
+      rangeDepositsTruncated: deposits ? deposits.length > depositLimit : undefined, propertyName: rangeOffer?.propertyName ?? property?.name, payState,
+      amountDue: rangeOffer && !booking.rangeFinal && payState === 'payable' ? stayDepositDue(rangeOffer, stayMoney(booking).net, booking.providerRefundWaived) : checkoutBalance(booking), holdExpiresAt,
+      rangeOffer, rangeFinal: booking.rangeFinal ? { rate: booking.rangeFinal.rate, condition: booking.rangeFinal.condition } : undefined,
+      rangeRevision: rangeOffer ? booking.revision ?? 0 : undefined, netPaid: rangeOffer ? stayMoney(booking).net : undefined };
+
 	}
 });
 
@@ -165,7 +275,7 @@ export const invalidateChatProposal = internalMutation({
 			if (args.durableTool.name !== (args.kind === 'villa' ? 'prepare_booking' : 'prepare_service_booking')) throw new Error('Preparation kind mismatch');
 			if (!await startDurablePreparation(ctx, args.sessionId, args.durableTool)) return;
 		}
-		await ctx.db.patch(args.sessionId, args.kind === 'villa' ? { pendingBookingQuote: undefined } : { pendingServiceQuote: undefined });
+		await ctx.db.patch(args.sessionId, args.kind === 'villa' ? { pendingBookingQuote: undefined } : { pendingServiceQuote: undefined, confirmedServiceContact: retainedServiceContact(session) });
 	}
 });
 
@@ -271,7 +381,7 @@ function bookedChatCoupon(booking: Doc<'bookings'>): ChatCouponSnapshot | undefi
 
 async function confirmPreparedBooking(
 	ctx: MutationCtx,
-	args: { sessionId: Id<'conversations'>; deadlineAt?: number; expectedProposal?: string; byGuest?: boolean; marketing?: MarketingCapture }
+	args: { sessionId: Id<'conversations'>; deadlineAt?: number; expectedProposal?: string; byGuest?: boolean; marketing?: MarketingCapture; termsAcceptance?: TermsAcceptance }
 ) {
 	const session = await loadChatSession(ctx, args.sessionId);
 	// The guest pressing Confirm & pay is not an AI write, so a staff takeover does not block it.
@@ -285,6 +395,8 @@ async function confirmPreparedBooking(
 	if (existing) {
 		if (existing.status === 'cancelled')
 			throw new Error('That booking has been cancelled. Prepare a new booking if the guest requests one.');
+		// Confirmed in chat first, then agreed on the proposal page: record it once; an earlier acceptance is kept.
+		await recordFirstTermsAcceptance(ctx, existing, args.termsAcceptance);
 		return {
 			bookingId: existing._id,
 			accessToken: existing.accessToken ?? '',
@@ -335,6 +447,7 @@ async function confirmPreparedBooking(
 		...(session.visitorEmail ? { guestEmail: session.visitorEmail } : {}),
 		source: chatSourceByChannel[session.channel],
 		chatSessionId: args.sessionId,
+		...(args.termsAcceptance ? { termsAcceptance: args.termsAcceptance } : {}),
 		...(pending.coupon?.status === 'applied' ? { couponCode: pending.coupon.code } : {}),
 		// The confirming page's own capture beats the one the chat last saw.
 		marketing: session.channel === 'web' ? (args.marketing !== undefined ? cleanCapture(args.marketing) : session.marketingCapture) : undefined
@@ -361,30 +474,34 @@ async function confirmPreparedBooking(
 	};
 }
 
-/** Validate a capability without writing; GETs and messaging-app previews never reserve dates. */
-async function loadConfirmProposal(ctx: QueryCtx | MutationCtx, token: string) {
+/** Never a real proposal secret: verified against when nothing matches, so every refusal costs one HMAC. */
+const UNMATCHED_PROPOSAL_SECRET = 'unmatched-proposal';
+
+/** The signed proposal this token names, if it is still the chat's current one (expired or not). */
+async function authenticProposal(ctx: QueryCtx | MutationCtx, token: string) {
 	const parts = token.split('.');
 	if (parts.length !== 4) return null;
 	const [sessionKey, proposalId, expiry, signature] = parts;
 	const sessionId = ctx.db.normalizeId('conversations', sessionKey);
-	if (!sessionId) return null;
-	const session = await ctx.db.get(sessionId);
+	const session = sessionId ? await ctx.db.get(sessionId) : null;
 	const pending = session?.pendingBookingQuote;
-	if (
-		!session ||
-		!pending?.confirmSecret ||
-		pending.proposalId !== proposalId ||
-		String(pending.expiresAt) !== expiry ||
-		// Once confirmed, the link keeps leading to that booking's payment while its hold lasts.
-		(!pending.bookingId && Date.now() >= Number(expiry))
-	)
-		return null;
-	if (!(await verifyProposal(parts.slice(0, 3).join('.'), signature, pending.confirmSecret))) return null;
+	const current = !!session && !!pending?.confirmSecret && pending.proposalId === proposalId && String(pending.expiresAt) === expiry;
+	const verified = await verifyProposal(parts.slice(0, 3).join('.'), signature, current ? pending.confirmSecret! : UNMATCHED_PROPOSAL_SECRET);
+	return current && verified ? { session, pending, expiresAt: Number(expiry) } : null;
+}
+
+/** Validate a capability without writing; GETs and messaging-app previews never reserve dates. */
+async function loadConfirmProposal(ctx: QueryCtx | MutationCtx, token: string) {
+	const proposal = await authenticProposal(ctx, token);
+	if (!proposal) return null;
+	const { session, pending } = proposal;
+	// Once confirmed, the link keeps leading to that booking's payment while its hold lasts.
+	if (!pending.bookingId && Date.now() >= proposal.expiresAt) return null;
 	const booking = pending.bookingId ? await ctx.db.get(pending.bookingId) : null;
 	if (pending.bookingId && (!booking
 		|| (booking.status !== 'pending' && booking.status !== 'confirmed')
 		|| stayMoney(booking).net >= booking.total
-		|| (booking.status === 'pending' && booking.source !== 'admin' && bookingHoldExpiresAt(booking) <= Date.now()))) return null;
+		|| (booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && bookingHoldExpiresAt(booking) <= Date.now()))) return null;
 	return { session, pending, booking };
 }
 
@@ -397,6 +514,7 @@ export const getConfirmProposal = publicQuery({
 		if (!result) return null;
 		const { pending, booking } = result;
 		const settings = await getEffectiveSettings(ctx);
+		const terms = booking?.termsAcceptance ?? bookingTermsForPolicy(settings.cancellationPolicy);
 		const property = booking ? await ctx.db.get(booking.propertyId) : await loadProperty(ctx, pending.propertySlug);
 		if (!property) return null;
 		const stay = booking ?? pending;
@@ -412,10 +530,34 @@ export const getConfirmProposal = publicQuery({
 			discountAmount: booking?.discountAmount ?? pending.discountAmount,
 			total: stay.total,
 			currency: stay.currency,
-			cancellationPolicy: settings.cancellationPolicy,
+			cancellationPolicy: terms.cancellationPolicy,
+			termsVersion: terms.version,
+			termsAlreadyAccepted: Boolean(booking?.termsAcceptance),
 			unpaidHoldMinutes: settings.bookingRules.unpaidHoldMinutes,
 			holdExpiresAt: booking?.status === 'pending' && booking.source !== 'admin' ? bookingHoldExpiresAt(booking) : null
 		};
+	}
+});
+
+/**
+ * Why `getConfirmProposal` returned null. Only a verified signature on the chat's current proposal
+ * earns a specific answer; forged, altered, replaced and unknown links are all `unavailable`.
+ */
+export const getConfirmProposalStatus = publicQuery({
+  returns: bookingsGetConfirmProposalStatusResult,
+  reason: "Signed proposal link; handler verifies the signature before naming expiry or settlement.",
+	args: { token: v.string() },
+	handler: async (ctx, args) => {
+		const proposal = await authenticProposal(ctx, args.token);
+		if (!proposal) return 'unavailable' as const;
+		const now = Date.now();
+		const { pending } = proposal;
+		if (!pending.bookingId) return now >= proposal.expiresAt ? 'summary_expired' as const : 'unavailable' as const;
+		const booking = await ctx.db.get(pending.bookingId);
+		if (!booking) return 'unavailable' as const;
+		if (holdExpired(booking, now)) return 'hold_expired' as const;
+		if (booking.status !== 'cancelled' && stayMoney(booking).net >= booking.total) return 'settled' as const;
+		return 'unavailable' as const;
 	}
 });
 
@@ -425,12 +567,15 @@ export const confirmProposal = publicMutation({
 	args: {
 		token: v.string(),
 		/** Release 3a: this page's tab and consent; `{}` means none. Overrides the chat's last capture. */
-		marketing: v.optional(marketingCaptureValidator)
+		marketing: v.optional(marketingCaptureValidator),
+		/** The terms version the page showed and the guest agreed to; without it nothing is recorded. */
+		acceptedTerms: v.optional(acceptedTermsInput)
 	},
 	handler: async (ctx, args) => {
 		const result = await loadConfirmProposal(ctx, args.token);
-		if (!result) throw new Error('This summary has expired. Ask in the chat for a new one.');
-		return await confirmPreparedBooking(ctx, { sessionId: result.session._id, byGuest: true, marketing: args.marketing });
+		if (!result) throw new ConvexError({ code: 'PROPOSAL_UNAVAILABLE', message: 'This summary has expired. Ask in the chat for a new one.' });
+		const termsAcceptance = result.booking?.termsAcceptance ? undefined : await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'proposal_link');
+		return await confirmPreparedBooking(ctx, { sessionId: result.session._id, byGuest: true, marketing: args.marketing, termsAcceptance });
 	}
 });
 
@@ -511,7 +656,7 @@ export const cancelChatBooking = internalMutation({
 		if (booking.paymentStatus === 'paid' || booking.status !== 'pending') {
 			throw new Error('Paid bookings are cancelled by the host (refunds are handled manually). Offer to connect the guest with the host.');
 		}
-		if ((booking.stripeCheckoutExpiresAt ?? 0) > Date.now()) {
+		if (checkoutExpiresAt(booking) > Date.now()) {
 			throw new Error('The payment checkout is active. Please wait for it to expire before cancelling.');
 		}
 

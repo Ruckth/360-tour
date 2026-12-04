@@ -7,6 +7,7 @@ out
 tsconfig.tsbuildinfo
 test-results/
 playwright-report/
+.playwright-mcp/
 blob-report/
 .env
 .env.*
@@ -67,3 +68,13 @@ output/ui-loop/
 /.output/
 /.nitro/
 /dist/
+
+# Serena (LSP MCP): keep the shared project config, ignore per-checkout cache and memories
+.serena/*
+!.serena/project.yml
+
+# Lighthouse CI working results (copied to output/lighthouse)
+.lighthouseci/
+
+# Pinned on-device OCR assets staged by Vite.
+/public/guest-ocr-v1/

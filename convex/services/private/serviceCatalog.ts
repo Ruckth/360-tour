@@ -1,10 +1,12 @@
 import { ConvexError } from 'convex/values';
-import type { Doc } from '../../_generated/dataModel';
+import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
 import { satangToBaht } from '../../shared/money';
-import { serviceOptions } from '../../shared/serviceOptions';
+import { sameRangedPrice, type RangedPrice } from '../../shared/rangedPrice';
+import { buildServiceRangeOffer, type ServiceRangeOffer } from '../../shared/serviceRange';
+import { serviceOptions, type ServiceOption } from '../../shared/serviceOptions';
 
-type Service = Pick<Doc<'services'>, 'options' | 'durationMin' | 'price'>;
+type Service = Pick<Doc<'services'>, 'options' | 'durationMin' | 'price' | 'rangedPrice'>;
 
 export function findServiceOption(service: Service, durationMin = service.durationMin) {
 	return serviceOptions(service).find(option => option.durationMin === durationMin);
@@ -22,6 +24,21 @@ export function assertServicePrice(price: number, currency: string, expectedPric
 	throw new ConvexError({ code: 'SERVICE_PRICE_CHANGED', message: `The price changed to ${currency === 'THB' ? '฿' : `${currency} `}${amount}. Review and try again.` });
 }
 
+export function assertServiceOptionMatch(option: ServiceOption, currency: string, expectedPrice?: number, expectedRange?: RangedPrice | null) {
+	if (expectedRange !== undefined) {
+		const expected = expectedRange ?? undefined;
+		if (!sameRangedPrice(option.rangedPrice, expected)) {
+			throw new ConvexError({ code: 'SERVICE_PRICE_CHANGED', message: 'The service pricing terms changed. Review and try again.' });
+		}
+	}
+	assertServicePrice(option.price, currency, expectedPrice);
+}
+
+export async function activeServiceById(ctx: QueryCtx, serviceId: Id<"services">) {
+  const service = await ctx.db.get(serviceId);
+  return service?.status === "active" ? service : null;
+}
+
 export function publicService(service: Doc<"services">) {
   return {
     slug: service.slug,
@@ -30,6 +47,7 @@ export function publicService(service: Doc<"services">) {
     category: service.category,
     durationMin: service.durationMin,
     price: service.price,
+    ...(service.rangedPrice ? { rangedPrice: service.rangedPrice } : {}),
     options: serviceOptions(service),
     currency: service.currency,
     ...(service.imageUrl ? { imageUrl: service.imageUrl } : {}),
@@ -92,4 +110,26 @@ export async function serviceCategories(
     previous = service.category;
   }
   return { categories, nextCategory: null };
+}
+
+/** Rebuilds the disclosure for a new deposit from today's catalog and booked start. */
+export async function currentServiceDepositOffer(ctx: QueryCtx, appointment: Doc<'appointments'>): Promise<ServiceRangeOffer | undefined> {
+	const service = await ctx.db.get(appointment.serviceId);
+	if (!service || service.status !== 'active' || service.currency !== appointment.currency) {
+		return undefined;
+	}
+	const durationMin = Math.round((appointment.end - appointment.start) / 60_000);
+	const option = findServiceOption(service, durationMin);
+	if (!option?.rangedPrice) {
+		return undefined;
+	}
+	return buildServiceRangeOffer({
+		serviceId: service._id,
+		serviceSlug: service.slug,
+		serviceName: service.name,
+		durationMin: option.durationMin,
+		start: appointment.start,
+		currency: service.currency,
+		rangedPrice: option.rangedPrice,
+	});
 }

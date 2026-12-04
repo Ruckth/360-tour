@@ -1,0 +1,16 @@
+# Semgrep honours .gitignore too; these are committed but generated or vendored.
+convex/_generated/
+src/start-app/routeTree.gen.ts
+.output/
+dist/
+output/
+public/
+.agents/
+skills/
+node_modules/
+# Test code is not shipped; it held most of the rule timeouts and doubled the scan time.
+tests/
+*.test.ts
+*.test.tsx
+# Rule fixtures (deliberately unsafe); semgrep --test checks them.
+.semgrep/

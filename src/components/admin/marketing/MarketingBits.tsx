@@ -171,12 +171,13 @@ export function useNotice() {
 export function useConfirmedChange<K>(show: ReturnType<typeof useNotice>["show"]) {
   const confirm = useConfirm();
   const [pending, setPending] = useState<K | null>(null);
-  async function run(id: K, options: ConfirmOptions, change: () => Promise<unknown>, done: string, failed: string) {
+  async function run<T>(id: K, options: ConfirmOptions, change: () => Promise<T>, done: string | null, failed: string) {
     if (!(await confirm(options))) return;
     setPending(id);
     try {
-      await change();
-      show(done);
+      const result = await change();
+      if (done) show(done);
+      return result;
     } catch (error) {
       show(marketingErrorText(error, failed), "danger");
     } finally {
@@ -236,10 +237,26 @@ export function useEditorSheet<T extends object>() {
 }
 
 /** The right-hand sheet the link and campaign editors open in. `header` holds its title and description. */
-export function EditorSheet({ open, onClose, wide = false, header, children }: { open: boolean; onClose: () => void; wide?: boolean; header: ReactNode; children: ReactNode }) {
+export function EditorSheet({
+  open,
+  onClose,
+  wide = false,
+  header,
+  children,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
+}: {
+  open: boolean;
+  onClose: () => void;
+  wide?: boolean;
+  header: ReactNode;
+  children: ReactNode;
+  onOpenAutoFocus?: (event: Event) => void;
+  onCloseAutoFocus?: (event: Event) => void;
+}) {
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
-      <SheetContent side="right" className={wide ? "w-full max-w-none gap-0 p-0 pt-0 pb-0 sm:max-w-2xl" : "w-full max-w-none gap-0 p-0 pt-0 pb-0 sm:max-w-xl"}>
+      <SheetContent side="right" onOpenAutoFocus={onOpenAutoFocus} onCloseAutoFocus={onCloseAutoFocus} className={wide ? "w-full max-w-none gap-0 p-0 pt-0 pb-0 sm:max-w-2xl" : "w-full max-w-none gap-0 p-0 pt-0 pb-0 sm:max-w-xl"}>
         <SheetHeader className="border-b border-border px-5 pb-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">{header}</SheetHeader>
         {children}
       </SheetContent>
@@ -291,6 +308,9 @@ export function SheetForm({
   error,
   submitLabel,
   readOnly = false,
+  compact = false,
+  footerSummary,
+  submitDisabled = false,
   children,
 }: {
   onSubmit: (event: FormEvent) => void;
@@ -299,27 +319,34 @@ export function SheetForm({
   error: string;
   submitLabel: string;
   readOnly?: boolean;
+  compact?: boolean;
+  footerSummary?: ReactNode;
+  /** Keep the submit button disabled (e.g. until something changed). */
+  submitDisabled?: boolean;
   children: ReactNode;
 }) {
   return (
     <form noValidate onSubmit={event => { if (readOnly) event.preventDefault(); else onSubmit(event); }} className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
-        <div className="grid gap-6">{children}</div>
+      <div className={cn("min-h-0 flex-1 overflow-y-auto px-5 sm:px-6", compact ? "py-4" : "py-5")}>
+        <div className={cn("grid", compact ? "gap-4" : "gap-6")}>{children}</div>
       </div>
-      <div className="grid gap-2 border-t border-border px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
+      <div className="grid gap-2 border-t border-border px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
         {error ? (
           <p role="alert" className="text-sm font-medium text-destructive">
             {error}
           </p>
         ) : null}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onCancel} className="flex-1 sm:flex-none">
-            {readOnly ? "Close" : "Cancel"}
-          </Button>
-          {!readOnly ? <Button type="submit" disabled={saving} className="flex-1 sm:flex-none">
-            {saving ? <Spinner label="Saving" className="text-current" /> : null}
-            {submitLabel}
-          </Button> : null}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {footerSummary ? <div className="min-w-0 text-xs text-muted-foreground">{footerSummary}</div> : <span />}
+          <div className="flex flex-1 flex-wrap items-center justify-end gap-2 sm:flex-none">
+            <Button type="button" variant="outline" onClick={onCancel} className="flex-1 sm:flex-none">
+              {readOnly ? "Close" : "Cancel"}
+            </Button>
+            {!readOnly ? <Button type="submit" disabled={saving || submitDisabled} className="flex-1 sm:flex-none">
+              {saving ? <Spinner label="Saving" className="text-current" /> : null}
+              {submitLabel}
+            </Button> : null}
+          </div>
         </div>
       </div>
     </form>

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseOption } from "../support/select-field";
 import { act, createElement, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { getFunctionName } from 'convex/server';
@@ -6,22 +7,25 @@ import type { Doc, Id } from 'convex/_generated/dataModel';
 import { IntlProvider } from '@/platform/intl';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import messages from '../../messages/en.json';
+import { appointmentQuestionCatalog } from "convex/shared/intakeCatalog";
 import { NewAppointmentDialog } from '@/components/admin/NewAppointmentDialog';
 const mocks = vi.hoisted(() => ({ create: vi.fn(), query: vi.fn() }));
 vi.mock('convex/react', () => ({
   useMutation: () => mocks.create,
-  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => mocks.query(getFunctionName(ref), args),
+  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => (args === 'skip' ? undefined : getFunctionName(ref).endsWith(':bookingFields') ? mockIntake : mocks.query(getFunctionName(ref), args)),
 }));
 const now = Date.parse('2026-11-01T12:00:00+07:00');
 const staff = { _id: 'staff1', name: 'Mali', status: 'active', color: '#abc' } as Doc<'staff'>;
 const service = { _id: 'service1', name: 'Massage', category: 'Wellness', description: '', slug: 'massage', status: 'active', durationMin: 60, bufferMin: 15, price: 120000, currency: 'THB', staffIds: [staff._id] } as Doc<'services'>;
 const intl = { locale: 'en', messages, timeZone: 'Asia/Bangkok' } as unknown as ComponentProps<typeof IntlProvider>;
 let root: Root;
+let mockIntake: { revision: string; fields: ReturnType<typeof appointmentQuestionCatalog> } | null;
 beforeEach(() => {
+  mockIntake = null;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now);
   mocks.create.mockReset().mockResolvedValue({ appointmentId: 'created1' });
-  mocks.query.mockReset().mockImplementation((name: string) => name.endsWith(':listServices') ? [service] : name.endsWith(':listStaff') ? [staff] : name.endsWith(':findOpenSlots') ? [] : { warnings: [], needsReason: false, problem: null });
+  mocks.query.mockReset().mockImplementation((name: string) => name.endsWith(':listServices') ? [service] : name.endsWith(':listStaff') ? [staff] : name.endsWith(':findOpenSlots') ? [] : name.endsWith(':findNextOpenSlot') ? undefined : { warnings: [], needsReason: false, problem: null });
   root = createRoot(document.body.appendChild(document.createElement('div')));
 });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -56,7 +60,7 @@ it("shows a directly operable staff selector and preserves explicit calendar ass
 
 it("requires an actual person for historical work and keeps archived people marked", async () => {
   const archived = { ...staff, _id: 'staff2', name: 'Nok', status: 'archived' } as Doc<'staff'>;
-  mocks.query.mockImplementation((name: string) => name.endsWith(':listServices') ? [service] : name.endsWith(':listStaff') ? [staff, archived] : name.endsWith(':findOpenSlots') ? [] : { warnings: [], needsReason: false, problem: null });
+  mocks.query.mockImplementation((name: string) => name.endsWith(':listServices') ? [service] : name.endsWith(':listStaff') ? [staff, archived] : name.endsWith(':findOpenSlots') ? [] : name.endsWith(':findNextOpenSlot') ? undefined : { warnings: [], needsReason: false, problem: null });
   await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, { draft: { date: '2020-01-02' }, services: [service], staff: [staff, archived], onClose: vi.fn(), onCreated: vi.fn() }))));
   const trigger = document.getElementById('na-staff');
   expect(trigger?.textContent).toContain('Choose who did the work');
@@ -213,4 +217,111 @@ it("names the selected staff member when switching staff makes the retained time
   expect(document.querySelector('[role=status]:not([aria-label])')?.textContent).toBe("Nok isn't available at 14:00. Pick another time.");
   expect(timeButton('15:00')?.getAttribute('aria-pressed')).toBe('false');
   expect(timeButton('Book appointment')?.disabled).toBe(true);
+});
+
+it('shows the selected stay’s linked appointment before a service is picked', async () => {
+  const stay = { bookingId: 'booking1' as Id<'bookings'>, guestName: 'Mia', guestPhone: '+66812345678', villaName: 'Pool Villa' };
+  mocks.query.mockImplementation((name: string, args: unknown) => {
+    if (name.endsWith(':stayAppointments') && JSON.stringify(args) === JSON.stringify({ bookingId: stay.bookingId })) {
+      return { appointments: [{ _id: 'appointment1', serviceName: 'Herbal compress', start: now, status: 'booked' }], complete: true };
+    }
+    return undefined;
+  });
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, {
+    draft: { date: '2026-11-01', stay }, services: [service], staff: [staff], onClose: vi.fn(), onCreated: vi.fn(),
+  }))));
+  const linked = document.querySelector('[aria-label="Linked spa appointments"]');
+  expect(linked?.textContent).toMatch(/Herbal compress.*booked/);
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it("D20 keeps the choices after a submit-time slot conflict and lets staff choose another time", async () => {
+  withSlots('15:00', '16:30');
+  mocks.create.mockImplementationOnce(async () => {
+    withSlots('16:30');
+    throw new Error('That time was just taken. Please choose another time.');
+  });
+  const onCreated = vi.fn();
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, {
+    draft: { date: '2026-11-01', staffId: staff._id },
+    services: [service], staff: [staff], onClose: vi.fn(), onCreated,
+  }))));
+  const form = document.querySelector('form')!;
+  const guest = document.querySelector<HTMLInputElement>('#na-name')!;
+  guest.value = 'Mia';
+  await act(async () => form.requestSubmit());
+  expect(document.body.textContent).toContain('That time was just taken');
+  expect(document.body.textContent).toContain('15:00 is no longer open');
+  expect(document.getElementById('na-staff')?.textContent).toContain('Mali');
+  expect(guest.value).toBe('Mia');
+  expect(form.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(true);
+  expect(onCreated).not.toHaveBeenCalled();
+
+  await act(async () => timeButton('16:30')!.click());
+  await act(async () => form.requestSubmit());
+  expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({
+    start: slotAt('16:30').start, staffId: staff._id, serviceId: service._id, guestName: 'Mia',
+  }));
+  expect(onCreated).toHaveBeenCalledOnce();
+});
+
+it("keeps the tapped slot's time across a service change, and moves to the next open time when it no longer fits", async () => {
+  const facial = { ...service, _id: 'facial1', name: 'Facial', durationMin: 90 } as Doc<'services'>;
+  // Massage is open at 15:00; the longer Facial only from 16:30.
+  mocks.query.mockImplementation((name: string, args: { serviceId?: string }) => name.endsWith(':listServices') ? [service, facial] : name.endsWith(':listStaff') ? [staff]
+    : name.endsWith(':findOpenSlots') ? (args.serviceId === facial._id ? ['16:30'] : ['14:00', '15:00', '16:30']).map(slotAt) : { warnings: [], needsReason: false, problem: null });
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, {
+    draft: { date: '2026-11-01', staffId: staff._id, start: slotAt('15:00').start }, services: [service, facial], staff: [staff], onClose: vi.fn(), onCreated: vi.fn(),
+  }))));
+  const chip = (name: string) => [...document.querySelectorAll('button')].find(b => b.textContent?.startsWith(`${name} ·`)) as HTMLButtonElement;
+  await act(async () => chip('Massage').click());
+  expect(timeButton('15:00')?.getAttribute('aria-pressed')).toBe('true');
+  await act(async () => chip('Facial').click());
+  expect(document.body.textContent).toContain("That time isn't open. Showing the next open time.");
+  expect(timeButton('16:30')?.getAttribute('aria-pressed')).toBe('true');
+  await act(async () => chip('Massage').click());
+  // Back on Massage the tapped 15:00 is still the wanted time.
+  expect(timeButton('15:00')?.getAttribute('aria-pressed')).toBe('true');
+  await act(async () => (document.querySelector('form') as HTMLFormElement).requestSubmit());
+  expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({ serviceId: service._id, start: slotAt('15:00').start }));
+});
+
+
+it('discards the unsaved arrival flight when staff switches a transfer to an airport drop-off', async () => {
+  const transfer = { ...service, name: 'Airport Transfer', slug: 'airport-transfer' };
+  mockIntake = { revision: 'transfer-v1', fields: appointmentQuestionCatalog('airport-transfer').filter(field => ['party', 'pickup', 'drop', 'airport', 'flight'].includes(field.key)) };
+  mocks.query.mockImplementation((name: string) => name.endsWith(':listServices') ? [transfer] : name.endsWith(':listStaff') ? [staff] : name.endsWith(':findOpenSlots') ? [slotAt('15:00')] : { warnings: [], needsReason: false, problem: null });
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, {
+    draft: { date: '2026-11-01' }, services: [transfer], staff: [staff], onClose: vi.fn(), onCreated: vi.fn(),
+  }))));
+  const setAnswer = (key: string, value: string) => act(async () => {
+    const control = document.getElementById(`na-intake-${key}`)!;
+    const prototype = HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(control, value);
+    control.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await setAnswer('party', '2');
+  await setAnswer('pickup', 'Villa reception');
+  await setAnswer('drop', 'Samui airport');
+  await chooseOption(document.getElementById('na-intake-airport')!, 'Yes');
+  await setAnswer('flight', 'PG123');
+  await chooseOption(document.getElementById('na-intake-airport')!, 'No');
+  expect(document.getElementById('na-intake-flight')).toBeNull();
+  await act(async () => document.querySelector('form')!.requestSubmit());
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    intakeRevision: 'transfer-v1', intakeAnswers: { party: 2, pickup: 'Villa reception', drop: 'Samui airport', airport: false },
+  }));
+});
+
+
+it('offers a private callback for allergy concerns alongside chef menu preferences', async () => {
+  const chef = { ...service, name: 'Private chef dinner', slug: 'private-chef-dinner' };
+  mockIntake = { revision: 'chef-v2', fields: appointmentQuestionCatalog(chef.slug) };
+  mocks.query.mockImplementation((name: string) => name.endsWith(':listServices') ? [chef] : name.endsWith(':listStaff') ? [staff] : name.endsWith(':findOpenSlots') ? [slotAt('15:00')] : { warnings: [], needsReason: false, problem: null });
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(NewAppointmentDialog, {
+    draft: { date: '2026-11-01' }, services: [chef], staff: [staff], onClose: vi.fn(), onCreated: vi.fn(),
+  }))));
+  expect(document.getElementById('na-intake-menu')).not.toBeNull();
+  expect(document.getElementById('na-intake-callback')).not.toBeNull();
+  expect(document.body.textContent).toContain('Offer a private callback for allergy or health concerns.');
 });

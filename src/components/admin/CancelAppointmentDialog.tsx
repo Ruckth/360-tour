@@ -16,9 +16,12 @@ import { staffDate } from "@/lib/staff-time";
 const REASON_MAX = 500;
 
 function paymentConsequence(appointment: Doc<"appointments">) {
-  const amount = formatMoney(appointment.price, appointment.currency);
+  const net = Math.max(0, (appointment.amountPaid ?? 0) - (appointment.amountRefunded ?? 0));
   if (appointment.paymentStatus === "paid") {
-    return `${amount} was paid. Cancelling doesn't refund it: if you return the money at the desk, record the refund afterwards.`;
+    return `${formatMoney(net || appointment.price, appointment.currency)} was paid. Cancelling doesn't refund it: if you return the money, record the refund afterwards.`;
+  }
+  if (appointment.rangeOffer && net > 0) {
+    return `${formatMoney(net, appointment.currency)} net deposit was received. Cancelling releases the slot without moving money—apply the saved cancellation policy below and record any refund afterwards.`;
   }
   if (appointment.paymentStatus === "refunded") return "The payment was already refunded.";
   return "Nothing was paid, so there is nothing to refund.";
@@ -62,15 +65,25 @@ export function CancelAppointmentDialog({
       }}
       onClose={onClose}
     >
-      <div className="grid gap-2">
-        <Label htmlFor="cancel-reason">Reason (optional)</Label>
-        <Textarea
-          id="cancel-reason"
-          maxLength={REASON_MAX}
-          value={reason}
-          onChange={(event) => setReason(event.target.value)}
-          placeholder="Guest unwell, changed plans…"
-        />
+      <div className="grid gap-3">
+        {original.rangeOffer ? (
+          <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+            <p className="font-medium text-foreground">
+              Saved cancellation terms · Net deposit held: {formatMoney(Math.max(0, (original.amountPaid ?? 0) - (original.amountRefunded ?? 0)), original.currency)}
+            </p>
+            <p className="mt-1 whitespace-pre-wrap">{original.rangeOffer.cancellationPolicy}</p>
+          </div>
+        ) : null}
+        <div className="grid gap-2">
+          <Label htmlFor="cancel-reason">Reason (optional)</Label>
+          <Textarea
+            id="cancel-reason"
+            maxLength={REASON_MAX}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="Guest unwell, changed plans…"
+          />
+        </div>
       </div>
     </ChangeConfirmDialog>
   );

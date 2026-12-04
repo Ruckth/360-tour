@@ -1,9 +1,10 @@
+import { checkoutExpiresAt } from '../../shared/siteSettings';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { attemptKey, bookingRevision, cleanReason, effectiveTime, resolveNotify } from '../../shared/bookingMoney';
 import { activeSourceLink, orderLineLinks } from '../../pos/model';
-import { isSettledOrder } from '../../pos/model';
+import { isSettledOrder, markOrderValueStale } from '../../pos/model';
 import { lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
 import { stayMoney } from '../../shared/stayMoney';
 import { assertMoney } from '../../shared/money';
@@ -124,6 +125,7 @@ export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input
 		const payment = await ctx.db.get(input.paymentId);
 		if (!payment || payment.bookingId !== booking._id) throw new Error('That payment belongs to another booking.');
 		if (payment.status !== 'recorded') throw new Error('That payment entry was cancelled as recorded in error, so it has nothing to refund.');
+		if (booking.rangeOffer && payment.origin === 'online') throw new Error('Refund this ranged payment through Stripe; the provider will reconcile the return.');
 		const left = roundMoney(payment.amount - payment.refunded);
 		if (input.amount > left) throw new Error(`At most ${left} of that payment is left to refund.`);
 		await ctx.db.patch(payment._id, { refunded: roundMoney(payment.refunded + input.amount) });
@@ -165,6 +167,8 @@ export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input
 		actor, kind: 'refund_recorded', reason, effectiveAt,
 		details: { refundId, amount: input.amount, method: input.method, context: money.refundContext, ...(paymentId ? { paymentId } : {}), ...(orderId ? { orderId } : {}) }
 	});
+	// A refund of stay money taken on a receipt comes off that receipt's payer (writeBooking queued the guest).
+	if (orderId) await markOrderValueStale(ctx, await ctx.db.get(orderId));
 	return { booking: updated, refundId };
 }
 
@@ -174,6 +178,9 @@ export type CancelInput = {
 	effectiveAt?: number;
 	notifyGuest?: boolean;
 	refund?: RefundInput;
+	/** A cleaned reason when an owner or manager cancels outside the cancellation policy. */
+	policyException?: string;
+	fullRangeRefund?: number;
 };
 
 /**
@@ -185,7 +192,7 @@ export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input
 		if (input.refund) throw new Error('This booking is already cancelled. Record the refund on its own.');
 		return booking;
 	}
-	if ((booking.stripeCheckoutExpiresAt ?? 0) > Date.now()) {
+	if (checkoutExpiresAt(booking) > Date.now()) {
 		throw new Error('The Stripe checkout is active. Wait for it to expire before cancelling.');
 	}
 	const reason = cleanReason(input.reason, 'Reason', false);
@@ -193,7 +200,9 @@ export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input
 	const money = stayMoney(booking);
 	const notify = resolveNotify(input.notifyGuest, booking);
 	let updated = await writeBooking(ctx, booking, {
-		status: 'cancelled', cancelledAt: effectiveAt, cancelledBy: input.actor, cancelReason: reason
+		status: 'cancelled', cancelledAt: effectiveAt, cancelledBy: input.actor, cancelReason: reason,
+		rangeCancelRefundTarget: input.fullRangeRefund,
+		...(input.policyException ? { cancellationException: { reason: input.policyException, by: input.actor, at: Date.now() } } : {})
 	}, { actor: input.actor, kind: 'cancelled', reason, effectiveAt, details: { keptPaid: money.net, notifiedGuest: notify } });
 	if (notify) await queueCancellationEmail(ctx, booking);
 	await releaseBookingDates(ctx, booking);
@@ -244,6 +253,7 @@ export async function stayFinancials(ctx: ReadCtx, booking: Booking) {
 		paymentRows.push({
 			_id: payment._id, origin: payment.origin, amount: payment.amount, currency: payment.currency, method: payment.method,
 			effectiveAt: payment.effectiveAt, recordedAt: payment.recordedAt, recordedBy: payment.recordedBy, note: payment.note,
+			rangeRefund: payment.rangeRefund, priceStage: payment.priceStage,
 			refunded: payment.refunded, refundable: payment.status === 'recorded' ? roundMoney(payment.amount - payment.refunded) : 0,
 			status: payment.status, cancelReason: payment.cancelReason, cancelledAt: payment.cancelledAt, cancelledBy: payment.cancelledBy,
 			amendedAt: payment.amendedAt, amendedBy: payment.amendedBy,

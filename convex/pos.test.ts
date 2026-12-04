@@ -1,10 +1,10 @@
-import { asTestOwner } from './testing/staff.test-support';
+import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
 // @vitest-environment edge-runtime
 
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { FunctionArgs } from 'convex/server';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
@@ -313,6 +313,23 @@ describe('booking relationship', () => {
 		expect(attachable.onOrder?._id).toBe(orderId);
 	});
 
+	it('locks staff financial corrections and POS while a Stripe request is in flight for an edited paid stay', async () => {
+		const { t, admin, bookingId } = await setup();
+		await t.run(ctx => ctx.db.patch(bookingId, { accessToken: 'guest-key', paymentStatus: 'paid' }));
+		const { request } = await t.mutation(internal.bookings.payments.stripe.beginCheckout, {
+			bookingId, accessToken: 'guest-key', siteUrl: 'https://example.com',
+		});
+		expect(request?.total).toBe(2000000);
+		const refund = () => admin.mutation(api.bookings.commands.recordRefund.recordRefund, {
+			bookingId, expectedRevision: 0, amount: 1000, currency: 'THB', method: 'cash', reason: 'Correction', idempotencyKey: 'refund-at-checkout',
+		});
+		await expect(refund()).rejects.toThrow('Stripe checkout open');
+		await expect(admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId })).rejects.toThrow('Online checkout is in progress');
+		expect((await admin.query(api.pos.sourceReads.listAttachable, { query: 'CONF-ANNA' }))[0].unavailableReason).toContain('Online checkout is in progress');
+		vi.setSystemTime(request!.expiresAt);
+		expect((await admin.query(api.pos.sourceReads.listAttachable, { query: 'CONF-ANNA' }))[0].unavailableReason).toBeNull();
+	});
+
 	it('blocks an active online checkout before the cashier can charge its stay', async () => {
 		const { t, admin, bookingId, order, extra } = await setup();
 		await t.run((ctx) => ctx.db.patch(bookingId, { stripeCheckoutExpiresAt: Date.now() + 30 * 60_000 }));
@@ -330,10 +347,24 @@ describe('booking relationship', () => {
 });
 
 describe('customers', () => {
+	it('links the payer when attaching a stay starts the order, and refuses archived or merged payers', async () => {
+		const { t, admin, bookingId } = await setup();
+		const customerId = await admin.mutation(api.pos.customers.createCustomer, { name: 'Payer' });
+		const archived = await admin.mutation(api.pos.customers.createCustomer, { name: 'Gone' });
+		await admin.mutation(api.pos.customers.setCustomerArchived, { customerId: archived, archived: true, expectedRevision: 0 });
+		await expect(admin.mutation(api.pos.commands.attach.attach, { bookingId, customerId: archived })).rejects.toThrow('Restore this customer');
+		const source = await admin.mutation(api.pos.customers.createCustomer, { name: 'Dup' });
+		await admin.mutation(api.pos.customers.mergeCustomers, { sourceId: source, destinationId: customerId, sourceRevision: 0, destinationRevision: 0, reason: 'Same guest', idempotencyKey: 'merge-key-attach' });
+		await expect(admin.mutation(api.pos.commands.attach.attach, { bookingId, customerId: source })).rejects.toThrow('merged');
+		const { orderId } = await admin.mutation(api.pos.commands.attach.attach, { bookingId, customerId });
+		expect(await t.run(ctx => ctx.db.get(orderId))).toMatchObject({ customerId });
+	});
+
 	it('creates, finds, links and unlinks a customer without touching the booking guest', async () => {
 		const { t, admin, bookingId, order } = await setup();
 		const bob = await admin.mutation(api.pos.customers.createCustomer, { name: ' Bob Payer ', phone: '+66 89 111 2222', email: 'Bob@Example.com' });
-		expect(await admin.query(api.pos.customers.searchCustomers, { query: '0891112222' })).toEqual([]);
+		// The local form finds a phone stored in international form (shared phoneLookupDigits).
+		expect(await admin.query(api.pos.customers.searchCustomers, { query: '0891112222' })).toMatchObject([{ _id: bob }]);
 		expect(await admin.query(api.pos.customers.searchCustomers, { query: '66891112222' })).toMatchObject([{ _id: bob, name: 'Bob Payer' }]);
 		expect(await admin.query(api.pos.customers.searchCustomers, { query: 'bob@example.com' })).toMatchObject([{ _id: bob }]);
 		expect(await admin.query(api.pos.customers.searchCustomers, { query: 'Bob' })).toMatchObject([{ _id: bob }]);
@@ -365,9 +396,9 @@ describe('customers', () => {
 		const linkedA = await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId: a, customerId: ann1 });
 		await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { orderId: b, customerId: ann1 });
 		expect(linkedA).toEqual({ orderId: a });
-		const profile = await admin.query(api.pos.customers.getCustomer, { customerId: ann1 });
-		expect(profile?.orders.map((o) => o._id).sort()).toEqual([a, b].sort());
-		expect((await admin.query(api.pos.customers.getCustomer, { customerId: ann2 }))?.orders).toEqual([]);
+		const customerOrders = async (customerId: Id<'customers'>) => (await admin.query(api.pos.customers.listCustomerOrders, { customerId, paginationOpts: { numItems: 20, cursor: null } })).page;
+		expect((await customerOrders(ann1)).map((o) => o._id).sort()).toEqual([a, b].sort());
+		expect(await customerOrders(ann2)).toEqual([]);
 		// Linking a customer first starts an order for them.
 		const { orderId: c } = await admin.mutation(api.pos.commands.linkCustomer.linkCustomer, { customerId: ann2 });
 		expect(c).not.toBe(a);
@@ -585,6 +616,34 @@ describe('source changes', () => {
 		await expect(admin.mutation(api.bookings.commands.deleteBooking.deleteBooking, { bookingId: pending })).rejects.toThrow('has an order');
 		expect(await admin.mutation(api.bookings.commands.deleteBookings.deleteBookings, { bookingIds: [pending] })).toMatchObject({ deleted: 0, skipped: [{ reason: expect.stringContaining('has an order') }] });
 	});
+
+	it('D19: attaching a stay to a Spa appointment is checked in the write and charges nothing by itself', async () => {
+		const { t, admin, serviceId, order } = await setup();
+		const bookingId = await admin.mutation(api.bookings.commands.createBooking.createBooking, {
+			propertySlug: 'villa', guestName: 'Mia', guestPhone: '0811111111', checkIn: '2026-12-01', checkOut: '2026-12-03', guests: 2
+		});
+		const inStay = new Date('2026-12-02T03:00:00.000Z').getTime();
+		const outside = new Date('2026-12-05T03:00:00.000Z').getTime();
+		await expect(admin.mutation(api.services.commands.createAppointment.createAppointment, { serviceId, start: outside, guestName: 'Mia', guestPhone: '0811111111', bookingId })).rejects.toThrow('must fall within it');
+		// A manager of another branch cannot look the resort stay up or attach it by ID; booking without it still works.
+		const otherBranch = { email: 'other-branch@example.com', emailVerified: true, tokenIdentifier: 'other-branch' };
+		await t.run(async (ctx) => ctx.db.insert('staffGrants', {
+			role: 'manager', email: otherBranch.email, tokenIdentifier: otherBranch.tokenIdentifier, branchIds: [await seedTestBranch(ctx, 'other-branch')],
+			createdAt: 0, updatedAt: 0, updatedByEmail: 'admin@example.com'
+		}));
+		const outsider = t.withIdentity(otherBranch);
+		expect(await outsider.query(api.bookings.admin.searchBookings, { query: 'Mia' })).toEqual([]);
+		await expect(outsider.mutation(api.services.commands.createAppointment.createAppointment, { serviceId, start: inStay, guestName: 'Mia', guestPhone: '0811111111', bookingId })).rejects.toThrow('no longer exists');
+		const standalone = await outsider.mutation(api.services.commands.createAppointment.createAppointment, { serviceId, start: inStay + 3_600_000 * 4, guestName: 'Mia', guestPhone: '0811111111' });
+		const standaloneOrder = (await admin.query(api.pos.orders.ordersForBooking, { appointmentId: standalone.appointmentId }))!.activeOrder!;
+		expect((await order(standaloneOrder._id)).order.bookingId).toBeUndefined();
+		const { appointmentId } = await admin.mutation(api.services.commands.createAppointment.createAppointment, { serviceId, start: inStay, guestName: 'Ann', guestPhone: '0899999999', bookingId });
+		const linked = await admin.query(api.pos.orders.ordersForBooking, { appointmentId });
+		// The stay's order stays empty: selecting a stay is not a charge.
+		expect((await order(linked!.activeOrder!._id)).order).toMatchObject({ bookingId, hasItems: false, due: 0 });
+		await admin.mutation(api.bookings.commands.cancelStay.cancelStay, { bookingId, expectedRevision: (await admin.query(api.bookings.admin.getForAdmin, { bookingId }))!.revision, effectiveAt: Date.now(), notifyGuest: false });
+		await expect(admin.mutation(api.services.commands.createAppointment.createAppointment, { serviceId, start: inStay + 7_200_000, guestName: 'Mia', guestPhone: '0811111111', bookingId })).rejects.toThrow('cancelled');
+	}, 30_000);
 
 	it('creates every new stay and appointment with its order, which a test booking can still be deleted with', async () => {
 		const { t, admin, serviceId, order } = await setup();

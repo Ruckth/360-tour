@@ -3,13 +3,18 @@ import type { MutationCtx } from '../../_generated/server';
 import { catalogueFields, catalogueRevision, recordCatalogueEdit } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { logConfiguration } from '../../settings/model';
-import { amount } from '../../shared/validation';
+import { allowedImageUrl, propertyMediaHost } from '../../shared/imageUrls';
+import { amount, imageUrl } from '../../shared/validation';
 import { scheduleVillaInvalidation } from './villaInvalidation';
+
+export function propertyImageUrl(value: string) {
+  return allowedImageUrl(value, propertyMediaHost(process.env.R2_PUBLIC_BASE_URL)) ? value : imageUrl(value);
+}
 
 type Property = Doc<'properties'>;
 type PropertyPatch = Partial<Pick<Property,
-  'slug' | 'name' | 'tagline' | 'description' | 'pricePerNight' | 'currency' | 'maxGuests' | 'bedrooms' |
-  'bathrooms' | 'area' | 'amenities' | 'images' | 'directDiscountPercent' | 'status' | 'tourRoomIds'
+  'slug' | 'name' | 'tagline' | 'description' | 'pricePerNight' | 'rangedPrice' | 'currency' | 'maxGuests' | 'bedrooms' |
+  'bathrooms' | 'area' | 'amenities' | 'images' | 'directDiscountPercent' | 'status' | 'tourRoomIds' | 'calendarColor'
 >>;
 
 async function preparePropertyEdit(ctx: MutationCtx, before: Property, patch: PropertyPatch, actor: string) {
@@ -26,7 +31,9 @@ async function preparePropertyEdit(ctx: MutationCtx, before: Property, patch: Pr
       reserveWrites(ctx, 3);
       await ctx.db.patch(before._id, changes);
       await logConfiguration(ctx, actor, 'updated', before, { ...before, ...changes }, 'property');
-      if (before.status === 'active' || patch.status === 'active') {
+      // The calendar colour is admin-only; guest pages never show it.
+      const guestVisible = Object.keys(patch).some(field => field !== 'calendarColor');
+      if (guestVisible && (before.status === 'active' || patch.status === 'active')) {
         await scheduleVillaInvalidation(ctx, before.slug, patch.slug ?? before.slug);
       }
       return [];
@@ -39,6 +46,7 @@ export function propertyNightlyPrice(price: number) {
 }
 
 export function preparePropertyPriceEdit(ctx: MutationCtx, before: Property, price: number, actor: string) {
+  if (before.rangedPrice) throw new Error('Edit the nightly range in villa details.');
   return preparePropertyEdit(ctx, before, { pricePerNight: propertyNightlyPrice(price) }, actor);
 }
 

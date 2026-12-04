@@ -35,6 +35,7 @@ export const reopenBooking = adminMutation({
 		const archivedReason = archivedVillaPolicy(property, booking.checkIn, args.archivedVillaReason);
 		const money = stayMoney(booking);
 		const paid = money.net > 0;
+		if (booking.rangeOffer) throw new Error('Reopening requires a new ranged offer and review of the original deposit.');
 		const confirmed = paid || args.confirmed;
 		if (!confirmed && booking.source && booking.source !== 'admin') {
 			throw new Error('Online bookings reopen as confirmed: unpaid online bookings that are pending expire automatically.');
@@ -50,6 +51,7 @@ export const reopenBooking = adminMutation({
 			cancelledAt: undefined,
 			cancelledBy: undefined,
 			cancelReason: undefined,
+			cancellationException: undefined,
 			cancellationEmailQueuedAt: undefined,
 			confirmationCode: booking.confirmationCode ?? demoCode('CONF', booking._id as string),
 			// A stale online checkout can't be resumed; a new pay link starts a new one.

@@ -27,6 +27,7 @@ export function propertySnapshot(p: Doc<'properties'>) {
 		tagline: p.tagline,
 		description: p.description,
 		pricePerNight: p.pricePerNight,
+		...(p.rangedPrice ? { rangedPrice: p.rangedPrice } : {}),
 		currency: p.currency,
 		maxGuests: p.maxGuests,
 		bedrooms: p.bedrooms,
@@ -37,7 +38,8 @@ export function propertySnapshot(p: Doc<'properties'>) {
 		tourRoomIds: p.tourRoomIds,
 		directDiscountPercent: p.directDiscountPercent,
 		status: p.status,
-		...(p.translations ? { translations: p.translations } : {})
+		...(p.translations ? { translations: p.translations } : {}),
+		...(p.calendarColor ? { calendarColor: p.calendarColor } : {})
 	};
 }
 

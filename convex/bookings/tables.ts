@@ -1,5 +1,8 @@
-import { availabilityStatus } from './validators';
+import { confirmationDetails, confirmationRecipient } from './validators';
+import { intakeAnswersValidator } from '../shared/intakeRules';
+import { availabilityStatus, cancellationExceptionValidator, registrationRevealPurpose, termsAcceptanceValidator } from './validators';
 import { affiliateSnapshot } from '../shared/affiliateTypes';
+import { stayRangeFinalValidator, stayRangeOfferValidator } from '../shared/stayRange';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { bookingPriceOverride, stayPaymentOrigin, storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
@@ -7,8 +10,64 @@ import { marketingAttributionValidator } from '../shared/marketingAttribution';
 
 // Owned by bookings; assembled only by convex/schema.ts.
 export const bookingsTables = {
+  bookingConfirmationDeliveries: defineTable({
+    bookingId: v.id('bookings'), recipient: confirmationRecipient,
+    generation: v.string(), attempt: v.number(),
+    status: v.union(v.literal('queued'), v.literal('sending'), v.literal('accepted'), v.literal('failed'), v.literal('review')),
+    details: v.object(confirmationDetails),
+    guestPhone: v.optional(v.string()),
+    envelope: v.optional(v.object({ from: v.string(), to: v.string(), subject: v.string(), html: v.string() })),
+    firstSendAt: v.optional(v.number()), providerId: v.optional(v.string()), issue: v.optional(v.string()),
+  }).index('by_bookingId_and_recipient', ['bookingId', 'recipient']),
+
+  stayingGuests: defineTable({
+    bookingId: v.id('bookings'),
+    propertyId: v.id('properties'),
+    number: v.number(),
+    revision: v.number(),
+    status: v.union(v.literal('pending'), v.literal('registered'), v.literal('expired'), v.literal('removed')),
+    hasDocumentNumber: v.boolean(),
+    addRequestId: v.string(),
+  }).index('by_bookingId_and_propertyId', ['bookingId', 'propertyId'])
+    .index('by_bookingId_and_propertyId_and_addRequestId', ['bookingId', 'propertyId', 'addRequestId']),
+
+  occupantRegistrations: defineTable({
+    occupantId: v.id('stayingGuests'),
+    profileRevision: v.string(),
+    answers: intakeAnswersValidator,
+    purgeAt: v.number(),
+  }).index('by_occupantId', ['occupantId']).index('by_purgeAt', ['purgeAt']),
+
+  occupantRegistrationEvents: defineTable({
+    bookingId: v.id('bookings'),
+    propertyId: v.id('properties'),
+    occupantId: v.id('stayingGuests'),
+    actor: v.optional(v.string()),
+    kind: v.union(v.literal('added'), v.literal('opened_for_edit'), v.literal('revealed_document_number'), v.literal('confirmed'), v.literal('removed'), v.literal('purged')),
+    purpose: v.optional(registrationRevealPurpose),
+    reason: v.optional(v.union(v.literal('duplicate'), v.literal('did_not_stay'), v.literal('wrong_villa'), v.literal('headcount_changed'))),
+    revision: v.number(),
+    requestId: v.optional(v.string()),
+    at: v.number(),
+  }).index('by_occupantId_and_kind_and_requestId', ['occupantId', 'kind', 'requestId']),
+
+ stripeCheckoutAttempts: defineTable({
+  bookingId: v.id('bookings'), sessionId: v.optional(v.string()), attempt: v.number(),
+  amount: v.number(), currency: v.string(), propertyId: v.id('properties'),
+  checkIn: v.string(), checkOut: v.string(), expiresAt: v.number(),
+  rangeOfferVersion: v.optional(v.string()),
+  expiredRevision: v.optional(v.number()),
+ }).index('by_sessionId', ['sessionId']).index('by_bookingId_and_attempt', ['bookingId', 'attempt']),
+
+ stripeCaptureReviews: defineTable({
+  bookingReference: v.string(), sessionId: v.string(), paymentIntentId: v.string(),
+  amount: v.number(), currency: v.string(), reason: v.string(),
+  status: v.union(v.literal('open'), v.literal('resolved')),
+  resolution: v.optional(v.string()), resolvedBy: v.optional(v.string()), resolvedAt: v.optional(v.number()),
+ }).index('by_sessionId', ['sessionId']).index('by_status', ['status']),
+
  bookingCreateAttempts: defineTable({
-  key: v.string(), actor: v.string(), bookingId: v.id('bookings'), fingerprint: v.string(), recordedAt: v.number()
+  key: v.string(), actor: v.string(), bookingId: v.id('bookings'), fingerprint: v.string(), recordedAt: v.number(), quotedTotal: v.optional(v.number())
  }).index('by_key', ['key']),
 
 
@@ -32,10 +91,27 @@ export const bookingsTables = {
 			)
 		),
 		chatSessionId: v.optional(v.id('conversations')),
+		/**
+		 * The customer profile of the staying guest (not necessarily the payer: orders.customerId).
+		 * Set automatically only for one unambiguous phone/email match, or by staff; see guestLinks.ts.
+		 */
+		customerId: v.optional(v.id('customers')),
+		/**
+		 * Who decided the current link: `auto` (the contact rule) or `staff`. With no `customerId`, a
+		 * `staff` entry means staff chose to leave the stay unlinked, so the rule never links it again.
+		 */
+		customerLink: v.optional(v.object({ source: v.union(v.literal('auto'), v.literal('staff')), at: v.number(), by: v.string() })),
+		/** Set while the guest's contact matches more than one customer (or phone and email disagree). */
+		customerLinkReview: v.optional(v.literal('pending')),
+		/** The latest `bookingCustomer` history row for these link fields; only that change can be undone. */
+		customerLinkChangeId: v.optional(v.id('recordChanges')),
 		checkIn: v.string(),
 		checkOut: v.string(),
 		guests: v.number(),
 		nights: v.number(),
+		rangeOffer: v.optional(stayRangeOfferValidator),
+		rangeReview: v.optional(v.object({ version: v.string(), locale: v.string(), acceptedAt: v.number() })),
+		rangeFinal: v.optional(stayRangeFinalValidator),
 		subtotal: v.number(),
 		discountAmount: v.number(),
 		total: v.number(),
@@ -65,6 +141,8 @@ export const bookingsTables = {
 		affiliateSnapshot: v.optional(affiliateSnapshot),
 		/** Bumped on every staff/system write that goes through lib/bookingMoney; absent = 0. */
 		revision: v.optional(v.number()),
+		stayStatusTransition: v.optional(v.object({ revision: v.number(), actor: v.string(), reason: v.optional(v.string()) })),
+		stayStatus: v.optional(v.union(v.literal("checked_in"), v.literal("checked_out"))),
 
 		createdBy: v.optional(v.string()),
 		/** Set for historical entries created without guest notification; lifecycle emails then skip it. */
@@ -72,11 +150,21 @@ export const bookingsTables = {
 		cancelledAt: v.optional(v.number()),
 		cancelledBy: v.optional(v.string()),
 		cancelReason: v.optional(v.string()),
+		rangeCancelRefundTarget: v.optional(v.number()),
+		/** Set when an owner or manager cancelled outside the cancellation policy; cleared on reopen (history keeps it). */
+		cancellationException: v.optional(cancellationExceptionValidator),
+		/**
+		 * The terms and cancellation policy the guest agreed to online (booking form or proposal link).
+		 * Absent for staff-entered stays, stays confirmed only in chat and older records: nothing is inferred.
+		 */
+		termsAcceptance: v.optional(termsAcceptanceValidator),
 		paymentMethod: v.optional(v.string()),
 		confirmationCode: v.optional(v.string()),
 		invoiceNumber: v.optional(v.string()),
 		receiptNumber: v.optional(v.string()),
 		accessToken: v.optional(v.string()),
+		// Order that last instructed collection for this stay. Its payment evidence survives edits to the cart.
+		deskCollectionOrderId: v.optional(v.id('orders')),
 		stripeCheckoutAmount: v.optional(v.number()),
 		stripeCheckoutSessionId: v.optional(v.string()),
 		stripePaymentIntentId: v.optional(v.string()),
@@ -102,6 +190,8 @@ export const bookingsTables = {
 			guestEmail: v.optional(v.string())
 		})),
 		confirmationEmailsQueuedAt: v.optional(v.number()),
+		// A missing recipient row means unsent only when this cycle started under recipient tracking.
+		confirmationRecipientsTracked: v.optional(v.literal(true)),
 		cancellationEmailQueuedAt: v.optional(v.number()),
 		preArrivalEmailQueuedAt: v.optional(v.number()),
 		reviewEmailQueuedAt: v.optional(v.number()),
@@ -121,9 +211,12 @@ export const bookingsTables = {
 		createdAt: v.number()
 	})
 		.index('by_property', ['propertyId'])
+		.index('by_property_stayStatus_checkOut', ['propertyId', 'stayStatus', 'checkOut'])
+		.index('by_property_stayStatus_checkIn', ['propertyId', 'stayStatus', 'checkIn'])
 		.index('by_property_checkIn', ['propertyId', 'checkIn'])
 		.index('by_property_checkOut', ['propertyId', 'checkOut'])
 		.index('by_checkIn', ['checkIn'])
+		.index('by_checkOut', ['checkOut'])
 		.index('by_status', ['status'])
 		.index('by_status_createdAt', ['status', 'createdAt'])
 		.index('by_createdAt', ['createdAt'])
@@ -138,6 +231,8 @@ export const bookingsTables = {
 		.index('by_guestPhoneDigits', ['guestPhoneDigits'])
 		.index('by_guestEmailNormalized', ['guestEmailNormalized'])
 		.index('by_confirmationCode', ['confirmationCode'])
+		.index('by_customerId_and_checkIn', ['customerId', 'checkIn'])
+		.index('by_customerLinkReview_and_checkIn', ['customerLinkReview', 'checkIn'])
 		.searchIndex('search_guestName', { searchField: 'guestName' }),
 
 
@@ -165,6 +260,13 @@ export const bookingsTables = {
 		note: v.optional(v.string()),
 		/** Sum of refunds recorded against this payment. */
 		refunded: v.number(),
+		rangeRefund: v.optional(v.object({
+			amount: v.number(), reason: v.string(), refundedBefore: v.number(),
+			status: v.union(v.literal('pending'), v.literal('failed'), v.literal('succeeded')),
+		})),
+		priceStage: v.optional(v.union(v.literal("deposit"), v.literal("balance"))),
+		// Older deposits may have no provable per-payment disclosure.
+		depositOffer: v.optional(stayRangeOfferValidator),
 		status: v.union(v.literal('recorded'), v.literal('cancelled')),
 		cancelledAt: v.optional(v.number()),
 		cancelledBy: v.optional(v.string()),
@@ -173,6 +275,7 @@ export const bookingsTables = {
 		amendedBy: v.optional(v.string())
 	})
 		.index('by_bookingId_and_recordedAt', ['bookingId', 'recordedAt'])
+		.index('by_bookingId_and_priceStage_and_status', ['bookingId', 'priceStage', 'status'])
 		.index('by_orderId', ['orderId'])
 		.index('by_providerPaymentIntentId', ['providerPaymentIntentId'])
 		.index('by_idempotencyKey', ['idempotencyKey'])

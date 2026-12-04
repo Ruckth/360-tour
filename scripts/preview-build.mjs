@@ -49,14 +49,24 @@ export function previewFrontendEnvironment(env, url) {
 }
 
 export const protectedDeployments = ['wary-toad-189', 'optimistic-turtle-573'];
+/** Project-scoped Preview Deploy Key: preview:<team>:<project>|<secret>. */
+export const previewKeyPattern = /^preview:([a-z0-9-]+):([a-z0-9-]+)\|([^\s|]+)$/;
+/** Branches that may own a Preview; cleanup applies the same rule.
+ * @param {string | undefined} branch @param {string | undefined} defaultBranch @returns {branch is string}
+ */
+export function previewBranchAllowed(branch, defaultBranch) {
+  return !!defaultBranch && !!branch && /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) && ![defaultBranch, 'main', 'master', 'default', 'production', 'prod', 'dev'].includes(branch) && !branch.includes('..') && !branch.endsWith('/');
+}
+/** @param {string} message */
+export const previewFailureHint = (message) => message.includes('DeploymentQuotaReached') ? 'Convex preview quota is full: run the "Convex preview cleanup" workflow (gh workflow run convex-preview-cleanup.yml -f dry_run=false), then Redeploy.\n' : '';
 /** @param {Record<string, string | undefined>} env */
 export function previewConfiguration(env) {
   if (env.VERCEL !== '1' || env.VERCEL_ENV !== 'preview' || env.VERCEL_GIT_REPO_OWNER !== 'Ruckth' || env.VERCEL_GIT_REPO_SLUG !== '360-tour') throw new Error('Preview build requires the Ruckth/360-tour Vercel Git Preview environment');
-  const match = /^preview:([a-z0-9-]+):([a-z0-9-]+)\|([^\s|]+)$/.exec(env.CONVEX_DEPLOY_KEY || '');
+  const match = previewKeyPattern.exec(env.CONVEX_DEPLOY_KEY || '');
   if (!match || !env.CONVEX_PREVIEW_TEAM || !env.CONVEX_PREVIEW_PROJECT || match[1] !== env.CONVEX_PREVIEW_TEAM || match[2] !== env.CONVEX_PREVIEW_PROJECT) throw new Error('Use the matching project-scoped Preview Deploy Key and explicit CONVEX_PREVIEW_TEAM/CONVEX_PREVIEW_PROJECT; personal, project-admin and deployment keys are refused');
   const branch = env.VERCEL_GIT_COMMIT_REF;
   const defaultBranch = env.CONVEX_PREVIEW_DEFAULT_BRANCH;
-  if (!defaultBranch || !branch || !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) || [defaultBranch, 'main', 'master', 'default', 'production', 'prod', 'dev'].includes(branch) || branch.includes('..') || branch.endsWith('/')) throw new Error('Preview requires a non-default Git branch and CONVEX_PREVIEW_DEFAULT_BRANCH');
+  if (!previewBranchAllowed(branch, defaultBranch)) throw new Error('Preview requires a non-default Git branch and CONVEX_PREVIEW_DEFAULT_BRANCH');
   for (const key of ['CONVEX_DEPLOYMENT', 'CONVEX_SELF_HOSTED_URL', 'CONVEX_SELF_HOSTED_ADMIN_KEY', 'CONVEX_OVERRIDE_ACCESS_TOKEN', 'CONVEX_OVERRIDE_DEPLOYMENT_URL']) if (env[key]) throw new Error(`Preview refuses conflicting ${key}`);
   return { branch, team: match[1], project: match[2] };
 }

@@ -105,6 +105,16 @@ describe('tool-grounded reply cards', () => {
         actions: [{ type: 'message', id: 'card:v1:property:pool-villa' }, { type: 'uri', url: 'https://resort.example/rooms/pool-villa' }] }] });
   });
 
+  it('shows the discounted room range and deposit from the tool on both catalog and quote cards', () => {
+    const range = { minimumTotal: 2700, maximumTotal: 3600, dueNow: 500, conditions: 'Depends on room setup' };
+    const property = { name: 'Villa', slug: 'villa', currency: 'THB', range };
+    for (const card of [make('list_properties', { properties: [property] }), make('get_property_details', property)]) {
+      expect(card?.items[0].lines).toEqual(['THB 2,700–THB 3,600 / per night', 'Deposit: THB 500', range.conditions]);
+    }
+    const quote = make('calculate_price', { property: 'Villa', currency: 'THB', range: { ...range, minimumTotal: 5400, maximumTotal: 7200, dueNow: 1000 } });
+    expect(quote?.items[0].lines).toEqual(['Total: THB 5,400–THB 7,200', 'Deposit: THB 1,000', range.conditions, 'Not booked yet']);
+  });
+
   it.each(['http://images.unsplash.com/photo', 'https://private.internal/photo', '//other.example/photo', '/\\127.0.0.1/photo', '/\\private.internal/photo', 'https://user:pass@images.unsplash.com/photo', 'javascript:alert(1)'])('omits unsafe images: %s', imageUrl => {
     const card = make('get_property_details', { name: 'Villa', slug: 'villa', imageUrl });
     expect(card?.items[0].imageUrl).toBeUndefined();

@@ -9,15 +9,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
-import { newAttemptKey, useReturnsDesk, type ApprovalId, type OrderView, type ReturnPreview, type ReturnRequestArgs } from "./backend";
+import { newAttemptKey, useReturnsDesk, type ApprovalId, type OrderView, type ReturnLotOptions, type ReturnPreview, type ReturnRequestStatus, type ReturnRequestArgs } from "./backend";
 import { cn } from "@/lib/utils";
 import { CheckoutSheetContent } from "./CheckoutLayers";
 import { DESK_TARGETS, voucherMasks } from "./checkout-ui";
+import { ReturnLotChoice } from "./ReturnLotChoice";
 import { ReturnPayout, SheetActions, SheetBody } from "./ReturnPayout";
 import { returnableParts, returnRefusal, type DeskPart } from "./returnable-parts";
 import {
   chosenParts, coveredByWhole, destinations, freshChoice, freshInstruction, initialChoices, missingCondition, quoteDueAt, rememberRequest, rememberedRequest,
-  returnsTillId, type Choice, type Choices, type Condition, type FreshInstruction,
+  returnLotKey, returnsTillId, skippedTopUpRows, type Choice, type Choices, type Condition, type FreshInstruction,
 } from "./returns-desk";
 import { authorizeLabel, destinationText, returnRefusalText, returnsCopy } from "./returns-desk-copy";
 
@@ -66,7 +67,7 @@ export default function ReturnItemsSheet({ view, lineId, onClose, onCompleted }:
   } else if (record === undefined || (requestId && request === undefined)) {
     body = <div className="grid flex-1 place-items-center p-6"><Spinner label="Loading" /></div>;
   } else if (waiting) {
-    body = <WaitingForManager requestId={requestId!} onWithdrawn={() => { rememberRequest(orderId, null); setRequestId(null); }} onBusyChange={setBusy} />;
+    body = <WaitingForManager requestId={requestId!} view={view} summary={request.summary} onWithdrawn={() => { rememberRequest(orderId, null); setRequestId(null); }} onBusyChange={setBusy} />;
   } else if (view.activeReturn) {
     body = <SheetBody><p role="status" className="text-sm">{t("returns.heldElsewhere")}</p></SheetBody>;
   } else {
@@ -95,10 +96,12 @@ export default function ReturnItemsSheet({ view, lineId, onClose, onCompleted }:
   );
 }
 
-function WaitingForManager({ requestId, onWithdrawn, onBusyChange }: { requestId: ApprovalId; onWithdrawn: () => void; onBusyChange: (busy: boolean) => void }) {
+function WaitingForManager({ requestId, view, summary, onWithdrawn, onBusyChange }: { requestId: ApprovalId; view: OrderView; summary: ReturnRequestStatus["summary"]; onWithdrawn: () => void; onBusyChange: (busy: boolean) => void }) {
   const actions = useReturnsDesk()!.useActions();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const parts = summary ? returnableParts(view) : [];
+  const restoresSession = summary?.parts.some((part) => part.kind === "restoreSession");
   async function withdraw() {
     setSending(true);
     onBusyChange(true);
@@ -118,6 +121,18 @@ function WaitingForManager({ requestId, onWithdrawn, onBusyChange }: { requestId
     <>
       <SheetBody>
         <p role="status" data-return-waiting="" className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900 dark:bg-amber-400/10 dark:text-amber-200">{t("returns.waiting")}</p>
+        {summary ? <section aria-label="Requested return" className="grid gap-2 text-sm">
+          <ul className="grid gap-1">{summary.parts.map((part, index) => <li key={index}>
+            {parts.find(row => row.lineId === part.lineId && row.contentKey === part.contentKey)?.label ?? part.label ?? view.lines.find(line => line._id === part.lineId)?.name ?? "Item"} · {part.kind === "restoreSession" ? t("returns.restoreSession") : part.kind === "cancelPackage" ? t("returns.wholePackageShort") : `× ${part.units}`}
+          </li>)}</ul>
+          <h3 className="font-medium">{t("returns.whereItGoes")}</h3>
+          {summary.payouts || restoresSession ? <ul aria-label={t("returns.whereItGoes")} className="grid gap-1">
+            {summary.payouts?.map((payout, index) => <li key={index} className="capitalize">{payout.label}{payout.destinationMask ? ` · ${payout.destinationMask}` : ""} · {money(payout.amount)}</li>)}
+            {restoresSession ? <li>{destinationText({ kind: "restore" })}</li> : null}
+            {summary.payouts?.length === 0 ? <li>{t("returns.noPayout")}</li> : null}
+          </ul> : null}
+          {summary.payouts === undefined ? <p className="text-muted-foreground">Payout details are unavailable for this request.</p> : null}
+        </section> : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </SheetBody>
       <SheetActions>
@@ -146,7 +161,8 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
   onBusyChange: (busy: boolean) => void;
 }) {
   const id = useId();
-  const actions = useReturnsDesk()!.useActions();
+  const desk = useReturnsDesk()!;
+  const actions = desk.useActions();
   const parts = useMemo(() => returnableParts(view), [view]);
   const [choices, setChoices] = useState<Choices>(() => initialChoices(parts, lineId));
   const [mistaken, setMistaken] = useState(false);
@@ -161,7 +177,14 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
   const [uncertain, setUncertain] = useState(false);
   const lock = useRef(false);
 
-  const chosen = useMemo(() => chosenParts(parts, choices), [parts, choices]);
+  const physical = parts.filter(part => part.kind === "goods" && (
+    choices[part.partKey]?.condition === "sellable" || (part.packed && choices[part.partKey]?.condition === "damaged")
+  ));
+  const lotResult = desk.useLots(physical.length ? { orderId: view.order._id, parts: physical.map(({ lineId, contentKey }) => ({
+    lineId, ...(contentKey === null ? {} : { contentKey }),
+  })) } : null);
+  const lotOptions = useMemo(() => Array.isArray(lotResult) ? new Map(lotResult.map(option => [returnLotKey(option), option])) : null, [lotResult]);
+  const chosen = useMemo(() => chosenParts(parts, choices, lotOptions), [parts, choices, lotOptions]);
   const voucherSale = parts.some((part) => part.voucherSale && choices[part.partKey]);
   const base = useMemo(() => chosen?.length ? {
     orderId: view.order._id, expectedRevision: view.order.revision, expectedCorrectionRevision: view.paymentRecord.correctionRevision,
@@ -197,10 +220,12 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
   }
 
   async function submit() {
-    if (lock.current || (!ready && !uncertain) || !base) return;
+    if (lock.current || (!ready && !uncertain)) return;
+    const request = sent.current ?? (base ? { args: { ...base, reason: reason.trim() }, ask: !manager } : null);
+    if (!request) return;
     lock.current = true;
-    sent.current ??= { args: { ...base, reason: reason.trim() }, ask: !manager };
-    const { args, ask } = sent.current;
+    sent.current = request;
+    const { args, ask } = request;
     setSending(true);
     onBusyChange(true);
     setError("");
@@ -247,12 +272,18 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
               <li key={row} className="grid gap-2 rounded-xl border border-border bg-background p-3">
                 <p className="text-sm font-semibold text-pretty [overflow-wrap:anywhere]">{name}</p>
                 {items.filter((part) => !coveredByWhole(part, choices)).map((part) => (
-                  <PartChoice key={part.partKey} part={part} choice={choices[part.partKey] ?? null} disabled={frozen} onChange={(next) => choose(part, next)} />
+                  <PartChoice key={part.partKey} part={part} choice={choices[part.partKey] ?? null} disabled={frozen} lots={lotOptions?.get(part.partKey)} onChange={(next) => choose(part, next)} />
                 ))}
               </li>
             ))}
           </ul>
         ) : <p className="text-sm text-muted-foreground">{t("returns.nothingToReturn")}</p>}
+        {physical.length && lotResult instanceof Error ? (
+          <p role="alert" className="text-sm text-destructive">{t("returns.lotsUnavailable")}</p>
+        ) : null}
+        {physical.length && lotResult === undefined ? (
+          <p role="status" className="text-sm text-muted-foreground">{t("returns.loadingLots")}</p>
+        ) : null}
         {voucherSale ? (
           <label className="flex min-h-11 items-center gap-3 text-sm">
             <input type="checkbox" className="size-5 accent-foreground" checked={mistaken} disabled={frozen} onChange={(event) => setMistaken(event.target.checked)} />
@@ -272,7 +303,7 @@ function ReturnPicker({ view, lineId, tillId, manager, outcome, onPreview, onAut
           </div>
           <Input id={`${id}-reason`} placeholder={t("returns.reasonPlaceholder")} value={reason} maxLength={500} disabled={frozen} autoComplete="off" onChange={(event) => setReason(event.target.value)} />
         </div>
-        <ReturnQuote view={view} preview={current} error={previewError} loading={Boolean(base) && !current && !previewError} />
+        <ReturnQuote view={view} selected={base?.parts} preview={current} error={previewError} loading={Boolean(base) && !current && !previewError} />
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </SheetBody>
       <SheetActions>
@@ -302,13 +333,19 @@ const CONDITIONS: { value: Condition; key: string }[] = [
 ];
 
 /** One returnable part: a tick, its units, and for goods what came back. */
-function PartChoice({ part, choice, disabled, onChange }: { part: DeskPart; choice: Choice | null; disabled: boolean; onChange: (next: Choice | null) => void }) {
+function PartChoice({ part, choice, disabled, lots, onChange }: {
+  part: DeskPart; choice: Choice | null; disabled: boolean; lots?: ReturnLotOptions; onChange: (next: Choice | null) => void;
+}) {
   // The row's card already names the package.
   const label = part.kind === "whole" ? t("returns.wholePackageShort") : part.kind === "restore" ? t("returns.restoreSession") : part.label;
   const units = choice && part.maxUnits > 1 ? (
     <div role="group" aria-label={t("returns.units", { name: part.label })} className="flex items-center gap-1">
       <Button type="button" size="icon" variant="outline" className="size-11" aria-label={t("returns.fewer")} disabled={disabled || choice.units <= 1} onClick={() => onChange({ ...choice, units: choice.units - 1 })}><Minus aria-hidden className="size-4" /></Button>
-      <output className="w-8 text-center font-sans tabular-nums">{choice.units}</output>
+      <Input type="number" inputMode="numeric" min={1} max={part.maxUnits} step={1}
+        aria-label={t("returns.units", { name: part.label })}
+        aria-invalid={!Number.isSafeInteger(choice.units) || choice.units < 1 || choice.units > part.maxUnits}
+        className="h-11 w-20 text-center font-sans tabular-nums" value={choice.units || ""} disabled={disabled}
+        onChange={(event) => onChange({ ...choice, units: Number(event.target.value) })} />
       <Button type="button" size="icon" variant="outline" className="size-11" aria-label={t("returns.more")} disabled={disabled || choice.units >= part.maxUnits} onClick={() => onChange({ ...choice, units: choice.units + 1 })}><Plus aria-hidden className="size-4" /></Button>
     </div>
   ) : null;
@@ -331,6 +368,10 @@ function PartChoice({ part, choice, disabled, onChange }: { part: DeskPart; choi
             );
           })}
         </div>
+        {(choice?.condition === "sellable" || (choice?.condition === "damaged" && part.packed)) && lots?.unavailable ? (
+          <p role="alert" className="text-sm text-destructive">{t("returns.lotsUnavailable")}</p>
+        ) : null}
+        {(choice?.condition === "sellable" || (choice?.condition === "damaged" && part.packed)) && lots?.tracked ? <ReturnLotChoice options={lots.lots} choice={choice} disabled={disabled} onChange={onChange} /> : null}
       </div>
     );
   }
@@ -346,12 +387,13 @@ function PartChoice({ part, choice, disabled, onChange }: { part: DeskPart; choi
 }
 
 /** Each part's amount, the return total and where every baht goes, before anything is recorded. */
-function ReturnQuote({ view, preview, error, loading }: { view: OrderView; preview: ReturnPreview | null; error: string; loading: boolean }) {
+function ReturnQuote({ view, selected, preview, error, loading }: { view: OrderView; selected?: ReturnRequestArgs["parts"]; preview: ReturnPreview | null; error: string; loading: boolean }) {
   if (error) return <p role="alert" data-return-quote-error="" className="rounded-lg bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>;
   if (!preview) return loading ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner label={t("returns.checking")} /> {t("returns.checking")}</p> : null;
   const list = destinations(preview, voucherMasks(view));
   const money_ = list.filter((item) => item.kind !== "restore");
   const due = quoteDueAt(view, preview);
+  const skipped = skippedTopUpRows(view, selected ?? [], preview.rows);
   return (
     <section aria-label={t("returns.whereItGoes")} data-return-quote="" className="grid gap-2 rounded-xl bg-muted/50 p-3 text-sm">
       <ul className="grid gap-1">
@@ -371,8 +413,14 @@ function ReturnQuote({ view, preview, error, loading }: { view: OrderView; previ
             ) : null}
           </li>
         ))}
+        {skipped.map((line) => (
+          <li key={line._id} className="grid gap-0.5" data-return-skipped-top-up="">
+            <span className="flex justify-between gap-3"><span className="min-w-0 [overflow-wrap:anywhere]">{line.name}</span><span className="font-sans tabular-nums">{money(0)}</span></span>
+            <span className="text-xs text-muted-foreground">{t("returns.noPayout")}</span>
+          </li>
+        ))}
       </ul>
-      {preview.rows.length > 1 || money_.length > 1 ? (
+      {preview.rows.length + skipped.length > 1 || money_.length > 1 ? (
         <p className="flex justify-between gap-3 border-t border-border pt-2 font-semibold" data-return-total="">
           <span>{t("returns.returnTotal")}</span><span className="font-sans tabular-nums">{money(preview.amount)}</span>
         </p>

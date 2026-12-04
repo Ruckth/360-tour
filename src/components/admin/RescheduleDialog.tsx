@@ -4,12 +4,15 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
 import { appointmentRevision, movedWindow } from "convex/shared/appointmentWindow";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ChangeConfirmDialog } from "@/components/admin/ChangeConfirmDialog";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import { moveProposal, scheduleRows, type ScheduleProposal } from "@/lib/schedule-changes";
 import {
   appointmentGuestLabel,
@@ -55,11 +58,24 @@ export function RescheduleDialog({
 
   const staffName = (id: Id<"staff">) => staffById.get(id)?.name ?? options?.staff.find((s) => s._id === id)?.name ?? "Staff";
   const staffChoices = options?.staff ?? [];
+  // Open starts per person on the selected day, shown beside names (zero included) so staff can compare without opening Time.
+  const openCount = (id: Id<"staff">) => (options?.slots ?? []).filter((slot) => slot.staffIds.includes(id)).length;
   const times = (options?.slots ?? []).filter((slot) => slot.staffIds.includes(staffId)).map((slot) => slot.start);
   const historical = start + original.blockedUntil - original.start <= now;
   const open = historical || times.includes(start);
   const proposal = moveProposal(original, { start, staffId });
   const after = movedWindow(original, start);
+  // The booked time keeps its chip on its own day and person, so picking another time never reflows the grid.
+  const booked = staffId === original.staffId && date === resortIsoDate(original.start) ? [original.start] : [];
+  const chips = [...new Set([...times, ...booked, ...(open ? [] : [start])])].sort((a, b) => a - b);
+  /** Once the times load, brings the selected chip into view inside the chip grid, without moving the dialog. */
+  const revealed = useRef(false);
+  const revealSelected = (grid: HTMLDivElement | null) => {
+    const chip = grid?.querySelector<HTMLElement>("[data-selected]");
+    if (!grid || revealed.current) return;
+    revealed.current = true;
+    if (chip && chip.offsetTop + chip.offsetHeight > grid.clientHeight) grid.scrollTop = chip.offsetTop - grid.clientHeight / 2;
+  };
 
   const [reason, setReason] = useState("");
   const review = useQuery(api.services.admin.previewAppointmentTime, { appointmentId: original._id, serviceId: original.serviceId, staffId, start });
@@ -93,15 +109,15 @@ export function RescheduleDialog({
   return (
     <ChangeConfirmDialog
       title={`Reschedule ${appointmentGuestLabel(original)} — ${serviceName}?`}
-      description="Correct the service time or staff. Booked duration, price, payment and issued receipts stay unchanged. Current and future availability is checked again when you confirm."
+      description="Length, price and payment stay as booked."
       rows={scheduleRows({ ...original, staffName: staffName(original.staffId) }, { ...after, staffName: staffName(staffId) })}
-      footnote={<p>The guest isn&apos;t notified automatically. Let them know about the new time.</p>}
+      footnote={<p>The guest isn&apos;t notified automatically.</p>}
       confirmLabel="Confirm reschedule"
       confirmDisabled={!proposal || options === undefined || review === undefined || problem !== null || Boolean(review.needsReason && !reason.trim())}
       onConfirm={confirm}
       onClose={onClose}
     >
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <div className="grid gap-2">
           <Label htmlFor="rs-date">Date</Label>
           <DatePicker id="rs-date" value={date} onValueChange={changeDate} required />
@@ -116,28 +132,54 @@ export function RescheduleDialog({
               {(staffChoices.some((s) => s._id === staffId) ? staffChoices : [...staffChoices, { _id: staffId, name: staffName(staffId) }]).map((person) => (
                 <SelectItem key={person._id} value={person._id}>
                   {person.name}
+                  {options === undefined || historical ? "" : ` · ${openCount(person._id)} open`}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
+      </div>
+      {historical ? (
         <div className="grid gap-2">
           <Label htmlFor="rs-time">Time</Label>
-          {historical ? <Input id="rs-time" type="time" step={60} value={resortTime24(start)} onChange={event => { if (event.target.value) setStart(resortDateTime(date, event.target.value)); }} /> : <Select value={String(start)} onValueChange={(value) => setStart(Number(value))}>
-            <SelectTrigger id="rs-time" className="rounded-lg">
-              <SelectValue placeholder="Time" />
-            </SelectTrigger>
-            <SelectContent>
-              {(open ? times : [start, ...times].sort((a, b) => a - b)).map((time) => (
-                <SelectItem key={time} value={String(time)}>
-                  {staffTime(time)}
-                  {time === start && !open ? " (not open)" : time === original.start && staffId === original.staffId ? " (current)" : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>}
+          <Input id="rs-time" type="time" step={60} className="w-32 tabular-nums" value={resortTime24(start)} onChange={event => { if (event.target.value) setStart(resortDateTime(date, event.target.value)); }} />
         </div>
-      </div>
+      ) : (
+        // Open times as one-tap chips, like New appointment; a dragged time that isn't open stays selected and is flagged.
+        <fieldset className="grid gap-2">
+          <legend className="mb-2 text-sm font-medium">Time</legend>
+          {options === undefined ? (
+            <div role="status" aria-label="Finding open times" className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
+              {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-9" />)}
+            </div>
+          ) : chips.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No open times on this day.</p>
+          ) : (
+            <div ref={revealSelected} className="relative grid max-h-48 grid-cols-4 gap-1.5 overflow-y-auto p-0.5 sm:grid-cols-6">
+              {chips.map((time) => {
+                const active = time === start;
+                // The booked time itself is never flagged; a moved time that isn't open is.
+                const closed = active && !open && proposal !== null;
+                return (
+                  <Button
+                    key={time}
+                    type="button"
+                    size="sm"
+                    variant={active ? "default" : "outline"}
+                    aria-pressed={active}
+                    data-selected={active || undefined}
+                    className={cn("px-0 tabular-nums", closed && "ring-2 ring-destructive ring-offset-1")}
+                    onClick={() => setStart(time)}
+                  >
+                    {staffTime(time)}
+                    {closed ? <span className="sr-only"> (not open)</span> : null}
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+        </fieldset>
+      )}
       {review?.warnings.map(warning => <p key={warning} className="text-sm text-muted-foreground">{warning}</p>)}
       {review?.needsReason ? <div className="grid gap-2"><Label htmlFor="rs-reason">Reason for the historical overlap</Label><Input id="rs-reason" required maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></div> : null}
       {problem ? <p className="text-sm text-destructive">{problem}</p> : null}

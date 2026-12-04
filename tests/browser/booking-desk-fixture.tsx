@@ -5,6 +5,9 @@ import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 import { IntlProvider } from "@/platform/intl";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { StartAdminHotelRoute } from "@/start-app/admin/StartAdminHotelRoute";
+import { AdminBranchProvider } from "@/components/admin/branch/branch-context";
+import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
 import { AdminBookingsView } from "@/components/admin/AdminBookingsView";
 import { AdminStaffBookingsView } from "@/components/admin/AdminStaffBookingsView";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
@@ -17,6 +20,7 @@ import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { addDaysIso, nightsBetweenIso } from "@/lib/booking/dates";
 import { DAY_MS, resortDateTime, resortIsoDate, resortMidnight } from "@/lib/staff-bookings";
 import en from "../../messages/en.json";
+import commerceEn from "../../messages/commerce/en.json";
 import { notifyFixtureStore, registerFixtureFunctions } from "./convex-mock";
 import "@/app.css";
 
@@ -43,15 +47,20 @@ window.addEventListener("fixture-release-villa", () => {
   heldVilla = null;
   notifyFixtureStore();
 });
-const EMAIL = "ploy@auraliscove.co";
+// ?account= signs in as someone else on this browser (the calendar layout is per account).
+const EMAIL = params.get("account") ?? "ploy@auraliscove.co";
 const now = Date.now();
 const today = resortIsoDate(Date.now());
 const day = (n: number) => addDaysIso(today, n);
 const at = (date: string, time: string) => resortDateTime(date, time);
 const fid = <T extends string>(prefix: string, n: number) => `fx${prefix}${String(n).padStart(6, "0")}` as Id<T & never>;
 
+const directResortLink = params.has("directResortLink");
 const access: StaffAccessView = {
-  email: EMAIL, role: "manager", pendingInvitation: null, companyScope: false, branches: [], marketingInvitation: null, marketingRole: null,
+  email: EMAIL, role: "manager", pendingInvitation: null, companyScope: false, branches: directResortLink ? [
+    { id: "phuket" as Id<"branches">, key: "phuket", slug: "phuket", name: "Phuket", state: "active" },
+    ...params.has("denyResort") ? [] : [{ id: "resort" as Id<"branches">, key: RESORT_BRANCH_KEY, slug: RESORT_BRANCH_KEY, name: "Koh Samui", state: "active" as const }],
+  ] : [], marketingInvitation: null, marketingRole: null,
   cashierRules: DEFAULT_CASHIER_RULES,
   capabilities: {
     checkout: true, approve: true, operations: true, manageTeam: false, settings: false, bookings: true, services: true, customers: true,
@@ -74,7 +83,8 @@ type Stay = {
   confirmationCode: string; revision: number; payments: Payment[]; source: "admin" | "web";
 };
 const stay = (n: number, fields: Omit<Stay, "_id" | "revision" | "payments" | "source"> & { paid?: Payment[] }): Stay => ({
-  _id: fid<"bookings">("bkg", n) as Id<"bookings">, revision: 1, source: "web", payments: fields.paid ?? [], ...fields,
+  _id: directResortLink && n === 1 ? "fxbkg000000000000000000000000001" as Id<"bookings"> : fid<"bookings">("bkg", n),
+  revision: 1, source: "web", payments: fields.paid ?? [], ...fields,
 });
 const deposit = (id: string, amount: number, method: string, daysAgo: number): Payment => ({ _id: id, amount: bahtToSatang(amount), method, origin: method === "stripe" ? "online" : "manual", effectiveAt: now - daysAgo * DAY_MS });
 const desk = {
@@ -138,6 +148,8 @@ const service = (n: number, name: string, category: string, durationMin: number,
   staffIds: staffIds.map((i) => staff[i - 1]._id), status: "active" as const, createdAt: 0, updatedAt: 0,
 }) as Doc<"services">;
 const services = [service(1, "Thai massage 60", "Massage", 60, 1200, [1, 2, 3]), service(3, "Aroma oil massage 90", "Massage", 90, 1800, [2, 3]), service(5, "Hot stone 60", "Body", 60, 1500, [3, 4]), service(7, "Foot spa 45", "Feet & hands", 45, 600, [1, 2, 3, 4])];
+// ?archivedService=1: Hot stone 60 (Anna's booking today) has since been archived.
+if (params.has("archivedService")) Object.assign(services[2], { status: "archived" as const });
 
 let codes = 10;
 function addAppointment(fields: { _id?: Id<"appointments">; serviceId: Id<"services">; staffId: Id<"staff">; start: number; guestName: string; guestPhone: string; guestEmail?: string; bookingId?: Id<"bookings">; code?: string }) {
@@ -168,6 +180,37 @@ function openSlots({ serviceId, date, staffId }: { serviceId: Id<"services">; da
     .map((time) => at(date, time))
     .filter((start) => start > Date.now() && who.length > 0)
     .map((start) => ({ start, staffIds: who, autoStaffId: who[0] }));
+}
+
+/*
+ * Calendar layouts saved on "the server", one set per signed-in identity: like the real rows (keyed by
+ * the token identifier), they follow the mock Clerk user id (clerk-mock.tsx: ?clerkUser=, else
+ * user_<?account=>), so a re-created identity with the same email has its own, empty set. Like a real backend they survive a
+ * reload (this tab's sessionStorage). ?prefs={"staff":{...}} seeds the signed-in account only while it
+ * has nothing saved, as if it was saved on another device. Network conditions:
+ *   holdPrefs=1    the layout query stays loading until the "fixture-release-prefs" event
+ *   slowPrefs=<ms> each layout write settles after that delay
+ *   failPrefs=1    each layout write fails
+ */
+const PREFERENCES_KEY = "fixture.calendarPreferences";
+const IDENTITY = params.get("clerkUser") ?? `user_${params.get("account") ?? "fixture"}`;
+const accounts: Record<string, Record<string, Record<string, unknown>>> = JSON.parse(sessionStorage.getItem(PREFERENCES_KEY) ?? "{}");
+if (!accounts[IDENTITY] && params.has("prefs")) accounts[IDENTITY] = JSON.parse(params.get("prefs")!);
+const preferences: Record<string, Record<string, unknown>> = (accounts[IDENTITY] ??= {});
+const savePreferences = () => sessionStorage.setItem(PREFERENCES_KEY, JSON.stringify(accounts));
+let holdPreferences = params.has("holdPrefs");
+window.addEventListener("fixture-release-prefs", () => {
+  holdPreferences = false;
+  notifyFixtureStore();
+});
+async function preferenceWrite(name: string, args: Record<string, unknown>, apply: () => void) {
+  write(name, args);
+  const delay = Number(params.get("slowPrefs") ?? 0);
+  if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+  if (params.has("failPrefs")) throw new Error("The network dropped. Try again.");
+  apply();
+  savePreferences();
+  return null;
 }
 
 function write(name: string, args: unknown) {
@@ -216,6 +259,7 @@ registerFixtureFunctions({
       if (!m) return null;
       return { balance: { total: s ? s.total : a!.price, paid: m.net, owed: m.owed, refunded: 0, credit: s ? money(s).credit : 0 }, activeOrder: null, orders: [], discardedOrders: [], refunds: [] };
     },
+    "settings/calendarPreferences:get": ({ calendar }: { calendar: string }) => (holdPreferences ? undefined : preferences[calendar] ?? null),
     "services/admin:listServices": () => services,
     "services/admin:listStaff": () => staff,
     "services/admin:listSchedule": ({ from, to }: { from: number; to: number }) => {
@@ -230,6 +274,20 @@ registerFixtureFunctions({
       };
     },
     "services/admin:findOpenSlots": openSlots,
+    // Moving an appointment: the same open starts for its service, everyone who performs it.
+    "services/admin:rescheduleOptions": ({ appointmentId, date }: { appointmentId: string; date: string }) => {
+      const a = desk.appointments.find((row) => row._id === appointmentId)!;
+      const svc = services.find((s) => s._id === a.serviceId)!;
+      return { staff: staff.filter((p) => svc.staffIds.includes(p._id)).map(({ _id, name }) => ({ _id, name })), slots: openSlots({ serviceId: svc._id, date }) };
+    },
+    "services/admin:findNextOpenSlot": () => ({ slot: null, from: now, through: now + 13 * DAY_MS }),
+    "bookings/admin:searchAttachableStays": ({ query, date }: { query: string; date: string }) => ({
+      limited: false,
+      stays: desk.stays.filter((s) => s.status !== "cancelled" && s.checkIn <= date && s.checkOut >= date && s.guestName.toLowerCase().includes(query.trim().toLowerCase())).map((s) => ({
+        _id: s._id, guestName: s.guestName, villaName: properties.find((p) => p._id === s.propertyId)!.name,
+        checkIn: s.checkIn, checkOut: s.checkOut, status: s.status, confirmationCode: s.confirmationCode,
+      })),
+    }),
     "services/admin:previewAppointmentTime": () => ({ warnings: [], needsReason: false, problem: null }),
     "services/admin:getAppointmentReference": () => null,
     "services/admin:getAppointmentFinancials": ({ appointmentId }: { appointmentId: string }) => {
@@ -239,8 +297,17 @@ registerFixtureFunctions({
     "pos/orders:appointmentFees": () => [],
   },
   mutations: {
+    "settings/calendarPreferences:update": ({ calendar, ...changes }: { calendar: string } & Record<string, unknown>) =>
+      preferenceWrite("updateCalendarPreferences", { calendar, ...changes }, () => {
+        preferences[calendar] = { ...preferences[calendar], calendar, ...changes, updatedAt: Date.now() };
+      }),
+    "settings/calendarPreferences:reset": ({ calendar }: { calendar: string }) =>
+      preferenceWrite("resetCalendarPreferences", { calendar }, () => {
+        delete preferences[calendar];
+      }),
     "pos/commands/openStayCheckout:openStayCheckout": async ({ bookingId }: { bookingId: Id<"bookings"> }) => {
       write("openStayCheckout", { bookingId });
+      if (!checkout) throw new Error("Checkout is unavailable in the linked-resort fixture");
       const actions = checkout.useActions();
       const { orderId } = await actions.openOrderFor({ bookingId });
       const added: Id<"appointments">[] = [];
@@ -283,6 +350,17 @@ registerFixtureFunctions({
       const created = addAppointment({ ...args, staffId: args.staffId ?? svc.staffIds[0] });
       return { appointmentId: created._id, staffId: created.staffId, confirmationCode: created.confirmationCode, accessToken: "" };
     },
+    "bookings/commands/updateNotes:updateNotes": (args: { bookingId: string; notes: string }) => {
+      write("updateNotes", args);
+      return null;
+    },
+    "services/commands/rescheduleAppointment:rescheduleAppointment": (args: { appointmentId: string; start: number; staffId: Id<"staff"> }) => {
+      write("rescheduleAppointment", args);
+      const a = desk.appointments.find((row) => row._id === args.appointmentId)! as Doc<"appointments"> & { revision?: number };
+      const shift = args.start - a.start;
+      Object.assign(a, { start: a.start + shift, end: a.end + shift, blockedUntil: a.blockedUntil + shift, staffId: args.staffId, revision: (a.revision ?? 0) + 1 });
+      return null;
+    },
     "services/commands/updateAppointmentStatus:updateAppointmentStatus": (args: { appointmentId: string; status: Doc<"appointments">["status"] }) => {
       write("updateAppointmentStatus", args);
       const a = desk.appointments.find((row) => row._id === args.appointmentId)! as { status: string; revision?: number };
@@ -295,13 +373,13 @@ registerFixtureFunctions({
 
 // ---------- Checkout behind the desk ----------
 
-const checkout = await createFixtureBackend({ staff: { role: "manager", email: EMAIL } });
+type DeskCheckout = Awaited<ReturnType<typeof createFixtureBackend>>;
 window.print = () => {
   document.body.dataset.printed = String(Number(document.body.dataset.printed ?? 0) + 1);
 };
 
 type Route = { kind: "desk" } | { kind: "order"; orderId: OrderId | null } | { kind: "receipt"; orderId: OrderId };
-function routeFor(href: string): Route | Promise<Route> {
+function routeFor(href: string, checkout: DeskCheckout): Route | Promise<Route> {
   const url = new URL(href, location.origin);
   if (url.pathname.startsWith("/admin/receipt/")) return { kind: "receipt", orderId: url.pathname.split("/").pop() as OrderId };
   if (!url.pathname.startsWith("/admin/checkout")) return { kind: "desk" };
@@ -317,17 +395,17 @@ function routeFor(href: string): Route | Promise<Route> {
   return { kind: "order", orderId: (order as OrderId | null) ?? null };
 }
 
-function Desk() {
+function Desk({ checkout }: { checkout: DeskCheckout }) {
   const [route, setRoute] = useState<Route>({ kind: "desk" });
   useEffect(() => {
     const go = (event: Event) => {
-      const next = routeFor((event as CustomEvent<string>).detail);
+      const next = routeFor((event as CustomEvent<string>).detail, checkout);
       if (next instanceof Promise) void next.then(setRoute);
       else setRoute(next);
     };
     window.addEventListener("fixture-navigation", go);
     return () => window.removeEventListener("fixture-navigation", go);
-  }, []);
+  }, [checkout]);
   return (
     <div className="min-h-dvh bg-background text-foreground" data-fixture-ready="" data-route={route.kind}>
       <header className="flex min-h-16 items-center border-b border-border bg-card/95 px-4 sm:px-6">
@@ -362,16 +440,17 @@ function Desk() {
 
 declare global {
   interface Window {
-    desk: { calls: () => { name: string; args: unknown }[]; appointments: () => Doc<"appointments">[]; stayReads: () => number };
+    desk: { calls: () => { name: string; args: unknown }[]; payments: () => Promise<Record<string, unknown>[]>; appointments: () => Doc<"appointments">[]; stayReads: () => number; preferences: () => typeof accounts };
   }
 }
-window.desk = { calls: () => desk.calls, appointments: () => desk.appointments, stayReads: () => desk.stayReads };
+window.desk = { calls: () => desk.calls, payments: async () => checkout ? checkout.fixtureRows("orderPayments") : [], appointments: () => desk.appointments, stayReads: () => desk.stayReads, preferences: () => accounts };
 
+const checkout = directResortLink ? null : await createFixtureBackend({ staff: { role: "manager", email: EMAIL } });
 createRoot(document.getElementById("root")!).render(
-  <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={en}>
+  <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={{ ...en, ...commerceEn }}>
     <StaffAccessProvider access={access}>
       <ConfirmProvider>
-        <Desk />
+        {checkout ? <Desk checkout={checkout} /> : <AdminBranchProvider><StartAdminHotelRoute /></AdminBranchProvider>}
       </ConfirmProvider>
     </StaffAccessProvider>
   </IntlProvider>,

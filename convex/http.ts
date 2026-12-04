@@ -37,25 +37,37 @@ http.route({
     if (!(await validStripeSignature(body, request.headers.get('stripe-signature'), secret))) {
       return new Response('Invalid signature', { status: 400 });
     }
-    let event: { id?: string; created?: number; type?: string; data?: { object?: { id?: string; client_reference_id?: string; payment_status?: string; amount_total?: number; currency?: string; payment_intent?: string; amount_refunded?: number; amount?: number; refunds?: { data?: Array<{ id?: string; amount?: number; currency?: string; status?: string }> } } } };
+    let event: { id?: string; created?: number; type?: string; data?: { object?: { id?: string; client_reference_id?: string; metadata?: Record<string, string | undefined>; payment_status?: string; amount_total?: number; currency?: string; payment_intent?: string; amount_refunded?: number; amount?: number; refunds?: { data?: Array<{ id?: string; amount?: number; currency?: string; status?: string }> } } } };
     try {
       event = JSON.parse(body);
     } catch {
       return new Response('Invalid payload', { status: 400 });
     }
+    const isServiceMetadata = (metadata?: Record<string, string | undefined>) =>
+      metadata?.entityType === 'appointment' || Boolean(metadata?.appointmentId);
     if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
       const session = event.data?.object;
       if (session?.payment_status !== 'paid' || !session.id || !session.client_reference_id || !Number.isSafeInteger(session.amount_total) || !session.currency || !session.payment_intent) {
         return new Response('Incomplete checkout', { status: 400 });
       }
       try {
-        const result = await ctx.runMutation(internal.bookings.payments.stripe.completeCheckout, {
-          bookingId: session.client_reference_id,
-          sessionId: session.id,
-          amountTotal: session.amount_total!,
-          currency: session.currency,
-          paymentIntentId: session.payment_intent,
-        });
+        const result = isServiceMetadata(session.metadata)
+          ? await ctx.runMutation(internal.services.payments.stripe.receiveCheckout, {
+            priorToCutover: isCutoverReplay(event.created),
+            appointmentId: session.metadata?.appointmentId ?? session.client_reference_id,
+            sessionId: session.id,
+            amountTotal: session.amount_total!,
+            currency: session.currency,
+            paymentIntentId: session.payment_intent,
+          })
+          : await ctx.runMutation(internal.bookings.payments.stripe.receiveCheckout, {
+            priorToCutover: isCutoverReplay(event.created),
+            bookingId: session.client_reference_id,
+            sessionId: session.id,
+            amountTotal: session.amount_total!,
+            currency: session.currency,
+            paymentIntentId: session.payment_intent,
+          });
         if (result?.orphaned && !isCutoverReplay(event.created)) return new Response('Payment requires reconciliation', { status: 500 });
       } catch (error) {
         console.error('Stripe checkout could not confirm booking', error);
@@ -65,10 +77,17 @@ http.route({
       const session = event.data?.object;
       if (!session?.id || !session.client_reference_id) return new Response('Incomplete checkout', { status: 400 });
       try {
-        await ctx.runMutation(internal.bookings.payments.stripe.expireCheckout, {
-          bookingId: session.client_reference_id,
-          sessionId: session.id,
-        });
+        if (isServiceMetadata(session.metadata)) {
+          await ctx.runMutation(internal.services.payments.stripe.expireCheckout, {
+            appointmentId: session.metadata?.appointmentId ?? session.client_reference_id,
+            sessionId: session.id,
+          });
+        } else {
+          await ctx.runMutation(internal.bookings.payments.stripe.expireCheckout, {
+            bookingId: session.client_reference_id,
+            sessionId: session.id,
+          });
+        }
       } catch (error) {
         console.error('Stripe checkout expiry could not be recorded', error);
         return new Response('Could not expire checkout', { status: 500 });
@@ -78,12 +97,18 @@ http.route({
       if (!event.id || !event.created || !charge?.id || !charge.currency || !charge.payment_intent || !Number.isSafeInteger(charge.amount) || !Number.isSafeInteger(charge.amount_refunded)) {
         return new Response('Incomplete refund', { status: 400 });
       }
+      const refundPayload = {
+        paymentIntentId: charge.payment_intent, chargeId: charge.id, eventId: event.id, eventCreated: event.created, currency: charge.currency,
+        refunds: (charge.refunds?.data ?? []).flatMap(r => r.id && r.amount !== undefined && r.currency ? [{ id: r.id, amount: r.amount, currency: r.currency, ...(r.status ? { status: r.status } : {}) }] : []),
+        amount: charge.amount!,
+        amountRefunded: charge.amount_refunded!,
+      };
       try {
-        const result = await ctx.runMutation(internal.bookings.payments.stripe.recordRefund, {
-          paymentIntentId: charge.payment_intent, chargeId: charge.id, eventId: event.id, eventCreated: event.created, currency: charge.currency, refunds: (charge.refunds?.data ?? []).flatMap(r => r.id && r.amount !== undefined && r.currency ? [{ id: r.id, amount: r.amount, currency: r.currency, ...(r.status ? { status: r.status } : {}) }] : []),
-          amount: charge.amount!,
-          amountRefunded: charge.amount_refunded!,
-        });
+        const isServiceRefund = isServiceMetadata(charge.metadata)
+          || await ctx.runQuery(internal.services.payments.stripe.hasPaymentIntent, { paymentIntentId: charge.payment_intent });
+        const result = isServiceRefund
+          ? await ctx.runMutation(internal.services.payments.stripe.recordRefund, refundPayload)
+          : await ctx.runMutation(internal.bookings.payments.stripe.recordRefund, refundPayload);
         if (result?.orphaned && !isCutoverReplay(event.created)) return new Response('Refund requires reconciliation', { status: 500 });
       } catch (error) {
         console.error('Stripe refund could not update booking', error);

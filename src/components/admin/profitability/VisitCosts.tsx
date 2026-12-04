@@ -3,18 +3,22 @@ import { useMutation } from 'convex/react';
 import { api } from 'convex/_generated/api';
 import type { EvidenceRow } from 'convex/shared/profitability';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { AmountField, amount } from './FinanceInputs';
-import { inputStyle } from './report-controls';
 import { marketingErrorText } from '../marketing/marketing-format';
 
 export function VisitCosts({
   entry,
   reference,
+  onDirty,
+  onSaving,
   saved,
   close,
 }: {
   entry: NonNullable<EvidenceRow['costEntry']>;
   reference: string;
+  onDirty: () => void;
+  onSaving: (saving: boolean) => void;
   saved: () => void;
   close: () => void;
 }) {
@@ -27,6 +31,7 @@ export function VisitCosts({
     [error, setError] = useState('');
   return (
     <form
+      onChange={onDirty}
       ref={form}
       className="grid gap-3 border-y border-border bg-muted/40 p-4"
       onSubmit={async (e) => {
@@ -34,6 +39,7 @@ export function VisitCosts({
         if (busy) return;
         const fields = new FormData(e.currentTarget);
         setBusy(true);
+        onSaving(true);
         setError('');
         try {
           await save({
@@ -49,10 +55,14 @@ export function VisitCosts({
           setError(marketingErrorText(err, 'Could not save visit costs.'));
         } finally {
           setBusy(false);
+          onSaving(false);
         }
       }}
     >
-      <h3 className="font-semibold">Actual costs for {reference}</h3>
+      <h4 className="font-semibold">Actual costs for {reference}</h4>
+      <p className="text-sm text-muted-foreground">
+        Enter all three amounts. Use 0 for a component with no cost.
+      </p>
       <div className="grid gap-3 sm:grid-cols-3">
         {(['staff', 'materials', 'tools'] as const).map((k) => (
           <AmountField key={k} name={k} label={k[0].toUpperCase() + k.slice(1)} amount={entry.costs?.[k]} />
@@ -60,14 +70,14 @@ export function VisitCosts({
       </div>
       <label className="grid gap-1 text-sm">
         Reason
-        <input className={inputStyle} required maxLength={300} name="reason" />
+        <Input required maxLength={300} name="reason" />
       </label>
       {error && <p role="alert">{error}</p>}
       <div className="flex gap-2">
         <Button type="submit" disabled={busy}>
           {busy ? 'Saving…' : 'Save actual costs'}
         </Button>
-        <Button type="button" variant="ghost" onClick={close}>
+        <Button type="button" variant="ghost" disabled={busy} onClick={close}>
           Cancel
         </Button>
       </div>

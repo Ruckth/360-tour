@@ -11,23 +11,33 @@ import { resortTodayIso } from '../../shared/time';
 type Visit = Doc<'appointments'>;
 const zeroCosts = { staff: 0, materials: 0, tools: 0 };
 
+/** Keep dense or mature scopes out of the synchronous source build before it does per-row work. */
+export async function needsPagedProfitSource(ctx: QueryCtx, end: number) {
+  const budget = readBudget(ctx);
+  if (!budget.range()) throw new ReadBudgetExceeded();
+  const probe = await ctx.db.query('appointments')
+    .withIndex('by_status_and_end', (q) => q.eq('status', 'completed').lt('end', end))
+    .take(1_001);
+  for (const visit of probe) if (!budget.document(visit)) throw new ReadBudgetExceeded();
+  return probe.length === 1_001;
+}
+
 // Share single gets and index ranges across the period and the histories of its active customers.
 export async function profitVisits(ctx: QueryCtx, start: number, end: number) {
   const budget = readBudget(ctx);
-  const receipt = profitReceiptReader(ctx);
-  async function get<
-    T extends
-      | 'appointments'
-      | 'sessionUses'
-      | 'sessionGrants'
-      | 'orderLines'
-      | 'customers'
-      | 'serviceCostSchedules',
-  >(id: Id<T>) {
+  const get = budgetedGet(ctx);
+  async function lateCollections() {
     if (!budget.range()) throw new ReadBudgetExceeded();
-    const doc = await ctx.db.get(id);
-    if (doc && !budget.document(doc)) throw new ReadBudgetExceeded();
-    return doc;
+    const probe = await ctx.db.query('appointments').withIndex('by_status_and_end', (q) =>
+      q.eq('status', 'completed').lt('end', start),
+    ).take(1_001);
+    for (const visit of probe) if (!budget.document(visit)) throw new ReadBudgetExceeded();
+    if (probe.length < 1_001)
+      return probe.filter((visit) => visit.paidAt !== undefined && visit.paidAt >= start && visit.paidAt < end);
+    const paidInPeriod = await readRangeWithinBudget(
+      ctx, ctx.db.query('appointments').withIndex('by_paidAt', (q) => q.gte('paidAt', start).lt('paidAt', end)),
+    );
+    return paidInPeriod.filter((visit) => visit.end < start);
   }
   const visits = new Map<Id<'appointments'>, Visit>();
   const [delivered, adjustments, refundedVisits, restores, collections, completedReturns, redemptions] =
@@ -58,10 +68,7 @@ export async function profitVisits(ctx: QueryCtx, start: number, end: number) {
             q.gte('restoredCoverageAt', start).lt('restoredCoverageAt', end),
           ),
       ),
-      readRangeWithinBudget(
-        ctx,
-        ctx.db.query('appointments').withIndex('by_paidAt', (q) => q.gte('paidAt', start).lt('paidAt', end)),
-      ),
+      lateCollections(),
       readRangeWithinBudget(
         ctx,
         ctx.db
@@ -100,6 +107,104 @@ export async function profitVisits(ctx: QueryCtx, start: number, end: number) {
     if (visit && visit.status === 'completed' && visit.end < end) visits.set(visit._id, visit);
   }
 
+  return projectVisitFinance(ctx, start, end, visits);
+}
+
+/** Read one disjoint slice of completed visits and project its period evidence and history contributions. */
+export async function profitVisitPage(
+  ctx: QueryCtx,
+  start: number,
+  end: number,
+  cursor: string | null,
+  scan: { from?: number; to: number } = { to: end },
+) {
+  const budget = readBudget(ctx);
+  if (!budget.range()) throw new ReadBudgetExceeded();
+  const { page, isDone, continueCursor } = await ctx.db
+    .query('appointments')
+    .withIndex('by_status_and_end', (q) => {
+      const completed = q.eq('status', 'completed');
+      return scan.from === undefined ? completed.lt('end', scan.to) : completed.gte('end', scan.from).lt('end', scan.to);
+    })
+    .paginate({ cursor, numItems: 64, maximumRowsRead: 128, maximumBytesRead: 4 * 1024 * 1024 });
+  if (!isDone && (!page.length || continueCursor === cursor)) throw new ReadBudgetExceeded();
+  const visits = new Map<Id<'appointments'>, Visit>();
+  for (const visit of page) {
+    if (!budget.document(visit)) throw new ReadBudgetExceeded();
+    visits.set(visit._id, visit);
+  }
+  return { ...await projectVisitFinance(ctx, start, end, visits, true), cursor: isDone ? null : continueCursor };
+}
+
+/**
+ * One completed visit's recognized service revenue before VAT over its whole life, by the profit
+ * report's rules (projectVisitFinance): the package use or the paid price net of its tax, later
+ * package events, and refunds as they reverse revenue and tax (a full refund leaves 0, while the
+ * service was still delivered). Null for a visit never paid and with no package use: it recognizes
+ * nothing. Reads count against the invocation's read budget.
+ */
+export async function visitRecognizedRevenue(ctx: QueryCtx, visit: Visit) {
+  const receipt = profitReceiptReader(ctx);
+  const timeline = await packageTimeline(ctx, visit, receipt);
+  if (!timeline && (visit.amountPaid <= 0 || (visit.rangeOffer && (!visit.rangeFinal || visit.paymentStatus === 'unpaid')))) return null;
+  const tax = (await receipt.visitTax(visit)) ?? includedServiceVat(visit.price);
+  let revenue = (timeline?.earned ?? visit.price - tax) + (timeline?.events ?? []).reduce((sum, event) => sum + event.revenue, 0);
+  if (visit.amountRefunded <= 0) return revenue;
+  for (const event of await visitRefundRevenue(ctx, visit, tax)) revenue += event.revenue;
+  return revenue;
+}
+
+async function visitRefundRevenue(ctx: QueryCtx, visit: Visit, tax: number) {
+  const refunds = await readRangeWithinBudget(ctx, ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', (q) => q.eq('appointmentId', visit._id)));
+  const events = refunds.filter(row => row.status !== 'pending').map(row => ({
+    id: String(row._id), at: row.effectiveAt, amount: row.amount,
+  }));
+  // Pending provider refunds already reserve money in the appointment rollup.
+  const unitemized = visit.amountRefunded - refunds.reduce((sum, row) => sum + row.amount, 0);
+  if (unitemized > 0) events.push({ id: 'unitemized-refund-' + visit._id, at: visit.refundedAt ?? visit.end, amount: unitemized });
+  events.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  // Money collected above the final price is refundable surplus, outside earned revenue and VAT.
+  let balance = visit.rangeFinal ? Math.max(visit.price, visit.amountPaid) : visit.price;
+  const remaining = (value: number) => revenueRemaining(
+    visit.rangeFinal ? Math.max(0, Math.min(visit.price, value)) : value,
+    visit.price,
+    tax,
+  );
+  return events.map(event => {
+    const revenue = remaining(balance - event.amount) - remaining(balance);
+    balance -= event.amount;
+    return { ...event, revenue };
+  });
+}
+
+function budgetedGet(ctx: QueryCtx) {
+  const budget = readBudget(ctx);
+  return async function get<
+    T extends
+      | 'appointments'
+      | 'sessionUses'
+      | 'sessionGrants'
+      | 'orderLines'
+      | 'customers'
+      | 'serviceCostSchedules',
+  >(id: Id<T>) {
+    if (!budget.range()) throw new ReadBudgetExceeded();
+    const doc = await ctx.db.get(id);
+    if (doc && !budget.document(doc)) throw new ReadBudgetExceeded();
+    return doc;
+  };
+}
+
+async function projectVisitFinance(
+  ctx: QueryCtx,
+  start: number,
+  end: number,
+  visits: Map<Id<'appointments'>, Visit>,
+  partialHistory = false,
+) {
+  const budget = readBudget(ctx);
+  const get = budgetedGet(ctx);
+  const receipt = profitReceiptReader(ctx);
   const people = new Map<Id<'customers'>, Doc<'customers'>>();
   async function person(id: Id<'customers'>) {
     const cached = people.get(id);
@@ -108,6 +213,21 @@ export async function profitVisits(ctx: QueryCtx, start: number, end: number) {
     if (!doc) throw new Error('A linked attendee is missing. Review the customer record.');
     people.set(id, doc);
     return doc;
+  }
+  const attendees = new Set<Id<'customers'>>();
+  for (const visit of visits.values()) {
+    const attendee = visit.attendeeId ?? visit.reportCustomerId;
+    if (attendee && visit.currency === 'THB') attendees.add(attendee);
+  }
+  // For large cohorts, replace thousands of single gets with one bounded scan.
+  // The remaining IDs still use exact gets so a partial probe cannot omit an attendee.
+  if (attendees.size >= 256) {
+    if (!budget.range()) throw new ReadBudgetExceeded();
+    const candidates = await ctx.db.query('customers').take(Math.min(4_000, attendees.size * 2));
+    for (const customer of candidates) {
+      if (!budget.document(customer)) throw new ReadBudgetExceeded();
+      if (attendees.has(customer._id)) people.set(customer._id, customer);
+    }
   }
   const mergedBy = mergeEligibility(ctx, end);
   async function canonical(id: Id<'customers'>) {
@@ -123,16 +243,15 @@ export async function profitVisits(ctx: QueryCtx, start: number, end: number) {
 
   // Only the attendee identifies a service customer. A payer or a matching name can belong to someone else.
   const customerIds = new Set<Id<'customers'>>();
-  for (const visit of visits.values()) {
-    const attendee = visit.attendeeId ?? visit.reportCustomerId;
-    if (attendee && visit.currency === 'THB') customerIds.add((await canonical(attendee))._id);
-  }
+  for (const attendee of attendees) customerIds.add((await canonical(attendee))._id);
   const histories = new Map<string, CustomerHistory>();
   for (const id of customerIds) {
     histories.set(id, { id, name: (await person(id)).name, lifetime: 0, firstDay: null });
   }
-  for (const visit of await periodCustomerHistory(ctx, customerIds, start, mergedBy, people))
-    visits.set(visit._id, visit);
+  if (!partialHistory) {
+    for (const visit of await periodCustomerHistory(ctx, customerIds, start, mergedBy, people))
+      visits.set(visit._id, visit);
+  }
   const schedules = new Map<string, Doc<'serviceCostSchedules'>[]>();
   const frozen = new Map<string, Doc<'serviceCostSchedules'>>();
   async function directCosts(visit: Visit, day: string): Promise<DirectCosts | null> {
@@ -173,6 +292,7 @@ export async function profitVisits(ctx: QueryCtx, start: number, end: number) {
     }
     const day = resortTodayIso(visit.end);
     const timeline = await packageTimeline(ctx, visit, receipt);
+    if (!timeline && visit.rangeOffer && !visit.rangeFinal) continue;
     const tax = (await receipt.visitTax(visit)) ?? includedServiceVat(visit.price);
     const earned = timeline?.earned ?? visit.price - tax;
     const paidAt = timeline ? timeline.paidAt : visit.amountPaid > 0 ? visit.paidAt : undefined;
@@ -244,36 +364,14 @@ export async function profitVisits(ctx: QueryCtx, start: number, end: number) {
         });
     }
     if (visit.amountRefunded <= 0) continue;
-    const refunds = await readRangeWithinBudget(
-      ctx,
-      ctx.db
-        .query('appointmentRefunds')
-        .withIndex('by_appointmentId_and_recordedAt', (q) => q.eq('appointmentId', visit._id)),
-    );
-    const events = refunds.map((row) => ({ id: String(row._id), at: row.effectiveAt, amount: row.amount }));
-    const unitemizedRefund = visit.amountRefunded - events.reduce((sum, row) => sum + row.amount, 0);
-    if (unitemizedRefund > 0) {
-      events.push({
-        id: 'unitemized-refund-' + visit._id,
-        at: visit.refundedAt ?? visit.end,
-        amount: unitemizedRefund,
-      });
-    }
-    events.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
-    let balance = visit.price;
-    for (const event of events) {
-      const at = Math.max(visit.end, event.at);
-      if (at >= end) continue;
-      const refundVat = tax;
-      const revenue =
-        revenueRemaining(balance - event.amount, visit.price, refundVat) -
-        revenueRemaining(balance, visit.price, refundVat);
-      balance -= event.amount;
+    for (const { id, at: refundedAt, revenue } of await visitRefundRevenue(ctx, visit, tax)) {
+      const at = Math.max(visit.end, refundedAt);
+      if (at >= end || !revenue) continue;
       if (history) history.lifetime += revenue;
       if (at >= start)
         lines.push({
           ...base,
-          id: event.id,
+          id,
           day: resortTodayIso(at),
           kind: 'Refund',
           cost: (await directCosts(visit, day)) ? zeroCosts : null,

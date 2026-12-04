@@ -5,7 +5,8 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { assertCustomerCanLink, assertCustomerReviewed, mergeCustomerRecords } from './pos/private/customerModel';
+import { assertCustomerReviewed, mergeCustomerRecords } from './pos/private/customerModel';
+import { assertCustomerCanLink } from './pos/private/customerAccess';
 import type { FunctionReturnType } from 'convex/server';
 import schema from './schema';
 
@@ -69,7 +70,7 @@ describe('customer corrections', () => {
   });
 
   it('archives and restores with discoverable paginated access and retains linked orders and receipt snapshots', async () => {
-    const { t, admin, create, profile, history, orders } = await setup();
+    const { t, admin, create, history, orders } = await setup();
     const customerId = await create();
     const [orderId] = await orders(customerId, 1, { status: 'paid', customerSnapshot: { name: 'Issued spelling' }, receiptNumber: 52 });
     await admin.mutation(api.pos.customers.setCustomerArchived, { customerId, archived: true, expectedRevision: 0 });
@@ -77,7 +78,7 @@ describe('customer corrections', () => {
     expect((await browse(false)).page).toEqual([]);
     expect((await browse(true)).page).toMatchObject([{ _id: customerId }]);
     expect(await admin.query(api.pos.customers.searchCustomers, { query: 'Ann' })).toEqual([]);
-    expect((await profile(customerId))?.orders[0]._id).toBe(orderId);
+    expect((await admin.query(api.pos.customers.listCustomerOrders, { customerId, paginationOpts: firstPage })).page[0]._id).toBe(orderId);
     expect(await t.run(ctx => ctx.db.get(orderId))).toMatchObject({ customerId, receiptNumber: 52, customerSnapshot: { name: 'Issued spelling' } });
     await admin.mutation(api.pos.customers.setCustomerArchived, { customerId, archived: false, expectedRevision: 1 });
     expect((await browse(false)).page).toMatchObject([{ _id: customerId }]);
@@ -131,7 +132,7 @@ describe('customer corrections', () => {
     await orders(customerId, 150, { hasItems: false, itemCount: 0 });
     const [active] = await orders(customerId, 1);
     await admin.mutation(api.pos.customers.updateCustomer, { customerId, expectedRevision: 0, name: 'Corrected' });
-    expect(await profile(customerId)).toMatchObject({ name: 'Corrected', revision: 1, ordersHasMore: true });
+    expect(await profile(customerId)).toMatchObject({ name: 'Corrected', revision: 1 });
     expect(await t.run(ctx => ctx.db.get(active))).toMatchObject({ revision: 3, updatedAt: 2 });
   });
 
@@ -157,10 +158,9 @@ describe('customer corrections', () => {
   });
 
   it('paginates order and history readers, with truthful recent-orders metadata', async () => {
-    const { admin, create, orders, profile } = await setup();
+    const { admin, create, orders } = await setup();
     const customerId = await create();
     const ids = await orders(customerId, 12);
-    expect(await profile(customerId)).toMatchObject({ ordersHasMore: true });
     const first = await admin.query(api.pos.customers.listCustomerOrders, { customerId, paginationOpts: { numItems: 10, cursor: null } });
     const last = await admin.query(api.pos.customers.listCustomerOrders, { customerId, paginationOpts: { numItems: 10, cursor: first.continueCursor } });
     expect(new Set([...first.page, ...last.page].map(o => o._id))).toEqual(new Set(ids));
@@ -245,7 +245,7 @@ describe('reviewed duplicate merge and bounded durable continuation', () => {
       const events = await admin.query(api.pos.orders.orderHistory, { orderId: id, paginationOpts: firstPage });
       expect(events.page).toHaveLength(1);
     }
-    expect((await profile(sourceId))?.orders).toEqual([]);
+    expect((await admin.query(api.pos.customers.listCustomerOrders, { customerId: sourceId, paginationOpts: firstPage })).page).toEqual([]);
     const current = (await admin.query(api.pos.orders.getOrder, { orderId: remaining._id }))!;
     await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId: remaining._id, expectedDue: 10000, expectedRevision: current.order.revision, expectedCustomerRevision: 0, idempotencyKey: 'new-review-01', tenders: [{ method: 'cash', amount: 10000 }] })).rejects.toThrow('customer changed');
     await expect(admin.mutation(api.pos.commands.settleOrder.settleOrder, { orderId: remaining._id, expectedDue: 10000, expectedRevision: current.order.revision, expectedCustomerRevision: 1, idempotencyKey: 'new-review-01', tenders: [{ method: 'cash', amount: 10000 }] })).resolves.toMatchObject({ replayed: false });

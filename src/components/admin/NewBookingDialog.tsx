@@ -1,5 +1,8 @@
 "use client";
 
+import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
+import { calculateStayRange } from "convex/shared/stayRange";
+import { Switch } from "@/components/ui/switch";
 import { useCouponRefusalReporter } from '@/lib/booking/coupon-refusals';
 import { couponRefusalDetails } from "@/lib/booking/coupon-refusals";
 import { useMutation, useQuery, useConvex } from "convex/react";
@@ -26,6 +29,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { GuestCountField } from "./GuestCountField";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { PhoneInput } from "@/components/reui/phone-input";
@@ -104,6 +108,7 @@ export function NewBookingDialog({
   const historical = Boolean(dates.checkIn) && dates.checkIn < serverTodayIso();
   const villas = properties.filter((p) => p.status === "active" || (p.status === "archived" && (historical || p.slug === propertySlug)));
   const property = properties.find((p) => p.slug === propertySlug);
+  const rangePrice = property?.rangedPrice;
   const archivedVilla = property?.status === "archived";
   const availability = useAdminBookingDates(property?._id, dates);
   const { conflicts } = availability;
@@ -123,7 +128,7 @@ export function NewBookingDialog({
   // Coupon: priced live with the guest quote (marketing.previewCoupon) for the villa and dates.
   const couponTyped = normalizeCouponCode(couponInput);
   const couponDebounced = normalizeCouponCode(useDebounced(couponInput, 300));
-  const couponLive = Boolean(couponTyped) && !custom;
+  const couponLive = Boolean(couponTyped) && !custom && !rangePrice;
   const couponArgs =
     couponLive && couponDebounced === couponTyped && property && dates.checkIn && dates.checkOut > dates.checkIn
       ? { code: couponTyped, propertySlug: property.slug, checkIn: dates.checkIn, checkOut: dates.checkOut }
@@ -132,13 +137,15 @@ export function NewBookingDialog({
   const couponWaiting = couponLive && Boolean(property && dates.checkIn && dates.checkOut) && (couponDebounced !== couponTyped || coupon.status === "checking");
   const couponInvalid = couponLive && coupon.status === "ready" && coupon.result.couponStatus === "invalid";
   // Only a code the quote applies is sent; when the quote couldn't run (e.g. an archived villa), the server decides.
-  const couponToSend = couponLive && (coupon.status === "error" || (coupon.status === "ready" && coupon.result.couponStatus === "applied")) ? couponTyped : undefined;
+  const couponToSend = rangePrice ? couponTyped || undefined : couponLive && (coupon.status === "error" || (coupon.status === "ready" && coupon.result.couponStatus === "applied")) ? couponTyped : undefined;
   const couponProblem = couponInvalid ? "Clear the coupon code or use one that applies to this stay." : "";
 
   // What the guest pays, as shown before Create: the custom price, the code's quote, or the villa rate.
   const nights = dates.checkIn && dates.checkOut > dates.checkIn ? nightsBetweenIso(dates.checkIn, dates.checkOut) : 0;
+  const range = rangePrice && property && { ...calculateStayRange(rangePrice, property, nights), currency: property.currency, conditions: rangePrice.conditions };
   const total =
-    custom ? customAmount
+    range ? range.dueNow
+    : custom ? customAmount
     : couponLive && coupon.status === "ready" && couponArgs ? coupon.result.total
     : property && nights > 0 && !couponLive ? calculateDirectQuote(property, nights).directTotal
     : null;
@@ -178,10 +185,10 @@ export function NewBookingDialog({
         checkIn: dates.checkIn,
         checkOut: dates.checkOut,
         guests: Number(guests),
-        confirmed,
+        confirmed: range ? false : confirmed,
         // Always explicit, so the server never picks a different email choice than the one shown.
         notifyGuest: notify,
-        ...(custom && customAmount !== null ? { priceOverride: { total: customAmount, reason: customReason.trim() } } : {}),
+        ...(!range && custom && customAmount !== null ? { priceOverride: { total: customAmount, reason: customReason.trim() } } : {}),
         ...(archivedVilla ? { archivedVillaReason: villaReason.trim() } : {}),
         ...(couponToSend ? { couponCode: couponToSend } : {}),
       });
@@ -235,7 +242,7 @@ export function NewBookingDialog({
           <fieldset disabled={saving} className="-mx-5 grid min-h-0 flex-1 content-start gap-6 overflow-y-auto px-5 pb-5 [&_label:not(:has(input))]:text-xs [&_label:not(:has(input))]:text-muted-foreground [&_input]:placeholder:text-muted-foreground">
             <section aria-labelledby="nb-stay-title" className="grid gap-4">
               <div className="flex items-center justify-between gap-3"><h3 id="nb-stay-title" className="text-base font-semibold">Stay</h3>
-              <ToggleGroup variant="segmented" tone="subtle" className="w-fit p-0.5" value={confirmed ? "confirmed" : "pending"} onValueChange={value => setConfirmed(value === "confirmed")} aria-label="Booking status" disabled={saving}>
+              <ToggleGroup variant="segmented" tone="subtle" className="w-fit p-0.5" value={confirmed && !rangePrice ? "confirmed" : "pending"} onValueChange={value => setConfirmed(value === "confirmed")} aria-label="Booking status" disabled={saving || Boolean(rangePrice)}>
                 <ToggleGroupItem className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!" value="confirmed">Confirmed</ToggleGroupItem><ToggleGroupItem className="h-9! pointer-coarse:h-11! data-[state=on]:bg-background! data-[state=on]:text-foreground!" value="pending">Pending</ToggleGroupItem>
               </ToggleGroup>
               </div>
@@ -290,23 +297,14 @@ export function NewBookingDialog({
             </section>
             <section aria-labelledby="nb-guest-title" className="grid gap-4">
               <h3 id="nb-guest-title" className="text-base font-semibold">Guest</h3>
-              <div className="grid grid-cols-[minmax(0,1fr)_96px] items-start gap-4">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4">
                 <div className="grid content-start gap-1.5">
                   <Label htmlFor="nb-name">Guest name</Label>
                   <Input id="nb-name" required {...field("name")} />
                 </div>
                 <div className="grid content-start gap-1.5">
                   <Label htmlFor="nb-guests">Guests{property ? ` (max ${property.maxGuests})` : ""}</Label>
-                  <Input
-                    id="nb-guests"
-                    type="number"
-                    min={1}
-                    max={property?.maxGuests}
-                    value={guests}
-                    onChange={(event) => setGuests(event.target.value)}
-                    required
-                    aria-describedby="nb-guests-hint"
-                  />
+                  <GuestCountField id="nb-guests" value={guests} max={property?.maxGuests} onChange={setGuests} describedBy="nb-guests-hint" />
                   {property ? <p id="nb-guests-hint" className="sr-only">Max {property.maxGuests}</p> : null}
                 </div>
               </div>
@@ -382,14 +380,16 @@ export function NewBookingDialog({
             </section>
             <section aria-labelledby="nb-price-title" className="grid gap-4 sm:grid-cols-2 sm:items-start">
               <h3 id="nb-price-title" className="text-base font-semibold sm:col-span-2">Price</h3>
-              <div className="grid content-start gap-1.5">
-                <Label id="nb-custom-label" htmlFor="nb-custom">Custom price</Label>
-                <button id="nb-custom" type="button" role="switch" aria-labelledby="nb-custom-label" aria-checked={custom} disabled={saving} onClick={() => setCustom(!custom)} className="flex h-11 shrink-0 items-center justify-between gap-3 rounded-md border border-input bg-card px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  <span className="grid min-w-0 gap-0.5 text-left font-normal">
-                    {!custom && property && dates.checkIn && dates.checkOut && !conflicts ? <span className="font-sans text-xs tabular-nums text-muted-foreground">{formatMoney(property.pricePerNight, property.currency)}/night{property.directDiscountPercent ? ` · direct −${basisPointsToPercent(property.directDiscountPercent)}%` : ""}</span> : null}
+              {range ? <StayRangeSummary offer={{ ...range, couponCode: couponTyped }} className="text-sm" /> : <div className="grid content-start gap-1.5">
+                <Label htmlFor="nb-custom" className="grid cursor-pointer gap-1.5">
+                  <span id="nb-custom-label">Custom price</span>
+                  <span className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-input bg-card px-3 font-normal">
+                    <span className="grid min-w-0 gap-0.5 text-left font-normal">
+                      {!custom && property && dates.checkIn && dates.checkOut && !conflicts ? <span className="font-sans text-xs tabular-nums text-muted-foreground">{formatMoney(property.pricePerNight, property.currency)}/night{property.directDiscountPercent ? ` · direct −${basisPointsToPercent(property.directDiscountPercent)}%` : ""}</span> : null}
+                    </span>
+                    <Switch id="nb-custom" checked={custom} disabled={saving} onCheckedChange={setCustom} aria-labelledby="nb-custom-label" />
                   </span>
-                  <span aria-hidden className={`flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 ${custom ? "bg-foreground justify-end" : "bg-muted-foreground/70 justify-start"}`}><span className="size-5 rounded-full bg-background shadow-sm" /></span>
-                </button>
+                </Label>
                 {custom ? (
                   <>
                     <div className="grid gap-1.5 pb-3">
@@ -416,7 +416,7 @@ export function NewBookingDialog({
                     </div>
                   </>
                 ) : null}
-              </div>
+              </div>}
               <div className="grid content-start gap-1.5">
                 <Label htmlFor="nb-coupon">
                   Coupon code <span className="font-normal text-muted-foreground">(optional)</span>

@@ -1,49 +1,41 @@
 "use client";
+
+import type { Id } from "convex/_generated/dataModel";
+import { OrderLineRow } from "./OrderLineRow";
 import { CloseNothingDue } from "./CloseNothingDue";
-import { satangToBaht } from "convex/shared/money";
-import { parseMoneyInput } from "@/lib/money-input";
-import { ArrowLeft, ChevronDown, ChevronRight, Minus, Plus, ReceiptText, RefreshCw, TicketPercent, Trash2, TriangleAlert, X } from "lucide-react";
-import { Suspense, lazy, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { flushSync } from "react-dom";
+import { canSpendVoucher } from "convex/shared/commerce/eligibility";
+import { AddCredit, UseCredit, creditAmounts, creditChoiceKey, type PayerCredit, type TopUpTarget } from "./OrderCredit";
+import { ArrowLeft, ChevronDown, ReceiptText, TicketPercent, X } from "lucide-react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { formatMoney } from "@/components/admin/labels";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Button } from "@/components/ui/button";
-import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { MoreMenu } from "@/components/ui/more-menu";
-import { REASON_CHIPS } from "@/components/ui/reason-chips";
-import { ReasonField } from "@/components/ui/reason-field";
 import { Spinner } from "@/components/ui/spinner";
-import { Textarea } from "@/components/ui/textarea";
-import { isTimeValue } from "@/lib/dates/values";
 import { useNow } from "@/lib/staff-bookings";
-import { serviceScheduleValue, serviceStartLabel } from "./service-row-dates";
 import { cn } from "@/lib/utils";
-import { MAX_PRICE, MAX_QTY, MERGES_QTY, lineCouponDiscount, roundMoney, type OrderTotals, type TenderMethod } from "convex/shared/orderMath";
-import type { ApprovalPayload } from "convex/shared/staffTypes";
-import { ApprovalInline, ApprovalRequestForm, useSendApproval } from "./ApprovalRequest";
-import { useCheckoutBackend, useCommerce, type ApprovalRequest, type Catalog, type OrderId, type OrderLine, type OrderView } from "./backend";
-import { TENDER_LABELS, amountInput, couponLabel, scheduleLabel } from "./checkout-ui";
+import { roundMoney, type OrderTotals, type TenderMethod } from "convex/shared/orderMath";
+import { ApprovalInline } from "./ApprovalRequest";
+import { OrderLifecycle } from "./OrderLifecycle";
+import { useCheckoutBackend, useCommerce, type Catalog, type OrderId, type OrderMembership, type OrderLine, type OrderView } from "./backend";
+import { TENDER_LABELS, couponLabel } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
-import { CheckoutPhoto } from "./CheckoutPhoto";
-import { discountText, parseDiscount } from "./discount-input";
 import { FinancialHistory } from "./FinancialHistory";
 import { OrderCoupon, SHORT_SCREEN_ONLY, canAddCoupon } from "./OrderCoupon";
+import { OrderMembershipPanel, memberPricesStale } from "./OrderMembership";
+import { RecollectionTakeBack } from "./RecollectionTakeBack";
 import { OrderHistory } from "./OrderHistory";
 import { DiscardOrderDialog } from "./OrderLifecycle";
 import { useCheckoutDraft, useCheckoutDraftState, useCheckoutDiscountNotice, useCheckoutPaymentSubmitting } from "./CheckoutDrafts";
 import { preloadPayDesk } from "./pay-desk-backend";
 import { payMode, resumeMode } from "./pay-desk";
-import { discountOverLimit, formatPercent, needsApproval, shownRequest } from "./staff-approvals";
+import { shownRequest } from "./staff-approvals";
+import { headerDue } from "./order-due";
 import type { Run } from "./useOrderWrites";
 
 const PayPanel = lazy(() => import("./PayPanel").then((module) => ({ default: module.PayPanel })));
 const OrderPayNotice = lazy(() => import("./PayDeskNotices").then((module) => ({ default: module.OrderPayNotice })));
-
-/** A request the cashier is about to send: what it is, its exact payload, and a reason to start from. */
-type Ask = { what: string; payload: ApprovalPayload; reason?: string };
 
 const EMPTY_LINES: OrderLine[] = [];
 const EMPTY_TOTALS: OrderTotals = { subtotal: 0, discount: 0, coupon: 0, total: 0, vat: 0, deposit: 0, due: 0 };
@@ -88,7 +80,17 @@ export function OrderPanel({
   initialPay,
   discountNotice,
   onOpenOrder,
+  payerCredit,
+  pendingMembershipPayer,
+  membership,
+  topUp,
+  openTopUp,
 }: {
+  payerCredit?: PayerCredit | null;
+  pendingMembershipPayer?: Id<"customers">;
+  membership?: OrderMembership | null;
+  topUp?: TopUpTarget;
+  openTopUp?: boolean;
   view: OrderView | null | undefined;
   title: string;
   catalog: Catalog | undefined;
@@ -113,6 +115,8 @@ export function OrderPanel({
   const [confirm, setConfirm] = useState<"clear" | "discard" | null>(null);
   const [expanded, setExpanded] = useCheckoutDraftState<string | null>(`${view?.order._id ?? "new"}:expanded`, null);
   const { discountNotice: pendingDiscount, setDiscountNotice } = useCheckoutDiscountNotice();
+  const [reviewRestore, setReviewRestore] = useState(false);
+  const [restorePending, setRestorePending] = useState(false);
   const [couponOpen, setCouponOpen] = useState(false);
   const { paymentSubmitting, setPaymentSubmitting } = useCheckoutPaymentSubmitting();
   const lines = view?.lines ?? EMPTY_LINES;
@@ -121,15 +125,29 @@ export function OrderPanel({
   const orderId = view?.order._id;
   const itemCount = lines.reduce((n, line) => n + line.qty, 0);
   const { now, stale, couponBlocked, approvals, waiting, cannotPay, payMode: mode, attemptActive, payDesk, offline } = usePayState(view);
-  // Part of a split already taken: the header shows what is still to collect.
-  const attemptTaken = view?.paymentAttempt?.status === "collecting"
-    ? view.paymentAttempt.legs.reduce((sum, leg) => sum + (leg.state === "taken" ? leg.amount : 0), 0) : 0;
+  // The payer's prepaid credit (Customers Phase 4c), used first when staff tick Use credit for this order.
+  // Keyed by order, payer and selling branch: relinking the payer or another branch clears the choice.
+  const creditKey = orderId && payerCredit && payerCredit.customerId === view?.order.customerId ? creditChoiceKey(orderId, payerCredit) : null;
+  const [creditFor, setCreditFor] = useState<string | null>(null);
+  if (creditFor !== null && creditFor !== creditKey) setCreditFor(null);
+  const credit = creditKey && creditFor === creditKey && payerCredit && !payerCredit.merging && view && canSpendVoucher(lines, view.order.bookingId)
+    ? creditAmounts(payerCredit, view)
+    : null;
+  const creditUsed = credit?.applied ?? 0;
+  const rest = roundMoney(totals.due - creditUsed);
+  // Part of a split already taken, or vouchers applied: the header shows what is still to collect.
+  const stillDue = headerDue(view);
   // While a payment holds the order its rows can't change; a swap after a refusal reopens them for its owning tab only.
   const swapping = view?.paymentAttempt?.status === "refused" && view.paymentAttempt.refusal?.code === "swap_requested";
   const swapAttempt = useCommerce().usePaymentAttempt(swapping && view?.paymentAttempt ? view.order._id : null, view?.paymentAttempt?._id);
+  const recollections = view?.order.status === "draft"
+    ? view.commerce?.handovers.filter(handover =>
+        handover.kind === "recollect" && handover.successorOrderId === orderId && handover.status === "open" &&
+        !handover.pendingReturnId && handover.contents?.some(item => item.unpaid > 0 && item.withGuest > 0)) ?? []
+    : [];
   const rowsLocked = attemptActive && !(swapping && swapAttempt?.mine);
   // A queued line edit (a discount applied on blur) would change the total under an open pay panel.
-  const payLocked = cannotPay || busy;
+  const payLocked = cannotPay || busy || memberPricesStale(membership) || Boolean(membership?.merging);
   const payLockedRef = useRef(payLocked);
   useLayoutEffect(() => { payLockedRef.current = payLocked; }, [payLocked]);
   // Opened from the phone's "Cash ฿X": straight to the cash panel, if the order can be paid. Confirm is still required.
@@ -148,7 +166,7 @@ export function OrderPanel({
   // A request on a line shows on that line; any other (a custom item, a void) above the tenders.
   const shown = shownRequest(approvals, now);
   const shownLine = shown && lines.some((line) => line._id === shown.lineId) ? shown.lineId : null;
-  const staffDiscount = roundMoney(totals.discount - totals.coupon);
+  const staffDiscount = roundMoney(totals.discount - totals.coupon - (totals.member ?? 0));
 
   // Content and viewport changes both affect the continuation cue (expanded rows, live writes,
   // keyboard, or rotation). ResizeObserver watches the scroller and its content.
@@ -189,10 +207,13 @@ export function OrderPanel({
 
   if (view?.order.state === "discarded") return <div className="grid gap-4 overflow-y-auto p-5">
     <h2 className="font-serif text-2xl">{title} · Discarded</h2>
-    <p className="text-sm">Read only. Restore it from Orders › Discarded to edit or take payment.</p>
+    <p className="text-sm">Read only. Restore it to edit or take payment.</p>
     <ul className="grid gap-3">{lines.map(line => <li key={line._id}><p className="font-medium">{line.name} · {formatMoney(line.net)}</p><p className="text-xs text-muted-foreground">{line.detail} · Quantity {line.qty}</p></li>)}</ul>
+    {access.capabilities.orders && onOpenOrder ? (reviewRestore
+      ? <OrderLifecycle orderId={view.order._id} onPending={setRestorePending} onDone={() => setReviewRestore(false)} onOpen={(id) => { setReviewRestore(false); onOpenOrder(id); }} />
+      : <Button variant="outline" onClick={() => setReviewRestore(true)}>Review restore</Button>) : null}
     <OrderHistory orderId={view.order._id} /><FinancialHistory orderId={view.order._id} view={view} />
-    {onClose ? <Button variant="outline" onClick={onClose}>Close order</Button> : null}
+    {onClose ? <Button variant="outline" disabled={restorePending} onClick={onClose}>Close order</Button> : null}
   </div>;
 
   // With enlarged text the header and footer can outgrow the screen. The rows keep a minimum
@@ -206,8 +227,8 @@ export function OrderPanel({
             <ReceiptText className="size-[18px]" strokeWidth={1.5} />
           </span>}
           <div className="min-w-0 flex-1">
-            <h2 className={cn("min-w-0 truncate leading-tight font-semibold lining-nums", paying ? "text-xs font-normal text-muted-foreground" : "font-serif text-2xl")} data-testid="order-panel-title">{paying ? (attemptTaken ? "Still to collect" : "Balance due") : title}</h2>
-            {paying ? <p className="mt-1 text-[40px] leading-tight font-semibold font-sans tabular-nums" data-testid="pay-header-due">{formatMoney(totals.due - attemptTaken)}</p> : null}
+            <h2 className={cn("min-w-0 truncate leading-tight font-semibold lining-nums", paying ? "text-xs font-normal text-muted-foreground" : "font-serif text-2xl")} data-testid="order-panel-title">{paying ? (stillDue.part ? "Still to collect" : "Balance due") : title}</h2>
+            {paying ? <p className="mt-1 text-[40px] leading-tight font-semibold font-sans tabular-nums" data-testid="pay-header-due">{formatMoney(stillDue.due)}</p> : null}
             <p className="text-[13px] text-muted-foreground">
               {paying ? `${title} · ` : ""}{itemCount} {itemCount === 1 ? "item" : "items"}
               {/* Beside the catalog the strip above already names the customer; the phone sheet covers the strip. */}
@@ -274,7 +295,7 @@ export function OrderPanel({
       {discountNotice}
       {paying && view ? (
         <Suspense fallback={<div className="grid flex-1 place-items-center"><Spinner /></div>}>
-          <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} onSubmittingChange={setPaymentSubmitting} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
+          <PayPanel key={`${view.order._id}:${paying}`} mode={paying} view={view} credit={creditUsed} paidCreditTender={Boolean(credit?.paid)} creditOwner={payerCredit ?? undefined} onSubmittingChange={setPaymentSubmitting} onBack={() => setPaying(null)} onPaid={onPaid} onOpenOrder={onOpenOrder} />
         </Suspense>
       ) : (
         <>
@@ -285,14 +306,18 @@ export function OrderPanel({
           <div ref={itemsRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto" inert={rowsLocked || undefined}>
             {lines.length === 0 ? (
               <div className="grid flex-1 place-items-center px-6 py-8 text-center text-sm text-muted-foreground">
-                <div className="grid justify-items-center gap-2"><ReceiptText aria-hidden className="size-8 text-muted-foreground/60" /><p className="text-[15px] font-medium text-foreground">No items yet</p><p className="text-[13px] text-pretty">Choose an item to add it.</p></div>
+                <div className="grid justify-items-center gap-2"><ReceiptText aria-hidden className="size-8 text-muted-foreground/60" /><p className="text-[15px] font-medium text-foreground">No items yet</p><p className="text-[13px] text-pretty">Choose an item to add it.</p>
+                  {topUp ? <AddCredit key={`${topUp.customerId}:${topUp.branchId ?? ""}`} {...topUp} run={run} initiallyOpen={openTopUp} disabled={busy || attemptActive || offline} /> : null}
+                  <OrderMembershipPanel key={view?.order.customerId ?? pendingMembershipPayer} orderId={orderId} customerId={view?.order.customerId ?? pendingMembershipPayer} membership={membership} run={run} disabled={busy || attemptActive || offline} refreshDisabled={busy || rowsLocked || offline} /></div>
               </div>
             ) : (
               <ul className="divide-y divide-border/70 px-1">
-                {lines.map((line) => (
-                  <OrderLineRow
+                {lines.map((line) => {
+                  const recollection = recollections.find(handover => handover.successorLineId === line._id);
+                  return <OrderLineRow
                     key={line._id}
                     line={line}
+                    canEditProductQuantity={Boolean(view?.order.stockBranchId && !recollection)}
                     catalog={catalog}
                     open={expanded === line._id}
                     onToggle={() => { void confirmDiscard().then((discard) => { if (discard) setExpanded(expanded === line._id ? null : line._id); }); }}
@@ -301,8 +326,10 @@ export function OrderPanel({
                     waiting={waiting}
                     request={shownLine === line._id ? shown : null}
                     onSent={() => setExpanded(null)}
-                  />
-                ))}
+                    takeBack={recollection && access.capabilities.approve ? <RecollectionTakeBack handover={recollection} line={line}
+                      disabled={attemptActive || paymentSubmitting || busy} /> : null}
+                  />;
+                })}
               </ul>
             )}
             {orderId && view && view.order.revision > 0 ? <div className="px-4"><OrderHistory orderId={orderId} /></div> : null}
@@ -316,9 +343,11 @@ export function OrderPanel({
             {shown && !shownLine ? <ApprovalInline key={shown._id} request={shown} className="mb-2" /> : null}
             {lines.length ? <>
               {view ? <OrderCoupon view={view} run={run} busy={busy} open={couponOpen} onOpenChange={setCouponOpen} hideAdd={editingLine} /> : null}
+              {view ? <OrderMembershipPanel key={view.order.customerId} orderId={orderId} customerId={view.order.customerId} membership={membership} run={run} disabled={busy || attemptActive || offline} refreshDisabled={busy || rowsLocked || offline} className="mb-2" /> : null}
               <dl className="space-y-1 text-sm">
                 <TotalRow label="Subtotal" value={formatMoney(totals.subtotal)} />
                 {staffDiscount ? <TotalRow label="Discounts" value={formatMoney(-staffDiscount)} /> : null}
+                {totals.member ? <TotalRow label="Member discount" value={formatMoney(-totals.member)} /> : null}
                 {totals.coupon ? (
                   <div className="flex justify-between gap-3 text-foreground" data-testid="order-coupon-total">
                     <dt className="flex min-w-0 items-center gap-1.5">
@@ -354,16 +383,23 @@ export function OrderPanel({
                 </p>
               ) : null}
               {/* A waiting request shows once, on its bar (the line's, or the one above); the tenders stay off meanwhile. */}
+              {view && payerCredit && !payDesk ? <>
+                <UseCredit view={view} credit={payerCredit} use={Boolean(creditKey) && creditFor === creditKey} disabled={payLocked}
+                  onUseChange={(use) => setCreditFor(use ? creditKey : null)} />
+                {topUp ? <AddCredit key={`${topUp.customerId}:${topUp.branchId ?? ""}`} {...topUp} run={run} disabled={payLocked} className="mb-2" /> : null}
+              </> : null}
               {payDesk && view ? payNotice : lines.length && totals.due === 0 ? (
                 <CloseNothingDue view={view!} disabled={payLocked} onPaid={onPaid} onReview={() => { void openPayment("none"); }} />
+              ) : creditUsed > 0 && rest <= 0 ? (
+                <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("none"); }}>Pay {formatMoney(totals.due)} with credit</Button>
               ) : (
                 <>
-                  <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("cash"); }}>Cash {formatMoney(totals.due)}</Button>
-                  <div className="mt-2 grid grid-cols-2 gap-2 @min-[28rem]:grid-cols-4 lg:grid-cols-4">
+                  <Button className="h-auto min-h-14 w-full whitespace-normal py-3 text-base font-sans tabular-nums" disabled={payLocked} onClick={() => { void openPayment("cash"); }}>Cash {formatMoney(rest)}</Button>
+                  <div className="mt-2 grid grid-cols-2 gap-1.5 @min-[22rem]:grid-cols-4">
                     {(["promptpay", "card", "transfer"] as const).map((method) => (
-                      <Button key={method} className="h-auto min-h-11 min-w-0 whitespace-normal px-2 py-2 text-sm text-balance lg:px-1 lg:text-[13px]" variant="outline" disabled={payLocked} onClick={() => { void openPayment(method); }}>{TENDER_LABELS[method].short}</Button>
+                      <Button key={method} className="h-auto min-h-11 min-w-0 whitespace-normal px-1 py-2 text-sm text-balance lg:text-[13px]" variant="outline" disabled={payLocked} onClick={() => { void openPayment(method); }}>{TENDER_LABELS[method].short}</Button>
                     ))}
-                    <Button variant="outline" aria-label="Split payment" className="h-auto min-h-11 min-w-0 px-2 py-2 text-sm lg:px-1 lg:text-[13px]" disabled={payLocked} onClick={() => { void openPayment("split"); }}>Split</Button>
+                    <Button variant="outline" aria-label="Split payment" className="h-auto min-h-11 min-w-0 px-1 py-2 text-sm lg:text-[13px]" disabled={payLocked} onClick={() => { void openPayment("split"); }}>Split</Button>
                   </div>
                 </>
               )}
@@ -381,603 +417,11 @@ export function OrderPanel({
  * with a stay offers the guest's booking confirmation email right beside it (off, as on the pay step).
  */
 /** A typed amount that is a number: "" and a lone "." are not. */
-const isAmount = (text: string) => text !== "" && Number.isFinite(Number(text));
-
 function TotalRow({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
   return (
     <div className={cn("flex justify-between gap-3", muted ? "text-xs text-muted-foreground" : "text-muted-foreground")}>
       <dt>{label}</dt>
       <dd className="text-right font-sans tabular-nums">{value}</dd>
-    </div>
-  );
-}
-
-/** A service row's therapist and planned time: "Any therapist · Not scheduled", "Mint · Today, 14:00". */
-function scheduleSummary(line: OrderLine, now: number) {
-  const parts = [line.staffName ?? "Any therapist"];
-  // Legacy rows (no schedule) keep their own meaning: a start, or "Now".
-  if (line.kind === "service") parts.push(scheduleLabel(line.schedule, now) ?? (line.startAt ? serviceStartLabel(line.startAt, now) : "Now"));
-  return parts.join(" · ");
-}
-
-function lineSubtitle(line: OrderLine, now: number) {
-  const parts = [line.detail];
-  if (line.kind === "service" || line.kind === "appointment") parts.push(scheduleLabel(line.schedule, now) === "Not scheduled" ? line.staffName ?? "Any therapist" : scheduleSummary(line, now));
-  if (MERGES_QTY[line.kind] && line.qty > 1) parts.push(`${formatMoney(line.priceOverride?.price ?? line.unitPrice)} each`);
-  return parts.filter(Boolean).join(" · ");
-}
-
-function OrderLineRow({ line, catalog, open, onToggle, run, now, waiting, request, onSent }: {
-  line: OrderLine; catalog: Catalog | undefined; open: boolean; onToggle: () => void; run: Run; now: number; waiting: boolean;
-  /** This line's request: waiting for a manager, or its recent outcome. */
-  request: ApprovalRequest | null;
-  /** A discount request was sent from the editor; it closes, and the request shows in its place. */
-  onSent: () => void;
-}) {
-  const actions = useCheckoutBackend().useActions();
-  const send = useSendApproval();
-  const cashier = useStaffAccess().role === "cashier";
-  // A cashier updating a repriced booking row may need a manager (customPrice).
-  const [ask, setAsk] = useState<Ask | null>(null);
-  const updateSource = () => run(async () => {
-    try {
-      return await actions.updateSourceLine({ lineId: line._id });
-    } catch (err) {
-      if (!cashier || !needsApproval(err)) throw err;
-      setAsk({ what: "price update", payload: { kind: "customPrice", action: "updateSourceLine", lineId: line._id } });
-      return null;
-    }
-  });
-  const listPrice = roundMoney(line.unitPrice * line.qty);
-  const issue = line.sourceIssue;
-  // Already part of `net`: shown so staff can tell it from a line discount.
-  const couponShare = line.couponDiscount ? lineCouponDiscount(line) : 0;
-  return (
-    <li className={cn("rounded-lg", issue && "bg-amber-50/60 dark:bg-amber-400/5")}>
-      <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-h-14 w-full flex-wrap items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-4">
-        <CheckoutPhoto src={line.imageUrl} kind={line.kind} className="size-11 sm:size-12" />
-        {/* With enlarged text the name keeps a readable width and the price wraps below it. */}
-        <span className="min-w-24 flex-1">
-          <span className="block text-[15px] font-medium [overflow-wrap:anywhere]">
-            {line.name}
-          </span>
-          <span className="block text-pretty text-xs leading-4 text-muted-foreground">{lineSubtitle(line, now)}</span>
-          {!open && line.kind === "service" && scheduleLabel(line.schedule, now) === "Not scheduled" ? <span className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-400/10 dark:text-amber-300">Not scheduled</span> : null}
-          {line.deposit ? <span className="block text-xs text-emerald-700 dark:text-emerald-300">{formatMoney(line.deposit)} paid in advance</span> : null}
-          {line.priceOverride ? <span className="block truncate text-xs text-amber-700 dark:text-amber-300">Price changed: {line.priceOverride.note}</span> : null}
-          {line.stayCoupon ? (
-            <span className="mt-0.5 flex items-start gap-1 text-xs text-muted-foreground">
-              <TicketPercent aria-hidden className="mt-px size-3.5 shrink-0 text-gold-text" />
-              <span className="min-w-0 [overflow-wrap:anywhere]">Priced with <span className="font-mono font-semibold">{line.stayCoupon.code}</span> on the booking</span>
-            </span>
-          ) : null}
-        </span>
-        <span className="ml-auto shrink-0 text-right">
-          <span className="block text-sm font-semibold font-sans tabular-nums">{formatMoney(line.net)}</span>
-          {line.net !== listPrice ? <span className="block text-xs text-muted-foreground font-sans tabular-nums line-through">{formatMoney(listPrice)}</span> : null}
-          {couponShare ? <span className="block text-xs font-medium whitespace-nowrap text-gold-text font-sans tabular-nums">Coupon {formatMoney(-couponShare)}</span> : null}
-        </span>
-        <ChevronDown aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition motion-reduce:transition-none", open && "rotate-180")} />
-      </button>
-      {line.fee ? <div className="px-4 pb-3 text-xs text-muted-foreground"><p>Appointment fee · service not given. Appointment status, price and payment are unchanged.</p>{line.fee.reason ? <p>{line.fee.reason}</p> : null}<Button size="sm" variant="ghost" onClick={() => run(() => actions.removeLine({ lineId: line._id }))}>Remove fee</Button></div> : null}
-      {/* Only rooms and extras have a quantity; each service or appointment is its own scheduled row. */}
-      {MERGES_QTY[line.kind] && !line.fee ? <QtyStepper line={line} run={run} /> : null}
-      {issue ? (
-        <div className="flex items-start gap-2 px-4 pb-2.5 text-xs text-amber-800 dark:text-amber-300">
-          <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1">{issue.message}</span>
-          {issue.kind === "online" ? null : (
-            <Button size="sm" variant="outline" className="h-7 shrink-0" onClick={() => void updateSource()}>
-              {issue.kind === "changed" ? <><RefreshCw aria-hidden className="size-3.5" /> Update</> : <><Trash2 aria-hidden className="size-3.5" /> Remove</>}
-            </Button>
-          )}
-        </div>
-      ) : null}
-      {ask ? (
-        <ApprovalRequestForm
-          className="mx-3 mb-3"
-          what={ask.what}
-          onCancel={() => setAsk(null)}
-          onSend={async (reason) => {
-            const failed = await send(line.orderId, ask.payload, reason);
-            if (!failed) setAsk(null);
-            return failed;
-          }}
-        />
-      ) : null}
-      {request ? <ApprovalInline key={request._id} request={request} lineName={line.name} className="mx-3 mb-3" /> : null}
-      {open && !line.fee ? <LineEditor line={line} catalog={catalog} run={run} waiting={waiting} onSent={onSent} /> : null}
-    </li>
-  );
-}
-
-/** How a stepper names its quantity: a room's nights, or a plain count for an extra. */
-const STEPPER_WORDS = {
-  room: { group: "Nights", fewer: "One night fewer", more: "One more night", unit: (qty: number) => (qty === 1 ? "night" : "nights") },
-  extra: { group: "Quantity", fewer: "One less", more: "One more", unit: () => "" },
-} as const;
-
-/** A room's nights or an extra's quantity, stepped on the server so quick taps add up. Removing the row is in its editor. */
-function QtyStepper({ line, run }: { line: OrderLine; run: Run }) {
-  const actions = useCheckoutBackend().useActions();
-  const words = STEPPER_WORDS[line.kind === "room" ? "room" : "extra"];
-  const unit = words.unit(line.qty);
-  const step = (qtyChange: 1 | -1) => run(() => actions.updateLine({ lineId: line._id, qtyChange }));
-  return (
-    <div role="group" aria-label={`${words.group} for ${line.name}`} className="-mt-1.5 flex items-center justify-end gap-1 px-3 pb-2.5 sm:px-4">
-      <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.fewer} disabled={line.qty <= 1} onClick={() => step(-1)}>
-        <Minus aria-hidden className="size-3.5" />
-      </Button>
-      <output aria-live="polite" className="min-w-14 text-center text-sm font-semibold font-sans tabular-nums">
-        {line.qty}
-        {unit ? <span className="font-normal text-muted-foreground"> {unit}</span> : null}
-      </output>
-      <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label={words.more} disabled={line.qty >= MAX_QTY} onClick={() => step(1)}>
-        <Plus aria-hidden className="size-3.5" />
-      </Button>
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
-  return (
-    <div className="grid gap-1.5">
-      <div className="flex items-center gap-1 text-xs font-medium text-muted-foreground">{label}</div>
-      {children}
-    </div>
-  );
-}
-
-/**
- * A service row's optional time. A complete time is saved as it is entered; emptying the field (or
- * Clear) saves no time once the field is left, so a half-typed time never clears a saved one.
- */
-function ServiceTimeInput({ value, onCommit }: { value: string; onCommit: (time: string) => Promise<boolean> }) {
-  const [text, setText] = useState(value);
-  const [saved, setSaved] = useState(value);
-  const persisted = useRef(value);
-  const attempt = useRef(0);
-  useEffect(() => { persisted.current = value; }, [value]);
-  async function commit(time: string) {
-    const current = ++attempt.current;
-    if (!await onCommit(time) && current === attempt.current) setText(persisted.current);
-  }
-  // Follow a change saved elsewhere (another device, or this one) without remounting while typing.
-  if (saved !== value) {
-    setSaved(value);
-    setText(value);
-  }
-  return (
-    <div className="flex flex-wrap items-center gap-1">
-      <Input
-        type="time"
-        aria-label="Service time"
-        className="h-9 w-32"
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          if (isTimeValue(e.target.value) && e.target.value !== value) void commit(e.target.value);
-        }}
-        onBlur={(e) => { if (!e.target.value && value && !e.target.validity.badInput) void commit(""); }}
-      />
-      {value ? (
-        <Button size="icon" variant="ghost" className="size-9" aria-label="Clear service time" onClick={() => { setText(""); void commit(""); }}>
-          <X aria-hidden className="size-4" />
-        </Button>
-      ) : null}
-    </div>
-  );
-}
-
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={onClick}
-      className={cn("rounded-full border px-3 py-1.5 text-xs font-medium transition", on ? "border-input bg-background text-foreground shadow-sm" : "border-border hover:bg-muted")}
-    >
-      {children}
-    </button>
-  );
-}
-
-/**
- * The nearest scrolling box around `el`, scrolled so `el` shows: whole if it fits, else its top
- * (or its bottom, where the action is) at the box's edge.
- */
-function reveal(el: HTMLElement, oversized: "top" | "bottom" = "top") {
-  let box = el.parentElement;
-  while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
-  if (!box) return;
-  const r = el.getBoundingClientRect();
-  const b = box.getBoundingClientRect();
-  if (r.height > b.height) box.scrollTop += oversized === "top" ? r.top - b.top : r.bottom - b.bottom;
-  else if (r.top < b.top) box.scrollTop += r.top - b.top;
-  else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
-}
-
-/**
- * A service row's therapist, date and time, folded into one "Schedule" row that opens on tap: most
- * sales leave them as they are, so the discount and price stay in view. Each part saves on its own.
- */
-function ScheduleRow({ line, eligible, catalogLoaded, run }: { line: OrderLine; eligible: Catalog["staff"]; catalogLoaded: boolean; run: Run }) {
-  const actions = useCheckoutBackend().useActions();
-  const now = useNow();
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  const lineId = line._id;
-  const when = serviceScheduleValue(line);
-  return (
-    <div className="grid gap-3">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={`${id}-schedule`}
-        onClick={() => setOpen(!open)}
-        className="flex min-h-12 w-full items-center justify-between gap-3 text-left text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
-      >
-        <span className="text-sm">Schedule</span>
-        <span className="min-w-0 flex-1 text-right text-[13px] text-muted-foreground">{scheduleSummary(line, now)}</span>
-        <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition motion-reduce:transition-none", open && "rotate-90")} />
-      </button>
-      {open ? (
-        <div id={`${id}-schedule`} className="grid gap-4">
-          <Field label="Therapist">
-            <div className="flex flex-wrap gap-1.5">
-              <Chip on={!line.staffId} onClick={() => run(() => actions.updateLine({ lineId, staffId: null }))}>Any</Chip>
-              {eligible.map((person) => (
-                <Chip key={person._id} on={line.staffId === person._id} onClick={() => run(() => actions.updateLine({ lineId, staffId: person._id }))}>
-                  {person.name}
-                </Chip>
-              ))}
-            </div>
-            {catalogLoaded && !eligible.length ? <p className="text-xs text-muted-foreground">No one is set up for this service yet.</p> : null}
-          </Field>
-          {/* Each part is optional and saved on its own; a blank part stays unset, never "now". */}
-          <div className="flex flex-wrap gap-3">
-            <Field label="Date (optional)">
-              <DatePicker
-                aria-label="Service date"
-                size="sm"
-                className="h-9 w-40 text-sm"
-                placeholder="No date"
-                clearable
-                value={when.date}
-                onValueChange={(date) => { if (date !== when.date) void run(() => actions.updateLine({ lineId, serviceDate: date || null })); }}
-              />
-            </Field>
-            <Field label="Time (optional)">
-              <ServiceTimeInput value={when.time} onCommit={(time) => run(() => actions.updateLine({ lineId, serviceTime: time || null }))} />
-            </Field>
-          </div>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function LineEditor({ line, catalog, run, waiting, onSent }: { line: OrderLine; catalog: Catalog | undefined; run: Run; waiting: boolean; onSent: () => void }) {
-  const actions = useCheckoutBackend().useActions();
-  const access = useStaffAccess();
-  const cashier = access.role === "cashier";
-  const send = useSendApproval();
-  const [ask, setAsk] = useState<Ask | null>(null);
-  const draftKey = `${line.orderId}:${line._id}:price`;
-  const [priceOpen, setPriceOpen] = useCheckoutDraftState(`${draftKey}:open`, false);
-  const [price, setPrice] = useCheckoutDraftState(draftKey, "");
-  const [note, setNote] = useCheckoutDraftState(`${draftKey}:reason`, "");
-  const [approvalDirty, setApprovalDirty] = useState(false);
-  const priceDirty = priceOpen && (price !== (line.priceOverride ? String(satangToBaht(line.priceOverride.price)) : "") || note !== (line.priceOverride?.note ?? ""));
-  const { confirmDiscard } = useCheckoutDraft(priceDirty || approvalDirty, () => {
-    setPriceOpen(false);
-    setPrice("");
-    setNote("");
-    setAsk(null);
-    setApprovalDirty(false);
-  }, draftKey);
-  const lineId = line._id;
-  const service = catalog?.services.find((s) => s._id === line.serviceId);
-  const eligible = catalog?.staff.filter((person) => service?.staffIds.includes(person._id)) ?? [];
-
-  const priceNeedsManager = cashier && access.cashierRules.customPrice === "manager";
-
-  /** Runs a write; a cashier refused with NEEDS_APPROVAL gets the request form instead of an error. */
-  const orAsk = (write: () => Promise<unknown>, request: Ask) => run(async () => {
-    try {
-      return await write();
-    } catch (err) {
-      if (!cashier || !needsApproval(err)) throw err;
-      setAsk(request);
-      return null;
-    }
-  });
-
-  async function applyPrice() {
-    const request: Ask = { what: "custom price", payload: { kind: "customPrice", action: "overrideLinePrice", lineId, price: parseMoneyInput(price), note: note.trim() }, reason: note.trim() };
-    if (priceNeedsManager) {
-      setAsk(request);
-      return;
-    }
-    if (await orAsk(() => actions.overrideLinePrice({ lineId, price: parseMoneyInput(price), note }), request)) {
-      setPriceOpen(false);
-      setPrice("");
-      setNote("");
-    }
-  }
-
-  // A changed price can be corrected (price or reason) in place, without restoring it first.
-  function editPrice() {
-    setPrice(line.priceOverride ? String(satangToBaht(line.priceOverride.price)) : "");
-    setNote(line.priceOverride?.note ?? "");
-    setPriceOpen(true);
-  }
-  // Opening a row brings its editor into the rows' view, so the discount is on screen.
-  const editor = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const row = editor.current?.closest("li");
-    if (row) reveal(row);
-  }, []);
-  const unchangedPrice = line.priceOverride !== undefined && parseMoneyInput(price) === line.priceOverride.price && note.trim() === line.priceOverride.note;
-
-  return (
-    <div ref={editor} className="mx-3 mb-3 divide-y divide-border overflow-hidden rounded-xl bg-muted/50 px-3">
-      {/* The discount first: it is what a cashier opens a row for most often. */}
-      {line.kind === "booking" ? null : <DiscountField line={line} run={run} waiting={waiting} onSent={() => { if (!priceDirty && !approvalDirty) onSent(); }} />}
-      {line.kind === "service" ? (
-        <ScheduleRow line={line} eligible={eligible} catalogLoaded={Boolean(catalog)} run={run} />
-      ) : null}
-
-      {line.kind === "booking" ? (
-        // The booking records the stay as paid in full, so its price is changed on the booking.
-        <p className="text-xs text-muted-foreground">A stay is charged at its booked price. To change it, edit the booking, then update the row here.</p>
-      ) : (
-        <>
-          <div className="grid min-h-12 items-center gap-2">
-            {line.priceOverride && !priceOpen ? (
-              <div className="flex items-start justify-between gap-2 rounded-lg bg-amber-50 p-2 text-xs dark:bg-amber-400/10">
-                <span className="min-w-0 [overflow-wrap:anywhere]">
-                  {formatMoney(line.priceOverride.price)} instead of {formatMoney(line.unitPrice)} · “{line.priceOverride.note}”
-                </span>
-                <span className="flex shrink-0 gap-1">
-                  <Button size="sm" variant="ghost" className="h-7" onClick={editPrice}>
-                    Edit
-                  </Button>
-                  <Button size="sm" variant="ghost" className="h-7" onClick={() => void orAsk(() => actions.overrideLinePrice({ lineId, price: null, note: "" }), { what: "price restore", payload: { kind: "customPrice", action: "overrideLinePrice", lineId, price: null, note: "" } })}>
-                    Restore
-                  </Button>
-                </span>
-              </div>
-            ) : priceOpen ? (
-              <div className="grid gap-2">
-                <div className="flex items-center gap-2">
-                  <Label htmlFor={`price-${lineId}`} className="sr-only">New unit price</Label>
-                  <Input id={`price-${lineId}`} inputMode="decimal" className="h-9 w-28" value={price} onChange={(e) => setPrice(amountInput(e.target.value, MAX_PRICE / 100))} placeholder={String(satangToBaht(line.unitPrice))} autoFocus />
-                  <span className="text-xs text-muted-foreground">was {formatMoney(line.unitPrice)}</span>
-                </div>
-                <Textarea aria-label="Reason for the price change" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Why? (required, kept in the audit log)" className="min-h-16 text-sm" />
-                <div className="flex gap-2">
-                  <Button size="sm" disabled={!isAmount(price) || !note.trim() || unchangedPrice || (priceNeedsManager && waiting)} onClick={applyPrice}>{priceNeedsManager ? "Ask manager" : "Apply price"}</Button>
-                  <Button size="sm" variant="ghost" onClick={() => { void confirmDiscard().then((discard) => { if (discard) { setPriceOpen(false); setPrice(""); setNote(""); } }); }}>Cancel</Button>
-                </div>
-              </div>
-            ) : (
-              <Button size="sm" variant="ghost" aria-label={`Price ${formatMoney(line.priceOverride?.price ?? line.unitPrice)}`} className="h-12 w-full justify-between px-0 text-sm font-normal" onClick={editPrice}>
-                <span>Price</span><span className="ml-auto font-sans tabular-nums">{formatMoney(line.priceOverride?.price ?? line.unitPrice)}</span><ChevronRight aria-hidden className="size-4 text-muted-foreground" />
-              </Button>
-            )}
-          </div>
-        </>
-      )}
-
-      {ask ? (
-        <ApprovalRequestForm
-          what={ask.what}
-          initialReason={ask.reason}
-          onDraftChange={setApprovalDirty}
-          onCancel={() => { void confirmDiscard().then((discard) => { if (discard) setAsk(null); }); }}
-          onSend={async (reason) => {
-            const failed = await send(line.orderId, ask.payload, reason);
-            if (!failed) {
-              setAsk(null);
-              setPriceOpen(false);
-              setPrice("");
-              setNote("");
-            }
-            return failed;
-          }}
-        />
-      ) : null}
-
-      <Button size="sm" variant="ghost" className="h-12 w-full justify-center rounded-none text-sm text-destructive" onClick={() => { void confirmDiscard().then((discard) => { if (discard) void run(() => actions.removeLine({ lineId })); }); }}>
-        <Trash2 aria-hidden className="size-3.5" /> Remove item
-      </Button>
-    </div>
-  );
-}
-
-/**
- * One field for a line discount: "15%" or "150", echoed as "15% = ฿180" before anything is sent.
- * Within the cashier's limit it applies; over it, a reason (quick chips or typed) and "Send 15%
- * (฿180) to manager" appear right under it, and nothing on the order changes until a manager
- * approves. The server's NEEDS_APPROVAL opens the same request.
- */
-function DiscountField({ line, run, waiting, onSent }: { line: OrderLine; run: Run; waiting: boolean; onSent: () => void }) {
-  const actions = useCheckoutBackend().useActions();
-  const access = useStaffAccess();
-  const cashier = access.role === "cashier";
-  const send = useSendApproval();
-  const id = useId();
-  const draftKey = `${line.orderId}:${line._id}:discount`;
-  const { setDiscountNotice } = useCheckoutDiscountNotice();
-  const [text, setText] = useCheckoutDraftState(draftKey, discountText(line.discount));
-  const [syncedText, setSyncedText] = useCheckoutDraftState(`${draftKey}:synced`, discountText(line.discount));
-  const [observedText, setObservedText] = useCheckoutDraftState(`${draftKey}:observed`, discountText(line.discount));
-  // The server asked for a manager although the limit here allowed it (its rules are newer).
-  const [serverAsk, setServerAsk] = useCheckoutDraftState(`${draftKey}:serverAsk`, false);
-  const [reason, setReason] = useCheckoutDraftState(`${draftKey}:reason`, "");
-  const [sending, setSending] = useState(false);
-  const [saving, setSaving] = useCheckoutDraftState(`${draftKey}:saving`, false);
-  const [error, setError] = useState("");
-  const lock = useRef(false);
-  const applying = useRef(false);
-  const root = useRef<HTMLDivElement>(null);
-  const lineId = line._id;
-
-  const parsed = parseDiscount(text, line);
-  const typed = parsed?.ok ? parsed.discount : null;
-  // The discount already on the line (e.g. a manager approved it) is not a new request.
-  const applied = typed !== null && line.discount?.type === typed.type && line.discount.value === typed.value;
-  const currentText = discountText(line.discount);
-  // A subscription update is not typing. Follow it while untouched, but retain a cashier's
-  // draft (and its original baseline) if another till changes the line in the meantime.
-  useLayoutEffect(() => {
-    if (observedText !== currentText) {
-      setObservedText(currentText);
-      if (text === syncedText || applied) {
-        setSyncedText(currentText);
-        setText(currentText);
-      }
-    }
-  }, [observedText, currentText, text, syncedText, applied, setObservedText, setSyncedText, setText]);
-  // A cashier's limit, worked out as the server will (owners and managers have none).
-  const over = cashier && typed && !applied ? discountOverLimit(line, typed, access.cashierRules) : null;
-  const asking = Boolean(parsed?.ok && !applied && (over || serverAsk));
-  useCheckoutDraft(!saving && ((text !== syncedText && !applied) || Boolean(reason.trim())), () => {
-    setText(currentText);
-    setSyncedText(currentText);
-    setReason("");
-    setServerAsk(false);
-    setError("");
-  }, draftKey);
-
-  // The reason and Send appear under the field; keep them (and the field, if it fits) on screen.
-  useEffect(() => {
-    if (asking && root.current) reveal(root.current, "bottom");
-  }, [asking]);
-
-  function change(next: string) {
-    setText(next);
-    setServerAsk(false);
-    setError("");
-  }
-
-  async function apply() {
-    if (!typed || applied || asking || saving || applying.current) return;
-    applying.current = true;
-    // Blur runs before the next row/close action. This is now a save, not a discardable draft.
-    flushSync(() => setSaving(true));
-    let refused = false;
-    try {
-      const saved = await run(async () => {
-        try {
-          return await actions.updateLine({ lineId, discount: typed });
-        } catch (err) {
-          if (!cashier || !needsApproval(err)) throw err;
-          refused = true;
-          setServerAsk(true);
-          if (!document.getElementById(`checkout-discount-${lineId}`)) setDiscountNotice(previous => ({
-            orderId: line.orderId,
-            lineId,
-            discount: discountText(line.discount),
-            message: `${previous && previous.lineId !== lineId ? "Latest: " : ""}${discountText(typed)}${typed.type === "amount" ? " baht" : ""} off ${line.name} needs a manager — not applied.`,
-          }));
-          return null;
-        }
-      });
-      if (saved && !refused) {
-        const savedText = discountText(typed);
-        setText(savedText);
-        setSyncedText(savedText);
-        setReason("");
-      }
-    } finally {
-      applying.current = false;
-      setSaving(false);
-    }
-  }
-
-  async function sendRequest() {
-    if (!typed || !reason.trim() || lock.current) return;
-    lock.current = true;
-    setSending(true);
-    setError("");
-    const failed = await send(line.orderId, { kind: "discount", lineId, discount: typed }, reason.trim());
-    lock.current = false;
-    setSending(false);
-    if (failed) setError(failed);
-    else {
-      setDiscountNotice(current => current?.lineId === lineId ? null : current);
-      setText(discountText(line.discount));
-      setReason("");
-      setServerAsk(false);
-      onSent();
-    }
-  }
-
-  const status = parsed ? (parsed.ok ? parsed.echo : parsed.error) : "";
-  return (
-    <div ref={root} id={`checkout-discount-${lineId}`} className="grid min-h-12 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2">
-      <div className="grid gap-0.5 py-2 text-xs font-medium text-muted-foreground">
-        <Label htmlFor={`${id}-discount`} className="text-sm font-normal text-foreground">Discount</Label>
-        {/* A cashier's limit in plain sight, so learning it costs no tap. */}
-        {cashier ? (
-          <span id={`${id}-limit`} data-testid="discount-limit" className="text-[13px] font-normal">
-            Up to {formatPercent(access.cashierRules.discountLimitPercent)}% without approval
-          </span>
-        ) : null}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          id={`${id}-discount`}
-          aria-label="Discount"
-          className="h-11 w-32 bg-background text-right font-sans tabular-nums"
-          value={text}
-          autoComplete="off"
-          enterKeyHint="done"
-          placeholder="0%"
-          aria-describedby={cashier ? `${id}-limit ${id}-echo` : `${id}-echo`}
-          aria-invalid={parsed && !parsed.ok ? true : undefined}
-          readOnly={sending || saving}
-          aria-busy={sending || saving}
-          onChange={(e) => change(e.target.value)}
-          onBlur={() => void apply()}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void apply(); } }}
-        />
-        {/* Shown once there is a new discount to apply; over the limit, Send takes its place. */}
-        {parsed?.ok && !applied && !asking ? (
-          <Button size="sm" variant="outline" onClick={() => void apply()}>
-            Apply {parsed.what}
-          </Button>
-        ) : null}
-        {line.discount ? (
-          <Button size="sm" variant="ghost" disabled={sending} onClick={async () => { if (await run(() => actions.updateLine({ lineId, discount: null }))) change(""); }}>
-            Remove
-          </Button>
-        ) : null}
-      </div>
-      <p id={`${id}-echo`} data-testid="discount-echo" className={cn("col-span-2 text-xs font-sans tabular-nums empty:hidden", parsed && !parsed.ok ? "text-destructive" : "text-muted-foreground")}>
-        {status}
-        {over ? (
-          <span data-testid="discount-limit-hint" className="text-amber-800 dark:text-amber-300">
-            {/* A price change on the line counts too, so then name the whole reduction. */}
-            {parsed?.ok && Math.abs(over.amount - parsed.amount) >= 0.005
-              ? ` · ${formatMoney(over.amount)} off in total is over your ${formatPercent(over.limitPercent)}% limit`
-              : ` · Over your ${formatPercent(over.limitPercent)}% limit`}
-          </span>
-        ) : null}
-      </p>
-      {asking && parsed?.ok ? (
-        <div role="group" aria-label="Ask a manager" className="col-span-2 grid gap-2">
-          <ReasonField compact value={reason} onChange={setReason} chips={REASON_CHIPS.discount} disabled={sending} />
-          {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-          {/* One request at a time per order: a second waits until the first is decided. */}
-          <Button className="h-auto min-h-10 w-full whitespace-normal" disabled={!reason.trim() || sending || waiting} onClick={() => void sendRequest()}>
-            {sending ? <Spinner label="Sending" className="text-current" /> : null}
-            Send {parsed.what} to manager
-          </Button>
-        </div>
-      ) : null}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useConvex, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { useRouter } from "@/platform/navigation";
 import { api } from "convex/_generated/api";
@@ -9,10 +10,15 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ServiceDialog } from "@/components/admin/ServiceDialog";
 import { ServiceStaffMatrix } from "@/components/admin/AdminServiceStaffMatrix";
 import { BulkTimeOffDialog, TimeOffFields, conflictText, readTimeOff } from "@/components/admin/AdminStaffTimeOff";
-import { adminStaffTabPath } from "@/components/admin/admin-routes";
+import { staffCalendarHref } from "@/lib/staff-links";
+import { adminSettingsTabPath } from "@/components/admin/admin-routes";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import Link from "@/platform/link";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DisabledReason } from "@/components/admin/DisabledReason";
 import { ServiceThumbZoom } from "@/components/admin/ServicePhoto";
+import { CalendarColorPicker } from "@/components/admin/CalendarColorPicker";
+import { useTranslations } from "@/platform/intl";
 import { StaffAvatarPhotoButton, StaffListPhotoButton } from "@/components/admin/StaffAvatarPhoto";
 import { HistoryDisclosure, RecordHistoryPanel } from "@/components/admin/RecordHistoryPanel";
 import { usePhotoDraft } from "@/components/admin/usePhotoDraft";
@@ -32,10 +38,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { Toast, useToast } from "@/components/ui/toast";
 import {
   WEEKDAYS,
   errorText,
   formatTimeOff,
+  resortIsoDate,
   timeOffInput,
   timeOffRange,
   timeOffRangeProblem,
@@ -68,6 +76,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
   const services = useQuery(api.services.admin.listServices, { includeArchived: true });
   const [editing, setEditing] = useState<{ kind: "staff"; staff?: Staff } | { kind: "service"; service?: Service } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [search, setSearch] = useState({ staff: "", services: "" });
   const [view, setView] = useState<"list" | "matrix">("list");
   const [matrixDirty, setMatrixDirty] = useState(false);
   const [bulkTimeOff, setBulkTimeOff] = useState(false);
@@ -78,7 +87,11 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
   const convex = useConvex();
   const router = useRouter();
   const [error, setError] = useState("");
+  const archiveNotice = useToast();
   const confirm = useConfirm();
+  // Team is owner-only (isOwnerOnlySettingsTab); others see where it lives without a link they can't open.
+  const caps = useStaffAccess().capabilities;
+  const canManageTeam = caps.operations && caps.manageTeam;
   // Staff tabs ask via hasUnsavedChanges(); reloads and sidebar links are guarded here.
   useUnsavedChangesGuard(matrixDirty && section === "services" && view === "matrix");
 
@@ -118,7 +131,16 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
   const staffNames = new Map(staff.map((s) => [s._id as string, s.name]));
   const rows = section === "staff" ? staff : services;
   const archivedCount = rows.filter((row) => row.status === "archived").length;
-  const visibleCount = showArchived ? rows.length : rows.length - archivedCount;
+  const needle = search[section].trim().toLowerCase();
+  const matchingStaff = staff.filter((person) => (
+    (showArchived || person.status === "active") && `${person.name} ${person.role}`.toLowerCase().includes(needle)
+  ));
+  const matchingServices = services.filter((service) => {
+    if (!showArchived && service.status !== "active") return false;
+    const assignees = service.staffIds.map((id) => staffNames.get(id) ?? "");
+    return [service.name, service.category, ...assignees].join(" ").toLowerCase().includes(needle);
+  });
+  const visibleCount = section === "staff" ? matchingStaff.length : matchingServices.length;
   const hasActiveStaff = staff.some((s) => s.status === "active");
 
   async function run(action: () => Promise<unknown>, fallback: string) {
@@ -140,7 +162,9 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
           confirmLabel: "Open calendar",
         })
       ) {
-        router.push(adminStaffTabPath("calendar"));
+        // Land on the earliest blocking appointment's date with this person shown and that appointment open.
+        const first = await convex.query(api.services.admin.firstUpcomingAppointment, { staffId: person._id });
+        router.push(staffCalendarHref(first ? { date: resortIsoDate(first.start), staffId: person._id, appointmentId: first.appointmentId } : { staffId: person._id }));
       }
       return;
     }
@@ -156,7 +180,13 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
       confirmLabel: "Archive",
       destructive: true,
     });
-    if (confirmed) await run(() => archiveStaff({ staffId: person._id }), "Could not archive.");
+    if (confirmed) await run(async () => {
+      const { archivedAt } = await archiveStaff({ staffId: person._id });
+      archiveNotice.show(`${person.name} archived`, {
+        label: "Undo",
+        run: () => updateStaff({ staffId: person._id, status: "active", expectedArchivedAt: archivedAt }),
+      });
+    }, "Could not archive.");
   }
 
   async function archiveOffering(service: Service) {
@@ -172,12 +202,35 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
 
   return (
     <section className="border border-border bg-card">
+      {section === "staff" ? <Toast current={archiveNotice.current} busy={archiveNotice.busy} error={archiveNotice.error} run={archiveNotice.run} dismiss={archiveNotice.dismiss} /> : null}
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-        <p className="min-w-60 flex-1 text-sm text-muted-foreground">
-          {section === "staff"
-            ? "Who performs services, and when they work. Breaks show as blocked time on the calendar."
-            : "What guests can book, how long it takes, and who can do it."}
+        <p className="min-w-0 basis-full text-sm text-muted-foreground lg:basis-auto lg:flex-1">
+          {section === "staff" ? (
+            <>
+              Resort-wide therapist profiles and working hours.{" "}
+              {canManageTeam ? (
+                <>Staff logins and access are managed in <Link className="font-medium text-foreground underline underline-offset-2" href={adminSettingsTabPath("team")}>Settings → Team</Link>.</>
+              ) : (
+                "Staff logins and access are managed by the owner in Settings → Team."
+              )}
+            </>
+          ) : (
+            "What guests can book, how long it takes, and who can do it."
+          )}
         </p>
+        {!(section === "services" && view === "matrix") ? (
+          <Input
+            type="search"
+            aria-label={section === "staff" ? "Search staff" : "Search services"}
+            placeholder={section === "staff" ? "Search name or role…" : "Search name, category or staff…"}
+            value={search[section]}
+            onChange={(event) => {
+              const value = event.target.value;
+              setSearch((current) => ({ ...current, [section]: value }));
+            }}
+            className="min-h-11 w-full min-w-0 sm:w-56 lg:min-h-9"
+          />
+        ) : null}
         {section === "services" ? (
           <div className="flex h-9 rounded-lg border border-border bg-muted/40 p-0.5" role="group" aria-label="Services view">
             {([["list", "List"], ["matrix", "Who does what"]] as const).map(([key, label]) => (
@@ -227,9 +280,9 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
         </DisabledReason>
       </div>
       {error ? (
-        <p role="alert" className="border-b border-border bg-destructive/10 px-4 py-2 text-sm text-destructive">
-          {error}
-        </p>
+        <Alert variant="destructive" layout="strip">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
 
       {section === "services" && view === "matrix" ? (
@@ -241,9 +294,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
       ) : (
         <ul className="divide-y divide-border">
           {section === "staff"
-            ? staff
-                .filter((s) => showArchived || s.status === "active")
-                .map((s) => (
+            ? matchingStaff.map((s) => (
                   <Row
                     key={s._id}
                     archived={s.status === "archived"}
@@ -255,9 +306,7 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
                     onRestore={() => run(() => updateStaff({ staffId: s._id, status: "active" }), "Could not restore.")}
                   />
                 ))
-            : services
-                .filter((s) => showArchived || s.status === "active")
-                .map((s) => (
+            : matchingServices.map((s) => (
                   <Row
                     key={s._id}
                     archived={s.status === "archived"}
@@ -275,7 +324,12 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
                 ))}
           {visibleCount === 0 ? (
             <li className="grid justify-items-center gap-3 px-4 py-10 text-center text-sm text-muted-foreground">
-              {rows.length
+              {needle ? (
+                <>
+                  <span>No {section} match “{search[section].trim()}”.</span>
+                  <Button size="sm" variant="outline" onClick={() => setSearch((current) => ({ ...current, [section]: "" }))}>Clear search</Button>
+                </>
+              ) : rows.length
                 ? `Every ${section === "staff" ? "staff member" : "service"} is archived.`
                 : section === "staff"
                   ? "No staff yet. Add the people who perform services."
@@ -398,7 +452,44 @@ function isSimpleSchedule(staff?: Staff) {
   );
 }
 
+function FulfillmentAccount({ staffId }: { staffId: Id<"staff"> }) {
+  const save = useMutation(api.services.intake.setFulfillmentAccount);
+  const [email, setEmail] = useState("");
+  const [status, setStatus] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function update(next: string | null) {
+    if (saving) return;
+    setStatus("");
+    setSaving(true);
+    try {
+      await save({ staffId, email: next });
+      setStatus(next ? `Linked ${next}` : "Account unlinked.");
+      setEmail("");
+    } catch (err) {
+      setStatus(errorText(err, "Could not update the linked account."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <fieldset className="grid gap-2 rounded-md border p-3" disabled={saving}>
+      <legend className="px-1 text-sm font-medium">Assigned staff access</legend>
+      <Field label="Accepted team account email" htmlFor="st-service-account">
+        <Input id="st-service-account" type="email" value={email} onChange={event => setEmail(event.target.value)} />
+      </Field>
+      <div className="flex gap-2">
+        <Button type="button" variant="outline" disabled={!email.trim()} onClick={() => void update(email.trim())}>Link account</Button>
+        <Button type="button" variant="ghost" onClick={() => void update(null)}>Unlink account</Button>
+      </div>
+      {status ? <p role="status" className="text-sm">{status}</p> : null}
+    </fieldset>
+  );
+}
+
 function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void }) {
+  const canManageTeam = useStaffAccess().capabilities.manageTeam;
   const createStaff = useMutation(api.services.commands.createStaff.createStaff);
   const updateStaff = useMutation(api.services.commands.updateStaff.updateStaff);
   const addTimeOff = useMutation(api.services.commands.addTimeOff.addTimeOff);
@@ -417,6 +508,9 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
   const photo = usePhotoDraft(staff?.avatarUrl);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState("");
+  const calendarT = useTranslations("Commerce.calendar");
+  // Older profiles keep their hex colour until someone picks a preset.
+  const [color, setColor] = useState(staff?.color ?? "green");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -484,16 +578,19 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
           <DialogDescription>Resort time (Bangkok). Breaks and time off block bookings automatically.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_56px] gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <Field label="Name" htmlFor="st-name">
               <Input id="st-name" name="name" defaultValue={staff?.name} required />
             </Field>
             <Field label="Role" htmlFor="st-role">
               <Input id="st-role" name="role" defaultValue={staff?.role} placeholder="Massage therapist" required />
             </Field>
-            <Field label="Color" htmlFor="st-color">
-              <Input id="st-color" name="color" type="color" defaultValue={staff?.color ?? "#8EAB8B"} className="p-1" />
-            </Field>
+          </div>
+          {staff && canManageTeam ? <FulfillmentAccount staffId={staff._id} /> : null}
+          <div className="grid gap-2">
+            <p className="text-sm font-medium">{calendarT("calendarColour")}</p>
+            <CalendarColorPicker label={calendarT("calendarColour")} name="color" value={color} onChange={(next) => next && setColor(next)} disabled={saving} />
+            <p className="text-xs text-muted-foreground">{calendarT("staffColourHelp")}</p>
           </div>
           <div className="grid justify-items-start gap-2">
             <p className="text-sm font-medium">Photo (optional)</p>
@@ -501,7 +598,7 @@ function StaffDialog({ staff, onClose }: { staff?: Staff; onClose: () => void })
               label
               staff={{
                 name: staff?.name ?? "",
-                color: staff?.color ?? "#8EAB8B",
+                color,
                 avatarUrl: photo.url,
               }}
               avatarClassName="size-14"

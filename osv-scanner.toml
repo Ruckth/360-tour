@@ -1,0 +1,9 @@
+[[IgnoredVulns]]
+id = "GHSA-834v-8h66-3h79"
+effectiveUntil = 2027-02-26
+reason = "Happy DOM runs only in Vitest on repository-controlled fixtures. The ESM compiler fix requires the breaking 21.x upgrade."
+
+[[IgnoredVulns]]
+id = "GHSA-c8p4-j97h-3vg8"
+effectiveUntil = 2027-02-26
+reason = "Happy DOM runs only in Vitest on repository-controlled fixtures. The fix changes default iframe and stylesheet loading in 21.x."

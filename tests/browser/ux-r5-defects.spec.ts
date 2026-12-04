@@ -106,7 +106,7 @@ for (const width of [390, 1180]) {
 test("Booking rules have visible and spoken units and an explicit empty cutoff", async ({ page }) => {
   await settings(page, "bookingRules");
   const panel = page.getByRole("region", { name: "Booking rules", exact: true });
-  for (const [label, unit] of [["Hold unpaid bookings for", "minutes"], ["Chat booking quote expires after", "minutes"], ["Pre-arrival email", "days before"], ["Review request email", "days after"], ["Minimum stay", "nights"], ["Book up to", "days ahead"]]) {
+  for (const [label, unit] of [["Reservation held while awaiting payment", "minutes"], ["Guest confirmation window for chat quotes", "minutes"], ["Pre-arrival email", "days before"], ["Review request email", "days after"], ["Minimum stay", "nights"], ["Book up to", "days ahead"]]) {
     const input = panel.getByRole("textbox", { name: label, exact: true });
     await expect(input).toHaveAccessibleDescription(unit);
     await expect(input.locator("..").getByText(unit === "minutes" ? "min" : unit, { exact: true })).toBeVisible();
@@ -151,9 +151,9 @@ for (const theme of ["light", "dark"]) {
       return (high + 0.05) / (low + 0.05);
     });
     expect(contrast).toBeGreaterThanOrEqual(3);
-    const subtitle = page.locator("#kpi-title + p");
-    const range = (await subtitle.innerText()).split(" · ")[0];
-    expect(range).toMatch(/\d.*2026/);
+    const scope = page.getByRole("region", { name: "Report scope", exact: true });
+    const range = "8 Oct–6 Nov 2026";
+    await expect(scope.getByText(range, { exact: true })).toBeVisible();
     expect((await page.locator("body").innerText()).split(range).length - 1).toBe(1);
   });
 }

@@ -1,9 +1,17 @@
 "use client";
 
+import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFields";
+import { validateIntakeAnswers, type IntakeAnswers } from "convex/shared/intakeRules";
+import { staffDateTime } from "@/lib/staff-time";
+
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
-import { useRef, useState, type FormEvent } from "react";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import { staffDate } from "@/lib/staff-time";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { BedDouble } from "lucide-react";
+import { useTranslations } from "@/platform/intl";
 import { appointmentEntrySlot, appointmentEntryStatus, isPastEntry } from "@/components/admin/appointment-entry";
 import { ServicePicker } from "@/components/admin/ServicePicker";
 import { formatMoney } from "@/components/admin/labels";
@@ -29,7 +37,8 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { hasDurations, priceFrom, serviceOption, serviceOptions } from "@/lib/service-options";
+import { formatOptionPrice, hasDurations, priceFrom, serviceOption, serviceOptions } from "@/lib/service-options";
+import { DEFAULT_RANGE_CANCELLATION } from "convex/shared/rangedPrice";
 import {
   DAY_MS,
   errorText,
@@ -104,8 +113,10 @@ export function NewAppointmentDialog({
   onClose: () => void;
   onCreated: (id: Id<"appointments">, start: number) => void;
 }) {
+  const t = useTranslations("Commerce.calendar");
   const createAppointment = useMutation(api.services.commands.createAppointment.createAppointment);
   const { rebook, stay } = draft;
+  const linked = useQuery(api.bookings.admin.stayAppointments, stay ? { bookingId: stay.bookingId } : "skip");
   const allServices = useQuery(api.services.admin.listServices, { includeArchived: true });
   const allStaff = useQuery(api.services.admin.listStaff, { includeArchived: true });
   const services = allServices ?? initialServices;
@@ -129,11 +140,13 @@ export function NewAppointmentDialog({
   const [staffChoice, setStaffChoice] = useState<string>(draft.staffId ?? "auto");
   const [date, setDate] = useState(draft.date);
   const [start, setStart] = useState<number | null>(draft.start ?? null);
-  const [startChange, setStartChange] = useState<"duration" | "staff" | null>(null);
+  const [startChange, setStartChange] = useState<"duration" | "staff" | "slot" | null>(null);
   const clearStart = () => {
     setStart(null);
     setStartChange(null);
   };
+  /** Another service keeps the tapped or chosen time when it is open, else shows the next open one. */
+  const keepStart = () => setStartChange(null);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const [error, setError] = useState("");
@@ -145,6 +158,41 @@ export function NewAppointmentDialog({
   const qualified = staff.filter(person => historicalDate || (person.status === "active" && service?.staffIds.includes(person._id)));
   const staffId = qualified.some(person => person._id === staffChoice) ? staffChoice as Id<"staff"> : undefined;
   const [historicalReason, setHistoricalReason] = useState("");
+  // D19: an explicit stay attachment, separate from the guest contact fields and from any payment.
+  const [attachedStay, setAttachedStay] = useState<AttachableStay | null>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const [guestName, setGuestName] = useState(rebook?.guestName ?? "");
+  /** The stay came from a guest-name suggestion, so it belongs to whoever that name says. */
+  const [linkedByName, setLinkedByName] = useState(false);
+  const [unlinked, setUnlinked] = useState(false);
+  const setName = (value: string) => {
+    if (nameInput.current) nameInput.current.value = value;
+    setGuestName(value);
+  };
+  /** A guest-name suggestion names the guest and links their stay. */
+  const pickStayingGuest = (next: AttachableStay) => {
+    setAttachedStay(next);
+    setLinkedByName(true);
+    setUnlinked(false);
+    setName(next.guestName);
+  };
+  /** The manual stay picker links a stay (a companion can book on it) and fills only an empty name. */
+  const pickStay = (next: AttachableStay | null) => {
+    setAttachedStay(next);
+    setLinkedByName(false);
+    setUnlinked(false);
+    if (next && !nameInput.current?.value.trim()) setName(next.guestName);
+  };
+  const changeName = (value: string) => {
+    setGuestName(value);
+    // Renaming a suggested guest means someone else: their stay must be picked again.
+    if (linkedByName && attachedStay && value.trim() !== attachedStay.guestName) {
+      setAttachedStay(null);
+      setLinkedByName(false);
+      setUnlinked(true);
+    }
+  };
+  const stayOutsideDate = attachedStay !== null && (date < attachedStay.checkIn || date > attachedStay.checkOut);
   const pickable = services.filter(s => historicalDate || s.status === "active").map(s => s.status === "archived" ? { ...s, name: `${s.name} (archived)` } : s);
 
   const slots = useQuery(
@@ -153,7 +201,7 @@ export function NewAppointmentDialog({
   );
   // A time that has already started is past work, never a new booking's default.
   const openSlots = slots?.filter((slot) => slot.start >= now);
-  // Keep the chosen time after a duration change, including subsequent staff changes.
+  // Keep an explicit time selected until staff choose another one.
   const exact = startChange !== null && start !== null && start >= now && !otherTime;
   const selectedSlot = exact ? openSlots?.find((slot) => slot.start === start) : appointmentEntrySlot(openSlots, start, staffId, now);
   const closedStart = exact && openSlots !== undefined && !selectedSlot ? start : null;
@@ -163,42 +211,55 @@ export function NewAppointmentDialog({
   let closedStartMessage = "";
   if (closedStart !== null && option) {
     const time = resortTime24(closedStart);
-    closedStartMessage = startChange === "staff"
+    closedStartMessage = startChange === "slot"
+      ? `${time} is no longer open. Pick another time.`
+      : startChange === "staff"
       ? assigned ? `${assigned.name} isn't available at ${time}. Pick another time.` : `No qualified staff are available at ${time}. Pick another time.`
       : `${time} isn't open for ${option.durationMin} min. Pick another time.`;
   }
   const entryStart = selectedSlot?.start ?? start;
   const completed = entryStart !== null && service !== undefined && appointmentEntryStatus(entryStart, option?.durationMin ?? service.durationMin, now) === "completed";
   const inProgress = entryStart !== null && !completed && entryStart <= now;
+  const intake = useQuery(api.services.intake.bookingFields, serviceId && !completed ? { serviceId } : "skip");
+  const intakeKey = `${serviceId}:${intake?.revision}`;
+  const [intakeDraft, setIntakeDraft] = useState<{ key: string; answers: IntakeAnswers }>();
+  const intakeAnswers = intakeDraft?.key === intakeKey ? intakeDraft.answers : {};
   // Chips or the typed time, never both: earlier days and "Other time…" type it.
   const typedTime = date < today || otherTime || (start !== null && start < now);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedSlot || !serviceId || submitting.current) return;
+    if (!selectedSlot || !serviceId || stayOutsideDate || submitting.current) return;
     const form = new FormData(event.currentTarget);
     const text = (name: string) => String(form.get(name) ?? "").trim();
     submitting.current = true;
     setSaving(true);
     setError("");
     try {
+      const answers = intake ? validateIntakeAnswers(intake.fields, "booking", "desk", intakeAnswers) : undefined;
       const result = await createAppointment({
         serviceId,
+        ...(intake ? { intakeRevision: intake.revision, intakeAnswers: answers } : {}),
         ...durationArg,
-        // The server refuses the booking if this price changed since staff saw it.
+        // The server refuses the booking if this price or range changed since staff saw it.
         expectedPrice: option?.price ?? service?.price,
+        expectedRange: option ? (option.rangedPrice ?? null) : undefined,
         start: selectedSlot.start,
         historicalReason: historicalReason.trim() || undefined,
         // Book exactly who the preview showed.
         staffId: assignedId,
         ...(stay
           ? { guestName: stay.guestName, guestPhone: stay.guestPhone, guestEmail: stay.guestEmail, bookingId: stay.bookingId }
-          : { guestName: text("guestName"), guestPhone: text("guestPhone"), guestEmail: text("guestEmail") || undefined }),
+          : { guestName: text("guestName"), guestPhone: text("guestPhone"), guestEmail: text("guestEmail") || undefined, ...(attachedStay ? { bookingId: attachedStay._id } : {}) }),
         ...(rebook ? { rebookedFromId: rebook._id } : {}),
       });
       rememberService(serviceId, option?.durationMin ?? service?.durationMin ?? 0);
       onCreated(result.appointmentId, selectedSlot.start);
     } catch (err) {
+      if (!typedTime) {
+        setStart(selectedSlot.start);
+        setStartChange("slot");
+      }
       setError(errorText(err, "Could not create the appointment."));
     } finally {
       submitting.current = false;
@@ -217,7 +278,7 @@ export function NewAppointmentDialog({
         variant={active ? "default" : "outline"}
         aria-pressed={active}
         className="px-0 tabular-nums"
-        onClick={() => setStart(slot.start)}
+        onClick={() => { setStart(slot.start); setStartChange("slot"); setError(""); }}
       >
         {label}
       </Button>
@@ -266,6 +327,17 @@ export function NewAppointmentDialog({
         <form onSubmit={submit} className="flex min-h-0 flex-col gap-4">
           <div className="min-h-0 overflow-y-auto">
             <fieldset disabled={saving} className="grid min-w-0 gap-4">
+              {stay ? (
+                <section aria-label="Linked spa appointments" className="grid gap-1 text-sm">
+                  <h3 className="font-medium">Linked spa appointments</h3>
+                  {!linked ? <p role="status">Loading appointments…</p> : linked.appointments.length ? (
+                    <ul>{linked.appointments.map((appointment) => (
+                      <li key={appointment._id}>{appointment.serviceName} · {staffDateTime(appointment.start)} · {appointment.status.replaceAll("_", " ")}</li>
+                    ))}</ul>
+                  ) : <p>No linked appointments.</p>}
+                  {linked?.complete === false ? <p>Some linked appointments could not be shown.</p> : null}
+                </section>
+              ) : null}
               <div className="grid gap-2">
                 {pickable.length <= SERVICE_CHIPS ? (
                   <fieldset className="grid gap-2">
@@ -280,7 +352,7 @@ export function NewAppointmentDialog({
                           onClick={() => {
                             setServiceId(s._id);
                             setDuration(undefined);
-                            clearStart();
+                            keepStart();
                           }}
                         >
                           {s.name} · {priceFrom(s, (amount) => formatMoney(amount, s.currency))}
@@ -300,7 +372,7 @@ export function NewAppointmentDialog({
                       onChange={(value) => {
                         setServiceId(value);
                         setDuration(undefined);
-                        clearStart();
+                        keepStart();
                       }}
                     />
                   </>
@@ -320,10 +392,21 @@ export function NewAppointmentDialog({
                   />
                 ) : null}
                 {service && option ? (
-                  <p className="text-xs text-muted-foreground">
-                    {option.durationMin} min · {formatMoney(option.price, service.currency)}
-                    {service.bufferMin ? ` · ${service.bufferMin} min turnaround` : ""}
-                  </p>
+                  <div className="grid gap-1 text-xs text-muted-foreground">
+                    <p>
+                      {option.durationMin} min · {formatOptionPrice(option, (amount) => formatMoney(amount, service.currency))}
+                      {service.bufferMin ? ` · ${service.bufferMin} min turnaround` : ""}
+                    </p>
+                    {option.rangedPrice ? (
+                      <div className="rounded-lg border border-border/70 bg-muted/40 p-2.5 text-xs">
+                        <p className="font-medium text-foreground">
+                          Disclosed deposit: {formatMoney(option.rangedPrice.deposit, service.currency)} · Final price set within {formatOptionPrice(option, (amount) => formatMoney(amount, service.currency))}
+                        </p>
+                        <p className="mt-1">{option.rangedPrice.conditions}</p>
+                        <p className="mt-1">{option.rangedPrice.cancellationPolicy ?? DEFAULT_RANGE_CANCELLATION}</p>
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -424,6 +507,16 @@ export function NewAppointmentDialog({
                         Next day
                       </Button>
                       {otherTimeChip}
+                      {serviceId && date >= today ? (
+                        <NextOpenTime
+                          args={{ serviceId, ...durationArg, afterDate: date, staffId }}
+                          onChoose={(slot) => {
+                            setDate(slot.date);
+                            setStartChange("slot");
+                            setStart(slot.start);
+                          }}
+                        />
+                      ) : null}
                     </div>
                   ) : (
                     <div className="grid max-h-48 grid-cols-4 gap-1.5 overflow-y-auto sm:grid-cols-8">
@@ -450,9 +543,12 @@ export function NewAppointmentDialog({
               {review?.needsReason ? <div className="grid gap-2"><Label htmlFor="na-reason">Reason for the historical overlap</Label><Input id="na-reason" required maxLength={500} value={historicalReason} onChange={event => setHistoricalReason(event.target.value)} /></div> : null}
               {stay ? null : (
                 <>
+                  <StayAttachPicker date={date} value={attachedStay} onChange={pickStay} />
                   <div className="grid gap-2">
                     <Label htmlFor="na-name">Guest name (optional)</Label>
-                    <Input id="na-name" name="guestName" defaultValue={rebook?.guestName} />
+                    <Input ref={nameInput} id="na-name" name="guestName" autoComplete="off" defaultValue={rebook?.guestName} onChange={(event) => changeName(event.target.value)} />
+                    {unlinked ? <p role="status" className="text-xs text-muted-foreground">{t("stayUnlinked")}</p> : null}
+                    {attachedStay ? null : <StayingGuestSuggestions date={date} name={guestName} onPick={pickStayingGuest} />}
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="grid gap-2">
@@ -466,6 +562,8 @@ export function NewAppointmentDialog({
                   </div>
                 </>
               )}
+              {intake ? <AppointmentIntakeFields prefix="na-intake" fields={intake.fields} stage="booking" answers={intakeAnswers}
+                onChange={answers => setIntakeDraft({ key: intakeKey, answers })} /> : null}
               {error ? (
                 <p role="alert" className="text-sm text-destructive">
                   {error}
@@ -474,7 +572,7 @@ export function NewAppointmentDialog({
             </fieldset>
           </div>
           <DialogFooter className="shrink-0 border-t border-border bg-card pt-3">
-            <Button type="submit" disabled={saving || !selectedSlot || review === undefined || Boolean(review.problem) || Boolean(review.needsReason && !historicalReason.trim())}>
+            <Button type="submit" disabled={saving || (!completed && intake === undefined) || stayOutsideDate || !selectedSlot || review === undefined || Boolean(review.problem) || Boolean(review.needsReason && !historicalReason.trim())}>
               {saving ? <Spinner className="text-current" /> : null}
               {service && selectedSlot ? `Book ${service.name}${multiple && option ? ` · ${option.durationMin} min` : ""} · ${resortTime24(selectedSlot.start)}` : rebook ? "Book again" : "Book appointment"}
             </Button>
@@ -482,5 +580,127 @@ export function NewAppointmentDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** D20: the first open time on a later date for the chosen service, length and staff, within a bounded window. */
+export function NextOpenTime({ args, onChoose }: {
+  args: FunctionArgs<typeof api.services.admin.findNextOpenSlot>;
+  onChoose: (slot: { date: string; start: number }) => void;
+}) {
+  const next = useQuery(api.services.admin.findNextOpenSlot, args);
+  if (next === undefined) return <span role="status" className="w-full text-xs">Looking for the next open time…</span>;
+  if (!next.slot) {
+    return (
+      <span className="w-full text-xs">
+        No open times from {staffDate(resortMidnight(next.from), { weekday: true })} through {staffDate(resortMidnight(next.through), { weekday: true })} for these choices. Change the date, staff or length.
+      </span>
+    );
+  }
+  const slot = next.slot;
+  return (
+    <>
+      <span className="w-full text-xs">Search window {staffDate(resortMidnight(next.from), { weekday: true })} through {staffDate(resortMidnight(next.through), { weekday: true })}.</span>
+      <Button type="button" size="sm" className="w-full sm:w-auto" onClick={() => onChoose(slot)}>
+        Next open: {staffDate(slot.start, { weekday: true })} · {resortTime24(slot.start)}
+      </Button>
+    </>
+  );
+}
+
+type AttachableStay = FunctionReturnType<typeof api.bookings.admin.searchAttachableStays>["stays"][number];
+
+/**
+ * Up to three staying guests whose name starts like the one being typed (after a short pause), so
+ * an in-house guest is picked, named and put on their stay with one tap instead of a second search.
+ */
+function StayingGuestSuggestions({ date, name, onPick }: { date: string; name: string; onPick: (stay: AttachableStay) => void }) {
+  const t = useTranslations("Commerce.calendar");
+  const typed = name.trim();
+  const [query, setQuery] = useState(typed);
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(typed), 250);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  const found = useQuery(api.bookings.admin.searchAttachableStays, query.length >= 2 && query === typed ? { query, date } : "skip");
+  const all = (found?.stays ?? []).filter((stay) => stay.guestName.toLowerCase() !== typed.toLowerCase());
+  // Stays that would read the same can't be told apart with one tap; the stay picker shows more.
+  const count = new Map<string, number>();
+  for (const stay of all) count.set(stayLabel(stay), (count.get(stayLabel(stay)) ?? 0) + 1);
+  const matches = all.filter((stay) => count.get(stayLabel(stay)) === 1).slice(0, 3);
+  const ambiguous = matches.length < Math.min(all.length, 3);
+  // When suggestions appear, bring them into view inside the dialog (a phone keyboard can hide them).
+  const shown = matches.length > 0 || ambiguous;
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (shown) list.current?.scrollIntoView({ block: "nearest" });
+  }, [shown]);
+  if (!shown) return null;
+  return (
+    <div ref={list} className="grid gap-1">
+      {matches.length ? (
+        <ul aria-label={t("stayingGuests")} className="grid gap-1">
+          {matches.map((stay) => (
+            <li key={stay._id}>
+              <Button type="button" variant="outline" size="sm" className="h-auto w-full justify-start whitespace-normal py-2 text-start" onClick={() => onPick(stay)}>
+                <BedDouble aria-hidden className="size-4 text-muted-foreground" />
+                <span className="min-w-0">{stayLabel(stay)}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {ambiguous ? <p role="status" className="text-xs text-muted-foreground">{t("severalStays")}</p> : null}
+    </div>
+  );
+}
+
+/** Guest, villa, status, dates and code: enough to tell two stays with the same guest name apart. */
+function stayLabel(stay: AttachableStay) {
+  return `${stay.guestName} · ${stay.villaName} · ${stay.status.replaceAll("_", " ")} · ${staffDate(resortMidnight(stay.checkIn))} → ${staffDate(resortMidnight(stay.checkOut))}${stay.confirmationCode ? ` · ${stay.confirmationCode}` : ""}`;
+}
+
+export function StayAttachPicker({ date, value, onChange }: { date: string; value: AttachableStay | null; onChange: (stay: AttachableStay | null) => void }) {
+  const [query, setQuery] = useState("");
+  const found = useQuery(api.bookings.admin.searchAttachableStays, query.trim().length >= 2 && !value ? { query: query.trim(), date } : "skip");
+  const eligible = found?.stays ?? [];
+  const label = stayLabel;
+  if (value) {
+    return (
+      <div className="grid gap-1 rounded-lg border border-border px-3 py-2 text-sm">
+        <span className="text-xs text-muted-foreground">Attached hotel stay</span>
+        {date < value.checkIn || date > value.checkOut ? (
+          <p role="alert" className="text-destructive">The appointment date is outside this stay. Change the date or remove the stay.</p>
+        ) : null}
+        <span className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium">{label(value)}</span>
+          <Button type="button" size="sm" variant="ghost" onClick={() => onChange(null)}>Remove</Button>
+        </span>
+        <span className="text-xs text-muted-foreground">The appointment goes on this stay&apos;s checkout order. Nothing is charged until staff take payment. Guest contact below stays as you enter it.</span>
+      </div>
+    );
+  }
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer text-muted-foreground">Attach to a hotel stay (optional)</summary>
+      <div className="mt-2 grid gap-2">
+        <Label htmlFor="na-stay">Find the stay by guest name, phone, email or code</Label>
+        <Input id="na-stay" value={query} onChange={(event) => setQuery(event.target.value)} autoComplete="off" />
+        {found?.limited ? <p role="status" className="text-xs">Some stays could not be shown. Try the exact confirmation code or verify the stay in Hotel.</p> : null}
+        {found === undefined || (found.limited && eligible.length === 0) ? null : eligible.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No stay that includes {staffDate(resortMidnight(date), { weekday: true })} matches.</p>
+        ) : (
+          <ul className="grid gap-1">
+            {eligible.map((stay) => (
+              <li key={stay._id}>
+                <Button type="button" variant="outline" size="sm" className="h-auto w-full justify-start whitespace-normal py-2 text-start" onClick={() => onChange(stay)}>
+                  {label(stay)}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </details>
   );
 }

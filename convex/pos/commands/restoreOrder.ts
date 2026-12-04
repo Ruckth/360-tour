@@ -1,5 +1,7 @@
+import { assertStayRowsRemovable } from '../private/directPanels';
 import { ConvexError, v } from 'convex/values';
-import { staffMutation } from '../../auth/model';
+import { markOrderChaseStale } from '../private/customerChaseQueue';
+import { canAccessCheckoutOrderBranch, staffMutation } from '../../auth/model';
 import { attemptKey } from '../../shared/bookingMoney';
 import { orderLines } from '../private/orderLines';
 import { isOpenOrder } from '../private/orderLinks';
@@ -16,25 +18,34 @@ import { lifecycleArgs, lineSnapshot, logOrder, refreshOrder } from '../private/
  */
 export const restoreOrder = staffMutation({
   capability: 'checkout',
-	args: { ...lifecycleArgs, removeConflictingRows: v.optional(v.boolean()) },
+	args: { ...lifecycleArgs, removeConflictingRows: v.optional(v.boolean()), reviewedConflictLineIds: v.optional(v.array(v.id("orderLines"))) },
 	handler: async (ctx, args) => {
 		const admin = ctx.staff;
 		const key = attemptKey(args.idempotencyKey);
 		const order = await ctx.db.get(args.orderId);
-		if (!order) throw new ConvexError('Order not found');
+		if (!admin.capabilities.orders || !order || !canAccessCheckoutOrderBranch(admin, order)) throw new ConvexError('Order not found');
 		if (order.status !== 'discarded') {
 			if (isOpenOrder(order) && order.lifecycleKey === key) return { replayed: true, removed: [], warnings: [] };
 			throw new ConvexError(isOpenOrder(order) ? 'This order is not discarded.' : order.status === 'paid' ? 'This order is already paid' : 'This order was voided');
 		}
 		if (order.revision !== args.expectedRevision) throw new ConvexError('The order changed since you opened it. Review it and try again.');
 		const lines = await orderLines(ctx, order._id);
-		const conflicts = await restoreConflicts(ctx, order, lines);
+		const conflicts = await restoreConflicts(ctx, order, lines, admin);
 		const blocking = conflicts.filter((conflict) => conflict.blocking);
+		const reviewed = args.reviewedConflictLineIds && new Set(args.reviewedConflictLineIds);
+		if (reviewed && (reviewed.size !== blocking.length || blocking.some(({ lineId }) => !lineId || !reviewed.has(lineId)))) {
+			throw new ConvexError('The conflicting rows changed. Review the order again before restoring.');
+		}
 		if (blocking.length && !args.removeConflictingRows) {
 			throw new ConvexError(`Not restored: ${blocking.map((conflict) => conflict.message).join(' ')} Restore without ${blocking.length === 1 ? 'that row' : 'those rows'}, or leave the order discarded.`);
 		}
-		if (blocking.length >= lines.length) throw new ConvexError('Not restored: every item on this order is now on another order.');
+		if (blocking.length >= lines.length) throw new ConvexError(lines.some(line => line.retailRange)
+      ? 'No items can be restored. Review the deposit reservation or add the products to a new order.'
+      : 'Not restored: every item on this order is now on another order.');
 
+
+		const removedIds = new Set(blocking.map(conflict => conflict.lineId));
+		await assertStayRowsRemovable(ctx, order._id, lines.filter(line => removedIds.has(line._id)));
 		const removed = [];
 		for (const conflict of blocking) {
 			const line = lines.find((row) => row._id === conflict.lineId)!;
@@ -43,6 +54,7 @@ export const restoreOrder = staffMutation({
 			removed.push({ lineId: line._id, name: line.name, reason: conflict.message });
 		}
 		const before = discardedInfo(order);
+		await markOrderChaseStale(ctx, order);
 		await ctx.db.patch(order._id, { status: 'draft', discardedAt: undefined, discardedBy: undefined, discardReason: undefined, lifecycleKey: key });
 		// Totals follow the rows that came back; the revision moves, so a payment reviewed earlier is refused.
 		await refreshOrder(ctx, order._id);

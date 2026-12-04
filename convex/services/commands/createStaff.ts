@@ -1,7 +1,7 @@
 import { v } from 'convex/values';
 import { adminMutation } from '../../auth/model';
 import { initializeWeeklyPattern } from '../private/rosterHistory';
-import { attachAvatarUpload, hour, logStaff, required, rest, validateHours } from '../private/administration';
+import { attachAvatarUpload, hour, logStaff, required, rest, staffColor, validateHours } from '../private/administration';
 
 export const createStaff = adminMutation({
 	args: { name: v.string(), role: v.string(), avatarUrl: v.optional(v.string()), avatarStorageId: v.optional(v.id('_storage')), color: v.string(), workingHours: v.array(hour), breaks: v.array(rest) },
@@ -12,7 +12,7 @@ export const createStaff = adminMutation({
 		validateHours(args.breaks);
 		const now = Date.now();
 		const id = await ctx.db.insert('staff', {
-			...args, name: required(args.name, 'Name'), role: required(args.role, 'Role'), color: required(args.color, 'Color'),
+			...args, name: required(args.name, 'Name'), role: required(args.role, 'Role'), color: staffColor(args.color),
 			...(args.avatarStorageId ? await attachAvatarUpload(ctx, args.avatarStorageId) : {}),
 			status: 'active', createdAt: now, updatedAt: now
 		});

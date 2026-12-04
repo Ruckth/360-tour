@@ -1,4 +1,4 @@
-import { asTestOwner } from './testing/staff.test-support';
+import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
 // @vitest-environment edge-runtime
 import { convexTest } from 'convex-test';
@@ -441,6 +441,35 @@ describe('proposal confirm links', () => {
 		await prepare();
 		expect(await t.query(api.bookings.bookings.getConfirmProposal, { token: confirmToken })).toBeNull();
 	});
+	it('names an expiry only for a verified current proposal; everything else is neutral', async () => {
+		const { t, prepare } = await setup({ chatQuoteValidityMinutes: 2 });
+		const { confirmToken, expiresAt } = await prepare();
+		const status = (token: string) => t.query(api.bookings.bookings.getConfirmProposalStatus, { token });
+		const parts = confirmToken.split('.');
+		const forged = confirmToken.slice(0, -1) + (confirmToken.endsWith('a') ? 'b' : 'a');
+		vi.setSystemTime(expiresAt);
+		expect(await status(confirmToken)).toBe('summary_expired');
+		for (const token of ['', 'bad.token', [parts[0], parts[1], String(Number(parts[2]) - minute), parts[3]].join('.'), forged]) {
+			expect(await status(token)).toBe('unavailable');
+		}
+		await prepare();
+		expect(await status(confirmToken)).toBe('unavailable');
+	});
+	it('tells a verified confirmed link apart: settled, hold expired, or still payable', async () => {
+		const { t, prepare } = await setup();
+		const { confirmToken } = await prepare();
+		const status = () => t.query(api.bookings.bookings.getConfirmProposalStatus, { token: confirmToken });
+		const first = await t.mutation(api.bookings.bookings.confirmProposal, { token: confirmToken });
+		if (first.needsReview) throw new Error('Expected a confirmed booking');
+		expect(await status()).toBe('unavailable');
+		await t.run((ctx) => ctx.db.patch(first.bookingId, { status: 'confirmed', paymentStatus: 'paid', amountPaid: first.total }));
+		expect(await t.query(api.bookings.bookings.getConfirmProposal, { token: confirmToken })).toBeNull();
+		expect(await status()).toBe('settled');
+		await t.run((ctx) => ctx.db.patch(first.bookingId, { status: 'cancelled', paymentStatus: 'pending', amountPaid: 0, cancelledBy: 'system:expiry' }));
+		expect(await status()).toBe('hold_expired');
+		await t.run((ctx) => ctx.db.patch(first.bookingId, { cancelledBy: 'staff' }));
+		expect(await status()).toBe('unavailable');
+	});
 	it('keeps a confirmed link usable for payment after the summary window', async () => {
 		const { t, prepare } = await setup({ chatQuoteValidityMinutes: 2 });
 		const { confirmToken, expiresAt } = await prepare();
@@ -564,4 +593,138 @@ it('follows configured pre-arrival and review windows, with catch-up and one-tim
 		day(-3)
 	]);
 	expect(await t.mutation(internal.bookings.maintenance.queueLifecycleEmails, { kind: 'review', today: day(0) })).toBe(0);
+});
+
+describe('guest booking recovery', () => {
+  it('resumes the same payable hold after reload and validates retries before checking availability', async () => {
+    const { t } = await setup({ unpaidHoldMinutes: 10 });
+    const retryCredential = 'x'.repeat(43);
+    const args = { ...webStay, retryCredential, quotedTotal: 18500 };
+    const original = await t.mutation(api.bookings.bookings.create, args);
+    const recover = (credential: string) => t.mutation(api.bookings.bookings.resumeGuestBooking, { credential });
+    expect(await recover(retryCredential)).toEqual({ ...original, quotedTotal: 18500 });
+    expect(await recover('y'.repeat(43))).toBeNull();
+    expect(await t.mutation(api.bookings.bookings.create, { ...args, quotedTotal: 21000 })).toEqual(original);
+    await expect(t.mutation(api.bookings.bookings.create, { ...args, guests: 1 })).rejects.toThrow('different details');
+    expect(await t.run(ctx => ctx.db.query('bookings').take(5))).toHaveLength(1);
+    vi.setSystemTime(now + 11 * minute);
+    expect(await recover(retryCredential)).toBe('closed');
+    await expect(t.mutation(api.bookings.bookings.create, args)).rejects.toThrow('no longer payable');
+  });
+});
+
+describe('late Stripe captures', () => {
+  const firstPage = { paginationOpts: { numItems: 25, cursor: null } };
+  it('locks desk edits and tender while the Stripe session request is in flight', async () => {
+    const { t, admin, propertyId } = await setup();
+    const booking = await t.mutation(api.bookings.bookings.create, webStay);
+    const req = await startCheckout(t, booking, false);
+    const before = await t.run(ctx => ctx.db.get(booking.bookingId));
+    await expect(admin.mutation(api.bookings.commands.editBooking.editBooking, {
+      bookingId: booking.bookingId, propertyId, guestName: 'Changed guest', guestPhone: stay.guestPhone,
+      checkIn: stay.checkIn, checkOut: stay.checkOut, guests: stay.guests,
+    })).rejects.toThrow('Stripe checkout open');
+    await expect(admin.mutation(api.bookings.commands.recordPayment.recordPayment, {
+      bookingId: booking.bookingId, expectedRevision: before!.revision ?? 0,
+      expectedAmount: req.total, method: 'cash', idempotencyKey: 'desk-payment-during-checkout',
+    })).rejects.toThrow('active Stripe checkout');
+  });
+
+  it.each([false, true])('applies the same capture once to an unchanged expired desk checkout (confirmed %s)', async confirmed => {
+    const { t, admin } = await setup();
+    const bookingId = await admin.mutation(api.bookings.commands.createBooking.createBooking, { ...stay, confirmed });
+    const accessToken = (await t.run(ctx => ctx.db.get(bookingId)))!.accessToken!;
+    const req = await startCheckout(t, { bookingId, accessToken });
+    vi.setSystemTime(req.expiresAt + 1);
+    await t.mutation(internal.bookings.payments.stripe.expireCheckout, { bookingId, sessionId: 'cs_test' });
+    const event = { bookingId, sessionId: 'cs_test', amountTotal: req.total, currency: 'thb', paymentIntentId: 'pi_late', priorToCutover: false };
+    await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
+    await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
+    expect(await t.run(ctx => ctx.db.query('bookingPayments').take(5))).toHaveLength(1);
+    expect(await t.run(ctx => ctx.db.query('stripeCaptureReviews').take(5))).toHaveLength(0);
+  });
+
+  it.each(['edited', 'retained session', 'legacy session'] as const)('quarantines a payment for different same-price dates on a partially paid stay (%s)', async mode => {
+    const { t, admin, propertyId } = await setup();
+    const bookingId = await admin.mutation(api.bookings.commands.createBooking.createBooking, { ...stay, confirmed: true });
+    const booking = await t.run(async ctx => {
+      await ctx.db.patch(bookingId, { amountPaid: 5000, paymentStatus: 'paid' });
+      return (await ctx.db.get(bookingId))!;
+    });
+    const req = await startCheckout(t, { bookingId, accessToken: booking.accessToken! });
+    vi.setSystemTime(req.expiresAt + 1);
+    const editedDates = { checkIn: day(14), checkOut: day(16) };
+    if (mode === 'edited') {
+      await admin.mutation(api.bookings.commands.editBooking.editBooking, {
+        bookingId, propertyId, ...editedDates, guests: stay.guests, guestName: stay.guestName, guestPhone: stay.guestPhone,
+      });
+      expect((await t.run(ctx => ctx.db.get(bookingId)))?.stripeCheckoutSessionId).toBeUndefined();
+    } else {
+      // Earlier editors left the original session ID on partially paid stays.
+      await t.run(async ctx => {
+        await ctx.db.patch(bookingId, editedDates);
+        if (mode === 'legacy session') {
+          const attempt = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', 'cs_test')).unique();
+          await ctx.db.delete(attempt!._id);
+        }
+      });
+    }
+    await t.mutation(internal.bookings.payments.stripe.receiveCheckout, {
+      bookingId, sessionId: 'cs_test', amountTotal: req.total, currency: 'thb', paymentIntentId: 'pi_original_dates', priorToCutover: false,
+    });
+    expect(await t.run(ctx => ctx.db.query('bookingPayments').take(5))).toEqual([]);
+    expect(await t.run(ctx => ctx.db.get(bookingId))).toMatchObject({ ...editedDates, amountPaid: 5000, total: 20000 });
+    expect((await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, firstPage)).page).toMatchObject([{ reason: 'Checkout session mismatch' }]);
+  });
+
+  it('pages through open reviews without requiring earlier items to be resolved', async () => {
+    const { t, admin } = await setup();
+    await t.run(async ctx => {
+      for (let i = 0; i < 27; i++) await ctx.db.insert('stripeCaptureReviews', {
+        bookingReference: 'booking', sessionId: `cs_${i}`, paymentIntentId: `pi_${i}`, amount: 100, currency: 'thb', status: 'open', reason: 'Booking missing',
+      });
+    });
+    const first = await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, firstPage);
+    expect(first.page).toHaveLength(25);
+    expect(first.isDone).toBe(false);
+    const second = await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, {
+      paginationOpts: { numItems: 25, cursor: first.continueCursor },
+    });
+    expect(second.page).toHaveLength(2);
+    expect(second.isDone).toBe(true);
+    expect(new Set([...first.page, ...second.page].map(r => r.sessionId)).size).toBe(27);
+    await expect(admin.query(api.bookings.payments.stripe.pendingCaptureReviews, {
+      paginationOpts: { numItems: 1000, cursor: null },
+    })).rejects.toThrow('Page size');
+  });
+
+  it('keeps a sold night with its new booking and queues one resolvable staff review for the captured payment', async () => {
+    const { t, admin } = await setup();
+    const original = await t.mutation(api.bookings.bookings.create, webStay);
+    const req = await startCheckout(t, original);
+    vi.setSystemTime(req.expiresAt + 1);
+    await t.mutation(internal.bookings.payments.stripe.expireCheckout, { bookingId: original.bookingId, sessionId: 'cs_test' });
+    await admin.mutation(api.bookings.commands.createBooking.createBooking, { ...stay, confirmed: true });
+    const event = { bookingId: original.bookingId, sessionId: 'cs_test', amountTotal: req.total, currency: 'thb', paymentIntentId: 'pi_conflict', priorToCutover: false };
+    await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
+    await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
+    expect(await t.run(ctx => ctx.db.get(original.bookingId))).toMatchObject({ status: 'cancelled' });
+    expect(await t.run(ctx => ctx.db.query('bookingPayments').take(5))).toHaveLength(0);
+    const { page: reviews } = await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, firstPage);
+    expect(reviews).toHaveLength(1);
+    const identity = { email: 'manager-other@example.com', tokenIdentifier: 'other-manager', emailVerified: true };
+    await t.run(async ctx => ctx.db.insert('staffGrants', {
+      role: 'manager', email: identity.email, tokenIdentifier: identity.tokenIdentifier, branchIds: [await seedTestBranch(ctx, 'other-branch')],
+      createdAt: now, updatedAt: now, updatedByEmail: 'admin@example.com',
+    }));
+    const otherManager = t.withIdentity(identity);
+    expect(await otherManager.query(api.bookings.payments.stripe.pendingCaptureReviews, firstPage)).toEqual({ page: [], isDone: true, continueCursor: '' });
+    await expect(otherManager.mutation(api.bookings.payments.stripe.resolveCaptureReview, {
+      id: reviews[0]._id, resolution: 'Secondary branch resolution',
+    })).rejects.toThrow('Review unavailable');
+    expect((await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, firstPage)).page).toHaveLength(1);
+    await admin.mutation(api.bookings.payments.stripe.resolveCaptureReview, { id: reviews[0]._id, resolution: 'Refunded in Stripe' });
+    await t.mutation(internal.bookings.payments.stripe.receiveCheckout, event);
+    expect((await admin.query(api.bookings.payments.stripe.pendingCaptureReviews, firstPage)).page).toEqual([]);
+  });
 });

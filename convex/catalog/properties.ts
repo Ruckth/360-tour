@@ -1,12 +1,14 @@
 import { propertiesListResult, propertiesGetTourRoomsResult, propertiesGetOtaComparisonResult } from './validators';
 import { publicQuery, adminQuery, adminMutation, internalAction } from '../auth/model';
+import { assertRangedPrice, rangedPriceValidator } from '../shared/rangedPrice';
 import { v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import { configurationWriter } from '../settings/model';
 import { appendRecordHistory } from '../settings/model';
-import { amount, imageUrl, required } from '../shared/validation';
+import { amount, required } from '../shared/validation';
 import { toPublicProperty, type PublicProperty } from './model';
-import { propertyNightlyPrice, savePropertyEdit } from './private/propertyEdits';
+import { PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST } from '../shared/imageUrls';
+import { propertyImageUrl, propertyNightlyPrice, savePropertyEdit } from './private/propertyEdits';
 import { assertUncertifiedRoomGrowth, certifyOrdinaryRoom, MAX_TOUR_ROOMS, propertyRooms, roomEditByteGrowth, roomEditWithCertificate, sortTourRooms } from './private/tourRooms';
 import { deliverVillaCacheInvalidation } from './private/villaInvalidation';
 
@@ -71,6 +73,7 @@ export const getOtaComparison = publicQuery({
 		return {
 			currency: property.currency,
 			pricePerNight: property.pricePerNight,
+			...(property.rangedPrice ? { rangedPrice: property.rangedPrice } : {}),
 			directDiscountPercent: property.directDiscountPercent,
 			rates: rates.map(({ platform, nightlyRate, url, updatedAt }) => ({ platform, nightlyRate, url, updatedAt }))
 		};
@@ -88,30 +91,40 @@ export const listOtaRates = adminQuery({
 });
 
 export const upsertOtaRate = adminMutation({
-	args: { propertyId: v.id('properties'), platform: otaPlatform, nightlyRate: v.number(), url: v.optional(v.string()) },
+	args: {
+		propertyId: v.id('properties'), platform: otaPlatform, nightlyRate: v.number(), url: v.optional(v.string()),
+		urlChange: v.optional(v.union(
+			v.object({ kind: v.literal('preserve') }),
+			v.object({ kind: v.literal('set'), url: v.string() }),
+			v.object({ kind: v.literal('clear') })
+		))
+	},
 	handler: async (ctx, args) => {
 		const admin = ctx.admin;
 		if (!(await ctx.db.get(args.propertyId))) throw new Error('Property not found');
 		if (!Number.isSafeInteger(args.nightlyRate) || args.nightlyRate <= 0 || args.nightlyRate > MAX_NIGHTLY_RATE) {
 			throw new Error('Nightly rate must be a positive amount');
 		}
-		const fields = {
-			nightlyRate: args.nightlyRate,
-			url: args.url?.trim() ? publicHttpsUrl(args.url.trim()) : undefined,
-			updatedAt: Date.now()
-		};
+		if (args.urlChange && args.url !== undefined) throw new Error('Provide either urlChange or url, but not both.');
+		const nextUrl = args.urlChange?.kind === 'set' ? args.urlChange.url : args.url?.trim();
 		const existing = await ctx.db
 			.query('otaRates')
 			.withIndex('by_property_platform', (q) => q.eq('propertyId', args.propertyId).eq('platform', args.platform))
 			.unique();
+		const fields = {
+			nightlyRate: args.nightlyRate,
+			updatedAt: Date.now()
+		};
+		const preserve = args.urlChange?.kind === 'preserve';
+		const url = preserve ? existing?.url : nextUrl || args.urlChange?.kind === 'set' ? publicHttpsUrl(nextUrl ?? '') : undefined;
 		await appendRecordHistory(ctx, { entityType: 'property', entityId: args.propertyId, actor: admin.email, kind: 'ota_rate_updated',
 		 before: existing ? { platform: existing.platform, nightlyRate: existing.nightlyRate, url: existing.url ?? null } : null,
-		 after: { platform: args.platform, nightlyRate: fields.nightlyRate, url: fields.url ?? null } });
+		 after: { platform: args.platform, nightlyRate: fields.nightlyRate, url: url ?? null } });
 		if (existing) {
-			await ctx.db.patch(existing._id, fields);
+			await ctx.db.patch(existing._id, preserve ? fields : { ...fields, url });
 			return existing._id;
 		}
-		return await ctx.db.insert('otaRates', { propertyId: args.propertyId, platform: args.platform, ...fields });
+		return await ctx.db.insert('otaRates', { propertyId: args.propertyId, platform: args.platform, ...fields, url });
 	}
 });
 
@@ -164,6 +177,7 @@ export const update = adminMutation({
 		tagline: v.optional(v.string()),
 		description: v.optional(v.string()),
 		pricePerNight: v.optional(v.number()),
+		rangedPrice: v.optional(v.union(rangedPriceValidator, v.null())),
 		currency: v.optional(v.string()),
 		maxGuests: v.optional(v.number()),
 		bedrooms: v.optional(v.number()),
@@ -183,7 +197,16 @@ export const update = adminMutation({
 		if (args.name !== undefined) changes.name = required(args.name, 'Name');
 		if (args.tagline !== undefined) changes.tagline = args.tagline.trim();
 		if (args.description !== undefined) changes.description = args.description.trim();
-		if (args.pricePerNight !== undefined) changes.pricePerNight = propertyNightlyPrice(args.pricePerNight);
+		if (args.rangedPrice) {
+			assertRangedPrice(args.rangedPrice);
+			if (args.rangedPrice.maximum > MAX_NIGHTLY_RATE) throw new Error('Nightly rate exceeds the limit.');
+			const { minimum, maximum, deposit, conditions } = args.rangedPrice;
+			changes.rangedPrice = { minimum, maximum, deposit, conditions: conditions.trim() };
+			changes.pricePerNight = minimum;
+		} else if (args.pricePerNight !== undefined || args.rangedPrice === null) {
+			changes.pricePerNight = propertyNightlyPrice(args.pricePerNight ?? existing.pricePerNight);
+			changes.rangedPrice = undefined;
+		}
 		if (args.currency !== undefined) {
 			changes.currency = args.currency.trim().toUpperCase();
 			if (!/^[A-Z]{3}$/.test(changes.currency)) throw new Error('Currency must be a 3-letter code');
@@ -193,13 +216,38 @@ export const update = adminMutation({
 		if (args.bathrooms !== undefined) changes.bathrooms = amount(args.bathrooms, 'Bathrooms');
 		if (args.area !== undefined) changes.area = amount(args.area, 'Area');
 		if (args.amenities !== undefined) changes.amenities = textList(args.amenities, 'Amenities', 100);
-		if (args.images !== undefined) changes.images = textList(args.images, 'Images', 30).map(imageUrl);
+		if (args.images !== undefined) changes.images = textList(args.images, 'Images', 30).map(propertyImageUrl);
 		if (args.directDiscountPercent !== undefined) {
 			changes.directDiscountPercent = amount(args.directDiscountPercent, 'Direct discount', { integer: true, max: 10000 });
 		}
 		if (args.status !== undefined) changes.status = args.status;
 		await savePropertyEdit(ctx, existing, changes, admin.email, expectedRevision);
 	}
+});
+
+export const appendUploadedPhotos = adminMutation({
+	args: { propertyId: v.id('properties'), urls: v.array(v.string()) },
+	handler: async (ctx, { propertyId, urls }) => {
+		const property = await ctx.db.get(propertyId);
+		if (!property) throw new Error('Property not found');
+		const additions: string[] = [];
+		for (const url of new Set(textList(urls, 'Images', 30).map(propertyImageUrl))) {
+			if ([PRODUCTION_MEDIA_HOST, STAGING_MEDIA_HOST].some(host => url.startsWith(`https://${host}/`))) {
+				const filename = new URL(url).pathname.split('/').pop() ?? '';
+				const receiptId = ctx.db.normalizeId('propertyMediaUploads', filename.split('.')[0]);
+				const receipt = receiptId && await ctx.db.get(receiptId);
+				if (!receipt || receipt.url !== url || receipt.kind !== 'photo' || receipt.propertyId !== propertyId ||
+					receipt.owner !== ctx.operationsAccess.tokenIdentifier) throw new Error('Gallery upload unavailable');
+				if (receipt.galleryAppended) continue;
+				// Commit receipt consumption and the gallery revision in the same transaction.
+				await ctx.db.patch(receipt._id, { galleryAppended: true });
+			}
+			if (!property.images.includes(url)) additions.push(url);
+		}
+		if (!additions.length) return;
+		const images = textList([...property.images, ...additions], 'Images', 30);
+		await savePropertyEdit(ctx, property, { images }, ctx.admin.email);
+	},
 });
 
 export const updateRoom = adminMutation({
@@ -211,7 +259,7 @@ export const updateRoom = adminMutation({
 		if (!room) throw new Error('Room not found');
 		const patch = {
 			...(args.name !== undefined ? { name: required(args.name, 'Room name') } : {}),
-			...(args.imagePath !== undefined ? { imagePath: imageUrl(required(args.imagePath, 'Room image')) } : {})
+			...(args.imagePath !== undefined ? { imagePath: propertyImageUrl(required(args.imagePath, 'Room image')) } : {})
 		};
 		if (room.ordinaryTourCertified) {
 			await history.patchRoom(room, roomEditWithCertificate(room, patch));

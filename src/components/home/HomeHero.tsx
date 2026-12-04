@@ -113,22 +113,20 @@ export function HomeHero() {
     return () => observer.disconnect();
   }, []);
 
-  // Drive the step cycle. With video, each clip's `onEnded` advances it; the step-1 image pause
-  // uses a timer. Without video (poster only), timers advance through the poster frames so the
+  // Drive the step cycle. With video, each clip's `onEnded` advances it and the image step
+  // uses a timer. Without video, timers advance through the poster frames so the
   // hero still animates its cross-fades without downloading video.
   useEffect(() => {
     if (playVideo) {
       const active = desktopStep === 0 ? video0.current : desktopStep === 2 ? video1.current : null;
       if (active) {
-        if (onscreen) active.play().catch(() => {});
+        if (onscreen && !reducedMotion) active.play().catch(() => {});
         else active.pause();
       }
     }
 
-    if (!onscreen) return;
+    if (!onscreen || reducedMotion) return;
     if (playVideo && desktopStep !== 1) return;
-    // Reduced motion: keep the first poster still instead of cycling cross-fades.
-    if (reducedMotion) return;
 
     // Timed advance: step 1 (image Ken Burns) always; steps 0/2 only in poster-only mode.
     const nextStep = desktopStep === 0 ? 1 : desktopStep === 1 ? 2 : 0;
@@ -143,7 +141,7 @@ export function HomeHero() {
       data-testid="home-hero"
       data-hero-step={desktopStep}
       data-hero-motion={reducedMotion ? "reduced" : "full"}
-      className="relative h-[100svh] overflow-hidden md:h-screen md:min-h-[520px]"
+      className="relative h-[clamp(22rem,60svh,38rem)] overflow-hidden md:h-screen md:min-h-[520px]"
     >
       <div className="absolute inset-0">
         <div className={cn("absolute inset-0 transition-opacity duration-[2000ms] motion-reduce:transition-none", desktopStep === 0 ? "z-[1] opacity-100" : "z-0 opacity-0")}>
@@ -153,7 +151,7 @@ export function HomeHero() {
             playsInline
             preload={video0Active ? "metadata" : "none"}
             poster={desktopImages.left}
-            onEnded={() => setDesktopStep(1)}
+            onEnded={() => { if (!reducedMotion) setDesktopStep(1); }}
             className="h-full w-full object-cover"
           >
             {video0Active ? <source src="/videos/hero-left-v2.mp4" type="video/mp4" /> : null}
@@ -188,7 +186,7 @@ export function HomeHero() {
             playsInline
             preload={video1Active ? "metadata" : "none"}
             poster={desktopImages.right}
-            onEnded={() => setDesktopStep(0)}
+            onEnded={() => { if (!reducedMotion) setDesktopStep(0); }}
             className="h-full w-full object-cover"
           >
             {video1Active ? <source src="/videos/hero-right-v2.mp4" type="video/mp4" /> : null}

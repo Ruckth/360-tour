@@ -10,7 +10,10 @@ export const catalogueStatus = v.union(v.literal('draft'), v.literal('active'), 
 
 export const stockMovementKind = v.union(
   v.literal('opening'), v.literal('sale'), v.literal('room_bill'), v.literal('taken_back'),
-  v.literal('return'), v.literal('write_off'), v.literal('adjust'),
+  v.literal('return'), v.literal('write_off'), v.literal('adjust'), v.literal('count'),
+  v.literal('purchase_receipt'), v.literal('direct_receipt'), v.literal('correction'),
+  v.literal('supplier_return'), v.literal('transfer_out'), v.literal('transfer_in'), v.literal('transfer_short'),
+  v.literal('lot_adjustment'),
 );
 
 export const handoverKind = v.union(v.literal('room_bill'), v.literal('recollect'));
@@ -32,9 +35,9 @@ export const handoverContent = v.object({
 });
 
 export const packageContent = v.union(
-  v.object({ kind: v.literal('session'), contentKey: v.string(), units: v.number(), serviceIds: v.array(v.id('services')), durationMins: v.optional(v.array(v.number())) }),
-  v.object({ kind: v.literal('product'), contentKey: v.string(), units: v.number(), variantId: v.id('productVariants') }),
-  v.object({ kind: v.literal('chooseProduct'), contentKey: v.string(), units: v.number(), productId: v.id('products') }),
+  v.object({ kind: v.literal('session'), contentKey: v.string(), referenceUnitPrice: v.optional(v.number()), units: v.number(), serviceIds: v.array(v.id('services')), durationMins: v.optional(v.array(v.number())) }),
+  v.object({ kind: v.literal('product'), contentKey: v.string(), referenceUnitPrice: v.optional(v.number()), units: v.number(), variantId: v.id('productVariants') }),
+  v.object({ kind: v.literal('chooseProduct'), contentKey: v.string(), referenceUnitPrice: v.optional(v.number()), units: v.number(), productId: v.id('products') }),
   v.object({ kind: v.literal('voucher'), contentKey: v.string(), faceValue: v.number() }),
 );
 
@@ -83,6 +86,8 @@ export const voucherSource = v.union(
   v.object({ kind: v.literal('sale'), orderId: v.id('orders'), lineId: v.id('orderLines'), templateId: v.optional(v.id('voucherTemplates')) }),
   v.object({ kind: v.literal('package'), ...commerceSaleSource, packageVersionId: v.id('packageVersions') }),
   v.object({ kind: v.literal('refund_credit'), voucherId: v.id('vouchers'), orderId: v.id('orders'), returnId: v.optional(v.id('orderReturns')) }),
+  // Prepaid guest credit (Customers Phase 4c): one account per customer and selling branch, no code, no end.
+  v.object({ kind: v.literal('credit') }),
 );
 
 export const saleSwitch = v.union(v.literal('off'), v.literal('managers'), v.literal('everyone'));
@@ -91,6 +96,10 @@ export const saleSwitches = v.object({
   vouchers: saleSwitch,
   sessionPackages: saleSwitch,
   mixedPackages: saleSwitch,
+  // Prepaid guest credit (Customers Phase 4c): the top-up row and the Credit tender. Absent reads as Off.
+  credit: v.optional(saleSwitch),
+  // Paid memberships (Customers Phase 4d): selling a plan and member prices. Absent reads as Off.
+  memberships: v.optional(saleSwitch),
 });
 export const paymentsMode = v.union(v.literal('direct'), v.literal('attempts'));
 export const commerceSettingsFields = {

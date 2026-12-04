@@ -1,29 +1,19 @@
+import { orderSellingBranch } from '../../shared/branchTypes';
 import { manualReduction } from '../../shared/staffDiscount';
 import type { UserIdentity } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { ActionCtx, MutationCtx, QueryCtx } from '../../_generated/server';
-import { listAssignedBranches } from '../../branches/model';
+import { listAssignedBranches, PRIMARY_BRANCH, readBranchByKey } from '../../branches/model';
 import { resortTodayIso } from '../../shared/time';
 import { isOpenOrder, isSettledOrder } from '../../pos/model';
 import { type PricedLine } from '../../shared/orderMath';
-import { STAFF_INVITATION_TTL_MS, type CashierAction } from '../../shared/staffTypes';
+import { STAFF_INVITATION_TTL_MS, staffCapabilities, type CashierAction, type StaffRole } from '../../shared/staffTypes';
 import { cashierRules } from '../../settings/model';
 import { percentageOf } from '../../shared/money';
 
-export type StaffRole = 'owner' | 'manager' | 'cashier' | null;
-
-export function staffCapabilities(role: StaffRole) {
-  const operations = role === 'owner' || role === 'manager';
-  return {
-    checkout: role !== null, approve: operations, operations,
-    manageTeam: role === 'owner', settings: role === 'owner',
-    bookings: operations, services: operations, customers: operations, orders: operations,
-    chats: operations, properties: operations, roster: operations, reports: operations,
-    // Marketing is resolved separately, through the existing marketing grants.
-  };
-}
+export { staffCapabilities, type StaffRole } from '../../shared/staffTypes';
 
 export type StaffCapability = keyof ReturnType<typeof staffCapabilities>;
 
@@ -40,7 +30,7 @@ export type StaffAccess = {
   pendingInvitation: PendingStaffInvitation | null;
 };
 
-export type StaffActor = StaffAccess & { email: string; tokenIdentifier: string };
+export type StaffActor = StaffAccess & { email: string; tokenIdentifier: string; grantId?: Id<'staffGrants'> };
 
 export function staffInvitationExpiry(grant: Doc<'staffGrants'>) {
   return grant.tokenIdentifier || grant.role === 'owner' ? null : grant.inviteExpiresAt ?? grant.createdAt + STAFF_INVITATION_TTL_MS;
@@ -82,9 +72,9 @@ async function pendingOwnerInvitationForEmail(ctx: QueryCtx, email: string): Pro
   return invite?.role === 'owner' ? await pendingStaffInvitation(ctx, invite) : null;
 }
 
-type AccessResolution = { access: StaffAccess; branches: Doc<'branches'>[]; accessReads: number };
+type AccessResolution = { access: StaffAccess; branches: Doc<'branches'>[]; accessReads: number; grantId?: Id<'staffGrants'>; displayName?: string | null };
 
-export async function resolveStaffAccess(ctx: QueryCtx, identity: StaffIdentity | null): Promise<AccessResolution> {
+export async function resolveStaffAccess(ctx: QueryCtx, identity: StaffIdentity | null, scope?: 'selectedBranch'): Promise<AccessResolution> {
   const email = identity?.email?.trim().toLowerCase() || null;
   const tokenIdentifier = identity?.tokenIdentifier ?? null;
   const denied: AccessResolution = {
@@ -100,6 +90,17 @@ export async function resolveStaffAccess(ctx: QueryCtx, identity: StaffIdentity 
   }
 
   const companyScope = grant.role === 'owner';
+  // Selected-branch registrations must authorize the target branch in the handler.
+  // Keep the grant's raw membership IDs and let that check validate the single branch.
+  if (scope === 'selectedBranch') {
+    const role = companyScope || grant.branchIds.length ? grant.role : null;
+    return {
+      access: { ...denied.access, role, companyScope, branchIds: grant.branchIds, capabilities: staffCapabilities(role) },
+      branches: [],
+      accessReads: 1,
+      grantId: grant._id, displayName: grant.displayName,
+    };
+  }
   const checkPendingOwner = !companyScope && grant.email !== email;
   const [branches, pendingInvitation] = await Promise.all([
     companyScope ? Promise.resolve([]) : listAssignedBranches(ctx, grant.branchIds),
@@ -116,6 +117,7 @@ export async function resolveStaffAccess(ctx: QueryCtx, identity: StaffIdentity 
     },
     branches,
     accessReads,
+    grantId: grant._id, displayName: grant.displayName,
   };
 }
 
@@ -128,13 +130,31 @@ export async function staffAccess(ctx: QueryCtx | MutationCtx | ActionCtx): Prom
   return await accessForIdentity(ctx, await ctx.auth.getUserIdentity());
 }
 
-export async function requireStaff(ctx: QueryCtx | MutationCtx | ActionCtx, capability: StaffCapability): Promise<StaffActor & { accessReads: number }> {
-  const { access, accessReads } = 'db' in ctx
-    ? await resolveStaffAccess(ctx, await ctx.auth.getUserIdentity())
-    : { access: await staffAccess(ctx), accessReads: 0 };
+/** With the desk capability, company scope grants access. Branch-scoped staff need membership in the primary branch while it is unarchived. */
+export async function canAccessResortDesk(ctx: QueryCtx & { operationsAccess?: StaffAccess }, capability: 'chats' | 'bookings') {
+  const actor = ctx.operationsAccess ?? await staffAccess(ctx);
+  if (!actor.capabilities[capability]) return false;
+  if (actor.companyScope) return true;
+  const branch = await readBranchByKey(ctx, PRIMARY_BRANCH.key);
+  return !!branch && branch.state !== 'archived' && actor.branchIds.includes(branch._id);
+}
+
+/** Villa registers are accessible to owners and explicitly assigned resort managers. */
+export async function canAccessGuestRegistration(ctx: QueryCtx, actor: StaffActor, propertyId: Id<'properties'>) {
+  if (!actor.capabilities.guestRegistration) return false;
+  if (actor.companyScope) return true;
+  if (!actor.grantId || !await canAccessResortDesk({ ...ctx, operationsAccess: actor }, 'bookings')) return false;
+  const grant = await ctx.db.get(actor.grantId);
+  return grant?.registrationPropertyIds?.includes(propertyId) === true;
+}
+
+export async function requireStaff(ctx: QueryCtx | MutationCtx | ActionCtx, capability: StaffCapability, scope?: 'selectedBranch'): Promise<StaffActor & { accessReads: number }> {
+  const { access, accessReads, grantId } = 'db' in ctx
+    ? await resolveStaffAccess(ctx, await ctx.auth.getUserIdentity(), scope)
+    : { access: await staffAccess(ctx), accessReads: 0, grantId: undefined };
   if (!access.email || !access.tokenIdentifier) throw new Error('Not authenticated');
   if (!access.capabilities[capability]) throw new Error('Not authorized');
-  return { ...access, email: access.email, tokenIdentifier: access.tokenIdentifier, accessReads: 'db' in ctx ? accessReads : 0 };
+  return { ...access, email: access.email, tokenIdentifier: access.tokenIdentifier, accessReads: 'db' in ctx ? accessReads : 0, ...(grantId ? { grantId } : {}) };
 }
 
 export async function requireCashierAction(ctx: QueryCtx | MutationCtx, actor: StaffActor, action: CashierAction) {
@@ -153,9 +173,15 @@ export async function assertCashierDiscount(ctx: QueryCtx | MutationCtx, actor: 
   });
 }
 
+/** The order's selling branch (its stock branch, else its prepaid credit branch) must be one the actor works at, when it has one. */
+export function canAccessCheckoutOrderBranch(actor: StaffActor, order: Pick<Doc<'orders'>, 'stockBranchId'> & { creditBranchId?: Id<'branches'> }) {
+  const branchId = orderSellingBranch(order);
+  return !branchId || actor.companyScope || actor.branchIds.includes(branchId);
+}
+
 /** Cashier recall is limited to active checkout and receipts on today's resort business date. */
 export function canReadCheckoutOrder(actor: StaffActor, order: Doc<'orders'> | null) {
-  if (!order) return false;
+  if (!order || !canAccessCheckoutOrderBranch(actor, order)) return false;
   if (actor.role !== 'cashier') return true;
   if (isOpenOrder(order)) return true;
   const settledAt = order.paymentEffectiveAt ?? order.paidAt;

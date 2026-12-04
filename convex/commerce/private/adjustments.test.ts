@@ -65,6 +65,7 @@ const voucherWriter: AdjustmentWriter = {
     if (!voucher) throw new ConvexError({ code: 'VOUCHER_SCOPE_DENIED' });
     if (actor.role === 'cashier') {
       budget.range();
+      if (!('orderId' in voucher.source)) throw new ConvexError({ code: 'VOUCHER_SCOPE_DENIED' });
       const order = await ctx.db.get(voucher.source.orderId);
       if (order) budget.document(order);
       budget.assert();

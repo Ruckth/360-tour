@@ -51,7 +51,7 @@ for (const [name, size] of Object.entries(SIZES)) {
     expect(unitBox.height).toBe(discountBox.height);
     expect(counts.wordsOnPage, "words on the page").toBeLessThanOrEqual(130);
     await expectAtMostSentences(editor(page), 1);
-    // Dates, minimums and terms are folded away; a quote can't run before the first save.
+    // Rules and quote inputs are folded away until requested.
     await expect(page.locator("summary", { hasText: "More · campaign, dates, limits, terms" })).toBeVisible();
     await expect(page.getByLabel("Total uses")).toBeHidden();
     await expect(page.getByRole("heading", { name: "Test a quote" })).toHaveCount(0);
@@ -87,7 +87,7 @@ for (const [name, size] of Object.entries(SIZES)) {
     await expect(page.getByRole("status").filter({ hasText: "SPA20 is live" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "SPA20" })).toBeVisible();
-    // Test a quote appears once the rules are saved.
+    // Saved coupons show the quote form without opening the New page disclosure.
     await expect(page.getByRole("heading", { name: "Test a quote" })).toBeVisible();
     if (SHOTS && name !== "ipad") await page.screenshot({ path: `${SHOTS}/after-coupon-published-${name}.png` });
 
@@ -115,6 +115,48 @@ for (const [name, size] of Object.entries(SIZES)) {
     await expectAtMostSentences(editor(page), 1);
   });
 }
+
+test.describe("touchscreen service picker", () => {
+  test.use({ hasTouch: true });
+
+  test("previews an unsaved spa quote without a villa at 360px", async ({ page }) => {
+    await open(page, { width: 360, height: 780 });
+    await page.getByRole("textbox", { name: "Code", exact: true }).fill("SPA20");
+    await page.getByRole("textbox", { name: "Discount", exact: true }).fill("20%");
+    await page.getByRole("radio", { name: /^Spa$/ }).click();
+    await page.locator("summary", { hasText: "Test a quote" }).click();
+    await expect(page.getByText("Unsaved rules · preview only")).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Villa", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Add a service" }).click();
+    const service = page.getByRole("combobox", { name: "Service 1", exact: true });
+    const menu = page.getByRole("listbox");
+    const choice = "Thai massage · Spa · 60 min";
+    const option = menu.getByRole("option", { name: choice, exact: true });
+    const placeholder = await service.innerText();
+    // Simulate a parent form becoming read-only while a touch menu is already open.
+    const fieldset = page.locator('fieldset').filter({ has: page.locator('[aria-label="Service 1"]') }).last();
+    await service.tap();
+    await expect(menu).toBeVisible();
+    await fieldset.evaluate(element => element.setAttribute("disabled", ""));
+    await option.tap();
+    await expect(service).toBeDisabled();
+    await expect(service).toHaveText(placeholder);
+    await fieldset.evaluate(element => element.removeAttribute("disabled"));
+    await service.tap();
+    await option.tap();
+    await expect(service).toHaveText(choice);
+    await service.press("Enter");
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(service).toBeFocused();
+    await page.getByRole("textbox", { name: "Price of service 1" }).fill("1000");
+    await page.getByRole("button", { name: "Run quote" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Coupon wins" })).toContainText("฿200");
+    expect(await calls(page)).toEqual(["testQuote"]);
+    await expect(page.getByRole("heading", { name: "New coupon" })).toBeVisible();
+  });
+});
 
 test("a failed publish keeps the saved draft and says so once", async ({ page }) => {
   await open(page, SIZES.ipad, "?fail=publish");
@@ -275,4 +317,37 @@ test("a valid discount reveals a summary below the stable single-column form", a
   await page.setViewportSize(SIZES.phone);
   await discount.fill("20");
   await expect(page.locator('[data-admin-bottom-bar="sm"]')).toContainText("20% off · Stays");
+});
+
+test("each date window stays paired where it fits and wraps on a smaller phone", async ({ page }) => {
+  await open(page, SIZES.phone);
+  await page.locator("summary").filter({ hasText: "campaign, dates" }).click();
+  for (const windowName of ["Booking window", "Stay or treatment window"]) {
+    const triggers = page.getByRole("group", { name: windowName, exact: true }).getByRole("button");
+    for (const trigger of [triggers.first(), triggers.last()]) {
+      await trigger.click();
+      await page.getByRole("gridcell").getByRole("button").filter({ hasText: /^28$/ }).first().click();
+      await expect(trigger).toContainText("28");
+    }
+  }
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const windowName of ["Booking window", "Stay or treatment window"]) {
+      const triggers = page.getByRole("group", { name: windowName, exact: true }).getByRole("button");
+      await expect(triggers).toHaveCount(2);
+      expect(await triggers.locator("span.truncate").evaluateAll(labels => labels.every(label => label.scrollWidth <= label.clientWidth))).toBe(true);
+      const [first, second] = await triggers.evaluateAll(buttons => buttons.map(button => {
+        const { x, y, height, right } = button.getBoundingClientRect();
+        return { x, y, height, right };
+      }));
+      expect(Math.min(first.height, second.height)).toBeGreaterThanOrEqual(44);
+      if (width === 390) {
+        expect(first.y).toBe(second.y);
+        expect(second.x).toBeGreaterThan(first.right);
+      } else {
+        expect(second.y).toBeGreaterThan(first.y);
+        expect(second.x).toBe(first.x);
+      }
+    }
+  }
 });

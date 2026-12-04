@@ -1,5 +1,6 @@
 // Pure booking correction rules/types; ctx/history implementations belong to bookings/model.
 import { ConvexError } from 'convex/values';
+import { checkoutExpiresAt } from './siteSettings';
 import { resortTodayIso } from './time';
 import { assertMoney } from './money';
 import type { Booking } from './stayMoney';
@@ -24,7 +25,7 @@ export function assertBookingRevision(booking: Booking, expected: number | undef
 }
 
 export function assertNoLiveCheckout(booking: Booking, now = Date.now()) {
-	if ((booking.stripeCheckoutExpiresAt ?? 0) > now) throw new ConvexError(LIVE_CHECKOUT);
+	if (checkoutExpiresAt(booking) > now) throw new ConvexError(LIVE_CHECKOUT);
 }
 
 /** Trimmed text, at most REASON_MAX characters; `required` refuses an empty one. */

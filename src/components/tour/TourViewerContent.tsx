@@ -5,6 +5,7 @@ import { useAuth } from "@/platform/auth";
 import { useTranslations } from "@/platform/intl";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType } from "react";
 import { createPortal } from "react-dom";
+import { PropertyImage } from "@/components/property/PropertyImage";
 import { LeadCapture } from "@/components/tour/LeadCapture";
 import type { TourCanvas, TourSceneStatus } from "@/components/tour/TourCanvas";
 import { TourConclusion } from "@/components/tour/TourConclusion";
@@ -15,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import type { Property } from "@/lib/data/properties";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 import { useBodyScrollLock } from "@/lib/interaction/use-body-scroll-lock";
+import { useModalFocusTrap } from "@/lib/interaction/use-modal-focus";
 import { markTourBench } from "@/lib/tour/bench";
 import { resolveTourRooms } from "@/lib/tour/rooms";
 import type { TourRenderer } from "@/lib/tour/renderer";
@@ -58,6 +60,7 @@ function LiveTourViewer({ property, onClose, onFirstSceneDrawn, onReady, standar
   const [phase, setPhase] = useState<Phase>("intro");
   const [fallback, setFallback] = useState<"loading" | "failed" | { Canvas: ComponentType<CanvasProps> } | null>(null);
   const reportedReady = useRef(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const renderer: TourRenderer = loadFallbackCanvas && fallback === null ? "pannellum" : "three";
   const ActiveCanvas = fallback === null ? Canvas : typeof fallback === "object" ? fallback.Canvas : null;
   // An explicit choice made by navigating; null follows the first room in the current tour order.
@@ -79,6 +82,9 @@ function LiveTourViewer({ property, onClose, onFirstSceneDrawn, onReady, standar
   if (selectedRoomId && liveRooms !== undefined && !activeRoomIds.has(selectedRoomId)) setSelectedRoomId(null);
 
   useBodyScrollLock(true);
+  const emptyState = roomsReady && !activeRooms.length;
+  const failed = loadFailed || fallback === "failed";
+  useModalFocusTrap(dialogRef, true, emptyState ? "empty" : failed ? "failed" : phase);
 
   useEffect(() => {
     markTourBench("viewer_mounted");
@@ -107,7 +113,7 @@ function LiveTourViewer({ property, onClose, onFirstSceneDrawn, onReady, standar
 
   useEffect(() => {
     function onKeydown(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      if (event.defaultPrevented || event.key !== "Escape") return;
       if (phase === "leadCapture") setPhase("conclusion");
       else if (phase === "conclusion") setPhase("tour");
       else onClose();
@@ -150,7 +156,6 @@ function LiveTourViewer({ property, onClose, onFirstSceneDrawn, onReady, standar
   }, []);
 
   // Locked while a room is loading, crossfading or failed, and until the live rooms are confirmed.
-  const failed = loadFailed || fallback === "failed";
   const navigationLocked = transitioning || failed || sceneStatus !== "ready" || !fresh;
   // Neighbors may prefetch only after the intro clears and the confirmed scene accepts input.
   const prefetchNeighborsAllowed = phase === "tour" && !navigationLocked && shownRoomId === currentRoomId;
@@ -182,8 +187,6 @@ function LiveTourViewer({ property, onClose, onFirstSceneDrawn, onReady, standar
     setDetailRequest(null);
   }
 
-  const allRoomsVisited =
-    activeRooms.length > 0 && activeRooms.every((room) => visited.has(room.id));
   const currentRoomIndex = Math.max(
     0,
     activeRooms.findIndex((room) => room.id === currentRoomId),
@@ -193,14 +196,17 @@ function LiveTourViewer({ property, onClose, onFirstSceneDrawn, onReady, standar
 
   // A villa without tour rooms still gets a visible, closable screen: the scroll lock above
   // must never outlive what the guest can see and dismiss.
-  if (roomsReady && !activeRooms.length) {
+  if (emptyState) {
     return createPortal(
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         data-testid="tour-viewer"
         data-scene-status="empty"
         role="dialog"
-        aria-label={property.name}
-        className="fixed inset-0 z-[70] flex flex-col items-center justify-center gap-4 bg-gradient-to-b from-slate-900 to-black px-6 text-center"
+        aria-modal="true"
+        aria-label={tourT("viewerLabel", { propertyName: property.name })}
+        className="fixed inset-0 z-[70] flex flex-col items-center justify-center gap-4 bg-gradient-to-b from-slate-900 to-black px-6 text-center focus:outline-none"
       >
         <p className="font-serif text-3xl font-semibold text-white md:text-4xl">{property.name}</p>
         <p className="max-w-sm text-sm text-white/60">{tourT("unavailable")}</p>
@@ -241,7 +247,12 @@ function LiveTourViewer({ property, onClose, onFirstSceneDrawn, onReady, standar
 
   const viewer = (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       data-testid="tour-viewer"
+      role="dialog"
+      aria-modal="true"
+      aria-label={tourT("viewerLabel", { propertyName: property.name })}
       // Observable scene state (requested vs. on-screen room) for assistive tech and browser tests.
       data-scene-status={fallback === "failed" ? "failed" : sceneStatus}
       data-tour-renderer={renderer}
@@ -249,12 +260,13 @@ function LiveTourViewer({ property, onClose, onFirstSceneDrawn, onReady, standar
       data-shown-room={shownRoomId ?? ""}
       data-live={fresh ? "confirmed" : "unconfirmed"}
       aria-busy={navigationLocked}
-      className="fixed inset-0 z-[70] bg-black"
+      className="fixed inset-0 z-[70] bg-black focus:outline-none"
       style={{ touchAction: "none" }}
     >
       {/* Keeps the villa identity available to assistive tech once the intro gives way to the tour. */}
       <h2 className="sr-only">{property.name}</h2>
       <div
+        inert={phase !== "tour" || failed}
         className={cn(
           "absolute inset-0 transition-[filter] duration-700",
           phase === "intro" && "pointer-events-none",
@@ -264,7 +276,7 @@ function LiveTourViewer({ property, onClose, onFirstSceneDrawn, onReady, standar
         {canvas}
       </div>
 
-      {phase === "intro" ? (
+      {!failed && phase === "intro" ? (
         <TourIntro
           name={property.name}
           closeLabel={a11y("close")}
@@ -278,43 +290,46 @@ function LiveTourViewer({ property, onClose, onFirstSceneDrawn, onReady, standar
         <div
           role="alert"
           aria-live="assertive"
-          className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-black/80 px-6 text-center"
+          className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-4 overflow-hidden bg-black px-6 text-center"
         >
-          <p className="font-serif text-xl font-semibold text-white md:text-2xl">
+          <PropertyImage images={property.images} alt="" sizes="100vw" imgClassName="opacity-25" />
+          <p className="relative font-serif text-xl font-semibold text-white md:text-2xl">
             {tourT("loadFailed")}
           </p>
           <Button
             type="button"
             variant="gold"
             onClick={handleRetry}
-            className="rounded-full px-6 shadow-lg shadow-black/30"
+            className="relative min-h-11 rounded-full px-6 shadow-lg shadow-black/30"
           >
             {tourT("retry")}
           </Button>
           <button
             type="button"
             onClick={onClose}
-            className="text-xs text-white/50 underline-offset-4 hover:text-white hover:underline"
+            className="relative min-h-11 text-sm text-white/80 underline-offset-4 hover:text-white hover:underline"
           >
             {a11y("close")}
           </button>
         </div>
       ) : null}
 
-      {phase === "tour" ? (
+      {!failed && phase === "tour" ? (
         <>
           <button
             type="button"
             onClick={onClose}
-            className="absolute right-4 top-4 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition hover:bg-black/50 md:right-6 md:top-5"
+            className="absolute right-4 top-4 z-30 flex size-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/75 focus-visible:ring-2 focus-visible:ring-white md:right-6 md:top-5"
             aria-label={a11y("closeTour")}
           >
             <X className="h-5 w-5" />
           </button>
           <TourOverlay
             visitedCount={visited.size}
-            totalRooms={activeRooms.length}
-            allRoomsVisited={allRoomsVisited}
+            rooms={activeRooms}
+            currentRoomId={currentRoomId}
+            navigationLocked={navigationLocked}
+            onSelectRoom={navigateTo}
             onFinish={() => setPhase("conclusion")}
           />
           {detailStatus && !navigationLocked && currentRoom ? (
@@ -374,7 +389,7 @@ function LiveTourViewer({ property, onClose, onFirstSceneDrawn, onReady, standar
         </>
       ) : null}
 
-      {phase === "conclusion" ? (
+      {!failed && phase === "conclusion" ? (
         <TourConclusion
           property={property}
           onClose={() => setPhase("tour")}
@@ -382,7 +397,7 @@ function LiveTourViewer({ property, onClose, onFirstSceneDrawn, onReady, standar
         />
       ) : null}
 
-      {phase === "leadCapture" ? (
+      {!failed && phase === "leadCapture" ? (
         <LeadCapture propertySlug={property.id} onClose={() => setPhase("conclusion")} />
       ) : null}
     </div>

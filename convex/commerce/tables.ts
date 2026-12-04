@@ -1,5 +1,9 @@
+import { rangedPriceValidator } from '../shared/rangedPrice';
+import { purchasingTables } from './purchasingTables';
+import { stockExpansionTables } from './stockExpansionTables';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
+import { stockCoreTables } from './stockCoreTables';
 import {
   adjustmentConsent, adjustmentEffect, adjustmentFields, adjustmentKind, adjustmentTargets,
   benefitBalances, benefitBucket, benefitPause, catalogueStatus, commerceSaleSource,
@@ -39,10 +43,13 @@ const adjustmentLogFields = {
 };
 
 export const commerceTables = {
+  ...purchasingTables,
+  ...stockExpansionTables,
+  ...stockCoreTables,
 
   productCategories: defineTable({
     name: v.string(), parentId: v.optional(v.id('productCategories')), sort: v.number(),
-  }).index('by_parentId_and_sort', ['parentId', 'sort']),
+  }).index('by_parentId_and_sort', ['parentId', 'sort']).index('by_name', ['name']),
 
   products: defineTable({
     categoryId: v.id('productCategories'),
@@ -57,6 +64,7 @@ export const commerceTables = {
     sort: v.number(),
     revision: v.number(),
   }).index('by_status_and_categoryId_and_sort', ['status', 'categoryId', 'sort'])
+    .index('by_status_and_sort', ['status', 'sort'])
     .searchIndex('search_name', { searchField: 'name', filterFields: ['status', 'categoryId'] }),
 
   productVariants: defineTable({
@@ -67,23 +75,44 @@ export const commerceTables = {
     barcode: v.optional(v.string()),
     photoId: v.optional(v.id('_storage')),
     price: v.number(),
+    rangedPrice: v.optional(rangedPriceValidator),
     status: catalogueStatus,
     revision: v.number(),
-  }).index('by_productId', ['productId']).index('by_sku', ['sku']).index('by_barcode', ['barcode']),
+    productName: v.optional(v.string()),
+    normalizedSku: v.optional(v.string()),
+    searchText: v.optional(v.string()),
+    productStatus: v.optional(catalogueStatus),
+    lotTracked: v.optional(v.literal(true)),
+  }).index('by_productId', ['productId']).index('by_barcode', ['barcode'])
+    .index('by_normalizedSku_and_sku', ['normalizedSku', 'sku'])
+    .index('by_active_product', ['status', 'productStatus'])
+    .searchIndex('search_stock', { searchField: 'searchText', filterFields: ['status', 'productStatus'] }),
 
   stockLevels: defineTable({
     branchId: v.id('branches'), productId: v.id('products'), variantId: v.id('productVariants'),
     onHand: v.number(), revision: v.number(), needsRecount: v.optional(v.boolean()),
   }).index('by_branchId_and_productId', ['branchId', 'productId'])
-    .index('by_variantId_and_branchId', ['variantId', 'branchId']),
+    .index('by_variantId_and_branchId', ['variantId', 'branchId'])
+    .index('by_branchId_and_needsRecount', ['branchId', 'needsRecount']),
 
   stockMovements: defineTable({
     branchId: v.id('branches'), variantId: v.id('productVariants'),
     delta: v.number(), before: v.number(), after: v.number(), kind: stockMovementKind,
     sourceKey: v.string(), reason: v.optional(v.string()), actor: v.string(), createdAt: v.number(),
     adjustmentId: v.optional(v.id('commerceAdjustments')),
+    actorLabel: v.optional(v.string()), actorSearch: v.optional(v.string()), reasonCode: v.optional(v.string()),
+    itemLabel: v.optional(v.string()), sku: v.optional(v.string()),
+    sourceRef: v.optional(v.string()), sourceId: v.optional(v.string()),
+    originalMovementId: v.optional(v.id('stockMovements')),
+    fingerprint: v.optional(v.string()),
   }).index('by_variantId_and_createdAt', ['variantId', 'createdAt']).index('by_sourceKey', ['sourceKey'])
-    .index('by_variantId_and_branchId_and_createdAt', ['variantId', 'branchId', 'createdAt']),
+    .index('by_variantId_and_branchId_and_createdAt', ['variantId', 'branchId', 'createdAt'])
+    .index('by_branch_and_date', ['branchId', 'createdAt'])
+    .index('by_branch_and_kind_and_date', ['branchId', 'kind', 'createdAt'])
+    .index('by_branch_and_actor_and_date', ['branchId', 'actorSearch', 'createdAt'])
+    .index('by_branch_and_reason_and_date', ['branchId', 'reasonCode', 'createdAt'])
+    .index('by_branch_and_source', ['branchId', 'sourceId'])
+    .index('by_originalMovementId', ['originalMovementId']),
 
   handovers: defineTable({
     kind: handoverKind,
@@ -142,7 +171,9 @@ export const commerceTables = {
     grantServiceIds: v.array(v.id('grantServices')),
     pendingReturnId: v.optional(v.id('orderReturns')),
     revision: v.number(),
-  }).index('by_lineId_and_contentKey', ['lineId', 'contentKey']),
+  }).index('by_lineId_and_contentKey', ['lineId', 'contentKey'])
+    // A customer's packages, latest expiry first (the profile's Packages & vouchers and timeline).
+    .index('by_ownerId_and_expiresAt', ['ownerId', 'expiresAt']),
 
   sessionUses: defineTable({
     grantId: v.id('sessionGrants'),
@@ -187,8 +218,11 @@ export const commerceTables = {
     activeCodeId: v.optional(v.id('voucherCodes')), revision: v.number(),
     packageUnusedPaid: v.optional(v.number()), pendingReturnId: v.optional(v.id('orderReturns')),
     settingsRevision: v.number(), terms: commerceTerms,
-  }).index('by_customerId_and_status', ['customerId', 'status'])
-    .index('by_status_and_effectiveExpiresAt', ['status', 'effectiveExpiresAt']),
+  // A customer's vouchers by status and end (the profile's Packages & vouchers reads usable ones first).
+  }).index('by_customerId_and_status_and_effectiveExpiresAt', ['customerId', 'status', 'effectiveExpiresAt'])
+    .index('by_status_and_effectiveExpiresAt', ['status', 'effectiveExpiresAt'])
+    // A customer's prepaid credit account at a branch (one per customer and branch; a merge can leave two).
+    .index('by_customerId_and_sourceKind_and_branchId', ['customerId', 'source.kind', 'branchId']),
 
   voucherCodes: defineTable({
     voucherId: v.id('vouchers'), code: v.string(), mask: v.string(), status: voucherCodeStatus,

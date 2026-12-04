@@ -1,7 +1,8 @@
 import { v } from 'convex/values';
-import type { Doc, Id } from '../../_generated/dataModel';
+import type { Doc, Id, TableNames } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { readBudget, reserveWrites } from '../../lib/readBudget';
+import type { Tender, TenderMethod } from '../../shared/orderMath';
 import { sha256 } from '../../shared/displayTokens';
 
 const TILL_STATUS_PAGE_SIZE = 32;
@@ -89,7 +90,7 @@ export async function ensurePaymentTill(ctx: MutationCtx, deviceKey?: string) {
 }
 
 export function paymentTillLabel(till: Pick<Doc<'tills'>, '_id'> & Partial<Pick<Doc<'tills'>, 'key'>>) {
-  return till.key === 'default' ? 'Default till' : `Till ${till._id.slice(-6).toUpperCase()}`;
+  return `${till.key === 'default' ? 'Default till' : 'Till'} ${till._id.slice(-8).toUpperCase()}`;
 }
 
 export async function patchPaymentTill(
@@ -145,4 +146,51 @@ export async function openPaymentAttempts(ctx: QueryCtx) {
     }))),
     moreAttempts: groups.some(group => group.length > ATTEMPT_STATUS_LIMIT),
   };
+}
+
+export async function paymentGet<T extends TableNames>(ctx: QueryCtx, id: Id<T>) {
+  const budget = readBudget(ctx);
+  budget.range();
+  budget.assert();
+  const doc = await ctx.db.get(id);
+  if (doc) budget.document(doc);
+  budget.assert();
+  return doc;
+}
+
+export function needsPaymentCheck(leg: Doc<'paymentAttempts'>['legs'][number]) {
+  return leg.state === 'instructed' || leg.state === 'unknown';
+}
+
+export const MAX_PAYMENT_ATTEMPT_DEPTH = 20;
+
+/** A child can start only once its parent is fully checked. Count immutable evidence across the chain. */
+export async function paymentEvidence(ctx: QueryCtx, attempt: Doc<'paymentAttempts'>) {
+  const chain = [attempt];
+  let parentId = attempt.parentAttemptId;
+  while (parentId) {
+    if (chain.length >= MAX_PAYMENT_ATTEMPT_DEPTH) throw new Error('Payment recovery exceeds its supported depth.');
+    const parent = await paymentGet(ctx, parentId);
+    if (!parent || parent.orderId !== attempt.orderId || parent.status !== 'resolved') {
+      throw new Error('The payment recovery chain is incomplete.');
+    }
+    chain.push(parent);
+    parentId = parent.parentAttemptId;
+  }
+  const kept = new Map<TenderMethod, Tender>();
+  const check: { kind: 'collection' | 'give_back'; leg: Doc<'paymentAttempts'>['legs'][number] }[] = [];
+  for (const step of [...chain].reverse()) {
+    for (const [kind, legs] of [['collection', step.legs], ['give_back', step.resolution?.giveBackLegs ?? []]] as const) {
+      for (const leg of legs) {
+        if (needsPaymentCheck(leg)) check.push({ kind, leg });
+        if (leg.state !== 'taken') continue;
+        const existing = kept.get(leg.method);
+        const amount = (existing?.amount ?? 0) + (kind === 'collection' ? leg.amount : -leg.amount);
+        if (amount < 0) throw new Error('Give-back exceeds verified money taken for this method.');
+        if (amount) kept.set(leg.method, { method: leg.method, amount, ...(existing || kind === 'give_back' ? {} : { received: leg.received }) });
+        else kept.delete(leg.method);
+      }
+    }
+  }
+  return { kept: [...kept.values()], check, depth: chain.length };
 }

@@ -1,7 +1,10 @@
+import { releaseDraftRange } from '../private/retailRange';
+import { assertStayRowsRemovable } from '../private/directPanels';
 import { assertNoActivePayment } from '../private/paymentAttempt';
+import { markOrderChaseStale } from '../private/customerChaseQueue';
 import { assertHandoverEditable } from '../private/handoverCustody';
 import { ConvexError, v } from 'convex/values';
-import { staffMutation } from '../../auth/model';
+import { canAccessCheckoutOrderBranch, staffMutation } from '../../auth/model';
 import { attemptKey, cleanReason } from '../../shared/bookingMoney';
 import { orderLines } from '../private/orderLines';
 import { lifecycleArgs, lineSnapshot, logOrder } from '../private/orderModel';
@@ -24,7 +27,7 @@ export const discardOrder = staffMutation({
 		const admin = ctx.staff;
 		const key = attemptKey(args.idempotencyKey);
 		const order = await ctx.db.get(args.orderId);
-		if (!order) throw new ConvexError('Order not found');
+		if (!order || !canAccessCheckoutOrderBranch(admin, order)) throw new ConvexError('Order not found');
 		if (order.status === 'discarded') {
 			if (order.lifecycleKey === key) return { replayed: true };
 			throw new ConvexError('This order is already discarded.');
@@ -40,7 +43,10 @@ export const discardOrder = staffMutation({
 		if (await ctx.db.query('orderPayments').withIndex('by_orderId', (q) => q.eq('orderId', order._id)).first()) {
 			throw new ConvexError('This order has payments recorded, so it can’t be discarded.');
 		}
+		await assertStayRowsRemovable(ctx, order._id, lines);
+		for (const line of lines) if (line.retailRange) await releaseDraftRange(ctx, line, admin.email);
 		const now = Date.now();
+		await markOrderChaseStale(ctx, order);
 		await ctx.db.patch(order._id, {
 			status: 'discarded', discardedAt: now, discardedBy: admin.email, discardReason: reason, lifecycleKey: key,
 			revision: order.revision + 1, updatedAt: now

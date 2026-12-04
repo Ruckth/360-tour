@@ -1,7 +1,8 @@
 "use client";
 
+import { Switch } from "@/components/ui/switch";
 import { staffDateTime } from "@/lib/staff-time";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import {
   CHAT_CHANNEL_LABELS,
@@ -19,6 +20,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { InfoTip } from "@/components/ui/info-tip";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem, ComboboxEmpty } from "@/components/ui/combobox";
@@ -33,8 +35,10 @@ import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "./ConfirmDialog";
 import { HistoryDisclosure, RecordHistoryPanel, type HistoryEntry } from "./RecordHistoryPanel";
+import { MobileSectionPicker } from "./MobileSectionPicker";
 import { SegmentedTabs, tabPanelProps } from "./SegmentedTabs";
 import { ADMIN_SETTINGS_TABS, adminSettingsTab, adminSettingsTabPath, isOwnerOnlySettingsTab, type AdminSettingsTab } from "./admin-routes";
+import { AppointmentDefaultsEditor } from "./IntakeProfileEditor";
 import { SetupChecklistCard } from "./SetupChecklist";
 import { StatusBadge } from "./StatusBadge";
 import { useStaffAccess } from "./staff-access";
@@ -78,12 +82,15 @@ export function AdminSettingsView() {
   const requested = adminSettingsTab(searchParams.get("tab"));
   const tab: Tab = tabs.some(({ id }) => id === requested) ? requested : "business";
   const [dirty, setDirty] = useState(false);
-  const { confirmDiscard } = useUnsavedGuard(dirty);
+  const [intakeDirty, setIntakeDirty] = useState(false);
+  const { confirmDiscard } = useUnsavedGuard(dirty || intakeDirty);
   const setTab = async (next: Tab) => {
-    if (next !== tab && await confirmDiscard()) {
-      setDirty(false);
-      router.replace(adminSettingsTabPath(next), { scroll: false });
-    }
+    if (next === tab) return true;
+    if (!(await confirmDiscard())) return false;
+    setDirty(false);
+    setIntakeDirty(false);
+    router.replace(adminSettingsTabPath(next), { scroll: false });
+    return true;
   };
   const legacyTab = searchParams.get("tab") === "admins";
   // Old ?tab=admins links open Team under its own address.
@@ -100,13 +107,16 @@ export function AdminSettingsView() {
           <AlertDescription><strong className="font-semibold">Read only.</strong> Only owners can change settings.</AlertDescription>
         </Alert>
       ) : null}
-      <SegmentedTabs
-        id="settings"
-        tabs={tabs.map(({ id, label }) => ({ value: id, label }))}
-        value={tab}
-        onValueChange={setTab}
-        label="Settings sections"
-      />
+      <MobileSectionPicker label="Settings sections" sections={tabs.map(({ id, label, keywords }) => ({ value: id, label, keywords }))} value={tab} onSelect={setTab} />
+      <div className="hidden sm:block">
+        <SegmentedTabs
+          id="settings"
+          tabs={tabs.map(({ id, label }) => ({ value: id, label }))}
+          value={tab}
+          onValueChange={(next) => void setTab(next)}
+          label="Settings sections"
+        />
+      </div>
       {tab === "business" ? <SetupChecklistCard /> : null}
 
       <div {...tabPanelProps("settings", tab)} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
@@ -115,7 +125,7 @@ export function AdminSettingsView() {
         ) : tab === "checkoutRules" ? (
           <Suspense fallback={<PanelSpinner label="Loading checkout rules" />}><CheckoutRulesPanel onDirtyChange={setDirty} /></Suspense>
         ) : tab === "team" ? (
-          <TeamSettings onDirtyChange={setDirty} confirmDiscard={confirmDiscard} />
+          <TeamSettings key={searchParams.get("people") === "marketing" ? "marketing" : "team"} filterMarketing={searchParams.get("people") === "marketing"} onDirtyChange={setDirty} confirmDiscard={confirmDiscard} />
         ) : tab === "branches" ? (
           <BranchesSettings />
         ) : settings === undefined ? (
@@ -123,7 +133,10 @@ export function AdminSettingsView() {
         ) : tab === "business" ? (
           <SettingsForm key={tab} section="business" settings={settings} readOnly={readOnly} onDirtyChange={setDirty} />
         ) : tab === "bookingRules" ? (
-          <SettingsForm key={tab} section="bookingRules" settings={settings} readOnly={readOnly} onDirtyChange={setDirty} />
+          <>
+            <SettingsForm key={tab} section="bookingRules" settings={settings} readOnly={readOnly} onDirtyChange={setDirty} />
+            {access.capabilities.manageTeam ? <AppointmentDefaultsEditor onDirtyChange={setIntakeDirty} /> : null}
+          </>
         ) : tab === "ai" ? (
           <SettingsForm key={tab} section="ai" settings={settings} readOnly={readOnly} onDirtyChange={setDirty} />
         ) : (
@@ -164,10 +177,10 @@ const SECTIONS: Record<
 > = {
   bookingRules: {
     title: "Booking rules",
-    description: "Timing and stay limits for online villa bookings; staff-created bookings are exempt from stay limits and unpaid expiry.",
+    description: "Online booking rules across the resort, with stay limits and unpaid expiry applying to guest bookings only.",
     fields: () => [
-      { name: "unpaidHoldMinutes", label: "Hold unpaid bookings for", type: "number", unit: "min", hint: "Minutes the dates stay reserved while the guest pays. Opening the payment page extends this until that page expires." },
-      { name: "chatQuoteValidityMinutes", label: "Chat booking quote expires after", type: "number", unit: "min", hint: "Minutes a guest has to confirm a booking summary sent in chat." },
+      { name: "unpaidHoldMinutes", label: "Reservation held while awaiting payment", type: "number", unit: "min", hint: "Minutes the dates stay reserved while the guest pays. Opening the payment page extends this until that page expires." },
+      { name: "chatQuoteValidityMinutes", label: "Guest confirmation window for chat quotes", type: "number", unit: "min", hint: "Minutes a guest has to confirm a booking summary sent in chat before the quote expires." },
       { name: "preArrivalDaysBefore", label: "Pre-arrival email", type: "number", unit: "days before", hint: "Includes late bookings up to the day before arrival." },
       { name: "reviewDaysAfter", label: "Review request email", type: "number", unit: "days after", hint: "Catches up through 7 days after check-out." },
       { name: "minNights", label: "Minimum stay", type: "number", unit: "nights" },
@@ -178,7 +191,7 @@ const SECTIONS: Record<
   },
   business: {
     title: "Business profile",
-    description: "Used by the AI concierge, guest emails and the admin.",
+    description: "Resort profile used by the AI concierge, guest emails and the admin.",
     fields: () => [
       { name: "businessName", label: "Business name", required: true },
       { name: "tagline", label: "Tagline" },
@@ -241,7 +254,7 @@ const SECTIONS: Record<
   },
   email: {
     title: "Email",
-    description: "Booking confirmations, lifecycle emails and staff alerts.",
+    description: "Resort-wide sender identity, guest emails and staff alerts",
     fields: () => [
       {
         name: "fromName",
@@ -253,8 +266,8 @@ const SECTIONS: Record<
         name: "ownerNotificationEmail",
         label: "Owner notification email",
         type: "email",
-        placeholder: "Default notification email",
-        hint: "Receives new-booking notifications and staff alerts; leave blank to use the default.",
+        placeholder: "Override default recipient",
+        hint: "Receives new-booking notifications and staff alerts; leave blank to use the server default.",
       },
       { name: "footer", label: "Footer", type: "textarea", hint: "Shown at the bottom of guest emails. Leave blank for none.", wide: true },
     ],
@@ -273,22 +286,31 @@ function FastRepliesCard({ checked, disabled, onChange }: { checked: boolean; di
           <span id={`${id}-label`} className="text-[15px] font-semibold">Fast replies</span>
           <span id={`${id}-cost`} className="text-[13px] leading-5 text-muted-foreground">2× OpenAI token rates</span>
         </span>
-        <span className="relative inline-flex h-6 w-10 shrink-0">
-          <input id={id} type="checkbox" role="switch" aria-labelledby={`${id}-label`} aria-describedby={`${id}-cost`} className="peer absolute inset-0 z-10 cursor-pointer opacity-0 disabled:cursor-not-allowed" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
-          <span aria-hidden className="absolute inset-0 rounded-full bg-muted-foreground/70 peer-checked:bg-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-disabled:opacity-50" />
-          <span aria-hidden className="pointer-events-none absolute left-0.5 top-0.5 size-5 rounded-full bg-background shadow-sm transition-transform peer-checked:translate-x-4" />
-        </span>
+        <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} aria-labelledby={`${id}-label`} aria-describedby={`${id}-cost`} />
       </label>
     </Card>
   );
 }
 
-function toInput(section: Section, values: Record<string, string>): SettingsInput {
+type SettingsRecord = EffectiveSettings & {
+  revision: number;
+  defaultOwnerNotificationEmail?: string | null;
+  defaultOwnerNotificationConfigured?: boolean;
+};
+
+function toInput(section: Section, values: Record<string, string>, changedOnlyFrom?: Record<string, string>): SettingsInput {
   if (section === "bookingRules") {
-    return { bookingRules: {
-      ...Object.fromEntries(Object.keys(BOOKING_RULE_RANGES).map(key => [key, values[key].trim() === "" ? NaN : Number(values[key])])),
-      sameDayCutoff: values.sameDayCutoff,
-    } };
+    const keys = Object.keys(BOOKING_RULE_RANGES) as (keyof typeof BOOKING_RULE_RANGES)[];
+    const bookingRules: Partial<EffectiveSettings["bookingRules"]> = {};
+    for (const key of keys) {
+      if (!changedOnlyFrom || values[key] !== changedOnlyFrom[key]) {
+        bookingRules[key] = values[key].trim() === "" ? NaN : Number(values[key]);
+      }
+    }
+    if (!changedOnlyFrom || values.sameDayCutoff !== changedOnlyFrom.sameDayCutoff) {
+      bookingRules.sameDayCutoff = values.sameDayCutoff;
+    }
+    return { bookingRules };
   }
   if (section === "ai") {
     const maxWords = values.maxWords.trim() === "" ? NaN : Number(values.maxWords);
@@ -302,12 +324,73 @@ function toInput(section: Section, values: Record<string, string>): SettingsInpu
   return { [section]: values };
 }
 
-function SettingsForm({ section, settings, readOnly = false, onDirtyChange }: { section: Section; settings: EffectiveSettings & { revision: number }; readOnly?: boolean; onDirtyChange: (dirty: boolean) => void }) {
+function formatCompareValue(name: string, value: string | undefined): string {
+  if (name === "fastReplies") return value === "true" ? "On" : "Off";
+  const trimmed = (value ?? "").trim();
+  return trimmed ? trimmed : "(blank)";
+}
+
+function formatTimerMinutes(value: string | undefined): string {
+  const parsed = Number(value);
+  return value?.trim() && Number.isInteger(parsed) && parsed > 0 ? `${parsed} min` : "not set";
+}
+
+function EmailPreview({ sender, footer, recipient, unavailable }: { sender: string; footer: string; recipient: string; unavailable: boolean }) {
+  const sendTestEmail = useAction(api.settings.emails.sendTestEmail);
+  const confirm = useConfirm();
+  const pending = useRef(false);
+  const [sending, setSending] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  async function send() {
+    if (!recipient || unavailable || pending.current) return;
+    pending.current = true;
+    setSending(true);
+    setResult(null);
+    try {
+      const accepted = await confirm({
+        title: "Send a test email?",
+        description: `Send to ${recipient} using the saved email settings.`,
+        confirmLabel: "Send test email",
+      });
+      if (accepted) setResult(await sendTestEmail({ expectedRecipient: recipient }));
+    } catch (error) {
+      setResult({ ok: false, message: errorText(error, "Could not send the test email.") });
+    } finally {
+      pending.current = false;
+      setSending(false);
+    }
+  }
+
+  return (
+    <Disclosure label="Email preview" className="border-t border-border">
+      <div className="grid gap-3 break-words text-sm [overflow-wrap:anywhere]">
+        <div>
+          <p className="font-medium">From {sender}</p>
+          <p className="text-muted-foreground">Sample booking confirmation</p>
+        </div>
+        <p>Your villa stay is confirmed. We look forward to welcoming you.</p>
+        {footer ? <p className="whitespace-pre-wrap text-muted-foreground">{footer}</p> : null}
+        {recipient ? <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" className="min-h-11" disabled={unavailable || sending} onClick={() => void send()}>
+            {sending ? <Spinner label="Sending" /> : null}Send test email
+          </Button>
+          <p className="text-xs text-muted-foreground">{unavailable ? "Save or review changes before sending." : `Test recipient: ${recipient}`}</p>
+        </div> : null}
+        {result ? <p role={result.ok ? "status" : "alert"} className={result.ok ? "text-muted-foreground" : "text-destructive"}>{result.message}</p> : null}
+      </div>
+    </Disclosure>
+  );
+}
+
+function SettingsForm({ section, settings, readOnly = false, onDirtyChange }: { section: Section; settings: SettingsRecord; readOnly?: boolean; onDirtyChange: (dirty: boolean) => void }) {
   const config = SECTIONS[section];
   const pending = useRef(false);
+  const currentSettings = useRef(settings);
+  useEffect(() => { currentSettings.current = settings; }, [settings]);
   const update = useMutation(api.settings.settings.update);
   const restore = useMutation(api.settings.settings.restore);
   const confirm = useConfirm();
+  const account = useStaffAccess();
   const [revision, setRevision] = useState(settings.revision);
   const [savedValues, setSavedValues] = useState(() => config.values(settings));
   const [values, setValues] = useState(() => config.values(settings));
@@ -334,7 +417,10 @@ function SettingsForm({ section, settings, readOnly = false, onDirtyChange }: { 
     pending.current = true;
     setState({ saving: true, saved: false, error: "" });
     try {
-      await update({ ...toInput(section, values), expectedRevision: revision });
+      const payload = section === "bookingRules" && dirty
+        ? toInput(section, values, savedValues)
+        : toInput(section, values);
+      await update({ ...payload, expectedRevision: revision });
       setRevision(revision + 1);
       setSavedValues(values);
       setState({ saving: false, saved: true, error: "" });
@@ -387,10 +473,76 @@ function SettingsForm({ section, settings, readOnly = false, onDirtyChange }: { 
   }
 
   const fields = config.fields(settings);
+  const replyFields: FieldDef[] = Object.entries(CHAT_REPLY_LIMIT_RANGES).map(([key, [min, max]]) => ({
+    name: `chatReplyLimits.${key}`,
+    label: key === "perChat" ? "Each chat" : CHAT_CHANNEL_LABELS[key as keyof typeof CHAT_CHANNEL_LABELS],
+    type: "number",
+    unit: "per hour",
+    min, max,
+    hint: key === "perChat" ? "Stops one guest from using up a channel’s allowance." : undefined,
+  }));
+  const sectionFieldLabels = new Map<string, string>([
+    ...fields.map((field) => [field.name, field.label] as const),
+    ...(section === "ai"
+      ? [["fastReplies", "Fast replies"] as const, ...replyFields.map((field) => [field.name, field.label] as const)]
+      : []),
+  ]);
+  const latestValues = config.values(settings);
+  const isStale = settings.revision > revision;
+  const affectedFields = isStale
+    ? [...sectionFieldLabels.entries()]
+        .filter(([name]) => latestValues[name] !== savedValues[name] || values[name] !== savedValues[name])
+        .map(([name, label]) => ({
+          name,
+          label,
+          latest: latestValues[name],
+          draft: values[name],
+          saved: savedValues[name],
+        }))
+    : [];
+  const serverChangedThisSection = affectedFields.some((item) => item.latest !== item.saved);
+
+  async function loadCurrentSettings() {
+    if (state.saving) return;
+    if (dirty) {
+      const localChanges = affectedFields.filter((item) => item.draft !== item.saved).map((item) => item.label);
+      const summary = localChanges.length ? `This discards your unsaved edits to ${localChanges.join(", ")}.` : "This discards your unsaved edits.";
+      const ok = await confirm({
+        title: "Replace your draft with current settings?",
+        description: `${summary} Saving after loading will still check the current settings revision.`,
+        confirmLabel: "Replace my draft with current settings",
+        cancelLabel: "Keep editing",
+      });
+      if (!ok) return;
+      if (currentSettings.current.revision !== settings.revision) {
+        setState({ saving: false, saved: false, error: "Settings changed again. Review the latest values before replacing your draft." });
+        return;
+      }
+    }
+    const current = currentSettings.current;
+    const latest = config.values(current);
+    setValues(latest);
+    setSavedValues(latest);
+    setRevision(current.revision);
+    setTouched(new Set());
+    setSubmitted(false);
+    setState({ saving: false, saved: false, error: "" });
+  }
+
+  const emailFallbackContext =
+    section === "email" && !values.ownerNotificationEmail.trim()
+      ? !readOnly && settings.defaultOwnerNotificationEmail
+        ? `Effective default recipient: ${settings.defaultOwnerNotificationEmail} (from server configuration).`
+        : !readOnly && settings.defaultOwnerNotificationConfigured === false
+          ? "No default notification address is configured in server settings (OWNER_NOTIFICATION_EMAIL). Enter an address above or check Channels → Backend services."
+          : "Default recipient is managed in server configuration (OWNER_NOTIFICATION_EMAIL in Channels → Backend services)."
+      : null;
+
   const renderField = (field: FieldDef) => {
     const id = `settings-${section}-${field.name}`;
     const error = errorFor(field.name);
-    const describedBy = [field.unit && `${id}-unit`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
+    const showEmailFallback = section === "email" && field.name === "ownerNotificationEmail" && emailFallbackContext;
+    const describedBy = [field.unit && `${id}-unit`, showEmailFallback && `${id}-fallback`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
     const common = {
       id,
       name: field.name,
@@ -459,6 +611,11 @@ function SettingsForm({ section, settings, readOnly = false, onDirtyChange }: { 
             className={cn(error && "border-destructive")}
           />
         )}
+        {showEmailFallback ? (
+          <p id={`${id}-fallback`} className="text-xs leading-5 text-muted-foreground">
+            {emailFallbackContext}
+          </p>
+        ) : null}
         {error ? (
           <p id={`${id}-error`} className="text-xs text-destructive">
             {error}
@@ -467,25 +624,63 @@ function SettingsForm({ section, settings, readOnly = false, onDirtyChange }: { 
       </div>
     );
   };
-  const replyFields: FieldDef[] = Object.entries(CHAT_REPLY_LIMIT_RANGES).map(([key, [min, max]]) => ({
-    name: `chatReplyLimits.${key}`,
-    label: key === "perChat" ? "Each chat" : CHAT_CHANNEL_LABELS[key as keyof typeof CHAT_CHANNEL_LABELS],
-    type: "number",
-    unit: "per hour",
-    min, max,
-    hint: key === "perChat" ? "Stops one guest from using up a channel’s allowance." : undefined,
-  }));
   const businessGroups = [
     { title: "Identity", description: "The name and welcome guests see", names: ["businessName", "tagline"] },
     { title: "Contact", description: "Where guests can reach your team", names: ["contactEmail", "contactPhone", "whatsapp", "lineId", "lineUrl"] },
     { title: "Location & currency", description: "Your address, local currency and time", names: ["address", "currency", "timezone"] },
     { title: "Check-in, check-out & policy", description: "Arrival times and cancellation terms", names: ["checkInTime", "checkOutTime", "cancellationPolicy"] },
   ];
+  const bookingRuleGroups = [
+    {
+      title: "Reservation and chat timers",
+      description: `Awaiting payment: ${formatTimerMinutes(values.unpaidHoldMinutes)} · Chat quote confirmation: ${formatTimerMinutes(values.chatQuoteValidityMinutes)}`,
+      names: ["unpaidHoldMinutes", "chatQuoteValidityMinutes"],
+    },
+    {
+      title: "Stay limits",
+      names: ["minNights", "maxAdvanceDays", "sameDayCutoff"],
+    },
+    {
+      title: "Guest reminders",
+      names: ["preArrivalDaysBefore", "reviewDaysAfter"],
+    },
+  ];
 
   return (
     <Panel title={config.title} description={config.description} grouped>
       <form onSubmit={submit} noValidate className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5", showSaveBar && "pb-20")}>
-      {settings.revision > revision ? <Alert variant="warning"><AlertDescription>Settings changed on another device. Your draft is retained. <Button type="button" variant="outline" size="sm" disabled={state.saving} onClick={() => { const latest = config.values(settings); setValues(latest); setSavedValues(latest); setRevision(settings.revision); setState({ saving: false, saved: false, error: "" }); }}>Load current settings</Button></AlertDescription></Alert> : null}
+      {isStale ? (
+        <Alert variant="warning" data-testid="stale-settings-alert">
+          <AlertDescription className="grid gap-2">
+            <p>Settings changed on another device. {dirty ? "Your draft is retained." : "Review the updated values before continuing."}</p>
+            <details open className="rounded-md border border-border/70 bg-background/60 px-3 py-2 text-xs">
+              <summary className="cursor-pointer font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                Review changes on another device
+              </summary>
+              {affectedFields.length > 0 ? (
+                <dl className="mt-2 grid gap-1.5 text-muted-foreground">
+                  {affectedFields.map((item) => (
+                    <div key={item.name} className="grid gap-0.5">
+                      <dt className="font-semibold text-foreground">{item.label}</dt>
+                      <dd className="break-words [overflow-wrap:anywhere]">
+                        Current: {formatCompareValue(item.name, item.latest)} · Your draft: {formatCompareValue(item.name, item.draft)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
+              {!serverChangedThisSection ? (
+                <p className="mt-2 text-muted-foreground">The newer save updated another settings tab.</p>
+              ) : null}
+              <div className="mt-3">
+                <Button type="button" variant="outline" size="sm" disabled={state.saving} onClick={() => void loadCurrentSettings()}>
+                  {dirty ? "Replace my draft with current settings" : "Load current settings"}
+                </Button>
+              </div>
+            </details>
+          </AlertDescription>
+        </Alert>
+      ) : null}
         {/* Read-only for managers: the fields show the settings, and nothing can be saved. */}
         <fieldset disabled={readOnly} data-readonly={readOnly || undefined} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 [&[data-readonly]_input]:opacity-100 [&[data-readonly]_textarea]:opacity-100 [&[data-readonly]_button]:opacity-100 [&[data-readonly]_input]:text-foreground [&[data-readonly]_textarea]:text-foreground">
           {section === "business" ? businessGroups.map((group) => (
@@ -496,7 +691,41 @@ function SettingsForm({ section, settings, readOnly = false, onDirtyChange }: { 
               </header>
               <div className="grid min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-5 sm:grid-cols-2">{fields.filter((field) => group.names.includes(field.name)).map(renderField)}</div>
             </Card>
-          )) : <Card className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 p-5 sm:grid-cols-2 lg:p-6">{fields.map(renderField)}</Card>}
+          )) : section === "bookingRules" ? bookingRuleGroups.map((group) => (
+            <Card key={group.title} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 p-5 lg:grid-cols-[1fr_2fr] lg:gap-8 lg:p-6">
+              <header className="min-w-0">
+                <h3 className="text-balance text-[15px] font-semibold">{group.title}</h3>
+                {group.description ? <p className="mt-1 text-pretty text-[13px] leading-5 text-muted-foreground">{group.description}</p> : null}
+              </header>
+              <div className="grid min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-5 sm:grid-cols-2">{fields.filter((field) => group.names.includes(field.name)).map(renderField)}</div>
+            </Card>
+          )) : section === "email" ? (
+            <Card className="grid min-w-0 gap-4 p-4 sm:p-5 lg:p-6">
+              <section className="grid gap-3" aria-label="Sender identity">
+                <h3 className="text-[15px] font-semibold">Sender identity</h3>
+                <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.name !== "ownerNotificationEmail").map(renderField)}</div>
+              </section>
+              <section className="grid gap-3 border-t border-border pt-4" aria-label="Notifications">
+                <h3 className="text-[15px] font-semibold">Notifications</h3>
+                <div className="grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.name === "ownerNotificationEmail").map(renderField)}</div>
+              </section>
+              <EmailPreview
+                sender={values.fromName.trim() || settings.businessName}
+                footer={values.footer}
+                recipient={readOnly ? "" : savedValues.ownerNotificationEmail.trim() || settings.defaultOwnerNotificationEmail || account.email || ""}
+                unavailable={dirty || isStale || state.saving}
+              />
+            </Card>
+          ) : <Card className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 p-5 sm:grid-cols-2 lg:p-6">
+            {fields.map(renderField)}
+            <Disclosure label="Example guest reply" className="border-t border-border sm:col-span-2">
+              <div className="grid gap-1.5 text-sm">
+                <p className="text-muted-foreground">Illustrative reply using the saved check-in time.</p>
+                <p className="font-medium">What time can I check in?</p>
+                <p>Check-in starts at {settings.checkInTime} resort time. Let us know if you plan to arrive early.</p>
+              </div>
+            </Disclosure>
+          </Card>}
           {section === "ai" ? <FastRepliesCard
             checked={values.fastReplies === "true"}
             disabled={state.saving || readOnly}
@@ -508,6 +737,9 @@ function SettingsForm({ section, settings, readOnly = false, onDirtyChange }: { 
                 <h3 className="text-[15px] font-semibold">Reply limits</h3>
                 <InfoTip label="About reply limits">The five channel allowances add together; each chat also has its own limit. Website messages count during staff replies; other channels pause counting while staff take over. Changes apply from the next message, and each limit value has its own hourly count. At the limit, website guests keep their unsent draft; messages from other channels still reach your inbox without an AI reply.</InfoTip>
               </div>
+              <output className="mt-1 block text-[13px]">
+                Channel total: {Object.keys(CHAT_CHANNEL_LABELS).reduce((total, key) => total + (Number(values[`chatReplyLimits.${key}`]) || 0), 0).toLocaleString()} guest messages/hour
+              </output>
               <p className="mt-1 text-[13px] leading-5 text-muted-foreground">Default total: 2,500 guest messages/hour across five channels</p>
             </header>
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 sm:grid-cols-2">{replyFields.map(renderField)}</div>
@@ -567,7 +799,14 @@ function ChannelsPanel() {
                 Retry
               </Button>
             </Alert>
-          ) : null}
+          ) : <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p role="status" className="text-xs text-muted-foreground">
+              {config.state === "ready" ? `Setup checked ${formatTime(config.checkedAt)}` : "Checking channel setup…"}
+            </p>
+            <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={config.state === "loading"} onClick={config.retry}>
+              <RotateCw aria-hidden className="size-4" />Check setup
+            </Button>
+          </div>}
           {health === undefined ? (
             <PanelSpinner label="Loading channel health" />
           ) : (
@@ -595,10 +834,7 @@ function ChannelsPanel() {
                       />
                     </dl>
                     {channel.latestError ? (
-                      <p className="mt-3 break-words rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                        <span className="font-semibold text-foreground">Latest error ({formatTime(channel.latestError.at)}):</span>{" "}
-                        {channel.latestError.message}
-                      </p>
+                      <ChannelErrorBox at={channel.latestError.at} message={channel.latestError.message} />
                     ) : channel.failed24h > 0 || channel.failed7d > 0 ? (
                       <p className="mt-3 text-[13px] text-muted-foreground">{channel.failed7d}{channel.failedCapped ? "+" : ""} {channel.failed7d === 1 && !channel.failedCapped ? "reply" : "replies"} failed in the last 7 days</p>
                     ) : null}
@@ -690,6 +926,40 @@ function channelHealthMeta(
   if (!configured) return statusMeta("channelHealth", "not_configured");
   if (!channel.lastEventAt) return { tone: "neutral", label: "No messages yet" };
   return recent ? { tone: "success", label: "Receiving" } : { tone: "neutral", label: "No recent messages" };
+}
+
+function splitChannelError(message: string): { summary: string; hasDetails: boolean } {
+  const normalized = message.trim();
+  const firstLine = normalized.split(/\r?\n/, 1)[0]?.trim() ?? normalized;
+  const colonIndex = firstLine.indexOf(": ");
+  const shouldFold = normalized.length > 80 || normalized.includes("\n") || (colonIndex > 0 && normalized.length - colonIndex > 24);
+  if (!shouldFold) return { summary: normalized, hasDetails: false };
+  if (colonIndex > 0 && colonIndex <= 72) {
+    return { summary: firstLine.slice(0, colonIndex).trim(), hasDetails: true };
+  }
+  const clipped = firstLine.length > 80 ? `${firstLine.slice(0, 79).trimEnd()}…` : firstLine;
+  return { summary: clipped, hasDetails: true };
+}
+
+function ChannelErrorBox({ at, message }: { at: number; message: string }) {
+  const { summary, hasDetails } = splitChannelError(message);
+  return (
+    <div className="mt-3 rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+      <p className="break-words [overflow-wrap:anywhere]">
+        <span className="font-semibold text-foreground">Latest error at {formatTime(at)}</span>
+        {" · "}
+        {summary}
+      </p>
+      {hasDetails ? (
+        <details className="mt-1">
+          <summary className="min-h-11 cursor-pointer content-center rounded font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            Technical details
+          </summary>
+          <p className="break-words pb-1 pt-1 text-muted-foreground [overflow-wrap:anywhere]">{message}</p>
+        </details>
+      ) : null}
+    </div>
+  );
 }
 
 function formatTime(timestamp: number) {

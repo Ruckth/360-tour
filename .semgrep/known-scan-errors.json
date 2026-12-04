@@ -1,0 +1,210 @@
+[
+  {
+    "type": "PartialParsing",
+    "path": ".github/workflows/verify.yml",
+    "rule": "*",
+    "text": "${{ matrix.shard }}",
+    "count": 1,
+    "reason": "GitHub ${{ }} expressions inside a run: shell line; Semgrep skips that expression when parsing the shell."
+  },
+  {
+    "type": "PartialParsing",
+    "path": ".github/workflows/verify.yml",
+    "rule": "*",
+    "text": "${{ matrix.shard }} ${{ strategy.job-total }}",
+    "count": 1,
+    "reason": "GitHub ${{ }} expressions inside a run: shell line; Semgrep skips that expression when parsing the shell."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "convex/auth/model.ts",
+    "rule": "*",
+    "text": ">",
+    "count": 1,
+    "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "convex/auth/model.ts",
+    "rule": "*",
+    "text": "import('../_generated/dataModel').Id<",
+    "count": 1,
+    "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "convex/concierge/runTurn.ts",
+    "rule": "*",
+    "text": ">",
+    "count": 1,
+    "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "convex/concierge/runTurn.ts",
+    "rule": "*",
+    "text": "import('../_generated/dataModel').Id<",
+    "count": 1,
+    "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "scripts/bench/room-preview-lib.mjs",
+    "rule": "*",
+    "text": "(/",
+    "count": 1,
+    "reason": "Complex regex literal; Semgrep skips that expression."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "scripts/bench/room-preview-lib.mjs",
+    "rule": "*",
+    "text": "/<!--[\\s\\S]*?-->|<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, \"\"); const",
+    "count": 1,
+    "reason": "Complex regex literal; Semgrep skips that expression."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/admin/BookingQuickActions.tsx",
+    "rule": "*",
+    "text": ">",
+    "count": 1,
+    "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/admin/BookingQuickActions.tsx",
+    "rule": "*",
+    "text": "import(\"convex/server\").FunctionReturnType<",
+    "count": 1,
+    "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/admin/marketing/CampaignsView.tsx",
+    "rule": "*",
+    "text": "& QR",
+    "count": 1,
+    "reason": "A bare & in JSX text or a URL inside JSX; Semgrep skips that text node."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/admin/marketing/CampaignsView.tsx",
+    "rule": "*",
+    "text": "& QR and pick this campaign.",
+    "count": 1,
+    "reason": "A bare & in JSX text or a URL inside JSX; Semgrep skips that text node."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/admin/TodayStrip.tsx",
+    "rule": "*",
+    "text": ">",
+    "count": 1,
+    "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/admin/TodayStrip.tsx",
+    "rule": "*",
+    "text": "import(\"convex/server\").FunctionReturnType<",
+    "count": 1,
+    "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/checkout/ApprovalsPanel.tsx",
+    "rule": "*",
+    "text": "&holdStatus=open",
+    "count": 1,
+    "reason": "A bare & in JSX text or a URL inside JSX; Semgrep skips that text node."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/checkout/backend.tsx",
+    "rule": "*",
+    "text": "}",
+    "count": 1,
+    "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/checkout/backend.tsx",
+    "rule": "*",
+    "text": ">",
+    "count": 3,
+    "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/checkout/backend.tsx",
+    "rule": "*",
+    "text": "import(\"convex/_generated/dataModel\").Doc<",
+    "count": 3,
+    "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/home/LocationMapPreview.tsx",
+    "rule": "*",
+    "text": "&h=600&fit=crop",
+    "count": 1,
+    "reason": "A bare & in JSX text or a URL inside JSX; Semgrep skips that text node."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/stock/HeldGoodsPanel.tsx",
+    "rule": "*",
+    "text": "& return",
+    "count": 1,
+    "reason": "A bare & in JSX text or a URL inside JSX; Semgrep skips that text node."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/stock/OpeningStockSheet.tsx",
+    "rule": "*",
+    "text": "& leads.",
+    "count": 1,
+    "reason": "A bare & in JSX text or a URL inside JSX; Semgrep skips that text node."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/stock/StockBalancesView.tsx",
+    "rule": "*",
+    "text": "& SKU",
+    "count": 1,
+    "reason": "A bare & in JSX text or a URL inside JSX; Semgrep skips that text node."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/stock/StockExpansionView.tsx",
+    "rule": "*",
+    "text": "& Lots",
+    "count": 1,
+    "reason": "A bare & in JSX text or a URL inside JSX; Semgrep skips that text node."
+  },
+  {
+    "type": "Syntax error",
+    "path": "src/components/stock/StockPurchasingHubView.tsx",
+    "rule": "*",
+    "sha256": "c4ce1d38afdea87e6aad8aa572e87f9e7e57bdcabf6ff4451212b0cc5d47c204",
+    "count": 1,
+    "reason": "Semgrep 1.185 rejects the whole file (reported at line 1, no span; cause not found). The file gets no Semgrep coverage; TypeScript and ESLint still check it."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/components/stock/SupplierReceiptDetailView.tsx",
+    "rule": "*",
+    "text": "& supplier returns (",
+    "count": 1,
+    "reason": "A bare & in JSX text or a URL inside JSX; Semgrep skips that text node."
+  },
+  {
+    "type": "PartialParsing",
+    "path": "src/lib/server/villa-reads.ts",
+    "rule": "*",
+    "text": "import(\"convex/browser\").ConvexHttpClient",
+    "count": 1,
+    "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
+  }
+]

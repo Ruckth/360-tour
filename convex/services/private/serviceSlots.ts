@@ -5,14 +5,19 @@ import { type Range, localDayRange, mergeRanges, effectivePlan, planBusy, blocks
 import { addDays as nextLocalDate } from '../../shared/dates';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { internal } from '../../_generated/api';
 import { requireAdmin } from '../../auth/model';
 import { demoCode } from '../../shared/codes';
 import { ensureLinkedOrder } from '../../pos/model';
 import { assertValidEmail } from '../../shared/validation';
-import { appendRecordHistory } from '../../settings/model';
+import type { IntakeAnswers } from '../../shared/intakeRules';
+import { appendRecordHistory, resolveAppointmentIntake } from '../../settings/model';
 import { resortLocalParts } from '../../shared/time';
+import type { RangedPrice } from '../../shared/rangedPrice';
+import { APPOINTMENT_HOLD_MS, appointmentHoldExpiresAt, buildServiceRangeOffer, isPendingServiceHold } from '../../shared/serviceRange';
 import { patternForDate, patternsForRange } from './rosterHistory';
-import { assertServicePrice, resolveServiceOption } from './serviceCatalog';
+import { validateAppointmentIntake } from './intake';
+import { assertServiceOptionMatch, resolveServiceOption } from './serviceCatalog';
 
 const MINUTE = 60_000;
 
@@ -21,6 +26,10 @@ const DAY = 24 * 60 * MINUTE;
 export const TIME_OFF_LOOKBACK = MAX_TIME_OFF_DAYS * DAY; // time off is capped at 60 days
 
 export const APPOINTMENT_LOOKBACK = DAY; // duration + buffer is capped at 24 hours
+
+function blocksStaffTime(appointment: Doc<'appointments'>, rangeEnd: number, now: number): boolean {
+	return blocksTime(appointment) && (rangeEnd <= now || !isPendingServiceHold(appointment) || now < appointmentHoldExpiresAt(appointment));
+}
 
 export const SLOT_CONFLICT = 'That time was just taken. Please choose another time.';
 
@@ -116,10 +125,11 @@ async function staffAvailability(
 	))) {
 		if (row.end > from) busy.push([Math.max(row.start, from), Math.min(row.end, to)]);
 	}
+	const now = Date.now();
 	for await (const row of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', (q) =>
 		q.eq('staffId', staff._id).gte('start', from - APPOINTMENT_LOOKBACK).lt('start', to)
 	))) {
-		if (row._id === ignoreAppointmentId || !blocksTime(row)) continue;
+		if (row._id === ignoreAppointmentId || !blocksStaffTime(row, to, now)) continue;
 		if (row.start >= from && row.start < countStartsBefore) appointmentCount++;
 		if (row.blockedUntil > from) {
 			appointmentOverlap = true;
@@ -127,6 +137,32 @@ async function staffAvailability(
 		}
 	}
 	return { days, busy: mergeRanges(busy), appointmentCount, appointmentOverlap };
+}
+
+export type StaffBlocker = { kind: 'appointment' | 'time_off' | 'off_shift'; start: number };
+
+/** The earliest thing that makes this person unavailable within [from, to), by kind; null when free. */
+export async function firstStaffBlocker(ctx: ReadCtx, staff: Doc<'staff'>, from: number, to: number, ignoreAppointmentId?: Id<'appointments'>): Promise<StaffBlocker | null> {
+	if (to <= from) return null;
+	let first: StaffBlocker | null = null;
+	const consider = (kind: StaffBlocker['kind'], start: number, end: number) => {
+		if (start >= to || end <= from) return;
+		const at = Math.max(start, from);
+		if (!first || at < first.start) first = { kind, start: at };
+	};
+	for (const { date, plan } of await scheduleDays(ctx, staff, from, to)) {
+		for (const [start, end] of planBusy(date, plan)) consider('off_shift', start, end);
+	}
+	for await (const row of boundedIntegrityRows(ctx.db.query('staffTimeOff').withIndex('by_staff_start', (q) =>
+		q.eq('staffId', staff._id).gte('start', from - TIME_OFF_LOOKBACK).lt('start', to)
+	))) consider('time_off', row.start, row.end);
+	const now = Date.now();
+	for await (const row of boundedIntegrityRows(ctx.db.query('appointments').withIndex('by_staff_start', (q) =>
+		q.eq('staffId', staff._id).gte('start', from - APPOINTMENT_LOOKBACK).lt('start', to)
+	))) {
+		if (row._id !== ignoreAppointmentId && blocksStaffTime(row, to, now)) consider('appointment', row.start, row.blockedUntil);
+	}
+	return first;
 }
 
 /** All unavailable time within [from, to), including the gaps around working hours. */
@@ -198,6 +234,10 @@ export type AppointmentInput = {
 	serviceId: Id<'services'>;
 	durationMin?: number;
 	expectedPrice?: number;
+	expectedRange?: RangedPrice | null;
+	intakeRevision?: string;
+	intakeAnswers?: IntakeAnswers;
+	contactOnlyChatQuote?: boolean;
 	start: number;
 	staffId?: Id<'staff'>;
 	guestName: string;
@@ -243,12 +283,20 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	const service = await ctx.db.get(input.serviceId);
 	if (!service) throw new Error('Service unavailable');
 	const option = resolveServiceOption(service, input.durationMin);
-	assertServicePrice(option.price, service.currency, input.expectedPrice);
+	assertServiceOptionMatch(option, service.currency, input.expectedPrice, input.expectedRange);
 	const end = input.start + option.durationMin * MINUTE;
 	const blockedUntil = end + service.bufferMin * MINUTE;
 	const historical = Boolean(policy && blockedUntil <= Date.now());
 	if (!historical && service.status !== 'active') throw new Error('Service unavailable');
 	if (historical && !input.staffId) throw new Error('Choose the staff member who actually performed the historical service');
+	const completed = policy && input.source === 'admin' && end < Date.now();
+	const intake = completed || input.contactOnlyChatQuote ? null : await resolveAppointmentIntake(ctx, service);
+	if (intake && input.intakeRevision !== undefined && intake.revision !== input.intakeRevision) {
+		throw new Error('The service questions changed. Review the current questions before booking.');
+	}
+	if (!intake && Object.keys(input.intakeAnswers ?? {}).length) throw new Error('Remove answers for questions that do not apply.');
+	const audience = input.source === 'admin' ? 'desk' : 'chat';
+	const bookingAnswers = intake ? validateAppointmentIntake(intake.fields, audience, input.intakeAnswers ?? {}) : {};
 	const [dayStart, dayEnd] = localDayRange(resortLocalParts(input.start).date);
 	const historicalStaff = historical && input.staffId ? await ctx.db.get(input.staffId) : null;
 	const candidates = historical ? (historicalStaff ? [historicalStaff] : []) : await activeServiceStaff(ctx, service, input.staffId);
@@ -276,9 +324,23 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 	const actor = admin?.email ?? input.actor ?? `system:${input.source}`;
 	const accessToken = crypto.randomUUID();
 	const lookup = appointmentLookupFields({ guestPhone, guestEmail });
-	const status = policy && input.source === 'admin' && end < Date.now() ? 'completed' as const : 'booked' as const;
+	const now = Date.now();
+	const status = completed ? 'completed' as const : 'booked' as const;
+	const rangeOffer = option.rangedPrice
+		? buildServiceRangeOffer({
+			serviceId: service._id,
+			serviceSlug: service.slug,
+			serviceName: service.name,
+			durationMin: option.durationMin,
+			start: input.start,
+			currency: service.currency,
+			rangedPrice: option.rangedPrice,
+		})
+		: undefined;
+	const holdExpiresAt = rangeOffer && !completed ? now + APPOINTMENT_HOLD_MS : undefined;
 	const appointmentId = await ctx.db.insert('appointments', {
 		...(status === 'completed' ? await deliveryCostVersion(ctx, service._id, end) : {}),
+		...(intake ? { intakeRevision: intake.revision } : {}),
 		serviceId: service._id,
 		staffId: chosen._id,
 		staffNameSnapshot: chosen.name, serviceNameSnapshot: service.name, createdBy: actor,
@@ -299,10 +361,21 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 		paymentStatus: 'unpaid',
 		price: option.price,
 		currency: service.currency,
+		...(rangeOffer ? { rangeOffer } : {}),
+		...(holdExpiresAt !== undefined ? { holdExpiresAt } : {}),
 		confirmationCode: '',
 		accessToken,
-		createdAt: Date.now()
+		createdAt: now
 	});
+	if (holdExpiresAt !== undefined) {
+		await ctx.scheduler.runAt(holdExpiresAt, internal.services.maintenance.expireAppointmentHold, {
+			appointmentId,
+			expectedRevision: 0,
+		});
+	}
+	if (intake?.fields.length) {
+		await ctx.db.insert('appointmentIntakeAnswers', { appointmentId, subject: 'activity', snapshot: intake, bookingAnswers, revision: 1 });
+	}
 	const confirmationCode = demoCode('SVC', appointmentId);
 	await ctx.db.patch(appointmentId, { confirmationCode });
 	const snapshot = { staffId: chosen._id, staffName: chosen.name, serviceId: service._id, serviceName: service.name, start: input.start, end, blockedUntil, status, paymentStatus: 'unpaid', price: option.price, currency: service.currency, guestName, guestPhone, guestEmail: guestEmail ?? null, warnings: review.warnings };
@@ -320,5 +393,5 @@ export async function createAppointmentRecord(ctx: MutationCtx, input: Appointme
 
 	// Its order from the start (the stay's order for an appointment that is part of a stay), empty until opened at checkout.
 	await ensureLinkedOrder(ctx, input.bookingId ? { bookingId: input.bookingId } : { appointmentId }, actor);
-	return { appointmentId, staffId: chosen._id, confirmationCode, accessToken };
+	return { appointmentId, staffId: chosen._id, confirmationCode, accessToken, ...(rangeOffer ? { rangeOffer } : {}), ...(holdExpiresAt !== undefined ? { holdExpiresAt } : {}) };
 }

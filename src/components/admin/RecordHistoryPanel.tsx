@@ -65,6 +65,7 @@ const LABELS: Record<string, string> = {
   name: "Name",
   description: "Description",
   pricePerNight: "Price per night",
+  rangedPrice: "Nightly price range",
   maxGuests: "Maximum guests",
   bedrooms: "Bedrooms",
   bathrooms: "Bathrooms",
@@ -97,6 +98,7 @@ const LABELS: Record<string, string> = {
   scope: "Scope",
   role: "Role",
   color: "Calendar color",
+  calendarColor: "Calendar color",
   staffId: "Staff reference",
   propertyId: "Villa reference",
   reason: "Reason",
@@ -162,6 +164,7 @@ const BAHT_FIELDS = new Set(["budget", "minEligibleSubtotal", "maxSaving", "disc
 const DESTINATIONS: Record<string, string> = { home: "Home", booking: "Booking", villa: "Villa page", experiences: "Experiences", chat: "Chat" };
 const baht = (amount: unknown) => `฿${(Number(amount) / 100).toLocaleString("en-US")}`;
 function display(value: unknown, field: string): string {
+  if (field === "calendarColor") return typeof value === "string" && value ? value[0].toUpperCase() + value.slice(1) : "Automatic";
   if (value === null || value === undefined) return field === "override" ? "Weekly default" : "Not set";
   if (BAHT_FIELDS.has(field) && typeof value === "number") return baht(value);
   if (field === "benefit") {

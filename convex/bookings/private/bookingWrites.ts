@@ -1,4 +1,5 @@
-import { ConvexError } from 'convex/values';
+import { ConvexError, type Infer } from 'convex/values';
+import type { termsAcceptanceValidator } from '../validators';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -15,7 +16,9 @@ import { type MarketingCapture } from '../../shared/marketingAttribution';
 import { resortLocalParts } from '../../shared/time';
 import { blockBookingDates } from './availabilityWrites';
 import { appendBookingHistory, bookingSnapshot } from './money';
-import { assertNoBookingOverlap, findBlockingNight, STAY_BLOCKED_ERROR } from './stayOverlap';
+import { assertNoBookingOverlap, findBlockingNight, STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR } from './stayOverlap';
+import { currentStayRangeOffer } from './stayRange';
+import { applyGuestRule } from './guestLinks';
 
 export type BookingSource = 'web' | 'whatsapp' | 'messenger' | 'line' | 'instagram' | 'admin';
 
@@ -42,6 +45,8 @@ export type BookingInput = StayInput & {
 	couponCode?: string;
 	/** Release 3a: untrusted browser capture; resolved by resolveMarketingAttribution. Ignored for admin bookings. */
 	marketing?: MarketingCapture;
+	/** What the guest agreed to online; only guest-facing callers pass it (bookingTerms.ts). */
+	termsAcceptance?: Infer<typeof termsAcceptanceValidator>;
 };
 
 /** Server-only policy: callers must authenticate the admin before enabling either relaxation. */
@@ -54,11 +59,39 @@ type StayPolicy = {
 
 export const PROPERTY_UNAVAILABLE = 'Property is not available for booking';
 
+/** Why a guest's stay can't be booked as asked; the guest can fix it by choosing another stay. */
+export type StayRefusalReason =
+	| { code: 'dates_unavailable' }
+	| { code: 'min_nights'; minNights: number }
+	| { code: 'too_far_ahead'; maxAdvanceDays: number }
+	| { code: 'same_day_closed' }
+	| { code: 'villa_unavailable' };
+
+/** A booking-rule refusal. Its message is unchanged for staff callers; `reason` is for guests. */
+export class StayRefusal extends Error {
+	constructor(message: string, readonly reason: StayRefusalReason) {
+		super(message);
+	}
+}
+
+/**
+ * The public booking form's view of an expected refusal: ConvexError `{ code: 'stay_refused',
+ * reason, message }` so the guest is told what to change. Anything else stays unexpected (null).
+ */
+export function guestStayRefusal(error: unknown): ConvexError<{ code: 'stay_refused'; reason: StayRefusalReason; message: string }> | null {
+	if (error instanceof StayRefusal) return new ConvexError({ code: 'stay_refused', reason: error.reason, message: error.message });
+	// A held stay and a confirmed one look the same to the public: one message, so occupancy can't be told apart.
+	if (error instanceof Error && (error.message === STAY_TAKEN_ERROR || error.message === STAY_BLOCKED_ERROR)) {
+		return new ConvexError({ code: 'stay_refused', reason: { code: 'dates_unavailable' }, message: STAY_TAKEN_ERROR });
+	}
+	return null;
+}
+
 /** Throws unless an archived villa is explicitly allowed for this (historical) stay. */
 export function assertBookableProperty(property: Doc<'properties'>, policy: StayPolicy = {}) {
 	if (property.status === 'active') return;
 	if (property.status === 'archived' && policy.allowArchivedProperty) return;
-	throw new Error(PROPERTY_UNAVAILABLE);
+	throw new StayRefusal(PROPERTY_UNAVAILABLE, { code: 'villa_unavailable' });
 }
 
 export async function loadProperty(
@@ -98,7 +131,8 @@ export function assertStayDates(checkIn: string, checkOut: string, { allowPastCh
 	assertValidIsoDate(checkIn, 'Check-in date');
 	assertValidIsoDate(checkOut, 'Check-out date');
 	if (!allowPastCheckIn && checkIn < resortTodayIso()) {
-		throw new Error('Check-in date cannot be in the past');
+		// Also reached when a guest's check-in rolls past Bangkok midnight while they book.
+		throw new StayRefusal('Check-in date cannot be in the past', { code: 'dates_unavailable' });
 	}
 	if (checkOut <= checkIn) {
 		throw new Error('Check-out must be after check-in');
@@ -149,12 +183,12 @@ export async function quoteBookableStay(ctx: QueryCtx | MutationCtx, input: Stay
 	if (!policy.admin) {
 		const { bookingRules: rules } = await getEffectiveSettings(ctx);
 		const local = resortLocalParts(Date.now());
-		if (input.checkIn < local.date) throw new Error('Check-in date cannot be in the past');
-		if (nights < rules.minNights) throw new Error(`Minimum stay is ${rules.minNights} nights.`);
+		if (input.checkIn < local.date) throw new StayRefusal('Check-in date cannot be in the past', { code: 'dates_unavailable' });
+		if (nights < rules.minNights) throw new StayRefusal(`Minimum stay is ${rules.minNights} nights.`, { code: 'min_nights', minNights: rules.minNights });
 		if (nightsBetween(local.date, input.checkIn) > rules.maxAdvanceDays)
-			throw new Error(`Check-in must be within ${rules.maxAdvanceDays} days.`);
+			throw new StayRefusal(`Check-in must be within ${rules.maxAdvanceDays} days.`, { code: 'too_far_ahead', maxAdvanceDays: rules.maxAdvanceDays });
 		if (input.checkIn === local.date && rules.sameDayCutoff && local.time >= rules.sameDayCutoff)
-			throw new Error(`Same-day check-in closes at ${rules.sameDayCutoff} resort time.`);
+			throw new StayRefusal(`Same-day check-in closes at ${rules.sameDayCutoff} resort time.`, { code: 'same_day_closed' });
 	}
 	await assertStayFree(ctx, property._id, input.checkIn, input.checkOut);
 
@@ -165,8 +199,9 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	const { guestName, guestPhone, guestEmail } = cleanGuestDetails(input);
 	const { property, nights, quote } = await quoteBookableStay(ctx, input, { ...policy, admin: input.source === 'admin' });
 	const code = normalizeCouponCode(input.couponCode ?? '');
-	const coupon = code ? await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique() : null;
-	if (code && !coupon) couponUnavailable({ code: 'not_found' });
+	const rangeOffer = await currentStayRangeOffer(ctx, property, { checkIn: input.checkIn, checkOut: input.checkOut, nights }, code || undefined);
+	const coupon = code && !rangeOffer ? await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique() : null;
+	if (code && !coupon && !rangeOffer) couponUnavailable({ code: 'not_found' });
 	const rules = coupon ? await couponVersion(ctx, coupon._id, coupon.currentVersion) : null;
 	const offer = coupon && rules ? evaluateOffer({
 		lines: [{ id: 'accommodation', kind: 'accommodation', propertySlug: property.slug, checkIn: input.checkIn, checkOut: input.checkOut, nights, amount: quote.subtotal }],
@@ -184,7 +219,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	const createdAt = Date.now();
 	const marketingAttribution = input.source !== 'admin' && input.marketing
 		? await resolveMarketingAttribution(ctx, input.marketing, createdAt) : undefined;
-	const unpaidHoldExpiresAt = input.source === 'admin' ? undefined
+	const unpaidHoldExpiresAt = input.source === 'admin' && !rangeOffer ? undefined
 		: createdAt + (await getEffectiveSettings(ctx)).bookingRules.unpaidHoldMinutes * 60_000;
 	const bookingId = await ctx.db.insert('bookings', {
 		propertyId: property._id,
@@ -200,10 +235,11 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		checkOut: input.checkOut,
 		guests: input.guests,
 		nights,
-		subtotal: offer?.subtotal ?? quote.subtotal,
-		discountAmount: offer?.discount ?? quote.discountAmount,
-		total: offer?.total ?? quote.directTotal,
+		subtotal: rangeOffer ? 0 : (offer?.subtotal ?? quote.subtotal),
+		discountAmount: rangeOffer ? 0 : (offer?.discount ?? quote.discountAmount),
+		total: rangeOffer ? 0 : (offer?.total ?? quote.directTotal),
 		currency: quote.currency,
+		rangeOffer,
 		accessToken,
 		amountPaid: 0, amountRefunded: 0,
 		paymentStatus: 'pending',
@@ -211,6 +247,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		revision: 0,
 		createdBy: actor,
 		...(input.guestEmailsOff ? { guestEmailsOff: true } : {}),
+		...(input.termsAcceptance && input.source !== 'admin' ? { termsAcceptance: input.termsAcceptance } : {}),
 		createdAt,
 		unpaidHoldExpiresAt
 	});
@@ -225,8 +262,10 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	});
 	await ctx.db.patch(bookingId, {affiliateSnapshot});
 	await syncAffiliateCredit(ctx, {bookingId}, actor);
+	// The staying guest's customer profile, when the contact matches exactly one (guestLinks.ts).
+	await applyGuestRule(ctx, (await ctx.db.get(bookingId))!, actor);
 	const created = (await ctx.db.get(bookingId))!;
-	if (input.source !== 'admin') {
+	if (input.source !== 'admin' || rangeOffer) {
 		await blockBookingDates(ctx, created, bookingId);
 		await ctx.scheduler.runAt(
 			unpaidHoldExpiresAt!,

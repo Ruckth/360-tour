@@ -1,0 +1,72 @@
+import type { Id } from "convex/_generated/dataModel";
+import { addDays } from "convex/shared/dates";
+import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
+import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
+import { IntlProvider } from "@/platform/intl";
+import { createRoot } from "react-dom/client";
+import { AdminFrame } from "@/components/admin/AdminShell";
+import { AdminStaffBookingsView, AdminStaffTabs } from "@/components/admin/AdminStaffBookingsView";
+import type { StaffAccessView } from "@/components/admin/admin-access";
+import { StaffAccessProvider } from "@/components/admin/staff-access";
+import en from "../../messages/en.json";
+import { registerFixtureFunctions } from "./convex-mock";
+import "@/app.css";
+
+/*
+ * Staff › Roster inside the real admin frame, on fixture data. Query parameters:
+ *   date=YYYY-MM-DD   the week to open (the page's own ?date= deep link)
+ *   lastBatch=1       a last change with Undo above the roster
+ */
+const params = new URLSearchParams(location.search);
+const branch = { id: "fx-samui" as Id<"branches">, key: RESORT_BRANCH_KEY, slug: RESORT_BRANCH_KEY, name: "Koh Samui", state: "active" } as const;
+const EMAIL = "ploy@auraliscove.co";
+const access: StaffAccessView = {
+  email: EMAIL, role: "manager", pendingInvitation: null, companyScope: false, branches: [branch], marketingInvitation: null, marketingRole: null, cashierRules: DEFAULT_CASHIER_RULES,
+  capabilities: {
+    checkout: true, approve: true, operations: true, manageTeam: false, settings: false,
+    bookings: true, services: true, customers: true, orders: true, chats: true,
+    properties: true, roster: true, reports: true, marketing: false,
+  },
+};
+
+const staff = ["Siriporn Chaiyaporn", "Malee", "Anan Wongsakul"].map((name, i) => ({
+  _id: `fxstaff${i}` as Id<"staff">, name, role: "Therapist", color: "teal", avatarUrl: null, status: "active" as const,
+}));
+
+registerFixtureFunctions({
+  queries: {
+    "services/roster:getWeek": (args) => {
+      const { weekStart } = args as { weekStart: string };
+      const dates = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+      return {
+        dates,
+        staff: staff.map(({ _id, name, role, color, avatarUrl }) => ({ _id, name, role, color, avatarUrl })),
+        cells: staff.flatMap((person) => dates.map((date, col) => ({
+          staffId: person._id, date,
+          shifts: col === 6 ? [] : [{ start: "09:00", end: "17:00" }],
+          breaks: col === 6 ? [] : [{ start: "12:00", end: "13:00", label: "Lunch" }],
+          note: null, override: col === 4, patternHistoryKnown: true, patternKnownFrom: null,
+          appointments: col === 2 ? 3 : 0, timeOff: col === 3 ? ["Annual leave"] : [],
+        }))),
+        lastBatch: params.has("lastBatch")
+          ? { batchId: "fxbatch" as Id<"rosterBatches">, label: "Morning on 21 cells", createdAt: 0, status: "done", running: false, undoing: false }
+          : null,
+      };
+    },
+    "services/admin:listStaff": () => staff,
+  },
+});
+
+createRoot(document.getElementById("root")!).render(
+  <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={en}>
+    <StaffAccessProvider access={access}>
+      <div data-fixture-ready="" className="contents">
+        <AdminFrame userEmail={EMAIL}>
+          <AdminStaffTabs>
+            <AdminStaffBookingsView tab="roster" />
+          </AdminStaffTabs>
+        </AdminFrame>
+      </div>
+    </StaffAccessProvider>
+  </IntlProvider>,
+);

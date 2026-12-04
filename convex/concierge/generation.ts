@@ -4,6 +4,7 @@ import { type ActionCtx } from '../auth/model';
 import { mentionsCoupon, unverifiedCouponReply } from '../shared/chatCouponCopy';
 import { proposalIdentity } from '../shared/chatWriteGuard';
 import type { ReplyOutcome } from '../messaging/model';
+import { propertyMediaHost } from '../shared/imageUrls';
 import { isCardTool, replyCardFromTool, type ReplyCard } from '../shared/replyCards';
 import type { EffectiveSettings } from '../shared/siteSettings';
 import { detectReplyLocale } from "../shared/conciergeCopy";
@@ -13,7 +14,7 @@ import { cancellationPolicyReply, capabilityReply, checkTimeReply, getResortReal
 import type { LlmCallTrace } from './llm';
 import { callAI, classifyComplexity, DEFAULT_AI_API_BASE_URL, DEFAULT_AI_MODEL } from './llm';
 import { addPromptChars, createTurnId, emitConciergeTurnLog, recordModelRequest, recordStage, recordTool, startTurnMetrics, type TurnMetrics } from './metrics';
-import { BOOKING_TOOLS, TOOLS } from './tools/metadata';
+import { BOOKING_TOOLS, SERVICE_BOOKING_TOOLS, TOOLS } from './tools/metadata';
 import { executeTool } from './tools/dispatcher';
 import { conciergeReplyOutcome } from './outcome';
 import { buildPrompt } from './prompt';
@@ -144,7 +145,7 @@ export async function generateConciergeReply(
   recordStage(metrics, 'context', Date.now() - contextStartedAt);
   const channel = args.channel ?? session.channel;
   const isMessaging = channel !== 'web';
-  const tools = isMessaging ? [...TOOLS, ...BOOKING_TOOLS] : TOOLS;
+  const tools = [...TOOLS, ...(isMessaging ? BOOKING_TOOLS : SERVICE_BOOKING_TOOLS)];
   if (isMessaging && args.bookingFlow) {
     await ctx.runMutation(internal.bookings.bookings.touchChatBookingFlow, { sessionId: args.sessionId, ...(args.durableTurn ? { durableTurn: args.durableTurn } : {}) });
   }
@@ -196,7 +197,7 @@ export async function generateConciergeReply(
     },
     onTool: async trace => {
       args.toolTrace?.push(trace);
-      if (isCardTool(trace.name)) card = replyCardFromTool(trace, { siteUrl: args.siteUrl, locale: args.locale });
+      if (isCardTool(trace.name)) card = replyCardFromTool(trace, { siteUrl: args.siteUrl, locale: args.locale, mediaHost: propertyMediaHost(process.env.R2_PUBLIC_BASE_URL) });
       toolsUsed.push(trace.name);
       if (trace.name === 'search_business_facts') {
         const evidence = JSON.parse(trace.result) as { error?: string; facts?: Array<{ factId: string; revision: number }> };

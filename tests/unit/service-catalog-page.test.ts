@@ -7,6 +7,7 @@ import { GuestChatPage } from "@/components/chat/GuestChatPage";
 import { ServicesView } from "@/components/services/ServicesView";
 import type { Locale } from "@/i18n/routing";
 import { getServiceCatalog, getPublicService } from "@/lib/server/services";
+import { IntlProvider } from "@/platform/intl";
 import { getPublicMessages } from "@/lib/i18n/server-content";
 import type { PageSearch } from "@/lib/page-search";
 import { servicesQuery } from "@/lib/services-query";
@@ -33,8 +34,10 @@ const service = {
 async function ServicesPage({ searchParams }: { searchParams: Promise<PageSearch> }) {
   const query = servicesQuery(guestSearch(await searchParams));
   const [directory, result] = await getServiceCatalog(validateServicesInput(query));
-  const t = getPublicMessages(state.locale).ServiceCatalog;
-  return createElement(ServicesView, { locale: state.locale, t, query, directory, result });
+  const messages = getPublicMessages(state.locale);
+  const view = createElement(ServicesView, { locale: state.locale, t: messages.ServiceCatalog, query, directory, result });
+  const intl = { locale: state.locale, messages, children: null };
+  return createElement(IntlProvider, intl, view);
 }
 async function render(params: Record<string, string> = {}) {
   document.body.innerHTML = renderToStaticMarkup(
@@ -74,7 +77,7 @@ describe("public service catalog", () => {
     const t = getPublicMessages("th").ServiceCatalog;
     await render({ category: service.category, q: "Massage", cursor: "old" });
     expect(document.querySelector("article")?.textContent).toContain(
-      "THB 2,400",
+      "฿2,400",
     );
     expect(document.querySelector("article")?.textContent).toContain("60");
     expect(document.querySelector("form")?.getAttribute("action")).toBe(
@@ -83,9 +86,15 @@ describe("public service catalog", () => {
     expect(
       document.querySelector<HTMLInputElement>("input[name=category]")?.value,
     ).toBe(service.category);
-    expect(link(t.ask).getAttribute("href")).toBe(
-      "/th/chat?service=thai%20massage",
-    );
+    const ask = new URL(link(t.ask).href);
+    expect(ask.pathname).toBe("/th/chat");
+    expect(ask.searchParams.get("service")).toBe(service.slug);
+    const returnTo = new URL(ask.searchParams.get("returnTo")!, ask.origin);
+    expect(returnTo.pathname).toBe("/th/services");
+    expect(returnTo.searchParams.get("q")).toBe("Massage");
+    expect(returnTo.searchParams.get("category")).toBe(service.category);
+    expect(returnTo.searchParams.get("cursor")).toBe("old");
+    expect(document.getElementById(returnTo.hash.slice(1))).toBe(document.querySelector("article"));
     const next = new URL(link(t.next).href);
     expect(next.pathname).toBe("/th/services");
     expect(next.searchParams.get("q")).toBe("Massage");
@@ -118,6 +127,32 @@ describe("public service catalog", () => {
     expect(link(getPublicMessages("en").ServiceCatalog.next)).toBeUndefined();
   });
 
+  it("G19: an empty filtered search offers one reset that clears both query and category", async () => {
+    vi.mocked(getServiceCatalog).mockResolvedValue([
+      { categories: [{ name: "Dining" }], nextCategory: null },
+      { page: [], continueCursor: "", isDone: true },
+    ]);
+    state.locale = "th";
+    const t = getPublicMessages("th").ServiceCatalog;
+    await render({ q: "no-match-xyz", category: "Dining" });
+    const reset = link(t.showAll);
+    expect(reset.getAttribute("href")).toBe("/th/services");
+    const all = new URL(link(t.all).href);
+    expect(all.searchParams.get("q")).toBe("no-match-xyz");
+    await render({ q: "no-match-xyz" });
+    expect(link(t.showAll).getAttribute("href")).toBe("/th/services");
+    // An empty unfiltered catalog has nothing to reset.
+    await render();
+    expect(link(t.showAll)).toBeUndefined();
+    // Matching results never show the reset.
+    vi.mocked(getServiceCatalog).mockResolvedValue([
+      { categories: [], nextCategory: null },
+      { page: [service], continueCursor: "", isDone: true },
+    ]);
+    await render({ q: "Massage" });
+    expect(link(t.showAll)).toBeUndefined();
+  });
+
   it("ignores repeated query parameters and bounds user search input", async () => {
     await ServicesPage({
       searchParams: Promise.resolve({
@@ -143,21 +178,41 @@ const thai = {
 };
 
 describe("service durations on the catalog", () => {
-  it("lists the lengths with a from-price and links the default length to chat", async () => {
+  it("G20: shows each length's price once, in the site currency format, and links the default length to chat", async () => {
     vi.mocked(getServiceCatalog).mockResolvedValue([{ categories: [], nextCategory: null }, { page: [thai], continueCursor: "", isDone: true }]);
     await render();
     const card = document.querySelector("article")!;
-    expect(card.textContent).toContain("60 / 90 / 120 min · from THB 800");
+    expect(card.textContent).not.toContain("from");
+    expect(card.textContent).not.toContain("THB");
+    for (const price of ["฿800", "฿1,100", "฿1,400"]) expect(card.textContent!.split(price)).toHaveLength(2);
+    expect([...card.querySelectorAll("fieldset label")].map((label) => label.textContent)).toEqual(["60 min฿800", "90 min฿1,100", "120 min฿1,400"]);
+    expect(card.textContent).toContain("Default: 60 min");
     expect(card.querySelector("fieldset legend")?.textContent).toBe("Choose a duration");
     expect([...card.querySelectorAll<HTMLInputElement>("input[type=radio]")].map((radio) => [radio.value, radio.checked])).toEqual([["60", true], ["90", false], ["120", false]]);
-    expect(link("Ask about this service").getAttribute("href")).toBe("/chat?service=thai-massage&duration=60");
+    const ask = new URL(link("Ask about this service").href);
+    expect(ask.pathname).toBe("/chat");
+    expect(ask.searchParams.get("service")).toBe(thai.slug);
+    expect(ask.searchParams.get("duration")).toBe("60");
+  });
+
+  it("shows the saved replacement default even when a shorter duration is offered", async () => {
+    const replacement = { ...thai, durationMin: 120, price: 140000 };
+    vi.mocked(getServiceCatalog).mockResolvedValue([{ categories: [], nextCategory: null }, { page: [replacement], continueCursor: "", isDone: true }]);
+    await render();
+    const card = document.querySelector("article")!;
+    expect(card.textContent).toContain("Default: 120 min");
+    expect(card.querySelector<HTMLInputElement>('input[type="radio"][value="120"]')?.checked).toBe(true);
+    expect(new URL(link("Ask about this service").href).searchParams.get("duration")).toBe("120");
   });
 
   it("keeps a one-length service as it was: no chips and no duration in the link", async () => {
     await render();
     expect(document.querySelectorAll("input[type=radio]")).toHaveLength(0);
+    expect(document.querySelector("article")?.textContent).toContain("60 min฿2,400");
     expect(document.querySelector("article")?.textContent).not.toContain("from");
-    expect(link("Ask about this service").getAttribute("href")).toBe("/chat?service=thai%20massage");
+    const ask = new URL(link("Ask about this service").href);
+    expect(ask.searchParams.get("service")).toBe(service.slug);
+    expect(ask.searchParams.has("duration")).toBe(false);
   });
 
   it("a duration chip updates the price and the chat link", async () => {
@@ -170,8 +225,8 @@ describe("service durations on the catalog", () => {
     const ninety = [...document.querySelectorAll<HTMLInputElement>("input[type=radio]")].find((radio) => radio.value === "90")!;
     await act(async () => ninety.click());
     expect(ninety.checked).toBe(true);
-    expect(document.querySelector("article")?.textContent).toContain("THB 1,100");
-    expect(link("Ask about this service").getAttribute("href")).toBe("/chat?service=thai-massage&duration=90");
+    expect(document.querySelector("article")?.textContent!.split("฿1,100")).toHaveLength(2);
+    expect(new URL(link("Ask about this service").href).searchParams.get("duration")).toBe("90");
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
   });

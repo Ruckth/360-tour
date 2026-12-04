@@ -3,9 +3,13 @@
 import { asTestOwner } from './testing/staff.test-support';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import type { FunctionArgs, FunctionReturnType, WithoutSystemFields } from 'convex/server';
+import type { QueryCtx } from './_generated/server';
+import { listSchedule } from './services/admin';
 import { createAppointmentRecord, localDateTimeUtc, validateService } from './services/model';
+import { addDays } from './shared/dates';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -38,6 +42,66 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 const durationOptions = [{ durationMin: 60, price: 80000 }, { durationMin: 90, price: 110000 }, { durationMin: 120, price: 140000 }];
+
+it('blocks desk deposits while an online request is in flight and after a hold expires', async () => {
+	const { t, admin, serviceId, booking, appointment, revision } = await setup();
+	const rangedPrice = { minimum: 90000, maximum: 120000, deposit: 30000, conditions: 'Oil selection' };
+	await admin.mutation(api.services.commands.updateService.updateService, {
+		serviceId, options: [{ durationMin: 60, price: 90000, rangedPrice }], defaultDurationMin: 60,
+	});
+	const create = api.services.commands.createAppointment.createAppointment;
+	const first = await admin.mutation(create, { ...booking, start: at('09:00') });
+	const second = await admin.mutation(create, { ...booking, start: at('13:00') });
+	const deskDeposit = async (appointmentId: Id<'appointments'>) => {
+		const row = await appointment(appointmentId);
+		return admin.mutation(api.services.commands.recordAppointmentDeposit.recordAppointmentDeposit, {
+			appointmentId, expectedRevision: await revision(appointmentId), offerVersion: row.rangeOffer!.version,
+			locale: 'th', method: 'cash', idempotencyKey: `desk-deposit-${appointmentId}`,
+		});
+	};
+	const row = await appointment(first.appointmentId);
+	await t.mutation(internal.services.payments.stripe.beginCheckout, {
+		appointmentId: row._id, accessToken: row.accessToken!, siteUrl: 'https://example.com',
+		rangeReview: { version: row.rangeOffer!.version, locale: 'th' },
+	});
+	await expect(deskDeposit(row._id)).rejects.toThrow('Online checkout is in progress');
+	vi.setSystemTime((await appointment(second.appointmentId)).holdExpiresAt! + 1);
+	await expect(deskDeposit(second.appointmentId)).rejects.toThrow('hold expired');
+	expect(await t.run(ctx => ctx.db.query('appointmentPayments').collect())).toHaveLength(0);
+});
+
+it('reverses only the mistaken ranged desk tender and reopens a deposit hold when no funds remain', async () => {
+	const { admin, serviceId, booking, appointment, revision } = await setup();
+	const rangedPrice = { minimum: 90000, maximum: 120000, deposit: 30000, conditions: 'Oil selection' };
+	await admin.mutation(api.services.commands.updateService.updateService, {
+		serviceId, options: [{ durationMin: 60, price: 90000, rangedPrice }], defaultDurationMin: 60,
+	});
+	const { appointmentId } = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('09:00') });
+	const offerVersion = (await appointment(appointmentId)).rangeOffer!.version;
+	const deposit = await admin.mutation(api.services.commands.recordAppointmentDeposit.recordAppointmentDeposit, {
+		appointmentId, expectedRevision: await revision(appointmentId), offerVersion, locale: 'th', method: 'cash', idempotencyKey: 'desk-cash-deposit',
+	});
+	await admin.mutation(api.services.commands.finalizeAppointmentRange.finalizeAppointmentRange, {
+		appointmentId, expectedRevision: await revision(appointmentId), offerVersion, price: 120000, condition: 'Premium oil',
+	});
+	const pay = api.services.commands.markAppointmentPaid.markAppointmentPaid;
+	const paymentArgs = { appointmentId, expectedRevision: await revision(appointmentId), method: 'cash' as const };
+	await expect(admin.mutation(pay, { ...paymentArgs, idempotencyKey: 'desk-cash-deposit' })).rejects.toThrow('attempt key');
+	const balance = await admin.mutation(pay, { ...paymentArgs, idempotencyKey: 'desk-cash-balance' });
+	const reverse = async (paymentId: Id<'appointmentPayments'>) => admin.mutation(api.services.commands.correctAppointmentPaymentEntry.correctAppointmentPaymentEntry, {
+		appointmentId, paymentId, expectedRevision: await revision(appointmentId), idempotencyKey: `reverse-${paymentId}`,
+		action: 'cancel', reason: 'Tender recorded in error',
+	});
+	await expect(reverse(deposit.paymentId)).rejects.toThrow('Other payments');
+	await reverse(balance.paymentId);
+	expect(await appointment(appointmentId)).toMatchObject({ amountPaid: 30000, price: 120000, paymentStatus: 'unpaid', rangeFinal: { price: 120000 } });
+	await reverse(deposit.paymentId);
+	const reopened = await appointment(appointmentId);
+	expect(reopened).toMatchObject({ amountPaid: 0, price: 90000, paymentStatus: 'unpaid' });
+	expect(reopened.rangeReview).toBeUndefined();
+	expect(reopened.rangeFinal).toBeUndefined();
+	expect(reopened.holdExpiresAt).toBeGreaterThan(Date.now());
+});
 
 describe('service duration options', () => {
 	it.each([
@@ -287,6 +351,39 @@ describe('admin services', () => {
 		expect((await admin.query(api.services.admin.listSchedule, { from: at('09:00'), to: at('17:00') })).blocks.some((block) => block.kind === 'time_off')).toBe(false);
 	});
 
+	it('reads only appointments and staff for the Today summary', async () => {
+		const { admin, booking } = await setup();
+		for (let i = 1; i < 12; i++) {
+			await admin.mutation(api.services.commands.createStaff.createStaff, {
+				name: `Therapist ${i}`, role: 'Therapist', color: '#abc',
+				workingHours: weekdays.map((weekday) => ({ weekday, start: '09:00', end: '18:00' })),
+				breaks: weekdays.map((weekday) => ({ weekday, start: '12:00', end: '13:00', label: 'Lunch' }))
+			});
+		}
+		const first = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('09:00') });
+		const second = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('14:00') });
+		const range = { from: at('00:00'), to: at('00:00') + 86_400_000 };
+		const measure = (params: FunctionArgs<typeof api.services.admin.listSchedule>) => admin.run(async ctx => {
+			const queries = vi.spyOn(ctx.db, 'query');
+			const invoke: (ctx: QueryCtx, args: typeof params) => Promise<FunctionReturnType<typeof api.services.admin.listSchedule>> =
+				Reflect.get(listSchedule, '_handler');
+			const schedule = await invoke(ctx, params);
+			const tables = queries.mock.calls.map(([table]) => table);
+			queries.mockRestore();
+			return { schedule, tables };
+		});
+
+		const calendar = await measure(range);
+		const today = await measure({ ...range, appointmentsOnly: true });
+		expect(calendar.schedule.appointments.map(row => row._id)).toEqual([first.appointmentId, second.appointmentId]);
+		expect(calendar.schedule.staff).toHaveLength(12);
+		expect(calendar.schedule.blocks).toHaveLength(12);
+		expect(today.tables).toEqual(['staffGrants', 'appointments', 'staff']);
+		expect(today.schedule).toEqual({
+			appointments: calendar.schedule.appointments, staff: [], services: [], blocks: [], shifts: [], patternHistory: []
+		});
+	});
+
 	it('reschedules with conflict checks and enforces status transitions', async () => {
 		const { admin, booking, staffId, revision, appointment } = await setup();
 		const first = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, start: at('09:00') });
@@ -354,7 +451,7 @@ describe('admin services', () => {
 			name: 'Nok', role: 'Therapist', color: '#def', workingHours: weekdays.map((weekday) => ({ weekday, start: '09:00', end: '18:00' })), breaks: []
 		});
 		await admin.mutation(api.services.commands.updateService.updateService, { serviceId, staffIds: [staffId, nokId] });
-		expect(await admin.mutation(api.services.commands.archiveStaff.archiveStaff, { staffId: nokId })).toEqual({ servicesUpdated: 1 });
+		expect(await admin.mutation(api.services.commands.archiveStaff.archiveStaff, { staffId: nokId })).toMatchObject({ servicesUpdated: 1, archivedAt: expect.any(Number) });
 		expect((await admin.query(api.services.admin.listServices, {}))[0].staffIds).toEqual([staffId]);
 		await expect(admin.mutation(api.services.commands.updateService.updateService, { serviceId, staffIds: [staffId, nokId] })).rejects.toThrow('Nok is archived');
 		// Archiving through updateStaff takes the same path.
@@ -373,17 +470,132 @@ describe('admin services', () => {
 		const { admin, staffId, serviceId } = await setup();
 		const current = async () => (await admin.query(api.services.admin.listServices, {}))[0];
 		const revision = (await current()).revision ?? 0;
-		await admin.mutation(api.services.commands.archiveStaff.archiveStaff, { staffId });
+		const { archivedAt } = await admin.mutation(api.services.commands.archiveStaff.archiveStaff, { staffId });
 		const archived = await current();
 		expect(archived).toMatchObject({ staffIds: [], revision: revision + 1 });
 		await expect(admin.mutation(api.services.commands.updateService.updateService, {
 			serviceId, staffIds: [staffId], expectedRevision: revision,
 		})).rejects.toThrow('STALE_ADJUSTMENT_REVISION');
-		await admin.mutation(api.services.commands.updateStaff.updateStaff, { staffId, status: 'active' });
+		await admin.mutation(api.services.commands.updateStaff.updateStaff, { staffId, status: 'active', expectedArchivedAt: archivedAt });
 		expect(await current()).toMatchObject({ staffIds: [staffId], revision: revision + 2 });
 		await expect(admin.mutation(api.services.commands.updateService.updateService, {
 			serviceId, name: 'Traditional massage', expectedRevision: archived.revision,
 		})).rejects.toThrow('STALE_ADJUSTMENT_REVISION');
+	});
+
+	it('refuses an archive undo after another operator changes the archived profile', async () => {
+		const { admin, staffId } = await setup();
+		const { archivedAt } = await admin.mutation(api.services.commands.archiveStaff.archiveStaff, { staffId });
+		vi.setSystemTime(archivedAt + 1);
+		await admin.mutation(api.services.commands.updateStaff.updateStaff, { staffId, name: 'Mali K' });
+		await expect(admin.mutation(api.services.commands.updateStaff.updateStaff, { staffId, status: 'active', expectedArchivedAt: archivedAt })).rejects.toThrow('changed after archiving');
+		expect(await admin.query(api.services.admin.listStaff, { includeArchived: true })).toMatchObject([{ name: 'Mali K', status: 'archived' }]);
+	});
+
+	it('D14/D21: finds appointments beyond the loaded dates and the next one after an empty range, bounded', async () => {
+		const { admin, booking } = await setup();
+		const day = (offset: number, time = '10:00') => localDateTimeUtc(addDays(date, offset), time);
+		const later = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, guestName: 'Lena Park', start: day(20) });
+		await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, guestName: 'Ben Ito', start: day(3) });
+		const found = await admin.query(api.services.admin.searchAppointments, { query: 'lena' });
+		expect(found.results.map((r) => r._id)).toEqual([later.appointmentId]);
+		expect(found.results[0]).toMatchObject({ start: day(20), guestName: 'Lena Park' });
+		expect((await admin.query(api.services.admin.searchAppointments, { query: 'l' })).results).toEqual([]);
+		expect(await admin.query(api.services.admin.nextAppointment, { from: day(0, '00:00') })).toMatchObject({ appointment: { start: day(3) } });
+		expect(await admin.query(api.services.admin.nextAppointment, { from: day(4, '00:00') })).toMatchObject({ appointment: { start: day(20) } });
+		expect((await admin.query(api.services.admin.nextAppointment, { from: day(21, '00:00') })).appointment).toBeNull();
+	});
+
+	it('D21: the next appointment respects the calendar filters, so a hidden earlier one never wins', async () => {
+		const { t, admin, booking, staffId } = await setup();
+		const day = (offset: number, time = '10:00') => localDateTimeUtc(addDays(date, offset), time);
+		const otherStaff = await admin.mutation(api.services.commands.createStaff.createStaff, {
+			name: 'Ploy', role: 'Therapist', color: '#def', workingHours: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: '09:00', end: '18:00' })), breaks: []
+		});
+		await t.run(async (ctx) => {
+			const service = (await ctx.db.get(booking.serviceId))!;
+			await ctx.db.patch(booking.serviceId, { staffIds: [...service.staffIds, otherStaff] });
+		});
+		const hidden = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, staffId: otherStaff, guestName: 'Hidden', start: day(2) });
+		const visible = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, staffId, guestName: 'Shown', start: day(5) });
+		const from = day(1, '00:00');
+		expect((await admin.query(api.services.admin.nextAppointment, { from }))?.appointment?._id).toBe(hidden.appointmentId);
+		expect((await admin.query(api.services.admin.nextAppointment, { from, hiddenStaffIds: [otherStaff] }))?.appointment?._id).toBe(visible.appointmentId);
+		expect((await admin.query(api.services.admin.nextAppointment, { from, hiddenStatuses: ['booked'] }))?.appointment).toBeNull();
+		expect((await admin.query(api.services.admin.nextAppointment, { from, hiddenServiceIds: [booking.serviceId] }))).toMatchObject({ appointment: null, until: from + 30 * 86_400_000 });
+		vi.setSystemTime(day(10));
+		const verify = { appointmentId: visible.appointmentId, start: day(5) };
+		const check = (hiddenStaffIds = [otherStaff]) => admin.query(api.services.admin.nextAppointment, { from, hiddenStaffIds, verify });
+		expect((await admin.query(api.services.admin.nextAppointment, { from, hiddenStaffIds: [otherStaff] })).appointment?._id).toBe(visible.appointmentId);
+		expect((await check()).appointment?._id).toBe(visible.appointmentId);
+		expect((await check([staffId])).appointment).toBeNull();
+		await t.run(ctx => ctx.db.patch(visible.appointmentId, { start: day(6) }));
+		expect((await check()).appointment).toBeNull();
+		await t.run(ctx => ctx.db.delete(visible.appointmentId));
+		expect((await check()).appointment).toBeNull();
+	});
+
+	it('D14: an in-window match behind many older name matches is still found, and a capped candidate read is reported', async () => {
+		const { t, admin, booking } = await setup();
+		const current = await admin.mutation(api.services.commands.createAppointment.createAppointment, { ...booking, guestName: 'Lena Park', start: localDateTimeUtc(addDays(date, 2), '10:00') });
+		const copyOld = (count: number, offset: number) => t.run(async (ctx) => {
+			const row = Object.fromEntries(Object.entries((await ctx.db.get(current.appointmentId))!).filter(([key]) => !key.startsWith('_'))) as WithoutSystemFields<Doc<'appointments'>>;
+			const old = row.start - 3 * 365 * 86_400_000;
+			for (let i = 0; i < count; i++) {
+				await ctx.db.insert('appointments', { ...row, start: old - (offset + i) * 86_400_000, end: old - (offset + i) * 86_400_000 + 3_600_000, blockedUntil: old - (offset + i) * 86_400_000 + 3_600_000, confirmationCode: `SPA-OLD-${offset + i}` });
+			}
+		});
+		await copyOld(120, 0);
+		const found = await admin.query(api.services.admin.searchAppointments, { query: 'lena' });
+		expect(found).toMatchObject({ sampled: false, results: [{ _id: current.appointmentId }] });
+		await copyOld(140, 120);
+		expect((await admin.query(api.services.admin.searchAppointments, { query: 'lena' })).sampled).toBe(true);
+		// Seed the in-window match last because convex-test paginates search results in insertion order.
+		const inWindow = await t.run(async (ctx) => {
+			const row = Object.fromEntries(Object.entries((await ctx.db.get(current.appointmentId))!).filter(([key]) => !key.startsWith('_'))) as WithoutSystemFields<Doc<'appointments'>>;
+			await ctx.db.delete(current.appointmentId);
+			return ctx.db.insert('appointments', { ...row, guestName: 'Lenara Park' });
+		});
+		const lookup = (cursor: string | null) => admin.query(api.services.admin.searchAppointments, { query: 'lena', cursor });
+		let page = await lookup(null);
+		let pages = 1;
+		while (page.continueCursor && pages < 15) {
+			expect(page.results).toEqual([]);
+			page = await lookup(page.continueCursor);
+			pages++;
+		}
+		expect(pages).toBe(14);
+		expect(page.results.map(row => row._id)).toEqual([inWindow]);
+		expect(page.continueCursor).toBeNull();
+		expect((await admin.query(api.services.admin.searchAppointments, { query: current.confirmationCode.toLowerCase(), cursor: null })).results.map(row => row._id)).toEqual([inWindow]);
+	});
+
+	it('excludes an orphan appointment from search when its calendar link cannot resolve', async () => {
+		const { t, admin, booking } = await setup();
+		const { appointmentId, staffId, confirmationCode } = await admin.mutation(api.services.commands.createAppointment.createAppointment, {
+			...booking, guestName: 'Unlinked Fixture', start: at('10:00'),
+		});
+		const search = (query: string) => admin.query(api.services.admin.searchAppointments, { query });
+		expect((await search(confirmationCode)).results.map(row => row._id)).toEqual([appointmentId]);
+
+		await t.run(async (ctx) => { await ctx.db.delete(staffId); });
+		expect(await admin.query(api.services.admin.resolveCalendarAppointment, { appointmentId })).toBeNull();
+		expect((await search(confirmationCode)).results).toEqual([]);
+		expect((await search('Unlinked Fixture')).results).toEqual([]);
+	});
+
+	it('D20: finds the next open time across later dates for the same choices, within a bounded window', async () => {
+		const { t, admin, serviceId, staffId } = await setup();
+		const day = (offset: number, time: string) => localDateTimeUtc(addDays(date, offset), time);
+		// Off for the next two days; the first later opening is the morning after.
+		await admin.mutation(api.services.commands.addTimeOff.addTimeOff, { staffId, start: day(1, '00:00'), end: day(3, '00:00'), label: 'Leave' });
+		expect(await admin.query(api.services.admin.findNextOpenSlot, { serviceId, afterDate: date, staffId })).toEqual({
+			slot: { date: addDays(date, 3), start: day(3, '09:00') }, from: addDays(date, 1), through: addDays(date, 14),
+		});
+		// No match in the window: the searched range is returned, nothing invented.
+		await t.run(async (ctx) => { await ctx.db.patch(serviceId, { status: 'archived' }); });
+		expect(await admin.query(api.services.admin.findNextOpenSlot, { serviceId, afterDate: date })).toEqual({ slot: null, from: addDays(date, 1), through: addDays(date, 14) });
+		await expect(t.query(api.services.admin.findNextOpenSlot, { serviceId, afterDate: date })).rejects.toThrow('Not authenticated');
 	});
 
 	it('warns how many upcoming appointments stay booked when a service is archived', async () => {
@@ -393,6 +605,8 @@ describe('admin services', () => {
 		await admin.mutation(api.services.commands.cancelAppointment.cancelAppointment, { appointmentId: cancelled.appointmentId, expectedRevision: 0 });
 		expect(await admin.query(api.services.admin.countUpcomingAppointments, { serviceId })).toBe(1);
 		expect(await admin.query(api.services.admin.countUpcomingAppointments, { staffId })).toBe(1);
+		// D23: the archive guard's Open calendar lands on the earliest still-blocking appointment (cancelled ones excluded).
+		expect(await admin.query(api.services.admin.firstUpcomingAppointment, { staffId })).toEqual({ appointmentId: kept.appointmentId, start: at('09:00') });
 		expect(await admin.mutation(api.services.commands.archiveService.archiveService, { serviceId })).toEqual({ upcomingAppointments: 1 });
 		const schedule = await admin.query(api.services.admin.listSchedule, { from: at('00:00'), to: at('23:00') });
 		expect(schedule.appointments.find((a) => a._id === kept.appointmentId)).toMatchObject({ status: 'booked' });
@@ -404,9 +618,12 @@ describe('admin services', () => {
 		await admin.mutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus, { appointmentId, status: 'completed' });
 		vi.setSystemTime(at('12:00'));
 		await admin.mutation(api.services.commands.archiveStaff.archiveStaff, { staffId });
-		const schedule = await admin.query(api.services.admin.listSchedule, { from: at('00:00'), to: at('23:00') });
+		const range = { from: at('00:00'), to: at('23:00') };
+		const schedule = await admin.query(api.services.admin.listSchedule, range);
 		expect(schedule.staff).toMatchObject([{ _id: staffId, status: 'archived' }]);
 		expect(schedule.appointments.map((a) => a._id)).toEqual([appointmentId]);
+		const summary = await admin.query(api.services.admin.listSchedule, { ...range, appointmentsOnly: true });
+		expect(summary.appointments).toEqual(schedule.appointments);
 		// Archived staff with nothing in range stay hidden.
 		const nextDay = at('00:00') + 86_400_000;
 		expect((await admin.query(api.services.admin.listSchedule, { from: nextDay, to: nextDay + 86_400_000 })).staff).toEqual([]);
@@ -479,6 +696,9 @@ describe('admin services', () => {
 		await expect(t.mutation(api.services.commands.refundAppointment.refundAppointment, { appointmentId })).rejects.toThrow('Not authenticated');
 		await expect(t.query(api.services.admin.listTimeOffPage, { staffId, range: 'upcoming', paginationOpts: { numItems: 100, cursor: null } })).rejects.toThrow('Not authenticated');
 		await expect(t.query(api.services.admin.countUpcomingAppointments, { staffId })).rejects.toThrow('Not authenticated');
+		await expect(t.query(api.services.admin.firstUpcomingAppointment, { staffId })).rejects.toThrow('Not authenticated');
+		await expect(t.query(api.services.admin.searchAppointments, { query: 'guest' })).rejects.toThrow('Not authenticated');
+		await expect(t.query(api.services.admin.nextAppointment, { from: at('00:00') })).rejects.toThrow('Not authenticated');
 	});
 
 	it('adds time off for several staff, skipping those with booked appointments in the way', async () => {
@@ -558,4 +778,24 @@ describe('admin services', () => {
 		// Only Nok is free at 12:00 (Mali's lunch).
 		expect(await slotAt('12:00')).toMatchObject({ staffIds: [nokId], autoStaffId: nokId });
 	});
+});
+
+it('switches the default duration between Range and Fixed while preserving its sibling options', async () => {
+	const { t, admin, serviceId } = await setup();
+	const update = api.services.commands.updateService.updateService;
+	const range = { minimum: 100000, maximum: 120000, deposit: 30000, conditions: 'Extra materials' };
+	const sibling = { ...durationOptions[1], price: range.minimum, rangedPrice: range };
+	const options = [durationOptions[0], sibling, durationOptions[2]];
+	const read = () => t.run(ctx => ctx.db.get(serviceId));
+	await admin.mutation(update, { serviceId, options, defaultDurationMin: 60 });
+	await admin.mutation(update, { serviceId, rangedPrice: range });
+	const ranged = [{ ...options[0], price: range.minimum, rangedPrice: range }, ...options.slice(1)];
+	expect(await read()).toMatchObject({ durationMin: 60, rangedPrice: range, options: ranged });
+	await expect(admin.mutation(update, { serviceId, rangedPrice: { ...range, deposit: NaN } }))
+		.rejects.toThrow('positive deposit');
+	expect((await read())?.options).toEqual(ranged);
+	await admin.mutation(update, { serviceId, rangedPrice: null, price: 0 });
+	const fixed = await read();
+	expect(fixed?.rangedPrice).toBeUndefined();
+	expect(fixed?.options).toEqual([{ durationMin: 60, price: 0 }, ...options.slice(1)]);
 });

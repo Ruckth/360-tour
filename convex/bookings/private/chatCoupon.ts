@@ -25,6 +25,7 @@ export async function assertGuestSuppliedCoupon(ctx: QueryCtx | MutationCtx, ses
 /** Uses the same offer engine, live rules, counters and accommodation basis as checkout. */
 export async function quoteChatStay(ctx: QueryCtx | MutationCtx, input: StayInput & { couponCode?: string }) {
   const stay = await quoteBookableStay(ctx, input);
+  if (stay.property.rangedPrice) throw new Error('Share the villa booking link so the guest can review the price range and deposit. Coupons are evaluated when the final price is set.');
   const code = normalizeCouponCode(input.couponCode ?? '');
   const coupon = code ? await ctx.db.query('coupons').withIndex('by_code', q => q.eq('code', code)).unique() : null;
   const rules = coupon ? await couponVersion(ctx, coupon._id, coupon.currentVersion) : null;

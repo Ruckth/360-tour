@@ -26,18 +26,34 @@ export function propertyPath(propertyId: string) {
 export function AdminPropertiesView() {
   const properties = useQuery(api.catalog.properties.adminList, {});
   const [status, setStatus] = useState<PropertyStatus | "all">("all");
+  const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
-  const shown = properties?.filter((property) => status === "all" || property.status === status);
+  const needle = query.trim().toLowerCase();
+  const slugNeedle = needle.replace(/^\/?(?:rooms\/)?/, "");
+  const shown = properties?.filter((property) => {
+    if (status !== "all" && property.status !== status) return false;
+    if (!needle) return true;
+    return property.name.toLowerCase().includes(needle) || (slugNeedle !== "" && property.slug.toLowerCase().includes(slugNeedle));
+  });
 
   return (
-    <div className="mx-auto grid w-full max-w-5xl gap-4 px-4 py-4 sm:px-6">
-      <section className="border border-border bg-card">
+    <div className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-[minmax(0,1fr)] gap-4 px-4 py-4 sm:px-6">
+      <section className="min-w-0 border border-border bg-card">
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-          <p className="min-w-60 flex-1 text-sm text-muted-foreground">
+          <p className="min-w-0 basis-full text-sm text-muted-foreground lg:basis-auto lg:flex-1">
             Villas used by the AI concierge, the chat channels and the booking flow. Only active villas are offered to guests.
           </p>
+          <Input
+            id="villa-search"
+            type="search"
+            aria-label="Search villa name or slug"
+            placeholder="Search name or slug…"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className="h-9 min-h-11 w-full min-w-0 sm:w-56 sm:min-h-9"
+          />
           <Select value={status} onValueChange={(value) => setStatus(value as PropertyStatus | "all")}>
-            <SelectTrigger className="h-9 w-36 rounded-lg" aria-label="Villa status">
+            <SelectTrigger className="h-9 min-h-11 w-36 rounded-lg sm:min-h-9" aria-label="Villa status">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -53,14 +69,21 @@ export function AdminPropertiesView() {
             <Plus aria-hidden className="size-4" />
             New villa
           </Button>
+          {shown ? (
+            <p role="status" className="w-full min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+              {shown.length} {shown.length === 1 ? "villa" : "villas"}
+              {needle ? ` matching “${query.trim()}”` : ""}
+              {status !== "all" ? ` · ${PROPERTY_STATUS[status].label}` : ""}
+            </p>
+          ) : null}
         </div>
         {!shown ? (
           <ul role="status" aria-label="Loading villas" className="divide-y divide-border">
             {Array.from({ length: 3 }, (_, i) => (
               <li key={i} className="flex items-center gap-3 px-4 py-3">
                 <Skeleton className="size-10" />
-                <div className="grid flex-1 gap-1.5">
-                  <Skeleton className="h-4 w-40" />
+                <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-1.5">
+                  <Skeleton className="h-4 w-40 max-w-full" />
                   <Skeleton className="h-3 w-72 max-w-full" />
                 </div>
               </li>
@@ -77,12 +100,12 @@ export function AdminPropertiesView() {
                   {/* Only the picture fades for archived villas: faded text would fail contrast. */}
                   <Thumb src={property.images[0]} className={cn("size-10", property.status === "archived" && "opacity-50 grayscale")} />
                   <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-2 truncate text-sm font-semibold text-foreground">
-                      {property.name}
-                      {property.status !== "active" ? <StatusBadge {...PROPERTY_STATUS[property.status]} /> : null}
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-foreground">
+                      <span className="min-w-0 break-words [overflow-wrap:anywhere]">{property.name}</span>
+                      <StatusBadge {...PROPERTY_STATUS[property.status]} label={property.status === "active" ? "Published" : PROPERTY_STATUS[property.status].label} />
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {formatMoney(property.pricePerNight, property.currency)} / night · {property.maxGuests} guests ·{" "}
+                      {property.rangedPrice ? `${formatMoney(property.rangedPrice.minimum, property.currency)} – ${formatMoney(property.rangedPrice.maximum, property.currency)}` : formatMoney(property.pricePerNight, property.currency)} / night · {property.maxGuests} guests ·{" "}
                       {property.bedrooms} bedrooms · /{property.slug}
                     </p>
                   </div>
@@ -92,7 +115,16 @@ export function AdminPropertiesView() {
             ))}
             {shown.length === 0 ? (
               <li className="grid justify-items-center gap-3 px-4 py-10 text-center text-sm text-muted-foreground">
-                {status === "all" ? (
+                {needle ? (
+                  <>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      No {status === "all" ? "" : `${PROPERTY_STATUS[status].label.toLowerCase()} `}villas match &ldquo;{query.trim()}&rdquo;.
+                    </span>
+                    <Button size="sm" variant="outline" onClick={() => setQuery("")}>
+                      Clear search
+                    </Button>
+                  </>
+                ) : status === "all" ? (
                   <>
                     No villas yet. Create the first one.
                     <Button size="sm" onClick={() => setCreating(true)}>

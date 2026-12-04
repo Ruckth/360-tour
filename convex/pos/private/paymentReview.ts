@@ -1,17 +1,21 @@
 import { ConvexError } from 'convex/values';
+import { readCommerceSettings } from '../../commerce/model';
 import type { Doc, Id } from '../../_generated/dataModel';
-import type { MutationCtx } from '../../_generated/server';
+import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import type { PosCouponProblem } from '../../shared/posCoupons';
 import { assertNoBookingOverlap, nightRows, NIGHT_ROWS_ERROR, OVERLAP_INCOMPLETE_ERROR, STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR } from '../../bookings/model';
 import { stayDates } from '../../shared/dates';
 import { orderTotals } from '../../shared/orderMath';
 import { ReadBudgetExceeded, readBudget } from '../../lib/readBudget';
+import { assertCatalogueCollection } from './catalogueCollection';
 import { assertCustomerReviewed } from './customerModel';
 import { ATTACHED_PRICE, isSourceRow, orderCouponUnavailable, quoteOrderCoupon, sourceIssue } from './orderModel';
 import { assertNoPendingApprovals } from './staffApprovalState';
+import { checkMembershipPayment } from './membershipModel';
 import { paymentError, paymentGet, paymentRange, type Attempt, type PaymentCtx } from './paymentAttempt';
 
 export function isCommerceLine(line: Doc<'orderLines'>) {
-  return line.kind === 'product' || line.kind === 'package' || line.kind === 'voucher' || !!line.coverage;
+  return !!line.retailRange || line.kind === 'product' || line.kind === 'package' || line.kind === 'voucher' || !!line.coverage;
 }
 
 export async function readPaymentLines(ctx: PaymentCtx, order: Doc<'orders'>, { allowEmpty = false } = {}) {
@@ -21,18 +25,34 @@ export async function readPaymentLines(ctx: PaymentCtx, order: Doc<'orders'>, { 
   return lines;
 }
 
+/**
+ * Whether the order's coupon still holds as payment would check it (read-only): it no longer fits
+ * (`unavailable`), or its saving or row shares changed (`changed`); null when it holds or there is
+ * none. Checkout refuses payment on either; the Customers Unpaid amount leaves such a bill out.
+ * `attempts`: the attempt flow also counts the order's own stay as attached. `today`: the resort date
+ * the coupon's dates are checked for (payment: now).
+ */
+export async function couponCheck(
+  ctx: QueryCtx | MutationCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], attempts: boolean, booking?: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null>, today?: string,
+): Promise<{ kind: 'unavailable'; problem: PosCouponProblem } | { kind: 'changed'; discount: number } | null> {
+  if (!order.promotion) return null;
+  const result = await quoteOrderCoupon(ctx, lines, order.promotion.couponId, order.promotion.couponVersion, attempts ? order.bookingId : undefined, booking, today);
+  if (!result.ok) return { kind: 'unavailable', problem: result.problem };
+  const shares = new Map(result.allocation.map(share => [share.lineId, share.discount]));
+  if (result.discount !== order.promotion.discount || lines.some(line => (line.couponDiscount ?? 0) !== (shares.get(line._id) ?? 0))) return { kind: 'changed', discount: result.discount };
+  return null;
+}
+
 export async function checkPaymentTotals(
   ctx: MutationCtx, order: Doc<'orders'>, lines: Doc<'orderLines'>[], expected: { revision: number; due: number },
   attempts: boolean, booking?: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null>,
 ) {
-  if (order.promotion) {
-    const extraBookingId = attempts ? order.bookingId : undefined;
-    const result = await quoteOrderCoupon(ctx, lines, order.promotion.couponId, order.promotion.couponVersion, extraBookingId, booking);
-    if (!result.ok) orderCouponUnavailable(result.problem);
-    const shares = new Map(result.allocation.map(share => [share.lineId, share.discount]));
-    if (result.discount !== order.promotion.discount || lines.some(line => (line.couponDiscount ?? 0) !== (shares.get(line._id) ?? 0))) {
-      throw new ConvexError({ code: 'coupon_changed', message: `The coupon now saves ฿${(result.discount / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}. Check the coupon again before taking payment.`, discount: result.discount });
-    }
+  // Member prices and a membership sale (Customers Phase 4d), before the coupon that reads their result.
+  await checkMembershipPayment(ctx, order, lines, await readCommerceSettings(ctx));
+  const coupon = await couponCheck(ctx, order, lines, attempts, booking);
+  if (coupon?.kind === 'unavailable') orderCouponUnavailable(coupon.problem);
+  if (coupon?.kind === 'changed') {
+    throw new ConvexError({ code: 'coupon_changed', message: `The coupon now saves ฿${(coupon.discount / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}. Check the coupon again before taking payment.`, discount: coupon.discount });
   }
   const totals = orderTotals(lines);
   if (totals.due !== expected.due || order.revision !== expected.revision) {
@@ -51,11 +71,12 @@ export function assertCurrentPaymentSource(issue: Awaited<ReturnType<typeof sour
 
 export async function checkPaymentCart(
   ctx: MutationCtx, order: Doc<'orders'>, expected: Pick<Attempt['reviewedRequest'], 'revision' | 'due' | 'customers'>,
-  options: { lines?: Doc<'orderLines'>[] } = {},
+  options: { lines?: Doc<'orderLines'>[]; catalogueInstructed?: boolean } = {},
 ) {
   await assertNoPendingApprovals(ctx, order._id);
   const lines = options.lines ?? await readPaymentLines(ctx, order);
   if (!lines.length) paymentError('empty_order', 'Add an item first');
+  if (!options.catalogueInstructed) await assertCatalogueCollection(ctx, lines);
   const bookingReads = new Map<Id<'bookings'>, Promise<Doc<'bookings'> | null>>();
   const appointmentReads = new Map<Id<'appointments'>, Promise<Doc<'appointments'> | null>>();
   const booking = (id: Id<'bookings'>) => {
@@ -104,7 +125,7 @@ export async function checkPaymentCart(
   const roomsAndGoods = lines.some(isCommerceLine) && lines.some(line => !line.bookingId);
   const before = readBudget(ctx).documents;
   for (const stay of stays) await checkStayNights(ctx, stay, roomsAndGoods ? before + 1650 : undefined);
-  return { lines, totals, customer, appointment };
+  return { lines, totals, customer, appointment, stays };
 }
 
 /** Match the booking writer's own-hold exception while checking availability before instruction. */

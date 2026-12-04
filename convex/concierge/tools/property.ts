@@ -2,6 +2,7 @@ import { api } from '../../_generated/api';
 import type { Doc } from '../../_generated/dataModel';
 import type { ActionCtx } from '../../_generated/server';
 import { assertCapacity, assertStayDates } from '../../bookings/model';
+import { calculateStayRange } from '../../shared/stayRange';
 import { calculateDirectQuote, maxSavings } from '../../shared/pricing';
 import { humanToolResult } from './presentation';
 import { ToolArgs } from './types';
@@ -9,6 +10,16 @@ import { ToolArgs } from './types';
 function findProperty(properties: Doc<'properties'>[], slug: unknown): Doc<'properties'> | null {
   if (typeof slug !== 'string') return null;
   return properties.find((p) => p.slug === slug) ?? null;
+}
+
+function rangedStay(property: Doc<'properties'>, nights: number) {
+  if (!property.rangedPrice) return undefined;
+  return {
+    nightlyMinimum: property.rangedPrice.minimum, nightlyMaximum: property.rangedPrice.maximum,
+    ...calculateStayRange(property.rangedPrice, property, nights),
+    conditions: property.rangedPrice.conditions,
+    next: 'Quote the range and deposit. Staff will set the final price from the displayed conditions.',
+  };
 }
 
 async function ownerOtaQuotes(ctx: ActionCtx, slug: string, nights: number) {
@@ -34,6 +45,8 @@ export async function checkAvailability(ctx: ActionCtx, fnArgs: ToolArgs, proper
     checkOut
   });
 
+  const range = rangedStay(property, nights);
+  if (range) return humanToolResult({ property: property.name, checkIn, checkOut, nights, available, range, currency: property.currency });
   const quote = calculateDirectQuote(property, nights);
   const ota = await ownerOtaQuotes(ctx, property.slug, nights);
 
@@ -57,6 +70,8 @@ export async function calculatePrice(ctx: ActionCtx, fnArgs: ToolArgs, propertie
 
   const nights = Number(fnArgs.nights);
   if (fnArgs.guests !== undefined) assertCapacity(property, Number(fnArgs.guests));
+  const range = rangedStay(property, nights);
+  if (range) return humanToolResult({ property: property.name, nights, range, currency: property.currency });
   const quote = calculateDirectQuote(property, nights);
   const otaComparison = await ownerOtaQuotes(ctx, property.slug, nights);
 
@@ -89,8 +104,7 @@ export async function getPropertyDetails(fnArgs: ToolArgs, properties: Doc<'prop
     slug: property.slug,
     tagline: property.tagline,
     description: property.description,
-    pricePerNight: property.pricePerNight,
-    directPrice: oneNightQuote.directTotal,
+    ...(property.rangedPrice ? { range: rangedStay(property, 1) } : { pricePerNight: property.pricePerNight, directPrice: oneNightQuote.directTotal }),
     currency: property.currency,
     maxGuests: property.maxGuests,
     bedrooms: property.bedrooms,
@@ -110,8 +124,7 @@ export async function listProperties(properties: Doc<'properties'>[]): Promise<s
       currency: p.currency,
       slug: p.slug,
       tagline: p.tagline,
-      pricePerNight: p.pricePerNight,
-      directPrice: oneNightQuote.directTotal,
+      ...(p.rangedPrice ? { range: rangedStay(p, 1) } : { pricePerNight: p.pricePerNight, directPrice: oneNightQuote.directTotal }),
       maxGuests: p.maxGuests,
       bedrooms: p.bedrooms
     };

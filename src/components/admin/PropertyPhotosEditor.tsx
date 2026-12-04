@@ -1,5 +1,7 @@
 "use client";
 
+import { usePropertyMediaUpload } from "./use-property-media-upload";
+
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
@@ -10,24 +12,33 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { useConfirm } from "./ConfirmDialog";
-import { IMAGE_ACCEPT, SaveStatus, Section, Thumb, useImageUpload, useSaver } from "./property-form";
+import { IMAGE_ACCEPT, SaveStatus, Section, Thumb, useSaver } from "./property-form";
 
 /** Villa photo gallery: upload or link photos, reorder them, remove them. The first photo is the cover. */
-export function PropertyPhotosEditor({ property }: { property: Doc<"properties"> }) {
+export function PropertyPhotosEditor({ property, r2Uploads = false }: { property: Doc<"properties">; r2Uploads?: boolean }) {
   const update = useMutation(api.catalog.properties.update);
-  const upload = useImageUpload();
+  const upload = usePropertyMediaUpload(property._id, r2Uploads);
+  const appendPhotos = useMutation(api.catalog.properties.appendUploadedPhotos);
   const confirm = useConfirm();
   const save = useSaver();
   const fileInput = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState("");
   const [uploading, setUploading] = useState("");
+  const [pendingPhotos, setPendingPhotos] = useState<string[]>([]);
+  const [retryFiles, setRetryFiles] = useState<File[]>([]);
   const images = property.images;
 
-  const saveImages = (next: string[]) => save.run(() => update({ propertyId: property._id, images: next }));
+  const saveImages = (next: string[]) => save.run(() => update({ propertyId: property._id, images: next, expectedRevision: property.revision ?? 0 }));
 
   function move(index: number, by: -1 | 1) {
     const next = [...images];
     [next[index], next[index + by]] = [next[index + by], next[index]];
+    void saveImages(next);
+  }
+
+  function makeCover(index: number) {
+    if (index <= 0 || index >= images.length) return;
+    const next = [images[index], ...images.slice(0, index), ...images.slice(index + 1)];
     void saveImages(next);
   }
 
@@ -36,19 +47,30 @@ export function PropertyPhotosEditor({ property }: { property: Doc<"properties">
     void saveImages(images.filter((_, i) => i !== index));
   }
 
+  async function appendBatch(urls: string[]) {
+    setPendingPhotos(urls);
+    await appendPhotos({ propertyId: property._id, urls });
+    setPendingPhotos([]);
+  }
+
   async function uploadFiles(files: File[]) {
     if (!files.length) return;
     await save.run(async () => {
+      if (files.length + images.length > 30) throw new Error("A gallery can contain at most 30 photos.");
+      setRetryFiles([]);
       const urls: string[] = [];
       try {
         for (const [index, file] of files.entries()) {
           setUploading(`Uploading ${index + 1} of ${files.length}…`);
           urls.push(await upload(file, "photo"));
         }
+      } catch (error) {
+        setRetryFiles(files.slice(urls.length));
+        throw error;
       } finally {
         setUploading("");
         // Keep whatever finished, even if a later file failed.
-        if (urls.length) await update({ propertyId: property._id, images: [...images, ...urls] });
+        if (urls.length) await appendBatch(urls);
       }
     });
   }
@@ -75,7 +97,16 @@ export function PropertyPhotosEditor({ property }: { property: Doc<"properties">
               event.target.value = "";
             }}
           />
-          <Button size="sm" disabled={save.saving} onClick={() => fileInput.current?.click()}>
+          {pendingPhotos.length > 0 && !save.saving && (
+            <>
+              <Button size="sm" onClick={() => void save.run(() => appendBatch(pendingPhotos))}>Retry saving photos</Button>
+              <Button size="sm" variant="ghost" onClick={() => setPendingPhotos([])}>Discard pending photos</Button>
+            </>
+          )}
+          {retryFiles.length > 0 && !save.saving && !pendingPhotos.length && (
+            <Button size="sm" onClick={() => void uploadFiles(retryFiles)}>Retry upload</Button>
+          )}
+          <Button size="sm" disabled={save.saving || pendingPhotos.length > 0} onClick={() => fileInput.current?.click()}>
             {uploading ? <Spinner className="text-current" /> : <Upload aria-hidden className="size-4" />}
             {uploading || "Upload photos"}
           </Button>
@@ -91,10 +122,23 @@ export function PropertyPhotosEditor({ property }: { property: Doc<"properties">
                   <Thumb src={image} className="aspect-[3/2] w-full rounded-none" />
                   {index === 0 ? <Badge variant="gold" className="absolute left-2 top-2">Cover</Badge> : null}
                 </div>
-                <div className="flex items-center gap-1 p-2">
+                <div className="flex flex-wrap items-center gap-1 p-2">
                   <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={image}>
                     {index + 1}. {image.split("/").pop()}
                   </p>
+                  {index > 0 ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 px-2 text-xs"
+                      disabled={save.saving}
+                      onClick={() => makeCover(index)}
+                      aria-label={`Make photo ${index + 1} cover`}
+                    >
+                      Make cover
+                    </Button>
+                  ) : null}
                   <Button size="icon" variant="ghost" className="size-9" disabled={save.saving || index === 0} onClick={() => move(index, -1)} aria-label={`Move photo ${index + 1} earlier`}>
                     <ArrowUp aria-hidden className="size-4" />
                   </Button>
@@ -111,7 +155,7 @@ export function PropertyPhotosEditor({ property }: { property: Doc<"properties">
         ) : (
           <div className="grid justify-items-start gap-3">
             <p className="text-sm text-muted-foreground">No photos yet. Upload some or add one by URL below.</p>
-            <Button size="sm" variant="outline" disabled={save.saving} onClick={() => fileInput.current?.click()}>
+            <Button size="sm" variant="outline" disabled={save.saving || pendingPhotos.length > 0} onClick={() => fileInput.current?.click()}>
               <Upload aria-hidden className="size-4" />
               Upload photos
             </Button>

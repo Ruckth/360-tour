@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/card";
 import type { Id } from "convex/_generated/dataModel";
 import type { ReportBasis, ReportData, SpendDraft } from "convex/shared/marketingReport";
 import { BarChart3, CalendarRange, Check, ChevronDown, Download, Link2, Megaphone, RotateCw, SlidersHorizontal } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useId, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { MoreMenu } from "@/components/ui/more-menu";
@@ -21,7 +21,7 @@ import { formatRange, formatStamp } from "../marketing-format";
 import { SpendDialog } from "../SpendDialog";
 import { DashboardBreakdown } from "./DashboardBreakdown";
 import { DashboardChart } from "./DashboardChart";
-import { ExportDialog, SalesSheet, type SalesSheetTarget } from "./DashboardSheets";
+import { DefinitionsSheet, ExportDialog, SalesSheet, type SalesSheetTarget } from "./DashboardSheets";
 import { DashboardTiles } from "./DashboardTiles";
 import { rememberRange, rememberedRange } from "./remembered-range";
 import {
@@ -36,6 +36,7 @@ import {
   type BreakdownRow,
   type BreakdownView,
   type DrillStep,
+  type Prepared,
   type PresetId,
   type RangeChoice,
   type Sort,
@@ -45,7 +46,7 @@ import {
 // The marketing dashboard on one getReport read. Prop-driven: DashboardScreen wires it to Convex,
 // the unit tests and the browser fixture render it with fixture data.
 
-export type ReportRequest = { range: RangeChoice; basis: ReportBasis };
+export type ReportRequest = { range: RangeChoice; basis: ReportBasis; property?: string; touch?: Touch; breakdown?: BreakdownView };
 export type ReportState =
   | { status: "loading" }
   | { status: "error"; message: string }
@@ -76,10 +77,7 @@ export const initialRequest = (today: string): ReportRequest => {
   return range ? { ...DEFAULT_REQUEST(today), range } : DEFAULT_REQUEST(today);
 };
 
-/** The attribution rule (last_touch_30d@1) in words; the CSV export keeps the rule's id. */
-
-
-function RangePicker({ range, today, onChange }: { range: RangeChoice; today: string; onChange: (range: RangeChoice) => void }) {
+function RangePicker({ range, today, onChange, triggerRef }: { range: RangeChoice; today: string; onChange: (range: RangeChoice) => void; triggerRef: Ref<HTMLButtonElement> }) {
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState(range.from);
   const [to, setTo] = useState(range.to);
@@ -106,7 +104,7 @@ function RangePicker({ range, today, onChange }: { range: RangeChoice; today: st
       }}
     >
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" className="h-10 w-full min-w-0 justify-start gap-2 px-3 shadow-sm sm:h-10 pointer-coarse:h-12 sm:w-auto" aria-label={`Dates: ${label}, ${formatRange(range.from, range.to)}`}>
+        <Button ref={triggerRef} type="button" variant="outline" className="h-10 w-full min-w-0 justify-start gap-2 px-3 shadow-sm sm:h-10 pointer-coarse:h-12 sm:w-auto" aria-label={`Dates: ${label}, ${formatRange(range.from, range.to)}`}>
           <CalendarRange aria-hidden className="size-4 text-muted-foreground" />
           <span className="truncate">{label}</span>
           <ChevronDown aria-hidden className="ml-auto size-4 opacity-75" />
@@ -168,22 +166,23 @@ function RangePicker({ range, today, onChange }: { range: RangeChoice; today: st
 }
 
 /** Rarely changed choices about how sales are credited, with what each one means. */
-function ViewOptions({ touch, onTouch, open, onOpenChange }: { touch: Touch; onTouch: (touch: Touch) => void; open: boolean; onOpenChange: (open: boolean) => void }) {
+function ViewOptions({ touch, onTouch }: { touch: Touch; onTouch: (touch: Touch) => void }) {
+  const id = useId();
+  const label = touch === "first" ? "First touch" : "Last touch";
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="h-10 flex-1 max-sm:hidden sm:h-10 pointer-coarse:h-12 sm:flex-none" aria-label={`View options: ${touch === "first" ? "First touch" : "Last touch"}`}>
+        <Button type="button" variant="outline" size="sm" className="h-10 pointer-coarse:h-12">
           <SlidersHorizontal aria-hidden className="size-4" />
-          View options
-          {touch === "first" ? <span className="rounded-full bg-muted px-1.5 text-xs">First touch</span> : null}
+          Attribution · {label}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="grid w-[min(22rem,calc(100vw-2rem))] gap-3 p-3">
         <div className="grid gap-2">
-          <span id="touch-label" className="text-sm font-medium text-foreground">
+          <span id={id} className="text-sm font-medium text-foreground">
             Attribution
           </span>
-          <ToggleGroup variant="segmented" tone="subtle" value={touch} onValueChange={onTouch} aria-labelledby="touch-label" className="w-full">
+          <ToggleGroup variant="segmented" tone="subtle" value={touch} onValueChange={onTouch} aria-labelledby={id} className="w-full">
             <ToggleGroupItem value="last" className="flex-1 py-1.5">
               Last touch
             </ToggleGroupItem>
@@ -206,10 +205,14 @@ function LoadingBody() {
   return (
     <div role="status" className="grid gap-4">
       <span className="sr-only">Loading marketing results</span>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <Skeleton className="col-span-2 h-52 rounded-xl sm:h-[332px]" />
-        <div className="col-span-2 grid grid-cols-2 gap-4 md:grid-cols-3 lg:col-span-3 [&>*:last-child]:col-span-2">
-          {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-[132px] rounded-xl" />)}
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+        <Skeleton className="col-span-2 h-52 rounded-xl md:h-auto" />
+        <div className="col-span-2 grid grid-cols-1 max-sm:divide-y max-sm:divide-border max-sm:rounded-xl max-sm:border max-sm:border-border max-sm:bg-card max-sm:px-4 sm:grid-cols-2 sm:gap-4 md:col-span-3 lg:grid-cols-3 sm:[&>*:last-child]:col-span-2">
+          {Array.from({ length: 5 }, (_, i) => (
+            <div key={i} className="max-sm:py-3">
+              <Skeleton className="h-[72px] rounded-lg sm:h-[132px] sm:rounded-xl" />
+            </div>
+          ))}
         </div>
       </div>
       <Card>
@@ -239,13 +242,20 @@ export function DashboardView({
   onSaveSpend,
   now,
 }: DashboardViewProps) {
-  const [property, setProperty] = useState("all");
-  const [touch, setTouch] = useState<Touch>("last");
-  const [view, setView] = useState<BreakdownView>("source");
+  const [localProperty, setLocalProperty] = useState("all");
+  const [localTouch, setLocalTouch] = useState<Touch>("last");
+  const [localView, setLocalView] = useState<BreakdownView>("source");
+  const { property = localProperty, touch = localTouch, breakdown: view = localView } = request;
+  const setProperty = (next: string) => request.property === undefined ? setLocalProperty(next) : onRequestChange({ ...request, property: next });
+  const setTouch = (next: Touch) => request.touch === undefined ? setLocalTouch(next) : onRequestChange({ ...request, touch: next });
+  const setView = (next: BreakdownView) => request.breakdown === undefined ? setLocalView(next) : onRequestChange({ ...request, breakdown: next });
   const [path, setPath] = useState<DrillStep[]>([]);
+  const [drillNotice, setDrillNotice] = useState("");
   const [sort, setSort] = useState<Sort>({ key: "net", dir: "desc" });
-  const [sheet, setSheet] = useState<SalesSheetTarget | null>(null);
-  const [viewOptions, setViewOptions] = useState(false);
+  const [sheet, setSheet] = useState<(SalesSheetTarget & { snapshot: Prepared }) | null>(null);
+  const [definitions, setDefinitions] = useState(false);
+  const definitionsTrigger = useRef<HTMLButtonElement>(null);
+  const rangeTrigger = useRef<HTMLButtonElement>(null);
   const [exporting, setExporting] = useState(false);
   const [spendFor, setSpendFor] = useState<string[] | null>(null);
 
@@ -256,33 +266,39 @@ export function DashboardView({
   const p = useMemo(() => (report ? prepareReport(report, { property: propertyFilter, touch }) : null), [report, propertyFilter, touch]);
   const totals = useMemo(() => (p ? businessTotals(p) : null), [p]);
   const breakdown = useMemo(() => (p ? buildBreakdown(p, view, path, sort) : null), [p, view, path, sort]);
+  if (breakdown && breakdown.path.length !== path.length) {
+    setPath(breakdown.path);
+    setDrillNotice("The selected drill is outside this report scope. Showing the nearest available level.");
+  }
+  if (breakdown && sort.key !== breakdown.sort.key) setSort(breakdown.sort);
   const propertyName = report?.properties.find((x) => x.id === propertyFilter)?.name ?? "All properties";
-  const pathLabel = p ? path.map((step) => stepName(p, step)).join(" › ") : "";
+  const pathLabel = p ? (breakdown?.path ?? []).map((step) => stepName(p, step)).join(" › ") : "";
 
   // Marketing set-up and business activity are separate questions. Activity is read from the whole
   // answer, not the property filter: any sale (refund-only, coupon-only and zero-net ones too), money
   // event, visit or spend. A cut-short read is unknown, never empty.
-  const notSetUp = !!report && report.campaigns.length === 0 && report.links.length === 0;
+  const noSetup = !!report && report.campaigns.length === 0 && report.links.length === 0;
   const activity = !!report && (report.sales.length > 0 || report.events.length > 0 || report.sessions.some((row) => row.count > 0) || report.spend.length > 0);
-  const firstRun = notSetUp && !activity && !report?.truncated;
+  const emptyWithoutSetup = noSetup && !activity && !report?.truncated;
   // Spend with no sales yet is a result too (ROAS 0×), not an empty range.
-  const emptyRange = !!p && !firstRun && p.lines.length === 0 && p.sessions.tracked === 0 && p.spend.size === 0;
+  const emptyRange = !!p && !emptyWithoutSetup && p.lines.length === 0 && p.sessions.tracked === 0 && p.spend.size === 0;
   const spendCampaigns = (spendFor ?? [])
     .map((id) => report?.campaigns.find((c) => c.id === id))
-    .filter((c): c is ReportData["campaigns"][number] => !!c && c.status !== "archived")
+    .filter((c): c is ReportData["campaigns"][number] => !!c && c.status === "active")
     .map((c) => ({ id: c.id, name: c.name }));
 
   function openRow(row: BreakdownRow) {
     if (row.drill.level === "sales") {
       const campaignId = row.lines[0]?.touch?.campaignId;
-      setSheet({ title: row.name, sub: row.sub, lines: row.lines, campaignId: row.key.startsWith("link:") ? campaignId : undefined });
+      if (!p) return;
+      setSheet({ snapshot: p, title: row.name, sub: row.sub, lines: row.lines, campaignId: row.key.startsWith("link:") ? campaignId : undefined });
     } else {
       setPath([...path, row.drill]);
     }
   }
 
   function addSpend(campaignIds: string[]) {
-    if (campaignIds.some((id) => report?.campaigns.some((c) => c.id === id && c.status !== "archived"))) setSpendFor(campaignIds);
+    if (campaignIds.some((id) => report?.campaigns.some((c) => c.id === id && c.status === "active"))) setSpendFor(campaignIds);
   }
 
   const busy = state.status === "loading" || (state.status === "ready" && !!state.refreshing);
@@ -294,7 +310,7 @@ export function DashboardView({
   const toolbar = (
     <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
       <div className="min-w-0">
-        <RangePicker range={request.range} today={today} onChange={changeRange} />
+        <RangePicker range={request.range} today={today} onChange={changeRange} triggerRef={rangeTrigger} />
       </div>
       <div className="min-w-0">
         <Select value={propertyFilter} onValueChange={setProperty} disabled={!report}>
@@ -313,18 +329,17 @@ export function DashboardView({
       </div>
       <div className="min-w-0 max-sm:col-span-2 max-sm:col-start-1 max-sm:row-start-2 max-sm:mr-14">
         <ToggleGroup variant="segmented" tone="subtle" value={request.basis} onValueChange={(basis) => onRequestChange({ ...request, basis })} aria-label="View" className="w-full">
-          <ToggleGroupItem value="cohort" className="flex-1 py-1.5 sm:flex-none">
-            Marketing
+          <ToggleGroupItem value="cohort" className="flex-1 py-1 sm:flex-none">
+            <span>Marketing<small className="block font-normal">Sale dates</small></span>
           </ToggleGroupItem>
-          <ToggleGroupItem value="cash" className="flex-1 py-1.5 sm:flex-none">
-            Finance
+          <ToggleGroupItem value="cash" className="flex-1 py-1 sm:flex-none">
+            <span>Finance<small className="block font-normal">Cash dates</small></span>
           </ToggleGroupItem>
         </ToggleGroup>
       </div>
-      <div className="flex justify-end gap-2 max-sm:col-start-2 max-sm:row-start-2 sm:ml-auto">
-        <ViewOptions touch={touch} onTouch={setTouch} open={viewOptions} onOpenChange={setViewOptions} />
-        {/* On a phone, View options, Export CSV and Refresh wait in ⋯ so the figures come first. */}
-        <Button type="button" variant="outline" size="sm" className="h-10 flex-1 max-sm:hidden sm:h-10 pointer-coarse:h-12 sm:flex-none" disabled={!p || firstRun} onClick={() => setExporting(true)}>
+      <div className="flex justify-end gap-2 max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-end sm:ml-auto">
+        {/* The phone menu keeps secondary report actions out of the filter controls. */}
+        <Button type="button" variant="outline" size="sm" className="h-10 flex-1 max-sm:hidden sm:h-10 pointer-coarse:h-12 sm:flex-none" disabled={!p || emptyWithoutSetup} onClick={() => setExporting(true)}>
           <Download aria-hidden className="size-4" />
           Export CSV
         </Button>
@@ -333,8 +348,7 @@ export function DashboardView({
           className="size-10 pointer-coarse:size-12 border border-border sm:hidden"
           items={[
             { label: busy ? "Updating…" : "Refresh", disabled: busy, onSelect: onRetry },
-            { label: `View options: ${touch === "first" ? "First touch" : "Last touch"}`, onSelect: () => setViewOptions(true) },
-            { label: "Export CSV", disabled: !p || firstRun, onSelect: () => setExporting(true) },
+            { label: "Export CSV", disabled: !p || emptyWithoutSetup, onSelect: () => setExporting(true) },
           ]}
         />
       </div>
@@ -358,14 +372,13 @@ export function DashboardView({
           {busy ? "Updating" : "Refresh"}
         </button>
       </p>
-      {report.basis === "cash" ? (
-        <p>
-          <span className="font-semibold text-foreground">Finance view (cash date):</span> money counts on the day it was paid or refunded, so it includes payments for older sales. Sessions and
-          conversion only exist in the Marketing view.
-        </p>
-      ) : null}
+
     </div>
-  ) : state.status === "loading" ? <p role="status" className="text-xs text-muted-foreground">Updating…</p> : null;
+  ) : (
+    <div className="flex flex-wrap items-center gap-2">
+      {state.status === "loading" && <p role="status" className="text-xs text-muted-foreground">Updating…</p>}
+    </div>
+  );
 
   let body;
   if (state.status === "loading") body = <LoadingBody />;
@@ -387,14 +400,15 @@ export function DashboardView({
         </Callout>
       </Card>
     );
-  else if (firstRun)
+  else if (emptyWithoutSetup)
     body = (
       <Card>
         <FirstRunEmpty
           icon={BarChart3}
-          title="See which links bring paid bookings"
-          description={capabilities.draft ? "Create a campaign, then a short link or QR code for each place you share it. Paid bookings and money from those links show up here, next to bookings that came in without a link." : "There is no Marketing activity in these dates. Ask a manager to set up campaigns and links; results will appear here as activity arrives."}
+          title="No marketing activity in the selected dates"
+          description={capabilities.draft ? "No campaigns or links are configured. Create a campaign and a link or QR code to measure future bookings." : "No campaigns or links are configured. Ask a manager to set them up to measure future bookings."}
         >
+          <Button type="button" variant="outline" size="sm" onClick={() => rangeTrigger.current?.click()}>Choose different dates</Button>
           {capabilities.draft && <div className="flex flex-wrap justify-center gap-2">
             <ButtonLink href={campaignsHref} size="sm">
               <Megaphone aria-hidden className="size-4" />
@@ -423,7 +437,7 @@ export function DashboardView({
               <Button type="button" variant="outline" size="sm" onClick={() => changeRange({ preset: "last90", ...presetRange("last90", today) })}>
                 Show the last 90 days
               </Button>
-            ) : undefined
+            ) : <Button type="button" variant="outline" size="sm" onClick={() => rangeTrigger.current?.click()}>Choose different dates</Button>
           }
         >
           {report?.basis === "cash"
@@ -437,29 +451,60 @@ export function DashboardView({
   else if (p && totals && breakdown)
     body = (
       <>
-        <DashboardTiles p={p} totals={totals} onAddSpend={addSpend} />
+        <DashboardTiles p={p} totals={totals} onAddSpend={addSpend} definitionsAction={<Button ref={definitionsTrigger} type="button" variant="outline" size="sm" onClick={() => setDefinitions(true)}>Metric definitions</Button>} campaignsHref={campaignsHref} />
         <DashboardChart p={p} />
         <DashboardBreakdown
           p={p}
           b={breakdown}
-          sort={sort}
+          sort={breakdown.sort}
           onSort={setSort}
           onView={(next) => {
             setView(next);
             setPath([]);
+            setDrillNotice("");
           }}
-          onPath={setPath}
+          onPath={(next) => { setPath(next); setDrillNotice(""); }}
           onOpen={openRow}
           onAddSpend={addSpend}
         />
       </>
     );
 
+  const trackingSetup = noSetup && !emptyWithoutSetup ? (
+    <Callout
+      role="status"
+      title="No campaigns or links yet"
+      action={capabilities.draft ? (
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          <ButtonLink href={campaignsHref} size="sm" className="flex-1 sm:flex-none">
+            <Megaphone aria-hidden className="size-4" />
+            Create a campaign
+          </ButtonLink>
+          <ButtonLink href={linksHref} size="sm" variant="outline" className="flex-1 sm:flex-none">
+            <Link2 aria-hidden className="size-4" />
+            Make a link
+          </ButtonLink>
+        </div>
+      ) : undefined}
+    >
+      {capabilities.draft
+        ? "Until then, every sale counts as not tracked. Create a campaign and a link or QR code for each place you share it."
+        : "Until then, every sale counts as not tracked. Ask a manager to set up campaigns and links."}
+    </Callout>
+  ) : null;
+
   return (
     <div className={cn("mx-auto grid w-full min-w-0 max-w-7xl gap-4 px-4 py-4 sm:px-6", CHART_COLOR_VARS)}>
-      <h1 className="sr-only">Marketing dashboard</h1>
+      <h2 className="text-base font-semibold">Marketing dashboard</h2>
       {toolbar}
-      {context}
+      <section aria-label="Report scope" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <p><strong>{formatRange(request.range.from, request.range.to)}</strong> · Bangkok · {request.basis === "cash" ? "Payments, refunds & coupon settlements in range" : "Sales in range · cash to date"}</p>
+        <ViewOptions touch={touch} onTouch={setTouch} />
+        {p && !emptyRange && !emptyWithoutSetup ? <a href="#marketing-breakdown" onClick={(event) => { event.preventDefault(); document.getElementById("marketing-breakdown")?.focus(); }} className="inline-flex items-center rounded underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11">Jump to breakdown</a> : null}
+        {context}
+      </section>
+      {propertyFilter !== "all" ? <p className="text-sm text-muted-foreground">Showing sales for this property only. Visits, booked rate and ROAS need All properties. <button type="button" className="inline-flex items-center underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => setProperty("all")}>Show all properties</button></p> : null}
+      <p role="status" className={drillNotice ? "text-xs text-muted-foreground" : "sr-only"}>{drillNotice}</p>
       {state.status === "ready" && state.refreshError ? (
         <Callout
           tone="warning"
@@ -485,44 +530,23 @@ export function DashboardView({
           {report.excluded.nonThb === 1 ? "1 sale" : `${report.excluded.nonThb} sales`} in another currency {report.excluded.nonThb === 1 ? "is" : "are"} left out. Figures are THB only.
         </Callout>
       ) : null}
-      {notSetUp && !firstRun ? (
-        <Callout
-          role="status"
-          title="No campaigns or links yet"
-          action={
-            capabilities.draft ? (
-              <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-                <ButtonLink href={campaignsHref} size="sm" className="flex-1 sm:flex-none">
-                  <Megaphone aria-hidden className="size-4" />
-                  Create a campaign
-                </ButtonLink>
-                <ButtonLink href={linksHref} size="sm" variant="outline" className="flex-1 sm:flex-none">
-                  <Link2 aria-hidden className="size-4" />
-                  Make a link
-                </ButtonLink>
-              </div>
-            ) : undefined
-          }
-        >
-          {capabilities.draft
-            ? "Until then, every sale counts as not tracked. Create a campaign, then a short link or QR code for each place you share it, to see which ones bring paid bookings."
-            : "Until then, every sale counts as not tracked. Ask a manager to set up campaigns and links to see which ones bring paid bookings."}
-        </Callout>
+      {report && emptyRange && !noSetup && capabilities.spend && !report.campaigns.some((campaign) => campaign.status === "active") ? (
+        <Callout action={<ButtonLink href={campaignsHref} size="sm" variant="outline">Review campaigns</ButtonLink>}>Add spend is available for active campaigns.</Callout>
       ) : null}
+      {request.basis !== "cash" ? trackingSetup : null}
       <div role="region" aria-label="Report results" aria-busy={busy} className={cn("grid min-w-0 gap-4 transition-opacity", state.status === "ready" && state.refreshing && "opacity-60")}>
         {body}
       </div>
+      {request.basis === "cash" ? trackingSetup : null}
 
-      {p ? (
-        <>
-          <SalesSheet target={sheet} p={p} onClose={() => setSheet(null)} onOpenStay={onOpenStay} orderHref={orderHref} />
-          {breakdown ? <ExportDialog open={exporting} onOpenChange={setExporting} p={p} breakdown={breakdown} pathLabel={pathLabel} propertyName={propertyName} /> : null}
-        </>
-      ) : null}
+      {sheet ? <SalesSheet target={sheet} p={sheet.snapshot} onClose={() => setSheet(null)} onOpenStay={onOpenStay} orderHref={orderHref} /> : null}
+      {p && breakdown ? <ExportDialog open={exporting} onOpenChange={setExporting} p={p} breakdown={breakdown} pathLabel={pathLabel} propertyName={propertyName} stale={state.status === "ready" && !!state.refreshError} /> : null}
+      <DefinitionsSheet open={definitions} onClose={() => setDefinitions(false)} onCloseAutoFocus={(event) => { event.preventDefault(); definitionsTrigger.current?.focus(); }} />
       <SpendDialog
         open={!!spendFor && spendCampaigns.length > 0}
         onOpenChange={(open) => !open && setSpendFor(null)}
         campaigns={spendCampaigns}
+        reportScope={report ? { from: report.from, to: report.to, campaignsHref, entries: report.spend } : undefined}
         defaults={spendCampaigns[0] && report ? { campaignId: spendCampaigns[0].id, from: report.from, to: report.to } : undefined}
         onSave={async (draft) => {
           await onSaveSpend(draft);

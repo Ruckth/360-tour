@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getHighestAllowedStepIndex, initialGuestCounts } from "@/lib/booking/booking";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { BookingFunnel } from "@/components/booking/BookingFunnel";
 
 const fixture = vi.hoisted(() => ({
@@ -10,12 +11,14 @@ const fixture = vi.hoisted(() => ({
   months: { blockedDates: [] as string[], pendingMonths: [], failedMonths: [], retry: () => {} },
 }));
 vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ prefetch: () => {}, push: () => {} }) }));
-vi.mock("@/platform/intl", () => ({ useLocale: () => "en", useTranslations: () => (key: string) => key }));
+vi.mock("@/platform/intl", () => ({ useLocale: () => "en", useTranslations: () => Object.assign((key: string) => key, { rich: (key: string) => key }) }));
 vi.mock("@/platform/dynamic", () => ({ default: () => () => null }));
 vi.mock('convex/react', () => ({
   useConvex: () => ({ query: async () => [], mutation: async () => null }),
   useMutation: () => async () => null,
-  useQuery: () => [{ _id: 'p1', slug: 'garden-suite', name: 'Garden suite', tagline: '', description: '', pricePerNight: 500000, maxGuests: 8, bedrooms: 1, bathrooms: 1, area: 50, images: [], amenities: [], tourRoomIds: [], currency: 'THB', directDiscountPercent: 1500 }],
+  useQuery: (ref: FunctionReference<"query">) => getFunctionName(ref) === "bookings/bookings:getBookingTerms"
+    ? { version: "test-version", cancellationPolicy: "Free cancellation." }
+    : [{ _id: 'p1', slug: 'garden-suite', name: 'Garden suite', tagline: '', description: '', pricePerNight: 500000, maxGuests: 8, bedrooms: 1, bathrooms: 1, area: 50, images: [], amenities: [], tourRoomIds: [], currency: 'THB', directDiscountPercent: 1500 }],
 }));
 vi.mock("@/lib/i18n/use-public-messages", async () => {
   const { getPublicMessages } = await import("@/lib/i18n/messages-loader");
@@ -24,7 +27,7 @@ vi.mock("@/lib/i18n/use-public-messages", async () => {
 });
 vi.mock("@/lib/booking/use-blocked-dates", () => ({ useVillaBlockedMonths: () => fixture.months, useStayBlockedDates: () => ({}) }));
 vi.mock("@/components/booking/VillaSelector", () => ({ VillaSelector: () => null }));
-vi.mock("@/components/booking/BookingPriceSummary", () => ({ BookingPriceSummary: () => null }));
+vi.mock("@/components/booking/BookingPriceSummary", () => ({ BookingPriceSummary: () => null, PriceLines: () => null }));
 vi.mock("@/components/booking/BookingPanels", () => ({
   DateStatus: () => null,
   GuestDetailsPanel: () => null,
@@ -54,11 +57,11 @@ describe("initialGuestCounts", () => {
 });
 
 describe("booking progression", () => {
+  // Party size is chosen with the dates, so an invalid party keeps the guest on the first step.
   it.each([
-    [{ selectValid: false, guestsValid: true, infoValid: true }, 0],
-    [{ selectValid: true, guestsValid: false, infoValid: true }, 1],
-    [{ selectValid: true, guestsValid: true, infoValid: false }, 1],
-    [{ selectValid: true, guestsValid: true, infoValid: true }, 2],
+    [{ selectValid: false, guestsValid: true }, 0],
+    [{ selectValid: true, guestsValid: false }, 0],
+    [{ selectValid: true, guestsValid: true }, 1],
   ])("allows the furthest step for %o", (validity, step) => {
     expect(getHighestAllowedStepIndex(validity)).toBe(step);
   });
@@ -91,13 +94,13 @@ describe("booking link party size", () => {
     expect(scroll).not.toHaveBeenCalled();
 
     await act(async () => button("continue").click());
-    expect(document.activeElement).toBe(button("guestDetails"));
+    expect(document.activeElement).toBe(button("detailsPay"));
     expect(scroll).toHaveBeenLastCalledWith({ block: "start", behavior: "instant" });
 
     await act(async () => button("back").click());
     expect(document.activeElement).toBe(button("villaDates"));
-    await act(async () => button("guestDetails").click());
-    expect(document.activeElement).toBe(button("guestDetails"));
+    await act(async () => button("detailsPay").click());
+    expect(document.activeElement).toBe(button("detailsPay"));
 
     button("back").focus();
     scroll.mockClear();
@@ -114,16 +117,15 @@ describe("booking link party size", () => {
   it.each([
     [{ initialGuests: "4" }, { adults: 4, childCount: 0 }],
     [{ initialGuests: "4", initialChildren: "1" }, { adults: 3, childCount: 1 }],
-  ])("carries %o into the guest details step", async (params, expected) => {
+  ])("shows %o beside the dates on the first step", async (params, expected) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     root = createRoot(document.body.appendChild(document.createElement("div")));
     // The fixture's garden suite sleeps eight, so the requested party fits.
     await act(async () => root!.render(createElement(BookingFunnel, {
       ...params, initialProperty: "garden-suite", initialCheckIn: "2030-01-10", initialCheckOut: "2030-01-11",
     })));
+    expect(fixture.guestProps).toMatchObject(expected);
     const next = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "continue");
     expect(next?.disabled).toBe(false);
-    await act(async () => next!.click());
-    expect(fixture.guestProps).toMatchObject(expected);
   });
 });

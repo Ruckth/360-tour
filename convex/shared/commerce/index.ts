@@ -30,6 +30,7 @@ export {
   pointsExpireOn, refundDueOn, splitPointsSpend, type BenefitState, type CommerceSettings,
 } from './settings';
 export { lastUsableAt } from './validity';
+export { addIssuingOrder, isCredit } from './credit';
 export { freezePackageVatBases, freezeRowVatBase, receiptVat, type FrozenVatBase, type ReceiptVatInput } from './vat';
 export {
   assertExternalCorrection, incrementalShare, quotePackageVoucherReturn, quoteSessionReturn,

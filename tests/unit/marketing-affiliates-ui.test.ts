@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseOption } from "../support/select-field";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -88,22 +89,10 @@ const detail: CreditDetail = {
 const button = (text: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent === text)!;
 async function field(selector: string, value: string) {
-  const element = document.querySelector<
-    HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
-  >(selector)!;
-  const proto =
-    element instanceof HTMLTextAreaElement
-      ? HTMLTextAreaElement.prototype
-      : element instanceof HTMLSelectElement
-        ? HTMLSelectElement.prototype
-        : HTMLInputElement.prototype;
+  const element = document.querySelector<HTMLTextAreaElement>(selector)!;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(element, value);
-    element.dispatchEvent(
-      new Event(element instanceof HTMLSelectElement ? "change" : "input", {
-        bubbles: true,
-      }),
-    );
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(element, value);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 it("requires a reason and an explicit partner for conflicts, submitting the displayed revision", async () => {
@@ -111,7 +100,9 @@ it("requires a reason and an explicit partner for conflicts, submitting the disp
   await act(async () =>
     root.render(
       createElement(CreditReview, {
-        detail,
+        detail: { ...detail, credit: { ...row, candidates: [
+          ...row.candidates, { ...row.candidates[1], origin: "link" }, row.candidates[1],
+        ] } },
         canReview: true,
         onReview: review,
         onRefresh: vi.fn(),
@@ -122,7 +113,7 @@ it("requires a reason and an explicit partner for conflicts, submitting the disp
   expect(button("Approve referral credit").disabled).toBe(true);
   await field("#credit-reason", "Verified source with guest");
   expect(button("Approve referral credit").disabled).toBe(true);
-  await field("#credit-candidate", ben);
+  await chooseOption(document.getElementById("credit-candidate")!, "Ben (coupon, link)");
   expect(button("Approve referral credit").disabled).toBe(false);
   await act(async () => button("Approve referral credit").click());
   expect(review).toHaveBeenCalledWith({

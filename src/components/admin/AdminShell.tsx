@@ -4,7 +4,7 @@ import { Menu } from "@base-ui/react/menu";
 import { SignInButton, SignOutButton, useUser } from "@/platform/auth";
 import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "convex/_generated/api";
-import { LogOut, Shield } from "lucide-react";
+import { CalendarCheck, LogOut, Shield } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { MarketingInvitation } from "@/components/admin/marketing/MarketingAccess";
@@ -13,9 +13,9 @@ import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { adminAccessRedirect, adminNoAccess, adminTillOnly, type StaffAccessView } from "@/components/admin/admin-access";
 import { AdminBranchProvider, useAdminBranch } from "@/components/admin/branch/branch-context";
-import { BranchChooser, BranchRevokedBanner, GateCard, NoAccessCard } from "@/components/admin/branch/BranchScreens";
+import { BranchChooser, BranchReturnBanner, BranchRevokedBanner, GateCard, NoAccessCard } from "@/components/admin/branch/BranchScreens";
 import { HeaderBranchPill } from "@/components/admin/branch/BranchSwitcher";
-import { adminNavItem } from "@/components/admin/admin-routes";
+import { ADMIN_MARKETING_PAGES, adminNavItem } from "@/components/admin/admin-routes";
 import { ROLE_LABELS, StaffAccessProvider, useStaffAccess } from "@/components/admin/staff-access";
 import type { CheckoutBackend } from "@/components/checkout/backend";
 import { CheckoutHeaderStaff } from "@/components/checkout/CheckoutHeaderStaff";
@@ -96,6 +96,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
 function AdminAccessGate({ userEmail, children }: { userEmail?: string; children: ReactNode }) {
   const pathname = usePathname();
   const access = useQuery(api.auth.staffAccess.myAccess, {});
+  const syncName = useMutation(api.auth.staffAccess.syncMyDisplayName);
+  useEffect(() => {
+    if (access?.needsNameSync) void syncName({}).catch(error => console.warn("Could not sync staff display name", error));
+  }, [access?.needsNameSync, syncName]);
   const allowed = access !== undefined && !adminNoAccess(access);
   // Whether this session has had access, so losing it reads as a change rather than a refusal.
   const [hadAccess, setHadAccess] = useState(false);
@@ -185,6 +189,10 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
   // The chat inbox and checkout fill the viewport and scroll their panes; other views scroll the page.
   const checkout = pathname.startsWith("/admin/checkout");
   const fitsViewport = pathname.startsWith("/admin/chats") || checkout;
+  const [, , section, report] = pathname.split("/");
+  const reportLabel = section === "marketing" && (report === "dashboard" || report === "profitability")
+    ? ADMIN_MARKETING_PAGES.find(page => page.id === report)?.label
+    : undefined;
   // Checkout opens with the sidebar as an icon rail, leaving room for the catalog and order. Opening
   // it there (trigger, ⌘B, search) is kept while on checkout and its receipts, so paying doesn't
   // expand the rail; other pages keep their own state.
@@ -202,8 +210,8 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
     };
   }, []);
 
-  // A first-time person with two or more branches chooses once before any page.
-  if (branch.needsChoice && !redirect) return <BranchChooser email={access.email ?? userEmail ?? null} />;
+  // Stock renders its branch chooser in the workspace so a bookmarked task can resume in place.
+  if (branch.needsChoice && !redirect && !pathname.startsWith("/admin/stock/") && pathname !== "/admin/stock") return <BranchChooser email={access.email ?? userEmail ?? null} />;
 
   return (
     <SidebarProvider
@@ -227,6 +235,7 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
           {tillOnly ? null : <SidebarTrigger className="-ml-1 hidden xl:inline-flex" />}
           <h1 className="min-w-0 flex-1 truncate font-serif text-2xl font-semibold tracking-tight text-foreground">
             {adminNavItem(pathname)?.label ?? "Admin"}
+            {reportLabel && <span className="sr-only"> · {reportLabel}</span>}
           </h1>
           <HeaderBranchPill tillOnly={tillOnly} />
           {/* Page tools render here (checkout ?timing=1), so they never sit over the page. */}
@@ -242,6 +251,9 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
                   <Menu.Portal>
                     <Menu.Positioner align="end" sideOffset={6} className="z-50">
                       <Menu.Popup className="min-w-40 rounded-xl border bg-popover p-1 shadow-xl">
+                        <Menu.LinkItem href="/service-fulfillment" className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted">
+                          <CalendarCheck aria-hidden className="size-4" /> My services
+                        </Menu.LinkItem>
                         <SignOutButton redirectUrl="/admin">
                           <Menu.Item className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted">
                             <LogOut aria-hidden className="size-4" /> Sign out
@@ -252,6 +264,7 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
                   </Menu.Portal>
                 </Menu.Root>
               </div>
+              <ButtonLink href="/service-fulfillment" variant="ghost" size="sm" className="hidden sm:inline-flex">My services</ButtonLink>
               <SignOutButton redirectUrl="/admin">
                 <Button variant="outline" className="hidden shrink-0 sm:inline-flex">
                   <LogOut aria-hidden className="size-4" />
@@ -262,6 +275,7 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
           ) : null}
         </header>
         <BranchRevokedBanner />
+        <BranchReturnBanner />
         {access.marketingInvitation ? (
           <div className="flex items-center gap-2 px-4 py-2 text-sm">
             <span>You have a Marketing invitation.</span>

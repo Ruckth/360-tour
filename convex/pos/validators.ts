@@ -39,6 +39,8 @@ const saleAllocationFields = {
   returnedAmount: v.number(),
 };
 export const chosenVariant = v.object({ contentKey: v.string(), variantId: v.id('productVariants') });
+export const packedLotSlice = v.object({ lotId: v.id('stockLots'), quantity: v.number() });
+export const packedPart = v.object({ contentKey: v.string(), allocations: v.array(packedLotSlice) });
 export const orderLineSaleSnapshot = v.object({
   label: v.string(),
   settingsRevision: v.number(),
@@ -52,6 +54,8 @@ export const orderLineSaleSnapshot = v.object({
     ...saleAllocationFields,
     vatProfile,
     goodwillShare: v.optional(v.number()),
+    packedLots: v.optional(v.array(packedLotSlice)),
+    returnedPackedLots: v.optional(v.array(packedLotSlice)),
     stockMovementId: v.optional(v.id('stockMovements')),
     grantId: v.optional(v.id('sessionGrants')),
     voucherId: v.optional(v.id('vouchers')),
@@ -79,6 +83,7 @@ export const paymentExternalLeg = v.object({
   change: v.optional(v.number()),
   reference: v.optional(v.string()),
   instructedAt: v.optional(v.number()),
+  stockHoldUntil: v.optional(v.number()),
   instructedTillId: v.optional(v.string()),
   instructedTab: v.optional(v.string()),
   /** The attempt's owner revision when this part was instructed. A handover moves past it for good. */
@@ -95,6 +100,12 @@ export const paymentAttemptReview = v.object({
   due: v.number(),
   customers: v.array(v.object({ customerId: v.id('customers'), revision: v.number() })),
   vouchers: v.array(reviewedVoucher),
+  /**
+   * Prepaid credit paying part of the bill (Customers Phase 4c): the payer's own credit at the selling
+   * branch, split goodwill first, bound to the payer and branch it was reviewed for (a later step with
+   * another payer or branch drops or refuses it). Never an account id: the accounts are found again at every step.
+   */
+  credit: v.optional(v.object({ paid: v.number(), goodwill: v.number(), customerId: v.id('customers'), branchId: v.id('branches') })),
   businessDate: v.string(),
   settingsRevision: v.number(),
 });
@@ -105,9 +116,12 @@ export const returnClaimState = v.union(
   v.literal('unknown'), v.literal('cancelled'),
 );
 export const returnDisposition = v.union(v.literal('sellable'), v.literal('damaged'));
+export const returnLotAllocation = v.object({ lotId: v.id('stockLots'), quantity: v.number() });
+export const returnLotOption = v.object({ ...returnLotAllocation.fields, code: v.string(), expiresAt: v.number() });
+const returnLotAllocations = v.optional(v.array(returnLotAllocation));
 export const returnPart = v.union(
-  v.object({ kind: v.literal('line'), lineId: v.id('orderLines'), units: v.number(), disposition: v.optional(returnDisposition) }),
-  v.object({ kind: v.literal('content'), lineId: v.id('orderLines'), contentKey: v.string(), units: v.number(), disposition: v.optional(returnDisposition) }),
+  v.object({ kind: v.literal('line'), lineId: v.id('orderLines'), units: v.number(), disposition: v.optional(returnDisposition), lotAllocations: returnLotAllocations }),
+  v.object({ kind: v.literal('content'), lineId: v.id('orderLines'), contentKey: v.string(), units: v.number(), disposition: v.optional(returnDisposition), lotAllocations: returnLotAllocations }),
   v.object({ kind: v.literal('cancelPackage'), lineId: v.id('orderLines') }),
   v.object({ kind: v.literal('restoreSession'), lineId: v.id('orderLines'), useId: v.id('sessionUses') }),
 );
@@ -192,6 +206,7 @@ export const displaysCurrentResult = v.union(v.object({
 "couponDiscount": v.number(),
 "total": v.number(),
 "deposit": v.number(),
+"depositSurplus": v.optional(v.number()),
 })),
 "subtotal": v.number(),
 "discount": v.number(),

@@ -1,5 +1,7 @@
 # Phase 2 Route Parity Report (Next.js vs TanStack Start)
 
+This is the historical migration record. Run its Next comparison commands from commit `2edde275`. The current route inventory and behavior tests exercise TanStack Start directly.
+
 Scope: **full** · Mode: **paired** · Overall verdict: **pass**
 
 This report tracks URL-by-URL HTTP, metadata, redirect, header, and JS-disabled HTML parity across all 32 tracked page routes, 3 frontend HTTP handlers, and special routes. See the [controlled room timings](room-preview-corrected-timing.md), [natural cache replay](room-preview-corrected-natural.md), [cache outage study](start-villa-cache-study.md), [mobile interaction measurements](tour-entry-start.md) and [authenticated Preview workflows](start-room-preview.md) for the corresponding tests.

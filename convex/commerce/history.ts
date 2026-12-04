@@ -4,6 +4,7 @@ import type { Id, TableNames } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { canReadCheckoutOrder, staffQuery, type StaffActor } from '../auth/model';
 import { readBudget } from '../lib/readBudget';
+import { isCredit } from '../shared/commerce/credit';
 import type { AdjustmentTarget } from './private/adjustments';
 import { assertPageBytes, listGuestCommerceHistory, listStaffCommerceHistory } from './private/history';
 import { staffHistoryEntry, type HistoryEntryView } from './private/historyView';
@@ -29,7 +30,7 @@ async function get<T extends TableNames>(ctx: QueryCtx, id: Id<T>) {
 
 /**
  * Who may open an item's History. A receipt or room charge follows the receipt rule (a cashier sees
- * today's receipts only); a voucher, package or stock card opens wherever staff already reached it.
+ * today's receipts only); a voucher, package or stock card opens only within the staff member's branch scope.
  */
 async function canReadHistory(ctx: QueryCtx, actor: StaffActor, target: AdjustmentTarget) {
   switch (target.targetType) {
@@ -39,9 +40,18 @@ async function canReadHistory(ctx: QueryCtx, actor: StaffActor, target: Adjustme
       const handover = await get(ctx, target.targetId);
       return !!handover && canReadCheckoutOrder(actor, await get(ctx, handover.orderId));
     }
-    case 'voucher':
-    case 'grant':
-    case 'stock': return true;
+    // Prepaid credit's history is the company-scoped Customers timeline only (Phase 4c), never Checkout's.
+    case 'voucher': {
+      const voucher = await get(ctx, target.targetId);
+      return !voucher || !isCredit(voucher);
+    }
+    case 'grant': return true;
+    case 'stock': {
+      const stock = await get(ctx, target.targetId);
+      if (!stock || (!actor.companyScope && !actor.branchIds.includes(stock.branchId))) return false;
+      const branch = await get(ctx, stock.branchId);
+      return branch !== null && branch.state !== 'archived';
+    }
     default: return CATALOGUE.has(target.targetType) && actor.capabilities.operations;
   }
 }

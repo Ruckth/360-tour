@@ -5,6 +5,7 @@ import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
 import { satangToBaht } from "convex/shared/money";
+import Link from "@/platform/link";
 import { ChangeConfirmDialog } from "@/components/admin/ChangeConfirmDialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,10 +15,25 @@ import { cn } from "@/lib/utils";
 import { MethodPicker, NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
 import { bookingRefundSources, BookingRefundSourcePicker } from "./BookingRefundSource";
 import { formatMoney, STATUS_LABELS } from "./labels";
-import { REFUND_METHODS, newAttemptKey, parseAmount, type RefundMethod } from "./admin-bookings-shared";
+import { governingPolicy } from "./BookingTermsAccepted";
+import { REFUND_METHODS, displayDate, newAttemptKey, parseAmount, type RefundMethod } from "./admin-bookings-shared";
 
 type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.getForAdmin>>;
 const hotelLabels: Record<string, string> = STATUS_LABELS.hotelBooking;
+
+/** The stay a correction affects: villa, check-in → checkout, and how many nights. */
+export function StaySummary({ booking, nightsLabel }: { booking: Pick<BookingDetail, "propertyName" | "checkIn" | "checkOut" | "nights">; nightsLabel: string }) {
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg border border-border px-3 py-2 text-sm">
+      <dt className="text-muted-foreground">Villa</dt>
+      <dd className="font-medium">{booking.propertyName}</dd>
+      <dt className="text-muted-foreground">Stay</dt>
+      <dd>{displayDate(booking.checkIn)} → {displayDate(booking.checkOut)}</dd>
+      <dt className="text-muted-foreground">{nightsLabel}</dt>
+      <dd>{booking.nights} {booking.nights === 1 ? "night" : "nights"}</dd>
+    </dl>
+  );
+}
 
 /**
  * Cancels a stay. A paid stay keeps its payment unless staff record a refund of any part of it
@@ -28,6 +44,7 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
   const { money } = booking;
   const [reviewed] = useState(() => ({ revision: booking.revision, key: newAttemptKey("cancel-refund") }));
   const [choice, setChoice] = useState<"keep" | "refund">("keep");
+  const [rangeCancellation, setRangeCancellation] = useState<"guest" | "resort">("guest");
   const data = useQuery(api.bookings.admin.bookingFinancials, choice === "refund" ? { bookingId: booking._id } : "skip");
   const sources = data ? bookingRefundSources(data) : [];
   const [target, setTarget] = useState<string | null>(null);
@@ -39,19 +56,24 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
   const [refundReason, setRefundReason] = useState("");
   const [reason, setReason] = useState("");
   const [notify, setNotify] = useState(booking.notifyByDefault);
+  // Departing from the policy (e.g. refunding inside its no-refund window) needs a reason; the server records who.
+  const [exception, setException] = useState(false);
+  const [exceptionReason, setExceptionReason] = useState("");
+  const policy = governingPolicy(booking);
   const when = useEffectiveTime();
   const paid = money.net > 0;
-  const refunding = paid && choice === "refund";
+  const fullRefund = booking.rangeOffer && paid && (rangeCancellation === "resort" || !booking.rangeOffer.cancellationPolicy.trim());
+  const refunding = paid && choice === "refund" && !fullRefund;
   const amount = parseAmount(amountText);
   const cap = Math.min(money.net, source?.left ?? 0);
   const amountProblem = !refunding ? null : amount === null || amount <= 0 ? "Enter an amount, at most 2 decimals." : amount > cap ? `At most ${formatMoney(cap, money.currency)} from this payment. Record other refunds separately.` : null;
-  const kept = refunding && amount !== null ? money.net - amount : money.net;
+  const kept = fullRefund ? 0 : refunding && amount !== null ? money.net - amount : money.net;
 
   return (
     <ChangeConfirmDialog
       title="Cancel this stay?"
       description={
-        paid
+        fullRefund ? "The nights are released and all funds must go back through their original payment sources." : paid
           ? "Cancelling refunds nothing: keep the payment, or record the refund you give back."
           : "Its nights are released."
       }
@@ -59,14 +81,16 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
         { label: "Status", before: hotelLabels[booking.status] ?? booking.status, after: "Cancelled" },
         ...(paid ? [{ label: "Kept", before: formatMoney(money.net, money.currency), after: formatMoney(kept, money.currency) }] : []),
       ]}
-      confirmLabel={refunding ? "Cancel & record refund" : "Cancel stay"}
+      confirmLabel={refunding ? booking.rangeOffer && method === "stripe" ? "Cancel & request Stripe refund" : "Cancel & record refund" : fullRefund ? "Cancel & start full refund" : "Cancel stay"}
       keepLabel="Keep stay"
       destructive
-      confirmDisabled={!attempt && (when.at === null || Boolean(amountProblem) || (refunding && (!refundReason.trim() || !source || !data?.complete)))}
-      footnote={refunding ? "Recording does not return money. For Stripe payments, refund in the Stripe dashboard first." : undefined}
+      confirmDisabled={!attempt && (when.at === null || Boolean(amountProblem) || (exception && !exceptionReason.trim()) || (refunding && (!refundReason.trim() || !source || !data?.complete)))}
+      footnote={refunding ? booking.rangeOffer && method === "stripe" ? "The refund is pending until Stripe confirms the return." : "Recording does not return money. For Stripe payments, refund in the Stripe dashboard first." : undefined}
       onConfirm={async () => {
         const args = attempt ?? {
           bookingId: booking._id, expectedRevision: reviewed.revision, reason: reason.trim() || undefined, effectiveAt: when.at!, notifyGuest: notify,
+          ...(booking.rangeOffer && paid ? { rangeCancellation } : {}),
+          ...(exception ? { policyExceptionReason: exceptionReason } : {}),
           ...(refunding ? { refund: { amount: amount!, currency: money.currency, method, reason: refundReason, effectiveAt: when.at!, idempotencyKey: reviewed.key, ...source!.reference } } : {}),
         };
         if (refunding) setAttempt(args);
@@ -74,9 +98,18 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
       }}
       onClose={onClose}
     >
+      <StaySummary booking={booking} nightsLabel="Nights released" />
       {attempt ? <p className="text-sm text-muted-foreground">Retry sends the same cancellation and refund details. Reopen to review a different correction.</p> : null}
       <fieldset disabled={Boolean(attempt)} className="grid min-w-0 gap-4 disabled:opacity-70">
-      {paid ? (
+      {booking.rangeOffer && paid ? <div className="grid gap-2">
+        <span id="range-cancel-source" className="text-sm font-medium">Who cancelled?</span>
+        <ToggleGroup value={rangeCancellation} onValueChange={setRangeCancellation} aria-labelledby="range-cancel-source">
+          <ToggleGroupItem value="guest">Guest</ToggleGroupItem>
+          <ToggleGroupItem value="resort">Resort</ToggleGroupItem>
+        </ToggleGroup>
+        {fullRefund ? <p className="text-sm">Return {formatMoney(money.net, money.currency)} to the original payment source. Online-only payments are sent back through Stripe.</p> : null}
+      </div> : null}
+      {paid && !fullRefund ? (
         <div className="grid gap-2">
           <span id="cancel-money" className="text-sm font-medium">The guest paid {formatMoney(money.net, money.currency)}</span>
           <ToggleGroup value={choice} onValueChange={setChoice} aria-labelledby="cancel-money">
@@ -102,6 +135,20 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
           </div>
         </>
       ) : null}
+      <div className="grid gap-2 rounded-lg border border-border px-3 py-2 text-sm" data-testid="cancel-policy">
+        <span className="font-medium">{policy.label}</span>
+        <p className="whitespace-pre-line text-muted-foreground">{policy.text || "No cancellation policy is set."}</p>
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" className="h-5 w-5" checked={exception} onChange={(event) => setException(event.target.checked)} />
+          <span>This cancellation is an exception to the policy</span>
+        </label>
+        {exception ? (
+          <div className="grid gap-2">
+            <Label htmlFor="cancel-exception-reason">Why the exception (required, kept in the booking history)</Label>
+            <Textarea id="cancel-exception-reason" required maxLength={500} value={exceptionReason} onChange={(event) => setExceptionReason(event.target.value)} />
+          </div>
+        ) : null}
+      </div>
       <ReceivedAtField id="cancel-when" verb="Cancelled" label={refunding ? "Cancelled and refunded on" : "Cancelled on"} value={when} />
       <div className="grid gap-2">
         <Label htmlFor="cancel-reason">Cancellation reason (optional)</Label>
@@ -128,6 +175,9 @@ export function ReopenBookingDialog({ booking, onClose }: { booking: BookingDeta
   const [villaReason, setVillaReason] = useState("");
   const [notify, setNotify] = useState(booking.notifyByDefault);
   const archived = booking.propertyStatus !== "active";
+  const blocker = booking.reopenVillaBlocker === "archived"
+    ? "This villa is archived. Archived villas can only record stays that started in the past. Restore it to reopen this stay."
+    : booking.reopenVillaBlocker === "unavailable" ? "This villa is unavailable. Publish it before reopening the stay." : null;
 
   return (
     <ChangeConfirmDialog
@@ -139,7 +189,7 @@ export function ReopenBookingDialog({ booking, onClose }: { booking: BookingDeta
       ]}
       confirmLabel="Reopen booking"
       keepLabel="Keep cancelled"
-      confirmDisabled={!reason.trim() || (archived && !villaReason.trim())}
+      confirmDisabled={Boolean(blocker) || !reason.trim() || (archived && !villaReason.trim())}
       onConfirm={async () => {
         await reopen({
           bookingId: booking._id, expectedRevision: revision, confirmed: holds, reason, notifyGuest: holds && notify,
@@ -148,6 +198,13 @@ export function ReopenBookingDialog({ booking, onClose }: { booking: BookingDeta
       }}
       onClose={onClose}
     >
+      <StaySummary booking={booking} nightsLabel="Nights" />
+      {blocker ? (
+        <div role="alert" className="grid gap-2 rounded-lg border border-destructive/40 px-3 py-2 text-sm">
+          <p>{blocker}</p>
+          {booking.canOpenVilla ? <Link href={`/admin/properties/${booking.propertyId}`} className="font-medium underline underline-offset-2">Open {booking.propertyName}</Link> : null}
+        </div>
+      ) : (<>
       {pendingAllowed ? (
         <div className="grid gap-2">
           <span id="reopen-status" className="text-sm font-medium">Reopen as</span>
@@ -173,6 +230,7 @@ export function ReopenBookingDialog({ booking, onClose }: { booking: BookingDeta
         </div>
       ) : null}
       {holds ? <NotifyGuestField id="reopen-notify" guestEmail={booking.guestEmail} checked={notify} onChange={setNotify} action="the confirmed booking" /> : null}
+      </>)}
     </ChangeConfirmDialog>
   );
 }

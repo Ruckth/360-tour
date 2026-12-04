@@ -3,14 +3,16 @@ import { parseMoneyInput } from "@/lib/money-input";
 
 
 import { ChevronDown, Plus, Search, X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import Link from "@/platform/link";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { SegmentedTabs } from "@/components/admin/SegmentedTabs";
 import { formatMoney } from "@/components/admin/labels";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { durationList, hasDurations, priceFrom, serviceOptions, type ServiceOption } from "@/lib/service-options";
+import { durationList, formatOptionPrice, hasDurations, priceFrom, serviceOptions, type ServiceOption } from "@/lib/service-options";
 import { cn } from "@/lib/utils";
 import { MAX_PRICE } from "convex/shared/orderMath";
 import type { Catalog, CatalogItem, OrderLine } from "./backend";
@@ -18,7 +20,8 @@ import { amountInput } from "./checkout-ui";
 import { CheckoutDialogContent } from "./CheckoutLayers";
 import { CheckoutPhoto, KIND_ICONS } from "./CheckoutPhoto";
 
-type Tab = "frequent" | "services" | "rooms" | "extras";
+type CatalogTab = "frequent" | "services" | "rooms" | "extras";
+type Tab = CatalogTab | "products";
 type Tile = {
   key: string;
   kind: CatalogItem["kind"];
@@ -26,6 +29,7 @@ type Tile = {
   group: string;
   meta: string;
   price: number;
+  rangedPrice?: ServiceOption["rangedPrice"];
   currency: string;
   imageUrl?: string;
   item: CatalogItem;
@@ -33,7 +37,7 @@ type Tile = {
   options?: ServiceOption[];
 };
 
-const TABS: { value: Tab; label: string }[] = [
+const TABS: { value: CatalogTab; label: string }[] = [
   { value: "frequent", label: "Frequent" },
   { value: "services", label: "Spa" },
   { value: "rooms", label: "Rooms" },
@@ -50,19 +54,27 @@ export function sectionCount(tiles: readonly Pick<Tile, "kind">[]) {
 }
 
 function catalogTiles(catalog: Catalog) {
-  const services: Tile[] = catalog.services.map((s) => ({
-    key: `service:${s._id}`, kind: "service", name: s.name, group: s.category || "Services", meta: durationList(s),
-    price: s.price, currency: s.currency, imageUrl: s.imageUrl, item: { kind: "service", serviceId: s._id, expectedPrice: s.price },
-    ...(hasDurations(s) ? { options: serviceOptions(s), price: Math.min(...serviceOptions(s).map((o) => o.price)) } : {}),
-  }));
+  const services: Tile[] = catalog.services.map((s) => {
+    const opts = serviceOptions(s);
+    const singleRange = opts.length === 1 ? opts[0].rangedPrice : undefined;
+    return {
+      key: `service:${s._id}`, kind: "service", name: s.name, group: s.category || "Services",
+      meta: singleRange ? `${durationList(s)} · Book appointment for deposit` : durationList(s),
+      price: s.price, rangedPrice: singleRange, currency: s.currency, imageUrl: s.imageUrl,
+      item: { kind: "service", serviceId: s._id, expectedPrice: s.price },
+      ...(hasDurations(s) ? { options: opts, price: Math.min(...opts.map((o) => o.price)) } : {}),
+    };
+  });
   // Frequent ranks each length on its own ("service:id:90"), and such a tile adds that length in one tap.
   const lengths: Tile[] = catalog.services.flatMap((s) => serviceOptions(s).map((o): Tile => ({
-    key: `service:${s._id}:${o.durationMin}`, kind: "service", name: s.name, group: s.category || "Services", meta: `${o.durationMin} min`,
-    price: o.price, currency: s.currency, imageUrl: s.imageUrl, item: { kind: "service", serviceId: s._id, durationMin: o.durationMin, expectedPrice: o.price },
+    key: `service:${s._id}:${o.durationMin}`, kind: "service", name: s.name, group: s.category || "Services",
+    meta: o.rangedPrice ? `${o.durationMin} min · Book appointment for deposit` : `${o.durationMin} min`,
+    price: o.price, rangedPrice: o.rangedPrice, currency: s.currency, imageUrl: s.imageUrl,
+    item: { kind: "service", serviceId: s._id, durationMin: o.durationMin, expectedPrice: o.price },
   })));
   const rooms: Tile[] = catalog.rooms.map((r) => ({
-    key: `room:${r._id}`, kind: "room", name: r.name, group: "Villas", meta: `per night · up to ${r.maxGuests} guests`,
-    price: r.price, currency: r.currency, imageUrl: r.imageUrl, item: { kind: "room", propertyId: r._id },
+    key: `room:${r._id}`, kind: "room", name: r.name, group: "Villas", meta: r.rangedPrice ? "Book a stay to collect the nightly deposit" : `per night · up to ${r.maxGuests} guests`,
+    price: r.price, rangedPrice: r.rangedPrice, currency: r.currency, imageUrl: r.imageUrl, item: { kind: "room", propertyId: r._id },
   }));
   const extras: Tile[] = catalog.extras.map((x) => ({
     key: `extra:${x.name}`, kind: "extra", name: x.name, group: x.category, meta: "each",
@@ -72,7 +84,7 @@ function catalogTiles(catalog: Catalog) {
   const ranked = catalog.frequent.flatMap((key) => all.get(key) ?? []);
   // Until something has been sold, Frequent shows the first services.
   const frequent = (ranked.length ? ranked : services.slice(0, 8)).map((tile) => ({ ...tile, group: "Frequent" }));
-  return { frequent, services, rooms, extras } satisfies Record<Tab, Tile[]>;
+  return { frequent, services, rooms, extras } satisfies Record<CatalogTab, Tile[]>;
 }
 
 /** Tiles whose name matches the search, from every tab; Frequent repeats the others, so it is left out. */
@@ -92,17 +104,28 @@ export function CatalogPane({
   catalog,
   lines,
   onAdd,
+  disabled = false,
+  saleId = 0,
   customNeedsManager = false,
+  products,
   className,
 }: {
   catalog: Catalog | undefined;
   lines: readonly OrderLine[];
   onAdd: (item: CatalogItem) => void;
+  /** Tiles, extras and products can't be used right now (the payer is loading; the strip says so). */
+  disabled?: boolean;
+  /** The sale on screen: the custom-item editor belongs to it and closes when a new sale starts. */
+  saleId?: number;
   /** A cashier whose custom items need a manager: the custom item form asks instead of adding. */
   customNeedsManager?: boolean;
+  products?: { label: string; content: ReactNode };
   className?: string;
 }) {
-  const [tab, setTab] = useState<Tab>("frequent");
+  const canBook = useStaffAccess().capabilities.bookings;
+  const [selectedTab, setTab] = useState<Tab>("frequent");
+  const tab = selectedTab === "products" && !products ? "frequent" : selectedTab;
+  const tabs = products ? [...TABS, { value: "products" as const, label: products.label }] : TABS;
   const [search, setSearch] = useState("");
   const searchField = useRef<HTMLInputElement>(null);
   // Groups folded by hand, per tab ("services:Massage").
@@ -114,8 +137,16 @@ export function CatalogPane({
   const all = useMemo(() => (catalog ? catalogTiles(catalog) : null), [catalog]);
   const query = search.trim();
   const searching = query.length > 0;
-  const tiles = all ? (searching ? searchTiles(all, query) : all[tab]) : [];
-  const singleMatch = searching && tiles.length === 1 ? tiles[0] : undefined;
+  const tiles = all && tab !== "products" ? (searching ? searchTiles(tab === "frequent" ? all : { services: tab === "services" ? all.services : [], rooms: tab === "rooms" ? all.rooms : [], extras: tab === "extras" ? all.extras : [] }, query) : all[tab]) : [];
+  const [searchStatus, setSearchStatus] = useState("");
+  const count = tiles.length;
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearchStatus(
+      searching && catalog && tab !== "products" ? `${count} matching ${count === 1 ? "item" : "items"} for “${query}” in ${tab === "frequent" ? "all categories" : tab}` : "",
+    ), 250);
+    return () => window.clearTimeout(timer);
+  }, [searching, query, count, catalog, tab]);
+  const singleMatch = searching && tiles.length === 1 && (!tiles[0].rangedPrice || tiles[0].options) ? tiles[0] : undefined;
   const flat = searching || tab === "frequent";
   const sections = flat
     ? []
@@ -161,14 +192,14 @@ export function CatalogPane({
     <section aria-label="Catalog" className={cn("@container flex min-h-0 flex-col", className)}>
       <div className="flex flex-col gap-3 px-4 pt-2 pb-3 sm:px-6 @3xl:flex-row @3xl:items-end @3xl:gap-6">
         <SegmentedTabs
-          tabs={TABS}
+          tabs={searching ? tabs.map((item) => item.value === "frequent" ? { ...item, label: "All results" } : item) : tabs}
           value={tab}
-          onValueChange={(next) => { setTab(next); setSearch(""); }}
+          onValueChange={setTab}
           label="Item type"
           controls="checkout-catalog"
           className="shrink-0 gap-7 border-border/70 [&_[aria-selected=true]]:border-gold-text [&_[role=tab]]:pt-2"
         />
-        <div className="relative min-w-0 flex-1">
+        {tab !== "products" ? <div className="relative min-w-0 flex-1">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             ref={searchField}
@@ -182,7 +213,8 @@ export function CatalogPane({
                 event.stopPropagation();
                 clearSearch();
               }
-              if (event.key === "Enter" && singleMatch) {
+              // While items are disabled (the payer is loading), Enter adds nothing and opens no form.
+              if (event.key === "Enter" && singleMatch && !disabled) {
                 event.preventDefault();
                 if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
                 if (singleMatch.options) setPicking(singleMatch.key);
@@ -191,7 +223,7 @@ export function CatalogPane({
             }}
             placeholder="Search all items"
             aria-label="Search all items"
-            aria-describedby={singleMatch ? `${ids}-search-hint` : undefined}
+            aria-describedby={singleMatch && !disabled ? `${ids}-search-hint` : undefined}
             className="h-11 rounded-xl bg-card/60 pr-12 pl-10 [&::-webkit-search-cancel-button]:hidden"
           />
           {search ? (
@@ -206,19 +238,23 @@ export function CatalogPane({
               <X aria-hidden className="size-4" />
             </Button>
           ) : null}
-        </div>
+        </div> : null}
       </div>
 
+      <fieldset disabled={disabled} className="m-0 flex min-h-0 min-w-0 flex-1 flex-col border-0 p-0">
+      {tab === "products" ? <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 overflow-y-auto px-4 pb-28 sm:px-6 lg:pb-6">{products?.content}</div> : (
       <div id="checkout-catalog" className="min-h-[min(16rem,40dvh)] flex-1 scroll-pb-28 overflow-y-auto px-4 pt-1 pb-28 sm:px-6 lg:scroll-pb-6 lg:pb-6">
-        {singleMatch ? <p id={`${ids}-search-hint`} className="mb-2 text-xs text-muted-foreground">Press Enter {singleMatch.options ? "to choose a duration" : "to add this item"}.</p> : null}
+        <p role="status" className="sr-only">{searchStatus}</p>
+        {singleMatch && !disabled ? <p id={`${ids}-search-hint`} className="mb-2 text-xs text-muted-foreground">Press Enter {singleMatch.options ? "to choose a duration" : "to add this item"}.</p> : null}
         {(searching ? tiles.some((tile) => tile.kind === "room") : tab === "rooms") ? (
           <p className="mb-4 rounded-xl border border-border/70 bg-card/50 p-3 text-sm text-muted-foreground">
             Room items record charges only. To reserve dates, create a booking and add it to the order.
+            {canBook ? <Link href="/admin/hotel" className="ml-2 font-medium text-foreground underline underline-offset-2">Open Bookings</Link> : null}
           </p>
         ) : null}
         {!catalog ? (
           <div role="status" aria-label="Loading items" className={cn("grid", grid)}>
-            {Array.from({ length: 6 }, (_, i) => <div key={i} className="h-[88px] animate-pulse rounded-xl bg-card/70 motion-reduce:animate-none" />)}
+            {Array.from({ length: 6 }, (_, i) => <div key={i} className="h-[76px] animate-pulse @min-[34rem]:h-[88px] rounded-xl bg-card/70 motion-reduce:animate-none" />)}
           </div>
         ) : (
           <>
@@ -254,19 +290,21 @@ export function CatalogPane({
                 </div>
               );
             })}
-            {searching && !tiles.length ? (
+            {searching ? (
               <div className="grid justify-items-center gap-3 py-10 text-center text-sm text-muted-foreground">
-                <p>No item matches “{query}”.</p>
-                <CustomItemDialog key={query} onAdd={onAdd} needsManager={customNeedsManager} initialName={query} label="Add as custom item" />
+                {!tiles.length ? <p>No item matches “{query}”.</p> : null}
+                <CustomItemDialog key={`${saleId}:${query}`} onAdd={onAdd} needsManager={customNeedsManager} initialName={query} label="Add as custom item" />
               </div>
             ) : null}
             {!searching && !tiles.length && tab !== "extras" ? (
               <p className="py-10 text-center text-sm text-muted-foreground">Nothing to sell here yet.</p>
             ) : null}
-            {tab === "extras" && !searching ? <CustomItemDialog onAdd={onAdd} needsManager={customNeedsManager} /> : null}
+            {tab === "extras" && !searching ? <CustomItemDialog key={saleId} onAdd={onAdd} needsManager={customNeedsManager} /> : null}
           </>
         )}
       </div>
+      )}
+      </fieldset>
     </section>
   );
 }
@@ -281,7 +319,10 @@ function CatalogTile({ tile, count, onAdd, picking, onPick, pickerId }: {
   }, [picking]);
   const options = tile.options;
   const format = (amount: number) => formatMoney(amount, tile.currency);
-  const price = options ? priceFrom({ durationMin: options[0].durationMin, price: tile.price, options }, format) : format(tile.price);
+  const price = options
+    ? priceFrom({ durationMin: options[0].durationMin, price: tile.price, options }, format)
+    : formatOptionPrice({ price: tile.price, rangedPrice: tile.rangedPrice }, format);
+  const directRangedBlocked = !options && Boolean(tile.rangedPrice);
   const close = () => {
     onPick(false);
     trigger.current?.focus();
@@ -291,7 +332,8 @@ function CatalogTile({ tile, count, onAdd, picking, onPick, pickerId }: {
       <button
         ref={trigger}
         type="button"
-        onClick={() => (options ? onPick(!picking) : onAdd(tile.item))}
+        disabled={directRangedBlocked}
+        onClick={() => (options ? onPick(!picking) : !directRangedBlocked && onAdd(tile.item))}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || !picking) return;
           event.stopPropagation();
@@ -299,27 +341,26 @@ function CatalogTile({ tile, count, onAdd, picking, onPick, pickerId }: {
         }}
         aria-expanded={options ? picking : undefined}
         aria-controls={options && picking ? pickerId : undefined}
-        className="group flex h-full min-h-[72px] w-full flex-nowrap items-stretch gap-3 rounded-xl border border-border/70 bg-card/70 p-2 text-left @min-[34rem]:min-h-[88px] transition hover:border-gold/60 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 aria-expanded:border-gold/70"
+        className="group grid h-full min-h-[76px] w-full grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border/70 bg-card/70 p-2 text-left @min-[34rem]:min-h-[88px] @min-[34rem]:grid-cols-[4.5rem_minmax(0,1fr)_auto] @min-[53rem]:grid-cols-[5rem_minmax(0,1fr)_auto] transition hover:border-gold/60 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 aria-expanded:border-gold/70 disabled:pointer-events-none disabled:opacity-60"
       >
-        <span className="relative shrink-0">
-          <CheckoutPhoto src={tile.imageUrl} kind={tile.kind} className="h-full min-h-14 w-14 @min-[34rem]:min-h-[72px] @min-[34rem]:w-[72px] @min-[53rem]:w-20" />
+        {/* Photo, then name, length and price, then the add control: about 76px tall on a phone. */}
+        <span className="relative self-stretch">
+          <CheckoutPhoto src={tile.imageUrl} kind={tile.kind} className="h-full min-h-[3.75rem] w-full @min-[34rem]:min-h-[72px]" />
           {count ? (
             <span className="absolute top-1 left-1 min-w-5 rounded-full bg-primary px-1 text-center text-xs leading-5 font-semibold text-primary-foreground shadow">
               {count}<span className="sr-only"> on the order</span>
             </span>
           ) : null}
         </span>
-        <span className="flex min-w-0 flex-1 flex-col py-0.5">
+        <span className="flex min-w-0 flex-col">
           <span className="line-clamp-2 text-[15px] leading-snug font-medium [overflow-wrap:anywhere]">{tile.name}</span>
-          <span className="mt-0.5 line-clamp-2 whitespace-normal break-words text-xs leading-snug text-muted-foreground">{tile.meta}</span>
-          <span className="mt-auto flex flex-wrap items-end justify-between gap-2 pt-1 @min-[34rem]:pt-1.5">
-            <span className="text-[15px] font-semibold font-sans tabular-nums">{price}</span>
-            {/* Gold fill on hover takes accent-foreground: primary-foreground is cream in light mode. */}
-            <span className="grid size-8 shrink-0 place-items-center rounded-full border border-gold/70 text-gold-text transition group-hover:border-accent group-hover:bg-accent group-hover:text-accent-foreground motion-reduce:transition-none">
-              {options ? <ChevronDown aria-hidden className={cn("size-4 transition-transform motion-reduce:transition-none", picking && "rotate-180")} /> : <Plus aria-hidden className="size-4" />}
-              <span className="sr-only">{options ? "Choose a duration" : "Add to order"}</span>
-            </span>
-          </span>
+          <span className="line-clamp-2 whitespace-normal break-words text-xs leading-snug text-muted-foreground">{tile.meta}</span>
+          <span className="mt-0.5 text-[15px] leading-snug font-semibold font-sans tabular-nums">{price}</span>
+        </span>
+        {/* Gold fill on hover takes accent-foreground: primary-foreground is cream in light mode. */}
+        <span className="grid size-9 shrink-0 place-items-center rounded-full border border-gold/70 text-gold-text transition group-hover:border-accent group-hover:bg-accent group-hover:text-accent-foreground motion-reduce:transition-none">
+          {options ? <ChevronDown aria-hidden className={cn("size-4 transition-transform motion-reduce:transition-none", picking && "rotate-180")} /> : <Plus aria-hidden className="size-4" />}
+          <span className="sr-only">{options ? "Choose a duration" : "Add to order"}</span>
         </span>
       </button>
       {options && picking ? (
@@ -345,15 +386,19 @@ function CatalogTile({ tile, count, onAdd, picking, onPick, pickerId }: {
                 key={option.durationMin}
                 type="button"
                 variant="outline"
+                disabled={Boolean(option.rangedPrice)}
                 ref={index === 0 ? firstOption : undefined}
                 className="h-auto min-h-11 flex-col gap-0 px-4 py-1.5 tabular-nums"
                 onClick={() => {
+                  if (option.rangedPrice) return;
                   if (tile.item.kind === "service") onAdd({ ...tile.item, durationMin: option.durationMin, expectedPrice: option.price });
                   close();
                 }}
               >
                 <span className="font-semibold">{option.durationMin} min</span>
-                <span className="text-xs font-normal text-muted-foreground">{formatMoney(option.price, tile.currency)}</span>
+                <span className="text-xs font-normal text-muted-foreground">
+                  {formatOptionPrice(option, format)}{option.rangedPrice ? " · Book appointment" : ""}
+                </span>
               </Button>
             ))}
           </div>

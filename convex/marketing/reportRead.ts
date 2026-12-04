@@ -4,7 +4,7 @@ import type { QueryCtx } from '../_generated/server';
 import { MAX_REPORT_DAYS, reportDayCount, reportRangeBounds, type ReportBasis, type ReportData, type ReportMoneyEvent, type ReportSale, type ReportTouch } from '../shared/marketingReport';
 import { orderPaymentRecord } from '../pos/model';
 import { isSettledOrder } from '../pos/model';
-import { orderTitle } from '../shared/orderMath';
+import { includedVat, lineAppliedDeposit, orderTitle } from '../shared/orderMath';
 import { ReadBudget, ReadBudgetExceeded } from '../lib/readBudget';
 import { stayMoney } from '../shared/stayMoney';
 import { ATTRIBUTION_MODEL, touchFromLink } from '../shared/marketingAttribution';
@@ -16,7 +16,7 @@ const dayOf = tenderDay;
 
 const touch = ({ linkId, campaignId, slug, campaignName, source, medium, entry }: ReportTouch): ReportTouch => ({ linkId, campaignId, slug, campaignName, source, medium, entry });
 
-type ProjectedSale = ReportSale & Partial<ReturnType<typeof projectOrderSale>>;
+type ProjectedSale = ReportSale & Partial<ReturnType<typeof projectOrderSale>> & { refundedVatBase?: number; refundedVat?: number };
 type GoodwillCommitment = {
 	day: string;
 	target: 'voucher' | 'grant';
@@ -212,8 +212,9 @@ export async function readMarketingReport(
 	function include(sale: ProjectedSale, events: ReportMoneyEvent[], projection: ReturnType<typeof projectTender>) {
 		const selected = events.filter(e => inRange(e.day));
 		const saleActivity = sale.discount > 0 || (sale.saleValue ?? 0) > 0 || (sale.vatBase ?? 0) > 0;
-		const settledSale = sale.kind === 'order' && saleActivity && sale.settlementDay !== undefined && inRange(sale.settlementDay);
-		if (basis === 'cash' ? selected.length > 0 || settledSale : inRange(sale.createdDay)) {
+		const settledSale = (sale.kind !== 'order' || saleActivity) && sale.settlementDay !== undefined && inRange(sale.settlementDay);
+		const taxActivity = ((sale.vatBase ?? 0) > 0 && inRange(sale.createdDay)) || (sale.refundedVatBase ?? 0) > 0;
+		if (basis === 'cash' ? selected.length > 0 || settledSale || taxActivity : inRange(sale.createdDay)) {
 			if (data.sales.length >= 8000 || (basis === 'cash' && data.events.length + selected.length > 8000)) throw new ReadBudgetExceeded();
 			data.sales.push(sale);
 			if (basis === 'cash') data.events.push(...selected);
@@ -263,7 +264,10 @@ export async function readMarketingReport(
   const refunds = allRefunds;
   if (!recorded.length) return null;
   const dates = recorded.map(p => p.effectiveAt);
-		const paidDay = dates.length ? dayOf(Math.min(...dates)) : undefined;
+		const paid = !booking.rangeOffer || Boolean(booking.rangeFinal && booking.paidAt);
+		const paidDay = booking.rangeOffer
+			? paid && booking.paidAt !== undefined ? dayOf(booking.paidAt) : undefined
+			: dates.length ? dayOf(Math.min(...dates)) : undefined;
 		const channel: ReportSale['channel'] = booking.source === 'admin' ? 'admin' : booking.source && booking.source !== 'web' ? 'messaging' : booking.chatSessionId ? 'web_chat' : 'web';
 		const attribution = booking.marketingAttribution;
 		const tracked = (channel === 'web' || channel === 'web_chat') && attribution?.last;
@@ -278,9 +282,10 @@ export async function readMarketingReport(
 			...(tracked ? { evidence: attribution.evidence, last: touch(tracked), ...(attribution.evidence === 'tracked' && attribution.first ? { first: touch(attribution.first) } : {}) } : {}),
 			...(session ? { session } : {}),
 			customPrice: !!booking.priceOverride,
-			coupon: await coupon(booking.promotion), createdDay: dayOf(booking.createdAt), paidDay, paid: true,
+			coupon: await coupon(booking.promotion), createdDay: dayOf(booking.createdAt), paidDay, paid,
+			...(booking.rangeOffer && paidDay ? { settlementDay: paidDay } : {}),
 			collected: projection.collected,
-			refunded: projection.refunded, discount: booking.priceOverride ? 0 : booking.promotion?.discount ?? 0
+			refunded: projection.refunded, discount: booking.priceOverride || !paid ? 0 : booking.promotion?.discount ?? 0
 		};
 		return include(sale, reportEvents(id, projection), projection);
 	}
@@ -305,7 +310,7 @@ export async function readMarketingReport(
 			payments: (bill.amendedTenders ?? tenders).map(p => ({ ...p, date: day })),
 			stayPayments: stayRows.filter(p => p.status === 'recorded' && p.origin === 'pos').map(p => ({ ...p, date: day })),
 			refunds: [
-				...receiptRefunds.map(r => ({ ...r, date: r.effectiveAt })),
+				...receiptRefunds.filter(r => r.status !== 'pending').map(r => ({ ...r, date: r.effectiveAt })),
 				...stayRefunds.map(r => ({ ...r, date: r.effectiveAt })),
 				...posRefunds.map(r => ({ ...r, date: r.businessDate })),
 			],
@@ -313,9 +318,26 @@ export async function readMarketingReport(
 			recordedPayoutTotal: bill.returnedTotal,
 		});
 		const { collected, refunded } = projection;
-		const saleAmounts = bill.vatVersion === 2
-			? projectOrderSale(await rows(ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', id))))
+		const lines = bill.vatVersion === 2
+			? await rows(ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', id)))
 			: undefined;
+		const saleAmounts = lines ? projectOrderSale(lines) : undefined;
+		const depositOnly = Boolean(lines?.length && lines.every(line => line.retailRange && !line.retailRange.sourceLineId));
+		const pickupSettled = lines?.some(line => line.retailRange?.sourceLineId && lineAppliedDeposit(line) > 0);
+		const taxableRangeLines = new Set(lines?.filter(line => line.retailRange && (line.saleSnapshot?.vatBase ?? 0) > 0).map(line => line._id));
+		// The refund mirrors retain the original line and the date each source was credited.
+		let rangeRefundsBefore = 0;
+		let refundedVatBase = 0;
+		for (const refund of posRefunds) {
+			if (!taxableRangeLines.has(refund.lineId)) continue;
+			if (basis === 'cohort' || inRange(refund.businessDate)) refundedVatBase += refund.amount;
+			else if (refund.businessDate < from) rangeRefundsBefore += refund.amount;
+		}
+		const receiptVatBase = lines?.reduce((sum, line) => sum + (line.saleSnapshot?.vatBase ?? 0), 0) ?? 0;
+		const remainingVatBase = receiptVatBase - rangeRefundsBefore;
+		const refundTax = refundedVatBase > 0 ? {
+			refundedVatBase, refundedVat: includedVat(remainingVatBase) - includedVat(remainingVatBase - refundedVatBase),
+		} : {};
 		const discount = bill.promotion?.discount ?? 0;
 		if (collected === 0 && refunded === 0 && discount === 0 && !saleAmounts?.saleValue && !saleAmounts?.vatBase) return null;
 		// The order's own stay, or the stay it charged when that stay already had another open order.
@@ -323,7 +345,7 @@ export async function readMarketingReport(
 		const booking = bookingId ? await get(bookingId) : null;
 		const link = bill.promotion?.viaLinkId ? await get(bill.promotion.viaLinkId) : null;
 		const campaign = link ? await get(link.campaignId) : null;
-		const sale: ProjectedSale = { kind: 'order', id, label: record.customer?.name ?? 'Walk-in', ref: orderTitle(bill.orderNumber), ...(booking ? { propertyId: booking.propertyId } : {}), channel: 'pos', bucket: link && campaign ? 'tracked' : 'staff', ...(link && campaign ? { evidence: 'scanned', last: touch(touchFromLink(link, campaign)) } : {}), coupon: await coupon(bill.promotion), createdDay: day, ...(collected > 0 ? { paidDay: day } : {}), settlementDay: day, paid: true, collected, refunded, discount, ...saleAmounts };
+		const sale: ProjectedSale = { kind: 'order', id, label: record.customer?.name ?? 'Walk-in', ref: orderTitle(bill.orderNumber), ...(booking ? { propertyId: booking.propertyId } : {}), channel: 'pos', bucket: link && campaign ? 'tracked' : 'staff', ...(link && campaign ? { evidence: 'scanned', last: touch(touchFromLink(link, campaign)) } : {}), coupon: await coupon(bill.promotion), createdDay: day, ...(!depositOnly && (collected > 0 || pickupSettled) ? { paidDay: day } : {}), ...(!depositOnly ? { settlementDay: day } : {}), paid: !depositOnly, collected, refunded, discount, ...saleAmounts, ...refundTax };
 		const events: ReportMoneyEvent[] = collected ? [{ saleId: id, kind: 'payment', day, amount: collected }] : [];
 		events.push(...projection.moneyOut.map(({ kind, day, amount }) => ({ saleId: id, kind, day, amount })));
 		return include(sale, events, projection);
@@ -336,24 +358,32 @@ export async function readMarketingReport(
 
 		const allPayments = await rows(ctx.db.query('appointmentPayments').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', id)));
 		const payments = allPayments.filter(p => p.status === 'recorded');
-  const refunds = await rows(ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', id)));
 		if (!payments.length) return null;
+		const refunds = await rows(ctx.db.query('appointmentRefunds').withIndex('by_appointmentId_and_recordedAt', q => q.eq('appointmentId', id)));
 		const ownRefunds = [];
-		for (const refund of refunds) if (isExternalRefund(refund) && (!refund.orderId || !await order(refund.orderId))) ownRefunds.push(refund);
+		for (const refund of refunds) {
+			if (refund.status !== 'pending' && isExternalRefund(refund) && (!refund.orderId || !await order(refund.orderId))) ownRefunds.push(refund);
+		}
 		const service = appt.serviceNameSnapshot ? null : await get(appt.serviceId);
 		// A stay's appointment paid at the desk is never part of the stay's money, so it is its own sale.
 		const booking = appt.bookingId ? await get(appt.bookingId) : null;
 		const day = dayOf(Math.min(...payments.map(p => p.effectiveAt)));
+		const paidAt = appt.rangeFinal ? appt.paidAt : undefined;
+		const settlementDay = paidAt === undefined ? undefined : dayOf(paidAt);
+		const paidDay = appt.rangeOffer ? settlementDay : day;
 		const projection = projectTender({
 			payments: payments.map(p => ({ ...p, date: p.effectiveAt })),
 			refunds: ownRefunds.map(r => ({ ...r, date: r.effectiveAt })),
 		});
-		const sale: ReportSale = { kind: 'appointment', id, label: appt.guestName, ref: appt.serviceNameSnapshot ?? service?.name, ...(booking ? { propertyId: booking.propertyId } : {}), channel: 'desk', bucket: 'staff', createdDay: day, paidDay: day, paid: true, collected: projection.collected, refunded: projection.refunded, discount: 0 };
+		const sale: ReportSale = { kind: 'appointment', id, label: appt.guestName, ref: appt.serviceNameSnapshot ?? service?.name, ...(booking ? { propertyId: booking.propertyId } : {}), channel: 'desk', bucket: 'staff', createdDay: day, paidDay, paid: paidDay !== undefined, ...(appt.rangeOffer && settlementDay ? { settlementDay } : {}), collected: projection.collected, refunded: projection.refunded, discount: 0 };
 		return include(sale, reportEvents(id, projection), projection);
 	}
 	async function readSales() {
 		if (basis === 'cash') {
-			for (const row of posRefundsFromStart) if (isExternalRefund(row) && inRange(row.businessDate)) await order(row.orderId);
+			for (const row of posRefundsFromStart) {
+				if (!inRange(row.businessDate)) continue;
+				if (isExternalRefund(row) || (row.method === 'voucher' && row.returnId && (await get(row.lineId))?.retailRange)) await order(row.orderId);
+			}
 			for (const id of payoutsByBill.keys()) await order(id);
 		}
 		if (basis === 'cohort') {
@@ -374,9 +404,17 @@ export async function readMarketingReport(
 		}
 		for await (const row of scan(ctx.db.query('orders').withIndex('by_paymentEffectiveAt', q => q.gte('paymentEffectiveAt', start).lt('paymentEffectiveAt', end)))) { cache.set(row._id, row); await order(row._id); }
 		for await (const row of scan(ctx.db.query('appointmentPayments').withIndex('by_effectiveAt', q => q.gte('effectiveAt', start).lt('effectiveAt', end)))) if (row.status === 'recorded') await appointment(row.appointmentId);
-		if (basis === 'cash') for (const row of apptRefundsFromStart) {
-			if (!isExternalRefund(row) || !inWindow(row.effectiveAt)) continue;
-			if (!row.orderId || !await order(row.orderId)) await appointment(row.appointmentId);
+		if (basis === 'cash') {
+			// A deposit can cover the whole price before the price is finalized. This records settlement without another tender.
+			for await (const row of scan(ctx.db.query('appointments').withIndex('by_paidAt', q => q.gte('paidAt', start).lt('paidAt', end)))) {
+				if (!row.rangeOffer || !row.rangeFinal) continue;
+				cache.set(row._id, row);
+				await appointment(row._id);
+			}
+			for await (const row of scan(ctx.db.query('appointmentRefunds').withIndex('by_effectiveAt', q => q.gte('effectiveAt', start).lt('effectiveAt', end)))) {
+				if (row.status === 'pending' || !isExternalRefund(row)) continue;
+				if (!row.orderId || !await order(row.orderId)) await appointment(row.appointmentId);
+			}
 		}
 	}
 

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { cn } from "@/lib/utils";
-import { refusal, refusalText, t, when } from "./checkout-rules-copy";
+import { reconciliationOutcomes, refusal, refusalText, t, when } from "./checkout-rules-copy";
 import { ReasonDialog } from "./ReasonDialog";
 import { useRulesCommands, type DirectPanelRow, type RulesView } from "./use-checkout-rules";
 
@@ -82,16 +82,16 @@ function OpenDirectPanels({ panels, onSaved }: { panels: DirectPanelRow[]; onSav
         <p className="text-xs text-muted-foreground">{t("payments.openPanelsHint")}</p>
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <ul className="grid divide-y divide-border rounded-lg border border-border">
+      <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] divide-y divide-border rounded-lg border border-border">
         {panels.map((panel) => {
           const staff = panel.actorEmail ? panel.actorEmail.split("@")[0] : panel.actor;
           const confirmed = stopped.has(reviewKey(panel));
           const idle = busyKey === null && confirmed;
           const checkbox = `stopped-${panel.tillId}-${panel.panelKey}`;
           return (
-            <li key={`${panel.tillId}:${panel.panelKey}`} data-testid="direct-panel-row" className="grid gap-2 px-3 py-3 text-sm">
+            <li key={`${panel.tillId}:${panel.panelKey}`} data-testid="direct-panel-row" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 px-3 py-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="grid gap-0.5">
+                <div className="grid min-w-0 gap-0.5 wrap-anywhere">
                   <p className="font-medium">{t("payments.panelCashier", { till: tillName(panel.tillKey), staff, time: when(panel.openedAt) })}</p>
                   <p className="text-xs text-muted-foreground tabular-nums">
                     {instructionSummary(panel)}
@@ -104,10 +104,33 @@ function OpenDirectPanels({ panels, onSaved }: { panels: DirectPanelRow[]; onSav
                   {t("payments.openOrder")}<ExternalLink aria-hidden className="size-3.5" />
                 </a>
               </div>
-              <label htmlFor={checkbox} className="flex min-h-11 items-center gap-3">
-                <input id={checkbox} type="checkbox" className="size-5" checked={confirmed} onChange={(event) => confirmStopped(panel, event.target.checked)} />
-                {t("pay.operatorStopped", { staff })}
+              <label htmlFor={checkbox} className="flex min-h-11 min-w-0 items-center gap-3">
+                <input id={checkbox} type="checkbox" className="size-5 shrink-0" checked={confirmed} onChange={(event) => confirmStopped(panel, event.target.checked)} />
+                <span className="min-w-0 wrap-anywhere">{t("pay.operatorStopped", { staff })}</span>
               </label>
+              <details open className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs">
+                <summary className="cursor-pointer font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {reconciliationOutcomes.title}
+                </summary>
+                <dl className="mt-2 grid gap-1.5 text-muted-foreground sm:grid-cols-3">
+                  <div className="grid gap-0.5">
+                    <dt className="font-semibold text-foreground">{t("payments.reconcileRecorded")}</dt>
+                    <dd>
+                      {panel.canRecord
+                        ? reconciliationOutcomes.recorded
+                        : reconciliationOutcomes.recordedUnavailable}
+                    </dd>
+                  </div>
+                  <div className="grid gap-0.5">
+                    <dt className="font-semibold text-foreground">{t("payments.reconcileNothingTaken")}</dt>
+                    <dd>{reconciliationOutcomes.nothingTaken}</dd>
+                  </div>
+                  <div className="grid gap-0.5">
+                    <dt className="font-semibold text-foreground">{t("payments.reconcileUnrecorded")}</dt>
+                    <dd>{reconciliationOutcomes.unrecorded}</dd>
+                  </div>
+                </dl>
+              </details>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" size="sm" className="h-11" disabled={!panel.canRecord || !idle} onClick={() => void reconcile(panel, "recorded")}>
                   {t("payments.reconcileRecorded")}

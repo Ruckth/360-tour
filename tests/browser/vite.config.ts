@@ -47,7 +47,7 @@ export default defineConfig({
     },
   }],
   build: {
-    outDir: "node_modules/.cache/360-tour/booking-ui",
+    outDir: `node_modules/.cache/360-tour/booking-ui-${bookingUIPort(process.cwd())}`,
     target: "esnext",
     rolldownOptions: {
       input: [...globSync("tests/browser/**/*.html"), "tests/browser/fixture-modules.ts"],

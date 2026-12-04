@@ -1,4 +1,20 @@
 import { v } from 'convex/values';
+import { CALENDAR_COLOR_BY, CALENDAR_DENSITIES, CALENDAR_SURFACES } from '../shared/calendarColors';
+
+const literals = <T extends string>(values: readonly T[]) => v.union(...values.map(value => v.literal(value)));
+export const calendarSurface = literals(CALENDAR_SURFACES);
+export const calendarView = literals(['month', 'week', 'day', 'days', 'agenda', 'resource'] as const);
+/** Every field is optional: a missing field means "use the calendar's default". */
+export const calendarPreferenceChanges = {
+  view: v.optional(calendarView),
+  colorBy: v.optional(literals(CALENDAR_COLOR_BY)),
+  density: v.optional(literals(CALENDAR_DENSITIES)),
+  /** Column ids in the person's order; columns not listed follow in their usual order. */
+  columnOrder: v.optional(v.array(v.string())),
+  hiddenColumns: v.optional(v.array(v.string())),
+};
+export const calendarPreferenceFields = { calendar: calendarSurface, ...calendarPreferenceChanges };
+export const calendarPreferencesResult = v.union(v.null(), v.object({ ...calendarPreferenceFields, updatedAt: v.number() }));
 
 // Published no-login response contracts. Fields are selected by each owning endpoint.
 export const settingsPublicProfileResult = v.object({

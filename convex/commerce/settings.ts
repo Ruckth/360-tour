@@ -8,7 +8,7 @@ import { editCommerceSettings, settingsEditArgs, settingsEditResult } from './pr
 import { commerceTerms, paymentsMode, resolveCommerceSettings, saleSwitches } from './validators';
 
 const switchRank = { off: 0, managers: 1, everyone: 2 };
-const kinds = ['products', 'vouchers', 'sessionPackages', 'mixedPackages'] as const;
+const kinds = ['products', 'vouchers', 'sessionPackages', 'mixedPackages', 'credit', 'memberships'] as const;
 
 /**
  * Settings › Checkout rules (D20). Owners and managers read it; only the owner (settings) changes
@@ -37,7 +37,7 @@ export const getAccess = staffQuery({
   args: { tillId: v.optional(v.id('tills')), loadedRevision: v.optional(v.number()), deviceKey: v.optional(v.string()) },
   returns: v.object({
     settingsRevision: v.number(), switches: saleSwitches,
-    canSell: v.object({ products: v.boolean(), vouchers: v.boolean(), sessionPackages: v.boolean(), mixedPackages: v.boolean() }),
+    canSell: v.object({ products: v.boolean(), vouchers: v.boolean(), sessionPackages: v.boolean(), mixedPackages: v.boolean(), credit: v.boolean(), memberships: v.boolean() }),
     paymentsMode, paused: v.boolean(), tillReady: v.boolean(), cutoverRevision: v.union(v.number(), v.null()),
     /** From the cutover's first pause on: a reopened direct panel checks its earlier instruction. */
     cutoverStarted: v.boolean(),
@@ -48,7 +48,7 @@ export const getAccess = staffQuery({
     const till = revision !== null && revision === loadedRevision && validPaymentDeviceKey(deviceKey)
       ? await findDevicePaymentTill(ctx, deviceKey) : undefined;
     const allowed = (kind: typeof kinds[number]) => {
-      const sale = settings.saleSwitches[kind];
+      const sale = settings.saleSwitches[kind] ?? 'off';
       return sale === 'everyone' || (sale === 'managers' && ctx.staff.capabilities.approve);
     };
     return {
@@ -56,7 +56,7 @@ export const getAccess = staffQuery({
       switches: settings.saleSwitches,
       canSell: {
         products: allowed('products'), vouchers: allowed('vouchers'),
-        sessionPackages: allowed('sessionPackages'), mixedPackages: allowed('mixedPackages'),
+        sessionPackages: allowed('sessionPackages'), mixedPackages: allowed('mixedPackages'), credit: allowed('credit'), memberships: allowed('memberships'),
       },
       paymentsMode: settings.paymentsMode,
       paused: checkoutPaused(settings),
@@ -85,7 +85,14 @@ export const updateRules = staffMutation({
       }
     }
     const nextSwitches = { ...current.saleSwitches, ...switches };
-    if (kinds.some(kind => switchRank[nextSwitches[kind]] > switchRank[current.saleSwitches[kind]])) {
+    if (switchRank[nextSwitches.products] > switchRank[current.saleSwitches.products]) {
+      const unindexed = await ctx.db.query('productVariants').withIndex('by_active_product', q =>
+        q.eq('status', 'active').eq('productStatus', undefined)).first();
+      if (unindexed) {
+        throw new ConvexError({ code: 'PRODUCT_SEARCH_NOT_READY', message: 'Finish the Stock catalog search backfill before enabling product sales.' });
+      }
+    }
+    if (kinds.some(kind => switchRank[nextSwitches[kind] ?? 'off'] > switchRank[current.saleSwitches[kind] ?? 'off'])) {
       const revision = cutoverRevision(current);
       const tills = revision === null ? null : await paymentTillsAtRevision(ctx, revision, 1);
       if (!tills?.acknowledged.length || tills.pending.length) {

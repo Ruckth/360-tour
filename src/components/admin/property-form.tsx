@@ -8,6 +8,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
+import { platformMediaHost } from "@/platform/image-config";
 import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import type { StatusMeta } from "./status-tones";
@@ -22,10 +23,6 @@ export const PROPERTY_STATUS: Record<PropertyStatus, StatusMeta> = {
   draft: { label: "Draft", tone: "neutral" },
   archived: { label: "Archived", tone: "muted" },
 };
-
-/** Native select styled like `Input`, for places a Radix Select can't go (e.g. inside the 3D canvas). */
-export const NATIVE_SELECT =
-  "h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground shadow-sm focus-visible:border-ring focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
 /** The one admin panel: square card, header row with the section title and actions, padded body. */
 export function Section({ title, description, actions, children }: { title: string; description?: ReactNode; actions?: ReactNode; children: ReactNode }) {
@@ -139,5 +136,5 @@ export async function panoramaWarning(file: File): Promise<string | null> {
 export function Thumb({ src, className }: { src?: string; className?: string }) {
   if (!src) return <span className={cn("block shrink-0 rounded-lg bg-muted", className)} />;
   // eslint-disable-next-line react-app/no-raw-img -- admin thumbnail from arbitrary URLs
-  return <img src={src} alt="" loading="lazy" className={cn("shrink-0 rounded-lg bg-muted object-cover", className)} />;
+  return <img crossOrigin={src.startsWith(`https://${platformMediaHost()}/`) ? "anonymous" : undefined} src={src} alt="" loading="lazy" className={cn("shrink-0 rounded-lg bg-muted object-cover", className)} />;
 }

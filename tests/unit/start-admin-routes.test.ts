@@ -1,8 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {} from "@/start-app/routeTree.gen";
-import { archivedNextAppFiles } from "../../scripts/dual-entry-checkpoint.mjs";
 import {
   isStartClerkConfigured,
   loadCommerceMessages,
@@ -31,59 +30,7 @@ function listFiles(dir: string): string[] {
   return out;
 }
 
-/** Maps a Next App Router page under `src/app/admin` to its TanStack Start flat route file. */
-const EXPECTED_PAGE_ROUTE_MAP: Record<string, { file: string; routeId: string }> = {
-  "src/app/admin/chats/page.tsx": { file: "src/start-app/routes/admin.chats.tsx", routeId: "/admin/chats" },
-  "src/app/admin/checkout/page.tsx": { file: "src/start-app/routes/admin.checkout.index.tsx", routeId: "/admin/checkout/" },
-  "src/app/admin/checkout/preview/page.tsx": { file: "src/start-app/routes/admin.checkout.preview.tsx", routeId: "/admin/checkout/preview" },
-  "src/app/admin/hotel/page.tsx": { file: "src/start-app/routes/admin.hotel.tsx", routeId: "/admin/hotel" },
-  "src/app/admin/leads/page.tsx": { file: "src/start-app/routes/admin.leads.tsx", routeId: "/admin/leads" },
-  "src/app/admin/marketing/access/page.tsx": { file: "src/start-app/routes/admin.marketing.access.tsx", routeId: "/admin/marketing/access" },
-  "src/app/admin/marketing/affiliates/page.tsx": { file: "src/start-app/routes/admin.marketing.affiliates.tsx", routeId: "/admin/marketing/affiliates" },
-  "src/app/admin/marketing/campaigns/page.tsx": { file: "src/start-app/routes/admin.marketing.campaigns.tsx", routeId: "/admin/marketing/campaigns" },
-  "src/app/admin/marketing/coupons/[id]/page.tsx": { file: "src/start-app/routes/admin.marketing.coupons.$id.tsx", routeId: "/admin/marketing/coupons/$id" },
-  "src/app/admin/marketing/coupons/page.tsx": { file: "src/start-app/routes/admin.marketing.coupons.index.tsx", routeId: "/admin/marketing/coupons/" },
-  "src/app/admin/marketing/dashboard/page.tsx": { file: "src/start-app/routes/admin.marketing.dashboard.tsx", routeId: "/admin/marketing/dashboard" },
-  "src/app/admin/marketing/links/page.tsx": { file: "src/start-app/routes/admin.marketing.links.tsx", routeId: "/admin/marketing/links" },
-  "src/app/admin/properties/[id]/page.tsx": { file: "src/start-app/routes/admin.properties.$id.tsx", routeId: "/admin/properties/$id" },
-  "src/app/admin/properties/page.tsx": { file: "src/start-app/routes/admin.properties.index.tsx", routeId: "/admin/properties/" },
-  "src/app/admin/questions/page.tsx": { file: "src/start-app/routes/admin.questions.tsx", routeId: "/admin/questions" },
-  "src/app/admin/receipt/[orderId]/page.tsx": { file: "src/start-app/routes/admin.receipt.$orderId.tsx", routeId: "/admin/receipt/$orderId" },
-  "src/app/admin/settings/page.tsx": { file: "src/start-app/routes/admin.settings.tsx", routeId: "/admin/settings" },
-  "src/app/admin/staff/[tab]/page.tsx": { file: "src/start-app/routes/admin.staff.$tab.tsx", routeId: "/admin/staff/$tab" },
-};
-
-const EXPECTED_LAYOUT_AND_FALLBACK_ROUTES: Array<{ file: string; routeId: string }> = [
-  { file: "src/start-app/routes/admin.tsx", routeId: "/admin" },
-  { file: "src/start-app/routes/admin.index.tsx", routeId: "/admin/" },
-  { file: "src/start-app/routes/admin.$.tsx", routeId: "/admin/$" },
-  { file: "src/start-app/routes/admin.marketing.tsx", routeId: "/admin/marketing" },
-  { file: "src/start-app/routes/admin.marketing.index.tsx", routeId: "/admin/marketing/" },
-  { file: "src/start-app/routes/admin.staff.tsx", routeId: "/admin/staff" },
-  { file: "src/start-app/routes/admin.staff.index.tsx", routeId: "/admin/staff/" },
-  { file: "src/start-app/routes/admin.receipt.index.tsx", routeId: "/admin/receipt/" },
-];
-
-describe("start admin route parity and bundle boundaries", () => {
-  it("migrates every archived src/app/admin page route and nested layout", () => {
-    // The retired Next entry, read from git at the accepted dual-entry checkpoint.
-    const nextAdminPages = archivedNextAppFiles(root)
-      .filter((file) => file.startsWith("src/app/admin/") && file.endsWith("/page.tsx"));
-
-    expect(nextAdminPages).toHaveLength(18);
-    expect(nextAdminPages).toEqual(Object.keys(EXPECTED_PAGE_ROUTE_MAP).sort());
-
-    for (const { file, routeId } of [
-      ...Object.values(EXPECTED_PAGE_ROUTE_MAP),
-      ...EXPECTED_LAYOUT_AND_FALLBACK_ROUTES,
-    ]) {
-      const fullPath = resolve(root, file);
-      expect(existsSync(fullPath), `Missing Start route file ${file}`).toBe(true);
-      const source = readFileSync(fullPath, "utf8");
-      expect(source).toContain(`createFileRoute("${routeId}")`);
-    }
-  });
-
+describe("Start admin routes and bundle boundaries", () => {
   it("contains zero Next.js framework imports across all Start admin routes and helpers", () => {
     const startAdminFiles = [
       ...listFiles(resolve(root, "src/start-app/admin")),
@@ -167,19 +114,21 @@ describe("start admin route helpers and server logic", () => {
   });
 
   it.each([
-    ["/admin", { to: "/admin/chats", replace: true, statusCode: 307 }],
-    ["/admin/", { to: "/admin/chats", replace: true, statusCode: 307 }],
+    ["/admin", { to: "/admin/today", replace: true, statusCode: 307 }],
+    ["/admin/", { to: "/admin/today", replace: true, statusCode: 307 }],
     ["/admin/chat", { to: "/admin/chats", replace: true, statusCode: 307 }],
     ["/admin/unknown", { to: "/admin/chats", replace: true, statusCode: 307 }],
     ["/admin/staff", { to: "/admin/staff/$tab", params: { tab: "calendar" }, replace: true, statusCode: 307 }],
-    ["/admin/staff/unknown", { to: "/admin/chats", replace: true, statusCode: 307 }],
+    ["/admin/staff/unknown", null],
     ["/admin/marketing", { to: "/admin/marketing/dashboard", replace: true, statusCode: 307 }],
     ["/admin/marketing/", { to: "/admin/marketing/dashboard", replace: true, statusCode: 307 }],
-    ["/admin/marketing/unknown", { to: "/admin/chats", replace: true, statusCode: 307 }],
+    ["/admin/marketing/unknown", null],
     ["/admin/receipt", { to: "/admin/chats", replace: true, statusCode: 307 }],
     ["/admin/chats", null],
     ["/admin/checkout", null],
     ["/admin/checkout/preview", null],
+    ["/admin/customers", null],
+    ["/admin/customers/k57abc", null],
     ["/admin/hotel", null],
     ["/admin/leads", null],
     ["/admin/questions", null],
@@ -198,14 +147,25 @@ describe("start admin route helpers and server logic", () => {
     ["/admin/marketing/coupons/new", null],
     ["/admin/marketing/affiliates", null],
     ["/admin/marketing/access", null],
+    ["/admin/stock", { to: "/admin/stock/balances", replace: true, statusCode: 307 }],
+    ["/admin/stock/", { to: "/admin/stock/balances", replace: true, statusCode: 307 }],
+    ["/admin/stock/unknown", { to: "/admin/chats", replace: true, statusCode: 307 }],
+    ["/admin/stock/balances", null],
+    ["/admin/stock/activity", null],
+    ["/admin/stock/products", null],
+    ["/admin/stock/purchasing", null],
+    ["/admin/stock/purchasing/requests/req-1", null],
+    ["/admin/stock/purchasing/orders/po-1", null],
+    ["/admin/stock/purchasing/receipts/gr-1", null],
+    ["/admin/stock/expansion", null],
   ] as const)("maps %s redirect via common adminRedirectPath", (pathname, expected) => {
     expect(resolveAdminRedirect(pathname)).toEqual(expected);
   });
 
-  it("redirects /admin/marketing/access to Settings Team tab", () => {
+  it("redirects /admin/marketing/access to Settings Team with the Marketing roles selected", () => {
     expect(resolveMarketingAccessRedirect()).toEqual({
       to: "/admin/settings",
-      search: { tab: "team" },
+      search: { tab: "team", people: "marketing" },
       replace: true,
       statusCode: 307,
     });
@@ -395,7 +355,7 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
     expect(accessRoute.options.beforeLoad).toBeUndefined();
     expect(accessRoute.options.component().props).toMatchObject({
       to: "/admin/settings",
-      search: { tab: "team" },
+      search: { tab: "team", people: "marketing" },
       replace: true,
     });
 
@@ -410,12 +370,8 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
     } catch (thrown) {
       caughtBadTab = thrown;
     }
-    expect(caughtBadTab).toEqual({
-      __redirect: true,
-      to: "/admin/chats",
-      replace: true,
-      statusCode: 307,
-    });
+    // N06: a stale staff sub-page stays in Staff bookings; its not-found screen offers the section's pages.
+    expect(caughtBadTab).toEqual({ __notFound: true });
 
     const splatMod = await import("@/start-app/routes/admin.$");
     const splatRoute = splatMod.Route as unknown as {

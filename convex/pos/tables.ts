@@ -1,18 +1,24 @@
+import { rangedPriceValidator } from '../shared/rangedPrice';
 import { storedApprovalPayload, approvalStatus, storedApprovalStatus } from '../shared/staffTypes';
 import { affiliateSnapshot } from '../shared/affiliateTypes';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { correctedTender, receiptCustomer, tenderMethod } from '../shared/financeValidators';
 import { posCouponProblemValidator } from '../shared/posCoupons';
+import { tierValidator } from '../shared/customerValue';
+import { consentChannel, consentSource, outreachTrigger } from '../shared/customerConsent';
+import { MEMBERSHIP_CATEGORIES } from '../shared/membership';
 import { tillPaymentRollout } from './private/tillPayments';
 import { directPanelFields } from './private/directPanels';
 
 import {
   adjustmentApprovalPayload, checkoutApprovalKind, orderLineCoverage, orderLineKind, orderLineSaleSnapshot,
-  orderPaymentTenderFields, orderRefundTenderFields, orderReturnStatus, paymentAttemptReview,
+  orderPaymentTenderFields, orderRefundTenderFields, orderReturnStatus, packedPart, paymentAttemptReview,
   paymentAttemptRefusal, paymentAttemptStatus, paymentExternalLeg, returnClaim, returnEffect, returnItemsApprovalPayload,
   returnPart, returnSourceOwner, returnVoucherCredit,
 } from './validators';
+
+const membershipCategory = v.union(...MEMBERSHIP_CATEGORIES.map(category => v.literal(category)));
 
 const approvalFields = {
   reason: v.string(),
@@ -33,6 +39,8 @@ const approvalFields = {
 const orderApprovalFields = {
   ...approvalFields,
   orderId: v.id('orders'),
+  // The order's selling branch at request time, including credit-only orders.
+  stockBranchId: v.optional(v.id('branches')),
   lineId: v.optional(v.id('orderLines')),
   orderFingerprint: v.string(),
   orderRevision: v.number(),
@@ -65,10 +73,11 @@ export const posTables = {
     v.object({
       ...orderApprovalFields,
       kind: checkoutApprovalKind,
+      orderNumberAtRequest: v.optional(v.number()),
       payload: storedApprovalPayload,
     }),
     v.object({ ...orderApprovalFields, kind: v.literal('returnItems'), payload: returnItemsApprovalPayload, status: storedApprovalStatus,
-      commerceRevision: v.optional(v.number()) }),
+      commerceRevision: v.optional(v.number()), payoutSummary: v.optional(v.array(v.object({ label: v.string(), amount: v.number(), destinationMask: v.optional(v.string()) }))) }),
     v.object({
       ...approvalFields,
       kind: v.literal('adjustment'),
@@ -91,6 +100,13 @@ export const posTables = {
 	orders: defineTable({
 
 		status: v.union(v.literal('draft'), v.literal('paid'), v.literal('void'), v.literal('discarded')),
+		stockBranchId: v.optional(v.id('branches')),
+		/**
+		 * The selling branch of prepaid credit (Customers Phase 4c) on an order without a stock branch:
+		 * where its top-up adds credit or its payment spends it. Set with a top-up row or a payment that
+		 * spends credit; branch access checks use it as they use `stockBranchId`, which takes precedence.
+		 */
+		creditBranchId: v.optional(v.id('branches')),
 
 		orderNumber: v.number(),
 		activeAttemptId: v.optional(v.id('paymentAttempts')),
@@ -187,10 +203,14 @@ export const posTables = {
 
 		.index('by_hasItems_and_status_and_updatedAt', ['hasItems', 'status', 'updatedAt'])
 		.index('by_orderNumber', ['orderNumber'])
+		.index('by_receiptNumber', ['receiptNumber'])
 		.index('by_bookingId_and_status', ['bookingId', 'status'])
 		.index('by_appointmentId_and_status', ['appointmentId', 'status'])
 		.index('by_customerId_and_updatedAt', ['customerId', 'updatedAt'])
-		.index('by_customerId_and_status', ['customerId', 'status'])
+		// A customer's receipts and bills by status, with empty orders kept apart.
+		.index('by_customerId_and_status_and_hasItems', ['customerId', 'status', 'hasItems'])
+		// A customer's receipts by receipt time (paid and voided keep paidAt): the profile timeline.
+		.index('by_customerId_and_paidAt', ['customerId', 'paidAt'])
 		// Release 3b: settled orders by receipt time, and orders whose payment date was corrected.
 		.index('by_status_and_paidAt', ['status', 'paidAt'])
 		.index('by_paymentEffectiveAt', ['paymentEffectiveAt']),
@@ -215,13 +235,18 @@ export const posTables = {
 		/** Trimmed, lower-case `email`, for exact lookup. */
 		emailNormalized: v.optional(v.string()),
 		notes: v.optional(v.string()),
+		/** Customers Phase 4b: optional occasions as `MM-DD` (month and day only, never a year), with their own revision (not Checkout's). */
+		birthday: v.optional(v.string()),
+		anniversary: v.optional(v.string()),
+		occasionsRevision: v.optional(v.number()),
 		createdBy: v.string(),
 		createdAt: v.number(),
 		updatedAt: v.number()
 	})
 		.index('by_mergedInto', ['mergedInto'])
-		.index('by_phoneDigits', ['phoneDigits'])
-		.index('by_emailNormalized', ['emailNormalized'])
+		// Archive state follows the contact, so an active or archived lookup pages without filtering.
+		.index('by_phoneDigits_and_archivedAt', ['phoneDigits', 'archivedAt'])
+		.index('by_emailNormalized_and_archivedAt', ['emailNormalized', 'archivedAt'])
 		.index('by_archivedAt', ['archivedAt'])
 		.searchIndex('search_name', { searchField: 'name', filterFields: ['archivedAt'] }),
 
@@ -230,20 +255,304 @@ export const posTables = {
     customerMergeJobs: defineTable({
         sourceId: v.id('customers'), destinationId: v.id('customers'),
         reason: v.string(), actor: v.string(), status: v.union(v.literal('running'), v.literal('completed')),
-        movedOrders: v.number(), before: v.object({
+        stage: v.optional(v.union(v.literal('orders'), v.literal('stays'), v.literal('followUps'), v.literal('consent'), v.literal('credit'), v.literal('memberships'))),
+        movedOrders: v.number(),
+        /** Stays (bookings.customerId) moved after the orders; absent on merges from before stays were linked. */
+        movedBookings: v.optional(v.number()),
+        /** Why the last batch stopped without moving anything (cleared when one moves again). */
+        stopped: v.optional(v.union(v.literal('kept_archived'), v.literal('identities_changed'))),
+        before: v.object({
             sourceId: v.id('customers'), destinationId: v.id('customers'),
             source: v.object({ name: v.string(), phone: v.optional(v.string()), email: v.optional(v.string()), notes: v.optional(v.string()) }),
             destination: v.object({ name: v.string(), phone: v.optional(v.string()), email: v.optional(v.string()), notes: v.optional(v.string()) })
         }), createdAt: v.number(), updatedAt: v.number(), completedAt: v.optional(v.number())
     }).index('by_sourceId', ['sourceId']).index('by_destinationId_and_status', ['destinationId', 'status']),
 
+	/**
+	 * One row per canonical customer: the facts their value is worked out from, recomputed from the
+	 * source records (pos/private/customerValue.ts), never adjusted by deltas. Stay status,
+	 * lifecycle and the score depend on today, so they are worked out when read (shared/customerValue).
+	 * Kept off `customers` so recomputes don't bump the revision Checkout reviews. `stale` rows are
+	 * queued for a recompute; `refreshOn` is the day after the held stay ends, when the next one is held.
+	 */
+	customerMetrics: defineTable({
+		customerId: v.id('customers'),
+		/** Not archived and not merged; the directory views list active rows only. */
+		active: v.boolean(),
+		stale: v.boolean(),
+		/** 0 until the first recompute lands. */
+		computedAt: v.number(),
+		/** The day the held stay's successor is held; absent when no date change is due. */
+		refreshOn: v.optional(v.string()),
+		/** Lifetime net THB paid (satang): payer receipts, then stay and service money without a payer. */
+		spend: v.number(),
+		/** What the tier is earned on: spend, with partly refunded payments at what was paid. */
+		basis: v.number(),
+		/** The read budget or a read cap ran out, so spend may be low. */
+		partial: v.boolean(),
+		/** Records in other currencies were left out. */
+		otherCurrency: v.boolean(),
+		tier: tierValidator,
+		/** When the tier was last promoted, and the tier before it (for the 30-day clawback). */
+		tierAt: v.optional(v.number()),
+		tierBefore: v.optional(tierValidator),
+		/** The floor's own promotion time and floor, so a clawback to the floor can itself be clawed back. */
+		floorAt: v.optional(v.number()),
+		floorBefore: v.optional(tierValidator),
+		vip: v.boolean(),
+		/** Completed linked stays when computed, how many were linked automatically, and the last one's check-out. */
+		stays: v.number(),
+		autoStays: v.number(),
+		lastStay: v.optional(v.string()),
+		/** The last day with paid activity other than a stay (receipt or service), and how many such days. */
+		lastActivity: v.optional(v.string()),
+		/** The id of the record behind the last visit (a stay, receipt or visit); server-only, it keys a return offer (Phase 4b). */
+		lastVisitRef: v.optional(v.string()),
+		visitDays: v.number(),
+		/** The stay in house (or the next one booked) when computed, and whether it was checked in. */
+		heldIn: v.optional(v.string()),
+		heldOut: v.optional(v.string()),
+		checkedIn: v.boolean(),
+		/** Arriving view: the next check-in not yet arrived (separate from the held stay, so a same-day transfer arrives). */
+		nextIn: v.optional(v.string()),
+		/** In house view: the held stay's last in-house day (UNTIL_CHECKED_OUT once checked in). */
+		houseUntil: v.optional(v.string()),
+		/** Lapsed view: the last visit, or the held stay's last in-house day while one is held. */
+		quietFrom: v.optional(v.string()),
+		/** Finance only: recognized service revenue before VAT, the part with a known cost, and that cost. */
+		serviceRevenue: v.number(),
+		coveredRevenue: v.number(),
+		serviceCost: v.number(),
+	})
+		.index('by_customerId', ['customerId'])
+		.index('by_stale_and_computedAt', ['stale', 'computedAt'])
+		.index('by_refreshOn', ['refreshOn'])
+		.index('by_computedAt', ['computedAt'])
+		.index('by_active_and_spend', ['active', 'spend'])
+		.index('by_active_and_lastStay', ['active', 'lastStay'])
+		.index('by_active_and_houseUntil', ['active', 'houseUntil'])
+		.index('by_active_and_nextIn', ['active', 'nextIn'])
+		.index('by_active_and_quietFrom', ['active', 'quietFrom'])
+		.index('by_active_and_vip_and_spend', ['active', 'vip', 'spend']),
+
+	/**
+	 * Customers Phase 4a: what is due to chase for one canonical customer (pos/private/customerChase.ts).
+	 * Balances and expiring instruments are worked out from the source records (openBills, the ledger);
+	 * the due fields are set only while their reason applies, so each To chase filter is one index range,
+	 * earliest due first (overdue, then today, then upcoming). `stale` rows are queued for a recompute.
+	 */
+	customerChase: defineTable({
+		customerId: v.id('customers'),
+		/** Not archived and not merged; the queue lists active rows only. */
+		active: v.boolean(),
+		stale: v.boolean(),
+		/** 0 until the first recompute lands. */
+		computedAt: v.number(),
+		/** The day an expiring instrument enters the 14-day window or the soonest one has ended. */
+		refreshOn: v.optional(v.string()),
+		/** The read budget or a cap ran out, so a balance or an expiring instrument may be missing. */
+		partial: v.boolean(),
+		/** The open bill to open first, what counted bills still owe (THB) and how many; `balanceFrom`: when it is due. */
+		billId: v.optional(v.id('orders')),
+		balance: v.number(),
+		bills: v.number(),
+		balanceFrom: v.optional(v.string()),
+		/** The soonest usable instrument ending within 14 days (its last valid day), its name and how many end in that window. */
+		expiringFrom: v.optional(v.string()),
+		expiringLabel: v.optional(v.string()),
+		expiring: v.number(),
+		/** Open manual follow-ups and the earliest one's due date (snoozed ones from their snooze date). */
+		followUps: v.number(),
+		/** Due dates as the queue sorts them: a snoozed balance or expiry is due when the snooze ends. */
+		balanceDue: v.optional(v.string()),
+		expiringDue: v.optional(v.string()),
+		followUpDue: v.optional(v.string()),
+		/**
+		 * Customers Phase 4b: outreach due now, worked out from the source records (completed stays, the
+		 * lifecycle, occasions) for a customer with an agreed channel, keyed by what each is about; done keys
+		 * are left out. `channels`: the channels agreed to when computed. `outreachDue`: the earliest due.
+		 */
+		outreachItems: v.optional(v.array(v.object({
+			key: v.string(), trigger: outreachTrigger, label: v.optional(v.string()), aboutDate: v.string(),
+			/** Due from (snoozes move it later) and the last day it is useful. */
+			from: v.string(), until: v.string(),
+		}))),
+		channels: v.optional(v.array(consentChannel)),
+		outreachDue: v.optional(v.string()),
+		/** Outreach not done, with its due date after any snooze, kept in step with every follow-up write: Marketing's audience input. */
+		outreachOpen: v.optional(v.array(v.object({ trigger: outreachTrigger, due: v.string() }))),
+		/** The earliest operational due date (balance, expiry, follow-up; not outreach): Today's "due now" count. */
+		opsDue: v.optional(v.string()),
+		/** The earliest of these: the All filter. */
+		due: v.optional(v.string()),
+		/** When a hook last marked the row stale (0: for the refresh chain at once), so the chain leaves a scheduled recompute to run. */
+		staleAt: v.optional(v.number()),
+	})
+		.index('by_customerId', ['customerId'])
+		.index('by_stale_and_computedAt', ['stale', 'computedAt'])
+		.index('by_refreshOn', ['refreshOn'])
+		.index('by_computedAt', ['computedAt'])
+		.index('by_active_and_due', ['active', 'due'])
+		.index('by_active_and_balanceDue', ['active', 'balanceDue'])
+		.index('by_active_and_expiringDue', ['active', 'expiringDue'])
+		.index('by_active_and_followUpDue', ['active', 'followUpDue'])
+		.index('by_active_and_outreachDue', ['active', 'outreachDue'])
+		.index('by_active_and_opsDue', ['active', 'opsDue'])
+		.index('by_stale_and_staleAt', ['stale', 'staleAt']),
+
+	/**
+	 * Follow-up tasks (Customers Phase 4a): a manual task added from the profile, or the staff state of a
+	 * derived To chase item (`balance`, `expiring`), kept against its source key so claims, snoozes and
+	 * outcomes stay with it. A derived task closes itself when its reason clears. Each change appends a
+	 * `customerFollowUp` row to recordChanges (the outcome history); `revision` refuses stale writes.
+	 */
+	followUps: defineTable({
+		customerId: v.id('customers'),
+		kind: v.union(v.literal('manual'), v.literal('balance'), v.literal('expiring'), v.literal('outreach')),
+		/** Manual tasks: what to do. */
+		title: v.optional(v.string()),
+		/**
+		 * Outreach (Customers Phase 4b): the staff state of a derived outreach item, keyed by what it is about
+		 * (`review:<stay>`, `return:<lapse start>`, `occasion:<birthday|anniversary>:<year>`). A done key never comes back.
+		 */
+		trigger: v.optional(outreachTrigger),
+		sourceKey: v.optional(v.string()),
+		/** Outreach: the stay's check-out, the lapse start, or the occasion's date; and the last day it is useful. */
+		aboutDate: v.optional(v.string()),
+		outreachUntil: v.optional(v.string()),
+		status: v.union(v.literal('open'), v.literal('snoozed'), v.literal('done')),
+		ownerEmail: v.optional(v.string()),
+		ownerName: v.optional(v.string()),
+		/** Manual tasks: the resort date it is due. */
+		due: v.optional(v.string()),
+		/** Manual tasks while open or snoozed: when due (the due date, or the snooze date when later), so they read soonest first. */
+		openDue: v.optional(v.string()),
+		snoozeUntil: v.optional(v.string()),
+		lastOutcome: v.optional(v.object({
+			kind: v.union(v.literal('reached'), v.literal('no_answer'), v.literal('left_message'), v.literal('paid'), v.literal('not_interested'), v.literal('other'), v.literal('sent')),
+			note: v.optional(v.string()), at: v.number(), by: v.string(),
+			/** Outreach outcomes: the channel used (it had active consent then). */
+			channel: v.optional(consentChannel),
+		})),
+		revision: v.number(),
+		createdAt: v.number(),
+		createdBy: v.string(),
+		doneAt: v.optional(v.number()),
+		doneBy: v.optional(v.string()),
+	})
+		.index('by_customerId_and_status', ['customerId', 'status'])
+		.index('by_customerId_and_kind_and_status', ['customerId', 'kind', 'status'])
+		.index('by_customerId_and_kind_and_openDue', ['customerId', 'kind', 'openDue'])
+		.index('by_sourceKey_and_customerId', ['sourceKey', 'customerId']),
+
+	/**
+	 * Customers Phase 4b: marketing consent (PDPA), append-only. One event per channel each time staff
+	 * record a grant or a withdrawal; a channel's state is its latest event (none: Not asked, off).
+	 * Events are never edited or deleted; a merge re-points them to the kept customer.
+	 */
+	customerConsents: defineTable({
+		customerId: v.id('customers'),
+		channel: consentChannel,
+		granted: v.boolean(),
+		source: consentSource,
+		/** The consent wording version shown (shared/customerConsent). */
+		wording: v.string(),
+		at: v.number(),
+		by: v.string(),
+		byName: v.string(),
+	})
+		.index('by_customerId_and_channel_and_at', ['customerId', 'channel', 'at'])
+		.index('by_customerId_and_at', ['customerId', 'at']),
+
+	/**
+	 * Customers Phase 4b: count-only marketing audiences, worked out by the nightly outreach run. Each
+	 * audience counts customers per channel with active consent (`any`: at least one channel). No names,
+	 * contacts or ids. The latest `ready` snapshot is the one read.
+	 */
+	outreachAudiences: defineTable({
+		date: v.string(),
+		status: v.union(v.literal('building'), v.literal('ready')),
+		startedAt: v.number(),
+		computedAt: v.optional(v.number()),
+		/** A stage stopped at its call limit, so counts may be low. */
+		partial: v.boolean(),
+		counts: v.record(v.string(), v.record(v.string(), v.number())),
+		/** Where the run resumes: its stage, that stage's cursor, and the calls the stage has used. */
+		stage: v.optional(v.literal('rows')),
+		cursor: v.optional(v.union(v.string(), v.null())),
+		stageCalls: v.optional(v.number()),
+	}).index('by_status_and_date', ['status', 'date']),
+
+
+	/**
+	 * Customers Phase 4d: paid membership plans, set up by the owner. A plan never changes once created
+	 * (only `archivedAt`, which stops selling it): stop selling it and create another.
+	 */
+	membershipPlans: defineTable({
+		name: v.string(),
+		price: v.number(),
+		durationMonths: v.number(),
+		/** Basis points, whole percents. */
+		discountPercent: v.number(),
+		categories: v.array(membershipCategory),
+		archivedAt: v.optional(v.number()),
+		createdAt: v.number(),
+		createdBy: v.string(),
+		updatedAt: v.number(),
+	}).index('by_archivedAt', ['archivedAt']),
+
+	/**
+	 * Customers Phase 4d: a membership sold at Checkout, with its plan's terms as sold. Active from
+	 * `startsOn` to `endsOn` (resort dates, inclusive) while its sale stands: a void or a full refund
+	 * of its row ends it (read live). No auto-renew. A merge re-points it to the kept customer.
+	 */
+	customerMemberships: defineTable({
+		customerId: v.id('customers'),
+		planId: v.id('membershipPlans'),
+		name: v.string(),
+		price: v.number(),
+		durationMonths: v.number(),
+		discountPercent: v.number(),
+		categories: v.array(membershipCategory),
+		startsOn: v.string(),
+		endsOn: v.string(),
+		orderId: v.id('orders'),
+		lineId: v.id('orderLines'),
+		soldAt: v.number(),
+		soldBy: v.string(),
+	})
+		.index('by_customerId_and_endsOn', ['customerId', 'endsOn'])
+		.index('by_lineId', ['lineId']),
+
+	/** A retry of a product add must return the same order and line, even from a new-order screen. */
+	retailCartAdds: defineTable({
+		actor: v.string(), clientKey: v.string(), branchId: v.id('branches'), fingerprint: v.string(),
+		orderId: v.id('orders'), lineId: v.id('orderLines'),
+	}).index('by_actor_and_clientKey', ['actor', 'clientKey']),
 
 	orderLines: defineTable({
 		orderId: v.id('orders'),
 		kind: orderLineKind,
+    retailRange: v.optional(v.object({
+      offer: rangedPriceValidator, quantity: v.number(), variantId: v.id('productVariants'), branchId: v.id('branches'),
+      reservationId: v.id('stockReservations'), pickupBy: v.number(), acceptedAt: v.number(), acceptedBy: v.string(),
+      acceptedLocale: v.optional(v.string()), disclosedCancellation: v.optional(v.string()),
+      exempt: v.boolean(), sourceLineId: v.optional(v.id('orderLines')), finalReason: v.optional(v.string()),
+      finalizedBy: v.optional(v.string()), finalizedAt: v.optional(v.number()),
+    })),
+    retailRangeState: v.optional(v.union(v.literal('draft'), v.literal('reserved'), v.literal('quoted'), v.literal('fulfilled'), v.literal('cancelled'))),
+    rangeSurplus: v.optional(v.number()),
+    rangeReturnedUnits: v.optional(v.number()),
+    rangeCancellation: v.optional(v.object({
+      reason: v.string(), actor: v.string(), at: v.number(), refundDue: v.number(), byBusiness: v.boolean(),
+    })),
+    rangeBalanceLineId: v.optional(v.id('orderLines')),
+    // A voided balance may be recollected without consuming its goods again.
+    recollectionDepositLineId: v.optional(v.id('orderLines')),
 		variantId: v.optional(v.id('productVariants')),
 		packageVersionId: v.optional(v.id('packageVersions')),
 		coverage: v.optional(orderLineCoverage),
+		packing: v.optional(v.array(packedPart)),
 		saleSnapshot: v.optional(orderLineSaleSnapshot),
 		serviceId: v.optional(v.id('services')),
 		durationMin: v.optional(v.number()),
@@ -286,9 +595,22 @@ export const posTables = {
 		})),
 		/** The appointment a fee row is for (with `fee`). Deliberately not `appointmentId`, which means "charges it". */
 		feeAppointmentId: v.optional(v.id('appointments')),
+		/**
+		 * A prepaid credit top-up (Customers Phase 4c), on a `voucher` row: paying it adds its amount to the
+		 * payer's credit at the selling branch instead of issuing a gift voucher.
+		 */
+		topUp: v.optional(v.literal(true)),
+		/** A membership sale (Customers Phase 4d), on an `extra` row: paying it starts the plan for the payer. */
+		membershipPlanId: v.optional(v.id('membershipPlans')),
+		/**
+		 * The payer's membership percent on this row (Customers Phase 4d), in basis points, after the staff
+		 * discount. Recomputed while unpaid, frozen once paid (shared/membership).
+		 */
+		memberDiscount: v.optional(v.object({ membershipId: v.id('customerMemberships'), percent: v.number() })),
 		createdAt: v.number()
 	})
 		.index('by_orderId', ['orderId'])
+		.index('by_range_branch_state', ['retailRange.branchId', 'retailRangeState'])
 		.index('by_feeAppointmentId', ['feeAppointmentId'])
 		// The booking and appointment rows of an order, for the booking references the orders list shows.
 		.index('by_orderId_and_kind', ['orderId', 'kind'])
@@ -321,6 +643,7 @@ export const posTables = {
     ownerToken: v.optional(v.string()), ownerTab: v.optional(v.string()),
     ownerDisplayName: v.optional(v.string()), tillLabel: v.optional(v.string()),
     parentAttemptId: v.optional(v.id('paymentAttempts')),
+    stayBookingIds: v.optional(v.array(v.id('bookings'))),
     /** The cashier's booking payment confirmation email choice, kept across reloads and handovers. */
     notifyGuest: v.optional(v.boolean()),
     refusal: v.optional(paymentAttemptRefusal),
@@ -349,6 +672,11 @@ export const posTables = {
     approvalId: v.optional(v.id('staffApprovalRequests')),
     reason: v.string(), createdAt: v.number(), completedAt: v.optional(v.number()),
     hasReplacementSlips: v.optional(v.boolean()),
+    /**
+     * What each selected credit top-up row refunds (Customers Phase 4c): one whose credit another
+     * top-up on the receipt already took refunds 0 and stays open. Absent on returns without top-ups.
+     */
+    lineAmounts: v.optional(v.array(v.object({ lineId: v.id('orderLines'), amount: v.number() }))),
   }).index('by_key', ['key']).index('by_orderId_and_status', ['orderId', 'status'])
     .index('by_completedAt', ['completedAt'])
     .index('by_orderId_and_hasReplacementSlips', ['orderId', 'hasReplacementSlips'])

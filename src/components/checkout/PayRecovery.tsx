@@ -1,5 +1,7 @@
 "use client";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { TONES } from "@/components/admin/status-tones";
 import { CircleAlert, CloudOff, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useStaffAccess } from "@/components/admin/staff-access";
@@ -40,12 +42,12 @@ export function DeskButton({ busy, disabled, onClick, children, variant = "defau
 
 export function Notice({ tone = "warning", title, children, testId }: { tone?: "warning" | "danger" | "info"; title: ReactNode; children?: ReactNode; testId?: string }) {
   const Icon = tone === "danger" ? TriangleAlert : CircleAlert;
+  const colors = tone === "info" ? undefined : TONES[tone];
   return (
-    <div role={tone === "info" ? "status" : "alert"} data-testid={testId} className={cn("grid gap-1 rounded-xl border p-3 text-sm",
-      tone === "danger" ? "border-destructive/30 bg-destructive/5 text-destructive" : tone === "info" ? "border-border bg-muted/50 text-foreground" : "border-amber-300/80 bg-amber-50 text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200")}>
+    <Alert role={tone === "info" ? "status" : "alert"} data-testid={testId} className={cn("grid gap-1 rounded-xl p-3", colors?.bg, colors?.border, colors?.text)}>
       <p className="flex items-start gap-2 font-semibold"><Icon aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 [overflow-wrap:anywhere]">{title}</span></p>
       {children ? <div className="min-w-0 pl-6 [overflow-wrap:anywhere]">{children}</div> : null}
-    </div>
+    </Alert>
   );
 }
 
@@ -59,10 +61,10 @@ export function ConnectionNotice({ lost, busy, onRetry }: { lost: boolean; busy:
   if (online && !lost) return null;
   const text = online ? t("pay.noAnswer") : busy ? t("pay.offlineSending") : lost ? t("pay.offlineRetry") : t("pay.offline");
   return (
-    <div role="alert" data-testid="pay-offline" className="grid gap-2 rounded-xl border border-amber-300/80 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200">
-      <p className="flex items-start gap-2"><CloudOff aria-hidden className="mt-0.5 size-4 shrink-0" />{text}</p>
+    <Alert data-testid="pay-offline" className={cn("grid gap-2 rounded-xl p-3", TONES.warning.bg, TONES.warning.border, TONES.warning.text)}>
+      <AlertDescription className="flex items-start gap-2"><CloudOff aria-hidden className="mt-0.5 size-4 shrink-0" />{text}</AlertDescription>
       {lost && onRetry ? <Button variant="outline" className="h-11 bg-transparent" disabled={busy || !online} onClick={onRetry}>{busy ? <Spinner className="text-current" /> : <RefreshCw aria-hidden className="size-4" />}{t("pay.retry")}</Button> : null}
-    </div>
+    </Alert>
   );
 }
 
@@ -108,7 +110,7 @@ export function CheckPrevious({ leg, draft, busy, onRecord, onTendered }: {
   const title = giveBack ? (cash ? "pay.checkPreviousCashBack" : "pay.checkPreviousRefund") : cash ? "pay.checkPreviousCash" : "pay.checkPreviousPayment";
   return (
     <section aria-labelledby={`${id}-title`} data-testid="check-previous" className="grid gap-3">
-      <div className="grid gap-1 rounded-xl border border-amber-300/80 bg-amber-50 p-3 text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200">
+      <div className={cn("grid gap-1 rounded-xl border p-3", TONES.warning.bg, TONES.warning.border, TONES.warning.text)}>
         <h3 id={`${id}-title`} className="flex items-center gap-2 text-sm font-semibold"><TriangleAlert aria-hidden className="size-4 shrink-0" />{t(title)}</h3>
         <p className="pl-6 text-[15px] font-medium tabular-nums">{t("pay.previousLeg", { method: methodName(leg.method), amount: money(leg.amount), time: at ? payCopy.time(at) : "" }).replace(/ · $/, "")}</p>
         {giveBack ? <p className="pl-6 text-sm">{t("pay.previousGiveBackHint")}</p> : null}
@@ -182,7 +184,7 @@ export function HandOver({ attempt, disabled }: { attempt: PaymentAttemptView; d
         <div className="grid gap-2">
           {tills.tills.map((till) => (
             <Button key={till.tillId} variant="outline" className="h-12 bg-transparent" disabled={busy || disabled} onClick={() => void handOver(till.tillId)}>
-              {busy ? <Spinner className="text-current" /> : null}{t("pay.handOverTo", { till: till.label })}
+              {busy ? <Spinner className="text-current" /> : null}{t("pay.handOverTo", { till: tills.tills.some((other) => other.tillId !== till.tillId && other.label === till.label) ? `${till.label} · ${till.tillId.slice(-8)}` : till.label })}
             </Button>
           ))}
         </div>
@@ -222,7 +224,7 @@ export function InProgressElsewhere({ attempt, compact, onTakenOver }: { attempt
   if (handed?.here) {
     return (
       <div className={cn("grid gap-2", compact && "text-sm")} data-testid="payment-handed-here">
-        <Notice tone="info" title={t("pay.handedOverHere")}><p>{t("pay.acceptHint")}</p></Notice>
+        <Notice tone="info" title={t("pay.handedOverHere")}>{handed.label ? <p className="font-medium">{handed.label}</p> : null}<p>{t("pay.acceptHint")}</p></Notice>
         <DeskButton busy={busy} onClick={() => void takeOver()}>{t("pay.acceptHandover")}</DeskButton>
         <ConnectionNotice lost={problem !== null && "lost" in problem} busy={busy} onRetry={() => void takeOver()} />
         <ProblemNotice problem={problem} />
@@ -295,7 +297,8 @@ function DirectPanelElsewhere({ orderId, tillKey, openedAt, tillId, panelKey, on
   }
   return (
     <div className="grid gap-2" data-testid="payment-elsewhere">
-      <Notice title={t("pay.inProgressOn", { till: tillKey || t("pay.anotherTill"), staff: openedAt ? payCopy.time(openedAt) : "" }).replace(/ · $/, "")}>
+      <Notice title={t("pay.inProgressOn", { till: tillKey || t("pay.anotherTill"), staff: "" }).replace(/ · $/, "")}>
+        {openedAt !== undefined ? <p className="text-sm">Opened at {payCopy.time(openedAt)}</p> : null}
         {manager ? null : <p>{t("pay.managerTakesOver")}</p>}
       </Notice>
       {manager ? (

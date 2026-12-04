@@ -1,13 +1,17 @@
 "use client";
 
-import { useQuery } from "convex/react";
-import { useRouter, useSelectedLayoutSegment } from "@/platform/navigation";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { StaffCalendarFilter } from "./StaffCalendarFilter";
+import { useMutation, useQuery } from "convex/react";
+import { useRouter, useSearchParams, useSelectedLayoutSegment } from "@/platform/navigation";
 import { api } from "convex/_generated/api";
 import type { Doc, Id } from "convex/_generated/dataModel";
-import { canEditTurnaround, canCorrectAppointmentTime, turnaroundMinutes } from "convex/shared/appointmentWindow";
+import { AllDatesResults, NextAppointmentJump, type SearchResult } from "./StaffCalendarLookup";
+import { appointmentRevision, canEditTurnaround, canCorrectAppointmentTime, turnaroundMinutes } from "convex/shared/appointmentWindow";
 import { Ban, CalendarDays, Check, CircleDollarSign, Clock, Coffee, Filter, Play, PlusIcon, Timer, UserCheck, UserX, Users } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { EventCalendar, useEventCalendar } from "@/components/reui/event-calendar/event-calendar";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { EventCalendar } from "@/components/reui/event-calendar/event-calendar";
 import { EventCalendarContent } from "@/components/reui/event-calendar/event-calendar-content";
 import { AdminCalendarHeader, AdminCalendarSearch } from "@/components/admin/AdminCalendarHeader";
 import type {
@@ -18,22 +22,23 @@ import type {
 } from "@/components/reui/event-calendar/event-calendar-types";
 import { AdminStaffServicesManager, TimeOffDialog } from "@/components/admin/AdminStaffServicesManager";
 import { AppointmentSheet } from "@/components/admin/AppointmentSheet";
+import { ServiceStripeCaptureReviews } from "@/components/admin/ServiceStripeCaptureReviews";
 import { BreakEditDialog } from "@/components/admin/BreakEditDialog";
 import { ADMIN_STAFF_TABS, ADMIN_STAFF_TAB_LABELS, adminStaffTabPath, isAdminStaffTab, type AdminStaffTab } from "@/components/admin/admin-routes";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DisabledReason } from "@/components/admin/DisabledReason";
 import { NewAppointmentDialog, type AppointmentDraft } from "@/components/admin/NewAppointmentDialog";
+import { useNewShortcut } from "@/components/admin/use-new-shortcut";
 import { RescheduleDialog } from "@/components/admin/RescheduleDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
+import { OffscreenAppointmentCue } from "@/components/admin/OffscreenAppointmentCue";
 import { StaffRosterView } from "@/components/admin/StaffRosterView";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { TurnaroundDialog } from "@/components/admin/TurnaroundDialog";
 import { CALENDAR_TONE_COLORS } from "@/components/admin/status-tones";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
 import {
   breakFromDrag,
@@ -45,6 +50,7 @@ import {
 } from "@/lib/schedule-changes";
 import {
   appointmentGuestLabel,
+  errorText,
   APPOINTMENT_STATUSES,
   DAY_MS,
   RESORT_ZONE,
@@ -53,15 +59,22 @@ import {
   displayStatus,
   resortIsoDate,
   resortMidnight,
+  isOpenAppointmentStartingIn,
   useNow,
   type AppointmentStatus,
 } from "@/lib/staff-bookings";
-import { STAFF_CALENDAR_FORMATS, staffTime } from "@/lib/staff-time";
+import { STAFF_CALENDAR_FORMATS, staffDate, staffTime } from "@/lib/staff-time";
 import { UNSAVED_CHANGES_MESSAGE, hasUnsavedChanges } from "@/lib/react/use-unsaved-changes";
 import { appointmentServiceLabel } from "@/lib/service-options";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { useStoredState } from "@/lib/use-stored-state";
 import { cn } from "@/lib/utils";
+import { parseStaffCalendarLink, staffRosterHref } from "@/lib/staff-links";
+import { arrangeColumns, colorMap, eventColor, mergeColumnOrder } from "@/lib/admin/calendar-colors";
+import { DENSITY_CLASS, useCalendarPreferences } from "@/lib/admin/use-calendar-preferences";
+import { CalendarCustomize, CalendarLegend } from "@/components/admin/CalendarCustomize";
+import { useTranslations } from "@/platform/intl";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 type Appointment = Doc<"appointments">;
 type EventData =
@@ -69,7 +82,7 @@ type EventData =
   /** The appointment's turnaround; it moves with the appointment and only its end resizes. */
   | { kind: "turnaround"; appointment: Appointment }
   | { kind: "block"; block: ScheduleData["blocks"][number] }
-  | { kind: "off" };
+  | { kind: "off"; staffId: Id<"staff">; start: number; end: number };
 /** The one change waiting for confirmation; `ghostId` is the calendar event drawn at the proposed place. */
 type Proposal = { ghostId: string; ghost?: Ghost } & (
   | { kind: "reschedule"; appointment: Appointment; start: number; staffId: Id<"staff"> }
@@ -108,7 +121,12 @@ function useStoredSet(key: string): [Set<string>, (next: Set<string>) => void] {
   return [value, update];
 }
 
-const TABS = ADMIN_STAFF_TABS.map((tab) => [tab, ADMIN_STAFF_TAB_LABELS[tab]] as const);
+/** The staff filter trigger, e.g. "4 of 5 staff · 3 hidden appts": hiding people never hides their bookings silently. */
+export function staffFilterLabel(visible: number, total: number, hiddenAppointments: number) {
+  return `${visible} of ${total} staff${hiddenAppointments ? ` · ${hiddenAppointments} hidden ${hiddenAppointments === 1 ? "appt" : "appts"}` : ""}`;
+}
+
+const TABS = ADMIN_STAFF_TABS.map((tab) => ({ value: tab, label: ADMIN_STAFF_TAB_LABELS[tab] }));
 
 /**
  * The Staff bookings tab strip and panel. It lives in the staff layout, so it stays mounted
@@ -118,28 +136,24 @@ export function AdminStaffTabs({ children }: { children: ReactNode }) {
   const router = useRouter();
   const segment = useSelectedLayoutSegment("/admin/staff");
   const tab = segment && isAdminStaffTab(segment) ? segment : null;
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const confirm = useConfirm();
 
-  async function openTab(index: number) {
-    const target = (index + TABS.length) % TABS.length;
-    const key = TABS[target][0];
+  async function openTab(key: AdminStaffTab) {
     if (key === tab) return;
-    if (
-      hasUnsavedChanges() &&
-      !(await confirm({ title: UNSAVED_CHANGES_MESSAGE, confirmLabel: "Discard", cancelLabel: "Keep editing", destructive: true }))
-    ) {
-      return;
+    if (hasUnsavedChanges()) {
+      const discard = await confirm({
+        title: UNSAVED_CHANGES_MESSAGE,
+        confirmLabel: "Discard",
+        cancelLabel: "Keep editing",
+        destructive: true,
+        // The programmatic dialog has no trigger. Restore focus after its trap closes.
+        returnFocusTo: () => document.getElementById(`staff-tab-${key}`),
+      });
+      if (!discard) return;
+    } else {
+      document.getElementById(`staff-tab-${key}`)?.focus();
     }
-    tabRefs.current[target]?.focus();
     router.push(adminStaffTabPath(key));
-  }
-
-  function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const moves: Record<string, number> = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: TABS.length - 1 };
-    if (!(event.key in moves)) return;
-    event.preventDefault();
-    void openTab(moves[event.key]);
   }
 
   return (
@@ -150,31 +164,9 @@ export function AdminStaffTabs({ children }: { children: ReactNode }) {
         tab === "calendar" && "md:h-[calc(100dvh-4rem)] md:min-h-[40rem]",
       )}
     >
-      <div role="tablist" aria-label="Staff bookings sections" className="mb-4 flex shrink-0 gap-6 overflow-x-auto border-b border-border">
-        {TABS.map(([key, label], index) => (
-          <button
-            key={key}
-            ref={(el) => {
-              tabRefs.current[index] = el;
-            }}
-            id={`staff-tab-${key}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            aria-controls="staff-tabpanel"
-            tabIndex={tab === key ? 0 : -1}
-            onClick={() => void openTab(index)}
-            onKeyDown={(event) => onTabKeyDown(event, index)}
-            className={cn(
-              "-mb-px min-h-11 shrink-0 border-b-2 px-1 pb-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              tab === key
-                ? "border-foreground text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="mb-4 shrink-0">
+        <SegmentedTabs id="staff" controls="staff-tabpanel" label="Staff bookings sections"
+          activation="manual" verticalArrowKeys={false} tabs={TABS} value={tab} onValueChange={openTab} />
       </div>
       <div
         role="tabpanel"
@@ -194,15 +186,27 @@ export function AdminStaffBookingsView({ tab }: { tab: AdminStaffTab }) {
 }
 
 function StaffCalendar() {
+  const router = useRouter();
   const branchId = useAdminBranch().current?.id;
-  const [range, setRange] = useState(todayRange);
+  // A deep link (?date=&staff=&appointment=) opens that day, shows that person and the appointment once on arrival.
+  const searchParams = useSearchParams();
+  const link = parseStaffCalendarLink(searchParams);
+  const [range, setRange] = useState(() => link.date ? { from: resortMidnight(link.date), to: resortMidnight(link.date) + DAY_MS } : todayRange());
+  const [dismissedScope, setDismissedScope] = useState<string>();
+  const scopedDay = link.openOnly && link.date !== dismissedScope ? link.date : undefined;
+  const openDayStart = scopedDay ? resortMidnight(scopedDay) : undefined;
   const [search, setSearch] = useState("");
-  // This device remembers the view and filters (rule 5); the date always starts today.
-  const [storedView, setView] = useStoredState("admin.staff.view", "auto");
+  // The view, colours, zoom and staff columns follow the signed-in person (useCalendarPreferences).
+  // The date always starts today.
+  const layout = useCalendarPreferences("staff");
+  const prefs = layout.preferences;
+  const setView = (next: CalendarView) => layout.update({ view: next });
+  const t = useTranslations("Commerce.calendar");
   const phone = useIsMobile(640);
-  const view: CalendarView = (STAFF_VIEWS as readonly string[]).includes(storedView) ? (storedView as CalendarView) : phone ? "agenda" : "resource";
-  const [date, setDate] = useState(() => new Date());
-  const [hiddenStaff, setHiddenStaff] = useStoredSet(branchId ? `admin.staff.hiddenStaff:${branchId}` : "admin.staff.hiddenStaff");
+  const view: CalendarView = scopedDay ? "agenda" : prefs.view && (STAFF_VIEWS as readonly string[]).includes(prefs.view) ? prefs.view : phone ? "agenda" : "resource";
+  const [date, setDate] = useState(() => (link.date ? new Date(resortMidnight(link.date)) : new Date()));
+  const savedHiddenStaff = useMemo(() => new Set(prefs.hiddenColumns), [prefs.hiddenColumns]);
+  const setHiddenStaff = (next: Set<string>) => layout.update({ hiddenColumns: [...next] });
   const [hiddenServices, setHiddenServices] = useStoredSet(branchId ? `admin.staff.hiddenServices:${branchId}` : "admin.staff.hiddenServices");
   const [hiddenStatuses, setHiddenStatuses] = useStoredSet("admin.staff.hiddenStatuses");
   // Cancelled appointments are kept but stay out of the working grid unless asked for.
@@ -211,36 +215,94 @@ function StaffCalendar() {
   const setShowCancelled = (next: boolean) => setStoredCancelled(next ? "yes" : "no");
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [selectedId, setSelectedId] = useState<Id<"appointments"> | null>(null);
+  // D14: an appointment opened from "Search all dates" stays visible through the current filters and search until its sheet closes.
+  const [revealed, setRevealed] = useState<SearchResult | null>(null);
+  const [allDatesQuery, setAllDatesQuery] = useState<string | null>(null);
+  const [offShift, setOffShift] = useState<{ staffId: Id<"staff">; start: number; end: number } | null>(null);
   const [draft, setDraft] = useState<AppointmentDraft | null>(null);
   const [editingTimeOff, setEditingTimeOff] = useState<Doc<"staffTimeOff"> | null>(null);
   const [error, setError] = useState("");
   const now = useNow();
 
-  const data = useQuery(api.services.admin.listSchedule, range);
+  const [dismissedLink, setDismissedLink] = useState<string | undefined>();
+  const linked = useQuery(api.services.admin.resolveCalendarAppointment,
+    link.appointmentId && link.appointmentId !== dismissedLink ? { appointmentId: link.appointmentId } : "skip");
+  const linkedStaffId = linked?.staffId ?? link.staffId;
+  const hiddenStaff = useMemo(() => {
+    const visible = new Set(savedHiddenStaff);
+    if (scopedDay) visible.clear();
+    if (linkedStaffId) visible.delete(linkedStaffId);
+    if (revealed) visible.delete(revealed.staffId);
+    return visible;
+  }, [savedHiddenStaff, linkedStaffId, revealed, scopedDay]);
+  const targetDay = linked ? resortIsoDate(linked.start) : link.date;
+  const linkKey = searchParams.toString();
+  const lastLink = useRef(linkKey);
+  const appliedDay = useRef(link.date);
+  useEffect(() => {
+    if (lastLink.current !== linkKey) {
+      lastLink.current = linkKey;
+      appliedDay.current = undefined;
+      setDismissedLink(undefined);
+      setDismissedScope(undefined);
+      setEditingTimeOff(null);
+      setSelectedId(null);
+    }
+    if (targetDay && appliedDay.current !== targetDay) {
+      appliedDay.current = targetDay;
+      const from = resortMidnight(targetDay);
+      setDate(new Date(from));
+      setRange({ from, to: from + DAY_MS });
+    }
+  }, [linkKey, targetDay]);
+
+  const data = useQuery(api.services.admin.listSchedule, openDayStart === undefined ? range : { from: openDayStart, to: openDayStart + DAY_MS });
 
   const staffById = useMemo(() => new Map((data?.staff ?? []).map((s) => [s._id as string, s])), [data?.staff]);
   const serviceById = useMemo(() => new Map((data?.services ?? []).map((s) => [s._id as string, s])), [data?.services]);
   const activeServices = useMemo(() => (data?.services ?? []).filter((s) => s.status === "active"), [data?.services]);
 
-  const visibleStaff = useMemo(
-    () => (data?.staff ?? []).filter((s) => !hiddenStaff.has(s._id)),
-    [data?.staff, hiddenStaff],
+  // Staff in this person's column order; colours come from each profile, else an automatic preset.
+  const orderedStaff = useMemo(
+    () => arrangeColumns((data?.staff ?? []).map((s) => ({ ...s, id: s._id as string })), prefs.columnOrder),
+    [data?.staff, prefs.columnOrder],
   );
+  const visibleStaff = useMemo(() => orderedStaff.filter((s) => !hiddenStaff.has(s._id)), [orderedStaff, hiddenStaff]);
+  const staffColors = useMemo(() => colorMap((data?.staff ?? []).map((s) => ({ id: s._id, color: s.color }))), [data?.staff]);
+  const serviceColors = useMemo(() => colorMap((data?.services ?? []).map((s) => ({ id: s._id }))), [data?.services]);
+
+  function closeAppointment() {
+    setSelectedId(null);
+    setRevealed(null);
+    if (!link.appointmentId) return;
+    setDismissedLink(link.appointmentId);
+    const remaining = new URLSearchParams(searchParams);
+    remaining.delete("appointment");
+    remaining.delete("date");
+    remaining.delete("staff");
+    const query = remaining.toString();
+    router.replace(query ? `/admin/staff/calendar?${query}` : "/admin/staff/calendar", { scroll: false });
+  }
 
   const appointments = useMemo(
     () =>
       (data?.appointments ?? []).filter(
-        (a) =>
-          !hiddenStaff.has(a.staffId) &&
-          (!search.trim() || `${appointmentGuestLabel(a)} ${serviceById.get(a.serviceId)?.name ?? ""} ${staffById.get(a.staffId)?.name ?? ""}`.toLowerCase().includes(search.trim().toLowerCase())) &&
-          !hiddenServices.has(a.serviceId) &&
-          !hiddenStatuses.has(a.status) &&
-          (showCancelled || a.status !== "cancelled"),
+        (a) => {
+          if (openDayStart !== undefined) return isOpenAppointmentStartingIn(a, openDayStart, openDayStart + DAY_MS);
+          if (a._id === revealed?._id) return true;
+          return !hiddenStaff.has(a.staffId) &&
+            (!search.trim() || `${appointmentGuestLabel(a)} ${serviceById.get(a.serviceId)?.name ?? ""} ${staffById.get(a.staffId)?.name ?? ""}`.toLowerCase().includes(search.trim().toLowerCase())) &&
+            !hiddenServices.has(a.serviceId) &&
+            !hiddenStatuses.has(a.status) &&
+            (showCancelled || a.status !== "cancelled");
+        },
       ),
-    [data?.appointments, hiddenStaff, hiddenServices, hiddenStatuses, showCancelled, search, serviceById, staffById],
+    [data?.appointments, openDayStart, revealed, hiddenStaff, hiddenServices, hiddenStatuses, showCancelled, search, serviceById, staffById],
   );
 
-  const visibleStarts = appointments.filter(a => a.start < range.to && a.end > range.from && a.status !== "cancelled").map(a => Number(staffTime(a.start).split(":")[0]));
+  const appointmentsInRange = appointments.filter(a => a.start < range.to && a.end > range.from);
+  const noSearchMatches = !scopedDay && data !== undefined && search.trim() !== "" && appointmentsInRange.length === 0;
+  const visibleStarts = appointmentsInRange.filter(a => a.status !== "cancelled").map(a => Number(staffTime(a.start).split(":")[0]));
   const firstAppointmentHour = visibleStarts.length ? Math.min(...visibleStarts) : 8;
   // Scroll to the earliest appointment once per range, when data first arrives — never again while staff
   // search, filter or another device books an earlier slot.
@@ -248,18 +310,27 @@ function StaffCalendar() {
   const [initialScroll, setInitialScroll] = useState<{ key: string; hour: number } | null>(null);
   if (data && initialScroll?.key !== scrollKey) setInitialScroll({ key: scrollKey, hour: firstAppointmentHour });
   const scrollToHour = initialScroll?.key === scrollKey ? initialScroll.hour : firstAppointmentHour;
-  const bookedCount = appointments.filter((a) => a.status !== "cancelled" && a.status !== "no_show" && a.start < range.to && a.end > range.from).length;
+  const bookedCount = appointmentsInRange.filter((a) => a.status !== "cancelled" && a.status !== "no_show").length;
   const countByStaff = useMemo(() => {
     const counts = new Map<string, number>();
     for (const a of appointments) {
-      if (a.status !== "cancelled") counts.set(a.staffId, (counts.get(a.staffId) ?? 0) + 1);
+      if (a.status !== "cancelled" && a.status !== "no_show") counts.set(a.staffId, (counts.get(a.staffId) ?? 0) + 1);
     }
     return counts;
   }, [appointments]);
+  // Appointment coverage per person in the loaded range, independent of the staff filter, so hiding someone never hides their bookings silently.
+  const allCountByStaff = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const a of data?.appointments ?? []) {
+      if (a.status !== "cancelled" && a.status !== "no_show" && a.start < range.to && a.end > range.from) counts.set(a.staffId, (counts.get(a.staffId) ?? 0) + 1);
+    }
+    return counts;
+  }, [data?.appointments, range]);
+  const hiddenAppointmentCount = [...hiddenStaff].reduce((sum, id) => sum + (allCountByStaff.get(id) ?? 0), 0);
 
   const resources = useMemo<EventCalendarResource[]>(
-    () => visibleStaff.map((s) => ({ id: s._id, title: s.name, color: s.color })),
-    [visibleStaff],
+    () => visibleStaff.map((s) => ({ id: s._id, title: s.name, color: staffColors.get(s._id) })),
+    [visibleStaff, staffColors],
   );
 
   const events = useMemo<CalendarEvent<EventData>[]>(() => {
@@ -275,7 +346,13 @@ function StaffCalendar() {
         start: new Date(ghost?.start ?? appointment.start),
         end: new Date(ghost?.end ?? appointment.end),
         resourceId: ghost?.staffId ?? appointment.staffId,
-        color: appointment.status === "booked" ? "var(--color-slate-700)" : appointmentStatusColor(displayStatus(appointment)),
+        color: eventColor(prefs.colorBy, {
+          status: appointment.status === "booked" ? "var(--color-slate-700)" : appointmentStatusColor(displayStatus(appointment)),
+          serviceId: appointment.serviceId,
+          resourceId: ghost?.staffId ?? appointment.staffId,
+          services: serviceColors,
+          resources: staffColors,
+        }),
         readOnly: !canCorrectAppointmentTime(appointment, now),
         // The booked length is kept; a different length is a different service.
         resizable: false,
@@ -283,6 +360,7 @@ function StaffCalendar() {
         data: { kind: "appointment", appointment },
       };
     });
+    if (scopedDay) return appointmentEvents;
     // Every staff member's daily breaks side by side are noise in the week view.
     const blockEvents = data.blocks
       .filter((block) => !hiddenStaff.has(block.staffId) && (view === "resource" || block.kind === "time_off"))
@@ -319,7 +397,7 @@ function StaffCalendar() {
             resourceId: person._id,
             color: BLOCK_COLOR,
             readOnly: true,
-            data: { kind: "off" },
+            data: { kind: "off", staffId: person._id, start: gap.start, end: gap.end },
           }));
         })
       : [];
@@ -349,7 +427,7 @@ function StaffCalendar() {
           })
       : [];
     return [...offEvents, ...blockEvents, ...turnaroundEvents, ...appointmentEvents];
-  }, [data, appointments, proposal, serviceById, staffById, hiddenStaff, now, view, visibleStaff, range]);
+  }, [data, appointments, proposal, serviceById, staffById, hiddenStaff, now, view, visibleStaff, range, scopedDay, prefs.colorBy, serviceColors, staffColors]);
 
   const renderEvent = useCallback(
     ({ occurrence, view: currentView }: { occurrence: { event: CalendarEvent<EventData> }; view: CalendarView }) => {
@@ -391,7 +469,7 @@ function StaffCalendar() {
             {!appointment.guestName ? <span className="font-mono text-xs text-muted-foreground">Ref {appointment.confirmationCode.slice(-6)}</span> : null}
             <span className="text-xs text-muted-foreground">{staffTime(occurrence.event.start.getTime())}–{staffTime(occurrence.event.end.getTime())} · {appointmentServiceLabel(service, appointment)}{staffName ? ` · ${staffName}` : ""}</span>
           </span>
-          <span className="grid shrink-0 justify-items-end gap-1"><StatusBadge {...appointmentStatus(status)} /></span>
+          <StatusBadge {...appointmentStatus(status)} />
         </span>
       );
       return (
@@ -412,6 +490,14 @@ function StaffCalendar() {
       );
     },
     [serviceById, staffById],
+  );
+
+  const renderEventAction = useCallback(
+    ({ occurrence: { event }, view: currentView }: { occurrence: { event: CalendarEvent<EventData> }; view: CalendarView }) => {
+      if (event.data?.kind !== "appointment" || !inlineNextStatus(event.data.appointment)) return null;
+      if (currentView !== "agenda" && event.end.getTime() - event.start.getTime() < 60 * 60_000) return null;
+      return <InlineNextStatus appointment={event.data.appointment} compact={currentView !== "agenda"} />;
+    }, [],
   );
 
   const renderResourceHeader = useCallback(
@@ -467,24 +553,87 @@ function StaffCalendar() {
     setProposal(null);
   }
 
-  const selected = data?.appointments.find((a) => a._id === selectedId) ?? null;
+  const statusSwatch = (key: (typeof APPOINTMENT_STATUSES)[number]) => (key === "booked" ? "var(--color-slate-700)" : appointmentStatusColor(key));
+  const legend = prefs.colorBy === "service"
+    // Active services, plus archived ones that still have an appointment on screen.
+    ? (data?.services ?? []).filter((s) => s.status === "active" || appointmentsInRange.some((a) => a.serviceId === s._id))
+        .map((s) => ({ id: s._id, label: s.name, color: serviceColors.get(s._id)! }))
+    : prefs.colorBy === "resource"
+      ? visibleStaff.map((s) => ({ id: s._id, label: s.name, color: staffColors.get(s._id)! }))
+      : APPOINTMENT_STATUSES.map((key) => ({ id: key, label: appointmentStatus(key).label, color: statusSwatch(key) }));
+  const customize = (
+    <CalendarCustomize
+      colorBy={prefs.colorBy}
+      colorByOptions={[{ value: "status", label: t("status") }, { value: "service", label: t("service") }, { value: "resource", label: t("staff") }]}
+      onColorBy={(colorBy) => layout.update({ colorBy })}
+      density={prefs.density}
+      onDensity={(density) => layout.update({ density })}
+      legend={legend}
+      columns={orderedStaff.map((s) => ({ id: s._id, label: s.name, color: staffColors.get(s._id)! }))}
+      columnsTitle={t("staffColumns")}
+      hidden={savedHiddenStaff}
+      onColumns={(next) => layout.update(next.columnOrder ? { columnOrder: mergeColumnOrder(prefs.columnOrder, next.columnOrder) } : next)}
+      disabled={!layout.ready}
+      onReset={layout.reset}
+      customised={layout.customised}
+      error={layout.error}
+    />
+  );
+
+  const selected = data?.appointments.find((a) => a._id === (selectedId ?? linked?.id)) ?? null;
   const filterCount = hiddenServices.size + hiddenStatuses.size;
   const proposedAppointment = proposal && proposal.kind !== "break"
     ? proposal.appointment
     : undefined;
+  const startNew = () => setDraft({ date: resortIsoDate(Math.max(range.from, Date.now())) });
+  useNewShortcut(startNew, Boolean(data) && activeServices.length > 0);
+
+  const scheduleKey = (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+      {prefs.colorBy === "status" ? APPOINTMENT_STATUSES.map((key) => {
+        const StatusIcon = STATUS_ICONS[key];
+        return <span key={key} className="flex items-center gap-1.5">
+          <StatusIcon aria-hidden className="size-3" style={{ color: statusSwatch(key) }} />
+          {appointmentStatus(key).label}
+        </span>;
+      }) : <CalendarLegend items={legend} className="contents" />}
+      <span className="flex items-center gap-1.5">
+        <Coffee aria-hidden className="size-3" />
+        Break or time off
+      </span>
+      <span className="flex items-center gap-1.5"><Timer aria-hidden className="size-3 rounded-sm border border-dashed border-border bg-muted/60" />Turnaround</span>
+      <span className="flex items-center gap-1.5"><span aria-hidden className="size-3 rounded-sm bg-muted bg-[repeating-linear-gradient(135deg,transparent_0_3px,color-mix(in_oklab,var(--color-foreground)_20%,transparent)_3px_4px)]" />Not working</span>
+      <span className="ms-auto hidden sm:inline pointer-coarse:hidden">
+        Drag a booking or break to propose a change · Bangkok time
+      </span>
+    </div>
+  );
 
   return (
     <>
+      <ServiceStripeCaptureReviews />
+      {link.appointmentId && linked === null && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
+          <p role="status">This linked appointment is no longer available. You can continue in the calendar or return to Therapists.</p>
+          <Button size="sm" variant="outline" onClick={closeAppointment}>Dismiss appointment link</Button>
+        </div>
+      )}
+      {scopedDay && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
+          <p role="status">Open appointments · {staffDate(resortMidnight(scopedDay))}{data ? ` · ${appointments.length}` : ""}</p>
+          <Button size="sm" variant="outline" onClick={() => setDismissedScope(scopedDay)}>Show full calendar</Button>
+        </div>
+      )}
       <Card className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0 [&_*]:border-border">
         <EventCalendar<EventData>
           events={events}
           view={view}
-          onViewChange={setView}
+          onViewChange={(next) => { setDismissedScope(scopedDay); setView(next); }}
           date={date}
-          onDateChange={setDate}
+          onDateChange={(next) => { if (scopedDay && resortIsoDate(next.getTime()) !== scopedDay) setDismissedScope(scopedDay); setDate(next); }}
           views={[...STAFF_VIEWS]}
           // listSchedule serves at most 14 days; the list defaults to 30.
-          agendaDayCount={7}
+          agendaDayCount={scopedDay || phone ? 1 : 7}
           resources={resources}
           timeZone={RESORT_ZONE}
           dayStartHour={6}
@@ -494,15 +643,17 @@ function StaffCalendar() {
           scrollToHour={Math.max(6, Math.min(22, scrollToHour))}
           i18n={CALENDAR_I18N}
           interactions={{ drag: true, resize: true, selectSlot: false }}
-          classNames={{ event: "[&:has([data-appointment-chip])]:border-l-[3px] [&:has([data-appointment-chip])]:border-l-(--ec-event-color) [&:has([data-appointment-chip])]:bg-card [&:has([data-appointment-chip])]:hover:bg-muted", dayColumn: "[&>div:has([data-calendar-off])]:w-full! [&>div:has([data-calendar-off])]:left-0!" }}
+          classNames={{ noEvents: noSearchMatches ? "hidden" : undefined, event: "[&:has([data-appointment-chip])]:border-l-[3px] [&:has([data-appointment-chip])]:border-l-(--ec-event-color) [&:has([data-appointment-chip])]:bg-card [&:has([data-appointment-chip])]:hover:bg-muted", dayColumn: "[&>div:has([data-calendar-off])]:w-full! [&>div:has([data-calendar-off])]:left-0!" }}
           renderEvent={renderEvent}
+          renderEventAction={renderEventAction}
           renderAgendaEvent={renderEvent}
           renderResourceHeader={renderResourceHeader}
-          renderNoEvents={() => <div className="grid justify-items-center gap-3"><p className="text-sm text-muted-foreground">No appointments.</p><Button disabled={!data || activeServices.length === 0} onClick={() => setDraft({ date: resortIsoDate(range.from) })}>New appointment</Button></div>}
+          renderNoEvents={() => <div className="grid justify-items-center gap-3"><p className="text-sm text-muted-foreground">No appointments.</p>{data && layout.ready && !scopedDay && !search.trim() ? <NextAppointmentJump key={`${view}:${date.getTime()}`} from={range.to} filters={{ hiddenStaffIds: [...hiddenStaff] as Id<"staff">[], hiddenServiceIds: [...hiddenServices] as Id<"services">[], hiddenStatuses: [...hiddenStatuses], includeCancelled: showCancelled }} filtered={hiddenStaff.size + filterCount > 0} onOpen={(start) => setDate(new Date(start))} /> : null}<Button disabled={!data || activeServices.length === 0} onClick={() => setDraft({ date: resortIsoDate(range.from) })}>New appointment</Button></div>}
           canDropEvent={canDropEvent}
           onEventClick={(occurrence) => {
             const eventData = occurrence.event.data;
             if (eventData?.kind === "appointment") setSelectedId(eventData.appointment._id);
+            if (eventData?.kind === "off") setOffShift({ staffId: eventData.staffId, start: eventData.start, end: eventData.end });
             if (eventData?.kind === "turnaround" && canEditTurnaround(eventData.appointment)) {
               setProposal({ kind: "turnaround", appointment: eventData.appointment, ghostId: occurrence.event.id });
             }
@@ -560,58 +711,98 @@ function StaffCalendar() {
           loading={data === undefined}
           // Only the phone list grows with the page; from tablet up the calendar fills a fixed-height card and scrolls inside it.
           scrollMode={view === "agenda" && phone ? "page" : "contained"}
-          className={view === "agenda" && phone ? "w-full" : "h-[calc(100dvh-10rem)] min-h-96 w-full md:h-auto md:min-h-0 md:flex-1"}
+          className={cn(DENSITY_CLASS[prefs.density], view === "agenda" && phone ? "w-full" : "h-[calc(100dvh-10rem)] min-h-96 w-full md:h-auto md:min-h-0 md:flex-1")}
         >
-          <AdminCalendarHeader primaryAction={<DisabledReason reason={data && activeServices.length === 0 && "Add a service first: appointments are for a service."}>
+          <AdminCalendarHeader layoutLoading={!layout.ready} search={scopedDay ? undefined : <AdminCalendarSearch inline label="Search appointments" placeholder="Guest, service or staff" value={search} onChange={setSearch} />} primaryAction={<DisabledReason reason={data && activeServices.length === 0 && "Add a service first: appointments are for a service."}>
                 <Button
                   size="sm"
                   aria-label="New appointment"
+                  aria-keyshortcuts="N"
+                  title="New appointment (N)"
                   disabled={!data || activeServices.length === 0}
-                  onClick={() => setDraft({ date: resortIsoDate(Math.max(range.from, Date.now())) })}
+                  onClick={startNew}
                 >
                   <PlusIcon aria-hidden className="size-4" />
                   <span className="sm:hidden">New</span><span className="hidden sm:inline">New appointment</span>
                 </Button>
               </DisabledReason>}>
-            <AdminCalendarSearch label="Search appointments" placeholder="Guest, service or staff" value={search} onChange={setSearch} />
             <span className="hidden items-center gap-1.5 px-1 text-xs text-muted-foreground lg:flex">
               <CalendarDays aria-hidden className="size-3.5" />
               {bookedCount} {bookedCount === 1 ? "appointment" : "appointments"}
             </span>
-            <CheckList
-              icon={<Users aria-hidden className="size-4" />}
-              label={`${visibleStaff.length} of ${data?.staff.length ?? 0} staff`}
-              groups={[
-                {
-                  title: "Staff",
-                  items: (data?.staff ?? []).map((s) => ({ id: s._id, label: s.name, detail: s.role })),
-                  hidden: hiddenStaff,
-                  onChange: setHiddenStaff,
-                },
-              ]}
-            />
-            <CheckList
-              icon={<Filter aria-hidden className="size-4" />}
-              label="Filters"
-              count={filterCount}
-              extra={<label className="flex min-h-11 items-center gap-2 border-t border-border px-4 text-sm"><input type="checkbox" checked={showCancelled} onChange={e => setShowCancelled(e.target.checked)} className="size-4 accent-foreground" />Show cancelled</label>}
-              groups={[
-                {
-                  title: "Services",
-                  items: (data?.services ?? []).map((s) => ({ id: s._id, label: s.name })),
-                  hidden: hiddenServices,
-                  onChange: setHiddenServices,
-                },
-                {
-                  title: "Status",
-                  items: STATUS_FILTERS.map((status) => ({ id: status, label: appointmentStatus(status).label })),
-                  hidden: hiddenStatuses,
-                  onChange: setHiddenStatuses,
-                },
-              ]}
-            />
+            {!scopedDay && (
+              <>
+                <StaffCalendarFilter
+                  disabled={!layout.ready}
+                  icon={<Users aria-hidden className="size-4" />}
+                  label={staffFilterLabel(visibleStaff.length, data?.staff.length ?? 0, hiddenAppointmentCount)}
+                  groups={[
+                    {
+                      title: "Staff",
+                      items: orderedStaff.map((s) => ({ id: s._id, label: `${s.name} · ${allCountByStaff.get(s._id) ?? 0}`, detail: s.role })),
+                      hidden: savedHiddenStaff,
+                      onChange: setHiddenStaff,
+                    },
+                  ]}
+                />
+                <StaffCalendarFilter
+                  icon={<Filter aria-hidden className="size-4" />}
+                  label="Filters"
+                  count={filterCount}
+                  extra={<label className="flex min-h-11 items-center gap-2 border-t border-border px-4 text-sm"><input type="checkbox" checked={showCancelled} onChange={e => setShowCancelled(e.target.checked)} className="size-4 accent-foreground" />Show cancelled</label>}
+                  groups={[
+                    {
+                      title: "Services",
+                      items: (data?.services ?? []).map((s) => ({ id: s._id, label: s.name })),
+                      hidden: hiddenServices,
+                      onChange: setHiddenServices,
+                    },
+                    {
+                      title: "Status",
+                      items: STATUS_FILTERS.map((status) => ({ id: status, label: appointmentStatus(status).label })),
+                      hidden: hiddenStatuses,
+                      onChange: setHiddenStatuses,
+                    },
+                  ]}
+                />
+                {customize}
+              </>
+            )}
             {data === undefined ? <Spinner label="Loading appointments" /> : null}
           </AdminCalendarHeader>
+          <p role="status" className="border-b border-border px-4 py-2 text-sm text-muted-foreground empty:sr-only">
+            {!scopedDay && search.trim() ? (
+              <>
+                {noSearchMatches ? "No matching appointments" : "Searching"} in {scopeLabel(range)}.{" "}
+                {search.trim().length >= 2 ? (
+                  <Button type="button" variant="link" className="h-auto p-0 font-medium text-foreground underline underline-offset-2 pointer-coarse:min-h-11" onClick={() => setAllDatesQuery(search.trim())}>
+                    Search all dates
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
+          </p>
+          {revealed && data && revealed.start < range.to && revealed.end > range.from ? (
+            <p role="status" className="border-b border-border px-4 py-2 text-sm">
+              {data.appointments.some((a) => a._id === revealed._id)
+                ? "Showing this appointment even though your filters or search would hide it."
+                : "That appointment is no longer on the calendar. It may have been moved or removed; search again."}
+            </p>
+          ) : null}
+          {allDatesQuery ? (
+            <AllDatesResults
+              query={allDatesQuery}
+              staffById={staffById}
+              serviceById={serviceById}
+              onOpen={(result) => {
+                setAllDatesQuery(null);
+                setRevealed(result);
+                setDate(new Date(result.start));
+                setSelectedId(result._id);
+              }}
+              onClose={() => setAllDatesQuery(null)}
+            />
+          ) : null}
           {data && (data.staff.length === 0 || activeServices.length === 0) ? (
             <div className="flex flex-wrap items-center gap-3 border-b border-border bg-muted/40 px-4 py-3 text-sm">
               <p className="min-w-0 flex-1 text-muted-foreground">
@@ -625,32 +816,22 @@ function StaffCalendar() {
             </div>
           ) : null}
           {error ? (
-            <p role="alert" className="border-b border-border bg-destructive/10 px-4 py-2 text-sm text-destructive">
-              {error}
-            </p>
+            <Alert variant="destructive" layout="strip">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           ) : null}
           <EventCalendarContent />
         </EventCalendar>
-        <div className={view === "agenda" ? "hidden" : "hidden shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-xs text-muted-foreground sm:flex"}>
-          {APPOINTMENT_STATUSES.map((key) => {
-            const StatusIcon = STATUS_ICONS[key];
-            return <span key={key} className="flex items-center gap-1.5">
-              <StatusIcon aria-hidden className="size-3" style={{ color: key === "booked" ? "var(--color-slate-700)" : appointmentStatusColor(key) }} />
-              {appointmentStatus(key).label}
-            </span>;
-          })}
-          <span className="flex items-center gap-1.5">
-            <Coffee aria-hidden className="size-3" />
-            Break or time off
-          </span>
-          <span className="flex items-center gap-1.5"><Timer aria-hidden className="size-3 rounded-sm border border-dashed border-border bg-muted/60" />Turnaround</span>
-          <span className="flex items-center gap-1.5"><span aria-hidden className="size-3 rounded-sm bg-muted bg-[repeating-linear-gradient(135deg,transparent_0_3px,color-mix(in_oklab,var(--color-foreground)_20%,transparent)_3px_4px)]" />Not working</span>
-          <span className="ms-auto hidden sm:inline pointer-coarse:hidden">
-            Drag a booking or break to propose a change · Bangkok time
-          </span>
-        </div>
+        {view !== "agenda" && (<>
+          <details className="shrink-0 border-t border-border px-4 py-1 text-xs text-muted-foreground open:pb-3 sm:hidden">
+            <summary className="min-h-9 cursor-pointer content-center rounded-sm focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11">Key</summary>
+            {scheduleKey}
+          </details>
+        <div className="hidden shrink-0 border-t border-border px-4 py-3 sm:block">{scheduleKey}</div>
+        </>)}
       </Card>
 
+      {linked === null ? <p role="alert" className="text-sm text-destructive">This appointment is unavailable.</p> : null}
       <AppointmentSheet
         key={selected?._id ?? "closed"}
         appointment={selected}
@@ -659,10 +840,10 @@ function StaffCalendar() {
         serviceById={serviceById}
         onBookAgain={(appointment) => {
           if (activeServices.length === 0) return;
-          setSelectedId(null);
+          closeAppointment();
           setDraft({ date: resortIsoDate(Math.max(appointment.start, Date.now())), staffId: appointment.staffId, rebook: appointment });
         }}
-        onClose={() => setSelectedId(null)}
+        onClose={closeAppointment}
       />
       {proposal?.kind === "reschedule" && proposedAppointment ? (
         <RescheduleDialog
@@ -690,6 +871,22 @@ function StaffCalendar() {
           onClose={dismissProposal}
         />
       ) : null}
+      {offShift ? (
+        <Dialog open onOpenChange={(open) => !open && setOffShift(null)}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>{staffById.get(offShift.staffId)?.name ?? "Staff"} is not working</DialogTitle>
+              <DialogDescription>
+                {staffDate(offShift.start, { weekday: true })} · {staffTime(offShift.start)}–{offShift.end - offShift.start >= DAY_MS ? "end of day" : staffTime(offShift.end)} is outside their rostered shift, so it can&apos;t be booked here.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2">
+              <Button variant="outline" onClick={() => setOffShift(null)}>Close</Button>
+              <ButtonLink href={staffRosterHref({ date: resortIsoDate(offShift.start), staffId: offShift.staffId })}>Open roster week</ButtonLink>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
       {editingTimeOff ? (
         <TimeOffDialog
           key={editingTimeOff._id}
@@ -716,93 +913,63 @@ function StaffCalendar() {
   );
 }
 
-/** A column's next off-screen booking remains reachable without guessing a scroll. */
-function OffscreenAppointmentCue({ resourceId, appointments }: { resourceId: string; appointments: Appointment[] }) {
-  const anchor = useRef<HTMLSpanElement>(null);
-  const [cue, setCue] = useState<{ start: number; direction: string } | null>(null);
-  useEffect(() => {
-    const root = anchor.current?.closest('[data-slot="event-calendar-resource-view"]');
-    const viewport = root?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
-    const column = Array.from(root?.querySelectorAll<HTMLElement>('[data-ec-resource]') ?? []).find(el => el.dataset.ecResource === resourceId && el.dataset.slot === 'event-calendar-day-column');
-    if (!viewport || !column) return;
-    const update = () => {
-      const windowRect = viewport.getBoundingClientRect();
-      const columnRect = column.getBoundingClientRect();
-      const start = Number(column.dataset.ecBoundsStart);
-      const minutes = Number(column.dataset.ecBoundsEnd) - start;
-      const offscreen = appointments.map(a => {
-        const [h, m] = staffTime(a.start).split(':').map(Number);
-        const top = columnRect.top + (h * 60 + m - start) / minutes * columnRect.height;
-        return { start: a.start, top };
-      }).sort((a, b) => a.start - b.start).find(a => a.top > windowRect.bottom - 24 || a.top < windowRect.top);
-      setCue(offscreen ? { start: offscreen.start, direction: offscreen.top < windowRect.top ? '↑' : '↓' } : null);
-    };
-    update();
-    viewport.addEventListener('scroll', update, { passive: true });
-    const observer = new ResizeObserver(update); observer.observe(viewport);
-    return () => { viewport.removeEventListener('scroll', update); observer.disconnect(); };
-  }, [resourceId, appointments]);
-  const calendar = useEventCalendar();
-  return <span ref={anchor} className="absolute right-0 top-1/2 -translate-y-1/2">{cue ? <Button size="sm" variant="ghost" className="min-h-11 px-2 text-[13px] pointer-coarse:text-sm" aria-label={`Show appointment at ${staffTime(cue.start)}`} onClick={() => calendar.api.scrollToTime(new Date(cue.start))}>{cue.direction === "↓" ? "Next" : "Earlier"} {staffTime(cue.start)} {cue.direction}</Button> : null}</span>;
+function scopeLabel(range: { from: number; to: number }) {
+  const last = range.to - 1;
+  return resortIsoDate(range.from) === resortIsoDate(last)
+    ? staffDate(range.from, { weekday: true })
+    : `${staffDate(range.from, { weekday: true })} – ${staffDate(last, { weekday: true })}`;
 }
 
-type CheckGroup = {
-  title: string;
-  items: Array<{ id: string; label: string; detail?: string }>;
-  hidden: Set<string>;
-  onChange: (next: Set<string>) => void;
-};
+/** The first forward step the details sheet would offer, when it is an operational one; completion stays in the sheet with its payment cues. */
+export function inlineNextStatus(appointment: Pick<Appointment, "status">): "arrived" | "in_service" | null {
+  return appointment.status === "booked" ? "arrived" : appointment.status === "arrived" ? "in_service" : null;
+}
+const INLINE_LABELS = { arrived: "Mark arrived", in_service: "Start service" } as const;
 
-function CheckList({ icon, label, count, groups, extra }: { icon: ReactNode; label: string; count?: number; groups: CheckGroup[]; extra?: ReactNode }) {
+/** D16: one genuine next-status action on the calendar chip, through the same mutation and revision check as the sheet. */
+export function InlineNextStatus({ appointment, compact = false }: { appointment: Appointment; compact?: boolean }) {
+  const updateStatus = useMutation(api.services.commands.updateAppointmentStatus.updateAppointmentStatus);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const next = inlineNextStatus(appointment);
+  if (!next) return null;
+  // Chips open the sheet on click and start drags on pointer down; this control does neither.
+  const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button size="sm" variant="outline">
-          {icon}
-          {label}
-          {count ? (
-            <Badge variant="secondary" className="ms-0.5 h-5 min-w-5 justify-center rounded-full px-1.5">
-              {count}
-            </Badge>
-          ) : null}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-64 p-0">
-        {extra}
-        {groups.map((group) => (
-          <div key={group.title} role="group" aria-label={group.title} className="border-b border-border p-2 last:border-b-0">
-            <div className="flex items-center justify-between px-2 pb-1">
-              <span aria-hidden className="admin-eyebrow">
-                {group.title}
-              </span>
-              <button
-                type="button"
-                className="min-h-11 rounded-sm px-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => group.onChange(new Set())}
-              >
-                Show all
-              </button>
-            </div>
-            {group.items.map((item) => (
-              <label key={item.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md focus-within:ring-2 focus-within:ring-ring px-2 py-1.5 text-sm hover:bg-muted">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-foreground"
-                  checked={!group.hidden.has(item.id)}
-                  onChange={(event) => {
-                    const next = new Set(group.hidden);
-                    if (event.target.checked) next.delete(item.id);
-                    else next.add(item.id);
-                    group.onChange(next);
-                  }}
-                />
-                <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                {item.detail ? <span className="truncate text-xs text-muted-foreground">{item.detail}</span> : null}
-              </label>
-            ))}
-          </div>
-        ))}
-      </PopoverContent>
-    </Popover>
+    <span className="inline-flex max-w-full flex-wrap items-center gap-1" onPointerDown={stop} onClick={stop} onKeyDown={stop}>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className={cn("h-7 px-2 text-xs", compact && "max-w-28 px-1.5 @[16rem]:px-2")}
+        title={INLINE_LABELS[next]}
+        aria-disabled={pending}
+        aria-label={`${INLINE_LABELS[next]}: ${appointmentGuestLabel(appointment)}`}
+        onClick={async (event) => {
+          if (pending) return;
+          const button = event.currentTarget;
+          // Starting service removes the shortcut. Keep keyboard focus on this appointment.
+          const opener = next === "in_service" && document.activeElement === button
+            ? button.closest('[data-slot="event-calendar-action"]')?.parentElement?.querySelector<HTMLElement>('[data-slot="event-calendar-event"]')
+            : null;
+          opener?.focus({ preventScroll: true });
+          setPending(true);
+          setError("");
+          try {
+            await updateStatus({ appointmentId: appointment._id, status: next, expectedRevision: appointmentRevision(appointment) });
+          } catch (err) {
+            setError(errorText(err, "Could not update the appointment."));
+            if (opener && document.activeElement === opener) button.focus({ preventScroll: true });
+          } finally {
+            setPending(false);
+          }
+        }}
+      >
+        {pending ? <Spinner className="text-current" /> : null}
+        {compact && !pending && (next === "arrived" ? <UserCheck aria-hidden className="size-4 @[16rem]:hidden" /> : <Play aria-hidden className="size-4 @[16rem]:hidden" />)}
+        <span className={compact ? "hidden @[16rem]:inline" : undefined}>{INLINE_LABELS[next]}</span>
+      </Button>
+      {error ? <span role="alert" className="max-w-full wrap-anywhere text-xs text-destructive">{error}</span> : null}
+    </span>
   );
 }

@@ -1,5 +1,7 @@
+import { intakeAnswersValidator, intakeSnapshotValidator } from '../shared/intakeRules';
 import { publicServiceFields } from './validators';
 import { appointmentAudit } from '../shared/appointmentAudit';
+import { serviceRangeAcceptedValidator, serviceRangeFinalValidator, serviceRangeOfferValidator } from '../shared/serviceRange';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
@@ -13,12 +15,17 @@ export const servicesTables = {
 
 	appointmentPayments: defineTable({
 		appointmentId: v.id('appointments'), amount: v.number(), currency: v.string(), method: storedPaymentMethod,
+		origin: v.optional(v.union(v.literal('desk'), v.literal('online'))),
+		kind: v.optional(v.union(v.literal('full'), v.literal('deposit'), v.literal('balance'))),
+		providerSessionId: v.optional(v.string()),
+		providerPaymentIntentId: v.optional(v.string()),
 		effectiveAt: v.number(), recordedAt: v.number(), recordedBy: v.string(), idempotencyKey: v.string(),
 		status: v.union(v.literal('recorded'), v.literal('cancelled')), refunded: v.number(),
 		amendedAt: v.optional(v.number()), amendedBy: v.optional(v.string()),
 		cancelledAt: v.optional(v.number()), cancelledBy: v.optional(v.string()), cancelReason: v.optional(v.string())
 	}).index('by_appointmentId_and_recordedAt', ['appointmentId', 'recordedAt']).index('by_idempotencyKey', ['idempotencyKey'])
-		.index('by_effectiveAt', ['effectiveAt']),
+		.index('by_effectiveAt', ['effectiveAt'])
+		.index('by_providerPaymentIntentId', ['providerPaymentIntentId']),
 
 	appointmentPaymentCorrections: defineTable({
 		appointmentId: v.id('appointments'), paymentId: v.id('appointmentPayments'), idempotencyKey: v.string(),
@@ -27,14 +34,59 @@ export const servicesTables = {
 
 	appointmentRefunds: defineTable({
 		appointmentId: v.id('appointments'), amount: v.number(), currency: v.string(), method: v.union(storedRefundMethod, v.literal('voucher')),
+		status: v.optional(v.union(v.literal('recorded'), v.literal('pending'), v.literal('confirmed'))),
 		reason: v.string(), effectiveAt: v.number(), recordedAt: v.number(), recordedBy: v.string(), idempotencyKey: v.string(),
 		paymentId: v.optional(v.id('appointmentPayments')), orderId: v.optional(v.id('orders')),
 		returnId: v.optional(v.id('orderReturns')),
+		providerChargeId: v.optional(v.string()),
+		providerRefundId: v.optional(v.string()),
+		providerEventId: v.optional(v.string()),
+		providerCumulative: v.optional(v.number()),
 		netBefore: v.number(), netAfter: v.number()
 	}).index('by_appointmentId_and_recordedAt', ['appointmentId', 'recordedAt'])
 		.index('by_orderId', ['orderId']).index('by_orderId_and_effectiveAt', ['orderId', 'effectiveAt'])
 		.index('by_idempotencyKey', ['idempotencyKey'])
+		.index('by_providerRefundId', ['providerRefundId'])
 		.index('by_recordedAt', ['recordedAt']).index('by_effectiveAt', ['effectiveAt']),
+
+	serviceStripeCheckoutAttempts: defineTable({
+		appointmentId: v.id('appointments'),
+		sessionId: v.optional(v.string()),
+		attempt: v.number(),
+		kind: v.union(v.literal('deposit'), v.literal('balance')),
+		amount: v.number(),
+		currency: v.string(),
+		serviceId: v.id('services'),
+		start: v.number(),
+		durationMin: v.number(),
+		offerVersion: v.string(),
+		expectedRevision: v.optional(v.number()),
+		expiresAt: v.number(),
+		expiredRevision: v.optional(v.number()),
+	}).index('by_sessionId', ['sessionId']).index('by_appointmentId_and_attempt', ['appointmentId', 'attempt']),
+
+	serviceStripeCaptureReviews: defineTable({
+		appointmentReference: v.string(),
+		sessionId: v.string(),
+		paymentIntentId: v.string(),
+		amount: v.number(),
+		currency: v.string(),
+		reason: v.string(),
+		status: v.union(v.literal('open'), v.literal('resolved')),
+		resolution: v.optional(v.string()),
+		resolvedBy: v.optional(v.string()),
+		resolvedAt: v.optional(v.number()),
+	}).index('by_sessionId', ['sessionId']).index('by_status', ['status']),
+
+	serviceStripeRefundCharges: defineTable({
+		appointmentId: v.id('appointments'),
+		chargeId: v.string(),
+		paymentIntentId: v.string(),
+		amount: v.number(),
+		currency: v.string(),
+		cumulative: v.number(),
+		eventId: v.string(),
+	}).index('by_chargeId', ['chargeId']),
 
 	staff: defineTable({
 		name: v.string(),
@@ -69,6 +121,7 @@ export const servicesTables = {
 		durationMin: publicServiceFields.durationMin,
 		bufferMin: v.number(),
 		price: publicServiceFields.price,
+		rangedPrice: publicServiceFields.rangedPrice,
 		options: v.optional(publicServiceFields.options),
 		currency: publicServiceFields.currency,
 		staffIds: v.array(v.id('staff')),
@@ -149,7 +202,15 @@ export const servicesTables = {
 	}).index('by_batch', ['batchId']),
 
 
+	appointmentIntakeAnswers: defineTable({
+		appointmentId: v.id('appointments'), subject: v.literal('activity'), snapshot: intakeSnapshotValidator,
+		bookingAnswers: intakeAnswersValidator, beforeServiceAnswers: v.optional(intakeAnswersValidator), revision: v.number(),
+	}).index('by_appointmentId', ['appointmentId']),
+	serviceStaffIdentities: defineTable({
+		staffId: v.id('staff'), tokenIdentifier: v.string(),
+	}).index('by_staffId', ['staffId']).index('by_tokenIdentifier', ['tokenIdentifier']),
 	appointments: defineTable({
+		intakeRevision: v.optional(v.string()),
 		attendeeId: v.optional(v.id('customers')),
 		/** Finance-verified identity for reports. Operational package attendance takes precedence. */
 		reportCustomerId: v.optional(v.id('customers')),
@@ -204,6 +265,32 @@ export const servicesTables = {
 		refundedAt: v.optional(v.number()),
 		price: v.number(),
 		currency: v.string(),
+		rangeOffer: v.optional(serviceRangeOfferValidator),
+		rangeReview: v.optional(serviceRangeAcceptedValidator),
+		rangeFinal: v.optional(serviceRangeFinalValidator),
+		depositPaidAt: v.optional(v.number()),
+		holdExpiresAt: v.optional(v.number()),
+		receiptNumber: v.optional(v.string()),
+		checkoutAttempt: v.optional(v.number()),
+		checkoutRequest: v.optional(v.object({
+			attempt: v.number(),
+			expiresAt: v.number(),
+			amount: v.number(),
+			kind: v.union(v.literal('deposit'), v.literal('balance')),
+			currency: v.string(),
+			serviceName: v.string(),
+			durationMin: v.number(),
+			start: v.number(),
+			siteUrl: v.string(),
+			guestEmail: v.optional(v.string()),
+			offerVersion: v.string(),
+			expectedRevision: v.optional(v.number()),
+		})),
+		stripeCheckoutSessionId: v.optional(v.string()),
+		stripeCheckoutUrl: v.optional(v.string()),
+		stripeCheckoutExpiresAt: v.optional(v.number()),
+		stripeCheckoutAmount: v.optional(v.number()),
+		stripePaymentIntentId: v.optional(v.string()),
 		notes: v.optional(v.string()),
 		confirmationCode: v.string(),
 		accessToken: v.string(),
@@ -225,10 +312,13 @@ export const servicesTables = {
 		.index('by_refundedAt', ['refundedAt'])
 		.index('by_attendeeId_and_status_and_end', ['attendeeId', 'status', 'end'])
 		.index('by_staff_start', ['staffId', 'start'])
+		.index('by_staffId_and_status_and_start', ['staffId', 'status', 'start'])
 		.index('by_service_start', ['serviceId', 'start'])
 		.index('by_start', ['start'])
 		.index('by_booking', ['bookingId'])
 		.index('by_chatSession', ['chatSessionId'])
+		.index('by_stripePaymentIntentId', ['stripePaymentIntentId'])
+		.index('by_holdExpiresAt', ['holdExpiresAt'])
 		.index('by_guestPhone', ['guestPhone'])
 		// Checkout's "Add booking" finds unpaid appointments by the guest's phone digits or email.
 

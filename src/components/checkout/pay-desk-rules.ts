@@ -1,4 +1,4 @@
-import { MAX_TENDERS } from "convex/shared/orderMath";
+import { MAX_TENDERS, stillToCollect } from "convex/shared/orderMath";
 import { resortIsoDate } from "@/lib/staff-bookings";
 import type { ExternalMethod, OrderView, PaymentAttemptView, PaymentLeg, ReviewedCustomer } from "./backend";
 
@@ -52,7 +52,7 @@ export function deskStep(attempt: PaymentAttemptView, armedHere: ReadonlySet<str
     return parts.every((leg) => leg.state === "taken") ? { kind: "settle" } : { kind: "plan" };
   }
   const taken = parts.filter((leg) => leg.state === "taken").reduce((sum, leg) => sum + leg.amount, 0);
-  const vouchers = attempt.vouchers.reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
+  const vouchers = funded(attempt).reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
   return taken + vouchers === attempt.due && !parts.some((leg) => leg.state === "planned") ? { kind: "settle" } : { kind: "plan" };
 }
 
@@ -73,6 +73,20 @@ export function stillToCharge(attempt: PaymentAttemptView | null, due: number) {
   if (!attempt) return due;
   const parts = collected(attempt.legs);
   if (attempt.status === "recovering") return parts.filter((leg) => leg.state === "declined").at(-1)?.amount ?? 0;
-  const vouchers = attempt.vouchers.reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
-  return attempt.due - vouchers - parts.filter((leg) => leg.state === "taken").reduce((sum, leg) => sum + leg.amount, 0);
+  return stillToCollect(attempt.due, funded(attempt), parts);
+}
+
+/** What vouchers and the payer's prepaid credit pay of the attempt, each as an amount. */
+export function funded(attempt: Pick<PaymentAttemptView, "vouchers" | "credit">) {
+  return attempt.credit ? [...attempt.vouchers, attempt.credit] : attempt.vouchers;
+}
+
+/** Paid funding takes a receipt row; goodwill applies as a discount. */
+export function paidFundingRows({ vouchers, credit }: { vouchers: readonly { paid: number }[]; credit?: { paid: number } | null }) {
+  return vouchers.filter((voucher) => voucher.paid > 0).length + Number((credit?.paid ?? 0) > 0);
+}
+
+/** The split's external parts, before or after the server captures the funding. */
+export function externalTenderSlots(attempt: Pick<PaymentAttemptView, "vouchers" | "credit"> | null, paidCreditTender: boolean) {
+  return MAX_TENDERS - (attempt ? paidFundingRows(attempt) : Number(paidCreditTender));
 }

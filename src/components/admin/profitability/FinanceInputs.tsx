@@ -1,27 +1,28 @@
-import { useState, type FormEvent } from 'react';
+import { useConfirm } from '../ConfirmDialog';
+import { useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import { api } from 'convex/_generated/api';
 import type { Id } from 'convex/_generated/dataModel';
 import { isIsoDate } from 'convex/shared/dates';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { SelectField } from '@/components/ui/select-field';
 import { parseMoneyInput } from '@/lib/money-input';
 import { marketingErrorText } from '../marketing/marketing-format';
-import { inputStyle } from './report-controls';
 
 type Inputs = FunctionReturnType<typeof api.marketing.profitability.financeInputs>;
 export function AmountField({ name, label, amount }: { name: string; label: string; amount?: number }) {
   return (
     <label className="grid gap-1 text-sm">
       {label} (฿)
-      <input
+      <Input
         name={name}
         required
         type="number"
         step="0.01"
         min="0"
         max="10000000"
-        className={inputStyle}
         defaultValue={amount === undefined ? '' : amount / 100}
       />
     </label>
@@ -39,16 +40,29 @@ function FinanceForm({
   serviceId,
   date,
   saved,
+  onDirty,
+  onBusy,
 }: {
   data: Inputs;
   mode: 'cost' | 'month';
   serviceId: Id<'services'> | null;
   date: string;
   saved: () => void;
+  onDirty: (dirty: boolean) => void;
+  onBusy: (busy: boolean) => void;
 }) {
   const recordCosts = useMutation(api.marketing.profitability.recordCosts);
   const recordMonth = useMutation(api.marketing.profitability.recordMonth);
   const [initial] = useState(data);
+  const [campaignSearch, setCampaignSearch] = useState('');
+  const [campaignChoices, setCampaignChoices] = useState<Record<string, string>>(() =>
+    Object.fromEntries([
+      ...(initial.statement?.campaignIds ?? []).map((id) => [id, 'included']),
+      ...(initial.statement?.excludedCampaignIds ?? []).map((id) => [id, 'excluded']),
+    ]),
+  );
+  const included = initial.campaigns.filter((campaign) => campaignChoices[campaign.id] === 'included');
+  const excluded = initial.campaigns.filter((campaign) => campaignChoices[campaign.id] === 'excluded');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -56,6 +70,7 @@ function FinanceForm({
     if (busy) return;
     const fields = new FormData(e.currentTarget);
     setBusy(true);
+    onBusy(true);
     setError('');
     try {
       if (mode === 'cost' && serviceId)
@@ -64,6 +79,7 @@ function FinanceForm({
           reason: String(fields.get('reason') ?? ''),
           serviceId,
           expected: initial.schedule?._id ?? null,
+          expectedNextFrom: initial.nextScheduleFrom,
           staff: amount(fields, 'staff'),
           materials: amount(fields, 'materials'),
           tools: amount(fields, 'tools'),
@@ -76,8 +92,8 @@ function FinanceForm({
           otherExpenses: amount(fields, 'otherExpenses'),
           tax: amount(fields, 'tax'),
           otherIncome: amount(fields, 'otherIncome'),
-          campaignIds: initial.campaigns.filter((c) => fields.get(c.id) === 'included').map((c) => c.id),
-          excludedCampaignIds: initial.campaigns.filter((c) => fields.get(c.id) === 'excluded').map((c) => c.id),
+          campaignIds: included.map((c) => c.id),
+          excludedCampaignIds: excluded.map((c) => c.id),
           reason: String(fields.get('reason') ?? ''),
         });
       else return;
@@ -86,10 +102,15 @@ function FinanceForm({
       setError(marketingErrorText(err, 'Could not save the finance entry.'));
     } finally {
       setBusy(false);
+      onBusy(false);
     }
   }
   return (
     <form
+      onChange={(event) => {
+        if (event.target instanceof HTMLInputElement && event.target.type === 'search') return;
+        onDirty(true);
+      }}
       className="grid gap-4"
       onSubmit={(e) => {
         void submit(e);
@@ -98,8 +119,8 @@ function FinanceForm({
       {mode === 'cost' ? (
         <>
           <p className="text-sm text-muted-foreground">
-            Standard cost per delivered service. Historical entries are estimates based on the schedule effective
-            on the delivery day.
+            Standard cost per delivered service. Historical entries are estimates based on the schedule
+            effective on the delivery day.
           </p>
           <div className="grid gap-3 sm:grid-cols-3">
             {(['staff', 'materials', 'tools'] as const).map((key) => (
@@ -111,17 +132,27 @@ function FinanceForm({
               />
             ))}
           </div>
-          {initial.schedule && (
-            <p className="text-xs text-muted-foreground">
-              Current schedule effective {initial.schedule.from} · recorded by {initial.schedule.actor}
-            </p>
-          )}
+          <p className="text-sm text-muted-foreground">
+            {initial.schedule
+              ? 'Schedule in effect from ' +
+                initial.schedule.from +
+                ' · recorded by ' +
+                initial.schedule.actor
+              : 'No schedule is in effect on this day.'}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            This entry applies from {date}
+            {initial.nextScheduleFrom
+              ? ' until the next schedule takes effect on ' + initial.nextScheduleFrom
+              : ' onward'}
+            .
+          </p>
         </>
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
-            Enter the month’s totals for the service business. Exclude direct service costs and the campaign spend
-            selected below. Partial months use a daily share.
+            Enter the month’s totals for the service business. Exclude direct service costs and the campaign
+            spend selected below. Partial months use a daily share.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             {(
@@ -138,35 +169,60 @@ function FinanceForm({
           <fieldset>
             <legend className="mb-2 font-medium">Service acquisition campaigns</legend>
             <p className="text-sm text-muted-foreground">
-              Classify campaign spend for this month. Spending awaiting classification holds CAC and net profit
-              open.
+              Classify campaign spend for this month. Spending awaiting classification holds CAC and net
+              profit open.
             </p>
-            <div className="mt-2 flex flex-wrap gap-3">
-              {initial.campaigns.map((c) => (
-                <label key={c.id} className="inline-flex min-h-10 items-center gap-2">
-                  {c.name}
-                  <select
-                    className={inputStyle}
-                    name={c.id}
-                    defaultValue={
-                      initial.statement?.campaignIds.includes(c.id)
-                        ? 'included'
-                        : initial.statement?.excludedCampaignIds?.includes(c.id)
-                          ? 'excluded'
-                          : ''
-                    }
-                  >
-                    <option value="">Unclassified</option>
-                    <option value="included">Service acquisition</option>
-                    <option value="excluded">Outside service business</option>
-                  </select>
-                </label>
-              ))}
+            <label className="mt-3 grid max-w-sm gap-1 text-sm">
+              Search campaigns
+              <Input
+                type="search"
+                value={campaignSearch}
+                onChange={(event) => setCampaignSearch(event.target.value)}
+              />
+            </label>
+            <p className="mt-2 text-sm" role="status">
+              {included.length} selected for service acquisition · {excluded.length} outside the service
+              business
+            </p>
+            {included.length > 0 && (
+              <details className="mt-2 text-sm">
+                <summary>Selected campaigns</summary>
+                <ul className="ml-5 list-disc">
+                  {included.map((campaign) => (
+                    <li key={campaign.id}>{campaign.name}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+              {initial.campaigns
+                .filter((campaign) =>
+                  campaign.name.toLowerCase().includes(campaignSearch.trim().toLowerCase()),
+                )
+                .map((c) => (
+                  <label key={c.id} className="grid gap-1">
+                    {c.name}
+                    <SelectField
+                      value={campaignChoices[c.id] ?? ''}
+                      onValueChange={chosen =>
+                        setCampaignChoices({
+                          ...campaignChoices,
+                          [c.id]: chosen,
+                        })
+                      }
+                      options={[
+                        { value: "", label: "Unclassified" },
+                        { value: "included", label: "Service acquisition" },
+                        { value: "excluded", label: "Outside service business" },
+                      ]}
+                    />
+                  </label>
+                ))}
             </div>
           </fieldset>
           <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" required className="mt-1" />I have included all service expenses, other income
-            and acquisition spend for this month.
+            <input type="checkbox" name="confirmedStatement" required className="mt-1" />I have included all
+            service expenses, other income and acquisition spend for this month.
           </label>
         </>
       )}
@@ -177,8 +233,7 @@ function FinanceForm({
       )}
       <label className="grid gap-1 text-sm">
         Entry note
-        <input
-          className={inputStyle}
+        <Input
           name="reason"
           maxLength={300}
           required={Boolean(mode === 'month' ? initial.statement : initial.schedule)}
@@ -197,15 +252,50 @@ function FinanceForm({
   );
 }
 
+export type FinanceInputsHandle = {
+  changeContext: (change: () => void) => Promise<void>;
+};
+
 export function FinanceInputs({
+  ref,
   initialDate,
   initialMode,
   onSave,
+  onClose,
 }: {
+  ref?: Ref<FinanceInputsHandle>;
   initialDate: string;
   initialMode: 'cost' | 'month';
   onSave: () => void;
+  onClose?: () => void;
 }) {
+  const confirm = useConfirm();
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const confirming = useRef(false);
+  async function changeContext(change: () => void) {
+    if (saving || confirming.current) return;
+    confirming.current = true;
+    try {
+      if (
+        dirty &&
+        !(await confirm({
+          title: 'Discard unsaved finance inputs?',
+          description: 'Your edits to this entry will be lost.',
+          cancelLabel: 'Keep editing',
+          confirmLabel: 'Discard changes',
+          destructive: true,
+        }))
+      )
+        return;
+      setDirty(false);
+      setMessage('');
+      change();
+    } finally {
+      confirming.current = false;
+    }
+  }
+  useImperativeHandle(ref, () => ({ changeContext }));
   const [mode, setMode] = useState(initialMode);
   const [date, setDate] = useState(initialDate);
   const [id, setId] = useState<Id<'services'> | null>(null);
@@ -214,58 +304,68 @@ export function FinanceInputs({
   const valid = isIsoDate(date);
   const data = useQuery(
     api.marketing.profitability.financeInputs,
-    valid ? { month: date.slice(0, 7), from: date, ...(id ? { serviceId: id } : {}) } : 'skip',
+    valid
+      ? {
+          month: date.slice(0, 7),
+          from: date,
+          ...(id ? { serviceId: id } : {}),
+        }
+      : 'skip',
   );
   return (
     <div className="grid gap-4 p-4 sm:p-6">
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-xs">
           Finance entry
-          <select
-            className={inputStyle}
+          <SelectField
+            className="w-auto"
             value={mode}
-            onChange={(e) => {
-              setMode(e.target.value === 'month' ? 'month' : 'cost');
-              setMessage('');
+            onValueChange={chosen => {
+              const next = chosen === 'month' ? 'month' : 'cost';
+              void changeContext(() => setMode(next));
             }}
-          >
-            <option value="cost">Service cost schedule</option>
-            <option value="month">Monthly accounts</option>
-          </select>
+            options={[{ value: "cost", label: "Service cost schedule" }, { value: "month", label: "Monthly accounts" }]}
+          />
         </label>
         <label className="grid gap-1 text-xs">
           {mode === 'cost' ? 'Effective from' : 'Accounting month'}
-          <input
-            className={inputStyle}
+          <Input
+            className="w-auto"
             type={mode === 'cost' ? 'date' : 'month'}
             value={mode === 'cost' ? date : date.slice(0, 7)}
             onChange={(e) => {
-              setDate(mode === 'cost' ? e.target.value : e.target.value + '-01');
-              setMessage('');
+              const next = mode === 'cost' ? e.target.value : e.target.value + '-01';
+              e.target.value = mode === 'cost' ? date : date.slice(0, 7);
+              void changeContext(() => setDate(next));
             }}
           />
         </label>
         {mode === 'cost' && (
           <label className="grid max-w-full gap-1 text-xs">
             Service
-            <select
-              className={inputStyle}
+            <SelectField
+              className="w-auto max-w-full"
               value={id ?? ''}
-              onChange={(e) => {
-                setId((e.target.value as Id<'services'>) || null);
-                setMessage('');
+              onValueChange={chosen => {
+                const next = (chosen as Id<'services'>) || null;
+                void changeContext(() => setId(next));
               }}
-            >
-              <option value="">Choose a service</option>
-              {data?.services.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+              options={[{ value: "", label: "Choose a service" }, ...(data?.services ?? []).map(s => ({ value: s.id, label: s.name }))]}
+            />
           </label>
         )}
       </div>
+      {onClose && (
+        <Button
+          type="button"
+          variant="outline"
+          className="w-fit"
+          disabled={saving}
+          onClick={() => void changeContext(onClose)}
+        >
+          Close finance inputs
+        </Button>
+      )}
       {message && (
         <p role="status" className="text-sm font-medium">
           {message}
@@ -283,7 +383,10 @@ export function FinanceInputs({
             mode={mode}
             serviceId={id}
             date={date}
+            onDirty={setDirty}
+            onBusy={setSaving}
             saved={() => {
+              setDirty(false);
               setMessage('Finance entry saved.');
               setRevision((v) => v + 1);
               onSave();

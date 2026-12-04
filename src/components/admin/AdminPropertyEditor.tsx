@@ -1,14 +1,18 @@
 "use client";
 
+import { RangePriceFields } from "@/components/pricing/RangePriceFields";
+import { assertRangedPrice } from "convex/shared/rangedPrice";
 import { satangToBaht, percentToBasisPoints, basisPointsToPercent } from 'convex/shared/money';
 
 import { useMutation, useQuery } from "convex/react";
+import { CalendarColorPicker } from "@/components/admin/CalendarColorPicker";
+import { useTranslations } from "@/platform/intl";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
 import { ChevronLeft, ExternalLink, Lock } from "lucide-react";
 import Link from "@/platform/link";
 import { useRouter } from "@/platform/navigation";
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -16,8 +20,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/lib/staff-bookings";
 import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
+import { ADMIN_PROPERTY_TABS, adminPropertyTabPath, type AdminPropertyTab } from "./admin-routes";
 import { useConfirm } from "./ConfirmDialog";
+import { PropertyIntakeEditor } from "./IntakeProfileEditor";
+import { useStaffAccess } from "./staff-access";
 import { IcalSourcesPanel } from "./IcalSourcesDialog";
+import { MobileSectionPicker } from "./MobileSectionPicker";
 import { OtaRatesPanel } from "./OtaRatesDialog";
 import { PropertyPhotosEditor } from "./PropertyPhotosEditor";
 import { PropertyReviewsEditor } from "./PropertyReviewsEditor";
@@ -28,27 +36,56 @@ import { Field, PROPERTY_STATUS, SaveBar, Section, useSaver, type PropertyStatus
 
 type Property = Doc<"properties">;
 
-const TABS = [
-  ["details", "Details"],
-  ["photos", "Photos"],
-  ["tourScenes", "360 rooms"],
-  ["pricing", "Pricing & OTA"],
-  ["reviews", "Reviews"],
-  ["calendar", "Calendar sync"],
-] as const;
-type Tab = (typeof TABS)[number][0];
+const TABS = ADMIN_PROPERTY_TABS;
+type Tab = AdminPropertyTab;
 
-export function AdminPropertyEditor({ propertyId }: { propertyId: string }) {
+export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange, onDeleted }: { propertyId: string; tab?: Tab; onDirtyChange?: (dirty: boolean) => void; onDeleted?: () => void }) {
+  const router = useRouter();
+  const access = useStaffAccess();
   const data = useQuery(api.catalog.adminProperties.get, { propertyId });
-  const [tab, setTab] = useState<Tab>("details");
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const focusDirectPriceRef = useRef(false);
+  const tabRefs = useRef<Array<HTMLAnchorElement | null>>([]);
+  const priceInputRef = useRef<HTMLInputElement>(null);
+  const [visitedPricing, setVisitedPricing] = useState(tab === "pricing");
+  const [dirtyDetails, setDirtyDetails] = useState(false);
+  const [dirtySlug, setDirtySlug] = useState(false);
+  const [dirtyRates, setDirtyRates] = useState(false);
+  const [dirtyIntake, setDirtyIntake] = useState(false);
+  const dirty = dirtyDetails || dirtySlug || dirtyRates || dirtyIntake;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+  // Keep the OTA draft mounted while staff compare it with the direct price.
+  if (tab === "pricing" && !visitedPricing) setVisitedPricing(true);
 
-  function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+  useEffect(() => {
+    if (!focusDirectPriceRef.current || tab !== "details") return;
+    focusDirectPriceRef.current = false;
+    priceInputRef.current?.focus();
+    priceInputRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  }, [tab]);
+
+  function selectTab(next: Tab) {
+    router.push(adminPropertyTabPath(propertyId, next), { scroll: false });
+  }
+
+  function jumpToDirectPrice() {
+    focusDirectPriceRef.current = true;
+    selectTab("details");
+  }
+
+  function onTabKeyDown(event: KeyboardEvent<HTMLAnchorElement>, index: number) {
     const moves: Record<string, number> = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: TABS.length - 1 };
+    if (event.key === " ") {
+      event.preventDefault();
+      selectTab(TABS[index][0]);
+      return;
+    }
     if (!(event.key in moves)) return;
     event.preventDefault();
     const next = (moves[event.key] + TABS.length) % TABS.length;
-    setTab(TABS[next][0]);
+    selectTab(TABS[next][0]);
     tabRefs.current[next]?.focus();
   }
 
@@ -70,55 +107,84 @@ export function AdminPropertyEditor({ propertyId }: { propertyId: string }) {
         <div className="space-y-4"><p className="text-sm text-muted-foreground">This villa doesn&apos;t exist (it may have been deleted).</p><RecordHistoryPanel entityType="property" entityId={propertyId} /><ConfigurationHistoryRecords /></div>
       ) : (
         <>
-          <PropertyHeader property={data.property} deleteBlocker={data.deleteBlocker} />
-          <div role="tablist" aria-label="Villa sections" className="flex gap-6 overflow-x-auto border-b border-border">
+          <PropertyHeader property={data.property} deleteBlocker={data.deleteBlocker} dirty={dirty} onDeleted={onDeleted ?? (() => router.push("/admin/properties"))} />
+          <MobileSectionPicker label="Villa sections" sections={TABS.map(([value, label]) => ({ value, label }))} value={tab} onSelect={(next) => {
+            selectTab(next);
+            return true;
+          }} />
+          <div role="tablist" aria-label="Villa sections" className="hidden gap-6 overflow-x-auto border-b border-border sm:flex">
             {TABS.map(([key, label], index) => (
-              <button
+              <Link
                 key={key}
                 ref={(el) => {
                   tabRefs.current[index] = el;
                 }}
                 id={`villa-tab-${key}`}
-                type="button"
+                href={adminPropertyTabPath(propertyId, key)}
                 role="tab"
                 aria-selected={tab === key}
                 aria-controls="villa-tabpanel"
                 tabIndex={tab === key ? 0 : -1}
-                onClick={() => setTab(key)}
+                onClick={(event) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                  event.preventDefault();
+                  selectTab(key);
+                }}
                 onKeyDown={(event) => onTabKeyDown(event, index)}
                 className={cn(
-                  "-mb-px shrink-0 border-b-2 px-1 pb-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "-mb-px inline-flex min-h-11 shrink-0 items-center border-b-2 px-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   tab === key ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
                 )}
               >
                 {label}
-              </button>
+              </Link>
             ))}
           </div>
           <div role="tabpanel" id="villa-tabpanel" aria-labelledby={`villa-tab-${tab}`} className="grid gap-4">
-            {tab === "details" ? (
-              <>
-                <DetailsForm key={data.property._id} property={data.property} />
-                <SlugForm property={data.property} locked={data.slugLocked} />
-              </>
-            ) : tab === "photos" ? (
-              <PropertyPhotosEditor property={data.property} />
+            <div key={data.property._id} hidden={tab !== "details"} className="grid gap-4">
+              <DetailsForm property={data.property} priceInputRef={priceInputRef} onDirtyChange={setDirtyDetails} />
+              <SlugForm property={data.property} locked={data.slugLocked} onDirtyChange={setDirtySlug} />
+              {access.capabilities.manageTeam && data.property.status !== "archived" ? (
+                <PropertyIntakeEditor propertyId={data.property._id} onDirtyChange={setDirtyIntake} />
+              ) : null}
+            </div>
+            {visitedPricing ? (
+              <div hidden={tab !== "pricing"}>
+                <Section
+                  title="OTA rates"
+                  description="Nightly prices on Booking.com, Agoda, Airbnb and Expedia, shown to guests next to the direct price."
+                  actions={
+                    <Link
+                      href={adminPropertyTabPath(data.property._id, "details")}
+                      onClick={(event) => {
+                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                        event.preventDefault();
+                        jumpToDirectPrice();
+                      }}
+                      className="inline-flex min-h-9 items-center rounded-md px-2 text-sm font-medium text-foreground underline underline-offset-4 hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Edit direct price and discount
+                    </Link>
+                  }
+                >
+                  <OtaRatesPanel propertyId={data.property._id} onDirtyChange={setDirtyRates} />
+                </Section>
+              </div>
+            ) : null}
+            {tab === "photos" ? (
+              <PropertyPhotosEditor r2Uploads={data.r2Uploads} property={data.property} />
             ) : tab === "tourScenes" ? (
-              <PropertyRoomsEditor propertyId={data.property._id} rooms={data.rooms} />
-            ) : tab === "pricing" ? (
-              <Section
-                title="OTA rates"
-                description="Nightly prices on Booking.com, Agoda, Airbnb and Expedia, shown to guests next to the direct price. The direct price and discount are under Details."
-              >
-                <OtaRatesPanel propertyId={data.property._id} />
-              </Section>
+              <PropertyRoomsEditor r2Uploads={data.r2Uploads} propertyId={data.property._id} rooms={data.rooms} />
             ) : tab === "reviews" ? (
               <PropertyReviewsEditor propertyId={data.property._id} />
-            ) : (
+            ) : tab === "calendar" ? (
+              <>
+              <VillaCalendarColor property={data.property} />
               <Section title="Calendar sync" description="Import iCal feeds every 30 minutes and export confirmed bookings to other platforms.">
                 <IcalSourcesPanel propertyId={data.property._id} />
               </Section>
-            )}
+              </>
+            ) : null}
           </div>
           <RecordHistoryPanel entityType="property" entityId={data.property._id} title="Villa history" />
           <HistoryDisclosure hint="deleted villas"><ConfigurationHistoryRecords /></HistoryDisclosure>
@@ -128,7 +194,7 @@ export function AdminPropertyEditor({ propertyId }: { propertyId: string }) {
   );
 }
 
-function PropertyHeader({ property, deleteBlocker }: { property: Property; deleteBlocker: string | null }) {
+function PropertyHeader({ property, deleteBlocker, dirty, onDeleted }: { property: Property; deleteBlocker: string | null; dirty: boolean; onDeleted: () => void }) {
   const setStatus = useMutation(api.catalog.adminProperties.setStatus);
   const deleteDraft = useMutation(api.catalog.adminProperties.deleteDraft);
   const duplicate = useMutation(api.catalog.adminProperties.duplicate);
@@ -157,14 +223,14 @@ function PropertyHeader({ property, deleteBlocker }: { property: Property; delet
   async function remove() {
     const ok = await confirm({
       title: `Delete ${property.name}?`,
-      description: "Its rooms, reviews, OTA rates and calendar feeds are deleted too. This can't be undone.",
+      description: `Its rooms, reviews, OTA rates and calendar feeds are deleted too. This can't be undone.${dirty ? " Your unsaved changes will be discarded." : ""}`,
       confirmLabel: "Delete villa",
       destructive: true,
     });
     if (!ok) return;
     await act(async () => {
       await deleteDraft({ propertyId: property._id });
-      router.push("/admin/properties");
+      onDeleted();
     });
   }
 
@@ -184,13 +250,14 @@ function PropertyHeader({ property, deleteBlocker }: { property: Property; delet
             </a>
           ) : null}
         </p>
+        {dirty ? <p className="mt-1 text-xs font-medium text-muted-foreground">Unsaved changes</p> : null}
         {error ? <p role="alert" className="mt-1 text-sm text-destructive">{error}</p> : null}
       </div>
       <Button
         variant="outline"
         size="sm"
-        disabled={busy}
-        title="New draft with these details, photos, 360 rooms and OTA rates"
+        disabled={busy || dirty}
+        title={dirty ? "Save changes before duplicating this villa" : "New draft with these details, photos, 360 rooms and OTA rates"}
         onClick={() =>
           act(async () => {
             const copyId = await duplicate({ propertyId: property._id });
@@ -250,9 +317,34 @@ function PropertyHeader({ property, deleteBlocker }: { property: Property; delet
   );
 }
 
-function DetailsForm({ property }: { property: Property }) {
-  const update = useMutation(api.catalog.properties.update);
+function useVillaFormSaver(onDirtyChange: (dirty: boolean) => void) {
   const save = useSaver();
+  const [editedSinceSubmit, setEditedSinceSubmit] = useState(false);
+  const edits = useRef(0);
+  return {
+    ...save,
+    saved: save.saved && !editedSinceSubmit,
+    markEdited: () => {
+      edits.current++;
+      setEditedSinceSubmit(true);
+      onDirtyChange(true);
+    },
+    async run(action: () => Promise<unknown>) {
+      const submitting = edits.current;
+      setEditedSinceSubmit(false);
+      const saved = await save.run(action);
+      if (saved && edits.current === submitting) onDirtyChange(false);
+      return saved;
+    },
+  };
+}
+
+function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Property; priceInputRef: RefObject<HTMLInputElement | null>; onDirtyChange: (dirty: boolean) => void }) {
+  const update = useMutation(api.catalog.properties.update);
+  const [rangedPrice, setRangedPrice] = useState(property.rangedPrice);
+  const [fixedPrice, setFixedPrice] = useState(() => String(satangToBaht(property.pricePerNight)));
+  const [currency, setCurrency] = useState(property.currency);
+  const save = useVillaFormSaver(onDirtyChange);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -260,7 +352,8 @@ function DetailsForm({ property }: { property: Property }) {
     const text = (name: string) => String(form.get(name) ?? "").trim();
     const lines = (name: string) => text(name).split("\n").map((line) => line.trim()).filter(Boolean);
     void save.run(() => {
-      const pricePerNight = parseMoneyInput(text("pricePerNight"));
+      if (rangedPrice) assertRangedPrice(rangedPrice);
+      const pricePerNight = rangedPrice?.minimum ?? parseMoneyInput(text("pricePerNight"));
       if (!Number.isFinite(pricePerNight)) throw new Error("Enter a price with at most 2 decimals.");
       return update({
         propertyId: property._id,
@@ -268,6 +361,7 @@ function DetailsForm({ property }: { property: Property }) {
         tagline: text("tagline"),
         description: text("description"),
         pricePerNight,
+        rangedPrice: rangedPrice ?? null,
         currency: text("currency"),
         directDiscountPercent: percentToBasisPoints(Number(text("directDiscountPercent"))),
         maxGuests: Number(text("maxGuests")),
@@ -281,7 +375,7 @@ function DetailsForm({ property }: { property: Property }) {
 
   return (
     <Section title="Details" description="Used by the AI concierge, the chat channels and the booking flow.">
-      <form onSubmit={submit} className="grid gap-4">
+      <form onSubmit={submit} onChange={save.markEdited} className="grid gap-4">
         <Field label="Name" htmlFor="pr-name">
           <Input id="pr-name" name="name" defaultValue={property.name} required />
         </Field>
@@ -292,11 +386,11 @@ function DetailsForm({ property }: { property: Property }) {
           <Textarea id="pr-description" name="description" defaultValue={property.description} className="min-h-24" />
         </Field>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <Field label="Price per night" htmlFor="pr-price">
-            <Input id="pr-price" name="pricePerNight" type="number" step="0.01" min={0} defaultValue={satangToBaht(property.pricePerNight)} required />
-          </Field>
+          {!rangedPrice && <Field label="Price per night" htmlFor="pr-price">
+            <Input ref={priceInputRef} id="pr-price" name="pricePerNight" type="number" step="0.01" min={0} value={fixedPrice} onChange={event => setFixedPrice(event.target.value)} required />
+          </Field>}
           <Field label="Currency" htmlFor="pr-currency">
-            <Input id="pr-currency" name="currency" maxLength={3} defaultValue={property.currency} required />
+            <Input id="pr-currency" name="currency" maxLength={3} value={currency} onChange={event => setCurrency(event.target.value)} required />
           </Field>
           <Field label="Direct discount (%)" htmlFor="pr-discount">
             <Input id="pr-discount" name="directDiscountPercent" type="number" step="0.01" min={0} max={100} defaultValue={basisPointsToPercent(property.directDiscountPercent)} required />
@@ -314,6 +408,7 @@ function DetailsForm({ property }: { property: Property }) {
             <Input id="pr-area" name="area" type="number" min={0} defaultValue={property.area} required />
           </Field>
         </div>
+        <RangePriceFields value={rangedPrice} onChange={(value) => { setRangedPrice(value); save.markEdited(); }} fixedAmount={parseMoneyInput(fixedPrice)} currency={currency.trim().toUpperCase()} showCancellationPolicy={false} />
         <Field label="Amenities (one per line)" htmlFor="pr-amenities">
           <Textarea id="pr-amenities" name="amenities" defaultValue={property.amenities.join("\n")} className="min-h-40" />
         </Field>
@@ -323,10 +418,40 @@ function DetailsForm({ property }: { property: Property }) {
   );
 }
 
-function SlugForm({ property, locked }: { property: Property; locked: boolean }) {
+/** The villa's colour on the admin calendar; it saves as soon as a colour is picked. */
+function VillaCalendarColor({ property }: { property: Property }) {
+  const t = useTranslations("Commerce.calendar");
+  const setColor = useMutation(api.catalog.adminProperties.setCalendarColor);
+  const [pending, setPending] = useState<string | null | undefined>(undefined);
+  const [error, setError] = useState("");
+  const value = pending !== undefined ? pending : property.calendarColor ?? null;
+  return (
+    <Section title={t("calendarColour")} description={t("villaColourHelp")}>
+      <CalendarColorPicker
+        label={t("calendarColour")}
+        allowAutomatic
+        value={value}
+        onChange={async (next) => {
+          setPending(next);
+          setError("");
+          try {
+            await setColor({ propertyId: property._id, color: next });
+          } catch (err) {
+            setError(errorText(err, t("saveFailed")));
+          } finally {
+            setPending(undefined);
+          }
+        }}
+      />
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+    </Section>
+  );
+}
+
+function SlugForm({ property, locked, onDirtyChange }: { property: Property; locked: boolean; onDirtyChange: (dirty: boolean) => void }) {
   const setSlug = useMutation(api.catalog.adminProperties.setSlug);
   const [slug, setSlugValue] = useState(property.slug);
-  const save = useSaver();
+  const save = useVillaFormSaver(onDirtyChange);
 
   return (
     <Section title="Web address" description="The villa page lives at /rooms/<web address>. Lowercase letters, numbers and dashes.">
@@ -341,9 +466,13 @@ function SlugForm({ property, locked }: { property: Property; locked: boolean })
       ) : (
         <form
           className="flex flex-wrap items-end gap-3"
+          onChange={save.markEdited}
           onSubmit={(event) => {
             event.preventDefault();
-            void save.run(async () => setSlugValue(await setSlug({ propertyId: property._id, slug })));
+            void save.run(async () => {
+              const savedSlug = await setSlug({ propertyId: property._id, slug });
+              setSlugValue((current) => current === slug ? savedSlug : current);
+            });
           }}
         >
           <Field label="Web address" htmlFor="pr-slug" className="min-w-60 flex-1">

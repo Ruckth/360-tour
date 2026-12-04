@@ -4,7 +4,7 @@ import { formatMoney } from "@/components/admin/labels";
 import { RESORT_ZONE, resortIsoDate, resortMidnight } from "@/lib/staff-bookings";
 import { staffDate, staffDateTime, staffTime } from "@/lib/staff-time";
 import type { ServiceSchedule } from "convex/shared/serviceSchedule";
-import { MAX_ORDER, changeDue, formatReceiptNumber, lineCouponDiscount, roundMoney, type TenderMethod } from "convex/shared/orderMath";
+import { MAX_ORDER, changeDue, formatReceiptNumber, lineCouponDiscount, lineMemberDiscount, roundMoney, type TenderMethod } from "convex/shared/orderMath";
 import { posCouponMessage, type PosCouponProblem } from "convex/shared/posCoupons";
 import type { Id } from "convex/_generated/dataModel";
 import { maskVoucherCodes } from "@/components/display/voucher-mask";
@@ -165,7 +165,7 @@ export function couponRefusal(err: unknown): CouponRefusal | null {
 
 type MaskableReceipt = {
   order: { title: string; voidReason?: string };
-  lines: readonly { name: string; staffName?: string; saleSnapshot?: { label: string; contents: readonly { label: string }[] } }[];
+  lines: readonly { name: string; detail?: string; staffName?: string; saleSnapshot?: { label: string; contents: readonly { label: string }[] } }[];
   receiptCustomer?: { name: string } | null;
 };
 
@@ -177,7 +177,7 @@ type MaskableReceipt = {
 export function maskReceiptCodes<V extends MaskableReceipt>(view: V): V {
   const mask = (text: string) => maskVoucherCodes(text);
   const has = (text: string | undefined) => text !== undefined && mask(text) !== text;
-  const lineHas = (line: V["lines"][number]) => has(line.name) || has(line.staffName) || has(line.saleSnapshot?.label) || Boolean(line.saleSnapshot?.contents.some((content) => has(content.label)));
+  const lineHas = (line: V["lines"][number]) => has(line.name) || has(line.detail) || has(line.staffName) || has(line.saleSnapshot?.label) || Boolean(line.saleSnapshot?.contents.some((content) => has(content.label)));
   if (!has(view.order.title) && !has(view.order.voidReason) && !has(view.receiptCustomer?.name) && !view.lines.some(lineHas)) return view;
   return {
     ...view,
@@ -186,6 +186,7 @@ export function maskReceiptCodes<V extends MaskableReceipt>(view: V): V {
     lines: view.lines.map((line) => !lineHas(line) ? line : {
       ...line,
       name: mask(line.name),
+      ...(line.detail !== undefined ? { detail: mask(line.detail) } : {}),
       ...(line.staffName !== undefined ? { staffName: mask(line.staffName) } : {}),
       ...(line.saleSnapshot ? { saleSnapshot: { ...line.saleSnapshot, label: mask(line.saleSnapshot.label), contents: line.saleSnapshot.contents.map((content) => ({ ...content, label: mask(content.label) })) } } : {}),
     }),
@@ -221,20 +222,30 @@ export function receiptText(view: Pick<OrderView, "order" | "lines" | "payments"
       const when = line.kind === "service" ? receiptSchedule(line.schedule) : null;
       const extras = commerce?.rows.get(line._id);
       if (extras && copy) return commerceTextRows(line, extras, share, coupon, copy, row, refunds);
-      return [row(`${line.name}${line.qty > 1 ? ` ×${line.qty}` : ""}`, formatMoney(roundMoney(line.net + share))), ...(share ? [row(`  ${coupon}`, formatMoney(-share))] : []), ...(when ? [`  ${when}`] : []), ...(refunds && line.refundedAmountSatang ? [row("  Refunded", formatMoney(-line.refundedAmountSatang))] : [])];
+      const member = lineMemberDiscount(line);
+      return [
+        row(`${line.name}${line.qty > 1 ? ` ×${line.qty}` : ""}`, formatMoney(roundMoney(line.net + share + member))),
+        ...(line.retailRange && line.detail ? [line.detail] : []),
+        ...(line.depositSurplus ? [row(`  ${depositSurplusLabel(line.depositReceiptNumber, copy)}`, formatMoney(line.depositSurplus))] : []),
+        ...(member ? [row("  Member discount", formatMoney(-member))] : []),
+        ...(share ? [row(`  ${coupon}`, formatMoney(-share))] : []),
+        ...(when ? [`  ${when}`] : []),
+        ...(refunds && line.refundedAmountSatang ? [row("  Refunded", formatMoney(-line.refundedAmountSatang))] : []),
+      ];
     }),
     "",
-    ...(totals.coupon && !commerce?.goodwill ? [row("Subtotal", formatMoney(roundMoney(totals.total + totals.coupon))), row(coupon, formatMoney(-totals.coupon))] : []),
-    ...(commerce?.goodwill && copy ? [
-      row("Subtotal", formatMoney(roundMoney(totals.total + totals.coupon + commerce.goodwill))),
+    ...(totals.coupon || totals.member || commerce?.goodwill ? [
+      row("Subtotal", formatMoney(roundMoney(totals.total + (totals.coupon || 0) + (totals.member || 0) + (commerce?.goodwill || 0)))),
+      ...(totals.member ? [row("Member discount", formatMoney(-totals.member))] : []),
       ...(totals.coupon ? [row(coupon, formatMoney(-totals.coupon))] : []),
-      row(copy.t("receipt.goodwill"), formatMoney(-commerce.goodwill)),
+      ...(commerce?.goodwill && copy ? [row(copy.t("receipt.goodwill"), formatMoney(-commerce.goodwill))] : []),
     ] : []),
     row("Total", formatMoney(totals.total)),
     commerce?.voucherSaleOnly && copy ? copy.t("receipt.notTaxInvoice") : row("VAT 7% included", formatMoney(totals.vat)),
     ...(totals.deposit ? [row("Paid in advance", formatMoney(-totals.deposit))] : []),
     ...payments.map((p) => row(TENDER_LABELS[p.method].long, formatMoney(p.received ?? p.amount))),
     ...(commerce && copy ? commerce.voucherTenders.map((tender) => row(voucherTenderLabel(tender, copy), formatMoney(tender.amount))) : []),
+    ...(view.creditPayments ?? []).map((credit) => row("Prepaid credit", formatMoney(credit.amount))),
     ...(change ? [row("Change", formatMoney(change))] : []),
     ...(refunded ? [row("Refunded", formatMoney(-refunded)), row("Net", formatMoney(totals.total - refunded))] : []),
     ...(totals.coupon ? ["", `You saved ${formatMoney(totals.coupon)} with ${view.promotion?.code ?? "a coupon"}`] : []),
@@ -264,6 +275,8 @@ export function voucherMasks(view: { voucherPayments?: VoucherTender[] }, known?
 export type IssuedBenefit = { lineId: Id<"orderLines">; contentKey: string; issuedExpiresAt: number | null; codeMask?: string; editHistory: AdjustTarget };
 export type ReceiptCommerceFields = {
   voucherPayments?: VoucherTender[];
+  /** The payer's prepaid credit that paid (Customers Phase 4c), by amount only. */
+  creditPayments?: { _id: string; amount: Satang }[];
   commerce?: {
     returnedAmountSatang: Satang;
     /** Benefits with an end date. Those that never expire come apart, so a reader from before D20 never sees a null date. */
@@ -370,17 +383,30 @@ export function contentLabel(content: Pick<ReceiptContent, "kind" | "label" | "u
   return content.units > 1 ? `${content.label} ×${content.units}` : content.label;
 }
 
+export function depositSurplusLabel(receiptNumber: number | undefined, copy?: CommerceCopy) {
+  if (receiptNumber === undefined) {
+    return copy?.t("range.depositSurplusOriginal") ?? "Deposit surplus on original deposit receipt";
+  }
+  const receipt = formatReceiptNumber(receiptNumber);
+  return copy?.t("range.depositSurplusReceipt", { receipt }) ?? `Deposit surplus on ${receipt}`;
+}
+
 /** The shared text of one commerce row, in the printed receipt's order. */
 function commerceTextRows(line: OrderView["lines"][number], extras: ReceiptRowExtras, share: number, coupon: string, copy: CommerceCopy, row: (left: string, right: string) => string, refunds: boolean) {
   const refunded = refunds ? line.refundedAmountSatang || extras.returned : 0;
-  const gross = roundMoney(line.net + share + extras.goodwill);
+  const member = lineMemberDiscount(line);
+  const gross = roundMoney(line.net + share + extras.goodwill + member);
   return [
     row(`${line.name}${line.qty > 1 ? ` ×${line.qty}` : ""}`, formatMoney(gross)),
+    ...(line.retailRange && line.detail ? [line.detail] : []),
+    ...(line.depositSurplus ? [row(`  ${depositSurplusLabel(line.depositReceiptNumber, copy)}`, formatMoney(line.depositSurplus))] : []),
+    ...(line.pickupRefundDue ? [copy.t("range.refundDue", { amount: copy.money(line.pickupRefundDue) })] : []),
     ...extras.contents.flatMap((content) => [
       row(`  ${contentLabel(content, copy)}`, formatMoney(content.amount)),
       ...(content.codeMask ? [`    ${content.codeMask}`] : []),
     ]),
     ...(extras.coveredPrice !== null ? [`  ${copy.t("receipt.sessionUsed", { price: formatMoney(extras.coveredPrice) })}`] : []),
+    ...(member ? [row("  Member discount", formatMoney(-member))] : []),
     ...(share ? [row(`  ${coupon}`, formatMoney(-share))] : []),
     ...(extras.goodwill ? [row(`  ${copy.t("receipt.goodwill")}`, formatMoney(-extras.goodwill))] : []),
     ...(line.kind === "voucher" ? extras.benefits.flatMap((benefit) => benefit.codeMask ? [`  ${maskVoucherCodes(benefit.codeMask)}`] : []) : []),

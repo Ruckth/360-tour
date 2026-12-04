@@ -5,9 +5,11 @@ import { blockBookingDates, releaseBookingDates } from '../private/availabilityW
 import { assertBookingRevision, resolveNotify } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
 import { assertCapacity, assertStayDates, assertStayFree, cleanGuestDetails, guestLookupFields } from '../private/bookingWrites';
+import { applyGuestRule, guestIdentityChanged } from '../private/guestLinks';
+import { assertNotOnOpenOrder } from '../../pos/model';
 import { repriceCouponBooking } from '../../marketing/model';
 import { stayDates } from '../../shared/dates';
-import { archivedVillaPolicy, assertBookingEditable, assertReviewedPrice, loadBooking, planBookingEditPricing, priceOverrideInput } from '../private/stays';
+import { archivedVillaPolicy, assertBookingEditable, assertReviewedPrice, bookingHasStayingGuests, loadBooking, planBookingEditPricing, priceOverrideInput } from '../private/stays';
 
 /**
  * Changes a booking's villa, dates, guest count, guest details or price in one transaction.
@@ -30,6 +32,7 @@ export const editBooking = adminMutation({
 		expectedRevision: v.optional(v.number()),
 		priceOverride: v.optional(v.union(v.null(), priceOverrideInput)),
 		/** The total staff reviewed (quoteBookingEdit, or their custom price); a different saved price is refused. */
+		expectedRangeVersion: v.optional(v.string()),
 		expectedPrice: v.optional(v.object({ total: v.number(), currency: v.string() })),
 		notifyGuest: v.optional(v.boolean()),
 		archivedVillaReason: v.optional(v.string())
@@ -44,6 +47,9 @@ export const editBooking = adminMutation({
 		const guest = cleanGuestDetails(args);
 		const property = await ctx.db.get(args.propertyId);
 		if (!property) throw new Error('Property not found');
+		if (args.propertyId !== booking.propertyId && await bookingHasStayingGuests(ctx, booking)) {
+			throw new Error('Remove the staying guests before moving this booking to another villa.');
+		}
 		const stayChanged =
 			args.propertyId !== booking.propertyId || args.checkIn !== booking.checkIn || args.checkOut !== booking.checkOut;
 
@@ -53,11 +59,19 @@ export const editBooking = adminMutation({
 		const nights = assertStayDates(args.checkIn, args.checkOut, { allowPastCheckIn: true });
 
 		const { pricing, priceReason, couponQuote } = await planBookingEditPricing(ctx, booking, property, { checkIn: args.checkIn, checkOut: args.checkOut, nights }, args.priceOverride, admin.email);
+		if (pricing.rangeOffer) {
+			if (args.expectedRangeVersion !== pricing.rangeOffer.version) throw new Error('Review the latest amended offer before saving.');
+			await assertNotOnOpenOrder(ctx, { bookingId: booking._id }, 'This stay');
+			const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(201);
+			if (payments.length > 200 || payments.some(payment => payment.rangeRefund?.status === 'pending')) {
+				throw new Error('Review pending refunds before revising the stay.');
+			}
+		}
 		if (args.expectedPrice) assertReviewedPrice(args.expectedPrice, { total: pricing.total ?? booking.total, currency: pricing.currency ?? booking.currency });
 		if (couponQuote) await repriceCouponBooking(ctx, couponQuote);
 
 		const holdsDates = booking.status === 'confirmed' || booking.status === 'completed'
-			|| (booking.status === 'pending' && booking.source !== 'admin');
+			|| (booking.status === 'pending' && (booking.source !== 'admin' || Boolean(booking.rangeOffer)));
 		const heldNights = new Set(holdsDates && args.propertyId === booking.propertyId ? stayDates(booking.checkIn, booking.checkOut) : []);
 		await releaseBookingDates(ctx, booking);
 		// Holding validates too (overlaps and blocks), so it replaces the separate check.
@@ -76,15 +90,20 @@ export const editBooking = adminMutation({
 			...guest,
 			...guestLookupFields(guest),
 			...pricing,
-			// Paid: freeze what was paid. Unpaid: drop the expired checkout so a new amount can be charged.
-			...(booking.paymentStatus === 'paid'
-				? { amountPaid: booking.amountPaid ?? booking.total }
-				: { stripeCheckoutSessionId: undefined, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined, checkoutRequest: undefined })
+			...(booking.paymentStatus === 'paid' ? { amountPaid: booking.amountPaid ?? booking.total } : {}),
+			// All prior checkout requests describe the pre-edit stay. Settled money remains in the payment ledger.
+			stripeCheckoutSessionId: undefined, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined,
+			stripeCheckoutAmount: undefined, checkoutRequest: undefined
 		}, {
 			actor: admin.email, kind: 'edited',
 			reason: [priceReason, archivedReason && `Archived villa: ${archivedReason}`].filter(Boolean).join(' · ') || undefined,
 			details: { notifiedGuest: Boolean(guest.guestEmail && notify && guestFacingChange) }
 		});
+
+		// A different guest (canonical phone or email, not a reformat) re-runs the customer rule; staff links are kept (guestLinks.ts).
+		if (guestIdentityChanged(booking, { guestPhone: guest.guestPhone, ...guestLookupFields(guest) })) {
+			await applyGuestRule(ctx, (await ctx.db.get(booking._id))!, admin.email);
+		}
 
 		if (guest.guestEmail && notify && guestFacingChange) {
 			await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingUpdated, { bookingId: booking._id });

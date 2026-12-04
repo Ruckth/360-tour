@@ -1,25 +1,32 @@
+import { orderSellingBranch } from '../shared/branchTypes';
 import { paginationOptsValidator } from 'convex/server';
+import { markOrderChaseStale } from './private/customerChaseQueue';
 import { ConvexError, v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { QueryCtx } from '../_generated/server';
-import { canReadCheckoutOrder, internalMutation, type MutationCtx, requireCashierAction, staffMutation, staffQuery } from '../auth/model';
+import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, internalMutation, type MutationCtx, requireCashierAction, staffMutation, staffQuery, type StaffActor } from '../auth/model';
 import { readBudget, reserveWrites } from '../lib/readBudget';
 import { appendRecordHistory, cashierRules } from '../settings/model';
 import {
   adjustmentApprovalDetail, approvalPageWindow, canReviewApproval, checkoutApprovalDetail, effectiveRequestStatus, isCheckoutApproval, isOwnApproval,
-  orderFingerprint, ownApprovalStatus, readApprovalDocument, requesterFingerprint, returnApprovalDetail, rulesFingerprint,
-  type ApprovalRequest, type CheckoutApprovalRequest,
+  orderFingerprint, ownApprovalStatus, pendingReturnSummary, readApprovalDocument, requesterFingerprint, returnApprovalDetail, rulesFingerprint,
+  type ApprovalRequest, type CheckoutApprovalRequest, verifiedQueueStatus,
 } from './private/staffApprovalState';
 import { APPROVAL_TTL_MS, approvalPayload } from '../shared/staffTypes';
 import { executeStaffApproval, previewStaffApproval } from './private/approvalModel';
 import { checkoutApprovalKind } from './validators';
 import { assertReceiptCorrectionSupported, openOrderReturn, readOrderProjection } from './private/orderLifecycle';
+import { orderTitle } from '../shared/orderMath';
 import { resortTodayIso } from '../shared/time';
 
 function cleanReason(reason: string) {
   const value = reason.trim();
   if (!value || value.length > 500) throw new ConvexError('Give a reason of 1–500 characters.');
   return value;
+}
+
+function canAccessApprovalBranch(actor: StaffActor, request: ApprovalRequest) {
+  return request.kind === 'adjustment' || canAccessCheckoutOrderBranch(actor, request);
 }
 
 /** Identity tokens and raw fingerprints never leave the backend. */
@@ -37,6 +44,8 @@ function requestView(request: CheckoutApprovalRequest, status: CheckoutApprovalR
 
 async function resolve(ctx: MutationCtx, request: CheckoutApprovalRequest, status: CheckoutApprovalRequest['status'], actor: string, reason?: string) {
   await ctx.db.patch(request._id, { status, resolvedAt: Date.now(), ...(reason ? { resolutionReason: reason } : {}) });
+  // A pending request holds the bill out of Unpaid; resolving it may put it back (To chase).
+  await markOrderChaseStale(ctx, await ctx.db.get(request.orderId));
   await appendRecordHistory(ctx, { entityType: 'staffApproval', entityId: request.orderId, actor, kind: status, reason: reason ?? request.reason,
     after: { requestId: request._id, kind: request.kind, requesterEmail: request.requesterEmail, payload: request.payload } });
 }
@@ -61,11 +70,12 @@ export const create = staffMutation({
   const requester = await requesterFingerprint(ctx, actor.tokenIdentifier);
   const createdAt = Date.now();
   const requestId = await ctx.db.insert('staffApprovalRequests', {
-    orderId: order._id, ...('lineId' in args.payload ? { lineId: args.payload.lineId } : {}), kind: args.payload.kind, payload: args.payload, reason,
+    orderId: order._id, orderNumberAtRequest: order.orderNumber, stockBranchId: orderSellingBranch(order), ...('lineId' in args.payload ? { lineId: args.payload.lineId } : {}), kind: args.payload.kind, payload: args.payload, reason,
     requesterEmail: actor.email, requesterTokenIdentifier: actor.tokenIdentifier, requesterAccessFingerprint: requester.fingerprint,
     orderFingerprint: await orderFingerprint(ctx, order._id, args.payload), orderRevision: order.revision, rulesRevision: rules.revision, rulesFingerprint: rulesFingerprint(rules),
     status: 'pending', createdAt, expiresAt: createdAt + APPROVAL_TTL_MS, ...preview,
   });
+  await markOrderChaseStale(ctx, order);
   await appendRecordHistory(ctx, { entityType: 'staffApproval', entityId: order._id, actor: actor.email, kind: 'requested', reason,
     after: { requestId, payload: args.payload, ...preview } });
   await ctx.scheduler.runAfter(APPROVAL_TTL_MS, internal.pos.staffApprovals.expire, { requestId });
@@ -78,7 +88,9 @@ export const approve = staffMutation({
   const request = await ctx.db.get(args.requestId);
   if (!request) throw new ConvexError('Request not found');
   if (isOwnApproval(actor, request)) throw new ConvexError('You cannot approve your own request.');
-  if (!canReviewApproval(actor, request) || !isCheckoutApproval(request)) throw new ConvexError('Request not found');
+  if (!canReviewApproval(actor, request) || !isCheckoutApproval(request) || !canAccessApprovalBranch(actor, request)) {
+    throw new ConvexError('Request not found');
+  }
   if (request.status !== 'pending') return { status: request.status, replayed: true };
   if (request.payload.kind === 'voidPaidSale' && Date.now() < request.expiresAt) {
     const order = await readApprovalDocument(ctx, () => ctx.db.get(request.orderId));
@@ -88,6 +100,17 @@ export const approve = staffMutation({
   if (status !== 'pending') {
     await resolve(ctx, request, status, actor.email);
     return { status, replayed: false };
+  }
+  // The membership sale or switch can change separately from the order between request and approval.
+  if (request.payload.kind === 'customPrice' || request.payload.kind === 'discount') {
+    const order = await ctx.db.get(request.orderId);
+    if (order?.customerId) {
+      const preview = await previewStaffApproval(ctx, order, request.payload);
+      if (preview.totalAfter !== request.totalAfter) {
+        await resolve(ctx, request, 'stale', actor.email);
+        return { status: 'stale' as const, replayed: false };
+      }
+    }
   }
   // All writes, audit rows and the terminal status commit together; a thrown validation rolls all back.
   await executeStaffApproval(ctx, request, actor);
@@ -99,7 +122,8 @@ export const approve = staffMutation({
 export const cancel = staffMutation({ capability: 'checkout', args: { requestId: v.id('staffApprovalRequests') }, handler: async (ctx, args) => {
   const actor = ctx.staff;
   const request = await ctx.db.get(args.requestId);
-  if (!request || !isCheckoutApproval(request) || request.requesterTokenIdentifier !== actor.tokenIdentifier) throw new Error('Not authorized');
+  if (!request || !isCheckoutApproval(request) || request.requesterTokenIdentifier !== actor.tokenIdentifier ||
+      !canAccessApprovalBranch(actor, request)) throw new Error('Not authorized');
   if (request.status !== 'pending') return { status: request.status };
   const status = await effectiveRequestStatus(ctx, request);
   const next = status === 'pending' ? 'cancelled' : status;
@@ -111,7 +135,8 @@ export const reject = staffMutation({
   capability: 'approve', args: { requestId: v.id('staffApprovalRequests'), reason: v.optional(v.string()) }, handler: async (ctx, args) => {
   const actor = ctx.staff;
   const request = await ctx.db.get(args.requestId);
-  if (!request || !canReviewApproval(actor, request) || !isCheckoutApproval(request)) throw new ConvexError('Request not found');
+  if (!request || !canReviewApproval(actor, request) || !isCheckoutApproval(request) ||
+      !canAccessApprovalBranch(actor, request)) throw new ConvexError('Request not found');
   if (request.status !== 'pending') return { status: request.status };
   const status = await effectiveRequestStatus(ctx, request);
   const next = status === 'pending' ? 'rejected' : status;
@@ -122,14 +147,13 @@ export const reject = staffMutation({
 export const forOrder = staffQuery({
   capability: 'checkout', args: { orderId: v.id('orders') }, handler: async (ctx, args) => {
   const actor = ctx.staff;
-  if (actor.role === 'cashier') {
-    const order = await readOrderProjection(ctx, () => ctx.db.get(args.orderId));
-    if (!canReadCheckoutOrder(actor, order)) {
-      const active = order?.status === 'paid' ? await openOrderReturn(ctx, order._id) : null;
-      if (active?.operator !== actor.tokenIdentifier) throw new ConvexError('Order not found');
-      // This receipt subscription lists checkout approvals. Return recovery has its own approval state.
-      return [];
-    }
+  const order = await readOrderProjection(ctx, () => ctx.db.get(args.orderId));
+  if (!order || !canAccessCheckoutOrderBranch(actor, order)) throw new ConvexError('Order not found');
+  if (!canReadCheckoutOrder(actor, order)) {
+    const active = order.status === 'paid' ? await openOrderReturn(ctx, order._id) : null;
+    if (active?.operator !== actor.tokenIdentifier) throw new ConvexError('Order not found');
+    // This receipt subscription lists checkout approvals. Return recovery has its own approval state.
+    return [];
   }
   const [recent, pending] = await Promise.all([
     ctx.db.query('staffApprovalRequests').withIndex('by_orderId_and_createdAt', q => q.eq('orderId', args.orderId)).order('desc').take(50),
@@ -180,7 +204,7 @@ export const pending = staffQuery({
   const list: ReturnType<typeof requestView>[] = [];
   let rules: Awaited<ReturnType<typeof cashierRules>> | undefined;
   for await (const request of pendingCheckoutRequests(ctx)) {
-    if (isCheckoutApproval(request) && canReviewApproval(ctx.staff, request)) {
+    if (isCheckoutApproval(request) && canReviewApproval(ctx.staff, request) && canAccessApprovalBranch(ctx.staff, request)) {
       rules ??= await readApprovalDocument(ctx, () => cashierRules(ctx));
       if (await effectiveRequestStatus(ctx, request, rules) === 'pending') list.push(requestView(request, 'pending'));
     }
@@ -204,7 +228,7 @@ function queueRow(request: ApprovalRequest, actionable: boolean) {
   }
   const label = request.payload.kind === 'customPrice' && request.payload.action === 'addCustomItem'
     ? request.payload.name.slice(0, 160) : kind;
-  return { ...common, kind, orderId, lineId, label, summary: { amount, percent } };
+  return { ...common, kind, orderId, lineId, label, orderTitle: request.orderNumberAtRequest === undefined ? undefined : orderTitle(request.orderNumberAtRequest), summary: { amount, percent } };
 }
 
 async function queueRows(ctx: QueryCtx, requests: ApprovalRequest[]) {
@@ -231,19 +255,51 @@ export const pendingPage = staffQuery({
       .paginate({ numItems, cursor: window.cursor, endCursor: window.endCursor, maximumRowsRead: APPROVAL_PAGE_SIZE + 1, maximumBytesRead: 512 * 1024 });
     for (const request of result.page) budget.document(request);
     budget.assert();
+    const screened = result.page.filter(request => request.expiresAt > now &&
+      canReviewApproval(ctx.staff, request) && canAccessApprovalBranch(ctx.staff, request));
     return {
       ...result,
-      page: await queueRows(ctx, result.page.filter(request => request.expiresAt > now && canReviewApproval(ctx.staff, request))),
+      page: await queueRows(ctx, screened),
       continueCursor: window.wrap(result.continueCursor),
       ...(result.splitCursor ? { splitCursor: window.wrap(result.splitCursor) } : {}),
     };
   },
 });
 
+/** Independent subscriptions keep each revision check within the existing detail read budget. */
+export const queueStatus = staffQuery({
+  capability: 'approve', args: { requestId: v.id('staffApprovalRequests') }, handler: async (ctx, { requestId }) => {
+    const request = await readApprovalDocument(ctx, () => ctx.db.get(requestId));
+    if (!request || !canReviewApproval(ctx.staff, request) || !canAccessApprovalBranch(ctx.staff, request)) return null;
+    return await verifiedQueueStatus(ctx, ctx.staff, request);
+  },
+});
+
+/** Newest expired requests. Includes records whose scheduled expiry has not committed yet. */
+export const recentExpired = staffQuery({
+  capability: 'approve', args: {}, handler: async (ctx) => {
+    const now = Date.now();
+    const budget = readBudget(ctx);
+    const candidates = await Promise.all((['expired', 'pending'] as const).map(async status => {
+      budget.range();
+      const rows = await ctx.db.query('staffApprovalRequests')
+        .withIndex('by_status_and_expiresAt', q => q.eq('status', status).lte('expiresAt', now))
+        .order('desc').take(APPROVAL_PAGE_SIZE);
+      for (const row of rows) budget.document(row);
+      budget.assert();
+      return rows;
+    }));
+    return candidates.flat()
+      .filter(request => canReviewApproval(ctx.staff, request) && canAccessApprovalBranch(ctx.staff, request))
+      .sort((a, b) => b.expiresAt - a.expiresAt).slice(0, APPROVAL_PAGE_SIZE)
+      .map(request => ({ ...queueRow(request, false), status: 'expired' as const }));
+  },
+});
+
 export const detail = staffQuery({
   capability: 'approve', args: { requestId: v.id('staffApprovalRequests') }, handler: async (ctx, { requestId }) => {
     const request = await readApprovalDocument(ctx, () => ctx.db.get(requestId));
-    if (!request || !canReviewApproval(ctx.staff, request)) return null;
+    if (!request || !canReviewApproval(ctx.staff, request) || !canAccessApprovalBranch(ctx.staff, request)) return null;
     if (request.kind === 'adjustment') {
       const { target, adjustmentKind, input, reasonCode } = request.payload;
       return {
@@ -265,17 +321,20 @@ export const detail = staffQuery({
         },
       };
     }
-    const detail = await checkoutApprovalDetail(ctx, request);
-    return { ...detail, kind: request.kind, request: requestView(request, detail.status) };
+    const detail = await checkoutApprovalDetail(ctx, request, ctx.staff);
+    return detail && { ...detail, kind: request.kind, request: requestView(request, detail.status) };
   },
 });
 
 export const myStatus = staffQuery({
   capability: 'checkout', args: { requestId: v.id('staffApprovalRequests') }, handler: async (ctx, { requestId }) => {
     const request = await readApprovalDocument(ctx, () => ctx.db.get(requestId));
-    if (!request || request.requesterTokenIdentifier !== ctx.staff.tokenIdentifier) return null;
+    if (!request || request.requesterTokenIdentifier !== ctx.staff.tokenIdentifier ||
+        !canAccessApprovalBranch(ctx.staff, request)) return null;
+    const status = await ownApprovalStatus(ctx, ctx.staff, request);
     return {
-      requestId, kind: request.kind, status: await ownApprovalStatus(ctx, ctx.staff, request),
+      requestId, kind: request.kind, status,
+      ...(request.kind === "returnItems" && status === "pending" ? { summary: pendingReturnSummary(ctx, request) } : {}),
       expiresAt: request.expiresAt, resolvedAt: request.resolvedAt, resolutionReason: request.resolutionReason,
     };
   },

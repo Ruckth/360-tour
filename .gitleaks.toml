@@ -1,0 +1,57 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic offline Clerk key"
+targetRules = ["stripe-access-token"]
+condition = "AND"
+paths = ['''^tests/unit/phase3f-tooling\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^sk_test_offlinefixture$''']
+
+[[allowlists]]
+description = "Idempotency keys in payment and refund fixtures"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''^convex/(appointmentCorrections|appointmentFinance|marketing|marketingReport|posLinkAfterPayment)\.test\.ts$''',
+  '''^convex/pos/retail\.test\.ts$''',
+  '''^tests/browser/checkout-history-r6-fixture\.tsx$''',
+  '''^tests/unit/pos-payment-corrections\.test\.ts$''',
+]
+regexTarget = "secret"
+regexes = [
+  '''^(historical-receipt-001|ledger-pos-pay-001|pos-refund-001|r6-ledger-appointment|receipt-refund-001|retail-legacy-key-0001|stale-fixture-01|stale-refund-001|stay-refund-0001)$''',
+]
+
+[[allowlists]]
+description = "Synthetic pairing secret for Sentry redaction tests"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/unit/sentry-privacy\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^Xy9_secret-AbC$''']
+
+[[allowlists]]
+description = "Placeholder API key in the historical SvelteKit setup example"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^\.agents/skills/sveltekit-svelte5-tailwind-skill/references/project-setup\.md$''']
+regexTarget = "secret"
+regexes = ['''^sk_live_abc123xyz$''']
+
+[[allowlists]]
+description = "LINE retry identifier in a mocked delivery test"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/unit/admin-reply-delivery\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^ad7d4fca-4b09-4286-a125-f3e60b03ce06$''']
+
+[[allowlists]]
+description = "Hash of the fixed local guest-token fixture"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^convex/testing/fixtures(?:\.test-support)?\.ts$''']
+regexTarget = "secret"
+regexes = ['''^530b74dc2ad39da99c9c0d5437765c0352a629a3e332c36d241fd3eee211c6f4$''']

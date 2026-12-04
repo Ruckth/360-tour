@@ -126,6 +126,7 @@ export function createFixtureBackend(
     useCustomerSearch: () => [],
     useCustomerPage: () => usePage([]),
     useCustomer: () => null,
+    usePayerPreview: () => null,
     useCustomerHistory: () => usePage([]),
     useCustomerOrders: () => usePage([]),
     useAttachable: () => snapshot.attachable,

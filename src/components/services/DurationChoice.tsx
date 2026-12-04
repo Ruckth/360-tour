@@ -1,5 +1,5 @@
 import { useId } from "react";
-import type { ServiceOption } from "@/lib/service-options";
+import { formatOptionPrice, type ServiceOption } from "@/lib/service-options";
 import { cn } from "@/lib/utils";
 
 /**
@@ -42,7 +42,7 @@ export function DurationChoice({
             />
             <span className="flex min-h-11 min-w-20 cursor-pointer flex-col items-center justify-center rounded-lg border border-border bg-background px-3 py-1 text-sm leading-tight transition hover:bg-muted peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground peer-checked:hover:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-disabled:cursor-not-allowed peer-disabled:opacity-50 motion-reduce:transition-none">
               <span className="font-semibold tabular-nums">{option.durationMin} {unit}</span>
-              <span className="text-xs tabular-nums opacity-80">{formatPrice(option.price)}</span>
+              <span className="text-xs tabular-nums opacity-80">{formatOptionPrice(option, formatPrice)}</span>
             </span>
           </label>
         ))}

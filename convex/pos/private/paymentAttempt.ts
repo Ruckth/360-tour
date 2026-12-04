@@ -1,19 +1,20 @@
 import { ConvexError, v, type Infer, type Value } from 'convex/values';
-import type { Doc, Id, TableNames } from '../../_generated/dataModel';
+import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { canReadCheckoutOrder, type StaffActor } from '../../auth/model';
 import { assertAttemptPaymentAdmission, paymentTillLoad, readDefaultBranch, resolveCommerceSettings } from '../../commerce/model';
 import { readBudget } from '../../lib/readBudget';
-import { canSpendVoucher, COMMERCE_LIMITS } from '../../shared/commerce';
+import { canSpendVoucher, COMMERCE_LIMITS, isCredit } from '../../shared/commerce';
 import { assertMoney } from '../../shared/money';
 import { assertTenders, MAX_TENDERS } from '../../shared/orderMath';
 import { effectiveTime } from '../../shared/bookingMoney';
 import { sha256 } from '../../shared/displayTokens';
-import { ownsPaymentAttempt, paymentTabArgs, paymentTillLabel, validPaymentDeviceKey } from './tillPayments';
+import { ownsPaymentAttempt, paymentTabArgs, paymentGet, paymentTillLabel, validPaymentDeviceKey } from './tillPayments';
 import { tenderMethod } from '../../shared/financeValidators';
 import { isCalendarDate } from '../../shared/dates';
 import { resortMidnight, resortTodayIso } from '../../shared/time';
 import { reviewedVoucher } from '../validators';
+import { voucherSpendable } from './benefitUse';
 
 export type PaymentCtx = QueryCtx | MutationCtx;
 export type Attempt = Doc<'paymentAttempts'>;
@@ -23,6 +24,12 @@ export type FundingVoucher = Infer<typeof reviewedVoucher>;
 export const paymentPlanArgs = {
   legs: v.array(v.object({ key: v.string(), method: tenderMethod, amount: v.number() })),
   vouchers: v.array(reviewedVoucher),
+  /**
+   * Prepaid credit (Customers Phase 4c): an amount; the server finds the payer's own credit. `branchId`
+   * and `customerId`: the selling branch and payer the screen quoted (`payerCredit`), refused when the
+   * order now sells at another branch or has another payer. Older screens send the amount alone.
+   */
+  credit: v.optional(v.object({ amount: v.number(), branchId: v.optional(v.id('branches')), customerId: v.optional(v.id('customers')) })),
 };
 
 export { ownsPaymentAttempt, paymentTabArgs };
@@ -47,15 +54,7 @@ export function paymentRefusal(error: ConvexError<Value>) {
   return { status: 'refused' as const, code: 'review_required', message: typeof data === 'string' ? data : 'Review the payment again.' };
 }
 
-export async function paymentGet<T extends TableNames>(ctx: PaymentCtx, id: Id<T>) {
-  const budget = readBudget(ctx);
-  budget.range();
-  budget.assert();
-  const doc = await ctx.db.get(id);
-  if (doc) budget.document(doc);
-  budget.assert();
-  return doc;
-}
+export { paymentGet, needsPaymentCheck } from './tillPayments';
 
 export async function paymentRange<T>(ctx: PaymentCtx, take: () => Promise<T[]>) {
   const budget = readBudget(ctx);
@@ -132,7 +131,8 @@ export function assertBusinessDate(date: string) {
   effectiveTime(date === today ? now : resortMidnight(date), now);
 }
 
-export function assertPaymentPlan(legs: Infer<typeof paymentPlanArgs.legs>, vouchers: FundingVoucher[], due: number) {
+/** `credit`: prepaid credit paying part of the bill (its amount; the payer's accounts are checked when the sale is prepared). */
+export function assertPaymentPlan(legs: Infer<typeof paymentPlanArgs.legs>, vouchers: FundingVoucher[], due: number, credit = 0) {
   if (vouchers.length > COMMERCE_LIMITS.sale.distinctFundingVouchers ||
       new Set(vouchers.map(voucher => voucher.voucherId)).size !== vouchers.length) {
     paymentError('voucher_limit', 'Choose at most two distinct vouchers.');
@@ -150,7 +150,8 @@ export function assertPaymentPlan(legs: Infer<typeof paymentPlanArgs.legs>, vouc
     assertMoney(voucher.paid + voucher.goodwill, 'Voucher value');
     voucherTotal += voucher.paid + voucher.goodwill;
   }
-  assertTenders(legs, due - voucherTotal);
+  if (credit) assertMoney(credit, 'Credit');
+  assertTenders(legs, due - voucherTotal - credit);
 }
 
 export async function checkFundingVouchers(
@@ -163,8 +164,8 @@ export async function checkFundingVouchers(
   const branch = selectedBranch ?? await defaultPaymentBranch(ctx);
   return await Promise.all(vouchers.map(async funding => {
     const voucher = await paymentGet(ctx, funding.voucherId);
-    if (!voucher || voucher.branchId !== branch._id || voucher.status !== 'active' || voucher.pause ||
-        voucher.pendingReturnId || (voucher.effectiveExpiresAt !== null && now >= voucher.effectiveExpiresAt) ||
+    // Prepaid credit is never spent by id: an id alone (a leaked one too) must not authorize spending it.
+    if (!voucher || isCredit(voucher) || voucher.branchId !== branch._id || !voucherSpendable(voucher, now) ||
         funding.paid > voucher.paidBalance || funding.goodwill > voucher.goodwillBalance) {
       paymentError('voucher_changed', 'A funding voucher is no longer available for the reviewed amount.');
     }
@@ -221,10 +222,6 @@ export function instructionOrigin(attempt: Attempt) {
 /** Lifecycle operations can proceed once cancellation or settlement removes the live attempt. */
 export function assertNoActivePayment(order: Doc<'orders'>) {
   if (order.activeAttemptId) paymentError('payment_in_progress', 'Resolve the payment in progress before changing this order.');
-}
-
-export function needsPaymentCheck(leg: ExternalLeg) {
-  return leg.state === 'instructed' || leg.state === 'unknown';
 }
 
 export function assertActiveAttempt(order: Doc<'orders'>, attempt: Attempt) {

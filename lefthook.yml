@@ -1,0 +1,37 @@
+# Git hooks for people and agents. Installed by `bun install` (lefthook postinstall).
+# pre-commit stays under ~5 s so parallel agents can commit often; heavier checks run on push.
+# Branches without this file only print a warning. Fix failures; don't skip with --no-verify.
+pre-commit:
+  parallel: true
+  skip: [merge, rebase]
+  commands:
+    gitleaks:
+      run: |
+        if command -v gitleaks > /dev/null 2>&1; then
+          gitleaks git --staged --redact
+        else
+          echo "Gitleaks is missing. Install it with brew install gitleaks. CI enforces secret scanning."
+        fi
+    eslint:
+      glob: "*.{ts,tsx,js,mjs}"
+      run: node_modules/.bin/eslint --max-warnings 0 --no-warn-ignored --cache --cache-strategy content --cache-location node_modules/.cache/eslint {staged_files}
+    typecheck-app:
+      glob: "*.{ts,tsx}"
+      run: node node_modules/@typescript/native/bin/tsc --checkers 1 --noEmit -p tsconfig.json
+
+pre-push:
+  parallel: true
+  skip:
+    - run: test -n "$CI"
+  commands:
+    cycles:
+      # npm, not bun: the other hooks run without bun on PATH too.
+      run: npm run --silent check:cycles
+    typecheck-tests:
+      run: node node_modules/@typescript/native/bin/tsc --checkers 1 --noEmit -p tsconfig.tests.json
+    typecheck-convex:
+      run: node node_modules/@typescript/native/bin/tsc --checkers 1 --noEmit -p convex/tsconfig.json
+    lint-types:
+      run: node_modules/.bin/oxlint --type-aware -A all -D typescript/no-floating-promises
+    unit:
+      run: VITEST_MAX_WORKERS=2 node_modules/.bin/vitest run --project unit

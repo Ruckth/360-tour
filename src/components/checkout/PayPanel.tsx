@@ -1,4 +1,5 @@
 "use client";
+import type { Id } from "convex/_generated/dataModel";
 import { parseMoneyInput } from "@/lib/money-input";
 import { satangToBaht } from "convex/shared/money";
 
@@ -15,6 +16,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { couponRefusalDetails } from "@/lib/booking/coupon-refusals";
 import { errorText } from "@/lib/staff-bookings";
 import { paymentDateInput, paymentDateValue } from "./payment-time";
+import { ReceivedAt } from "./ReceivedAt";
+import { SplitCashChange, keptNote } from "./SplitCashChange";
 import { deviceKey, newPanelKey, payMode, serverTillId } from "./pay-desk";
 import { cn } from "@/lib/utils";
 import {
@@ -56,6 +59,9 @@ type PayPanelProps = {
   onSubmittingChange?: (submitting: boolean) => void;
   /** Opens another order (the stay's Shop & spa bill after Pay the room first). */
   onOpenOrder?: (orderId: OrderId) => void;
+  credit?: number; // Prepaid credit to use first (new payments only; the direct panel never has it).
+  paidCreditTender?: boolean;
+  creditOwner?: { customerId: Id<"customers">; branchId: Id<"branches"> };
 };
 
 // The attempt flow and its words load only once a till is on the new payments.
@@ -73,7 +79,7 @@ export function PayPanel(props: PayPanelProps) {
   const commerce = useCommerce();
   const access = commerce.useAccess();
   const mode = payMode(access, commerce);
-  if (mode === "direct" || mode === "paused") return commerce === COMMERCE_OFF ? <DirectPayPanel {...props} /> : <RegisteredDirectPanel key={props.view.order._id} paused={mode === "paused"} started={mode === "paused" || Boolean(access?.cutoverStarted)} {...props} />;
+  if (mode === "direct" || mode === "paused") return commerce === COMMERCE_OFF ? <DirectPayPanel {...props} /> : <RegisteredDirectPanel key={props.view.order._id} paused={mode === "paused"} started={mode === "paused" || Boolean(access?.cutoverStarted) || props.view.lines.some(line => line.bookingId)} {...props} />;
   const fallback = <div className="grid flex-1 place-items-center"><Spinner /></div>;
   if (mode === "loading") return fallback;
   return (
@@ -430,10 +436,12 @@ function PayAttempt({
       view.customer.mergedInto,
     );
 
-  // Focus starts on the active tender, inside the panel, where Escape returns to the order.
+  // Focus starts on the active tender, inside the panel, where Escape returns to the order; a
+  // split starts on its first amount instead (SplitForm focused it first).
   const active = useRef<HTMLButtonElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
+    if (document.activeElement?.hasAttribute("data-split-first")) return;
     (active.current ?? backButton.current)?.focus({ preventScroll: true });
   }, []);
 
@@ -658,68 +666,6 @@ function TenderRow({
   );
 }
 
-/**
- * "Received now · Change": when the money came in. Usually now; Change opens the Bangkok date and
- * time, so the amount and Confirm fit above a phone keyboard.
- */
-function ReceivedAt({
-  value,
-  edited,
-  open,
-  onToggle,
-  onChange,
-}: {
-  value: string;
-  edited: boolean;
-  open: boolean;
-  onToggle: () => void;
-  onChange: (value: string) => void;
-}) {
-  const [day, time = ""] = value.split("T");
-  return (
-    <div className="grid min-w-0 gap-2">
-      <p className="flex min-h-11 flex-wrap items-center justify-center gap-x-1.5 text-center text-[13px]">
-        <span className="text-muted-foreground">
-          {edited ? <>Received <span className="tabular-nums">{day} · {time}</span> Bangkok</> : "Received now"}
-        </span>
-        <span aria-hidden className="text-muted-foreground">·</span>
-        <Button
-          type="button"
-          variant="link"
-          aria-expanded={open}
-          aria-controls="payment-received-at"
-          aria-label="Edit payment time"
-          className="min-h-11 px-0 text-[13px] text-muted-foreground underline underline-offset-4"
-          onClick={onToggle}
-        >
-          Edit time
-        </Button>
-      </p>
-      {open ? (
-        <div id="payment-received-at" className="grid min-w-0 grid-cols-1 gap-2 rounded-xl border border-border/70 px-2 py-3">
-          <Label htmlFor="payment-effective">Money received date · Bangkok time</Label>
-          <Input
-            id="payment-effective"
-            type="date"
-            className="min-w-0 max-w-full"
-            value={day}
-            onChange={(e) => onChange(`${e.target.value}T${time}`)}
-          />
-          <Label htmlFor="payment-effective-time">Money received time · Bangkok time</Label>
-          <Input
-            id="payment-effective-time"
-            type="time"
-            className="min-w-0 max-w-full"
-            value={time}
-            onChange={(e) => onChange(`${day}T${e.target.value}`)}
-          />
-          <p className="text-xs text-muted-foreground">The receipt keeps its own issue time.</p>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function PayButton({
   submitting,
   disabled,
@@ -871,11 +817,13 @@ function CashForm({
   );
 }
 
-type SplitRow = { method: TenderMethod; amount: string };
+/** `handed` is the note a cash part was paid with, only to show the change: never sent. */
+type SplitRow = { method: TenderMethod; amount: string; handed?: { note: number; at: number } };
 
 /**
  * Up to MAX_TENDERS payments, a method chip row each. The last row takes whatever is left, so a
- * two-way split is one typed amount.
+ * two-way split is one typed amount, and it opens on the first amount, so that is typed at once.
+ * A cash part offers the notes a guest is likely to hand over (SplitCashChange).
  */
 function SplitForm({
   due,
@@ -895,6 +843,8 @@ function SplitForm({
   saving?: ReactNode;
 }) {
   const validationId = useId();
+  const firstAmount = useRef<HTMLInputElement>(null);
+  useEffect(() => firstAmount.current?.focus(), []);
   const [rows, setRows] = useState<SplitRow[]>([
     { method: "cash", amount: "" },
     { method: "promptpay", amount: "" },
@@ -917,8 +867,15 @@ function SplitForm({
   const validation = emptyPayment >= 0
     ? `Enter an amount for payment ${emptyPayment + 1}.`
     : rest <= 0 ? "Leave an amount for the final payment, or use a single payment." : "";
-  const update = (index: number, patch: Partial<SplitRow>) =>
-    setRows(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  // A chosen note is dropped once its part's amount changes, or it leaves Cash.
+  const commit = (next: SplitRow[]) => {
+    const left = roundMoney(due - next.slice(0, -1).reduce((total, row) => total + (parseMoneyInput(row.amount) || 0), 0));
+    setRows(next.map((row, i) => {
+      const amount = i < next.length - 1 ? parseMoneyInput(row.amount) || 0 : Math.max(0, left);
+      return { ...row, handed: row.handed?.at === amount && keptNote(row.method, amount, row.handed.note) ? row.handed : undefined };
+    }));
+  };
+  const update = (index: number, patch: Partial<SplitRow>) => commit(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   const unused = () => TENDER_METHODS.find((method) => !rows.some((row) => row.method === method)) ?? "card";
 
   return (
@@ -937,15 +894,17 @@ function SplitForm({
               </div> : (
                 <div className="relative col-span-2 row-start-2 min-w-0 @min-[18rem]:col-span-1 @min-[18rem]:col-start-2 @min-[18rem]:row-start-1">
                   <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3 flex items-center font-sans text-muted-foreground">฿</span>
-                  <Input id={`split-${validationId}-${index}`} inputMode="decimal" autoComplete="off" aria-label={`Payment ${index + 1} amount`} className="h-11 min-w-0 pl-7 text-right font-sans tabular-nums" aria-invalid={!(parseMoneyInput(row.amount) > 0) || remaining < 0 ? true : undefined} aria-describedby={validationId} value={row.amount} {...selectAll} onChange={(e) => update(index, { amount: amountInput(e.target.value) })} placeholder="0" />
+                  <Input ref={index === 0 ? firstAmount : undefined} data-split-first={index === 0 ? "" : undefined} id={`split-${validationId}-${index}`} inputMode="decimal" autoComplete="off" aria-label={`Payment ${index + 1} amount`} className="h-11 min-w-0 pl-7 text-right font-sans tabular-nums" aria-invalid={!(parseMoneyInput(row.amount) > 0) || remaining < 0 ? true : undefined} aria-describedby={validationId} value={row.amount} {...selectAll} onChange={(e) => update(index, { amount: amountInput(e.target.value) })} placeholder="0" />
                 </div>
               )}
-              {rows.length > 2 ? <Button size="icon" variant="ghost" className="col-start-2 row-start-1 ml-1 size-11 shrink-0 @min-[18rem]:col-start-3" aria-label={`Remove payment ${index + 1}`} onClick={() => setRows(rows.filter((_, i) => i !== index))}><X aria-hidden className="size-4" /></Button> : <span className="col-start-2 row-start-1 @min-[18rem]:col-start-3" />}
+              {rows.length > 2 ? <Button size="icon" variant="ghost" className="col-start-2 row-start-1 ml-1 size-11 shrink-0 @min-[18rem]:col-start-3" aria-label={`Remove payment ${index + 1}`} onClick={() => commit(rows.filter((_, i) => i !== index))}><X aria-hidden className="size-4" /></Button> : <span className="col-start-2 row-start-1 @min-[18rem]:col-start-3" />}
               <ToggleGroup variant="segmented" tone="subtle" value={row.method} onValueChange={(method: TenderMethod) => update(index, { method })} aria-label={`Payment ${index + 1} method`} className="col-span-2 row-start-3 grid min-w-0 grid-cols-2 @min-[18rem]:col-span-3 @min-[18rem]:row-start-2 @min-[18rem]:grid-cols-[1fr_1.5fr_1fr_1.2fr]">
                 {TENDER_METHODS.map((method) => (
                   <ToggleGroupItem key={method} value={method} className="min-w-0 px-1 text-sm">{TENDER_LABELS[method].short}</ToggleGroupItem>
                 ))}
               </ToggleGroup>
+              <SplitCashChange part={index + 1} method={row.method} amount={tenders[index].amount} handed={row.handed?.note} valid={Boolean(parts) && !unsaved?.(tenders)}
+                onHanded={(note) => update(index, { handed: note === undefined ? undefined : { note, at: tenders[index].amount } })} />
             </li>
           );
         })}
@@ -962,7 +921,7 @@ function SplitForm({
           variant="ghost"
           className="shrink-0 self-start px-2"
           // A new row goes before the last, which keeps taking the rest.
-          onClick={() => setRows([...typed, { method: unused(), amount: "" }, last])}
+          onClick={() => commit([...typed, { method: unused(), amount: "" }, last])}
         >
           <Plus aria-hidden className="size-4" /> Add payment
         </Button>

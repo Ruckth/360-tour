@@ -2,16 +2,17 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { recordReturnDestination, releaseReturn, reserveReturn } from '../../services/model';
 import type { StaffActor } from '../../auth/model';
-import { insertVoucherCode } from '../../commerce/model';
+import { writeStockMovement, insertVoucherCode } from '../../commerce/model';
 import { reserveWrites } from '../../lib/readBudget';
 import { appendRecordHistory } from '../../settings/model';
-import { apportionMoney, benefitExpiresAt, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, quotePackageVoucherReturn } from '../../shared/commerce';
+import { addIssuingOrder, apportionMoney, benefitExpiresAt, isCredit, COMMERCE_LIMITS, DEFAULT_COMMERCE_SETTINGS, quotePackageVoucherReturn } from '../../shared/commerce';
 import { resortTodayIso } from '../../shared/time';
 import { readOrderProjection } from './orderLifecycle';
+import { creditAt, foldIntoHolder, openCreditAccount } from './customerCredit';
 import { planReturnParts, planReturnStock, returnError, returnGet, voucherStatus, type OrderReturn, type ReturnRow } from './returnPlan';
 
 type Parts = Awaited<ReturnType<typeof planReturnParts>>;
-type Stock = Awaited<ReturnType<typeof planReturnStock>>;
+type Stock = Awaited<ReturnType<typeof planReturnStock>>['stock'];
 type Effect = OrderReturn['effectsApplied'][number];
 type HeldHandover = { handover: Doc<'handovers'>; products: Parts['products'] };
 type Voucher = Doc<'vouchers'>;
@@ -69,17 +70,19 @@ export async function takeReturnBenefits(
     effects.push({ kind: 'session', grantId: grant._id, useId });
   }
   for (const voucher of planned.issued) {
-    changedOrders.add(voucher.source.orderId);
+    addIssuingOrder(changedOrders, voucher);
     const before = { paid: voucher.paidBalance, goodwill: voucher.goodwillBalance };
-    const after = { paid: 0, goodwill: 0 };
+    // A returned credit top-up gives back only its unspent part; the account stays open (Customers Phase 4c).
+    const taken = planned.creditTaken.get(voucher._id);
+    const after = taken === undefined ? { paid: 0, goodwill: 0 } : { paid: before.paid - taken, goodwill: before.goodwill };
     reserveWrites(ctx, 2);
     await ctx.db.patch(voucher._id, {
-      paidBalance: 0, goodwillBalance: 0, revision: voucher.revision + 1,
-      ...(pending ? { pendingReturnId: row._id } : { status: 'revoked', packageUnusedPaid: undefined }),
+      paidBalance: after.paid, goodwillBalance: after.goodwill, revision: voucher.revision + 1,
+      ...(pending ? { pendingReturnId: row._id } : taken === undefined ? { status: 'revoked', packageUnusedPaid: undefined } : {}),
     });
     const entryId = await ctx.db.insert('voucherEntries', {
       voucherId: voucher._id, kind: 'revoke', sourceKey: `return:${row._id}:${voucher._id}`,
-      before, after, guestFact: 'Unused voucher value returned', actor: actor.email, createdAt: row.createdAt,
+      before, after, guestFact: taken === undefined ? 'Unused voucher value returned' : 'Unused credit refunded', actor: actor.email, createdAt: row.createdAt,
     });
     effects.push({ kind: 'voucher', voucherId: voucher._id, entryId });
   }
@@ -94,7 +97,7 @@ export async function takeReturnBenefits(
   if (pending) {
     for (const { voucherId } of row.voucherCredits) {
       const voucher = funding.get(voucherId)!;
-      changedOrders.add(voucher.source.orderId);
+      addIssuingOrder(changedOrders, voucher);
       reserveWrites(ctx, 1);
       await ctx.db.patch(voucherId, { pendingReturnId: row._id, revision: voucher.revision + 1 });
     }
@@ -144,6 +147,19 @@ export async function replacementVoucher(
   ctx: MutationCtx, source: { orderId: Id<'orders'>; returnId?: Id<'orderReturns'>; key: string },
   voucher: Voucher, amount: number, actor: StaffActor, now: number,
 ) {
+  if (isCredit(voucher) && voucher.customerId) {
+    // Credit never becomes a coded gift voucher: the refund goes to the owner's credit at that branch (Customers Phase 4c).
+    const { primary } = await creditAt(ctx, voucher.customerId, voucher.branchId);
+    const account = primary && primary._id !== voucher._id ? primary : await openCreditAccount(ctx, voucher.customerId, voucher.branchId);
+    const before = { paid: account.paidBalance, goodwill: account.goodwillBalance };
+    const after = { paid: before.paid + amount, goodwill: before.goodwill };
+    await ctx.db.patch(account._id, { paidBalance: after.paid, faceValue: account.faceValue + amount, revision: account.revision + 1 });
+    const entryId = await ctx.db.insert('voucherEntries', {
+      voucherId: account._id, kind: 'refund_credit', sourceKey: source.key, before, after,
+      guestFact: 'Refund added to credit', actor: actor.email, createdAt: now,
+    });
+    return { kind: 'voucher' as const, voucherId: account._id, entryId };
+  }
   const expiresAt = benefitExpiresAt(now, 'voucher', DEFAULT_COMMERCE_SETTINGS, 90)!;
   const voucherId = await ctx.db.insert('vouchers', {
     faceValue: amount, paidBalance: amount, goodwillBalance: 0, issuedExpiresAt: expiresAt, effectiveExpiresAt: expiresAt,
@@ -167,7 +183,9 @@ async function releaseVoucherCredits(
   const effects: Effect[] = [];
   const amounts = row.voucherCredits.map(credit => credit.paid);
   for (const [index, { voucherId, paid, goodwill }] of row.voucherCredits.entries()) {
-    const voucher = funding.get(voucherId) ?? await returnGet(ctx, voucherId);
+    const read = funding.get(voucherId) ?? await returnGet(ctx, voucherId);
+    // A credit account may have just taken another one's credit (foldIntoHolder): write from its current balance.
+    const voucher = read && isCredit(read) ? (await ctx.db.get(voucherId)) ?? read : read;
     if (!voucher || (pending && voucher.pendingReturnId !== row._id)) {
       returnError('RETURN_EFFECT_CHANGED', 'The funding voucher reservation is missing.');
     }
@@ -175,7 +193,7 @@ async function releaseVoucherCredits(
     const canCredit = status === 'active' || status === 'paused';
     let creditedVoucher = voucherId;
     if (canCredit) {
-      changedOrders.add(voucher.source.orderId);
+      addIssuingOrder(changedOrders, voucher);
       const before = { paid: voucher.paidBalance, goodwill: voucher.goodwillBalance };
       const after = { paid: before.paid + paid, goodwill: before.goodwill + goodwill };
       let packageUnusedPaid = voucher.packageUnusedPaid;
@@ -200,9 +218,11 @@ async function releaseVoucherCredits(
         guestFact: 'Refund credited to gift voucher', actor: actor.email, createdAt: now,
       });
       effects.push({ kind: 'voucher', voucherId, entryId });
+      // Prepaid credit stays on one account per customer and branch: a refund to an emptied one moves to the holder.
+      if (isCredit(voucher)) await foldIntoHolder(ctx, voucherId, `return-credit:${row._id}:${voucherId}`, actor.email, now);
     } else {
       if (pending) {
-        changedOrders.add(voucher.source.orderId);
+        addIssuingOrder(changedOrders, voucher);
         reserveWrites(ctx, 1);
         await ctx.db.patch(voucherId, { pendingReturnId: undefined, revision: voucher.revision + 1 });
       }
@@ -238,19 +258,25 @@ export async function finishReturnEffects(
   const effects = [...row.effectsApplied];
   for (const item of planned.rows) {
     reserveWrites(ctx, 1);
+    const depositLineId = item.line.retailRange?.sourceLineId ?? item.line.recollectionDepositLineId;
+    if (depositLineId) {
+      reserveWrites(ctx, 1);
+      const source = await ctx.db.get(depositLineId);
+      if (!source) throw new Error('The original deposit receipt is missing.');
+      const newUnits = item.snapshot.returnedUnits - (item.line.saleSnapshot?.returnedUnits ?? 0);
+      await ctx.db.patch(depositLineId, { rangeReturnedUnits: (source.rangeReturnedUnits ?? 0) + newUnits });
+    }
     await ctx.db.patch(item.line._id, { saleSnapshot: item.snapshot });
   }
-  for (const { stock: level, sellable, damaged } of stock) {
-    if (sellable) {
-      reserveWrites(ctx, 1);
-      await ctx.db.patch(level._id, { onHand: level.onHand + sellable, revision: level.revision + 1 });
-    }
-    reserveWrites(ctx, 1);
-    const movementId = await ctx.db.insert('stockMovements', {
-      branchId: level.branchId, variantId: level.variantId, delta: sellable, before: level.onHand, after: level.onHand + sellable,
-      kind: sellable ? 'return' : 'write_off', sourceKey: `return:${row._id}:${level._id}`,
+  const stockGroups = new Map<Id<'stockLevels'>, number>();
+  for (const { stock: level } of stock) stockGroups.set(level._id, (stockGroups.get(level._id) ?? 0) + 1);
+  for (const { stock: level, movementId: originalMovementId, sellable, damaged, lotAllocations } of stock) {
+    const suffix = stockGroups.get(level._id) === 1 ? level._id : `${level._id}:${originalMovementId}`;
+    const { movementId } = await writeStockMovement(ctx, {
+      branchId: level.branchId, variantId: level.variantId, delta: sellable, originalMovementId, lotAllocations,
+      kind: sellable ? 'return' : 'write_off', sourceKey: `return:${row._id}:${suffix}`, sourceId: row._id,
       reason: `${sellable} sellable, ${damaged} damaged. ${row.reason}`, actor: actor.email, createdAt: now,
-    });
+    }, stockGroups.get(level._id) === 1 ? level : undefined);
     effects.push({ kind: 'stock', movementId });
   }
   for (const { handover, products } of groupHandovers(planned)) {
@@ -271,20 +297,31 @@ export async function finishReturnEffects(
       await ctx.db.patch(grant._id, { pendingReturnId: undefined, revision: grant.revision + 1 });
     }
     for (const voucher of planned.issued) {
-      changedOrders.add(voucher.source.orderId);
+      addIssuingOrder(changedOrders, voucher);
       reserveWrites(ctx, 1);
-      // originalIssuedVoucher reconstructs the pre-authorization revision.
-      await ctx.db.patch(voucher._id, { status: 'revoked', packageUnusedPaid: undefined, pendingReturnId: undefined, revision: voucher.revision + 2 });
+      // originalIssuedVoucher reconstructs the pre-authorization revision. A credit account stays open.
+      await ctx.db.patch(voucher._id, {
+        ...(planned.creditTaken.has(voucher._id) ? {} : { status: 'revoked' as const, packageUnusedPaid: undefined }),
+        pendingReturnId: undefined, revision: voucher.revision + 2,
+      });
     }
   }
   effects.push(...await releaseVoucherCredits(ctx, row, planned, funding, actor, now, pending, changedOrders));
+  // A credit account this return held is free again: keep one funded account per customer and branch.
+  if (pending) await foldReleasedCredit(ctx, row, [...planned.creditTaken.keys()], 'return-release', actor, now);
   await releaseReturn(ctx, row, 'complete', actor.email, now);
   return effects;
+}
+
+/** Folds credit accounts a return released (see `foldIntoHolder`); a merge or void may have skipped them while held. */
+async function foldReleasedCredit(ctx: MutationCtx, row: OrderReturn, accountIds: Id<'vouchers'>[], kind: string, actor: StaffActor, now: number) {
+  for (const accountId of new Set(accountIds)) await foldIntoHolder(ctx, accountId, `${kind}:${row._id}:${accountId}`, actor.email, now);
 }
 
 export async function reverseReturnEffects(ctx: MutationCtx, row: OrderReturn, actor: StaffActor, now: number, changedOrders: ChangedOrders) {
   await releaseReturn(ctx, row, 'cancel', actor.email, now);
   const clearedHandovers = new Set<Id<'handovers'>>();
+  const released: Id<'vouchers'>[] = [];
   for (const effect of row.effectsApplied) {
     if (effect.kind === 'session') {
       const [grant, use] = await Promise.all([returnGet(ctx, effect.grantId), returnGet(ctx, effect.useId)]);
@@ -310,13 +347,19 @@ export async function reverseReturnEffects(ctx: MutationCtx, row: OrderReturn, a
         returnError('RETURN_EFFECT_CHANGED', 'The reserved voucher changed.');
       }
       reserveWrites(ctx, 2);
-      changedOrders.add(voucher.source.orderId);
+      addIssuingOrder(changedOrders, voucher);
+      // A held credit account may have taken other credit since (foldIntoHolder): give back only what this return took.
+      const before = isCredit(voucher) ? { paid: voucher.paidBalance, goodwill: voucher.goodwillBalance } : entry.after;
+      const after = isCredit(voucher)
+        ? { paid: before.paid + entry.before.paid - entry.after.paid, goodwill: before.goodwill + entry.before.goodwill - entry.after.goodwill }
+        : entry.before;
       await ctx.db.patch(voucher._id, {
-        paidBalance: entry.before.paid, goodwillBalance: entry.before.goodwill, pendingReturnId: undefined, revision: voucher.revision + 1,
+        paidBalance: after.paid, goodwillBalance: after.goodwill, pendingReturnId: undefined, revision: voucher.revision + 1,
       });
+      if (isCredit(voucher)) released.push(voucher._id);
       await ctx.db.insert('voucherEntries', {
         voucherId: voucher._id, kind: 'refund_credit', sourceKey: `return-cancel:${row._id}:${voucher._id}`,
-        before: entry.after, after: entry.before, guestFact: 'Return cancelled: voucher value restored',
+        before, after, guestFact: 'Return cancelled: voucher value restored',
         actor: actor.email, createdAt: now,
       });
     } else if (effect.kind === 'handover' && !clearedHandovers.has(effect.handoverId)) {
@@ -331,10 +374,12 @@ export async function reverseReturnEffects(ctx: MutationCtx, row: OrderReturn, a
   for (const { voucherId } of row.voucherCredits) {
     const voucher = await returnGet(ctx, voucherId);
     if (voucher?.pendingReturnId !== row._id) returnError('RETURN_EFFECT_CHANGED', 'The funding voucher reservation is missing.');
-    changedOrders.add(voucher.source.orderId);
+    addIssuingOrder(changedOrders, voucher);
     reserveWrites(ctx, 1);
     await ctx.db.patch(voucherId, { pendingReturnId: undefined, revision: voucher.revision + 1 });
+    if (isCredit(voucher)) released.push(voucherId);
   }
+  await foldReleasedCredit(ctx, row, released, 'return-cancel-fold', actor, now);
 }
 
 export async function replacementSlips(ctx: MutationCtx | QueryCtx, row: OrderReturn) {

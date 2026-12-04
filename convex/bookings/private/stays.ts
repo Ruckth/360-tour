@@ -1,4 +1,9 @@
-import { v } from 'convex/values';
+import { checkoutExpiresAt } from '../../shared/siteSettings';
+import { queueBookingEmails, removeBookingDeliveries } from './confirmationDelivery';
+export { queueBookingEmails };
+import { stayDepositDue } from '../../shared/stayRange';
+import { currentStayRangeOffer, reviseStayRangeOffer } from './stayRange';
+import { ConvexError, v } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
@@ -46,6 +51,7 @@ export type StayPaymentInput = {
 	notifyGuest?: boolean;
 	/** The amount staff reviewed; refused if the stay now owes something else. */
 	expectedAmount?: number;
+	rangeDeposit?: number;
 	/**
 	 * Records only this part of what the stay owes (a paid order row linked later, pos.linkPaidLine).
 	 * Refused above the balance. A part payment keeps the stay's payment status (pending stays pending).
@@ -68,24 +74,29 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 	if (booking.paymentStatus === 'failed' || (booking.paymentStatus === 'refunded' && !isDocumentedLiveRefund(booking))) {
 		throw new Error('Reopen this booking before recording a payment on it.');
 	}
-	if (input.origin !== 'online' && (booking.stripeCheckoutExpiresAt ?? 0) > Date.now()) {
+	if (input.origin !== 'online' && checkoutExpiresAt(booking) > Date.now()) {
 		throw new Error('An active Stripe checkout must expire before changing this booking manually.');
 	}
 	const money = stayMoney(booking);
-	if (input.expectedAmount !== undefined && roundMoney(input.expectedAmount) !== money.owed) {
-		throw new Error(`This stay now owes ${satangToBaht(money.owed)}, not ${satangToBaht(roundMoney(input.expectedAmount))}. Review the balance and try again.`);
+	const unpriced = Boolean(booking.rangeOffer && !booking.rangeFinal);
+	const due = unpriced ? stayDepositDue(booking.rangeOffer!, money.net, booking.providerRefundWaived) : money.owed;
+	if (unpriced && (!booking.rangeReview || !input.rangeDeposit || input.rangeDeposit !== due)) {
+		throw new Error('Collect the reviewed stay deposit before setting the final price.');
 	}
-	if (money.owed <= 0) return { booking, paymentId: null };
-	const amount = input.amount ?? money.owed;
+	if (input.expectedAmount !== undefined && roundMoney(input.expectedAmount) !== due) {
+		throw new Error(`This stay now owes ${satangToBaht(due)}, not ${satangToBaht(roundMoney(input.expectedAmount))}. Review the balance and try again.`);
+	}
+	if (due <= 0) return { booking, paymentId: null };
+	const amount = input.amount ?? due;
 	if (input.amount !== undefined) {
 		assertMoney(amount);
-		if (amount > money.owed) throw new Error(`This stay owes ${satangToBaht(money.owed)}, less than ${satangToBaht(amount)}.`);
+		if (amount > due) throw new Error(`This stay owes ${satangToBaht(due)}, less than ${satangToBaht(amount)}.`);
 		// `refunded` counts all money as returned and `failed` needs a reopen, so a part payment needs a live status.
-		if (amount < money.owed && booking.paymentStatus !== 'pending' && booking.paymentStatus !== 'paid') {
+		if (amount < due && booking.paymentStatus !== 'pending' && booking.paymentStatus !== 'paid') {
 			throw new Error('Record what the stay owes in full, or reopen it first.');
 		}
 	}
-	const full = amount === money.owed;
+	const full = !unpriced && amount === due;
 	// Validates (no overlapping confirmed booking, no other hold or block) and holds the nights in
 	// this transaction; a conflict throws before anything is marked paid.
 	await blockBookingDates(ctx, booking, bookingId);
@@ -98,7 +109,10 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 		effectiveAt, recordedAt: now, recordedBy: input.actor,
 		...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
 		...(input.note ? { note: input.note } : {}),
-		refunded: 0, status: 'recorded'
+		refunded: 0, status: 'recorded',
+		...(booking.rangeOffer && unpriced
+			? { priceStage: 'deposit', depositOffer: booking.rangeOffer }
+			: booking.rangeOffer ? { priceStage: 'balance' } : {})
 	});
 	const bookingIdText = bookingId as string;
 	const updated = await writeBooking(ctx, booking, {
@@ -111,7 +125,7 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 		paymentMethod: booking.paymentMethod ?? input.paymentLabel,
 		confirmationCode: booking.confirmationCode ?? demoCode('CONF', bookingIdText),
 		invoiceNumber: booking.invoiceNumber ?? demoCode('INV', bookingIdText),
-		receiptNumber: booking.receiptNumber ?? demoCode('REC', bookingIdText)
+		receiptNumber: unpriced ? undefined : booking.receiptNumber ?? demoCode('REC', bookingIdText)
 	}, {
 		actor: input.actor, kind: 'payment_recorded', effectiveAt,
 		...(input.note ? { reason: input.note } : {}),
@@ -122,7 +136,7 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 
 	// The guest started an online payment themselves, so it is always confirmed to them.
 	const notify = input.origin === 'online' ? (input.notifyGuest ?? true) : resolveNotify(input.notifyGuest, booking);
-	if (notify) await queueBookingEmails(ctx, booking);
+	if (notify && !unpriced) await queueBookingEmails(ctx, booking);
 	return { booking: updated, paymentId };
 }
 
@@ -137,35 +151,6 @@ export async function markBookingPaid(ctx: MutationCtx, bookingId: Id<'bookings'
 		...options, origin, method, actor: options.actor ?? `system:${paymentMethod}`, paymentLabel: paymentMethod
 	});
 	return booking;
-}
-
-export async function queueBookingEmails(ctx: MutationCtx, booking: Doc<'bookings'>, force = false) {
-	const bookingId = booking._id;
-	if (force || !booking.confirmationEmailsQueuedAt) {
-		const property = await ctx.db.get(booking.propertyId);
-		const details = {
-			guestName: booking.guestName,
-			propertyName: property?.name ?? 'Your stay',
-			checkIn: booking.checkIn,
-			checkOut: booking.checkOut,
-			nights: booking.nights,
-			guests: booking.guests,
-			total: booking.total,
-			currency: booking.currency
-		};
-		await ctx.db.patch(bookingId, { confirmationEmailsQueuedAt: Date.now() });
-		if (booking.guestEmail) {
-			await ctx.scheduler.runAfter(0, internal.bookings.emails.sendBookingConfirmation, {
-				...details,
-				guestEmail: booking.guestEmail
-			});
-		}
-		await ctx.scheduler.runAfter(0, internal.bookings.emails.sendOwnerNotification, {
-			...details,
-			guestEmail: booking.guestEmail ?? '',
-			guestPhone: booking.guestPhone
-		});
-	}
 }
 
 export async function queueCancellationEmail(ctx: MutationCtx, booking: Doc<'bookings'>) {
@@ -190,6 +175,8 @@ export function toAdminBooking(booking: Doc<'bookings'>) {
 		total: booking.total,
 		owed: stayMoney(booking).owed,
 		promotion: booking.promotion,
+		...(booking.rangeOffer ? { rangeOffer: booking.rangeOffer } : {}),
+		...(booking.rangeFinal ? { rangeFinal: booking.rangeFinal } : {}),
 		currency: booking.currency,
 		status: booking.status,
 		paymentStatus: booking.paymentStatus,
@@ -203,7 +190,8 @@ export function toAdminBooking(booking: Doc<'bookings'>) {
 		confirmationCode: booking.confirmationCode,
 		createdAt: booking.createdAt,
 		/** Send it back with a correction so a change made meanwhile is not overwritten. */
-		revision: bookingRevision(booking)
+		revision: bookingRevision(booking),
+		...(booking.stayStatus ? { stayStatus: booking.stayStatus } : {})
 	};
 }
 
@@ -244,6 +232,7 @@ export async function loadBooking(ctx: QueryCtx | MutationCtx, bookingId: Id<'bo
 /** Confirms a pending stay without payment (pay later / on arrival) and holds its nights. */
 export async function confirmStay(ctx: MutationCtx, booking: Doc<'bookings'>, actor: string, notifyGuest: boolean | undefined) {
 	if (booking.status !== 'pending') return;
+	if (booking.rangeOffer) throw new Error('Collect the reviewed stay deposit before confirming.');
 	await blockBookingDates(ctx, booking, booking._id);
 	const notify = resolveNotify(notifyGuest, booking);
 	await writeBooking(ctx, booking, {
@@ -257,10 +246,17 @@ export async function confirmStay(ctx: MutationCtx, booking: Doc<'bookings'>, ac
  * An archived villa is accepted only to record a stay that started in the past, with a reason
  * that is logged. Returns the cleaned reason, or undefined for an active villa.
  */
+export function archivedVillaBlocker(property: Pick<Doc<'properties'>, 'status'> | null, checkIn: string) {
+	if (property?.status === 'active') return null;
+	if (property?.status !== 'archived') return 'unavailable';
+	return checkIn >= resortTodayIso() ? 'archived' : null;
+}
+
 export function archivedVillaPolicy(property: Doc<'properties'>, checkIn: string, archivedVillaReason: string | undefined, requireReason = true) {
 	if (property.status === 'active') return undefined;
-	if (property.status !== 'archived') throw new Error(PROPERTY_UNAVAILABLE);
-	if (checkIn >= resortTodayIso()) throw new Error('Archived villas can only be used to record stays that started in the past.');
+	const blocker = archivedVillaBlocker(property, checkIn);
+	if (blocker === 'unavailable') throw new Error(PROPERTY_UNAVAILABLE);
+	if (blocker === 'archived') throw new Error('Archived villas can only be used to record stays that started in the past.');
 	const reason = cleanReason(archivedVillaReason, 'Reason for using an archived villa', false);
 	if (!reason && requireReason) throw new Error('This villa is archived. Give a reason to record a past stay in it.');
 	assertBookableProperty(property, { allowArchivedProperty: true });
@@ -274,7 +270,7 @@ export function cleanPriceOverride(input: { total: number; reason: string }) {
 
 export function assertBookingEditable(booking: Doc<'bookings'>) {
 	if (booking.status === 'cancelled') throw new Error('Cancelled bookings are read-only. Reopen it first.');
-	if ((booking.stripeCheckoutExpiresAt ?? 0) > Date.now()) {
+	if (checkoutExpiresAt(booking) > Date.now()) {
 		throw new Error('The guest has a Stripe checkout open. Wait for it to finish or expire before editing.');
 	}
 }
@@ -290,6 +286,24 @@ export async function planBookingEditPricing(
 ) {
 	const { nights } = stay;
 	const stayChanged = property._id !== booking.propertyId || stay.checkIn !== booking.checkIn || stay.checkOut !== booking.checkOut;
+	if (booking.rangeOffer && (stayChanged || priceOverride !== undefined)) {
+		if (property._id !== booking.propertyId || priceOverride !== undefined) {
+			throw new ConvexError('A reviewed ranged stay can be re-dated at its original villa and pricing terms.');
+		}
+		const rangeOffer = booking.rangeReview || booking.amountPaid > 0
+			? reviseStayRangeOffer(booking.rangeOffer, stay)
+			: await currentStayRangeOffer(ctx, property, stay, booking.rangeOffer.couponCode);
+		if (!rangeOffer) throw new ConvexError('Start a new booking to change to a fixed rate.');
+		const pricing: BookingPatch = {
+			rangeOffer, rangeReview: undefined, rangeFinal: undefined, paymentStatus: 'pending',
+			subtotal: 0, discountAmount: 0, total: 0, paidAt: undefined, receiptNumber: undefined, providerRefundWaived: undefined,
+		};
+		return { pricing, priceReason: 'Revised stay dates require a new guest review', couponQuote: null };
+	}
+	if (property.rangedPrice && priceOverride === null && booking.priceOverride) {
+		throw new ConvexError('This villa now has ranged pricing. Create a new booking to use the villa rate.');
+	}
+	if (stayChanged && property.rangedPrice) throw new ConvexError('Create a new booking to move a fixed stay to a villa with ranged pricing.');
 	// Price: villa rate on a stay change, a custom price, or back to the villa rate.
 	let pricing: BookingPatch = {};
 	let priceReason: string | undefined;
@@ -333,12 +347,13 @@ export async function planBookingEditPricing(
 /** Refuses a save whose price isn't the one staff reviewed (rates, coupon or currency moved meanwhile). */
 export function assertReviewedPrice(expected: { total: number; currency: string }, saved: { total: number; currency: string }) {
 	if (expected.total === saved.total && expected.currency === saved.currency) return;
-	const money = (p: { total: number; currency: string }) => `${p.currency} ${p.total.toLocaleString('en-US')}`;
+	const money = (p: { total: number; currency: string }) => `${p.currency} ${satangToBaht(p.total).toLocaleString('en-US')}`;
 	throw new Error(`The price changed to ${money(saved)} since you reviewed ${money(expected)}. Check the new price and save again.`);
 }
 
 /** Why a booking can't be deleted, or null. Anything that involved money must be cancelled instead. */
 export function deleteBlocker(booking: Doc<'bookings'>, now: number): string | null {
+	if (booking.stayStatus) return 'This stay has an operational history.';
 	const touchedMoney =
 		booking.paymentStatus === 'paid' ||
 		booking.paymentStatus === 'refunded' ||
@@ -349,18 +364,27 @@ export function deleteBlocker(booking: Doc<'bookings'>, now: number): string | n
 	if ((booking.status !== 'pending' && booking.status !== 'cancelled') || touchedMoney) {
 		return 'Only unpaid pending or cancelled bookings can be deleted.';
 	}
-	if ((booking.stripeCheckoutExpiresAt ?? 0) > now) {
+	if (checkoutExpiresAt(booking) > now) {
 		return 'The guest has a Stripe checkout open. Wait for it to expire before deleting.';
 	}
 	return null;
 }
 
-/** Orders and financial records keep a reference to the stay, so a booking with either is cancelled, not deleted. */
+// Withdraw guests explicitly before moving or deleting the stay.
+export async function bookingHasStayingGuests(ctx: QueryCtx, booking: Doc<'bookings'>) {
+  const rows = await ctx.db.query('stayingGuests').withIndex('by_bookingId_and_propertyId', q => q
+    .eq('bookingId', booking._id).eq('propertyId', booking.propertyId)).take(200);
+  return rows.some(row => row.status !== 'removed');
+}
+
+/** Retained operational or financial references block deletion. */
 export async function recordsBlocker(ctx: MutationCtx, booking: Doc<'bookings'>): Promise<string | null> {
-	const [payment, refund] = await Promise.all([
+	const [payment, refund, hasStayingGuests] = await Promise.all([
 		ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', (q) => q.eq('bookingId', booking._id)).first(),
-		ctx.db.query('bookingRefunds').withIndex('by_bookingId_and_recordedAt', (q) => q.eq('bookingId', booking._id)).first()
+		ctx.db.query('bookingRefunds').withIndex('by_bookingId_and_recordedAt', (q) => q.eq('bookingId', booking._id)).first(),
+		bookingHasStayingGuests(ctx, booking),
 	]);
+	if (hasStayingGuests) return 'Remove the staying guests before deleting this booking.';
 	if (payment || refund) return 'This booking has payment records. Cancel it instead of deleting it.';
 	return await orderDeleteBlocker(ctx, booking._id);
 }
@@ -371,6 +395,7 @@ export async function recordsBlocker(ctx: MutationCtx, booking: Doc<'bookings'>)
  * removal is traceable. The appointments themselves are kept.
  */
 export async function deleteBookingRecord(ctx: MutationCtx, booking: Doc<'bookings'>, actor: string) {
+	await removeBookingDeliveries(ctx, booking._id);
 	if (booking.promotion) await writeBooking(ctx, booking, { status: 'cancelled' }, { actor, kind: 'cancelled', reason: 'Booking deleted' });
 	await releaseBookingDates(ctx, booking);
 	const session = booking.chatSessionId ? await ctx.db.get(booking.chatSessionId) : null;
@@ -446,4 +471,22 @@ export async function validateDateBlock(
 	if (rowsCheckedOnWrite) await assertNoBookingOverlap(ctx, args.propertyId, args.start, args.end);
 	else await assertStayFree(ctx, args.propertyId, args.start, args.end);
 	return reason;
+}
+
+/** Deployment-local operations approval gate for desk attendance writes. */
+export function stayAttendanceEnabled(): boolean {
+	return process.env.HOTEL_STAY_ATTENDANCE_ENABLED === 'true';
+}
+
+/**
+ * Why an appointment on `appointmentDate` (resort date) can't be attached to this stay, or null. An attached
+ * appointment shares the stay's checkout order; attaching never charges anything by itself.
+ */
+export function stayAttachProblem(booking: Doc<'bookings'> | null, appointmentDate: string): string | null {
+	if (!booking) return 'That stay no longer exists. Choose another stay or book without one.';
+	if (booking.status === 'cancelled') return 'That stay is cancelled. Choose another stay or book without one.';
+	if (appointmentDate < booking.checkIn || appointmentDate > booking.checkOut) {
+		return `That stay runs ${booking.checkIn} to ${booking.checkOut}; the appointment must fall within it.`;
+	}
+	return null;
 }

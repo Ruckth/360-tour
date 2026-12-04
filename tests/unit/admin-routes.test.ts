@@ -20,6 +20,12 @@ describe("admin routes", () => {
     ["/admin/staff/services", "Staff bookings"],
     ["/admin/checkout", "Checkout"],
     ["/admin/receipt/abc123", "Checkout"],
+    ["/admin/stock/balances", "Stock"],
+    ["/admin/stock/activity", "Stock"],
+    ["/admin/stock/products", "Stock"],
+    ["/admin/stock/purchasing", "Stock"],
+    ["/admin/stock/purchasing/orders/abc123", "Stock"],
+    ["/admin/stock/expansion", "Stock"],
     ["/admin/questions", "Business facts"],
     ["/admin/properties", "Properties"],
     ["/admin/properties/abc123", "Properties"],
@@ -39,11 +45,11 @@ describe("admin routes", () => {
   );
 
   it.each([
-    ["/admin", "/admin/chats"],
+    ["/admin", "/admin/today"],
     ["/admin/chat", "/admin/chats"],
     ["/admin/unknown", "/admin/chats"],
     ["/admin/staff", "/admin/staff/calendar"],
-    ["/admin/staff/unknown", "/admin/chats"],
+    ["/admin/staff/unknown", null],
     ["/admin/chats", null],
     ["/admin/hotel", null],
     ["/admin/staff/services", null],
@@ -55,12 +61,21 @@ describe("admin routes", () => {
     ["/admin/receipt", "/admin/chats"],
     ["/admin/marketing", "/admin/marketing/dashboard"],
     ["/admin/marketing/", "/admin/marketing/dashboard"],
-    ["/admin/marketing/unknown", "/admin/chats"],
+    ["/admin/marketing/unknown", null],
     ["/admin/marketing/dashboard", null],
     ["/admin/marketing/campaigns", null],
     ["/admin/marketing/links", null],
     ["/admin/marketing/coupons", null],
     ["/admin/marketing/coupons/abc123", null],
+    ["/admin/stock", "/admin/stock/balances"],
+    ["/admin/stock/", "/admin/stock/balances"],
+    ["/admin/stock/unknown", "/admin/chats"],
+    ["/admin/stock/balances", null],
+    ["/admin/stock/activity", null],
+    ["/admin/stock/products", null],
+    ["/admin/stock/purchasing", null],
+    ["/admin/stock/purchasing/orders/po-1", null],
+    ["/admin/stock/expansion", null],
   ] as const)("redirects %s to %s", (path, target) => {
     expect(adminRedirectPath(path)).toBe(target);
   });
@@ -118,6 +133,19 @@ describe("admin routes", () => {
     it("finds checkout by its POS keywords", () => {
       expect(shown("till")).toEqual([["Checkout", []]]);
       expect(shown("pos")).toEqual([["Checkout", []]]);
+    });
+
+    it("puts named pages ahead of earlier keyword and partial-label matches", () => {
+      // D25: Team means account access; therapist profiles are found as Therapists or by "staff".
+      expect(shown("team")).toEqual([["Settings", ["Team"]]]);
+      expect(shown("therapist")).toEqual([["Staff bookings", ["Therapists"]]]);
+      expect(shown("business")[0]).toEqual(["Settings", ["Business"]]);
+    });
+
+    it("matches a section with its child name or keyword within the allowed navigation", () => {
+      expect(shown(" Settings   Team ")).toEqual([["Settings", ["Team"]]]);
+      expect(shown("marketing qr")).toEqual([["Marketing", ["Links & QR"]]]);
+      expect(searchAdminNav("settings team", ADMIN_NAV.filter((section) => section.label !== "Settings"))).toEqual([]);
     });
 
     it("returns nothing for no match", () => {

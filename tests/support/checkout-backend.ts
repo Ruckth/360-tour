@@ -295,10 +295,10 @@ export async function createFixtureBackend(options: Options = {}) {
       usePage(api.pos.staffApprovals.pendingPage, staff.role === "cashier" ? "skip" : {}) as ReturnType<CheckoutBackend["usePendingApprovals"]>,
     useApprovalDetail: (requestId) =>
       useRead(api.pos.staffApprovals.detail, requestId ? { requestId } : "skip"),
-    useFindOrder: (n) =>
+    useFindOrder: (n, receipt) =>
       useRead(
         api.pos.orders.findOrderByNumber,
-        n === null ? "skip" : { orderNumber: n },
+        n === null ? "skip" : { orderNumber: n, receipt },
       ),
     useBusinessName: () =>
       useRead(api.settings.settings.publicProfile, {})?.businessName,
@@ -309,6 +309,10 @@ export async function createFixtureBackend(options: Options = {}) {
       ),
     useCustomer: (id) =>
       useRead(api.pos.customers.getCustomer, { customerId: id }),
+    usePayerPreview: (id) => {
+      const preview = useRead(api.pos.customers.payerPreview, id ? { customerId: id } : "skip");
+      return id ? preview : null;
+    },
     useAttachable: ({ orderId, query }) =>
       useRead(api.pos.sourceReads.listAttachable, {
         orderId: orderId ?? undefined,

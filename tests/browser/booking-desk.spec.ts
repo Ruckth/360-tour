@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { census } from "./helpers/screen-census";
 import { expectAtMostSentences } from "./helpers/sentence-budget";
-import { DESK_VIEWPORTS, Taps, openDesk } from "./helpers/desk-taps";
+import { DESK_NOW, DESK_VIEWPORTS, Taps, openDesk } from "./helpers/desk-taps";
 
 /*
  * P5 bookings and the round-2 desk pass: the desk journeys, counted on the desk fixture
@@ -14,6 +14,10 @@ test.use({ timezoneId: "Asia/Bangkok" });
 const calls = (page: Page) => page.evaluate(() => window.desk.calls());
 const chip = (page: Page, guest: string) => page.locator("[data-slot=event-calendar-event]", { hasText: guest }).first();
 const popover = (page: Page, guest: string) => page.getByRole("dialog", { name: `Booking for ${guest}` });
+/** The hotel calendar with Month saved as this person's view (phones otherwise open the list). */
+async function openDeskWithMonthView(page: Page) {
+  await openDesk(page, `?prefs=${encodeURIComponent(JSON.stringify({ hotel: { calendar: "hotel", view: "month", updatedAt: 1 } }))}`);
+}
 /** Visible controls (buttons, fields, comboboxes…) inside `scope`, counted like the click audit. */
 const controls = async (page: Page, scope: Locator) => {
   await scope.evaluate((el) => el.setAttribute("data-census", "1"));
@@ -42,8 +46,33 @@ test("opens a stay on the first click within the drag suppression window", async
     performance.now = () => 100;
   });
   await chip(page, "Anna Schmidt").click();
-  await expect(popover(page, "Anna Schmidt")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Anna Schmidt", exact: true })).toBeVisible();
 });
+
+for (const width of [360, 390, 430]) {
+  test(`hotel agenda opens stay details in one tap and restores focus at ${width}px`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true, timezoneId: "Asia/Bangkok" });
+    try {
+      const page = await context.newPage();
+      await openDesk(page);
+      const toolbar = page.getByTestId("calendar-toolbar");
+      expect((await toolbar.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(112);
+      const row = chip(page, "Anna Schmidt");
+      await expect(row).toBeVisible();
+      expect((await row.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      await row.tap();
+      const details = page.getByRole("dialog", { name: "Anna Schmidt", exact: true });
+      await expect(details.getByRole("region", { name: "Balance due" })).toBeVisible();
+      await expect(details.getByRole("button", { name: "Book spa", exact: true })).toBeVisible();
+      await expect(popover(page, "Anna Schmidt")).toHaveCount(0);
+      await details.getByRole("button", { name: "Close", exact: true }).tap();
+      await expect(row).toBeFocused();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    } finally {
+      await context.close();
+    }
+  });
+}
 
 test("replaces a pending villa calendar response when the filter changes", async ({ page }) => {
   await page.setViewportSize(DESK_VIEWPORTS.ipad);
@@ -101,8 +130,41 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
   test.describe(size, () => {
     test.use({ viewport });
 
+    test("staff calendar keeps a search visible and restores the schedule in one click", async ({ page }) => {
+      await openDesk(page, "?view=staff");
+      if (size !== "phone") await page.getByRole("radio", { name: "List" }).click();
+      const search = page.getByRole("searchbox", { name: "Search appointments" });
+      const ken = chip(page, "Ken Tanaka");
+      const anna = chip(page, "Anna Schmidt");
+      await expect(anna).toBeVisible();
+      await search.fill("Ken");
+      await search.press("Tab");
+      await expect(search).toHaveValue("Ken");
+      await expect(ken).toBeVisible();
+      await expect(anna).toHaveCount(0);
+      await search.fill("Absent guest");
+      const noMatches = page.getByRole("status").filter({ hasText: "No matching appointments in" });
+      await expect(noMatches).toBeVisible();
+      await expect(page.getByText("No appointments.", { exact: true })).toBeHidden();
+      for (const view of ["Day", "Week", "List"]) {
+        if (size === "phone") {
+          await page.getByRole("combobox", { name: "Calendar view" }).click();
+          await page.getByRole("option", { name: view, exact: true }).click();
+        } else {
+          await page.getByRole("radio", { name: view, exact: true }).click();
+        }
+        await expect(noMatches).toBeVisible();
+      }
+      await page.getByRole("button", { name: "Clear search" }).click();
+      await expect(search).toBeFocused();
+      await expect(search).toHaveValue("");
+      await expect(noMatches).toHaveCount(0);
+      await expect(ken).toBeVisible();
+      await expect(anna).toBeVisible();
+    });
+
     test("stay popover: Take payment · Book spa · Details, the rest in ⋯", async ({ page }) => {
-      await openDesk(page);
+      await openDeskWithMonthView(page);
       await chip(page, "Anna Schmidt").click();
       const pop = popover(page, "Anna Schmidt");
       await expect(pop.getByRole("button")).toHaveText(["Take payment ฿27,500", "Book spa", "Details", ""]);
@@ -111,7 +173,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
     });
 
     test("already paid from the calendar: 4 taps, its own dialog, same revision and one attempt key", async ({ page }) => {
-      await openDesk(page);
+      await openDeskWithMonthView(page);
       const t = new Taps(page);
       await t.tap(chip(page, "Maya Lin"), "Maya's stay");
       await t.tap(popover(page, "Maya Lin").getByRole("button", { name: "More stay actions" }), "⋯");
@@ -136,13 +198,15 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
     });
 
     test("cancel a paid stay opens its own dialog, with Keep stay", async ({ page }) => {
-      await openDesk(page);
+      await openDeskWithMonthView(page);
       await chip(page, "Maya Lin").click();
       await popover(page, "Maya Lin").getByRole("button", { name: "More stay actions" }).click();
       await page.getByRole("menuitem", { name: "Cancel stay" }).click();
       const dialog = page.getByRole("dialog", { name: "Cancel this stay?" });
       await expect(dialog).toBeVisible();
-      await expect(dialog.getByRole("radio", { name: "Keep the payment" })).toBeVisible();
+      const keepPayment = dialog.getByRole("radio", { name: "Keep the payment" });
+      await expect(keepPayment).toBeChecked();
+      await expect(dialog.locator('[aria-labelledby="cancel-money"]')).toHaveAttribute("data-tone", "strong");
       await expect(dialog.getByRole("button", { name: "Keep stay" })).toBeVisible();
       await dialog.getByRole("button", { name: "Cancel stay" }).click();
       await expect(dialog).toHaveCount(0);
@@ -216,7 +280,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
     });
 
     test("book spa for a staying guest: 5 taps, nothing typed, on the stay", async ({ page }) => {
-      await openDesk(page);
+      await openDeskWithMonthView(page);
       const t = new Taps(page);
       await t.tap(chip(page, "Maya Lin"), "Maya's stay");
       await t.tap(popover(page, "Maya Lin").getByRole("button", { name: "Book spa" }), "Book spa");
@@ -244,8 +308,113 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       await expect(popover(page, "Maya Lin").getByRole("button", { name: "Take payment ฿10,000" })).toBeVisible();
     });
 
-    test("Other time… swaps the chips for a time box", async ({ page }) => {
+    test("reschedule from the appointment sheet: 4 taps, time chips, no Correct step", async ({ page }) => {
+      await openDesk(page, "?view=staff");
+      const t = new Taps(page);
+      await t.tap(chip(page, "Anna Schmidt"), "Anna's appointment");
+      const sheet = page.getByRole("dialog", { name: /Appointment · Anna Schmidt/ });
+      // An upcoming booking moves from its time; corrections stay in ⋯.
+      await t.tap(sheet.getByRole("button", { name: "Reschedule", exact: true }), "Reschedule");
+      const dialog = page.getByRole("dialog", { name: "Reschedule Anna Schmidt — Hot stone 60?" });
+      await expect(page.getByRole("dialog", { name: "Correct" })).toHaveCount(0);
+      await expectAtMostSentences(dialog, 3);
+      const times = dialog.getByRole("group", { name: "Time" });
+      // The booked 16:00 stays selected among the open times, without a "not open" flag.
+      await expect(times.getByRole("button")).toHaveText(["10:30", "12:00", "13:30", "15:00", "16:00", "16:30", "18:00"]);
+      await expect(times.getByRole("button", { name: "16:00", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await expect(dialog.getByRole("combobox", { name: "Time" })).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "Confirm reschedule" })).toBeDisabled();
+      await t.tap(times.getByRole("button", { name: "16:30", exact: true }), "16:30");
+      await t.tap(dialog.getByRole("button", { name: "Confirm reschedule" }), "Confirm reschedule");
+      await expect(dialog).toHaveCount(0);
+      expect(t.summary()).toMatchObject({ taps: 4, typed: 0 });
+      expect((await calls(page)).find((call) => call.name === "rescheduleAppointment")?.args)
+        .toMatchObject({ appointmentId: "fxappt000001", staffId: "fxstaff000003", start: DESK_NOW.getTime() + 6.5 * 3_600_000 });
+    });
+
+    test("spa for a staying guest from the staff calendar: the guest from Guest name, typed once", async ({ page }) => {
+      await openDesk(page, "?view=staff");
+      const t = new Taps(page);
+      if (size === "phone") {
+        await t.tap(page.getByRole("button", { name: "New appointment" }).first(), "New appointment");
+      } else {
+        // Nok's column at 15:00.
+        const column = page.locator("[data-slot=event-calendar-day-column][data-ec-resource=fxstaff000001]");
+        const y = await column.evaluate((el) => {
+          const start = Number(el.getAttribute("data-ec-bounds-start"));
+          const end = Number(el.getAttribute("data-ec-bounds-end"));
+          const offset = ((15 * 60 - start) / (end - start)) * el.getBoundingClientRect().height;
+          for (let node = el.parentElement; node; node = node.parentElement) {
+            if (/(auto|scroll)/.test(getComputedStyle(node).overflowY)) {
+              node.scrollTop += el.getBoundingClientRect().top + offset - node.getBoundingClientRect().top - node.clientHeight / 2;
+              break;
+            }
+          }
+          return el.getBoundingClientRect().top + offset;
+        });
+        const box = (await column.boundingBox())!;
+        await page.mouse.click(box.x + box.width / 2, y + 4);
+        t.taps += 1;
+      }
+      const dialog = page.getByRole("dialog", { name: "New appointment" });
+      await t.tap(dialog.getByRole("button", { name: /^Foot spa 45/ }), "Foot spa 45");
+      const at15 = dialog.getByRole("button", { name: "15:00", exact: true });
+      // The tapped slot's time survives choosing the service.
+      if (size === "phone") await t.tap(at15, "15:00");
+      await expect(at15).toHaveAttribute("aria-pressed", "true");
+      await t.type(dialog.getByLabel("Guest name (optional)"), "Lena", "Guest name");
+      const staying = dialog.getByRole("list", { name: "Staying guests" });
+      await t.tap(staying.getByRole("button", { name: /^Lena Fischer · Tideglass Pool Residence · confirmed · 11 Nov → 14 Nov · CONF-2026-LENA$/ }), "Lena Fischer");
+      await expect(dialog.getByLabel("Guest name (optional)")).toHaveValue("Lena Fischer");
+      await expect(dialog.getByText("Attached hotel stay")).toBeVisible();
+      await expect(staying).toHaveCount(0);
+      await t.tap(dialog.getByRole("button", { name: "Book Foot spa 45 · 15:00" }), "Book");
+      await expect.poll(async () => (await calls(page)).find((call) => call.name === "createAppointment")?.args)
+        .toMatchObject({ bookingId: "fxbkg000005", guestName: "Lena Fischer", start: DESK_NOW.getTime() + 5 * 3_600_000, ...(size === "phone" ? {} : { staffId: "fxstaff000001" }) });
+      expect(t.summary(), t.log.join("\n")).toMatchObject({ taps: size === "phone" ? 5 : 4, typed: 1, scrolls: 0 });
+    });
+
+    test("edit a stay's guest count: + instead of the keyboard, Save in view", async ({ page }) => {
+      // A phone opens the stay from its agenda row; iPad from the month popover's Details.
+      if (size === "phone") await openDesk(page);
+      else await openDeskWithMonthView(page);
+      const t = new Taps(page);
+      await t.tap(chip(page, "Maya Lin"), "Maya's stay");
+      if (size !== "phone") await t.tap(popover(page, "Maya Lin").getByRole("button", { name: "Details" }), "Details");
+      await t.tap(page.getByRole("dialog", { name: "Maya Lin", exact: true }).getByRole("button", { name: "Edit stay" }), "Edit stay");
+      const dialog = page.getByRole("dialog", { name: "Edit booking" });
+      const guests = dialog.getByLabel("Guests", { exact: true });
+      await expect(guests).toHaveValue("2");
+      await expect(dialog.getByRole("button", { name: "Remove a guest" })).toBeEnabled();
+      await t.tap(dialog.getByRole("button", { name: "Add a guest" }), "+");
+      await expect(guests).toHaveValue("3");
+      await expect(dialog.getByRole("button", { name: "Add a guest" })).toBeEnabled();
+      const save = dialog.getByRole("button", { name: "Save changes" });
+      expect(await inView(save)).toBe(true);
+      await t.tap(save, "Save changes");
+      expect(t.summary()).toMatchObject({ taps: size === "phone" ? 4 : 5, typed: 0, scrolls: 0 });
+      await expect(page.locator("body")).toHaveAttribute("data-submission", /"guests":3/);
+    });
+
+    test("guest counts stay between 1 and the villa's maximum in New and Edit booking", async ({ page }) => {
       await openDesk(page);
+      await page.getByRole("button", { name: "New booking", exact: true }).first().click();
+      const dialog = page.getByRole("dialog", { name: "New booking" });
+      const guests = dialog.getByLabel(/^Guests/);
+      const add = dialog.getByRole("button", { name: "Add a guest" });
+      const remove = dialog.getByRole("button", { name: "Remove a guest" });
+      // Every fixture villa sleeps 4.
+      await add.click();
+      await add.click();
+      await expect(guests).toHaveValue("4");
+      await expect(add).toBeDisabled();
+      for (let i = 0; i < 3; i++) await remove.click();
+      await expect(guests).toHaveValue("1");
+      await expect(remove).toBeDisabled();
+    });
+
+    test("Other time… swaps the chips for a time box", async ({ page }) => {
+      await openDeskWithMonthView(page);
       await chip(page, "Maya Lin").click();
       await popover(page, "Maya Lin").getByRole("button", { name: "Book spa" }).click();
       const dialog = page.getByRole("dialog", { name: "Book spa" });
@@ -279,12 +448,13 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
     });
 
     test("guest leaves: balance with spa, paid, receipt printed in 5 taps", async ({ page }) => {
-      await openDesk(page);
+      await openDeskWithMonthView(page);
       const t = new Taps(page);
       await t.tap(chip(page, "Anna Schmidt"), "Anna's stay");
       // ฿26,000 left on the stay and her unpaid Hot stone 60 (฿1,500).
       await t.tap(popover(page, "Anna Schmidt").getByRole("button", { name: "Take payment ฿27,500" }), "Take payment ฿27,500");
-      await expect(page.locator("[data-route=order]")).toBeVisible();
+      // A cold Vite-hosted checkout backend loads openStayCheckout's Convex modules on first call; busy CI runners need over 5 s.
+      await expect(page.locator("[data-route=order]")).toBeVisible({ timeout: 15_000 });
       expect(await calls(page)).toEqual([{ name: "openStayCheckout", args: { bookingId: "fxbkg000001" } }]);
       if (size === "phone") await t.tap(page.getByRole("button", { name: /^View order/ }), "View order");
       await expect(page.getByText("Hot stone 60").first()).toBeVisible();
@@ -301,7 +471,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
     test("stay sheet: one money block, one closed History, reference in ⋯, staff by name", async ({ page }) => {
       await openDesk(page);
       await chip(page, "Anna Schmidt").click();
-      await popover(page, "Anna Schmidt").getByRole("button", { name: "Details" }).click();
+      if (size !== "phone") await popover(page, "Anna Schmidt").getByRole("button", { name: "Details" }).click();
       const sheet = page.getByRole("dialog", { name: "Anna Schmidt" });
       const money = sheet.getByRole("region", { name: "Balance due" });
       await expect(money).toContainText("฿27,500");
@@ -313,9 +483,12 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
         expect(actionBox.x).toBeGreaterThanOrEqual(moneyBox.x);
         expect(actionBox.x + actionBox.width).toBeLessThanOrEqual(moneyBox.x + moneyBox.width);
       }
-      // The money block is the first thing under the title.
-      const top = await money.boundingBox();
-      expect(top!.y).toBeLessThan(160);
+      // Attendance is shown before the money block, which stays above History.
+      const attendance = await sheet.getByRole("region", { name: "Guest stay status" }).boundingBox();
+      const moneyBox = await money.boundingBox();
+      const history = await sheet.locator("summary", { hasText: "History" }).boundingBox();
+      expect(moneyBox!.y).toBeGreaterThanOrEqual(attendance!.y + attendance!.height);
+      expect(moneyBox!.y + moneyBox!.height).toBeLessThanOrEqual(history!.y);
       await expectAtMostSentences(sheet, 1);
       // Price, payments and changes share one closed History.
       await expect(sheet.locator("summary")).toHaveText(["History"]);
@@ -394,6 +567,14 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
       const box = await create.boundingBox();
       expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
       await expect(dialog.getByRole("button", { name: "Block these dates instead" })).toBeVisible();
+      const customPrice = dialog.getByRole("switch", { name: "Custom price" });
+      await customPrice.press("Control+Enter");
+      await expect(customPrice).not.toBeChecked();
+      await customPrice.press("Enter");
+      await expect(customPrice).toBeChecked();
+      await expect(dialog.getByLabel(/Stay total/)).toBeVisible();
+      await customPrice.press("Space");
+      await expect(customPrice).not.toBeChecked();
       // The email choice shows once there is an email to send to.
       await dialog.getByLabel("Email (optional)").fill("guest@example.com");
       await expect(dialog.getByLabel(/Email guest about this booking/)).toBeVisible();
@@ -448,7 +629,7 @@ for (const [size, viewport] of Object.entries(DESK_VIEWPORTS)) {
     test("stay notes survive Keep editing on every sheet close route", async ({ page }) => {
       await openDesk(page);
       await chip(page, "Anna Schmidt").click();
-      await page.getByRole("button", { name: "Details", exact: true }).click();
+      if (size !== "phone") await page.getByRole("button", { name: "Details", exact: true }).click();
       const sheet = page.getByRole("dialog", { name: "Anna Schmidt", exact: true });
       await sheet.getByLabel("Notes (staff only)").fill("Please keep this unsaved note");
       for (const close of [() => sheet.getByRole("button", { name: "Close", exact: true }).click(), () => page.keyboard.press("Escape"), ...(size === "ipad" ? [() => page.mouse.click(10, 10)] : [])]) {
@@ -529,4 +710,99 @@ test.describe("phone agenda touch scrolling", () => {
     await openDesk(page, "?view=staff");
     await expect(page.locator('[data-slot="event-calendar-event"]').first()).toHaveCSS("touch-action", "pan-y");
   });
+});
+
+
+test("a phone opens a linked resort stay with a secondary working branch, and denies it without resort access", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    sessionStorage.setItem("admin:branch:ploy@auraliscove.co", "phuket");
+    localStorage.setItem("admin.hotel.villa:resort", "fxvilla000002");
+  });
+  const link = "/tests/browser/booking-desk.html?path=/admin/hotel&directResortLink=1&booking=fxbkg000000000000000000000000001";
+  await page.goto(link);
+  await expect(page.getByRole("dialog", { name: "Anna Schmidt", exact: true })).toBeVisible({ timeout: 15_000 });
+  await page.goto(link + "&denyResort=1");
+  await expect(page.getByRole("status")).toHaveText("You don’t have access to this resort desk.");
+  await expect(page.getByRole("dialog", { name: "Anna Schmidt" })).toHaveCount(0);
+  expect(await page.evaluate(() => window.desk.stayReads())).toBe(0);
+});
+
+test("N opens New booking and New appointment from a keyboard, but not while typing or with a dialog open", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openDesk(page);
+  const newBooking = page.getByRole("dialog", { name: "New booking" });
+  await expect(page.getByRole("button", { name: "New booking", exact: true }).first()).toHaveAttribute("aria-keyshortcuts", "N");
+  // Typing an n in the search box is just typing.
+  await page.getByRole("searchbox", { name: "Search bookings" }).pressSequentially("n");
+  await expect(newBooking).toHaveCount(0);
+  await page.getByRole("searchbox", { name: "Search bookings" }).fill("");
+  // An open popover owns the keyboard.
+  await chip(page, "Maya Lin").click();
+  await expect(popover(page, "Maya Lin")).toBeVisible();
+  await page.keyboard.press("n");
+  await expect(newBooking).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(popover(page, "Maya Lin")).toHaveCount(0);
+  await page.keyboard.press("n");
+  await expect(newBooking).toBeVisible();
+  // Inside the dialog an n goes into the field, and no second form opens.
+  await newBooking.getByLabel("Guest name", { exact: true }).pressSequentially("Nan");
+  await expect(newBooking.getByLabel("Guest name", { exact: true })).toHaveValue("Nan");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await openDesk(page, "?view=staff");
+  await page.keyboard.press("n");
+  const newAppointment = page.getByRole("dialog", { name: "New appointment" });
+  await expect(newAppointment).toBeVisible();
+  await newAppointment.getByLabel("Guest name (optional)").pressSequentially("n");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+});
+
+test("Ctrl+Enter saves a stay note once, even when the keys are held", async ({ page }) => {
+  await page.setViewportSize(DESK_VIEWPORTS.ipad);
+  await openDesk(page);
+  await chip(page, "Maya Lin").click();
+  await popover(page, "Maya Lin").getByRole("button", { name: "Details" }).click();
+  const notes = page.getByRole("dialog", { name: "Maya Lin", exact: true }).getByLabel("Notes (staff only)");
+  // A plain n in the note is text, not the New booking shortcut.
+  await notes.fill("Late arrival, around 22:00");
+  await notes.press("n");
+  await expect(page.getByRole("dialog", { name: "New booking" })).toHaveCount(0);
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Enter");
+  // Holding the keys repeats keydown; only the first one saves.
+  await notes.evaluate((el) => {
+    for (let i = 0; i < 5; i++) el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, repeat: true, bubbles: true }));
+  });
+  await page.keyboard.up("Enter");
+  await page.keyboard.up("Control");
+  await expect.poll(async () => (await calls(page)).filter((call) => call.name === "updateNotes").length).toBe(1);
+  await page.waitForTimeout(300);
+  const saved = (await calls(page)).filter((call) => call.name === "updateNotes");
+  expect(saved).toHaveLength(1);
+  expect(saved[0].args).toMatchObject({ bookingId: "fxbkg000003", notes: "Late arrival, around 22:00n" });
+});
+
+test("resource and agenda appointment shortcuts work independently of the opener", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const view of ["resource", "agenda"]) {
+    const prefs = encodeURIComponent(JSON.stringify({ staff: { calendar: "staff", view, updatedAt: 1 } }));
+    await openDesk(page, `?view=staff&account=${view}&prefs=${prefs}`);
+    await expect(page.locator(`[data-slot=event-calendar-${view}-view]`)).toBeVisible();
+    if (view === "resource") {
+      await page.getByText("Key", { exact: true }).click();
+      await expect(page.locator("details[open]").getByText("Break or time off", { exact: true })).toBeVisible();
+    }
+    const action = page.getByRole("button", { name: "Mark arrived: Ken Tanaka", exact: true });
+    await expect(action).toBeVisible();
+    expect(await action.evaluate(el => el.parentElement?.closest("button") === null)).toBe(true);
+    await action.press(view === "agenda" ? "Space" : "Enter");
+    const start = page.getByRole("button", { name: "Start service: Ken Tanaka", exact: true });
+    await expect(start).toBeFocused();
+    await start.press("Space");
+    await expect(chip(page, "Ken Tanaka")).toBeFocused();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await chip(page, "Ken Tanaka").press("Enter");
+    await expect(page.getByRole("dialog", { name: /Ken Tanaka/ })).toBeVisible();
+  }
 });

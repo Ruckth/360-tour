@@ -2,7 +2,7 @@ import { validate } from 'convex-helpers/validators';
 import { ConvexError, convexToJson, v, type Infer } from 'convex/values';
 import type { Doc, Id, TableNames } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { canReadCheckoutOrder, type requireStaff, type StaffActor } from '../../auth/model';
+import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, type requireStaff, type StaffActor } from '../../auth/model';
 import { listAssignedBranches } from '../../branches/model';
 import { readBudget } from '../../lib/readBudget';
 import { sha256 } from '../../shared/displayTokens';
@@ -12,6 +12,7 @@ import { orderLineLinks } from './lineLinks';
 import { orderLines } from './orderLines';
 import { readOrderProjection } from './orderLifecycle';
 import { orderRefunds } from './orderRefunds';
+import { isCredit } from '../../shared/commerce';
 
 /** Stable serialization includes optional fields, revisions, coupons and source records. */
 function canonical(value: unknown): string {
@@ -47,6 +48,35 @@ export async function requesterFingerprint(ctx: ReadCtx, tokenIdentifier: string
   return { role, branchIds: branches.map(branch => branch._id), fingerprint: canonical({ role, grant }) };
 }
 
+/**
+ * A booking as an approval sees it: the staying guest's customer link (Customers) is not part of
+ * the charge, so linking, unlinking or reviewing a guest never makes a pending approval stale.
+ * Other fields keep their existing fingerprint format.
+ */
+function withoutGuestLink(booking: Doc<'bookings'> | null) {
+  if (!booking) return booking;
+  const rest: Partial<Doc<'bookings'>> = { ...booking };
+  delete rest.customerId;
+  delete rest.customerLink;
+  delete rest.customerLinkReview;
+  delete rest.customerLinkChangeId;
+  return rest;
+}
+
+/**
+ * A customer as an approval sees it: the occasions (Customers Phase 4b) are not part of the charge, so
+ * editing a birthday or anniversary never makes a pending approval stale. Other fields keep their
+ * existing fingerprint format.
+ */
+function withoutOccasions(customer: Doc<'customers'> | null) {
+	if (!customer) return customer;
+	const rest: Partial<Doc<'customers'>> = { ...customer };
+	delete rest.birthday;
+	delete rest.anniversary;
+	delete rest.occasionsRevision;
+	return rest;
+}
+
 /** Extra targets matter too: paid-link targets and amended customer revisions are checked before execution. */
 export async function orderFingerprint(
   ctx: ReadCtx, orderId: Id<'orders'>, payload: CheckoutApprovalRequest['payload'], currentOrder?: Doc<'orders'>,
@@ -72,9 +102,9 @@ export async function orderFingerprint(
   const couponHistory = coupon ? await read(() => ctx.db.query('recordChanges')
     .withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'coupon').eq('entityId', coupon._id)).order('desc').first()) : null;
   return canonical({ order, lines, links, refunds: await read(() => orderRefunds(ctx, orderId)), coupon, couponHistoryId: couponHistory?._id, businessDate: resortTodayIso(),
-    bookings: await Promise.all([...bookingIds].sort().map(id => read(() => ctx.db.get(id)))),
+    bookings: (await Promise.all([...bookingIds].sort().map(id => read(() => ctx.db.get(id))))).map(withoutGuestLink),
     appointments: await Promise.all([...appointmentIds].sort().map(id => read(() => ctx.db.get(id)))),
-    customer: customerId ? await read(() => ctx.db.get(customerId)) : null,
+    customer: customerId ? withoutOccasions(await read(() => ctx.db.get(customerId))) : null,
   });
 }
 
@@ -82,13 +112,18 @@ export async function orderFingerprint(
 export async function effectiveRequestStatus(
   ctx: ReadCtx, request: CheckoutApprovalRequest, currentRules?: Awaited<ReturnType<typeof cashierRules>>,
 ): Promise<CheckoutApprovalRequest['status']> {
+  const status = await checkoutQueueStatus(ctx, request, currentRules);
+  return status === 'revoked' ? 'stale' : status;
+}
+
+async function checkoutQueueStatus(ctx: ReadCtx, request: CheckoutApprovalRequest, currentRules?: Awaited<ReturnType<typeof cashierRules>>, currentOrder?: Doc<'orders'>): Promise<CheckoutApprovalRequest['status'] | 'revoked'> {
   if (request.status !== 'pending') return request.status;
-  if (Date.now() >= request.expiresAt) return 'expired';
+  if (Date.now() >= request.expiresAt) return 'expired' as const;
   const rules = currentRules ?? await readApprovalDocument(ctx, () => cashierRules(ctx));
   if (rules.revision !== request.rulesRevision || rulesFingerprint(rules) !== request.rulesFingerprint) return 'stale';
   const requester = await requesterFingerprint(ctx, request.requesterTokenIdentifier);
-  if (requester.role !== 'cashier' || requester.fingerprint !== request.requesterAccessFingerprint) return 'stale';
-  const order = await getApprovalTarget(ctx, request.orderId);
+  if (requester.role !== 'cashier' || requester.fingerprint !== request.requesterAccessFingerprint) return 'revoked' as const;
+  const order = currentOrder ?? await getApprovalTarget(ctx, request.orderId);
   if (!order || order.revision !== request.orderRevision ||
     await orderFingerprint(ctx, request.orderId, request.payload, order) !== request.orderFingerprint) return 'stale';
   return 'pending';
@@ -147,16 +182,17 @@ function checkDetailReads(ctx: ReadCtx, accessReads: number) {
   if (availableDetailReads(ctx, accessReads) < 0) throw new Error('Approval detail exceeded its read budget.');
 }
 
-async function adjustmentAccessIsCurrent(ctx: ReadCtx, request: AdjustmentRequest) {
+async function adjustmentAuthorityStatus(ctx: ReadCtx, request: AdjustmentRequest) {
   const [rules, grant] = await Promise.all([
     readApprovalDocument(ctx, () => cashierRules(ctx)),
     readApprovalDocument(ctx, () => ctx.db.query('staffGrants')
       .withIndex('by_tokenIdentifier', q => q.eq('tokenIdentifier', request.requesterTokenIdentifier)).unique()),
   ]);
-  return request.payload.requester === request.requesterTokenIdentifier &&
+  if (rules.revision !== request.rulesRevision || await sha256(JSON.stringify(convexToJson(rules))) !== request.rulesFingerprint) return 'stale';
+  const grantCurrent = request.payload.requester === request.requesterTokenIdentifier &&
     grant?.role === 'cashier' && await sha256(JSON.stringify(convexToJson(grant))) === request.requesterAccessFingerprint &&
-    rules.revision === request.rulesRevision && await sha256(JSON.stringify(convexToJson(rules))) === request.rulesFingerprint &&
     (await listAssignedBranches(ctx, grant.branchIds, readBudget(ctx))).length > 0;
+  return grantCurrent ? 'current' : 'revoked';
 }
 
 function pendingStatus(request: ApprovalRequest) {
@@ -255,10 +291,11 @@ export async function adjustmentApprovalDetail(ctx: ReadCtx, accessReads: number
     };
   })) : [];
   const current = valid && targets.every(({ revision }) => revision.current === revision.expected && !revision.blockedByReturn);
-  const status = baseStatus === 'pending' && (!current || !await adjustmentAccessIsCurrent(ctx, request)) ? 'stale' : baseStatus;
+  const authority = baseStatus === 'pending' ? await adjustmentAuthorityStatus(ctx, request) : null;
+  const status = baseStatus === 'pending' && (!current || authority !== 'current') ? 'stale' : baseStatus;
   const targetView = includeTarget ? await adjustmentTargetView(ctx, targets[0]?.row ?? null) : null;
   checkDetailReads(ctx, accessReads);
-  return { status, target: targetView, revisions: targets.map(({ revision }) => revision) };
+  return { status, authorityRevoked: authority === 'revoked', target: targetView, revisions: targets.map(({ revision }) => revision) };
 }
 
 const returnRevision = v.union(
@@ -321,17 +358,32 @@ function parseReturnReview(ctx: ReadCtx, request: ReturnRequest) {
   return value;
 }
 
+export function pendingReturnSummary(ctx: ReadCtx, request: ReturnRequest) {
+  const review = parseReturnReview(ctx, request);
+  return {
+    parts: request.payload.parts.slice(0, MAX_RETURN_PARTS).map(part => ({
+      lineId: part.lineId,
+      label: review?.rows.find(row => row.lineId === part.lineId)?.label,
+      kind: part.kind,
+      contentKey: 'contentKey' in part ? part.contentKey : undefined,
+      units: 'units' in part ? part.units : 1,
+    })),
+    payouts: request.payoutSummary,
+  };
+}
+
 export async function returnApprovalDetail(ctx: ReadCtx, accessReads: number, request: ReturnRequest, includeTarget: boolean) {
   const baseStatus = pendingStatus(request);
   let authorityCurrent = true;
+  let authorityRevoked = false;
   if (baseStatus === 'pending') {
     const [rules, requester] = await Promise.all([
       readApprovalDocument(ctx, () => cashierRules(ctx)),
       requesterFingerprint(ctx, request.requesterTokenIdentifier),
     ]);
-    authorityCurrent = rules.revision === request.rulesRevision &&
-      (request.rulesFingerprint === undefined || rulesFingerprint(rules) === request.rulesFingerprint) &&
-      requester.role === 'cashier' && requester.fingerprint === request.requesterAccessFingerprint;
+    authorityRevoked = requester.role !== 'cashier' || requester.fingerprint !== request.requesterAccessFingerprint;
+    authorityCurrent = !authorityRevoked && rules.revision === request.rulesRevision &&
+      (request.rulesFingerprint === undefined || rulesFingerprint(rules) === request.rulesFingerprint);
   }
   const order = await getApprovalTarget(ctx, request.orderId);
   const review = parseReturnReview(ctx, request);
@@ -349,9 +401,12 @@ export async function returnApprovalDetail(ctx: ReadCtx, accessReads: number, re
   const directTargets = review?.revisions.filter(ref => !hasCheckpoint || ref.table !== 'handovers') ?? [];
   const checked = review !== null && directTargets.length <= availableDetailReads(ctx, accessReads);
   const targets = checked ? directTargets : [];
-  const revisions = await Promise.all(targets.map(async ref => ({
-    table: ref.table, id: ref.id, expected: ref.revision, current: revisionOf(await getApprovalTarget(ctx, ref.id)),
-  })));
+  // Prepaid credit accounts are compared here but never named to the browser (amounts only, Customers Phase 4c).
+  const revisions = await Promise.all(targets.map(async ref => {
+    const row = await getApprovalTarget(ctx, ref.id);
+    const hidden = ref.table === 'vouchers' && row !== null && isCredit(row as Doc<'vouchers'>);
+    return { table: ref.table, ...(hidden ? {} : { id: ref.id }), expected: ref.revision, current: revisionOf(row) };
+  }));
   const orderRevision = {
     expected: request.orderRevision, current: revisionOf(order),
     expectedCorrection: review?.correctionRevision, currentCorrection: order ? order.correctionRevision ?? 0 : null,
@@ -367,22 +422,38 @@ export async function returnApprovalDetail(ctx: ReadCtx, accessReads: number, re
     : checked ? 'checked' as const : 'partial' as const;
   checkDetailReads(ctx, accessReads);
   return {
-    status, freshness, authorityCurrent: baseStatus === 'pending' ? authorityCurrent : null,
+    status, freshness, authorityRevoked, authorityCurrent: baseStatus === 'pending' ? authorityCurrent : null,
     target: order && orderView(order), orderRevision, rows, revisions,
   };
 }
 
-export async function checkoutApprovalDetail(ctx: ReadCtx, request: CheckoutApprovalRequest) {
+export async function checkoutApprovalDetail(ctx: ReadCtx, request: CheckoutApprovalRequest, actor: StaffActor) {
   const [order, line, status] = await Promise.all([
     getApprovalTarget(ctx, request.orderId),
     request.lineId ? getApprovalTarget(ctx, request.lineId) : null,
     effectiveRequestStatus(ctx, request),
   ]);
+  if (order && !canAccessCheckoutOrderBranch(actor, order)) return null;
   return {
     status, target: order && orderView(order),
     orderRevision: { expected: request.orderRevision, current: revisionOf(order) },
     rows: line?.orderId === request.orderId ? [lineView(line)] : [],
   };
+}
+
+/** Verify only the queue state, using the same revision and authority checks as review. */
+export async function verifiedQueueStatus(ctx: ReadCtx, actor: StaffActor & { accessReads: number }, request: ApprovalRequest) {
+  const status = pendingStatus(request);
+  if (status !== 'pending') return status;
+  if (isCheckoutApproval(request)) {
+    const order = await getApprovalTarget(ctx, request.orderId);
+    if (!order || !canAccessCheckoutOrderBranch(actor, order)) return 'revoked' as const;
+    return checkoutQueueStatus(ctx, request, undefined, order);
+  }
+  const detail = request.kind === 'adjustment'
+    ? await adjustmentApprovalDetail(ctx, actor.accessReads, request, false)
+    : await returnApprovalDetail(ctx, actor.accessReads, request, false);
+  return detail.authorityRevoked ? 'revoked' as const : detail.status;
 }
 
 export async function ownApprovalStatus(ctx: ReadCtx, actor: Awaited<ReturnType<typeof requireStaff>>, request: ApprovalRequest) {
@@ -394,10 +465,25 @@ export async function ownApprovalStatus(ctx: ReadCtx, actor: Awaited<ReturnType<
   return await effectiveRequestStatus(ctx, request);
 }
 
-export async function assertNoPendingApprovals(ctx: MutationCtx, orderId: Id<'orders'>) {
+/**
+ * The order's first Checkout request still waiting on a manager, `too_many` past 200 unresolved, or
+ * null. Read-only: Checkout refuses payment on it (assertNoPendingApprovals) and the Customers Unpaid
+ * amount leaves such a bill out. Its reads count against the read budget.
+ */
+export async function pendingApproval(ctx: ReadCtx, orderId: Id<'orders'>) {
+  const budget = readBudget(ctx);
+  budget.range();
   const requests = await ctx.db.query('staffApprovalRequests').withIndex('by_orderId_and_status', q => q.eq('orderId', orderId).eq('status', 'pending')).take(201);
-  if (requests.length > 200) throw new ConvexError('Too many unresolved requests. Ask a manager to resolve them.');
+  for (const request of requests) budget.document(request);
+  if (requests.length > 200) return 'too_many' as const;
   for (const request of requests) {
-    if (isCheckoutApproval(request) && await effectiveRequestStatus(ctx, request) === 'pending') throw new ConvexError({ code: 'PENDING_APPROVAL', message: 'Resolve the manager request before taking payment.', requestId: request._id });
+    if (isCheckoutApproval(request) && await effectiveRequestStatus(ctx, request) === 'pending') return request;
   }
+  return null;
+}
+
+export async function assertNoPendingApprovals(ctx: MutationCtx, orderId: Id<'orders'>, action = 'taking payment') {
+  const pending = await pendingApproval(ctx, orderId);
+  if (pending === 'too_many') throw new ConvexError('Too many unresolved requests. Ask a manager to resolve them.');
+  if (pending) throw new ConvexError({ code: 'PENDING_APPROVAL', message: `Resolve the manager request before ${action}.`, requestId: pending._id });
 }

@@ -255,6 +255,19 @@ describe("buildHotelCalendarEvents", () => {
     );
   });
 
+  it("colours bookings by villa when asked, falls back to status for a villa without a colour, and keeps block colours", () => {
+    const data = makeData({
+      bookings: [
+        booking({ _id: "a", propertyId: "villa-a", checkIn: "2026-10-05", checkOut: "2026-10-06" }),
+        booking({ _id: "b", propertyId: "villa-b", checkIn: "2026-10-05", checkOut: "2026-10-06" }),
+      ],
+      dateBlocks: [{ _id: id<Data["dateBlocks"][number]["_id"]>("hb"), propertyId: id<Property["_id"]>("villa-a"), start: "2026-10-01", end: "2026-10-02", reason: "x" }],
+    });
+    const byStatus = buildHotelCalendarEvents({ ...BASE, data });
+    const byVilla = buildHotelCalendarEvents({ ...BASE, data, colorBy: "resource", villaColors: new Map([["villa-a", "var(--calendar-teal)"]]) });
+    expect(byVilla.map((e) => e.color)).toEqual(["var(--calendar-teal)", byStatus[1].color, byStatus[2].color]);
+  });
+
   it("orders events bookings, then host blocks, then OTA blocks", () => {
     const data = makeData({
       bookings: [booking({ _id: "bk", propertyId: "villa-a", checkIn: "2026-10-05", checkOut: "2026-10-06" })],

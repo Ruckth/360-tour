@@ -1,5 +1,7 @@
 "use client";
 
+import { usePropertyMediaUpload } from "./use-property-media-upload";
+
 import { Disclosure } from "@/components/ui/disclosure";
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
@@ -17,12 +19,13 @@ import { HotspotEditorButton } from "./HotspotEditorButton";
 import { ConfigurationHistoryRecords, HistoryDisclosure, RecordHistoryPanel } from "./RecordHistoryPanel";
 import { RoomHotspotList } from "./RoomHotspotList";
 import { TONES } from "./status-tones";
-import { Field, IMAGE_ACCEPT, panoramaWarning, SaveBar, SaveStatus, Section, Thumb, useImageUpload, useSaver } from "./property-form";
+import { Field, IMAGE_ACCEPT, panoramaWarning, SaveBar, SaveStatus, Section, Thumb, useSaver } from "./property-form";
 
 type Room = Doc<"tourScenes">;
 
 /** 360° tour rooms in tour order: add, rename, replace panorama, reorder, delete, edit hotspots. */
-export function PropertyRoomsEditor({ propertyId, rooms }: { propertyId: Id<"properties">; rooms: Room[] }) {
+export function PropertyRoomsEditor({ propertyId, rooms, r2Uploads = false }: { propertyId: Id<"properties">; rooms: Room[]; r2Uploads?: boolean }) {
+  const upload = usePropertyMediaUpload(propertyId, r2Uploads);
   const reorderRooms = useMutation(api.catalog.adminProperties.reorderRooms);
   const reorder = useSaver();
 
@@ -44,6 +47,7 @@ export function PropertyRoomsEditor({ propertyId, rooms }: { propertyId: Id<"pro
             {rooms.map((room, index) => (
               <RoomCard
                 key={room._id}
+                upload={upload}
                 room={room}
                 rooms={rooms}
                 position={index + 1}
@@ -57,13 +61,14 @@ export function PropertyRoomsEditor({ propertyId, rooms }: { propertyId: Id<"pro
           <p className="text-sm text-muted-foreground">No rooms yet. Add the first panorama under “Add a room” below.</p>
         )}
       </Section>
-      <AddRoomForm propertyId={propertyId} />
+      <AddRoomForm upload={upload} propertyId={propertyId} />
       <ConfigurationHistoryRecords propertyId={propertyId} />
     </>
   );
 }
 
 function RoomCard({
+  upload,
   room,
   rooms,
   position,
@@ -71,6 +76,7 @@ function RoomCard({
   onMoveDown,
   reordering,
 }: {
+  upload: ReturnType<typeof usePropertyMediaUpload>;
   room: Room;
   rooms: Room[];
   position: number;
@@ -80,11 +86,11 @@ function RoomCard({
 }) {
   const updateRoom = useMutation(api.catalog.properties.updateRoom);
   const deleteRoom = useMutation(api.catalog.adminProperties.deleteRoom);
-  const upload = useImageUpload();
   const confirm = useConfirm();
   const save = useSaver();
   const fileInput = useRef<HTMLInputElement>(null);
   const [imagePath, setImagePath] = useState(room.imagePath);
+  const [retryFile, setRetryFile] = useState<File>();
   const [warning, setWarning] = useState<string | null>(null);
   const linkedFrom = rooms.filter((other) => other.hotspots.some((hotspot) => hotspot.targetRoomSlug === room.slug));
 
@@ -96,10 +102,12 @@ function RoomCard({
 
   async function replacePanorama(file: File | undefined) {
     if (!file) return;
-    setWarning(await panoramaWarning(file));
     await save.run(async () => {
+      setRetryFile(file);
+      setWarning(await panoramaWarning(file));
       const url = await upload(file, "panorama");
       // Put the upload in the field first: if saving the room fails, Save retries with it instead of re-uploading.
+      setRetryFile(undefined);
       setImagePath(url);
       await updateRoom({ roomId: room._id, imagePath: url });
     });
@@ -148,6 +156,7 @@ function RoomCard({
           <Upload aria-hidden className="size-4" />
           Replace panorama
         </Button>
+        {retryFile && !save.saving && <Button size="sm" onClick={() => void replacePanorama(retryFile)}>Retry upload</Button>}
         <HotspotEditorButton room={room} rooms={rooms} />
         <span className="flex-1" />
         <Button size="icon" variant="ghost" className="size-9" disabled={!onMoveUp || reordering} onClick={onMoveUp} aria-label={`Move ${room.name} earlier in the tour`}>
@@ -172,23 +181,42 @@ function RoomCard({
   );
 }
 
-function AddRoomForm({ propertyId }: { propertyId: Id<"properties"> }) {
+function AddRoomForm({ propertyId, upload }: { propertyId: Id<"properties">; upload: ReturnType<typeof usePropertyMediaUpload> }) {
   const createRoom = useMutation(api.catalog.adminProperties.createRoom);
-  const upload = useImageUpload();
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [file, setFile] = useState<File | null>(null);
   // The picked file once uploaded, so retrying a failed createRoom doesn't upload (and orphan) it again.
   const [uploaded, setUploaded] = useState<{ file: File; url: string } | null>(null);
   const [url, setUrl] = useState("");
+  const [modeNotice, setModeNotice] = useState("");
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  const selection = useRef(0);
+  const urlInput = useRef<HTMLInputElement>(null);
+
   async function pick(next: File | undefined) {
+    const request = ++selection.current;
     setFile(next ?? null);
-    setWarning(next ? await panoramaWarning(next) : null);
+    setWarning(null);
+    setModeNotice(next ? `Upload mode: selected ${next.name}. Panorama URL input is disabled.` : "URL mode: panorama URL input is enabled.");
+    if (!next) return;
+    const nextWarning = await panoramaWarning(next);
+    if (selection.current === request) setWarning(nextWarning);
+  }
+
+  function clearSelectedFile() {
+    selection.current++;
+    setFile(null);
+    setUploaded(null);
+    setWarning(null);
+    setError("");
+    if (fileInput.current) fileInput.current.value = "";
+    setModeNotice("Selected file removed. Panorama URL input is enabled.");
+    requestAnimationFrame(() => urlInput.current?.focus());
   }
 
   async function submit(event: FormEvent) {
@@ -210,7 +238,9 @@ function AddRoomForm({ propertyId }: { propertyId: Id<"properties"> }) {
       setName("");
       setSlug("");
       setUrl("");
+      selection.current++;
       setFile(null);
+      setModeNotice("");
       setWarning(null);
       if (fileInput.current) fileInput.current.value = "";
     } catch (err) {
@@ -239,11 +269,24 @@ function AddRoomForm({ propertyId }: { propertyId: Id<"properties"> }) {
               onChange={(event) => void pick(event.target.files?.[0])}
               className="pt-2"
             />
+            {file ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs">
+                <span className="min-w-0 truncate text-foreground">
+                  Selected file: <strong className="font-medium">{file.name}</strong>
+                </span>
+                <Button type="button" size="sm" variant="outline" className="h-8" disabled={saving} onClick={clearSelectedFile}>
+                  Remove selected file
+                </Button>
+              </div>
+            ) : null}
           </Field>
           <Field label="…or panorama URL" htmlFor="new-room-url">
-            <Input id="new-room-url" value={url} onChange={(event) => setUrl(event.target.value)} disabled={Boolean(file)} placeholder="https://… or /public-path.webp" />
+            <Input ref={urlInput} id="new-room-url" value={url} onChange={(event) => setUrl(event.target.value)} disabled={Boolean(file)} placeholder="https://… or /public-path.webp" />
           </Field>
         </div>
+        <p role="status" className="text-xs text-muted-foreground">
+          {modeNotice || (file ? `Upload mode: ${file.name} will be uploaded.` : "URL mode: choose a panorama file or enter a panorama URL.")}
+        </p>
         {warning ? <p className={cn("text-xs", TONES.warning.text)}>{warning}</p> : null}
         <div className="flex items-center justify-end gap-3">
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

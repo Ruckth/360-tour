@@ -4,7 +4,7 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { quoteReturn, type VisitReturn } from '../../services/model';
 import {
   apportionMoney, COMMERCE_LIMITS, incrementalShare, isProtectedUnusedRefund, quotePackageVoucherReturn,
-  quoteSessionReturn, quoteStandaloneVoucherReturn, routeReceiptRefund, type VoucherRefundStatus,
+  isCredit, quoteSessionReturn, quoteStandaloneVoucherReturn, routeReceiptRefund, type VoucherRefundStatus,
 } from '../../shared/commerce';
 import { resortTodayIso } from '../../shared/time';
 import { handoverForLine } from './handoverCustody';
@@ -14,6 +14,9 @@ import { MAX_LINES, orderLines } from './orderLines';
 import { hasCommerceReceipt, returnPayments } from './returnGuards';
 import type { encodeReturnApprovalReview } from './staffApprovalState';
 import type { returnPart } from '../validators';
+import { refundablePickupDeposit } from './retailRange';
+import { creditHolder } from './customerCredit';
+import { readReturnMovementLots, packedReturnLots, remainingReturnLots, selectReturnLots, type LotAllocation, type ReturnLot, type ReturnLotState } from './returnLots';
 
 export type ReturnPart = Infer<typeof returnPart>;
 export type OrderReturn = Doc<'orderReturns'>;
@@ -35,14 +38,15 @@ type ReturnPartAmount = {
   contentKey?: string;
   disposition?: 'sellable' | 'damaged';
   units?: number;
+  lots?: ReturnLot[];
 };
 export type ReturnRow = { line: Line; snapshot: Snapshot; amount: number; parts: ReturnPartAmount[]; visit?: VisitReturn };
 export type ReturnProduct = {
   contentKey: string; units: number; disposition: 'sellable' | 'damaged';
-  movementId: Id<'stockMovements'>; handover?: Handover;
+  movementId: Id<'stockMovements'>; handover?: Handover; selection: UnitSelection; summary: ReturnPartAmount; content?: Snapshot['contents'][number];
 };
 type GrantClaim = { grant: Grant; paid: number; goodwill: number };
-type GoodsReturn = { stock: Stock; sellable: number; damaged: number };
+type GoodsReturn = { stock: Stock; movementId: Id<'stockMovements'>; sellable: number; damaged: number; lotAllocations?: LotAllocation[] };
 
 export function returnError(code: string, message: string): never {
   throw new ConvexError({ code, message });
@@ -160,6 +164,11 @@ export async function selectReturnRows(ctx: ReadCtx, lines: Line[], parts: Retur
         previous.disposition === part.disposition;
     });
     if (samePart) returnError('RETURN_DUPLICATE_PART', 'Select each item or package content once.');
+    if ('lotAllocations' in part && part.lotAllocations && part.disposition !== 'sellable' &&
+        !(part.disposition === 'damaged' && line.saleSnapshot?.contents.find(content =>
+          content.contentKey === (part.kind === 'content' ? part.contentKey : 'product'))?.packedLots)) {
+      returnError('RETURN_INVALID_LOTS', 'Confirm lots only for eligible goods received back.');
+    }
     if (part.kind === 'content' ? line.kind !== 'package' : part.kind === 'cancelPackage' ? line.kind !== 'package' : line.kind === 'package') {
       returnError('RETURN_INVALID_PART', 'Choose the package or its individual contents.');
     }
@@ -223,6 +232,8 @@ export async function planReturnParts(
   const products: ReturnProduct[] = [];
   const rows: ReturnRow[] = [];
   const goodwill = new Map<Id<'vouchers'>, number>();
+  /** Prepaid credit top-ups returned (Customers Phase 4c): what each credit account gives back, never more than it holds unspent. */
+  const creditTaken = new Map<Id<'vouchers'>, number>();
   const goodsLines = selected.flatMap(({ line }) => line.kind === 'product' || line.kind === 'package' ? [line] : []);
   const handovers = goodsLines.length ? await handoversForReturn(ctx, order, goodsLines, existing) : [];
 
@@ -239,7 +250,21 @@ export async function planReturnParts(
     const [lineSelection] = lineSelections;
     if (!tracksContents && lineSelection) {
       if (lineSelections.some(item => item.disposition)) returnError('RETURN_INVALID_PART', 'Only goods have a stock disposition.');
+      if (line.retailRange && !line.retailRange.sourceLineId) {
+        if (line.retailRangeState === 'quoted') returnError('RETURN_RANGE_QUOTED', 'Remove the open balance line before cancelling this reservation.');
+        if (line.retailRangeState === 'reserved') returnError('RETURN_RANGE_POLICY', 'Record the cancellation decision under Product deposits and pickups first.');
+        if (line.retailRangeState !== 'fulfilled' && lineSelection.units !== line.qty) returnError('RETURN_RANGE_UNITS', 'Return the deposit for this complete reservation.');
+      }
       const progress = progressFor(snapshot, line.qty, lineSelection.units);
+      if (line.rangeCancellation) {
+        if (!line.rangeCancellation.refundDue) returnError('RETURN_RANGE_POLICY', 'No refund is due under the recorded cancellation decision.');
+        progress.returnedAmount = line.rangeCancellation.refundDue;
+      }
+      if (line.retailRangeState === 'fulfilled') {
+        progress.returnedUnits = Math.min(progress.returnedUnits, line.rangeReturnedUnits ?? 0);
+        progress.returnedAmount = refundablePickupDeposit(line, progress.returnedUnits);
+        if (progress.returnedAmount <= before.returnedAmount) returnError('RETURN_RANGE_SETTLED', 'Return the collected goods on their balance receipt first.');
+      }
       Object.assign(snapshot, progress);
       parts.push({ kind: 'line', label: before.label, amount: progress.returnedAmount - before.returnedAmount });
       addGoodwill(goodwill, before.goodwillDiscounts, line.qty, before.returnedUnits, lineSelection.units);
@@ -300,6 +325,24 @@ export async function planReturnParts(
           parts.push({ kind: 'session', contentKey: content.contentKey, label: content.label,
             amount: content.returnedAmount - prior.returnedAmount, units: units + giftUnits });
         }
+      } else if (content.voucherId && line.topUp) {
+        // The account holding the top-up now (after a merge, the kept customer's primary at that branch).
+        const account = await originalCreditAccount(ctx, content, existing);
+        if (existing && !existing.effectsApplied.some(effect => effect.kind === 'voucher' && effect.voucherId === account._id)) continue;
+        if (requested.some(item => item.units !== 1 || item.disposition)) returnError('RETURN_INVALID_PART', 'Return the unused credit as one part.');
+        // Only credit still unspent goes back to the original payment: at most this top-up, and every
+        // top-up on the receipt together at most what the account holds (taken once per account).
+        const taken = creditTaken.get(account._id) ?? 0;
+        if (!creditTaken.has(account._id) && issued.length >= sale.voucherIssuances) returnError('RETURN_VOUCHER_LIMIT', 'Return these in two parts.');
+        const refund = Math.min(prior.paidShare - prior.returnedAmount, account.paidBalance - taken);
+        // Another top-up on this receipt already took what is left: this one stays as it is.
+        if (refund <= 0 && taken > 0) continue;
+        if (refund <= 0) returnError('RETURN_CREDIT_USED', 'Credit already used.');
+        if (!creditTaken.has(account._id)) issued.push(account);
+        creditTaken.set(account._id, taken + refund);
+        content.returnedUnits = 1;
+        content.returnedAmount = prior.returnedAmount + refund;
+        parts.push({ kind: 'voucher', contentKey: content.contentKey, label: content.label, amount: refund });
       } else if (content.voucherId) {
         if (existing && !existing.effectsApplied.some(effect => effect.kind === 'voucher' && effect.voucherId === content.voucherId)) continue;
         if (issued.length >= sale.voucherIssuances) returnError('RETURN_VOUCHER_LIMIT', 'Return these in two parts.');
@@ -334,11 +377,15 @@ export async function planReturnParts(
         if (handover && physical.length !== requested.length) {
           returnError('RETURN_CUSTODY_REQUIRED', 'Items staying with the guest stay charged. Choose the condition of items taken back.');
         }
-        for (const { units, disposition } of requested) {
+        const summaries = new Map<UnitSelection, ReturnPartAmount>();
+        for (const item of requested) {
+          const { units, disposition } = item;
           const previous = content.returnedAmount;
           Object.assign(content, progressFor(content, prior.units, units));
-          parts.push({ kind: 'product', contentKey: content.contentKey, label: content.label,
-            amount: content.returnedAmount - previous, units, ...(disposition ? { disposition } : {}) });
+          const summary: ReturnPartAmount = { kind: 'product', contentKey: content.contentKey, label: content.label,
+            amount: content.returnedAmount - previous, units, ...(disposition ? { disposition } : {}) };
+          summaries.set(item, summary);
+          parts.push(summary);
         }
         const physicalUnits = physical.reduce((sum, item) => sum + item.units, 0);
         if (physicalUnits) {
@@ -350,7 +397,7 @@ export async function planReturnParts(
           }
           for (const item of physical) {
             products.push({ contentKey: content.contentKey, units: item.units, disposition: item.disposition!,
-              movementId: content.stockMovementId, handover });
+              movementId: content.stockMovementId, handover, content, selection: item, summary: summaries.get(item)! });
           }
         }
       }
@@ -382,7 +429,13 @@ export async function planReturnParts(
     returnError('RETURN_GRANT_LIMIT', 'Return these in two parts.');
   }
   if (!rows.length && !grants.length && !issued.length) returnError('RETURN_NOTHING_LEFT', 'There is no returnable value or quantity left.');
-  return { rows, grants, issued, products, goodwill };
+  const physical = new Set(products.map(product => product.selection));
+  if (selected.some(row => row.selections.some(part => 'lotAllocations' in part && part.lotAllocations && !physical.has(part)))) {
+    returnError('RETURN_INVALID_LOTS', 'Confirm lots only for eligible goods received back.');
+  }
+  /** Selected credit top-up rows, in order (each one's refund is its row amount, 0 when skipped). */
+  const topUpLines = selected.flatMap(({ line }) => line.topUp ? [line._id] : []);
+  return { rows, grants, issued, products, goodwill, creditTaken, topUpLines };
 }
 
 function progressFor(prior: { paidShare: number; returnedUnits: number }, sold: number, units: number) {
@@ -420,9 +473,37 @@ async function originalGrant(ctx: ReadCtx, line: Line, content: Content, existin
   return { ...grant, paidUnits: use.before.paid, goodwillUnits: use.before.goodwill };
 }
 
+/**
+ * The account holding a top-up's credit (after a merge, the kept customer's primary at that branch),
+ * as before this return's own reservation (as `originalIssuedVoucher` for a gift voucher). Once the
+ * return is authorized it is the account the return reserved, wherever a merge has moved it since:
+ * a merge never folds a reserved account, so its payout still finds the credit it took.
+ */
+async function originalCreditAccount(ctx: ReadCtx, content: Content, existing?: OrderReturn) {
+  const holder = await creditHolder(ctx, content.voucherId!);
+  if (!holder || !isCredit(holder)) returnError('RETURN_EFFECT_CHANGED', 'The credit has changed.');
+  let account = holder;
+  for (const item of existing && holder.pendingReturnId !== existing._id ? existing.effectsApplied : []) {
+    if (item.kind !== 'voucher') continue;
+    const reserved = await returnGet(ctx, item.voucherId);
+    if (reserved && isCredit(reserved) && reserved.pendingReturnId === existing!._id && reserved.branchId === holder.branchId) {
+      account = reserved;
+      break;
+    }
+  }
+  const effect = existing?.effectsApplied.find(item => item.kind === 'voucher' && item.voucherId === account._id);
+  if (account.pendingReturnId && (account.pendingReturnId !== existing?._id || effect?.kind !== 'voucher')) {
+    returnError('RETURN_BENEFIT_CLAIMED', 'This credit is reserved by another return.');
+  }
+  if (effect?.kind !== 'voucher') return account;
+  const entry = await returnGet(ctx, effect.entryId);
+  if (entry?.voucherId !== account._id || entry.kind !== 'revoke') returnError('RETURN_EFFECT_CHANGED', 'The credit reversal evidence is missing.');
+  return { ...account, paidBalance: entry.before.paid, goodwillBalance: entry.before.goodwill, revision: account.revision - 1 };
+}
+
 async function originalIssuedVoucher(ctx: ReadCtx, line: Line, content: Content, existing?: OrderReturn) {
   const voucher = await returnGet(ctx, content.voucherId!);
-  if (!voucher || voucher.source.kind === 'refund_credit' || voucher.source.lineId !== line._id ||
+  if (!voucher || !('lineId' in voucher.source) || voucher.source.lineId !== line._id ||
       (voucher.source.kind === 'package' && voucher.source.contentKey !== content.contentKey)) {
     returnError('RETURN_EFFECT_CHANGED', 'The issued voucher has changed.');
   }
@@ -438,24 +519,56 @@ async function originalIssuedVoucher(ctx: ReadCtx, line: Line, content: Content,
 
 export async function planReturnStock(ctx: ReadCtx, products: ReturnProduct[]) {
   const moves = new Map<Id<'stockMovements'>, Doc<'stockMovements'>>();
-  const groups = new Map<string, GoodsReturn>();
+  const groups = new Map<Id<'stockMovements'>, GoodsReturn>();
+  const remainingByMove = new Map<Id<'stockMovements'>, Map<LotAllocation['lotId'], ReturnLotState> | null>();
+  const allocationsByPart = new Map<ReturnProduct['selection'], LotAllocation[]>();
   for (const product of products) {
     const move = moves.get(product.movementId) ?? await returnGet(ctx, product.movementId);
     if (!move || move.delta >= 0) returnError('RETURN_NO_SNAPSHOT', 'The original stock movement is missing.');
     moves.set(move._id, move);
-    const key = `${move.variantId}:${move.branchId}`;
-    let group = groups.get(key);
+    let group = groups.get(move._id);
     if (!group) {
       if (groups.size >= sale.distinctVariants) returnError('RETURN_STOCK_LIMIT', 'Return these in two parts.');
       const stock = await readOrderProjection(ctx, () => ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q =>
         q.eq('variantId', move.variantId).eq('branchId', move.branchId)).unique());
       if (!stock) returnError('RETURN_STOCK_MISSING', 'The original stock record is missing.');
-      group = { stock, sellable: 0, damaged: 0 };
-      groups.set(key, group);
+      group = { stock, movementId: move._id, sellable: 0, damaged: 0 };
+      groups.set(move._id, group);
     }
     group[product.disposition] += product.units;
+    const packed = product.content?.packedLots;
+    if (product.disposition !== 'sellable' && !packed) continue;
+    if (!remainingByMove.has(move._id)) {
+      const { tracked, lots } = await readReturnMovementLots(ctx, move);
+      remainingByMove.set(move._id, tracked ? remainingReturnLots(lots) : null);
+    }
+    const remaining = remainingByMove.get(move._id);
+    if (!remaining) {
+      if (packed || product.selection.lotAllocations) returnError('RETURN_INVALID_LOTS', 'This item has no tracked lots.');
+      continue;
+    }
+    const partRemaining = packed && remainingReturnLots(packedReturnLots(
+      [...remaining.values()].map(({ lot, remaining }) => ({ ...lot, quantity: remaining })),
+      packed, product.content?.returnedPackedLots,
+    ));
+    const confirmedLots = selectReturnLots(product.units, product.selection.lotAllocations, partRemaining || remaining);
+    if (packed && product.content) {
+      const used = new Map(product.content.returnedPackedLots?.map(lot => [lot.lotId, lot.quantity]));
+      for (const { lotId, quantity } of confirmedLots) used.set(lotId, (used.get(lotId) ?? 0) + quantity);
+      product.content.returnedPackedLots = Array.from(used, ([lotId, quantity]) => ({ lotId, quantity }));
+    }
+    const allocations = confirmedLots.map(({ lotId, quantity }) => ({ lotId, quantity }));
+    product.summary.lots = confirmedLots;
+    allocationsByPart.set(product.selection, allocations);
+    if (product.disposition !== 'sellable') continue;
+    if (partRemaining) {
+      for (const { lotId, quantity } of allocations) remaining.get(lotId)!.remaining -= quantity;
+    }
+    const combined = new Map(group.lotAllocations?.map(lot => [lot.lotId, lot.quantity]));
+    for (const { lotId, quantity } of allocations) combined.set(lotId, (combined.get(lotId) ?? 0) + quantity);
+    group.lotAllocations = Array.from(combined, ([lotId, quantity]) => ({ lotId, quantity }));
   }
-  return [...groups.values()];
+  return { stock: [...groups.values()], allocationsByPart };
 }
 
 export async function planReturnMoney(
@@ -499,7 +612,7 @@ export async function planReturnMoney(
       : { kind: 'existingVoucher' as const, voucherId: voucher._id, codeMask: null };
     return [{ voucherId: voucher._id, paid, goodwill, destination }];
   });
-  return { external, credits, funding };
+  return { external, credits, funding, payments };
 }
 
 export function approvalReturnReview(

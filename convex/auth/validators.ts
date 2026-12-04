@@ -17,6 +17,7 @@ const invitedBranches = v.array(v.object({ id: v.id('branches'), name: v.string(
 const expiry = v.union(v.null(), v.number());
 
 export const staffAccessMyAccessResult = v.object({
+  needsNameSync: v.optional(v.boolean()),
   email: v.union(v.null(), v.string()),
   role: v.union(v.null(), grantRole),
   companyScope: v.boolean(),
@@ -29,11 +30,13 @@ export const staffAccessMyAccessResult = v.object({
   capabilities: v.object({
     marketing: v.boolean(),
     checkout: v.boolean(),
+    stock: v.optional(v.boolean()),
     approve: v.boolean(),
     operations: v.boolean(),
     manageTeam: v.boolean(),
     settings: v.boolean(),
     bookings: v.boolean(),
+    guestRegistration: v.optional(v.boolean()),
     services: v.boolean(),
     customers: v.boolean(),
     orders: v.boolean(),
@@ -52,6 +55,7 @@ export const staffAccessListPeopleResult = v.array(v.object({
   email: v.string(),
   role: v.union(v.null(), grantRole),
   branchIds,
+  registrationPropertyIds: v.optional(v.array(v.id('properties'))),
   staffGrant: v.union(v.null(), v.object({ id: v.id('staffGrants'), revision: v.number(), role: grantRole, ...grantStatus })),
   separateMarketingAccount: v.boolean(),
   marketingGrant: v.union(v.null(), v.object({ id: v.id('marketingGrants'), revision: v.number(), role: marketingRole, ...grantStatus })),

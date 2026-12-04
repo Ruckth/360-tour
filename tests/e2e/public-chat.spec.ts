@@ -1,4 +1,6 @@
 import hi from "../../messages/hi.json" with { type: "json" };
+import { addDaysIso } from "../../convex/shared/dates";
+import { resortTodayIso } from "../../convex/shared/time";
 import { expectServerReplies, expectInitialSuggestionsTracked } from "./backend";
 import { installMockVisualViewport } from "./chat-viewport";
 import { expect, test, type Locator, type Page } from "./fixtures";
@@ -34,7 +36,8 @@ const localizedSmoke = [
 ];
 
 const CONTACT_PREFILL_MESSAGE =
-  "Hi, I'm interested in having a website built with you. I'm available on [date] at [time]. Could we talk then?";
+  "Hello, I have a question about staying at Auralis Cove Retreat.";
+const CONTACT_EMAIL_SUBJECT = "Stay enquiry — Auralis Cove Retreat";
 const CONTACT_EMAIL = "rugbykritsakorn@gmail.com";
 const LINE_URL = "https://line.me/R/ti/p/@361jhvij";
 
@@ -52,15 +55,7 @@ async function getVisibleBoundingBox(locator: Locator) {
 }
 
 async function chooseLanguage(page: Page, optionName: string) {
-  const languageButtons = page.getByTestId("language-switcher");
-  const buttonCount = await languageButtons.count();
-  for (let index = 0; index < buttonCount; index += 1) {
-    const button = languageButtons.nth(index);
-    if (await button.isVisible()) {
-      await button.click();
-      break;
-    }
-  }
+  await page.getByTestId("language-switcher").filter({ visible: true }).click();
   await page.getByRole("link", { name: optionName }).click();
 }
 
@@ -91,7 +86,7 @@ async function expectPrefilledEmail(link: Locator) {
   const url = new URL(href!);
   expect(url.protocol).toBe("mailto:");
   expect(url.pathname).toBe(CONTACT_EMAIL);
-  expect(url.searchParams.get("subject")).toBe("Website inquiry");
+  expect(url.searchParams.get("subject")).toBe(CONTACT_EMAIL_SUBJECT);
   expect(url.searchParams.get("body")).toBe(CONTACT_PREFILL_MESSAGE);
 }
 
@@ -151,6 +146,8 @@ test("@smoke home page opens chat, shows server replies, and exposes contact cap
   // Start a new conversation before testing another automatic reply; never fake a resumed AI turn.
   await expect(page.getByRole("status").filter({ hasText: "A team member will reply here shortly." })).toBeVisible();
   await page.getByRole("button", { name: /Restart chat/i }).click();
+  // G22: a non-empty conversation asks before it is discarded.
+  await page.getByRole("button", { name: "Start a new chat", exact: true }).click();
   await expect(page.getByText("Ask anything?")).toBeVisible();
   const bookingInitial = await initialChipTexts(page);
   await page.getByPlaceholder("Ask a question").fill("What do I get when I book direct?");
@@ -162,6 +159,8 @@ test("@smoke home page opens chat, shows server replies, and exposes contact cap
   await expectFreshFollowUpChips(page, bookingInitial);
 
   await page.getByRole("button", { name: /Restart chat/i }).click();
+  // G22: a non-empty conversation asks before it is discarded.
+  await page.getByRole("button", { name: "Start a new chat", exact: true }).click();
   await expect(page.getByText("Ask anything?")).toBeVisible();
   await page.getByPlaceholder("Ask a question").fill("Do you have airport pickup?");
   await page.getByRole("button", { name: "Send message" }).click();
@@ -169,6 +168,8 @@ test("@smoke home page opens chat, shows server replies, and exposes contact cap
   await expectServerReplies(page, 1);
 
   await page.getByRole("button", { name: /Restart chat/i }).click();
+  // G22: a non-empty conversation asks before it is discarded.
+  await page.getByRole("button", { name: "Start a new chat", exact: true }).click();
   await expect(page.getByText("Do you have airport pickup?")).toHaveCount(0);
   await expect(page.getByText("Ask anything?")).toBeVisible();
   await expect(
@@ -247,19 +248,34 @@ test("localized mobile chat trigger keeps the locale on the chat page", async ({
   await expect(page).toHaveURL(/\/th$/);
 });
 
-test("mobile chat trigger stays in the same position on booking and home", async ({ page }) => {
+test("mobile home pairs Chat with Book and booking keeps Continue clear", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 760 });
 
   await page.goto("/");
-  const homeTrigger = page.getByRole("link", { name: "Open concierge chat" });
-  const homeBox = await getVisibleBoundingBox(homeTrigger);
+  const chatName = "Open concierge chat";
+  const form = page.getByTestId("home-quick-booking-form");
+  const homeBook = form.getByRole("button", { name: "Book", exact: true });
+  const homeChat = form.getByRole("link", { name: chatName, exact: true });
+  await expect(page.getByRole("link", { name: chatName, exact: true })).toHaveCount(1);
+  await expect(homeChat).toBeInViewport({ ratio: 1 });
+  const [bookBox, chatBox] = await Promise.all([getVisibleBoundingBox(homeBook), getVisibleBoundingBox(homeChat)]);
+  expect(chatBox.height).toBeGreaterThanOrEqual(44);
+  expect(chatBox.x).toBeGreaterThanOrEqual(bookBox.x + bookBox.width);
+  expect(Math.abs(chatBox.y - bookBox.y)).toBeLessThanOrEqual(1);
+  await homeChat.click();
+  await expect(page).toHaveURL((url) => url.pathname === "/chat" && url.searchParams.get("returnTo") === "/");
 
-  await page.goto("/booking");
-  const bookingTrigger = page.getByRole("link", { name: "Open concierge chat" });
-  const bookingBox = await getVisibleBoundingBox(bookingTrigger);
-
-  expect(Math.abs(bookingBox!.x - homeBox!.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(bookingBox!.y - homeBox!.y)).toBeLessThanOrEqual(1);
+  const checkIn = addDaysIso(resortTodayIso(), 128);
+  await page.goto(`/booking?checkin=${checkIn}&nights=2&unit=garden-suite`);
+  const actions = page.getByTestId("booking-actions");
+  const continueButton = actions.getByRole("button", { name: "Continue", exact: true });
+  await expect(actions).toHaveCSS("position", "sticky");
+  await expect(continueButton).toBeEnabled();
+  await expect(continueButton).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("link", { name: chatName, exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: chatName, exact: true })).toHaveCount(0);
+  await continueButton.click();
+  await expect(page.getByRole("button", { name: "Details & pay", exact: true })).toHaveAttribute("aria-current", "step");
 });
 
 test("mobile chat page keeps the composer visible while typing", async ({ page }) => {

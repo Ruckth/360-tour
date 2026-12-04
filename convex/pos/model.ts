@@ -1,6 +1,7 @@
 // POS model interface. Implementations stay private; endpoints are never re-exported.
 export { orderLineLinks, sourceLineLinks, activeSourceLink } from './private/lineLinks';
 export { isOpenOrder, isSettledOrder, nextCounter, insertOrder, ensureLinkedOrder, orderDeleteBlocker, deletePlaceholderOrders, assertNotOnOpenOrder, activeOrderFor } from './private/orderLinks';
+export { assertDeskStayReleased, stayCollectionPanel, reserveDirectStayCollection } from './private/directPanels';
 export { orderPaymentRecord } from './private/orderLifecycle';
 export { assertExistingMoneyFlow } from './private/returnGuards';
 export {
@@ -9,8 +10,11 @@ export {
 } from './private/tillPayments';
 export {
   DIRECT_PANEL_STALE_MS, assertInstruction, closeSettledDirectPanel, deleteDirectPanel, directInstructionArgs, directPanelPage,
-  directPanelSettled, directPanelTill, findDirectPanel, matchesInstruction, orderDirectPanels, ownsPanel, panelInstanceId, panelOwner, panelRevision,
+  directPanelSettled, directPanelsHold, directPanelTill, findDirectPanel, matchesInstruction, orderDirectPanels, ownsPanel, panelInstanceId, panelOwner, panelRevision,
   linkReceipt, patchDirectPanel, readDirectPanels, receiptRecordsPanel, receiptUsed, registerDirectPanel, settlingPanel, type DirectInstruction, type DirectPanel,
 } from './private/directPanels';
 export { profitFees } from './private/profitFees';
 export { profitReceiptReader } from './private/profitReceipt';
+export { assertCustomerCanLink, canSeeCustomerStays, cappedPage, pageSize, requireCompanyScope, withoutStayCounts } from './private/customerAccess';
+export { customerTiers, markBookingPayersStale, markCustomerValueStale, markOrderValueStale } from './private/customerValueQueue';
+export { markChaseStale, markOrderChaseStale } from './private/customerChaseQueue';

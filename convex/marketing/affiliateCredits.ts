@@ -187,7 +187,7 @@ async function orderCreditMoney(ctx: CreditCtx, row: Doc<'orders'> | null) {
       : [],
   ]);
   const saleDate = row.paymentEffectiveAt ?? row.paidAt;
-  const excluded = lines.filter(line => excludesAffiliateCredit(line.kind));
+  const excluded = lines.filter(line => excludesAffiliateCredit(line));
   const excludedIds = new Set(excluded.map(line => line._id));
   const excludedExternal = excluded.reduce((total, line) => {
     const external = line.saleSnapshot?.tenderCells.find(cell => cell.kind === 'external');

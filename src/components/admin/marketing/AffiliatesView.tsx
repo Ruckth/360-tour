@@ -1,10 +1,11 @@
 "use client";
+import { SelectField } from "@/components/ui/select-field";
 import { satangToBaht } from "convex/shared/money";
 
 
 import { staffDateTime } from "@/lib/staff-time";
 import { Disclosure } from "@/components/ui/disclosure";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "convex/_generated/api";
@@ -13,6 +14,7 @@ import type { AffiliateRow, CreditRow } from 'convex/shared/marketingAffiliateTy
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import {
   Callout,
@@ -66,8 +68,6 @@ const money = (amount: number) =>
   new Intl.NumberFormat("en-GB", { style: "currency", currency: "THB" }).format(
     satangToBaht(amount),
   );
-const fieldClass =
-  "min-h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm";
 const flagLabels: Record<string, string> = {
   affiliate_conflict: "Link and coupon name different partners",
   referral_claimed_slug: "Partner slug claimed without a recorded visit",
@@ -102,6 +102,8 @@ export function AffiliatesView({
   actions,
   onSelectPartner,
   selectedPartner,
+  focusedPartner,
+  missingPartner,
   origin,
   children,
 }: {
@@ -114,8 +116,10 @@ export function AffiliatesView({
   actions: AffiliateActions;
   origin: string;
   selectedPartner: string;
+  focusedPartner?: string;
+  missingPartner?: boolean;
   onSelectPartner: (id: string) => void;
-  children: ReactNode;
+  children: ReactNode | ((partnerFilter: ReactNode) => ReactNode);
 }) {
   const confirm = useConfirm();
   const sheet = useEditorSheet<{ partner?: AffiliateRow }>();
@@ -146,6 +150,17 @@ export function AffiliatesView({
       setBusy(null);
     }
   }
+  const partnerFilter = (
+      <div className="grid gap-1.5">
+        <Label htmlFor="affiliate-filter">Referral partner</Label>
+        <SelectField
+          id="affiliate-filter"
+          value={selectedPartner}
+          onValueChange={onSelectPartner}
+          options={[{ value: "all", label: "All partners" }, ...(partners ?? []).map(p => ({ value: p._id, label: p.name }))]}
+        />
+      </div>
+  );
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-7xl gap-5 px-4 py-4 sm:px-6">
       <div className="flex flex-wrap items-start gap-3">
@@ -177,6 +192,7 @@ export function AffiliatesView({
       {campaigns?.length === 0 && !actions.saveCampaign && (
         <Callout>Create a campaign before adding a partner.</Callout>
       )}
+      {missingPartner && <p role="status">This partner is unavailable. Showing your referral partners.</p>}
       {partners === undefined ? (
         <p role="status">Loading partners…</p>
       ) : partners.length === 0 ? (
@@ -186,7 +202,7 @@ export function AffiliatesView({
         </Callout>
       ) : (
         <ul className="grid min-w-0 gap-3 md:grid-cols-2">
-          {partners.map((partner) => (
+          {partners.filter((partner) => !focusedPartner || partner._id === focusedPartner).map((partner) => (
             <li
               key={partner._id}
               className="grid min-w-0 gap-3 rounded-xl border border-border bg-card p-4"
@@ -271,23 +287,7 @@ export function AffiliatesView({
           ))}
         </ul>
       )}
-      <div className="grid gap-1.5">
-        <Label htmlFor="affiliate-filter">Referral partner</Label>
-        <select
-          id="affiliate-filter"
-          className={fieldClass}
-          value={selectedPartner}
-          onChange={(e) => onSelectPartner(e.target.value)}
-        >
-          <option value="all">All partners</option>
-          {partners?.map((p) => (
-            <option key={p._id} value={p._id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </div>
-      {children}
+      {typeof children === "function" ? children(partnerFilter) : <>{partnerFilter}{children}</>}
       <EditorSheet
         open={sheet.editing !== null}
         onClose={() => void sheet.close()}
@@ -556,10 +556,9 @@ function PartnerEditor({
             </Field>
           </div>
           <Field label="Notes" id="partner-notes">
-            <textarea
+            <Textarea
               id="partner-notes"
               maxLength={4000}
-              className={fieldClass}
               value={form.notes}
               onChange={(e) => set("notes", e.target.value)}
             />
@@ -574,21 +573,15 @@ function PartnerEditor({
             Assignments apply to future sales and do not change saved referral
             history.
           </p>
-          <select
+          <SelectField
             aria-label="Coupon to assign"
-            className={fieldClass}
             value={coupon}
-            onChange={(e) => setCoupon(e.target.value)}
-          >
-            <option value="">Choose a coupon</option>
-            {coupons
-              .filter((c) => !c.affiliateId || c.affiliateId === partner._id)
-              .map((c) => (
-                <option key={c._id} value={c._id}>
-                  {c.code}
-                </option>
-              ))}
-          </select>
+            onValueChange={setCoupon}
+            options={[
+              { value: "", label: "Choose a coupon" },
+              ...coupons.filter(c => !c.affiliateId || c.affiliateId === partner._id).map(c => ({ value: c._id, label: c.code })),
+            ]}
+          />
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
@@ -625,12 +618,16 @@ function PartnerEditor({
 
 export function CreditList({
   credits,
+  partnerName = "All partners",
+  partnerFilter,
   partial,
   state,
   onState,
   onOpen,
 }: {
   credits: CreditRow[] | undefined;
+  partnerName?: string;
+  partnerFilter?: ReactNode;
   partial: boolean;
   state: string;
   onState: (value: string) => void;
@@ -639,23 +636,30 @@ export function CreditList({
   return (
     <section className="grid gap-3" aria-label="Referral credit review">
       <h2 className="text-lg font-semibold">Referral credit review</h2>
-      <select
-        className={fieldClass}
+      <div className="grid gap-2 sm:grid-cols-2">
+      {partnerFilter}
+      <label className="grid gap-1.5 text-sm font-medium">
+      Credit status
+      <SelectField
         aria-label="Credit status"
         value={state}
-        onChange={(e) => onState(e.target.value)}
-      >
-        {["all", "pending", "approved", "rejected", "reversed"].map((s) => (
-          <option key={s} value={s}>
-            {s === "all" ? "All statuses" : s[0].toUpperCase() + s.slice(1)}
-          </option>
-        ))}
-      </select>
+        onValueChange={onState}
+        options={["all", "pending", "approved", "rejected", "reversed"].map(value => ({
+          value, label: value === "all" ? "All statuses" : value[0].toUpperCase() + value.slice(1),
+        }))}
+      />
+      </label>
+      </div>
       {partial && (
         <Callout tone="warning">
           This queue is limited. Filter by partner and status to narrow the
           results.
         </Callout>
+      )}
+      {credits !== undefined && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {credits.length}{partial ? "+" : ""} results · {partnerName} · {state === "all" ? "All statuses" : state[0].toUpperCase() + state.slice(1)}
+        </p>
       )}
       {credits === undefined ? (
         <p role="status">Loading credits…</p>
@@ -718,6 +722,19 @@ export function CreditReview({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const credit = detail?.credit;
+  const candidates = credit?.candidates;
+  const partnerOptions = useMemo(() => {
+    const partners = new Map<string, { name: string; origins: Set<string> }>();
+    for (const { affiliateId, name, origin, eligible } of candidates ?? []) {
+      if (!eligible) continue;
+      const partner = partners.get(affiliateId);
+      if (partner) partner.origins.add(origin);
+      else partners.set(affiliateId, { name, origins: new Set([origin]) });
+    }
+    return Array.from(partners, ([value, { name, origins }]) => ({
+      value, label: `${name} (${[...origins].join(", ")})`,
+    }));
+  }, [candidates]);
   async function decide(decision: "approved" | "rejected") {
     if (!credit) return;
     setBusy(true);
@@ -830,33 +847,19 @@ export function CreditReview({
             {canReview && credit.state === "pending" && (
               <>
                 <Field label="Partner to credit" id="credit-candidate">
-                  <select
+                  <SelectField
                     id="credit-candidate"
-                    className={fieldClass}
                     value={candidate}
-                    onChange={(e) => setCandidate(e.target.value)}
-                  >
-                    <option value="">
-                      {credit.flags.includes("affiliate_conflict")
-                        ? "Choose a partner to resolve conflict"
-                        : "Use saved partner"}
-                    </option>
-                    {credit.candidates
-                      .filter((c) => c.eligible)
-                      .map((c, i) => (
-                        <option
-                          key={`${c.affiliateId}-${i}`}
-                          value={c.affiliateId}
-                        >
-                          {c.name} ({c.origin})
-                        </option>
-                      ))}
-                  </select>
+                    onValueChange={setCandidate}
+                    options={[
+                      { value: "", label: credit.flags.includes("affiliate_conflict") ? "Choose a partner to resolve conflict" : "Use saved partner" },
+                      ...partnerOptions,
+                    ]}
+                  />
                 </Field>
                 <Field label="Decision reason" id="credit-reason">
-                  <textarea
+                  <Textarea
                     id="credit-reason"
-                    className={fieldClass}
                     maxLength={1000}
                     required
                     value={reason}

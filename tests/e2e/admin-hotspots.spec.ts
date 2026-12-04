@@ -54,6 +54,8 @@ test("the visual editor opens from the keyboard, places and moves a hotspot, and
       await canvas.click();
       return label.isVisible();
     }).toBe(true);
+    await editor.getByRole("combobox", { name: "Leads to room" }).click();
+    await page.getByRole("option", { name: "Pool", exact: true }).click();
     await label.fill("Walk to the pool");
     await editor.getByRole("button", { name: "Done" }).click();
 
@@ -68,6 +70,25 @@ test("the visual editor opens from the keyboard, places and moves a hotspot, and
     await page.mouse.up();
     await expect.poll(async () => Math.abs((await marker.boundingBox())!.x - before!.x)).toBeGreaterThan(30);
 
+    await page.setViewportSize({ width: 390, height: 844 });
+    const list = editor.getByRole("complementary", { name: "Hotspot list" });
+    const editPosition = list.getByRole("button", { name: /Edit Walk to the pool/ });
+    if (await editPosition.getAttribute("aria-pressed") !== "true") {
+      await editPosition.focus();
+      await page.keyboard.press("Enter");
+    }
+    const elevation = list.getByRole("textbox", { name: "Elevation" });
+    await elevation.fill("");
+    await elevation.pressSequentially("-15");
+    await elevation.press("Tab");
+    await expect(elevation).toHaveValue("-15");
+    const nudge = list.getByRole("button", { name: "Up 5°" });
+    await nudge.focus();
+    await page.keyboard.press("Enter");
+    await expect(elevation).toHaveValue("-10");
+    await list.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(editPosition).toBeFocused();
+
     await editor.getByRole("button", { name: "Save hotspots" }).click();
     await expect(editor).toHaveCount(0);
     await expect(trigger).toBeFocused();
@@ -79,6 +100,15 @@ test("the visual editor opens from the keyboard, places and moves a hotspot, and
 
     await page.keyboard.press("Enter");
     await expect(editor.getByTestId("tour-hotspot")).toHaveText("Walk to the pool");
+    await expect(editor.getByRole("button", { name: "Save hotspots" })).toBeDisabled();
+    const mode = editor.getByRole("group", { name: "Hotspot editing mode" });
+    await expect(mode.getByRole("button", { name: "Look", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(editor.getByRole("button", { name: "Add here", exact: true })).toHaveCount(0);
+    await mode.getByRole("button", { name: "Add", exact: true }).click();
+    await editor.getByRole("button", { name: "Add here", exact: true }).click();
+    await expect(editor.getByRole("heading", { name: "Hotspots (2)" })).toBeVisible();
+    await mode.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(editor.getByRole("heading", { name: "Hotspots (1)" })).toBeVisible();
     await expect(editor.getByRole("button", { name: "Save hotspots" })).toBeDisabled();
     await page.keyboard.press("Escape");
     await expect(editor).toHaveCount(0);

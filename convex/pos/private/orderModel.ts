@@ -1,7 +1,11 @@
+import { orderSellingBranch } from '../../shared/branchTypes';
+import { refreshMemberShares } from './membershipModel';
 import { ConvexError, v, type Infer } from 'convex/values';
+import { markOrderChaseStale } from './customerChaseQueue';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { isDocumentedLiveRefund } from '../../bookings/model';
+import { checkoutExpiresAt } from '../../shared/siteSettings';
 import { attemptKey } from '../../shared/bookingMoney';
 import { couponVersion } from '../../marketing/model';
 import { resortTodayIso } from '../../shared/time';
@@ -18,6 +22,8 @@ import { resortLocalParts } from '../../shared/time';
 import { assertCashierDiscount, type StaffActor } from '../../auth/model';
 import { lineDiscountValidator } from '../../shared/staffTypes';
 import { ownsPaymentAttempt, paymentTabArgs } from './tillPayments';
+import { assertCustomerCanLink } from './customerAccess';
+import { linkOrderCustomer } from './customerModel';
 
 /**
  * Staff POS orders. An order is the persistent commercial record: a permanent order number,
@@ -113,13 +119,27 @@ export function oneSource(args: { bookingId?: Id<'bookings'>; appointmentId?: Id
 const swapOwner = v.object({ tillId: v.string(), ...paymentTabArgs });
 export const swapOwnerArgs = { swapOwner: v.optional(swapOwner) };
 type SwapOwner = Infer<typeof swapOwner>;
-type EditActor = Pick<StaffActor, 'email'> & Partial<Pick<StaffActor, 'tokenIdentifier'>>;
+type EditActor = Pick<StaffActor, 'email'> & Partial<Pick<StaffActor, 'tokenIdentifier' | 'companyScope' | 'branchIds'>>;
+
+/**
+ * The order a first-write command changes. When it starts a new order, `customerId` (Checkout's
+ * ?customer= payer) is checked and linked in the same transaction, as linkCustomer would; a refused
+ * customer creates no order. With an existing order, `customerId` is ignored.
+ */
+export async function orderForWrite(ctx: MutationCtx, args: { orderId?: Id<'orders'>; customerId?: Id<'customers'>; swapOwner?: SwapOwner }, actor: EditActor): Promise<Order> {
+	if (args.orderId || !args.customerId) return await editableOrder(ctx, args.orderId, actor, args.swapOwner);
+	const customer = assertCustomerCanLink(await ctx.db.get(args.customerId));
+	return await linkOrderCustomer(ctx, await insertOrder(ctx, actor.email), customer, actor.email);
+}
 
 /** The order to change, created on first use. Paid and void orders never change. */
 export async function editableOrder(ctx: MutationCtx, orderId: Id<'orders'> | undefined, actor: EditActor, swap?: SwapOwner): Promise<Order> {
 	if (!orderId) return await insertOrder(ctx, actor.email);
 	const order = await ctx.db.get(orderId);
-	if (!order) throw new ConvexError('Order not found');
+	const sellsAt = orderSellingBranch(order);
+	if (!order || sellsAt && !actor.companyScope && !actor.branchIds?.includes(sellsAt)) {
+		throw new ConvexError('Order not found');
+	}
 	if (order.status === 'paid') throw new ConvexError('This order is already paid');
 	if (order.status === 'void') throw new ConvexError('This order was voided');
 	if (order.status === 'discarded') throw new ConvexError(DISCARDED_ORDER);
@@ -131,6 +151,8 @@ export async function editableOrder(ctx: MutationCtx, orderId: Id<'orders'> | un
       throw new ConvexError({ code: 'payment_in_progress', message: 'Resolve the payment in progress before changing this order.' });
     }
   }
+	// Every draft edit comes through here: the payer's To chase balance may change (a failed edit rolls this back).
+	await markOrderChaseStale(ctx, order);
 	return order;
 }
 
@@ -150,7 +172,7 @@ export function orderCouponUnavailable(problem: PosCouponProblem, couponCode?: s
  * reserve nothing. The usage limit and budget always come from the current version: they are how
  * a marketer stops a promotion, so lowering them stops open orders too.
  */
-export async function quoteOrderCoupon(ctx: ReadCtx, lines: Array<Pick<Line, 'kind' | 'unitPrice' | 'qty' | 'discount' | 'priceOverride' | 'couponDiscount' | 'bookingId' | 'fee'> & { _id: string }>, couponId: Id<'coupons'>, version: number, extraBookingId?: Id<'bookings'>, booking: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null> = id => ctx.db.get(id)): Promise<OrderCouponResult> {
+export async function quoteOrderCoupon(ctx: ReadCtx, lines: Array<Pick<Line, 'kind' | 'unitPrice' | 'qty' | 'discount' | 'priceOverride' | 'couponDiscount' | 'bookingId' | 'fee'> & { _id: string }>, couponId: Id<'coupons'>, version: number, extraBookingId?: Id<'bookings'>, booking: (id: Id<'bookings'>) => Promise<Doc<'bookings'> | null> = id => ctx.db.get(id), today = resortTodayIso()): Promise<OrderCouponResult> {
 	const coupon = await ctx.db.get(couponId);
 	if (!coupon) return { ok: false, problem: { code: 'not_found' } };
 	const rules = await couponVersion(ctx, couponId, version);
@@ -162,7 +184,7 @@ export async function quoteOrderCoupon(ctx: ReadCtx, lines: Array<Pick<Line, 'ki
 		if ((await booking(bookingId))?.promotion?.couponId === couponId) usedOnAttachedStay = true;
 	}
 	return evaluateOrderCoupon({
-		lines: lines.map(line => ({ ...line, id: line._id })), today: resortTodayIso(), usedOnAttachedStay,
+		lines: lines.map(line => ({ ...line, id: line._id })), today, usedOnAttachedStay,
 		coupon: { ...rules, usageLimit: limits.usageLimit, discountBudget: limits.discountBudget, code: coupon.code, version, status: coupon.status,
 			used: coupon.used, held: coupon.held, discountGranted: coupon.discountGranted, heldDiscount: coupon.heldDiscount }
 	});
@@ -182,6 +204,8 @@ export async function writeCouponShares(ctx: MutationCtx, lines: Line[], result:
 export async function refreshOrder(ctx: MutationCtx, orderId: Id<'orders'>, couponBookingId?: Id<'bookings'>) {
 	const [order, lines] = await Promise.all([ctx.db.get(orderId), orderLines(ctx, orderId)]);
 	if (!order || !isOpenOrder(order)) throw new Error('Only an unpaid order can be refreshed');
+	// Member prices first (Customers Phase 4d): the coupon discounts what they leave.
+	await refreshMemberShares(ctx, order, lines);
 	if (order.promotion) {
 		const result = await quoteOrderCoupon(ctx, lines, order.promotion.couponId, order.promotion.couponVersion, couponBookingId);
 		await writeCouponShares(ctx, lines, result);
@@ -205,6 +229,9 @@ export async function refreshOrder(ctx: MutationCtx, orderId: Id<'orders'>, coup
 	}
 	await ctx.db.patch(orderId, {
 		...(releaseSource ? { bookingId: undefined, appointmentId: undefined, implicitSourceLink: undefined } : {}),
+		...(order.stockBranchId && !lines.some(line => line.kind === 'product' || line.kind === 'package' || line.retailRange) ? { stockBranchId: undefined } : {}),
+		// A prepaid credit branch lasts while a top-up row or a payment (which may spend credit) holds it.
+		...(order.creditBranchId && !order.activeAttemptId && !lines.some(line => line.topUp) ? { creditBranchId: undefined } : {}),
 		itemCount: lines.reduce((n, line) => n + line.qty, 0),
 		total: totals.total,
 		due: totals.due,
@@ -254,11 +281,18 @@ export async function logOrder(ctx: MutationCtx, orderId: Id<'orders'>, actor: s
 }
 
 export function appointmentAttachable(appointment: Doc<'appointments'>) {
+	if (appointment.rangeOffer) return false;
 	return appointment.paymentStatus === 'unpaid' && appointment.status !== 'cancelled' && appointment.status !== 'no_show';
 }
 
+export function appointmentRangePosReason(appointment: Doc<'appointments'>): string | null {
+	if (!appointment.rangeOffer) return null;
+	if (!appointment.rangeFinal) return 'Set the final price within the agreed range on the appointment before taking the balance.';
+	return 'Settle ranged service deposits and balances from the appointment sheet or guest payment link so the deposit is credited accurately.';
+}
+
 export function bookingCheckoutBlock(booking: Doc<'bookings'>) {
-	return booking.paymentStatus !== 'paid' && (booking.stripeCheckoutExpiresAt ?? 0) > Date.now() ? ONLINE_CHECKOUT : null;
+	return checkoutExpiresAt(booking) > Date.now() ? ONLINE_CHECKOUT : null;
 }
 
 export function bookingClosedReason(booking: Doc<'bookings'>) {
@@ -282,7 +316,7 @@ export async function bookingLine(ctx: ReadCtx, booking: Doc<'bookings'>, reads:
 		kind: 'booking' as const,
 		bookingId: booking._id,
 		name: `Stay · ${property?.name ?? 'Villa'}`,
-		detail: `${booking.checkIn} → ${booking.checkOut} · ${booking.nights} ${booking.nights === 1 ? 'night' : 'nights'}${booking.confirmationCode ? ` · ${booking.confirmationCode}` : ''}${booking.providerRefundWaived ? ` · ${booking.providerRefundWaived / 100} ${booking.currency} refunded charge waived` : ''}`,
+		detail: `${booking.checkIn} → ${booking.checkOut} · ${booking.nights} ${booking.nights === 1 ? 'night' : 'nights'}${booking.confirmationCode ? ` · ${booking.confirmationCode}` : ''}${booking.providerRefundWaived ? ` · ${booking.providerRefundWaived / 100} ${booking.currency} refunded charge waived` : ''}${booking.rangeFinal ? ` · ${booking.rangeFinal.condition}` : ''}`,
 		unitPrice: bookingChargeTotal(booking),
 		// Booking overrides are authorized by operations (Owner/Manager); checkout starts at that agreed charge.
 		catalogUnitPrice: bookingChargeTotal(booking),
@@ -299,8 +333,11 @@ export function lineDuration(line: Pick<Line, 'durationMin' | 'kind' | 'detail'>
 	return detailDuration ? Number(detailDuration[1]) : undefined;
 }
 
+export async function bookedServiceName(ctx: ReadCtx, appointment: Doc<'appointments'>, reads: OrderReads = directReads(ctx)) {
+	return appointment.serviceNameSnapshot ?? (await reads.service(appointment.serviceId))?.name ?? 'Appointment';
+}
+
 export async function appointmentLine(ctx: ReadCtx, appointment: Doc<'appointments'>) {
-	const service = await ctx.db.get(appointment.serviceId);
 	const { date, time } = resortLocalParts(appointment.start);
 	const durationMin = (appointment.end - appointment.start) / 60_000;
 	return {
@@ -308,7 +345,7 @@ export async function appointmentLine(ctx: ReadCtx, appointment: Doc<'appointmen
 		appointmentId: appointment._id,
 		serviceId: appointment.serviceId,
 		durationMin,
-		name: service?.name ?? 'Appointment',
+		name: await bookedServiceName(ctx, appointment),
 		detail: `${date} ${time} · ${durationMin} min · ${appointment.confirmationCode}`,
 		unitPrice: appointment.price,
 		catalogUnitPrice: appointment.price,
@@ -344,6 +381,9 @@ export async function sourceIssue(ctx: ReadCtx, line: Line, reads: OrderReads = 
 	if (line.appointmentId) {
 		const appointment = await reads.appointment(line.appointmentId);
 		if (!appointment) return { kind: 'gone', message: 'This appointment no longer exists. Remove it from the order.' };
+		const rangedReason = appointmentRangePosReason(appointment);
+		if (rangedReason) return { kind: 'settled', message: `${rangedReason} Remove it from the order.` };
+		if ((appointment.stripeCheckoutExpiresAt ?? 0) > Date.now()) return { kind: 'online', message: ONLINE_CHECKOUT };
 		if (!appointmentAttachable(appointment)) return { kind: 'settled', message: 'This appointment was paid or cancelled since it was added. Remove it from the order.' };
 		if (line.durationMin === undefined) {
 			return { kind: 'changed', message: 'Update the row to confirm the appointment duration and review the total.' };
@@ -403,6 +443,9 @@ async function prepareAttach(ctx: MutationCtx, order: Order, source: OrderSource
 		appointment = (await ctx.db.get(source.appointmentId)) ?? undefined;
 		if (!appointment) throw new ConvexError('Appointment not found');
 		assertVisitReturnAvailable(appointment);
+		const rangedReason = appointmentRangePosReason(appointment);
+		if (rangedReason) throw new ConvexError(rangedReason);
+		if ((appointment.stripeCheckoutExpiresAt ?? 0) > Date.now()) throw new ConvexError(ONLINE_CHECKOUT);
 		if (!appointmentAttachable(appointment)) throw new ConvexError('This appointment has nothing left to pay');
 		assertBaht(appointment.currency, 'This appointment');
 		line = await appointmentLine(ctx, appointment);
@@ -462,10 +505,9 @@ export async function stayRef(ctx: ReadCtx, bookingId: Id<'bookings'>, linked: b
 export async function appointmentRef(ctx: ReadCtx, appointmentId: Id<'appointments'>, linked: boolean, found?: Doc<'appointments'> | null, reads: OrderReads = directReads(ctx)): Promise<SourceRef> {
 	const appointment = found === undefined ? await reads.appointment(appointmentId) : found;
 	if (!appointment) return { kind: 'appointment', id: appointmentId, reference: 'Deleted appointment', guestName: undefined, guestPhone: undefined, guestEmail: undefined, name: 'Appointment', linked };
-	const service = await reads.service(appointment.serviceId);
 	return {
 		kind: 'appointment', id: appointment._id, reference: appointment.confirmationCode,
-		guestName: appointment.guestName || undefined, guestPhone: appointment.guestPhone || undefined, guestEmail: appointment.guestEmail, name: service?.name ?? 'Appointment', linked
+		guestName: appointment.guestName || undefined, guestPhone: appointment.guestPhone || undefined, guestEmail: appointment.guestEmail, name: await bookedServiceName(ctx, appointment, reads), linked
 	};
 }
 
@@ -549,8 +591,8 @@ export async function catalogItems(ctx: QueryCtx) {
 	]);
 	// Only baht prices can go on an order (see assertBaht).
 	return {
-		services: services.filter((s) => s.currency === CURRENCY).map((s) => ({ _id: s._id, name: s.name, category: s.category, description: s.description, durationMin: s.durationMin, price: s.price, options: serviceOptions(s), currency: s.currency, staffIds: s.staffIds, imageUrl: s.imageUrl })),
-		rooms: properties.filter((p) => p.currency === CURRENCY).map((p) => ({ _id: p._id, name: p.name, tagline: p.tagline, price: p.pricePerNight, currency: p.currency, maxGuests: p.maxGuests, imageUrl: villaPhoto(p) })),
+		services: services.filter((s) => s.currency === CURRENCY).map((s) => ({ _id: s._id, name: s.name, category: s.category, description: s.description, durationMin: s.durationMin, price: s.price, ...(s.rangedPrice ? { rangedPrice: s.rangedPrice } : {}), options: serviceOptions(s), currency: s.currency, staffIds: s.staffIds, imageUrl: s.imageUrl })),
+		rooms: properties.filter((p) => p.currency === CURRENCY).map((p) => ({ _id: p._id, name: p.name, tagline: p.tagline, price: p.pricePerNight, ...(p.rangedPrice ? { rangedPrice: p.rangedPrice } : {}), currency: p.currency, maxGuests: p.maxGuests, imageUrl: villaPhoto(p) })),
 		/** No extras catalog exists yet; the Extras tab offers custom items. */
 		extras: [] as Array<{ name: string; price: number; category: string }>,
 		staff: staff.map((s) => ({ _id: s._id, name: s.name, color: s.color }))
@@ -579,10 +621,11 @@ export function discardedField(order: Order): { discarded?: DiscardedInfo | null
 		: {};
 }
 
-export const addItemArgs = v.object({ ...swapOwnerArgs, orderId: v.optional(v.id('orders')), item: itemValidator });
+/** `customerId`: the payer to link when this write starts a new order (see orderForWrite). */
+export const addItemArgs = v.object({ ...swapOwnerArgs, orderId: v.optional(v.id('orders')), customerId: v.optional(v.id('customers')), item: itemValidator });
 
 /** Adds a stay or appointment to the order (a new order if none is given). */
-export const attachArgs = v.object({ ...swapOwnerArgs, orderId: v.optional(v.id('orders')), ...sourceArgs });
+export const attachArgs = v.object({ ...swapOwnerArgs, orderId: v.optional(v.id('orders')), customerId: v.optional(v.id('customers')), ...sourceArgs });
 
 export const updateLineArgs = v.object({
   ...swapOwnerArgs,

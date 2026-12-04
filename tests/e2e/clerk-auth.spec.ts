@@ -3,7 +3,6 @@ import { clerk } from "@clerk/testing/playwright";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { recordExactCash } from "../support/exact-cash-payment";
 
 function backend() {
   const url = process.env.NEXT_PUBLIC_CONVEX_URL!;
@@ -101,7 +100,11 @@ test("@smoke cashier browser session authorizes checkout and preserves manager-o
   ).toHaveCount(0);
 
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.getByRole("button", { name: "Connect display" }).click();
+  await page.setViewportSize({ width: 360, height: 844 });
+  await expect(page.getByTestId("order-title")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Orders", exact: true })).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "More checkout actions" }).click();
+  await page.getByRole("menuitem", { name: "Customer display" }).click();
   const pairing = page.getByRole("dialog", { name: "Customer display" });
   await pairing.getByRole("button", { name: "Create link" }).click();
   await expect(pairing.locator('svg[aria-label="QR code for the display link"] path').first()).toBeVisible();
@@ -147,7 +150,8 @@ test("owner checkout interactions persist a local cash receipt across reload", a
   const reviewed = await owner.query(api.pos.orders.getOrder, { orderId });
   expect(reviewed?.totals.due).toBe(item.price * 2);
   // Local cash recording only: this path cannot contact a payment/refund provider.
-  await recordExactCash(order);
+  await order.getByRole("button", { name: /^Cash(?: ฿[\d,.]+)?$/ }).click();
+  await order.getByRole("button", { name: /^Confirm · ฿[\d,.]+ cash received$/ }).click();
   await expect(
     page.getByRole("article", { name: "Receipt", exact: true }),
   ).toContainText(item.name);
@@ -165,4 +169,17 @@ test("owner checkout interactions persist a local cash receipt across reload", a
   const reloaded = await owner.query(api.pos.orders.getOrder, { orderId });
   expect(reloaded?.payments).toEqual(paid?.payments);
   expect(reloaded?.lines[0].qty).toBe(2);
+  await page.getByRole("button", { name: "New sale", exact: true }).click();
+  const orders = page.getByRole("button", { name: "Orders", exact: true });
+  await orders.click();
+  const dialog = page.getByRole("dialog", { name: "Orders", exact: true });
+  await dialog.getByRole("radio", { name: "Paid", exact: true }).click();
+  await dialog.getByRole("list", { name: "Paid orders", exact: true }).getByRole("button")
+    .filter({ hasText: paid!.order.title }).click();
+  await expect(page).toHaveURL(/\/admin\/receipt\//);
+  await page.getByRole("button", { name: "New sale", exact: true }).click();
+  await orders.click();
+  await expect(dialog.getByRole("radio", { name: "Paid", exact: true })).toBeChecked();
+  await dialog.getByRole("radio", { name: "Unpaid", exact: true }).click();
+  await expect(dialog.getByRole("radio", { name: "Unpaid", exact: true })).toBeChecked();
 });

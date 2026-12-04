@@ -11,7 +11,7 @@ import { CheckoutBackendProvider, type CheckoutBackend, type OrderId, type Order
 import { PayPanel } from "@/components/checkout/PayPanel";
 import { deviceKey, payMode, resetLoadedPayMode, resumeMode } from "@/components/checkout/pay-desk";
 import { claimTabKey, resetTabKey } from "@/components/checkout/pay-desk-tab";
-import { deskStep, methodsWithinRows, stillToCharge } from "@/components/checkout/pay-desk-rules";
+import { deskStep, externalTenderSlots, methodsWithinRows, paidFundingRows, stillToCharge } from "@/components/checkout/pay-desk-rules";
 import { resetPinnedAccess } from "@/components/checkout/pay-desk-backend";
 import { payRefusal, tillLabelOf } from "@/components/checkout/pay-desk-attempts";
 import { resortTodayIso } from "convex/shared/time";
@@ -59,19 +59,21 @@ const chip = async (group: string, label: string) => {
 };
 const count = (desk: Desk, name: string) => desk.calls.filter((call) => call.name === name).length;
 
-function Probe({ backend, orderId, mode, onBack, onPaid, resume }: { backend: CheckoutBackend; orderId: OrderId; mode: ComponentProps<typeof PayPanel>["mode"]; onBack: () => void; onPaid: () => void; resume?: boolean }) {
+type CreditProps = Pick<ComponentProps<typeof PayPanel>, "credit" | "paidCreditTender">;
+
+function Probe({ backend, orderId, mode, onBack, onPaid, resume, credit }: { backend: CheckoutBackend; orderId: OrderId; mode: ComponentProps<typeof PayPanel>["mode"]; onBack: () => void; onPaid: () => void; resume?: boolean; credit?: CreditProps }) {
   const view: OrderView | null | undefined = backend.useOrder(orderId);
   if (!view) return null;
   // The order panel reopens an attempt in its own mode (resumeMode), as after a reload.
   const opened = resume && view.paymentAttempt ? resumeMode(view.paymentAttempt.legs) : mode;
-  return createElement(PayPanel, { view, mode: opened, onBack, onPaid });
+  return createElement(PayPanel, { view, mode: opened, onBack, onPaid, ...credit });
 }
 
-async function mount(desk: Desk, orderId: OrderId, mode: ComponentProps<typeof PayPanel>["mode"], resume = false) {
+async function mount(desk: Desk, orderId: OrderId, mode: ComponentProps<typeof PayPanel>["mode"], resume = false, credit?: CreditProps) {
   const onBack = vi.fn();
   const onPaid = vi.fn();
   const provider = { backend: desk as CheckoutBackend } as ComponentProps<typeof CheckoutBackendProvider>;
-  await act(async () => root.render(createElement(CheckoutBackendProvider, provider, createElement(Probe, { backend: desk, orderId, mode, onBack, onPaid, resume }))));
+  await act(async () => root.render(createElement(CheckoutBackendProvider, provider, createElement(Probe, { backend: desk, orderId, mode, onBack, onPaid, resume, credit }))));
   await settle();
   return { onBack, onPaid };
 }
@@ -164,6 +166,22 @@ describe("pay desk rules", () => {
     expect(resumeMode([{ method: "cash", state: "declined" }])).toBe("cash");
   });
 
+  it("reserves split and recovery slots only for paid funding", () => {
+    const voucher = { voucherId: "v" as Id<"vouchers">, paid: 50, goodwill: 0, maskedCode: "" };
+    const goodwill = { paid: 0, goodwill: 100 };
+    const mixed = { paid: 50, goodwill: 50 };
+
+    expect(externalTenderSlots(null, true)).toBe(2);
+    expect(externalTenderSlots(null, false)).toBe(3);
+    expect(externalTenderSlots({ vouchers: [], credit: goodwill }, true)).toBe(3);
+    expect(externalTenderSlots({ vouchers: [voucher], credit: mixed }, false)).toBe(1);
+
+    const kept = [{ method: "cash" as const }, { method: "card" as const }];
+    const all = ["cash", "card", "transfer"] as const;
+    expect(methodsWithinRows(kept, paidFundingRows({ vouchers: [], credit: mixed }), all)).toEqual(["cash", "card"]);
+    expect(methodsWithinRows(kept, paidFundingRows({ vouchers: [], credit: goodwill }), all)).toEqual(all);
+  });
+
   it("keeps the receipt within three payment rows and maps the server's refusals", () => {
     expect(methodsWithinRows([{ method: "cash" }, { method: "card" }], 1, ["cash", "promptpay", "card", "transfer"])).toEqual(["cash", "card"]);
     expect(methodsWithinRows([{ method: "cash" }], 0, ["cash", "promptpay"])).toEqual(["cash", "promptpay"]);
@@ -226,7 +244,7 @@ describe("this browser and this tab", () => {
     desk.forget();
     root = createRoot(document.body.appendChild(document.createElement("div")));
     await mount(desk, orderId, "card", true);
-    expect(text()).toMatch(/Payment in progress on Till [A-Z0-9]{6} · Ploy/);
+    expect(text()).toMatch(/Payment in progress on Till [A-Z0-9]{8} · Ploy/);
     expect(text()).not.toContain("on the terminal");
     expect(text()).not.toContain("Check previous payment");
     expect(button("Taken")).toBeUndefined();
@@ -338,7 +356,7 @@ describe("pay desk on attempts", () => {
     if (started.status !== "ready") throw new Error(JSON.stringify(started));
     await other.mutation(api.pos.commands.armPaymentLeg.armPaymentLeg, { attemptId: started.attempt.attemptId, ownerRevision: 0, ...till2, legKey: "card-1" });
     const { onPaid } = await mount(desk, orderId, "card", true);
-    expect(text()).toMatch(/Payment in progress on Till [A-Z0-9]{6} · Nok/);
+    expect(text()).toMatch(/Payment in progress on Till [A-Z0-9]{8} · Nok/);
     expect(button("Take over")?.disabled).toBe(true);
     await act(async () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
     await tap("Take over");
@@ -376,6 +394,19 @@ describe("pay desk on attempts", () => {
     await act(async () => window.dispatchEvent(new Event("offline")));
     expect(document.querySelector('[data-testid="pay-offline"]')?.textContent).toContain("Offline");
   }, 30000);
+
+  it.each([true, false])("offers a third split part only when credit is a discount (paid=%s)", async (paidCreditTender) => {
+    const desk = await createPayDeskBackend();
+    const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
+    await mount(desk, orderId, "split", false, { credit: 20000, paidCreditTender });
+
+    expect(document.querySelectorAll('[data-testid="split-part"]')).toHaveLength(2);
+    expect(Boolean(button("Add payment"))).toBe(!paidCreditTender);
+    if (!paidCreditTender) {
+      await tap("Add payment");
+      expect(document.querySelectorAll('[data-testid="split-part"]')).toHaveLength(3);
+    }
+  });
 
   it("splits across parts, survives a reload with the taken part locked, and changes the untouched rest", async () => {
     const desk = await createPayDeskBackend();
@@ -742,7 +773,7 @@ describe("Hand over to another till", () => {
   it("cashier A hands a card payment to Till B mid-charge; cashier B accepts it, checks the terminal and finishes", async () => {
     const desk = await createPayDeskBackend({ role: "manager", email: "mali@example.com" });
     const tillB = await desk.otherAcknowledgedTill();
-    const labelB = `Till ${tillB.tillId.slice(-6).toUpperCase()}`;
+    const labelB = `Till ${tillB.tillId.slice(-8).toUpperCase()}`;
     const orderId = await desk.order([{ name: "Tea", price: 120000 }]);
     await desk.setStaff({ role: "cashier", email: "ploy@example.com" });
     taps.push("Card");
@@ -750,7 +781,7 @@ describe("Hand over to another till", () => {
     expect(text()).toContain("Charge ฿1,200 on the terminal");
     const [armed] = await desk.attempts();
     await tap("Hand over");
-    expect(text()).toMatch(/This till is Till [A-Z0-9]{6}\./);
+    expect(text()).toMatch(/This till is Till [A-Z0-9]{8}\./);
     await tap(`Hand over to ${labelB}`);
     expect(text()).toContain(`Handed over to ${labelB}`);
     expect(button("Accept the payment")).toBeUndefined();
@@ -825,7 +856,7 @@ describe("Hand back and the booking email choice", () => {
     const { onPaid } = await mount(desk, orderId, "card");
     expect(text()).toContain("Charge ฿650 on the terminal");
     await tap("Hand over");
-    await tap(`Hand over to Till ${tillB.tillId.slice(-6).toUpperCase()}`);
+    await tap(`Hand over to Till ${tillB.tillId.slice(-8).toUpperCase()}`);
     await handBack(desk, orderId, tillB, localStorage.getItem("checkout.tillId")!);
     expect(text()).toContain("Handed over to this till");
     await tap("Accept the payment");
@@ -865,7 +896,7 @@ describe("Hand back and the booking email choice", () => {
     await act(async () => emailBox()!.click());
     await settle();
     await tap("Hand over");
-    await tap(`Hand over to Till ${tillB.tillId.slice(-6).toUpperCase()}`);
+    await tap(`Hand over to Till ${tillB.tillId.slice(-8).toUpperCase()}`);
     // Till B accepts it: the choice is on the attempt, so B sees it checked and settles with it.
     const [attempt] = await desk.attempts();
     expect(attempt).toMatchObject({ notifyGuest: true });

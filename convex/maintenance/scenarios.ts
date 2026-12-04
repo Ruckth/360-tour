@@ -1,5 +1,5 @@
 import type { MutationCtx } from '../_generated/server';
-import type { Id, TableNames } from '../_generated/dataModel';
+import type { Doc, Id, TableNames } from '../_generated/dataModel';
 import schema from '../schema';
 import { seedProperties } from './seeds/properties';
 import { seedRooms } from './seeds/rooms';
@@ -12,10 +12,11 @@ import { createBookingRecord, recordStayPayment, blockBookingDates, writeBooking
 
 import { insertOrder } from '../pos/model';
 import { createGuestToken, hashGuestToken, initialInboxProjection, inboxProjection } from '../messaging/model';
-import { insertBranch, PRIMARY_BRANCH } from '../branches/model';
+import { resolveCommerceSettings } from '../commerce/model';
+import { cleanBranchProfile, insertBranch, PRIMARY_BRANCH } from '../branches/model';
 import { DEFAULT_CASHIER_RULES, STAFF_INVITATION_TTL_MS } from '../shared/staffTypes';
 
-export type ScenarioName = 'empty' | 'demo-resort' | 'busy-weekend' | 'two-branch';
+export type ScenarioName = 'empty' | 'new-resort' | 'demo-resort' | 'busy-weekend' | 'two-branch';
 const tables = Object.keys(schema.tables) as TableNames[];
 export async function scenarioCounts(ctx: MutationCtx) {
   const counts = {} as Record<TableNames, number>;
@@ -46,11 +47,20 @@ async function seedSecondBranch(ctx: MutationCtx, samui: Id<'branches'>, now: nu
 }
 
 /** Atomic, bounded sample data. Refuses any nonempty database; it never clears or partially repairs one. */
-export async function seedScenario(ctx: MutationCtx, name: ScenarioName, demoAccess = false) {
+export async function seedScenario(ctx: MutationCtx, name: ScenarioName, demoAccess = false,
+  primaryBranch?: Pick<Doc<'branches'>, 'name' | 'slug' | 'issuer'>) {
   for (const table of tables) if (await ctx.db.query(table).first()) throw new Error(`Seed requires an empty database; ${table} is not empty`);
+  if ((name === 'new-resort') !== Boolean(primaryBranch)) throw new Error('Supply the primary branch profile for the new-resort scenario only.');
   if (name === 'empty') return { scenario: name, counts: await scenarioCounts(ctx), bookings: [], conversation: null };
   const now = Date.now();
-  const samui = await insertBranch(ctx, PRIMARY_BRANCH, 'system:seed');
+  const branch = primaryBranch ? { ...PRIMARY_BRANCH, ...cleanBranchProfile(primaryBranch) } : PRIMARY_BRANCH;
+  const samui = await insertBranch(ctx, branch, 'system:seed');
+  // This database was proven empty above. Pin the activation revision so editing sale rules never invalidates its tills.
+  await ctx.db.insert('commerceSettings', {
+    key: 'default', ...resolveCommerceSettings(null), paymentsMode: 'attempts', revision: 1,
+    cutover: { actor: 'system:seed', pausedAt: now, activatedAt: now, revision: 1 },
+  });
+  if (name === 'new-resort') return { scenario: name, counts: await scenarioCounts(ctx), bookings: [], conversation: null };
   if (name === 'two-branch') await seedSecondBranch(ctx, samui, now, demoAccess);
   const properties = await seedProperties(ctx);
   await seedRooms(ctx, properties);

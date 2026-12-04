@@ -122,12 +122,13 @@ function ChatExperienceBody(props: ChatExperienceProps) {
     mounted,
     title,
     chatHref,
-    hideFloatingTriggerOnMobileRoom,
+    hideFloatingTriggerOnMobile,
     keyboardLayoutMode,
     chatPanelStyle,
     openChat,
     closeChat,
     restartChat,
+    hasConversation,
     browserGateVisible,
     browserGateUrl,
     browserGateCopyStatus,
@@ -147,7 +148,6 @@ function ChatExperienceBody(props: ChatExperienceProps) {
     isTyping,
     messagesStyle,
     floatingContactActionsVisible,
-    floatingContactActionsStyle,
     contactEmail,
     whatsappNumber,
     lineId,
@@ -209,13 +209,14 @@ function ChatExperienceBody(props: ChatExperienceProps) {
       mounted={mounted}
       title={title}
       chatHref={chatHref}
-      hideFloatingTriggerOnMobileRoom={hideFloatingTriggerOnMobileRoom}
+      hideFloatingTriggerOnMobile={hideFloatingTriggerOnMobile}
       keyboardLayoutMode={keyboardLayoutMode}
       chatPanelStyle={chatPanelStyle}
       inputRef={inputRef}
       onOpen={openChat}
       onClose={closeChat}
       onRestart={restartChat}
+      hasConversation={hasConversation}
     >
       <ChatMessages
         ref={chatMessagesRef}
@@ -237,8 +238,7 @@ function ChatExperienceBody(props: ChatExperienceProps) {
       {floatingContactActionsVisible ? (
         <div
           data-testid="floating-contact-actions"
-          className="absolute left-4 z-20 md:left-3"
-          style={floatingContactActionsStyle}
+          className="shrink-0 border-t border-border/60 bg-card/95 px-4 py-1.5 backdrop-blur md:px-3"
         >
           <MessagingButtons
             contactEmail={contactEmail}

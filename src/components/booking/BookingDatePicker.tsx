@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, type Ref, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { api } from "convex/_generated/api";
 import { BOOKING_RULE_DEFAULTS } from "convex/shared/siteSettings";
 import { useConvex } from 'convex/react';
@@ -10,7 +10,7 @@ import type { DateRange, DayPickerProps } from "react-day-picker";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Label } from "@/components/ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { defaultLocale, isLocale } from "@/i18n/routing";
 import { addDaysIso, dateToIso, isoToDate, nightsBetweenIso } from '@/lib/booking/dates';
 import { resortTodayIso as todayIsoResort } from 'convex/shared/time';
@@ -19,6 +19,9 @@ import { cn } from "@/lib/utils";
 
 type BookingRange = { checkIn: string; checkOut: string };
 type ActiveDateField = "checkIn" | "checkOut";
+export type BookingRangePickerHandle = {
+  openCheckIn: () => void;
+};
 
 type BookingRangePickerProps = {
   checkIn: string;
@@ -30,11 +33,15 @@ type BookingRangePickerProps = {
   minNights?: number;
   maxCheckIn?: string;
   compact?: boolean;
+  /** Keep the two independently focusable date fields together on phones. */
+  joined?: boolean;
   markPastUnavailable?: boolean;
   /** Offer the ✕ that clears the active date; off where both dates are required (staff booking forms). */
   clearable?: boolean;
   className?: string;
   contentClassName?: string;
+  pickerRef?: RefObject<BookingRangePickerHandle | null>;
+  onReady?: () => void;
   onRangeChange?: () => void;
   onCalendarOpening?: (field: ActiveDateField) => void;
   onCalendarOpened?: () => void;
@@ -75,6 +82,7 @@ export function BookingDatePicker({
   useEffect(() => { onReady?.(); }, [onReady]);
   return (
     <BookingRangePicker
+      joined
       minNights={rules.minNights}
       maxCheckIn={addDaysIso(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }), rules.maxAdvanceDays)}
       checkIn={checkIn}
@@ -98,10 +106,13 @@ export function BookingRangePicker({
   minNights = BOOKING_RULE_DEFAULTS.minNights,
   maxCheckIn,
   compact = false,
+  joined = false,
   markPastUnavailable = false,
   clearable = true,
   className,
   contentClassName,
+  pickerRef,
+  onReady,
   onRangeChange,
   onCalendarOpening,
   onCalendarOpened,
@@ -114,6 +125,14 @@ export function BookingRangePicker({
   const [open, setOpen] = useState(false);
   const [activeField, setActiveField] = useState<ActiveDateField>("checkIn");
   const [visibleMonth, setVisibleMonth] = useState<Date>();
+  const calendarId = useId();
+  const triggerGroup = useRef<HTMLDivElement>(null);
+  const checkInTrigger = useRef<HTMLButtonElement>(null);
+  const checkOutTrigger = useRef<HTMLButtonElement>(null);
+  const openingTrigger = useRef<HTMLButtonElement>(null);
+  const popoverContentRef = useRef<HTMLDivElement>(null);
+  const focusFirstSelectableDay = useRef(false);
+  const dismissedFromOutside = useRef(false);
   const checkInLabel = checkIn ? formatPickerDate(checkIn, locale) : t("checkIn");
   const checkOutLabel = checkOut ? formatPickerDate(checkOut, locale) : t("checkOut");
   const checkInDate = isoToDate(checkIn);
@@ -163,6 +182,7 @@ export function BookingRangePicker({
       }
 
       updateRange({ checkIn, checkOut: iso });
+      openingTrigger.current = checkOutTrigger.current;
       setOpen(false);
       return;
     }
@@ -199,18 +219,83 @@ export function BookingRangePicker({
     if (date) showMonth(date);
   }
 
-  function openPicker(field: ActiveDateField) {
+  function openPicker(field: ActiveDateField, trigger: HTMLButtonElement) {
+    if (open && activeField === field) {
+      setOpen(false);
+      return;
+    }
     if (!open) onCalendarOpening?.(field);
+    openingTrigger.current = trigger;
+    dismissedFromOutside.current = false;
     const date = field === "checkIn" ? checkInDate : checkOutDate;
     showMonth(date ?? checkInDate ?? isoToDate(todayIsoResort())!);
     setActiveField(field);
     setOpen(true);
   }
 
+  function focusFirstEnabledDay() {
+    const content = popoverContentRef.current;
+    if (!content) return;
+    const dayButton = content.querySelector<HTMLButtonElement>(
+      '[role="grid"] button:not([disabled]), table button:not([disabled])',
+    );
+    dayButton?.focus({ preventScroll: true });
+    return Boolean(dayButton);
+  }
+
+  useEffect(() => {
+    if (!pickerRef) return;
+    pickerRef.current = {
+      openCheckIn() {
+        const trigger = checkInTrigger.current;
+        if (!trigger) return;
+        if (open && activeField === "checkIn") {
+          focusFirstEnabledDay();
+          return;
+        }
+        focusFirstSelectableDay.current = true;
+        if (!open) onCalendarOpening?.("checkIn");
+        openingTrigger.current = trigger;
+        dismissedFromOutside.current = false;
+        showMonth(checkInDate ?? isoToDate(todayIsoResort())!);
+        setActiveField("checkIn");
+        setOpen(true);
+      },
+    };
+    return () => {
+      pickerRef.current = null;
+    };
+  });
+
+  useEffect(() => {
+    onReady?.();
+  }, [onReady]);
+
   const popoverContent = (
     <RangePickerContent
+      ref={popoverContentRef}
+      id={calendarId}
+      aria-label={t("chooseDates")}
       className={calendarPopoverClassName}
-      onOpenAutoFocus={onCalendarOpened}
+      onOpenAutoFocus={(event) => {
+        onCalendarOpened?.();
+        if (focusFirstSelectableDay.current) {
+          focusFirstSelectableDay.current = false;
+          if (focusFirstEnabledDay()) event.preventDefault();
+          window.requestAnimationFrame(focusFirstEnabledDay);
+        }
+      }}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        if (!dismissedFromOutside.current) openingTrigger.current?.focus();
+      }}
+      onInteractOutside={(event) => {
+        if (event.target instanceof Node && triggerGroup.current?.contains(event.target)) {
+          event.preventDefault();
+        } else {
+          dismissedFromOutside.current = true;
+        }
+      }}
       checkInValue={checkIn ? formatPickerDate(checkIn, locale) : t("checkIn")}
       checkOutValue={checkOut ? formatPickerDate(checkOut, locale) : t("checkOut")}
       activeField={activeField}
@@ -226,22 +311,47 @@ export function BookingRangePicker({
       onClear={clearable && clearLabel ? clearActiveDate : undefined}
       onSelectDate={selectDate}
       onMonthChange={showMonth}
+      minNights={minNights}
+      legendId={`${calendarId}-key`}
+      aria-describedby={`${calendarId}-key`}
     />
   );
 
   return (
     <div className={cn("space-y-2", className)}>
       <Popover open={open} onOpenChange={setOpen}>
-        <DateTriggerFields
-          compact={compact}
-          checkInLabel={checkInLabel}
-          checkOutLabel={checkOutLabel}
-          checkIn={checkIn}
-          checkOut={checkOut}
-          checkInText={t("checkIn")}
-          checkOutText={t("checkOut")}
-          onOpenPicker={openPicker}
-        />
+        <PopoverAnchor asChild>
+          <div ref={triggerGroup} className={cn(
+            "grid gap-3 sm:grid-cols-2",
+            compact && "gap-2",
+            joined && "grid-cols-2 gap-0 rounded-lg border border-input bg-background sm:gap-3 sm:border-0 sm:bg-transparent",
+          )}>
+            <DateTriggerField
+              triggerRef={checkInTrigger}
+              field="checkIn"
+              compact={compact}
+              joined={joined}
+              label={t("checkIn")}
+              value={checkIn}
+              displayValue={checkInLabel}
+              expanded={open && activeField === "checkIn"}
+              calendarId={calendarId}
+              onOpen={openPicker}
+            />
+            <DateTriggerField
+              triggerRef={checkOutTrigger}
+              field="checkOut"
+              compact={compact}
+              joined={joined}
+              label={t("checkOut")}
+              value={checkOut}
+              displayValue={checkOutLabel}
+              expanded={open && activeField === "checkOut"}
+              calendarId={calendarId}
+              onOpen={openPicker}
+            />
+          </div>
+        </PopoverAnchor>
         {popoverContent}
       </Popover>
       {helperText ? (
@@ -251,96 +361,78 @@ export function BookingRangePicker({
   );
 }
 
-function DateTriggerFields({
-  compact,
-  checkInLabel,
-  checkOutLabel,
-  checkIn,
-  checkOut,
-  checkInText,
-  checkOutText,
-  onOpenPicker,
-}: {
-  compact: boolean;
-  checkInLabel: string;
-  checkOutLabel: string;
-  checkIn: string;
-  checkOut: string;
-  checkInText: string;
-  checkOutText: string;
-  onOpenPicker: (field: ActiveDateField) => void;
-}) {
-  return (
-    <div className={cn("grid gap-3 sm:grid-cols-2", compact && "gap-2")}>
-      <DateTriggerField
-        field="checkIn"
-        compact={compact}
-        label={checkInText}
-        value={checkIn}
-        displayValue={checkInLabel}
-        onOpen={onOpenPicker}
-      />
-      <DateTriggerField
-        field="checkOut"
-        compact={compact}
-        label={checkOutText}
-        value={checkOut}
-        displayValue={checkOutLabel}
-        onOpen={onOpenPicker}
-      />
-    </div>
-  );
-}
-
 function DateTriggerField({
   field,
   compact,
+  joined,
   label,
   value,
   displayValue,
+  expanded,
+  calendarId,
+  triggerRef,
   onOpen,
 }: {
   field: ActiveDateField;
   compact: boolean;
+  joined: boolean;
   label: string;
   value: string;
   displayValue: string;
-  onOpen: (field: ActiveDateField) => void;
+  expanded: boolean;
+  calendarId: string;
+  triggerRef?: Ref<HTMLButtonElement>;
+  onOpen: (field: ActiveDateField, trigger: HTMLButtonElement) => void;
 }) {
-  const id = compact ? `chat-booking-${field === "checkIn" ? "check-in" : "check-out"}` : `booking-${field === "checkIn" ? "check-in" : "check-out"}`;
+  const id = useId();
+  const testId = `${compact ? "chat-booking" : "booking"}-${field === "checkIn" ? "check-in" : "check-out"}`;
   return (
-    <div className={cn("space-y-2", compact && "space-y-1.5")}>
+    <div className={cn(
+      "min-w-0 space-y-2",
+      compact && "space-y-1.5",
+      joined && "max-sm:space-y-0 max-sm:px-2 max-sm:pt-2",
+      joined && field === "checkOut" && "max-sm:border-s max-sm:border-border",
+    )}>
       <Label
         htmlFor={id}
-        className={cn(compact && "text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground")}
+        className={cn(
+          compact && "text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground",
+          joined && "max-sm:text-xs max-sm:text-muted-foreground",
+        )}
       >
         {label}
       </Label>
-      <PopoverTrigger asChild>
-        <Button
-          id={id}
-          type="button"
-          variant="outline"
-          data-testid={id}
-          data-selected-date={value}
-          onClick={() => onOpen(field)}
-          className={cn(
-            "w-full justify-start border-input bg-background px-3 text-left font-medium",
-            compact ? "h-10 rounded-xl text-sm" : "h-12",
-            !value && "text-muted-foreground",
-          )}
-        >
-          <CalendarDays className={cn("text-muted-foreground", compact ? "h-3.5 w-3.5" : "h-4 w-4")} />
-          <span className="truncate">{displayValue}</span>
-        </Button>
-      </PopoverTrigger>
+      <Button
+        ref={triggerRef}
+        id={id}
+        type="button"
+        variant="outline"
+        data-testid={testId}
+        data-selected-date={value}
+        aria-controls={expanded ? calendarId : undefined}
+        aria-describedby={value ? `${id}-value` : undefined}
+        aria-expanded={expanded}
+        aria-haspopup="dialog"
+        onClick={(event) => onOpen(field, event.currentTarget)}
+        className={cn(
+          "w-full justify-start border-input bg-background px-3 text-left font-medium",
+          compact ? "h-10 rounded-xl text-sm" : "h-12",
+          joined && "max-sm:h-11 max-sm:border-transparent max-sm:px-0",
+          !value && "text-muted-foreground",
+        )}
+      >
+        <CalendarDays aria-hidden className={cn(
+          "text-muted-foreground",
+          compact ? "h-3.5 w-3.5" : "h-4 w-4",
+          joined && "max-sm:hidden",
+        )} />
+        <span id={`${id}-value`} className="truncate">{displayValue}</span>
+      </Button>
     </div>
   );
 }
 
 function RangePickerContent({
-  className,
-  onOpenAutoFocus,
   checkInValue,
   checkOutValue,
   activeField,
@@ -356,9 +448,10 @@ function RangePickerContent({
   onClear,
   onSelectDate,
   onMonthChange,
-}: {
-  className: string;
-  onOpenAutoFocus?: () => void;
+  minNights,
+  legendId,
+  ...popoverProps
+}: ComponentProps<typeof PopoverContent> & {
   checkInValue: string;
   checkOutValue: string;
   activeField: ActiveDateField;
@@ -374,9 +467,11 @@ function RangePickerContent({
   onClear?: () => void;
   onSelectDate: (date: Date) => void;
   onMonthChange: (month: Date) => void;
+  minNights: number;
+  legendId: string;
 }) {
   return (
-    <PopoverContent align="center" collisionPadding={16} className={className} onOpenAutoFocus={onOpenAutoFocus}>
+    <PopoverContent align="center" collisionPadding={16} {...popoverProps}>
       <RangeHeader
         checkInValue={checkInValue}
         checkOutValue={checkOutValue}
@@ -397,7 +492,35 @@ function RangePickerContent({
         onSelectDate={onSelectDate}
         onMonthChange={onMonthChange}
       />
+      <RangeLegend id={legendId} compact={compact} minNights={minNights} unavailableDayClassName={unavailableDayClassName} />
     </PopoverContent>
+  );
+}
+
+/** Explains why days are disabled: the minimum stay plus a key for available, booked and unselectable days. */
+function RangeLegend({ id, compact, minNights, unavailableDayClassName }: { id: string; compact: boolean; minNights: number; unavailableDayClassName: string }) {
+  const t = useTranslations("Booking");
+  const swatch = "relative inline-block size-3.5 shrink-0 rounded-[4px]";
+  return (
+    <div id={id} data-testid="booking-calendar-key" className={cn("mt-2 space-y-1.5 border-t border-border pt-2 text-muted-foreground", compact ? "text-[11px]" : "text-xs")}>
+      {minNights > 1 ? (
+        <p data-testid="booking-min-stay" className="font-medium text-foreground">{t("minStayHint", { count: minNights })}</p>
+      ) : null}
+      <ul aria-label={t("calendarKey")} className="flex flex-wrap gap-x-3 gap-y-1">
+        <li className="inline-flex items-center gap-1.5">
+          <span aria-hidden className={cn(swatch, "border border-border bg-background")} />
+          {t("legendAvailable")}
+        </li>
+        <li className="inline-flex items-center gap-1.5">
+          <span aria-hidden className={cn(swatch, unavailableDayClassName, "after:w-3")} />
+          {t("legendBooked")}
+        </li>
+        <li className="inline-flex items-center gap-1.5">
+          <span aria-hidden className={cn(swatch, "border border-border bg-muted opacity-50")} />
+          {t("legendNotSelectable")}
+        </li>
+      </ul>
+    </div>
   );
 }
 

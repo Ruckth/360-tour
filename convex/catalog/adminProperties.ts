@@ -1,12 +1,13 @@
 import { type QueryCtx, adminQuery, adminMutation } from '../auth/model';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
+import { isCalendarColorKey } from '../shared/calendarColors';
 import type { Doc, Id } from '../_generated/dataModel';
 import { uploadProblem } from '../shared/imageUploads';
 import { MAX_SLUG_LENGTH, SLUG_PATTERN, slugify } from '../shared/slug';
 import { configurationWriter, logOtaRate } from '../settings/model';
-import { amount, imageUrl, required } from '../shared/validation';
+import { amount, required } from '../shared/validation';
 import { catalogueRevision } from '../commerce/model';
-import { savePropertyEdit } from './private/propertyEdits';
+import { propertyImageUrl, savePropertyEdit } from './private/propertyEdits';
 import { assertOversizedTourGrowth, certifyOrdinaryRoom, MAX_TOUR_ROOMS, propertyRooms, roomEditByteGrowth, roomEditWithCertificate, sortTourRooms } from './private/tourRooms';
 
 // Villa admin: create/delete drafts, slug, status, uploads, 360 rooms and hotspots.
@@ -93,6 +94,7 @@ export const get = adminQuery({
 		if (!property) return null;
 		const rooms = await propertyRooms(ctx, property._id);
 		return {
+			r2Uploads: process.env.R2_PROPERTY_UPLOADS === '1',
 			property,
 			rooms: sortTourRooms(rooms, property.tourRoomIds),
 			slugLocked: await hasBookings(ctx, property._id),
@@ -150,6 +152,7 @@ export const duplicate = adminMutation({
 			tagline: source.tagline,
 			description: source.description,
 			pricePerNight: source.pricePerNight,
+			rangedPrice: source.rangedPrice,
 			currency: source.currency,
 			maxGuests: source.maxGuests,
 			bedrooms: source.bedrooms,
@@ -206,6 +209,21 @@ export const setSlug = adminMutation({
 		if (await propertySlugTaken(ctx, slug, property._id)) throw new Error(`Slug "${slug}" is already used`);
 		await savePropertyEdit(ctx, property, { slug }, admin.email);
 		return slug;
+	}
+});
+
+/** The villa's admin calendar colour: a preset key, or null for the automatic colour. */
+export const setCalendarColor = adminMutation({
+	args: { propertyId: v.id('properties'), color: v.union(v.string(), v.null()) },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		if (args.color !== null && !isCalendarColorKey(args.color)) {
+			throw new ConvexError({ code: 'INVALID_COLOR', message: 'Choose one of the calendar colours.' });
+		}
+		const property = await getProperty(ctx, args.propertyId);
+		// undefined removes the field: the calendar then picks a colour automatically.
+		await savePropertyEdit(ctx, property, { calendarColor: args.color ?? undefined }, ctx.admin.email);
+		return null;
 	}
 });
 
@@ -298,7 +316,7 @@ export const createRoom = adminMutation({
 		const history = configurationWriter(ctx, admin.email);
 		const property = await getProperty(ctx, args.propertyId);
 		const name = required(args.name, 'Room name');
-		const imagePath = imageUrl(required(args.imagePath, 'Panorama'));
+		const imagePath = propertyImageUrl(required(args.imagePath, 'Panorama'));
 		const rooms = await propertyRooms(ctx, property._id);
 		if (rooms.length >= MAX_TOUR_ROOMS) throw new Error(`A villa can have at most ${MAX_TOUR_ROOMS} rooms`);
 		const taken = new Set(rooms.map((room) => room.slug));

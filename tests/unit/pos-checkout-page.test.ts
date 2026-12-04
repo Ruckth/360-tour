@@ -4,9 +4,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminCheckoutPage from "@/components/checkout/AdminCheckoutPage";
 
-const nav = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn(), push: vi.fn(), notice: undefined as string | undefined, orderId: null as string | null, retry: undefined as (() => void) | undefined }));
+const nav = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn(), push: vi.fn(), notice: undefined as string | undefined, orderId: null as string | null, retry: undefined as (() => void) | undefined, payer: undefined as { customerId: string; onClear: () => void } | undefined }));
 const openOrderFor = vi.hoisted(() => vi.fn());
 const showOnDisplay = vi.hoisted(() => vi.fn<(orderId: string | null | undefined) => { error: string | null; retry: () => void }>());
+
+vi.mock("@clerk/tanstack-react-start", () => ({ useAuth: () => ({ sessionId: "session-a", userId: "user-a" }) }));
 
 vi.mock("@/platform/navigation", () => ({
   useRouter: () => ({ replace: nav.replace, push: nav.push }),
@@ -18,7 +20,8 @@ vi.mock("@/components/checkout/convex-backend", () => {
 });
 vi.mock("@/components/admin/useShowOrderOnDisplay", () => ({ useShowOrderOnDisplay: showOnDisplay }));
 vi.mock("@/components/checkout/CheckoutView", () => ({
-  CheckoutView: ({ notice, orderId, onNoticeRetry }: { notice?: string; orderId: string | null; onNoticeRetry?: () => void }) => {
+  CheckoutView: ({ notice, orderId, onNoticeRetry, pendingPayer }: { notice?: string; orderId: string | null; onNoticeRetry?: () => void; pendingPayer?: { customerId: string; onClear: () => void } }) => {
+    nav.payer = pendingPayer;
     nav.notice = notice;
     nav.retry = onNoticeRetry;
     nav.orderId = orderId;
@@ -60,6 +63,18 @@ describe("checkout page links", () => {
     await show("appointment=k17appoint0001");
     expect(openOrderFor).toHaveBeenCalledWith({ appointmentId: "k17appoint0001" });
     expect(nav.replace).toHaveBeenCalledWith("/admin/checkout?order=order-b");
+  });
+
+  it("holds ?customer= as the new sale's payer without writing anything, and clears it to a plain new order", async () => {
+    await show("customer=k17customer001");
+    expect(openOrderFor).not.toHaveBeenCalled();
+    expect(nav.replace).not.toHaveBeenCalled();
+    expect(nav.orderId).toBeNull();
+    expect(nav.payer?.customerId).toBe("k17customer001");
+    await act(async () => nav.payer!.onClear());
+    expect(nav.replace).toHaveBeenCalledWith("/admin/checkout");
+    await show("order=k17orderbb0001");
+    expect(nav.payer).toBeUndefined();
   });
 
   it("stays on the order the cashier opened while the booking link was still loading (C4-08)", async () => {

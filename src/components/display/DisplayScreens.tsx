@@ -162,13 +162,33 @@ function Order({ order }: { order: OrderState }) {
   const money = (amount: number) => formatMoney(amount, order.currency);
   const newest = useRef<HTMLLIElement>(null);
   const count = order.lines.length;
+  const viewport = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const [overflow, setOverflow] = useState({ above: false, below: false });
+  useEffect(() => {
+    const element = viewport.current;
+    if (!element || !list.current) return;
+    const measure = () => setOverflow({
+      above: element.scrollTop > 1,
+      below: element.scrollHeight - element.clientHeight - element.scrollTop > 1,
+    });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    observer?.observe(list.current);
+    element.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      observer?.disconnect();
+      element.removeEventListener("scroll", measure);
+    };
+  }, []);
   // The coupon has its own row; "Discounts" is what staff took off.
   const coupon = order.coupon && order.coupon.saving > 0 ? order.coupon : null;
   const staffDiscount = order.discount - (coupon?.saving ?? 0);
+  const hasDepositSurplus = order.lines.some((line) => line.depositSurplus);
 
   // Also on switching orders: another order with the same line count can have taller rows.
   useEffect(() => {
-    newest.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    newest.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }, [count, order.orderNumber]);
 
   return (
@@ -182,8 +202,10 @@ function Order({ order }: { order: OrderState }) {
       </header>
 
       <div className="grid min-h-0 flex-1 gap-[3vw] px-[5vw] pb-[5vh] portrait:grid-rows-[minmax(0,1fr)_auto] landscape:grid-cols-[minmax(0,1fr)_minmax(22rem,36%)] landscape:grid-rows-[minmax(0,1fr)]">
-        <section className="min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:none]">
-          <ol className="flex flex-col gap-1.5">
+        <section className="flex min-h-0 flex-col gap-2">
+          <p className="shrink-0 text-sm text-muted-foreground">{count} {count === 1 ? "item" : "items"}{overflow.above ? " · ↑ More above" : ""}{overflow.below ? " · ↓ More below" : ""}</p>
+          <div ref={viewport} className="min-h-0 overflow-y-auto overscroll-contain">
+          <ol ref={list} className="flex flex-col gap-1.5">
             {order.lines.map((line, index) => {
               const isNewest = index === count - 1;
               const notes = [
@@ -192,7 +214,8 @@ function Order({ order }: { order: OrderState }) {
                 line.price !== line.unitPrice ? t("priceWas", { price: money(line.unitPrice) }) : null,
                 line.discount - line.couponDiscount > 0 ? t("lineDiscount", { amount: money(line.discount - line.couponDiscount) }) : null,
                 line.couponDiscount > 0 && order.coupon ? t("lineCoupon", { amount: money(line.couponDiscount), code: order.coupon.code }) : null,
-                line.deposit > 0 ? t("lineDeposit", { amount: money(line.deposit) }) : null,
+                line.deposit > 0 ? t(line.depositSurplus ? "lineDepositApplied" : "lineDeposit", { amount: money(line.deposit) }) : null,
+                line.depositSurplus ? t("lineDepositSurplus", { amount: money(line.depositSurplus) }) : null,
               ].filter(Boolean);
               return (
                 <li
@@ -208,7 +231,7 @@ function Order({ order }: { order: OrderState }) {
                     <p className="break-words text-2xl font-medium leading-snug xl:text-3xl">{maskVoucherCodes(line.name)}</p>
                     {notes.length ? (
                       <p className="mt-1.5 flex flex-wrap gap-x-5 text-lg tabular-nums text-muted-foreground xl:text-xl">
-                        {notes.map((note, i) => <span key={i}>{note}</span>)}
+                        {notes.map((note, i) => <span key={i} className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{note}</span>)}
                       </p>
                     ) : null}
                   </div>
@@ -217,6 +240,7 @@ function Order({ order }: { order: OrderState }) {
               );
             })}
           </ol>
+          </div>
         </section>
 
         <aside className="flex flex-col justify-end landscape:self-end">
@@ -226,7 +250,7 @@ function Order({ order }: { order: OrderState }) {
               {staffDiscount > 0 ? <TotalRow label={t("discounts")} value={`−${money(staffDiscount)}`} /> : null}
               {coupon ? <TotalRow label={t("couponRow", { code: coupon.code })} value={`−${money(coupon.saving)}`} highlight /> : null}
               <TotalRow label={t("vatIncluded")} value={money(order.vat)} />
-              {order.deposit > 0 ? <TotalRow label={t("paidInAdvance")} value={`−${money(order.deposit)}`} /> : null}
+              {order.deposit > 0 ? <TotalRow label={t(hasDepositSurplus ? "advanceApplied" : "paidInAdvance")} value={`−${money(order.deposit)}`} /> : null}
             </dl>
             <div className="my-6 h-px bg-border" />
             <div className="flex flex-col gap-2">

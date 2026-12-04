@@ -129,6 +129,25 @@ async function smallTargets(scope: Locator) {
   }));
 }
 
+test("owner creates a plan and can stop and resume selling it", async ({ page }) => {
+  await open(page, "&stage=ready");
+  const plans = page.getByTestId("membership-plans");
+  await plans.getByRole("button", { name: "Add plan" }).click();
+  const form = plans.getByRole("form", { name: "New plan" });
+  expect(await smallTargets(form)).toEqual([]);
+  await form.getByRole("textbox", { name: "Name" }).fill("Silver");
+  await form.getByRole("textbox", { name: "Price (฿)" }).fill("1500");
+  await form.getByRole("checkbox", { name: "Products" }).check();
+  await form.getByRole("button", { name: "Add plan" }).click();
+  await expect(page.getByTestId("toast")).toContainText("Silver plan added.");
+  const silver = plans.getByRole("listitem").filter({ hasText: "Silver" });
+  await expect(silver).toContainText("10% off services and products");
+  await silver.getByRole("button", { name: "Stop selling" }).click();
+  await expect(silver).toContainText("Not sold");
+  await silver.getByRole("button", { name: "Sell again" }).click();
+  await expect(silver.getByRole("button", { name: "Stop selling" })).toBeVisible();
+});
+
 for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1180, height: 820 }, { width: 1440, height: 900 }]) {
   test.describe(`${viewport.width}px`, () => {
     test.use({ viewport, hasTouch: true, isMobile: viewport.width < 1440 });

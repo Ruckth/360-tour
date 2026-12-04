@@ -1,3 +1,4 @@
+import { MEMBERSHIP_PAYER_FIXED } from '../../shared/membership';
 import { assertNoActivePayment } from './paymentAttempt';
 import type { Infer } from 'convex/values';
 import { ConvexError } from 'convex/values';
@@ -21,7 +22,9 @@ import { activeSourceLink, orderLineLinks } from './lineLinks';
 import { assertTenders, lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
 import { assertNoPosRefunds } from './orderRefunds';
 import { canReadCheckoutOrder, requireCashierAction, type StaffActor } from '../../auth/model';
-import { assertCustomerCanLink, assertCustomerReviewed } from './customerModel';
+import { assertCustomerCanLink } from './customerAccess';
+import { assertCustomerReviewed } from './customerModel';
+import { markCustomerValueStale, markOrderValueStale } from './customerValueQueue';
 import { Line, MISSING_PAYMENT_EVIDENCE, Order, amendOrderPaymentArgs, assertCorrectionRevision, cleanTender, correctionReplay, sourceRows, voidUnreceivedOrderArgs } from './orderModel';
 import { linkReversal } from './paidLinkModel';
 import { readOrderProjection } from './orderLifecycle';
@@ -117,6 +120,10 @@ export async function prepareAmendOrderPayment(
 		const before = order.amendedCustomer !== undefined ? order.amendedCustomer : (order.customerSnapshot ?? null);
 		let after: Doc<'orders'>['amendedCustomer'] = null;
 		const customerId = args.customer.customerId;
+		if ((order.customerId ?? null) !== customerId) {
+			const lines = await read(() => orderLines(ctx, order._id));
+			if (lines.some(line => line.membershipPlanId)) throw new ConvexError(MEMBERSHIP_PAYER_FIXED);
+		}
 		if (customerId) {
 			const customer = assertCustomerCanLink(await read(() => ctx.db.get(customerId)));
 			assertCustomerReviewed(customer, args.customer.expectedCustomerRevision);
@@ -137,6 +144,9 @@ export async function prepareAmendOrderPayment(
 		reserveWrites(ctx, 2);
 		const correctionId = await ctx.db.insert('orderCorrections', { orderId: order._id, sequence, kind: 'amended', reason, actor: admin.email, recordedAt: now, idempotencyKey: key, ...correction });
 		await ctx.db.patch(order._id, { ...patch, correctionRevision: sequence });
+		// A corrected payer moves the receipt's value between customers; corrected tenders change it.
+		await markCustomerValueStale(ctx, [order.customerId, patch.customerId]);
+		await markOrderValueStale(ctx, order);
 
 		// Both checkout sources and later links follow the same correction rules.
 		const [chargedRows, linkedRows] = await Promise.all([
@@ -266,6 +276,7 @@ export async function executeVoidUnreceivedOrder(
 		await ctx.db.patch(order._id, {
 			status: 'void', voidedAt: now, voidedBy: admin.email, voidReason: reason, voidUnreceived: true, correctionRevision: sequence, updatedAt: now
 		});
+		await markOrderValueStale(ctx, order);
 		await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
 		await ctx.db.insert('orderCorrections', { orderId: order._id, sequence, kind: 'void_unreceived', reason, actor: admin.email, recordedAt: now, idempotencyKey: key, ...commerceEffects });
 		await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor: admin.email, kind: 'void', note: `Recorded in error, no money received: ${reason}` });

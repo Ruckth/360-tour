@@ -11,11 +11,13 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { InfoTip } from "@/components/ui/info-tip";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Spinner } from "@/components/ui/spinner";
+import { Textarea } from "@/components/ui/textarea";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { useStoredState } from "@/lib/use-stored-state";
-import { changeDue, formatReceiptNumber, lineCouponDiscount, lineGross, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
+import { changeDue, formatReceiptNumber, lineCouponDiscount, lineGross, lineMemberDiscount, linePrice, lineStaffDiscount, roundMoney } from "convex/shared/orderMath";
 import { cn } from "@/lib/utils";
 import { OrderApprovalStatus } from "./ApprovalRequest";
+import { ReservationActions } from "./RangePickups";
 import { useCheckoutBackend, useCommerce, type CommerceCopy, type OrderId } from "./backend";
 import { RefundForm } from "./RefundForm";
 import { ReplacementVouchers, ReturnInProgressNotice, ReturnItemsAction } from "./ReturnItemsEntry";
@@ -73,6 +75,10 @@ function printCss(paper: Paper, lengthMm: number) {
 }
 
 const noSubscription = () => () => undefined;
+/** Cash handed over, from the tenders that record what was received (the ones that give change). */
+export const cashReceived = (tenders: readonly { amount: number; received?: number }[]) =>
+  roundMoney(tenders.reduce((sum, tender) => sum + (tender.received ?? 0), 0));
+
 /** Whether the system share sheet exists here; false on the server so hydration matches. */
 const useCanShare = () =>
   useSyncExternalStore(noSubscription, () => typeof navigator.share === "function", () => false);
@@ -108,6 +114,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   const [storedPaper, setStoredPaper] = useStoredState(RECEIPT_PAPER_KEY, "80");
   const paper: Paper = storedPaper === "58" ? "58" : "80";
   const [notice, setNotice] = useState("");
+  const [manualShare, setManualShare] = useState<{ orderId: OrderId; text: string } | null>(null);
   // A finished return's notice, for the receipt it finished on: a late answer for another one never shows here.
   const [completedReturn, setCompletedReturn] = useState<{ orderId: OrderId; message: string } | null>(null);
   const completedNotice = completedReturn?.orderId === orderId ? completedReturn.message : null;
@@ -197,7 +204,11 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
         </div>
       );
     }
-    return <p className="p-10 text-center text-sm text-muted-foreground">{cashier ? "Not available." : "Receipt not found."}</p>;
+    return <div className="grid justify-items-center gap-3 p-10 text-center">
+      <p className="text-sm text-muted-foreground">{cashier ? "Not available." : "Receipt not found."}</p>
+      <Button variant="outline" onClick={onNewSale}>Back to checkout</Button>
+      {access.capabilities.checkout ? <p className="text-sm text-muted-foreground">In checkout, open Orders to search by order or receipt number.</p> : null}
+    </div>;
   }
   if (view.order.state === "unpaid" || view.order.state === "discarded") {
     return (
@@ -214,7 +225,8 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   const bookings = receiptBookings(view);
   const change = changeDue(payments);
   const coupon = couponLabel(view);
-  const staffDiscount = roundMoney(totals.discount - totals.coupon);
+  const member = totals.member ?? 0;
+  const staffDiscount = roundMoney(totals.discount - totals.coupon - member);
   // POS line refunds, in satang. Past the history limit the totals are lower bounds, so none are shown.
   const truncated = Boolean(view.refundHistoryTruncated);
   const refunded = truncated ? 0 : refundedSatang(view);
@@ -281,6 +293,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
   // Share opens the system sheet where there is one; anywhere else (or if it fails) it copies.
   async function share() {
     setNotice("");
+    setManualShare(null);
     const text = receiptText(view!, business, shareCopy.current ?? undefined);
     if (canShare) {
       try {
@@ -295,12 +308,13 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
       await navigator.clipboard.writeText(text);
       setNotice("Receipt copied.");
     } catch {
-      setNotice(canShare ? "Couldn't share or copy on this device." : "Couldn't copy on this device.");
+      setManualShare({ orderId, text });
+      setNotice("Copy the receipt text below.");
     }
   }
 
   const receiptNumber = formatReceiptNumber(order.receiptNumber ?? 0);
-  const paidWith = [...new Set([...payments.map((payment) => payment.method === "promptpay" ? "PromptPay" : TENDER_LABELS[payment.method].short.toLowerCase()), ...(commerce?.voucherTenders.length ? ["voucher"] : [])])].join(" + ");
+  const paidWith = [...new Set([...payments.map((payment) => payment.method === "promptpay" ? "PromptPay" : TENDER_LABELS[payment.method].short.toLowerCase()), ...(commerce?.voucherTenders.length ? ["voucher"] : []), ...(view.creditPayments?.length ? ["credit"] : [])])].join(" + ");
 
   return (
     <div
@@ -326,19 +340,27 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
             Receipt {receiptNumber}
             {paid && view.fullyRefunded ? (
               <span data-testid="receipt-status" className={cn("rounded-full px-2 py-0.5 text-xs font-medium tracking-normal", TONES.muted.bg, TONES.muted.text)}>Refunded</span>
+            ) : paid && refunded > 0 ? (
+              <span data-testid="receipt-status" className="rounded-full bg-muted px-2 py-0.5 font-sans text-xs font-medium">Partly refunded · {satangMoney(refunded, order.currency)}</span>
             ) : paid ? <span data-testid="receipt-status" className="inline-flex h-6 items-center gap-1 rounded-full bg-emerald-50 px-2.5 font-sans text-[13px] font-medium tracking-normal text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-300"><Check aria-hidden className="size-3.5" />Paid</span> : null}
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {order.title} · <span className="font-medium text-foreground font-sans tabular-nums">{formatMoney(totals.total)}</span> · {isVoid ? "Void" : `Paid${paidWith ? ` by ${paidWith}` : ""}`}
             {!isVoid && view.paymentRecord.tendersAmended ? " · corrected" : ""}
           </p>
+          {/* On a phone the receipt preview starts folded, so the change to hand back shows here too. */}
+          {change && !isVoid ? (
+            <p data-testid="receipt-change" className="mt-1 text-sm text-muted-foreground">
+              Cash received <span className="font-sans tabular-nums">{formatMoney(cashReceived(payments))}</span> · Change due <span className="font-semibold text-foreground font-sans tabular-nums">{formatMoney(change)}</span>
+            </p>
+          ) : null}
           {notice ? <p ref={noticeRef} tabIndex={-1} role="status" className="mt-1 rounded text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{notice}</p> : null}
         </div>
         <div ref={toolbarRef} role="toolbar" aria-label="Receipt actions" className="flex flex-wrap items-center gap-1.5 max-sm:w-full sm:gap-2">
           {/* While Correct payment or Void… is open, the toolbar is only its Close. */}
           {shownTask ? null : (
             <>
-              <Button variant="outline" className="max-sm:size-11 max-sm:p-0 sm:px-4" aria-label="Print" onClick={() => { beforePrint(); window.print(); }} aria-describedby="receipt-print-help"><Printer aria-hidden className="size-4" /><span className="max-sm:sr-only">Print</span></Button>
+              <Button variant="outline" className="px-2 sm:px-4" aria-label="Print" onClick={() => { beforePrint(); window.print(); }} aria-describedby="receipt-print-help"><Printer aria-hidden className="size-4" /><span>Print<span className="max-sm:sr-only"> · {paper} mm</span></span></Button>
               <span id="receipt-print-help" className="sr-only">Prints {paper} mm wide, as long as the receipt.</span>
               <Button className="px-3 max-sm:h-12 max-sm:flex-1 sm:px-4" disabled={refundBusy} onClick={() => { void confirmDiscard().then((discard) => { if (discard) onNewSale(); }); }}><Plus aria-hidden className="size-4" /> New sale</Button>
             </>
@@ -361,6 +383,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
           )}
         </div>
       </header>
+      {manualShare?.orderId === orderId ? <Textarea aria-label="Receipt text" className="col-span-full min-h-40 p-3 print:hidden" readOnly value={manualShare.text} onFocus={(event) => event.currentTarget.select()} /> : null}
 
       <div className={cn("grid w-full min-w-0 content-start justify-items-center gap-3 lg:sticky lg:top-6 lg:justify-items-start lg:self-start", shownTask && "max-sm:hidden")}>
         <Disclosure label="Receipt preview" open={!phone} className={cn("receipt-preview sm:[&>summary]:hidden print:[&>summary]:hidden", viewport === "pending" && "max-sm:[&>div:not(:has([data-print-measure]))]:hidden")} contentClassName="flex justify-center pb-0 lg:justify-start">
@@ -404,6 +427,12 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                     <span className="font-sans tabular-nums">{formatMoney(-lineStaffDiscount(line))}</span>
                   </div>
                 ) : null}
+                {lineMemberDiscount(line) ? (
+                  <div className="flex justify-between gap-2 text-xs opacity-70" data-testid="receipt-line-member">
+                    <span>Member discount</span>
+                    <span className="font-sans tabular-nums">{formatMoney(-lineMemberDiscount(line))}</span>
+                  </div>
+                ) : null}
                 {line.couponDiscount && lineCouponDiscount(line) ? (
                   <div className="flex justify-between gap-2 text-xs opacity-70" data-testid="receipt-line-coupon">
                     <span className="min-w-0">{coupon}</span>
@@ -423,11 +452,12 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
           {truncated ? <p data-screen-only="" className="mt-2 font-sans text-xs text-muted-foreground print:hidden">Too many refunds to total here. See History.</p> : null}
           <hr className="my-3 border-dashed border-border" />
           <dl className="space-y-1">
-            {commerce?.goodwill ? <GoodwillTotals subtotal={totals.subtotal} discount={totals.discount} coupon={totals.coupon} couponLabel={coupon} goodwill={commerce.goodwill} /> : totals.coupon ? (
+            {commerce?.goodwill ? <GoodwillTotals subtotal={totals.subtotal} discount={totals.discount} coupon={totals.coupon} couponLabel={coupon} goodwill={commerce.goodwill} member={member} /> : totals.coupon || member ? (
               <>
                 <div className="flex justify-between gap-2"><dt>Subtotal</dt><dd className="font-sans tabular-nums">{formatMoney(totals.subtotal)}</dd></div>
                 {staffDiscount ? <div className="flex justify-between gap-2"><dt>Discounts</dt><dd className="font-sans tabular-nums">{formatMoney(-staffDiscount)}</dd></div> : null}
-                <div className="flex justify-between gap-2" data-testid="receipt-coupon-total"><dt className="min-w-0">{coupon}</dt><dd className="shrink-0 font-sans tabular-nums">{formatMoney(-totals.coupon)}</dd></div>
+                {member ? <div className="flex justify-between gap-2"><dt>Member discount</dt><dd className="font-sans tabular-nums">{formatMoney(-member)}</dd></div> : null}
+                {totals.coupon ? <div className="flex justify-between gap-2" data-testid="receipt-coupon-total"><dt className="min-w-0">{coupon}</dt><dd className="shrink-0 font-sans tabular-nums">{formatMoney(-totals.coupon)}</dd></div> : null}
               </>
             ) : null}
             <div className="flex justify-between font-bold"><dt>Total</dt><dd className="font-sans tabular-nums">{formatMoney(totals.total)}</dd></div>
@@ -440,6 +470,12 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
               </div>
             ))}
             {commerce?.voucherTenders.length ? <VoucherTenderRows tenders={commerce.voucherTenders} /> : null}
+            {(view.creditPayments ?? []).map((credit) => (
+              <div key={credit._id} className="flex justify-between" data-testid="receipt-credit-tender">
+                <dt>Prepaid credit</dt>
+                <dd className="font-sans tabular-nums">{formatMoney(credit.amount)}</dd>
+              </div>
+            ))}
             {change ? <div className="flex justify-between"><dt>Change</dt><dd className="font-sans tabular-nums">{formatMoney(change)}</dd></div> : null}
             {refunded ? (
               <>
@@ -491,6 +527,12 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
                   <p className="shrink-0 text-[15px] font-medium font-sans tabular-nums">{formatMoney(line.net)}</p>
                 </div>
                 {commerce && commerceReaders && commerce.rows.has(line._id) ? <RowHistory line={line} extras={commerce.rows.get(line._id)!} receipt={commerce} /> : null}
+                {paid && line.retailRange && line.retailRangeState === "reserved" ? <div className="mt-3 grid gap-2 text-sm">
+                  <p>{line.detail}</p>
+                  <ReservationActions branchId={line.retailRange.branchId}
+                    row={{ id: line._id, range: line.retailRange.offer, quantity: line.qty, canQuote: Boolean(line.pickupCanQuote), pickupExpiresAt: line.pickupExpiresAt ?? null }}
+                    onOpenOrder={async id => { if (id !== orderId) onOpenOrder(id); return true; }} />
+                </div> : null}
                 {unscheduled ? <span className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-400/10 dark:text-amber-300">Not scheduled</span> : null}
                 {elsewhere ? <span className="ml-2"><InfoTip label={`Refunding ${line.name}`}>{elsewhere === "booking" ? "Refund this on the booking." : "Refund this on the appointment."}</InfoTip></span> : null}
                 {note ? (

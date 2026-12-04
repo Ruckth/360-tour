@@ -1,11 +1,16 @@
 "use client";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { CustomShiftDialog, type Plan } from "./CustomShiftDialog";
+import { CopyWeekDialog, type CopyResult } from "./RosterCopyWeekDialog";
+import { cellKey, fullDay, plural, weekRange } from "./roster-format";
 import { addDays } from 'convex/shared/dates';
-
 import { RecordHistoryPanel } from "./RecordHistoryPanel";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Link from "@/platform/link";
+import { useSearchParams } from "@/platform/navigation";
+import { parseStaffRosterLink } from "@/lib/staff-links";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import {
@@ -21,14 +26,14 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { adminStaffTabPath } from "@/components/admin/admin-routes";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { StaffAvatar } from "@/components/admin/StaffAvatar";
 import { TONES } from "@/components/admin/status-tones";
+import { SelectField } from "@/components/ui/select-field";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
-import { TimePicker } from "@/components/ui/time-picker";
 import {
   Dialog,
   DialogContent,
@@ -37,21 +42,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
 import { Toast, useToast } from "@/components/ui/toast";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { appointmentGuestLabel, errorText, resortIsoDate, resortMidnight } from "@/lib/staff-bookings";
+import { appointmentGuestLabel, errorText, resortIsoDate } from "@/lib/staff-bookings";
 import { staffDate, staffTime } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 type Week = FunctionReturnType<typeof api.services.roster.getWeek>;
 type Cell = Week["cells"][number];
 type Conflict = Extract<FunctionReturnType<typeof api.services.roster.applyCells>, { ok: false }>["conflicts"][number];
-type CopyResult = FunctionReturnType<typeof api.services.roster.copyWeek>;
-type Plan = { shifts: Array<{ start: string; end: string }>; breaks: Array<{ start: string; end: string; label: string }> };
 type Pos = { row: number; col: number };
 type ConflictState = { title: string; conflicts: Conflict[]; retry?: () => void };
 
@@ -74,30 +74,24 @@ const PRESETS: Array<Plan & { id: string; label: string; hint: string; icon: Luc
     breaks: [{ start: "18:00", end: "19:00", label: "Break" }],
   },
 ];
-const WEEK_CHOICES = ["4", "10", "20", "custom"] as const;
 
 const utcDay = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
 const weekdayShort = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
-/** "Mon 14 Nov" for a resort date. */
-const fullDay = { format: (iso: string) => staffDate(resortMidnight(iso), { weekday: true }) };
 
 /** The Monday of the week containing `iso`. */
 function mondayOf(iso: string) {
   return addDays(iso, -((new Date(utcDay(iso)).getUTCDay() + 6) % 7));
 }
 
-function weekRange(start: string, end: string) {
-  return `${staffDate(resortMidnight(start))} – ${staffDate(resortMidnight(end))}`;
-}
-
-const cellKey = (staffId: string, date: string) => `${staffId}|${date}`;
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export function StaffRosterView() {
   const [historyPerson, setHistoryPerson] = useState("");
   const [today] = useState(() => resortIsoDate(Date.now()));
-  const [weekStart, setWeekStart] = useState(() => mondayOf(today));
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  // A deep link (?date=&staff=) opens that week with that person's day selected.
+  const searchParams = useSearchParams();
+  const [link] = useState(() => parseStaffRosterLink(searchParams));
+  const [weekStart, setWeekStart] = useState(() => mondayOf(link.date ?? today));
+  const [selected, setSelected] = useState<Set<string>>(() => (link.date && link.staffId ? new Set([cellKey(link.staffId, link.date)]) : new Set()));
   const [anchor, setAnchor] = useState<Pos | null>(null);
   const [focus, setFocus] = useState<Pos>({ row: 0, col: 0 });
   const [busy, setBusy] = useState(false);
@@ -108,11 +102,35 @@ export function StaffRosterView() {
   const [conflicts, setConflicts] = useState<ConflictState | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
+  const dayListRef = useRef<HTMLUListElement>(null);
+  const previousWeekRef = useRef<HTMLButtonElement>(null);
   const gridRef = useRef<HTMLTableElement>(null);
   const drag = useRef<{ start: Pos; last: Pos; mode: "add" | "remove"; base: Set<string> } | null>(null);
   // The selection when the anchor was set: Shift extends from it, so the range can shrink as well as grow.
   const anchorBase = useRef<Set<string>>(new Set());
   const confirm = useConfirm();
+  // Before layout is measured, retain the phone default. The panel can be narrower than the screen.
+  const phone = useIsMobile(640);
+  const [showWeek, setShowWeek] = useState(false);
+  const [weekFits, setWeekFits] = useState<boolean | null>(null);
+  useLayoutEffect(() => {
+    const table = gridRef.current;
+    const panel = table?.parentElement;
+    if (!table || !panel || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const minimum = parseFloat(getComputedStyle(table).minWidth);
+      if (panel.clientWidth && minimum > 0) setWeekFits(panel.clientWidth >= minimum);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    // This rem-sized control also changes when the root text size changes.
+    if (previousWeekRef.current) observer.observe(previousWeekRef.current);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  const offerDay = weekFits === null ? phone : !weekFits;
+  const dayView = offerDay && !showWeek;
+  const [dayCol, setDayCol] = useState(() => (new Date(utcDay(link.date ?? today)).getUTCDay() + 6) % 7);
 
   const data = useQuery(api.services.roster.getWeek, { weekStart });
   const historyStaff = useQuery(api.services.admin.listStaff, { includeArchived: true }) ?? [];
@@ -127,6 +145,19 @@ export function StaffRosterView() {
   const allKeys = useMemo(() => staff.flatMap((s) => dates.map((date) => cellKey(s._id, date))), [staff, dates]);
   const selectedKeys = allKeys.filter((key) => selected.has(key));
   const allSelected = allKeys.length > 0 && selectedKeys.length === allKeys.length;
+  // D24: each selected day's plan as the operator saw it when selecting it. Saves send this, not whatever the live query shows at Apply.
+  const reviewed = useRef(new Map<string, Plan & { note?: string }>());
+  useEffect(() => {
+    for (const key of [...reviewed.current.keys()]) if (!selected.has(key)) reviewed.current.delete(key);
+    for (const key of selected) {
+      const cell = cells.get(key);
+      if (cell && !reviewed.current.has(key)) reviewed.current.set(key, planOf(cell));
+    }
+  }, [selected, cells]);
+  const selectedOnDate = (date: string | undefined) => selectedKeys.filter((key) => key.endsWith(`|${date}`)).length;
+  // D24: on phones only one day is visible, so selections on the other days are named, not hidden.
+  const shownDay = dates[dayCol];
+  const selectedElsewhere = dayView ? selectedKeys.length - selectedOnDate(shownDay) : 0;
   const weekEnd = addDays(weekStart, 6);
 
   useEffect(() => {
@@ -140,6 +171,21 @@ export function StaffRosterView() {
       window.removeEventListener("pointercancel", end);
     };
   }, []);
+
+  const focusedLink = useRef(false);
+  useEffect(() => {
+    if (focusedLink.current || !link.staffId || !link.date) return;
+    const row = staff.findIndex((person) => person._id === link.staffId);
+    const col = dates.indexOf(link.date);
+    if (weekFits === null && gridRef.current?.parentElement?.clientWidth && typeof ResizeObserver !== "undefined") return;
+    const target = dayView
+      ? dayListRef.current?.querySelector<HTMLButtonElement>(`[data-staff-id="${CSS.escape(link.staffId)}"]`)
+      : gridRef.current?.querySelector<HTMLElement>(`[data-row="${row}"][data-col="${col}"]`);
+    if (!target) return;
+    focusedLink.current = true;
+    setFocus({ row, col });
+    target.focus();
+  }, [staff, dates, link.staffId, link.date, dayView, weekFits]);
 
   /** Starts a new Shift range at `pos`, on top of the current selection. */
   function placeAnchor(pos: Pos) {
@@ -159,7 +205,14 @@ export function StaffRosterView() {
     setSelected(new Set([...anchorBase.current, ...keys]));
   }
 
-  function goToWeek(next: string) {
+  async function goToWeek(next: string) {
+    if (next === weekStart) return;
+    // D24: a pending selection is never dropped silently; nothing in it has been saved.
+    if (selectedKeys.length && !(await confirm({
+      title: `Clear ${plural(selectedKeys.length, "selected cell")}?`,
+      description: `Changing week clears the selection in ${weekRange(weekStart, weekEnd)}. Nothing has been changed yet.`,
+      confirmLabel: "Clear and change week",
+    }))) return;
     setWeekStart(next);
     replaceSelection(new Set());
     setWarnings([]);
@@ -261,7 +314,10 @@ export function StaffRosterView() {
   function selectionCells() {
     return selectedKeys.map((key) => {
       const [staffId, date] = key.split("|");
-      return { staffId: staffId as Id<"staff">, date };
+      // The day as reviewed: the server refuses it if someone saved a different plan since.
+      const cell = cells.get(key);
+      const expectedPlan = reviewed.current.get(key) ?? (cell ? planOf(cell) : undefined);
+      return { staffId: staffId as Id<"staff">, date, ...(expectedPlan ? { expectedPlan } : {}) };
     });
   }
 
@@ -287,7 +343,14 @@ export function StaffRosterView() {
           : applyCells({ cells: targets, ...plan, skipConflicts }),
       "Could not update the roster.",
     );
-    if (!result) return;
+    if (!result) {
+      // Refused (for example, changed by someone else): keep the selection and review what is shown now before retrying.
+      for (const target of targets) {
+        const cell = cells.get(cellKey(target.staffId, target.date));
+        if (cell) reviewed.current.set(cellKey(target.staffId, target.date), planOf(cell));
+      }
+      return;
+    }
     if (!result.ok) {
       const blocked = new Set(result.conflicts.map((c) => cellKey(c.staffId, c.date)));
       const others = targets.filter((c) => !blocked.has(cellKey(c.staffId, c.date)));
@@ -350,8 +413,9 @@ export function StaffRosterView() {
   return (
     <section className="border border-border bg-card">
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-        <div className="flex items-center gap-1">
-          <Button size="icon" variant="ghost" className="size-9" aria-label="Previous week" onClick={() => goToWeek(addDays(weekStart, -7))}>
+        {/* A long week label wraps under the arrows (truncating only past a full line) instead of widening the page. */}
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+          <Button ref={previousWeekRef} size="icon" variant="ghost" className="size-9" aria-label="Previous week" onClick={() => goToWeek(addDays(weekStart, -7))}>
             <ChevronLeft aria-hidden className="size-4" />
           </Button>
           <Button size="sm" variant="outline" onClick={() => goToWeek(mondayOf(today))} disabled={weekStart === mondayOf(today)}>
@@ -372,6 +436,12 @@ export function StaffRosterView() {
           />
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:ms-auto">
+          {offerDay ? (
+            <div role="group" aria-label="Roster view" className="flex rounded-lg border border-border p-0.5">
+              <Button type="button" size="sm" variant={dayView ? "secondary" : "ghost"} aria-pressed={dayView} onClick={() => setShowWeek(false)}>Day</Button>
+              <Button type="button" size="sm" variant={dayView ? "ghost" : "secondary"} aria-pressed={!dayView} onClick={() => setShowWeek(true)}>Week</Button>
+            </div>
+          ) : null}
           <Button size="sm" variant="outline" disabled={!data || busy || !staff.length} onClick={onMakeDefault}>
             Make this week the default
           </Button>
@@ -389,7 +459,13 @@ export function StaffRosterView() {
       >
         <span className="min-w-24 text-sm font-medium" aria-live="polite">
           {selectedKeys.length ? `${plural(selectedKeys.length, "cell")} selected` : "Select cells"}
+          {selectedElsewhere ? <span className={cn("block text-xs font-normal", TONES.warning.text)}>{selectedElsewhere} not on {shownDay ? fullDay.format(shownDay) : "this day"}</span> : null}
         </span>
+        {selectedElsewhere ? (
+          <Button size="sm" variant="ghost" onClick={() => replaceSelection(new Set(selectedKeys.filter((key) => key.endsWith(`|${shownDay}`))))}>
+            Keep only this day
+          </Button>
+        ) : null}
         {PRESETS.map((preset) => (
           <Button
             key={preset.id}
@@ -429,9 +505,9 @@ export function StaffRosterView() {
       </div>
 
       {error ? (
-        <p role="alert" className="border-b border-border bg-destructive/10 px-4 py-2 text-sm text-destructive">
-          {error}
-        </p>
+        <Alert variant="destructive" layout="strip">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
       {warnings.length || lastBatch ? (
         <div role="status" className="flex flex-wrap items-start gap-x-3 gap-y-1 border-b border-border px-4 py-2 text-sm">
@@ -463,6 +539,61 @@ export function StaffRosterView() {
         </div>
       ) : null}
 
+      {dayView && !data ? <div role="status" className="m-4"><span className="sr-only">Loading day roster</span><Skeleton className="h-40" /></div> : null}
+      {dayView && data ? (
+        // grid-cols-1 (minmax(0, 1fr)) here and on the list: a long name truncates instead of widening the phone layout.
+        <div className="grid grid-cols-1 gap-3 px-4 py-3">
+          <div role="group" aria-label="Day to edit" className="grid grid-cols-7 gap-1">
+            {dates.map((date, col) => {
+              const count = selectedOnDate(date);
+              return (
+                <Button
+                  key={date}
+                  type="button"
+                  size="sm"
+                  variant={col === dayCol ? "default" : "outline"}
+                  aria-pressed={col === dayCol}
+                  aria-label={count ? `${fullDay.format(date)}, ${count} selected` : fullDay.format(date)}
+                  className="relative h-12 min-w-0 flex-col gap-0 px-0"
+                  onClick={() => setDayCol(col)}
+                >
+                  <span className="text-[11px] font-medium">{weekdayShort.format(utcDay(date))}</span>
+                  <span className="text-sm font-semibold">{new Date(utcDay(date)).getUTCDate()}</span>
+                  {count ? <span aria-hidden className="absolute -end-0.5 -top-1 min-w-4 rounded-full bg-primary px-1 text-[10px] font-semibold leading-4 text-primary-foreground ring-2 ring-background">{count}</span> : null}
+                </Button>
+              );
+            })}
+          </div>
+          <ul ref={dayListRef} aria-label={`Roster for ${dates[dayCol] ? fullDay.format(dates[dayCol]) : ""}`} className="grid grid-cols-1 gap-2">
+            {staff.map((person) => {
+              const date = dates[dayCol];
+              const key = cellKey(person._id, date);
+              const cell = cells.get(key);
+              if (!cell) return null;
+              const isSelected = selected.has(key);
+              return (
+                <li key={person._id}>
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
+                    data-staff-id={person._id}
+                    aria-label={cellLabel(person.name, cell)}
+                    onClick={() => toggleKeys([key])}
+                    className={cn(
+                      "flex min-h-16 w-full items-center gap-3 rounded-lg border border-border px-3 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      isSelected && "bg-primary/10 shadow-[inset_0_0_0_2px_var(--color-primary)]",
+                    )}
+                  >
+                    <StaffAvatar staff={person} className="size-8" />
+                    <span className="min-w-0 flex-1 truncate text-sm font-semibold">{person.name}</span>
+                    <span className="relative w-32 shrink-0"><CellContent cell={cell} /></span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
       <div className="overflow-x-auto">
         <table
           ref={gridRef}
@@ -470,7 +601,7 @@ export function StaffRosterView() {
           aria-multiselectable="true"
           aria-busy={data === undefined}
           aria-label={`Roster for ${weekRange(weekStart, weekEnd)}`}
-          className="w-full min-w-[56rem] table-fixed border-collapse text-sm"
+          className={cn("w-full min-w-[56rem] table-fixed border-collapse text-sm", dayView && "hidden")}
           onPointerMove={onGridPointerMove}
         >
           <colgroup>
@@ -481,7 +612,7 @@ export function StaffRosterView() {
           </colgroup>
           <thead>
             <tr>
-              <th scope="col" className="border-b border-border p-0 text-start">
+              <th scope="col" className="sticky start-0 z-10 border-b border-border bg-card p-0 text-start">
                 <button
                   type="button"
                   className="flex h-12 w-full items-center px-4 text-xs font-semibold text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -551,7 +682,7 @@ export function StaffRosterView() {
               const full = rowKeys.every((key) => selected.has(key));
               return (
                 <tr key={person._id}>
-                  <th scope="row" className="border-t border-border p-0 text-start font-normal">
+                  <th scope="row" className="sticky start-0 z-10 border-t border-border bg-card p-0 text-start font-normal">
                     <button
                       type="button"
                       aria-pressed={full}
@@ -646,14 +777,14 @@ export function StaffRosterView() {
       {data?.cells.some(cell => !cell.patternHistoryKnown) ? <p className="text-xs text-muted-foreground">Some earlier weekly defaults are unknown. Those cells show the earliest observed pattern, not a verified historical schedule.</p> : null}
       {historyStaff.length ? <div className="space-y-3 border-t border-border pt-4">
         <label htmlFor="roster-history-person" className="block text-sm font-medium">Roster history for</label>
-        <select id="roster-history-person" className="min-h-10 max-w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={historyPerson || historyStaff[0]._id} onChange={event => setHistoryPerson(event.target.value)}>
-          {historyStaff.map(person => <option key={person._id} value={person._id}>{person.name}{person.status === "archived" ? " (archived)" : ""}</option>)}
-        </select>
+        <SelectField id="roster-history-person" className="w-fit max-w-full" value={historyPerson || historyStaff[0]._id} onValueChange={setHistoryPerson}
+          options={historyStaff.map(person => ({ value: person._id, label: person.name + (person.status === "archived" ? " (archived)" : "") }))}
+        />
         <RecordHistoryPanel key={historyPerson || historyStaff[0]._id} entityType="roster" entityId={historyPerson || historyStaff[0]._id} title="Roster change history" />
       </div> : null}
       {customOpen ? (
         <CustomShiftDialog
-          count={selectedKeys.length}
+          selectionLabel={plural(selectedKeys.length, "selected cell")}
           onClose={() => setCustomOpen(false)}
           onApply={(plan) => {
             setCustomOpen(false);
@@ -668,6 +799,10 @@ export function StaffRosterView() {
       <Toast {...toast} />
     </section>
   );
+}
+
+function planOf(cell: Cell): Plan & { note?: string } {
+  return { shifts: cell.shifts, breaks: cell.breaks, ...(cell.note ? { note: cell.note } : {}) };
 }
 
 function cellLabel(name: string, cell: Cell) {
@@ -721,226 +856,6 @@ function CellContent({ cell }: { cell: Cell }) {
         ) : null}
       </span>
     </div>
-  );
-}
-
-function CustomShiftDialog({ count, onClose, onApply }: { count: number; onClose: () => void; onApply: (plan: Plan) => void }) {
-  const [error, setError] = useState("");
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const text = (name: string) => String(form.get(name) ?? "").trim();
-    const [start, end, breakStart, breakEnd] = ["start", "end", "breakStart", "breakEnd"].map(text);
-    if (!start || !end || start >= end) return setError("Start must be before end.");
-    if (Boolean(breakStart) !== Boolean(breakEnd)) return setError("Give the break a start and an end, or leave both empty.");
-    if (breakStart && (breakStart >= breakEnd || breakStart < start || breakEnd > end)) {
-      return setError("The break must fit inside the shift.");
-    }
-    onApply({
-      shifts: [{ start, end }],
-      breaks: breakStart ? [{ start: breakStart, end: breakEnd, label: text("breakLabel") || "Break" }] : [],
-    });
-  }
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-md">
-        <form onSubmit={submit} className="space-y-4">
-          <DialogHeader>
-            <DialogTitle>Custom hours</DialogTitle>
-            <DialogDescription>Applies to {plural(count, "selected cell")}. Times are resort time.</DialogDescription>
-          </DialogHeader>
-          <div className="grid grid-cols-2 gap-3">
-            <TimeField name="start" label="Start" defaultValue="10:00" required />
-            <TimeField name="end" label="End" defaultValue="18:00" required />
-          </div>
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Break (optional)</legend>
-            <div className="grid grid-cols-3 gap-3">
-              <TimeField name="breakStart" label="From" />
-              <TimeField name="breakEnd" label="To" />
-              <div className="space-y-1.5">
-                <Label htmlFor="roster-break-label">Label</Label>
-                <Input id="roster-break-label" name="breakLabel" placeholder="Lunch" />
-              </div>
-            </div>
-          </fieldset>
-          {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit">Apply</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function TimeField({ name, label, defaultValue, required }: { name: string; label: string; defaultValue?: string; required?: boolean }) {
-  const id = `roster-${name}`;
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <TimePicker id={id} label={label} name={name} minuteStep={15} allowEmpty={!required} defaultValue={defaultValue} required={required} />
-    </div>
-  );
-}
-
-function CopyWeekDialog({
-  weekStart,
-  onClose,
-  onDone,
-}: {
-  weekStart: string;
-  onClose: () => void;
-  onDone: (result: CopyResult, weeks: number) => void;
-}) {
-  const copyWeek = useMutation(api.services.roster.copyWeek);
-  const [choice, setChoice] = useState<(typeof WEEK_CHOICES)[number]>("10");
-  const [custom, setCustom] = useState("12");
-  const [conflict, setConflict] = useState<"skip" | "overwrite">("skip");
-  const [preview, setPreview] = useState<{ key: string; result?: CopyResult; error?: string } | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const weeks = choice === "custom" ? Number(custom) : Number(choice);
-  const valid = Number.isInteger(weeks) && weeks >= 1 && weeks <= 52;
-  const key = `${weekStart}|${weeks}|${conflict}`;
-  const current = preview?.key === key ? preview : null;
-
-  useEffect(() => {
-    if (!valid) return;
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      copyWeek({ sourceWeekStart: weekStart, weeks, conflict, dryRun: true })
-        .then((result) => !cancelled && setPreview({ key, result }))
-        .catch((err: unknown) => !cancelled && setPreview({ key, error: errorText(err, "Could not preview the copy.") }));
-    }, 200);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [copyWeek, weekStart, weeks, conflict, valid, key]);
-
-  async function submit() {
-    setSaving(true);
-    setError("");
-    try {
-      onDone(await copyWeek({ sourceWeekStart: weekStart, weeks, conflict }), weeks);
-    } catch (err) {
-      setError(errorText(err, "Could not copy the week."));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const result = current?.result;
-  const firstTarget = addDays(weekStart, 7);
-  const lastTarget = addDays(weekStart, 7 * (valid ? weeks : 1) + 6);
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Copy this week forward</DialogTitle>
-          <DialogDescription>
-            Repeats {weekRange(weekStart, addDays(weekStart, 6))} for the weeks after it
-            {valid ? ` (${weekRange(firstTarget, lastTarget)})` : ""}.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <p className="text-sm font-medium">How many weeks</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <ToggleGroup value={choice} onValueChange={setChoice} aria-label="Number of weeks">
-                {WEEK_CHOICES.map((value) => (
-                  <ToggleGroupItem key={value} value={value}>
-                    {value === "custom" ? "Custom" : `${value} weeks`}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-              {choice === "custom" ? (
-                <Input
-                  aria-label="Weeks (1–52)"
-                  type="number"
-                  min={1}
-                  max={52}
-                  value={custom}
-                  onChange={(event) => setCustom(event.target.value)}
-                  className="w-24"
-                />
-              ) : null}
-            </div>
-            {!valid ? <p className="text-xs text-destructive">Choose 1–52 weeks.</p> : null}
-          </div>
-          <div className="space-y-2">
-            <p className="text-sm font-medium">Days already changed in those weeks</p>
-            <ToggleGroup value={conflict} onValueChange={setConflict} aria-label="Days already changed">
-              <ToggleGroupItem value="skip">Keep them</ToggleGroupItem>
-              <ToggleGroupItem value="overwrite">Overwrite</ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-          <div aria-live="polite" className="rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-sm">
-            {!valid ? (
-              <span className="text-muted-foreground">—</span>
-            ) : current?.error ? (
-              <span className="text-destructive">{current.error}</span>
-            ) : !result ? (
-              <span className="flex items-center gap-2 text-muted-foreground">
-                <Spinner className="text-current" /> Checking…
-              </span>
-            ) : (
-              <>
-                <p className="font-medium">
-                  Adds {result.created}, replaces {result.updated}, skips {result.skippedCount}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {result.unchanged} already match. Days that follow the weekly default stay on the default.
-                </p>
-                {result.skipped.length ? (
-                  <ul className="mt-2 max-h-40 space-y-0.5 overflow-y-auto text-xs">
-                    {result.skipped.map((cell) => (
-                      <li key={cellKey(cell.staffId, cell.date)} className="flex gap-2">
-                        <span className="w-32 shrink-0 font-medium">{fullDay.format(cell.date)}</span>
-                        <span className="min-w-0 truncate">
-                          {cell.staffName} —{" "}
-                          {cell.reason === "override"
-                            ? "already changed"
-                            : `${plural(cell.appointments, "appointment")} would fall outside`}
-                        </span>
-                      </li>
-                    ))}
-                    {result.skippedCount > result.skipped.length ? (
-                      <li className="text-muted-foreground">and {result.skippedCount - result.skipped.length} more</li>
-                    ) : null}
-                  </ul>
-                ) : null}
-              </>
-            )}
-          </div>
-          {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
-        </div>
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="button" disabled={!valid || saving || !result} onClick={submit}>
-            {saving ? <Spinner className="text-current" /> : <Copy aria-hidden className="size-4" />}
-            Copy to {valid ? plural(weeks, "week") : "weeks"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 

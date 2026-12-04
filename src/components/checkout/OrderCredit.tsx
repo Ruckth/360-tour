@@ -1,0 +1,110 @@
+"use client";
+
+import type { Id } from "convex/_generated/dataModel";
+import { eligibleGoodwill } from "convex/shared/membership";
+import { canSpendVoucher } from "convex/shared/commerce/eligibility";
+import { Wallet } from "lucide-react";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { formatMoney } from "@/components/admin/labels";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { parseMoneyInput } from "@/lib/money-input";
+import { cn } from "@/lib/utils";
+import { useCommerce, type CommerceBackend, type CustomerId, type OrderView } from "./backend";
+import type { Run } from "./useOrderWrites";
+
+/** The order's payer's credit, as `payerCredit` reads it: whose, where, and how much. */
+export type PayerCredit = NonNullable<ReturnType<CommerceBackend["usePayerCredit"]>>;
+
+export type TopUpTarget = { customerId: CustomerId; branchId?: Id<"branches"> };
+
+/** How much credit the bill uses: what the payer holds, at most what is due. */
+export function creditAmounts(credit: Pick<PayerCredit, "available" | "goodwill">, view: { lines: OrderView["lines"]; totals: Pick<OrderView["totals"], "due"> }) {
+  const goodwill = Math.min(credit.goodwill, eligibleGoodwill(view.lines));
+  const usable = credit.available - credit.goodwill + goodwill;
+  const applied = Math.min(usable, view.totals.due);
+  return { usable, applied, paid: Math.max(0, applied - goodwill) };
+}
+
+/** The choice to use credit is for this order, this payer and this branch: it resets when any of them changes. */
+export const creditChoiceKey = (orderId: string, credit: Pick<PayerCredit, "customerId" | "branchId">) => `${orderId}:${credit.customerId}:${credit.branchId}`;
+
+/**
+ * Use the payer's prepaid credit first (Customers Phase 4c): shown only when the bill has rows credit
+ * can pay and the payer holds credit at this branch. Amounts only, never an account.
+ */
+export function UseCredit({ view, credit, use, onUseChange, disabled }: {
+  view: OrderView;
+  credit: PayerCredit;
+  use: boolean;
+  onUseChange: (use: boolean) => void;
+  disabled?: boolean;
+}) {
+  if (credit.merging) return <p role="status" className="mb-2 text-xs text-muted-foreground">Credit can be used once this guest&apos;s profile merge finishes.</p>;
+  if (credit.available <= 0 || view.totals.due <= 0) return null;
+  if (!canSpendVoucher(view.lines, view.order.bookingId)) {
+    const reason = view.order.bookingId ? "This bill is linked to a stay."
+      : view.lines.every(line => line.coverage) ? "Sessions cover every item on this bill."
+      : "Credit can't pay for stays, rooms, gift vouchers or credit top-ups.";
+    return <p className="mb-2 text-xs text-muted-foreground">{formatMoney(credit.available)} credit available. {reason}</p>;
+  }
+  const { applied, usable } = creditAmounts(credit, view);
+  if (!applied) return <p className="mb-2 text-xs text-muted-foreground">Goodwill credit is available for other items on the bill.</p>;
+  return (
+    <label data-testid="use-credit" className={cn("mb-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border px-2 text-sm", disabled && "opacity-50")}>
+      <input type="checkbox" className="size-5" checked={use} disabled={disabled} onChange={(event) => onUseChange(event.target.checked)} />
+      <Wallet aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1">Use credit · {formatMoney(usable)} available</span>
+      {use ? <span className="font-sans tabular-nums">−{formatMoney(applied)}</span> : null}
+    </label>
+  );
+}
+
+/**
+ * A credit top-up row for the order's payer (Customers Phase 4c): offered whenever a payer is linked
+ * and credit is switched on for this staff member, an empty order included.
+ */
+export function AddCredit({ customerId, branchId, run, disabled, initiallyOpen = false, className }: TopUpTarget & {
+  run: Run; disabled?: boolean; initiallyOpen?: boolean; className?: string;
+}) {
+  const id = useId();
+  const actions = useCommerce().useActions();
+  const [adding, setAdding] = useState(initiallyOpen);
+  const submitting = useRef(false);
+  const [amount, setAmount] = useState("");
+  const [problem, setProblem] = useState("");
+
+  async function add(event: FormEvent) {
+    event.preventDefault();
+    if (disabled || submitting.current) return;
+    const satang = parseMoneyInput(amount);
+    if (!Number.isFinite(satang) || satang <= 0) return setProblem("Enter an amount in baht, for example 1000.");
+    setProblem("");
+    submitting.current = true;
+    try {
+      await run((orderId) => actions.addCreditTopUp({ orderId, customerId, branchId, amount: satang }), () => {
+        setAdding(false);
+        setAmount("");
+      });
+    } finally {
+      submitting.current = false;
+    }
+  }
+
+  if (!adding) {
+    return <Button variant="link" className={cn("h-auto min-h-11 p-0", className)} disabled={disabled} onClick={() => setAdding(true)}>Add credit for this guest</Button>;
+  }
+  return (
+    <form onSubmit={(event) => void add(event)} className={cn("grid gap-2 text-left", className)} data-testid="add-credit">
+      <Label htmlFor={`${id}-topup`}>Add credit (฿)</Label>
+      <div className="flex gap-2">
+        <Input id={`${id}-topup`} inputMode="decimal" autoComplete="off" autoFocus className="h-11 min-w-0 flex-1" value={amount} disabled={disabled}
+          aria-invalid={problem ? true : undefined} aria-describedby={problem ? `${id}-problem` : undefined} onChange={(event) => setAmount(event.target.value)} />
+        <Button type="submit" className="min-h-11" disabled={disabled}>Add</Button>
+        <Button type="button" variant="ghost" className="min-h-11" disabled={disabled} onClick={() => { setAdding(false); setAmount(""); setProblem(""); }}>Cancel</Button>
+      </div>
+      {problem ? <p id={`${id}-problem`} role="alert" className="text-xs text-destructive">{problem}</p> : null}
+    </form>
+  );
+}

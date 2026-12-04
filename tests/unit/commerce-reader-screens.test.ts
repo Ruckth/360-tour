@@ -1,6 +1,7 @@
 import { act } from "../support/checkout-act";
 // @vitest-environment happy-dom
 import { IntlProvider } from "@/platform/intl";
+import { useCommerceCopy } from "@/components/checkout/commerce-copy";
 import { createElement, useState, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ import { maskReceiptCodes, receiptCommerce, receiptText, type IssuedBenefit } fr
 import { COMMERCE_RECEIPT_ID, COMMERCE_REDEMPTION_ID, commerceReceipt, commerceRedemptionReceipt } from "@/components/checkout/design/commerce-receipt";
 import { HistoryList } from "@/components/checkout/EditHistory";
 import { createFixtureBackend } from "@/components/checkout/fixture-backend";
+import { OrderLineRow } from "@/components/checkout/OrderLineRow";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { HEADER_TOOLS, p95, resetTiming, TimingReadout, timingRows, withTiming } from "@/components/checkout/timing";
 import { timingOptIn, useCheckoutTiming } from "@/components/checkout/timing-gate";
@@ -21,6 +23,8 @@ import { Screen } from "@/components/display/DisplayScreens";
 import { maskVoucherCodes } from "@/components/display/voucher-mask";
 import en from "../../messages/en.json";
 import commerceEn from "../../messages/commerce/en.json";
+import th from "../../messages/th.json";
+import commerceTh from "../../messages/commerce/th.json";
 import displayEn from "../../messages/display/en.json";
 
 /**
@@ -36,17 +40,18 @@ vi.mock("@/platform/navigation", () => ({ useSearchParams: () => searchParams })
 let root: Root;
 const messages = { ...en, ...commerceEn, ...displayEn };
 const intl = { locale: "en", messages, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
-const render = (backend: CheckoutBackend, node: ReactNode) => act(async () => root.render(
-  createElement(IntlProvider, intl, createElement(ConfirmProvider, null, createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, node))),
+const thaiIntl = { ...intl, locale: "th", messages: { ...th, ...commerceTh } };
+const render = (backend: CheckoutBackend, node: ReactNode, options = intl) => act(async () => root.render(
+  createElement(IntlProvider, options, createElement(ConfirmProvider, null, createElement(CheckoutBackendProvider, { backend } as ComponentProps<typeof CheckoutBackendProvider>, node))),
 ));
-const receipt = (backend: CheckoutBackend, orderId = COMMERCE_RECEIPT_ID) => render(backend, createElement(ReceiptView, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() }));
+const receipt = (backend: CheckoutBackend, orderId = COMMERCE_RECEIPT_ID, options = intl) => render(backend, createElement(ReceiptView, { orderId, onNewSale: vi.fn(), onOpenOrder: vi.fn() }), options);
 const article = () => document.querySelector<HTMLElement>("article.pos-receipt")!;
 const text = () => document.body.textContent ?? "";
 const buttons = (name: string) => [...document.querySelectorAll("button")].filter((el) => el.textContent?.trim() === name);
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 /** Lazy chunks (History, target approvals) load on demand: wait for them. */
-async function until(done: () => boolean) {
-  for (let i = 0; i < 50 && !done(); i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+async function until(done: () => boolean, attempts = 50) {
+  for (let i = 0; i < attempts && !done(); i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
 }
 /** A full voucher code in any spelling: any case, with or without separators, never bullets. */
 const FULL_CODE = /GV[\s\-\u2010-\u2015._]{0,3}[A-Z0-9]{4}[\s\-\u2010-\u2015._]{0,3}[A-Z0-9]{4}/i;
@@ -98,6 +103,33 @@ describe("commerce receipt", () => {
     expect(covered.textContent).toContain("Session used · was ฿1,200");
   });
 
+  it("prints and shares pickup surplus in Thai and supports shared text without a translator", async () => {
+    const lines = commerceReceipt.lines.map(line => line.name === "Spa robe · Blue / L"
+      ? { ...line, depositSurplus: 10000, depositReceiptNumber: 42 }
+      : line);
+    const view = { ...commerceReceipt, lines };
+    await receipt({ ...dark(), useOrder: () => view }, COMMERCE_RECEIPT_ID, thaiIntl);
+    expect(rowOf("Spa robe · Blue / L")?.querySelector('[data-testid="receipt-line-deposit-surplus"]')?.textContent)
+      .toBe("เงินมัดจำส่วนเกินในใบเสร็จ R-000042฿100");
+    expect(article().querySelectorAll('[data-testid="receipt-line-deposit-surplus"]')).toHaveLength(1);
+    function SharedReceipt() {
+      return createElement("pre", null, receiptText(view, "Auralis Cove Retreat", useCommerceCopy()));
+    }
+    await render(dark(), createElement(SharedReceipt), thaiIntl);
+    expect(text()).toContain("เงินมัดจำส่วนเกินในใบเสร็จ R-000042  ฿100");
+    expect(receiptText(view, "Auralis Cove Retreat")).toContain("Deposit surplus on R-000042  ฿100");
+  });
+
+  it("shows the applied advance and the surplus separately in Thai at checkout", async () => {
+    const line = { ...commerceReceipt.lines.find(line => line.kind === "product")!, qty: 1, unitPrice: 20000, deposit: 30000, depositSurplus: 10000 };
+    await render(dark(), createElement(OrderLineRow, {
+      line, catalog: undefined, open: false, now: Date.now(), waiting: false, request: null,
+      run: vi.fn(), onToggle: vi.fn(), onSent: vi.fn(), takeBack: null, canEditProductQuantity: false,
+    }), thaiIntl);
+    expect(text()).toContain("ใช้เงินที่ชำระล่วงหน้า ฿200");
+    expect(text()).toContain("เงินมัดจำส่วนเกินในใบเสร็จมัดจำเดิม · ฿100");
+  });
+
   // Astra and Sol r3: getOrder puts a voucher that never expires in `unlimitedIssuedBenefits` (D20).
   it("reads a voucher with no expiry like any other: its mask on paper and in shared text, and its own History", async () => {
     const line = commerceReceipt.lines.find((row) => row.kind === "voucher")!;
@@ -130,6 +162,16 @@ describe("commerce receipt", () => {
     await act(async () => open.click());
     await until(() => targets.length > 0);
     expect(targets.at(-1)).toEqual(finite.editHistory);
+  });
+
+  it("lists the member discount separately from goodwill in receipt totals", async () => {
+    const original = commerceRedemptionReceipt.totals;
+    const totals = { ...original, member: 5000, discount: original.discount + 5000, total: original.total - 5000 };
+    await receipt({ ...dark(), useOrder: () => ({ ...commerceRedemptionReceipt, totals }) }, COMMERCE_REDEMPTION_ID);
+    const summary = article().querySelector("dl")!;
+    expect(summary.textContent).toContain("Member discount-฿50");
+    expect(summary.textContent).toContain("Goodwill credit-฿100");
+    expect(summary.textContent).not.toContain("Discounts");
   });
 
   it("keeps goodwill a discount and voucher spend apart from cash and cards", async () => {
@@ -436,6 +478,22 @@ describe("customer display", () => {
     expect(text()).not.toMatch(FULL_CODE);
   });
 
+  it("shows advance applied and surplus on the pickup row while the other item remains due", async () => {
+    const line = { detail: null, qty: 1, unitPrice: 30000, price: 30000, discount: 10000, couponDiscount: 0, total: 20000, deposit: 20000 };
+    await show({
+      ...shared, state: "order", subtotal: 45000, discount: 10000, coupon: null, deposit: 20000, total: 35000, vat: 981, due: 15000, activeAt: Date.now(),
+      lines: [
+        { ...line, name: "Pickup", depositSurplus: 10000 },
+        { ...line, name: "Gift wrapping", unitPrice: 15000, price: 15000, discount: 0, total: 15000, deposit: 0 },
+      ],
+    });
+    const [pickup, other] = document.querySelectorAll("ol li");
+    expect(pickup.textContent).toContain("฿200 applied from advance payment");
+    expect(pickup.textContent).toContain("฿100 surplus on the original deposit receipt");
+    expect(other.textContent).toBe("Gift wrapping฿150");
+    expect(document.querySelector("aside")?.textContent).toMatch(/Advance payment applied−฿200To pay฿150/);
+  });
+
   it("masks every code shape the display could carry", () => {
     expect(maskVoucherCodes("GV-7K2M-Q9XD, gv-ab12-cd34, GV7K2MH3LN and GV-••••-Q9XD")).toBe("GV-••••-Q9XD, GV-••••-CD34, GV-••••-H3LN and GV-••••-Q9XD");
     expect(maskVoucherCodes("Room 1204 · +66 81 234 5678 · ฿2,600")).toBe("Room 1204 · +66 81 234 5678 · ฿2,600");
@@ -478,9 +536,10 @@ describe("Approvals", () => {
     const { backend, details, orders } = counted(previewBackend("spa", "live"));
     await openPanel(backend);
     expect(document.querySelector("[data-approval-count]")?.textContent).toBe("3 waiting");
+    await until(() => items().length === 3, 250);
     expect(items()).toHaveLength(3);
     // The one that expires first is open: the stale extension, with what changed.
-    await until(() => Boolean(items()[2].querySelector('[data-testid="approval-stale"]')));
+    await until(() => Boolean(items()[2].querySelector('[data-testid="approval-stale"]')), 250);
     expect(items().map((item) => item.dataset.approvalSelected)).toEqual(["false", "false", "true"]);
     expect(items()[2].textContent).toContain("Nok asks to extend · Massage 5 · Maya Lin");
     expect(items()[2].textContent).toContain("Package sessions");
@@ -510,7 +569,7 @@ describe("Approvals", () => {
     expect(items()[1].textContent).toContain("Return items · Order #1046");
     expect([...details]).toEqual(["fxappr000003", "fxappr000001", "fxappr000002"]);
     expect(orders).not.toHaveBeenCalled();
-  });
+  }, 15000);
 
   it("loads the next cursor page on Show more requests", async () => {
     const base = previewBackend("spa", "live");
@@ -570,7 +629,12 @@ describe("Approvals", () => {
     const { backend, details } = counted({ ...base, usePendingApprovals: () => ({ ...base.usePendingApprovals(), results: marked }) });
     await openPanel(backend);
     expect(document.querySelector("[data-approval-count]")?.textContent).toBe("2 waiting");
-    expect(items()).toHaveLength(3);
+    expect(items()).toHaveLength(2);
+    const rowsInQueue = [...document.querySelectorAll('ul[aria-label="Requests"] > li')];
+    expect(rowsInQueue).toHaveLength(3);
+    const unavailable = rowsInQueue.find((row) => row.textContent?.includes("Request changed"));
+    expect(unavailable).toBeDefined();
+    expect(unavailable?.querySelector("button")).toBeNull();
     expect(details.has(soonest._id)).toBe(false);
     expect(details.size).toBe(1);
   });

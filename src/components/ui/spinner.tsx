@@ -8,10 +8,11 @@ export function Spinner({
   label = "Loading",
   ...props
 }: Omit<ComponentPropsWithoutRef<typeof Loader2>, "role" | "aria-label"> & { label?: string }) {
+  const decorative = props["aria-hidden"] === true || props["aria-hidden"] === "true";
   return (
     <Loader2
-      role="status"
-      aria-label={label}
+      role={decorative ? undefined : "status"}
+      aria-label={decorative ? undefined : label}
       className={cn("size-4 animate-spin text-muted-foreground", className)}
       {...props}
     />

@@ -5,6 +5,8 @@ export type CommerceLine = {
   kind: LineKind | 'product' | 'package' | 'voucher';
   fee?: unknown;
   covered?: boolean;
+  /** Session coverage stored on a Checkout order line. */
+  coverage?: object | null;
   issuesVoucher?: boolean;
   roomCharge?: boolean;
 };
@@ -25,5 +27,5 @@ function blocksVoucherSpend(line: CommerceLine) {
 
 /** Applies to either voucher bucket, even if the forbidden row itself has nothing due. */
 export function canSpendVoucher(lines: readonly CommerceLine[], bookingId?: string | null): boolean {
-  return !bookingId && !lines.some(blocksVoucherSpend) && lines.some((line) => !line.covered);
+  return !bookingId && !lines.some(blocksVoucherSpend) && lines.some((line) => !line.covered && !line.coverage);
 }

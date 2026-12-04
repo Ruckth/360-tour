@@ -1,4 +1,7 @@
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import { api } from "convex/_generated/api";
+import { getFunctionName } from "convex/server";
+import { registerFixtureFunctions } from "./convex-mock";
 import type { Id } from "convex/_generated/dataModel";
 import { IntlProvider } from "@/platform/intl";
 import { useState } from "react";
@@ -8,6 +11,8 @@ import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
 import { createFixtureBackend } from "./checkout-transport";
 import en from "../../messages/en.json";
+import th from "../../messages/th.json";
+import commerceTh from "../../messages/commerce/th.json";
 import "@/app.css";
 
 /*
@@ -16,12 +21,14 @@ import "@/app.css";
  *   mode=attempts|direct   payments mode at first load (direct by default)
  *   paused=1               checkout paused for update (direct only)
  *   scenario=              tea (฿1,200) · big (฿3,000 + ฿2,000) · room (a dense stay with a room-bill tote)
- *                          · tote (a ฿1,900 product sale; window.productSales("off") refuses it after the charge)
+ *                          · tote (a ฿1,900 product sale; shortage=1 tests physical availability review)
  *                          · stay (Anna's Lagoon Pool Villa balance, the guest has an email: the booking confirmation choice)
+ *                          · range (Thai product review, deposit and fixed co-purchase)
  *   role=cashier           sign in as a cashier (manager otherwise)
  */
 const params = new URLSearchParams(location.search);
 const scenario = params.get("scenario") ?? "tea";
+const rangedProducts = scenario === "range";
 const role = params.get("role") === "cashier" ? "cashier" : "manager";
 const staff = { role, email: "ploy@example.com" } as const;
 // Seeds as a manager (custom items need no approval), then signs in as the requested role.
@@ -38,6 +45,29 @@ Object.assign(window, { productSales });
 async function seed(): Promise<OrderId> {
   const actions = backend.useActions();
   await backend.setCommerceSettings({ paymentsMode: params.get("mode") === "attempts" ? "attempts" : "direct", ...(params.get("paused") ? { paused: true } : {}) });
+  if (rangedProducts) {
+    const branch = (await backend.fixtureRows("branches")).find(row => row.key === "koh-samui");
+    if (!branch) throw new Error("The pay-desk fixture needs its seeded Koh Samui branch.");
+    await productSales("everyone");
+    const rangedPrice = {
+      minimum: 35000, maximum: 50000, deposit: 10000,
+      conditions: "ราคาสุดท้ายขึ้นอยู่กับบรรจุภัณฑ์ที่เลือก",
+      cancellationPolicy: "คืนเงินมัดจำเต็มจำนวนเมื่อยกเลิกก่อนวันรับสินค้า",
+    };
+    await backend.insertFixtureRows([
+      { alias: "fxcat0range", table: "productCategories", fields: { name: "Shop", sort: 0 } },
+      { alias: "fxprod0range", table: "products", fields: { categoryId: "fxcat0range", name: "Custom tea box", status: "active", vatProfile: "standard", options: [], minPrice: 35000, maxPrice: 50000, variantCount: 1, sort: 0, revision: 0 } },
+      { alias: "fxvar0range", table: "productVariants", fields: { productId: "fxprod0range", productName: "Custom tea box", productStatus: "active", optionValueIds: [], label: "Custom tea box", price: 35000, rangedPrice, status: "active", revision: 0 } },
+      { alias: "fxstock0range", table: "stockLevels", fields: { branchId: branch._id, productId: "fxprod0range", variantId: "fxvar0range", onHand: 5, revision: 0 } },
+      { alias: "fxprod0fixed", table: "products", fields: { categoryId: "fxcat0range", name: "Fixed travel case", status: "active", vatProfile: "standard", options: [], minPrice: 15000, maxPrice: 15000, variantCount: 1, sort: 1, revision: 0 } },
+      { alias: "fxvar0fixed", table: "productVariants", fields: { productId: "fxprod0fixed", productName: "Fixed travel case", productStatus: "active", optionValueIds: [], label: "Fixed travel case", price: 15000, status: "active", revision: 0 } },
+      { alias: "fxstock0fixed", table: "stockLevels", fields: { branchId: branch._id, productId: "fxprod0fixed", variantId: "fxvar0fixed", onHand: 5, revision: 0 } },
+    ]);
+    const fixed = await backend.runFixtureMutation(getFunctionName(api.pos.retail.add), {
+      branchId: branch._id, variantId: "fxvar0fixed", expectedPrice: 15000, quantity: 1, clientKey: "fixture-fixed-case",
+    }) as { orderId: OrderId };
+    return fixed.orderId;
+  }
   if (scenario === "big") {
     const { orderId } = await actions.addItem({ item: { kind: "extra", name: "Spa robe", price: 300000 } });
     await actions.addItem({ orderId, item: { kind: "extra", name: "Lemongrass oil", price: 200000 } });
@@ -72,9 +102,10 @@ async function seed(): Promise<OrderId> {
       { alias: "fxcat0shop", table: "productCategories", fields: { name: "Shop", sort: 0 } },
       { alias: "fxprod0tote", table: "products", fields: { categoryId: "fxcat0shop", name: "Beach tote", status: "active", vatProfile: "standard", options: [], minPrice: 190000, maxPrice: 190000, variantCount: 1, sort: 0, revision: 0 } },
       { alias: "fxvar0tote", table: "productVariants", fields: { productId: "fxprod0tote", optionValueIds: [], label: "Beach tote", price: 190000, status: "active", revision: 0 } },
-      { alias: "fxstock0tote", table: "stockLevels", fields: { branchId: branch._id, productId: "fxprod0tote", variantId: "fxvar0tote", onHand: 5, revision: 0 } },
+      { alias: "fxstock0tote", table: "stockLevels", fields: { branchId: branch._id, productId: "fxprod0tote", variantId: "fxvar0tote", onHand: params.has("shortage") ? 0 : 5, revision: 0 } },
     ]);
     await backend.patchFixtureRow("orderLines", lineId, { kind: "product", variantId: "fxvar0tote" });
+    if (params.has("shortage")) await backend.patchFixtureRow("orders", orderId, { stockBranchId: branch._id });
     await productSales("everyone");
     return orderId;
   }
@@ -85,6 +116,24 @@ const ORDER_KEY = "pay-desk-fixture-order";
 const initialOrder = (backend.reused ? sessionStorage.getItem(ORDER_KEY) as OrderId | null : null) ?? await seed();
 sessionStorage.setItem(ORDER_KEY, initialOrder);
 if (role === "cashier") await backend.setStaff(staff);
+
+if (rangedProducts) {
+  const branches = await backend.readFixtureQuery(api.pos.retail.branches, {});
+  const branchId = (await backend.fixtureRows("branches")).find(row => row.key === "koh-samui")?._id as Id<"branches"> | undefined;
+  if (!branchId) throw new Error("The pay-desk fixture needs its seeded Koh Samui branch.");
+  const products = await backend.readFixtureQuery(api.pos.retail.browse, {
+    branchId, search: "", paginationOpts: { cursor: null, numItems: 24 },
+  });
+  registerFixtureFunctions({
+    queries: {
+      [getFunctionName(api.pos.retail.branches)]: () => branches,
+      [getFunctionName(api.pos.retail.browse)]: () => products.page,
+    },
+    mutations: {
+      [getFunctionName(api.pos.retail.add)]: (args: Record<string, unknown>) => backend.runFixtureMutation(getFunctionName(api.pos.retail.add), args),
+    },
+  });
+}
 
 function Harness() {
   const [orderId, setOrderId] = useState<OrderId | null>(initialOrder);
@@ -97,7 +146,7 @@ function Harness() {
             <ReceiptView orderId={receiptId} onNewSale={() => { setReceiptId(null); setOrderId(null); }} onOpenOrder={(id) => { setReceiptId(null); setOrderId(id); }} />
           </div>
         ) : (
-          <CheckoutView orderId={orderId} onOrderChange={setOrderId} onPaid={setReceiptId} />
+          <CheckoutView orderId={orderId} onOrderChange={setOrderId} onPaid={setReceiptId} retail={rangedProducts} />
         )}
       </div>
     </CheckoutBackendProvider>
@@ -105,7 +154,7 @@ function Harness() {
 }
 
 createRoot(document.getElementById("root")!).render(
-  <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={en}>
+  <IntlProvider locale={rangedProducts ? "th" : "en"} timeZone="Asia/Bangkok" messages={rangedProducts ? { ...th, ...commerceTh } : en}>
     <ConfirmProvider><Harness /></ConfirmProvider>
   </IntlProvider>,
 );

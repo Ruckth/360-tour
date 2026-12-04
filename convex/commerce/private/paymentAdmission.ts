@@ -1,7 +1,7 @@
 import { ConvexError, v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { directPanelTill, findDevicePaymentTill, matchesInstruction, orderDirectPanels, ownsPanel, panelOwner, settlingPanel, validPaymentDeviceKey } from '../../pos/model';
+import { directPanelTill, findDevicePaymentTill, matchesInstruction, orderDirectPanels, ownsPanel, panelOwner, settlingPanel, stayCollectionPanel, validPaymentDeviceKey } from '../../pos/model';
 import { paymentsMode, type CommerceSettings } from '../validators';
 import { readCommerceSettings } from './readSettings';
 
@@ -64,8 +64,8 @@ type DirectRegistration = { tillId?: Id<'tills'>; panelKey?: string; deviceKey?:
  * Returns the operator's registration (if any) so settlement can release it. While paused only a
  * registration this cashier holds on this till and tab can settle. A registration being checked
  * (reopened after the cutover started) settles only exactly what it instructed, and from then on
- * every registration settles only the instruction it saved. Before any pause a missing or unknown
- * registration settles as today.
+ * every registration settles only the instruction it saved. A stay claim also requires its
+ * owning panel and saved instruction before the first pause.
  */
 export async function assertDirectPaymentAdmission(
   ctx: QueryCtx,
@@ -81,25 +81,28 @@ export async function assertDirectPaymentAdmission(
   const paused = checkoutPaused(current);
   const till = registration.panelKey ? await directPanelTill(ctx, registration) : undefined;
   const owner = await panelOwner(actor, till, registration.tabKey);
-  // Before the cutover starts nothing here can refuse or change the payment: today's direct checkout.
-  if (!cutoverStarted(current)) return { owner, till, notifyGuest: undefined };
-  const panels = await orderDirectPanels(ctx, orderId, till);
-  const mine = panels.filter(panel => ownsPanel(panel, owner));
+  const panels = await orderDirectPanels(ctx, orderId, till, 'all');
+  const holder = stayCollectionPanel(panels);
+  if (holder && (!ownsPanel(holder, owner) || holder.panelKey !== registration.panelKey)) refuseElsewhere();
+  const recorded = (open: (typeof panels)[number]) =>
+    payment !== undefined && matchesInstruction('instruction' in open ? open.instruction : undefined, payment);
+  const catalogueInstructed = panels.some(panel => panel.panelKey === registration.panelKey && ownsPanel(panel, owner) && recorded(panel));
+  if (!holder && !cutoverStarted(current)) return { owner, till, notifyGuest: undefined, catalogueInstructed };
+  const mine = holder ? [holder] : panels.filter(panel => ownsPanel(panel, owner));
   if (!mine.length) {
     if (paused) refusePaused();
     // An instruction left open for this order (on any till) is reconciled before anyone else records a payment for it.
     if (panels.length) refuseElsewhere();
-    return { owner, till, notifyGuest: undefined };
+    return { owner, till, notifyGuest: undefined, catalogueInstructed: false };
   }
   // From the first pause on, a registration records only the instruction it saved, which is what
   // its panel shows: a checked one's earlier instruction, or the one the panel saved before showing it.
-  const recorded = (open: (typeof mine)[number]) => payment !== undefined && matchesInstruction('instruction' in open ? open.instruction : undefined, payment);
   const checked = mine.find(open => 'checking' in open && open.checking);
   if (checked && !recorded(checked)) refuseCheckMismatch();
   const panel = settlingPanel(mine, registration.panelKey)!;
   if (!('listed' in panel) && !recorded(panel)) refuseCheckMismatch();
   // The email choice the registration kept, for a request that doesn't state one.
-  return { owner, till, notifyGuest: 'notifyGuest' in panel ? panel.notifyGuest : undefined };
+  return { owner, till, notifyGuest: 'notifyGuest' in panel ? panel.notifyGuest : undefined, catalogueInstructed: recorded(panel) };
 }
 
 /** The caller pins loadedMode/loadedRevision to the initial page load. Never refresh them in place. */

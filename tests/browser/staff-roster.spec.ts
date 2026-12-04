@@ -1,0 +1,72 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/*
+ * D24: the phone roster never pans sideways, whatever the week (staff-roster-fixture.tsx).
+ * Fixed weeks instead of "today + n", so a wide week label is always covered.
+ */
+const WEEKS = [
+  "2027-03-01", // 1 Mar – 7 Mar 2027: one-digit days
+  "2027-03-08", // 8 Mar – 14 Mar 2027: the first two-digit end
+  "2027-03-22", // 22 Mar – 28 Mar 2027: two-digit days at both ends
+  "2027-03-29", // 29 Mar – 4 Apr 2027: across two months
+  "2027-12-27", // 27 Dec 2027 – 2 Jan 2028: across two years
+];
+
+/** No page-level horizontal panning: nothing is wider than the viewport. */
+async function expectNoHorizontalPan(page: Page) {
+  const overflow = await page.evaluate(() => ({
+    page: document.documentElement.scrollWidth - window.innerWidth,
+    body: document.body.scrollWidth - window.innerWidth,
+  }));
+  expect(overflow.page).toBeLessThanOrEqual(0);
+  expect(overflow.body).toBeLessThanOrEqual(0);
+}
+
+for (const width of [320, 390]) {
+  test.describe(`${width} px phone`, () => {
+    test.use({ viewport: { width, height: 844 } });
+    for (const week of WEEKS) {
+      test(`the week of ${week} fits without panning`, async ({ page }) => {
+        await page.goto(`/tests/browser/staff-roster.html?path=/admin/staff/roster&date=${week}&lastBatch=1`);
+        await page.locator("[data-fixture-ready]").waitFor();
+        const dayPicker = page.getByRole("group", { name: "Day to edit" });
+        await expect(dayPicker).toBeVisible();
+        // The whole week label stays readable: nothing is cut off with an ellipsis.
+        const label = page.getByRole("button", { name: /^Week of .*Choose another week$/ }).locator("span");
+        expect(await label.evaluate((span) => span.scrollWidth - span.clientWidth)).toBeLessThanOrEqual(0);
+        // Nothing spills out of the roster card, even into its padding.
+        const card = page.locator("section").filter({ has: dayPicker });
+        expect(await card.evaluate((section) => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(0);
+        await expectNoHorizontalPan(page);
+
+        await page.getByRole("group", { name: "Roster view" }).getByRole("button", { name: "Week", exact: true }).click();
+        await expect(page.getByRole("grid")).toBeVisible();
+        await expectNoHorizontalPan(page);
+      });
+    }
+  });
+}
+
+test("the roster fits its panel and keeps the linked shift selected across views", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.goto("/tests/browser/staff-roster.html?path=/admin/staff/roster&date=2026-11-12&staff=fxstaff1");
+  const modes = page.getByRole("group", { name: "Roster view" });
+  const dayShift = page.locator('li button[data-staff-id="fxstaff1"]');
+  await expect(dayShift).toBeFocused();
+  await page.setViewportSize({ width: 900, height: 720 });
+  await expect(dayShift).toBeFocused();
+  await expect(dayShift).toHaveAttribute("aria-pressed", "true");
+  await modes.getByRole("button", { name: "Week" }).click();
+  await expect(page.getByRole("grid")).toBeVisible();
+  await modes.getByRole("button", { name: "Day" }).click();
+  await expect(dayShift).toHaveAttribute("aria-pressed", "true");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(modes).toBeHidden();
+  await expect(page.getByRole("grid")).toBeVisible();
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await expect(dayShift).toHaveAttribute("aria-pressed", "true");
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await expect(page.getByRole("grid")).toBeVisible();
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect(dayShift).toHaveAttribute("aria-pressed", "true");
+});

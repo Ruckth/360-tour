@@ -1,3 +1,6 @@
+import { intakeAnswersValidator } from '../shared/intakeRules';
+import { rangedPriceValidator } from '../shared/rangedPrice';
+import { serviceRangeOfferValidator } from '../shared/serviceRange';
 import { messagesFields, channelEventsFields, messageDocument, channelEventDocument } from './validators';
 import { chatCouponValidator } from '../shared/chatCouponTypes';
 import { defineTable } from 'convex/server';
@@ -89,6 +92,8 @@ export const messagingTables = {
 		inboxReason: v.optional(inboxReasonValidator),
 		inboxHandoff: v.optional(v.boolean()),
 		staffTask: v.optional(v.string()),
+		staffTaskDueAt: v.optional(v.number()),
+		staffTaskRevision: v.optional(v.number()),
 		keepWithStaff: v.optional(v.boolean()),
 		inboxSendRequestId: v.optional(v.string()),
 		inboxSendError: v.optional(v.string()),
@@ -127,7 +132,11 @@ export const messagingTables = {
 				bookingId: v.optional(v.id('bookings'))
 			})
 		),
+		confirmedServiceContact: v.optional(v.object({ guestName: v.string(), guestPhone: v.string(), createdAt: v.number() })),
 		pendingServiceQuote: v.optional(v.object({
+			intakeProposalId: v.optional(v.string()),
+			intakeRevision: v.optional(v.string()),
+			intakeAnswers: v.optional(intakeAnswersValidator),
 			serviceSlug: v.string(),
 			serviceName: v.string(),
 			durationMin: v.optional(v.number()),
@@ -136,6 +145,8 @@ export const messagingTables = {
 			guestName: v.string(),
 			guestPhone: v.string(),
 			price: v.number(),
+			rangedPrice: v.optional(rangedPriceValidator),
+			rangeOffer: v.optional(serviceRangeOfferValidator),
 			currency: v.string(),
 			createdAt: v.number(),
 			appointmentId: v.optional(v.id('appointments'))
@@ -152,13 +163,21 @@ export const messagingTables = {
 				createdAt: v.number()
 			})
 		),
+		/**
+		 * Customers Phase 4a: the customer this chat is with, linked by staff only (a WhatsApp number that
+		 * is exactly one customer's phone is offered as a one-tap suggestion). Audited (`conversationCustomer`).
+		 */
+		customerId: v.optional(v.id('customers')),
+		customerLink: v.optional(v.object({ source: v.literal('staff'), at: v.number(), by: v.string() })),
 		createdAt: v.number()
 	})
+		.index('by_customerId_and_createdAt', ['customerId', 'createdAt'])
 		.index('by_property', ['propertyId'])
 		.index('by_last_seen', ['lastSeenAt'])
 		.index('by_property_last_seen', ['propertyId', 'lastSeenAt'])
 		.index('by_visitor', ['visitorId'])
 		.index('by_adminSortAt', ['adminSortAt'])
+        .index('by_inboxState_and_adminStatus_and_latestMessageAt', ['inboxState', 'adminStatus', 'latestMessageAt'])
         .index('by_inboxState_and_lastActivityAt', ['inboxState', 'lastActivityAt'])
         .index('by_inboxProjectionVersion', ['inboxProjectionVersion'])
 		.index('by_latestMessageAt', ['latestMessageAt'])

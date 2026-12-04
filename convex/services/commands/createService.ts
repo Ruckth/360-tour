@@ -9,8 +9,8 @@ export const createService = adminMutation({
 		const admin = ctx.admin;
 		const slug = required(args.slug, 'Slug').toLowerCase();
 		if (await ctx.db.query('services').withIndex('by_slug', (q) => q.eq('slug', slug)).first()) throw new Error('Service slug already exists');
-		const { options, defaultDurationMin, durationMin, price, ...fields } = args;
-		const terms = validateService({ options, defaultDurationMin, durationMin, price, bufferMin: args.bufferMin });
+		const { options, defaultDurationMin, durationMin, price, rangedPrice, ...fields } = args;
+		const terms = validateService({ options, defaultDurationMin, durationMin, price, rangedPrice, bufferMin: args.bufferMin });
 		await validateStaffIds(ctx, args.staffIds);
 		const now = Date.now();
 		const id = await ctx.db.insert('services', {

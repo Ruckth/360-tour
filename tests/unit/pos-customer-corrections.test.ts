@@ -48,7 +48,7 @@ it('opens the linked profile, retains edits on save error, retries without dupli
   const { backend, actions, orderId } = await setup();
   const save = vi.spyOn(actions, 'updateCustomer').mockRejectedValueOnce(new Error('Offline; reconnect to save'));
   const create = vi.spyOn(actions, 'createCustomer');
-  await show(backend, orderId); await openDetails(); await click('Edit details');
+  await show(backend, orderId); await openDetails(); await click('Edit profile');
   await type('#customer-edit-name', 'Somchai Corrected'); await type('#customer-edit-email', 'corrected@example.com');
   await type('#customer-edit-notes', 'Use this email'); await submit(); await settle();
   expect(document.querySelector<HTMLInputElement>('#customer-edit-name')?.value).toBe('Somchai Corrected');
@@ -65,7 +65,7 @@ it('opens the linked profile, retains edits on save error, retries without dupli
 
 it('does not overwrite a concurrent profile change or erase the local dirty draft', async () => {
   const { backend, actions, orderId } = await setup();
-  await show(backend, orderId); await openDetails(); await click('Edit details');
+  await show(backend, orderId); await openDetails(); await click('Edit profile');
   await type('#customer-edit-name', 'Local correction');
   const remote = actions.updateCustomer({ customerId, name: 'Changed by another cashier', expectedRevision: 0 });
   await settle(); await remote;
@@ -79,7 +79,7 @@ it('prevents closing the customer sheet during a pending correction', async () =
   const { backend, actions, orderId } = await setup();
   let resolve!: (value: null) => void;
   vi.spyOn(actions, 'updateCustomer').mockReturnValueOnce(new Promise<null>(r => { resolve = r; }));
-  await show(backend, orderId); await openDetails(); await click('Edit details');
+  await show(backend, orderId); await openDetails(); await click('Edit profile');
   await type('#customer-edit-name', 'Correction'); await submit();
   expect(button('Saving…')?.disabled).toBe(true);
   await click('Close');
@@ -123,10 +123,10 @@ it('recovers a paginated search failure, and results have no Details button', as
 it('enables deliberate duplicate merging with destination/reason review and visible completion', async () => {
   const { backend, actions, orderId } = await setup();
   const merge = vi.spyOn(actions, 'mergeCustomers');
-  await show(backend, orderId); await openDetails(); await click('Merge duplicate…');
+  await show(backend, orderId); await openDetails(); await click('Merge into another profile…'); await type('[aria-label="Find customer to keep"]', '');
   expect(document.body.textContent).toContain('Names and contact matches do not prove');
   expect(button('Merge into kept customer')).toBeUndefined();
-  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Anna Schmidt · +49'))!.click());
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Anna Schmidt · Phone ending 6789'))!.click());
   await type('#customer-merge-reason', 'Confirmed duplicate');
   expect(button('Merge into kept customer').disabled).toBe(false);
   expect(document.body.textContent).toContain('issued receipts stay unchanged');
@@ -140,8 +140,8 @@ it('uses both reviewed revisions and reuses the merge attempt key after a failed
   const { backend, actions, orderId } = await setup();
   const integrated: CheckoutBackend = { ...backend, useCustomer: (id) => { const profile = backend.useCustomer(id); return profile ? { ...profile, mergeEnabled: true } : profile; } };
   const merge = vi.spyOn(actions, 'mergeCustomers').mockRejectedValueOnce(new Error('Connection dropped')).mockRejectedValueOnce(new Error('Still offline'));
-  await show(integrated, orderId); await openDetails(); await click('Merge duplicate…');
-  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Anna Schmidt · +49'))!.click());
+  await show(integrated, orderId); await openDetails(); await click('Merge into another profile…'); await type('[aria-label="Find customer to keep"]', '');
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Anna Schmidt · Phone ending 6789'))!.click());
   expect(button('Merge into kept customer').disabled).toBe(true);
   await type('#customer-merge-reason', 'Verified same person by phone'); await submit(); await settle();
   expect(document.querySelector('[role="alert"]')?.textContent).toContain('Connection dropped');
@@ -185,8 +185,8 @@ it('shows bounded large-merge progress and an active resume action that safely r
     await act(async () => { await vi.advanceTimersByTimeAsync(200); }); await linking;
   }
   const resume = vi.spyOn(actions, 'resumeCustomerMerge');
-  await show(backend, orderId); await openDetails(); await click('Merge duplicate…');
-  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Anna Schmidt · +49'))!.click());
+  await show(backend, orderId); await openDetails(); await click('Merge into another profile…'); await type('[aria-label="Find customer to keep"]', '');
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Anna Schmidt · Phone ending 6789'))!.click());
   await type('#customer-merge-reason', 'Verified duplicate with retained large history'); await submit();
   await act(async () => { await vi.advanceTimersByTimeAsync(200); });
   expect(document.body.textContent).toContain('Merge in progress · 100 order references moved.');

@@ -8,15 +8,18 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useNow } from "@/lib/staff-bookings";
 import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
 import { satangToBaht } from "convex/shared/money";
-import { MAX_TENDERS, TENDER_METHODS } from "convex/shared/orderMath";
+import type { Id } from "convex/_generated/dataModel";
+import { TENDER_METHODS } from "convex/shared/orderMath";
 import {
   newAttemptKey,
   useCheckoutBackend,
   useCommerce,
   type ExternalMethod,
+  type InHandConfirmation,
   type LegOutcome,
   type OrderId,
   type OrderView,
@@ -27,7 +30,8 @@ import {
   type RecoveryStep,
 } from "./backend";
 import { amountInput, cashNotes } from "./checkout-ui";
-import { collected, deskStep, isUnchecked, methodsWithinRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate } from "./pay-desk-rules";
+import { useCommerceCopy } from "./commerce-copy";
+import { collected, deskStep, externalTenderSlots, isUnchecked, methodsWithinRows, paidFundingRows, reviewedCustomers, showsInstruction, stillToCharge, todayBusinessDate } from "./pay-desk-rules";
 import { instruction, methodName, payCopy, payRefusalText } from "./pay-desk-copy";
 import { CashChange, CheckPrevious, ConnectionNotice, DeskButton, HandOver, InProgressElsewhere, Notice, ProblemNotice, payProblem, type Problem } from "./PayRecovery";
 
@@ -57,9 +61,13 @@ function readCashDraft(attempt: PaymentAttemptView, leg: PaymentLeg) {
   } catch { /* The server keeps the last saved tender. */ }
 }
 
-export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSubmittingChange, onOpenOrder }: {
+export default function PayDeskPanel({ mode: opened, view, credit = 0, paidCreditTender = false, creditOwner, onBack, onPaid, onSubmittingChange, onOpenOrder }: {
   mode: Mode;
   view: OrderView;
+  /** The payer's prepaid credit to use first (Customers Phase 4c), chosen on the order; the rest is charged. */
+  credit?: number;
+  paidCreditTender?: boolean;
+  creditOwner?: { customerId: Id<"customers">; branchId: Id<"branches"> };
   onBack: () => void;
   onPaid: (orderId: OrderId) => void;
   onSubmittingChange?: (submitting: boolean) => void;
@@ -93,6 +101,7 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
   const [emailChoice, setEmailChoice] = useState<{ value: boolean; revision: number } | null>(null);
   const booking = view.sources.some((source) => source.kind === "booking");
   const lock = useRef(false);
+  const reviewStock = useRef<((review?: InHandConfirmation[]) => Promise<void>) | null>(null);
   const mounted = useRef(true);
   const keys = useRef({ base: newAttemptKey(), n: 0 });
   const nextKey = () => `${keys.current.base}-${++keys.current.n}`;
@@ -112,7 +121,8 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
   const step = attempt ? deskStep(attempt, armedHere) : null;
   const moneyHeld = attempt ? attempt.legs.some((leg) => leg.state === "taken" || isUnchecked(leg)) : false;
   const instructing = step?.kind === "instruct";
-  const remaining = stillToCharge(attempt, view.totals.due);
+  const remaining = attempt ? stillToCharge(attempt, view.totals.due) : view.totals.due - credit;
+  const tenderSlots = externalTenderSlots(attempt, paidCreditTender);
   const submitting = busy || moneyHeld || instructing || step?.kind === "settle";
   useEffect(() => {
     onSubmittingChange?.(submitting);
@@ -134,6 +144,7 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
   async function run(work: () => Promise<unknown>) {
     if (lock.current) return;
     lock.current = true;
+    reviewStock.current = null;
     setBusy(true);
     setProblem(null);
     setRetry(null);
@@ -174,6 +185,7 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
         current = await actions.startAttempt({
           clientKey: startKey.current, orderId, orderRevision: view.order.revision, due: view.totals.due, businessDate,
           customers: reviewedCustomers(view), legs: plan, vouchers: [],
+          ...(credit ? { credit: { amount: credit, ...(creditOwner ? { customerId: creditOwner.customerId, branchId: creditOwner.branchId } : {}) } } : {}),
         });
       } catch (err) {
         if (!("lost" in payProblem(err))) startKey.current = null;
@@ -187,7 +199,11 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
     }
     if (!legKey) return;
     const armed = current;
-    await arm(legKey, async () => (await actions.armLeg({ ...ref(armed), legKey })).instructed);
+    async function armAfterReview(stockReview?: InHandConfirmation[]) {
+      reviewStock.current = armAfterReview;
+      await arm(legKey, async () => (await actions.armLeg({ ...ref(armed), legKey, stockReview })).instructed);
+    }
+    await armAfterReview();
   }
 
   /** One method for the rest: Card → the instruction, then Confirm. */
@@ -206,6 +222,15 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
     opening.current = true;
     chooseMethod(opened);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the method the panel opened on
+  }, []);
+
+  // Prepaid credit that covers the whole bill (Customers Phase 4c): start with no part to charge; it then settles.
+  const creditOnly = useRef(false);
+  useEffect(() => {
+    if (creditOnly.current || active || opened !== "none" || credit <= 0 || credit < view.totals.due) return;
+    creditOnly.current = true;
+    void run(() => charge([], ""));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the panel opens on credit alone
   }, []);
 
   // After Pay the room first the room order is re-quoted: charge its new total by the same method.
@@ -241,12 +266,15 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
     if (step?.kind !== "settle" || !attempt || busy || problem) return;
     if (settled.current === attempt.attemptId) return;
     settled.current = attempt.attemptId;
-    void run(async () => {
-      const result = await actions.settleAttempt({ ...ref(attempt), orderId, notifyGuest });
+    const finishing = attempt;
+    async function settleAfterReview(stockReview?: InHandConfirmation[]) {
+      reviewStock.current = settleAfterReview;
+      const result = await actions.settleAttempt({ ...ref(finishing), orderId, stockReview, notifyGuest });
       if (!mounted.current) return;
       if (result.status === "settled") onPaid(orderId);
       else setProblem({ refusal: result.refusal });
-    });
+    }
+    void run(settleAfterReview);
   });
 
   async function back() {
@@ -277,6 +305,14 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
 
   const refusal = problem && "refusal" in problem ? problem.refusal : null;
   const roomFirst = refusal?.code === "SERVER" && refusal.reason === "pay_room_first";
+  const shortages = refusal?.code === "STOCK_CONFIRM_NEEDED" ? refusal.shortages ?? [{
+    variantId: refusal.variantId, label: refusal.variantLabel, quantity: refusal.quantity, onHand: refusal.onHand,
+  }] : null;
+  function confirmStock() {
+    const next = reviewStock.current;
+    if (!shortages || !next) return;
+    void run(() => next(shortages.map(({ variantId, quantity, onHand }) => ({ variantId, quantity, onHandSeen: onHand }))));
+  }
   async function payRoomFirst() {
     roomKey.current ??= newAttemptKey();
     await run(async () => {
@@ -298,6 +334,7 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
   // Nothing new starts while disconnected: the banner says why, and what was sent is kept.
   const tenderLocked = busy || moneyHeld || step?.kind === "recovery" || elsewhere || attempt?.status === "recovering" || !connected || loadingAttempt;
   // A give-back part, and a recovery child's part, show on their own; a split's parts show in place.
+  const holdUntil = step?.kind === "instruct" || step?.kind === "checkPrevious" ? step.leg.stockHoldUntil : undefined;
   const ownInstruction = instructing && (mode !== "split" || step.leg.direction === "giveBack" || attempt?.status === "recovering");
   return (
     <div ref={root} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] @container" data-testid="pay-panel" data-pay-desk="">
@@ -319,6 +356,7 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
       )}
 
       {loadingAttempt ? <div className="grid min-h-28 place-items-center" data-testid="pay-loading"><Spinner /></div> : null}
+      {holdUntil ? <CheckoutStockHold until={holdUntil} /> : null}
       {roomSplit ? <LinkedShop shopOrderId={roomSplit.shopOrderId} onOpenOrder={onOpenOrder} /> : null}
       {elsewhere && attempt ? <InProgressElsewhere attempt={attempt} /> : null}
       {step?.kind === "checkPrevious" && step.leg.key !== arming ? <CheckPrevious key={step.leg.key} leg={step.leg} draft={attempt ? readCashDraft(attempt, step.leg) : undefined} busy={busy} onRecord={(outcome, extra) => void record(step.leg, outcome, extra)} onTendered={(tendered) => saveCashTendered(step.leg, tendered)} /> : null}
@@ -326,12 +364,20 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
         <Recovery attempt={attempt} view={view} busy={busy} run={run} nextKey={nextKey} arm={arm} onLeave={onBack} />
       ) : null}
 
-      {roomFirst ? <Notice title={t("pay.payRoomFirst")}><p>{t("pay.payRoomFirstHint")}</p></Notice> : elsewhere && attempt && refusal?.code === "SERVER" && refusal.reason === "in_progress_elsewhere" ? null : <ProblemNotice problem={problem} />}
+      {shortages ? (
+        <StockReviewNotice
+          shortages={shortages}
+          confirmDisabled={busy || !connected}
+          backDisabled={busy || moneyHeld}
+          onConfirm={confirmStock}
+          onBack={() => void back()}
+        />
+      ) : roomFirst ? <Notice title={t("pay.payRoomFirst")}><p>{t("pay.payRoomFirstHint")}</p></Notice> : elsewhere && attempt && refusal?.code === "SERVER" && refusal.reason === "in_progress_elsewhere" ? null : <ProblemNotice problem={problem} />}
 
       {ownInstruction ? (
         <Instruction key={step.leg.key} leg={step.leg} busy={busy} onTendered={saveCashTendered} onRecord={(outcome, extra) => void record(step.leg, outcome, extra)} />
       ) : mode === "split" && !loadingAttempt && (step === null || step.kind === "plan" || step.kind === "instruct") ? (
-        <SplitParts attempt={attempt} armedHere={armedHere} remaining={remaining} busy={busy || !connected} nextKey={nextKey} onTendered={saveCashTendered}
+        <SplitParts attempt={attempt} tenderSlots={tenderSlots} armedHere={armedHere} remaining={remaining} busy={busy || !connected} nextKey={nextKey} onTendered={saveCashTendered}
           onCharge={(plan, key) => void run(() => charge(plan, key))} onRecord={(leg, outcome, extra) => void record(leg, outcome, extra)} />
       ) : step?.kind === "settle" ? (
         <p role="status" className="text-sm text-muted-foreground">{t("pay.saving")}</p>
@@ -362,6 +408,13 @@ export default function PayDeskPanel({ mode: opened, view, onBack, onPaid, onSub
 
 /** "Charge ฿4,900 on the terminal": shown only after the part is armed. Confirm, or Not taken. */
 type TenderEntry = { onTendered: (leg: PaymentLeg, tendered: number | null) => void };
+
+function CheckoutStockHold({ until }: { until: number }) {
+  const now = useNow(5_000);
+  return <p className="text-sm text-muted-foreground" role="status">
+    {t(until > now ? "pay.stockHoldUntil" : "pay.stockHoldExpiredAt", { time: payCopy.time(until) })}
+  </p>;
+}
 
 function Instruction({ leg, busy, onTendered, onRecord }: TenderEntry & { leg: PaymentLeg; busy: boolean; onRecord: (outcome: LegOutcome, extra?: { received?: number }) => void }) {
   const cash = leg.method === "cash";
@@ -444,8 +497,8 @@ type Part = { method: ExternalMethod; amount: string; key: string | null };
  * part never changes; the untouched rest stays editable. The last part takes whatever is left.
  * A part marked Not taken comes back editable under a new key.
  */
-function SplitParts({ attempt, armedHere, remaining, busy, nextKey, onCharge, onTendered, onRecord }: TenderEntry & {
-  attempt: PaymentAttemptView | null; armedHere: ReadonlySet<string>; remaining: number; busy: boolean; nextKey: () => string;
+function SplitParts({ attempt, tenderSlots, armedHere, remaining, busy, nextKey, onCharge, onTendered, onRecord }: TenderEntry & {
+  attempt: PaymentAttemptView | null; tenderSlots: number; armedHere: ReadonlySet<string>; remaining: number; busy: boolean; nextKey: () => string;
   onCharge: (plan: PayLegPlan[], legKey: string) => void; onRecord: (leg: PaymentLeg, outcome: LegOutcome, extra?: { received?: number }) => void;
 }) {
   const id = useId();
@@ -461,12 +514,12 @@ function SplitParts({ attempt, armedHere, remaining, busy, nextKey, onCharge, on
   const declinedKeys = new Set(legs.filter((leg) => leg.state === "declined").map((leg) => leg.key));
   const open = parts.filter((part) => !part.key || !heldKeys.has(part.key))
     .map((part) => (part.key && declinedKeys.has(part.key) ? { ...part, key: null } : part))
-    .slice(0, Math.max(1, MAX_TENDERS - held.length));
+    .slice(0, Math.max(0, tenderSlots - held.length));
   const instructed = held.find((leg) => showsInstruction(leg, armedHere));
   const typed = open.slice(0, -1);
   const rest = remaining - typed.reduce((sum, part) => sum + (parseMoneyInput(part.amount) || 0), 0);
   const amounts = [...typed.map((part) => parseMoneyInput(part.amount) || 0), Math.max(0, rest)];
-  const ready = amounts.every((amount) => amount > 0) && !instructed;
+  const ready = open.length > 0 && amounts.every((amount) => amount > 0) && !instructed;
   const emptyPart = typed.findIndex((part) => !(parseMoneyInput(part.amount) > 0));
   const validation = emptyPart >= 0 ? t("pay.enterPartAmount", { n: held.length + emptyPart + 1 }) : rest <= 0 && remaining > 0 ? t("pay.leaveRest") : "";
   const update = (index: number, patch: Partial<Part>) => setParts(open.map((part, i) => (i === index ? { ...part, ...patch, key: null } : part)));
@@ -527,7 +580,7 @@ function SplitParts({ attempt, armedHere, remaining, busy, nextKey, onCharge, on
           <Check aria-hidden className="size-4 shrink-0" />{t("pay.covered", { amount: money(remaining + held.filter((leg) => leg.state === "taken").reduce((sum, leg) => sum + leg.amount, 0)), count: held.length + open.length })}
         </p>
       ) : rest < 0 ? <p role="status" className="rounded-xl bg-destructive/5 p-3 text-sm text-destructive">{t("pay.over", { amount: money(-rest) })}</p> : null}
-      {remaining > 0 && held.length + open.length < MAX_TENDERS ? (
+      {remaining > 0 && held.length + open.length < tenderSlots ? (
         <Button variant="ghost" className="h-11 min-w-11 self-start px-2" disabled={!editable} onClick={() => setParts([...typed, { method: unused(), amount: "", key: null }, open[open.length - 1]])}>
           <Plus aria-hidden className="size-4" /> {t("pay.addPart")}
         </Button>
@@ -579,6 +632,7 @@ function Recovery({ attempt, view, busy, run, nextKey, arm, onLeave }: {
   // Money taken and then given back: both facts and the ฿0 kept, so the next person can check the terminal.
   const givenBack = attempt.legs.filter((leg) => leg.direction === "giveBack" && leg.state === "taken");
   const reason = preview?.refusal ?? attempt.refusal;
+  const needsMemberReview = reason?.code === "SERVER" && reason.reason === "membership_changed";
   const swap = attempt.refusal?.code === "SERVER" && attempt.refusal.reason === "swap_requested";
   const giveBackLeg = (amount: number, cancelSale = false): RecoveryStep | null => {
     const from = kept.find((tender) => tender.amount >= amount) ?? kept[0];
@@ -609,7 +663,7 @@ function Recovery({ attempt, view, busy, run, nextKey, arm, onLeave }: {
           <div role="group" aria-label={t("pay.payRestBy")} className="grid gap-2">
             <p className="text-sm font-medium">{t("pay.payRestBy")}</p>
             <div className="grid grid-cols-2 gap-2">
-              {methodsWithinRows(kept, attempt.vouchers.filter((voucher) => voucher.paid > 0).length, TENDER_METHODS).map((method) => (
+              {methodsWithinRows(kept, preview.paidFundingRows, TENDER_METHODS).map((method) => (
                 <Button key={method} variant="outline" className="h-12 bg-transparent" disabled={busy}
                   onClick={() => void act({ action: "collectRest", legs: [{ key: nextKey(), method, amount: preview.balance }] })}>{methodName(method)}</Button>
               ))}
@@ -622,7 +676,7 @@ function Recovery({ attempt, view, busy, run, nextKey, arm, onLeave }: {
         <DeskButton busy={busy} onClick={() => { const step = giveBackLeg(-preview.balance); if (step) void act(step); }}>{t("pay.giveBack", { amount: money(-preview.balance) })}</DeskButton>
       ) : (
         <div className="grid gap-2">
-          <DeskButton busy={busy} onClick={() => void act({ action: "swap" })}>{t("pay.swapItem")}</DeskButton>
+          <DeskButton busy={busy} onClick={() => void act({ action: "swap" })}>{t(needsMemberReview ? "pay.reviewOrder" : "pay.swapItem")}</DeskButton>
           <DeskButton variant="outline" busy={busy} onClick={() => { const step = giveBackLeg(keptTotal, true); if (step) void act(step); }}>{t("pay.giveAllBack")}</DeskButton>
         </div>
       )}
@@ -636,7 +690,7 @@ function fromView(attempt: PaymentAttemptView): RecoveryPreview {
   const kept = collected(attempt.legs).filter((leg) => leg.state === "taken").map(({ method, amount }) => ({ method, amount }));
   const action = recovery.action;
   return {
-    kept, balance: action.kind === "giveBack" ? -action.amount : recovery.stillDue,
+    kept, paidFundingRows: paidFundingRows(attempt), balance: action.kind === "giveBack" ? -action.amount : recovery.stillDue,
     next: action.kind === "collectRest" ? "collect" : action.kind === "giveBack" ? "giveBack" : action.kind === "swapOrGiveBack" ? "swapOrGiveBack" : "finish",
     refusal: action.kind === "swapOrGiveBack" ? action.reason : null,
   };
@@ -673,5 +727,34 @@ function LinkedShop({ shopOrderId, onOpenOrder }: { shopOrderId: OrderId; onOpen
       <span className="font-medium tabular-nums">{t("pay.shopAndSpa", { amount: money(shop.totals.due) })}</span>
       {onOpenOrder ? <Button variant="outline" className="h-11 bg-transparent" onClick={() => onOpenOrder(shopOrderId)}>{t("pay.open")}</Button> : null}
     </div>
+  );
+}
+
+function StockReviewNotice({
+  shortages,
+  confirmDisabled,
+  backDisabled,
+  onConfirm,
+  onBack,
+}: {
+  shortages: readonly { variantId: string; label: string; quantity: number; onHand: number }[];
+  confirmDisabled: boolean;
+  backDisabled: boolean;
+  onConfirm: () => void;
+  onBack: () => void;
+}) {
+  const copy = useCommerceCopy();
+  const stockText = copy.has?.("pay.reviewStock") ? copy.t : t;
+  return (
+    <Notice title={stockText("pay.reviewStock")}>
+      <ul className="list-disc space-y-1 pl-4">
+        {shortages.map(item => <li key={item.variantId}>{stockText("pay.stockShortage", { label: item.label, count: item.quantity, current: item.onHand })}</li>)}
+      </ul>
+      <p>{stockText("pay.reviewStockHint")}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" disabled={confirmDisabled} onClick={onConfirm}>{stockText("pay.confirmStock")}</Button>
+        <Button type="button" variant="outline" disabled={backDisabled} onClick={onBack}>{stockText("pay.backToOrder")}</Button>
+      </div>
+    </Notice>
   );
 }

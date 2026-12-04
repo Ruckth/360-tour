@@ -3,7 +3,7 @@ import { refundDueOn } from "convex/shared/commerce/settings";
 import { addDays } from "convex/shared/dates";
 import { resortMidnight, resortTodayIso } from "convex/shared/time";
 import { deviceKey, serverTillId } from "./pay-desk";
-import type { ApprovalId, OrderView, ReturnClaim, ReturnPart, ReturnPreview, ReturnRecord } from "./backend";
+import type { ApprovalId, OrderView, ReturnClaim, ReturnLotOptions, ReturnPart, ReturnPreview, ReturnRecord } from "./backend";
 import type { DeskPart } from "./returnable-parts";
 
 /*
@@ -14,7 +14,7 @@ import type { DeskPart } from "./returnable-parts";
 
 /** Sellable · back to stock, Damaged · written off, or it stays with the guest (no stock change). */
 export type Condition = "sellable" | "damaged" | "guest";
-export type Choice = { units: number; condition: Condition | null };
+export type Choice = { units: number; condition: Condition | null; lotQuantities?: Partial<Record<Id<"stockLots">, number>> };
 export type Choices = Record<string, Choice>;
 
 /**
@@ -39,19 +39,53 @@ export function coveredByWhole(part: DeskPart, choices: Choices) {
   return part.kind !== "whole" && part.kind !== "goods" && Boolean(choices[`${part.lineId}:whole`]);
 }
 
-/** The chosen parts as the server's request, or null while a returned item has no condition. */
-export function chosenParts(parts: DeskPart[], choices: Choices): ReturnPart[] | null {
+export function returnLotKey({ lineId, contentKey }: { lineId: Id<"orderLines">; contentKey?: string | null }) {
+  return contentKey == null ? lineId : `${lineId}:${contentKey}`;
+}
+
+/** A single available lot or the complete remaining quantity leaves no choice of allocation. */
+export function automaticReturnLots(lots: ReturnLotOptions["lots"], units: number) {
+  const total = lots.reduce((sum, lot) => sum + lot.quantity, 0);
+  return total >= units && (lots.length === 1 || total === units);
+}
+
+export function selectedReturnLots(lots: ReturnLotOptions["lots"], choice: Choice) {
+  const automatic = automaticReturnLots(lots, choice.units);
+  return lots.map(({ lotId, quantity }) => ({
+    lotId, quantity: automatic ? Math.min(quantity, choice.units) : choice.lotQuantities?.[lotId] ?? 0,
+  })).filter(lot => lot.quantity > 0);
+}
+
+export function confirmedReturnLots(lots: ReturnLotOptions["lots"], choice: Choice) {
+  if (!automaticReturnLots(lots, choice.units) && lots.some(lot => {
+    const entered = choice.lotQuantities?.[lot.lotId] ?? 0;
+    return !Number.isSafeInteger(entered) || entered < 0 || entered > Math.min(lot.quantity, choice.units);
+  })) return null;
+  const allocations = selectedReturnLots(lots, choice);
+  const limits = new Map(lots.map(lot => [lot.lotId, lot.quantity]));
+  return allocations.reduce((sum, lot) => sum + lot.quantity, 0) === choice.units &&
+    allocations.every(lot => Number.isSafeInteger(lot.quantity) && lot.quantity <= (limits.get(lot.lotId) ?? 0)) ? allocations : null;
+}
+
+/** The chosen parts as the server's request, or null while staff are still entering a choice. */
+export function chosenParts(parts: DeskPart[], choices: Choices, lotOptions?: Map<string, ReturnLotOptions> | null): ReturnPart[] | null {
   const out: ReturnPart[] = [];
   for (const part of parts) {
     const choice = choices[part.partKey];
     if (!choice || coveredByWhole(part, choices)) continue;
     if (part.kind === "goods" && !choice.condition) return null;
-    const units = Math.min(Math.max(1, Math.round(choice.units)), part.maxUnits);
+    const { units } = choice;
+    if (!Number.isSafeInteger(units) || units < 1 || units > part.maxUnits) return null;
     const disposition = choice.condition === "sellable" || choice.condition === "damaged" ? choice.condition : undefined;
+    const candidate = lotOptions?.get(part.partKey);
+    const options = disposition === "sellable" || (disposition === "damaged" && part.packed) ? candidate : undefined;
+    if ((disposition === "sellable" || (disposition === "damaged" && part.packed)) && (lotOptions === null || options?.unavailable)) return null;
+    const lotAllocations = options?.tracked ? confirmedReturnLots(options.lots, { ...choice, units }) : undefined;
+    if (lotAllocations === null) return null;
     const request = part.part;
     if (request.kind === "cancelPackage" || request.kind === "restoreSession") out.push(request);
-    else if (request.kind === "content") out.push({ ...request, units, ...(disposition ? { disposition } : {}) });
-    else if (request.kind === "line") out.push({ ...request, units, ...(disposition ? { disposition } : {}) });
+    else if (request.kind === "content") out.push({ ...request, units, ...(disposition ? { disposition } : {}), ...(lotAllocations ? { lotAllocations } : {}) });
+    else if (request.kind === "line") out.push({ ...request, units, ...(disposition ? { disposition } : {}), ...(lotAllocations ? { lotAllocations } : {}) });
   }
   return out;
 }
@@ -103,8 +137,10 @@ export function payoutStep(record: Pick<ReturnRecord, "claims" | "status" | "ope
 export type Destination =
   | { kind: "external"; method: NonNullable<ReturnPreview["external"]>["method"]; amount: number }
   | { kind: "voucher"; voucherId: string; amount: number; code: string | null; goodwill: boolean; replacement?: boolean }
+  /** Back to the payer's prepaid credit (Customers Phase 4c), by amount only. */
+  | { kind: "credit"; amount: number }
   | { kind: "restore" };
-export function destinations(preview: Pick<ReturnPreview, "external" | "voucherCredits"> & { rows?: ReturnPreview["rows"] }, codes?: ReadonlyMap<string, string>): Destination[] {
+export function destinations(preview: Pick<ReturnPreview, "external" | "voucherCredits"> & { creditReturns?: { paid: number; goodwill: number }[]; rows?: ReturnPreview["rows"] }, codes?: ReadonlyMap<string, string>): Destination[] {
   const out: Destination[] = [];
   if (preview.external?.amount) out.push({ kind: "external", method: preview.external.method, amount: preview.external.amount });
   for (const credit of preview.voucherCredits) {
@@ -116,8 +152,20 @@ export function destinations(preview: Pick<ReturnPreview, "external" | "voucherC
     } else if (credit.paid) out.push({ kind: "voucher", voucherId: credit.voucherId, amount: credit.paid, code, goodwill: false });
     if (credit.goodwill) out.push({ kind: "voucher", voucherId: credit.voucherId, amount: credit.goodwill, code, goodwill: true });
   }
+  for (const credit of preview.creditReturns ?? []) if (credit.paid + credit.goodwill) out.push({ kind: "credit", amount: credit.paid + credit.goodwill });
   if (preview.rows?.some((row) => row.parts.some((part) => part.kind === "restore"))) out.push({ kind: "restore" });
   return out;
+}
+
+/** A selected top-up omitted from a successful quote has no refundable value in this return. */
+export function skippedTopUpRows(
+  view: Pick<OrderView, "lines">,
+  selected: readonly Pick<ReturnPart, "lineId">[],
+  quoted: readonly Pick<ReturnPreview["rows"][number], "lineId">[],
+) {
+  const picked = new Set(selected.map((part) => part.lineId));
+  const returned = new Set(quoted.map((row) => row.lineId));
+  return view.lines.filter((line) => line.topUp && picked.has(line._id) && !returned.has(line._id));
 }
 
 /**

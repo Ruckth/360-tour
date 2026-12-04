@@ -20,10 +20,17 @@ import { cn } from "@/lib/utils";
 const navLinks = [
   { href: "/#villas", labelKey: "villas" },
   { href: "/experiences", labelKey: "experiences" },
+  { href: "/services", labelKey: "services" },
   { href: "/#amenities", labelKey: "amenities" },
   { href: "/#reviews", labelKey: "reviews" },
   { href: "/#contact", labelKey: "contact" },
 ] as const;
+
+/** The booking link for a page: villa pages preselect their villa. */
+export function bookingPathFor(path: string) {
+  const villa = /^\/rooms\/([^/?#]+)\/?$/.exec(path)?.[1];
+  return villa ? `/booking?unit=${villa}` : "/booking";
+}
 
 /** `hasReviews` hides the Reviews link while the home page has no reviews section to jump to. */
 export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
@@ -34,7 +41,10 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const isHome = stripLocalePrefix(pathname) === "/";
+  const path = stripLocalePrefix(pathname);
+  const isHome = path === "/";
+  // On a villa page, Book keeps that villa selected instead of starting over.
+  const bookingHref = localizeHref(bookingPathFor(path), locale);
   const solid = scrolled || !isHome || mobileMenuOpen;
   const links = hasReviews ? navLinks : navLinks.filter((link) => link.labelKey !== "reviews");
 
@@ -50,13 +60,13 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
   return (
     <header
       className={cn(
-        "fixed inset-x-0 top-0 z-40 transition-all duration-300",
+        "fixed inset-x-0 top-0 z-40 flex max-h-dvh flex-col transition-all duration-300",
         solid
           ? "border-b border-border bg-background/95 shadow-sm backdrop-blur-md"
           : "bg-transparent",
       )}
     >
-      <nav className="mx-auto flex max-w-7xl items-center justify-between px-5 py-3 md:px-8 md:py-4">
+      <nav className="mx-auto flex w-full max-w-7xl shrink-0 items-center justify-between px-5 py-3 md:px-8 md:py-4">
         <Link
           href={localizeHref("/", locale)}
           className="flex items-center gap-2"
@@ -88,7 +98,7 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
             </Link>
           ))}
           <ButtonLink
-            href={localizeHref("/booking", locale)}
+            href={bookingHref}
             size="nav"
             variant={solid ? "primary" : "glass"}
           >
@@ -100,7 +110,7 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
 
         <div className="flex items-center gap-2 lg:hidden">
           <ButtonLink
-            href={localizeHref("/booking", locale)}
+            href={bookingHref}
             size="nav"
             variant={solid ? "primary" : "glass"}
             className="hidden sm:inline-flex"
@@ -132,7 +142,7 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
       </nav>
 
       {mobileMenuOpen ? (
-        <div className="border-t border-border bg-background/98 backdrop-blur-md lg:hidden">
+        <div className="min-h-0 overflow-y-auto overscroll-contain border-t border-border bg-background/98 backdrop-blur-md lg:hidden">
           <div className="flex flex-col space-y-1 px-5 py-4">
             {links.map((link) => (
               <Link
@@ -145,7 +155,7 @@ export function SiteHeader({ hasReviews = true }: { hasReviews?: boolean }) {
               </Link>
             ))}
             <ButtonLink
-              href={localizeHref("/booking", locale)}
+              href={bookingHref}
               size="nav"
               className="mt-2 w-full justify-center sm:hidden"
               onClick={() => setMobileMenuOpen(false)}

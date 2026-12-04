@@ -6,7 +6,10 @@ import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AdminStaffServicesManager } from '@/components/admin/AdminStaffServicesManager';
 import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
+import { IntlProvider } from '@/platform/intl';
+import commerce from '../../messages/commerce/en.json';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { chooseOption } from '../support/select-field';
 
 const thai = {
   _id: 'thai', slug: 'thai-massage', name: 'Thai massage', description: '', category: 'Wellness', status: 'active',
@@ -30,6 +33,9 @@ vi.mock('convex/react', () => ({
     if (name === 'listServices') return state.services;
     if (name === 'upcomingOptionUsage') return state.usage;
     if (name === 'countUpcomingAppointments') return 0;
+    if (name === 'getServiceProfile') return {
+      revision: 'fixture-profile', catalog: [], baseline: {}, preferences: {}, preset: {}, baselinePlacements: {}, placements: {},
+    };
     return undefined;
   },
   useConvex: () => ({}),
@@ -48,7 +54,7 @@ const save = () => act(async () => {
 });
 const errorFor = (element: HTMLInputElement) => document.getElementById(element.getAttribute('aria-describedby') ?? '')?.textContent;
 async function open(service?: typeof thai) {
-  await act(async () => root.render(createElement(TooltipProvider, null, createElement(ConfirmProvider, null, createElement(AdminStaffServicesManager, { section: 'services' })))));
+  await rerender();
   await act(async () => button(service ? `Edit ${service.name}` : 'Add service').click());
 }
 
@@ -67,7 +73,7 @@ afterEach(async () => {
 });
 
 it('lists a multi-length service with its lengths, price range, badge and pills; a one-length row reads as before', async () => {
-  await act(async () => root.render(createElement(TooltipProvider, null, createElement(ConfirmProvider, null, createElement(AdminStaffServicesManager, { section: 'services' })))));
+  await rerender();
   const [thaiRow, facialRow] = document.querySelectorAll('ul.divide-y > li');
   expect(thaiRow.textContent).toContain('Wellness · 60 / 90 / 120 min + 15 min turnaround · ฿800–1,400 · Nok');
   expect(thaiRow.textContent).toContain('3 durations');
@@ -84,7 +90,7 @@ it('adds a preset at the per-minute price, changes the default and saves options
   expect(price150.value).toBe('2000');
   expect(document.activeElement).toBe(price150);
   expect(button('150 min')).toBeUndefined();
-  expect(document.body.textContent).toContain('Guests see: Thai massage — 60 min ฿800 · 90 min ฿1,100 · 120 min ฿1,400 · 150 min ฿2,000');
+  expect(document.body.textContent).toContain('Guests see: Thai massage — 60 min ฿800 (default) · 90 min ฿1,100 · 120 min ฿1,400 · 150 min ฿2,000');
   await act(async () => input('Default length: 90 min').click());
   await save();
   expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -152,7 +158,12 @@ it('creates a service with one length by default and "Other…" for a custom one
   expect(Object.keys(state.save.mock.calls[0][0]).sort()).toEqual(['bufferMin', 'category', 'currency', 'defaultDurationMin', 'description', 'imageStorageId', 'name', 'options', 'slug', 'staffIds']);
 });
 
-const rerender = () => act(async () => root.render(createElement(TooltipProvider, null, createElement(ConfirmProvider, null, createElement(AdminStaffServicesManager, { section: 'services' })))));
+const editorIntl = { locale: 'en', messages: commerce, children: null };
+const rerender = () => act(async () => {
+  const manager = createElement(AdminStaffServicesManager, { section: 'services' });
+  const view = createElement(TooltipProvider, null, createElement(ConfirmProvider, null, manager));
+  root.render(createElement(IntlProvider, editorIntl, view));
+});
 const stale = () => new ConvexError({ code: 'STALE_ADJUSTMENT_REVISION', message: 'This record changed.' });
 const checkbox = (name: string) => [...document.querySelectorAll('label')].find(label => label.textContent?.includes(name))!.querySelector<HTMLInputElement>('input[type=checkbox]')!;
 
@@ -172,7 +183,8 @@ it('recovers from an edit conflict: reload takes the other admin\'s changes, kee
   expect(input('Price for 90 min (THB)').value).toBe('1200');
   // The lengths are one group: mine changed, so all of it stays mine.
   expect(input('Price for 60 min (THB)').value).toBe('800');
-  expect(document.querySelector('[role=status]')?.textContent).toBe('Loaded the latest version. Your changes are kept.');
+  expect([...document.querySelectorAll('[role=status]')].map(node => node.textContent))
+    .toContain('Loaded the latest version. Your changes are kept.');
   expect(document.activeElement?.textContent?.trim()).toBe('Save');
   await save();
   const sent = state.save.mock.lastCall![0];
@@ -268,4 +280,32 @@ it('offers presets until six lengths, then says so', async () => {
   for (const minutes of [30, 45, 75]) await act(async () => button(`${minutes} min`).click());
   expect(document.body.textContent).toContain('Maximum of 6 lengths');
   expect(button('Other…')).toBeUndefined();
+});
+
+it('corrects a malformed range before saving and preserves the other duration prices', async () => {
+  await open(thai);
+  const mode = document.querySelector<HTMLButtonElement>('fieldset button[role="combobox"]')!;
+  await chooseOption(mode, 'Range');
+  const rangeInput = (field: string) => mode.closest('fieldset')!.querySelector<HTMLInputElement>(`input[id$="${field}"]`)!;
+  expect(rangeInput('minimum').value).toBe('800');
+  const maximum = rangeInput('maximum');
+  await type(maximum, '1,00');
+  await type(rangeInput('deposit'), '300');
+  const conditions = mode.closest('fieldset')!.querySelector<HTMLTextAreaElement>('textarea[id$="conditions"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(conditions, 'Extra materials');
+    conditions.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await save();
+  expect(state.save).not.toHaveBeenCalled();
+  expect(maximum.value).toBe('1,00');
+  await type(maximum, '1,200.01');
+  await save();
+  expect(state.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    defaultDurationMin: 60,
+    options: [
+      { durationMin: 60, price: 80000, rangedPrice: { minimum: 80000, maximum: 120001, deposit: 30000, conditions: 'Extra materials' } },
+      ...thai.options.slice(1),
+    ],
+  }));
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
+import { calculateStayRange } from "convex/shared/stayRange";
 import { satangToBaht } from 'convex/shared/money';
 
 import { Info, TicketPercent } from "lucide-react";
@@ -86,6 +88,7 @@ export function PriceLines({
 
 export function BookingPriceSummary({
   property,
+  hasInlinePrice = false,
   nights,
   subtotal,
   lines,
@@ -93,6 +96,7 @@ export function BookingPriceSummary({
   note,
 }: {
   property: BookingProperty;
+  hasInlinePrice?: boolean;
   nights: number;
   subtotal: number;
   lines: PriceLine[];
@@ -101,9 +105,11 @@ export function BookingPriceSummary({
 }) {
   const villaT = useTranslations("Villa");
   const comparison = useOtaComparison(property.slug);
+  const rangedPrice = property.rangedPrice;
+  const range = rangedPrice && { ...calculateStayRange(rangedPrice, property, nights || 1), currency: property.currency, conditions: rangedPrice.conditions };
   const money = (amount: number) => `${currencyPrefix(property.currency)}${satangToBaht(amount).toLocaleString()}`;
   return (
-    <Card className="h-fit min-w-0 p-4 shadow-lg md:p-5">
+    <Card className={cn("h-fit min-w-0 p-4 shadow-lg md:p-5", hasInlinePrice && !comparison && "hidden lg:block")}>
       <div className="flex gap-3 lg:block">
         <div className="relative h-20 w-24 shrink-0 overflow-hidden rounded-lg lg:aspect-[4/3] lg:h-auto lg:w-full lg:rounded-xl">
           <PropertyImage
@@ -121,8 +127,8 @@ export function BookingPriceSummary({
           </p>
         </div>
       </div>
-      <div aria-live="polite" className="mt-3 text-xs text-muted-foreground lg:mt-4 lg:text-sm">
-        <PriceLines
+      <div aria-live="polite" className={cn("mt-3 text-xs text-muted-foreground lg:mt-4 lg:text-sm", hasInlinePrice && "hidden lg:block")}>
+        {range ? <StayRangeSummary offer={range} /> : <PriceLines
           currency={property.currency}
           priceLabel={`${money(property.pricePerNight)} ${villaT("perNight")} x ${nights || 0}`}
           subtotal={subtotal}
@@ -131,9 +137,9 @@ export function BookingPriceSummary({
           note={note}
           className="lg:space-y-2"
           totalClassName="lg:pt-3 lg:text-base"
-        />
+        />}
       </div>
-      {comparison ? (
+      {comparison && !range ? (
         <OtaRateComparison
           className="mt-4"
           rates={comparison.rates}

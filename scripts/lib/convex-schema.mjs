@@ -7,12 +7,82 @@ import { posix, resolve } from 'node:path';
 
 export const SCHEMA_DOMAINS = ['auth', 'branches', 'catalog', 'bookings', 'services', 'pos', 'marketing', 'messaging', 'concierge', 'settings', 'commerce'];
 export const PROFITABILITY_TABLE_NAMES = ['serviceCostSchedules','serviceFinanceMonths','serviceProfitViews','serviceProfitViewChunks'];
+/** Per-person admin calendar layout (settings), reviewed in the flexible calendar change. */
+export const CALENDAR_TABLE_NAMES = ['calendarPreferences'];
+/** One value row per customer (pos), reviewed in Customers Phase 3a; To chase rows and follow-up tasks, Phase 4a; consent events and audience snapshots, Phase 4b; membership plans and sold memberships, Phase 4d. */
+export const CUSTOMER_TABLE_NAMES = ['customerMetrics', 'customerChase', 'followUps', 'customerConsents', 'outreachAudiences', 'membershipPlans', 'customerMemberships'];
 export const COMMERCE_TABLE_NAMES = [
   'branches', 'productCategories', 'products', 'productVariants', 'stockLevels', 'stockMovements',
   'handovers', 'packages', 'packageVersions', 'sessionGrants', 'sessionUses', 'grantServices',
   'voucherTemplates', 'vouchers', 'voucherCodes', 'voucherEntries', 'commerceAdjustments', 'commerceSettings',
   'frequentPins', 'paymentAttempts', 'directPaymentPanels', 'orderReturns', 'returnPayouts',
 ];
+export const BOOKING_DELIVERY_TABLES = ['bookingConfirmationDeliveries', 'stripeCheckoutAttempts', 'stripeCaptureReviews']
+  .map(name => ({ name, source: 'convex/bookings/tables.ts' }));
+export const SERVICE_PAYMENT_TABLES = ['serviceStripeCheckoutAttempts', 'serviceStripeCaptureReviews', 'serviceStripeRefundCharges']
+  .map(name => ({ name, source: 'convex/services/tables.ts' }));
+export const INTAKE_TABLES = [
+  {name: 'guestDocumentScanDaily', source: 'convex/settings/tables.ts'},
+  {name: 'stayingGuests', source: 'convex/bookings/tables.ts'},
+  {name: 'occupantRegistrations', source: 'convex/bookings/tables.ts'},
+  {name: 'occupantRegistrationEvents', source: 'convex/bookings/tables.ts'},
+  {name: 'intakeProfileRevisions', source: 'convex/settings/tables.ts'},
+  {name: 'appointmentIntakeAnswers', source: 'convex/services/tables.ts'},
+  {name: 'serviceStaffIdentities', source: 'convex/services/tables.ts'},
+];
+const STOCK_TABLE_GROUPS = {
+  'convex/commerce/stockCoreTables.ts': [
+    'stockBins', 'stockBinPositions', 'stockBinRelocations',
+    'stockGrants', 'stockBranchPolicies', 'stockReorderPoints', 'stockOperations', 'stockOperationKeys', 'stockCorrections', 'stockProblemReports',
+  ],
+  'convex/commerce/purchasingTables.ts': [
+    'suppliers', 'supplierActivity', 'purchaseRequests', 'purchaseRequestLines', 'purchaseOrders', 'purchaseOrderLines',
+    'purchaseOrderRevisions', 'supplierReceipts', 'supplierReceiptLines', 'supplierReceiptAdjustments', 'purchaseHolds',
+    'stockIncoming', 'purchaseOperations', 'purchaseEvents',
+  ],
+  'convex/commerce/stockExpansionTables.ts': [
+    'stockTracking', 'stockLots', 'stockLotBalances', 'stockLotMovements', 'stockReservations',
+    'stockTransfers', 'stockTransferLines', 'stockTransferEvents', 'stockLotCountSessions',
+  ],
+  'convex/pos/tables.ts': ['retailCartAdds'],
+};
+export const STOCK_TABLES = Object.entries(STOCK_TABLE_GROUPS).flatMap(([source, names]) =>
+  names.map(name => ({ name, source })));
+
+// The guard fixture checks these against the reviewed historical schema. Static CI
+// has a shallow checkout, so the scorecard reads the inventory without git history.
+export const BASE_TABLE_NAMES = [
+  'adminReplyAttempts', 'affiliateCreditChanges', 'affiliateCredits', 'appointmentChanges', 'appointmentFeeAttempts', 'appointmentPaymentCorrections',
+  'appointmentPayments', 'appointmentRefunds', 'appointments', 'availability', 'bookingCreateAttempts', 'bookingPayments',
+  'bookingRefunds', 'bookings', 'businessFacts', 'cashierRules', 'channelEvents', 'chatBrowserHandoffs',
+  'chatStaticSuggestionInteractions', 'chatUnknownQuestions', 'configurationHistoryIndex', 'conversations', 'couponRedemptions', 'couponRefusalDays',
+  'couponVersions', 'coupons', 'customerMergeJobs', 'customers', 'dateBlocks', 'displayDriverLeases',
+  'displayPairLinks', 'displayPresence', 'displays', 'icalSources', 'leads', 'marketingAffiliates',
+  'marketingCampaigns', 'marketingEvents', 'marketingGrants', 'marketingLinks', 'marketingSessionDays', 'marketingSessions',
+  'marketingSpend', 'messages', 'orderAudit', 'orderCorrections', 'orderCounters', 'orderLineLinks',
+  'orderLines', 'orderPayments', 'orderRefunds', 'orders', 'otaRates', 'properties',
+  'rateLimits', 'recordChanges', 'reviewStats', 'reviews', 'rosterBatchItems', 'rosterBatches',
+  'services', 'siteSettings', 'staff', 'staffApprovalRequests', 'staffAvatarUploads', 'staffDays',
+  'staffGrants', 'staffPatternVersions', 'staffTimeOff', 'stripeRefundCharges', 'tills', 'tourScenes',
+  'tourSnippets', 'users',
+];
+
+/** @param {TableSource[]} tables */
+export function reviewedTableDifferences(tables) {
+  const actual = new Map(tables.map(({ name, source }) => [name, source]));
+  const expected = new Set([
+    ...BASE_TABLE_NAMES, ...COMMERCE_TABLE_NAMES, ...PROFITABILITY_TABLE_NAMES, ...CALENDAR_TABLE_NAMES, ...CUSTOMER_TABLE_NAMES, 'propertyMediaUploads',
+    ...[...STOCK_TABLES, ...INTAKE_TABLES, ...BOOKING_DELIVERY_TABLES, ...SERVICE_PAYMENT_TABLES].map(({ name }) => name),
+  ]);
+  return [
+    ...[...expected].filter(name => !actual.has(name)).map(name => `Missing table: ${name}`),
+    ...tables.filter(({ name }) => !expected.has(name)).map(({ name }) => `Unexpected table: ${name}`),
+    ...[...STOCK_TABLES, ...INTAKE_TABLES, ...BOOKING_DELIVERY_TABLES, ...SERVICE_PAYMENT_TABLES].filter(({ name, source }) => actual.has(name) && actual.get(name) !== source)
+      .map(({ name, source }) => `Wrong owner for ${name}: expected ${source}, found ${actual.get(name)}`),
+  ];
+}
+
+/** @typedef {{name: string, source: string}} TableSource */
 
 /** A reader works on a checkout, a historical git tree, or an in-memory test repository.
  * @param {string} root @param {string} [ref]
@@ -105,7 +175,6 @@ export function inspectSchema(readSource) {
     const value = binding(path, expression.text);
     return value.specifier === 'convex/server' && value.name === name;
   }
-  /** @typedef {{name: string, source: string}} TableSource */
   /** @param {string} path @param {import('typescript').Expression} expression */
   function table(path, expression) {
     // Only unwrap index declarations; do not accept arbitrary wrapper calls.

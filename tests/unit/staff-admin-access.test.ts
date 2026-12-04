@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { adminAccessRedirect, adminNavFor, adminNoAccess, adminPageAllowed, adminTabBarFor, adminTillOnly } from "@/components/admin/admin-access";
-import { ADMIN_NAV, activeAdminSubLink, adminNavItem, adminRedirectPath, adminSettingsTab, searchAdminNav } from "@/components/admin/admin-routes";
-import { staffAccessFor, type ShellRole } from "./admin-shell-convex";
+import { ADMIN_NAV, activeAdminSubLink, adminSectionRecovery, adminNavItem, adminRedirectPath, adminSettingsTab, searchAdminNav } from "@/components/admin/admin-routes";
+import { PHUKET, KOH_SAMUI, staffAccessFor, type ShellRole } from "./admin-shell-convex";
 
 const nav = (role: ShellRole, patch: Partial<ReturnType<typeof staffAccessFor>["capabilities"]> = {}) => {
   const access = staffAccessFor(role);
@@ -14,6 +14,15 @@ describe("navigation by staff role", () => {
   it("gives owners, and fixtures without access data, the whole navigation", () => {
     expect(nav("owner")).toEqual([...ADMIN_NAV]);
     expect(adminNavFor(undefined)).toEqual([...ADMIN_NAV]);
+  });
+
+  it("only lists resort desks for staff with resort access, regardless of branch order", () => {
+    const limited = staffAccessFor("manager", "limited@example.com", [PHUKET]);
+    const eligible = { ...limited, branches: [PHUKET, KOH_SAMUI] };
+    for (const href of ["/admin/chats", "/admin/hotel"]) {
+      expect(hrefs(adminNavFor(limited))).not.toContain(href);
+      expect(hrefs(adminNavFor(eligible))).toContain(href);
+    }
   });
 
   it("never gives a person without a role the owner's navigation", () => {
@@ -46,9 +55,18 @@ describe("navigation by staff role", () => {
     expect(hrefs(nav("cashier", { marketing: true }))).toEqual(["/admin/checkout", "/admin/marketing/dashboard"]);
   });
 
-  it("gives a manager every section except Team, and Marketing only with a Marketing grant", () => {
+  it("opens Stock for a cashier with a branch stock grant", () => {
+    const cashier = staffAccessFor("cashier");
+    const granted = { ...cashier, capabilities: { ...cashier.capabilities, stock: true } };
+    expect(hrefs(adminNavFor(granted))).toEqual(["/admin/checkout", "/admin/stock/balances"]);
+    expect(adminTillOnly(granted)).toBe(false);
+    expect(adminAccessRedirect("/admin/stock/purchasing", null, granted)).toBeNull();
+    expect(adminAccessRedirect("/admin/stock/balances", null, cashier)).toBe("/admin/checkout");
+  });
+
+  it("gives a manager every section except Team and Customers, and Marketing only with a Marketing grant", () => {
     const items = nav("manager");
-    expect(hrefs(items)).toEqual(ADMIN_NAV.map((item) => item.href).filter((href) => !href.startsWith("/admin/marketing")));
+    expect(hrefs(items)).toEqual(ADMIN_NAV.map((item) => item.href).filter((href) => !href.startsWith("/admin/marketing") && href !== "/admin/customers"));
     expect(settingsLinks(items)).toEqual(["Business", "Booking rules", "Checkout rules", "AI assistant", "Email", "Channels"]);
     expect(settingsLinks(nav("owner"))).toContain("Team");
     expect(searchAdminNav("cashier", items)).toEqual([]);
@@ -76,9 +94,9 @@ describe("redirects by staff role", () => {
     (path) => expect(adminAccessRedirect(path, null, cashier)).toBe("/admin/checkout"),
   );
 
-  it("opens the till for a cashier on /admin, and keeps a manager's landing on Chats", () => {
+  it("opens the till for a cashier on /admin, and lands a manager on Today (D01)", () => {
     const landing = adminRedirectPath("/admin")!;
-    expect(landing).toBe("/admin/chats");
+    expect(landing).toBe("/admin/today");
     expect(adminAccessRedirect(landing, null, cashier)).toBe("/admin/checkout");
     expect(adminAccessRedirect(landing, null, manager)).toBeNull();
   });
@@ -109,6 +127,25 @@ describe("redirects by staff role", () => {
     expect(adminPageAllowed("/admin/settings", null, manager.capabilities)).toBe(true);
     expect(adminPageAllowed("/admin/receipt/x", null, cashier.capabilities)).toBe(true);
   });
+
+  it("opens Customers only with the customers capability and company scope", () => {
+    const owner = staffAccessFor("owner");
+    for (const path of ["/admin/customers", "/admin/customers/k57abc"]) {
+      expect(adminPageAllowed(path, null, owner.capabilities, true)).toBe(true);
+      expect(adminPageAllowed(path, null, { ...owner.capabilities, customers: false }, true)).toBe(false);
+      // Managers hold the capability but are branch-scoped until customers carry a branch.
+      expect(adminPageAllowed(path, null, manager.capabilities, manager.companyScope)).toBe(false);
+      expect(adminPageAllowed(path, null, cashier.capabilities, cashier.companyScope)).toBe(false);
+      expect(adminRedirectPath(path)).toBeNull();
+      expect(adminAccessRedirect(path, null, manager)).toBe("/admin/today");
+      expect(adminAccessRedirect(path, null, cashier)).toBe("/admin/checkout");
+      expect(adminAccessRedirect(path, null, owner)).toBeNull();
+    }
+    expect(hrefs(nav("owner"))).toContain("/admin/customers");
+    expect(hrefs(nav("manager"))).not.toContain("/admin/customers");
+    expect(hrefs(nav("cashier"))).not.toContain("/admin/customers");
+    expect(hrefs(adminNavFor({ ...manager, companyScope: true }))).toContain("/admin/customers");
+  });
 });
 
 describe("Settings › Team address", () => {
@@ -119,5 +156,24 @@ describe("Settings › Team address", () => {
     expect(adminSettingsTab("nope")).toBe("business");
     const settings = adminNavItem("/admin/settings")!;
     expect(activeAdminSubLink(settings, "/admin/settings", "admins")).toBe("/admin/settings?tab=team");
+  });
+});
+
+describe("stale admin bookmark recovery (N06)", () => {
+  it("offers the Staff bookings pages a manager may open for an unknown staff sub-page", () => {
+    const recovery = adminSectionRecovery("/admin/staff/old-tab", adminNavFor(staffAccessFor("manager")));
+    expect(recovery?.label).toBe("Staff bookings");
+    expect(recovery?.links.map((link) => link.label)).toEqual(["Calendar", "Roster", "Therapists", "Services"]);
+  });
+
+  it("offers Marketing pages only with marketing access", () => {
+    const marketer = { ...staffAccessFor(null), capabilities: { ...staffAccessFor(null).capabilities, marketing: true } };
+    expect(adminSectionRecovery("/admin/marketing/retired", adminNavFor(marketer))?.links.map((link) => link.href)).toContain("/admin/marketing/dashboard");
+    expect(adminSectionRecovery("/admin/marketing/retired", adminNavFor(staffAccessFor("cashier")))).toBeNull();
+    expect(adminSectionRecovery("/admin/staff/old-tab", adminNavFor(staffAccessFor("cashier")))).toBeNull();
+  });
+
+  it("has nothing to offer for a section without sub-pages", () => {
+    expect(adminSectionRecovery("/admin/leads/whatever", adminNavFor(undefined))).toBeNull();
   });
 });

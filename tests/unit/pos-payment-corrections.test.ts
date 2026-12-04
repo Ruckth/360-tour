@@ -70,6 +70,22 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ""; vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+it("directs staff to refund and reissue when the membership was sold to the wrong guest", async () => {
+  const { backend, orderId } = await paidSale(true);
+  const sale: CheckoutBackend = {
+    ...backend,
+    useOrder(id) {
+      const paid = backend.useOrder(id);
+      return paid && { ...paid, lines: paid.lines.map(line => ({ ...line, membershipPlanId: "plan" as Id<"membershipPlans"> })) };
+    },
+  };
+  await receipt(sale, orderId);
+  await correctPayment();
+  await openMore();
+  expect(document.querySelector('[data-testid="correct-payment"]')?.textContent).toContain("refund the membership");
+  expect(document.querySelector("#corrected-payer")).toBeNull();
+});
+
 it("uses actual received date in Bangkok and freezes every attempt input after a lost response, even after a customer edit", async () => {
   const { backend, actions, orderId } = await sale(true);
   const original = actions.settleOrder;

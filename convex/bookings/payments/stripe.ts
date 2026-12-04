@@ -1,49 +1,99 @@
-import { stripeCreateCheckoutResult } from '../validators';
-import { v } from 'convex/values';
+import { assertStayRangeReviewed, payableStayRangeOffer } from '../private/stayRange';
+import { stayDepositDue, stayRangeReviewValidator } from '../../shared/stayRange';
+import { acceptedTermsSnapshot, recordFirstTermsAcceptance } from '../private/bookingTerms';
+import { acceptedTermsInput, stripeCreateCheckoutResult } from '../validators';
+import { ConvexError, v } from 'convex/values';
+import { paginationOptsValidator } from 'convex/server';
+import { STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR, OVERLAP_INCOMPLETE_ERROR, NIGHT_ROWS_ERROR } from '../private/stayOverlap';
 import { internal } from '../../_generated/api';
-import { adminMutation, internalMutation, type MutationCtx, publicAction } from '../../auth/model';
+import { adminQuery, adminMutation, canAccessResortDesk, internalAction, internalQuery, internalMutation, type MutationCtx, publicAction } from '../../auth/model';
 import { blockBookingDates, releaseBookingDates } from '../private/availabilityWrites';
-import { assertBookingRevision } from '../../shared/bookingMoney';
+import { assertBookingRevision, bookingRevision } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
+import { onlineRangeMinimum } from '../../shared/rangedPrice';
 import { stayMoney } from '../../shared/stayMoney';
 import { bookingBalance, roundMoney } from '../../shared/orderMath';
+import { assertDeskStayReleased } from '../../pos/model';
+import { requestStayStripeRefund } from '../private/rangeRefunds';
 import { appendRecordHistory } from '../../settings/model';
-import { bookingHoldExpiresAt } from '../../shared/siteSettings';
+import { bookingHoldExpiresAt, checkoutExpiresAt } from '../../shared/siteSettings';
 import { isDocumentedLiveRefund, recordStayPayment } from '../private/stays';
 
 const CHECKOUT_LIFETIME_SECONDS = 60 * 60;
+
+
+
 
 type Booking = import('../../_generated/dataModel').Doc<'bookings'>;
 
 /** Returned provider money is waived, never silently presented for collection again. */
 export function checkoutBalance(booking: Booking) {
+  if (booking.rangeOffer && !booking.rangeFinal) {
+    return stayDepositDue(booking.rangeOffer, bookingBalance(booking).paid, booking.providerRefundWaived);
+  }
   return Math.max(0, bookingBalance(booking).owed);
 }
 
 /** Pending or confirmed stays may pay their remaining, unwaived balance online. */
-function isPayable(booking: Booking) {
+export function isPayable(booking: Booking) {
   return (booking.status === 'pending' || booking.status === 'confirmed') &&
     (booking.paymentStatus === 'pending' || booking.paymentStatus === 'paid' || isDocumentedLiveRefund(booking)) && checkoutBalance(booking) > 0;
 }
 
 export const beginCheckout = internalMutation({
-  args: { bookingId: v.id('bookings'), accessToken: v.string(), siteUrl: v.string() },
+  args: { bookingId: v.id('bookings'), accessToken: v.string(), acceptedTerms: v.optional(acceptedTermsInput), rangeReview: v.optional(stayRangeReviewValidator), rangeRevision: v.optional(v.number()), siteUrl: v.string() },
   handler: async (ctx, args) => {
-    const booking = await ctx.db.get(args.bookingId);
+    let booking = await ctx.db.get(args.bookingId);
     if (!booking || !booking.accessToken || booking.accessToken !== args.accessToken) {
       throw new Error('Booking access denied');
     }
-    if (!isPayable(booking)) throw new Error('Booking is no longer payable');
+    const reviewOnly = booking.status === 'confirmed' && booking.rangeOffer?.previousVersion && !booking.rangeReview && checkoutBalance(booking) === 0;
+    if (!isPayable(booking) && !reviewOnly) throw new Error('Booking is no longer payable');
     const now = Date.now();
-    if (booking.status === 'pending' && booking.source !== 'admin' && now >= bookingHoldExpiresAt(booking)) {
+    if (booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && now >= bookingHoldExpiresAt(booking)) {
       throw new Error('Booking expired. Please create a new booking.');
+    }
+    await assertDeskStayReleased(ctx, booking);
+    const property = await ctx.db.get(booking.propertyId);
+    if (!property) throw new Error('Property not found');
+    if (booking.rangeOffer) {
+      if (booking.rangeFinal) {
+        assertBookingRevision(booking, args.rangeRevision);
+      } else {
+        const offer = await payableStayRangeOffer(ctx, booking, property);
+        const review = assertStayRangeReviewed(offer, args.rangeReview);
+        if (!booking.rangeReview) {
+          const terms = booking.termsAcceptance?.version === offer!.termsVersion ? booking.termsAcceptance
+            : await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'payment_link', offer!.cancellationPolicy);
+          if (terms?.version !== offer!.termsVersion) {
+            throw new ConvexError({ code: 'terms_changed', message: 'Agree to the current booking terms before payment.' });
+          }
+          booking = await writeBooking(ctx, booking, { rangeOffer: offer, rangeReview: review, termsAcceptance: terms },
+            { actor: 'system:guest', kind: 'range_reviewed' });
+        }
+      }
+    } else if (booking.status === 'pending' && booking.source !== 'admin' && checkoutExpiresAt(booking) <= now && property.rangedPrice) {
+      throw new ConvexError({ code: 'stay_range_changed', message: 'The villa now has ranged pricing. Start a new booking to review it.' });
+    }
+    if (args.acceptedTerms && !booking.termsAcceptance) {
+      await recordFirstTermsAcceptance(ctx, booking, await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'payment_link'));
+    }
+    if (reviewOnly) {
+      const success = new URL('/booking/success', args.siteUrl);
+      success.searchParams.set('bookingId', booking._id);
+      success.searchParams.set('token', args.accessToken);
+      return { checkoutUrl: success.toString(), request: null };
+    }
+    if (booking.rangeOffer) {
+      const minimum = onlineRangeMinimum(booking.currency);
+      if (minimum === undefined || checkoutBalance(booking) < minimum || checkoutBalance(booking) > 99_999_999) {
+        throw new ConvexError({ code: 'stay_range_provider_amount', message: 'The online provider cannot collect this amount. Contact the resort to arrange payment.' });
+      }
     }
     if (booking.stripeCheckoutUrl && (booking.stripeCheckoutExpiresAt ?? 0) > now) {
       if ((booking.stripeCheckoutAmount ?? booking.total) !== checkoutBalance(booking)) throw new Error('Checkout balance changed. Wait for the current checkout to expire.');
       return { checkoutUrl: booking.stripeCheckoutUrl, request: null };
     }
-    const property = await ctx.db.get(booking.propertyId);
-    if (!property) throw new Error('Property not found');
     // Reserve the Stripe request body along with its key. Concurrent clicks and retries
     // use identical parameters; a stale or expired reservation starts a new attempt.
     if (booking.checkoutRequest && booking.checkoutRequest.expiresAt > now + 30 * 60 * 1000 &&
@@ -64,6 +114,11 @@ export const beginCheckout = internalMutation({
       siteUrl: args.siteUrl,
       guestEmail: booking.guestEmail,
     };
+    await ctx.db.insert('stripeCheckoutAttempts', {
+      bookingId: booking._id, attempt: request.attempt, amount: request.total, currency: request.currency,
+      propertyId: booking.propertyId, checkIn: request.checkIn, checkOut: request.checkOut, expiresAt: request.expiresAt,
+      rangeOfferVersion: booking.rangeOffer?.version,
+    });
     // Stripe requires at least 30 minutes. Starting checkout extends the hold to this
     // one-hour session expiry, including an in-flight request whose response is lost.
     await ctx.scheduler.runAt(request.expiresAt, internal.bookings.maintenance.expireBookingHold, { bookingId: booking._id, expectedRevision: booking.revision ?? 0 });
@@ -111,6 +166,14 @@ export const saveCheckoutSession = internalMutation({
     if (booking.stripeCheckoutSessionId && booking.stripeCheckoutSessionId !== args.sessionId) {
       throw new Error('A different checkout already exists');
     }
+    const attempt = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_bookingId_and_attempt',
+      q => q.eq('bookingId', booking._id).eq('attempt', args.attempt)).unique();
+    if (attempt) await ctx.db.patch(attempt._id, { sessionId: args.sessionId, expiresAt: args.expiresAt });
+    else await ctx.db.insert('stripeCheckoutAttempts', {
+      bookingId: booking._id, attempt: args.attempt, sessionId: args.sessionId, amount: args.total, currency: args.currency,
+      propertyId: booking.propertyId, checkIn: args.checkIn, checkOut: args.checkOut, expiresAt: args.expiresAt,
+      rangeOfferVersion: booking.rangeOffer?.version,
+    });
     if (!booking.stripeCheckoutSessionId) await blockBookingDates(ctx, booking, booking._id);
     await ctx.db.patch(args.bookingId, {
       stripeCheckoutAmount: args.total,
@@ -134,13 +197,15 @@ export const expireCheckout = internalMutation({
     if (!booking) { await recordOrphan(ctx, `expiry:${args.sessionId}`, { bookingId: args.bookingId, type: 'expiry' }); return; }
     if (!booking || booking.stripeCheckoutSessionId !== args.sessionId || !isPayable(booking)) return;
     if ((booking.stripeCheckoutExpiresAt ?? 0) > Date.now()) return;
-    if (booking.status === 'confirmed' || booking.source === 'admin') {
+    if (booking.status === 'confirmed' || (booking.source === 'admin' && !booking.rangeOffer)) {
       // Unconfirmed admin stays only hold nights while checkout is active.
       if (booking.status === 'pending') await releaseBookingDates(ctx, booking);
-      await writeBooking(ctx, booking, {
+      const expired = await writeBooking(ctx, booking, {
         stripeCheckoutSessionId: undefined, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined, stripeCheckoutAmount: undefined,
         checkoutRequest: undefined,
       }, { actor: 'system:stripe', kind: 'checkout_expired', details: { sessionId: args.sessionId } });
+      const attempt = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
+      if (attempt) await ctx.db.patch(attempt._id, { expiredRevision: bookingRevision(expired) });
       return;
     }
     if (bookingHoldExpiresAt(booking) > Date.now()) return;
@@ -155,7 +220,7 @@ export const expireCheckout = internalMutation({
 export const createCheckout = publicAction({
   returns: stripeCreateCheckoutResult,
   reason: "Booking access-token capability; internal beginCheckout validates the specific payable booking.",
-  args: { bookingId: v.id('bookings'), accessToken: v.string() },
+  args: { bookingId: v.id('bookings'), accessToken: v.string(), acceptedTerms: v.optional(acceptedTermsInput), rangeReview: v.optional(stayRangeReviewValidator), rangeRevision: v.optional(v.number()) },
   handler: async (ctx, args): Promise<{ url: string }> => {
     const key = process.env.STRIPE_SECRET_KEY;
     const siteUrl = process.env.SITE_URL?.replace(/\/+$/, '');
@@ -203,7 +268,8 @@ export const createCheckout = publicAction({
       throw new Error(session.error?.message ?? 'Could not start checkout');
     }
     await ctx.runMutation(internal.bookings.payments.stripe.saveCheckoutSession, {
-      ...args,
+      bookingId: args.bookingId,
+      accessToken: args.accessToken,
       sessionId: session.id,
       url: session.url,
       expiresAt: session.expires_at * 1000,
@@ -217,15 +283,15 @@ export const createCheckout = publicAction({
   },
 });
 
-export const completeCheckout = internalMutation({
-  args: {
-    bookingId: v.string(),
-    sessionId: v.string(),
-    amountTotal: v.number(),
-    currency: v.string(),
-    paymentIntentId: v.string(),
-  },
-  handler: async (ctx, args) => {
+const captureArgs = {
+  bookingId: v.string(), sessionId: v.string(), amountTotal: v.number(), currency: v.string(), paymentIntentId: v.string(),
+};
+type Capture = { bookingId: string; sessionId: string; amountTotal: number; currency: string; paymentIntentId: string };
+function needsCaptureReview(message: string): never {
+  throw new ConvexError({ code: 'STRIPE_CAPTURE_REVIEW', message });
+}
+
+async function applyCapture(ctx: MutationCtx, args: Capture) {
     const bookingId = ctx.db.normalizeId('bookings', args.bookingId);
     let booking = bookingId ? await ctx.db.get(bookingId) : null;
     if (!booking) {
@@ -233,31 +299,131 @@ export const completeCheckout = internalMutation({
       await recordOrphan(ctx, `checkout:${args.sessionId}`, { bookingId: args.bookingId, type: 'checkout', amount: args.amountTotal, currency: args.currency, paymentIntentId: args.paymentIntentId });
       return { orphaned: true as const };
     }
-    if (!Number.isSafeInteger(args.amountTotal) || args.amountTotal <= 0 || booking.currency.toLowerCase() !== args.currency.toLowerCase()) throw new Error('Checkout amount mismatch');
+    if (!Number.isSafeInteger(args.amountTotal) || args.amountTotal <= 0) throw new Error('Checkout amount mismatch');
+    if (booking.currency.toLowerCase() !== args.currency.toLowerCase()) needsCaptureReview('Checkout amount mismatch');
     const key = `stripe-checkout:${args.sessionId}`;
     const replay = await ctx.db.query('bookingPayments').withIndex('by_idempotencyKey', q => q.eq('idempotencyKey', key)).unique();
     if (replay) {
-      if (replay.bookingId !== booking._id || replay.amount !== args.amountTotal || replay.providerPaymentIntentId !== args.paymentIntentId) throw new Error('Checkout replay mismatch');
+      if (replay.bookingId !== booking._id || replay.amount !== args.amountTotal || replay.providerPaymentIntentId !== args.paymentIntentId) needsCaptureReview('Checkout replay mismatch');
       return;
     }
     // A PaymentIntent is recorded at most once, whichever session delivers it.
-    if (await ctx.db.query('bookingPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', args.paymentIntentId)).first()) throw new Error('Checkout replay mismatch');
-    if (booking.stripeCheckoutSessionId !== args.sessionId) throw new Error('Checkout session mismatch');
+    if (await ctx.db.query('bookingPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', args.paymentIntentId)).first()) needsCaptureReview('Checkout replay mismatch');
+    const saved = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
+    const currentSession = booking.stripeCheckoutSessionId === args.sessionId;
+    if (saved) {
+      if (saved.bookingId !== booking._id || saved.attempt !== (booking.checkoutAttempt ?? 0)
+        || saved.propertyId !== booking.propertyId || saved.checkIn !== booking.checkIn
+        || saved.checkOut !== booking.checkOut || saved.currency !== booking.currency
+        || saved.rangeOfferVersion !== booking.rangeOffer?.version
+        || (!currentSession && saved.expiredRevision !== bookingRevision(booking))) {
+        needsCaptureReview('Checkout session mismatch');
+      }
+    } else if (!currentSession || (booking.stripeCheckoutExpiresAt ?? 0) <= Date.now()) {
+      // Older sessions have no original stay snapshot. Only a still-live, edit-locked session is provable.
+      needsCaptureReview('Checkout session mismatch');
+    }
+    const expected = saved?.amount ?? booking.stripeCheckoutAmount ?? booking.total;
     // An expiry can win the race with a delayed signed completion. Recover only an
     // automatically expired stay, with the original session and amount. The payment
     // writer rechecks occupancy atomically; a sold night fails for host reconciliation.
     if (booking.status === 'cancelled' && (booking.cancelledBy === 'system:expiry' || booking.cancelledBy === 'system:stripe') &&
-      (booking.stripeCheckoutAmount ?? booking.total) === args.amountTotal &&
+      expected === args.amountTotal &&
       checkoutBalance(booking) === args.amountTotal) {
       booking = await writeBooking(ctx, booking, { status: 'pending', paymentStatus: 'pending', cancelledAt: undefined, cancelledBy: undefined },
         { actor: 'system:stripe', kind: 'checkout_recovered' }, { deferCouponSync: true });
     }
-    // checkoutBalance > 0 means no credit, so it equals stayMoney().owed, which recordStayPayment checks again.
-    if (!isPayable(booking) || (booking.stripeCheckoutAmount ?? booking.total) !== args.amountTotal || checkoutBalance(booking) !== args.amountTotal) throw new Error('Checkout amount mismatch');
-    const { paymentId } = await recordStayPayment(ctx, booking._id, { origin: 'online', method: 'stripe', actor: 'system:stripe', paymentLabel: 'stripe', expectedAmount: args.amountTotal, idempotencyKey: key });
+    // The payment writer checks the reviewed deposit or finalized balance again before booking money.
+    if (!isPayable(booking) || expected !== args.amountTotal || checkoutBalance(booking) !== args.amountTotal) needsCaptureReview('Checkout amount mismatch');
+    const { paymentId } = await recordStayPayment(ctx, booking._id, { origin: 'online', method: 'stripe', actor: 'system:stripe', paymentLabel: 'stripe', expectedAmount: args.amountTotal, idempotencyKey: key, rangeDeposit: booking.rangeOffer && !booking.rangeFinal ? expected : undefined });
     if (!paymentId) throw new Error('No checkout balance remaining');
     await ctx.db.patch(paymentId, { providerPaymentIntentId: args.paymentIntentId });
     await ctx.db.patch(booking._id, { stripePaymentIntentId: args.paymentIntentId, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined, checkoutRequest: undefined });
+}
+export const completeCheckout = internalMutation({
+  args: captureArgs,
+  handler: async (ctx, args) => {
+    try { return await applyCapture(ctx, args); }
+    catch (error) {
+      if (error instanceof Error && [STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR, OVERLAP_INCOMPLETE_ERROR, NIGHT_ROWS_ERROR].includes(error.message)) {
+        needsCaptureReview(error.message);
+      }
+      throw error;
+    }
+  },
+});
+
+/** In a nested mutation, failed ledger/occupancy writes roll back before the review is committed. */
+export const receiveCheckout = internalMutation({
+  args: { ...captureArgs, priorToCutover: v.boolean() },
+  handler: async (ctx, { priorToCutover, ...args }): Promise<{ orphaned?: boolean } | null> => {
+    const previous = await ctx.db.query('stripeCaptureReviews').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
+    if (previous) {
+      if (previous.amount !== args.amountTotal || previous.currency !== args.currency || previous.paymentIntentId !== args.paymentIntentId
+        || previous.bookingReference !== args.bookingId) throw new Error('Checkout review evidence mismatch');
+      return previous.reason === 'Booking missing' && previous.status === 'open' ? { orphaned: true } : null;
+    }
+    let reason: string;
+    try {
+      const result = await ctx.runMutation(internal.bookings.payments.stripe.completeCheckout, args);
+      if (!result?.orphaned || priorToCutover) return result ?? null;
+      reason = 'Booking missing';
+    } catch (error) {
+      if (!(error instanceof ConvexError) || error.data?.code !== 'STRIPE_CAPTURE_REVIEW') throw error;
+      reason = error.data.message;
+    }
+    if (reason === STAY_TAKEN_ERROR || reason === STAY_BLOCKED_ERROR) {
+      const id = ctx.db.normalizeId('bookings', args.bookingId);
+      const stay = id ? await ctx.db.get(id) : null;
+      if (stay?.status === 'cancelled' && stay.rangeOffer && !stay.rangeFinal && stay.rangeReview) {
+        const now = Date.now();
+        const paymentId = await ctx.db.insert('bookingPayments', {
+          bookingId: stay._id, providerPaymentIntentId: args.paymentIntentId, amount: args.amountTotal, currency: stay.currency,
+          origin: 'online', method: 'stripe', effectiveAt: now, recordedAt: now, recordedBy: 'system:stripe',
+          idempotencyKey: `stripe-checkout:${args.sessionId}`, refunded: 0, status: 'recorded', priceStage: 'deposit',
+          depositOffer: stay.rangeOffer,
+        });
+        const payment = (await ctx.db.get(paymentId))!;
+        await writeBooking(ctx, stay, { amountPaid: roundMoney(stay.amountPaid + args.amountTotal) },
+          { actor: 'system:stripe', kind: 'unavailable_deposit_received', reason, details: { paymentId } });
+        await requestStayStripeRefund(ctx, payment, payment.amount, 'Nights unavailable after deposit hold expired');
+        return null;
+      }
+    }
+    await ctx.db.insert('stripeCaptureReviews', {
+      sessionId: args.sessionId, bookingReference: args.bookingId, paymentIntentId: args.paymentIntentId, amount: args.amountTotal,
+      currency: args.currency, status: 'open', reason,
+    });
+    return reason === 'Booking missing' ? { orphaned: true } : null;
+  },
+});
+
+export const pendingCaptureReviews = adminQuery({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
+    if (!await canAccessResortDesk(ctx, 'bookings')) return { page: [], isDone: true, continueCursor: '' };
+    if (!Number.isInteger(paginationOpts.numItems) || paginationOpts.numItems < 1 || paginationOpts.numItems > 25) {
+      throw new ConvexError('Page size must be 1–25.');
+    }
+    return await ctx.db.query('stripeCaptureReviews').withIndex('by_status', q => q.eq('status', 'open'))
+      .paginate({ ...paginationOpts, maximumRowsRead: 50 });
+  },
+});
+
+/** Staff document a completed reconciliation. Closing a review never changes the ledger. */
+export const resolveCaptureReview = adminMutation({
+  args: { id: v.id('stripeCaptureReviews'), resolution: v.string() },
+  handler: async (ctx, { id, resolution }) => {
+    if (!await canAccessResortDesk(ctx, 'bookings')) throw new ConvexError('Review unavailable.');
+    const note = resolution.trim();
+    if (!note || note.length > 500) throw new ConvexError('Describe the resolution in 1–500 characters.');
+    const row = await ctx.db.get(id);
+    if (!row) throw new ConvexError('Review not found.');
+    if (row.status === 'resolved') {
+      if (row.resolution !== note || row.resolvedBy !== ctx.admin.email) throw new ConvexError('This review was already closed.');
+      return;
+    }
+    await ctx.db.patch(id, { status: 'resolved', resolution: note, resolvedBy: ctx.admin.email, resolvedAt: Date.now() });
   },
 });
 
@@ -314,7 +480,16 @@ export const recordRefund = internalMutation({
       effectiveAt, recordedAt: Date.now(), recordedBy: 'system:stripe', idempotencyKey: `stripe:${args.chargeId}:${args.amountRefunded}`,
       netBefore: money.net, netAfter: roundMoney(money.net - applied)
     });
-    if (payment && (applied || linkedSourceAmount)) await ctx.db.patch(payment._id, { refunded: roundMoney(payment.refunded + applied + linkedSourceAmount) });
+    if (payment && (applied || linkedSourceAmount)) {
+      const refunded = roundMoney(payment.refunded + applied + linkedSourceAmount);
+      const refund = payment.rangeRefund;
+      const rangeRefund = refund && refunded >= refund.refundedBefore + refund.amount ? { ...refund, status: 'succeeded' as const } : refund;
+      await ctx.db.patch(payment._id, { refunded, rangeRefund });
+      if (booking.status === 'cancelled' && (booking.cancelledBy === 'system:expiry' || booking.cancelledBy === 'system:stripe') && booking.guestEmail && !booking.cancellationEmailQueuedAt && rangeRefund?.status === 'succeeded') {
+        await ctx.db.patch(booking._id, { cancellationEmailQueuedAt: Date.now() });
+        await ctx.scheduler.runAfter(0, internal.bookings.emails.sendCancellation, { bookingId: booking._id });
+      }
+    }
     const netAfter = roundMoney(money.net - applied);
     // A cancelled stay with nothing left becomes refunded. A live stay keeps an ordinary money state
     // (as reopen and payment reversal do: paid while money is held, otherwise pending), so it stays
@@ -332,6 +507,55 @@ export const recordRefund = internalMutation({
     if (checkpoint) await ctx.db.patch(checkpoint._id, state);
     else await ctx.db.insert('stripeRefundCharges', state);
   }
+});
+
+export const getRangedRefund = internalQuery({
+  args: { paymentId: v.id('bookingPayments') },
+  handler: async (ctx, { paymentId }) => {
+    const payment = await ctx.db.get(paymentId);
+    if (!payment?.rangeRefund || payment.rangeRefund.status !== 'pending' || !payment.providerPaymentIntentId) return null;
+    return { paymentIntentId: payment.providerPaymentIntentId, amount: payment.rangeRefund.amount, sequence: payment.rangeRefund.refundedBefore };
+  },
+});
+
+export const failRangedRefund = internalMutation({
+  args: { paymentId: v.id('bookingPayments') },
+  handler: async (ctx, { paymentId }) => {
+    const payment = await ctx.db.get(paymentId);
+    if (payment?.rangeRefund?.status === 'pending') {
+      await ctx.db.patch(payment._id, { rangeRefund: { ...payment.rangeRefund, status: 'failed' } });
+    }
+  },
+});
+
+export const refundRangedPayment = internalAction({
+  args: { paymentId: v.id('bookingPayments'), attempt: v.number() },
+  handler: async (ctx, args): Promise<void> => {
+    const refund = await ctx.runQuery(internal.bookings.payments.stripe.getRangedRefund, { paymentId: args.paymentId });
+    if (!refund) return;
+    const key = process.env.STRIPE_SECRET_KEY;
+    try {
+      if (!key) throw new Error('Missing Stripe credentials');
+      const result = await fetch('https://api.stripe.com/v1/refunds', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Idempotency-Key': `stay-range-refund:${args.paymentId}:${refund.sequence}` },
+        body: new URLSearchParams({ payment_intent: refund.paymentIntentId, amount: String(refund.amount) }),
+      });
+      if (result.ok) {
+        const state: { status?: string } = await result.json();
+        if (state.status !== 'failed' && state.status !== 'canceled') return; // The signed refund event is payment evidence.
+      }
+      throw new Error('Stripe did not accept the refund.');
+    } catch {
+      if (args.attempt < 3) {
+        await ctx.scheduler.runAfter(60_000 * 2 ** args.attempt, internal.bookings.payments.stripe.refundRangedPayment, {
+          paymentId: args.paymentId, attempt: args.attempt + 1,
+        });
+      } else {
+        await ctx.runMutation(internal.bookings.payments.stripe.failRangedRefund, { paymentId: args.paymentId });
+      }
+    }
+  },
 });
 
 /** Staff supply exact provider evidence, never an amount-based match. This moves no money. */

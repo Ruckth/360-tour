@@ -18,6 +18,10 @@ export function bookingPaymentUrl(siteUrl: string | undefined, bookingId: string
   return `${siteUrl?.replace(/\/+$/, '') ?? ''}/booking/pay?bookingId=${bookingId}&token=${accessToken}`;
 }
 
+export function servicePaymentUrl(siteUrl: string | undefined, appointmentId: string, accessToken: string) {
+  return `${siteUrl?.replace(/\/+$/, '') ?? ''}/booking/pay?appointmentId=${appointmentId}&token=${accessToken}`;
+}
+
 function proposalUrl(siteUrl: string | undefined, token: string, couponCode?: string) {
   return `${siteUrl?.replace(/\/+$/, '') ?? ''}/booking/pay?proposal=${encodeURIComponent(token)}${couponCode ? `&coupon=${encodeURIComponent(couponCode)}` : ''}`;
 }
@@ -45,11 +49,37 @@ export function presentMutationToolResult(write: MutationToolResult, siteUrl?: s
         alreadyConfirmed: booking.alreadyConfirmed,
       });
     }
-    case 'prepare_service_booking':
+    case 'prepare_service_booking': {
       if ('needsDuration' in write.result) return humanToolResult({ ...write.result, next: 'Ask the guest which duration they would like.' });
-      return humanToolResult('error' in write.result ? write.result : { ...write.result, next: 'Ask the guest to reply "yes" to confirm.' });
-    case 'confirm_service_booking':
-      return humanToolResult(write.result);
+      if ('error' in write.result) return humanToolResult(write.result);
+      const { intakeProposalId, ...summary } = write.result;
+      void intakeProposalId;
+      if ('pricingMode' in summary && summary.pricingMode === 'range') {
+        const { offerVersion, ...disclosed } = summary;
+        void offerVersion;
+        return humanToolResult({
+          ...disclosed,
+          next: 'Read back the price range, deposit due to reserve, pricing conditions, and cancellation terms, and ask the guest to reply "yes" to reserve and receive the deposit payment link.',
+        });
+      }
+      return humanToolResult({ ...summary, next: 'Read back the booking details and ask the guest to reply "yes" to confirm.' });
+    }
+    case 'confirm_service_booking': {
+      if ('error' in write.result) return humanToolResult(write.result);
+      const { accessToken, paymentRequired, depositPaid, offerVersion, ...confirmed } = write.result;
+      void offerVersion;
+      if (paymentRequired && accessToken) {
+        return humanToolResult({
+          ...confirmed,
+          status: depositPaid ? 'deposit_paid' : 'pending_deposit',
+          ...(!depositPaid ? {
+            paymentUrl: servicePaymentUrl(siteUrl, confirmed.appointmentId, accessToken),
+            next: 'Share the confirmation code, price range, deposit due now, pricing conditions, cancellation terms, and paymentUrl exactly as returned. The slot is held pending deposit payment.',
+          } : {}),
+        });
+      }
+      return humanToolResult(confirmed);
+    }
     case 'cancel_booking':
       return humanToolResult(write.result.state === 'needs_confirmation' ? { ...write.result, next: 'Ask the guest to reply "yes" to cancel this booking.' } : write.result);
   }
@@ -85,7 +115,7 @@ export function storedProposalIsCurrent(write: { name: string; resultJson: strin
     if (result.needsDuration === true) return !pending;
     if (!pending) return false;
     const { date, time } = resortLocalParts(pending.start);
-    return result.service === pending.serviceName && result.date === date && result.time === time &&
+    return result.intakeProposalId === pending.intakeProposalId && result.offerVersion === pending.rangeOffer?.version && result.service === pending.serviceName && result.date === date && result.time === time &&
       result.durationMin === pending.durationMin && result.price === pending.price && result.currency === pending.currency && result.guestName === pending.guestName && result.guestPhone === pending.guestPhone;
   }
   return true;
@@ -93,6 +123,6 @@ export function storedProposalIsCurrent(write: { name: string; resultJson: strin
 
 /** LLM/tool output is a presentation boundary; IDs, counts and timestamps retain their units. */
 export function humanToolResult(value: unknown): string {
-  const currencyFields = new Set(['price', 'pricePerNight', 'nightlyRate', 'directPrice', 'totalDirect', 'totalOTA', 'listedTotal', 'discountPercent', 'discountAmount', 'directTotal', 'maxSavings', 'total', 'subtotal', 'discount', 'amount', 'saving', 'fee', 'owed', 'minEligibleSubtotal', 'eligibleSubtotal']);
+  const currencyFields = new Set(['price', 'pricePerNight', 'minimum', 'maximum', 'deposit', 'nightlyMinimum', 'nightlyMaximum', 'minimumTotal', 'maximumTotal', 'dueNow', 'nightlyRate', 'directPrice', 'totalDirect', 'totalOTA', 'listedTotal', 'discountPercent', 'discountAmount', 'directTotal', 'maxSavings', 'total', 'subtotal', 'discount', 'amount', 'saving', 'fee', 'owed', 'minEligibleSubtotal', 'eligibleSubtotal']);
   return JSON.stringify(value, (key, item) => typeof item === 'number' && currencyFields.has(key) ? satangToBaht(item) : item);
 }

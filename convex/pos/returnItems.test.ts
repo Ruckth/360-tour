@@ -2,6 +2,7 @@
 import { seedTestBranch } from '../testing/staff.test-support';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
+import { writeStockMovement } from '../commerce/model';
 import type { MutationCtx } from '../_generated/server';
 import { creditMoney, syncAffiliateCredit } from '../marketing/model';
 import { DEFAULT_CASHIER_RULES } from '../shared/staffTypes';
@@ -88,6 +89,57 @@ it('binds approval to the cashier and serializes four competing tills', async ()
   if (won.status !== 'fulfilled') throw new Error('Missing claim winner');
   await actor.mutation(command.recordPayout, give(won.value, `desk-${winner + 2}`));
   expect(await cashier.query(api.pos.staffApprovals.myStatus, { requestId: request.requestId })).toMatchObject({ status: 'applied' });
+});
+
+it.each([['**** 4321', '•••• 4321'], ['4111111111114321', undefined]])(
+  'persists only a qualifying card destination in the cashier pending summary (%s)',
+  async (reference, destinationMask) => {
+    const { t, cashier, other } = await setup();
+    const { args } = await t.run(async ctx => {
+      const sale = await soldProduct(ctx);
+      await ctx.db.insert('paymentAttempts', {
+        orderId: sale.orderId, key: `pay:${sale.orderId}`, fingerprint: 'fingerprint',
+        reviewedRequest: { revision: 0, due: 100, customers: [], vouchers: [], businessDate: resortTodayIso(now), settingsRevision: 0 },
+        legs: [{ key: 'card', method: 'card', amount: 100, state: 'taken', reference }],
+        status: 'settled', owner: 'cashier', tillId: 'desk-a', ownerRevision: 0, createdAt: now, updatedAt: now,
+      });
+      return sale;
+    });
+    const request = await cashier.mutation(command.askManager, args);
+    expect(await cashier.mutation(command.askManager, args)).toEqual(request);
+    const summary = await cashier.query(api.pos.staffApprovals.myStatus, { requestId: request.requestId });
+    expect(summary?.summary?.payouts).toEqual([{ label: 'card', amount: 100, ...(destinationMask ? { destinationMask } : {}) }]);
+    expect(await other.query(api.pos.staffApprovals.myStatus, { requestId: request.requestId })).toBeNull();
+  },
+);
+
+it('keeps equal replacement payouts distinguishable on a matching request retry', async () => {
+  const { t, cashier } = await setup();
+  const args = await t.run(async ctx => {
+    const retail = await catalog(ctx);
+    const orderId = await receipt(ctx, 100);
+    const goods = await product(ctx, retail, orderId, 100);
+    const tenderCells = [];
+    for (const [code, mask] of [['GV-7KQ2-Q9XD', 'GV-••••-Q9XD'], ['GV-3HW5-R8TB', 'GV-••••-R8TB']]) {
+      const voucherId = await voucher(ctx, { kind: 'sale', orderId, lineId: goods.lineId }, retail.branchId, 0, {
+        faceValue: 50, effectiveExpiresAt: now - 1,
+      });
+      const activeCodeId = await ctx.db.insert('voucherCodes', { voucherId, code, mask, status: 'active' });
+      await ctx.db.patch(voucherId, { activeCodeId });
+      await payment(ctx, orderId, { method: 'voucher', amount: 50, voucherId });
+      tenderCells.push({ kind: 'voucher' as const, amount: 50, voucherId });
+    }
+    const sold = (await ctx.db.get(goods.lineId))!;
+    await ctx.db.patch(goods.lineId, { saleSnapshot: { ...sold.saleSnapshot!, tenderCells } });
+    return selection(orderId, [{ kind: 'line', lineId: goods.lineId, units: 1, disposition: 'sellable' }]);
+  });
+  const request = await cashier.mutation(command.askManager, args);
+  await expect(cashier.mutation(command.askManager, { ...args, clientKey: 'new-request-key' }))
+    .rejects.toMatchObject({ data: { code: 'RETURN_APPROVAL_PENDING', requestId: request.requestId } });
+  expect((await cashier.query(api.pos.staffApprovals.myStatus, { requestId: request.requestId }))?.summary?.payouts).toEqual([
+    { label: 'Replacement voucher', amount: 50, destinationMask: 'GV-••••-Q9XD' },
+    { label: 'Replacement voucher', amount: 50, destinationMask: 'GV-••••-R8TB' },
+  ]);
 });
 
 it('cannot authorize a cashier return after their last assigned branch is archived', async () => {
@@ -677,5 +729,70 @@ it('takes a sellable recollection unit back exactly once and bumps both orders',
     expect(await ctx.db.get(orderId)).toMatchObject({ commerceRevision: 2 });
     expect(await ctx.db.get(stockId)).toMatchObject({ onHand: 3 });
     expect(await ctx.db.query('stockMovements').take(3)).toHaveLength(2);
+  });
+});
+
+it('requires and records a physical lot for a partial recollection take-back', async () => {
+  const { t, owner, cashier } = await setup();
+  const wrongBranch = t.withIdentity({ tokenIdentifier: 'outside-manager', email: 'outside@example.com', emailVerified: true });
+  const price = 100;
+  const { orderId, movementId } = await t.run(async ctx => {
+    const { branchId, productId } = await catalog(ctx);
+    const otherBranch = await seedTestBranch(ctx, 'phuket');
+    await ctx.db.insert('staffGrants', {
+      role: 'manager', email: 'outside@example.com', tokenIdentifier: 'outside-manager', branchIds: [otherBranch],
+      createdAt: now, updatedAt: now, updatedByEmail: 'owner@example.com',
+    });
+    const orderId = await receipt(ctx, price * 2);
+    await ctx.db.patch(orderId, { stockBranchId: branchId });
+    const variantId = await ctx.db.insert('productVariants', { productId, optionValueIds: [], label: 'Robe', price, status: 'active', revision: 0 });
+    await ctx.db.insert('stockTracking', { variantId, enabledAt: now, enabledBy: 'owner@example.com' });
+    const scope = { branchId, variantId, actor: 'owner@example.com' };
+    for (const [code, expiresAt] of [['FIRST', now + day], ['SECOND', now + 2 * day]] as const) {
+      await writeStockMovement(ctx, { ...scope, delta: 1, kind: 'opening', sourceKey: code, lotReceipt: { code, expiresAt } });
+    }
+    const { movementId } = await writeStockMovement(ctx, { ...scope, delta: -2, kind: 'sale', sourceKey: 'recollection-lot-sale', sourceId: orderId });
+    await line(ctx, orderId, 'product', price, {
+      qty: 2, variantId, saleSnapshot: snapshot('Robe', price * 2, [{
+        ...allocation(price * 2), contentKey: 'product', label: 'Robe', units: 2, vatProfile: 'standard', stockMovementId: movementId,
+      }]),
+    });
+    await payment(ctx, orderId, { amount: price * 2, method: 'card' });
+    return { orderId, movementId };
+  });
+  const { recollectionOrderId } = await owner.mutation(api.pos.commands.voidUnreceivedOrder.voidUnreceivedOrder, {
+    orderId, reason: 'Card was never charged', expectedCorrectionRevision: 0, idempotencyKey: 'void-tracked-sale',
+  });
+  const handover = (await t.run(ctx => ctx.db.query('handovers').first()))!;
+  const commands = api.pos.commands.adjust;
+  const lookup = { handoverId: handover._id, contentKey: 'product' };
+  const { tracked, lots } = await owner.query(commands.takeBackLots, lookup);
+  expect(tracked).toBe(true);
+  expect(lots).toMatchObject([{ code: 'FIRST', quantity: 1 }, { code: 'SECOND', quantity: 1 }]);
+  await expect(cashier.query(commands.takeBackLots, lookup)).rejects.toThrow('Not authorized');
+  await expect(wrongBranch.query(commands.takeBackLots, lookup)).rejects.toThrow('Recollection charge not found');
+
+  const args = {
+    target: { targetType: 'handover' as const, targetId: handover._id }, kind: 'takeBack' as const,
+    input: { contentKey: 'product', quantity: 1, disposition: 'sellable' as const },
+    expectedRevision: handover.revision, clientKey: 'recollection-lot-return', reasonCode: 'staffMistake',
+  };
+  const lotAllocations = [{ lotId: lots[1].lotId, quantity: 1 }];
+  const chosen = { ...args, input: { ...args.input, lotAllocations } };
+  await expect(wrongBranch.mutation(commands.adjust, chosen)).rejects.toThrow('Recollection charge not found');
+  await expect(owner.mutation(commands.adjust, args)).rejects.toThrow('Confirm the lot codes');
+  await expect(owner.mutation(commands.adjust, { ...chosen, input: { ...chosen.input, disposition: 'damaged' } })).rejects.toThrow('Confirm lots only for sellable goods');
+  const posted = await owner.mutation(commands.adjust, chosen);
+  expect(posted).toMatchObject({ status: 'applied', effects: [{ kind: 'stockMovement' }] });
+  expect(await owner.mutation(commands.adjust, chosen)).toEqual(posted);
+  expect(await owner.query(commands.takeBackLots, lookup)).toMatchObject({ lots: [{ code: 'FIRST', quantity: 1 }] });
+  if (posted.status !== 'applied' || posted.effects[0]?.kind !== 'stockMovement') throw new Error('Missing take-back movement.');
+  const takeBackMovementId = posted.effects[0].id;
+  await t.run(async ctx => {
+    expect(await ctx.db.get(takeBackMovementId)).toMatchObject({ kind: 'taken_back', originalMovementId: movementId, delta: 1 });
+    expect(await ctx.db.query('stockLotMovements').withIndex('by_movementId', q => q.eq('movementId', takeBackMovementId)).unique())
+      .toMatchObject({ allocations: lotAllocations });
+    expect(await ctx.db.get(handover._id)).toMatchObject({ withGuest: 1, unpaid: 1, backSellable: 1 });
+    expect(await ctx.db.get(recollectionOrderId!)).toMatchObject({ due: price });
   });
 });

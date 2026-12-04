@@ -1,27 +1,35 @@
+import { matchesPickupOrder, pickupHoldDeadline, refundablePickupDeposit } from './private/retailRange';
+import { orderSellingBranch } from '../shared/branchTypes';
+import { requireBranchAccess } from '../branches/model';
+import { readStockAvailability } from '../commerce/model';
+import { packedPart } from './validators';
+import { defaultPaymentBranch } from './private/paymentAttempt';
+import { assertHandoverEditable } from './private/handoverCustody';
 import type { QueryCtx } from '../_generated/server';
 import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
-import { adminQuery, staffQuery } from '../auth/model';
+import { canAccessCheckoutOrderBranch, canReadCheckoutOrder, staffMutation, staffQuery } from '../auth/model';
 import { appointmentMoney } from '../services/model';
 import { stayMoney } from '../shared/stayMoney';
 import { couponVersion } from '../marketing/model';
 import { orderLineLinks } from './private/lineLinks';
-import { correctionPreviewBlocker, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, orderPaymentRecord, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
+import { correctionPreviewBlocker, draftExemptVariants, externalOrderPayments, isCommerceReceipt, lineGoodwillDiscount, openOrderReturn, orderPaymentRecord, readOrderProjection, receiptTotals, voucherCodeMask, voucherOrderPayments } from './private/orderLifecycle';
 import { orderLines } from './private/orderLines';
 import { activeOrderFor, orderState, ordersForSource } from './private/orderLinks';
 import { isOpenOrder } from './private/orderLinks';
-import { MAX_ORDER_REFUNDS, lineNet, orderTitle, roundMoney } from '../shared/orderMath';
+import { MAX_ORDER_REFUNDS, lineDepositSurplus, lineNet, orderTitle, roundMoney } from '../shared/orderMath';
 import { isWalkInLine, orderRefundTotal, orderRefundView, orderRefunds } from './private/orderRefunds';
 import { COMMERCE_LIMITS } from '../shared/commerce/caps';
 import { type OrderPromotionView } from '../shared/posCoupons';
-import { canReadCheckoutOrder } from '../auth/model';
 import { MAX_STAY_ROWS } from '../bookings/model';
 import { customerCard } from './private/customerModel';
 import { discardedInfo, restoreConflicts } from './private/lifecycleModel';
-import { ORDERS_PAGE_MAX, appointmentAttachable, appointmentRef, bookingClosed, customerName, discardedField, isSourceRow, lineDuration, linePhoto, oneSource, orderReads, orderSourceRefs, remaining, sourceArgs, sourceIssue, sourceRows, stayRef } from './private/orderModel';
+import { ORDERS_PAGE_MAX, appointmentAttachable, appointmentRef, bookingClosed, customerName, discardedField, editableLine, isSourceRow, lineDuration, linePhoto, oneSource, orderReads, orderSourceRefs, remaining, sourceArgs, sourceIssue, sourceRows, stayRef } from './private/orderModel';
 
 import { publicReturnClaim } from './private/returnModel';
+import { fundedAmounts } from './private/creditSpend';
+import { creditIds, maskedCorrections, withoutCreditIds, withoutCreditTenders } from './private/creditViews';
 import { receiptVisitReturnParts } from './private/returnPlan';
 
 const RECEIPT_REFUNDS = 50;
@@ -32,7 +40,9 @@ async function readPaymentAttempt(ctx: QueryCtx, order: Doc<'orders'>) {
 	const attempt = await readOrderProjection(ctx, () => ctx.db.get(activeAttemptId));
 	if (!attempt || attempt.orderId !== order._id) return null;
 	const { _id, status, legs, owner, tillId, tillLabel, ownerDisplayName, ownerRevision, parentAttemptId, refusal, resolution, updatedAt } = attempt;
-	return { _id, status, legs, owner, tillId, tillLabel, ownerDisplayName, ownerRevision, parentAttemptId, refusal, resolution, updatedAt, due: attempt.reviewedRequest.due };
+	// Vouchers and prepaid credit fund the attempt as one amount here: voucher ids authorize spending, so only the owning till's resume sees them.
+	const voucherAmount = fundedAmounts(attempt.reviewedRequest).reduce((sum, voucher) => sum + voucher.paid + voucher.goodwill, 0);
+	return { _id, status, legs, owner, tillId, tillLabel, ownerDisplayName, ownerRevision, parentAttemptId, refusal, resolution, updatedAt, due: attempt.reviewedRequest.due, voucherAmount };
 }
 
 async function readHandovers(ctx: QueryCtx, order: Doc<'orders'>, lines: readonly Doc<'orderLines'>[]) {
@@ -85,7 +95,7 @@ async function readIssuedBenefits(ctx: QueryCtx, lines: readonly Doc<'orderLines
 		}),
 		...vouchers.map(async ({ lineId, contentKey, voucherId }) => {
 			const voucher = await readOrderProjection(ctx, () => ctx.db.get(voucherId));
-			if (!voucher || voucher.source.kind === 'refund_credit' || voucher.source.lineId !== lineId) return null;
+			if (!voucher || !('lineId' in voucher.source) || voucher.source.lineId !== lineId) return null;
 			if (voucher.source.kind === 'package' && voucher.source.contentKey !== contentKey) return null;
 			const codeMask = await voucherCodeMask(ctx, voucher);
 			return { lineId, contentKey, issuedExpiresAt: voucher.issuedExpiresAt, ...(codeMask ? { codeMask } : {}),
@@ -96,9 +106,10 @@ async function readIssuedBenefits(ctx: QueryCtx, lines: readonly Doc<'orderLines
 }
 
 /** Voucher spends with the voucher's current masked code, so the receipt reads "Gift voucher GV-••••-7PAX". */
-async function readVoucherTenders(ctx: QueryCtx, payments: readonly Doc<'orderPayments'>[]) {
+async function readVoucherTenders(ctx: QueryCtx, payments: readonly Doc<'orderPayments'>[], read: Map<Id<'vouchers'>, Doc<'vouchers'> | null>) {
 	return await Promise.all(payments.flatMap(payment => payment.method === 'voucher' ? [payment] : []).map(async payment => {
 		const voucher = await readOrderProjection(ctx, () => ctx.db.get(payment.voucherId));
+		read.set(payment.voucherId, voucher);
 		const codeMask = voucher ? await voucherCodeMask(ctx, voucher) : null;
 		return { ...payment, ...(codeMask ? { codeMask } : {}) };
 	}));
@@ -130,6 +141,19 @@ async function readReturnVoucherCredits(
 	}));
 }
 
+/** An open return's voucher credits: gift vouchers as before, prepaid credit as amounts only. */
+function splitReturnCredits(credits: Doc<'orderReturns'>['voucherCredits'], credit: ReadonlySet<Id<'vouchers'>>) {
+	return {
+		vouchers: credits.filter(item => !credit.has(item.voucherId)),
+		credit: credits.filter(item => credit.has(item.voucherId)).map(({ paid, goodwill }) => ({ paid, goodwill })),
+	};
+}
+
+/** The payment record with prepaid credit tenders by amount only. */
+function maskedPaymentRecord(record: ReturnType<typeof orderPaymentRecord>, credit: ReadonlySet<Id<'vouchers'>>) {
+	return record.allTenders ? { ...record, allTenders: withoutCreditTenders(record.allTenders, credit) } : record;
+}
+
 async function readReceiptRefunds(ctx: QueryCtx, order: Doc<'orders'>, settled: boolean, commerce: boolean) {
 	if (!settled || commerce) return [];
 	// Pre-commerce receipts have no aggregate. Preserve their existing totals and truncation cap.
@@ -146,7 +170,7 @@ export const getOrder = staffQuery({
 		const orderId = ctx.db.normalizeId('orders', args.orderId);
 		if (!orderId) return null;
 		const order = await readOrderProjection(ctx, () => ctx.db.get(orderId));
-		if (!order) return null;
+		if (!order || !canAccessCheckoutOrderBranch(actor, order)) return null;
 		const settled = order.status === 'paid' || order.status === 'void';
 		const activeReturn = order.status === 'paid' ? await openOrderReturn(ctx, orderId) : null;
 		if (!canReadCheckoutOrder(actor, order) && activeReturn?.operator !== actor.tokenIdentifier) return null;
@@ -170,15 +194,21 @@ export const getOrder = staffQuery({
 		]);
 		const links = [...activeLinks, ...unlinkedHistory];
 		const voucherPayments = voucherOrderPayments(payments);
+		const fundingRead = new Map<Id<'vouchers'>, Doc<'vouchers'> | null>();
 		const [handovers, issuedBenefits, draftPackages, voucherTenders] = await Promise.all([
 			readHandovers(ctx, order, lines),
 			readIssuedBenefits(ctx, lines),
 			open ? readDraftPackages(ctx, lines) : null,
-			readVoucherTenders(ctx, voucherPayments),
+			readVoucherTenders(ctx, voucherPayments, fundingRead),
 		]);
-		const returnVoucherCredits = activeReturn ? await readReturnVoucherCredits(ctx, activeReturn.voucherCredits, voucherTenders) : [];
+		// Prepaid credit is sent by amount only, never by its account id (Customers Phase 4c).
+		const credit = await creditIds(ctx, lines, fundingRead);
+		const giftTenders = voucherTenders.filter(tender => !credit.has(tender.voucherId));
+		const creditPayments = voucherTenders.filter(tender => credit.has(tender.voucherId)).map(({ _id, amount }) => ({ _id, amount }));
+		const returnCredits = activeReturn ? splitReturnCredits(activeReturn.voucherCredits, credit) : null;
+		const returnVoucherCredits = returnCredits ? await readReturnVoucherCredits(ctx, returnCredits.vouchers, giftTenders) : [];
 		const unlimitedIssuedBenefits = issuedBenefits.filter(benefit => benefit.issuedExpiresAt === null);
-		const totals = receiptTotals(order, lines);
+		const totals = receiptTotals(order, lines, open ? await draftExemptVariants(ctx, lines) : undefined);
 		const commerce = isCommerceReceipt(order, lines, voucherPayments.length > 0);
 		const correctionBlocker = settled ? correctionPreviewBlocker(commerce, activeReturn) : null;
 		const posRefunds = await readReceiptRefunds(ctx, order, settled, commerce);
@@ -221,13 +251,27 @@ export const getOrder = staffQuery({
 					? Math.max(0, lineNet(line) - refunded) : 0,
 			};
 			const goodwillDiscount = lineGoodwillDiscount(line);
+			// Use the settlement row's recorded deposit and discounts, even after the original deposit is refunded.
+			const depositSourceId = line.retailRange?.sourceLineId;
+			const depositSurplus = depositSourceId ? lineDepositSurplus(line, goodwillDiscount) : 0;
+			const depositSource = depositSurplus && depositSourceId ? await read(() => ctx.db.get(depositSourceId)) : null;
+			const depositReceiptNumber = depositSource ? (await read(() => ctx.db.get(depositSource.orderId)))?.receiptNumber : undefined;
 			const draftPackage = !line.saleSnapshot && line.packageVersionId ? draftPackages?.get(line.packageVersionId) : undefined;
 			const durationMin = lineDuration(line);
+      const pickupExpiresAt = line.retailRange && line.retailRangeState === 'reserved' &&
+        !line.retailRange.sourceLineId && matchesPickupOrder(order, line.retailRange)
+        ? pickupHoldDeadline(line, await read(() => ctx.db.get(line.retailRange!.reservationId))) : null;
 			rows.push({
-				...line,
+				...withoutCreditIds(line, credit),
+        ...(line.retailRange && !line.retailRange.sourceLineId ? {
+          pickupExpiresAt,
+          pickupCanQuote: (pickupExpiresAt ?? 0) > Date.now() && !line.saleSnapshot?.returnedAmount,
+          pickupRefundDue: Math.max(0, refundablePickupDeposit(line) - (line.saleSnapshot?.returnedAmount ?? 0)),
+        } : {}),
 				...(durationMin === undefined ? {} : { durationMin }),
 				name: line.saleSnapshot?.label ?? line.name,
 				net: lineNet(line) - goodwillDiscount,
+				...(depositSurplus ? { depositSurplus, depositReceiptNumber } : {}),
 				...(goodwillDiscount ? { goodwillDiscount } : {}),
 				...(draftPackage ? { draftPackage } : {}),
 				...refundAmounts,
@@ -276,9 +320,9 @@ export const getOrder = staffQuery({
 			} : {}),
 			...(activeReturn ? { activeReturn: {
 				_id: activeReturn._id, status: activeReturn.status, parts: activeReturn.parts, claims: activeReturn.claims.map(publicReturnClaim),
-				voucherCredits: returnVoucherCredits, operator: activeReturn.operator, tillId: activeReturn.tillId,
+				voucherCredits: returnVoucherCredits, ...(returnCredits?.credit.length ? { creditReturns: returnCredits.credit } : {}), operator: activeReturn.operator, tillId: activeReturn.tillId,
 				operatorRevision: activeReturn.operatorRevision, approvalId: activeReturn.approvalId, reason: activeReturn.reason,
-				createdAt: activeReturn.createdAt,
+				createdAt: activeReturn.createdAt, ...(activeReturn.lineAmounts ? { lineAmounts: activeReturn.lineAmounts } : {}),
 			} } : {}),
 			...(paymentAttempt ? { paymentAttempt } : {}),
 			...(correctionBlocker ? { correctionBlocker } : {}),
@@ -286,7 +330,8 @@ export const getOrder = staffQuery({
 			promotion,
 			/** As recorded when the receipt was issued; never changed (see `paymentRecord` for corrections). */
 			payments: externalOrderPayments(payments),
-			...(voucherTenders.length ? { voucherPayments: voucherTenders } : {}),
+			...(giftTenders.length ? { voucherPayments: giftTenders } : {}),
+			...(creditPayments.length ? { creditPayments } : {}),
 			audit,
 			totals,
 			/**
@@ -294,14 +339,14 @@ export const getOrder = staffQuery({
 			 * `correctionRevision` is what a correction must send back.
 			 */
 			paymentRecord: {
-				...orderPaymentRecord(order, payments),
+				...maskedPaymentRecord(orderPaymentRecord(order, payments), credit),
 				tendersAmended: order.amendedTenders !== undefined,
 				customerAmended: order.amendedCustomer !== undefined,
 				correctionRevision: order.correctionRevision ?? 0,
 				voidUnreceived: order.voidUnreceived ?? false
 			},
-			/** Audited corrections, newest first. */
-			corrections,
+			/** Audited corrections, newest first (prepaid credit restorations by amount only). */
+			corrections: await maskedCorrections(ctx, corrections),
 			/**
 			 * Paid rows applied to an appointment or stay after payment (pos.linkPaidLine), newest first,
 			 * with links since undone. The receipt and its rows never change; scheduling is tracked here.
@@ -326,26 +371,33 @@ export const getOrder = staffQuery({
 });
 
 /**
- * Orders with items, newest change first, for the Orders list: unpaid, paid, voided or discarded.
+ * Orders with items, newest change first. Returned uses the same bounded pages as paid orders.
  * Unpaid never includes discarded orders; `discarded` lists them newest discard first.
  */
-export const listOrders = adminQuery({
-	args: { filter: v.union(v.literal('unpaid'), v.literal('paid'), v.literal('void'), v.literal('discarded')), paginationOpts: paginationOptsValidator },
+export const listOrders = staffQuery({
+	capability: 'operations',
+	args: { filter: v.union(v.literal('unpaid'), v.literal('paid'), v.literal('returned'), v.literal('void'), v.literal('discarded')), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		const numItems = Math.min(Math.max(args.paginationOpts.numItems, 1), ORDERS_PAGE_MAX);
+		const status = args.filter === 'unpaid' ? 'draft' : args.filter === 'returned' ? 'paid' : args.filter;
 		const page = await ctx.db
 			.query('orders')
-			.withIndex('by_hasItems_and_status_and_updatedAt', (q) => {
-				const withItems = q.eq('hasItems', true);
-
-				return args.filter === 'unpaid' ? withItems.eq('status', 'draft') : withItems.eq('status', args.filter);
-			})
+			.withIndex('by_hasItems_and_status_and_updatedAt', q => q.eq('hasItems', true).eq('status', status))
 			.order('desc')
 			.paginate({ ...args.paginationOpts, numItems });
 		const orders = page.page;
 		const rows = [];
 		for (const order of orders) {
-				rows.push(await orderListRow(ctx, order));
+			if (!canAccessCheckoutOrderBranch(ctx.staff, order)) continue;
+			const refunded = order.returnedTotal ?? await orderRefundTotal(ctx, order._id);
+			if (args.filter === 'returned' && refunded <= 0 && (order.rowReturnedTotal ?? 0) <= 0) {
+				// A completed return can restore an entitlement without changing the financial totals.
+				if (order.returnedTotal === undefined) continue;
+				const completed = await readOrderProjection(ctx, () => ctx.db.query('orderReturns')
+					.withIndex('by_orderId_and_status', q => q.eq('orderId', order._id).eq('status', 'completed')).first());
+				if (!completed) continue;
+			}
+			rows.push(await orderListRow(ctx, order, refunded));
 		}
 		return { ...page, page: rows };
 	}
@@ -354,13 +406,14 @@ export const listOrders = adminQuery({
 /** The order with this number, for "go to order #". */
 export const findOrderByNumber = staffQuery({
   capability: 'checkout',
-	args: { orderNumber: v.number() },
+	args: { orderNumber: v.number(), receipt: v.optional(v.boolean()) },
 	handler: async (ctx, args) => {
 		const actor = ctx.staff;
 		if (!Number.isSafeInteger(args.orderNumber) || args.orderNumber < 1) return null;
-		const order = await readOrderProjection(ctx, () => ctx.db.query('orders')
-      .withIndex('by_orderNumber', q => q.eq('orderNumber', args.orderNumber)).first());
-    if (!order) return null;
+		const order = await readOrderProjection(ctx, () => args.receipt
+      ? ctx.db.query('orders').withIndex('by_receiptNumber', q => q.eq('receiptNumber', args.orderNumber)).first()
+      : ctx.db.query('orders').withIndex('by_orderNumber', q => q.eq('orderNumber', args.orderNumber)).first());
+    if (!order || !canAccessCheckoutOrderBranch(actor, order)) return null;
     if (canReadCheckoutOrder(actor, order)) return order._id;
     const active = order.status === 'paid' ? await openOrderReturn(ctx, order._id) : null;
     return active?.operator === actor.tokenIdentifier ? order._id : null;
@@ -371,7 +424,8 @@ export const findOrderByNumber = staffQuery({
  * A booking's or appointment's orders for its detail screen: where checkout continues (the open
  * order, if any), recent orders and what is owed on the source itself.
  */
-export const ordersForBooking = adminQuery({
+export const ordersForBooking = staffQuery({
+	capability: 'operations',
 	args: sourceArgs,
 	handler: async (ctx, args) => {
 		const source = oneSource(args);
@@ -407,7 +461,9 @@ export const ordersForBooking = adminQuery({
 		if (refunds.length > MAX_STAY_ROWS) throw new ConvexError('Full refund history needs review before showing per-order balances.');
 		// Empty unpaid orders (such as the one made with the booking, when its stay was charged on
 		// another order) are left out, as in the orders list; the active one is returned above.
-		const recent = await ordersForSource(ctx, source, 6);
+		if (active && !canAccessCheckoutOrderBranch(ctx.staff, active)) active = null;
+		const recentOrders = await ordersForSource(ctx, source, 6);
+		const recent = recentOrders.filter(order => canAccessCheckoutOrderBranch(ctx.staff, order));
 		// Discarded orders charge nothing, so they are listed apart rather than as open or settled history.
 		const discarded = recent.filter((order) => order.status === 'discarded');
 		const orders = recent.filter((order) => order.status !== 'discarded' && (order.hasItems || !isOpenOrder(order))).slice(0, 5);
@@ -427,12 +483,18 @@ export const ordersForBooking = adminQuery({
 				voidUnreceived: order.voidUnreceived ?? false
 			});
 		}
+		const knownOrders = new Map(recentOrders.map(order => [order._id, order]));
+		const refundRows = await Promise.all(refunds.slice(0, 10).map(async refund => {
+			const linked = refund.orderId && !ctx.staff.companyScope
+				? knownOrders.get(refund.orderId) ?? await ctx.db.get(refund.orderId)
+				: null;
+			const orderId = linked && !canAccessCheckoutOrderBranch(ctx.staff, linked) ? null : refund.orderId ?? null;
+			return { _id: refund._id, amount: refund.amount, method: refund.method, reason: refund.reason, effectiveAt: refund.effectiveAt, orderId };
+		}));
 		return {
 			balance: { total, paid: roundMoney(paid), owed: Math.max(roundMoney(owed), 0), refunded, credit },
 			/** Recorded refunds on the stay, newest first (none for appointments here; see adminServices). */
-			refunds: refunds.slice(0, 10).map((refund) => ({
-				_id: refund._id, amount: refund.amount, method: refund.method, reason: refund.reason, effectiveAt: refund.effectiveAt, orderId: refund.orderId ?? null
-			})),
+			refunds: refundRows,
 			activeOrder: active ? { _id: active._id, title: orderTitle(active.orderNumber), total: active.total, due: await remaining(ctx, active) } : null,
 			orders: history,
 			/** Discarded orders for this source (they charge nothing until restored), newest first. */
@@ -449,7 +511,7 @@ export const orderHistory = staffQuery({
 	args: { orderId: v.id('orders'), paginationOpts: paginationOptsValidator },
 	handler: async (ctx, args) => {
 		const actor = ctx.staff;
-		if (actor.role === 'cashier' && !canReadCheckoutOrder(actor, await ctx.db.get(args.orderId))) throw new ConvexError('Order not found');
+		if (!canReadCheckoutOrder(actor, await ctx.db.get(args.orderId))) throw new ConvexError('Order not found');
 		const { numItems } = args.paginationOpts;
 		if (!Number.isInteger(numItems) || numItems < 1 || numItems > 50) throw new ConvexError('Page size must be 1–50');
 		return await ctx.db
@@ -466,10 +528,11 @@ export const restoreCheck = staffQuery({
 	args: { orderId: v.id('orders') },
 	handler: async (ctx, args) => {
 		const order = await ctx.db.get(args.orderId);
-		if (!order) return null;
+		if (!order || !canAccessCheckoutOrderBranch(ctx.staff, order)) return null;
+		if (!ctx.staff.capabilities.orders) return null;
 		if (order.status !== 'discarded') return { discarded: null, revision: order.revision, conflicts: [], blocking: 0, rowsLeft: 0 };
 		const lines = await orderLines(ctx, order._id);
-		const conflicts = await restoreConflicts(ctx, order, lines);
+		const conflicts = await restoreConflicts(ctx, order, lines, ctx.staff);
 		const blocking = conflicts.filter((conflict) => conflict.blocking).length;
 		return {
 			discarded: discardedInfo(order),
@@ -483,14 +546,15 @@ export const restoreCheck = staffQuery({
 });
 
 /** Fee rows for an appointment (any order state), newest first, for its detail sheet. */
-export const appointmentFees = adminQuery({
+export const appointmentFees = staffQuery({
+	capability: 'operations',
 	args: { appointmentId: v.id('appointments') },
 	handler: async (ctx, args) => {
 		const rows = await ctx.db.query('orderLines').withIndex('by_feeAppointmentId', (q) => q.eq('feeAppointmentId', args.appointmentId)).order('desc').take(20);
 		const fees = [];
 		for (const line of rows) {
 			const order = await ctx.db.get(line.orderId);
-			if (!order || !line.fee) continue;
+			if (!order || !line.fee || !canAccessCheckoutOrderBranch(ctx.staff, order)) continue;
 			fees.push({
 				lineId: line._id, kind: line.fee.kind, amount: lineNet(line), currency: line.currency, reason: line.fee.reason ?? null, by: line.fee.by, at: line.fee.at,
 				order: { _id: order._id, title: orderTitle(order.orderNumber), state: orderState(order), receiptNumber: order.receiptNumber ?? null }
@@ -500,9 +564,11 @@ export const appointmentFees = adminQuery({
 	}
 });
 
-async function orderListRow(ctx: QueryCtx, order: Doc<"orders">) {
+async function orderListRow(ctx: QueryCtx, order: Doc<"orders">, refunded?: number) {
 		const sources = await orderSourceRefs(ctx, order, await sourceRows(ctx, order._id));
-			const refundAmounts: { refundedAmountSatang?: number } = { refundedAmountSatang: order.returnedTotal ?? await orderRefundTotal(ctx, order._id) };
+			const refundAmounts: { refundedAmountSatang?: number } = { refundedAmountSatang: refunded ?? order.returnedTotal ?? await orderRefundTotal(ctx, order._id) };
+		const paidAt = order.paymentEffectiveAt ?? order.paidAt;
+		const paymentTime: { paidAt?: number } = paidAt === undefined ? {} : { paidAt };
 			return {
 				_id: order._id,
 				orderNumber: order.orderNumber,
@@ -514,6 +580,7 @@ async function orderListRow(ctx: QueryCtx, order: Doc<"orders">) {
 				due: await remaining(ctx, order),
 				currency: order.currency,
 				updatedAt: order.updatedAt,
+				...paymentTime,
 				receiptNumber: order.receiptNumber,
 				customerName: await customerName(ctx, order),
 				/** The order's booking, as in its header (see orderSourceRefs). */
@@ -543,4 +610,88 @@ export const listOpenOrders = staffQuery({
 		}
 		return { ...page, page: rows };
 	}
+});
+
+async function packingParts(ctx: QueryCtx, line: Doc<'orderLines'>) {
+  if (line.kind === 'product' && line.variantId) {
+    return [{ contentKey: 'product', variantId: line.variantId, units: line.qty }];
+  }
+  const { packageVersionId } = line;
+  const version = line.kind === 'package' && packageVersionId
+    ? await readOrderProjection(ctx, () => ctx.db.get(packageVersionId)) : null;
+  return (version?.contents ?? []).flatMap(part => {
+    if (part.kind !== 'product' && part.kind !== 'chooseProduct') return [];
+    const variantId = part.kind === 'product' ? part.variantId :
+      line.saleSnapshot?.chosenVariants.find(choice => choice.contentKey === part.contentKey)?.variantId;
+    return variantId ? [{ contentKey: part.contentKey, variantId, units: part.units }] : [];
+  });
+}
+
+async function packingOptions(ctx: QueryCtx, line: Doc<'orderLines'>, branchId: Id<'branches'>, display = true) {
+  const parts = await packingParts(ctx, line);
+  const variantIds = new Set(parts.map(part => part.variantId));
+  const now = Date.now();
+  const byVariant = new Map(await Promise.all([...variantIds].map(async variantId => {
+    const stock = await readOrderProjection(ctx, () => ctx.db.query('stockLevels').withIndex('by_variantId_and_branchId', q =>
+      q.eq('variantId', variantId).eq('branchId', branchId)).unique());
+    const availability = await readStockAvailability(ctx, { branchId, variantId, onHand: stock?.onHand ?? 0 });
+    if (!availability.tracking) return [variantId, null] as const;
+    const [variant, lots] = await Promise.all([
+      display ? readOrderProjection(ctx, () => ctx.db.get(variantId)) : null,
+      Promise.all(availability.lots.filter(lot => lot.available > 0 && lot.expiresAt > now).map(async lot => ({
+        lotId: lot.lotId, quantity: lot.available, code: display ? (await readOrderProjection(ctx, () => ctx.db.get(lot.lotId)))?.code ?? '' : '',
+      }))),
+    ]);
+    return [variantId, { label: variant?.label ?? line.name, lots }] as const;
+  })));
+  return parts.flatMap(part => {
+    const options = byVariant.get(part.variantId);
+    return options ? [{ ...part, ...options }] : [];
+  });
+}
+
+export const packedLotOptions = staffQuery({
+  capability: 'checkout',
+  args: { lineId: v.id('orderLines') },
+  handler: async (ctx, { lineId }) => {
+    const line = await ctx.db.get(lineId);
+    const order = line && await ctx.db.get(line.orderId);
+    if (!line || order?.status !== 'draft' || order.activeAttemptId || !canReadCheckoutOrder(ctx.staff, order)) return null;
+    const branchId = orderSellingBranch(order) ?? (await defaultPaymentBranch(ctx))._id;
+    const branch = await requireBranchAccess(ctx, ctx.staff, branchId);
+    if (branch.state !== 'active') return null;
+    return { revision: order.revision, packing: line.packing ?? [], parts: await packingOptions(ctx, line, branchId) };
+  },
+});
+
+export const savePackedLots = staffMutation({
+  capability: 'checkout',
+  args: { lineId: v.id('orderLines'), expectedRevision: v.number(), parts: v.array(packedPart) },
+  handler: async (ctx, { lineId, expectedRevision, parts }) => {
+    const { line, order } = await editableLine(ctx, lineId, ctx.staff);
+    if (order.revision !== expectedRevision || !canReadCheckoutOrder(ctx.staff, order)) {
+      throw new ConvexError('This order changed. Review the packed lots again.');
+    }
+    await assertHandoverEditable(ctx, order, line);
+    const branchId = orderSellingBranch(order) ?? (await defaultPaymentBranch(ctx))._id;
+    const branch = await requireBranchAccess(ctx, ctx.staff, branchId);
+    if (branch.state !== 'active') throw new ConvexError('Choose an active selling branch.');
+    if (parts.length > COMMERCE_LIMITS.package.contents || new Set(parts.map(part => part.contentKey)).size !== parts.length) {
+      throw new ConvexError('Choose each packed component once.');
+    }
+    const options = parts.length ? await packingOptions(ctx, line, branchId, false) : [];
+    for (const { contentKey, allocations } of parts) {
+      const part = options.find(option => option.contentKey === contentKey);
+      if (!part || allocations.length > part.lots.length ||
+          new Set(allocations.map(lot => lot.lotId)).size !== allocations.length ||
+          allocations.reduce((sum, lot) => sum + lot.quantity, 0) !== part.units ||
+          !allocations.every(lot => Number.isSafeInteger(lot.quantity) && lot.quantity > 0 &&
+            part.lots.some(option => option.lotId === lot.lotId && option.quantity >= lot.quantity))) {
+        throw new ConvexError('Choose available lots matching the packed quantity for this component.');
+      }
+    }
+    await ctx.db.patch(lineId, { packing: parts.length ? parts : undefined });
+    await ctx.db.patch(order._id, { revision: order.revision + 1, updatedAt: Date.now() });
+    return true;
+  },
 });

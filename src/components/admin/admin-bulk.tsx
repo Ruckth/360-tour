@@ -35,18 +35,20 @@ export function SelectCheckbox({
   indeterminate = false,
   onChange,
   label,
+  className = "",
 }: {
   checked: boolean;
   indeterminate?: boolean;
   onChange: () => void;
   label: string;
+  className?: string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (ref.current) ref.current.indeterminate = indeterminate;
   }, [indeterminate]);
   return (
-    <label className="inline-flex size-11 cursor-pointer items-center justify-center rounded focus-within:ring-2 focus-within:ring-ring">
+    <label className={`inline-flex size-11 cursor-pointer items-center justify-center rounded focus-within:ring-2 focus-within:ring-ring ${className}`}>
     <input
       ref={ref}
       type="checkbox"
@@ -136,9 +138,9 @@ export function SkeletonRows({ label, rows = 4 }: { label: string; rows?: number
 }
 
 /** Empty list message for the active filter, with the one action that helps next. */
-export function EmptyState({ children, action }: { children: ReactNode; action?: ReactNode }) {
+export function EmptyState({ children, action, compact = false }: { children: ReactNode; action?: ReactNode; compact?: boolean }) {
   return (
-    <div className="grid justify-items-center gap-3 px-4 py-10 text-center">
+    <div className={compact ? "grid justify-items-center gap-2 px-4 py-6 text-center" : "grid justify-items-center gap-3 px-4 py-10 text-center"}>
       <p className="max-w-md text-sm leading-6 text-muted-foreground">{children}</p>
       {action}
     </div>
@@ -146,7 +148,7 @@ export function EmptyState({ children, action }: { children: ReactNode; action?:
 }
 
 /** Search field for list toolbars; grows to fill the space left of the filters. */
-export function SearchBox({ value, onChange, label, placeholder = label, className = "" }: { value: string; onChange: (value: string) => void; label: string; placeholder?: string; className?: string }) {
+export function SearchBox({ value, onChange, label, placeholder = label, className = "", maxLength, describedBy }: { value: string; onChange: (value: string) => void; label: string; placeholder?: string; className?: string; maxLength?: number; describedBy?: string }) {
   return (
     <div className={`relative min-w-[14rem] flex-1 ${className}`}>
       <Search
@@ -156,9 +158,11 @@ export function SearchBox({ value, onChange, label, placeholder = label, classNa
       <Input
         type="search"
         value={value}
+        maxLength={maxLength}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         aria-label={label}
+        aria-describedby={describedBy}
         className="h-9 pl-9"
       />
     </div>

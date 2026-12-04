@@ -1,10 +1,15 @@
 export * from './validators';
 export { ensureDefaultBranch, readDefaultBranch } from './ensureDefaultBranch';
-export { readCommerceSettings } from './private/readSettings';
-export { assertAttemptPaymentAdmission, assertDirectPaymentAdmission, cutoverRevision, paymentTillLoad } from './private/paymentAdmission';
+export { readCommerceSettings, termsOf as commerceTermsOf } from './private/readSettings';
+export { assertAttemptPaymentAdmission, assertDirectPaymentAdmission, cutoverRevision, cutoverStarted, paymentTillLoad } from './private/paymentAdmission';
 export { bumpOrderCommerceRevision } from './private/orderRevision';
 export { insertVoucherCode } from './private/voucherCodes';
 export {
   adjust, catalogueFields, catalogueRevision, executeApprovedAdjustment, recordCatalogueEdit,
   type AdjustmentChange, type AdjustmentWriter,
 } from './private/adjustments';
+export { writeStockMovement } from './private/stockLedger';
+export { hasBranchStockRole } from './private/stockAccess';
+export { placeCheckoutHolds, releaseCheckoutHolds, reserveStock, consumeStock, releaseStock, extendPaidPickupHold } from './private/stockReservations';
+export { readStockAvailability } from './private/stockAvailability';
+export { readStockReturnLots } from './private/stockExpansionLedger';

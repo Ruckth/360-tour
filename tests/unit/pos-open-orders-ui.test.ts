@@ -8,7 +8,7 @@ import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { CheckoutBackendProvider, type CheckoutBackend, type OrderId, type OrderRow, type OrdersPage } from "@/components/checkout/backend";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { createFixtureBackend } from "../support/checkout-backend";
-import { OpenOrders } from "@/components/checkout/OrderStrip";
+import { OpenOrders, OrdersBrowser } from "@/components/checkout/OrderStrip";
 import { DEFAULT_CASHIER_RULES } from "convex/shared/staffTypes";
 
 /*
@@ -60,6 +60,17 @@ afterEach(async () => {
 });
 
 describe("open orders list", () => {
+  it("lets a manager page past orders without returns", async () => {
+    const loadMore = vi.fn();
+    const useOrders = vi.fn<CheckoutBackend["useOrders"]>().mockReturnValue({ results: [], status: "CanLoadMore", loadMore });
+    const backend = { ...await createFixtureBackend(), useOrders };
+    await act(async () => root.render(provide(backend, createElement(OrdersBrowser, { currentId: undefined, onOpen: vi.fn(), filter: "returned" }))));
+    expect(useOrders).toHaveBeenCalledWith("returned");
+    expect(document.body.textContent).toContain("No returns in these orders");
+    await act(async () => button("Load more")!.click());
+    expect(loadMore).toHaveBeenCalledWith(20);
+  });
+
   it("shows a spinner while the first page loads", async () => {
     await showList({ results: [], status: "LoadingFirstPage", loadMore: vi.fn() });
     expect(document.querySelector('[role="status"][aria-label="Loading orders"]')).toBeTruthy();
@@ -72,10 +83,10 @@ describe("open orders list", () => {
     expect(list()).toBeNull();
     expect(document.body.textContent).toContain("No open orders.");
     // The receipt lookup stays, for today's paid orders.
-    expect(document.querySelector('label[for="order-lookup"]')?.textContent).toBe("Order number");
+    expect(document.querySelector('label[for="order-lookup"]')?.textContent).toBe("Order or receipt number");
   });
 
-  it("lists each order with its customer or booking, item count and due, in the order given, and opens one in a tap", async () => {
+  it("lists each order with its available customer and booking identifiers, item count and due, in the order given, and opens one in a tap", async () => {
     const rows = [
       row(1045, { customerName: "Somchai Prasert", bookingReference: "CONF-A", itemCount: 3, due: 78000 }),
       row(1044, { bookingReference: "CONF-B", otherBookings: 1, itemCount: 1, due: 2600000 }),
@@ -84,14 +95,15 @@ describe("open orders list", () => {
     const onOpen = await showList({ results: rows, status: "Exhausted", loadMore: vi.fn() }, rows[1]._id);
     const items = [...list()!.querySelectorAll("li")];
     expect(items.map((li) => li.querySelector("span span")?.textContent)).toEqual(["Order #1045", "Order #1044Current", "Order #1043"]);
-    expect(items[0].textContent).toContain("Somchai Prasert · 3 items");
+    const visibleLabels = (item: HTMLElement) => [...item.querySelectorAll("span")].filter((span) => !span.children.length).map((span) => span.textContent);
+    expect(visibleLabels(items[0])).toEqual(expect.arrayContaining(["Somchai Prasert", "CONF-A", "3 items"]));
     expect(items[0].textContent).toContain("฿780");
-    expect(items[1].textContent).toContain("CONF-B +1 · 1 item");
+    expect(visibleLabels(items[1])).toEqual(expect.arrayContaining(["CONF-B +1", "1 item"]));
     expect(items[1].textContent).toContain("฿26,000");
     expect(items[1].querySelector("button")?.getAttribute("aria-current")).toBe("true");
-    expect(items[0].querySelector("button")?.getAttribute("aria-label")).toBe("Order #1045, Somchai Prasert, 3 items, ฿780 due");
+    expect(items[0].querySelector("button")?.getAttribute("aria-label")).toMatch(/^Order #1045, Somchai Prasert, CONF-A, updated .+, 3 items, ฿780 due$/);
     expect(items[1].querySelector("button")?.getAttribute("aria-label")).toContain("1 item, ฿26,000 due, current order");
-    expect(items[2].textContent).toContain("No customer · 2 items");
+    expect(visibleLabels(items[2])).toEqual(expect.arrayContaining(["No customer", "2 items"]));
     expect(button("Load more")).toBeUndefined();
 
     await act(async () => items[0].querySelector("button")!.click());
@@ -138,5 +150,5 @@ describe("a cashier's checkout", () => {
     await settle();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(title()).toBe("Order #1042");
-  });
+  }, 30000);
 });

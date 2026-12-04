@@ -1,7 +1,9 @@
+import { assertStayRowsRemovable } from './directPanels';
 import { assertNoActivePayment } from './paymentAttempt';
 import { assertHandoverEditable } from './handoverCustody';
 import { assertExistingMoneyFlow } from './returnGuards';
 import type { Infer } from 'convex/values';
+import { MEMBERSHIP_FIXED } from '../../shared/membership';
 import { ConvexError } from 'convex/values';
 import { assertServicePrice, resolveServiceOption } from '../../services/model';
 import type { MutationCtx } from '../../_generated/server';
@@ -10,16 +12,40 @@ import { appendBookingHistory } from '../../bookings/model';
 import { syncOrderCouponRedemption } from '../../marketing/model';
 import { orderLineLinks } from './lineLinks';
 import { orderLines } from './orderLines';
-import { MAX_QTY, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, roundMoney } from '../../shared/orderMath';
+import { assertRetailQuantity, requireRetailBranch, retailError, retailProductLines } from './retailStock';
+import { MAX_QTY, MERGES_QTY, NOTE_MAX, assertDiscount, assertPrice, assertPriceOverride, retailRangeDiscountAllowed, roundMoney } from '../../shared/orderMath';
 import { assertNoPosRefunds } from './orderRefunds';
+import { markOrderValueStale } from './customerValueQueue';
 import { changeSchedule } from '../../shared/serviceSchedule';
 import { assertCashierDiscount, canReadCheckoutOrder, requireCashierAction, type StaffActor } from '../../auth/model';
-import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, attachArgs, attachTo, bookingLine, cleanText, editableLine, editableOrder, isSourceRow, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, sourceRows, updateLineArgs, updateSourceLineArgs, voidOrderArgs } from './orderModel';
+import { ATTACHED_PRICE, CURRENCY, FEE_FIXED, Line, LineFields, addItemArgs, appointmentLine, assertBaht, assertRoom, attachArgs, attachTo, bookingLine, cleanText, editableLine, isSourceRow, orderForWrite, lineSnapshot, logOrder, oneSource, overrideLinePriceArgs, refreshOrder, sourceIssue, sourceRows, updateLineArgs, updateSourceLineArgs, voidOrderArgs } from './orderModel';
+
+/** A credit top-up (Customers Phase 4c) is added at its full amount: remove it and add another to change it. */
+const TOP_UP_FIXED = 'A credit top-up has no discount or quantity. Remove it and add the amount you want.';
+
+
+export function assertRetailRangeAdjustment(line: Line, adjustment: 'discount' | 'price') {
+	if (adjustment === 'discount' && !retailRangeDiscountAllowed(line)) {
+		throw new ConvexError('Review a new offer to change a deposit or its reserved quantity.');
+	}
+	if (adjustment === 'price' && line.retailRange) {
+		throw new ConvexError('Use the agreed range to finalize this price.');
+	}
+}
+
+/** New nights and extras stack with the first matching row unless that row is already full. */
+export function stackableOrderLine(lines: Line[], line: LineFields) {
+ const same = lines.find(row =>
+  row.kind === line.kind && !row.retailRange && !row.fee && !row.membershipPlanId && !row.priceOverride && !row.discount && row.unitPrice === line.unitPrice &&
+  (line.kind === 'room' ? row.propertyId === line.propertyId : row.name === line.name)
+ );
+ return same && same.qty < MAX_QTY ? same : undefined;
+}
 
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addItemArgs>, admin: StaffActor) {
  if (args.item.kind === 'extra') await requireCashierAction(ctx, admin, 'customPrice');
-		const order = await editableOrder(ctx, args.orderId, admin, args.swapOwner);
+		const order = await orderForWrite(ctx, args, admin);
 		const { item } = args;
 		let line: LineFields;
 		if (item.kind === 'service') {
@@ -28,11 +54,15 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 			assertBaht(service.currency, service.name);
 			// Not scheduled until staff set a date or time (lib/serviceSchedule.ts); never "now".
 			const option = resolveServiceOption(service, item.durationMin);
+			if (option.rangedPrice) {
+				throw new ConvexError({ code: 'RANGED_SERVICE_DIRECT_SALE', message: 'This service uses ranged pricing. Book an appointment to collect the disclosed deposit and finalize the price.' });
+			}
 			assertServicePrice(option.price, service.currency, item.expectedPrice);
 			line = { kind: 'service', serviceId: service._id, name: service.name, durationMin: option.durationMin, detail: `${option.durationMin} min`, unitPrice: option.price, currency: CURRENCY, qty: 1, schedule: {} };
 		} else if (item.kind === 'room') {
 			const property = await ctx.db.get(item.propertyId);
 			if (!property || property.status !== 'active') throw new ConvexError('This villa is not available');
+			if (property.rangedPrice) throw new ConvexError('Create a stay booking to review the nightly range and collect its deposit.');
 			assertBaht(property.currency, property.name);
 			line = { kind: 'room', propertyId: property._id, name: property.name, detail: 'per night', unitPrice: property.pricePerNight, currency: CURRENCY, qty: 1 };
 		} else {
@@ -44,11 +74,8 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 
 		// Nights and extras stack into one row unless that row has its own price or discount.
 		if (MERGES_QTY[line.kind]) {
-			const same = (await orderLines(ctx, order._id)).find((l) =>
-				l.kind === line.kind && !l.fee && !l.priceOverride && !l.discount && l.unitPrice === line.unitPrice &&
-				(line.kind === 'room' ? l.propertyId === line.propertyId : l.name === line.name)
-			);
-			if (same && same.qty < MAX_QTY) {
+			const same = stackableOrderLine(await orderLines(ctx, order._id), line);
+			if (same) {
 				await ctx.db.patch(same._id, { qty: same.qty + 1 });
 				await refreshOrder(ctx, order._id);
 				await logOrder(ctx, order._id, admin.email, 'line_updated', { before: lineSnapshot(same), after: lineSnapshot({ ...same, qty: same.qty + 1 }) });
@@ -64,7 +91,7 @@ export async function executeAddItem(ctx: MutationCtx, args: Infer<typeof addIte
 
 export async function executeAttach(ctx: MutationCtx, args: Infer<typeof attachArgs>, admin: StaffActor) {
  const source = oneSource(args);
- const order = await editableOrder(ctx, args.orderId, admin, args.swapOwner);
+ const order = await orderForWrite(ctx, args, admin);
  await attachTo(ctx, order, source, admin);
  return { orderId: order._id };
 }
@@ -72,8 +99,14 @@ export async function executeAttach(ctx: MutationCtx, args: Infer<typeof attachA
 /** Shared by the direct mutation and atomic manager approval. Actor is never client supplied. */
 export async function executeUpdateLine(ctx: MutationCtx, args: Infer<typeof updateLineArgs>, admin: StaffActor) {
 		const { line, order } = await editableLine(ctx, args.lineId, admin, args.swapOwner);
+    if (line.retailRange && args.qtyChange !== undefined) {
+      throw new ConvexError('Review a new offer to change a deposit or its reserved quantity.');
+    }
+		if (args.discount) assertRetailRangeAdjustment(line, 'discount');
 		if (args.qtyChange !== undefined || args.discount !== undefined) await assertHandoverEditable(ctx, order, line);
 		if (line.fee && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(FEE_FIXED);
+		if (line.topUp && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(TOP_UP_FIXED);
+		if (line.membershipPlanId && (args.qtyChange !== undefined || args.discount)) throw new ConvexError(MEMBERSHIP_FIXED);
 		const patch: Partial<Line> = {};
 		if (args.staffId !== undefined) {
 			if (line.kind !== 'service') throw new ConvexError('Only service rows take a therapist here');
@@ -98,6 +131,16 @@ export async function executeUpdateLine(ctx: MutationCtx, args: Infer<typeof upd
 			if (!MERGES_QTY[line.kind]) throw new ConvexError('Add another row instead: each service is its own row');
 			if (!Number.isInteger(args.qtyChange) || Math.abs(args.qtyChange) > MAX_QTY) throw new ConvexError('Invalid quantity change');
 			patch.qty = Math.min(Math.max(line.qty + args.qtyChange, 1), MAX_QTY);
+            if (line.kind === 'product') {
+              if (!order.stockBranchId || !line.variantId) retailError('retail_line_unavailable', 'Remove this product and add it again from Products.');
+              if (patch.qty > line.qty) {
+                await requireRetailBranch(ctx, admin, order.stockBranchId);
+                const productLines = await retailProductLines(ctx, order, await orderLines(ctx, order._id), line.variantId);
+                const otherUnits = productLines.reduce((sum, row) => sum + (row._id === line._id ? 0 : row.qty), 0);
+                await assertRetailQuantity(ctx, { branchId: order.stockBranchId, orderId: order._id, variantId: line.variantId,
+                  demand: patch.qty + otherUnits });
+              }
+            }
 		}
 		if (args.discount !== undefined) {
 			if (line.kind === 'booking' && args.discount) throw new ConvexError(ATTACHED_PRICE);
@@ -116,6 +159,9 @@ export async function executeUpdateLine(ctx: MutationCtx, args: Infer<typeof upd
 export async function executeOverrideLinePrice(ctx: MutationCtx, args: Infer<typeof overrideLinePriceArgs>, admin: StaffActor) {
  await requireCashierAction(ctx, admin, 'customPrice');
 		const { line, order } = await editableLine(ctx, args.lineId, admin, args.swapOwner);
+    assertRetailRangeAdjustment(line, 'price');
+		if (line.topUp) throw new ConvexError(TOP_UP_FIXED);
+		if (line.membershipPlanId) throw new ConvexError(MEMBERSHIP_FIXED);
 		await assertHandoverEditable(ctx, order, line);
 		if (line.kind === 'booking' && args.price !== null) throw new ConvexError(ATTACHED_PRICE);
 		if (line.fee && args.price !== null) throw new ConvexError(FEE_FIXED);
@@ -149,6 +195,7 @@ export async function executeUpdateSourceLine(ctx: MutationCtx, args: Infer<type
 		const at = Date.now();
 		if (issue.kind === 'settled' || issue.kind === 'gone') {
 			assertNoActivePayment(order);
+			await assertStayRowsRemovable(ctx, order._id, [line]);
 			await ctx.db.delete(line._id);
 			await ctx.db.insert('orderAudit', { orderId: order._id, lineId: line._id, at, actor: admin.email, kind: 'source_removed', fromPrice: line.unitPrice, note: `${line.name}: ${issue.message}` });
 			await refreshOrder(ctx, order._id);
@@ -187,6 +234,7 @@ export async function executeVoidOrder(ctx: MutationCtx, args: Infer<typeof void
 		const now = Date.now();
 		await syncOrderCouponRedemption(ctx, order._id, 'reversed');
 		await ctx.db.patch(order._id, { status: 'void', voidedAt: now, voidedBy: admin.email, voidReason: reason, updatedAt: now });
+		await markOrderValueStale(ctx, order);
 		await syncAffiliateCredit(ctx, {orderId: order._id}, admin.email);
 		await ctx.db.insert('orderAudit', { orderId: order._id, at: now, actor: admin.email, kind: 'void', note: reason });
 		// Stays charged at checkout or linked later; their payments are kept.

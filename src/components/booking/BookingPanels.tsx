@@ -6,6 +6,7 @@ import {
   Home,
   Mail,
   Minus,
+  Pencil,
   Phone,
   Plus,
   Shield,
@@ -21,35 +22,21 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { formatDisplayDate } from "@/lib/booking/dates";
-import { isValidEmail, isValidPhone } from "@/lib/booking/booking";
+import { isValidEmail } from "@/lib/booking/booking";
+import {
+  chooseGuestPhoneCountry,
+  formatGuestPhone,
+  guestPhoneE164,
+  phoneCountries,
+  phoneCountryLabel,
+  shownPhoneCountry,
+  type GuestPhoneDraft,
+} from "@/lib/booking/guest-phone";
+import type { CountryCode } from "libphonenumber-js/min";
 import type { BookingProperty } from "@/lib/booking/booking";
 
 function clampGuestCount(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
-}
-
-const phoneCountries = [
-  { code: "+66", country: "Thailand", label: "TH +66", example: "81 234 5678" },
-  { code: "+1", country: "United States", label: "US +1", example: "555 123 4567" },
-  { code: "+44", country: "United Kingdom", label: "UK +44", example: "7400 123456" },
-  { code: "+61", country: "Australia", label: "AU +61", example: "412 345 678" },
-  { code: "+65", country: "Singapore", label: "SG +65", example: "8123 4567" },
-  { code: "+81", country: "Japan", label: "JP +81", example: "90 1234 5678" },
-  { code: "+82", country: "South Korea", label: "KR +82", example: "10 1234 5678" },
-  { code: "+86", country: "China", label: "CN +86", example: "138 0013 8000" },
-  { code: "+49", country: "Germany", label: "DE +49", example: "151 23456789" },
-  { code: "+33", country: "France", label: "FR +33", example: "6 12 34 56 78" },
-] as const;
-
-function splitPhoneValue(value: string) {
-  const clean = value.trim();
-  const country = phoneCountries.find((item) => clean.startsWith(item.code)) ?? phoneCountries[0];
-  const number = clean.startsWith(country.code) ? clean.slice(country.code.length).trim() : clean;
-  return { country, number };
-}
-
-function formatPhoneValue(countryCode: string, number: string) {
-  return `${countryCode} ${number.replace(/^\+\d+\s*/, "").trim()}`.trim();
 }
 
 export function GuestCountsPanel({
@@ -80,76 +67,43 @@ export function GuestCountsPanel({
     onChangeChildren(clampGuestCount(nextChildren, 0, Math.max(0, property.maxGuests - adults)));
   }
 
+  const rows = [
+    { key: "adults", label: t("adults"), age: t("adultsAge"), value: adults, remove: t("removeAdult"), add: t("addAdult"), onRemove: () => updateAdults(adults - 1), onAdd: () => updateAdults(adults + 1), canRemove: adults > 1 },
+    { key: "children", label: t("children"), age: t("childrenAge"), value: childCount, remove: t("removeChild"), add: t("addChild"), onRemove: () => updateChildren(childCount - 1), onAdd: () => updateChildren(childCount + 1), canRemove: childCount > 0 },
+  ];
+
+  // Sits under the dates on the first step, so it stays as compact as the date fields.
   return (
-    <div>
-      <h2 className="text-xl font-semibold text-foreground">{t("guests")}</h2>
-      <p className="mt-2 text-sm text-muted-foreground">
-        {t("guestCapacity", { propertyName: property.name, count: property.maxGuests })}
-      </p>
-      <div className="mt-6 space-y-3">
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4">
-          <div>
-            <p className="text-sm font-semibold text-foreground">{t("adults")}</p>
-            <p className="text-xs text-muted-foreground">{t("adultsAge")}</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={t("removeAdult")}
-              onClick={() => updateAdults(adults - 1)}
-              disabled={adults <= 1}
-            >
-              <Minus className="h-4 w-4" />
-            </Button>
-            <span className="w-8 text-center text-lg font-semibold">{adults}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={t("addAdult")}
-              onClick={() => updateAdults(adults + 1)}
-              disabled={remainingCapacity <= 0}
-            >
-              <Plus className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4">
-          <div>
-            <p className="text-sm font-semibold text-foreground">{t("children")}</p>
-            <p className="text-xs text-muted-foreground">{t("childrenAge")}</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={t("removeChild")}
-              onClick={() => updateChildren(childCount - 1)}
-              disabled={childCount <= 0}
-            >
-              <Minus className="h-4 w-4" />
-            </Button>
-            <span className="w-8 text-center text-lg font-semibold">{childCount}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={t("addChild")}
-              onClick={() => updateChildren(childCount + 1)}
-              disabled={remainingCapacity <= 0}
-            >
-              <Plus className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
+    <section aria-labelledby="booking-guests-title">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <h2 id="booking-guests-title" className="text-sm font-medium text-foreground">{t("guests")}</h2>
+        <p className="text-xs text-muted-foreground">
+          {t("guestCapacity", { propertyName: property.name, count: property.maxGuests })}
+        </p>
       </div>
-      <p role="status" className="mt-3 text-sm text-muted-foreground">
+      <div className="mt-2 divide-y divide-border rounded-lg border border-input bg-background">
+        {rows.map((row) => (
+          <div key={row.key} className="flex items-center justify-between gap-4 px-3 py-1.5">
+            <div>
+              <p className="text-sm font-semibold text-foreground">{row.label}</p>
+              <p className="text-xs text-muted-foreground">{row.age}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="outline" size="icon" className="size-11" aria-label={row.remove} onClick={row.onRemove} disabled={!row.canRemove}>
+                <Minus className="h-4 w-4" />
+              </Button>
+              <span className="w-7 text-center text-lg font-semibold tabular-nums">{row.value}</span>
+              <Button type="button" variant="outline" size="icon" className="size-11" aria-label={row.add} onClick={row.onAdd} disabled={remainingCapacity <= 0}>
+                <Plus className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <p role="status" className="mt-2 text-xs text-muted-foreground">
         {t("totalGuests", { count: totalGuests })}
       </p>
-    </div>
+    </section>
   );
 }
 
@@ -163,15 +117,19 @@ export function GuestDetailsPanel({
 }: {
   guestName: string;
   guestEmail: string;
-  guestPhone: string;
+  guestPhone: GuestPhoneDraft;
   onGuestNameChange: (value: string) => void;
   onGuestEmailChange: (value: string) => void;
-  onGuestPhoneChange: (value: string) => void;
+  onGuestPhoneChange: (value: GuestPhoneDraft) => void;
 }) {
   const t = useTranslations("Booking");
   const a11y = useTranslations("A11y");
   const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
-  const { country: selectedPhoneCountry, number: phoneNumber } = splitPhoneValue(guestPhone);
+  const shownCountry = shownPhoneCountry(guestPhone);
+  const countryOptions = phoneCountries.some((item) => item.country === shownCountry)
+    ? phoneCountries
+    : [...phoneCountries, { country: shownCountry, label: phoneCountryLabel(shownCountry), example: "" }];
+  const phoneExample = phoneCountries.find((item) => item.country === guestPhone.country)?.example ?? "";
   const fields = [
     {
       id: "booking-guest-name",
@@ -208,7 +166,8 @@ export function GuestDetailsPanel({
       isValid: isValidEmail,
     },
   ];
-  const phoneValid = isValidPhone(guestPhone);
+  const phoneE164 = guestPhoneE164(guestPhone);
+  const phoneValid = Boolean(phoneE164);
   const phoneTouched = Boolean(touchedFields["booking-guest-phone"]);
   const showPhoneError = phoneTouched && !phoneValid;
   const phoneErrorId = "booking-guest-phone-error";
@@ -233,7 +192,7 @@ export function GuestDetailsPanel({
                 <span className="ml-1 text-gold" aria-hidden="true">
                   *
                 </span>
-                <span className="sr-only"> required</span>
+                <span className="sr-only"> {t("required")}</span>
               </Label>
             </div>
             <div className="relative">
@@ -296,21 +255,22 @@ export function GuestDetailsPanel({
         </div>
         <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2">
           <Select
-            value={selectedPhoneCountry.code}
-            onValueChange={(code) => {
-              onGuestPhoneChange(formatPhoneValue(code, phoneNumber));
+            value={shownCountry}
+            onValueChange={(country) => {
+              onGuestPhoneChange(chooseGuestPhoneCountry(guestPhone, country as CountryCode));
               setTouchedFields((current) => ({ ...current, "booking-guest-phone": true }));
             }}
           >
             <SelectTrigger
               aria-label={a11y("countryCode")}
+              data-testid="booking-phone-country"
               className="h-12 rounded-xl px-3 text-base font-semibold md:h-11 md:text-sm"
             >
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="min-w-[14rem]">
-              {phoneCountries.map((item) => (
-                <SelectItem key={item.code} value={item.code}>
+              {countryOptions.map((item) => (
+                <SelectItem key={item.country} value={item.country}>
                   {item.label}
                 </SelectItem>
               ))}
@@ -321,8 +281,8 @@ export function GuestDetailsPanel({
             <Input
               id="booking-guest-phone"
               type="tel"
-              value={phoneNumber}
-              autoComplete="tel-national"
+              value={guestPhone.text}
+              autoComplete="tel"
               inputMode="tel"
               autoCapitalize="none"
               autoCorrect="off"
@@ -330,11 +290,12 @@ export function GuestDetailsPanel({
               required
               aria-required="true"
               aria-invalid={showPhoneError}
-              aria-describedby={showPhoneError ? phoneErrorId : undefined}
-              placeholder={selectedPhoneCountry.example}
+              aria-describedby={showPhoneError ? `booking-guest-phone-hint ${phoneErrorId}` : "booking-guest-phone-hint"}
+              placeholder={phoneExample}
               onBlur={() => setTouchedFields((current) => ({ ...current, "booking-guest-phone": true }))}
               onChange={(event) => {
-                onGuestPhoneChange(formatPhoneValue(selectedPhoneCountry.code, event.target.value));
+                // The guest's text is kept exactly as typed so an invalid number stays editable.
+                onGuestPhoneChange({ country: guestPhone.country, text: event.target.value });
                 if (phoneTouched || event.target.value.trim()) {
                   setTouchedFields((current) => ({ ...current, "booking-guest-phone": true }));
                 }
@@ -344,7 +305,7 @@ export function GuestDetailsPanel({
                 showPhoneError && "border-destructive focus-visible:ring-destructive/30",
               )}
             />
-            {phoneNumber.trim() && phoneValid ? (
+            {phoneValid ? (
               <CheckCircle2
                 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gold"
                 aria-hidden="true"
@@ -352,6 +313,10 @@ export function GuestDetailsPanel({
             ) : null}
           </div>
         </div>
+        <p id="booking-guest-phone-hint" data-testid="booking-phone-hint" className="text-xs leading-5 text-muted-foreground">
+          {/* Once valid, the hint shows the number exactly as it will be booked. */}
+          {phoneE164 ? t("phoneConfirm", { phone: formatGuestPhone(phoneE164) }) : t("phoneHint")}
+        </p>
         {showPhoneError ? (
           <p id={phoneErrorId} className="text-xs font-medium leading-5 text-destructive">
             {t("phoneError")}
@@ -362,12 +327,14 @@ export function GuestDetailsPanel({
   );
 }
 
+/** The stay being paid for, with the price lines (phones) and coupon, under the contact fields. */
 export function ReviewPanel({
   property,
   guests,
   nights,
   checkIn,
   checkOut,
+  onChangeStay,
   price,
   coupon,
 }: {
@@ -376,6 +343,7 @@ export function ReviewPanel({
   nights: number;
   checkIn: string;
   checkOut: string;
+  onChangeStay: () => void;
   /** The price lines, shown here on phones where the summary card sits below the step. */
   price?: ReactNode;
   /** "Have a code?" and the attached code. */
@@ -403,10 +371,16 @@ export function ReviewPanel({
   ];
 
   return (
-    <div className="space-y-4">
-      <h2 className="text-xl font-semibold text-foreground">{t("reviewPay")}</h2>
+    <section aria-labelledby="booking-review-title" className="space-y-4">
       <div className="rounded-xl bg-muted p-4">
-        <ul className="space-y-3 text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="booking-review-title" className="text-sm font-semibold text-foreground">{t("staySummary")}</h2>
+          <Button type="button" variant="ghost" size="sm" className="min-h-11 sm:min-h-9" onClick={onChangeStay}>
+            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+            {t("editStay")}
+          </Button>
+        </div>
+        <ul className="mt-2 space-y-3 text-sm text-muted-foreground">
           {reviewDetails.map((item) => {
             const Icon = item.icon;
             return (
@@ -422,13 +396,13 @@ export function ReviewPanel({
           })}
         </ul>
       </div>
-      {price ? <div className="rounded-xl border border-border px-4 py-3 text-xs text-muted-foreground lg:hidden">{price}</div> : null}
+      {price ? <div aria-live="polite" className="rounded-xl border border-border px-4 py-3 text-xs text-muted-foreground lg:hidden">{price}</div> : null}
       {coupon}
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Shield className="h-4 w-4 text-gold" />
+      <p className="flex items-start gap-2 text-sm text-muted-foreground">
+        <Shield className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden="true" />
         {t("livePaymentNote")}
-      </div>
-    </div>
+      </p>
+    </section>
   );
 }
 

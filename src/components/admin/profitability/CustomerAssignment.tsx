@@ -3,19 +3,26 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from 'convex/_generated/api';
 import type { Id } from 'convex/_generated/dataModel';
 import { Button } from '@/components/ui/button';
-import { inputStyle } from './report-controls';
+import { Input } from '@/components/ui/input';
+import { SelectField } from '@/components/ui/select-field';
 import { marketingErrorText } from '../marketing/marketing-format';
 
 export function CustomerAssignment({
   visit,
   expected,
   reference,
+  onDirty,
+  onSaving,
   done,
+  close,
 }: {
   visit: Id<'appointments'>;
   expected: Id<'customers'> | null;
   reference: string;
+  onDirty: () => void;
+  onSaving: (saving: boolean) => void;
   done: () => void;
+  close: () => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -25,10 +32,14 @@ export function CustomerAssignment({
     [selected, setSelected] = useState<Id<'customers'> | null>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  const matches = useQuery(api.marketing.profitability.findCustomers, name.trim().length >= 2 ? { name } : 'skip');
+  const matches = useQuery(
+    api.marketing.profitability.findCustomers,
+    name.trim().length >= 2 ? { name } : 'skip',
+  );
   const save = useMutation(api.marketing.profitability.identifyCustomer);
   async function assign(customerId: Id<'customers'> | null) {
     setBusy(true);
+    onSaving(true);
     setError('');
     try {
       await save({ appointmentId: visit, expected, customerId });
@@ -37,19 +48,19 @@ export function CustomerAssignment({
       setError(marketingErrorText(err, 'Could not link the customer.'));
     } finally {
       setBusy(false);
+      onSaving(false);
     }
   }
   return (
-    <div className="grid gap-3 border-y border-border bg-muted/40 p-4">
-      <h3 className="font-semibold">Identify customer for {reference}</h3>
+    <div className="grid gap-3 border-y border-border bg-muted/40 p-4" onChange={onDirty}>
+      <h4 className="font-semibold">Identify customer for {reference}</h4>
       <p className="text-sm text-muted-foreground">
-        Confirm who received this service. This correction applies on the delivery date and recalculates historical
-        LTV and CAC. The visit history records who made the change.
+        Confirm who received this service. This correction applies on the delivery date and recalculates
+        historical LTV and CAC. The visit history records who made the change.
       </p>
       <label className="grid gap-1 text-sm">
         Find customer
-        <input
-          className={inputStyle}
+        <Input
           type="search"
           ref={field}
           maxLength={100}
@@ -65,19 +76,14 @@ export function CustomerAssignment({
         (matches.length ? (
           <label className="grid gap-1 text-sm">
             Matching profiles
-            <select
-              className={inputStyle}
+            <SelectField
               value={selected ?? ''}
-              onChange={(e) => setSelected((e.target.value as Id<'customers'>) || null)}
-            >
-              <option value="">Choose the attendee</option>
-              {matches.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                  {m.phoneEnding ? ' · phone ending ' + m.phoneEnding : ''}
-                </option>
-              ))}
-            </select>
+              onValueChange={chosen => setSelected((chosen as Id<'customers'>) || null)}
+              options={[
+                { value: "", label: "Choose the attendee" },
+                ...matches.map(m => ({ value: m.id, label: m.name + (m.phoneEnding ? " · phone ending " + m.phoneEnding : "") })),
+              ]}
+            />
           </label>
         ) : (
           <p className="text-sm">No active customers match. Customer profiles can be created in Checkout.</p>
@@ -109,7 +115,7 @@ export function CustomerAssignment({
             Remove assignment
           </Button>
         )}
-        <Button size="sm" variant="ghost" disabled={busy} onClick={done}>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={close}>
           Close
         </Button>
       </div>

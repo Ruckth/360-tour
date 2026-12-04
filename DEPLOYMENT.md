@@ -10,6 +10,24 @@ This project deploys as a TanStack Start app (Nitro Build Output API) on Vercel 
 - Concierge chat uses Convex. If AI env vars are present, responses use the configured xAI/OpenAI-compatible endpoint; otherwise the app falls back to static localized replies.
 - Admin chat dashboard uses Clerk plus Convex JWT validation and staff grants.
 
+## First checkout
+
+For a new resort, before granting the first owner, call the internal `maintenance/seed:seedAll` mutation on the selected empty deployment with `scenario: "new-resort"` and `primaryBranch: { name, slug, issuer: { legalName, taxId, branchCode, address } }`. Use the receipt issuer’s actual details. The transaction creates the active primary branch and enables payment attempts. Each till registers on its first load. The proprietor can then enable the desired sale types in Checkout rules. Local and Preview sample resorts also start with payment attempts.
+
+Existing installations keep their stored payment mode. To move a direct checkout, use Checkout rules to pause, reconcile open tills, activate payment attempts and reload each till. Existing receipts and payment retries remain available.
+
+Before upgrading an installation with direct tills, pause checkout and reconcile every open direct payment against its terminal, cash drawer and receipt. Older panels did not record which stays they covered. If a stay was removed from its draft before the upgrade, the ledger cannot identify it from that draft. Resolve those payments before reopening guest payment links, and reload every till so its stay instructions use the reservation check.
+
+## Importing stock SKUs
+
+Stock uses a trimmed, Unicode-normalized, case-insensitive SKU for lookup and uniqueness. Before opening an imported catalog, run the internal `commerce/stock:backfillVariantSearch` mutation with `{"paginationOpts":{"numItems":50,"cursor":null}}`. Continue from each returned cursor until `isDone` is true. A second pass should report zero updates. The backfill preserves business revisions. While more than 50 imported SKUs lack search keys, Stock asks staff to finish initialization before searching or assigning SKUs.
+
+If a batch reports duplicate SKUs, inspect both reported variants. Choose which variant keeps the code. Read the other variant’s exact stored SKU and its parent product’s current revision. Run the internal `commerce/stock:clearConflictingSku` mutation on the same deployment with `{variantId, keepVariantId, expectedSku, expectedProductRevision}`, where `variantId` identifies the variant to clear. The command checks the collision, records the cleared SKU in catalog history and increments the edited variant and product revisions. It also works for archived products and imports with more than 50 variants. Retry the failed batch from the same cursor. If the command reports stale data, inspect both variants and the product again before retrying.
+
+## Imported staff names
+
+New invitation claims capture the staff member’s display name. Signing in to the desk also refreshes a claimed grant from the verified Clerk identity when its name differs. For previously claimed grants, run the internal `auth/staffAccess:populateDisplayNames` mutation once with `{}` on the selected deployment. It copies names from existing staff profiles in batches of 100 and schedules subsequent batches. Stock can still find a grant by email when the profile has no name.
+
 ## Vercel Project Settings
 
 Use these settings in the Vercel project:
@@ -24,6 +42,8 @@ Use these settings in the Vercel project:
 The Vercel commands bootstrap the pinned Bun binary for install and build. The shipping frontend uses TanStack Start and the Nitro Build Output API on Vercel-managed Bun 1.4.x. A build with `START_SSR_RUNTIME=node` runs on Node 22. `bun run vercel-build` checks both frontend configurations and the tests. When the build also deploys Convex, the CLI checks the functions before pushing them. Preview claims/reuses the project-scoped branch backend, captures its URL without building, deploys Convex, verifies the authorized branch target, seeds only an empty database, then builds the selected frontend with that URL: Start by default, Next with `FRONTEND=next`. A populated Preview is retained on every push/rebuild. Production runs `convex deploy --cmd 'bun run build:start'` (or `build:next` with `FRONTEND=next`) with an explicit production-key guard and never seeds. For a staged rollout, `FRONTEND_ONLY_CONVEX_URL` builds only the frontend against the already deployed backend and skips `convex deploy`; production accepts only `https://wary-toad-189.convex.cloud`. A Next rebuild on Vercel also needs `vercel.json` `"framework": "nextjs"`; Instant Rollback to an earlier Next deployment needs no rebuild.
 
 Ordering matters: installed Convex 1.34.1 runs `--cmd` **before** its backend push, and `--preview-run` afterward. The previous combined command could cache an empty catalog on a fresh Preview; simply adding `--preview-run` does not fix that order. Root owns Preview key/default configuration and actual live acceptance.
+
+Branch Previews count against the Convex team's 40-deployment quota, and Convex only removes them about 5 days after the last deploy. The `Convex preview cleanup` workflow (`.github/workflows/convex-preview-cleanup.yml`, `scripts/convex-preview-cleanup.mjs`) deletes a branch's Preview when a push to `main` merges its same-repository PR, or when the branch is deleted. A daily sweep also deletes the Previews of branches whose PR closed in the last 6 days, merged or not, while the branch still points at that PR's head. It also deletes the Previews of branches with no open PR whose last commit is 2 to 6 days old, unless the Preview was created or deployed in the last 48 hours. Branches with an open same-repository PR, `main` and other protected names are never touched. Before each deletion, the workflow first re-reads the branch on GitHub and keeps the Preview if the branch has new commits, was recreated, or has a new open PR. It then checks, right before deleting, that the deployment is a `preview` of project `1942094` and not a protected deployment. A run deletes at most 30 Previews, and a Preview that is already gone counts as success, so overlapping runs are safe. A deleted Preview is recreated and re-seeded on the branch's next push. One-time setup: create the GitHub environment `convex-preview-cleanup`, limit its deployment branches to `main`, and store a separate Convex Preview Deploy Key named `github-cleanup` there as the secret `CONVEX_PREVIEW_CLEANUP_KEY`. If a Preview build fails with `DeploymentQuotaReached`, run `gh workflow run convex-preview-cleanup.yml -f dry_run=false` (a manual run always sweeps and is a dry run by default), then Redeploy the Preview.
 
 ## Environment Variables
 
@@ -210,3 +230,20 @@ After an authorized deployment, root owns live acceptance. Coordinate any extern
 - Mobile layout has no visible overlap in hero, booking, chat, or 360 tour views.
 
 Email-based privileged access requires `emailVerified === true`; false or missing claims deny owner, staff and marketing access, including existing grants. Before rollout verify that **each Clerk environment’s convex JWT template** emits boolean `email_verified` for verified users, and rejects missing/unverified claims. Development was previously verified; production template verification remains required and unverified.
+
+### Property gallery and room media
+
+Convex serves new uploads by default. To enable direct R2 uploads on a deployment, configure
+`R2_ENDPOINT`, `R2_STAGING_BUCKET` (private incoming files), `R2_PUBLIC_BUCKET`,
+`R2_PUBLIC_BASE_URL`, and the bucket-scoped server credentials `R2_ACCESS_KEY_ID` and
+`R2_SECRET_ACCESS_KEY`. Set `R2_PROPERTY_UPLOADS=1` only after testing the public media
+host from the deployed editor and guest viewer. Removing the switch stops issuance.
+Existing receipts can finish and previously saved URLs continue to work. Reviews use
+the existing Convex uploader.
+
+Production uses `https://media.helpgueststay.com`. The dedicated staging preview uses
+`https://pub-faeea5112d2449d39cd91d93aa4c0603.r2.dev`. Allow PUT with Content-Type
+and If-None-Match from the exact editor origin on the incoming bucket and expire its
+objects after one day. Allow GET and HEAD from viewer and editor origins on the media
+bucket. Keep published keys immutable so duplicated properties and record history
+can continue referencing them.
