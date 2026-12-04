@@ -79,7 +79,7 @@ describe("To chase queue", () => {
     expect(rows[2]).toContain("You");
     // One next action each: open the bill, view the ledger, or log what happened.
     expect(links()).toContainEqual(["Open checkout", "/admin/checkout?order=order_1"]);
-    expect(links()).toContainEqual(["View ledger", "/admin/customers/cust_Krit#packages"]);
+    expect(links()).toContainEqual(["View ledger", "/admin/customers/cust_Krit?fromChase=all#packages"]);
     expect(button("Log outcome")).toBeDefined();
     expect(state.calls.find(([name]) => name === "pos/customerFollowUps:chaseQueue")?.[1]).toMatchObject({ filter: "all", paginationOpts: { numItems: 20, cursor: null } });
   });

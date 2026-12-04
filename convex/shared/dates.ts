@@ -1,3 +1,6 @@
+/** Maximum length of a stay accepted by the booking service. */
+export const MAX_STAY_NIGHTS = 365;
+
 export function isIsoDate(s: string): boolean {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
 	const [y, m, d] = s.split('-').map((n) => Number(n));

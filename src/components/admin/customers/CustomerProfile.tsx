@@ -22,12 +22,14 @@ import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { Toast, useToast } from "@/components/ui/toast";
 import { useIsMobile } from "@/hooks/use-mobile";
 import Link from "@/platform/link";
+import { useSearchParams } from "@/platform/navigation";
 import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { staffDate } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
 import { Failure } from "./customer-parts";
 import { CustomerLedger } from "./CustomerLedger";
 import { ChaseCard } from "./ChaseCard";
+import { CHASE_FILTERS, chasePath } from "./customer-chase";
 import { ConsentCard } from "./ConsentCard";
 import { OccasionsCard } from "./Occasions";
 import { MembershipCard } from "./MembershipCard";
@@ -77,11 +79,13 @@ function ProfileLoader({ customerId }: { customerId: CustomerId }) {
 /** Back to the directory view this person came from in this tab. */
 function useBackHref() {
   const owner = useStaffAccess().email ?? "";
+  const fromChase = useSearchParams().get("fromChase");
+  const chase = CHASE_FILTERS.find((filter) => filter === fromChase);
   const [href] = useState(() => {
     const state = readDirectoryState(owner);
     return state?.archived ? directoryPath(true) : viewPath(state?.view ?? "all", state?.sort);
   });
-  return href;
+  return chase ? chasePath(chase) : href;
 }
 
 function BackLink() {

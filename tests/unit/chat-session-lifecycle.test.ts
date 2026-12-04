@@ -5,7 +5,7 @@ import { jsx } from 'react/jsx-runtime';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { getFunctionName, type FunctionReference } from 'convex/server';
 import { ConvexError } from 'convex/values';
-import { AIChatPage } from '@/components/chat/AIChatWidget';
+import { AIChatPage, AIChatWidget } from '@/components/chat/AIChatWidget';
 import { ChatComposer } from '@/components/chat/ChatComposer';
 import { ChatShell } from '@/components/chat/ChatShell';
 import { useChatSession } from '@/components/chat/useChatSession';
@@ -56,7 +56,7 @@ it('renders connected transcripts only from subscription updates and never store
   expect(Object.keys(localStorage).some(key => key.startsWith('sv_chat_messages:'))).toBe(false);
   expect(getStoredGuestToken('session-one')).toBe('token-one');
 });
-it('retries an ambiguous admission with the same client message identifier and preserves the draft', async () => {
+it.each([false, true])('retries an ambiguous admission with the same identifier (reload: %s)', async (reload) => {
   await mount();
   mocks.mutation.mockRejectedValueOnce(new Error('connection dropped'));
   await act(async () => chat.sendMessage('Keep this draft'));
@@ -64,11 +64,47 @@ it('retries an ambiguous admission with the same client message identifier and p
   expect(document.querySelector('[role=alert]')?.textContent).toContain('sendFailed');
   expect(document.querySelector('textarea')?.getAttribute('aria-describedby')).toBe(document.querySelector('[role=alert]')?.id);
   const first = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === 'messaging/chat:sendMessage')![1];
-  await act(async () => chat.sendMessage('Keep this draft'));
+  if (reload) {
+    await unmount();
+    await mount();
+  }
+  expect(chat.input).toBe('Keep this draft');
+  await act(async () => chat.sendMessage(chat.input));
   const calls = mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === 'messaging/chat:sendMessage');
   expect(calls.at(-1)![1].clientMessageId).toBe(first.clientMessageId);
   expect(chat.input).toBe('');
   expect(document.querySelector('[role=alert]')).toBeNull();
+});
+it('can send an edited draft after a lost acknowledgement and a reload', async () => {
+  const admitted = new Map<string, string>();
+  mocks.mutation.mockImplementation(async (ref: FunctionReference<'mutation'>, args: { clientMessageId: string; content: string }) => {
+    if (getFunctionName(ref) !== 'messaging/chat:sendMessage') return { sessionId: 'session-one', guestToken: 'token-one' };
+    const previous = admitted.get(args.clientMessageId);
+    if (previous && previous !== args.content) throw new Error('This message identifier was used for different content');
+    admitted.set(args.clientMessageId, args.content);
+    if (args.content === 'Two nights') throw new Error('Acknowledgement lost');
+    return { eventId: 'event', userMessageId: 'message', duplicate: false };
+  });
+  await mount();
+  await act(async () => chat.sendMessage('Two nights'));
+  await act(async () => chat.setInput('Three nights'));
+  await unmount();
+  await mount();
+  expect(chat.input).toBe('Three nights');
+  await act(async () => chat.sendMessage(chat.input));
+  expect([...admitted.values()]).toEqual(['Two nights', 'Three nights']);
+  expect(chat.sendError).toBeNull();
+});
+it('keeps a restored draft empty after the guest clears it and reloads', async () => {
+  await mount();
+  await act(async () => chat.setInput('Old question'));
+  await unmount();
+  await mount();
+  expect(chat.input).toBe('Old question');
+  await act(async () => chat.setInput(''));
+  await unmount();
+  await mount();
+  expect(chat.input).toBe('');
 });
 it('does not persist a session created after unmount', async () => {
   const late = deferred<{ sessionId: string; guestToken: string }>(); mocks.mutation.mockReturnValueOnce(late.promise);
@@ -152,6 +188,34 @@ it('focuses the overlay while the composer waits and keeps the control the user 
   await act(async () => { await vi.advanceTimersByTimeAsync(220); });
   await act(async () => chat.openChat());
   expect(document.activeElement).toBe(document.querySelector('[data-testid="chat-panel"] textarea'));
+});
+
+it.each(['page', 'overlay'] as const)('dismisses the LINE dialog before closing desktop chat in %s mode', async (mode) => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(min-width: 768px)', media: query,
+    addEventListener: () => undefined, removeEventListener: () => undefined,
+  }));
+  const props = { contactEmail: 'test@example.com', whatsappNumber: '123', lineQrImage: '/line-qr.png' };
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+  await act(async () => root!.render(mode === 'page'
+    ? createElement(AIChatPage, props)
+    : createElement(AIChatWidget, { ...props, initialOpen: true })));
+  const pressEscape = async () => {
+    await act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+  };
+  const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="Open LINE chat"]')!;
+  await act(async () => trigger.click());
+  expect(document.querySelector('[role=dialog]')).not.toBeNull();
+  await pressEscape();
+  expect(document.querySelector('[role=dialog]')).toBeNull();
+  expect(document.querySelector('[data-testid=chat-panel]')).not.toBeNull();
+  expect(mocks.router.replace).not.toHaveBeenCalled();
+  await pressEscape();
+  expect(document.querySelector('[data-testid=chat-panel]')).toBeNull();
+  if (mode === 'page') expect(mocks.router.replace).toHaveBeenCalledWith('/');
 });
 
 it('keeps guest messaging actions in flow between the transcript and composer so they never overlap chat cards', async () => {

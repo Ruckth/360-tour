@@ -20,6 +20,9 @@ export const FILTER_LABELS: Record<ChaseFilter, string> = { all: "All", dueNow: 
 /** The To chase view in the directory: `?view=chase`, with `&filter=` for one reason. */
 export const chasePath = (filter: ChaseFilter = "all") => (filter === "all" ? "/admin/customers?view=chase" : `/admin/customers?view=chase&filter=${filter}`);
 
+/** A profile opened from To chase carries the queue filter for its breadcrumb. */
+export const chaseCustomerPath = (customerId: string, filter: ChaseFilter) => `${customerPath(customerId)}?fromChase=${filter}`;
+
 export const OUTCOMES = [
   { value: "sent", label: "Message sent" },
   { value: "reached", label: "Reached" },
@@ -64,9 +67,10 @@ export function outreachNote(item: Pick<ChaseItem, "kind" | "channels">) {
 }
 
 /** The one next action a row offers: open the bill, view the ledger, or log what happened. */
-export function nextAction(item: Pick<ChaseItem, "kind" | "billId">, customerId: string): { label: string; href: string } | { label: string; href: null } {
-  if (item.kind === "balance") return { label: "Open checkout", href: item.billId ? orderPath(item.billId) : customerPath(customerId) };
-  if (item.kind === "expiring") return { label: "View ledger", href: `${customerPath(customerId)}#packages` };
+export function nextAction(item: Pick<ChaseItem, "kind" | "billId">, customerId: string, fromChase?: ChaseFilter): { label: string; href: string } | { label: string; href: null } {
+  const profile = fromChase ? chaseCustomerPath(customerId, fromChase) : customerPath(customerId);
+  if (item.kind === "balance") return { label: "Open checkout", href: item.billId ? orderPath(item.billId) : profile };
+  if (item.kind === "expiring") return { label: "View ledger", href: `${profile}#packages` };
   return { label: "Log outcome", href: null };
 }
 

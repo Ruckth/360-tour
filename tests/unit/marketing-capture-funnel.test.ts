@@ -104,6 +104,7 @@ async function book(initialCoupon = "", initialProperty = "pool-villa") {
 }
 
 beforeEach(() => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2030-01-01T05:00:00Z"));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.localStorage.clear();
   window.sessionStorage.clear();
@@ -120,6 +121,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("booking funnel capture", () => {

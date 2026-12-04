@@ -188,9 +188,11 @@ export function StockCountMode({
   }, [enteredLines, reviewedByVariant]);
 
   const requiresReason = preview?.requiresReason ?? localHasVariance;
+  // An item skipped and later given a count (e.g. via Back) is counted, not skipped.
+  const skippedCount = [...skippedIds].filter((id) => !counts[id]?.trim()).length;
   const unvisitedCount = Math.max(
     0,
-    countableItems.length - enteredLines.length - invalidEntries.length - skippedIds.size,
+    countableItems.length - enteredLines.length - invalidEntries.length - skippedCount,
   );
 
   function toggleBlind() {
@@ -224,15 +226,6 @@ export function StockCountMode({
     setError("");
     if (!currentItem) return;
     if (!validateCurrentDraft()) return;
-    const raw = counts[currentItem.variantId] ?? "";
-    if (raw.trim() !== "") {
-      setSkippedIds((prev) => {
-        if (!prev.has(currentItem.variantId)) return prev;
-        const next = new Set(prev);
-        next.delete(currentItem.variantId);
-        return next;
-      });
-    }
     if (index + 1 < countableItems.length) {
       setIndex(index + 1);
     } else {
@@ -358,7 +351,7 @@ export function StockCountMode({
                 : ""}
               {" · "}
               {enteredLines.length} counted
-              {skippedIds.size > 0 ? ` · ${skippedIds.size} skipped` : ""}
+              {skippedCount > 0 ? ` · ${skippedCount} skipped` : ""}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -524,7 +517,7 @@ export function StockCountMode({
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
               <div className="mx-auto grid w-full max-w-lg gap-4">
                 <p className="text-xs text-muted-foreground">
-                  {enteredLines.length} counted · {skippedIds.size} skipped
+                  {enteredLines.length} counted · {skippedCount} skipped
                   {unvisitedCount > 0 ? ` · ${unvisitedCount} not visited` : ""}
                   {invalidEntries.length > 0 ? ` · ${invalidEntries.length} invalid` : ""}
                 </p>

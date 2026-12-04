@@ -1,7 +1,7 @@
 import { insertOrder } from './private/orderLinks';
 import { assertNoOpenReturn } from './private/returnGuards';
 import { matchesPickupBalance, matchesPickupHold, matchesPickupOrder, pickupHoldDeadline, refundablePickupDeposit } from './private/retailRange';
-import { assertFinalRangePrice, rangeAmounts, rangedPriceValidator, sameRangedPrice, defaultRangeCancellation } from '../shared/rangedPrice';
+import { assertFinalRangePrice, rangeAmounts, rangedPriceValidator, sameRangedPrice, defaultRangeCancellation, validPickupDeadline } from '../shared/rangedPrice';
 import { reserveStock, releaseStock } from '../commerce/model';
 import { orderSellingBranch } from '../shared/branchTypes';
 import { paginationOptsValidator, paginationResultValidator } from 'convex/server';
@@ -110,7 +110,7 @@ export const add = staffMutation({
     if (variant.rangedPrice) {
       const now = Date.now();
       const pickupBy = args.pickupBy;
-      if (!pickupBy || !Number.isSafeInteger(pickupBy) || pickupBy <= now || pickupBy > now + 90 * 86400000) {
+      if (!validPickupDeadline(pickupBy, now)) {
         retailError('pickup_date', 'Choose a pickup deadline within the next 90 days.');
       }
       const range = variant.rangedPrice;

@@ -12,8 +12,8 @@ import Link from "@/platform/link";
 import { useResortBusinessDate } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 import { ChaseItemActions } from "./ChaseActions";
-import { dueText, FILTER_LABELS, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseFilter, type ChaseQueuePage, type ChaseRow } from "./customer-chase";
-import { contactLabel, customerPath, initials, TOUCH } from "./customer-ui";
+import { chaseCustomerPath, dueText, FILTER_LABELS, lastOutcomeText, nextAction, outreachNote, ownerText, reasonText, type ChaseFilter, type ChaseQueuePage, type ChaseRow } from "./customer-chase";
+import { contactLabel, initials, TOUCH } from "./customer-ui";
 
 const PAGE_SIZE = 20;
 const EMPTY: Record<ChaseFilter, string> = {
@@ -73,7 +73,7 @@ export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
                     </tr>
                   </thead>
                   <tbody className={STACKED_TABLE.body}>
-                    {shown.page.map((row) => <QueueRow key={`${row.customerId}:${row.item.key}`} row={row} onSaved={(message) => toast.show(message)} />)}
+                    {shown.page.map((row) => <QueueRow key={`${row.customerId}:${row.item.key}`} row={row} filter={filter} onSaved={(message) => toast.show(message)} />)}
                   </tbody>
                 </table>
               )}
@@ -93,9 +93,9 @@ export function ChaseQueue({ filter }: { filter: ChaseFilter }) {
 
 const DUE_STYLE = { overdue: "font-medium text-destructive", today: "font-medium text-emerald-700 dark:text-emerald-400", upcoming: "" } as const;
 
-export function QueueRow({ row, onSaved }: { row: ChaseRow; onSaved: (message: string) => void }) {
+function QueueRow({ row, filter, onSaved }: { row: ChaseRow; filter: ChaseFilter; onSaved: (message: string) => void }) {
   const { item } = row;
-  const action = nextAction(item, row.customerId);
+  const action = nextAction(item, row.customerId, filter);
   const outcome = lastOutcomeText(item);
   const consent = outreachNote(item);
   return (
@@ -104,7 +104,7 @@ export function QueueRow({ row, onSaved }: { row: ChaseRow; onSaved: (message: s
         <div className="flex items-center gap-3">
           <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold">{initials(row.name)}</span>
           <div className="min-w-0">
-            <Link href={customerPath(row.customerId)} className={cn("inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{row.name}</Link>
+            <Link href={chaseCustomerPath(row.customerId, filter)} className={cn("inline-flex items-center font-semibold [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring", TOUCH)}>{row.name}</Link>
             <p className="text-xs text-muted-foreground">{contactLabel(row.contact)}</p>
           </div>
         </div>

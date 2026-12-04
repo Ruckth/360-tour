@@ -25,7 +25,10 @@ vi.mock("convex/browser", () => ({
     }
   },
 }));
-vi.mock("@/platform/intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("@/platform/intl", () => ({
+  useTranslations: () => (key: string, values?: { visited: number; total: number }) =>
+    key === "roomsExplored" && values ? `${values.visited}/${values.total} rooms explored` : key,
+}));
 vi.mock("@/platform/auth", () => ({ useAuth: () => ({ userId: env.userId }) }));
 vi.mock("convex/react", async (importOriginal) => ({
   ...await importOriginal<typeof import("convex/react")>(),
@@ -191,6 +194,20 @@ describe("live tour freshness and selection", () => {
     await deliver("a", scenes("x", "z", "y"));
     expect(shown()).toBe("y");
     expect(neighbors()).toEqual(["Room z", "Room x"]);
+  });
+
+  it("counts only explored rooms still present in the live tour", async () => {
+    await render();
+    await deliver("a", scenes("x", "y"));
+    await click("Room y");
+    expect(viewer()?.textContent).toContain("2/2 rooms explored");
+
+    await deliver("a", scenes("y"));
+    expect(viewer()?.textContent).toContain("1/1 rooms explored");
+    await deliver("a", scenes("y", "z"));
+    expect(viewer()?.textContent).toContain("1/2 rooms explored");
+    await click("Room z");
+    expect(viewer()?.textContent).toContain("2/2 rooms explored");
   });
 
   it("falls back to the first scene when the chosen one is removed, even if it returns", async () => {

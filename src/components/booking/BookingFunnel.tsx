@@ -37,6 +37,8 @@ import {
 } from "@/lib/booking/booking";
 import { emptyGuestPhone, guestPhoneE164, type GuestPhoneDraft } from "@/lib/booking/guest-phone";
 import { addDaysIso, dateToIso, isDateInIsoList, nightsBetweenIso, rangeIntersectsDates } from '@/lib/booking/dates';
+import { MAX_STAY_NIGHTS } from 'convex/shared/dates';
+import { BOOKING_RULE_RANGES } from 'convex/shared/siteSettings';
 import { resortTodayIso as todayIsoResort } from 'convex/shared/time';
 import { calendarMonths, monthOf, stayMonths } from "convex/shared/calendar";
 import {
@@ -276,12 +278,17 @@ function LiveBookingFunnel({
   const villaT = useTranslations("Villa");
   const convex = useConvex();
   const todayIso = todayIsoResort();
-  const parsedInitialNights = Number(initialNights);
-  const derivedInitialCheckOut =
+  const arrivalLeadDays = nightsBetweenIso(todayIso, initialCheckIn);
+  const validArrival = initialCheckIn === todayIso || (arrivalLeadDays > 0 && arrivalLeadDays <= BOOKING_RULE_RANGES.maxAdvanceDays[1]);
+  const startingCheckIn = validArrival ? initialCheckIn : "";
+  const parsedInitialNights = Math.floor(Number(initialNights));
+  const checkoutFromLink =
     initialCheckOut ||
-    (initialCheckIn && Number.isFinite(parsedInitialNights) && parsedInitialNights > 0
-      ? addDaysIso(initialCheckIn, Math.floor(parsedInitialNights))
+    (parsedInitialNights > 0 && parsedInitialNights <= MAX_STAY_NIGHTS
+      ? addDaysIso(startingCheckIn, parsedInitialNights)
       : "");
+  const startingNights = nightsBetweenIso(startingCheckIn, checkoutFromLink);
+  const startingCheckOut = startingNights > 0 && startingNights <= MAX_STAY_NIGHTS ? checkoutFromLink : "";
   const { adults: startingAdults, children: startingChildren } = initialGuestCounts({
     guests: initialGuests,
     adults: initialAdults,
@@ -302,8 +309,8 @@ function LiveBookingFunnel({
     selectionPending.current = false;
     record("booking_villa_selected");
   }, [record, selectedId]);
-  const [checkIn, setCheckIn] = useState(initialCheckIn);
-  const [checkOut, setCheckOut] = useState(derivedInitialCheckOut);
+  const [checkIn, setCheckIn] = useState(startingCheckIn);
+  const [checkOut, setCheckOut] = useState(startingCheckOut);
   const [adults, setAdults] = useState(startingAdults);
   const [children, setChildren] = useState(startingChildren);
   const [guestName, setGuestName] = useState("");
@@ -311,7 +318,7 @@ function LiveBookingFunnel({
   const [guestPhone, setGuestPhone] = useState<GuestPhoneDraft>(emptyGuestPhone);
   const guestPhoneValue = guestPhoneE164(guestPhone);
   const [visibleMonth, setVisibleMonth] = useState(() =>
-    monthOf(derivedInitialCheckOut || initialCheckIn || todayIso),
+    monthOf(startingCheckOut || startingCheckIn || todayIso),
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");

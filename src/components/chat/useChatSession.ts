@@ -80,7 +80,13 @@ export function useChatSession(props: ChatExperienceProps) {
     const draft = readDraft(); pending.current = draft;
     if (!initialDraft && draft) setInput(draft.text);
   }, [initialDraft]);
-  useEffect(() => { if (hydrated) persistDraft(input ? { ...pending.current, text: input } : pending.current); }, [hydrated, input]);
+  useEffect(() => {
+    if (!hydrated) return;
+    const retry = pending.current;
+    // A retry identifier belongs to the submitted text. Edits become a new message.
+    if (retry && retry.text.trim() === input.trim() && input) persistDraft({ ...retry, text: input });
+    else persistDraft(input ? { text: input } : null);
+  }, [hydrated, input]);
   useEffect(() => {
     if (!open || villas) return;
     let active = true;
@@ -123,7 +129,9 @@ export function useChatSession(props: ChatExperienceProps) {
   }, [open]);
   useEffect(() => {
     if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape' && window.matchMedia('(min-width: 768px)').matches) closeChat(); };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && window.matchMedia('(min-width: 768px)').matches) closeChat();
+    };
     window.addEventListener('keydown', onKeyDown); return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, closeChat]);
   const lastLength = useRef(0);
@@ -156,7 +164,7 @@ export function useChatSession(props: ChatExperienceProps) {
       if (!credentials) throw new Error('No session');
       sentSession = credentials.sessionId;
       const draft = pending.current;
-      const clientMessageId = draft?.text === clean && draft.sessionId === sentSession && draft.clientMessageId ? draft.clientMessageId : crypto.randomUUID();
+      const clientMessageId = draft?.text.trim() === clean && draft.sessionId === sentSession && draft.clientMessageId ? draft.clientMessageId : crypto.randomUUID();
       pending.current = { text: clean, clientMessageId, sessionId: sentSession }; persistDraft(pending.current);
       await convex.mutation(api.messaging.chat.sendMessage, { ...credentials, clientMessageId, content: clean, propertySlug: activePropertySlug, locale, actionHint, marketing: captureForBooking() ?? {} });
       if (submission.signal.aborted || activeSession.current !== sentSession) return;

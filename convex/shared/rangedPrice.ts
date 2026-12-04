@@ -1,8 +1,15 @@
 import { ConvexError, v, type Infer } from 'convex/values';
+import { DAY_MS } from './time';
 import { MAX_ORDER, MAX_PRICE } from './orderMath';
 
 // Amounts use the two-decimal currencies supported by this checkout. See https://docs.stripe.com/currencies#minimum-and-maximum-charge-amounts.
 const stripeMinimum = new Map([['THB', 1000], ['USD', 50], ['EUR', 50], ['GBP', 30], ['AUD', 50], ['SGD', 50]]);
+
+export const PICKUP_WINDOW_MS = 90 * DAY_MS;
+
+export function validPickupDeadline(pickupBy: number | undefined, now = Date.now()): pickupBy is number {
+  return pickupBy !== undefined && Number.isSafeInteger(pickupBy) && pickupBy > now && pickupBy <= now + PICKUP_WINDOW_MS;
+}
 
 export function onlineRangeMinimum(currency: string) {
   return stripeMinimum.get(currency.toUpperCase());

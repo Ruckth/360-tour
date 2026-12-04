@@ -37,6 +37,8 @@ const state = vi.hoisted(() => ({
   unpaid: undefined as unknown,
   balances: undefined as unknown,
   timeline: undefined as unknown,
+  chase: undefined as unknown,
+  profileSearch: "",
 }));
 
 vi.mock("convex/react", () => ({
@@ -65,6 +67,7 @@ vi.mock("convex/react", () => ({
     if (name === "pos/customerHistory:customerUnpaid") return state.unpaid;
     if (name === "pos/customerHistory:customerBalances") return state.balances;
     if (name === "pos/customerHistory:customerTimeline") return state.timeline;
+    if (name === "pos/customerFollowUps:chaseQueue") return state.chase;
     if (name === "pos/customerValue:customerValue") return state.value;
     if (name === "pos/customerValue:listCustomerValues") {
       state.valueArgs.push(args);
@@ -113,7 +116,7 @@ vi.mock("convex/react", () => ({
 vi.mock("@/platform/navigation", () => ({
   useRouter: () => ({ push: state.push, replace: state.push }),
   usePathname: () => "/admin/customers",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(state.profileSearch),
 }));
 
 import { CustomersDirectory } from "@/components/admin/customers/CustomersDirectory";
@@ -148,7 +151,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   sessionStorage.clear();
-  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, valueAccess: undefined, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory });
+  Object.assign(state, { pages: new Map(), listArgs: [], listError: null, matches: new Map(), matchArgs: [], candidates: [], money, bills: oneBill, billsError: false, orders: [], profile, profileError: false, mutations: new Map(), stays: [], suggestions: [], review: undefined, reviewArgs: [], reviewCount: undefined, reviewCountError: false, staysError: false, bookingCustomer: undefined, value: undefined, valueAccess: undefined, valuePage: undefined, valueArgs: [], unpaid: oneUnpaid, balances: noBalances, timeline: noHistory, chase: undefined, profileSearch: "" });
   state.push.mockReset();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -1125,6 +1128,33 @@ describe("Customer profile", () => {
     expect(text()).toContain("Customer not found");
     expect(text()).not.toContain("removed");
     expect(link("Back to customers")?.getAttribute("href")).toBe("/admin/customers");
+  });
+
+  it("returns from a customer's profile to the Outreach queue", async () => {
+    state.chase = {
+      page: [{
+        customerId: profile._id, name: profile.name, contact: phoneContact, more: 0, updating: false,
+        item: {
+          key: "review:stay_1", kind: "outreach", reason: "Review request", due: "2026-12-04",
+          dueState: "today", trigger: "review_request", channels: ["email"], owner: null, lastOutcome: null,
+        },
+      }],
+      isDone: true,
+      continueCursor: "",
+    };
+    await act(async () => root.render(createElement(CustomersDirectory, { archived: false, chase: "outreach" })));
+    const profileLink = link(profile.name)!;
+    state.profileSearch = profileLink.search;
+    await render();
+    const breadcrumbHref = () => document.querySelector('nav[aria-label="Breadcrumb"] a')?.getAttribute("href");
+    expect(breadcrumbHref()).toBe("/admin/customers?view=chase&filter=outreach");
+
+    state.profileSearch = "";
+    await render();
+    expect(breadcrumbHref()).toBe("/admin/customers");
+    state.profileSearch = "?fromChase=//example.com";
+    await render();
+    expect(breadcrumbHref()).toBe("/admin/customers");
   });
 
   it("returns to the archived view it came from", async () => {

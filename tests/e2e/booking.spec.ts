@@ -121,12 +121,15 @@ test("a retired villa URL selects actual backend inventory", async ({ page }) =>
 });
 
 test("thai booking calendar localizes the month header", async ({ page }) => {
-  await page.goto("/th/booking?checkin=2026-05-22&checkout=2026-05-31&unit=garden-suite");
+  const checkIn = isoDaysFromNow(35);
+  const date = new Date(`${checkIn}T12:00:00`);
+  const monthFormat = { month: "long", year: "numeric" } as const;
+  await page.goto(`/th/booking?checkin=${checkIn}&nights=2&unit=garden-suite`);
 
   await page.getByLabel("เช็กอิน").click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByText("พฤษภาคม 2569")).toBeVisible();
-  await expect(page.getByText("May 2026")).toHaveCount(0);
+  await expect(page.getByText(new Intl.DateTimeFormat("th-TH-u-ca-buddhist", monthFormat).format(date), { exact: true })).toBeVisible();
+  await expect(page.getByText(new Intl.DateTimeFormat("en-US", monthFormat).format(date), { exact: true })).toHaveCount(0);
 });
 
 test("payment and success pages refuse missing access credentials", async ({ page }) => {

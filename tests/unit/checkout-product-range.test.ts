@@ -22,12 +22,15 @@ vi.mock("convex/react", () => ({
 }));
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   calls.add.mockReset();
   calls.results.mockReset();
 });
 
 it("shows Thai deposit and conditions, and clears approval after any change or return to prior inputs", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-03T18:00:00Z")); // Already December 4 in Bangkok.
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
   document.body.append(host);
@@ -56,6 +59,21 @@ it("shows Thai deposit and conditions, and clears approval after any change or r
     expect(host.textContent).toContain("เงินมัดจำที่ต้องจ่ายตอนนี้ ฿30 × 1 = ฿30");
     expect(host.textContent).toContain("คืนเงินมัดจำเต็มจำนวนเมื่อยกเลิก");
     expect(submit().disabled).toBe(true);
+
+    for (const invalid of ["2026-12-03", "2027-03-04"]) {
+      await update("date", invalid);
+      await acknowledge();
+      expect(submit().disabled).toBe(true);
+      await act(async () => submit().click());
+      expect(calls.add).not.toHaveBeenCalled();
+    }
+    expect(input("date").min).toBe("2026-12-04");
+    expect(input("date").max).toBe("2027-03-03");
+    for (const allowed of [input("date").min, input("date").max]) {
+      await update("date", allowed);
+      await acknowledge();
+      expect(submit().disabled).toBe(false);
+    }
 
     await update("date", "2026-12-15");
     await acknowledge();
