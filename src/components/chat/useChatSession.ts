@@ -56,7 +56,6 @@ export function useChatSession(props: ChatExperienceProps) {
   const [input, setInput] = useState(initialDraft), [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [serviceForMe, setServiceForMe] = useState<ServiceAttendanceAccount>();
-  const showServiceAttendance = mode === 'page' && Boolean(searchParams.get('service'));
   const [villas, setVillas] = useState<ChatVillaRef[]>();
   const [contactForm, setContactFormState] = useState<ContactForm>(emptyContactForm);
   const [contactStatus, setContactStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -70,6 +69,7 @@ export function useChatSession(props: ChatExperienceProps) {
   const claimedHandoff = useCallback(() => router.replace(stripChatHandoffParam(currentPath)), [router, currentPath]);
   const guest = useGuestSession(activePropertySlug, open && hydrated, searchParams.get(CHAT_HANDOFF_PARAM), claimedHandoff);
   const transcript = useChatTranscript(guest.credentials);
+  const showServiceAttendance = transcript.pendingServiceConfirmation || (mode === 'page' && Boolean(searchParams.get('service')));
   const messages = transcript.messages;
   const isTyping = sending || transcript.isTyping;
   const latestExchange = useMemo(() => latestExchangeFromMessages(messages), [messages]);

@@ -23,6 +23,7 @@ import { NAME_MAX } from './private/customerModel';
 import { budgetedReads } from './private/customerReads';
 import { consentState, recordConsent } from './private/consentModel';
 import { claimGuest, resolveGuest, type GuestResolution } from './private/guestIdentity';
+import { servicePolicy, stayPolicy } from './private/guestBookingPolicy';
 import { pointsAccount, readProgram } from './private/loyaltyModel';
 import { activeMemberships } from './private/membershipModel';
 import { readGuestUnpaid } from './private/openBills';
@@ -307,7 +308,7 @@ export const booking = authenticatedQuery({
 			return {
 				row: await stayRow(stay, propertyNames(ctx), day, now), nights: stay.nights,
 				money: { currency: money.currency, total: money.total, paid: money.net, refunded: money.refunded, owed: money.owed },
-				cancellationPolicy: stay.termsAcceptance?.cancellationPolicy ?? null,
+				cancellationPolicy: stayPolicy(stay),
 				points: await entriesFor(await ctx.db.query('pointsEntries').withIndex('by_bookingId', q => q.eq('bookingId', stay._id)).take(LIST)),
 				services: own.sort((a, b) => (a.startAt ?? 0) - (b.startAt ?? 0)), stayKey: null,
 			};
@@ -321,7 +322,7 @@ export const booking = authenticatedQuery({
 			return {
 				row: serviceRow(appointment, now), nights: null,
 				money: { currency: appointment.currency, total: appointment.price, paid, refunded: appointment.amountRefunded, owed: appointment.status === 'cancelled' ? 0 : Math.max(0, roundMoney(appointment.price - paid)) },
-				cancellationPolicy: null,
+				cancellationPolicy: servicePolicy(appointment),
 				points: await entriesFor(await ctx.db.query('pointsEntries').withIndex('by_appointmentId', q => q.eq('appointmentId', appointment._id)).take(LIST)),
 				services: [], stayKey: stay && await ownsGuestStay(ctx, stay, guest) ? `stay:${stay._id}` : null,
 			};

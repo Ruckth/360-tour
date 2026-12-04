@@ -13,7 +13,7 @@ import { getStoredGuestToken, getStoredSessionId } from '@/components/chat/sessi
 const mocks = vi.hoisted(() => ({
   mutation: vi.fn(), touch: vi.fn(), search: new URLSearchParams(), router: { replace: vi.fn() },
   rows: [] as Array<{ _id: string; role: 'user' | 'assistant'; content: string }>, listeners: new Set<() => void>(),
-  session: { aiPaused: false },
+  session: { aiPaused: false, pendingServiceConfirmation: false },
   account: null as { status: "linked"; email: string; linkedAt: number } | null,
 }));
 vi.mock('@/platform/intl', () => { const translate = (key: string) => key; return { useLocale: () => 'en', useTranslations: () => translate }; });
@@ -42,7 +42,7 @@ function deferred<T>() { let resolve!: (value: T) => void; const promise = new P
 async function publish(rows: typeof mocks.rows) { await act(async () => { mocks.rows = rows; for (const listener of mocks.listeners) listener(); }); }
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); localStorage.clear(); sessionStorage.clear(); vi.clearAllMocks();
-  mocks.rows = []; mocks.session = { aiPaused: false }; mocks.listeners.clear(); mocks.account = null; mocks.search.delete('handoff'); mocks.search.delete('service');
+  mocks.rows = []; mocks.session = { aiPaused: false, pendingServiceConfirmation: false }; mocks.listeners.clear(); mocks.account = null; mocks.search.delete('handoff'); mocks.search.delete('service');
   mocks.touch.mockResolvedValue(undefined);
   mocks.mutation.mockImplementation(async (ref: FunctionReference<'mutation'>) => getFunctionName(ref) === 'messaging/chat:createSession' ? { sessionId: 'session-one', guestToken: 'token-one' } : { eventId: 'event', userMessageId: 'message', duplicate: false });
 });
@@ -99,6 +99,23 @@ it('sends explicit service attendance once and keeps verified contact out of dra
   expect(sent).toMatchObject([{ serviceForMe }, { serviceForMe }, {}]);
   expect(sent[0].clientMessageId).toBe(sent[1].clientMessageId);
   expect(sent[2]).not.toHaveProperty('serviceForMe');
+});
+it.each(['page', 'overlay'] as const)('offers service attendance opt-in in %s chat without ?service= while a service quote awaits confirmation', async (mode) => {
+  mocks.account = { status: 'linked', email: 'guest@example.com', linkedAt: 456 };
+  await mount(undefined, mode);
+  if (mode === 'overlay') await act(async () => { await vi.advanceTimersByTimeAsync(260); });
+  expect(document.querySelector('input[type=checkbox]')).toBeNull();
+  await act(async () => {
+    mocks.session = { aiPaused: false, pendingServiceConfirmation: true };
+    for (const listener of mocks.listeners) listener();
+  });
+  const checkbox = document.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+  expect(checkbox).not.toBeNull();
+  expect(checkbox.checked).toBe(false);
+  await act(async () => checkbox.click());
+  await act(async () => chat.sendMessage('Yes, confirm'));
+  const sent = mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === 'messaging/chat:sendMessage').map(([, args]) => args);
+  expect(sent.at(-1)).toMatchObject({ serviceForMe: { email: 'guest@example.com', linkedAt: 456 } });
 });
 it('does not consume a late handoff or navigate after unmount', async () => {
   mocks.search.set('handoff', 'one-time'); const late = deferred<null>(); mocks.mutation.mockReturnValueOnce(late.promise);

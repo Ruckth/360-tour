@@ -55,12 +55,13 @@ export function GuestBookingActions({ bookingKey }: { bookingKey: string }) {
           </div>
         ) : null}
       </div>
-      <SelfCancelDialog
-        open={dialog === "selfCancel"}
-        actions={actions}
-        onClose={() => setDialog(null)}
-        onDone={() => { setDialog(null); setDone(t("cancelledDone")); }}
-      />
+      {dialog === "selfCancel" ? (
+        <SelfCancelDialog
+          actions={actions}
+          onClose={() => setDialog(null)}
+          onDone={() => { setDialog(null); setDone(t("cancelledDone")); }}
+        />
+      ) : null}
       {dialog === "cancel" || dialog === "change" ? (
         <RequestDialog
           kind={dialog}
@@ -101,9 +102,11 @@ function failureText(t: ReturnType<typeof useTranslations>, failure: unknown) {
   return t("errors.failed");
 }
 
-function SelfCancelDialog({ open, actions, onClose, onDone }: { open: boolean; actions: Actions; onClose: () => void; onDone: () => void }) {
+function SelfCancelDialog({ actions, onClose, onDone }: { actions: Actions; onClose: () => void; onDone: () => void }) {
   const t = useTranslations("AccountBookingActions");
   const cancel = useMutation(api.pos.guestBookingActions.cancelBooking);
+  // Snapshot the revision the guest opened the confirmation dialog against so a live update cannot bypass STALE.
+  const [expectedRevision] = useState(() => actions.revision);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const keep = useRef<HTMLButtonElement>(null);
@@ -111,7 +114,7 @@ function SelfCancelDialog({ open, actions, onClose, onDone }: { open: boolean; a
     setPending(true);
     setError("");
     try {
-      await cancel({ key: actions.key, expectedRevision: actions.revision });
+      await cancel({ key: actions.key, expectedRevision });
       onDone();
     } catch (failure) {
       setError(failureText(t, failure));
@@ -120,7 +123,7 @@ function SelfCancelDialog({ open, actions, onClose, onDone }: { open: boolean; a
     }
   }
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next && !pending) { setError(""); onClose(); } }}>
+    <Dialog open onOpenChange={(next) => { if (!next && !pending) { setError(""); onClose(); } }}>
       <DialogContent onOpenAutoFocus={(event) => { event.preventDefault(); keep.current?.focus(); }}>
         <DialogHeader>
           <DialogTitle>{t("cancelTitle")}</DialogTitle>

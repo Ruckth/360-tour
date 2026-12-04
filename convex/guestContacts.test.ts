@@ -57,6 +57,9 @@ describe('verified guest contact changes', () => {
     const verified = t.withIdentity({ ...identity, phoneNumber: phone, phoneNumberVerified: true });
     const { id: expectedChangeId } = await guest.mutation(api.pos.guestContacts.start, { kind: 'phone' });
     await expect(verified.mutation(api.pos.guestContacts.confirm, { expectedChangeId, expectedTarget: phone })).rejects.toThrow();
+    await create('uk@example.com', '+44 (0)20 7946 0958');
+    const uk = t.withIdentity({ ...identity, phoneNumber: '+442079460958', phoneNumberVerified: true });
+    await expect(uk.mutation(api.pos.guestContacts.confirm, { expectedChangeId, expectedTarget: '+442079460958' })).rejects.toThrow();
     await t.run(ctx => ctx.db.patch(id, { revision: 1 }));
     expect(await verified.query(api.pos.guestContacts.pending, {})).toBeNull();
     expect((await t.run(ctx => ctx.db.get(id)))?.phone).toBeUndefined();

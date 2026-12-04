@@ -97,6 +97,7 @@ export const chatGetSessionResult = v.object({
 "latestMessageAt": v.optional(v.number()),
 "createdAt": v.number(),
 "aiPaused": v.boolean(),
+"pendingServiceConfirmation": v.boolean(),
 });
 
 export const messageDocument = v.object({ ...messagesFields, _id: v.id('messages'), _creationTime: v.number() });

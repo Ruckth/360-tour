@@ -717,9 +717,11 @@ describe('verified web service attendance', () => {
 		const self = await linkedGuest(s, 'Rugby', 'guest@example.com');
 		const other = await linkedGuest(s, 'Other Guest', 'other@example.com');
 		const { credentials, expectedProposal } = await proposed(s);
+		expect(await s.t.query(api.messaging.chat.getSession, credentials)).toMatchObject({ pendingServiceConfirmation: true });
 		const durableTool = await turn(s, credentials, self.guest, self.serviceForMe);
 		const confirmed = await s.t.mutation(internal.services.serviceBookings.confirmChatServiceBooking, { sessionId: credentials.sessionId, expectedProposal, durableTool });
 		expect(confirmed).toHaveProperty('appointmentId');
+		expect(await s.t.query(api.messaging.chat.getSession, credentials)).toMatchObject({ pendingServiceConfirmation: false });
 		const [stored] = await appointments(s.t);
 		expect(stored).toMatchObject({ attendeeId: self.id, guestPhone: '0812345678', source: 'web' });
 		const key = `service:${stored._id}`;

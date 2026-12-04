@@ -161,6 +161,35 @@ describe('guest data', () => {
 		expect((await somchai.query(api.pos.guestAccount.bookings, { today: today() }))?.current.map(row => row.from)).toEqual([day(3)]);
 	});
 
+	it('returns range-offer cancellation policy on both stay and service booking details', async () => {
+		const { t, nicha, a, stay } = await twoGuests();
+		const stayId = await stay(a, { checkIn: day(8), checkOut: day(10) });
+		const serviceId = await t.run(async ctx => {
+			await ctx.db.patch(stayId, {
+				rangeOffer: {
+					version: 'v1', propertyName: 'Hill Villa', propertySlug: 'hill-villa', checkIn: day(8), checkOut: day(10), nights: 2,
+					currency: 'THB', minimum: 150000, maximum: 250000, deposit: 100000, minimumTotal: 300000, maximumTotal: 500000,
+					dueNow: 100000, conditions: 'Seasonal rate', termsVersion: 'v1', cancellationPolicy: 'Stay range policy text', directDiscountPercent: 0,
+				},
+			});
+			const svcId = await ctx.db.insert('services', { slug: 'yacht', name: 'Yacht', description: '', category: 'Sea', durationMin: 120, bufferMin: 0, price: 800000, currency: 'THB', staffIds: [], status: 'active', createdAt: 1, updatedAt: 1 });
+			const staffId = await ctx.db.insert('staff', { name: 'Captain', role: 'Skipper', color: '#123', workingHours: [], breaks: [], status: 'active', createdAt: 1, updatedAt: 1 });
+			const start = Date.now() + 5 * 86_400_000;
+			return insertFixture(ctx, 'appointments', {
+				serviceId: svcId, staffId, attendeeId: a, start, end: start + 7_200_000, blockedUntil: start + 7_200_000,
+				guestName: 'Nicha', guestPhone: '0812345678', source: 'web', status: 'booked', paymentStatus: 'unpaid',
+				price: 800000, currency: 'THB', confirmationCode: 'SVC-RANGE', accessToken: 'tok', createdAt: 1,
+				rangeOffer: {
+					version: 'v1', serviceId: svcId, serviceSlug: 'yacht', serviceName: 'Yacht', durationMin: 120, start,
+					currency: 'THB', minimum: 700000, maximum: 900000, deposit: 200000, dueNow: 200000, conditions: 'Weather dependent',
+					cancellationPolicy: 'Service range policy text',
+				},
+			});
+		});
+		expect((await nicha.query(api.pos.guestAccount.booking, { key: `stay:${stayId}` }))?.cancellationPolicy).toBe('Stay range policy text');
+		expect((await nicha.query(api.pos.guestAccount.booking, { key: `service:${serviceId}` }))?.cancellationPolicy).toBe('Service range policy text');
+	});
+
 	it('keeps the nearest stay on the overview and pages every reservation for this guest', async () => {
 		const { nicha, a, b, stay } = await twoGuests();
 		for (let offset = 1; offset <= 55; offset++) {

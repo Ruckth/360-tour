@@ -259,6 +259,9 @@ export const requestsForCustomer = staffQuery({
 	returns: v.array(requestView),
 	handler: async (ctx, { customerId }) => {
 		requireCompanyScope(ctx.staff);
-		return readRequests(ctx, [customerId]);
+		const customer = await ctx.db.get(customerId);
+		if (!customer) return [];
+		const { owners } = await guestOwners(ctx, customer);
+		return readRequests(ctx, owners.map(owner => owner._id));
 	},
 });

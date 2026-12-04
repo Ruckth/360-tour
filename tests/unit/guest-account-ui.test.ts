@@ -56,7 +56,7 @@ const { AccountOverview, VillaAccount } = await import("@/components/account/Acc
 const { AccountPoints } = await import("@/components/account/AccountPoints");
 const { AccountWallet } = await import("@/components/account/AccountWallet");
 const { AccountBookingDetail } = await import("@/components/account/AccountBookings");
-const { ConsentChannels } = await import("@/components/account/AccountSettings");
+const { ConsentChannels, NameForm, OccasionsForm } = await import("@/components/account/AccountSettings");
 const { PassCard } = await import("@/components/account/PassCard");
 const { GuestEnrollment, StayPreferencesSection, YourDataSection } = await import("@/components/account/GuestSelfService");
 const S = en.AccountSelfService;
@@ -434,6 +434,46 @@ describe("offers consent", () => {
     await show(createElement(ConsentChannels, { consent }));
     await click($(`button[aria-label="Turn off offers by Email"]`));
     expect(backend.mutations.get("pos/guestAccount:setConsent")).toHaveBeenCalledWith({ channel: "email", granted: false, wording: WITHDRAWAL_WORDING.version });
+  });
+});
+
+describe("profile concurrency guards", () => {
+  const baseProfile = {
+    name: "Nicha Sutham", email: "nicha@example.com", phone: null, birthday: null as string | null, anniversary: null as string | null,
+    revision: 2, occasionsRevision: 4,
+  };
+
+  it("refuses a stale name save when the profile revision changed while editing", async () => {
+    const update = vi.fn().mockResolvedValue({ revision: 4 });
+    backend.mutations.set("pos/guestAccount:updateName", update);
+    await show(createElement(NameForm, { profile: baseProfile }));
+    await click(byText("button", A.change));
+    const input = $<HTMLInputElement>('[data-testid="name-form"] input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Nicha Updated");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    // Simulate a live reactive profile edit from staff before the guest clicks Save.
+    await show(createElement(NameForm, { profile: { ...baseProfile, name: "Nicha Desk Edit", revision: 3 } }));
+    await click(byText("button", A.save));
+    expect(update).not.toHaveBeenCalled();
+    expect($('[role="alert"]')?.textContent).toBe(A.nameStale);
+    expect($<HTMLInputElement>('[data-testid="name-form"] input')?.value).toBe("Nicha Desk Edit");
+  });
+
+  it("preserves untouched live occasions and refuses a stale save after a concurrent revision bump", async () => {
+    const save = vi.fn().mockResolvedValue({ revision: 6 });
+    backend.mutations.set("pos/guestAccount:setOccasions", save);
+    await show(createElement(OccasionsForm, { profile: baseProfile }));
+    await chooseOption($('[data-testid="occ-anniversary-month"]')!, "December");
+    // Staff set birthday on the profile concurrently while the guest edited only anniversary.
+    await show(createElement(OccasionsForm, { profile: { ...baseProfile, birthday: "05-10", occasionsRevision: 5 } }));
+    await click(byText("button", A.saveOccasions));
+    expect(save).not.toHaveBeenCalled();
+    expect($('[role="alert"]')?.textContent).toBe(A.occasionsStale);
+    // Reviewing and saving again keeps staff's birthday alongside the guest's anniversary.
+    await click(byText("button", A.saveOccasions));
+    expect(save).toHaveBeenCalledExactlyOnceWith({ birthday: "05-10", anniversary: "12-01", expectedRevision: 5 });
   });
 });
 

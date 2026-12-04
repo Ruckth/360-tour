@@ -77,21 +77,25 @@ export function NameForm({ profile }: { profile: Profile }) {
   const t = useTranslations("Account");
   const update = useMutation(api.pos.guestAccount.updateName);
   const id = useId();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(profile.name);
+  const [draft, setDraft] = useState<{ text: string; revision: number } | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const name = draft.trim();
+    if (!draft) return;
+    const name = draft.text.trim();
     if (!name || name.length > 120) return setError(t("nameInvalid"));
+    if (draft.revision !== profile.revision) {
+      setDraft({ text: profile.name, revision: profile.revision });
+      return setError(t("nameStale"));
+    }
     setPending(true);
     setError("");
     try {
-      await update({ name, expectedRevision: profile.revision });
-      setEditing(false);
+      await update({ name, expectedRevision: draft.revision });
+      setDraft(null);
       setSaved(t("nameSaved"));
     } catch (failure) {
       setError(errorCode(failure) === "STALE" ? t("nameStale") : t("saveFailed"));
@@ -100,7 +104,7 @@ export function NameForm({ profile }: { profile: Profile }) {
     }
   }
 
-  if (!editing) {
+  if (!draft) {
     return (
       <div className="flex items-center justify-between gap-3">
         <div className="grid gap-0.5">
@@ -108,7 +112,7 @@ export function NameForm({ profile }: { profile: Profile }) {
           <b className="text-[15px] text-foreground">{profile.name}</b>
           <span className="text-xs text-emerald-800 dark:text-emerald-300" role="status">{saved}</span>
         </div>
-        <Button type="button" variant="outline" className="min-h-11" aria-label={t("changeName")} onClick={() => { setDraft(profile.name); setSaved(""); setEditing(true); }}>
+        <Button type="button" variant="outline" className="min-h-11" aria-label={t("changeName")} onClick={() => { setDraft({ text: profile.name, revision: profile.revision }); setSaved(""); setError(""); }}>
           {t("change")}
         </Button>
       </div>
@@ -120,11 +124,11 @@ export function NameForm({ profile }: { profile: Profile }) {
       <input
         id={`${id}-name`}
         className={fieldClass}
-        value={draft}
+        value={draft.text}
         maxLength={120}
         autoComplete="name"
         autoFocus
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => setDraft({ ...draft, text: event.target.value })}
         aria-invalid={error ? true : undefined}
         aria-describedby={`${id}-hint${error ? ` ${id}-err` : ""}`}
       />
@@ -132,7 +136,7 @@ export function NameForm({ profile }: { profile: Profile }) {
       {error ? <p id={`${id}-err`} role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex gap-2">
         <Button type="submit" className="min-h-11" disabled={pending}>{pending ? t("saving") : t("save")}</Button>
-        <Button type="button" variant="ghost" className="min-h-11" onClick={() => { setEditing(false); setError(""); }}>{t("cancel")}</Button>
+        <Button type="button" variant="ghost" className="min-h-11" onClick={() => { setDraft(null); setError(""); }}>{t("cancel")}</Button>
       </div>
     </form>
   );
@@ -143,23 +147,36 @@ const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** Month and day only (`MM-DD`): the resort never asks for a birth year. */
-function OccasionsForm({ profile }: { profile: Profile }) {
+export function OccasionsForm({ profile }: { profile: Profile }) {
   const t = useTranslations("Account");
   const locale = useLocale();
   const save = useMutation(api.pos.guestAccount.setOccasions);
-  const [birthday, setBirthday] = useState(profile.birthday ?? "");
-  const [anniversary, setAnniversary] = useState(profile.anniversary ?? "");
+  type Fields = { birthday: string; anniversary: string };
+  const [draft, setDraft] = useState<{ revision: number; fields: Partial<Fields> } | null>(null);
+  const birthday = draft?.fields.birthday ?? profile.birthday ?? "";
+  const anniversary = draft?.fields.anniversary ?? profile.anniversary ?? "";
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const monthName = (month: number) => new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" }).format(Date.UTC(2000, month - 1, 1));
   const dirty = birthday !== (profile.birthday ?? "") || anniversary !== (profile.anniversary ?? "");
 
+  function edit<K extends keyof Fields>(field: K, value: Fields[K]) {
+    setDraft((current) => ({ revision: current?.revision ?? profile.occasionsRevision, fields: { ...current?.fields, [field]: value } }));
+    setMessage(null);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (draft && draft.revision !== profile.occasionsRevision) {
+      setDraft({ revision: profile.occasionsRevision, fields: draft.fields });
+      setMessage({ tone: "error", text: t("occasionsStale") });
+      return;
+    }
     setPending(true);
     setMessage(null);
     try {
-      await save({ birthday: birthday || null, anniversary: anniversary || null, expectedRevision: profile.occasionsRevision });
+      await save({ birthday: birthday || null, anniversary: anniversary || null, expectedRevision: draft?.revision ?? profile.occasionsRevision });
+      setDraft(null);
       setMessage({ tone: "ok", text: t("occasionsSaved") });
     } catch (failure) {
       setMessage({ tone: "error", text: errorCode(failure) === "STALE" ? t("occasionsStale") : t("saveFailed") });
@@ -203,8 +220,8 @@ function OccasionsForm({ profile }: { profile: Profile }) {
   return (
     <form onSubmit={(event) => void submit(event)} className="grid gap-3 border-t border-border pt-4" data-testid="occasions-form">
       <p className="text-sm text-foreground">{t("occasionsIntro")}</p>
-      {picker("birthday", birthday, setBirthday)}
-      {picker("anniversary", anniversary, setAnniversary)}
+      {picker("birthday", birthday, (next) => edit("birthday", next))}
+      {picker("anniversary", anniversary, (next) => edit("anniversary", next))}
       {message ? <p role={message.tone === "error" ? "alert" : "status"} className={message.tone === "error" ? "text-sm text-destructive" : "text-sm text-emerald-800 dark:text-emerald-300"}>{message.text}</p> : null}
       <Button type="submit" variant="outline" className="min-h-11 justify-self-start" disabled={pending || !dirty}>{pending ? t("saving") : t("saveOccasions")}</Button>
     </form>

@@ -33,6 +33,11 @@ function BookingsBody() {
       <PageTitle>{t("bookingsTitle")}</PageTitle>
       {list === undefined ? <LoadingBlock label={t("loading")} /> : list === null ? <Notice role="alert">{t("loadFailed")}</Notice> : (
         <div className="grid max-w-2xl gap-8">
+          {list.more && (
+            <Button variant="outline" className="min-h-11 justify-self-start" onClick={() => setHistory(open => !open)}>
+              {t(history ? "backTo.bookings" : "bookingsMore")}
+            </Button>
+          )}
           {history && list.more ? <BookingHistory /> : <>
           <section aria-labelledby="bk-current">
             <SectionTitle
@@ -51,7 +56,6 @@ function BookingsBody() {
               <ItemList>{list.past.map((row) => <BookingRowItem key={row.key} row={row} from={from} />)}</ItemList>
             ) : <p className="py-2 text-sm text-muted-foreground">{t("noPastBookings")}</p>}
           </section>
-          {list.more ? <Button variant="outline" className="min-h-11 justify-self-start" onClick={() => setHistory(true)}>{t("bookingsMore")}</Button> : null}
           </>}
         </div>
       )}

@@ -258,4 +258,31 @@ describe('deletion requests', () => {
 		await expect(guest.mutation(api.pos.guestPrivacy.requestDeletion, { confirmation: DELETION_WORDING_VERSION })).rejects.toThrow(/Connect your guest account/);
 		await expect(t.mutation(api.pos.guestPrivacy.requestDeletion, { confirmation: DELETION_WORDING_VERSION })).rejects.toThrow('Not authenticated');
 	});
+
+	it('keeps merged deletion requests visible on the kept staff profile and blocks branch-scoped merges of guest-account data', async () => {
+		const { t, owner, linked, customer } = await setup();
+		const branchId = await t.run(async ctx => (await ctx.db.query('branches').first())!._id);
+		const manager = t.withIdentity({ emailVerified: true, email: 'branch-manager@example.com', tokenIdentifier: 'issuer|branch-manager' });
+		await owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email: 'branch-manager@example.com', role: 'manager', branchIds: [branchId] });
+		await manager.mutation(api.auth.staffAccess.claimInvite, {});
+
+		const { customerId: sourceId, guest } = await linked('Nicha Old', 'nicha@example.com');
+		const keptId = await customer('Nicha Kept', 'nicha.kept@example.com');
+		await guest.mutation(api.pos.guestPrivacy.requestDeletion, { confirmation: DELETION_WORDING_VERSION });
+
+		// A branch-scoped manager cannot merge a customer holding a guest account / deletion request.
+		const mergeArgs = { sourceId, destinationId: keptId, sourceRevision: 0, destinationRevision: 0, reason: 'Duplicate guest', idempotencyKey: `merge-${sourceId}` };
+		await expect(manager.mutation(api.pos.customers.mergeCustomers, mergeArgs)).rejects.toThrow('needs an owner');
+
+		// An owner can merge it, and staff viewing the kept profile still see the open deletion request.
+		await owner.mutation(api.pos.customers.mergeCustomers, mergeArgs);
+		await t.finishAllScheduledFunctions(vi.runAllTimers);
+		expect(await owner.query(api.pos.guestPrivacy.requestsForCustomer, { customerId: keptId })).toMatchObject([{ kind: 'deletion', status: 'received' }]);
+
+		// A branch-scoped manager also cannot re-merge the kept profile that now inherits the alias's deletion request.
+		const thirdId = await customer('Nicha Third', 'nicha.third@example.com');
+		await expect(manager.mutation(api.pos.customers.mergeCustomers, {
+			sourceId: keptId, destinationId: thirdId, sourceRevision: 1, destinationRevision: 0, reason: 'Another merge', idempotencyKey: `merge-${keptId}`,
+		})).rejects.toThrow('needs an owner');
+	});
 });

@@ -47,7 +47,8 @@ function publicSession(session: Doc<'conversations'>) {
 		messageCount: session.messageCount,
 		latestMessageAt: session.latestMessageAt,
 		createdAt: session.createdAt,
-		aiPaused: Boolean(session.aiPaused)
+		aiPaused: Boolean(session.aiPaused),
+		pendingServiceConfirmation: Boolean(session.pendingServiceQuote && !session.pendingServiceQuote.appointmentId),
 	};
 }
 

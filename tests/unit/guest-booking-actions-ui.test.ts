@@ -85,7 +85,11 @@ describe('GuestBookingActions', () => {
 		calls.cancel.mockRejectedValue(new ConvexError({ code: 'STALE', message: 'changed' }));
 		await render(base);
 		await click(button(messages.cancelBooking));
+		// Even if the live query advances the revision while the confirmation dialog is open,
+		// confirming must still send the revision the guest reviewed so the server catches STALE.
+		await render({ ...base, revision: 4 });
 		await click([...dialog()!.querySelectorAll('button')].find(b => b.textContent === messages.cancelBooking));
+		expect(calls.cancel).toHaveBeenCalledExactlyOnceWith({ key: 'stay:abc', expectedRevision: 3 });
 		expect(dialog()?.querySelector('[role=alert]')?.textContent).toBe(messages.errors.stale);
 	});
 

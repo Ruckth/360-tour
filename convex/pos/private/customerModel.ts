@@ -149,7 +149,7 @@ export const MERGE_NEEDS_OWNER = 'This merge needs an owner.';
  */
 export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'customers'>) {
     if (canSeeCustomerStays(await requireStaff(ctx, 'operations'))) return;
-    const [stay, service, points, consent, credit, source, membership] = await Promise.all([
+    const [stay, service, points, consent, credit, source, membership, account, preferences, dataRequest] = await Promise.all([
         ctx.db.query('bookings').withIndex('by_customerId_and_checkIn', q => q.eq('customerId', sourceId)).first(),
         ctx.db.query('appointments').withIndex('by_attendeeId_and_start', q => q.eq('attendeeId', sourceId)).first(),
         ctx.db.query('pointsHoldings').withIndex('by_customerId', q => q.eq('customerId', sourceId)).first(),
@@ -159,9 +159,13 @@ export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'cus
         ctx.db.get(sourceId),
         // A membership, current or past, moves with the merge (Phase 4d).
         ctx.db.query('customerMemberships').withIndex('by_customerId_and_endsOn', q => q.eq('customerId', sourceId)).first(),
+        // Guest account sign-ins, stay preferences and deletion requests are company-wide Customers data.
+        ctx.db.query('guestAccounts').withIndex('by_customerId', q => q.eq('customerId', sourceId)).first(),
+        ctx.db.query('guestStayPreferences').withIndex('by_customerId', q => q.eq('customerId', sourceId)).first(),
+        ctx.db.query('guestDataRequests').withIndex('by_customerId_and_requestedAt', q => q.eq('customerId', sourceId)).first(),
     ]);
-    if (stay || service || points || consent || credit || membership || source?.birthday || source?.anniversary) throw new ConvexError(MERGE_NEEDS_OWNER);
-    // Appointment ownership follows merged aliases without rewriting historical appointments.
+    if (stay || service || points || consent || credit || membership || account || preferences || dataRequest || source?.birthday || source?.anniversary) throw new ConvexError(MERGE_NEEDS_OWNER);
+    // Appointment, preference and data-request ownership follow merged aliases without rewriting historical rows.
     // Check the same ownership chain before a branch-scoped merge can move it again.
     const owners = new Set([sourceId]);
     for (const owner of owners) {
@@ -169,11 +173,13 @@ export async function requireStayMergeAccess(ctx: MutationCtx, sourceId: Id<'cus
         const aliases = await ctx.db.query('customers').withIndex('by_mergedInto', q => q.eq('mergedInto', owner)).take(limit + 1);
         if (aliases.length > limit) throw new ConvexError(MERGE_NEEDS_OWNER);
         for (const alias of aliases) {
-            const [visit, holding] = await Promise.all([
+            const [visit, holding, aliasPrefs, aliasRequest] = await Promise.all([
                 ctx.db.query('appointments').withIndex('by_attendeeId_and_start', q => q.eq('attendeeId', alias._id)).first(),
                 ctx.db.query('pointsHoldings').withIndex('by_customerId', q => q.eq('customerId', alias._id)).first(),
+                ctx.db.query('guestStayPreferences').withIndex('by_customerId', q => q.eq('customerId', alias._id)).first(),
+                ctx.db.query('guestDataRequests').withIndex('by_customerId_and_requestedAt', q => q.eq('customerId', alias._id)).first(),
             ]);
-            if (visit || holding) throw new ConvexError(MERGE_NEEDS_OWNER);
+            if (visit || holding || aliasPrefs || aliasRequest) throw new ConvexError(MERGE_NEEDS_OWNER);
             owners.add(alias._id);
         }
     }

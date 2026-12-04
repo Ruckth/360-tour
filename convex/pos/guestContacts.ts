@@ -4,7 +4,7 @@ import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { authenticatedMutation, authenticatedQuery } from '../auth/model';
 import { appendRecordHistory } from '../settings/model';
-import { phoneLookupDigits } from '../shared/phone';
+import { phoneMatchDigits } from '../shared/phone';
 import { cleanCustomer, customerValues } from './private/customerModel';
 import { changedGuestEmail, keptCustomer, resolveGuest, verifiedEmail } from './private/guestIdentity';
 
@@ -98,7 +98,7 @@ export const confirm = authenticatedMutation({
 		if (!target || target !== args.expectedTarget) throw refused('CONTACT_NOT_VERIFIED', 'Verify the new contact in your sign-in settings first.');
 		const others = change.kind === 'email'
 			? await ctx.db.query('customers').withIndex('by_emailNormalized_and_archivedAt', q => q.eq('emailNormalized', target)).take(2)
-			: (await Promise.all(phoneLookupDigits(target).map(form => ctx.db.query('customers').withIndex('by_phoneDigits_and_archivedAt', q => q.eq('phoneDigits', form)).take(2)))).flat();
+			: (await Promise.all(phoneMatchDigits(target).map(form => ctx.db.query('customers').withIndex('by_phoneDigits_and_archivedAt', q => q.eq('phoneDigits', form)).take(2)))).flat();
 		if (others.some(other => other._id !== customer._id)) throw refused('CONTACT_IN_USE', 'The resort could not update this contact.');
 		const input = { name: customer.name, phone: customer.phone, email: customer.email, notes: customer.notes, ...(change.kind === 'email' ? { email: target } : { phone: target }) };
 		let next: ReturnType<typeof cleanCustomer>;
