@@ -72,25 +72,21 @@ export const listForAdmin = adminQuery({
 
 		const budget = readBudget(ctx);
 		budget.range();
-		let villas: Doc<'properties'>[];
-		if (args.propertyId) {
-			const property = await ctx.db.get(args.propertyId);
-			villas = property ? [property] : [];
-		} else {
-			villas = await ctx.db.query('properties').take(MAX_CALENDAR_VILLAS + 1);
-		}
-		for (const villa of villas) budget.document(villa);
-		const properties = villas.slice(0, MAX_CALENDAR_VILLAS);
-		let complete = villas.length <= MAX_CALENDAR_VILLAS;
+		const villas = args.propertyId ? [await ctx.db.get(args.propertyId)] : ctx.db.query('properties');
+		const properties: ReturnType<typeof calendarProperty>[] = [];
+		let villaCount = 0;
+		let complete = true;
 
 		const bookings: Doc<'bookings'>[] = [];
 		const blocks: Array<{ propertyId: Id<'properties'>; date: string; source: string }> = [];
 		const dateBlocks: Doc<'dateBlocks'>[] = [];
-		for (const property of properties) {
-			if (budget.exhausted) {
+		for await (const property of villas) {
+			if (!property) continue;
+			if (!budget.document(property) || ++villaCount > MAX_CALENDAR_VILLAS) {
 				complete = false;
 				break;
 			}
+			if (!args.bookingsOnly) properties.push(calendarProperty(property));
 			const overlap = await scanOverlappingBookings(ctx, property._id, args.from, args.to);
 			bookings.push(...overlap.bookings);
 			complete &&= overlap.complete;
@@ -108,7 +104,7 @@ export const listForAdmin = adminQuery({
 					}
 					let count = 0;
 					for await (const booking of range) {
-						if (++count > MAX_ROWS_PER_NIGHT || !budget.document(booking)) {
+						if (!budget.document(booking) || ++count > MAX_ROWS_PER_NIGHT) {
 							complete = false;
 							break;
 						}
@@ -126,13 +122,16 @@ export const listForAdmin = adminQuery({
 
 			// OTA/iCal nights (read-only here).
 			let rows = 0;
-			budget.range();
+			if (!budget.range()) {
+				complete = false;
+				break;
+			}
 			for await (const row of ctx.db
 				.query('availability')
 				.withIndex('by_property_date', (q) =>
 					q.eq('propertyId', property._id).gte('date', args.from).lt('date', args.to)
 				)) {
-				if (++rows > days * MAX_ROWS_PER_NIGHT || !budget.document(row)) {
+				if (!budget.document(row) || ++rows > days * MAX_ROWS_PER_NIGHT) {
 					complete = false;
 					break;
 				}
@@ -143,7 +142,7 @@ export const listForAdmin = adminQuery({
 		}
 
 		return {
-			properties: args.bookingsOnly ? [] : properties.map(calendarProperty),
+			properties,
 			bookings: bookings.map(toAdminBooking),
 			blocks,
 			dateBlocks: dateBlocks.map(({ _id, propertyId, start, end, reason }) => ({ _id, propertyId, start, end, reason })),

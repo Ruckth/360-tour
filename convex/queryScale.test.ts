@@ -188,10 +188,18 @@ describe('admin calendar', () => {
 
 		const all = await measure(args);
 		const selected = await measure({ ...args, propertyId });
-		const today = await measure({ ...args, bookingsOnly: true });
+		const bookingsOnly = await measure({ ...args, bookingsOnly: true });
 		expect(all.tables).toHaveLength(1 + 101);
-		expect(today.tables).toEqual(['staffGrants', 'properties', ...Array<string>(40).fill('bookings')]);
-		expect(today.data).toEqual({ properties: [], bookings: all.data.bookings, dateBlocks: [], blocks: [], complete: true });
+		expect(bookingsOnly.tables).toEqual(['staffGrants', 'properties', ...Array<string>(40).fill('bookings')]);
+		expect(bookingsOnly.data).toEqual({ properties: [], bookings: all.data.bookings, dateBlocks: [], blocks: [], complete: true });
+
+		const overdue = await t.run(ctx => insertFixture(ctx, 'bookings', {
+			...booking(propertyId, '2030-02-27', args.from), stayStatus: 'checked_in',
+		}));
+		const today = await measure({ ...args, bookingsOnly: true, includeRecordedStays: true });
+		expect(today.tables).toEqual(['staffGrants', 'properties', ...Array<string>(80).fill('bookings')]);
+		expect(today.data).toMatchObject({ properties: [], dateBlocks: [], blocks: [], complete: true });
+		expect(today.data.bookings.map(row => row._id).sort()).toEqual([...all.data.bookings.map(row => row._id), overdue].sort());
 		expect(selected.tables).toEqual(['staffGrants', 'bookings', 'bookings', 'dateBlocks', 'dateBlocks', 'availability']);
 		expect(selected.ids.filter(id => id === propertyId)).toHaveLength(1);
 		expect(selected.data).toEqual({
@@ -452,13 +460,19 @@ describe('shared read budget', () => {
 		expect(data.complete).toBe(false);
 	});
 
-	it('bounds the legacy whole-catalog availability call', async () => {
-		const { t } = await setup();
+	it('keeps earlier Today stays and refuses whole-catalog availability when the villa scan exceeds its budget', async () => {
+		const { t, admin, propertyId } = await setup();
+		const firstStay = await t.run(ctx => insertFixture(ctx, 'bookings', booking(propertyId, '2030-01-01', '2030-01-02')));
 		await t.run(async (ctx) => {
 			for (let i = 0; i < 90; i++) {
 				await ctx.db.insert('properties', { ...villa, slug: `big-${i}`, name: `Big ${i}`, description: 'x'.repeat(100_000) });
 			}
 		});
+		const today = await admin.query(api.bookings.admin.listForAdmin, {
+			from: '2030-01-01', to: '2030-01-03', bookingsOnly: true, includeRecordedStays: true,
+		});
+		expect(today.complete).toBe(false);
+		expect(today.bookings.map(row => row._id)).toEqual([firstStay]);
 		await expect(
 			t.query(api.bookings.calendar.availability.getBlockedDatesByProperty, { startDate: '2030-01-01', endDate: '2030-01-31' })
 		).rejects.toThrow(READ_BUDGET_ERROR);
