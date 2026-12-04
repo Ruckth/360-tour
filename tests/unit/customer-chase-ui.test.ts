@@ -29,6 +29,13 @@ vi.mock("convex/react", () => ({
 }));
 vi.mock("@/platform/link", () => ({ default: ({ children, href, ...props }: { children: ReactNode; href: string }) => createElement("a", { href, ...props }, children) }));
 vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ replace: () => {}, push: () => {} }) }));
+// The outcome-form tests render the form without a Radix dialog.
+vi.mock("@/components/ui/dialog", async (original) => ({
+  ...(await original<object>()),
+  DialogHeader: ({ children }: { children: ReactNode }) => createElement("div", null, children),
+  DialogTitle: ({ children }: { children: ReactNode }) => createElement("h2", null, children),
+  DialogDescription: ({ children }: { children: ReactNode }) => createElement("p", null, children),
+}));
 
 import { ChaseQueue } from "@/components/admin/customers/ChaseQueue";
 import { ChaseCard } from "@/components/admin/customers/ChaseCard";
@@ -243,9 +250,6 @@ describe("outcome dialog", () => {
     const shown = outreach === undefined ? { reason: "Checkout balance", kind: "balance" as const, channels: null } : { reason: "Review request · Pool Villa 04", kind: "outreach" as const, channels: outreach };
     return createElement(OutcomeForm, { item: shown, name: "Nicha", pending: false, error: "", onCancel: () => {}, onSave });
   }
-  // The form sits inside a dialog on screen; Radix needs its context, so render the form alone here.
-  vi.mock("@/components/ui/dialog", async (original) => ({ ...(await original<object>()), DialogHeader: ({ children }: { children: ReactNode }) => createElement("div", null, children), DialogTitle: ({ children }: { children: ReactNode }) => createElement("h2", null, children), DialogDescription: ({ children }: { children: ReactNode }) => createElement("p", null, children) }));
-
   it("needs an outcome, and a note for Other, before it saves", async () => {
     const saves: [string, string][] = [];
     await act(async () => root.render(createElement(Harness, { onSave: (outcome, note) => saves.push([outcome, note]) })));

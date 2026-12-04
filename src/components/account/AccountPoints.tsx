@@ -31,10 +31,13 @@ export function AccountPoints() {
 /** Pages load one after another; each page's cursor comes from the previous answer. */
 function usePointsPages() {
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
-  const requests: RequestForQueries = {};
-  cursors.forEach((cursor, index) => {
-    requests[String(index)] = { query: api.pos.guestAccount.points, args: { paginationOpts: { numItems: PAGE_SIZE, cursor } } };
-  });
+  const requests = useMemo(() => {
+    const pages: RequestForQueries = {};
+    cursors.forEach((cursor, index) => {
+      pages[String(index)] = { query: api.pos.guestAccount.points, args: { paginationOpts: { numItems: PAGE_SIZE, cursor } } };
+    });
+    return pages;
+  }, [cursors]);
   const results = useQueries(requests);
   const pages: (PointsPage | null | undefined)[] = cursors.map((_, index) => {
     const value: unknown = results[String(index)];

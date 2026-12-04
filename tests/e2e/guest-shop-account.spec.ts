@@ -63,6 +63,12 @@ test("a verified shop guest can connect, open bookings and sign out without expo
     const detail = await guest.query(api.pos.guestAccount.booking, { key: `stay:${bookingId}` });
     expect(detail?.row.status).toBe("cancelled");
 
+    await page.goto("/account/points");
+    await expect(page.getByTestId("points-balance")).toBeVisible();
+    await page.getByRole("button", { name: "Earned" }).click();
+    await expect(page.getByRole("button", { name: "Earned" })).toHaveAttribute("aria-pressed", "true");
+    await page.goto("/account/wallet");
+    await expect(page.getByTestId("account-wallet")).toBeVisible();
     await page.goto("/account/settings");
     const preferences = page.getByTestId("preferences-form");
     await preferences.locator("input").first().fill("Vegetarian meals");

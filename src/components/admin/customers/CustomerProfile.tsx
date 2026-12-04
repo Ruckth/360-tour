@@ -81,6 +81,8 @@ function ProfileLoader({ customerId }: { customerId: CustomerId }) {
  * Back to the list this person came from in this tab, for this account and resort date: the queue,
  * view, filter and search it was (To chase · Balances, page two), else the directory view last used.
  */
+const VIP_ACCESS_QUERY = { access: { query: api.pos.customerValue.customerValueAccess, args: {} } };
+const SKIP_VIP_QUERY = {};
 function useBackTo(customerId: string) {
   const owner = useStaffAccess().email ?? "";
   const today = useResortBusinessDate();
@@ -90,7 +92,7 @@ function useBackTo(customerId: string) {
     ? { href: origin.href, label: origin.label }
     : { href: state?.archived ? directoryPath(true) : viewPath(state?.view ?? "all", state?.sort), label: "Customers" };
   const vip = back.href === viewPath("vip");
-  const { access } = useQueries(vip ? { access: { query: api.pos.customerValue.customerValueAccess, args: {} } } : {}) as {
+  const { access } = useQueries(vip ? VIP_ACCESS_QUERY : SKIP_VIP_QUERY) as {
     access?: FunctionReturnType<typeof api.pos.customerValue.customerValueAccess> | Error;
   };
   return vip && (!access || access instanceof Error || !access.finance)
