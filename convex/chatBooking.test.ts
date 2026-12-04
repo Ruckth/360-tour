@@ -320,7 +320,7 @@ describe("AI chat booking through generateReply", () => {
     const { t, sessionId } = await setup("whatsapp");
     const toolCall = () => aiResponse(null, [{ name: "list_properties" }]);
     let finalRequestTools: unknown;
-    await runWithAi([toolCall(), toolCall(), toolCall(), toolCall(), aiResponse("Here are our villas.")], async () => {
+    await runWithAi([toolCall(), toolCall(), toolCall(), toolCall(), aiResponse("Here are our villas. [[ANSWERED]]")], async () => {
       const result = await generateTestReply(t, { sessionId, userMessage: "villas?", channel: "whatsapp" });
       const calls = vi.mocked(fetch).mock.calls;
       finalRequestTools = JSON.parse(String(calls[calls.length - 1][1]?.body)).tools;

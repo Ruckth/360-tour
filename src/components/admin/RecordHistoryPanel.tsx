@@ -57,6 +57,7 @@ const LABELS: Record<string, string> = {
   tone: "Tone",
   maxWords: "Maximum words",
   fastReplies: "Fast replies",
+  staffReplyHours: "Callback time (hours)",
   email: "Email preferences",
   fromName: "Sender name",
   ownerNotificationEmail: "Notification email",

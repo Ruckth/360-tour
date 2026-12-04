@@ -12,7 +12,7 @@ export function initialInboxProjection(now: number) {
 export async function inboxProjection(ctx: QueryCtx, session: Doc<'conversations'>) {
   const [lastMessagePreview, lastDeliveryStatus] = await Promise.all([
     ctx.db.query('messages').withIndex('by_session', q => q.eq('sessionId', session._id)).order('desc').first(),
-    session.channel === 'web' ? Promise.resolve(null) : ctx.db.query('channelEvents').withIndex('by_channel_and_sessionId', q => q.eq('channel', session.channel).eq('sessionId', session._id)).order('desc').first(),
+    session.channel === 'web' || session.channel === 'email' || session.channel === 'sms' ? Promise.resolve(null) : ctx.db.query('channelEvents').withIndex('by_channel_and_sessionId', q => q.eq('channel', session.channel as Doc<'channelEvents'>['channel']).eq('sessionId', session._id)).order('desc').first(),
   ]);
   return {
     inboxProjectionVersion: 1 as const,
@@ -27,7 +27,7 @@ async function refreshDeliveryProjection(ctx: MutationCtx, channel: Doc<'channel
   if (!sessionId || channel === 'web') return;
   const session = await ctx.db.get(sessionId);
   if (!session) return;
-  const lastDeliveryStatus = await ctx.db.query('channelEvents').withIndex('by_channel_and_sessionId', q => q.eq('channel', session.channel).eq('sessionId', sessionId)).order('desc').first();
+  const lastDeliveryStatus = await ctx.db.query('channelEvents').withIndex('by_channel_and_sessionId', q => q.eq('channel', channel).eq('sessionId', sessionId)).order('desc').first();
   if (JSON.stringify(session.lastDeliveryStatus) !== JSON.stringify(lastDeliveryStatus)) await ctx.db.patch(sessionId, { lastDeliveryStatus });
 }
 

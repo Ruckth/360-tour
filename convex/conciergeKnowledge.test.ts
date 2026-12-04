@@ -15,7 +15,7 @@ describe('unknown-question loop is preserved', () => {
     const t = createHarness(convexTest);
     const { sessionId, guestToken } = await t.mutation(api.messaging.chat.createSession, { channel: 'web' });
     const result = await respondTest(t, { sessionId, guestToken, userMessage: 'Can I bring two cats?' });
-    expect(result).toMatchObject({ model: 'unknown_fallback', response: 'I do not have verified information about that yet. Please contact the host here for help.' });
+    expect(result).toMatchObject({ model: 'unknown_fallback', response: 'I do not have verified information about that yet. We’ll ask the right person at the resort to get back to you as soon as possible. Sorry for the inconvenience.' });
     const reports = await (await asAdmin(t)).query(api.concierge.knowledge.adminListUnknownGroups, { status: 'new' });
     expect(reports.groups.map(group => group.latest)).toMatchObject([{ sessionId, userQuestion: 'Can I bring two cats?', status: 'new' }]);
   });

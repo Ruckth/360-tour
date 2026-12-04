@@ -7,6 +7,7 @@ import { defineTable } from 'convex/server';
 import { inboxReasonValidator } from '../shared/inboxTypes';
 import { v } from 'convex/values';
 import { marketingCaptureValidator } from '../shared/marketingAttribution';
+import { conversationSmsConsentValidator, smsConsentStatusValidator } from '../shared/sms';
 
 // Owned by messaging; assembled only by convex/schema.ts.
 export const messagingTables = {
@@ -50,11 +51,24 @@ export const messagingTables = {
 			v.literal('whatsapp'),
 			v.literal('line'),
 			v.literal('facebook'),
-			v.literal('instagram')
+			v.literal('instagram'),
+			// Staff-owned channels: never dispatched by the AI worker (see staffInbox.ts).
+			v.literal('email'),
+			v.literal('sms')
 		),
+		/** Email/SMS: the resort address or sender number the guest wrote to. Threads never cross addresses. */
+		staffChannelAddress: v.optional(v.string()),
+		/** Email only. `replyToken` is the plus-address capability placed in Reply-To. */
+		emailThread: v.optional(v.object({ subject: v.string(), replyToken: v.string(), senderVerified: v.boolean() })),
+		/** SMS only. Recorded per-resort consent snapshot bound to the exact E.164 destination and resort sender. */
+		smsConsent: v.optional(conversationSmsConsentValidator),
 		visitorId: v.optional(v.string()),
+		channelRecipientId: v.optional(v.string()),
+		channelAccountId: v.optional(v.string()),
 		visitorName: v.optional(v.string()),
 		visitorEmail: v.optional(v.string()),
+		/** A guest explicitly allowed email follow-up for this conversation and address. */
+		emailFollowUpConsent: v.optional(v.object({ email: v.string(), grantedAt: v.number() })),
 		visitorPhone: v.optional(v.string()),
 		visitorContactApp: v.optional(
 			v.union(
@@ -91,6 +105,9 @@ export const messagingTables = {
 		inboxState: v.optional(v.union(v.literal('needs_staff'), v.literal('processing'), v.literal('done'))),
 		inboxReason: v.optional(inboxReasonValidator),
 		inboxHandoff: v.optional(v.boolean()),
+		// Guest message whose callback request staff accepted; the guest acknowledgement is shown only for this turn.
+		handoffAcceptedMessageId: v.optional(v.id('messages')),
+    handoffPromisedHours: v.optional(v.number()),
 		staffTask: v.optional(v.string()),
 		staffTaskDueAt: v.optional(v.number()),
 		staffTaskRevision: v.optional(v.number()),
@@ -176,6 +193,7 @@ export const messagingTables = {
 		.index('by_last_seen', ['lastSeenAt'])
 		.index('by_property_last_seen', ['propertyId', 'lastSeenAt'])
 		.index('by_visitor', ['visitorId'])
+		.index('by_channel_and_channelAccountId_and_channelRecipientId', ['channel', 'channelAccountId', 'channelRecipientId'])
 		.index('by_adminSortAt', ['adminSortAt'])
         .index('by_inboxState_and_adminStatus_and_latestMessageAt', ['inboxState', 'adminStatus', 'latestMessageAt'])
         .index('by_inboxState_and_lastActivityAt', ['inboxState', 'lastActivityAt'])
@@ -193,6 +211,9 @@ export const messagingTables = {
 
 
 	messages: defineTable(messagesFields)
+    .index('by_sessionId_and_role_and_timestamp', ['sessionId', 'role', 'timestamp'])
+    .index('by_replyToMessageId', ['replyToMessageId'])
+    .index('by_sessionId_and_source_and_timestamp', ['sessionId', 'source', 'timestamp'])
 		.index('by_sessionId_and_role', ['sessionId', 'role'])
     .index('by_session', ['sessionId', 'timestamp'])
 		.searchIndex('search_content', {
@@ -202,6 +223,9 @@ export const messagingTables = {
 
 
 	adminReplyAttempts: defineTable({
+    transportStartedAt: v.optional(v.number()),
+    followUpMode: v.optional(v.union(v.literal('manual'), v.literal('utility'))),
+    templateKey: v.optional(v.string()),
 		requestId: v.string(),
 		sessionId: v.id('conversations'),
 		adminEmail: v.string(),
@@ -229,6 +253,9 @@ export const messagingTables = {
 
 
 	channelEvents: defineTable(channelEventsFields)
+    .index('by_eventType_and_createdAt', ['eventType', 'createdAt'])
+    .index('by_assistantMessageId', ['assistantMessageId'])
+    .index('by_userMessageId', ['userMessageId'])
 		.index('by_sessionId_and_status_and_createdAt', ['sessionId', 'status', 'createdAt'])
     .index('by_status_and_leaseExpiresAt', ['status', 'leaseExpiresAt'])
     .index('by_status_and_nextAttemptAt', ['status', 'nextAttemptAt'])
@@ -237,6 +264,59 @@ export const messagingTables = {
 		.index('by_channel_and_sessionId', ['channel', 'sessionId'])
 		.index('by_channel_and_status_and_createdAt', ['channel', 'status', 'createdAt']),
 
+
+	/** Durable, idempotent ingress for staff-owned channels (email, SMS). One row per provider message. */
+	staffChannelInbound: defineTable({
+		channel: v.union(v.literal('email'), v.literal('sms')),
+		providerKey: v.string(),
+		accountAddress: v.string(),
+		status: v.union(v.literal('pending'), v.literal('recorded'), v.literal('rejected'), v.literal('failed')),
+		attempts: v.number(),
+		nextAttemptAt: v.number(),
+		/** Set while one worker owns the row; an expired lease can be reclaimed by the row's watchdog. */
+		leaseExpiresAt: v.optional(v.number()),
+		sessionId: v.optional(v.id('conversations')),
+		messageId: v.optional(v.id('messages')),
+		error: v.optional(v.string()),
+		createdAt: v.number(),
+		updatedAt: v.number()
+	})
+		.index('by_channel_and_providerKey', ['channel', 'providerKey'])
+		.index('by_status_and_nextAttemptAt', ['status', 'nextAttemptAt'])
+		.index('by_sessionId', ['sessionId']),
+
+	/**
+	 * Thread references for staff-owned channels. Email keys are scoped to the resort address and the guest
+	 * address (`msgid:<resort> <guest> <Message-ID>`, `token:<resort> <guest> <token>`); `resend:<id>` marks an
+	 * accepted send still waiting for its RFC Message-ID.
+	 */
+	staffChannelRefs: defineTable({
+		channel: v.union(v.literal('email'), v.literal('sms')),
+		refKey: v.string(),
+		sessionId: v.id('conversations'),
+		createdAt: v.number()
+	})
+		.index('by_channel_and_refKey', ['channel', 'refKey'])
+		.index('by_sessionId', ['sessionId']),
+
+	/** Per-resort SMS consent bound to an exact E.164 destination and resort SMS sender. */
+	smsConsents: defineTable({
+		accountAddress: v.string(),
+		phoneE164: v.string(),
+		status: smsConsentStatusValidator,
+		source: v.string(),
+		wordingVersion: v.optional(v.string()),
+		guestName: v.optional(v.string()),
+		customerId: v.optional(v.id('customers')),
+		propertyId: v.optional(v.id('properties')),
+		recordedBy: v.optional(v.string()),
+		createdAt: v.number(),
+		updatedAt: v.number()
+	})
+		.index('by_accountAddress_and_phoneE164', ['accountAddress', 'phoneE164'])
+		.index('by_phoneE164_and_updatedAt', ['phoneE164', 'updatedAt'])
+		.index('by_status_and_updatedAt', ['status', 'updatedAt'])
+		.index('by_updatedAt', ['updatedAt']),
 
 	chatStaticSuggestionInteractions: defineTable({
 		sessionId: v.id('conversations'),

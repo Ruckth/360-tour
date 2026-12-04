@@ -1,3 +1,4 @@
+import { callbackRequestLabel } from '../shared/handoffCopy';
 import { initialInboxProjection, insertChannelEvent } from './inboxProjection';
 import { chatCreateSessionResult, chatTouchSessionResult, chatCloseSessionResult, chatCreateBrowserHandoffResult, chatClaimBrowserHandoffResult, chatIdentifyVisitorResult, chatGetSessionResult, chatGetMessagesResult } from './validators';
 import { ConvexError, v } from 'convex/values';
@@ -12,8 +13,10 @@ import { consumeChatAdmission } from './chatAdmission';
 import { createGuestToken, hashGuestToken } from './guestToken';
 import { recordLead } from './leadWriter';
 import { recordGuest } from './pipeline';
+import { handoffAccepted } from './inboxState';
 import { enforceRateLimit } from './rateLimit';
 import { serviceAttendeeForTurn } from '../pos/model';
+import { propertyStaffReplyHours } from '../catalog/model';
 
 const BROWSER_HANDOFF_TTL_MS = 5 * 60 * 1000;
 
@@ -38,7 +41,9 @@ async function resolvePropertyId(
 }
 
 /** Guest-facing session metadata; internal staff state stays on the server. */
-function publicSession(session: Doc<'conversations'>) {
+function publicSession(session: Doc<'conversations'>, staffReplyHours: number) {
+	// Guest builders admit only web conversations; staff-owned channels have no guest projection.
+	if (session.channel === 'email' || session.channel === 'sms') throw new Error('Guest chat is not available for this conversation');
 	return {
 		_id: session._id,
 		_creationTime: session._creationTime,
@@ -49,6 +54,8 @@ function publicSession(session: Doc<'conversations'>) {
 		createdAt: session.createdAt,
 		aiPaused: Boolean(session.aiPaused),
 		pendingServiceConfirmation: Boolean(session.pendingServiceQuote && !session.pendingServiceQuote.appointmentId),
+		handoffAccepted: handoffAccepted(session),
+		staffReplyHours,
 	};
 }
 
@@ -277,6 +284,7 @@ export const identifyVisitor = guestMutation({
 		guestToken: v.optional(v.string()),
 		name: v.optional(v.string()),
 		email: v.optional(v.string()),
+		allowEmailFollowUp: v.optional(v.boolean()),
 		phone: v.optional(v.string()),
 		contactApp: v.optional(
 			v.union(
@@ -310,6 +318,8 @@ export const identifyVisitor = guestMutation({
 		await ctx.db.patch(args.sessionId, {
 			visitorName: nextSession.visitorName,
 			visitorEmail: nextSession.visitorEmail,
+			emailFollowUpConsent: email && args.allowEmailFollowUp
+				? { email, grantedAt: Date.now() } : undefined,
 			visitorPhone: nextSession.visitorPhone,
 			visitorContactApp: nextSession.visitorContactApp,
 			visitorContactHandle: nextSession.visitorContactHandle,
@@ -329,7 +339,8 @@ export const getSession = guestQuery({
 	args: { sessionId: v.id('conversations'), guestToken: v.optional(v.string()) },
 	handler: async (ctx) => {
 		const session = ctx.guestSession;
-		return publicSession(session);
+		return publicSession(session, handoffAccepted(session) && session.handoffPromisedHours !== undefined
+      ? session.handoffPromisedHours : await propertyStaffReplyHours(ctx, session));
 	}
 });
 
@@ -351,7 +362,7 @@ export const getMessages = guestQuery({
 			.withIndex('by_session', (q) => q.eq('sessionId', args.sessionId))
 			.order('desc')
 			.take(args.limit ?? 100);
-		return recent.reverse().map(({ _id, _creationTime, sessionId, role, source, replyToMessageId, content, action, timestamp }) => ({ _id, _creationTime, sessionId, role, source, replyToMessageId, content, action, timestamp }));
+		return recent.reverse().map(({ _id, _creationTime, sessionId, role, replyToMessageId, content, action, timestamp }) => ({ _id, _creationTime, sessionId, role, replyToMessageId, content, action, timestamp }));
 	}
 });
 
@@ -409,5 +420,28 @@ export const sendMessage = guestMutation({
     });
     if (!ctx.guestSession.aiPaused) await ctx.scheduler.runAfter(0, internal.messaging.worker.run, { eventId });
     return { eventId, userMessageId, duplicate: false };
+  },
+});
+
+/** An explicit guest action records the request before the UI displays the resort's promise. */
+export const requestCallback = guestMutation({
+  args: { requestId: v.string(), locale: v.string() },
+  returns: v.object({ messageId: v.id('messages') }),
+  handler: async (ctx, args) => {
+    if (ctx.guestSession.channel !== 'web' || !/^[a-zA-Z0-9_-]{16,100}$/.test(args.requestId)) throw new Error('Invalid callback request');
+    const session = ctx.guestSession;
+    const eventKey = `${session._id}:callback:${args.requestId}`;
+    const previous = await ctx.db.query('channelEvents').withIndex('by_channel_and_eventKey', q => q.eq('channel', 'web').eq('eventKey', eventKey)).unique();
+    if (previous?.userMessageId) return { messageId: previous.userMessageId };
+    if (handoffAccepted(session) && session.handoffAcceptedMessageId) return { messageId: session.handoffAcceptedMessageId };
+    await consumeChatAdmission(ctx, session._id);
+    const now = Date.now();
+    const content = callbackRequestLabel(args.locale);
+    const messageId = await recordGuest(ctx, session._id, content, now, true);
+    await ctx.db.patch(session._id, {aiPaused: true});
+    await insertChannelEvent(ctx, {channel: 'web', eventKey, sourceType: 'callback', eventType: 'message', messageText: content,
+      sessionId: session._id, userMessageId: messageId, status: 'ignored', replyMode: 'ignored', locale: args.locale,
+      responseOutcome: 'needs_staff', admittedAt: now, processedAt: now, processingStartedAt: now, createdAt: now, updatedAt: now});
+    return { messageId };
   },
 });

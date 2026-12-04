@@ -1,6 +1,7 @@
 import { httpRouter } from 'convex/server';
 import { httpAction } from './auth/model';
 import { webhook } from './messaging/ingress';
+import { handleEmailWebhook, handleSmsWebhook } from './messaging/model';
 import { internal } from './_generated/api';
 
 const http = httpRouter();
@@ -143,5 +144,9 @@ http.route({
 for (const channel of ['line', 'facebook', 'instagram', 'whatsapp'] as const) {
   for (const method of ['GET', 'POST'] as const) http.route({ path: `/${channel}/webhook`, method, handler: webhook(channel) });
 }
+// Resend inbound email (staff-owned; see messaging/staffInbox.ts). Never answered automatically.
+http.route({ path: '/email/webhook', method: 'POST', handler: httpAction((ctx, request) => handleEmailWebhook(ctx, request)) });
+// Twilio inbound SMS (staff-owned pilot; see messaging/smsIngress.ts and messaging/smsPilot.ts). Never answered automatically by AI.
+http.route({ path: '/sms/webhook', method: 'POST', handler: httpAction((ctx, request) => handleSmsWebhook(ctx, request)) });
 
 export default http;

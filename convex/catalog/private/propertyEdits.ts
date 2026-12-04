@@ -14,7 +14,7 @@ export function propertyImageUrl(value: string) {
 type Property = Doc<'properties'>;
 type PropertyPatch = Partial<Pick<Property,
   'slug' | 'name' | 'tagline' | 'description' | 'pricePerNight' | 'rangedPrice' | 'currency' | 'maxGuests' | 'bedrooms' |
-  'bathrooms' | 'area' | 'amenities' | 'images' | 'directDiscountPercent' | 'status' | 'tourRoomIds' | 'calendarColor'
+  'bathrooms' | 'area' | 'amenities' | 'images' | 'directDiscountPercent' | 'status' | 'tourRoomIds' | 'calendarColor' | 'staffReplyHours'
 >>;
 
 async function preparePropertyEdit(ctx: MutationCtx, before: Property, patch: PropertyPatch, actor: string) {
@@ -31,8 +31,8 @@ async function preparePropertyEdit(ctx: MutationCtx, before: Property, patch: Pr
       reserveWrites(ctx, 3);
       await ctx.db.patch(before._id, changes);
       await logConfiguration(ctx, actor, 'updated', before, { ...before, ...changes }, 'property');
-      // The calendar colour is admin-only; guest pages never show it.
-      const guestVisible = Object.keys(patch).some(field => field !== 'calendarColor');
+      // The calendar colour and callback time never appear on cached villa pages.
+      const guestVisible = Object.keys(patch).some(field => field !== 'calendarColor' && field !== 'staffReplyHours');
       if (guestVisible && (before.status === 'active' || patch.status === 'active')) {
         await scheduleVillaInvalidation(ctx, before.slug, patch.slug ?? before.slug);
       }

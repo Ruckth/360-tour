@@ -97,6 +97,7 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
       const result = (await response.json()) as {
         error?: string;
         channel?: string;
+        parts?: number;
       };
       if (!response.ok) throw new Error(result.error || "Unable to send reply");
       update(id, (current) => ({
@@ -107,7 +108,9 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
         status:
           result.channel === "web"
             ? "Reply sent"
-            : `Reply accepted by ${sourceLabel(result.channel)}. Delivery is not confirmed.`,
+            : typeof result.parts === "number" && result.parts > 1
+              ? `Reply accepted by ${sourceLabel(result.channel)} in ${result.parts} parts. Delivery is not confirmed.`
+              : `Reply accepted by ${sourceLabel(result.channel)}. Delivery is not confirmed.`,
       }));
       sent = true;
     } catch (error) {

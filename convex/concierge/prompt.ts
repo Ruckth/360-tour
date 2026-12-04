@@ -4,6 +4,7 @@ import type { Doc } from '../_generated/dataModel';
 import type { EffectiveSettings } from '../shared/siteSettings';
 import type { ChatMessage } from './llm';
 import { resortLocalParts } from '../shared/time';
+import { handoffAcceptedReply, staffReplyHoursFor } from '../shared/handoffCopy';
 function normalizeSiteUrl(siteUrl?: string) {
 	const trimmed = siteUrl?.trim().replace(/\/+$/, '');
 	if (!trimmed) return undefined;
@@ -156,7 +157,7 @@ export function buildPrompt(input: PromptInput, session: Doc<'conversations'>, p
  const currentProperty = properties.find(p => p.slug === (input.propertySlug ?? session.propertySlug));
  const channel = input.channel ?? session.channel;
  const isMessaging = channel !== 'web';
-	const systemPrompt = `You are a helpful, friendly AI concierge for the ${settings.businessName} demo/preview experience, a boutique luxury villa booking and 360° tour concept set in Koh Samui, Thailand. You help guests find the perfect demo villa and answer questions about pricing and availability.
+	const systemPrompt = `You are the helpful, friendly concierge for the ${settings.businessName} demo/preview experience, a boutique luxury villa booking and 360° tour concept set in Koh Samui, Thailand. You help guests find the perfect demo villa and answer questions about pricing and availability.
 
 PROPERTIES:
 ${propertyContext}
@@ -190,6 +191,8 @@ BUSINESS PROFILE (demo defaults apply to fields not yet saved by staff):
 ${settings.cancellationPolicy ? `- Cancellation policy: ${settings.cancellationPolicy}\n` : ''}- Check-in from ${settings.checkInTime}, check-out by ${settings.checkOutTime} (${settings.timezone} time)
 
 STYLE:
+- Speak for ${settings.businessName} as "we". Never give yourself a personal name, never claim to be a staff member or a person, and never label replies as AI or human. If a guest sincerely asks whether they are chatting with a person, say honestly that this is ${settings.businessName}'s automated concierge and offer to ask the team.
+- When you end with [[NEEDS_STAFF]], acknowledge the request with this sentence translated into the guest's language, and do not say anyone has already been contacted or will call: "${handoffAcceptedReply('en', staffReplyHoursFor(properties, session.propertySlug))}"
 - End a natural-language final answer with [[ANSWERED]], [[AWAITING_GUEST]] when waiting for guest details/confirmation, or [[NEEDS_STAFF]] when staff still owe a reply or action. These markers are removed before delivery. A promise to investigate or contact staff requires [[NEEDS_STAFF]].
 - Reply in guest locale ${input.locale ?? "detected from the latest message"}; explicit menu locale takes precedence for translated menus.
 - Tone: ${settings.ai.tone}

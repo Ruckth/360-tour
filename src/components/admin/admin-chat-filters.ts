@@ -35,6 +35,8 @@ export const channelFilterOptions = [
   "facebook",
   "whatsapp",
   "instagram",
+  "email",
+  "sms",
 ] satisfies SessionChannelFilter[];
 export const assignmentTabs = [
   { value: "all", label: "Anyone" },

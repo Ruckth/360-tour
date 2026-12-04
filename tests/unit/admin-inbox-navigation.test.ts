@@ -22,6 +22,8 @@ const mocks = vi.hoisted(() => ({
   search: new URLSearchParams("view=all&session=session-a"),
   replace: vi.fn(),
   mutation: vi.fn(),
+  action: vi.fn(async () => ({type: "unlimited", used: 0})),
+  convex: {query: vi.fn()},
   page: [] as unknown[],
   listResult: {} as unknown,
   queueResult: undefined as unknown,
@@ -45,6 +47,8 @@ vi.mock("@/platform/navigation", () => ({
 }));
 vi.mock("convex/react", () => ({
   useMutation: () => mocks.mutation,
+  useAction: () => mocks.action,
+  useConvex: () => mocks.convex,
   useQuery: (reference: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (args === "skip") return undefined;
     const name = getFunctionName(reference);

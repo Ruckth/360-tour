@@ -63,7 +63,7 @@ export function eventText(event: TimelineEvent): { title: string; detail: string
 }
 
 /** A chat channel's name as staff know it. */
-export const CHANNELS = { web: "Website", whatsapp: "WhatsApp", line: "LINE", facebook: "Messenger", instagram: "Instagram" } as const;
+export const CHANNELS = { web: "Website", whatsapp: "WhatsApp", line: "LINE", facebook: "Messenger", instagram: "Instagram", email: "Email", sms: "SMS" } as const;
 
 /** "4 of 5 stars". */
 export const ratingText = (rating: number) => `${rating} of 5 stars`;

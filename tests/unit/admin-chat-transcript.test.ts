@@ -1,7 +1,16 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AdminSessionDetail, chronologicalTranscriptMessages } from "@/components/admin/AdminSessionDetail";
+
+// Non-SMS transcripts skip the optional SMS pilot subscription.
+vi.mock("convex/react", async (importOriginal) => ({
+  ...await importOriginal<typeof import("convex/react")>(),
+  useQuery: (_query: unknown, args: unknown) => {
+    if (args !== "skip") throw new Error("Unexpected subscription in the transcript fixture");
+    return undefined;
+  },
+}));
 
 type DetailProps = Parameters<typeof AdminSessionDetail>[0];
 

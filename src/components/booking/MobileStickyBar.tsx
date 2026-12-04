@@ -7,7 +7,7 @@ import { satangToBaht } from "convex/shared/money";
 import { calculateDirectQuote } from "convex/shared/pricing";
 import Link from "@/platform/link";
 import { MessageCircle } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { useLocale, useTranslations } from "@/platform/intl";
 import { usePathname, useSearchParams } from "@/platform/navigation";
 import { useOtaComparison } from "@/components/pricing/OtaRateComparison";
@@ -15,6 +15,7 @@ import { localizeHref } from "@/i18n/routing";
 import { buildChatHref } from "@/lib/chat/navigation";
 import { registerGuestBottomControl } from "@/lib/guest-bottom-inset";
 import { currencyPrefix } from "@/lib/villas";
+import { resort } from "@/lib/data/resort-config";
 
 export function MobileStickyBar({
   propertyId,
@@ -36,6 +37,7 @@ export function MobileStickyBar({
   const t = useTranslations("Nav");
   const villaT = useTranslations("Villa");
   const chatT = useTranslations("Chat");
+  const launcherDescriptionId = useId();
   const comparison = useOtaComparison(propertyId);
   const effectivePrice = comparison?.pricePerNight ?? pricePerNight;
   const effectiveDiscount = comparison?.directDiscountPercent ?? directDiscountPercent;
@@ -90,10 +92,12 @@ export function MobileStickyBar({
         >
           <span className="truncate">{t("book")}</span>
         </Link>
+        <span id={launcherDescriptionId} hidden>{resort.name}</span>
         <Link
           href={chatHref}
           className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-sm transition hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           aria-label={chatT("open")}
+          aria-describedby={launcherDescriptionId}
         >
           <MessageCircle className="h-5 w-5" />
         </Link>

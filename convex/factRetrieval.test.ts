@@ -218,7 +218,7 @@ describe("business fact evidence", () => {
               choices: [
                 {
                   message: tool
-                    ? { content: expected }
+                    ? { content: expected + " [[ANSWERED]]" }
                     : {
                         content: null,
                         tool_calls: [
@@ -384,7 +384,7 @@ it("labels partial unsaved settings as demo defaults and respects localized poli
           {
             message: {
               content:
-                "นี่เป็นนโยบายค่าเริ่มต้นของเดโม กรุณายืนยันกับเจ้าของที่พัก",
+                "นี่เป็นนโยบายค่าเริ่มต้นของเดโม กรุณายืนยันกับเจ้าของที่พัก [[ANSWERED]]",
             },
           },
         ],

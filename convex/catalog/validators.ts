@@ -33,6 +33,8 @@ export const propertiesFields = {
 		contentEditedAt: v.optional(v.number()),
 		/** Preset key from shared/calendarColors for the admin calendar; unset uses an automatic colour. */
 		calendarColor: v.optional(v.string()),
+		/** Hours promised to guests after an accepted callback request; unset says "as soon as possible". */
+		staffReplyHours: v.optional(v.number()),
 		revision: v.optional(v.number())
 	};
 

@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "@/platform/link";
-import { MessageCircle, RotateCcw, Sparkles, X } from "lucide-react";
+import { MessageCircle, RotateCcw, X } from "lucide-react";
 import { useTranslations } from "@/platform/intl";
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { ExpandableChat } from "@/components/ui/chat/expandable-chat";
+import { resort } from "@/lib/data/resort-config";
 import { cn } from "@/lib/utils";
 
 export function ChatShell({
@@ -43,11 +44,13 @@ export function ChatShell({
   children: ReactNode;
 }) {
   const t = useTranslations("Chat");
+  const restartContext = title === resort.name ? title : t("propertyTitle", { propertyName: title });
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const restartRef = useRef<HTMLButtonElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const confirmId = useId();
+  const launcherDescriptionId = useId();
   const [confirmingRestart, setConfirmingRestart] = useState(false);
   // Where focus goes after the confirmation closes: "keep" opens it, "restart" returns to the header.
   const focusAfterConfirm = useRef<"keep" | "restart" | null>(null);
@@ -106,8 +109,9 @@ export function ChatShell({
       style={chatPanelStyle}
     >
       <div className="flex shrink-0 items-center justify-between border-b border-border bg-navy px-4 py-2.5 text-white md:px-4 md:py-2.5">
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-3.5 w-3.5 text-gold" />
+        <div className="flex min-w-0 items-center gap-2">
+          <MessageCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-gold" />
+          <span className="min-w-0 truncate text-sm font-semibold">{title}</span>
           <Button
             type="button"
             variant="ghost"
@@ -117,7 +121,7 @@ export function ChatShell({
             aria-expanded={hasConversation ? confirmingRestart : undefined}
             aria-controls={confirmingRestart ? confirmId : undefined}
             className="h-8 rounded-full px-2 text-sm font-semibold text-white hover:bg-white/10 hover:text-white pointer-coarse:h-11"
-            aria-label={`${t("restartChat")} - ${title}`}
+            aria-label={`${t("restartChat")} - ${restartContext}`}
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>{t("restartChat")}</span>
@@ -170,11 +174,13 @@ export function ChatShell({
 
   return (
     <>
+      <span id={launcherDescriptionId} hidden>{resort.name}</span>
       {!hideFloatingTriggerOnMobile ? (
         <Link
           href={chatHref}
           className="fixed bottom-5 right-5 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-gold text-navy shadow-2xl shadow-black/20 transition hover:scale-105 md:hidden"
           aria-label={t("open")}
+          aria-describedby={launcherDescriptionId}
         >
           <MessageCircle className="h-6 w-6" />
         </Link>
@@ -187,6 +193,7 @@ export function ChatShell({
           open && "pointer-events-none opacity-0",
         )}
         aria-label={t("open")}
+        aria-describedby={launcherDescriptionId}
       >
         <MessageCircle className="h-6 w-6" />
       </button>

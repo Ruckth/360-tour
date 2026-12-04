@@ -40,16 +40,21 @@ async function claimStaffAlertSlot(ctx: MutationCtx, now: number) {
   return true;
 }
 
+/**
+ * Records the callback request in the staff inbox, then notifies staff unless a notification is throttled.
+ * Returns whether the request was accepted (recorded for the latest guest turn), not whether an alert was sent:
+ * a throttled alert still leaves the request waiting in the inbox.
+ */
 export async function queueStaffAlert(ctx: MutationCtx, sessionId: Id<'conversations'>, message: string, replyToMessageId?: Id<'messages'>) {
   const session = await ctx.db.get(sessionId);
   if (!session || session.visitorId?.startsWith("eval:")) return false;
   if (!await staffNeeded(ctx, sessionId, replyToMessageId)) return false;
   const now = Date.now();
-  if (session.lastStaffAlertAt && now - session.lastStaffAlertAt < 30 * 60 * 1000) return false;
+  if (session.lastStaffAlertAt && now - session.lastStaffAlertAt < 30 * 60 * 1000) return true;
   // Sessions are created by anonymous clients, so enforce a rolling global hour as well.
   if (!(await claimStaffAlertSlot(ctx, now))) {
     console.warn('Staff alert rate limit reached, skipping alert for session', sessionId);
-    return false;
+    return true;
   }
   await ctx.db.patch(sessionId, { lastStaffAlertAt: now });
   await ctx.scheduler.runAfter(0, internal.messaging.alerts.sendStaffAlert, {

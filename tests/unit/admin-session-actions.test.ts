@@ -9,6 +9,8 @@ import type { AdminSession } from "@/components/admin/admin-chat-types";
 
 const mocks = vi.hoisted(() => ({ mutation: vi.fn(), confirm: vi.fn() }));
 vi.mock("convex/react", () => ({
+  useQuery: () => undefined,
+  usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }),
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => (args: unknown) => mocks.mutation(getFunctionName(ref), args),
 }));
 vi.mock("@/components/admin/ConfirmDialog", () => ({ useConfirm: () => mocks.confirm }));

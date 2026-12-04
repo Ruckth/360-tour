@@ -6,7 +6,7 @@ import { satangToBaht, percentToBasisPoints, basisPointsToPercent } from 'convex
 
 import { useMutation, useQuery } from "convex/react";
 import { CalendarColorPicker } from "@/components/admin/CalendarColorPicker";
-import { useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "@/platform/intl";
 import { api } from "convex/_generated/api";
 import type { Doc } from "convex/_generated/dataModel";
 import { ChevronLeft, ExternalLink, Lock } from "lucide-react";
@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/lib/staff-bookings";
+import { handoffAcceptedReply, STAFF_REPLY_HOURS_MAX } from "convex/shared/handoffCopy";
 import { parseMoneyInput } from "@/lib/money-input";
 import { cn } from "@/lib/utils";
 import { ADMIN_PROPERTY_TABS, adminPropertyTabPath, type AdminPropertyTab } from "./admin-routes";
@@ -51,7 +52,8 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
   const [dirtySlug, setDirtySlug] = useState(false);
   const [dirtyRates, setDirtyRates] = useState(false);
   const [dirtyIntake, setDirtyIntake] = useState(false);
-  const dirty = dirtyDetails || dirtySlug || dirtyRates || dirtyIntake;
+  const [dirtyCallback, setDirtyCallback] = useState(false);
+  const dirty = dirtyDetails || dirtySlug || dirtyRates || dirtyIntake || dirtyCallback;
   useEffect(() => {
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
@@ -144,6 +146,7 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
             <div key={data.property._id} hidden={tab !== "details"} className="grid gap-4">
               <DetailsForm property={data.property} priceInputRef={priceInputRef} onDirtyChange={setDirtyDetails} />
               <SlugForm property={data.property} locked={data.slugLocked} onDirtyChange={setDirtySlug} />
+              <CallbackTimeForm property={data.property} onDirtyChange={setDirtyCallback} />
               {access.capabilities.manageTeam && data.property.status !== "archived" ? (
                 <PropertyIntakeEditor propertyId={data.property._id} onDirtyChange={setDirtyIntake} />
               ) : null}
@@ -444,6 +447,36 @@ function VillaCalendarColor({ property }: { property: Property }) {
         }}
       />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+    </Section>
+  );
+}
+
+/** This resort's promised callback time; guests of other villas never see it. */
+function CallbackTimeForm({ property, onDirtyChange }: { property: Property; onDirtyChange: (dirty: boolean) => void }) {
+  const locale = useLocale();
+  const setHours = useMutation(api.catalog.adminProperties.setStaffReplyHours);
+  const [hours, setHoursValue] = useState(property.staffReplyHours ? String(property.staffReplyHours) : "");
+  const save = useVillaFormSaver(onDirtyChange);
+  const preview = handoffAcceptedReply(locale, Number(hours) || 0);
+  return (
+    <Section title="Callback time" description="Set the reply time guests see after a callback request. Leave blank for “as soon as possible”.">
+      <form
+        className="grid gap-3"
+        onChange={save.markEdited}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save.run(() => setHours({ propertyId: property._id, hours: hours.trim() === "" ? null : Number(hours), expectedRevision: property.revision ?? 0 }));
+        }}
+      >
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Hours" htmlFor="pr-callback-hours" className="w-40">
+            <Input id="pr-callback-hours" type="number" inputMode="numeric" min={1} max={STAFF_REPLY_HOURS_MAX} step={1} placeholder="As soon as possible"
+              value={hours} onChange={(event) => setHoursValue(event.target.value)} aria-describedby="pr-callback-preview" />
+          </Field>
+          <SaveBar save={save} compact />
+        </div>
+        <p id="pr-callback-preview" className="text-sm text-muted-foreground">Guests see: “{preview}”</p>
+      </form>
     </Section>
   );
 }

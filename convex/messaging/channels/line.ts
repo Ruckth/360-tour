@@ -1,7 +1,93 @@
 import { richCardsEnabled } from './richCardsEnabled';
 import { array, eventDigest, number, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent } from './adapter';
+import { adminAction, canAccessResortDesk, internalQuery } from '../../auth/model';
+import { internal } from '../../_generated/api';
 import { buildLineQuickReplyItems, parseLineLocaleFromPostback, questionFromLinePostback } from '../../concierge/model';
+import { computeLinePushQuota, linePushQuotaValidator, type LinePushQuota } from '../../shared/lineQuota';
 import { lineReplyMessages, richReplyFallback } from '../../shared/richMessages';
+
+const LINE_LOADING_URL = 'https://api.line.me/v2/bot/chat/loading/start';
+const LINE_QUOTA_URL = 'https://api.line.me/v2/bot/message/quota';
+const LINE_QUOTA_CONSUMPTION_URL = 'https://api.line.me/v2/bot/message/quota/consumption';
+
+function normalizeLoadingSeconds(seconds?: number): number {
+  const raw = typeof seconds === 'number' && Number.isFinite(seconds) ? seconds : 20;
+  const clamped = Math.min(60, Math.max(5, Math.round(raw / 5) * 5));
+  return clamped;
+}
+
+/**
+ * Best-effort LINE 1:1 loading animation while an admitted AI turn runs.
+ * Stops automatically when the reply arrives or `loadingSeconds` elapses.
+ * Never throws and never blocks reply generation or delivery.
+ */
+export async function startLineLoadingIndicator(
+  chatId: string,
+  options: { loadingSeconds?: number; token?: string; transport?: typeof fetch; controller?: AbortController } = {},
+): Promise<boolean> {
+  const token = options.token ?? process.env.LINE_CHANNEL_ACCESS_TOKEN;
+  const trimmedChatId = chatId.trim();
+  if (!token || !trimmedChatId) return false;
+  const transport = options.transport ?? fetch;
+  const controller = options.controller ?? new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 3_000);
+  try {
+    const response = await transport(LINE_LOADING_URL, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ chatId: trimmedChatId, loadingSeconds: normalizeLoadingSeconds(options.loadingSeconds) }),
+      signal: controller.signal,
+    });
+    return response.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/** Fetch current monthly LINE push-message quota and usage from LINE's official quota endpoints. */
+export async function fetchLinePushQuota(
+  options: { token?: string; transport?: typeof fetch; now?: number } = {},
+): Promise<LinePushQuota> {
+  const token = options.token ?? process.env.LINE_CHANNEL_ACCESS_TOKEN;
+  if (!token?.trim()) return { state: 'unconfigured' };
+  const transport = options.transport ?? fetch;
+  const headers = { authorization: `Bearer ${token.trim()}` };
+  const [quotaResponse, consumptionResponse] = await Promise.all([
+    transport(LINE_QUOTA_URL, { method: 'GET', headers, signal: AbortSignal.timeout(8_000) }),
+    transport(LINE_QUOTA_CONSUMPTION_URL, { method: 'GET', headers, signal: AbortSignal.timeout(8_000) }),
+  ]);
+  if (!quotaResponse.ok || !consumptionResponse.ok) {
+    throw new Error(`LINE push quota lookup failed (${!quotaResponse.ok ? quotaResponse.status : consumptionResponse.status})`);
+  }
+  const [quotaBody, consumptionBody] = await Promise.all([
+    quotaResponse.json() as Promise<unknown>,
+    consumptionResponse.json() as Promise<unknown>,
+  ]);
+  const parsed = computeLinePushQuota(
+    object(quotaBody),
+    object(consumptionBody),
+    options.now ?? Date.now(),
+  );
+  if (!parsed) throw new Error('LINE returned an unexpected push quota response');
+  return parsed;
+}
+
+export const canReadLinePushQuota = internalQuery({
+  args: {},
+  handler: async (ctx) => await canAccessResortDesk(ctx, 'chats'),
+});
+
+export const getPushQuota = adminAction({
+  args: {},
+  returns: linePushQuotaValidator,
+  handler: async (ctx): Promise<LinePushQuota> => {
+    const allowed: boolean = await ctx.runQuery(internal.messaging.channels.line.canReadLinePushQuota, {});
+    if (!allowed) throw new Error('Chat desk access required');
+    return await fetchLinePushQuota();
+  },
+});
 
 export const line: ChannelAdapter = {
   replyWindowMs: 60_000,

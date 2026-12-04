@@ -4,7 +4,7 @@ import type { MutationCtx } from '../_generated/server';
 type SearchableSession = {
 	_id?: Id<'conversations'>;
 	propertySlug?: string;
-	channel?: 'web' | 'whatsapp' | 'line' | 'facebook' | 'instagram';
+	channel?: 'web' | 'whatsapp' | 'line' | 'facebook' | 'instagram' | 'email' | 'sms';
 	visitorId?: string;
 	visitorName?: string;
 	visitorEmail?: string;

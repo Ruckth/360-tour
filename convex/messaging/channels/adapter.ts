@@ -5,17 +5,17 @@ import { v } from 'convex/values';
 export const socialChannel = v.union(v.literal('line'), v.literal('facebook'), v.literal('instagram'), v.literal('whatsapp'));
 export type SocialChannel = 'line' | 'facebook' | 'instagram' | 'whatsapp';
 export const inboundValidator = v.object({
-  eventKey: v.string(), recipient: v.optional(v.string()), accountId: v.optional(v.string()),
+  eventKey: v.string(), recipient: v.optional(v.string()), recipientPhone: v.optional(v.string()), accountId: v.optional(v.string()),
   profileName: v.optional(v.string()), eventType: v.union(v.literal('message'), v.literal('follow'), v.literal('postback'), v.literal('unsupported')),
   messageText: v.optional(v.string()), postbackData: v.optional(v.string()), eventTimestamp: v.optional(v.number()),
   replyToken: v.optional(v.string()), sourceType: v.optional(v.string()),
 });
 export type InboundEvent = {
-  eventKey: string; recipient?: string; accountId?: string; profileName?: string;
+  eventKey: string; recipient?: string; recipientPhone?: string; accountId?: string; profileName?: string;
   eventType: 'message' | 'follow' | 'postback' | 'unsupported'; messageText?: string;
   postbackData?: string; eventTimestamp?: number; replyToken?: string; sourceType?: string;
 };
-export type SendResult = { state: 'sent' | 'rejected' | 'uncertain'; status?: number; reason?: string; invalidPayload?: boolean };
+export type SendResult = { state: 'sent' | 'rejected' | 'uncertain'; status?: number; reason?: string; invalidPayload?: boolean; retryable?: boolean };
 export type SendArgs = { event: Doc<'channelEvents'>; text: string; card?: ReplyCard; locale?: string; siteUrl: string; transport?: typeof fetch };
 export type ChannelAdapter = {
   verify: (raw: string | ArrayBuffer, signature: string | null) => Promise<boolean>;
@@ -55,7 +55,12 @@ export async function providerRequest(url: string, token: string, body: object, 
     if (response.ok) return { state: 'sent', status: response.status };
     let invalidPayload = false;
     if (response.status === 400) {
-      try { const error = object(object(await response.json()).error); invalidPayload = error.code === 100 || error.code === 131009; } catch { /* Not a known payload rejection. */ }
+      try {
+        const error = object(object(await response.json()).error);
+        const subcode = error.error_subcode;
+        const isWindowOrPolicy = subcode === 2018278 || subcode === 2534022;
+        invalidPayload = !isWindowOrPolicy && (error.code === 100 || error.code === 131009);
+      } catch { /* Not a known payload rejection. */ }
     }
     return { state: response.status < 500 ? 'rejected' : 'uncertain', status: response.status, reason: 'Provider did not confirm delivery', ...(invalidPayload ? { invalidPayload: true } : {}) };
   } catch { return { state: 'uncertain', reason: 'Provider delivery may have succeeded' }; }

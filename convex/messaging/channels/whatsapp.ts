@@ -2,7 +2,15 @@ import { richCardsEnabled } from './richCardsEnabled';
 import { array, eventDigest, graphVersion, object, providerRequest, string, verifyHmac, type ChannelAdapter, type InboundEvent } from './adapter';
 import { detectReplyLocale } from '../../shared/conciergeCopy';
 import { cardBrowseMessage } from '../../shared/replyCards';
-import { richReplyFallback, whatsappReplyMessages, whatsappText } from '../../shared/richMessages';
+import { richReplyFallback, whatsappAddressFields, whatsappReplyMessages, whatsappText } from '../../shared/richMessages';
+import { resolveWhatsAppAccount } from '../../shared/socialAccounts';
+
+function normalizeWhatsAppPhone(value?: string): string | undefined {
+  if (!value) return undefined;
+  const cleaned = value.trim();
+  if (!/^\+?\d{6,15}$/.test(cleaned)) return undefined;
+  return cleaned.startsWith('+') ? cleaned.slice(1) : cleaned;
+}
 
 export const whatsapp: ChannelAdapter = {
   replyWindowMs: 24 * 60 * 60_000,
@@ -14,34 +22,55 @@ export const whatsapp: ChannelAdapter = {
     const events: InboundEvent[] = [];
     for (const change of changes) {
       const value = object(object(change).value);
+      const contacts = array(value.contacts).map(object);
+      const accountId = string(object(value.metadata).phone_number_id);
       for (const rawMessage of array(value.messages)) {
         const message = object(rawMessage), interactive = object(message.interactive);
-        const recipient = string(message.from);
-        const contact = array(value.contacts).map(object).find(contact => contact.wa_id === recipient);
-        const text = message.type === 'text' ? string(object(message.text).body) : message.type === 'interactive' ? cardBrowseMessage(string(object(interactive.type === 'button_reply' ? interactive.button_reply : interactive.list_reply).id)) : undefined;
+        const rawBsuid = string(message.from_user_id) ?? string(message.user_id);
+        const rawFrom = string(message.from);
+        const contact = (rawBsuid ? contacts.find(entry => string(entry.user_id) === rawBsuid) : undefined)
+          ?? (rawFrom ? contacts.find(entry => string(entry.wa_id) === rawFrom) : undefined)
+          ?? (!rawBsuid && !rawFrom && contacts.length === 1 ? contacts[0] : undefined);
+        const bsuid = rawBsuid ?? string(contact?.user_id);
+        const phoneCandidate = rawFrom ?? string(contact?.wa_id);
+        const recipientPhone = normalizeWhatsAppPhone(phoneCandidate);
+        // Business-scoped user ID (BSUID) is the durable recipient when supplied; phone stays optional.
+        const recipient = bsuid ?? phoneCandidate;
+        const text = message.type === 'text'
+          ? string(object(message.text).body)
+          : message.type === 'interactive'
+            ? cardBrowseMessage(string(object(interactive.type === 'button_reply' ? interactive.button_reply : interactive.list_reply).id))
+            : undefined;
         const seconds = Number(message.timestamp);
-        events.push({ eventKey: string(message.id) ? `message:${message.id}` : await eventDigest(message), eventType: text ? 'message' : 'unsupported',
-          recipient, accountId: string(object(value.metadata).phone_number_id), profileName: string(object(contact?.profile).name),
-          messageText: text, eventTimestamp: Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined,
+        events.push({
+          eventKey: string(message.id) ? `message:${message.id}` : await eventDigest(message),
+          eventType: text ? 'message' : 'unsupported',
+          recipient,
+          ...(recipientPhone ? { recipientPhone } : {}),
+          accountId,
+          profileName: string(object(contact?.profile).name),
+          messageText: text,
+          eventTimestamp: Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined,
         });
       }
-      // Delivery receipts contain no guest turn and are acknowledged without a send.
+      // Delivery and read statuses contain no guest turn and are acknowledged without fabricating receipts.
     }
     return events;
   },
   async send({ event, text, card, locale, transport }) {
-    const token = process.env.WHATSAPP_ACCESS_TOKEN;
-    const account = event.accountId ?? process.env.WHATSAPP_PHONE_NUMBER_ID;
-    if (!token || !account || !event.recipient) return { state: 'rejected', reason: 'WhatsApp replies are not configured' };
-    const url = `https://graph.facebook.com/${graphVersion(process.env.WHATSAPP_GRAPH_API_VERSION)}/${encodeURIComponent(account)}/messages`;
+    if (!event.recipient) return { state: 'rejected', reason: 'WhatsApp reply has no recipient', retryable: false };
+    const account = resolveWhatsAppAccount(event.accountId, process.env);
+    if (!account.ok) return { state: 'rejected', reason: account.reason, retryable: false };
+    const url = `https://graph.facebook.com/${graphVersion(process.env.WHATSAPP_GRAPH_API_VERSION)}/${account.pathId}/messages`;
     const messages = richCardsEnabled('whatsapp') ? whatsappReplyMessages(text, card, locale ?? detectReplyLocale(event.messageText)) : [whatsappText(richReplyFallback(text, card))];
+    const address = whatsappAddressFields(event.recipient);
     let accepted = false;
     for (const content of messages) {
-      const result = await providerRequest(url, token, { messaging_product: 'whatsapp', to: event.recipient, ...content }, transport);
+      const result = await providerRequest(url, account.token, { messaging_product: 'whatsapp', recipient_type: 'individual', ...address, ...content }, transport);
       if (result.state !== 'sent') {
         // A known invalid card can fall back only when no earlier message was accepted.
         if (!accepted && result.state === 'rejected' && result.invalidPayload && content.type === 'interactive') {
-          return await providerRequest(url, token, { messaging_product: 'whatsapp', to: event.recipient, ...whatsappText(richReplyFallback(text, card)) }, transport);
+          return await providerRequest(url, account.token, { messaging_product: 'whatsapp', recipient_type: 'individual', ...address, ...whatsappText(richReplyFallback(text, card)) }, transport);
         }
         return accepted ? { state: 'uncertain', reason: 'WhatsApp accepted part of the reply; check before resending' } : result;
       }

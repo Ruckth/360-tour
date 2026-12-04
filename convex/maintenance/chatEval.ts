@@ -55,7 +55,7 @@ export const comparisonTurn = internalAction({
 	},
 	handler: async (ctx, args) => {
 		const session: Doc<'conversations'> | null = await ctx.runQuery(internal.messaging.chat.getSessionInternal, { sessionId: args.sessionId });
-		if (!session || !session.visitorId?.startsWith('eval:')) throw new Error('Comparison requires an eval session');
+		if (!session || !session.visitorId?.startsWith('eval:') || session.channel === 'email' || session.channel === 'sms') throw new Error('Comparison requires an eval session');
 		await ctx.runMutation(internal.maintenance.chatEval.writeMessage, { sessionId: args.sessionId, role: 'user', content: args.userMessage });
 		const toolTrace: NonNullable<GenerateConciergeReplyArgs['toolTrace']> = [];
 		const llmTrace: NonNullable<GenerateConciergeReplyArgs['llmTrace']> = [];
@@ -74,7 +74,7 @@ export const messagingTurn = internalAction({
 		const session: Doc<'conversations'> | null = await ctx.runQuery(internal.messaging.chat.getSessionInternal, {
 			sessionId: args.sessionId
 		});
-		if (!session?.visitorId?.startsWith('eval:')) throw new Error('Requires an eval session');
+		if (!session?.visitorId?.startsWith('eval:') || session.channel === 'email' || session.channel === 'sms') throw new Error('Requires an eval session');
 		await ctx.runMutation(internal.maintenance.chatEval.writeMessage, { sessionId: args.sessionId, role: 'user', content: args.userMessage });
 		const toolTrace: NonNullable<GenerateConciergeReplyArgs['toolTrace']> = [];
 		const channel = session.channel === 'web' ? 'whatsapp' : session.channel;

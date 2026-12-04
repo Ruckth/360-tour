@@ -1,22 +1,42 @@
 import { v } from 'convex/values';
 
-export const messagesFields = {
+const guestMessageFields = {
 		sessionId: v.id('conversations'),
 		role: v.union(v.literal('user'), v.literal('assistant')),
-		source: v.optional(v.literal('admin')),
 		replyToMessageId: v.optional(v.id('messages')),
 		content: v.string(),
 		action: v.optional(v.union(v.literal('booking'), v.literal('tour'), v.literal('none'))),
 		timestamp: v.number()
 	};
 
+export const messagesFields = { ...guestMessageFields, source: v.optional(v.literal('admin')) };
+
+/** Staff-only: an approved business fact exactly as the concierge received it for one turn. */
+export const factEvidenceValidator = v.object({
+  factId: v.string(), title: v.string(), scope: v.union(v.literal('property'), v.literal('global')),
+  propertySlug: v.optional(v.string()), revision: v.number(), source: v.string(),
+});
+/** Staff-only AI draft for a needs_staff turn. Never sent automatically; staff edit, use or discard it. */
+export const staffDraftValidator = v.object({
+  text: v.string(), kind: v.union(v.literal('proposal'), v.literal('checking')),
+  resolution: v.optional(v.union(v.literal('used'), v.literal('discarded'))), resolvedAt: v.optional(v.number()),
+});
+
 export const channelEventsFields = {
+    evidenceReview: v.optional(v.boolean()),
+    /** Staff-only provenance (B5) and draft (B6); never part of the guest transcript or projections. */
+    responseEvidence: v.optional(v.array(factEvidenceValidator)),
+    staffDraft: v.optional(staffDraftValidator),
+    /** B7: set when staff took over after generation and before any provider request. */
+    withheldAt: v.optional(v.number()),
+    /** Provider requests authorized in this dispatch; 0 is set at begin, so a refusal at 0 proves nothing was sent. */
+    providerRequests: v.optional(v.number()),
 		channel: v.union(v.literal('web'), v.literal('line'), v.literal('facebook'), v.literal('instagram'), v.literal('whatsapp')),
 		eventKey: v.string(),
-    recipient: v.optional(v.string()), accountId: v.optional(v.string()), profileName: v.optional(v.string()),
+    recipient: v.optional(v.string()), recipientPhone: v.optional(v.string()), accountId: v.optional(v.string()), profileName: v.optional(v.string()),
     admittedAt: v.optional(v.number()), replyToken: v.optional(v.string()), arrivedAt: v.optional(v.number()),
     claimToken: v.optional(v.string()), leaseExpiresAt: v.optional(v.number()), attempts: v.optional(v.number()), nextAttemptAt: v.optional(v.number()),
-    dispatchState: v.optional(v.union(v.literal('prepared'), v.literal('sending'), v.literal('sent'), v.literal('rejected'), v.literal('uncertain'))),
+    dispatchState: v.optional(v.union(v.literal('prepared'), v.literal('sending'), v.literal('sent'), v.literal('rejected'), v.literal('uncertain'), v.literal('withheld'))),
     responseText: v.optional(v.string()), responseModel: v.optional(v.string()), responseCardJson: v.optional(v.string()),
     responseOutcome: v.optional(v.union(v.literal('answered'), v.literal('awaiting_guest'), v.literal('needs_staff'))),
     locale: v.optional(v.string()), propertySlug: v.optional(v.string()), actionHint: v.optional(v.union(v.literal('booking'), v.literal('tour'), v.literal('none'))),
@@ -98,11 +118,13 @@ export const chatGetSessionResult = v.object({
 "createdAt": v.number(),
 "aiPaused": v.boolean(),
 "pendingServiceConfirmation": v.boolean(),
+"handoffAccepted": v.boolean(),
+"staffReplyHours": v.number(),
 });
 
 export const messageDocument = v.object({ ...messagesFields, _id: v.id('messages'), _creationTime: v.number() });
 export const channelEventDocument = v.object({ ...channelEventsFields, _id: v.id('channelEvents'), _creationTime: v.number() });
-export const chatGetMessagesResult = v.array(messageDocument);
+export const chatGetMessagesResult = v.array(v.object({ ...guestMessageFields, _id: v.id('messages'), _creationTime: v.number() }));
 
 export const chatSuggestionsNextForSessionResult = v.array(v.object({
 "source": v.literal("static"),

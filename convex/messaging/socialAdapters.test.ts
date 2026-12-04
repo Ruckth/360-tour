@@ -1,0 +1,399 @@
+// @vitest-environment edge-runtime
+import { convexTest } from 'convex-test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api, internal } from '../_generated/api';
+import { createHarness } from '../testing/harness';
+import { asTestOwner } from '../testing/staff.test-support';
+import { adapters } from './channels';
+import { fetchLinePushQuota, startLineLoadingIndicator } from './channels/line';
+import { richCardsEnabled } from './channels/richCardsEnabled';
+import { lineReplyMessages, metaReplyMessages, splitUtf8Text, utf8ByteLength } from '../shared/richMessages';
+import type { ReplyCard } from '../shared/replyCards';
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-04T12:00:00Z'));
+});
+
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+const sampleCard: ReplyCard = {
+  kind: 'properties',
+  items: [
+    {
+      title: 'Tideglass Pool Residence',
+      lines: ['THB 18,400 / per night', '4 guests'],
+      imageUrl: 'https://images.unsplash.com/villa-1.jpg',
+      actions: [
+        { type: 'message', label: 'Details', id: 'card:v1:property:pool-villa', text: 'Show details for villa pool-villa.' },
+        { type: 'uri', label: 'View 360° tour', url: 'https://resort.example/rooms/pool-villa?tour=1' },
+      ],
+    },
+  ],
+};
+
+describe('Messenger and Instagram cards, postbacks and UTF-8 limits', () => {
+  it('gates Messenger and Instagram rich cards behind explicit MESSAGING_RICH_CARDS tokens', () => {
+    vi.stubEnv('MESSAGING_RICH_CARDS', '');
+    expect(richCardsEnabled('facebook')).toBe(false);
+    expect(richCardsEnabled('instagram')).toBe(false);
+
+    vi.stubEnv('MESSAGING_RICH_CARDS', 'facebook, instagram');
+    expect(richCardsEnabled('facebook')).toBe(true);
+    expect(richCardsEnabled('instagram')).toBe(true);
+
+    vi.stubEnv('MESSAGING_RICH_CARDS', 'facebook-beta,instagram2');
+    expect(richCardsEnabled('facebook')).toBe(false);
+    expect(richCardsEnabled('instagram')).toBe(false);
+  });
+
+  it('keeps links intact and preserves Thai combining marks across 1,000-byte UTF-8 chunks', () => {
+    const url = 'https://resort.example/rooms/pool-villa?tour=1&checkIn=2027-02-14';
+    const text = `${'น้ำที่พัก'.repeat(35)} ${url} ${'ขอบคุณครับ'.repeat(20)}`;
+    const parts = splitUtf8Text(text, 1000);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.join('')).toBe(text);
+    for (const part of parts) {
+      expect(utf8ByteLength(part)).toBeLessThanOrEqual(1000);
+      expect(part).not.toContain('\uFFFD');
+    }
+    expect(parts.some(part => part.includes(url))).toBe(true);
+  });
+
+  it('sends Instagram generic template plus permanent desktop-readable text and quick replies when opted in', async () => {
+    vi.stubEnv('INSTAGRAM_ACCESS_TOKEN', 'ig-token');
+    vi.stubEnv('MESSAGING_RICH_CARDS', 'instagram');
+    const t = createHarness(convexTest);
+    await t.mutation(internal.messaging.ingress.accept, {
+      channel: 'instagram',
+      events: [{ eventKey: 'ig-1', recipient: 'ig-user-1', accountId: 'ig-biz-1', eventType: 'message', messageText: 'Show villas' }],
+    });
+    const event = (await t.run(ctx => ctx.db.query('channelEvents').take(1)))[0];
+    const payloads: Array<{ recipient: { id: string }; message: Record<string, unknown> }> = [];
+    const transport: typeof fetch = async (_url, init) => {
+      payloads.push(JSON.parse(String(init?.body)));
+      return new Response('{}');
+    };
+
+    const result = await adapters.instagram.send({ event, text: 'Tideglass Pool Residence is free.', card: sampleCard, siteUrl: 'https://resort.example', transport });
+    expect(result.state).toBe('sent');
+    expect(payloads).toHaveLength(2);
+    expect(payloads[0].message).toMatchObject({
+      attachment: {
+        type: 'template',
+        payload: {
+          template_type: 'generic',
+          elements: [{
+            title: 'Tideglass Pool Residence',
+            buttons: [
+              { type: 'postback', title: 'Details', payload: 'card:v1:property:pool-villa' },
+              { type: 'web_url', title: 'View 360° tour', url: 'https://resort.example/rooms/pool-villa?tour=1' },
+            ],
+          }],
+        },
+      },
+    });
+    // Instagram desktop web cannot render generic templates or quick replies, so the permanent text preserves the URL.
+    expect(payloads[1].message.text).toContain('https://resort.example/rooms/pool-villa?tour=1');
+    expect(payloads[1].message.text).toContain('Tideglass Pool Residence is free.');
+    expect(payloads[1].message.quick_replies).toEqual(expect.arrayContaining([
+      expect.objectContaining({ content_type: 'text', payload: 'intent=availability&locale=en' }),
+    ]));
+  });
+
+  it('does not fall back on non-payload errors (24h window closed) and marks partial acceptance uncertain', async () => {
+    vi.stubEnv('FACEBOOK_ACCESS_TOKEN', 'fb-token');
+    vi.stubEnv('MESSAGING_RICH_CARDS', 'facebook');
+    const t = createHarness(convexTest);
+    await t.mutation(internal.messaging.ingress.accept, {
+      channel: 'facebook',
+      events: [{ eventKey: 'fb-1', recipient: 'fb-user-1', accountId: 'page-1', eventType: 'message', messageText: 'Hi' }],
+    });
+    const event = (await t.run(ctx => ctx.db.query('channelEvents').take(1)))[0];
+
+    const windowClosed = vi.fn(async () => Response.json({ error: { code: 10, error_subcode: 2018278 } }, { status: 400 }));
+    expect(await adapters.facebook.send({ event, text: 'Hi', card: sampleCard, siteUrl: 'https://resort.example', transport: windowClosed })).toMatchObject({ state: 'rejected' });
+    expect(windowClosed).toHaveBeenCalledTimes(1);
+
+    const partialFailure = vi.fn()
+      .mockResolvedValueOnce(new Response('{}'))
+      .mockResolvedValueOnce(Response.json({ error: { code: 100 } }, { status: 400 }));
+    expect(await adapters.facebook.send({ event, text: 'Hi', card: sampleCard, siteUrl: 'https://resort.example', transport: partialFailure })).toMatchObject({ state: 'uncertain' });
+    expect(partialFailure).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['facebook', 'instagram'] as const)('decodes %s postbacks and quick replies into human-readable intent and never exposes opaque IDs', async channel => {
+    const objectType = channel === 'facebook' ? 'page' : 'instagram';
+    const events = await adapters[channel].normalize({
+      object: objectType,
+      entry: [{
+        messaging: [
+          { sender: { id: 'guest-1' }, recipient: { id: 'acct-1' }, timestamp: Date.now(), postback: { mid: 'pb-1', title: 'Details', payload: 'card:v1:property:pool-villa' } },
+          { sender: { id: 'guest-1' }, recipient: { id: 'acct-1' }, timestamp: Date.now(), postback: { mid: 'pb-2', title: '90 min', payload: 'card:v2:s:thai-massage:th:90' } },
+          { sender: { id: 'guest-1' }, recipient: { id: 'acct-1' }, timestamp: Date.now(), postback: { mid: 'pb-3', title: 'Prices', payload: 'intent=pricing&locale=th' } },
+          { sender: { id: 'guest-1' }, recipient: { id: 'acct-1' }, timestamp: Date.now(), message: { mid: 'qr-1', text: 'Check dates', quick_reply: { payload: 'intent=availability&locale=en' } } },
+          { sender: { id: 'guest-1' }, recipient: { id: 'acct-1' }, timestamp: Date.now(), postback: { mid: 'pb-opaque', title: 'Confirm booking', payload: 'OPAQUE_RAW_ID_999' } },
+          { sender: { id: 'guest-1' }, recipient: { id: 'acct-1' }, timestamp: Date.now(), postback: { mid: 'pb-evil', title: 'Yes', payload: 'card:v1:confirm:proposal-1' } },
+        ],
+      }],
+    });
+
+    expect(events[0]).toMatchObject({ eventType: 'postback', messageText: 'Show details for villa pool-villa.', postbackData: 'card:v1:property:pool-villa' });
+    expect(events[1]).toMatchObject({ eventType: 'postback', messageText: 'สนใจบริการ thai-massage · 90 นาที.' });
+    expect(events[2]).toMatchObject({ eventType: 'postback', messageText: 'ดูราคา' });
+    expect(events[3]).toMatchObject({ eventType: 'message', messageText: 'Check dates', postbackData: 'intent=availability&locale=en' });
+    expect(events[4]).toMatchObject({ eventType: 'postback', messageText: undefined });
+    expect(events[5]).toMatchObject({ eventType: 'postback', messageText: undefined });
+
+    const t = createHarness(convexTest);
+    await t.mutation(internal.messaging.ingress.accept, { channel, events });
+    const messages = await t.run(ctx => ctx.db.query('messages').take(10));
+    expect(messages.map(m => m.content)).toEqual([
+      'Show details for villa pool-villa.',
+      'สนใจบริการ thai-massage · 90 นาที.',
+      'ดูราคา',
+      'Check dates',
+    ]);
+    expect(messages.some(m => m.content.includes('OPAQUE_RAW_ID_999') || m.content.includes('card:v1:'))).toBe(false);
+  });
+
+  it('caps Meta generic templates at 10 elements and 3 buttons without mutating the card', () => {
+    const bigCard: ReplyCard = {
+      kind: 'services',
+      catalog: { label: 'See all services', url: 'https://resort.example/services' },
+      items: Array.from({ length: 12 }, (_, i) => ({
+        title: `Service ${i + 1}`,
+        lines: ['THB 1,500', '60 min'],
+        actions: [
+          { type: 'message', label: '60 min', id: `card:v2:s:svc-${i}:en:60`, text: '60 min' },
+          { type: 'message', label: '90 min', id: `card:v2:s:svc-${i}:en:90`, text: '90 min' },
+          { type: 'message', label: '120 min', id: `card:v2:s:svc-${i}:en:120`, text: '120 min' },
+        ],
+      })),
+    };
+    const snapshot = JSON.stringify(bigCard);
+    const messages = metaReplyMessages('facebook', 'Choose a service', bigCard, { richCards: true, locale: 'en' });
+    const first = messages[0];
+    if (!('attachment' in first)) throw new Error('Expected generic template');
+    expect(first.attachment.payload.elements).toHaveLength(10);
+    for (const el of first.attachment.payload.elements) {
+      expect(el.buttons?.length).toBeLessThanOrEqual(3);
+    }
+    expect(JSON.stringify(bigCard)).toBe(snapshot);
+  });
+});
+
+describe('WhatsApp BSUID, optional phone, account scope and legacy continuity', () => {
+  it('stores BSUID separately from phone, sends via recipient field, and shares addressing with staff claim', async () => {
+    vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'wa-token');
+    const t = createHarness(convexTest);
+    const admin = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'owner-wa' });
+    const bsuid = 'TH.9876543210987654';
+
+    const events = await adapters.whatsapp.normalize({
+      object: 'whatsapp_business_account',
+      entry: [{ changes: [{ value: {
+        metadata: { phone_number_id: 'wa-account-1' },
+        contacts: [{ user_id: bsuid, profile: { name: 'Narin' } }],
+        messages: [{ from_user_id: bsuid, id: 'wamid-bsuid-1', timestamp: String(Math.floor(Date.now() / 1000)), type: 'text', text: { body: 'Sawasdee' } }],
+      } }] }],
+    });
+    await t.mutation(internal.messaging.ingress.accept, { channel: 'whatsapp', events });
+
+    const [session] = await t.run(ctx => ctx.db.query('conversations').take(5));
+    expect(session.channelRecipientId).toBe(bsuid);
+    expect(session.channelAccountId).toBe('wa-account-1');
+    expect(session.visitorPhone).toBeUndefined();
+    expect(session.visitorContactHandle).toBeUndefined();
+    expect(session.visitorName).toBe('Narin');
+
+    // AI outbound uses `recipient` (not `to`) and account-scoped phone_number_id.
+    const [event] = await t.run(ctx => ctx.db.query('channelEvents').take(5));
+    const transport = vi.fn(async () => new Response('{}'));
+    expect(await adapters.whatsapp.send({ event, text: 'Hello Narin', siteUrl: 'https://resort.example', transport })).toMatchObject({ state: 'sent' });
+    const [url, init] = transport.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toContain('/wa-account-1/messages');
+    const body = JSON.parse(String(init.body));
+    expect(body.recipient).toBe(bsuid);
+    expect(body.to).toBeUndefined();
+
+    // Staff reply claim resolves the exact same BSUID and accountId.
+    const claim = await admin.mutation(api.messaging.adminReply.claim, {
+      sessionId: session._id,
+      requestId: 'wa-staff-bsuid-1',
+      content: 'Welcome to the resort!',
+    });
+    expect(claim).toMatchObject({ state: 'new', channel: 'whatsapp', recipient: bsuid, accountId: 'wa-account-1' });
+  });
+
+  it('preserves continuity for legacy phone-keyed conversations without permitting unauthorized merges across BSUIDs or accounts', async () => {
+    const t = createHarness(convexTest);
+    const phone = '66812345678';
+    // Legacy pre-rollout conversation keyed only by phone number.
+    const legacyId = await t.run(ctx => ctx.db.insert('conversations', {
+      channel: 'whatsapp',
+      visitorId: `whatsapp:${phone}`,
+      visitorPhone: phone,
+      visitorContactHandle: phone,
+      createdAt: Date.now() - 10_000,
+    }));
+
+    // Same guest now arrives with BSUID-A + same phone on account-1 -> upgrades legacy session in place.
+    const firstWithBsuid = await adapters.whatsapp.normalize({
+      object: 'whatsapp_business_account',
+      entry: [{ changes: [{ value: {
+        metadata: { phone_number_id: 'acct-1' },
+        contacts: [{ user_id: 'TH.AAA111', wa_id: phone, profile: { name: 'Guest A' } }],
+        messages: [{ from_user_id: 'TH.AAA111', from: phone, id: 'wamid-1', type: 'text', text: { body: 'Following up' } }],
+      } }] }],
+    });
+    await t.mutation(internal.messaging.ingress.accept, { channel: 'whatsapp', events: firstWithBsuid });
+
+    const upgraded = await t.run(ctx => ctx.db.get(legacyId));
+    expect(upgraded?.channelRecipientId).toBe('TH.AAA111');
+    expect(upgraded?.channelAccountId).toBe('acct-1');
+    expect(upgraded?.visitorPhone).toBe(phone);
+
+    // Different BSUID-B arriving with the same recycled phone must NOT merge into BSUID-A's conversation.
+    const recycledPhone = await adapters.whatsapp.normalize({
+      object: 'whatsapp_business_account',
+      entry: [{ changes: [{ value: {
+        metadata: { phone_number_id: 'acct-1' },
+        contacts: [{ user_id: 'TH.BBB222', wa_id: phone, profile: { name: 'Guest B' } }],
+        messages: [{ from_user_id: 'TH.BBB222', from: phone, id: 'wamid-2', type: 'text', text: { body: 'New owner of phone' } }],
+      } }] }],
+    });
+    await t.mutation(internal.messaging.ingress.accept, { channel: 'whatsapp', events: recycledPhone });
+
+    // Same BSUID-A arriving on a DIFFERENT WhatsApp business account must NOT merge across accounts.
+    const otherAccount = await adapters.whatsapp.normalize({
+      object: 'whatsapp_business_account',
+      entry: [{ changes: [{ value: {
+        metadata: { phone_number_id: 'acct-2' },
+        contacts: [{ user_id: 'TH.AAA111', profile: { name: 'Guest A' } }],
+        messages: [{ from_user_id: 'TH.AAA111', id: 'wamid-3', type: 'text', text: { body: 'Different account' } }],
+      } }] }],
+    });
+    await t.mutation(internal.messaging.ingress.accept, { channel: 'whatsapp', events: otherAccount });
+
+    const sessions = await t.run(ctx => ctx.db.query('conversations').take(10));
+    expect(sessions).toHaveLength(3);
+  });
+});
+
+describe('LINE altText, loading indicator and push quota', () => {
+  it('writes LINE Flex altText as a readable sentence and places quick replies on the final message', () => {
+    const messages = lineReplyMessages('Here is your villa.', sampleCard, [
+      { type: 'action', action: { type: 'postback', label: 'Check dates', data: 'intent=availability&locale=en', displayText: 'Check dates' } },
+    ]);
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toEqual({ type: 'text', text: 'Here is your villa.' });
+    const flex = messages[1] as { altText: string; quickReply?: { items: unknown[] } };
+    expect(flex.altText).toBe('Tideglass Pool Residence: THB 18,400 / per night, 4 guests.');
+    expect(flex.quickReply?.items).toHaveLength(1);
+  });
+
+  it('starts the LINE loading indicator with clamped 5-second multiples and fails silently', async () => {
+    const okTransport = vi.fn(async () => new Response('{}'));
+    expect(await startLineLoadingIndicator('U-guest', { token: 'line-token', loadingSeconds: 23, transport: okTransport })).toBe(true);
+    expect(okTransport).toHaveBeenCalledWith(
+      'https://api.line.me/v2/bot/chat/loading/start',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ chatId: 'U-guest', loadingSeconds: 25 }),
+      }),
+    );
+
+    const failingTransport = vi.fn(async () => { throw new Error('network down'); });
+    expect(await startLineLoadingIndicator('U-guest', { token: 'line-token', transport: failingTransport })).toBe(false);
+    expect(await startLineLoadingIndicator('U-guest', { token: '' })).toBe(false);
+  });
+
+  it('fires the LINE loading indicator at most once per admitted claim', async () => {
+    const t = createHarness(convexTest);
+    await t.mutation(internal.messaging.ingress.accept, {
+      channel: 'line',
+      events: [{ eventKey: 'line-load-1', recipient: 'U-guest-1', sourceType: 'user', eventType: 'message', messageText: 'Hi', replyToken: 'rt-1', eventTimestamp: Date.now() }],
+    });
+    const [event] = await t.run(ctx => ctx.db.query('channelEvents').take(1));
+    await t.mutation(internal.messaging.worker.claim, { eventId: event._id, token: 'claim-1' });
+    expect(await t.mutation(internal.messaging.ingress.admit, { eventId: event._id, claimToken: 'claim-1' })).toEqual({ newlyAdmitted: true });
+    // Re-running admit on the same or retried claim does not re-trigger loading.
+    expect(await t.mutation(internal.messaging.ingress.admit, { eventId: event._id, claimToken: 'claim-1' })).toEqual({ newlyAdmitted: false });
+  });
+
+  it('sends a LINE reply even while the loading request is pending', async () => {
+    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', 'fixture-token');
+    const called: string[] = [];
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/loading/start')) {
+        called.push('loading');
+        return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => {
+          called.push('loading cancelled');
+          reject(new Error('Request cancelled'));
+        }, { once: true }));
+      }
+      if (url.endsWith('/message/reply')) {
+        called.push('reply');
+        return Promise.resolve(Response.json({}));
+      }
+      throw new Error(`Unexpected fixture request to ${url}`);
+    }));
+    const t = createHarness(convexTest);
+    await t.mutation(internal.messaging.ingress.accept, { channel: 'line', events: [{
+      eventKey: 'line-follow-loading', recipient: 'U-guest-1', sourceType: 'user', eventType: 'follow',
+      profileName: 'Hana Sato', replyToken: 'fixture-reply-token', eventTimestamp: Date.now(),
+    }] });
+    const event = await t.run(ctx => ctx.db.query('channelEvents').first());
+    if (!event) throw new Error('Missing LINE event');
+    await t.action(internal.messaging.worker.run, { eventId: event._id });
+    expect(called).toEqual(['loading', 'loading cancelled', 'reply']);
+    expect(await t.run(ctx => ctx.db.get(event._id))).toMatchObject({ status: 'replied' });
+  });
+
+  it('fetches LINE push quota and flags low (<10%) and exhausted states accurately', async () => {
+    expect(await fetchLinePushQuota({ token: '' })).toEqual({ state: 'unconfigured' });
+
+    const mockEndpoints = (quota: object, consumption: object): typeof fetch => async (input) => {
+      const url = String(input);
+      if (url.endsWith('/quota')) return Response.json(quota);
+      if (url.endsWith('/consumption')) return Response.json(consumption);
+      return new Response('not found', { status: 404 });
+    };
+
+    // Exactly 10% remaining (20 of 200) -> not yet low.
+    expect(await fetchLinePushQuota({ token: 'tok', now: 100, transport: mockEndpoints({ type: 'limited', value: 200 }, { totalUsage: 180 }) })).toEqual({
+      state: 'limited', limit: 200, used: 180, remaining: 20, remainingRatio: 0.1, low: false, exhausted: false, fetchedAt: 100,
+    });
+
+    // Below 10% remaining (19 of 200) -> low warning.
+    expect(await fetchLinePushQuota({ token: 'tok', now: 100, transport: mockEndpoints({ type: 'limited', value: 200 }, { totalUsage: 181 }) })).toMatchObject({
+      state: 'limited', remaining: 19, low: true, exhausted: false,
+    });
+
+    // Exhausted (200 of 200).
+    expect(await fetchLinePushQuota({ token: 'tok', now: 100, transport: mockEndpoints({ type: 'limited', value: 200 }, { totalUsage: 200 }) })).toMatchObject({
+      state: 'limited', remaining: 0, low: false, exhausted: true,
+    });
+
+    // Unlimited plan.
+    expect(await fetchLinePushQuota({ token: 'tok', now: 100, transport: mockEndpoints({ type: 'none' }, { totalUsage: 42 }) })).toEqual({
+      state: 'unlimited', used: 42, fetchedAt: 100,
+    });
+  });
+
+  it('enforces chat-desk authorization on the getPushQuota action', async () => {
+    const t = createHarness(convexTest);
+    await expect(t.action(api.messaging.channels.line.getPushQuota, {})).rejects.toThrow(/Not authenticated/);
+
+    vi.stubEnv('LINE_CHANNEL_ACCESS_TOKEN', '');
+    const admin = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'owner-line' });
+    expect(await admin.action(api.messaging.channels.line.getPushQuota, {})).toEqual({ state: 'unconfigured' });
+  });
+});

@@ -192,6 +192,39 @@ Ingress checks the signature against the raw request bytes, then awaits one tran
 
 Read [the Phase 2 cutover runbook](docs/architecture/phase2-cutover-runbook.md) before enabling traffic. An uncertain send requires owner reconciliation; replaying the provider webhook cannot cause an automatic duplicate send. LINE push requires explicit reply-token expiry rejection, never local age, a generic invalid/used token, a timeout or a crashed action.
 
+## Email and SMS channels (staff-owned, staged)
+
+Email and SMS conversations are answered only by staff. Inbound messages go to the chat desk inbox with AI paused; no automatic reply, AI draft or worker dispatch runs on these channels. All variables below belong in **Convex**, never in Vercel or any `PUBLIC_`/`NEXT_PUBLIC_` variable. Staff replies use the existing admin reply route, which hands email/SMS sends to the Convex action `messaging/staffInbox:deliverReply`, so Vercel needs no email or SMS provider keys.
+
+| Name (Convex) | Stage | Notes |
+| --- | --- | --- |
+| `EMAIL_CHANNEL_INBOUND_ENABLED` | 1 · receive | `1` accepts signed `email.received` webhooks. Any other value returns 503, so Resend keeps retrying until the channel is enabled. |
+| `RESEND_INBOUND_WEBHOOK_SECRET` | 1 · receive | Signing secret of the Resend webhook, format `whsec_…`. Example only: `whsec_ZHVtbXktZHVtbXktZHVtbXk=`. |
+| `EMAIL_CHANNEL_ADDRESSES` | 1 · receive | Comma-separated resort receiving addresses, for example `hello@inbound.example.com`. Mail to other addresses is acknowledged and dropped. Replies use `local+<token>@domain` of the same address as Reply-To. |
+| `RESEND_API_KEY` | 1 · receive, 2 · reply | Existing key. It must be able to read received emails (`GET /emails/receiving/{id}`), read sent emails (`GET /emails/{id}`) and send (a full-access key; a sending-only key cannot read). |
+| `EMAIL_CHANNEL_REPLY_ENABLED` | 2 · reply | `1` lets staff reply from the desk. Otherwise the reply claim is refused and the inbox stays untouched. |
+
+Resend prerequisites: verify the receiving domain (MX to Resend) and enable sending on the same domain so the resort address can be the From address; create a webhook for `email.received` and `email.sent` pointing to `https://<convex-site>/email/webhook` (production `https://wary-toad-189.convex.site/email/webhook`). Verification uses the `svix-id`, `svix-timestamp` and `svix-signature` headers over the raw body, with a five-minute replay window. A duplicate delivery of the same email id is stored once. Each processing attempt claims the inbound row under a two-minute lease and schedules that row's own watchdog, so a crashed worker or a failed record leaves a pending row that is reclaimed when the lease ends; a redelivered webhook also re-kicks a due pending row. There is no global cron. Reading or recording is retried with backoff up to six attempts in total, then the row is marked `failed` for an operator. While `EMAIL_CHANNEL_INBOUND_ENABLED` is off or maintenance is on, pending rows are left untouched; after turning it back on, run `bun run convex run messaging/staffInbox:resumePendingEmail '{}'` until it returns `0` (50 rows per run).
+
+Threading: a reply joins an existing conversation only when it comes from the same sender to the same resort address (direct To/Cc recipients) **and** either reaches that conversation's private Reply-To alias (and DMARC did not fail) or, with a DMARC pass, references a message already in that conversation: the guest's own earlier mail or a staff reply. Anything else starts a new conversation, so a forged From or copied References header can never land in another guest's thread. Every stored reference is scoped to that resort address and guest address, so a copied Message-ID or the same ID at an independent resort cannot match. After Resend accepts a staff reply, its RFC Message-ID (not the Resend API id) is read with `GET /emails/{id}` (five read-only tries) or taken from the `email.sent` webhook, and stored only when the reported From and To match the conversation's resort→guest pair. A failed lookup never resends; the Reply-To alias still threads replies. The desk's session list and detail never return the Reply-To token; SMS consent appears only in the detail view, read from the live consent ledger. Email bodies are stored as plain text; HTML is converted to text and never rendered. Staff replies send a plain-text part and an escaped HTML part with `In-Reply-To`/`References`, and use the `Idempotency-Key` `staff-reply/<requestId>`. An unconfirmed send fails the attempt with a "check before resending" message; it is never retried automatically.
+
+### SMS pilot (Twilio, Convex env only)
+
+| Variable | Stage | Purpose |
+| --- | --- | --- |
+| `SMS_CHANNEL_INBOUND_ENABLED` | 1 · receive | `1` enables `POST /sms/webhook` for signed Twilio inbound SMS. Any other value returns `503`. |
+| `SMS_TWILIO_WEBHOOK_URL` | 1 · receive | Exact trusted public HTTPS webhook URL (for example `https://your-deployment.convex.site/sms/webhook`). `X-Twilio-Signature` is verified **only** against this configured URL — never against `request.url` or `Host`. Missing or non-HTTPS values fail closed with `503`. |
+| `TWILIO_ACCOUNT_SID` | 1 · receive, 2 · reply | Twilio Account SID (`AC…`). Verified on inbound webhooks when set, and used for Basic auth on outbound Messages API sends. |
+| `TWILIO_AUTH_TOKEN` | 1 · receive, 2 · reply | Twilio Auth Token used to verify `X-Twilio-Signature` (HMAC-SHA1) and authenticate outbound sends. |
+| `SMS_CHANNEL_SENDERS` | 1 · receive, 2 · reply | Comma-separated resort SMS senders (E.164 numbers and/or 1–11 character one-way alphanumeric sender IDs). |
+| `SMS_TWO_WAY_NUMBERS` | 1 · receive | **Explicit allowlist (default off):** comma-separated E.164 numbers from `SMS_CHANNEL_SENDERS` confirmed to receive two-way inbound SMS and `STOP`/`START`/`HELP` replies. Leaving this unset or empty treats every sender (including E.164 numbers) as one-way. Alphanumeric sender IDs are always one-way. |
+| `SMS_DEFAULT_SENDER` | 2 · reply | Optional default sender from `SMS_CHANNEL_SENDERS` pre-selected in the staff consent dialog. |
+| `SMS_CHANNEL_REPLY_ENABLED` | 2 · reply | `1` enables staff-approved outbound SMS sends after live per-resort E.164 consent verification. Any other value fails closed before claiming. |
+| `SMS_ALLOWED_URL_DOMAINS` | 2 · reply | Comma-separated registered HTTPS domains allowed in pilot SMS links (merged with `SITE_URL` HTTPS host). URL shorteners, `http://`, bare domains and unregistered domains are blocked under Thailand SMS policy. |
+| `SMS_HELP_CONTACT` | 1 · receive, 2 · reply | Staffed contact route returned in `HELP` TwiML and **required** for one-way routes; outbound messages on one-way routes must visibly include this opt-out route for the guest. |
+
+Twilio and Thailand pilot prerequisites: register the sender ID / phone number with Twilio for Thailand routes, register any full HTTPS landing domains in Twilio's Thailand URL whitelist and list the exact domains in `SMS_ALLOWED_URL_DOMAINS`, configure Twilio's inbound webhook to `POST https://<convex-site>/sms/webhook` with `application/x-www-form-urlencoded` only on numbers verified and explicitly allowlisted in `SMS_TWO_WAY_NUMBERS`, and test `STOP`, `START`, `HELP` (both with Twilio `OptOutType` returning empty TwiML and without `OptOutType` returning deterministic TwiML), and one-way desk opt-out before enabling `SMS_CHANNEL_REPLY_ENABLED=1`. Outbound sends never auto-retry after a network timeout or 5xx (`SmsUncertainError`); staff check the Twilio message log before resending.
+
 ## Deployment
 
 Deploy with the Vercel Git integration or with:

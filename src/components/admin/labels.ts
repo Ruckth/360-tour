@@ -11,6 +11,8 @@ export const SOURCE_LABELS: Record<string, string> = {
   facebook: "Facebook Messenger",
   line: "LINE",
   instagram: "Instagram",
+  email: "Email",
+  sms: "SMS",
   admin: "Manual",
   booking_com: "Booking.com",
   airbnb: "Airbnb",
@@ -31,9 +33,11 @@ const GUEST_LABELS: Record<string, string> = {
   web: "Web guest",
   whatsapp: "WhatsApp guest",
   line: "LINE guest",
-  facebook: "Facebook guest",
-  messenger: "Facebook guest",
+  facebook: "Messenger guest",
+  messenger: "Messenger guest",
   instagram: "Instagram guest",
+  email: "Email guest",
+  sms: "SMS guest",
 };
 
 export function guestLabel(channel?: string | null) {

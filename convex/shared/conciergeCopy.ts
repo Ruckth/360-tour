@@ -1,3 +1,4 @@
+import { handoffAcceptedReply } from './handoffCopy';
 export const locales = ['en','th','zh-CN','ja','ko','fr','de','es','ru','it','hi'] as const;
 type Locale = typeof locales[number];
 const defaultLocale = 'en';
@@ -15,6 +16,28 @@ const unknownCopy: Record<string, string> = {
   it: "Non ho ancora informazioni verificate. Contatta qui il proprietario.",
   hi: "अभी सत्यापित जानकारी नहीं है। कृपया इस चैट में मेज़बान से संपर्क करें।",
 };
+
+// First sentence only: an accepted handoff follows it with the neutral handoff acknowledgement.
+const unknownMissingCopy: Record<string, string> = {
+  en: "I do not have verified information about that yet.",
+  th: "ยังไม่มีข้อมูลที่ยืนยันแล้วเกี่ยวกับเรื่องนี้",
+  ko: "아직 확인된 정보가 없습니다.",
+  "zh-CN": "目前没有经过确认的信息。",
+  ja: "確認済みの情報がありません。",
+  fr: "Je n’ai pas encore d’information vérifiée.",
+  de: "Dazu habe ich noch keine bestätigten Informationen.",
+  es: "Aún no tengo información verificada.",
+  ru: "Подтверждённой информации пока нет.",
+  it: "Non ho ancora informazioni verificate.",
+  hi: "अभी सत्यापित जानकारी नहीं है।",
+};
+
+/** Missing facts plus the accepted-handoff acknowledgement; use only after the handoff was recorded. */
+export function unknownHandoffReply(message: string, locale: string | undefined, staffReplyHours: number) {
+  const resolved = locale ?? detectReplyLocale(message);
+  const missing = (resolved && unknownMissingCopy[resolved]) || unknownMissingCopy.en;
+  return `${missing} ${handoffAcceptedReply(resolved, staffReplyHours)}`;
+}
 
 export function unknownReply(locale?: string | null) {
   const reply = locale ? unknownCopy[locale] : undefined;

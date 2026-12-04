@@ -25,10 +25,11 @@ type ContactApp = "whatsapp" | "line";
 /** Each app keeps its own draft handle; only the selected app's handle is ever submitted. */
 export type ContactForm = {
   email: string;
+  allowEmailFollowUp: boolean;
   preferredApp: ContactApp;
   handles: Record<ContactApp, string>;
 };
-export const emptyContactForm: ContactForm = { email: "", preferredApp: "whatsapp", handles: { whatsapp: "", line: "" } };
+export const emptyContactForm: ContactForm = { email: "", allowEmailFollowUp: false, preferredApp: "whatsapp", handles: { whatsapp: "", line: "" } };
 export const selectedContactHandle = (form: ContactForm) => form.handles[form.preferredApp];
 const contactApps: ContactApp[] = ["whatsapp", "line"];
 
@@ -138,6 +139,7 @@ export function ChatComposer({
                   setContactForm((current) => ({
                     ...current,
                     email: event.target.value,
+                    allowEmailFollowUp: false,
                   }))
                 }
                 className="h-9 rounded-lg text-base md:text-sm"
@@ -198,6 +200,13 @@ export function ChatComposer({
                 />
               </div>
             </div>
+            {contactForm.email.trim() && (
+              <label className="flex items-start gap-2 py-1 text-xs">
+                <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={contactForm.allowEmailFollowUp}
+                  onChange={event => setContactForm(current => ({ ...current, allowEmailFollowUp: event.target.checked }))} />
+                {t("allowEmailFollowUp")}
+              </label>
+            )}
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs text-slate-700 dark:text-slate-300">
                 {contactStatus === "saved"
