@@ -1,5 +1,5 @@
 import type { TestConvexForDataModel } from 'convex-test';
-import type { DataModel, Id } from '../_generated/dataModel';
+import type { DataModel, Doc, Id } from '../_generated/dataModel';
 import { internal } from '../_generated/api';
 import { recordGuest, LEASE_MS } from '../messaging/pipeline';
 import { insertChannelEvent } from '../messaging/inboxProjection';
@@ -21,7 +21,7 @@ export async function commitTestAssistant(t: TestConvexForDataModel<DataModel>, 
     if (!session) throw new Error('Session not found');
     const now = Date.now();
     return insertChannelEvent(ctx, {
-      channel: session.channel, eventKey: crypto.randomUUID(), eventType: 'message', sessionId: args.sessionId,
+      channel: session.channel as Doc<'channelEvents'>['channel'], eventKey: crypto.randomUUID(), eventType: 'message', sessionId: args.sessionId,
       userMessageId: args.replyToMessageId, actionHint: args.action, status: 'processing', claimToken,
       processingStartedAt: now, leaseExpiresAt: now + LEASE_MS, attempts: 1, createdAt: now, updatedAt: now,
       responseText: args.content, responseModel: 'test', responseOutcome: args.outcome,

@@ -108,3 +108,4 @@ export { manualReduction } from '../shared/staffDiscount';
 
 export { OWNER_MANAGEMENT_MESSAGE } from './private/owners';
 export { marketingAccess, requireMarketingPermission } from './private/marketingAccess';
+export { eligibleChatAssignee, listChatAssignees } from './private/chatAssignees';

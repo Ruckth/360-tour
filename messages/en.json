@@ -363,6 +363,8 @@
     }
   },
   "Chat": {
+    "callbackFailed": "We couldn’t confirm your callback request. Please try again.",
+    "allowEmailFollowUp": "Email me about this chat.",
     "sendRateLimited": "Chat’s hourly message limit has been reached. Your message wasn’t sent. Please try again later or email us.",
     "sendFailed": "We couldn’t confirm your message was sent. Please try again; your draft is saved.",
     "defaultTitle": "Auralis concierge",
@@ -416,7 +418,6 @@
     "noConvex": "I can help compare villas here, and live chat will connect once Convex is configured for this Next.js app.",
     "fallback": "Please try again, or contact us below.",
     "sent": "I sent that to the concierge. Please use WhatsApp if you need an immediate reply.",
-    "staffWillReply": "A team member will reply here shortly.",
     "browserGateTitle": "Opening chat in Chrome",
     "browserGateTitleSafari": "Opening chat in Safari",
     "browserGateDescription": "This app browser can hide the keyboard or lose chat state. We are opening the same chat in Chrome for a smoother experience.",

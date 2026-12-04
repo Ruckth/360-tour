@@ -239,4 +239,29 @@ describe("useAdminReplyComposer", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(composer).toMatchObject({ draft: "", pending: false, error: null, status: null });
   });
+
+  it("reuses the same requestId when retrying an unchanged draft after failure and mints a new one after editing", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 502, json: async () => { throw new SyntaxError("bad json"); } } as unknown as Response)
+      .mockResolvedValueOnce(response(false, { error: "This reply was already attempted. Check the transcript before sending again." }))
+      .mockResolvedValueOnce(response(true, { channel: "instagram" }));
+    vi.stubGlobal("fetch", fetchMock);
+    await render(A);
+    await act(async () => composer.setDraft("Your transfer is booked."));
+    await act(async () => composer.send());
+    expect(composer.error).toContain("Reply delivery could not be confirmed");
+
+    // Retrying the exact same draft reuses the original requestId so the server cannot duplicate-send.
+    await act(async () => composer.send());
+    const firstBody = JSON.parse(fetchMock.mock.calls[0][1].body as string) as { requestId: string };
+    const retryBody = JSON.parse(fetchMock.mock.calls[1][1].body as string) as { requestId: string };
+    expect(retryBody.requestId).toBe(firstBody.requestId);
+
+    // Editing the draft mints a fresh requestId for the revised message.
+    await act(async () => composer.setDraft("Your transfer is booked at 14:00."));
+    await act(async () => composer.send());
+    const editedBody = JSON.parse(fetchMock.mock.calls[2][1].body as string) as { requestId: string };
+    expect(editedBody.requestId).not.toBe(firstBody.requestId);
+    expect(composer).toMatchObject({ draft: "", status: "Reply accepted by Instagram. Delivery is not confirmed." });
+  });
 });

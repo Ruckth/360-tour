@@ -1,4 +1,4 @@
-import { Globe2, MessageCircle } from "lucide-react";
+import { Globe2, Mail, MessageCircle, MessageSquareText } from "lucide-react";
 import { staffDateTime } from "@/lib/staff-time";
 import { ContactAppBrandIcon } from "@/components/chat/ContactAppBrandIcon";
 import { adminChatVisitorLabel } from "@/components/admin/admin-chat-labels";
@@ -51,5 +51,7 @@ export function ChannelIcon({
     return <ContactAppBrandIcon app={channel} className={className} />;
   }
   if (channel === "web") return <Globe2 className={cn("h-4 w-4", className)} aria-hidden="true" />;
+  if (channel === "email") return <Mail className={cn("h-4 w-4", className)} aria-hidden="true" />;
+  if (channel === "sms") return <MessageSquareText className={cn("h-4 w-4", className)} aria-hidden="true" />;
   return <MessageCircle className={cn("h-4 w-4", className)} aria-hidden="true" />;
 }

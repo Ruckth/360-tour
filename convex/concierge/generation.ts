@@ -3,14 +3,15 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { type ActionCtx } from '../auth/model';
 import { mentionsCoupon, unverifiedCouponReply } from '../shared/chatCouponCopy';
 import { proposalIdentity } from '../shared/chatWriteGuard';
-import type { ReplyOutcome } from '../messaging/model';
+import { handoffAccepted, type ReplyOutcome } from '../messaging/model';
+import { handoffAcceptedReply, staffReplyHoursFor } from '../shared/handoffCopy';
 import { propertyMediaHost } from '../shared/imageUrls';
 import { isCardTool, replyCardFromTool, type ReplyCard } from '../shared/replyCards';
 import type { EffectiveSettings } from '../shared/siteSettings';
 import { detectReplyLocale } from "../shared/conciergeCopy";
 import type { DurableTool } from '../messaging/model';
 import { loadTurnContext } from './context';
-import { cancellationPolicyReply, capabilityReply, checkTimeReply, getResortRealityDisclosure, getUnknownFallbackResponse, isCancellationPolicyQuestion, isCheckTimeQuestion, replyLocale } from '../shared/conciergeCopy';
+import { cancellationPolicyReply, capabilityReply, checkTimeReply, getResortRealityDisclosure, getUnknownFallbackResponse, unknownHandoffReply, isCancellationPolicyQuestion, isCheckTimeQuestion, replyLocale } from '../shared/conciergeCopy';
 import type { LlmCallTrace } from './llm';
 import { callAI, classifyComplexity, DEFAULT_AI_API_BASE_URL, DEFAULT_AI_MODEL } from './llm';
 import { addPromptChars, createTurnId, emitConciergeTurnLog, recordModelRequest, recordStage, recordTool, startTurnMetrics, type TurnMetrics } from './metrics';
@@ -18,6 +19,7 @@ import { BOOKING_TOOLS, SERVICE_BOOKING_TOOLS, TOOLS } from './tools/metadata';
 import { executeTool } from './tools/dispatcher';
 import { conciergeReplyOutcome } from './outcome';
 import { buildPrompt } from './prompt';
+import { addFactEvidence, factEvidenceFromResult, staffDraftFor, type FactEvidence, type StaffDraft } from './staffDraft';
 import { runConciergeTurn } from './turn';
 
 export type GenerateConciergeReplyArgs = {
@@ -46,6 +48,7 @@ async function recordUnknownFallback(
     "sessionId" | "userMessage" | "propertySlug" | "locale" | "replyToMessageId" | "durableTurn"
   >,
   session: Doc<"conversations">,
+  staffReplyHours: number,
 ) {
   await ctx.runMutation(internal.concierge.knowledge.recordUnknownQuestion, {
     sessionId: args.sessionId,
@@ -56,8 +59,12 @@ async function recordUnknownFallback(
     pageUrl: session.currentPath,
   });
 
+  // Promise a callback only when the handoff was recorded (not superseded, closed or archived).
+  const after = await ctx.runQuery(internal.messaging.chat.getSessionInternal, { sessionId: args.sessionId });
   return {
-    response: getUnknownFallbackResponse(args.userMessage, args.locale),
+    response: after && handoffAccepted(after) && (!args.replyToMessageId || args.replyToMessageId === after.handoffAcceptedMessageId)
+      ? unknownHandoffReply(args.userMessage, args.locale, after.handoffPromisedHours ?? staffReplyHours)
+      : getUnknownFallbackResponse(args.userMessage, args.locale),
     model: "unknown_fallback",
   };
 }
@@ -112,7 +119,11 @@ async function policyReply(
 }
 
 /** committed is present when a booking/service/cancellation write succeeded in this turn. */
-export type ConciergeReply = { response: string; model: string; outcome?: ReplyOutcome; card?: ReplyCard; committed?: { tool: string } };
+export type ConciergeReply = { response: string; model: string; outcome?: ReplyOutcome; card?: ReplyCard; committed?: { tool: string };
+  /** Staff-only: approved facts frozen as this turn received them (B5). */
+  evidence?: FactEvidence[];
+  /** Staff-only: editable proposal for a needs_staff turn; never sent automatically (B6). */
+  staffDraft?: StaffDraft };
 
 export function withReplyOutcome(reply: ConciergeReply): ConciergeReply {
   return { ...reply, ...conciergeReplyOutcome(reply.response, reply.model), ...(reply.outcome ? { outcome: reply.outcome } : {}) };
@@ -174,7 +185,7 @@ export async function generateConciergeReply(
       return { response: unverifiedCouponReply(args.locale ?? replyLocale(args.userMessage)), model: 'fallback', outcome: 'awaiting_guest' };
     }
     emit('unknown_fallback', 'unknown_fallback');
-    return await recordUnknownFallback(ctx, args, session);
+    return await recordUnknownFallback(ctx, args, session, staffReplyHoursFor(properties, session.propertySlug));
   }
 
   const selectedModel = args.evalModel ?? (complexity === 'simple' ? simpleModel : complexModel);
@@ -183,6 +194,7 @@ export async function generateConciergeReply(
   const toolsUsed: string[] = [];
   let card: ReplyCard | undefined;
   const factRevisions: Array<{ factId: string; revision: number }> = [];
+  const frozen: FactEvidence[] = [];
   const response = await runConciergeTurn({
     message: args.userMessage,
     messages: apiMessages,
@@ -203,6 +215,7 @@ export async function generateConciergeReply(
         const evidence = JSON.parse(trace.result) as { error?: string; facts?: Array<{ factId: string; revision: number }> };
         if (!evidence.error && typeof trace.args.propertySlug === 'string') answerPropertySlug = trace.args.propertySlug;
         factRevisions.push(...(evidence.facts ?? []).map(({ factId, revision }) => ({ factId, revision })));
+        addFactEvidence(frozen, factEvidenceFromResult(trace.result));
       }
       if (trace.result.includes('Offer to connect the guest with the host.')) {
         await ctx.runMutation(internal.messaging.staffHandoff.alertStaffForHandoff, { sessionId: args.sessionId, ...(args.durableTurn ? { durableTurn: args.durableTurn } : {}), lastMessage: args.userMessage, replyToMessageId: args.replyToMessageId })
@@ -237,17 +250,24 @@ export async function generateConciergeReply(
   );
   const finalModel = response.failed ? 'tool_fallback' : selectedModel;
   const outcome = response.outcome ?? conciergeReplyOutcome(response.content ?? '', finalModel).outcome;
+  if (!response.content?.trim() || response.content.includes('[[UNKNOWN]]')) {
+    emit('unknown_fallback', 'unknown_fallback');
+    return { ...await recordUnknownFallback(ctx, { ...args, propertySlug: answerPropertySlug }, session, staffReplyHoursFor(properties, session.propertySlug)), evidence: frozen };
+  }
+
   if (outcome === 'needs_staff') {
-    await ctx.runMutation(internal.messaging.staffHandoff.alertStaffForHandoff, {
+    const accepted = await ctx.runMutation(internal.messaging.staffHandoff.alertStaffForHandoff, {
       sessionId: args.sessionId,
       ...(args.durableTurn ? { durableTurn: args.durableTurn } : {}),
       lastMessage: args.userMessage,
-      replyToMessageId: args.replyToMessageId
-    }).catch((error) => console.error('Could not queue staff handoff alert:', error));
-  }
-  if (!response.content?.trim() || response.content.includes('[[UNKNOWN]]')) {
-    emit('unknown_fallback', 'unknown_fallback');
-    return await recordUnknownFallback(ctx, { ...args, propertySlug: answerPropertySlug }, session);
+      replyToMessageId: args.replyToMessageId,
+    });
+    const current = accepted ? await ctx.runQuery(internal.messaging.chat.getSessionInternal, {sessionId: args.sessionId}) : null;
+    const recorded = current && handoffAccepted(current) && (!args.replyToMessageId || current.handoffAcceptedMessageId === args.replyToMessageId);
+    emit('handoff', finalModel);
+    return {response: recorded ? handoffAcceptedReply(args.locale ?? detectReplyLocale(args.userMessage), current.handoffPromisedHours)
+      : getUnknownFallbackResponse(args.userMessage, args.locale), model: finalModel, outcome, evidence: frozen,
+      staffDraft: staffDraftFor(response.failed ? undefined : response.content, args.userMessage, args.locale ?? replyLocale(args.userMessage))};
   }
 
   emit(response.failed ? 'tool_fallback' : 'ai', finalModel);
@@ -255,7 +275,8 @@ export async function generateConciergeReply(
     response: response.content,
     model: finalModel,
     outcome,
-    ...(!response.failed && outcome !== 'needs_staff' && card ? { card } : {}),
+    evidence: frozen,
+    ...(!response.failed && card ? { card } : {}),
     // Lets a messaging adapter that already timed out see that a write committed.
     ...(response.committedTool ? { committed: { tool: response.committedTool } } : {})
   };

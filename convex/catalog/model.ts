@@ -1,7 +1,27 @@
-import type { Doc } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
+import type { QueryCtx } from '../_generated/server';
+import { normalizeStaffReplyHours } from '../shared/handoffCopy';
 
 export { initializeReviewStats, adjustReviewStats } from './reviewStats';
 export { preparePropertyPriceEdit } from './private/propertyEdits';
+
+/**
+ * The callback time promised by the conversation's own resort. Each property keeps its own value, so two
+ * resorts in one deployment never share a promise; an unknown or unset property states no time (0).
+ */
+export async function propertyStaffReplyHours(ctx: QueryCtx, ref: { propertyId?: Id<'properties'>; propertySlug?: string }) {
+	// The slug follows the conversation's current villa; propertyId is only the creation-time hint.
+	const slug = ref.propertySlug;
+	const property = slug ? await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', slug)).unique()
+		: ref.propertyId ? await ctx.db.get(ref.propertyId) : null;
+	return normalizeStaffReplyHours(property?.staffReplyHours);
+}
+
+/** Server-side lookup for binding a conversation to a configured resort: only an existing, active property. */
+export async function activePropertyRef(ctx: QueryCtx, slug: string) {
+	const property = await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', slug)).unique();
+	return property?.status === 'active' ? { propertyId: property._id, propertySlug: property.slug } : null;
+}
 
 export type PublicProperty = NonNullable<ReturnType<typeof toPublicProperty>>;
 

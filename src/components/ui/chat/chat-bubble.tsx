@@ -1,3 +1,4 @@
+import { ConciergeBell } from "lucide-react";
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
@@ -19,13 +20,13 @@ export const ChatBubble = React.forwardRef<
 ));
 ChatBubble.displayName = "ChatBubble";
 
-export function ChatBubbleAvatar({ label }: { label: string }) {
+export function ChatBubbleAvatar() {
   return (
     <span
       aria-hidden="true"
       className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gold/15 text-xs font-semibold text-foreground"
     >
-      {label}
+      <ConciergeBell className="size-4" />
     </span>
   );
 }

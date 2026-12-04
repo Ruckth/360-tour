@@ -1,3 +1,5 @@
+import { deleteSessionChildrenBatch } from './sessionDeletion';
+import { readChatQuality } from './chatQuality';
 import { readChatLinkedStay } from '../bookings/model';
 import { PRIMARY_BRANCH, readBranchByKey } from '../branches/model';
 import { inboxProjectionReady } from './inboxProjection';
@@ -5,10 +7,11 @@ import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
-import { adminMutation, adminQuery, internalMutation, findStaffGrantByEmail, canAccessResortDesk, validStaffEmail, type MutationCtx, type QueryCtx } from '../auth/model';
+import { adminMutation, adminQuery, internalMutation, eligibleChatAssignee, listChatAssignees, findStaffGrantByEmail, canAccessResortDesk, validStaffEmail, type QueryCtx } from '../auth/model';
 import { isChatSessionActive } from '../shared/chatPresence';
 import { getAdminChatMessageCount, getAdminChatSortAt, normalizeAdminSearchText } from './adminChatMetadata';
 import { getChannelReplyWindow } from './channelReplyWindow';
+import { sessionWithLiveSmsConsent } from './channels/smsConsent';
 import { answerAccepted, assertNoPendingStaffSend, changeStaffOwnership, finishWithoutReply, inboxNeedsStaff, latestGuestId } from './inboxState';
 
 const PAGE_SIZE = 10;
@@ -57,7 +60,9 @@ const channelFilterValidator = v.union(
 	v.literal('line'),
 	v.literal('facebook'),
 	v.literal('whatsapp'),
-	v.literal('instagram')
+	v.literal('instagram'),
+	v.literal('email'),
+	v.literal('sms')
 );
 
 const assignmentFilterValidator = v.union(v.literal('mine'), v.literal('unassigned'));
@@ -68,7 +73,7 @@ type AdminStatusFilter = 'all' | 'open' | 'done' | 'resolved' | 'archived';
 
 type EmptyFilter = 'all' | 'empty' | 'non_empty';
 
-type ChannelFilter = 'all' | 'web' | 'line' | 'facebook' | 'whatsapp' | 'instagram';
+type ChannelFilter = 'all' | 'web' | 'line' | 'facebook' | 'whatsapp' | 'instagram' | 'email' | 'sms';
 
 function parseSearchCursor(cursor: string | null) {
 	if (!cursor) return 0;
@@ -322,11 +327,14 @@ async function filterMatchingSessions(
 /**
  * Cached heads are internal storage, never additional browser response fields. A chat's customer link
  * (who linked it and when) is Customers data for company-wide staff only (pos/customerLinks), never Chats'.
+ * `emailThread` holds the private Reply-To capability token and is used only server-side by the email
+ * transport. The SMS consent snapshot is consent routing data: only the detail view's SMS composer needs it,
+ * and there it comes from the live per-resort consent ledger, never the cached copy.
  */
 function adminSessionMetadata(session: Doc<'conversations'>) {
   const { pendingBookingQuote, pendingCancellation, pendingServiceQuote, pendingServiceCancellation, confirmedServiceContact,
-    guestTokenHash, customerId, customerLink, ...metadata } = session;
-  void pendingBookingQuote; void pendingCancellation; void pendingServiceQuote;
+    guestTokenHash, customerId, customerLink, emailThread, emailFollowUpConsent, smsConsent, ...metadata } = session;
+  void pendingBookingQuote; void pendingCancellation; void pendingServiceQuote; void emailThread; void emailFollowUpConsent; void smsConsent;
   void pendingServiceCancellation; void confirmedServiceContact; void guestTokenHash; void customerId; void customerLink;
   delete metadata.lastMessagePreview;
   delete metadata.lastDeliveryStatus;
@@ -616,6 +624,14 @@ export const queueCounts = adminQuery({
 	}
 });
 
+export const assignees = adminQuery({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, {paginationOpts}) => {
+    await assertChatDesk(ctx);
+    return listChatAssignees(ctx, paginationOpts);
+  },
+});
+
 export const assignSession = adminMutation({
 	args: { sessionId: v.id('conversations'), email: v.string(), expectedEmail: v.union(v.string(), v.null()) },
 	handler: async (ctx, args) => {
@@ -626,8 +642,7 @@ export const assignSession = adminMutation({
 		await assertNoPendingStaffSend(ctx, session);
 		const email = validStaffEmail(args.email);
 		const [grant, branch] = await Promise.all([findStaffGrantByEmail(ctx, email), readBranchByKey(ctx, PRIMARY_BRANCH.key)]);
-		if (!grant?.tokenIdentifier || (grant.role !== 'owner' &&
-			(grant.role !== 'manager' || !branch || branch.state === 'archived' || !grant.branchIds.includes(branch._id)))) {
+		if (!eligibleChatAssignee(grant, branch && branch.state !== 'archived' ? branch._id : null)) {
 			throw new Error('This teammate does not have access to the chat desk');
 		}
 		await ctx.db.patch(session._id, { assignedAdminEmail: email });
@@ -747,11 +762,19 @@ export const getSessionDetail = adminQuery({
 			createSessionLookups(ctx).latestMessage(session._id)
 		]);
 
-		const linkedStay = await readChatLinkedStay(ctx, session._id);
+		const [linkedStay, assignedGrant] = await Promise.all([
+      readChatLinkedStay(ctx, session._id),
+      session.assignedAdminEmail ? findStaffGrantByEmail(ctx, session.assignedAdminEmail) : null,
+    ]);
 
+		const smsConsent = session.channel === 'sms' ? (await sessionWithLiveSmsConsent(ctx, session)).smsConsent : undefined;
+		const emailFollowUpAddress = session.emailFollowUpConsent?.email === session.visitorEmail ? session.visitorEmail : undefined;
 		return {
 			session: {
 				...adminSessionMetadata(session),
+				...(smsConsent ? { smsConsent } : {}),
+				...(emailFollowUpAddress ? { emailFollowUpAddress } : {}),
+        assignedStaffName: assignedGrant?.displayName ?? undefined,
 				propertyName: property?.name,
 				latestMessage,
 				latestGuestMessageId: session.latestGuestMessageId ??
@@ -912,41 +935,6 @@ export const setKeepWithStaff = adminMutation({
 	}
 });
 
-const DELETE_BATCH_SIZE = 200;
-
-/** Deletes up to one batch of a session's child rows. Returns true once nothing is left. */
-async function deleteSessionChildrenBatch(ctx: MutationCtx, sessionId: Id<'conversations'>) {
-	let budget = DELETE_BATCH_SIZE;
-	const unknowns = await ctx.db.query('chatUnknownQuestions')
-		.withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId)).take(budget);
-	for (const row of unknowns) {
-		await ctx.db.patch(row._id, { sessionId: undefined, userId: undefined, updatedAt: Date.now() });
-	}
-	budget -= unknowns.length;
-	if (budget <= 0) return false;
-	const batches = [
-		(limit: number) =>
-			ctx.db.query('messages').withIndex('by_session', (q) => q.eq('sessionId', sessionId)).take(limit),
-		(limit: number) =>
-			ctx.db.query('adminReplyAttempts').withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId)).take(limit),
-		(limit: number) =>
-			ctx.db.query('chatBrowserHandoffs').withIndex('by_sessionId', (q) => q.eq('sessionId', sessionId)).take(limit),
-		(limit: number) =>
-			ctx.db
-				.query('chatStaticSuggestionInteractions')
-				.withIndex('by_session', (q) => q.eq('sessionId', sessionId))
-				.take(limit)
-	];
-
-	for (const takeBatch of batches) {
-		const rows = await takeBatch(budget);
-		for (const row of rows) await ctx.db.delete(row._id);
-		budget -= rows.length;
-		if (budget <= 0) return false;
-	}
-	return true;
-}
-
 export const deleteSessionChildren = internalMutation({
 	args: { sessionId: v.id('conversations') },
 	handler: async (ctx, args) => {
@@ -972,4 +960,23 @@ export const deleteArchivedSession = adminMutation({
 		}
 		return null;
 	}
+});
+
+/** Aggregated samples for the resort desk; no guest identities or message content leave this query. */
+export const chatQuality = adminQuery({
+  args: {},
+  handler: async ctx => {
+    if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
+    return readChatQuality(ctx);
+  },
+});
+
+export const reviewAnswerEvidence = adminMutation({
+  args: { messageId: v.id('messages'), supported: v.boolean() },
+  handler: async (ctx, args) => {
+    if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
+    const event = await ctx.db.query('channelEvents').withIndex('by_assistantMessageId', q => q.eq('assistantMessageId', args.messageId)).unique();
+    if (!event || event.status !== 'replied' || event.responseOutcome !== 'answered') throw new Error('This answer has no completed automation record to review.');
+    await ctx.db.patch(event._id, { evidenceReview: args.supported });
+  },
 });

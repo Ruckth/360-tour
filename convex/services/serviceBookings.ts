@@ -287,7 +287,7 @@ export const confirmChatServiceBooking = internalMutation({
 				guestEmail: session.visitorEmail,
 				attendeeId: attendee?.customerId,
 				...(stay ? { bookingId: stay._id } : {}), chatSessionId: args.sessionId,
-				source: session.channel === 'facebook' ? 'messenger' : session.channel
+				source: session.channel === 'facebook' ? 'messenger' : session.channel === 'email' || session.channel === 'sms' ? 'admin' : session.channel
 			});
 		} catch (error) {
 			if (!(error instanceof Error) || error.message !== SLOT_CONFLICT) throw error;

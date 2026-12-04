@@ -23,6 +23,8 @@ import {
   emptyFilterLabel,
   channelFilterLabel,
 } from "./admin-chat-filters";
+import { ChatQualityPanel } from "./ChatQualityPanel";
+import { SmsFollowUpDialog } from "./SmsFollowUpDialog";
 import { CHAT_SHORTCUT_KEYS, CHAT_SHORTCUTS, Kbd } from "./chat-shortcuts";
 import { useSafeQueueCounts } from "./waiting-chats";
 import { CheckCheck, ChevronRight, Filter, Keyboard, Search } from "lucide-react";
@@ -40,6 +42,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { AdminDateTimeFilterField } from "@/components/admin/AdminDateTimeFilterField";
 import { AdminSessionActions } from "@/components/admin/AdminSessionActions";
 import { AdminSessionDetail, chronologicalTranscriptMessages } from "@/components/admin/AdminSessionDetail";
+import { LinePushQuotaView, useLinePushQuota } from "@/components/admin/LinePushQuotaNotice";
 import { BusinessFactFormDialog, type FactFormTarget } from "@/components/admin/BusinessFactFormDialog";
 import { SegmentedTabs } from "@/components/admin/SegmentedTabs";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
@@ -47,6 +50,7 @@ import { sourceLabel } from "@/components/admin/labels";
 import { TONES } from "@/components/admin/status-tones";
 import { useAdminChatNavigation } from "./useAdminChatNavigation";
 import { useAdminReplyComposer } from "@/components/admin/useAdminReplyComposer";
+import { useAiTurnAssist } from "@/components/admin/AiTurnAssist";
 import type { AdminFactProperty } from "@/components/admin/business-facts-form";
 import {
   ChannelIcon,
@@ -334,9 +338,16 @@ export function ChatsView() {
     reply.pending,
   ]);
 
+  const isLine = selectedSession?.channel === "line";
+  const lineQuota = useLinePushQuota(isLine, selectedSession?._id);
+  const aiAssist = useAiTurnAssist({ session: selectedSession, messages: transcriptMessages, composer: reply,
+    inputIds: ["admin-reply-desktop", "admin-reply-mobile"] });
+
   function sendAdminReply() {
     // The transcript stays on screen while the backend moves the conversation to its new queue.
-    return reply.send();
+    return reply.send(() => {
+      if (isLine) lineQuota.refresh();
+    });
   }
 
   async function settleGuestMessage(session: AdminSession, messageId: Id<"messages">, onSettled?: () => void) {
@@ -386,7 +397,14 @@ export function ChatsView() {
     replyError: reply.error,
     replyStatus: reply.status,
     replyWindow: sessionDetail?.replyWindow,
+    composerNotice:
+      selectedSession?.channel === "line" ? (
+        <LinePushQuotaView status={lineQuota.status} onRefresh={lineQuota.refresh} />
+      ) : undefined,
     linkedStay: sessionDetail?.linkedStay,
+    aiAssist: aiAssist.panel,
+    latestAnsweredMessageId: aiAssist.latestAnsweredMessageId,
+    messageFooter: (message: AdminMessage) => aiAssist.provenanceFor(message._id),
     onAddBusinessFact: (message: AdminMessage) => setFactTarget({ fromMessage: { question: message.content, propertySlug: selectedSession?.propertySlug } }),
   };
 
@@ -596,6 +614,8 @@ export function ChatsView() {
               {/* Phones show the page title only; shortcuts are offered where there's a mouse and keyboard. */}
               <div className="flex items-center justify-between max-md:contents">
                 <h2 className="font-serif text-2xl font-semibold max-md:sr-only">Chats</h2>
+                <ChatQualityPanel />
+                <SmsFollowUpDialog onOpenSession={(id) => updateParams({ view: "all", state: "open", session: id })} />
                 <Button
                   type="button"
                   variant="ghost"

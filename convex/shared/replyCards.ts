@@ -103,6 +103,15 @@ export function cardBrowseAction(kind: 'property' | 'service' | 'category', slug
   if (id.length > 256) return;
   return { type: 'message', id, label, text: cardBrowseMessage(id)! };
 }
+export function cardBrowseLocale(id: unknown): string | undefined {
+  if (typeof id !== 'string' || id.length > 256) return;
+  const compact = /^card:v2:(s):([^:]+):([a-zA-Z-]+):([1-9][0-9]{0,3})$/.exec(id);
+  const match = compact ?? /^card:v1:(property|service|category):([a-zA-Z0-9_%~.!*'()-]+)(?::([a-zA-Z-]+))?$/.exec(id);
+  if (!match || match[0] !== id) return;
+  if (!compact && match[3] === 'en') return;
+  const locale = match[3] ?? 'en';
+  return Object.prototype.hasOwnProperty.call(browseCopy, locale) ? locale : undefined;
+}
 export function cardBrowseMessage(id: unknown): string | undefined {
   if (typeof id !== 'string') return;
   if (id.length > 256) return;

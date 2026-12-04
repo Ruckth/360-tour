@@ -4,7 +4,7 @@ import { api } from 'convex/_generated/api';
 import { useRouter } from "@/platform/navigation";
 import { ChevronsRight, ExternalLink, Globe2, Users } from "lucide-react";
 import { useLocale, useTranslations } from "@/platform/intl";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   getChatVillaBackground,
   getLiveChatProperties,
@@ -12,7 +12,6 @@ import {
 import { PropertyImage } from "@/components/property/PropertyImage";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
 import { defaultLocale, isLocale, localizeHref } from "@/i18n/routing";
 import type { BookingProperty } from "@/lib/booking/booking";
 import { resort } from "@/lib/data/resort-config";
@@ -29,6 +28,7 @@ export function ChatVillaTourCard({ propertySlug }: { propertySlug?: string }) {
   const router = useRouter();
   const convex = useConvex();
   const [properties, setProperties] = useState<BookingProperty[]>([]);
+  const tourVillaLabelId = useId();
 
   useEffect(() => {
     const client = convex;
@@ -84,9 +84,9 @@ export function ChatVillaTourCard({ propertySlug }: { propertySlug?: string }) {
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+          <p id={tourVillaLabelId} className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
             {chatT("tourCardVillaLabel")}
-          </Label>
+          </p>
           <span
             data-testid="chat-tour-swipe-hint"
             className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1 text-[10px] font-semibold text-muted-foreground sm:hidden"
@@ -96,9 +96,10 @@ export function ChatVillaTourCard({ propertySlug }: { propertySlug?: string }) {
           </span>
         </div>
         <div
+          role="group"
           data-testid="chat-tour-villa-selector"
           className="flex snap-x snap-mandatory gap-2 overflow-x-auto px-2 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          aria-label={chatT("tourCardVillaLabel")}
+          aria-labelledby={tourVillaLabelId}
         >
           {orderedProperties.map((item) => (
             <button
@@ -106,9 +107,9 @@ export function ChatVillaTourCard({ propertySlug }: { propertySlug?: string }) {
               type="button"
               data-testid={`chat-tour-villa-option-${item.id}`}
               onClick={() => router.push(localizeHref(`/rooms/${item.slug || item.id}`, locale))}
-              className="group min-w-[72%] snap-start rounded-xl text-left outline-none focus-visible:ring-3 focus-visible:ring-sky-300/25 sm:min-w-[32%]"
+              className="group min-w-[72%] snap-start rounded-xl text-left outline-none focus-visible:ring-3 focus-visible:ring-sky-400/75 focus-visible:ring-offset-2 sm:min-w-[32%]"
             >
-              <Card className="pointer-events-none relative h-full min-h-[11.25rem] overflow-hidden rounded-xl border-white/15 bg-background/80 p-0 transition group-hover:border-sky-300/70">
+              <Card className="pointer-events-none relative h-full min-h-[11.25rem] overflow-hidden rounded-xl border-white/15 bg-background/80 p-0 transition group-hover:border-sky-300/70 group-focus-visible:border-sky-300/70">
                 <PropertyImage
                   src={getChatVillaBackground(item)}
                   images={item.images}

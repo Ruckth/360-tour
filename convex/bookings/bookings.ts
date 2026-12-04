@@ -240,7 +240,10 @@ const chatSourceByChannel: Record<Doc<'conversations'>['channel'], BookingSource
 	whatsapp: 'whatsapp',
 	facebook: 'messenger',
 	line: 'line',
-	instagram: 'instagram'
+	instagram: 'instagram',
+	// Staff-owned channels never run AI turns; a staff booking from them is manual.
+	email: 'admin',
+	sms: 'admin'
 };
 
 async function loadChatSession(ctx: QueryCtx | MutationCtx, sessionId: Id<'conversations'>) {

@@ -1,4 +1,5 @@
 "use client";
+import { resort } from "@/lib/data/resort-config";
 import { ConvexError } from 'convex/values';
 import type { Id } from 'convex/_generated/dataModel';
 import { getStoredGuestToken } from '@/components/chat/session/credentials';
@@ -162,7 +163,9 @@ export function useChatSession(props: ChatExperienceProps) {
     setContactStatus('saving');
     try {
       const credentials = await guest.ensureSession(); if (!credentials) throw new Error('No session');
-      await convex.mutation(api.messaging.chat.identifyVisitor, { sessionId: credentials.sessionId, email: contactForm.email || undefined, phone: contactForm.preferredApp === 'whatsapp' ? contactHandle || undefined : undefined, contactApp: contactForm.preferredApp, contactHandle: contactHandle || undefined, guestToken: getStoredGuestToken(credentials.sessionId)! });
+      await convex.mutation(api.messaging.chat.identifyVisitor, { sessionId: credentials.sessionId, email: contactForm.email || undefined,
+        allowEmailFollowUp: contactForm.allowEmailFollowUp, phone: contactForm.preferredApp === 'whatsapp' ? contactHandle || undefined : undefined,
+        contactApp: contactForm.preferredApp, contactHandle: contactHandle || undefined, guestToken: getStoredGuestToken(credentials.sessionId)! });
       if (activeSession.current === credentials.sessionId) setContactStatus('saved');
     } catch { setContactStatus('error'); }
   }
@@ -201,7 +204,7 @@ export function useChatSession(props: ChatExperienceProps) {
       }
     } finally { if (activeSubmission.current === submission) { activeSubmission.current = null; setSending(false); } }
   }
-  return { ...props, ...viewport, ...handoff, mode, open, hydrated, mounted, title: activePropertyName ? t('propertyTitle', { propertyName: activePropertyName }) : t('defaultTitle'),
+  return { ...props, ...viewport, ...handoff, mode, open, hydrated, mounted, title: activePropertyName || resort.name, callbackAccepted: transcript.handoffAccepted, ensureCallbackSession: guest.ensureSession, callbackSessionId: sessionKey,
     chatHref: buildChatHref({ locale, pathname, propertySlug: activePropertySlug, search: searchParams.toString() }),
     hideFloatingTriggerOnMobile: !usesFloatingChatOnMobile(pathname), openChat, closeChat, restartChat,
     // Restart asks first whenever it would discard a transcript, a pending reply or an unsent draft.

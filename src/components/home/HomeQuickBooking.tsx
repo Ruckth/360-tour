@@ -5,7 +5,7 @@ import dynamic from "@/platform/dynamic";
 import { MessageCircle } from "lucide-react";
 import { useLocale, useTranslations } from "@/platform/intl";
 import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
-import { useCallback, useRef, useState, type FormEvent } from "react";
+import { useCallback, useId, useRef, useState, type FormEvent } from "react";
 import { defaultLocale, isLocale, localizeHref } from "@/i18n/routing";
 import type { BookingRangePickerHandle } from "@/components/booking/BookingDatePicker";
 import { dateToIso } from '@/lib/booking/dates';
@@ -15,6 +15,7 @@ import { HomeSolidBookButton } from "@/components/home/HomeSolidBookButton";
 import { AnalyticsConsentChoice } from "@/components/global/AnalyticsConsent";
 import { ButtonLink } from "@/components/ui/button";
 import { buildChatHref } from "@/lib/chat/navigation";
+import { resort } from "@/lib/data/resort-config";
 
 const BookingRangePicker = dynamic(
   () => import("@/components/booking/LazyBookingRangePicker"),
@@ -38,6 +39,7 @@ export function HomeQuickBooking() {
   const bookingT = useTranslations("Booking");
   const navT = useTranslations("Nav");
   const chatT = useTranslations("Chat");
+  const launcherDescriptionId = useId();
   const activeLocale = useLocale();
   const locale = isLocale(activeLocale) ? activeLocale : defaultLocale;
   const router = useRouter();
@@ -134,10 +136,12 @@ export function HomeQuickBooking() {
           <HomeSolidBookButton ref={bookRef} type="submit" disabled={!hydrated} className="min-w-0 flex-1">
             {navT("book")}
           </HomeSolidBookButton>
+          <span id={launcherDescriptionId} hidden>{resort.name}</span>
           <ButtonLink
             href={buildChatHref({ locale, pathname, search })}
             data-testid="chat-launcher-link"
             aria-label={chatT("open")}
+            aria-describedby={launcherDescriptionId}
             variant="outline"
             size="icon"
             className="h-12 w-12 rounded-xl md:hidden"

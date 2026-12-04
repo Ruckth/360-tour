@@ -3,7 +3,7 @@ import type { Id } from "convex/_generated/dataModel";
 
 export type AdminSessionStatus = "open" | "resolved" | "archived";
 
-export type SessionChannelFilter = "all" | "web" | "line" | "facebook" | "whatsapp" | "instagram";
+export type SessionChannelFilter = "all" | "web" | "line" | "facebook" | "whatsapp" | "instagram" | "email" | "sms";
 
 export type AdminMessage = {
   _id: Id<"messages">;
@@ -80,8 +80,10 @@ export type AdminInstagramEvent = {
 export type AdminSession = {
   _id: Id<"conversations">;
   visitorId?: string;
+  channelRecipientId?: string;
   visitorName?: string;
   visitorEmail?: string;
+  emailFollowUpAddress?: string;
   visitorPhone?: string;
   visitorContactApp?: "whatsapp" | "line" | "facebook" | "instagram";
   visitorContactHandle?: string;
@@ -95,7 +97,17 @@ export type AdminSession = {
   screenSize?: string;
   viewportSize?: string;
   platform?: string;
-  channel: "web" | "whatsapp" | "line" | "facebook" | "instagram";
+  channel: "web" | "whatsapp" | "line" | "facebook" | "instagram" | "email" | "sms";
+  staffChannelAddress?: string;
+  smsConsent?: {
+    phoneE164: string;
+    accountAddress: string;
+    status: "opted_in" | "opted_out";
+    at: number;
+    source: string;
+    recordedBy?: string;
+    wordingVersion?: string;
+  };
   createdAt: number;
   lastSeenAt?: number;
   lastOpenedAt?: number;
@@ -109,6 +121,7 @@ export type AdminSession = {
   archivedAt?: number;
   aiPaused?: boolean;
   assignedAdminEmail?: string;
+  assignedStaffName?: string;
   latestGuestMessageId?: Id<'messages'>;
   inboxState?: 'needs_staff' | 'processing' | 'done';
   inboxReason?: InboxReason;

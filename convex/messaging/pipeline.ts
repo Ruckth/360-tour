@@ -11,11 +11,14 @@ export const LEASE_MS = 60_000;
 
 export const MAX_ATTEMPTS = 4;
 
-export async function recordGuest(ctx: MutationCtx, sessionId: Id<'conversations'>, content: string, timestamp = Date.now()) {
+export async function recordGuest(ctx: MutationCtx, sessionId: Id<'conversations'>, content: string, timestamp = Date.now(), explicitCallback = false) {
   const messageId = await ctx.db.insert('messages', { sessionId, role: 'user', content, timestamp });
   await patchSessionAfterMessages(ctx, sessionId, { addedMessages: 1, latestMessageAt: timestamp, lastSeenAt: Date.now() });
   await guestReceived(ctx, sessionId, messageId);
-  if (asksForStaff(content)) await queueStaffAlert(ctx, sessionId, content, messageId);
+  if (explicitCallback || asksForStaff(content)) {
+    const accepted = await queueStaffAlert(ctx, sessionId, content, messageId);
+    if (explicitCallback && !accepted) throw new Error('The callback request could not be recorded.');
+  }
   return messageId;
 }
 

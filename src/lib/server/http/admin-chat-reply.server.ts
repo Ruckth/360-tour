@@ -49,6 +49,7 @@ export async function sendAdminReply(request: Request) {
 
   let claimed = false;
   let delivered = false;
+  let staffChannel = false;
   try {
     const reply = await client.mutation(api.messaging.adminReply.claim, {
       sessionId: sessionId as Id<"conversations">,
@@ -64,18 +65,29 @@ export async function sendAdminReply(request: Request) {
       );
     }
     claimed = true;
-    await deliverAdminReply({
+    if (reply.channel === "email" || reply.channel === "sms") {
+      // Staff-owned channels send from Convex (Convex env holds the provider keys) and complete or fail the attempt there.
+      staffChannel = true;
+      await client.action(api.messaging.staffInbox.deliverReply, { requestId });
+      return Response.json({ ok: true, channel: reply.channel });
+    }
+    const delivery = await deliverAdminReply({
       channel: reply.channel,
       recipient: reply.recipient,
+      accountId: reply.accountId,
       content: content.trim(),
       requestId,
     });
     delivered = true;
     await client.mutation(api.messaging.adminReply.complete, { requestId });
-    return Response.json({ ok: true, channel: reply.channel });
+    return Response.json({
+      ok: true,
+      channel: reply.channel,
+      ...(delivery && delivery.partsSent > 1 ? { parts: delivery.partsSent } : {}),
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to send reply";
-    if (claimed) {
+    if (claimed && !staffChannel) {
       await client.mutation(api.messaging.adminReply.fail, { requestId, error: delivered ? 'Channel accepted the reply; transcript confirmation failed. Check before resending.' : message }).catch(() => null);
     }
     return Response.json(

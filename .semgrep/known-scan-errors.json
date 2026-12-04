@@ -33,22 +33,6 @@
   },
   {
     "type": "PartialParsing",
-    "path": "convex/concierge/runTurn.ts",
-    "rule": "*",
-    "text": ">",
-    "count": 1,
-    "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
-  },
-  {
-    "type": "PartialParsing",
-    "path": "convex/concierge/runTurn.ts",
-    "rule": "*",
-    "text": "import('../_generated/dataModel').Id<",
-    "count": 1,
-    "reason": "TypeScript import() type expressions; Semgrep skips that one type annotation."
-  },
-  {
-    "type": "PartialParsing",
     "path": "scripts/bench/room-preview-lib.mjs",
     "rule": "*",
     "text": "(/",

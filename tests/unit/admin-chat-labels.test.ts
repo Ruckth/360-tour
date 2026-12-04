@@ -24,7 +24,7 @@ describe("adminChatVisitorLabel", () => {
   it("falls back to a channel guest label instead of raw platform ids", () => {
     expect(adminChatVisitorLabel({ channel: "line", visitorContactHandle: "U123" })).toBe("LINE guest");
     expect(adminChatVisitorLabel({ channel: "facebook", visitorContactHandle: "fb-user-123" })).toBe(
-      "Facebook guest",
+      "Messenger guest",
     );
     expect(adminChatVisitorLabel({ channel: "instagram", visitorContactHandle: "ig-user-123" })).toBe(
       "Instagram guest",

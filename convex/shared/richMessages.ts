@@ -1,5 +1,156 @@
 import { cardText, type ReplyCard, type ReplyCardAction, type ReplyCardItem } from './replyCards';
-import { normalizeQuickAnswerLocale, type LineQuickReplyItem } from './conciergeCopy';
+import { buildLineQuickReplyItems, normalizeQuickAnswerLocale, type LineQuickReplyItem } from './conciergeCopy';
+
+export const INSTAGRAM_TEXT_BYTE_LIMIT = 1000;
+export const MESSENGER_TEXT_CHAR_LIMIT = 2000;
+
+const utf8Encoder = new TextEncoder();
+type GraphemeSegmenter = { segment(input: string): Iterable<{ segment: string }> };
+type IntlWithSegmenter = typeof Intl & {
+  Segmenter?: new (locales?: string | string[], options?: { granularity: 'grapheme' }) => GraphemeSegmenter;
+};
+const graphemeSegmenter: GraphemeSegmenter | null = (() => {
+  const SegmenterCtor = (Intl as IntlWithSegmenter).Segmenter;
+  return typeof SegmenterCtor === 'function' ? new SegmenterCtor(undefined, { granularity: 'grapheme' }) : null;
+})();
+const URL_PATTERN = /https?:\/\/[^\s<>()]+/g;
+
+export function utf8ByteLength(value: string): number {
+  return utf8Encoder.encode(value).byteLength;
+}
+
+function graphemesOf(segment: string): string[] {
+  if (graphemeSegmenter) {
+    const out: string[] = [];
+    for (const part of graphemeSegmenter.segment(segment)) out.push(part.segment);
+    return out;
+  }
+  const out: string[] = [];
+  for (const cp of Array.from(segment)) {
+    const code = cp.codePointAt(0) ?? 0;
+    const isExtend = code === 0x200d
+      || (code >= 0xfe00 && code <= 0xfe0f)
+      || (code >= 0x1f3fb && code <= 0x1f3ff)
+      || /\p{M}/u.test(cp);
+    const prev = out[out.length - 1];
+    if (prev && (isExtend || prev.endsWith('\u200d'))) out[out.length - 1] = prev + cp;
+    else out.push(cp);
+  }
+  return out;
+}
+
+type TextAtom = { text: string; size: number; isUrl: boolean };
+
+function tokenizeAtoms(text: string, measure: (part: string) => number, maxSize: number): TextAtom[] {
+  const atoms: TextAtom[] = [];
+  const pushGraphemes = (segment: string) => {
+    for (const grapheme of graphemesOf(segment)) {
+      const size = measure(grapheme);
+      if (size <= maxSize) {
+        atoms.push({ text: grapheme, size, isUrl: false });
+      } else {
+        for (const char of Array.from(grapheme)) {
+          atoms.push({ text: char, size: measure(char), isUrl: false });
+        }
+      }
+    }
+  };
+
+  let cursor = 0;
+  URL_PATTERN.lastIndex = 0;
+  for (const match of text.matchAll(URL_PATTERN)) {
+    const start = match.index ?? 0;
+    if (start > cursor) pushGraphemes(text.slice(cursor, start));
+    const url = match[0];
+    const urlSize = measure(url);
+    if (urlSize <= maxSize) {
+      atoms.push({ text: url, size: urlSize, isUrl: true });
+    } else {
+      pushGraphemes(url);
+    }
+    cursor = start + url.length;
+  }
+  if (cursor < text.length) pushGraphemes(text.slice(cursor));
+  return atoms;
+}
+
+function boundaryPriority(atoms: TextAtom[], index: number): number {
+  const current = atoms[index];
+  if (current.isUrl) return 0;
+  const ch = current.text;
+  if (ch === '\n') {
+    return index > 0 && !atoms[index - 1].isUrl && atoms[index - 1].text === '\n' ? 4 : 3;
+  }
+  if (ch === '。' || ch === '！' || ch === '？') return 2;
+  if (ch === ' ' || ch === '\t') {
+    const prev = index > 0 && !atoms[index - 1].isUrl ? atoms[index - 1].text : '';
+    if (prev === '.' || prev === '!' || prev === '?' || prev === '。' || prev === '！' || prev === '？') return 2;
+    return 1;
+  }
+  return 0;
+}
+
+function splitMeasuredText(text: string, maxSize: number, measure: (part: string) => number): string[] {
+  if (!text) return [''];
+  if (measure(text) <= maxSize) return [text];
+
+  const atoms = tokenizeAtoms(text, measure, maxSize);
+  const chunks: string[] = [];
+  let start = 0;
+
+  while (start < atoms.length) {
+    let end = start;
+    let used = 0;
+    while (end < atoms.length && used + atoms[end].size <= maxSize) {
+      used += atoms[end].size;
+      end++;
+    }
+    if (end === start) {
+      // Single atom exceeds maxSize (pathological fallback); emit one atom to guarantee progress.
+      chunks.push(atoms[start].text);
+      start++;
+      continue;
+    }
+    if (end < atoms.length) {
+      const minAcceptableSize = Math.floor(maxSize * 0.4);
+      let running = 0;
+      let bestEnd = -1;
+      let bestPriority = 0;
+      for (let i = start; i < end; i++) {
+        running += atoms[i].size;
+        const priority = boundaryPriority(atoms, i);
+        if (priority > 0 && running >= minAcceptableSize && priority >= bestPriority) {
+          bestPriority = priority;
+          bestEnd = i + 1;
+        }
+      }
+      if (bestEnd > start) end = bestEnd;
+    }
+    let chunk = '';
+    for (let i = start; i < end; i++) chunk += atoms[i].text;
+    chunks.push(chunk);
+    start = end;
+  }
+
+  return chunks;
+}
+
+/**
+ * Split text into complete UTF-8 chunks at or below `maxBytes` (Instagram limit: 1,000 UTF-8 bytes).
+ * Never breaks grapheme clusters (Thai combining marks, emoji ZWJ/variation selectors) or intact URLs,
+ * and preserves every character (`parts.join('') === text`).
+ */
+export function splitUtf8Text(text: string, maxBytes: number = INSTAGRAM_TEXT_BYTE_LIMIT): string[] {
+  return splitMeasuredText(text, maxBytes, utf8ByteLength);
+}
+
+/**
+ * Split text into chunks at or below `maxChars` UTF-16 code units (Messenger limit: 2,000 chars),
+ * preserving grapheme clusters, URLs and every character.
+ */
+export function splitCharText(text: string, maxChars: number = MESSENGER_TEXT_CHAR_LIMIT): string[] {
+  return splitMeasuredText(text, maxChars, part => part.length);
+}
 
 /** Put capability URLs first so long model prose cannot clip them off a fallback. */
 export function richReplyFallback(text: string, card?: ReplyCard): string {
@@ -13,7 +164,7 @@ export function richReplyFallback(text: string, card?: ReplyCard): string {
 function lineAction(action: ReplyCardAction) {
   return action.type === 'uri'
     ? { type: 'uri', label: cardText(action.label, 20), uri: action.url }
-    : { type: 'message', label: cardText(action.label, 20), text: action.text };
+    : { type: 'message', label: cardText(action.label, 20), text: cardText(action.text, 300) };
 }
 
 function bubble(item: ReplyCardItem) {
@@ -29,16 +180,187 @@ function bubble(item: ReplyCardItem) {
   };
 }
 
+function conciseSentenceLead(text: string): string {
+  const cleaned = text
+    .replace(URL_PATTERN, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  const firstSentence = cleaned.split(/(?<=[.!?。！？])\s+|\n/)[0]?.trim() ?? '';
+  const candidate = firstSentence.replace(/[:\s]+$/, '');
+  return candidate.length <= 100 ? candidate : '';
+}
+
+function finishSentence(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return 'Resort details.';
+  return /[.!?。！？]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+/** Build a readable notification sentence for LINE Flex `altText` (max 400 chars). */
+export function lineFlexAltText(text: string, items: ReplyCardItem[]): string {
+  if (items.length === 0) return cardText(finishSentence(text || 'Resort details'), 400);
+  if (items.length === 1) {
+    const first = items[0];
+    const details = first.lines.slice(0, 2).join(', ');
+    if (details) return cardText(finishSentence(`${first.title}: ${details}`), 400);
+    const firstAction = first.actions[0]?.label;
+    return cardText(finishSentence(firstAction ? `${first.title} — ${firstAction}` : first.title), 400);
+  }
+  const lead = conciseSentenceLead(text);
+  const shown = items.slice(0, 3).map(item => item.title).join(', ');
+  const more = items.length > 3 ? ` (+${items.length - 3})` : '';
+  const sentence = lead ? `${lead}: ${shown}${more}` : `${shown}${more}`;
+  return cardText(finishSentence(sentence), 400);
+}
+
 /** One reply-token request; all messages are accepted or rejected together. */
 export function lineReplyMessages(text: string, card?: ReplyCard, quickReplyItems: LineQuickReplyItem[] = []): object[] {
-  const messages: object[] = [{ type: 'text', text: cardText(text || '…', 5000),
-    ...(quickReplyItems.length ? { quickReply: { items: quickReplyItems } } : {}) }];
+  const quickReply = quickReplyItems.length ? { quickReply: { items: quickReplyItems } } : {};
+  const hasCard = Boolean(card?.items.length);
+  const messages: object[] = [{
+    type: 'text',
+    text: cardText(text || '…', 5000),
+    // LINE displays quick reply buttons only on the last message object in the reply payload.
+    ...(hasCard ? {} : quickReply),
+  }];
   if (card?.items.length) {
     const items = card.items.slice(0, 10).map(item => card.catalog ? { ...item, actions: [...item.actions.slice(0, card.kind === 'services' ? 6 : 1), { type: 'uri' as const, label: card.catalog.label, url: card.catalog.url }] } : item);
-    messages.push({ type: 'flex', altText: cardText(items.map(item => item.title).join(' · '), 400),
-      contents: items.length === 1 ? bubble(items[0]) : { type: 'carousel', contents: items.map(bubble) } });
+    messages.push({
+      type: 'flex',
+      altText: lineFlexAltText(text, items),
+      contents: items.length === 1 ? bubble(items[0]) : { type: 'carousel', contents: items.map(bubble) },
+      ...quickReply,
+    });
   }
   return messages;
+}
+
+export type MetaQuickReply = {
+  content_type: 'text';
+  title: string;
+  payload: string;
+};
+
+export type MetaTemplateButton =
+  | { type: 'web_url'; title: string; url: string }
+  | { type: 'postback'; title: string; payload: string };
+
+export type MetaGenericElement = {
+  title: string;
+  subtitle?: string;
+  image_url?: string;
+  default_action?: { type: 'web_url'; url: string };
+  buttons?: MetaTemplateButton[];
+};
+
+export type MetaMessagePayload =
+  | { text: string; quick_replies?: MetaQuickReply[] }
+  | {
+      attachment: {
+        type: 'template';
+        payload: {
+          template_type: 'generic';
+          elements: MetaGenericElement[];
+        };
+      };
+      quick_replies?: MetaQuickReply[];
+    };
+
+/** Text-only quick replies supported on both Messenger and Instagram (max 13 items, 20-char titles). */
+export function metaQuickReplies(locale?: string | null): MetaQuickReply[] {
+  return buildLineQuickReplyItems(locale).slice(0, 13).map(item => ({
+    content_type: 'text',
+    title: cardText(item.action.label, 20),
+    payload: item.action.data,
+  }));
+}
+
+function metaButton(action: ReplyCardAction): MetaTemplateButton {
+  return action.type === 'uri'
+    ? { type: 'web_url', title: cardText(action.label, 20), url: action.url }
+    : { type: 'postback', title: cardText(action.label, 20), payload: action.id };
+}
+
+/**
+ * Project a ReplyCard into a Meta Generic Template (Messenger & Instagram):
+ * up to 10 elements, 80-char title/subtitle, up to 3 buttons (`web_url` and `postback` only).
+ */
+export function metaGenericTemplate(card?: ReplyCard): Extract<MetaMessagePayload, { attachment: unknown }> | undefined {
+  if (!card?.items.length) return undefined;
+  const elements: MetaGenericElement[] = card.items.slice(0, 10).map(item => {
+    const subtitle = item.lines.length ? cardText(item.lines.join(' · '), 80) : undefined;
+    const itemButtons = item.actions.slice(0, card.catalog ? 2 : 3).map(metaButton);
+    const buttons = card.catalog && itemButtons.length < 3
+      ? [...itemButtons, { type: 'web_url' as const, title: cardText(card.catalog.label, 20), url: card.catalog.url }]
+      : itemButtons;
+    const defaultUri = item.actions.find((action): action is Extract<ReplyCardAction, { type: 'uri' }> => action.type === 'uri')
+      ?? (card.catalog ? { type: 'uri' as const, label: card.catalog.label, url: card.catalog.url } : undefined);
+    return {
+      title: cardText(item.title, 80),
+      ...(subtitle ? { subtitle } : {}),
+      ...(item.imageUrl ? { image_url: item.imageUrl } : {}),
+      ...(defaultUri ? { default_action: { type: 'web_url', url: defaultUri.url } } : {}),
+      ...(buttons.length ? { buttons } : {}),
+    };
+  });
+  return {
+    attachment: {
+      type: 'template',
+      payload: {
+        template_type: 'generic',
+        elements,
+      },
+    },
+  };
+}
+
+export function metaTextMessages(
+  channel: 'facebook' | 'instagram',
+  text: string,
+  quickReplies?: MetaQuickReply[],
+): Array<Extract<MetaMessagePayload, { text: string }>> {
+  const safeText = text || '…';
+  const chunks = channel === 'instagram'
+    ? splitUtf8Text(safeText, INSTAGRAM_TEXT_BYTE_LIMIT)
+    : splitCharText(safeText, MESSENGER_TEXT_CHAR_LIMIT);
+  return chunks.map((chunk, index) => ({
+    text: chunk,
+    ...(quickReplies?.length && index === chunks.length - 1 ? { quick_replies: quickReplies } : {}),
+  }));
+}
+
+/**
+ * Build Messenger or Instagram outbound payloads.
+ * - Default (`richCards` false): links-first text fallback only, chunked to channel limits.
+ * - Opt-in (`richCards` true): generic template first (when a card has items), followed by
+ *   permanent readable text (always links-first on Instagram so desktop web users who cannot see
+ *   generic templates or quick replies still receive every link and detail) with quick replies on
+ *   the final text message.
+ */
+export function metaReplyMessages(
+  channel: 'facebook' | 'instagram',
+  text: string,
+  card?: ReplyCard,
+  options: { richCards?: boolean; locale?: string | null } = {},
+): MetaMessagePayload[] {
+  const fallbackText = richReplyFallback(text, card);
+  if (!options.richCards) {
+    return metaTextMessages(channel, fallbackText);
+  }
+  const quickReplies = metaQuickReplies(options.locale);
+  const template = metaGenericTemplate(card);
+  if (!template) {
+    return metaTextMessages(channel, fallbackText, quickReplies);
+  }
+  // Instagram desktop cannot render generic templates or quick replies, so the standalone
+  // companion text always carries links-first details. Messenger also preserves overflow choices/links.
+  const needsFallbackCompanion = channel === 'instagram'
+    || Boolean(card && card.items.length > 10)
+    || Boolean(card?.items.some(item => item.hasDurationChoices || item.actions.length > 3))
+    || Boolean(card?.catalog && card.items.some(item => item.actions.length >= 3));
+  const companionText = needsFallbackCompanion ? fallbackText : text;
+  return [template, ...metaTextMessages(channel, companionText, quickReplies)];
 }
 
 type ImageHeader = { type: 'image'; image: { link: string } };
@@ -56,6 +378,19 @@ export type WhatsAppContent =
       | { type: 'button'; header?: ImageHeader; body: { text: string }; action: { buttons: Button[] } }
       | { type: 'list'; body: { text: string }; action: { button: string; sections: Array<{ rows: Array<{ id: string; title: string; description: string }> }> } }
     };
+
+export function isWhatsAppBsuid(value: string): boolean {
+  return /^[A-Z]{2}\.[A-Za-z0-9_-]{1,125}$/.test(value.trim());
+}
+
+/**
+ * WhatsApp Cloud API addresses a Business-Scoped User ID (BSUID) via `recipient`,
+ * and a phone number via `to`. Never send a BSUID in `to`.
+ */
+export function whatsappAddressFields(recipient: string): { recipient: string } | { to: string } {
+  const trimmed = recipient.trim();
+  return isWhatsAppBsuid(trimmed) ? { recipient: trimmed } : { to: trimmed };
+}
 
 export function whatsappText(text: string): WhatsAppContent {
   return { type: 'text', text: { preview_url: true, body: cardText(text || '…', 4096) } };

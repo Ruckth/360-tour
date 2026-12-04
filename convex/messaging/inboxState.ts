@@ -60,6 +60,15 @@ export async function guestReceived(
     });
 }
 
+/**
+ * The guest sees an acknowledgement only for the latest guest turn whose callback request was
+ * recorded, while staff still owe that reply. A takeover or a failed send never sets the marker.
+ */
+export function handoffAccepted(session: Pick<Doc<"conversations">, "handoffAcceptedMessageId" | "latestGuestMessageId" | "inboxHandoff" | "inboxState">) {
+  return !!session.handoffAcceptedMessageId && session.handoffAcceptedMessageId === session.latestGuestMessageId
+    && session.inboxHandoff === true && session.inboxState === "needs_staff";
+}
+
 export async function staffNeeded(
   ctx: MutationCtx,
   sessionId: Id<"conversations">,
@@ -80,6 +89,9 @@ export async function staffNeeded(
     inboxState: "needs_staff",
     inboxReason: "handoff",
     inboxHandoff: true,
+    handoffAcceptedMessageId: replyToMessageId ?? session.latestGuestMessageId,
+    handoffPromisedHours: session.handoffAcceptedMessageId && session.handoffAcceptedMessageId === (replyToMessageId ?? session.latestGuestMessageId) && session.handoffPromisedHours !== undefined
+      ? session.handoffPromisedHours : await ctx.runQuery(internal.catalog.adminProperties.callbackHours, {propertySlug: session.propertySlug, propertyId: session.propertyId}),
   });
   return true;
 }
@@ -124,7 +136,7 @@ export async function answerAccepted(
     archivedAt: undefined,
     resolutionSource: done ? args.source : undefined,
     resolutionMessageId: done ? args.messageId : undefined,
-    aiPaused: done ? (session.keepWithStaff ? true : undefined) : true,
+    aiPaused: done ? (session.keepWithStaff || session.channel === "email" || session.channel === "sms" ? true : undefined) : true,
     assignedAdminEmail:
       done && !session.keepWithStaff ? undefined : session.assignedAdminEmail,
   });
@@ -136,6 +148,7 @@ export async function sendFailed(
   replyToMessageId: Id<"messages"> | undefined,
   error: string,
   requestId?: string,
+  preservePriorResolution = false,
 ) {
   const session = await ctx.db.get(sessionId);
   if (!session || (await latestGuestId(ctx, session)) !== replyToMessageId)
@@ -154,8 +167,7 @@ export async function sendFailed(
     inboxReason: "send_failed",
     inboxSendError: error.slice(0, 300),
     adminStatus: undefined,
-    resolvedAt: undefined,
-    resolutionSource: undefined,
+    ...(preservePriorResolution ? {} : {resolvedAt: undefined, resolutionSource: undefined}),
     aiPaused: true,
   });
 }
@@ -180,7 +192,7 @@ export async function finishWithoutReply(
     resolutionSource: "manual",
     inboxSendError: undefined,
     inboxSendRequestId: undefined,
-    aiPaused: session.keepWithStaff ? true : undefined,
+    aiPaused: session.keepWithStaff || session.channel === "email" || session.channel === "sms" ? true : undefined,
     assignedAdminEmail: session.keepWithStaff
       ? session.assignedAdminEmail
       : undefined,
@@ -196,6 +208,8 @@ export async function changeStaffOwnership(
 ) {
   const session = await ctx.db.get(sessionId);
   if (!session) throw new Error("Session not found");
+  const staffOnly = session.channel === "email" || session.channel === "sms";
+  if (staffOnly && args.paused === false) throw new Error("The desk handles replies on this channel.");
   const keep = args.keep ?? session.keepWithStaff;
   const blocked = !!(
     session.staffTask ||
@@ -219,7 +233,7 @@ export async function changeStaffOwnership(
     session.inboxReason !== "send_failed";
   await ctx.db.patch(sessionId, {
     keepWithStaff: keep ? true : undefined,
-    aiPaused: paused ? true : undefined,
+    aiPaused: staffOnly || paused ? true : undefined,
     assignedAdminEmail: paused ? email : undefined,
     ...(needsReply
       ? {

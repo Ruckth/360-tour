@@ -27,6 +27,7 @@ function budgetName(base: 'session' | 'global', rate: number, defaultRate: numbe
 export async function consumeChatAdmission(ctx: MutationCtx, sessionId: Id<'conversations'>) {
   const session = await ctx.db.get(sessionId);
   if (!session) throw new Error('Session not found');
+  if (session.channel === 'email' || session.channel === 'sms') throw new Error('Staff-owned channels are never answered automatically');
   const limits = resolveChatReplyLimits(await getSiteSettingsRow(ctx));
   const perChat = limits.perChat, channel = limits[session.channel];
   await chatLimiter.limit(ctx, budgetName('session', perChat, CHAT_REPLY_LIMIT_DEFAULTS.perChat), { key: sessionId, config: { kind: 'fixed window', rate: perChat, period: HOUR }, throws: true });

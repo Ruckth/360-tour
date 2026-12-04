@@ -1,7 +1,7 @@
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
-import { adminMutation, adminQuery, internalQuery, type MutationCtx } from '../auth/model';
+import { adminMutation, adminQuery, internalQuery, type MutationCtx, type QueryCtx } from '../auth/model';
 
 const status = v.union(v.literal('draft'), v.literal('approved'), v.literal('archived'));
 
@@ -88,10 +88,16 @@ export const search = internalQuery({
   handler: async (ctx, args) => {
     const session = await ctx.db.get(args.sessionId);
     if (!session || session.aiPaused) throw new Error('No active AI session');
+    return await searchApprovedFacts(ctx, { query: args.query, propertySlug: args.propertySlug ?? session.propertySlug });
+  }
+});
+
+/** Read-only search of approved facts; a villa fact overrides the general fact on the same title. */
+export async function searchApprovedFacts(ctx: QueryCtx, args: { query: string; propertySlug?: string }) {
     const queryText = text(args.query, 'Search query', 500);
     const terms = queryText.match(/[\p{L}\p{N}]+/gu)?.filter(term => term.length <= 32).slice(0, 16).join(' ') ?? '';
     if (!terms) return { facts: [], noMatch: true };
-    const slug = args.propertySlug ?? session.propertySlug;
+    const slug = args.propertySlug;
     const property = slug ? await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', slug)).unique() : null;
     if (slug && (!property || property.status !== 'active')) throw new Error('Unknown active property');
     const scoped = property ? await ctx.db.query('businessFacts').withSearchIndex('search_text', q =>
@@ -114,8 +120,7 @@ export const search = internalQuery({
       }];
     });
     return { facts, noMatch: facts.length === 0 };
-  }
-});
+}
 
 /** Change a fact's status with a revision check, bumping the revision so stale editors are rejected. */
 export const adminSetStatus = adminMutation({

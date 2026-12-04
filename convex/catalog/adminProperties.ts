@@ -1,6 +1,9 @@
+import { internalQuery } from '../_generated/server';
+import { activePropertyRef, propertyStaffReplyHours } from './model';
 import { type QueryCtx, adminQuery, adminMutation } from '../auth/model';
 import { ConvexError, v } from 'convex/values';
 import { isCalendarColorKey } from '../shared/calendarColors';
+import { normalizeStaffReplyHours, STAFF_REPLY_HOURS_MAX } from '../shared/handoffCopy';
 import type { Doc, Id } from '../_generated/dataModel';
 import { uploadProblem } from '../shared/imageUploads';
 import { MAX_SLUG_LENGTH, SLUG_PATTERN, slugify } from '../shared/slug';
@@ -227,6 +230,20 @@ export const setCalendarColor = adminMutation({
 	}
 });
 
+/** This resort's promised callback time in whole hours, or null to promise no time. */
+export const setStaffReplyHours = adminMutation({
+	args: { propertyId: v.id('properties'), hours: v.union(v.number(), v.null()), expectedRevision: v.optional(v.number()) },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		if (args.hours !== null && (args.hours < 1 || normalizeStaffReplyHours(args.hours) !== args.hours)) {
+			throw new ConvexError({ code: 'INVALID_REPLY_TIME', message: `Enter whole hours from 1 to ${STAFF_REPLY_HOURS_MAX}, or leave it blank.` });
+		}
+		const property = await getProperty(ctx, args.propertyId);
+		await savePropertyEdit(ctx, property, { staffReplyHours: args.hours ?? undefined }, ctx.admin.email, args.expectedRevision);
+		return null;
+	}
+});
+
 export const setStatus = adminMutation({
 	args: {
 		propertyId: v.id('properties'), status: v.union(v.literal('active'), v.literal('draft'), v.literal('archived')),
@@ -393,4 +410,16 @@ export const setHotspots = adminMutation({
 		if (rooms.length > MAX_TOUR_ROOMS) assertOversizedTourGrowth(rooms, roomEditByteGrowth(room, { hotspots }));
 		await history.patchRoom(room, roomEditWithCertificate(room, { hotspots }));
 	}
+});
+
+/** Read the property's promise inside the mutation recording the guest's callback. */
+export const callbackHours = internalQuery({
+  args: { propertyId: v.optional(v.id('properties')), propertySlug: v.optional(v.string()) },
+  handler: (ctx, args): Promise<number> => propertyStaffReplyHours(ctx, args),
+});
+
+/** Binds a channel account's configured resort only when that property exists and is active. */
+export const activePropertyForAccount = internalQuery({
+  args: { slug: v.string() },
+  handler: (ctx, { slug }) => activePropertyRef(ctx, slug),
 });

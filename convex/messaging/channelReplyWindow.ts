@@ -9,12 +9,12 @@ export function channelHasReplyWindow(channel: Doc<'conversations'>['channel']) 
 }
 
 async function getLastGuestMessageAt(ctx: QueryCtx, sessionId: Id<'conversations'>) {
-	const recentMessages = await ctx.db
+	const latestGuest = await ctx.db
 		.query('messages')
-		.withIndex('by_session', (q) => q.eq('sessionId', sessionId))
+		.withIndex('by_sessionId_and_role_and_timestamp', (q) => q.eq('sessionId', sessionId).eq('role', 'user'))
 		.order('desc')
-		.take(100);
-	return recentMessages.find((message) => message.role === 'user')?.timestamp;
+		.first();
+	return latestGuest?.timestamp;
 }
 
 /** `closesAt` is undefined when the channel has no window or the guest never wrote. */

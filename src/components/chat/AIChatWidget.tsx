@@ -7,6 +7,7 @@ import { CheckCircle2, Copy, ExternalLink } from "lucide-react";
 import { useTranslations } from "@/platform/intl";
 import { Button } from "@/components/ui/button";
 import { ChatMessages } from "@/components/chat/ChatMessages";
+import { GuestCallbackButton } from "./GuestCallbackButton";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { ChatShell } from "@/components/chat/ChatShell";
 import { MessagingButtons } from "@/components/chat/MessagingButtons";
@@ -144,6 +145,7 @@ function ChatExperienceBody(props: ChatExperienceProps) {
     visibleSuggestions,
     sendMessage,
     sendError,
+    callbackAccepted, ensureCallbackSession, callbackSessionId,
     showServiceAttendance,
     serviceForMe,
     setServiceForMe,
@@ -224,6 +226,7 @@ function ChatExperienceBody(props: ChatExperienceProps) {
       <ChatMessages
         ref={chatMessagesRef}
         messages={messages}
+        resortName={title}
         messageActionCards={messageActionCards}
         latestAssistantIndex={latestAssistantIndex}
         canShowMessageSuggestions={canShowMessageSuggestions}
@@ -233,7 +236,6 @@ function ChatExperienceBody(props: ChatExperienceProps) {
         isTyping={isTyping}
         initialPrompt={t("initialPrompt")}
         thinkingLabel={t("thinking")}
-        staffReplyNoticeLabel={t("staffWillReply")}
         mode={mode}
         style={messagesStyle}
       />
@@ -254,6 +256,7 @@ function ChatExperienceBody(props: ChatExperienceProps) {
         </div>
       ) : null}
 
+      {hydrated && !callbackAccepted && <GuestCallbackButton sessionId={callbackSessionId} ensureSession={ensureCallbackSession} />}
       <ChatComposer
         mode={mode}
         hydrated={hydrated}

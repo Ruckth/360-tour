@@ -1,6 +1,9 @@
 "use client";
 
-import { MAX_ADMIN_REPLY_LENGTH } from "convex/shared/adminReply";
+import { AnswerEvidenceReview } from "./ChatQualityPanel";
+import { ClosedWindowReply } from "./ClosedWindowReply";
+import { SmsComposerBar, useSmsComposerGuard } from "./SmsComposerBar";
+import { adminReplyCounterText, MAX_ADMIN_REPLY_LENGTH } from "convex/shared/adminReply";
 import { buildContactEmailDraftHref } from "@/lib/contact-links";
 import Link from "@/platform/link";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -10,6 +13,7 @@ import {
   BookmarkPlus,
   Bot,
   Clock3,
+  Copy,
   Hand,
   Info,
   Mail,
@@ -17,7 +21,7 @@ import {
   Phone,
   Send,
 } from "lucide-react";
-import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ChatInput } from "@/components/ui/chat/chat-input";
 import { ChatBubble, ChatBubbleMessage, ChatBubbleTimestamp } from "@/components/ui/chat/chat-bubble";
@@ -54,10 +58,10 @@ export function chronologicalTranscriptMessages<T>(newestFirst: readonly T[]): T
 }
 
 /** Contact details behind info; app handles can also identify the guest in the header. */
-function ContactLine({ session, handlesOnly = false }: { session: AdminSession; handlesOnly?: boolean }) {
-  const handle = session.visitorContactHandle;
-  const phone = handlesOnly ? undefined : session.visitorPhone;
-  const email = handlesOnly ? undefined : session.visitorEmail;
+function ContactLine({ session, allowEmailLink }: { session: AdminSession; allowEmailLink: boolean }) {
+  const handle = session.channel === "web" ? session.visitorContactHandle : undefined;
+  const phone = session.visitorPhone;
+  const email = session.visitorEmail;
   if (!handle && !phone && !email) return null;
   const item = "inline-flex min-w-0 max-w-full items-center gap-1 rounded hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   return (
@@ -75,14 +79,26 @@ function ContactLine({ session, handlesOnly = false }: { session: AdminSession; 
           <span className="truncate">{phone}</span>
         </a>
       ) : null}
-      {email ? (
+      {email && allowEmailLink ? (
         <a href={`mailto:${email}`} className={item}>
           <Mail className="size-3 shrink-0" aria-hidden="true" />
           <span className="truncate">{email}</span>
         </a>
-      ) : null}
+      ) : email ? <span className="inline-flex min-w-0 items-center gap-1"><Mail className="size-3 shrink-0" aria-hidden="true" /><span className="truncate">{email}</span></span> : null}
     </address>
   );
+}
+
+function TechnicalRecipient({session}: {session: AdminSession}) {
+  const [status, setStatus] = useState("");
+  const recipient = session.channelRecipientId || (session.channel !== "web" ? session.visitorContactHandle : undefined);
+  if (!recipient) return null;
+  const label = sourceLabel(session.channel) + " recipient ID";
+  return <DetailRow label={label}><code className="break-all">{recipient}</code>
+    <Button type="button" size="sm" variant="ghost" aria-label={"Copy " + label} onClick={async () => {
+      try { await navigator.clipboard.writeText(recipient); setStatus("Copied"); }
+      catch { setStatus("Select the ID to copy it."); }
+    }}><Copy className="size-3.5" aria-hidden="true" />Copy</Button><span role="status">{status}</span></DetailRow>;
 }
 
 type DeliveryEvent = AdminLineEvent | AdminFacebookEvent | AdminWhatsAppEvent | AdminInstagramEvent;
@@ -205,6 +221,10 @@ export function AdminSessionDetail({
   replyAction,
   actionError,
   followUp,
+  composerNotice,
+  aiAssist,
+  latestAnsweredMessageId,
+  messageFooter,
   onBack,
   emptyList,
 }: {
@@ -239,6 +259,12 @@ export function AdminSessionDetail({
   emptyList?: boolean;
   /** Existing task and its direct actions, owned by the same controller as the menu. */
   followUp?: ReactNode;
+  composerNotice?: ReactNode;
+  /** Staff-only AI draft, withheld reply and uncertain-send notices for the current guest turn. */
+  aiAssist?: (canUseDraft: boolean) => ReactNode;
+  latestAnsweredMessageId?: Id<"messages">;
+  /** Staff-only provenance under each transcript message (accepted automatic replies only). */
+  messageFooter?: (message: AdminMessage) => ReactNode;
   onBack?: () => void;
 }) {
   const transcriptScrollRef = useRef<HTMLDivElement>(null);
@@ -248,6 +274,7 @@ export function AdminSessionDetail({
   const pendingOlderScrollRef = useRef<{ height: number; top: number } | null>(null);
   const nearBottomRef = useRef(true);
   const lastLoadRequestCountRef = useRef<number | null>(null);
+  const smsGuard = useSmsComposerGuard(selectedSession, replyDraft);
 
   const requestOlderMessages = useCallback(() => {
     const node = transcriptScrollRef.current;
@@ -358,12 +385,13 @@ export function AdminSessionDetail({
       delivery.event.eventType)
     : "";
   const replyInputId = compact ? "admin-reply-mobile" : "admin-reply-desktop";
-  const emailDraftHref = buildContactEmailDraftHref(session.visitorEmail);
+  const emailDraftHref = buildContactEmailDraftHref(session.emailFollowUpAddress);
   const replyHintId = `${replyInputId}-hint`;
   const status = conversationStatus(session);
+  const latestGuestMessageId = session.latestGuestMessageId ?? messages.filter(message => messageAuthor(message) === "guest").at(-1)?._id;
   // An AI escalation stays flagged (inboxHandoff) even after the guest writes again and the reason becomes staff_reply.
-  const escalatedGuestId = session.needsReply && (session.inboxHandoff || session.inboxReason === "handoff") ? session.latestGuestMessageId ?? messages.filter(message => messageAuthor(message) === "guest").at(-1)?._id : undefined;
-  const automationLabel = session.aiPaused ? "AI paused" : "AI on";
+  const escalatedGuestId = session.needsReply && (session.inboxHandoff || session.inboxReason === "handoff") ? latestGuestMessageId : undefined;
+  const automationLabel = session.channel === "email" || session.channel === "sms" ? "Staff replies" : session.aiPaused ? "AI paused" : "AI on";
 
 
 
@@ -464,6 +492,7 @@ export function AdminSessionDetail({
                     >
                       {formatDateTime(message.timestamp)}
                     </ChatBubbleTimestamp>
+                    {author === "ai" ? messageFooter?.(message) : null}
                     {fromGuest && message._id === escalatedGuestId && onAddBusinessFact ? (
                       <button
                         type="button"
@@ -489,21 +518,24 @@ export function AdminSessionDetail({
         </div>
         {replyWindowClosed ? (
           <div className="border-t border-border/60 bg-card p-3 sm:p-5">
+            {aiAssist?.(false)}
             <div
-              role="status"
               className={cn("flex items-start gap-3 rounded-lg border p-4", TONES.warning.bg, TONES.warning.border)}
             >
               <Clock3 aria-hidden="true" className={cn("mt-0.5 size-4 shrink-0", TONES.warning.text)} />
-              <div>
-                <p className="text-sm font-semibold">{sourceLabel(session.channel)} reply window has ended</p>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                  {sourceLabel(session.channel)} allows replies within 24 hours of the guest’s last message. You can reply when they write again.
-                </p>
-                {replyWindow?.applies && replyWindow.lastGuestMessageAt ? (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Last guest message {relativeTime(replyWindow.lastGuestMessageAt, now)}.
+              <div className="min-w-0 flex-1">
+                <div role="status">
+                  <p className="text-sm font-semibold">{sourceLabel(session.channel)} reply window has ended</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    {sourceLabel(session.channel)} allows free-text replies for 24 hours after the guest’s last message. Check the available follow-up options below.
                   </p>
-                ) : null}
+                  {replyWindow?.applies && replyWindow.lastGuestMessageAt ? (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Last guest message {relativeTime(replyWindow.lastGuestMessageAt, now)}.
+                    </p>
+                  ) : null}
+                </div>
+                {latestGuestMessageId && <ClosedWindowReply key={latestGuestMessageId} sessionId={session._id} replyToMessageId={latestGuestMessageId} instagram={session.channel === "instagram"} />}
                 {emailDraftHref ? <a className="mt-2 inline-block text-sm underline" href={emailDraftHref}>Open email draft</a> : null}
               </div>
             </div>
@@ -515,9 +547,14 @@ export function AdminSessionDetail({
             className="border-t border-border/60 bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-5"
             onSubmit={(event) => {
               event.preventDefault();
+              if (smsGuard.sendBlocked) return;
               void onSendReply();
             }}
           >
+            {aiAssist?.(true)}
+            {session.channel === "sms" ? (
+              <SmsComposerBar session={session} draft={replyDraft} onDraftChange={onReplyDraftChange} config={smsGuard.config} />
+            ) : null}
             <label className="sr-only" htmlFor={replyInputId}>
               Reply via {sourceLabel(session.channel)}
             </label>
@@ -545,7 +582,7 @@ export function AdminSessionDetail({
               <Button
                 type="submit"
                 className="min-h-11 max-md:rounded-xl disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
-                disabled={replyPending || loadingTranscript || !replyWindow || !replyDraft.trim()}
+                disabled={replyPending || loadingTranscript || !replyWindow || !replyDraft.trim() || smsGuard.sendBlocked}
                 aria-describedby={replyHintId}
               >
                 {replyPending ? (
@@ -557,11 +594,18 @@ export function AdminSessionDetail({
               </Button>
             </div>
             <div id={replyHintId}>
+              {session.channel === "email" && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  To add a clickable action, put its label and link on one line, for example “Villa tour: https://resort.example/tour”.
+                </p>
+              )}
               <span role="status" className="block text-xs text-muted-foreground">
-                {replyDraft.length >= MAX_ADMIN_REPLY_LENGTH - 100 ? (
-                  <span className="mt-2 block">{replyDraft.length} of {MAX_ADMIN_REPLY_LENGTH.toLocaleString("en-US")} characters</span>
-                ) : null}
+                {(() => {
+                  const counter = adminReplyCounterText(session.channel, replyDraft);
+                  return counter ? <span className="mt-2 block">{counter}</span> : null;
+                })()}
               </span>
+              {composerNotice}
               {replyWindowClosingSoon && typeof windowClosesAt === "number" ? (
                 <p role="status" className={cn("mt-2 text-xs font-medium", TONES.warning.text)}>
                   The {sourceLabel(session.channel)} reply window closes in {durationLabel(windowClosesAt - now)}.
@@ -589,7 +633,8 @@ export function AdminSessionDetail({
           </SheetDescription>
         </SheetHeader>
         <div className="grid gap-3 rounded-xl border border-border bg-card p-4">
-          <ContactLine session={session} />
+          {latestAnsweredMessageId && <AnswerEvidenceReview key={latestAnsweredMessageId} messageId={latestAnsweredMessageId} />}
+          <ContactLine session={session} allowEmailLink={!replyWindowClosed || !!emailDraftHref} />
           <ChatCustomer conversationId={session._id} />
           {linkedStay ? (
             <Link className="block text-sm underline" href={`/admin/hotel?booking=${encodeURIComponent(linkedStay.bookingId)}`}>
@@ -605,7 +650,15 @@ export function AdminSessionDetail({
         </div>
         <div className="mt-2 border-t border-border pt-5">
           <dl className="mt-3 grid gap-x-4 gap-y-1.5 text-muted-foreground sm:grid-cols-[max-content_minmax(0,1fr)]">
-            <DetailRow label="Assigned staff">{session.assignedAdminEmail ?? "None"}</DetailRow>
+            <DetailRow label="Assigned staff">{session.assignedStaffName || session.assignedAdminEmail || "Unassigned"}</DetailRow>
+            {session.channel === "sms" && session.staffChannelAddress ? <DetailRow label="SMS sender">{session.staffChannelAddress}</DetailRow> : null}
+            {session.channel === "sms" ? (
+              <DetailRow label="SMS consent">
+                {session.smsConsent
+                  ? `${session.smsConsent.status === "opted_in" ? "Opted in" : "Opted out"} (${session.smsConsent.phoneE164})`
+                  : "Not recorded"}
+              </DetailRow>
+            ) : null}
             {session.propertyName || session.propertySlug ? <DetailRow label="Villa">{propertyLabel}</DetailRow> : null}
             <DetailRow label="Started">{formatDateTime(session.createdAt)}</DetailRow>
             <DetailRow label="Presence">
@@ -617,6 +670,7 @@ export function AdminSessionDetail({
         {/* Support and debugging only: closed by default. */}
         <Disclosure label="More" hint="technical" className="mt-4 border-t border-border pt-2 text-xs">
           <dl className="grid gap-x-4 gap-y-1.5 text-muted-foreground sm:grid-cols-[max-content_minmax(0,1fr)]">
+            <TechnicalRecipient key={session._id} session={session} />
             <DetailRow label="Visitor ID">{session.visitorId ?? "None"}</DetailRow>
             <DetailRow label="Session ID">{session._id}</DetailRow>
             {delivery ? (

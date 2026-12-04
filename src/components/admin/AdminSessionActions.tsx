@@ -2,7 +2,8 @@
 
 import { resortDateTime, resortLocalParts } from "convex/shared/time";
 import { api } from "convex/_generated/api";
-import { useMutation } from "convex/react";
+import { SelectField } from "@/components/ui/select-field";
+import { useMutation, usePaginatedQuery } from "convex/react";
 import { CheckCheck, CheckCircle2, RotateCcw } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
@@ -12,6 +13,18 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
+
+function AssigneePicker({id, value, disabled, onSelect}: {id: string; value: string; disabled: boolean; onSelect: (value: string) => void}) {
+  const staff = usePaginatedQuery(api.messaging.adminChat.assignees, {}, {initialNumItems: 40});
+  const options = staff.results.map(person => ({
+    value: person.email, label: person.name ? person.name + " · " + person.email : person.email,
+  }));
+  return <>
+    <label htmlFor={id}>Teammate</label>
+    <SelectField id={id} value={value} options={[{value:"", label:"Choose a teammate"}, ...options]} onValueChange={onSelect} disabled={disabled || staff.status === "LoadingFirstPage"} required />
+    {staff.status === "CanLoadMore" && <Button type="button" variant="ghost" size="sm" onClick={() => staff.loadMore(40)}>Show more teammates</Button>}
+  </>;
+}
 
 type ActionSlots = { handoff: ReactNode; actions: ReactNode; replyAction: ReactNode; followUp: ReactNode; actionError: ReactNode };
 
@@ -60,6 +73,7 @@ export function AdminSessionActions({
   const taskTrigger = useRef<HTMLButtonElement | null>(null);
   const status = session.adminStatus ?? "open";
   const sessionId = session._id;
+  const staffOnly = session.channel === "email" || session.channel === "sms";
 
   async function run(action: () => Promise<unknown>) {
     if (busy.current) return;
@@ -168,7 +182,7 @@ export function AdminSessionActions({
       )}
     </div>
   );
-  const handoff = status === "open" && !session.aiPaused ? (
+  const handoff = !staffOnly && status === "open" && !session.aiPaused ? (
     <Button type="button" size="sm" variant="outline" disabled={pending || session.inboxReason === "sending"}
       onClick={() => void run(() => setAiPaused({ sessionId, paused: true, expectedPaused: false }))}>
       Take over from AI
@@ -185,16 +199,17 @@ export function AdminSessionActions({
           { label: "Complete follow-up", hidden: !session.staffTask, onSelect: completeTask },
           {
             label: "Resume AI",
-            hidden: !session.aiPaused,
+            hidden: staffOnly || !session.aiPaused,
             onSelect: () => void run(() => setAiPaused({ sessionId, paused: false, expectedPaused: true })),
           },
           {
+            hidden: staffOnly,
             label: session.keepWithStaff ? "Let AI handle the next issue" : "Keep the next issue with staff",
             onSelect: () => void run(() => setKeepWithStaff({ sessionId, keep: !session.keepWithStaff })),
           },
           { label: "Assign teammate", hidden: status === "archived", onSelect: () => {
             setError(null);
-            setAssignee(session.assignedAdminEmail ?? "");
+            setAssignee("");
             setExpectedAssignee(session.assignedAdminEmail ?? null);
             setAssignOpen(true);
           } },
@@ -211,7 +226,7 @@ export function AdminSessionActions({
         <DialogContent showCloseButton={!pending}>
           <DialogHeader>
             <DialogTitle>Assign teammate</DialogTitle>
-            <DialogDescription>Enter the email of a teammate with chat desk access.</DialogDescription>
+            <DialogDescription>Choose a teammate who can reply to this guest.</DialogDescription>
           </DialogHeader>
           <form className="space-y-4" onSubmit={event => {
             event.preventDefault();
@@ -220,11 +235,9 @@ export function AdminSessionActions({
               setAssignOpen(false);
             });
           }}>
-            <label htmlFor={`assignee-${sessionId}`}>Teammate email</label>
-            <Input id={`assignee-${sessionId}`} type="email" value={assignee}
-              onChange={event => setAssignee(event.target.value)} disabled={pending} required maxLength={254} />
+            {assignOpen && <AssigneePicker id={`assignee-${sessionId}`} value={assignee} onSelect={setAssignee} disabled={pending} />}
             {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-            <Button type="submit" disabled={pending}>Assign</Button>
+            <Button type="submit" disabled={pending || !assignee}>Assign</Button>
           </form>
         </DialogContent>
       </Dialog>

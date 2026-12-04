@@ -4,6 +4,8 @@ import { maintenancePaused } from '../lib/maintenance';
 import { internal } from '../_generated/api';
 import { v } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
+import type { MutationCtx } from '../_generated/server';
+import { factEvidenceValidator, staffDraftValidator } from './validators';
 import { currentClaim } from './model';
 import { LEASE_MS, MAX_ATTEMPTS, nextEvent, reconcile, scheduleNext } from './pipeline';
 import { runTurnHandler } from '../concierge/model';
@@ -11,12 +13,23 @@ import { profileName } from './channels/profile';
 import { buildAdminChatMetadataPatch } from './adminChatMetadata';
 import { withMessagingImages } from './channels/images';
 import { adapters } from './channels';
+import { startLineLoadingIndicator } from './channels/line';
 import type { SendResult } from './channels/adapter';
 import { answerAccepted } from './inboxState';
 import { patchSessionAfterMessages } from './adminChatMetadata';
 import type { ConciergeReply } from '../concierge/model';
 import type { ReplyCard } from '../shared/replyCards';
 import { isRateLimitError } from '@convex-dev/rate-limiter';
+
+/**
+ * B7: staff took over after this reply was generated and before any provider request. The reply stays on the
+ * staff-only event for reuse; it is never resent automatically. Callers must prove no request was authorized.
+ */
+async function withhold(ctx: MutationCtx, event: Doc<'channelEvents'>, patch: Partial<Doc<'channelEvents'>> = {}) {
+  await patchChannelEvent(ctx, event._id, { ...patch, status: 'ignored', replyMode: 'ignored', dispatchState: 'withheld', withheldAt: Date.now(),
+    deliveryStartedAt: undefined, processedAt: Date.now(), updatedAt: Date.now(), claimToken: undefined, leaseExpiresAt: undefined });
+  await scheduleNext(ctx, event.sessionId);
+}
 
 export const claim = internalMutation({
   args: { eventId: v.id('channelEvents'), token: v.string() },
@@ -47,6 +60,14 @@ export const claim = internalMutation({
       return null;
     }
     const session = await ctx.db.get(event.sessionId);
+    if (session?.aiPaused && event.responseText && (event.providerRequests ?? 0) > 0) {
+      await reconcile(ctx, event, 'An earlier provider request for this reply may have been accepted. Check provider history before replying.');
+      return null;
+    }
+    if (session?.aiPaused && event.responseText) {
+      await withhold(ctx, event);
+      return null;
+    }
     if (!session || session.aiPaused) {
       await patchChannelEvent(ctx, event._id, { status: 'ignored', replyMode: 'ignored', processedAt: Date.now(), updatedAt: Date.now() });
       await scheduleNext(ctx, event.sessionId);
@@ -70,14 +91,20 @@ export const updateProfile = internalMutation({
 });
 
 export const prepareDispatch = internalMutation({
-  args: { eventId: v.id('channelEvents'), claimToken: v.string(), text: v.string(), model: v.string(), cardJson: v.optional(v.string()), outcome: v.optional(v.union(v.literal('answered'), v.literal('awaiting_guest'), v.literal('needs_staff'))) },
+  args: { eventId: v.id('channelEvents'), claimToken: v.string(), text: v.string(), model: v.string(), cardJson: v.optional(v.string()), outcome: v.optional(v.union(v.literal('answered'), v.literal('awaiting_guest'), v.literal('needs_staff'))),
+    evidence: v.optional(v.array(factEvidenceValidator)), staffDraft: v.optional(staffDraftValidator) },
   handler: async (ctx, args) => {
     const event = await currentClaim(ctx, args.eventId, args.claimToken);
     if (event.deliveryStartedAt !== undefined) return false;
     const session = event.sessionId ? await ctx.db.get(event.sessionId) : null;
-    if (!session || session.aiPaused) return false;
-    await patchChannelEvent(ctx, event._id, { responseText: args.text, responseModel: args.model, responseCardJson: args.cardJson, responseOutcome: args.outcome,
-      dispatchState: 'prepared', updatedAt: Date.now() });
+    const prepared = { responseText: args.text, responseModel: args.model, responseCardJson: args.cardJson, responseOutcome: args.outcome,
+      responseEvidence: args.evidence, staffDraft: args.staffDraft };
+    if (session?.aiPaused) {
+      await withhold(ctx, event, prepared);
+      return false;
+    }
+    if (!session) return false;
+    await patchChannelEvent(ctx, event._id, { ...prepared, dispatchState: 'prepared', updatedAt: Date.now() });
     return true;
   },
 });
@@ -87,6 +114,11 @@ export const beginDispatch = internalMutation({
   handler: async (ctx, args) => {
     const event = await currentClaim(ctx, args.eventId, args.claimToken);
     const session = event.sessionId ? await ctx.db.get(event.sessionId) : null;
+    if (session?.aiPaused && event.deliveryStartedAt === undefined && event.dispatchState === 'prepared') {
+      if ((event.providerRequests ?? 0) > 0) await reconcile(ctx, event, 'An earlier provider request for this reply may have been accepted. Check provider history before replying.');
+      else await withhold(ctx, event);
+      return false;
+    }
     if (!session || session.aiPaused || event.deliveryStartedAt !== undefined || event.dispatchState !== 'prepared') return false;
     if (event.channel !== 'web') {
       const window = adapters[event.channel].replyWindowMs;
@@ -96,7 +128,7 @@ export const beginDispatch = internalMutation({
         return false;
       }
     }
-    await patchChannelEvent(ctx, event._id, { dispatchState: 'sending', deliveryStartedAt: Date.now(), updatedAt: Date.now() });
+    await patchChannelEvent(ctx, event._id, { dispatchState: 'sending', deliveryStartedAt: Date.now(), providerRequests: event.providerRequests ?? 0, updatedAt: Date.now() });
     return true;
   },
 });
@@ -107,8 +139,15 @@ export const authorizeDispatch = internalMutation({
   handler: async (ctx, args) => {
     const event = await currentClaim(ctx, args.eventId, args.claimToken);
     const session = event.sessionId ? await ctx.db.get(event.sessionId) : null;
+    if (session?.aiPaused && event.dispatchState === 'sending' && event.providerRequests === 0) {
+      // Nothing was requested from the provider yet, so this is certainly not delivered.
+      await withhold(ctx, event);
+      return false;
+    }
+    // After any authorized request, a refusal leaves the send uncertain; the worker reconciles it.
     if (!session || session.aiPaused || event.dispatchState !== 'sending') return false;
-    await patchChannelEvent(ctx, event._id, { leaseExpiresAt: Date.now() + LEASE_MS });
+    await patchChannelEvent(ctx, event._id, { leaseExpiresAt: Date.now() + LEASE_MS,
+      ...(event.providerRequests !== undefined ? { providerRequests: event.providerRequests + 1 } : {}) });
     await ctx.scheduler.runAfter(LEASE_MS + 1, internal.messaging.worker.run, { eventId: event._id });
     return true;
   },
@@ -121,6 +160,10 @@ export const commitTurn = internalMutation({
     if (!event.sessionId || !event.responseText) throw new Error('Missing prepared reply');
     const session = await ctx.db.get(event.sessionId);
     // A social send already accepted remains recorded even when staff take over during network I/O.
+    if (session && event.channel === 'web' && session.aiPaused && !event.assistantMessageId) {
+      await withhold(ctx, event);
+      return false;
+    }
     if (!session || (event.channel === 'web' && session.aiPaused)) return false;
     const messageId = event.assistantMessageId ?? await ctx.db.insert('messages', { sessionId: event.sessionId, role: 'assistant', content: event.responseText,
       replyToMessageId: event.userMessageId, ...(event.actionHint ? { action: event.actionHint } : {}), timestamp: Date.now() });
@@ -133,20 +176,23 @@ export const commitTurn = internalMutation({
 });
 
 export const fail = internalMutation({
-  args: { eventId: v.id('channelEvents'), claimToken: v.string(), uncertain: v.optional(v.boolean()), rejected: v.optional(v.boolean()) },
+  args: { eventId: v.id('channelEvents'), claimToken: v.string(), uncertain: v.optional(v.boolean()), rejected: v.optional(v.boolean()), retryable: v.optional(v.boolean()), reason: v.optional(v.string()) },
   handler: async (ctx, args) => {
     if (maintenancePaused()) return;
     const event = await ctx.db.get(args.eventId);
     if (!event || event.status !== 'processing' || event.claimToken !== args.claimToken) return;
-    if (args.rejected && (event.attempts ?? 0) < MAX_ATTEMPTS) {
+    if (args.rejected && args.retryable !== false && (event.attempts ?? 0) < MAX_ATTEMPTS) {
       const delay = 1000 * 2 ** (event.attempts ?? 1);
-      await patchChannelEvent(ctx, event._id, { status: 'received', dispatchState: 'prepared', deliveryStartedAt: undefined,
+      // An explicit rejection proves nothing was accepted, so the next attempt starts its request count again.
+      await patchChannelEvent(ctx, event._id, { status: 'received', dispatchState: 'prepared', deliveryStartedAt: undefined, providerRequests: undefined,
         claimToken: undefined, leaseExpiresAt: undefined, nextAttemptAt: Date.now() + delay, updatedAt: Date.now(), error: 'Provider explicitly rejected delivery; retry scheduled' });
       await ctx.scheduler.runAfter(delay, internal.messaging.worker.run, { eventId: event._id });
       return;
     }
     if (event.deliveryStartedAt !== undefined || args.uncertain || args.rejected) {
-      await reconcile(ctx, event, args.rejected ? 'Provider rejected this reply. Check configuration and reply manually.' : 'Delivery may have succeeded. Check provider history before sending again.');
+      const detail = args.reason?.trim()
+        || (args.rejected ? 'Provider rejected this reply. Check configuration and reply manually.' : 'Delivery may have succeeded. Check provider history before sending again.');
+      await reconcile(ctx, event, detail);
       if (args.rejected) await patchChannelEvent(ctx, event._id, { dispatchState: 'rejected' });
     } else {
       const delay = 1000 * 2 ** (event.attempts ?? 1);
@@ -175,18 +221,22 @@ export const run = internalAction({
     const claimToken = crypto.randomUUID();
     const event: Doc<'channelEvents'> | null = await ctx.runMutation(internal.messaging.worker.claim, { eventId, token: claimToken });
     if (!event) return;
+    let loading: Promise<boolean> | undefined;
+    const loadingController = new AbortController();
     try {
       if (event.channel !== 'web' && event.recipient) {
         const session = await ctx.runQuery(internal.messaging.chat.getSessionInternal, { sessionId: event.sessionId! });
         if (!session?.visitorName && !maintenancePaused()) {
-          const name = await profileName(event.channel, event.recipient);
+          const name = await profileName(event.channel, event.recipient, event.accountId);
           if (name) await ctx.runMutation(internal.messaging.worker.updateProfile, { eventId, claimToken, name });
         }
       }
       if (!event.responseText) {
+        let newlyAdmitted = false;
         if (event.channel !== 'web') {
           try {
-            await ctx.runMutation(internal.messaging.ingress.admit, { eventId, claimToken });
+            const admitted: { newlyAdmitted: boolean } = await ctx.runMutation(internal.messaging.ingress.admit, { eventId, claimToken });
+            newlyAdmitted = admitted.newlyAdmitted;
           } catch (error) {
             if (!isRateLimitError(error)) throw error;
             // admit's failed transaction rolls back BOTH counters. A budget refusal is
@@ -195,8 +245,12 @@ export const run = internalAction({
             return;
           }
         }
+        if (newlyAdmitted && event.channel === 'line' && event.recipient && (!event.sourceType || event.sourceType === 'user') && !maintenancePaused()) {
+          loading = startLineLoadingIndicator(event.recipient, { accountId: event.accountId, controller: loadingController });
+        }
         const result: ConciergeReply = await runTurnHandler(ctx, { eventId, claimToken });
-        if (!await ctx.runMutation(internal.messaging.worker.prepareDispatch, { eventId, claimToken, text: result.response, model: result.model, outcome: result.outcome, ...(result.card ? { cardJson: JSON.stringify(result.card) } : {}) })) return;
+        if (!await ctx.runMutation(internal.messaging.worker.prepareDispatch, { eventId, claimToken, text: result.response, model: result.model, outcome: result.outcome,
+          ...(result.card ? { cardJson: JSON.stringify(result.card) } : {}), ...(result.evidence ? { evidence: result.evidence } : {}), ...(result.staffDraft ? { staffDraft: result.staffDraft } : {}) })) return;
         event.responseText = result.response;
         event.responseCardJson = result.card ? JSON.stringify(result.card) : undefined;
       }
@@ -205,6 +259,8 @@ export const run = internalAction({
         await ctx.runMutation(internal.messaging.worker.commitTurn, { eventId, claimToken });
         return;
       }
+      // A lagging loading request must not delay the reply or start after dispatch.
+      loadingController.abort();
       if (!await ctx.runMutation(internal.messaging.worker.beginDispatch, { eventId, claimToken })) return;
       const siteUrl = process.env.SITE_URL ?? 'https://tour.helpgueststay.com';
       const card = await withMessagingImages(event.responseCardJson ? JSON.parse(event.responseCardJson) as ReplyCard : undefined, siteUrl);
@@ -214,9 +270,19 @@ export const run = internalAction({
       };
       const result: SendResult = await adapters[event.channel].send({ event, text: event.responseText!, card, locale: event.locale, siteUrl, transport });
       if (result.state === 'sent') await ctx.runMutation(internal.messaging.worker.commitTurn, { eventId, claimToken });
-      else await ctx.runMutation(internal.messaging.worker.fail, { eventId, claimToken, uncertain: result.state === 'uncertain', rejected: result.state === 'rejected' });
+      else await ctx.runMutation(internal.messaging.worker.fail, {
+        eventId,
+        claimToken,
+        uncertain: result.state === 'uncertain',
+        rejected: result.state === 'rejected',
+        ...(result.retryable !== undefined ? { retryable: result.retryable } : {}),
+        ...(result.reason ? { reason: result.reason } : {}),
+      });
     } catch {
       await ctx.runMutation(internal.messaging.worker.fail, { eventId, claimToken });
+    } finally {
+      loadingController.abort();
+      await loading;
     }
   },
 });

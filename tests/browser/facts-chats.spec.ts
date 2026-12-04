@@ -210,11 +210,22 @@ for (const [size, viewport] of Object.entries(SIZES)) {
       await expect(page.getByText(/conversation/i)).toHaveCount(0);
     });
 
-    test("a LINE guest keeps the app handle in Chat details", async ({ page }) => {
+    test("a LINE guest keeps their name and the recipient ID stays under technical details", async ({ page }) => {
       await open(page, "/tests/browser/chats.html?path=/admin/chats&session=chat-somchai&view=needs_reply");
       if (size === "phone") await expect(page.getByTestId("admin-chat-detail-dialog")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Somchai P.", exact: true })).toBeVisible();
+      await expect(page.getByText("LINE push quota: unlimited", { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Chat details", exact: true }).click();
-      await expect(page.getByRole("dialog", { name: "Chat details", exact: true }).locator('address[aria-label="Contact"]')).toContainText("@somchai.p");
+      const sheet = page.getByRole("dialog", { name: "Chat details", exact: true });
+      const technical = sheet.locator("details", { has: page.locator("summary", { hasText: "More · technical" }) });
+      const rawRecipientId = page.getByText("U6fdfe1d14a4c4820a62bb00a2e784205", { exact: true });
+      await expect(sheet).toHaveAccessibleDescription("Somchai P. · LINE");
+      await expect(technical).not.toHaveAttribute("open", "");
+      await expect(rawRecipientId).toHaveCount(1);
+      await expect(rawRecipientId).toBeHidden();
+      await technical.locator("summary").click();
+      await expect(rawRecipientId).toBeVisible();
+      await expect(technical.getByRole("button", { name: "Copy LINE recipient ID" })).toBeVisible();
     });
   });
 }

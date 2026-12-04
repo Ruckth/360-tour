@@ -1,6 +1,6 @@
 // Browser-only fixtures: no backend connection or writes.
 import { getFunctionName } from "convex/server";
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { appointmentBaseline, arrivalBaseline, arrivalQuestionCatalog, baselineAppointmentPlacements, commonAppointmentQuestions, defaultPropertyIntakePolicy, intakeCatalogVersion } from "convex/shared/intakeCatalog";
 
 /*
@@ -11,13 +11,15 @@ import { appointmentBaseline, arrivalBaseline, arrivalQuestionCatalog, baselineA
 type Handler = { invoke(args: unknown): unknown }["invoke"];
 const queryHandlers = new Map<string, Handler>();
 const mutationHandlers = new Map<string, Handler>();
+const actionHandlers = new Map<string, Handler>();
 let storeVersion = 0;
 const storeListeners = new Set<() => void>();
 const subscribeStore = (listener: () => void) => { storeListeners.add(listener); return () => { storeListeners.delete(listener); }; };
 const readStoreVersion = () => storeVersion;
-export function registerFixtureFunctions(handlers: { queries?: Record<string, Handler>; mutations?: Record<string, Handler> }) {
+export function registerFixtureFunctions(handlers: { queries?: Record<string, Handler>; mutations?: Record<string, Handler>; actions?: Record<string, Handler> }) {
   for (const [name, handler] of Object.entries(handlers.queries ?? {})) queryHandlers.set(name, handler);
   for (const [name, handler] of Object.entries(handlers.mutations ?? {})) mutationHandlers.set(name, handler);
+  for (const [name, handler] of Object.entries(handlers.actions ?? {})) actionHandlers.set(name, handler);
 }
 export function notifyFixtureStore() {
   storeVersion += 1;
@@ -216,6 +218,7 @@ export function useMutation(mutation?: Parameters<typeof getFunctionName>[0]) {
     return "fixture-booking";
   };
 }
-export function useAction() {
-  return async () => null;
+export function useAction(action: Parameters<typeof getFunctionName>[0]) {
+  const handler = actionHandlers.get(getFunctionName(action));
+  return useCallback(async (args: unknown) => handler ? handler(args) : null, [handler]);
 }

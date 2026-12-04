@@ -60,17 +60,23 @@ Set these in Vercel Production and Preview. Social ingress signatures and verifi
 | `NEXT_PUBLIC_CONVEX_URL` | Yes | Injected by `convex deploy`; use an actual deployment URL. |
 | `NEXT_PUBLIC_CONVEX_SITE_URL` | Optional | Convex HTTP origin for the OTA export URL shown in admin. If omitted, the app derives it from `NEXT_PUBLIC_CONVEX_URL`. |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Yes | Required Clerk UI/provider configuration for the application. |
-| `LINE_CHANNEL_SECRET` | Website config-status mirror only | LINE Developers Console -> Messaging API channel -> Basic settings -> Channel secret. |
-| `LINE_CHANNEL_ACCESS_TOKEN` | For website staff replies | LINE Developers Console -> Messaging API channel -> Messaging API -> Channel access token. |
-| `FACEBOOK_ACCESS_TOKEN` | For website staff replies | Meta Developers -> Messenger API settings -> Generate access tokens -> Page access token. |
-| `FACEBOOK_PAGE_ID` | No, provider setup reference | Meta Developers -> Messenger API settings -> connected Page ID. |
+| `LINE_CHANNEL_SECRET` | Website config-status mirror only | LINE Developers Console -> Messaging API channel -> Basic settings -> Channel secret (single-channel config). |
+| `LINE_CHANNEL_ACCESS_TOKEN` | For website staff replies | LINE Developers Console -> Messaging API channel -> Messaging API -> Channel access token (single-channel config). |
+| `LINE_CHANNEL_DESTINATION` | Optional (default off) | Pinned/default LINE bot user ID (`destination`). Enforces single-bot matching or selects the default bot for legacy unscoped threads in multi-account mode. |
+| `LINE_CHANNEL_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<destination>":"<access token>"}` for website staff LINE push replies. Unknown or ambiguous accounts are rejected before sending. |
+| `FACEBOOK_ACCESS_TOKEN` | For website staff replies | Meta Developers -> Messenger API settings -> Generate access tokens -> Page access token (single-Page config). |
+| `FACEBOOK_PAGE_ID` | Optional (default off) | Connected Messenger Page ID; pins outbound replies to that Page and fills in legacy conversations without a stored account ID. |
+| `FACEBOOK_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<page id>":"<page access token>"}` for website staff Messenger replies. |
 | `FACEBOOK_VERIFY_TOKEN` | Website config-status mirror only | Custom secret you create; must exactly match the Meta webhook Verify token field. |
 | `FACEBOOK_APP_SECRET` or `META_APP_SECRET` | Website config-status mirror only | Meta app secret used to verify the `X-Hub-Signature-256` header. |
 | `FACEBOOK_GRAPH_API_VERSION` | No | Defaults to `v25.0`; set only when intentionally pinning another supported Graph API version. |
-| `WHATSAPP_ACCESS_TOKEN` | For website staff replies | Meta WhatsApp Cloud API token. |
-| `WHATSAPP_PHONE_NUMBER_ID` | For website staff replies | The WhatsApp Business phone number ID. |
+| `WHATSAPP_ACCESS_TOKEN` | For website staff replies | Meta WhatsApp Cloud API token (single-number or shared System User config). |
+| `WHATSAPP_PHONE_NUMBER_ID` | For website staff replies | Default WhatsApp Business phone number ID (and pinned phone ID for WABA utility templates). |
+| `WHATSAPP_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<phone_number_id>":"<access token>"}` for website staff WhatsApp replies. |
 | `WHATSAPP_VERIFY_TOKEN` | Website config-status mirror only | Custom token matching the Meta webhook subscription. |
-| `INSTAGRAM_ACCESS_TOKEN` | For website staff replies | Instagram Messaging API access token with permission to send messages. |
+| `INSTAGRAM_ACCESS_TOKEN` | For website staff replies | Instagram Messaging API access token with permission to send messages (single-account config). |
+| `INSTAGRAM_ACCOUNT_ID` | Optional (default off) | Pinned/default Instagram professional account ID; rejects mismatched accounts and fills in legacy unscoped threads. |
+| `INSTAGRAM_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<instagram account id>":"<access token>"}` for website staff Instagram replies. |
 | `INSTAGRAM_VERIFY_TOKEN` | Website config-status mirror only | Custom secret you create; must exactly match the Meta webhook Verify token field. |
 | `INSTAGRAM_APP_SECRET` or `META_APP_SECRET` | Website config-status mirror only | Meta app secret used to verify the `X-Hub-Signature-256` header. |
 | `INSTAGRAM_GRAPH_API_VERSION` | No | Defaults to `v25.0`; set only when intentionally pinning another supported Graph API version. |
@@ -99,8 +105,15 @@ Set these in the Convex production deployment:
 | `STRIPE_WEBHOOK_SECRET` | Yes for live payments | Signing secret for the Convex webhook endpoint. |
 | `SITE_URL` | Yes for live payments and staff alerts | Canonical public site origin for Stripe return URLs and admin chat links. |
 | `OWNER_NOTIFICATION_EMAIL` | Yes for owner email | Recipient for booking confirmations and guest handoff alerts. |
-| `STAFF_LINE_USER_ID` | Optional | Staff LINE user ID for guest handoff alerts; also set `LINE_CHANNEL_ACCESS_TOKEN` in Convex to enable delivery. |
-| `LINE_CHANNEL_ACCESS_TOKEN` | If using staff LINE alerts | Messaging API token used to push alerts to `STAFF_LINE_USER_ID`. |
+| `STAFF_LINE_USER_ID` | Optional | Staff LINE user ID for guest handoff alerts; also set `LINE_CHANNEL_ACCESS_TOKEN` (or `LINE_CHANNEL_ACCESS_TOKENS` with `LINE_CHANNEL_DESTINATION`) in Convex to enable delivery. |
+| `LINE_CHANNEL_ACCESS_TOKEN` | If using single-channel LINE | Messaging API token used for AI replies, loading/profile/quota and `STAFF_LINE_USER_ID` alerts in single-channel mode. |
+| `LINE_CHANNEL_SECRETS` | Optional (default off) | Multi-resort JSON map `{"<destination>":"<channel secret>"}` used to verify each LINE webhook against the signing secret of its claimed `destination` before normalizing. |
+| `LINE_CHANNEL_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<destination>":"<access token>"}` used for destination-scoped LINE AI reply/push fallback, loading indicator, profile lookup and thread push quota. |
+| `LINE_CHANNEL_DESTINATION` | Optional (default off) | Pinned/default LINE bot user ID (`destination`) for single-bot verification/routing or legacy unscoped threads in multi-account mode. |
+| `FACEBOOK_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<page id>":"<page access token>"}` for Messenger AI replies, profile lookups and HUMAN_AGENT follow-ups. |
+| `INSTAGRAM_ACCOUNT_ID` | Optional (default off) | Pinned/default Instagram professional account ID. |
+| `INSTAGRAM_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<instagram account id>":"<access token>"}` for Instagram AI replies, profile lookups and HUMAN_AGENT follow-ups. |
+| `WHATSAPP_ACCESS_TOKENS` | Optional (default off) | Multi-resort JSON map `{"<phone_number_id>":"<access token>"}` for WhatsApp AI replies and follow-ups. |
 
 Convex environment variables can be managed in the Convex dashboard or with:
 
@@ -184,13 +197,74 @@ The four Next webhook routes are removed. Configure callbacks on the **Convex HT
 
 Shared development uses the corresponding `optimistic-turtle-573.convex.site` host. Do not change either deployment from an implementation checkout. Isolated local HTTP actions use the local site's port, separate from the Next website port.
 
-Put `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, each provider's `*_APP_SECRET` (or `META_APP_SECRET`), `*_VERIFY_TOKEN`, `*_ACCESS_TOKEN`, and graph versions in **Convex**. Set Convex `SITE_URL` to the public website origin so confirmation/payment/catalogue links work. WhatsApp stores the signed payload's phone-number ID, with `WHATSAPP_PHONE_NUMBER_ID` as a fallback. `MESSAGING_RICH_CARDS=line,whatsapp` enables cards; `MESSAGING_IMAGE_SECRET` in Convex and Vercel enables JPEG conversion. Existing staff replies still use the authenticated Next admin route, so retain its provider access tokens/graph versions in Vercel until that route moves.
+Put `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, each provider's `*_APP_SECRET` (or `META_APP_SECRET`), `*_VERIFY_TOKEN`, `*_ACCESS_TOKEN`, and graph versions in **Convex**. Set Convex `SITE_URL` to the public website origin so confirmation/payment/catalogue links work. WhatsApp stores the signed payload's phone-number ID, with `WHATSAPP_PHONE_NUMBER_ID` as a fallback. `MESSAGING_RICH_CARDS=line,whatsapp` enables cards; `MESSAGING_IMAGE_SECRET` in Convex and Vercel enables JPEG conversion. Existing staff replies still use the authenticated Next admin route, so retain its provider access tokens/graph versions (and any optional multi-account `*_ACCESS_TOKENS` / pinned account IDs) in Vercel until that route moves.
+
+### Multi-resort social account credentials (default off)
+
+Single-channel deployments keep using `LINE_CHANNEL_SECRET` / `LINE_CHANNEL_ACCESS_TOKEN` and each Meta channel's `*_ACCESS_TOKEN` with no extra setup. To serve multiple resorts on separate bots, Pages, Instagram accounts or WhatsApp numbers, set the optional JSON maps (all default off):
+
+- **LINE:** set `LINE_CHANNEL_SECRETS` (`{"<destination>":"<channel secret>"}`) in **Convex** and `LINE_CHANNEL_ACCESS_TOKENS` (`{"<destination>":"<channel access token>"}`) in **Convex** and **Vercel**. Optional `LINE_CHANNEL_DESTINATION` pins one bot ID (or names the default bot for legacy unscoped threads and `STAFF_LINE_USER_ID` alerts). Inbound `/line/webhook` verifies raw request bytes using only the secret for the payload's claimed `destination` before normalizing; unknown, mismatched or missing destinations fail with HTTP 401. Outbound AI reply/push fallback, loading indicator, profile lookup, staff push and the desk's per-thread LINE push quota select the token for that thread's `destination`, and fail closed without using another bot's token if a legacy thread has no destination in multi-account mode.
+- **Messenger, Instagram and WhatsApp:** set `FACEBOOK_ACCESS_TOKENS` (`{"<page id>":"<token>"}`), `INSTAGRAM_ACCESS_TOKENS` (`{"<instagram account id>":"<token>"}`) and `WHATSAPP_ACCESS_TOKENS` (`{"<phone_number_id>":"<token>"}`) in **Convex** and **Vercel**. Optional `FACEBOOK_PAGE_ID`, `INSTAGRAM_ACCOUNT_ID` and `WHATSAPP_PHONE_NUMBER_ID` pin single-account deployments or select the default account for legacy unscoped threads. Unknown or ambiguous accounts are rejected before any provider call.
+
+### Resort per channel account (`MESSAGING_ACCOUNT_PROPERTIES`)
+
+Website chat already uses the villa the guest selected. A social, email or SMS conversation has no selected villa, so its callback promise (the villa's **Callback time**) and the email fact-draft scope come from this optional **Convex** variable. It is one line of JSON that maps each channel's authenticated receiving account to an existing property slug:
+
+```sh
+bun run convex env set MESSAGING_ACCOUNT_PROPERTIES '{"line":{"U0123456789abcdef0123456789abcdef":"north-villa"},"facebook":{"<page id>":"north-villa"},"instagram":{"<instagram account id>":"south-villa"},"whatsapp":{"<phone_number_id>":"south-villa"},"email":{"stay@north.example":"north-villa"},"sms":{"+66812345678":"north-villa"}}'
+```
+
+| Channel key | Account key |
+| --- | --- |
+| `line` | The webhook body's `destination` (the bot's user ID, LINE Developers Console → Basic settings → Your user ID). |
+| `facebook` | The Messenger Page ID the signed event was sent to. |
+| `instagram` | The Instagram professional account ID the signed event was sent to. |
+| `whatsapp` | The signed payload's `metadata.phone_number_id`. |
+| `email` | A resort address from `EMAIL_CHANNEL_ADDRESSES` (case-insensitive). |
+| `sms` | An E.164 number from `SMS_TWO_WAY_NUMBERS`. |
+
+A mapping applies only when the slug names an existing **active** property, and only to a conversation that has no villa yet: it never replaces a villa the guest, staff or an SMS consent already set, and never changes a callback time already promised. Older conversations without a villa acquire one on their next inbound message. Unset, malformed or unmapped accounts state no villa and no guessed time, so the guest is promised no specific time. Set each villa's hours in the property editor under **Callback time**. Two accounts mapped to different villas promise their own villa's hours.
 
 Meta GET verification preserves `hub.mode=subscribe`, `hub.verify_token` and plain `hub.challenge`. Facebook and Instagram subscribe to `messages` and `messaging_postbacks`; WhatsApp subscribes to messages. LINE GET reports endpoint health; signed POST verifies actual durable acceptance. Keep client-certificate webhook attachment disabled unless certificate validation is separately implemented.
 
 Ingress checks the signature against the raw request bytes, then awaits one transaction that deduplicates, records the event/user message and schedules work before returning 200. A failed transaction returns 503 for provider retry. No provider send or AI call runs inside ingress. Stripe and `/ical/export` retain their existing Convex paths and Phase 1 cutoff behavior.
 
 Read [the Phase 2 cutover runbook](docs/architecture/phase2-cutover-runbook.md) before enabling traffic. An uncertain send requires owner reconciliation; replaying the provider webhook cannot cause an automatic duplicate send. LINE push requires explicit reply-token expiry rejection, never local age, a generic invalid/used token, a timeout or a crashed action.
+
+## Email and SMS channels (staff-owned, staged)
+
+Email and SMS conversations are answered only by staff. Inbound messages go to the chat desk inbox with AI paused; no automatic reply, AI draft or worker dispatch runs on these channels. All variables below belong in **Convex**, never in Vercel or any `PUBLIC_`/`NEXT_PUBLIC_` variable. Staff replies use the existing admin reply route, which hands email/SMS sends to the Convex action `messaging/staffInbox:deliverReply`, so Vercel needs no email or SMS provider keys.
+
+| Name (Convex) | Stage | Notes |
+| --- | --- | --- |
+| `EMAIL_CHANNEL_INBOUND_ENABLED` | 1 · receive | `1` accepts signed `email.received` webhooks. Any other value returns 503, so Resend keeps retrying until the channel is enabled. |
+| `RESEND_INBOUND_WEBHOOK_SECRET` | 1 · receive | Signing secret of the Resend webhook, format `whsec_…`. Example only: `whsec_ZHVtbXktZHVtbXktZHVtbXk=`. |
+| `EMAIL_CHANNEL_ADDRESSES` | 1 · receive | Comma-separated resort receiving addresses, for example `hello@inbound.example.com`. Mail to other addresses is acknowledged and dropped. Replies use `local+<token>@domain` of the same address as Reply-To. |
+| `RESEND_API_KEY` | 1 · receive, 2 · reply | Existing key. It must be able to read received emails (`GET /emails/receiving/{id}`), read sent emails (`GET /emails/{id}`) and send (a full-access key; a sending-only key cannot read). |
+| `EMAIL_CHANNEL_REPLY_ENABLED` | 2 · reply | `1` lets staff reply from the desk. Otherwise the reply claim is refused and the inbox stays untouched. |
+
+Resend prerequisites: verify the receiving domain (MX to Resend) and enable sending on the same domain so the resort address can be the From address; create a webhook for `email.received` and `email.sent` pointing to `https://<convex-site>/email/webhook` (production `https://wary-toad-189.convex.site/email/webhook`). Verification uses the `svix-id`, `svix-timestamp` and `svix-signature` headers over the raw body, with a five-minute replay window. A duplicate delivery of the same email id is stored once. Each processing attempt claims the inbound row under a two-minute lease and schedules that row's own watchdog, so a crashed worker or a failed record leaves a pending row that is reclaimed when the lease ends; a redelivered webhook also re-kicks a due pending row. There is no global cron. Reading or recording is retried with backoff up to six attempts in total, then the row is marked `failed` for an operator. While `EMAIL_CHANNEL_INBOUND_ENABLED` is off or maintenance is on, pending rows are left untouched; after turning it back on, run `bun run convex run messaging/staffInbox:resumePendingEmail '{}'` until it returns `0` (50 rows per run).
+
+Staff can put a descriptive label and HTTPS link on one line (for example, `Villa tour: https://resort.example/rooms/pool`). The HTML email renders a clickable action, and the plain-text part retains the label and full address.
+
+Threading: a reply joins an existing conversation only when it comes from the same sender to the same resort address (direct To/Cc recipients) **and** either reaches that conversation's private Reply-To alias (and DMARC did not fail) or, with a DMARC pass, references a message already in that conversation: the guest's own earlier mail or a staff reply. Anything else starts a new conversation, so a forged From or copied References header can never land in another guest's thread. Every stored reference is scoped to that resort address and guest address, so a copied Message-ID or the same ID at an independent resort cannot match. After Resend accepts a staff reply, its RFC Message-ID (not the Resend API id) is read with `GET /emails/{id}` (five read-only tries) or taken from the `email.sent` webhook, and stored only when the reported From and To match the conversation's resort→guest pair. A failed lookup never resends; the Reply-To alias still threads replies. The desk's session list and detail never return the Reply-To token; SMS consent appears only in the detail view, read from the live consent ledger. Email bodies are stored as plain text; HTML is converted to text and never rendered. Staff replies send a plain-text part and an escaped HTML part with `In-Reply-To`/`References`, and use the `Idempotency-Key` `staff-reply/<requestId>`. An unconfirmed send fails the attempt with a "check before resending" message; it is never retried automatically.
+
+### SMS pilot (Twilio, Convex env only)
+
+| Variable | Stage | Purpose |
+| --- | --- | --- |
+| `SMS_CHANNEL_INBOUND_ENABLED` | 1 · receive | `1` enables `POST /sms/webhook` for signed Twilio inbound SMS. Any other value returns `503`. |
+| `SMS_TWILIO_WEBHOOK_URL` | 1 · receive | Exact trusted public HTTPS webhook URL (for example `https://your-deployment.convex.site/sms/webhook`). `X-Twilio-Signature` is verified **only** against this configured URL — never against `request.url` or `Host`. Missing or non-HTTPS values fail closed with `503`. |
+| `TWILIO_ACCOUNT_SID` | 1 · receive, 2 · reply | Twilio Account SID (`AC…`). Verified on inbound webhooks when set, and used for Basic auth on outbound Messages API sends. |
+| `TWILIO_AUTH_TOKEN` | 1 · receive, 2 · reply | Twilio Auth Token used to verify `X-Twilio-Signature` (HMAC-SHA1) and authenticate outbound sends. |
+| `SMS_CHANNEL_SENDERS` | 1 · receive, 2 · reply | Comma-separated resort SMS senders (E.164 numbers and/or 1–11 character one-way alphanumeric sender IDs). |
+| `SMS_TWO_WAY_NUMBERS` | 1 · receive | **Explicit allowlist (default off):** comma-separated E.164 numbers from `SMS_CHANNEL_SENDERS` confirmed to receive two-way inbound SMS and `STOP`/`START`/`HELP` replies. Leaving this unset or empty treats every sender (including E.164 numbers) as one-way. Alphanumeric sender IDs are always one-way. |
+| `SMS_DEFAULT_SENDER` | 2 · reply | Optional default sender from `SMS_CHANNEL_SENDERS` pre-selected in the staff consent dialog. |
+| `SMS_CHANNEL_REPLY_ENABLED` | 2 · reply | `1` enables staff-approved outbound SMS sends after live per-resort E.164 consent verification. Any other value fails closed before claiming. |
+| `SMS_ALLOWED_URL_DOMAINS` | 2 · reply | Comma-separated registered HTTPS domains allowed in pilot SMS links (merged with `SITE_URL` HTTPS host). URL shorteners, `http://`, bare domains and unregistered domains are blocked under Thailand SMS policy. |
+| `SMS_HELP_CONTACT` | 1 · receive, 2 · reply | Staffed contact route returned in `HELP` TwiML and **required** for one-way routes; outbound messages on one-way routes must visibly include this opt-out route for the guest. |
+
+Twilio and Thailand pilot prerequisites: register the sender ID / phone number with Twilio for Thailand routes, register any full HTTPS landing domains in Twilio's Thailand URL whitelist and list the exact domains in `SMS_ALLOWED_URL_DOMAINS`, configure Twilio's inbound webhook to `POST https://<convex-site>/sms/webhook` with `application/x-www-form-urlencoded` only on numbers verified and explicitly allowlisted in `SMS_TWO_WAY_NUMBERS`, and test `STOP`, `START`, `HELP` (both with Twilio `OptOutType` returning empty TwiML and without `OptOutType` returning deterministic TwiML), and one-way desk opt-out before enabling `SMS_CHANNEL_REPLY_ENABLED=1`. Outbound sends never auto-retry after a network timeout or 5xx (`SmsUncertainError`); staff check the Twilio message log before resending.
 
 ## Deployment
 

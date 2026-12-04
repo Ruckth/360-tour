@@ -1,5 +1,6 @@
 // The real Chats screen (ChatsView) on an in-memory inbox; no backend connection or writes.
 import type { Id } from "convex/_generated/dataModel";
+import type { LinePushQuota } from "convex/shared/lineQuota";
 import { createRoot } from "react-dom/client";
 import { ChatsView } from "@/components/admin/ChatsView";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
@@ -77,8 +78,7 @@ const sessions: Row[] = [
     _id: "chat-somchai" as Id<"conversations">,
     channel: "line",
     visitorName: "Somchai P.",
-    visitorContactApp: "line",
-    visitorContactHandle: "@somchai.p",
+    channelRecipientId: "U6fdfe1d14a4c4820a62bb00a2e784205",
     propertyName: "Garden Villa",
     needsReply: true,
     inboxState: "needs_staff",
@@ -227,6 +227,12 @@ registerFixtureFunctions({
       record("deleteArchivedSession", args);
       sessions.splice(sessions.indexOf(byId(args.sessionId)), 1);
       return null;
+    },
+  },
+  actions: {
+    "messaging/channels/line:getPushQuota": ({ sessionId }: { sessionId?: string }): LinePushQuota => {
+      if (!sessionId || byId(sessionId).channel !== "line") return { state: "unconfigured" };
+      return { state: "unlimited", used: 42, fetchedAt: now };
     },
   },
 });

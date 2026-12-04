@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { GuestChatPage } from "@/components/chat/GuestChatPage";
 import { ChatLoading } from "@/components/loading/RouteLoading";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
+import { resort } from "@/lib/data/resort-config";
 import {
   chatQuery,
   guestHead,
@@ -28,7 +29,7 @@ export const Route = createFileRoute("/{-$locale}/chat")({
   loaderDeps: ({ search }) => chatQuery(search),
   loader: ({ context, deps }) => loadStartChatServerFn({ data: { locale: context.guestLocale, ...deps } }),
   head: ({ matches }) => guestHead(matches, (messages) => ({
-    title: `${messages.Chat.defaultTitle} - ${messages.Resort.location}`,
+    title: `${resort.name} - ${messages.Resort.location}`,
   })),
   pendingComponent: ChatLoading,
   component: StartChat,

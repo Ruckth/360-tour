@@ -1,14 +1,130 @@
+import { parseLineIntentFromPostback } from '../shared/conciergeCopy';
 import { initialInboxProjection, patchChannelEvent, insertChannelEvent } from './inboxProjection';
-import { internalMutation, httpAction, type ActionCtx } from '../auth/model';
+import { internalMutation, httpAction, type ActionCtx, type MutationCtx } from '../auth/model';
 import { maintenancePaused } from '../lib/maintenance';
 import { internal } from '../_generated/api';
+import type { Doc, Id } from '../_generated/dataModel';
 import { v } from 'convex/values';
 import { adapters } from './channels';
-import { inboundValidator, socialChannel, type SocialChannel } from './channels/adapter';
+import { inboundValidator, socialChannel, type InboundEvent, type SocialChannel } from './channels/adapter';
 import { buildAdminSearchText } from './adminChatMetadata';
 import { currentClaim } from './model';
 import { recordGuest, scheduleNext } from './pipeline';
 import { consumeChatAdmission } from './chatAdmission';
+import { accountPropertyPatch } from './accountProperties';
+
+function normalizeWhatsAppPhone(value?: string): string | undefined {
+  if (!value) return undefined;
+  const cleaned = value.trim();
+  if (!/^\+?\d{6,15}$/.test(cleaned)) return undefined;
+  return cleaned.startsWith('+') ? cleaned.slice(1) : cleaned;
+}
+
+function accountCompatible(row: Doc<'conversations'>, accountId?: string): boolean {
+  if (!accountId) return true;
+  const storedAccountId =
+    row.channelAccountId ??
+    row.lastDeliveryStatus?.accountId ??
+    (row.channel === 'facebook' ? row.lastDeliveryStatus?.pageId : undefined) ??
+    (row.channel === 'instagram' ? row.lastDeliveryStatus?.instagramAccountId : undefined) ??
+    (row.channel === 'whatsapp' ? row.lastDeliveryStatus?.phoneNumberId : undefined);
+  if (storedAccountId && storedAccountId !== accountId) return false;
+  return true;
+}
+
+async function resolveOrCreateSocialSession(
+  ctx: MutationCtx,
+  channel: SocialChannel,
+  event: InboundEvent,
+  now: number,
+): Promise<Id<'conversations'>> {
+  const recipient = event.recipient!;
+  const accountId = event.accountId;
+  const recipientPhone = channel === 'whatsapp'
+    ? (normalizeWhatsAppPhone(event.recipientPhone) ?? normalizeWhatsAppPhone(recipient))
+    : undefined;
+  const profileName = event.profileName?.trim() || undefined;
+
+  // 1. Exact account-scoped canonical recipient lookup.
+  let session = await ctx.db
+    .query('conversations')
+    .withIndex('by_channel_and_channelAccountId_and_channelRecipientId', q =>
+      q.eq('channel', channel).eq('channelAccountId', accountId).eq('channelRecipientId', recipient),
+    )
+    .order('desc')
+    .first();
+
+  // 2. Match existing unscoped conversations keyed only by `${channel}:${recipient}`.
+  if (!session) {
+    const recipientCandidates = await ctx.db
+      .query('conversations')
+      .withIndex('by_visitor', q => q.eq('visitorId', `${channel}:${recipient}`))
+      .order('desc')
+      .take(10);
+    session = recipientCandidates.find(
+      row =>
+        row.channel === channel &&
+        accountCompatible(row, accountId) &&
+        (!row.channelRecipientId || row.channelRecipientId === recipient),
+    ) ?? null;
+  }
+
+  // 3. WhatsApp phone-only continuity when a previously phone-keyed conversation now includes a BSUID.
+  //    Never merge into a conversation already bound to a different BSUID or a different business account.
+  if (!session && channel === 'whatsapp' && recipientPhone && recipient !== recipientPhone) {
+    const phoneCandidates = await ctx.db
+      .query('conversations')
+      .withIndex('by_visitor', q => q.eq('visitorId', `whatsapp:${recipientPhone}`))
+      .order('desc')
+      .take(10);
+    session = phoneCandidates.find(
+      row =>
+        row.channel === 'whatsapp' &&
+        accountCompatible(row, accountId) &&
+        (!row.channelRecipientId || row.channelRecipientId === recipientPhone),
+    ) ?? null;
+  }
+
+  if (session) {
+    const patch: Partial<Doc<'conversations'>> = {};
+    if (session.channelRecipientId !== recipient) patch.channelRecipientId = recipient;
+    if (!session.channelAccountId && accountId) patch.channelAccountId = accountId;
+    if (recipientPhone && !session.visitorPhone) patch.visitorPhone = recipientPhone;
+    if (profileName && !session.visitorName) patch.visitorName = profileName;
+    // Existing unscoped rows acquire the signed account's resort going forward; an established property stays.
+    Object.assign(patch, await accountPropertyPatch(ctx, session, channel, accountId));
+    if (patch.visitorPhone || patch.visitorName) {
+      patch.adminSearchText = buildAdminSearchText({ ...session, ...patch });
+    }
+    if (Object.keys(patch).length > 0) {
+      await ctx.db.patch(session._id, patch);
+    }
+    return session._id;
+  }
+
+  const visitorId = accountId ? `${channel}:${accountId}:${recipient}` : `${channel}:${recipient}`;
+  return await ctx.db.insert('conversations', {
+    ...initialInboxProjection(now),
+    ...await accountPropertyPatch(ctx, null, channel, accountId),
+    channel,
+    visitorId,
+    channelRecipientId: recipient,
+    ...(accountId ? { channelAccountId: accountId } : {}),
+    visitorContactApp: channel,
+    ...(recipientPhone ? { visitorPhone: recipientPhone } : {}),
+    ...(profileName ? { visitorName: profileName } : {}),
+    lastSeenAt: now,
+    createdAt: now,
+    messageCount: 0,
+    adminSortAt: now,
+    adminSearchText: buildAdminSearchText({
+      channel,
+      visitorId,
+      visitorName: profileName,
+      ...(recipientPhone ? { visitorPhone: recipientPhone } : {}),
+    }),
+  });
+}
 
 /** One transaction accepts the entire signed delivery, deduplicates and schedules BEFORE HTTP 200. */
 export const accept = internalMutation({
@@ -21,19 +137,13 @@ export const accept = internalMutation({
       if (existing) continue;
       const now = Date.now();
       const usable = !!event.recipient && event.eventType !== 'unsupported' && (event.eventType === 'follow' || !!event.messageText);
-      let sessionId;
-      if (usable) {
-        const visitorId = `${channel}:${event.recipient}`;
-        const session = (await ctx.db.query('conversations').withIndex('by_visitor', q => q.eq('visitorId', visitorId)).order('desc').take(10)).find(row => row.channel === channel);
-        sessionId = session?._id ?? await ctx.db.insert('conversations', {
-          ...initialInboxProjection(now),
-          channel, visitorId, visitorContactApp: channel, visitorContactHandle: event.recipient,
-          ...(channel === 'whatsapp' ? { visitorPhone: event.recipient } : {}), ...(event.profileName ? { visitorName: event.profileName?.trim() } : {}),
-          lastSeenAt: now, createdAt: now, messageCount: 0, adminSortAt: now, adminSearchText: buildAdminSearchText({ channel, visitorId, visitorName: event.profileName?.trim() }),
-        });
-      }
+      const sessionId = usable ? await resolveOrCreateSocialSession(ctx, channel, event, now) : undefined;
       let userMessageId;
-      if (sessionId && event.messageText) userMessageId = await recordGuest(ctx, sessionId, event.messageText.slice(0, 2000), event.eventTimestamp ?? now);
+      const explicitCallback =
+        (channel === 'line' || channel === 'facebook' || channel === 'instagram') &&
+        (event.eventType === 'postback' || event.eventType === 'message') &&
+        parseLineIntentFromPostback(event.postbackData) === 'contact';
+      if (sessionId && event.messageText) userMessageId = await recordGuest(ctx, sessionId, event.messageText.slice(0, 2000), event.eventTimestamp ?? now, explicitCallback);
       const eventId = await insertChannelEvent(ctx, { channel, ...event, ...(sessionId ? { sessionId } : {}), ...(userMessageId ? { userMessageId } : {}),
         arrivedAt: now, status: usable ? 'received' : 'ignored', processingStartedAt: now, createdAt: now, updatedAt: now, attempts: 0, nextAttemptAt: now,
       });
@@ -83,7 +193,9 @@ export const admit = internalMutation({
     if (event.sessionId && !event.admittedAt) {
       await consumeChatAdmission(ctx, event.sessionId);
       await patchChannelEvent(ctx, event._id, { admittedAt: Date.now() });
+      return { newlyAdmitted: true };
     }
+    return { newlyAdmitted: false };
   },
 });
 

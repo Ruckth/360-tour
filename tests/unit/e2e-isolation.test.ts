@@ -15,6 +15,14 @@ import {
 const require = createRequire(import.meta.url);
 
 describe("local integration isolation", () => {
+  it("clears multi-account and staff inbox credentials before an integration run", () => {
+    for (const key of [
+      "LINE_CHANNEL_SECRETS", "LINE_CHANNEL_ACCESS_TOKENS", "FACEBOOK_ACCESS_TOKENS",
+      "INSTAGRAM_ACCESS_TOKENS", "WHATSAPP_ACCESS_TOKENS", "RESEND_INBOUND_WEBHOOK_SECRET",
+      "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN",
+    ]) expect(disabledServices[key]).toBe("");
+  });
+
   it("redacts SDK credentials and identities even across output chunks without hiding failure evidence", () => {
     const chunks: string[] = [];
     const output = createPrivateOutput(

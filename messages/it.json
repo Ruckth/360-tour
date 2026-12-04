@@ -363,6 +363,8 @@
     }
   },
   "Chat": {
+    "callbackFailed": "Non abbiamo potuto confermare la tua richiesta. Riprova.",
+    "allowEmailFollowUp": "Potete scrivermi via email per questa conversazione.",
     "sendRateLimited": "È stato raggiunto il limite orario di messaggi della chat. Il messaggio non è stato inviato. Riprova più tardi o contattaci via e-mail.",
     "sendFailed": "Non abbiamo potuto confermare l’invio del messaggio. Riprova; la bozza è stata salvata.",
     "defaultTitle": "Concierge Auralis",
@@ -416,7 +418,6 @@
     "noConvex": "Posso aiutarti a confrontare le ville qui; la live chat si collegherà quando Convex sarà configurato per questa app Next.js.",
     "fallback": "Riprova oppure contattaci qui sotto.",
     "sent": "L’ho inviato al concierge. Usa WhatsApp se hai bisogno di una risposta immediata.",
-    "staffWillReply": "Un membro del team ti risponderà qui a breve.",
     "browserGateTitle": "Apertura della chat in Chrome",
     "browserGateTitleSafari": "Apertura della chat in Safari",
     "browserGateDescription": "Il browser interno di questa app può nascondere la tastiera o perdere lo stato della chat. Apriamo la stessa chat in Chrome per un’esperienza più stabile.",

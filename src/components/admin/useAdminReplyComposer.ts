@@ -10,6 +10,7 @@ type SessionId = Id<"conversations">;
 type ReplyEntry = {
   draft: string;
   replyToMessageId?: Id<"messages">;
+  requestId?: string;
   pending?: boolean;
   error?: string;
   status?: string;
@@ -75,8 +76,9 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
       return;
     }
     const targetMessageId = entry?.replyToMessageId;
+    const requestId = entry?.requestId ?? crypto.randomUUID();
     pendingSessions.current.add(id);
-    update(id, (current) => ({ ...current, pending: true, error: undefined, status: undefined }));
+    update(id, (current) => ({ ...current, requestId, pending: true, error: undefined, status: undefined }));
     let sent = false;
     try {
       const token = await getToken({ template: "convex" });
@@ -89,25 +91,36 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
         },
         body: JSON.stringify({
           sessionId: id,
-          requestId: crypto.randomUUID(),
+          requestId,
           content,
           ...(targetMessageId ? { replyToMessageId: targetMessageId } : {}),
         }),
       });
-      const result = (await response.json()) as {
+      const result = (await response.json().catch(() => null)) as {
         error?: string;
         channel?: string;
-      };
-      if (!response.ok) throw new Error(result.error || "Unable to send reply");
+        parts?: number;
+      } | null;
+      if (!response.ok) {
+        throw new Error(
+          result?.error ||
+            (response.status >= 500
+              ? "Reply delivery could not be confirmed. Check the channel before resending."
+              : "Unable to send reply"),
+        );
+      }
       update(id, (current) => ({
         ...current,
         // Keep anything typed while the reply was in flight.
         draft: current.draft.trim() === content && current.replyToMessageId === targetMessageId
           ? "" : current.draft,
+        requestId: current.requestId === requestId ? undefined : current.requestId,
         status:
-          result.channel === "web"
+          result?.channel === "web"
             ? "Reply sent"
-            : `Reply accepted by ${sourceLabel(result.channel)}. Delivery is not confirmed.`,
+            : typeof result?.parts === "number" && result.parts > 1
+              ? `Reply accepted by ${sourceLabel(result.channel)} in ${result.parts} parts. Delivery is not confirmed.`
+              : `Reply accepted by ${sourceLabel(result?.channel)}. Delivery is not confirmed.`,
       }));
       sent = true;
     } catch (error) {
@@ -135,6 +148,10 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
         ...current,
         draft: value,
         replyToMessageId,
+        requestId:
+          value.trim() === current.draft.trim() && replyToMessageId === current.replyToMessageId
+            ? current.requestId
+            : undefined,
         error: undefined,
         status: undefined,
       }));

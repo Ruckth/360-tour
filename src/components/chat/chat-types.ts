@@ -6,8 +6,8 @@ export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   action?: ChatActionHint;
-  /** Staff has taken over: show "a team member will reply" after this guest message. */
-  staffReplyNotice?: boolean;
+  /** Accepted handoff: the neutral "we'll ask the right person…" notice shown after this guest message. */
+  staffReplyNotice?: string;
 };
 export type ChatSuggestion = ChatSuggestionCandidate & {
   source: "static";

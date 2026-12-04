@@ -363,6 +363,8 @@
     }
   },
   "Chat": {
+    "callbackFailed": "Ihre Bitte um Rückmeldung konnte nicht bestätigt werden. Bitte versuchen Sie es erneut.",
+    "allowEmailFollowUp": "Kontaktieren Sie mich per E-Mail zu diesem Chat.",
     "sendRateLimited": "Das stündliche Nachrichtenlimit des Chats wurde erreicht. Ihre Nachricht wurde nicht gesendet. Versuchen Sie es später erneut oder kontaktieren Sie uns per E-Mail.",
     "sendFailed": "Wir konnten den Versand Ihrer Nachricht nicht bestätigen. Bitte versuchen Sie es erneut; Ihr Entwurf ist gespeichert.",
     "defaultTitle": "Auralis Concierge",
@@ -416,7 +418,6 @@
     "noConvex": "Ich kann hier Villen vergleichen; der Live-Chat verbindet sich, sobald Convex für diese Next.js-App konfiguriert ist.",
     "fallback": "Bitte versuchen Sie es erneut oder kontaktieren Sie uns unten.",
     "sent": "Ich habe das an den Concierge gesendet. Nutzen Sie WhatsApp, wenn Sie sofort eine Antwort brauchen.",
-    "staffWillReply": "Ein Teammitglied antwortet Ihnen hier in Kürze.",
     "browserGateTitle": "Chat wird in Chrome geöffnet",
     "browserGateTitleSafari": "Chat wird in Safari geöffnet",
     "browserGateDescription": "Der In-App-Browser kann die Tastatur verdecken oder den Chatstatus verlieren. Wir öffnen denselben Chat in Chrome für eine stabilere Nutzung.",

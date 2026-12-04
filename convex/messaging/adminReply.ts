@@ -1,35 +1,100 @@
+import type { Doc, Id } from '../_generated/dataModel';
+import { approvedUtilityTemplates, deliverFollowUp, FollowUpPreSendError, permittedFollowUp, type FollowUpChannel, type UtilityTemplate } from './followUpDelivery';
 import { v } from 'convex/values';
 import { internal } from '../_generated/api';
-import { adminMutation, canAccessResortDesk } from '../auth/model';
+import { adminAction, adminMutation, canAccessResortDesk, internalMutation, internalQuery, requireStaff, type MutationCtx, type QueryCtx } from '../auth/model';
 import { patchSessionAfterMessages } from './adminChatMetadata';
 import { getChannelReplyWindow } from './channelReplyWindow';
 import { answerAccepted, assertNoPendingStaffSend, latestGuestId, sendFailed } from './inboxState';
 
 import { MAX_ADMIN_REPLY_LENGTH } from '../shared/adminReply';
+import { INSTAGRAM_TEXT_BYTE_LIMIT, utf8ByteLength } from '../shared/richMessages';
+import { channelDisplayName, lineAccountConfigConflict, metaAccountConfigConflict, parseScopedVisitorAccountId } from '../shared/socialAccounts';
+import { sessionWithLiveSmsConsent } from './channels/smsConsent';
+import { staffChannelReplyBlocked } from './channels/staff';
 
-function recipientForSession(session: {
-  channel: 'web' | 'line' | 'facebook' | 'whatsapp' | 'instagram';
+export function recipientForSession(session: {
+  channel: 'web' | 'line' | 'facebook' | 'whatsapp' | 'instagram' | 'email' | 'sms';
+  channelRecipientId?: string;
   visitorContactHandle?: string;
   visitorId?: string;
 }) {
   if (session.channel === 'web') return undefined;
+  const canonical = session.channelRecipientId?.trim();
+  if (canonical) return canonical;
   const prefix = `${session.channel}:`;
-  const fromVisitorId = session.visitorId?.startsWith(prefix)
-    ? session.visitorId.slice(prefix.length)
+  let fromVisitorId = session.visitorId?.startsWith(prefix)
+    ? session.visitorId.slice(prefix.length).trim()
     : undefined;
-  return session.visitorContactHandle?.trim() || fromVisitorId?.trim();
+  if (
+    fromVisitorId &&
+    (session.channel === 'line' || session.channel === 'facebook' || session.channel === 'instagram' || session.channel === 'whatsapp')
+  ) {
+    const sep = fromVisitorId.indexOf(':');
+    if (sep > 0 && sep < fromVisitorId.length - 1) {
+      fromVisitorId = fromVisitorId.slice(sep + 1).trim();
+    }
+  }
+  return session.visitorContactHandle?.trim() || fromVisitorId || undefined;
 }
 
-export const claim = adminMutation({
-  args: {
-    sessionId: v.id('conversations'),
-    requestId: v.string(),
-    content: v.string(),
-    replyToMessageId: v.optional(v.id('messages')),
-  },
-  handler: async (ctx, args) => {
-    if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
-    const { email } = ctx.admin;
+export function accountIdForSession(session: {
+  channel: 'web' | 'line' | 'facebook' | 'whatsapp' | 'instagram' | 'email' | 'sms';
+  channelAccountId?: string;
+  visitorId?: string;
+  lastDeliveryStatus?: {
+    accountId?: string;
+    pageId?: string;
+    instagramAccountId?: string;
+    phoneNumberId?: string;
+  } | null;
+}) {
+  if (session.channel === 'web') return null;
+  const direct = session.channelAccountId?.trim();
+  if (direct) return direct;
+  const delivery = session.lastDeliveryStatus;
+  const fromDelivery =
+    delivery?.accountId?.trim() ||
+    (session.channel === 'facebook' ? delivery?.pageId?.trim() : undefined) ||
+    (session.channel === 'instagram' ? delivery?.instagramAccountId?.trim() : undefined) ||
+    (session.channel === 'whatsapp' ? delivery?.phoneNumberId?.trim() : undefined);
+  if (fromDelivery) return fromDelivery;
+  if (
+    session.channel === 'line' ||
+    session.channel === 'facebook' ||
+    session.channel === 'instagram' ||
+    session.channel === 'whatsapp'
+  ) {
+    return parseScopedVisitorAccountId(session.channel, session.visitorId);
+  }
+  return null;
+}
+
+async function resolveSessionAccountId(ctx: QueryCtx | MutationCtx, session: Doc<'conversations'>): Promise<string | null> {
+  const direct = accountIdForSession(session);
+  if (direct) return direct;
+  if (session.channel !== 'line' && session.channel !== 'facebook' && session.channel !== 'instagram' && session.channel !== 'whatsapp') {
+    return null;
+  }
+  const latestEvent = await ctx.db
+    .query('channelEvents')
+    .withIndex('by_channel_and_sessionId', (q) => q.eq('channel', session.channel as 'line' | 'facebook' | 'instagram' | 'whatsapp').eq('sessionId', session._id))
+    .order('desc')
+    .first();
+  if (!latestEvent) return null;
+  return (
+    latestEvent.accountId?.trim() ||
+    (session.channel === 'facebook' ? latestEvent.pageId?.trim() : undefined) ||
+    (session.channel === 'instagram' ? latestEvent.instagramAccountId?.trim() : undefined) ||
+    (session.channel === 'whatsapp' ? latestEvent.phoneNumberId?.trim() : undefined) ||
+    null
+  );
+}
+
+const claimArgs = { sessionId: v.id('conversations'), requestId: v.string(), content: v.string(), replyToMessageId: v.optional(v.id('messages')) };
+type ClaimArgs = { sessionId: Id<'conversations'>; requestId: string; content: string; replyToMessageId?: Id<'messages'>; followUpMode?: 'manual' | 'utility'; templateKey?: string };
+
+async function claimReply(ctx: MutationCtx, email: string, args: ClaimArgs) {
     const requestId = args.requestId.trim();
     const content = args.content.trim();
     if (!requestId || requestId.length > 100) throw new Error('Invalid reply request');
@@ -42,10 +107,11 @@ export const claim = adminMutation({
       .withIndex('by_requestId', (q) => q.eq('requestId', requestId))
       .unique();
     if (existing) {
-      if (existing.sessionId !== args.sessionId || existing.content !== content) {
+      if (existing.adminEmail.toLowerCase() !== email.toLowerCase() || existing.sessionId !== args.sessionId || existing.content !== content || existing.followUpMode !== args.followUpMode || existing.templateKey !== args.templateKey) {
         throw new Error('Reply request ID was already used');
       }
-      return { state: existing.status, channel: null, recipient: null };
+      const existingSession = await ctx.db.get(existing.sessionId);
+      return { state: existing.status, channel: existingSession?.channel ?? null, recipient: null, accountId: null };
     }
 
     const session = await ctx.db.get(args.sessionId);
@@ -55,15 +121,41 @@ export const claim = adminMutation({
     if (args.replyToMessageId && args.replyToMessageId !== replyToMessageId) {
       throw new Error('A new guest message arrived. Read it before sending this reply.');
     }
+    if (replyToMessageId && session.channel !== 'web' && session.channel !== 'email' && session.channel !== 'sms') {
+      const event = await ctx.db.query('channelEvents')
+        .withIndex('by_userMessageId', q => q.eq('userMessageId', replyToMessageId)).first();
+      // Older sending rows have no request counter, so their delivery may already be in flight.
+      if (event?.status === 'processing' && event.dispatchState === 'sending' && event.providerRequests !== 0) {
+        throw new Error('An automatic reply is being delivered. Check its status before sending a staff reply.');
+      }
+    }
     const recipient = recipientForSession(session);
     if (session.channel !== 'web' && !recipient) {
       throw new Error('This chat has no channel recipient to reply to');
     }
+    const effectiveSession = session.channel === 'sms' ? await sessionWithLiveSmsConsent(ctx, session) : session;
+    const staffChannelBlocked = staffChannelReplyBlocked(effectiveSession, process.env, content);
+    if (staffChannelBlocked) throw new Error(staffChannelBlocked);
+
+    const accountId = await resolveSessionAccountId(ctx, session);
+    if (session.channel === 'facebook' || session.channel === 'instagram') {
+      const accountConflict = metaAccountConfigConflict(session.channel, accountId, process.env);
+      if (accountConflict) throw new Error(accountConflict);
+    } else if (session.channel === 'line') {
+      const accountConflict = lineAccountConfigConflict(accountId, process.env);
+      if (accountConflict) throw new Error(accountConflict);
+    }
 
     const replyWindow = await getChannelReplyWindow(ctx, session);
-    if (replyWindow.applies && (!replyWindow.closesAt || Date.now() > replyWindow.closesAt)) {
+    if (args.followUpMode) {
+      if (args.followUpMode === 'manual' && session.channel === 'instagram' && utf8ByteLength(content) > INSTAGRAM_TEXT_BYTE_LIMIT) {
+        throw new Error('Instagram follow-ups are limited to 1,000 UTF-8 bytes.');
+      }
+      const allowed = replyWindow.applies ? permittedFollowUp(session.channel, replyWindow.lastGuestMessageAt, Date.now(), process.env, accountId) : null;
+      if (allowed !== args.followUpMode || !replyToMessageId || args.replyToMessageId !== replyToMessageId) throw new Error('This follow-up is no longer available. Refresh the conversation.');
+    } else if (replyWindow.applies && (!replyWindow.closesAt || Date.now() > replyWindow.closesAt)) {
       throw new Error(
-        `${session.channel} allows a free-text reply only within 24 hours of the visitor's last message`
+        `${channelDisplayName(session.channel)} allows a free-text reply only within 24 hours of the visitor's last message`
       );
     }
 
@@ -71,6 +163,8 @@ export const claim = adminMutation({
       requestId,
       sessionId: args.sessionId,
       adminEmail: email,
+      followUpMode: args.followUpMode, templateKey: args.templateKey,
+      ...(args.followUpMode ? {transportStartedAt: Date.now()} : {}),
       content,
       status: 'pending',
       replyToMessageId,
@@ -78,24 +172,108 @@ export const claim = adminMutation({
     });
     await ctx.db.patch(args.sessionId, { inboxState: 'processing', inboxReason: 'sending',
       inboxSendRequestId: requestId, inboxSendError: undefined, aiPaused: true, assignedAdminEmail: email,
-      adminStatus: undefined, resolvedAt: undefined });
+      adminStatus: undefined, ...(args.followUpMode ? {} : {resolvedAt: undefined}) });
     await ctx.scheduler.runAfter(90_000, internal.messaging.inboxLifecycle.expireStaffSend, { requestId });
-    return { state: 'new' as const, channel: session.channel, recipient: recipient ?? null };
+    return { state: 'new' as const, channel: session.channel, recipient: recipient ?? null, accountId };
+}
+
+export const claim = adminMutation({
+  args: claimArgs,
+  handler: async (ctx, args) => {
+    if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
+    return claimReply(ctx, ctx.admin.email, args);
   },
 });
 
-export const complete = adminMutation({
-  args: { requestId: v.string() },
+export const claimFollowUp = internalMutation({
+  args: { ...claimArgs, followUpMode: v.union(v.literal('manual'), v.literal('utility')), templateKey: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const staff = await requireStaff(ctx, 'operations');
+    if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
+    return claimReply(ctx, staff.email, args);
+  },
+});
+
+export const followUpContext = internalQuery({
+  args: { sessionId: v.id('conversations') },
   handler: async (ctx, args) => {
     if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
-    const attempt = await ctx.db
-      .query('adminReplyAttempts')
-      .withIndex('by_requestId', (q) => q.eq('requestId', args.requestId))
-      .unique();
-    if (!attempt) throw new Error('Reply request not found');
-    if (attempt.status === 'sent') return null;
-    if (attempt.status !== 'pending') throw new Error('Reply request is not pending');
+    const session = await ctx.db.get(args.sessionId);
+    if (!session) throw new Error('Chat session not found');
+    const window = await getChannelReplyWindow(ctx, session);
+    const accountId = await resolveSessionAccountId(ctx, session);
+    return window.applies ? permittedFollowUp(session.channel, window.lastGuestMessageAt, Date.now(), process.env, accountId) : null;
+  },
+});
 
+type FollowUpOptions = { mode: 'manual' | 'utility' | null; templates: UtilityTemplate[] };
+export const followUpOptions = adminAction({
+  args: { sessionId: v.id('conversations') },
+  handler: async (ctx, args): Promise<FollowUpOptions> => {
+    const mode = await ctx.runQuery(internal.messaging.adminReply.followUpContext, args);
+    return { mode, templates: mode === 'utility' ? await approvedUtilityTemplates(process.env) : [] };
+  },
+});
+
+export const sendFollowUp = adminAction({
+  args: { sessionId: v.id('conversations'), requestId: v.string(), replyToMessageId: v.id('messages'),
+    content: v.string(), template: v.optional(v.object({ name: v.string(), language: v.string() })) },
+  handler: async (ctx, args): Promise<void> => {
+    const mode = await ctx.runQuery(internal.messaging.adminReply.followUpContext, {sessionId: args.sessionId});
+    if (!mode) throw new Error('This conversation has no eligible follow-up.');
+    const template = mode === 'utility' ? (await approvedUtilityTemplates(process.env)).find(item =>
+      item.name === args.template?.name && item.language === args.template.language) : undefined;
+    if (mode === 'utility' && (!template || template.text !== args.content)) throw new Error('The approved template changed. Refresh the options.');
+    if (mode === 'manual' && args.template) throw new Error('Write a manual response to this guest.');
+    const { sessionId, requestId, replyToMessageId } = args;
+    const content = template?.text ?? args.content.trim();
+    const attempt = await ctx.runMutation(internal.messaging.adminReply.claimFollowUp, {
+      sessionId, requestId, replyToMessageId, content, followUpMode: mode,
+      ...(template ? {templateKey: JSON.stringify([template.name,template.language])} : {}),
+    });
+    if (attempt.state === 'sent') return;
+    if (attempt.state !== 'new' || !attempt.recipient) throw new Error('Already attempted. Check the conversation before sending again.');
+    try {
+      await deliverFollowUp(attempt.channel as FollowUpChannel, attempt.recipient, content, template, process.env, attempt.accountId);
+    } catch (error) {
+      const message =
+        error instanceof FollowUpPreSendError
+          ? error.message
+          : error instanceof Error && / returned HTTP \d+\./.test(error.message)
+            ? error.message
+            : 'Follow-up delivery could not be confirmed. Check the channel before resending.';
+      await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId, error: message });
+      throw new Error(message);
+    }
+    await ctx.runMutation(internal.messaging.adminReply.finishProviderSend, { requestId });
+  },
+});
+
+async function finishAttempt(ctx: MutationCtx, requestId: string, mode: 'provider' | 'desk', error?: string, actor?: string) {
+  const attempt = await ctx.db.query('adminReplyAttempts').withIndex('by_requestId', q => q.eq('requestId', requestId)).unique();
+  if (!attempt) throw new Error('Reply request not found');
+  const session = await ctx.db.get(attempt.sessionId);
+  if (!session) throw new Error('Chat session not found');
+  const protectedSend = !!attempt.followUpMode || session.channel === 'email' || session.channel === 'sms';
+  if (mode === 'desk') {
+    if (protectedSend || !actor || actor.toLowerCase() !== attempt.adminEmail.toLowerCase()) throw new Error('This reply belongs to another sender.');
+  } else if (!protectedSend || attempt.transportStartedAt === undefined) {
+    throw new Error('No authorized channel delivery is in progress.');
+  }
+  if (attempt.status === 'sent') return null;
+  if (attempt.status !== 'pending') {
+    if (error !== undefined) return null;
+    throw new Error('Reply request is not pending');
+  }
+  if (error !== undefined) {
+    await sendFailed(ctx, attempt.sessionId, attempt.replyToMessageId, error, requestId, !!attempt.followUpMode);
+    await ctx.db.patch(attempt._id, {
+      status: 'failed',
+      completedAt: Date.now(),
+      error: error.slice(0, 300),
+    });
+    return null;
+  }
     const timestamp = Date.now();
     const messageId = await ctx.db.insert('messages', {
       sessionId: attempt.sessionId,
@@ -114,24 +292,26 @@ export const complete = adminMutation({
       messageId, source: 'staff', outcome: 'answered', requestId: attempt.requestId });
     await ctx.db.patch(attempt._id, { status: 'sent', completedAt: timestamp });
     return messageId;
+}
+
+export const finishProviderSend = internalMutation({
+  args: {requestId: v.string(), error: v.optional(v.string())},
+  handler: (ctx, args) => finishAttempt(ctx, args.requestId, 'provider', args.error),
+});
+
+export const complete = adminMutation({
+  args: {requestId: v.string()},
+  handler: async (ctx, args) => {
+    if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
+    return finishAttempt(ctx, args.requestId, 'desk', undefined, ctx.admin.email);
   },
 });
 
 export const fail = adminMutation({
-  args: { requestId: v.string(), error: v.string() },
+  args: {requestId: v.string(), error: v.string()},
   handler: async (ctx, args) => {
     if (!(await canAccessResortDesk(ctx, 'chats'))) throw new Error('Chat desk access required');
-    const attempt = await ctx.db
-      .query('adminReplyAttempts')
-      .withIndex('by_requestId', (q) => q.eq('requestId', args.requestId))
-      .unique();
-    if (!attempt || attempt.status !== 'pending') return null;
-    await sendFailed(ctx, attempt.sessionId, attempt.replyToMessageId, args.error, args.requestId);
-    await ctx.db.patch(attempt._id, {
-      status: 'failed',
-      completedAt: Date.now(),
-      error: args.error.slice(0, 300),
-    });
+    await finishAttempt(ctx, args.requestId, 'desk', args.error, ctx.admin.email);
     return null;
   },
 });

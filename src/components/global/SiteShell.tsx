@@ -14,7 +14,7 @@ import { resort } from "@/lib/data/resort-config";
 import { registerGuestBottomControl } from "@/lib/guest-bottom-inset";
 import { useLocale, useTranslations } from "@/platform/intl";
 import { usePathname, useSearchParams } from "@/platform/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 const LazyAIChatWidget = dynamic(loadAIChatWidget, { ssr: false });
 
@@ -37,6 +37,7 @@ function IntentionalChatWidget() {
   const searchParams = useSearchParams();
   const chatContext = useChatPageContext();
   const propertySlug = chatContext?.context.propertySlug;
+  const launcherDescriptionId = useId();
 
   const [activated, setActivated] = useState(false);
   const mobileLauncherRef = useRef<HTMLDivElement>(null);
@@ -104,6 +105,7 @@ function IntentionalChatWidget() {
 
   return (
     <>
+      <span id={launcherDescriptionId} hidden>{resort.name}</span>
       {/* Use the in-page actions on home, room and booking pages. */}
       {showMobileTrigger ? (
         <div
@@ -115,6 +117,7 @@ function IntentionalChatWidget() {
             data-testid="chat-launcher-link"
             className="flex h-14 w-14 items-center justify-center rounded-full bg-gold text-navy shadow-2xl shadow-black/20 transition hover:scale-105"
             aria-label={t("open")}
+            aria-describedby={launcherDescriptionId}
           >
             <MessageCircle className="h-6 w-6" />
           </Link>
@@ -131,6 +134,7 @@ function IntentionalChatWidget() {
         onFocus={preloadAIChatWidget}
         onTouchStart={preloadAIChatWidget}
         aria-label={t("open")}
+        aria-describedby={launcherDescriptionId}
         aria-haspopup="dialog"
         className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] right-5 z-50 hidden h-14 w-14 items-center justify-center rounded-full bg-gold text-navy shadow-2xl shadow-black/20 transition hover:scale-105 md:flex"
       >

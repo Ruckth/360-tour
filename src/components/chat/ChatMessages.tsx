@@ -81,6 +81,7 @@ export const ChatMessages = forwardRef<
   HTMLDivElement,
   {
     messages: ChatMessage[];
+    resortName: string;
     messageActionCards: ChatMessageActionCard[];
     latestAssistantIndex: number;
     canShowMessageSuggestions: boolean;
@@ -90,13 +91,13 @@ export const ChatMessages = forwardRef<
     isTyping: boolean;
     initialPrompt: string;
     thinkingLabel: string;
-    staffReplyNoticeLabel: string;
     mode: "overlay" | "page";
     style?: CSSProperties;
   }
 >(function ChatMessages(
   {
     messages,
+    resortName,
     messageActionCards,
     latestAssistantIndex,
     canShowMessageSuggestions,
@@ -106,7 +107,6 @@ export const ChatMessages = forwardRef<
     isTyping,
     initialPrompt,
     thinkingLabel,
-    staffReplyNoticeLabel,
     mode,
     style,
   },
@@ -117,6 +117,8 @@ export const ChatMessages = forwardRef<
       ref={ref}
       contentKey={`${messages.length}-${isTyping}-${visibleSuggestions.map((item) => item.id).join(",")}`}
       data-testid="chat-messages"
+      role="log"
+      aria-label={resortName}
       className={cn(
         "px-5 py-5 md:px-4 md:py-4",
         mode === "page" && "overscroll-contain pb-6",
@@ -157,7 +159,7 @@ export const ChatMessages = forwardRef<
               }
             >
               {message.role === "assistant" ? (
-                <ChatBubbleAvatar label="✦" />
+                <ChatBubbleAvatar />
               ) : null}
               <div className={cn("min-w-0", hasActionCard && "flex-1")}>
                 <ChatBubbleMessage
@@ -184,7 +186,7 @@ export const ChatMessages = forwardRef<
             </ChatBubble>
             {message.staffReplyNotice ? (
               <p role="status" className="mx-auto my-3 max-w-sm text-center text-xs text-muted-foreground">
-                {staffReplyNoticeLabel}
+                {message.staffReplyNotice}
               </p>
             ) : null}
           </Fragment>
@@ -192,7 +194,7 @@ export const ChatMessages = forwardRef<
       })}
       {isTyping ? (
         <ChatBubble variant="received">
-          <ChatBubbleAvatar label="✦" />
+          <ChatBubbleAvatar />
           <ChatBubbleMessage isLoading loadingLabel={thinkingLabel} />
         </ChatBubble>
       ) : null}

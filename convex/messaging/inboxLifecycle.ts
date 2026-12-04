@@ -38,6 +38,7 @@ export const expireStaffSend = internalMutation({
       attempt.replyToMessageId,
       error,
       attempt.requestId,
+      !!attempt.followUpMode,
     );
     await ctx.db.patch(attempt._id, {
       status: "failed",

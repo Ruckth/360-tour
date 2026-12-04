@@ -21,7 +21,7 @@ vi.mock('@/platform/navigation', () => ({ usePathname: () => '/chat', useSearchP
 vi.mock('convex/react', async (importOriginal) => ({ ...await importOriginal<typeof import('convex/react')>(), ...(() => { const client = { mutation: (ref: FunctionReference<'mutation'>, args: unknown) => getFunctionName(ref) === 'messaging/chat:touchSession' ? mocks.touch(args) : ['messaging/chat:createSession','messaging/chat:sendMessage','messaging/chat:claimBrowserHandoff','messaging/chat:identifyVisitor'].includes(getFunctionName(ref)) ? mocks.mutation(ref,args) : Promise.resolve(null), query: async () => [] }; return { useConvex: () => client }; })(), useConvexAuth: () => ({ isAuthenticated: !!mocks.account }), useQuery: (ref: FunctionReference<'query'>, args: unknown) => useSyncExternalStore(
   listener => { mocks.listeners.add(listener); return () => mocks.listeners.delete(listener); },
   () => args === 'skip' ? undefined : getFunctionName(ref) === 'messaging/chat:getMessages' ? mocks.rows : getFunctionName(ref) === 'pos/guestAccount:account' ? mocks.account : mocks.session,
-) }));
+), useMutation: () => mocks.mutation }));
 vi.mock('@/components/chat/ChatContext', () => ({ useChatPageContext: () => null }));
 
 let root: Root | null, chat: ReturnType<typeof useChatSession>;
@@ -279,6 +279,22 @@ it.each(['page', 'overlay'] as const)('dismisses the LINE dialog before closing 
   if (mode === 'page') expect(mocks.router.replace).toHaveBeenCalledWith('/');
 });
 
+it.each(['page', 'overlay'] as const)('identifies the property chat in %s mode and preserves the launcher name', async mode => {
+  const propertyName = 'Tideglass Pool Residence';
+  const props = { propertyName, propertySlug: 'pool-villa', contactEmail: 'test@example.com', whatsappNumber: '123' };
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+  await act(async () => root!.render(mode === 'page' ? createElement(AIChatPage, props) : createElement(AIChatWidget, props)));
+  if (mode === 'overlay') {
+    const launcher = document.querySelector<HTMLButtonElement>('button[aria-label="open"]')!;
+    expect(document.getElementById(launcher.getAttribute('aria-describedby')!)?.textContent).toBe('Auralis Cove Retreat');
+    await act(async () => launcher.click());
+    await act(async () => { await vi.advanceTimersByTimeAsync(260); });
+  }
+  const panel = document.querySelector('[data-testid="chat-panel"]')!;
+  expect(panel.textContent).toContain(propertyName);
+  expect(panel.querySelector('[role="log"]')?.getAttribute('aria-label')).toBe(propertyName);
+});
+
 it('keeps guest messaging actions in flow between the transcript and composer so they never overlap chat cards', async () => {
   const node = document.createElement('div');
   document.body.append(node);
@@ -382,6 +398,21 @@ describe('G24 per-app contact drafts', () => {
   // Radix Select's onValueChange only patches preferredApp; reproduce that update directly.
   const choose = (app: 'whatsapp' | 'line') => act(async () => chat.setContactForm(current => ({ ...current, preferredApp: app })));
   const identifyCalls = () => mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === 'messaging/chat:identifyVisitor').map(([, args]) => args);
+
+  it('captures explicit email permission and clears it when the guest changes the address', async () => {
+    await mount();
+    const email = document.querySelector<HTMLInputElement>('input[type="email"]')!;
+    await type(email, 'hana.sato@example.test');
+    const permission = email.form!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(permission.checked).toBe(false);
+    await act(async () => permission.click());
+    await act(async () => email.form!.requestSubmit());
+    expect(identifyCalls().at(-1)).toMatchObject({ email: 'hana.sato@example.test', allowEmailFollowUp: true });
+    await type(email, 'hana.new@example.test');
+    expect(permission.checked).toBe(false);
+    await act(async () => email.form!.requestSubmit());
+    expect(identifyCalls().at(-1)).toMatchObject({ email: 'hana.new@example.test', allowEmailFollowUp: false });
+  });
 
   it('WhatsApp → LINE → WhatsApp restores each app draft and submits only the selected handle', async () => {
     await mount();
