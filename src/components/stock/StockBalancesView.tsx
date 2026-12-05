@@ -662,7 +662,8 @@ export function StockBalancesView() {
           onClose={() => setReceivePrefillItems(null)}
           onPosted={(receiptId) => {
             setReceivePrefillItems(null);
-            router.push(`/admin/stock/purchasing/receipts/${receiptId}?returnTo=${encodedReturnTo}`);
+            // Posted: the sheet's inputs are saved, so the leave guard doesn't ask.
+            router.push(`/admin/stock/purchasing/receipts/${receiptId}?returnTo=${encodedReturnTo}`, { ignoreBlocker: true });
           }}
         />
       ) : null}

@@ -643,7 +643,8 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
           onClose={() => setReceiveOpen(false)}
           onPosted={(receiptId) => {
             setReceiveOpen(false);
-            router.push(stockDetailHref(`/admin/stock/purchasing/receipts/${receiptId}`, currentOrderHref));
+            // Posted: the sheet's inputs are saved, so the leave guard doesn't ask.
+            router.push(stockDetailHref(`/admin/stock/purchasing/receipts/${receiptId}`, currentOrderHref), { ignoreBlocker: true });
           }}
         />
       ) : null}

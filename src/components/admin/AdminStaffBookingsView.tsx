@@ -64,7 +64,7 @@ import {
   type AppointmentStatus,
 } from "@/lib/staff-bookings";
 import { STAFF_CALENDAR_FORMATS, staffDate, staffTime } from "@/lib/staff-time";
-import { UNSAVED_CHANGES_MESSAGE, hasUnsavedChanges } from "@/lib/react/use-unsaved-changes";
+import { DISCARD_CHANGES, hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { appointmentServiceLabel } from "@/lib/service-options";
 import { useAdminBranch } from "@/components/admin/branch/branch-context";
 import { useStoredState } from "@/lib/use-stored-state";
@@ -140,12 +140,9 @@ export function AdminStaffTabs({ children }: { children: ReactNode }) {
 
   async function openTab(key: AdminStaffTab) {
     if (key === tab) return;
-    if (hasUnsavedChanges()) {
+    if (hasDirtyUnsavedGuard()) {
       const discard = await confirm({
-        title: UNSAVED_CHANGES_MESSAGE,
-        confirmLabel: "Discard",
-        cancelLabel: "Keep editing",
-        destructive: true,
+        ...DISCARD_CHANGES,
         // The programmatic dialog has no trigger. Restore focus after its trap closes.
         returnFocusTo: () => document.getElementById(`staff-tab-${key}`),
       });
@@ -153,7 +150,8 @@ export function AdminStaffTabs({ children }: { children: ReactNode }) {
     } else {
       document.getElementById(`staff-tab-${key}`)?.focus();
     }
-    router.push(adminStaffTabPath(key));
+    // Asked above, with focus kept on the tabs, so the leave guard doesn't ask again.
+    router.push(adminStaffTabPath(key), { ignoreBlocker: true });
   }
 
   return (
@@ -281,7 +279,8 @@ function StaffCalendar() {
     remaining.delete("date");
     remaining.delete("staff");
     const query = remaining.toString();
-    router.replace(query ? `/admin/staff/calendar?${query}` : "/admin/staff/calendar", { scroll: false });
+    // The sheet asked before closing (or had nothing to lose).
+    router.replace(query ? `/admin/staff/calendar?${query}` : "/admin/staff/calendar", { scroll: false, ignoreBlocker: true });
   }
 
   const appointments = useMemo(

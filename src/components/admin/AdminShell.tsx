@@ -12,6 +12,7 @@ import { AdminMain } from "@/components/admin/AdminMain";
 import { AdminRail, AdminTabBar } from "@/components/admin/AdminNav";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import { adminAccessRedirect, adminNoAccess, adminTillOnly, type StaffAccessView } from "@/components/admin/admin-access";
 import { AdminBranchProvider, useAdminBranch } from "@/components/admin/branch/branch-context";
 import { BranchChooser, BranchReturnBanner, BranchRevokedBanner, GateCard, NoAccessCard } from "@/components/admin/branch/BranchScreens";
@@ -166,8 +167,10 @@ function ClaimInvitation({ access }: { access: StaffAccessView }) {
  */
 export function AdminFrame(props: { userEmail?: string; checkoutBackend?: CheckoutBackend; children: ReactNode }) {
   // Above the sidebar and header too, so the branch switcher can ask before discarding changes.
+  // The one unsaved-changes blocker for every admin page, so nested editors ask once per navigation.
   return (
     <ConfirmProvider>
+      <UnsavedChangesBlocker />
       <AdminBranchProvider>
         <AdminFrameBody {...props} />
       </AdminBranchProvider>

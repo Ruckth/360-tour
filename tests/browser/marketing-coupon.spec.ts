@@ -278,25 +278,23 @@ test("a discount over 100% or with decimals says so on save", async ({ page }) =
   expect(await calls(page)).toEqual([]);
 });
 
-test("unsaved coupons guard every in-app link and retain the draft", async ({ page }) => {
+test("unsaved coupons guard every in-app navigation and retain the draft", async ({ page }) => {
   await open(page, SIZES.ipad);
   const code = page.getByRole("textbox", { name: "Code", exact: true });
   await code.fill("UNSAVED20");
-  await page.evaluate(() => {
-    const link = document.createElement("a");
-    link.href = "/admin/marketing/dashboard";
-    link.textContent = "Dashboard navigation";
-    link.onclick = (event) => { event.preventDefault(); document.body.dataset.left = "yes"; };
-    document.body.prepend(link);
+  // The sidebar and other app links navigate through the router, as the fixture router does here.
+  const leave = () => page.evaluate(() => {
+    void (window as unknown as { fixtureRouter: { push: (href: string) => Promise<void> } }).fixtureRouter.push("/admin/marketing/dashboard");
   });
-  await page.getByRole("link", { name: "Dashboard navigation" }).click();
+  expect(await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
+  await leave();
   const dialog = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
   await dialog.getByRole("button", { name: "Keep editing" }).click();
   await expect(code).toHaveValue("UNSAVED20");
-  await expect(page.locator("body")).not.toHaveAttribute("data-left");
-  await page.getByRole("link", { name: "Dashboard navigation" }).click();
+  await expect(page.locator("body")).not.toHaveAttribute("data-navigation");
+  await leave();
   await dialog.getByRole("button", { name: "Discard", exact: true }).click();
-  await expect(page.locator("body")).toHaveAttribute("data-left", "yes");
+  await expect(page.locator("body")).toHaveAttribute("data-navigation", "/admin/marketing/dashboard");
 });
 
 test("a valid discount reveals a summary below the stable single-column form", async ({ page }) => {

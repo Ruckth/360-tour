@@ -5,7 +5,6 @@ import { adminAccessRedirect } from "@/components/admin/admin-access";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
-import { hasUnsavedChanges } from "@/lib/react/use-unsaved-changes";
 import { usePagePathname, usePageSearchParams, useRouter } from "@/platform/navigation";
 import {
   branchReadOnlyRoute,
@@ -109,7 +108,7 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
   if (revokedId || lostLastDeskAssignment) {
     const from = seen.find((branch) => branch.id === revokedId)?.name ?? null;
     const to = switchable ? branches.find((branch) => branch.id === resolvedId)?.name ?? null : null;
-    const discarded = (switchable || redirect !== null) && (hasDirtyUnsavedGuard() || hasUnsavedChanges());
+    const discarded = (switchable || redirect !== null) && hasDirtyUnsavedGuard();
     // If the shell redirects to a page the remaining grants allow, that already drops the URL.
     setRevoked({ from, to, discarded, href: redirect ? null : branchSwitchHref(pathname, search) });
   } else if (resolvedId !== null && currentId === null && revoked?.to === null) {
@@ -130,7 +129,8 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!revoked || cleanedFor.current === revoked) return;
     cleanedFor.current = revoked;
-    if (revoked.href) router.replace(revoked.href);
+    // The banner says the changes were discarded: the branch is gone, so there is nothing to keep.
+    if (revoked.href) router.replace(revoked.href, { ignoreBlocker: true });
   }, [revoked, router]);
 
   // The assignment and route may change while a confirmation dialog is open.
@@ -162,7 +162,7 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
     async (id: AdminBranchId) => {
       const target = branches.find((branch) => branch.id === id);
       if (!target || id === currentId || !switchable) return false;
-      if (hasDirtyUnsavedGuard() || hasUnsavedChanges()) {
+      if (hasDirtyUnsavedGuard()) {
         const discard = await confirm({
           title: `Discard unsaved changes and switch to ${target.name}?`,
           description: `Your changes${currentBranch ? ` for ${currentBranch.name}` : ""} haven’t been saved. Switching also closes the open record and clears filters, search and selection.`,
@@ -188,7 +188,8 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
       } else {
         setPrevious(null);
       }
-      if (href) router.replace(href);
+      // Already asked above (with the branch named), so the leave guard doesn't ask again.
+      if (href) router.replace(href, { ignoreBlocker: true });
       setRevoked(null);
       setCurrentId(id);
       setRemembered({ session: id, device: id });
@@ -210,7 +211,7 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
     }
     if (!(await select(target.id))) return false;
     setPrevious(null);
-    router.replace(target.href);
+    router.replace(target.href, { ignoreBlocker: true });
     return true;
   }, [previous, returnBranch, select, router]);
   const dismissReturn = useCallback(() => setPrevious(null), []);

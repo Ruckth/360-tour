@@ -626,7 +626,8 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
           onPosted={(newReceiptId) => {
             setFollowUpAdjustment(null);
             setReceivingMissing(false);
-            router.push(`/admin/stock/purchasing/receipts/${newReceiptId}?returnTo=${encodeURIComponent(currentReceiptHref)}`);
+            // Posted or saved: the sheet's inputs are kept, so the leave guard doesn't ask.
+            router.push(`/admin/stock/purchasing/receipts/${newReceiptId}?returnTo=${encodeURIComponent(currentReceiptHref)}`, { ignoreBlocker: true });
           }}
         />
       ) : null}
@@ -655,7 +656,7 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
           onClose={() => setReplacementReturn(null)}
           onSaved={(orderId) => {
             setReplacementReturn(null);
-            router.push(`/admin/stock/purchasing/orders/${orderId}?returnTo=${encodeURIComponent(currentReceiptHref)}`);
+            router.push(`/admin/stock/purchasing/orders/${orderId}?returnTo=${encodeURIComponent(currentReceiptHref)}`, { ignoreBlocker: true });
           }}
         />
       ) : null}

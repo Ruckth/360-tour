@@ -35,16 +35,19 @@ export function useStaySpa(stay: StayRef | null | undefined): StaySpa | undefine
   return { appointments, total, complete: result.complete };
 }
 
-/** One transaction opens the stay's order and attaches its appointments before navigation. */
+/**
+ * One transaction opens the stay's order and attaches its appointments before navigation.
+ * `ignoreBlocker`: the caller already asked about unsaved changes.
+ */
 export function useStayCheckout() {
   const openStayCheckout = useMutation(api.pos.commands.openStayCheckout.openStayCheckout);
   const router = useRouter();
   return useCallback(
-    async (bookingId: Id<"bookings">): Promise<string[]> => {
+    async (bookingId: Id<"bookings">, { ignoreBlocker = false } = {}): Promise<string[]> => {
       const { orderId, skipped } = await openStayCheckout({ bookingId });
       // Paid/cancelled appointments and rows already on this order need no action from staff.
       const problems = skipped.filter(({ reason }) => !/already on this order|nothing left to pay/i.test(reason)).map(({ reason }) => reason);
-      if (problems.length === 0) router.push(orderPath(orderId));
+      if (problems.length === 0) router.push(orderPath(orderId), { ignoreBlocker });
       return problems;
     },
     [openStayCheckout, router],

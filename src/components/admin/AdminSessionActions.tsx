@@ -37,14 +37,12 @@ export function AdminSessionActions({
   now,
   onDeleted,
   onStatusChanged,
-  beforeLeave,
   children,
 }: {
   session: AdminSession;
   now: number;
   onDeleted: () => void;
   onStatusChanged?: (status: AdminSessionStatus) => void;
-  beforeLeave?: () => Promise<boolean>;
   children?: (slots: ActionSlots) => ReactNode;
 }) {
   const confirm = useConfirm();
@@ -120,7 +118,6 @@ export function AdminSessionActions({
   }
 
   async function changeStatus(nextStatus: AdminSessionStatus) {
-    if (nextStatus !== "open" && beforeLeave && !(await beforeLeave())) return;
     await setSessionStatus({ sessionId, status: nextStatus,
       ...(nextStatus === "resolved" ? { expectedGuestMessageId: session.latestGuestMessageId ?? null } : {}) });
     onStatusChanged?.(nextStatus);
@@ -133,7 +130,7 @@ export function AdminSessionActions({
       confirmLabel: "Delete chat",
       destructive: true,
     });
-    if (!confirmed || (beforeLeave && !(await beforeLeave()))) return;
+    if (!confirmed) return;
     await run(async () => {
       await deleteArchivedSession({ sessionId });
       onDeleted();

@@ -832,7 +832,8 @@ export function StockPurchasingHubView() {
           onSaved={(requestId) => {
             setNewRequestOpen(false);
             setNewRequestPrefill([]);
-            router.push(detailHref(`requests/${requestId}`));
+            // Saved: the sheet's inputs are posted, so the leave guard doesn't ask.
+            router.push(detailHref(`requests/${requestId}`), { ignoreBlocker: true });
           }}
         />
       ) : null}
@@ -853,7 +854,7 @@ export function StockPurchasingHubView() {
             setNewOrderOpen(false);
             setNewOrderForHold(null);
             setNewOrderPrefill([]);
-            router.push(detailHref(`orders/${orderId}`));
+            router.push(detailHref(`orders/${orderId}`), { ignoreBlocker: true });
           }}
         />
       ) : null}
@@ -873,7 +874,7 @@ export function StockPurchasingHubView() {
           onPosted={(receiptId) => {
             setReceiveOpen(false);
             setReceivePrefill({ lines: [], variantIds: [] });
-            router.push(detailHref(`receipts/${receiptId}`));
+            router.push(detailHref(`receipts/${receiptId}`), { ignoreBlocker: true });
           }}
         />
       ) : null}

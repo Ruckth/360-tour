@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { FILTER_DEFAULTS, type FilterParam } from "./admin-chat-filters";
 
-/** Keeps the queue URL and draft guard in sync with the phone conversation dialog. */
+/** Keeps the queue URL in sync with the phone conversation dialog. Reply drafts are kept, so nothing here asks. */
 export function useAdminChatNavigation(compact: boolean) {
   const router = useRouter();
   // This page's own URL: a sidebar navigation that has started must not look like "no chat selected".
@@ -20,9 +20,7 @@ export function useAdminChatNavigation(compact: boolean) {
     if (!searchParams.has("session")) queueHistory.current = null;
   }, [searchParams]);
   // Filters and the open chat live in the URL so views can be shared and deep-linked (?session=<id>).
-  const leaveReply = useRef<() => Promise<boolean>>(async () => true);
-  const setLeaveReply = useCallback((guard: () => Promise<boolean>) => { leaveReply.current = guard; }, []);
-  // A late result (a status change, a discard confirmation) may act only while nothing else has been
+  // A late result (a status change) may act only while nothing else has been
   // requested since: not by this page, and not by a link or the sidebar that the router already took.
   const isCurrentQuery = useCallback((query: string) => {
     if (navigationQueryRef.current !== query) return false;
@@ -43,15 +41,10 @@ export function useAdminChatNavigation(compact: boolean) {
         else params.set(key, value);
       }
       const query = params.toString();
-      const commit = () => {
-        navigationQueryRef.current = query;
-        const navigate = push ? router.push : router.replace;
-        // Dropped once staff have left Chats, so a late write can't pull them back.
-        navigate(`/admin/chats${query ? `?${query}` : ""}`, { scroll: false, onlyWhileOn: "/admin/chats" });
-      };
-      if (params.get("session") !== new URLSearchParams(navigationQueryRef.current).get("session")) {
-        void leaveReply.current().then(leave => { if (leave) commit(); });
-      } else commit();
+      navigationQueryRef.current = query;
+      const navigate = push ? router.push : router.replace;
+      // Dropped once staff have left Chats, so a late write can't pull them back.
+      navigate(`/admin/chats${query ? `?${query}` : ""}`, { scroll: false, onlyWhileOn: "/admin/chats" });
     },
     [router],
   );
@@ -70,7 +63,7 @@ export function useAdminChatNavigation(compact: boolean) {
     queueTrigger.current = trigger;
     updateParams({ session: sessionId }, true);
   }
-  async function closeQueueSession() {
+  function closeQueueSession() {
     if (closingQueue.current) return;
     const current = navigationQueryRef.current;
     const query = new URLSearchParams(current);
@@ -79,19 +72,15 @@ export function useAdminChatNavigation(compact: boolean) {
       selectSession(null);
       return;
     }
+    // Going back pops whatever entry is newest: a sidebar navigation the router already took must not be undone.
+    if (!isCurrentQuery(current)) return;
     closingQueue.current = true;
-    // Going back pops whatever entry is newest, so check again after the discard confirmation:
-    // a sidebar navigation that started meanwhile must not be undone.
-    if (await leaveReply.current() && isCurrentQuery(current)) {
-      window.history.back();
-    } else {
-      closingQueue.current = false;
-    }
+    window.history.back();
   }
   function restoreQueueFocus(event: Event) {
     if (!queueTrigger.current?.isConnected) return;
     event.preventDefault();
     queueTrigger.current.focus({ preventScroll: true });
   }
-  return { searchParams, isCurrentQuery, setLeaveReply, selectedSessionId, updateParams, selectSession, openQueueSession, closeQueueSession, restoreQueueFocus };
+  return { searchParams, isCurrentQuery, selectedSessionId, updateParams, selectSession, openQueueSession, closeQueueSession, restoreQueueFocus };
 }

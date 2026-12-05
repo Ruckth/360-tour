@@ -87,15 +87,11 @@ for (const width of [390, 1180]) {
         window.dispatchEvent(event);
         return event.defaultPrevented;
       })).toBe(true);
-      await panel.evaluate((panelElement) => {
-        const link = document.createElement("a");
-        link.href = "/tests/browser/index.html";
-        link.textContent = "Leave checkout";
-        link.style.cssText = "position:fixed;top:0;left:0;z-index:100;width:100px;height:44px";
-        panelElement.append(link);
-      });
       for (const action of [
-        () => page.getByRole("link", { name: "Leave checkout", exact: true }).click(),
+        // A sidebar link: app links navigate through the router, as the fixture router does here.
+        () => page.evaluate(() => {
+          void (window as unknown as { fixtureRouter: { push: (href: string) => Promise<void> } }).fixtureRouter.push("/admin/hotel");
+        }),
         () => row.click(),
         () => panel.getByRole("button", { name: /^Foot spa 45/ }).click(),
         () => panel.getByRole("button", { name: /^Cash ฿1,800$/ }).click(),
@@ -111,7 +107,6 @@ for (const width of [390, 1180]) {
         await expect(price).toHaveValue("1100");
         await expect(reason).toHaveValue("Guest waited");
         await expect(row).toHaveAttribute("aria-expanded", "true");
-        await page.getByRole("link", { name: "Leave checkout", exact: true }).evaluateAll((links) => links.forEach((link) => link.remove()));
       }
       if (width === 390) {
         await page.setViewportSize({ width: 1180, height: 820 });

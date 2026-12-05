@@ -450,7 +450,8 @@ export function StockActivityView() {
             if (linkedMovementId) {
               const params = new URLSearchParams(searchParams.toString());
               params.delete("movementId");
-              router.replace(params.size ? `/admin/stock/activity?${params}` : "/admin/stock/activity", { scroll: false });
+              // The sheet asked before closing.
+              router.replace(params.size ? `/admin/stock/activity?${params}` : "/admin/stock/activity", { scroll: false, ignoreBlocker: true });
             }
           }}
           onSuccess={(message) => show(message, "success")}

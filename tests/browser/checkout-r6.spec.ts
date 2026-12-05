@@ -34,14 +34,10 @@ for (const width of [390, 1180]) {
         await reason.press("Escape");
         await expect(guard(page)).toBeVisible();
         await guard(page).getByRole("button", { name: "Keep editing" }).click();
-        // The shared hook guards real same-tab anchors outside the task too.
+        // The leave guard asks before router navigations outside the task too (a sidebar link).
         await page.evaluate(() => {
-          const link = document.createElement("a");
-          link.href = "/tests/browser/staff-roles.html?role=manager";
-          link.textContent = "Leave receipt";
-          document.body.prepend(link);
+          void (window as unknown as { fixtureRouter: { push: (href: string) => Promise<void> } }).fixtureRouter.push("/admin/hotel");
         });
-        await page.getByRole("link", { name: "Leave receipt" }).click();
         await expect(guard(page)).toBeVisible();
         await guard(page).getByRole("button", { name: "Keep editing" }).click();
         await expect(reason).toHaveValue("Unfinished draft");

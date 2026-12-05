@@ -90,13 +90,13 @@ test("phone villa sections keep drafts and warn before browser Back leaves the v
     await expect(name).toHaveValue("Unsaved villa name");
 
     await page.evaluate(() => history.back());
-    const confirm = page.getByRole("alertdialog", { name: "Leave this villa without saving?" });
+    const confirm = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
     await confirm.getByRole("button", { name: "Keep editing" }).click();
     await expect(name).toHaveValue("Unsaved villa name");
     await expect(page).toHaveURL(new RegExp(`/admin/properties/${propertyId}`));
 
     await page.getByRole("link", { name: "All villas" }).click();
-    await confirm.getByRole("button", { name: "Discard and leave" }).click();
+    await confirm.getByRole("button", { name: "Discard", exact: true }).click();
     await expect(villa).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   } finally {

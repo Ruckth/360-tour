@@ -1,5 +1,5 @@
-import { useRouter as useTanstackRouter, useRouterState, useSearch, type AnyRouter, type RegisteredRouter } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useMemo } from "react";
+import { deepEqual, useBlocker, useRouter as useTanstackRouter, useRouterState, useSearch, type AnyRouter, type RegisteredRouter } from "@tanstack/react-router";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from "react";
 import { stringifyUrlSearch } from "./search";
 
 /** A route path with each `$param` filled in. A splat route (`/admin/$`) would match any path, so it names none. */
@@ -13,8 +13,15 @@ type AppPath = FilledPath<RegisteredRouter["routeTree"]["types"]["fileRouteTypes
 /** The path of a registered route, optionally with a `?query`. Renaming a route breaks every such href at typecheck. */
 export type AppHref = AppPath | `${AppPath}?${string}`;
 
-/** `onlyWhileOn`: drop the navigation once the router has left that path or is on its way to another. */
-type NavigationOptions = { scroll?: boolean; onlyWhileOn?: string };
+/**
+ * `onlyWhileOn`: drop the navigation once the router has left that path or is on its way to another.
+ * `ignoreBlocker`: skip the unsaved-changes prompt, for a URL change made after saving or after the
+ * editor already asked (see `useUnsavedGuard`).
+ */
+type NavigationOptions = { scroll?: boolean; onlyWhileOn?: string; ignoreBlocker?: boolean };
+
+/** What a blocked navigation would change. A hash-only change changes neither. */
+export type LeaveAttempt = { pathChanges: boolean; searchChanges: boolean };
 
 /** `/admin/chats/` and `/admin/chats` are the same page. */
 const withoutTrailingSlash = (path: string) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
@@ -123,6 +130,7 @@ export function useRouter() {
         replace,
         resetScroll: options.scroll,
         hashScrollIntoView: options.scroll,
+        ignoreBlocker: options.ignoreBlocker,
       });
     }
 
@@ -139,4 +147,22 @@ export function useRouter() {
       },
     };
   }, [router]);
+}
+
+/**
+ * While `enabled`, every router navigation (links, push/replace, Back/Forward) waits for
+ * `shouldBlock`, and reload or closing the tab gets the browser's prompt. While disabled no blocker
+ * is registered, so nothing waits and the browser never asks.
+ */
+export function useNavigationBlocker(enabled: boolean, shouldBlock: (attempt: LeaveAttempt) => Promise<boolean>) {
+  const latest = useRef(shouldBlock);
+  useEffect(() => {
+    latest.current = shouldBlock;
+  });
+  const shouldBlockFn = useCallback(
+    ({ current, next }: { current: { pathname: string; search: unknown }; next: { pathname: string; search: unknown } }) =>
+      latest.current({ pathChanges: current.pathname !== next.pathname, searchChanges: !deepEqual(current.search, next.search) }),
+    [],
+  );
+  useBlocker({ shouldBlockFn, disabled: !enabled, enableBeforeUnload: enabled });
 }

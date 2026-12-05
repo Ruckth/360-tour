@@ -8,7 +8,7 @@ import { useAdminReplyComposer, type AdminReplyComposer } from "@/components/adm
 
 const auth = vi.hoisted(() => ({ token: "test-token" as string | null }));
 vi.mock("@/platform/auth", () => ({
-  useAuth: () => ({ getToken: async () => auth.token }),
+  useAuth: () => ({ getToken: async () => auth.token, userId: "user_a" }),
 }));
 
 const A = "session-a" as Id<"conversations">;
@@ -45,6 +45,7 @@ function response(ok: boolean, body: { channel?: string; error?: string }) {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   auth.token = "test-token";
+  sessionStorage.clear();
   const node = document.createElement("div");
   document.body.append(node);
   root = createRoot(node);
@@ -77,6 +78,31 @@ describe("useAdminReplyComposer", () => {
     await act(async () => composer.setDraft("Check-in is at 3 PM. Checkout is at 11 AM."));
     await act(async () => composer.send());
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ replyToMessageId: next });
+    expect(composer.draft).toBe("");
+  });
+
+  it("keeps the stale-draft check for a draft restored after a reload", async () => {
+    const first = "guest-first" as Id<"messages">;
+    const next = "guest-next" as Id<"messages">;
+    const fetchMock = vi.fn().mockResolvedValue(response(true, { channel: "web" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const reload = async (latestGuestMessage: Id<"messages">) => {
+      await act(async () => root.unmount());
+      root = createRoot(document.body.appendChild(document.createElement("div")));
+      await render(A, latestGuestMessage);
+    };
+    await render(A, first);
+    await act(async () => composer.setDraft("Check-in is at 3 PM."));
+    // A newer guest message arrived meanwhile: the restored draft needs a review first.
+    await reload(next);
+    expect(composer.draft).toBe("Check-in is at 3 PM.");
+    await act(async () => composer.send());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(composer.error).toBe("A new guest message arrived. Read it and edit your draft before sending.");
+    // Still the latest guest message: the restored draft answers it.
+    await reload(first);
+    await act(async () => composer.send());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ content: "Check-in is at 3 PM.", replyToMessageId: first });
     expect(composer.draft).toBe("");
   });
 

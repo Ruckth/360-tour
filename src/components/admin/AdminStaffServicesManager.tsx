@@ -48,7 +48,7 @@ import {
   timeOffRange,
   timeOffRangeProblem,
 } from "@/lib/staff-bookings";
-import { UNSAVED_CHANGES_MESSAGE, useUnsavedChangesGuard } from "@/lib/react/use-unsaved-changes";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { durationList, hasDurations, priceSpan, serviceOptions } from "@/lib/service-options";
 import { cn } from "@/lib/utils";
 
@@ -92,17 +92,12 @@ export function AdminStaffServicesManager({ section }: { section: "staff" | "ser
   // Team is owner-only (isOwnerOnlySettingsTab); others see where it lives without a link they can't open.
   const caps = useStaffAccess().capabilities;
   const canManageTeam = caps.operations && caps.manageTeam;
-  // Staff tabs ask via hasUnsavedChanges(); reloads and sidebar links are guarded here.
-  useUnsavedChangesGuard(matrixDirty && section === "services" && view === "matrix");
+  // Staff tabs ask via hasDirtyUnsavedGuard(); navigations and reloads are guarded here.
+  const { confirmDiscard } = useUnsavedGuard(matrixDirty && section === "services" && view === "matrix");
 
   async function switchView(next: "list" | "matrix") {
     if (next === view) return;
-    if (
-      matrixDirty &&
-      !(await confirm({ title: UNSAVED_CHANGES_MESSAGE, confirmLabel: "Discard", cancelLabel: "Keep editing", destructive: true }))
-    ) {
-      return;
-    }
+    if (!(await confirmDiscard())) return;
     setMatrixDirty(false);
     setView(next);
   }

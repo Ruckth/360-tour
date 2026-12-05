@@ -3,7 +3,7 @@ import { act, createElement, Fragment } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
-import { useUnsavedChangesGuard } from '@/lib/react/use-unsaved-changes';
+import { useUnsavedGuard } from '@/hooks/use-unsaved-guard';
 
 const nav = vi.hoisted(() => ({ push: vi.fn(), segment: 'calendar' }));
 vi.mock('@/platform/navigation', () => ({
@@ -42,14 +42,14 @@ it('D44: arrows and End move focus between staff route tabs without activating; 
   // A button's Enter/Space activation is its click.
   await act(async () => (document.activeElement as HTMLButtonElement).click());
   expect(nav.push).toHaveBeenCalledTimes(1);
-  expect(nav.push).toHaveBeenCalledWith('/admin/staff/services');
+  expect(nav.push).toHaveBeenCalledWith('/admin/staff/services', { ignoreBlocker: true });
 }, 30_000);
 
 
 it('D44: restores the pressed tab on either confirmation outcome and leaves plain route changes alone', async () => {
   const { AdminStaffTabs } = await import('@/components/admin/AdminStaffBookingsView');
   function DirtyPanel() {
-    useUnsavedChangesGuard(true);
+    useUnsavedGuard(true);
     return createElement('input', { 'aria-label': 'Draft' });
   }
   const render = (layoutKey: string) => {
@@ -80,7 +80,7 @@ it('D44: restores the pressed tab on either confirmation outcome and leaves plai
     render('remounted');
   });
   await confirm('Discard');
-  expect(nav.push).toHaveBeenCalledWith('/admin/staff/staff');
+  expect(nav.push).toHaveBeenCalledWith('/admin/staff/staff', { ignoreBlocker: true });
   expect(therapists()).not.toBe(previousTab);
   expect(therapists().getAttribute('aria-selected')).toBe('true');
 });

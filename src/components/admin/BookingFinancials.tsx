@@ -151,7 +151,8 @@ function LoadedBookingFinancials({
     setProblems([]);
     try {
       if (beforeTakePayment && !(await beforeTakePayment())) return;
-      setProblems(await openCheckout(booking._id));
+      // The booking sheet asked before payment, so opening checkout doesn't ask again.
+      setProblems(await openCheckout(booking._id, { ignoreBlocker: Boolean(beforeTakePayment) }));
     } catch (err) {
       setProblems([errorText(err, "Couldn't open checkout for this stay.")]);
     } finally {

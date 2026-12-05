@@ -67,6 +67,7 @@ vi.mock('@/platform/navigation', () => ({
   },
   useNavigationPending: () => false,
   usePageChange: () => {},
+  useNavigationBlocker: () => undefined,
 }));
 
 let root: Root;

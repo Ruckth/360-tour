@@ -3,6 +3,7 @@ import { evaluateOffer } from "convex/shared/offers";
 import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import { CouponEditor } from "@/components/admin/marketing/CouponEditor";
 import type { CampaignRow, CouponDetail, LinkRow, MarketingActions, MarketingProperty, SaveCouponArgs } from "@/components/admin/marketing/types";
 import "@/app.css";
@@ -128,6 +129,7 @@ function Fixture() {
 
 createRoot(document.getElementById("root")!).render(
   <ConfirmProvider>
+    <UnsavedChangesBlocker />
     <Fixture />
   </ConfirmProvider>,
 );

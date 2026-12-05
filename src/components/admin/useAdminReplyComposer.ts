@@ -2,8 +2,9 @@
 
 import { useAuth } from "@/platform/auth";
 import type { Id } from "convex/_generated/dataModel";
-import { useRef, useState } from "react";
-import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useConfirm } from "@/components/admin/ConfirmDialog";
+import { DISCARD_CHANGES } from "@/hooks/use-unsaved-guard";
 import { sourceLabel } from "@/components/admin/labels";
 
 type SessionId = Id<"conversations">;
@@ -15,11 +16,51 @@ type ReplyEntry = {
   error?: string;
   status?: string;
 };
+type Entries = Partial<Record<SessionId, ReplyEntry>>;
+
+// Unsent replies are kept for this browser tab, so switching chats, leaving Chats or reloading never
+// asks and coming back restores the text. Each staff member has their own key, so a shared desk
+// computer never shows one person's draft to the next.
+const DRAFTS_KEY = "admin-reply-drafts:v1:";
+
+function readDrafts(userId: string | null | undefined): Entries {
+  if (!userId) return {};
+  try {
+    const saved: unknown = JSON.parse(window.sessionStorage.getItem(DRAFTS_KEY + userId) ?? "{}");
+    const entries: Entries = {};
+    if (!saved || typeof saved !== "object") return entries;
+    for (const [id, value] of Object.entries(saved as Record<string, { draft?: unknown; replyToMessageId?: unknown; requestId?: unknown } | null>)) {
+      if (typeof value?.draft !== "string" || !value.draft.trim()) continue;
+      entries[id as SessionId] = {
+        draft: value.draft,
+        ...(typeof value.replyToMessageId === "string" ? { replyToMessageId: value.replyToMessageId as Id<"messages"> } : {}),
+        ...(typeof value.requestId === "string" ? { requestId: value.requestId } : {}),
+      };
+    }
+    return entries;
+  } catch {
+    return {};
+  }
+}
+
+function saveDrafts(userId: string | null | undefined, entries: Entries) {
+  if (!userId) return;
+  const drafts = Object.fromEntries(Object.entries(entries).flatMap(([id, entry]) => entry?.draft.trim()
+    ? [[id, { draft: entry.draft, replyToMessageId: entry.replyToMessageId, requestId: entry.requestId }]]
+    : []));
+  try {
+    if (Object.keys(drafts).length) window.sessionStorage.setItem(DRAFTS_KEY + userId, JSON.stringify(drafts));
+    else window.sessionStorage.removeItem(DRAFTS_KEY + userId);
+  } catch {
+    // Blocked or full storage: the drafts stay in memory while Chats is open.
+  }
+}
 
 export type AdminReplyComposer = {
   draft: string;
+  /** Whether this conversation has an unsent reply saved, for the queue's Draft marker. */
+  hasDraft: (sessionId: SessionId) => boolean;
   prepareDiscard: () => Promise<(() => void) | null>;
-  confirmLeave: () => Promise<boolean>;
   pending: boolean;
   error: string | null;
   status: string | null;
@@ -31,36 +72,41 @@ export type AdminReplyComposer = {
   send: (onSent?: (sessionId: SessionId) => void) => Promise<void>;
 };
 
-/** Staff reply composer, kept per conversation so a slow reply in one chat never blocks or clears another. */
+/**
+ * Staff reply composer, kept per conversation so a slow reply in one chat never blocks or clears
+ * another. Drafts are saved for the browser tab (see `DRAFTS_KEY`) instead of guarding navigation.
+ */
 export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessageId?: Id<'messages'>): AdminReplyComposer {
-  const { getToken } = useAuth();
-  const [entries, setEntries] = useState<Partial<Record<SessionId, ReplyEntry>>>({});
-  const entriesRef = useRef(entries);
+  const { getToken, userId } = useAuth();
+  const confirm = useConfirm();
+  const [store, setStore] = useState(() => ({ userId, entries: readDrafts(userId) }));
+  // Another staff member signed in on this tab: show only their own drafts.
+  if (store.userId !== userId) setStore({ userId, entries: readDrafts(userId) });
+  // Async sends and rapid edits read the latest entries before React commits them.
+  const storeRef = useRef(store);
+  useLayoutEffect(() => {
+    storeRef.current = store;
+  }, [store]);
+  const entries = store.entries;
   // State lags a render behind; this guards a double submit before React commits `pending`.
   const pendingSessions = useRef(new Set<SessionId>());
   const entry = sessionId ? entries[sessionId] : undefined;
-  const { confirmDiscard } = useUnsavedGuard(Object.values(entries).some(value => Boolean(value?.draft.trim())));
+  /** Asks before an action replaces or settles this chat's draft (not before navigation: drafts are kept). */
   async function prepareDiscard() {
-    const draft = sessionId ? entriesRef.current[sessionId]?.draft : undefined;
-    if (draft?.trim() && !(await confirmDiscard())) return null;
+    const draft = sessionId ? storeRef.current.entries[sessionId]?.draft : undefined;
+    if (draft?.trim() && !(await confirm(DISCARD_CHANGES))) return null;
     return () => {
-      if (!sessionId || draft === undefined || entriesRef.current[sessionId]?.draft !== draft) return;
+      if (!sessionId || draft === undefined || storeRef.current.entries[sessionId]?.draft !== draft) return;
       update(sessionId, current => ({ ...current, draft: "" }));
     };
   }
 
-  async function confirmLeave() {
-    const discard = await prepareDiscard();
-    if (!discard) return false;
-    discard();
-    return true;
-  }
-
   function update(id: SessionId, patch: (current: ReplyEntry) => ReplyEntry) {
-    const current = entriesRef.current;
-    const next = { ...current, [id]: patch(current[id] ?? { draft: "" }) };
-    entriesRef.current = next;
-    setEntries(next);
+    const current = storeRef.current;
+    const next = { userId: current.userId, entries: { ...current.entries, [id]: patch(current.entries[id] ?? { draft: "" }) } };
+    storeRef.current = next;
+    setStore(next);
+    saveDrafts(next.userId, next.entries);
   }
 
   async function send(onSent?: (sessionId: SessionId) => void) {
@@ -138,7 +184,7 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
 
   return {
     draft: entry?.draft ?? "",
-    confirmLeave,
+    hasDraft: (id) => Boolean(entries[id]?.draft.trim()),
     prepareDiscard,
     pending: entry?.pending ?? false,
     error: entry?.error ?? null,

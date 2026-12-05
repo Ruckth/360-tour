@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { isInAppNavigation } from "@/lib/react/use-unsaved-changes";
 import { appointmentGuestLabel, DAY_MS, pickSlot, timeOffRange, timeOffRangeProblem } from "@/lib/staff-bookings";
 
 describe("appointmentGuestLabel", () => {
@@ -40,25 +39,5 @@ describe("timeOffRangeProblem", () => {
     expect(timeOffRangeProblem(timeOffRange({ from: "2026-09-28", to: "2026-12-31", startTime: "", endTime: "" }))).toMatch(/60 days/);
     expect(timeOffRangeProblem(timeOffRange({ from: "not-a-date", to: "", startTime: "", endTime: "" }))).toMatch(/valid/);
     expect(timeOffRangeProblem({ start: 0, end: 60 * DAY_MS })).toBeNull();
-  });
-});
-
-describe("isInAppNavigation", () => {
-  const location = { href: "https://villa.test/admin/staff/services", origin: "https://villa.test", pathname: "/admin/staff/services", search: "" } as Location;
-  const click = (init: Partial<MouseEvent> = {}) => ({ defaultPrevented: false, button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...init }) as MouseEvent;
-  const link = (href: string, attrs: { target?: string; download?: boolean } = {}) =>
-    ({ href, target: attrs.target ?? "", hasAttribute: (name: string) => name === "download" && Boolean(attrs.download) }) as unknown as HTMLAnchorElement;
-
-  it("guards plain clicks on links to other pages of the site", () => {
-    expect(isInAppNavigation(click(), link("https://villa.test/admin/chats"), location)).toBe(true);
-    expect(isInAppNavigation(click(), link("https://villa.test/admin/staff/services?x=1"), location)).toBe(true);
-  });
-
-  it("ignores new tabs, downloads, other sites and same-page links", () => {
-    expect(isInAppNavigation(click({ metaKey: true }), link("https://villa.test/admin/chats"), location)).toBe(false);
-    expect(isInAppNavigation(click(), link("https://villa.test/admin/chats", { target: "_blank" }), location)).toBe(false);
-    expect(isInAppNavigation(click(), link("https://villa.test/file.pdf", { download: true }), location)).toBe(false);
-    expect(isInAppNavigation(click(), link("https://example.com/"), location)).toBe(false);
-    expect(isInAppNavigation(click(), link("https://villa.test/admin/staff/services#top"), location)).toBe(false);
   });
 });

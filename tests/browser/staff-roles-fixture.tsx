@@ -10,6 +10,7 @@ import { AdminRail, AdminTabBar } from "@/components/admin/AdminNav";
 import { AdminSettingsView } from "@/components/admin/AdminSettingsView";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import type { StaffAccessView } from "@/components/admin/admin-access";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { CheckoutStaffControls } from "@/components/checkout/ApprovalsPanel";
@@ -412,6 +413,7 @@ async function main() {
     root.render(
       <StaffAccessProvider access={access}>
         <ConfirmProvider>
+          <UnsavedChangesBlocker />
           <div className="min-h-dvh bg-background text-foreground" data-fixture-ready="">
             <AdminSettingsView />
           </div>
@@ -423,7 +425,7 @@ async function main() {
   const initial = await seedCheckout();
   root.render(
     <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={en}>
-      <ConfirmProvider><CheckoutHarness initial={initial} /></ConfirmProvider>
+      <ConfirmProvider><UnsavedChangesBlocker /><CheckoutHarness initial={initial} /></ConfirmProvider>
     </IntlProvider>,
   );
 }

@@ -1,78 +1,84 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
-import { useConfirm } from "@/components/admin/ConfirmDialog";
-import { isInAppNavigation } from "@/lib/react/use-unsaved-changes";
+import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useConfirm, type ConfirmOptions } from "@/components/admin/ConfirmDialog";
+import { useNavigationBlocker, type LeaveAttempt } from "@/platform/navigation";
 
-// A captured link is replayed through every mounted guard, including nested drafts.
-let replaying = false;
-let dirtyGuards = 0;
+/** The one question the app asks before typed work is lost. */
+export const DISCARD_CHANGES = {
+  title: "Discard unsaved changes?",
+  description: "Your changes haven’t been saved.",
+  cancelLabel: "Keep editing",
+  confirmLabel: "Discard",
+  destructive: true,
+} satisfies ConfirmOptions;
 
-/** True while any mounted `useUnsavedGuard` is dirty, for changes that aren't links (the branch switcher). */
-export function hasDirtyUnsavedGuard() {
-  return dirtyGuards > 0;
+type Guard = { search: boolean };
+// Every mounted guard that holds typed work. One blocker reads them all, so nested editors ask once.
+const dirtyGuards = new Set<Guard>();
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+function changed() {
+  for (const listener of listeners) listener();
 }
 
-/** Guard explicit close/tab routes with confirmDiscard; same-tab links and page unloads are automatic. */
-export function useUnsavedGuard(dirty: boolean) {
+/** True while any mounted `useUnsavedGuard` is dirty, for changes that aren't navigations (the branch switcher, tab strips). */
+export function hasDirtyUnsavedGuard() {
+  return dirtyGuards.size > 0;
+}
+
+function losesWork({ pathChanges, searchChanges }: LeaveAttempt) {
+  if (pathChanges) return hasDirtyUnsavedGuard();
+  return searchChanges && [...dirtyGuards].some((guard) => guard.search);
+}
+
+/**
+ * Registers typed work that leaving would lose. While any guard is dirty, `UnsavedChangesBlocker`
+ * asks "Discard unsaved changes?" once per attempt before:
+ * - any navigation to another page: links, ⌘K, `router.push`/`replace`, browser Back/Forward;
+ * - a navigation that changes only the search params (`?tab=`, `?booking=`), since most editors are
+ *   keyed by or closed through them. An editor that keeps its state across those passes
+ *   `{ search: false }` (the villa editor's tabs);
+ * - reload or closing the tab (the browser's own prompt).
+ * A hash-only change never asks.
+ *
+ * Code that changes the URL after the work is saved, or after `confirmDiscard()` already asked,
+ * passes `ignoreBlocker: true` to `router.push`/`replace`, so staff are never asked twice.
+ * `confirmDiscard` is for actions that aren't navigations (closing a sheet, switching an in-page tab).
+ */
+export function useUnsavedGuard(dirty: boolean, { search = true }: { search?: boolean } = {}) {
   const confirm = useConfirm();
   const pending = useRef<Promise<boolean> | null>(null);
+  // A layout effect, so an editor reset with flushSync no longer blocks the navigation that follows.
+  useLayoutEffect(() => {
+    if (!dirty) return;
+    const guard = { search };
+    dirtyGuards.add(guard);
+    changed();
+    return () => {
+      dirtyGuards.delete(guard);
+      changed();
+    };
+  }, [dirty, search]);
   const confirmDiscard = useCallback((): Promise<boolean> => {
     if (!dirty) return Promise.resolve(true);
-    if (!pending.current) {
-      pending.current = confirm({
-        title: "Discard unsaved changes?",
-        description: "Your changes haven’t been saved.",
-        cancelLabel: "Keep editing",
-        confirmLabel: "Discard",
-        destructive: true,
-      }).finally(() => {
-        pending.current = null;
-      });
-    }
+    pending.current ??= confirm(DISCARD_CHANGES).finally(() => {
+      pending.current = null;
+    });
     return pending.current;
   }, [confirm, dirty]);
-
-  useEffect(() => {
-    if (!dirty) return;
-    dirtyGuards += 1;
-    let awaitingNavigation = false;
-    let live = true;
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    const click = (event: MouseEvent) => {
-      if (replaying || event.defaultPrevented) return;
-      const anchor = (event.target as Element | null)?.closest?.("a[href]");
-      if (
-        !(anchor instanceof HTMLAnchorElement) ||
-        !isInAppNavigation(event, anchor, window.location)
-      )
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (awaitingNavigation) return;
-      awaitingNavigation = true;
-      void confirmDiscard().then((discard) => {
-        if (!discard || !live || !anchor.isConnected) return;
-        replaying = true;
-        try {
-          anchor.click();
-        } finally {
-          replaying = false;
-        }
-      }).finally(() => { awaitingNavigation = false; });
-    };
-    window.addEventListener("beforeunload", beforeUnload);
-    document.addEventListener("click", click, true);
-    return () => {
-      dirtyGuards -= 1;
-      live = false;
-      window.removeEventListener("beforeunload", beforeUnload);
-      document.removeEventListener("click", click, true);
-    };
-  }, [dirty, confirmDiscard]);
-
   return { confirmDiscard };
+}
+
+/** Mounted once inside the router and `ConfirmProvider` (the admin frame), around every guarded screen. */
+export function UnsavedChangesBlocker() {
+  const confirm = useConfirm();
+  const dirty = useSyncExternalStore(subscribe, hasDirtyUnsavedGuard, () => false);
+  useNavigationBlocker(dirty, async (attempt) => losesWork(attempt) && !(await confirm(DISCARD_CHANGES)));
+  return null;
 }

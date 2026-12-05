@@ -469,13 +469,14 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
               quantityText: String(line.quantity),
             })),
           }}
+          // The sheet asks before it closes, and a save keeps the inputs: dropping ?edit=1 never asks again.
           onClose={() => {
             setEditOpen(false);
-            if (searchParams.get("edit") === "1") router.replace(`/admin/stock/purchasing/requests/${request._id}${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`);
+            if (searchParams.get("edit") === "1") router.replace(`/admin/stock/purchasing/requests/${request._id}${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`, { ignoreBlocker: true });
           }}
           onSaved={(_, warning) => {
             setEditOpen(false);
-            if (searchParams.get("edit") === "1") router.replace(`/admin/stock/purchasing/requests/${request._id}${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`);
+            if (searchParams.get("edit") === "1") router.replace(`/admin/stock/purchasing/requests/${request._id}${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`, { ignoreBlocker: true });
             setSubmitWarning(warning);
             show("Request updated.", "success");
           }}
@@ -507,7 +508,8 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
           onClose={() => setCreateOrderOpen(false)}
           onSaved={(orderId) => {
             setCreateOrderOpen(false);
-            router.push(`/admin/stock/purchasing/orders/${orderId}?returnTo=${encodeURIComponent(`/admin/stock/purchasing/requests/${request._id}`)}`);
+            // Saved: the sheet's inputs are kept, so the leave guard doesn't ask.
+            router.push(`/admin/stock/purchasing/orders/${orderId}?returnTo=${encodeURIComponent(`/admin/stock/purchasing/requests/${request._id}`)}`, { ignoreBlocker: true });
           }}
         />
       ) : null}
@@ -545,7 +547,8 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
               show("Uncommitted demand closed.", "success");
             } else {
               await removeReq({ requestId: request._id, expectedRevision, reason, operationKey: opKey });
-              router.push("/admin/stock/purchasing?tab=requests");
+              // Deleted with the typed reason, so the reason sheet's guard doesn't ask.
+              router.push("/admin/stock/purchasing?tab=requests", { ignoreBlocker: true });
               return;
             }
             setReasonAction(null);

@@ -10,12 +10,11 @@ import { getFunctionName, type FunctionReference } from 'convex/server';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { useAdminBranch } from '@/components/admin/branch/branch-context';
 import { useUnsavedGuard } from '@/hooks/use-unsaved-guard';
-import { useUnsavedChangesGuard } from '@/lib/react/use-unsaved-changes';
 import { AdminViewErrorCard } from '@/start-app/admin/AdminBoundaries';
 import { KOH_SAMUI, PHUKET, staffAccessFor } from './admin-shell-convex';
 
 const EMAIL = 'niran@example.com';
-const state = vi.hoisted(() => ({ pathname: '/admin/stock/balances', search: '', access: undefined as unknown, dirty: false, legacyDirty: false, replace: vi.fn() }));
+const state = vi.hoisted(() => ({ pathname: '/admin/stock/balances', search: '', access: undefined as unknown, dirty: false, replace: vi.fn() }));
 vi.mock('@/platform/auth', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
   UserButton: () => null,
@@ -40,6 +39,7 @@ vi.mock('@/platform/navigation', () => ({
   usePageSearchParams: () => new URLSearchParams(state.search),
   useNavigationPending: () => false,
   usePageChange: () => {},
+  useNavigationBlocker: () => undefined,
 }));
 vi.mock('@/platform/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children?: ReactNode }) => createElement('a', { href, ...rest }, children),
@@ -51,7 +51,6 @@ function Page() {
   const { current, scope } = useAdminBranch();
   const [mount] = useState(() => ++mounts);
   useUnsavedGuard(state.dirty);
-  useUnsavedChangesGuard(state.legacyDirty);
   return createElement('p', { id: 'page', 'data-mount': mount, 'data-scope': scope }, current?.name ?? 'none');
 }
 
@@ -69,7 +68,7 @@ const sheetRow = (name: string) => [...document.querySelectorAll('[role="dialog"
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(state, { pathname: '/admin/stock/balances', search: '', access: undefined, dirty: false, legacyDirty: false });
+  Object.assign(state, { pathname: '/admin/stock/balances', search: '', access: undefined, dirty: false });
   state.replace.mockClear();
   mounts = 0;
   sessionStorage.clear();
@@ -128,7 +127,7 @@ describe('branch switcher', () => {
     await click(headerPill());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Switching closes the open record and clears filters, search and selection.');
     await click(sheetRow('Phuket'));
-    expect(state.replace).toHaveBeenCalledWith('/admin/staff/calendar');
+    expect(state.replace).toHaveBeenCalledWith('/admin/staff/calendar', { ignoreBlocker: true });
     expect(page()?.textContent).toBe('Phuket');
     expect(page()?.dataset.mount).toBe('2');
   });
@@ -152,7 +151,7 @@ describe('branch switcher', () => {
       expect(page()?.textContent).toBe('Phuket');
       await click(button('Back to Koh Samui'));
       // The date and staff filters are discarded; the appointment route resolves the record again.
-      expect(state.replace).toHaveBeenLastCalledWith('/admin/staff/calendar?appointment=appt1');
+      expect(state.replace).toHaveBeenLastCalledWith('/admin/staff/calendar?appointment=appt1', { ignoreBlocker: true });
       expect(page()?.textContent).toBe('Koh Samui');
       expect(button('Back to Koh Samui')).toBeUndefined();
     });
@@ -165,7 +164,7 @@ describe('branch switcher', () => {
       expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('Discard unsaved changes and switch to Koh Samui?');
       await click(button('Stay here'));
       expect(page()?.textContent).toBe('Phuket');
-      expect(state.replace).not.toHaveBeenCalledWith('/admin/staff/calendar?appointment=appt1');
+      expect(state.replace).not.toHaveBeenCalledWith('/admin/staff/calendar?appointment=appt1', { ignoreBlocker: true });
     });
 
     it('discards the return when access ends, even if the branch is granted again', async () => {
@@ -207,14 +206,14 @@ describe('branch switcher', () => {
     await render();
     await click(headerPill());
     await click(sheetRow('Phuket'));
-    expect(state.replace).toHaveBeenCalledExactlyOnceWith('/admin/properties');
+    expect(state.replace).toHaveBeenCalledExactlyOnceWith('/admin/properties', { ignoreBlocker: true });
     expect(page()?.textContent).toBe('Phuket');
 
     // The notice survives the legitimate record-to-list route change.
     state.pathname = '/admin/properties';
     await render();
     await click(button('Back to Koh Samui'));
-    expect(state.replace).toHaveBeenLastCalledWith('/admin/properties/villa-1');
+    expect(state.replace).toHaveBeenLastCalledWith('/admin/properties/villa-1', { ignoreBlocker: true });
     expect(page()?.textContent).toBe('Koh Samui');
   });
 
@@ -333,18 +332,6 @@ describe('unsaved changes', () => {
     expect(sessionStorage.getItem(`admin:branch:${EMAIL}`)).toBe(KOH_SAMUI.id);
     expect(localStorage.getItem(`admin:last-branch:${EMAIL}`)).toBeNull();
   });
-
-  it('asks through the older useUnsavedChangesGuard path too', async () => {
-    manager();
-    sessionStorage.setItem(`admin:branch:${EMAIL}`, KOH_SAMUI.id);
-    state.legacyDirty = true;
-    await render();
-    await click(headerPill());
-    await click(sheetRow('Phuket'));
-    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('Discard unsaved changes and switch to Phuket?');
-    await click(button('Stay here'));
-    expect(page()?.textContent).toBe('Koh Samui');
-  });
 });
 
 describe('first landing', () => {
@@ -440,7 +427,7 @@ describe('access changes', () => {
     await render();
     const banner = [...document.querySelectorAll('[role="status"]')].find((node) => node.textContent?.includes('Your access'));
     expect(banner?.textContent).toContain('Unsaved changes for Phuket were discarded.');
-    expect(state.replace).toHaveBeenCalledWith('/admin/staff/calendar');
+    expect(state.replace).toHaveBeenCalledWith('/admin/staff/calendar', { ignoreBlocker: true });
   });
 
   it('drops the property record URL when its working branch is revoked', async () => {
@@ -451,7 +438,7 @@ describe('access changes', () => {
     await render();
     manager([KOH_SAMUI]);
     await render();
-    expect(state.replace).toHaveBeenCalledExactlyOnceWith('/admin/properties');
+    expect(state.replace).toHaveBeenCalledExactlyOnceWith('/admin/properties', { ignoreBlocker: true });
     expect(page()?.textContent).toBe('Koh Samui');
   });
 

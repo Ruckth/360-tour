@@ -99,13 +99,13 @@ export function StockExpansionView() {
   const [createOriginId, setCreateOriginId] = useState<Id<"branches"> | null>(null);
   const [lotPickerOpen, setLotPickerOpen] = useState(false);
 
-  function updateSearch(values: Record<string, string | null>) {
+  function updateSearch(values: Record<string, string | null>, options: { ignoreBlocker?: boolean } = {}) {
     const params = new URLSearchParams(searchParams);
     for (const [key, value] of Object.entries(values)) {
       if (value) params.set(key, value);
       else params.delete(key);
     }
-    router.replace(params.size ? `/admin/stock/expansion?${params}` : "/admin/stock/expansion", { scroll: false });
+    router.replace(params.size ? `/admin/stock/expansion?${params}` : "/admin/stock/expansion", { scroll: false, ...options });
   }
   function setActiveTransferId(id: Id<"stockTransfers"> | null) {
     updateSearch({ transferId: id });
@@ -381,7 +381,8 @@ export function StockExpansionView() {
           onClose={() => setCreateOriginId(null)}
           onCreated={(transferId) => {
             setCreateOriginId(null);
-            setActiveTransferId(transferId);
+            // Created: the sheet's inputs are saved, so the leave guard doesn't ask.
+            updateSearch({ transferId }, { ignoreBlocker: true });
             show("Transfer draft created.", "success");
           }}
         />
@@ -394,7 +395,8 @@ export function StockExpansionView() {
           transferId={activeTransferId}
           destinations={otherBranches}
           access={access}
-          onClose={() => setActiveTransferId(null)}
+          // The transfer sheet asks before it closes.
+          onClose={() => updateSearch({ transferId: null }, { ignoreBlocker: true })}
           onSuccess={(msg) => show(msg, "success")}
         />
       ) : null}

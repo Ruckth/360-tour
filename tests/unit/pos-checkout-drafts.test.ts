@@ -7,6 +7,7 @@ import { CheckoutDraftProvider, useCheckoutDraft, useCheckoutDraftOrder, useChec
 import { CheckoutBackendProvider, type CheckoutBackend, type OrderView } from '@/components/checkout/backend';
 import { createFixtureBackend } from '../support/checkout-backend';
 import { OrderPanel } from '@/components/checkout/OrderPanel';
+import { hasDirtyUnsavedGuard } from '@/hooks/use-unsaved-guard';
 
 let root: Root;
 let backend: Awaited<ReturnType<typeof createFixtureBackend>>;
@@ -42,11 +43,8 @@ const show = async (panel = false) => {
     { backend: providerBackend } as ComponentProps<typeof CheckoutBackendProvider>, createElement(CheckoutDraftProvider,
       {} as ComponentProps<typeof CheckoutDraftProvider>, createElement(Harness, { panel })))));
 };
-function dirty() {
-  const event = new Event('beforeunload', { cancelable: true });
-  window.dispatchEvent(event);
-  return event.defaultPrevented;
-}
+// The leave guard's registry: the admin frame's blocker asks before navigation and reload while it is dirty.
+const dirty = hasDirtyUnsavedGuard;
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   backend = await createFixtureBackend();
