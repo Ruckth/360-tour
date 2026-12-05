@@ -364,6 +364,44 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
     expect(route.options.staleTime).toBe(Infinity);
   });
 
+  it("sends old ?tab=admins and ?bill= links to their current address before the page renders", async () => {
+    // No page effect rewrites these: a page still on screen must never write the URL while another loads.
+    vi.doMock("@/components/admin/AdminSettingsView", () => ({ AdminSettingsView: () => null }));
+    vi.doMock("@/components/checkout/AdminCheckoutPage", () => ({ default: () => null }));
+    const thrown = (run: () => void) => {
+      try {
+        run();
+      } catch (error) {
+        return error;
+      }
+      return undefined;
+    };
+    try {
+      const settings = (await import("@/start-app/routes/admin.settings")).Route as unknown as {
+        options: { beforeLoad: (args: { search: { tab?: string } }) => void };
+      };
+      expect(thrown(() => settings.options.beforeLoad({ search: { tab: "admins" } }))).toEqual({
+        __redirect: true, to: "/admin/settings", search: { tab: "team" }, replace: true, statusCode: 307,
+      });
+      expect(thrown(() => settings.options.beforeLoad({ search: { tab: "team" } }))).toBeUndefined();
+      expect(thrown(() => settings.options.beforeLoad({ search: {} }))).toBeUndefined();
+
+      const checkout = (await import("@/start-app/routes/admin.checkout.index")).Route as unknown as {
+        options: { beforeLoad: (args: { location: { searchStr: string } }) => void };
+      };
+      expect(thrown(() => checkout.options.beforeLoad({ location: { searchStr: "?bill=k17billbbb0001" } }))).toEqual({
+        __redirect: true, to: "/admin/checkout", search: { order: "k17billbbb0001" }, replace: true, statusCode: 307,
+      });
+      for (const searchStr of ["", "?order=k17orderbb0001", "?bill=k17billbbb0001&order=k17orderbb0001", "?bill=bad"]) {
+        // A current link, or one the page explains as invalid, stays as it is.
+        expect(thrown(() => checkout.options.beforeLoad({ location: { searchStr } })), searchStr).toBeUndefined();
+      }
+    } finally {
+      vi.doUnmock("@/components/admin/AdminSettingsView");
+      vi.doUnmock("@/components/checkout/AdminCheckoutPage");
+    }
+  });
+
   it("handles /admin/marketing/access, /admin/staff/$tab, /admin/$, and /admin/checkout/preview guards", async () => {
     const accessMod = await import("@/start-app/routes/admin.marketing.access");
     const accessRoute = accessMod.Route as unknown as {

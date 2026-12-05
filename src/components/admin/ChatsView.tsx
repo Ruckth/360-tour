@@ -301,6 +301,7 @@ export function ChatsView() {
       return;
     }
     // Keep the incoming transcript visible until the matching queue URL commits.
+    // eslint-disable-next-line navigation/no-effect-url-writes -- updateParams always passes onlyWhileOn: "/admin/chats"
     updateParams({
       view: selectedStatus === "open" && sessionDetail.session.inboxState === "processing" ? "in_progress" : "all",
       state: selectedStatus === "open" ? "open" : "done",
@@ -454,6 +455,7 @@ export function ChatsView() {
 
   useEffect(() => {
     if (!isLargeViewport || selectedSessionId || !sessions.length) return;
+    // eslint-disable-next-line navigation/no-effect-url-writes -- updateParams always passes onlyWhileOn: "/admin/chats"
     updateParams({ session: sessions[0]._id });
   }, [isLargeViewport, selectedSessionId, sessions, updateParams]);
 
@@ -469,6 +471,7 @@ export function ChatsView() {
     if (urlSearchQuery === trimmedSearchQuery) return;
     const timeout = window.setTimeout(() => {
       lastWrittenSearchQuery.current = trimmedSearchQuery;
+      // eslint-disable-next-line navigation/no-effect-url-writes -- updateParams always passes onlyWhileOn: "/admin/chats"
       updateParams({ q: trimmedSearchQuery });
     }, 300);
     return () => window.clearTimeout(timeout);

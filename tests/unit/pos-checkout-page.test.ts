@@ -29,6 +29,9 @@ vi.mock("@/components/checkout/CheckoutView", () => ({
   },
 }));
 
+/** A late order write is dropped once the router has left checkout. */
+const ONLY_ON_CHECKOUT = { onlyWhileOn: "/admin/checkout" };
+
 let root: Root;
 const show = (query: string) =>
   act(async () => {
@@ -55,14 +58,14 @@ describe("checkout page links", () => {
     openOrderFor.mockResolvedValue({ orderId: "order-a" });
     await show("booking=k17booking0001");
     expect(openOrderFor).toHaveBeenCalledWith({ bookingId: "k17booking0001" });
-    expect(nav.replace).toHaveBeenCalledWith("/admin/checkout?order=order-a");
+    expect(nav.replace).toHaveBeenCalledWith("/admin/checkout?order=order-a", ONLY_ON_CHECKOUT);
   });
 
   it("opens an appointment's order", async () => {
     openOrderFor.mockResolvedValue({ orderId: "order-b" });
     await show("appointment=k17appoint0001");
     expect(openOrderFor).toHaveBeenCalledWith({ appointmentId: "k17appoint0001" });
-    expect(nav.replace).toHaveBeenCalledWith("/admin/checkout?order=order-b");
+    expect(nav.replace).toHaveBeenCalledWith("/admin/checkout?order=order-b", ONLY_ON_CHECKOUT);
   });
 
   it("holds ?customer= as the new sale's payer without writing anything, and clears it to a plain new order", async () => {
@@ -95,10 +98,11 @@ describe("checkout page links", () => {
     expect(nav.notice).toBeUndefined();
   });
 
-  it("opens an old ?bill= link as the same order and moves it to ?order=", async () => {
+  it("opens an old ?bill= link as the same order, leaving the URL to the route's redirect", async () => {
     await show("bill=k17billbbb0001");
     expect(nav.orderId).toBe("k17billbbb0001");
-    expect(nav.replace).toHaveBeenCalledWith("/admin/checkout?order=k17billbbb0001");
+    // The checkout route's beforeLoad moves it to ?order= (start-admin-routes.test.ts); no effect writes it.
+    expect(nav.replace).not.toHaveBeenCalled();
     expect(openOrderFor).not.toHaveBeenCalled();
   });
 });
@@ -112,7 +116,7 @@ it("retries a refused booking link without reloading the page", async () => {
   await act(async () => nav.retry!());
   expect(openOrderFor).toHaveBeenCalledTimes(2);
   expect(nav.notice).toBeUndefined();
-  expect(nav.replace).toHaveBeenCalledWith("/admin/checkout?order=order-retried");
+  expect(nav.replace).toHaveBeenCalledWith("/admin/checkout?order=order-retried", ONLY_ON_CHECKOUT);
 });
 
 it("reopens the same booking after leaving and ignores the earlier attempt", async () => {
@@ -122,7 +126,7 @@ it("reopens the same booking after leaving and ignores the earlier attempt", asy
   await show("");
   await show("booking=k17booking0001");
   expect(openOrderFor).toHaveBeenCalledTimes(2);
-  expect(nav.replace).toHaveBeenLastCalledWith("/admin/checkout?order=new-attempt");
+  expect(nav.replace).toHaveBeenLastCalledWith("/admin/checkout?order=new-attempt", ONLY_ON_CHECKOUT);
   await act(async () => finishFirst({ orderId: "old-attempt" }));
   expect(nav.replace).toHaveBeenCalledTimes(1);
 });

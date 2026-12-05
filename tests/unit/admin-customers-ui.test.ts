@@ -1419,7 +1419,7 @@ describe("Customer value", () => {
     state.valueAccess = { finance: false };
     state.valuePage = { page: [], isDone: true, continueCursor: "" };
     await act(async () => root.render(createElement(CustomersDirectory, { archived: false, view: "vip" })));
-    expect(state.push).toHaveBeenCalledWith("/admin/customers");
+    expect(state.push).toHaveBeenCalledWith("/admin/customers", { onlyWhileOn: "/admin/customers" });
   });
 
   it("shows Updating… in a directory row until its first count lands, not ฿0 or No stay yet", async () => {

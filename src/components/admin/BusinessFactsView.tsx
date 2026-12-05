@@ -2,7 +2,7 @@
 
 import { api } from "convex/_generated/api";
 import { useQuery } from "convex/react";
-import { useRouter, useSearchParams } from "@/platform/navigation";
+import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { BusinessFactsPanel } from "@/components/admin/BusinessFactsPanel";
 import { MissingInformationPanel } from "@/components/admin/MissingInformationPanel";
 import { SegmentedTabs, tabPanelProps } from "@/components/admin/SegmentedTabs";
@@ -22,7 +22,8 @@ const TAB_LABELS: Record<ViewMode, string> = {
  */
 export function BusinessFactsView() {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  // This page's own URL: while another page loads, the open section stays.
+  const searchParams = usePageSearchParams();
   const tab = searchParams.get("tab");
   const mode: ViewMode = VIEW_MODES.includes(tab as ViewMode) ? (tab as ViewMode) : "missing";
 

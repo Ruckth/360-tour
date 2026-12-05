@@ -84,7 +84,7 @@ export function CustomersDirectory({ view: requested, ...props }: DirectoryProps
   // query is sent that the server would refuse. Without access, a shared VIP link goes to All.
   const view = requested === "vip" && !finance ? undefined : requested;
   const noVip = requested === "vip" && access !== undefined && !finance;
-  useEffect(() => { if (noVip) router.replace(viewPath("all")); }, [noVip, router]);
+  useEffect(() => { if (noVip) router.replace(viewPath("all"), { onlyWhileOn: "/admin/customers" }); }, [noVip, router]);
   const owner = useStaffAccess().email ?? "";
   const checkingVip = requested === "vip" && access === undefined;
   return <Directory key={`${owner}:${checkingVip ? "checking-vip" : "ready"}`} {...props} view={view} owner={owner} reviewCount={reviewCount} finance={finance} checkingVip={checkingVip} />;
