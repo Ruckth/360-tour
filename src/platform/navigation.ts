@@ -49,7 +49,9 @@ async function askToLeave(check: LeaveCheck, held?: Hold, destination?: Entry) {
     const back = !held || (await held.returned);
     const leave = back && !signal.aborted && (await check.ask(signal)) && !signal.aborted;
     if (!leave) for (const listener of stayListeners) listener();
-    if (leave && held && destination) leaveTo(held, destination);
+    // The guard gave up on its way back (see `abandon`): Discard lets the router follow the browser.
+    if (leave && held?.lost) follow();
+    else if (leave && held && destination) leaveTo(held, destination);
     // Moves held while the dialog was open end once they pause.
     else if (hold) wait(hold);
     // A Back/Forward pressed while the dialog was open can arrive after it closed: it is held too.
@@ -93,18 +95,33 @@ function changedSearch(current: unknown, next: unknown) {
 }
 
 /**
- * A history entry: TanStack's id and number for it, kept in its `history.state`. An entry TanStack
- * never wrote (a fragment typed in the address bar) has neither, so it is told apart by its URL.
+ * A history entry: TanStack's id and number for it, kept in its `history.state`, and `at`, the
+ * browser's own, where it has the Navigation API. TanStack's can mislead: an entry it never wrote (a
+ * fragment typed in the address bar, a plain `#anchor`) has neither, and TanStack numbers the entries
+ * after one from 0 again, so two entries can share a number.
  */
-function entryOf(state: unknown, href: string) {
+function entryOf(state: unknown, href: string, browser?: NavigationHistoryEntry | null) {
   const tanstack = state as { __TSR_key?: string; key?: string; __TSR_index?: number } | null;
-  return { key: tanstack?.__TSR_key ?? tanstack?.key, index: tanstack?.__TSR_index ?? 0, href };
+  const at = browser && browser.index >= 0 ? { key: browser.key, index: browser.index } : undefined;
+  return { key: tanstack?.__TSR_key ?? tanstack?.key, index: tanstack?.__TSR_index ?? 0, href, at };
 }
 type Entry = ReturnType<typeof entryOf>;
+/** The Navigation API, where the browser has it (the DOM types name only its entries). */
+const browserNavigation = () => (window as Window & { navigation?: EventTarget & { currentEntry: NavigationHistoryEntry | null } }).navigation;
 /** The entry the browser is on. */
-const browserEntry = () => entryOf(window.history.state, window.location.href);
-/** Whether two entries are the same one: by TanStack's id, or by URL when neither has one. */
-const same = (a: Entry, b: Entry) => (a.key === undefined && b.key === undefined ? a.href === b.href : a.key === b.key);
+const browserEntry = () => entryOf(window.history.state, window.location.href, browserNavigation()?.currentEntry);
+/** Whether two entries are the same one: by the browser's key, else TanStack's, else by URL when neither has one. */
+function same(a: Entry, b: Entry) {
+  if (a.at && b.at) return a.at.key === b.at.key;
+  return a.key === undefined && b.key === undefined ? a.href === b.href : a.key === b.key;
+}
+/** How many entries `to` is ahead of `from`: by the browser's count where both have one, else TanStack's. */
+const distance = (from: Entry, to: Entry) => (from.at && to.at ? to.at.index - from.at.index : to.index - from.index);
+// The entry the browser has just left (Navigation API), which is the page's when a Back/Forward is heard.
+let left: NavigationHistoryEntry | null = null;
+/** The router's page entry, with the browser's position for it when the browser has just left it. */
+const pageEntry = (page: HistoryLocation) =>
+  entryOf(page.state, page.href, left?.url === new URL(page.href, window.location.href).href ? left : null);
 
 /**
  * How long history moves must pause before the guard moves again after they crossed. Browsers queue
@@ -129,11 +146,14 @@ const MAX_TRIES = 3;
  *
  * Every recovery is bounded: when the guard can't steer the browser within `MAX_TRIES` moves (an
  * entry that is gone, or one it can't tell apart), or the page has nothing left to lose with no
- * question open, it gives up and the router follows the browser (`abandon`).
+ * question open, it gives up (`abandon`). With nothing to lose the router follows the browser; with
+ * work to lose the page stays and asks, and only Discard lets the router follow.
  *
- * Known limits, left as they are: a page that is itself on an entry TanStack never wrote (a fragment
- * typed on the editor, then a jump from the Back menu) can't be found again, so the guard gives up;
- * and a Back pressed within `SETTLE_MS` of Discard's move can take the browser one entry further.
+ * Known limits, left as they are: without the Navigation API the guard has only TanStack's numbers,
+ * which an entry TanStack never wrote throws off (see `entryOf`), so it can give up on the way back.
+ * Then the page keeps its work and asks while the address shows where the browser is, and Keep editing
+ * leaves the address there. A Back pressed within `SETTLE_MS` of Discard's move can take the browser
+ * one entry further.
  */
 type Hold = {
   /** The page's entry, which the router never left. Writes made on it keep it current. */
@@ -148,6 +168,8 @@ type Hold = {
   leaving?: Entry;
   /** The guard's moves since the browser was last back home, or since Discard. */
   tries: number;
+  /** The guard gave up away from home with work on the page, which stays (see `abandon`). */
+  lost?: boolean;
   /** True once the browser is back home; false if the hold ended first. */
   returned: Promise<boolean>;
   arrive: (back: boolean) => void;
@@ -183,7 +205,7 @@ function steer(held: Hold, paused = false) {
 }
 
 function move(held: Hold, to: Entry) {
-  const delta = to.index - browserEntry().index;
+  const delta = distance(browserEntry(), to);
   // The entry is gone (and `go(0)` would reload), or it can't be reached: give up.
   if (!delta || ++held.tries > MAX_TRIES) return abandon(held);
   held.moving = to;
@@ -211,14 +233,34 @@ function end(held: Hold) {
 // While the router follows the browser after the guard gave up: the guard lets that move through.
 let following = false;
 
+/** A mounted check with work that leaving the page would lose. */
+const losingCheck = () => [...leaveChecks].map(({ current }) => current).find((check) => check.blocks({ pathChanges: true, changedSearch: [] }));
+
 /**
- * Gives up a hold the guard can't finish: nothing is held any more, and the router follows the
- * browser, so the address and the page agree. On the page's own entry, the page simply stays.
+ * Gives up a hold the guard can't finish: nothing is held any more. On the page's own entry, the page
+ * simply stays. Elsewhere, a page with nothing to lose lets the router follow the browser, so the
+ * address and the page agree. A page with work stays, and asks (or keeps asking) where the browser is:
+ * Keep editing keeps it, and Discard lets the router follow.
  */
 function abandon(held: Hold) {
+  const away = !same(browserEntry(), held.home);
+  const check = away ? losingCheck() : undefined;
+  if (check) {
+    held.lost = true;
+    held.arrive(true);
+  }
   end(held);
+  if (check) {
+    if (!question) void askToLeave(check, held);
+    return;
+  }
   cancelQuestion();
-  if (same(browserEntry(), held.home)) return;
+  if (away) follow();
+}
+
+/** The router follows the browser to wherever it is, with nothing held. */
+function follow() {
+  if (hold) end(hold);
   following = true;
   try {
     window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
@@ -262,7 +304,13 @@ function onPopState(event: PopStateEvent) {
  */
 export function createGuardedHistory() {
   if (typeof window === "undefined") return undefined;
-  if (!guarded) window.addEventListener("popstate", onPopState, { capture: true });
+  if (!guarded) {
+    window.addEventListener("popstate", onPopState, { capture: true });
+    // Fired before popstate, with the entry the browser is leaving.
+    browserNavigation()?.addEventListener("currententrychange", (event) => {
+      left = (event as Event & { from: NavigationHistoryEntry }).from;
+    });
+  }
   guarded = true;
   const history = createBrowserHistory();
   for (const method of ["pushState", "replaceState"] as const) {
@@ -278,7 +326,7 @@ export function createGuardedHistory() {
         // A navigation to another page wins over a Discard still to come, even once the page is clean,
         // and a push drops the entries ahead, where Discard may have been going.
         const otherPage = withoutTrailingSlash(window.location.pathname) !== page;
-        if (otherPage || (method === "pushState" && hold.leaving && hold.leaving.index > from.index)) hold.leaving = undefined;
+        if (otherPage || (method === "pushState" && hold.leaving && distance(from, hold.leaving) > 0)) hold.leaving = undefined;
       };
       const held = hold;
       if (!held || (!held.writes.length && same(browserEntry(), held.home))) return make();
@@ -443,9 +491,10 @@ export function useRouter() {
  *
  * Back/Forward have already moved the browser when they are heard. With the guarded history this
  * blocker hears them first and holds them (see `Hold`): the router never sees them, so the page stays,
- * and the browser goes straight back to the page's entry. The question opens once it is there (by
- * TanStack's key), so the address and the page agree while staff decide. Discard then moves to the
- * entry the first press reached, and only that move reaches the router.
+ * and the browser goes straight back to the page's entry. The question opens once it is there (by the
+ * browser's own key where it has the Navigation API, else TanStack's), so the address and the page
+ * agree while staff decide. Discard then moves to the entry the first press reached, and only that move
+ * reaches the router.
  *
  * TanStack's browser history keeps its own beforeunload listener for the page's lifetime; it only
  * prevents unloading while this is enabled.
@@ -473,7 +522,7 @@ export function useNavigationBlocker(enabled: boolean, check: LeaveCheck) {
       const change = attempt(before, location);
       // A push drops the entries ahead of the page, where a held Forward would have gone.
       const { destination } = question;
-      const dropsDestination = action.type === "PUSH" && destination !== undefined && destination.index > entryOf(before.state, before.href).index;
+      const dropsDestination = action.type === "PUSH" && destination !== undefined && distance(entryOf(before.state, before.href), destination) > 0;
       if (change.pathChanges || dropsDestination || latest.current.blocks(change)) cancelQuestion();
     });
     return () => {
@@ -486,7 +535,7 @@ export function useNavigationBlocker(enabled: boolean, check: LeaveCheck) {
     leaveChecks.add(latest);
     const onPop = (event: PopStateEvent) => {
       const page = router.history.location;
-      const home = entryOf(page.state, page.href);
+      const home = pageEntry(page);
       const here = browserEntry();
       // Back on the page's own entry: TanStack undoing a move another blocker refused. Its business.
       if (same(here, home)) return;

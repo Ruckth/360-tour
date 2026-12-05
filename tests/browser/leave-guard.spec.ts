@@ -445,43 +445,111 @@ for (const { press, refused } of [
   });
 }
 
-test("a Back the guard can't steer gives up within a few moves, with the address and the router together", async ({ page }) => {
-  await open(page, "/reports");
-  // As typing #notes, then #other, in the address bar: two entries TanStack never wrote, both read as its first.
-  for (const hash of ["notes", "other"]) {
-    await page.evaluate((fragment) => {
-      location.hash = fragment;
-    }, hash);
-    await settledOn(page, `/reports#${hash}`);
-  }
-  await go(page, "/editor");
-  await draft(page).fill(DRAFT);
-  // As picking /reports#notes from the Back menu.
-  await traverse(page, -2);
-  await expect(question(page)).toBeVisible();
-  await settledOn(page, "/editor");
-  // Counts the guard's own moves from here.
-  await page.evaluate(() => {
-    const counted = window as unknown as { guardMoves: number };
-    counted.guardMoves = 0;
-    history.go = (delta?: number) => {
-      counted.guardMoves += 1;
-      History.prototype.go.call(history, delta);
-    };
+/** Loads the fixture as a browser without the Navigation API, where the guard has only TanStack's numbers. */
+async function openWithoutNavigationApi(page: Page, path: string) {
+  await page.addInitScript(() => Reflect.deleteProperty(window, "navigation"));
+  await open(page, path);
+  expect(await page.evaluate(() => "navigation" in window)).toBe(false);
+}
+
+for (const api of [true, false]) {
+  test(`a jump from the Back menu past a plain #anchor keeps the text and asks once${api ? "" : ", without the Navigation API"}`, async ({ page }) => {
+    if (api) await open(page, "/reports");
+    else await openWithoutNavigationApi(page, "/reports");
+    // A plain anchor, as on the public pages: an entry TanStack never wrote, after which it numbers
+    // /editor as it numbered /reports.
+    await page.evaluate(() => {
+      const anchor = document.createElement("a");
+      anchor.href = "#about";
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+    });
+    await settledOn(page, "/reports#about");
+    await go(page, "/editor");
+    await draft(page).fill(DRAFT);
+    const asked = await recordQuestions(page);
+    // As picking /reports from the Back menu.
+    await traverse(page, -2);
+    await expect(question(page)).toBeVisible();
+    await expect(page.locator("main textarea")).toHaveValue(DRAFT);
+    if (api) {
+      // The browser's own positions find the editor's entry: the address is back on it while asking.
+      await settledOn(page, "/editor");
+      expect(await asked()).toEqual([{ browser: "/editor", router: "/editor" }]);
+      await question(page).getByRole("button", { name: "Discard" }).click();
+      await settledOn(page, "/reports");
+      await expect(heading(page)).toHaveText("Reports");
+      return;
+    }
+    // TanStack's numbers can't find it: the page keeps its text and asks, with the address where the
+    // browser is, and Keep editing leaves it there.
+    expect(await asked()).toEqual([{ browser: "/reports", router: "/editor" }]);
+    await question(page).getByRole("button", { name: "Keep editing" }).click();
+    await expect(question(page)).toBeHidden();
+    await expect(heading(page)).toHaveText("Editor");
+    await expect(draft(page)).toHaveValue(DRAFT);
+    await page.waitForTimeout(400);
+    expect(await where(page)).toEqual({ browser: "/reports", router: "/editor" });
+    expect(await asked()).toHaveLength(1);
   });
-  await question(page).getByRole("button", { name: "Discard" }).click();
-  // Discard can't reach /reports#notes by number (it reads as /reports#other's twin): the guard gives
-  // up after three moves, where the browser is, and the router follows.
-  await settledOn(page, "/reports#other");
-  expect(await page.evaluate(() => (window as unknown as { guardMoves: number }).guardMoves)).toBe(3);
-  await expect(question(page)).toBeHidden();
-  // Nothing is held any more: Back and Forward reach the router.
-  await page.evaluate(() => Reflect.deleteProperty(history, "go"));
-  await traverse(page, -1);
-  await settledOn(page, "/reports#notes");
-  await traverse(page, 1);
-  await settledOn(page, "/reports#other");
-});
+
+  test(`Discard to an entry TanStack never wrote${api ? " lands on it" : ", without the Navigation API, gives up within a few moves and asks again"}`, async ({ page }) => {
+    if (api) await open(page, "/reports");
+    else await openWithoutNavigationApi(page, "/reports");
+    // As typing #notes, then #other, in the address bar: two entries TanStack never wrote, both read as its first.
+    for (const hash of ["notes", "other"]) {
+      await page.evaluate((fragment) => {
+        location.hash = fragment;
+      }, hash);
+      await settledOn(page, `/reports#${hash}`);
+    }
+    await go(page, "/editor");
+    await draft(page).fill(DRAFT);
+    // As picking /reports#notes from the Back menu.
+    await traverse(page, -2);
+    await expect(question(page)).toBeVisible();
+    await settledOn(page, "/editor");
+    const asked = await recordQuestions(page);
+    // Counts the guard's own moves from here.
+    await page.evaluate(() => {
+      const counted = window as unknown as { guardMoves: number };
+      counted.guardMoves = 0;
+      history.go = (delta?: number) => {
+        counted.guardMoves += 1;
+        History.prototype.go.call(history, delta);
+      };
+    });
+    const guardMoves = () => page.evaluate(() => (window as unknown as { guardMoves: number }).guardMoves);
+    await question(page).getByRole("button", { name: "Discard" }).click();
+    if (api) {
+      // The browser's own positions tell the two fragments apart: one move, onto /reports#notes.
+      await settledOn(page, "/reports#notes");
+      expect(await guardMoves()).toBe(1);
+    } else {
+      // By TanStack's numbers /reports#notes reads as /reports#other's twin: after three moves the guard
+      // gives up, and the page keeps its text and asks again where the browser is.
+      await expect(question(page)).toBeVisible();
+      await expect(page.locator("main textarea")).toHaveValue(DRAFT);
+      expect(await asked()).toEqual([{ browser: "/reports#other", router: "/editor" }]);
+      await page.waitForTimeout(400);
+      expect(await guardMoves()).toBe(3);
+      // Discard now lets the router follow the browser.
+      await question(page).getByRole("button", { name: "Discard" }).click();
+      await settledOn(page, "/reports#other");
+      expect(await guardMoves()).toBe(3);
+      expect(await asked()).toHaveLength(1);
+    }
+    await expect(question(page)).toBeHidden();
+    // Nothing is held any more: Back and Forward reach the router.
+    await page.evaluate(() => Reflect.deleteProperty(history, "go"));
+    const [back, forward] = api ? ["/reports", "/reports#notes"] : ["/reports#notes", "/reports#other"];
+    await traverse(page, -1);
+    await settledOn(page, back);
+    await traverse(page, 1);
+    await settledOn(page, forward);
+  });
+}
 
 test("a page change while Discard's move waits wins over it", async ({ page }) => {
   await open(page, "/hotel", "/reports", "/editor");
