@@ -140,8 +140,17 @@ describe("leaving Chats", () => {
     expect(document.querySelector("h1")?.textContent).toBe("Hotel bookings");
   });
 
-  it("lands on the chosen page when it was opened from a deep link without a queue", async () => {
+  it("still opens the first chat when the URL has a trailing slash", async () => {
+    const router = await openChats("/admin/chats/");
+    expect(router.state.location.search).toMatchObject({ session: "session-a" });
+  });
+
+  it("lands on the chosen page after an alert deep link moved Chats to the chat's queue", async () => {
+    // A chat that no longer needs a reply: the deep link is rewritten to the Done queue.
+    mocks.detail = { session: { ...session("session-a"), adminStatus: "resolved", needsReply: false }, replyWindow: { applies: false } };
     const router = await openChats("/admin/chats?session=session-a");
+    expect(router.state.location.search).toMatchObject({ state: "done", view: "all", session: "session-a" });
+    expect(document.querySelector("[data-selected]")?.getAttribute("data-selected")).toBe("session-a");
     await act(async () => {
       await router.navigate({ href: "/admin/hotel" });
     });

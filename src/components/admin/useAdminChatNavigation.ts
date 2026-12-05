@@ -22,7 +22,13 @@ export function useAdminChatNavigation(compact: boolean) {
   // Filters and the open chat live in the URL so views can be shared and deep-linked (?session=<id>).
   const leaveReply = useRef<() => Promise<boolean>>(async () => true);
   const setLeaveReply = useCallback((guard: () => Promise<boolean>) => { leaveReply.current = guard; }, []);
-  const isCurrentQuery = useCallback((query: string) => navigationQueryRef.current === query, []);
+  // A late result (a status change, a discard confirmation) may act only while nothing else has been
+  // requested since: not by this page, and not by a link or the sidebar that the router already took.
+  const isCurrentQuery = useCallback((query: string) => {
+    if (navigationQueryRef.current !== query) return false;
+    const latest = router.latestLocation();
+    return latest.pathname === "/admin/chats" && new URLSearchParams(latest.search).toString() === query;
+  }, [router]);
   const updateParams = useCallback(
     (patch: Partial<Record<FilterParam | "session", string | null>>, push = false) => {
       // Compose rapid filter changes against the latest requested URL, including an uncommitted navigation.
@@ -74,7 +80,9 @@ export function useAdminChatNavigation(compact: boolean) {
       return;
     }
     closingQueue.current = true;
-    if (await leaveReply.current() && navigationQueryRef.current === current) {
+    // Going back pops whatever entry is newest, so check again after the discard confirmation:
+    // a sidebar navigation that started meanwhile must not be undone.
+    if (await leaveReply.current() && isCurrentQuery(current)) {
       window.history.back();
     } else {
       closingQueue.current = false;

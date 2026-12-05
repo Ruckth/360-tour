@@ -31,12 +31,20 @@ export function useSelectedLayoutSegment(parentPath: string) {
   return pathname.startsWith(prefix) ? pathname.slice(prefix.length).split("/")[0] || null : null;
 }
 
+/** `/admin/chats/` and `/admin/chats` are the same page. */
+const withoutTrailingSlash = (path: string) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
+
 export function useRouter() {
   const router = useTanstackRouter<AnyRouter>();
   return useMemo(() => {
+    // latestLocation already holds a navigation that has started but not rendered yet.
+    const latestLocation = () => ({
+      pathname: withoutTrailingSlash(router.latestLocation.pathname),
+      search: router.latestLocation.searchStr.replace(/^\?/, ""),
+    });
+
     function navigate(href: string, replace: boolean, options: NavigationOptions = {}) {
-      // latestLocation already holds a navigation that has started but not rendered yet.
-      if (options.onlyWhileOn !== undefined && router.latestLocation.pathname !== options.onlyWhileOn) return;
+      if (options.onlyWhileOn !== undefined && latestLocation().pathname !== withoutTrailingSlash(options.onlyWhileOn)) return;
       void router.navigate({
         href,
         replace,
@@ -48,6 +56,8 @@ export function useRouter() {
     return {
       push: (href: string, options?: NavigationOptions) => navigate(href, false, options),
       replace: (href: string, options?: NavigationOptions) => navigate(href, true, options),
+      /** Where the router is, or is heading during a pending navigation. `search` has no leading "?". */
+      latestLocation,
       prefetch(href: string) {
         const url = new URL(href, router.origin);
         if (url.origin !== router.origin) return;
