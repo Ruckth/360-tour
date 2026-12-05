@@ -141,7 +141,7 @@ async function settle() {
     });
   }
 }
-/** A held Back/Forward is undone once presses pause (the guard's settle time), then everything settles. */
+/** A held Back/Forward ends once moves pause (the guard's settle time), then everything settles. */
 async function afterMoves() {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
