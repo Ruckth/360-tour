@@ -21,7 +21,8 @@ function navigate(href: string) {
   currentParams = new URL(href, location.origin).searchParams;
   listeners.forEach((listener) => listener());
 }
-const router = { push: navigate, replace: navigate, back: () => undefined, forward: () => undefined, refresh: () => undefined, prefetch: () => undefined };
+const latestLocation = () => ({ pathname, search: currentParams.toString() });
+const router = { push: navigate, replace: navigate, latestLocation, back: () => undefined, forward: () => undefined, refresh: () => undefined, prefetch: () => undefined };
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => {
@@ -36,6 +37,8 @@ export function usePathname() {
 export function useSearchParams() {
   return useSyncExternalStore(subscribe, readParams, readParams);
 }
+/** Fixtures have no pending navigations, so the page's params are the router's. */
+export const usePageSearchParams = useSearchParams;
 export function useRouter() {
   return router;
 }

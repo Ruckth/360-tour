@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Id } from "convex/_generated/dataModel";
 
@@ -161,6 +161,9 @@ describe("outreach in To chase", () => {
   });
 
   it("caps a snooze at the item's last useful day and says so", async () => {
+    // A fixed day before `until`; on or after it the form says the item can't be snoozed instead.
+    vi.useFakeTimers({ now: new Date("2026-12-01T05:00:00Z"), toFake: ["Date"] });
+    onTestFinished(() => { vi.useRealTimers(); });
     state.card = { items: [item({ key: "review:stay_1", kind: "outreach", followUpId: null, reason: "Review request · Pool Villa 04", billId: null, amount: null, trigger: "review_request", channels: ["email"], due: "2026-11-30", until: "2026-12-05" })], more: 0, moreCapped: false, updating: false, counted: true, partial: false };
     await act(async () => root.render(createElement(ChaseCard, { customerId, name: "Mia", canAdd: true, onSaved: () => {} })));
     await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label^="More actions"]')!.click());

@@ -2,13 +2,14 @@
 
 import type { Id } from "convex/_generated/dataModel";
 import { useCallback, useEffect, useRef } from "react";
-import { useRouter, useSearchParams } from "@/platform/navigation";
+import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { FILTER_DEFAULTS, type FilterParam } from "./admin-chat-filters";
 
 /** Keeps the queue URL and draft guard in sync with the phone conversation dialog. */
 export function useAdminChatNavigation(compact: boolean) {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  // This page's own URL: a sidebar navigation that has started must not look like "no chat selected".
+  const searchParams = usePageSearchParams();
   const navigationQueryRef = useRef(searchParams.toString());
   const queueHistory = useRef<string | null>(null);
   const queueTrigger = useRef<HTMLButtonElement>(null);
@@ -21,7 +22,13 @@ export function useAdminChatNavigation(compact: boolean) {
   // Filters and the open chat live in the URL so views can be shared and deep-linked (?session=<id>).
   const leaveReply = useRef<() => Promise<boolean>>(async () => true);
   const setLeaveReply = useCallback((guard: () => Promise<boolean>) => { leaveReply.current = guard; }, []);
-  const isCurrentQuery = useCallback((query: string) => navigationQueryRef.current === query, []);
+  // A late result (a status change, a discard confirmation) may act only while nothing else has been
+  // requested since: not by this page, and not by a link or the sidebar that the router already took.
+  const isCurrentQuery = useCallback((query: string) => {
+    if (navigationQueryRef.current !== query) return false;
+    const latest = router.latestLocation();
+    return latest.pathname === "/admin/chats" && new URLSearchParams(latest.search).toString() === query;
+  }, [router]);
   const updateParams = useCallback(
     (patch: Partial<Record<FilterParam | "session", string | null>>, push = false) => {
       // Compose rapid filter changes against the latest requested URL, including an uncommitted navigation.
@@ -39,7 +46,8 @@ export function useAdminChatNavigation(compact: boolean) {
       const commit = () => {
         navigationQueryRef.current = query;
         const navigate = push ? router.push : router.replace;
-        navigate(`/admin/chats${query ? `?${query}` : ""}`, { scroll: false });
+        // Dropped once staff have left Chats, so a late write can't pull them back.
+        navigate(`/admin/chats${query ? `?${query}` : ""}`, { scroll: false, onlyWhileOn: "/admin/chats" });
       };
       if (params.get("session") !== new URLSearchParams(navigationQueryRef.current).get("session")) {
         void leaveReply.current().then(leave => { if (leave) commit(); });
@@ -72,7 +80,9 @@ export function useAdminChatNavigation(compact: boolean) {
       return;
     }
     closingQueue.current = true;
-    if (await leaveReply.current() && navigationQueryRef.current === current) {
+    // Going back pops whatever entry is newest, so check again after the discard confirmation:
+    // a sidebar navigation that started meanwhile must not be undone.
+    if (await leaveReply.current() && isCurrentQuery(current)) {
       window.history.back();
     } else {
       closingQueue.current = false;

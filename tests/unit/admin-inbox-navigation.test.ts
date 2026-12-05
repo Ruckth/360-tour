@@ -20,6 +20,8 @@ type DetailProps = {
 
 const mocks = vi.hoisted(() => ({
   search: new URLSearchParams("view=all&session=session-a"),
+  // Set when the router has taken a navigation that the page hasn't rendered yet.
+  latestSearch: null as string | null,
   replace: vi.fn(),
   mutation: vi.fn(),
   action: vi.fn(async () => ({type: "unlimited", used: 0})),
@@ -43,7 +45,9 @@ vi.mock("@/platform/auth", () => ({
 }));
 vi.mock("@/platform/navigation", () => ({
   useSearchParams: () => mocks.search,
-  useRouter: () => ({ replace: mocks.replace }),
+  usePageSearchParams: () => mocks.search,
+  // The router has taken no navigation beyond the URL the test renders.
+  useRouter: () => ({ replace: mocks.replace, latestLocation: () => ({ pathname: "/admin/chats", search: mocks.latestSearch ?? mocks.search.toString() }) }),
 }));
 vi.mock("convex/react", () => ({
   useMutation: () => mocks.mutation,
@@ -158,6 +162,7 @@ beforeEach(() => {
     removeEventListener: () => {},
   }));
   mocks.search = new URLSearchParams("view=all&session=session-a");
+  mocks.latestSearch = null;
   mocks.nextCursor = null;
   mocks.queueResult = undefined;
   mocks.olderPage = undefined;
@@ -310,6 +315,19 @@ describe("inbox navigation", () => {
     expect(destination).toContain("session=session-b");
     expect(destination).not.toContain("session=session-a");
     expect(document.querySelector('[role="status"]')?.textContent).toContain("No reply needed");
+  });
+
+  it("leaves a link to another chat alone when No reply needed finishes after the router took it", async () => {
+    const pending = deferred();
+    mocks.mutation.mockImplementation((args?: { status?: string }) => (args?.status === "resolved" ? pending.promise : Promise.resolve()));
+    mocks.detail = { session: { ...session("session-a"), latestGuestMessageId: "guest-a" }, replyWindow: { applies: false } };
+    await render();
+    mocks.replace.mockClear();
+    await click("No reply needed");
+    // A link to chat C has started navigating; Chats still shows A.
+    mocks.latestSearch = "view=all&session=session-c";
+    await act(async () => pending.resolve());
+    expect(mocks.replace).not.toHaveBeenCalled();
   });
 
   it("shows follow-up save errors inside the open dialog and keeps the task", async () => {
