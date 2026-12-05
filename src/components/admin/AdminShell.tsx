@@ -5,7 +5,7 @@ import { SignInButton, SignOutButton, useUser } from "@/platform/auth";
 import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "convex/_generated/api";
 import { CalendarCheck, LogOut, Shield } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
+import { usePagePathname, usePageSearchParams, usePathname, useRouter, useSearchParams } from "@/platform/navigation";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { MarketingInvitation } from "@/components/admin/marketing/MarketingAccess";
 import { AdminMain } from "@/components/admin/AdminMain";
@@ -183,10 +183,14 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
   const access = useStaffAccess();
   const tillOnly = adminTillOnly(access);
   // A cashier on another admin page (or on /admin) goes to checkout; a manager on Team goes to Settings.
+  // Read from where the router is heading, so they are sent on before that page loads.
   const redirect = adminAccessRedirect(pathname, tab, access);
   useEffect(() => {
     if (redirect) router.replace(redirect);
   }, [redirect, router]);
+  // The page on screen stays while the redirect lands (the screen never goes blank). A page this person
+  // may not see is never shown: opened directly, it waits behind a spinner until the redirect lands.
+  const pageBlocked = adminAccessRedirect(usePagePathname(), usePageSearchParams().get("tab"), access) !== null;
   // The chat inbox and checkout fill the viewport and scroll their panes; other views scroll the page.
   const checkout = pathname.startsWith("/admin/checkout");
   const fitsViewport = pathname.startsWith("/admin/chats") || checkout;
@@ -284,7 +288,7 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
             <ButtonLink href="/admin/marketing" variant="outline" size="sm">Review invitation</ButtonLink>
           </div>
         ) : null}
-        {redirect ? (
+        {pageBlocked ? (
           <div className="grid flex-1 place-items-center p-10">
             <Spinner label="Loading" className="size-6" />
           </div>

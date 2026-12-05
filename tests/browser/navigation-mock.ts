@@ -37,8 +37,9 @@ export function usePathname() {
 export function useSearchParams() {
   return useSyncExternalStore(subscribe, readParams, readParams);
 }
-/** Fixtures have no pending navigations, so the page's params are the router's. */
+/** Fixtures have no pending navigations, so the page's location is the router's. */
 export const usePageSearchParams = useSearchParams;
+export const usePagePathname = usePathname;
 export function useRouter() {
   return router;
 }
@@ -49,4 +50,4 @@ export function useSelectedLayoutSegment() {
 export function useNavigationPending() {
   return false;
 }
-export function usePageRendered() {}
+export function usePageChange() {}

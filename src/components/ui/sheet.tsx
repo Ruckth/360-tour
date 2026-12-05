@@ -3,6 +3,7 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import type { ComponentPropsWithoutRef } from "react";
+import { keepMovedFocus } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
 
 export const Sheet = DialogPrimitive.Root;
@@ -30,6 +31,7 @@ export function SheetContent({
   className,
   children,
   showCloseButton = true,
+  onCloseAutoFocus,
   ...props
 }: ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left";
@@ -50,6 +52,7 @@ export function SheetContent({
           className,
         )}
         {...props}
+        onCloseAutoFocus={keepMovedFocus(onCloseAutoFocus)}
       >
         {children}
         {showCloseButton ? (

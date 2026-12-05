@@ -18,7 +18,14 @@ type NavigationOptions = { scroll?: boolean; onlyWhileOn?: string };
 
 /** `/admin/chats/` and `/admin/chats` are the same page. */
 const withoutTrailingSlash = (path: string) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
-const samePage = (a: { pathname: string }, b: { pathname: string }) => withoutTrailingSlash(a.pathname) === withoutTrailingSlash(b.pathname);
+
+/** Maps a pathname to the page it shows, e.g. an alias (`/admin`) to the page it redirects to. */
+type PagePath = (pathname: string) => string;
+type Located = { pathname: string };
+const pageOf = (location: Located, pagePath?: PagePath) => {
+  const pathname = withoutTrailingSlash(location.pathname);
+  return pagePath ? pagePath(pathname) : pathname;
+};
 
 /** The router's location: during a pending navigation, already the destination. Right for app chrome (the sidebar). */
 export function usePathname() {
@@ -40,24 +47,45 @@ export function usePageSearchParams() {
   return useMemo(() => new URLSearchParams(search), [search]);
 }
 
+/** The pathname of the page on screen: during a pending navigation, still the current page's. */
+export function usePagePathname() {
+  return useRouterState({ select: (state) => withoutTrailingSlash(state.matches.at(-1)?.pathname ?? state.location.pathname) });
+}
+
 /**
  * True from the moment a navigation to another page (pathname) starts until that page renders. Updates
- * that change only the search params (filters, a chosen chat, typing in search) don't count.
+ * that change only the search params (filters, a chosen chat, typing in search) don't count, nor does
+ * an alias that `pagePath` maps to the page already on screen.
  */
-export function useNavigationPending() {
+export function useNavigationPending(pagePath?: PagePath) {
   return useRouterState({
     select: (state) => state.status === "pending" && state.resolvedLocation !== undefined &&
-      !samePage(state.location, state.resolvedLocation),
+      pageOf(state.location, pagePath) !== pageOf(state.resolvedLocation, pagePath),
   });
 }
 
-/** Calls `onRendered` once the router has rendered a navigation to another page (pathname); never on first load. */
-export function usePageRendered(onRendered: () => void) {
+/**
+ * Follows navigations to another page (pathname), never the first load: `onStart` as one starts, before
+ * anything renders, and `onRendered` once one has rendered.
+ */
+export function usePageChange({ onStart, onRendered, pagePath }: { onStart: () => void; onRendered: () => void; pagePath?: PagePath }) {
   const router = useTanstackRouter<AnyRouter>();
+  const changesPage = useEffectEvent(({ fromLocation, toLocation }: { fromLocation?: Located; toLocation: Located }) =>
+    fromLocation !== undefined && pageOf(fromLocation, pagePath) !== pageOf(toLocation, pagePath));
+  const started = useEffectEvent(onStart);
   const rendered = useEffectEvent(onRendered);
-  useEffect(() => router.subscribe("onRendered", ({ fromLocation, toLocation }) => {
-    if (fromLocation && !samePage(fromLocation, toLocation)) rendered();
-  }), [router]);
+  useEffect(() => {
+    const stopStart = router.subscribe("onBeforeNavigate", (event) => {
+      if (changesPage(event)) started();
+    });
+    const stopRendered = router.subscribe("onRendered", (event) => {
+      if (changesPage(event)) rendered();
+    });
+    return () => {
+      stopStart();
+      stopRendered();
+    };
+  }, [router]);
 }
 
 export function useSelectedLayoutSegment(parentPath: string) {

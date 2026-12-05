@@ -3,11 +3,13 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import type { ComponentPropsWithoutRef } from "react";
 import { SheetOverlay, SheetPortal } from "@/components/ui/sheet";
+import { keepMovedFocus } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
 
 /** Desk sheets keep the calendar visible on iPad without changing the shared sheet primitive. */
 export function DeskSheetContent({
   className,
+  onCloseAutoFocus,
   ...props
 }: ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
   showCloseButton?: false;
@@ -24,6 +26,7 @@ export function DeskSheetContent({
           className,
         )}
         {...contentProps}
+        onCloseAutoFocus={keepMovedFocus(onCloseAutoFocus)}
       />
     </SheetPortal>
   );

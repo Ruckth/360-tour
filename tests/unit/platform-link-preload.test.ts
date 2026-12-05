@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The app's link preloads its page on intent, like TanStack's <Link preload="intent">: on hover or
 // focus after the router's 50 ms delay, at once on touch. Clicks keep anchor semantics. Real router.
-import { act, createElement } from "react";
+import { act, createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
@@ -9,6 +9,16 @@ import Link from "@/platform/link";
 import { parseUrlSearch, stringifyUrlSearch } from "@/platform/search";
 
 const loader = vi.fn<(context: { preload: boolean; location: { search: unknown } }) => null>(() => null);
+
+/** A link whose destination changes while the pointer rests on it, like a list that re-sorts. */
+let pointTo: (href: string) => void = () => {};
+function MovingLink() {
+  const [href, setHref] = useState("/target?tab=old");
+  useEffect(() => {
+    pointTo = setHref;
+  }, []);
+  return createElement(Link, { href }, "Moving");
+}
 
 function linkRouter() {
   const root = createRootRoute({ component: () => createElement(Outlet) });
@@ -20,6 +30,8 @@ function linkRouter() {
       createElement(Link, { href: "/target", target: "_blank" }, "New tab"),
       createElement(Link, { href: "/target", download: "" }, "Download"),
       createElement(Link, { href: "https://example.com/target" }, "Elsewhere"),
+      createElement(Link, { href: "/target", preload: false }, "Opted out"),
+      createElement(MovingLink),
     ),
   });
   const target = createRoute({ getParentRoute: () => root, path: "/target", loader, component: () => createElement("h1", null, "Target page") });
@@ -106,6 +118,30 @@ describe("preloading on intent", () => {
     await hover(link(name));
     await wait(80);
     expect(loader).not.toHaveBeenCalled();
+  });
+
+  it("never preloads a link that opts out, on hover or touch", async () => {
+    await hover(link("Opted out"));
+    await wait(80);
+    await act(async () => {
+      link("Opted out").dispatchEvent(new Event("touchstart", { bubbles: true }));
+    });
+    expect(loader).not.toHaveBeenCalled();
+  });
+
+  it("drops a waiting preload when the link's destination changes", async () => {
+    await hover(link("Moving"));
+    await wait(20);
+    await act(async () => pointTo("/target?tab=new"));
+    await wait(80);
+    expect(loader).not.toHaveBeenCalled();
+
+    // Resting on it again preloads the new destination.
+    await leave(link("Moving"));
+    await hover(link("Moving"));
+    await wait(80);
+    expect(loader).toHaveBeenCalledOnce();
+    expect(loader.mock.calls[0][0].location.search).toEqual({ tab: "new" });
   });
 });
 

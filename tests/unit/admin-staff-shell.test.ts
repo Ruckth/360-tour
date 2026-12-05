@@ -13,6 +13,8 @@ import { KOH_SAMUI, PHUKET, staffAccessFor, type ShellRole } from './admin-shell
 const state = vi.hoisted(() => ({
   pathname: '/admin/chats',
   tab: null as string | null,
+  /** The page still on screen while the router heads to `pathname`/`tab`; null once there. */
+  page: null as { pathname: string; tab: string | null } | null,
   access: undefined as unknown,
   pending: 0,
   stale: false,
@@ -58,8 +60,13 @@ vi.mock('@/platform/navigation', () => ({
   useSelectedLayoutSegment: () => state.pathname.split('/')[3],
   useSearchParams: () => new URLSearchParams(state.tab ? `tab=${state.tab}` : ''),
   useRouter: () => ({ push: vi.fn(), replace: state.replace }),
+  usePagePathname: () => state.page?.pathname ?? state.pathname,
+  usePageSearchParams: () => {
+    const tab = state.page ? state.page.tab : state.tab;
+    return new URLSearchParams(tab ? `tab=${tab}` : '');
+  },
   useNavigationPending: () => false,
-  usePageRendered: () => {},
+  usePageChange: () => {},
 }));
 
 let root: Root;
@@ -73,7 +80,7 @@ const button = (text: string) => [...document.querySelectorAll('button')].find((
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(state, { pathname: '/admin/chats', tab: null, access: undefined, pending: 0, stale: false, approvalsUnavailable: false });
+  Object.assign(state, { pathname: '/admin/chats', tab: null, page: null, access: undefined, pending: 0, stale: false, approvalsUnavailable: false });
   state.replace.mockClear();
   state.claim.mockClear();
   // Wide enough for the full sidebar rather than the drawer.
@@ -97,6 +104,22 @@ it('sends a cashier from another admin page to checkout without rendering it', a
   as('cashier');
   await render();
   expect(state.replace).toHaveBeenCalledWith('/admin/checkout');
+  expect(document.getElementById('page')).toBeNull();
+});
+
+it('keeps the page on screen while a link to a page this person may not open is redirected', async () => {
+  as('manager');
+  // A manager on Chats follows a link to Settings › Team: the router heads there while Chats is still rendered.
+  state.pathname = '/admin/settings';
+  state.tab = 'team';
+  state.page = { pathname: '/admin/chats', tab: null };
+  await render();
+  expect(state.replace).toHaveBeenCalledWith('/admin/settings');
+  expect(document.getElementById('page')).not.toBeNull();
+
+  // Had that page rendered anyway, it would stay hidden behind the spinner until the redirect lands.
+  state.page = null;
+  await render();
   expect(document.getElementById('page')).toBeNull();
 });
 

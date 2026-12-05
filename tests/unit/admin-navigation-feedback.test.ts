@@ -2,7 +2,7 @@
 // Opening another admin page must register at once: a top bar from the first frame, the current page
 // kept on screen until the next one renders, then focus on the new page's heading. The real router,
 // navigation adapter and link are used, laid out like the admin shell (sidebar outside <main>).
-import { act, createElement, useLayoutEffect } from "react";
+import { act, createElement, useLayoutEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -11,15 +11,18 @@ import {
   createRoute,
   createRouter,
   Outlet,
+  redirect,
   RouterProvider,
   useRouterState,
 } from "@tanstack/react-router";
 import { AdminMain, NAV_PROGRESS_FADE_MS, NAV_PROGRESS_MIN_MS } from "@/components/admin/AdminMain";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import Link from "@/platform/link";
 import { parseUrlSearch, stringifyUrlSearch } from "@/platform/search";
 
 const SLOW_MS = 400;
 const LABELS: Record<string, string> = {
+  "/admin/today": "Today",
   "/admin/chats": "Chats",
   "/admin/hotel": "Hotel bookings",
   "/admin/slow": "Slow page",
@@ -46,18 +49,37 @@ function FrameProbe() {
   return null;
 }
 
-/** Like AdminShell: the sidebar outside <main>; the header (with the page heading) and the phone tab bar inside it. */
+/** Like Approvals in the header: a real dialog whose links open other pages. */
+function ApprovalsDialog() {
+  const [open, setOpen] = useState(false);
+  return createElement(Dialog, { open, onOpenChange: setOpen },
+    createElement(DialogTrigger, { id: "approvals" }, "Approvals"),
+    createElement(DialogContent, null,
+      createElement(DialogTitle, null, "Approvals"),
+      createElement(DialogDescription, null, "Requests waiting for a manager."),
+      // Like Held goods: closes the dialog and opens another page.
+      createElement(Link, { href: "/admin/slow", onClick: () => setOpen(false) }, "Held goods"),
+      createElement(Link, { href: "/admin/hotel", onClick: () => setOpen(false) }, "Hotel, closing"),
+      createElement(Link, { href: "/admin/hotel" }, "Hotel, staying open"),
+    ),
+  );
+}
+
+/** Like AdminShell: the sidebar (with its search) outside <main>; the header (page heading, Approvals) and the phone tab bar inside it. */
 function Shell({ heading }: { heading: boolean }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   return createElement("div", null,
     createElement(FrameProbe),
     createElement("nav", { "aria-label": "Sidebar" },
+      createElement("input", { "aria-label": "Search pages" }),
       createElement(Link, { href: "/admin/hotel" }, "Hotel bookings"),
       createElement(Link, { href: "/admin/slow" }, "Slow page"),
       createElement(Link, { href: "/admin/autofocus" }, "Search"),
     ),
     createElement(AdminMain, null,
-      heading ? createElement("header", { "data-admin-chrome": "" }, createElement("h1", { tabIndex: -1 }, LABELS[pathname] ?? "Admin")) : null,
+      heading
+        ? createElement("header", { "data-admin-chrome": "" }, createElement("h1", { tabIndex: -1 }, LABELS[pathname] ?? "Admin"), createElement(ApprovalsDialog))
+        : null,
       createElement(Outlet),
       createElement("nav", { "aria-label": "Tab bar", "data-admin-chrome": "" }, createElement(Link, { href: "/admin/hotel" }, "Hotel tab")),
     ),
@@ -78,6 +100,16 @@ function adminRouter(initial: string, { heading = true } = {}) {
   });
   const router = createRouter({
     routeTree: root.addChildren([
+      // Like /admin: an alias that opens Today, after a moment.
+      createRoute({
+        getParentRoute: () => root,
+        path: "/admin",
+        beforeLoad: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          throw redirect({ href: "/admin/today" });
+        },
+      }),
+      page("/admin/today", "Today page"),
       page("/admin/chats", "Chats page"),
       page("/admin/hotel", "Hotel page"),
       // Slow enough for the bar to be seen mid-load, and longer than its minimum time.
@@ -112,6 +144,16 @@ const main = () => document.querySelector("main")!;
 const sidebarLink = (name: string) =>
   [...document.querySelectorAll<HTMLAnchorElement>("nav[aria-label=Sidebar] a")].find((link) => link.textContent === name)!;
 const hasText = (text: string) => document.body.textContent?.includes(text) ?? false;
+const dialogLink = (name: string) =>
+  [...document.querySelectorAll<HTMLAnchorElement>("[role=dialog] a")].find((link) => link.textContent === name)!;
+/** Called whenever a page heading receives focus, however briefly. */
+function trackHeadingFocus() {
+  const focused = vi.fn();
+  document.addEventListener("focusin", (event) => {
+    if (event.target instanceof HTMLElement && event.target.tagName === "H1") focused();
+  });
+  return focused;
+}
 
 let reactRoot: Root;
 let reducedMotion = false;
@@ -222,6 +264,19 @@ describe("the top progress bar", () => {
     expect(bar()).toBeNull();
   });
 
+  it("never shows for an alias of the page on screen, such as /admin from Today", async () => {
+    const router = await open("/admin/today");
+    await act(async () => {
+      void router.navigate({ href: "/admin" });
+    });
+    await wait(300);
+    expect(router.state.location.pathname).toBe("/admin/today");
+    expect(hasText("Today page")).toBe(true);
+    // The router was on its way to /admin for a while, yet no frame showed the bar or marked the page busy.
+    expect(frames.some((frame) => frame.pathname === "/admin" && frame.status === "pending")).toBe(true);
+    expect(frames.filter((frame) => frame.bar !== null || frame.busy !== null)).toEqual([]);
+  });
+
   it("animates and fades without reduced motion", async () => {
     await open("/admin/chats");
     await click(sidebarLink("Slow page"));
@@ -278,6 +333,67 @@ describe("focus after a page change", () => {
     await click(sidebarLink("Search"));
     await wait(0);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Find");
+  });
+
+  it("stays where staff moved it while the page loaded, such as the search", async () => {
+    await open("/admin/chats");
+    const headingFocus = trackHeadingFocus();
+    sidebarLink("Slow page").focus();
+    await click(sidebarLink("Slow page"));
+    await wait(SLOW_MS / 2);
+    const search = document.querySelector<HTMLInputElement>("input[aria-label='Search pages']")!;
+    await act(async () => search.focus());
+    await wait(SLOW_MS);
+    expect(hasText("Slow page body")).toBe(true);
+    expect(document.activeElement).toBe(search);
+    expect(headingFocus).not.toHaveBeenCalled();
+  });
+
+  it("stays in a dialog that is still open when the page renders", async () => {
+    await open("/admin/chats");
+    await click(document.querySelector<HTMLButtonElement>("#approvals")!);
+    const headingFocus = trackHeadingFocus();
+    const stayingOpen = dialogLink("Hotel, staying open");
+    await act(async () => stayingOpen.focus());
+    await click(stayingOpen);
+    await wait(50);
+    expect(hasText("Hotel page")).toBe(true);
+    expect(document.activeElement).toBe(stayingOpen);
+    // Not even for a moment: Radix would pull it back, but a screen reader would have announced the heading.
+    expect(headingFocus).not.toHaveBeenCalled();
+  });
+
+  it.each([["Held goods", "Slow page", SLOW_MS], ["Hotel, closing", "Hotel bookings", 0]])(
+    "ends on the new page's heading when a choice in a dialog closes it and opens a page: %s",
+    async (name, title, loadMs) => {
+      await open("/admin/chats");
+      const trigger = document.querySelector<HTMLButtonElement>("#approvals")!;
+      await act(async () => trigger.focus());
+      await click(trigger);
+      const link = dialogLink(name);
+      await act(async () => link.focus());
+      await click(link);
+      // The dialog hands focus back on a timer; the page may render before or after it.
+      await wait(loadMs + 100);
+      expect(document.querySelector("[role=dialog]")).toBeNull();
+      const heading = main().querySelector("h1")!;
+      expect(heading.textContent).toBe(title);
+      expect(document.activeElement).toBe(heading);
+    },
+  );
+
+  it("goes back to the opener when a dialog closes without opening a page", async () => {
+    await open("/admin/chats");
+    const trigger = document.querySelector<HTMLButtonElement>("#approvals")!;
+    await act(async () => trigger.focus());
+    await click(trigger);
+    expect(document.querySelector("[role=dialog]")).not.toBeNull();
+    await act(async () => {
+      document.querySelector<HTMLElement>("[role=dialog]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    await wait(50);
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 
   it("moves to <main> when the page has no heading", async () => {

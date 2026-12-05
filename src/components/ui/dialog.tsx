@@ -3,6 +3,7 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import type { ComponentPropsWithoutRef } from "react";
+import { keepMovedFocus } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
 
 export const Dialog = DialogPrimitive.Root;
@@ -31,6 +32,7 @@ export function DialogContent({
   showCloseButton = true,
   panel = false,
   overlayClassName,
+  onCloseAutoFocus,
   ...props
 }: ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
   /** Classes for the scrim behind it, e.g. an opaque one when nothing behind may be read. */
@@ -57,6 +59,7 @@ export function DialogContent({
           className,
         )}
         {...props}
+        onCloseAutoFocus={keepMovedFocus(onCloseAutoFocus)}
       >
         {children}
         {showCloseButton ? (

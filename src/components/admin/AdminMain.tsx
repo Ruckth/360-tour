@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { useNavigationPending, usePageRendered } from "@/platform/navigation";
+import { useNavigationPending, usePageChange } from "@/platform/navigation";
+import { adminPagePath } from "@/components/admin/admin-routes";
 import { SidebarInset } from "@/components/ui/sidebar";
+import { PAGE_LOADING } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
 
 /** Once shown, the bar stays at least this long, so a quick page change reads as a blink, not a flicker. */
@@ -24,27 +26,44 @@ const prefersReducedMotion = () => window.matchMedia(REDUCED_MOTION).matches;
  * focus moves to the new page's heading, so screen readers announce it.
  */
 export function AdminMain({ className, children }: { className?: string; children: ReactNode }) {
-  const pending = useNavigationPending();
+  // An alias such as /admin, opened from the page it redirects to (Today), changes no page.
+  const pending = useNavigationPending(adminPagePath);
   const main = useRef<HTMLDivElement>(null);
-  usePageRendered(() => {
-    if (main.current) focusPageHeading(main.current);
+  // What had focus when the page change started: a sidebar link, the search field, a tab.
+  const origin = useRef<Element | null>(null);
+  usePageChange({
+    pagePath: adminPagePath,
+    onStart: () => {
+      origin.current = document.activeElement;
+    },
+    onRendered: () => {
+      if (main.current) focusPageHeading(main.current, origin.current);
+      origin.current = null;
+    },
   });
   return (
-    <SidebarInset ref={main} aria-busy={pending || undefined} className={className}>
+    <SidebarInset ref={main} aria-busy={pending || undefined} {...{ [PAGE_LOADING]: pending ? "" : undefined }} className={className}>
       <NavigationProgress pending={pending} />
       {children}
     </SidebarInset>
   );
 }
 
+/** An open dialog, sheet or popover holds focus; moving it out would only be pulled back. */
+const OPEN_DIALOG = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [aria-modal="true"]';
+
 /**
- * Moves focus to the page's heading (`h1`, else `<main>`), unless the page holds focus itself: a part
- * that stayed mounted (the Staff bookings tab strip) or a field the new page focused. Focus in the
- * admin's own header or tab bar (`data-admin-chrome`) moves like focus in the sidebar.
+ * Moves focus to the new page's heading (`h1`, else `<main>`) when focus is still on what opened the
+ * page (`origin`) or was lost with the old page. Focus stays where it is when staff moved it during the
+ * wait (⌘K search), the new page focused a field, an open dialog holds it, or what opened the page is
+ * part of the page and stayed (the Staff bookings tab strip). The admin's own header and tab bar
+ * (`data-admin-chrome`) count as navigation, like the sidebar.
  */
-function focusPageHeading(main: HTMLElement) {
+function focusPageHeading(main: HTMLElement, origin: Element | null) {
+  if (document.querySelector(OPEN_DIALOG)) return;
   const active = document.activeElement;
-  if (active && active !== document.body && main.contains(active) && !active.closest("[data-admin-chrome]")) return;
+  const staysInPage = active !== null && main.contains(active) && !active.closest("[data-admin-chrome]");
+  if (active && active !== document.body && (active !== origin || staysInPage)) return;
   const heading = main.querySelector<HTMLElement>("h1") ?? main;
   if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
   heading.focus({ preventScroll: true });

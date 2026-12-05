@@ -4,6 +4,7 @@ import {
   activeAdminSubLink,
   adminMarketingPath,
   adminNavItem,
+  adminPagePath,
   adminRedirectPath,
   adminStaffTabPath,
   isAdminMarketingPage,
@@ -186,7 +187,25 @@ describe("admin routes", () => {
       { href: "/admin/hotels", label: "Hotel bookings" },
       // @ts-expect-error The catch-all "/admin/$" route names no page.
       { href: "/admin/anything", label: "Anything" },
+      { href: "/admin/staff/roster?date=2026-12-05", label: "Roster" },
+      // @ts-expect-error "typo" is no Staff bookings tab, though "/admin/staff/$tab" takes any segment.
+      { href: "/admin/staff/typo", label: "Typo" },
     ];
-    expect(links).toHaveLength(4);
+    expect(links).toHaveLength(6);
+  });
+
+  it.each([
+    ["/admin", "/admin/today"],
+    ["/admin/stock", "/admin/stock/balances"],
+    ["/admin/staff", "/admin/staff/calendar"],
+    ["/admin/marketing", "/admin/marketing/dashboard"],
+    // Pages, unknown sections (sent to Chats, but not Chats) and other sites' paths name themselves.
+    ["/admin/today", "/admin/today"],
+    ["/admin/staff/roster", "/admin/staff/roster"],
+    ["/admin/typo", "/admin/typo"],
+    ["/admin/receipt", "/admin/receipt"],
+    ["/rooms", "/rooms"],
+  ])("names the page %s opens: %s", (pathname, page) => {
+    expect(adminPagePath(pathname)).toBe(page);
   });
 });
