@@ -3,7 +3,7 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import type { ComponentPropsWithoutRef } from "react";
-import { keepMovedFocus } from "@/lib/focus-return";
+import { useDialogFocus } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
 
 export const Dialog = DialogPrimitive.Root;
@@ -32,6 +32,7 @@ export function DialogContent({
   showCloseButton = true,
   panel = false,
   overlayClassName,
+  onOpenAutoFocus,
   onCloseAutoFocus,
   ...props
 }: ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
@@ -45,6 +46,7 @@ export function DialogContent({
    */
   panel?: boolean;
 }) {
+  const focus = useDialogFocus({ onOpenAutoFocus, onCloseAutoFocus });
   return (
     <DialogPortal>
       <DialogOverlay className={cn(panel && "md:bg-black/15 md:backdrop-blur-none", overlayClassName)} />
@@ -59,7 +61,7 @@ export function DialogContent({
           className,
         )}
         {...props}
-        onCloseAutoFocus={keepMovedFocus(onCloseAutoFocus)}
+        {...focus}
       >
         {children}
         {showCloseButton ? (

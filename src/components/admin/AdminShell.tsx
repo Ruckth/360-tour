@@ -188,12 +188,14 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
   useEffect(() => {
     if (redirect) router.replace(redirect);
   }, [redirect, router]);
-  // The page on screen stays while the redirect lands (the screen never goes blank). A page this person
-  // may not see is never shown: opened directly, it waits behind a spinner until the redirect lands.
-  const pageBlocked = adminAccessRedirect(usePagePathname(), usePageSearchParams().get("tab"), access) !== null;
+  // The page on screen, which stays (in its own layout and branch scope) while the next one loads.
+  const page = usePagePathname();
+  // It also stays while a redirect lands (the screen never goes blank). A page this person may not see
+  // is never shown: opened directly, it waits behind a spinner until the redirect lands.
+  const pageBlocked = adminAccessRedirect(page, usePageSearchParams().get("tab"), access) !== null;
   // The chat inbox and checkout fill the viewport and scroll their panes; other views scroll the page.
   const checkout = pathname.startsWith("/admin/checkout");
-  const fitsViewport = pathname.startsWith("/admin/chats") || checkout;
+  const fitsViewport = /^\/admin\/(chats|checkout)(\/|$)/.test(page);
   const [, , section, report] = pathname.split("/");
   const reportLabel = section === "marketing" && (report === "dashboard" || report === "profitability")
     ? ADMIN_MARKETING_PAGES.find(page => page.id === report)?.label
@@ -216,7 +218,7 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
   }, []);
 
   // Stock renders its branch chooser in the workspace so a bookmarked task can resume in place.
-  if (branch.needsChoice && !redirect && !pathname.startsWith("/admin/stock/") && pathname !== "/admin/stock") return <BranchChooser email={access.email ?? userEmail ?? null} />;
+  if (branch.needsChoice && !redirect && !page.startsWith("/admin/stock/") && page !== "/admin/stock") return <BranchChooser email={access.email ?? userEmail ?? null} />;
 
   return (
     <SidebarProvider

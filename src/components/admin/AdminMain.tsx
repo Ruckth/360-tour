@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { useNavigationPending, usePageChange } from "@/platform/navigation";
 import { adminPagePath } from "@/components/admin/admin-routes";
 import { SidebarInset } from "@/components/ui/sidebar";
-import { PAGE_LOADING } from "@/lib/focus-return";
+import { PAGE_LOADING, takeDeferredFocus } from "@/lib/focus-return";
 import { cn } from "@/lib/utils";
 
 /** Once shown, the bar stays at least this long, so a quick page change reads as a blink, not a flicker. */
@@ -29,7 +29,7 @@ export function AdminMain({ className, children }: { className?: string; childre
   // An alias such as /admin, opened from the page it redirects to (Today), changes no page.
   const pending = useNavigationPending(adminPagePath);
   const main = useRef<HTMLDivElement>(null);
-  // What had focus when the page change started: a sidebar link, the search field, a tab.
+  // What had focus when the navigation started: a sidebar link, the search field, a tab.
   const origin = useRef<Element | null>(null);
   usePageChange({
     pagePath: adminPagePath,
@@ -37,7 +37,14 @@ export function AdminMain({ className, children }: { className?: string; childre
       origin.current = document.activeElement;
     },
     onRendered: () => {
+      takeDeferredFocus();
       if (main.current) focusPageHeading(main.current, origin.current);
+      origin.current = null;
+    },
+    onSettled: () => {
+      const closed = takeDeferredFocus();
+      const wasInApp = closed !== null || (origin.current !== null && origin.current !== document.body);
+      if (main.current && wasInApp) recoverFocus(main.current, closed?.opener ?? null);
       origin.current = null;
     },
   });
@@ -64,6 +71,21 @@ function focusPageHeading(main: HTMLElement, origin: Element | null) {
   const active = document.activeElement;
   const staysInPage = active !== null && main.contains(active) && !active.closest("[data-admin-chrome]");
   if (active && active !== document.body && (active !== origin || staysInPage)) return;
+  focusHeading(main);
+}
+
+/**
+ * After a navigation that ended on the page already on screen: focus lost on the way (a dialog closed
+ * while it loaded, then Back) goes back to that dialog's opener, else to the page's heading.
+ */
+function recoverFocus(main: HTMLElement, opener: HTMLElement | null) {
+  const active = document.activeElement;
+  if ((active && active !== document.body) || document.querySelector(OPEN_DIALOG)) return;
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
+  else focusHeading(main);
+}
+
+function focusHeading(main: HTMLElement) {
   const heading = main.querySelector<HTMLElement>("h1") ?? main;
   if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
   heading.focus({ preventScroll: true });

@@ -14,6 +14,7 @@ import {
   redirect,
   RouterProvider,
   useRouterState,
+  useSearch,
 } from "@tanstack/react-router";
 import { AdminMain, NAV_PROGRESS_FADE_MS, NAV_PROGRESS_MIN_MS } from "@/components/admin/AdminMain";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -47,6 +48,12 @@ function FrameProbe() {
     });
   });
   return null;
+}
+
+/** A list whose "Show all" goes away once it applies, taking focus with it. */
+function FilterPage() {
+  const search: Record<string, unknown> = useSearch({ strict: false });
+  return createElement("div", null, createElement("p", null, "Filtered list"), search.q === "all" ? null : createElement(Link, { href: "/admin/filter?q=all" }, "Show all"));
 }
 
 /** Like Approvals in the header: a real dialog whose links open other pages. */
@@ -118,6 +125,7 @@ function adminRouter(initial: string, { heading = true } = {}) {
       page("/admin/filter", "Filtered list", {
         loaderDeps: ({ search }: { search: Record<string, unknown> }) => ({ q: search.q }),
         loader: () => new Promise((resolve) => setTimeout(resolve, 150)),
+        component: FilterPage,
       }),
       page("/admin/autofocus", "", { component: () => createElement("input", { "aria-label": "Find", autoFocus: true }) }),
       staff.addChildren([
@@ -394,6 +402,16 @@ describe("focus after a page change", () => {
     await wait(50);
     expect(document.querySelector("[role=dialog]")).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("is never left on <body> after a search-only update removes the focused control", async () => {
+    await open("/admin/filter");
+    const showAll = [...document.querySelectorAll<HTMLAnchorElement>("main a")].find((link) => link.textContent === "Show all")!;
+    await act(async () => showAll.focus());
+    await click(showAll);
+    await wait(300);
+    expect(showAll.isConnected).toBe(false);
+    expect(document.activeElement).toBe(main().querySelector("h1"));
   });
 
   it("moves to <main> when the page has no heading", async () => {

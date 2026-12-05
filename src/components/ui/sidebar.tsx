@@ -6,7 +6,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { PanelLeft } from "lucide-react"
 
 import { useIsMobile } from "@/hooks/use-mobile"
-import { focusMovedOn } from "@/lib/focus-return"
+import { keepFocusOnClose } from "@/lib/focus-return"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -233,7 +233,7 @@ const Sidebar = React.forwardRef<
             onCloseAutoFocus={(event) => {
               event.preventDefault()
               // Choosing a page leaves focus to that page (AdminMain moves it to the heading); only refocus when focus was lost.
-              if (focusMovedOn()) return
+              if (keepFocusOnClose(returnFocus.current)) return
               if (returnFocus.current?.isConnected) returnFocus.current.focus()
             }}
             // Escape in a filled field (the search) clears it first instead of closing the panel.

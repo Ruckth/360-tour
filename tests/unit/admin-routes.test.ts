@@ -10,7 +10,9 @@ import {
   isAdminMarketingPage,
   isAdminStaffTab,
   searchAdminNav,
+  type AdminHref,
   type AdminNavLink,
+  type WithStaffTabs,
 } from "@/components/admin/admin-routes";
 
 describe("admin routes", () => {
@@ -192,6 +194,22 @@ describe("admin routes", () => {
       { href: "/admin/staff/typo", label: "Typo" },
     ];
     expect(links).toHaveLength(6);
+  });
+
+  it("narrows Staff bookings hrefs from the registered route, so a bad tab and a renamed route both fail typecheck", () => {
+    const hrefs: AdminHref[] = [
+      "/admin/staff/services",
+      "/admin/staff/calendar?date=2026-12-05",
+      // @ts-expect-error "typo" is no Staff bookings tab.
+      "/admin/staff/typo",
+      // @ts-expect-error Nor with a query.
+      "/admin/staff/typo?date=2026-12-05",
+    ];
+    // Were "/admin/staff/$tab" renamed (here to "/admin/spa/$tab"), the tabs would name no route.
+    // @ts-expect-error The Staff tab hrefs come from the route, not from the tab list alone.
+    const renamed: WithStaffTabs<"/admin/hotel" | `/admin/spa/${string}`> = "/admin/staff/calendar";
+    const registered: WithStaffTabs<"/admin/hotel" | `/admin/staff/${string}`> = "/admin/staff/calendar";
+    expect([...hrefs, renamed, registered]).toHaveLength(6);
   });
 
   it.each([

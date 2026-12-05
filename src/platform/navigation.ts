@@ -64,26 +64,39 @@ export function useNavigationPending(pagePath?: PagePath) {
   });
 }
 
-/**
- * Follows navigations to another page (pathname), never the first load: `onStart` as one starts, before
- * anything renders, and `onRendered` once one has rendered.
- */
-export function usePageChange({ onStart, onRendered, pagePath }: { onStart: () => void; onRendered: () => void; pagePath?: PagePath }) {
+type PageChangeHandlers = {
+  /** A navigation starts, before anything renders. */
+  onStart: () => void;
+  /** It has rendered another page (pathname). */
+  onRendered: () => void;
+  /** It ended on the page already on screen: only the search changed, Back returned here, or it was dropped. */
+  onSettled: () => void;
+  pagePath?: PagePath;
+};
+
+/** Follows navigations (never the first load) from start to the page they end on. */
+export function usePageChange({ onStart, onRendered, onSettled, pagePath }: PageChangeHandlers) {
   const router = useTanstackRouter<AnyRouter>();
   const changesPage = useEffectEvent(({ fromLocation, toLocation }: { fromLocation?: Located; toLocation: Located }) =>
     fromLocation !== undefined && pageOf(fromLocation, pagePath) !== pageOf(toLocation, pagePath));
   const started = useEffectEvent(onStart);
   const rendered = useEffectEvent(onRendered);
+  const settled = useEffectEvent(onSettled);
   useEffect(() => {
+    // Both carry the page on screen as `fromLocation`, so a dropped navigation settles from and to that page.
     const stopStart = router.subscribe("onBeforeNavigate", (event) => {
-      if (changesPage(event)) started();
+      if (event.fromLocation !== undefined) started();
     });
     const stopRendered = router.subscribe("onRendered", (event) => {
       if (changesPage(event)) rendered();
     });
+    const stopResolved = router.subscribe("onResolved", (event) => {
+      if (event.fromLocation !== undefined && !changesPage(event)) settled();
+    });
     return () => {
       stopStart();
       stopRendered();
+      stopResolved();
     };
   }, [router]);
 }

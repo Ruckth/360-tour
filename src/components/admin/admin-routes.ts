@@ -1,8 +1,16 @@
 import { BedDouble, Boxes, Building2, CalendarClock, HelpCircle, House, Mail, Megaphone, MessageCircle, Settings, ShoppingBag, UsersRound, type LucideIcon } from "lucide-react";
 import type { AppHref } from "@/platform/navigation";
 
-/** A registered admin path, with Staff bookings tabs limited to the real ones (`/admin/staff/typo` fails typecheck). */
-export type AdminHref = Exclude<AppHref, `/admin/staff/${string}`> | `/admin/staff/${AdminStaffTab}` | `/admin/staff/${AdminStaffTab}?${string}`;
+/**
+ * `hrefs` with the Staff bookings tab route (`/admin/staff/$tab`) narrowed to the real tabs. Derived from
+ * the route, so it names no Staff tab at all once that route is renamed.
+ */
+export type WithStaffTabs<Href extends string> =
+  Href extends `/admin/staff/${string}?${string}` ? `/admin/staff/${AdminStaffTab}?${string}`
+  : Href extends `/admin/staff/${string}` ? `/admin/staff/${AdminStaffTab}`
+  : Href;
+/** A registered admin path; a Staff bookings tab must be a real one (`/admin/staff/typo` fails typecheck). */
+export type AdminHref = WithStaffTabs<AppHref>;
 
 /**
  * `href` must name a registered route (so renaming a route breaks typecheck, not the sidebar).
