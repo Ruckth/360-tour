@@ -214,7 +214,9 @@ export function MarketingCouponScreen({ couponId }: { couponId: string }) {
       origin={useOrigin()}
       brand={profile?.businessName ?? ""}
       actions={useMarketingActions()}
-      onCreated={(id) => router.replace(couponPath(id))}
+      // Saved: the new coupon's own page shows the same form. The builder is this page's only editor,
+      // and a save that finishes after staff left doesn't move them.
+      onCreated={(id) => router.replace(couponPath(id), { ignoreBlocker: true, onlyWhileOn: couponPath("new") })}
       history={couponHistory}
       refusals={couponRefusals}
     />

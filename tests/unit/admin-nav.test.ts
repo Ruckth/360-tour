@@ -22,6 +22,7 @@ vi.mock('@/platform/navigation', () => ({
   usePageSearchParams: () => new URLSearchParams(),
   useNavigationPending: () => false,
   usePageChange: () => {},
+  useNavigationBlocker: () => undefined,
 }));
 
 let root: Root;

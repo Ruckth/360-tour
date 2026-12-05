@@ -1,9 +1,11 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 // Browser fixtures run outside the router: the page's `path` query parameter stands in for the route,
 // and every other query parameter for its search params. Navigation is recorded, not performed,
 // unless a fixture opts in with enableLiveNavigation(): then router.replace/push update the
 // search params the page reads, so URL-driven screens (Chats, Questions) can be driven end to end.
+// While a page holds unsaved work, push/replace wait for its blocker as the router's would, and a
+// spec can navigate like a router link with `window.fixtureRouter.push(href)`.
 const initialParams = new URLSearchParams(location.search);
 const pathname = initialParams.get("path") ?? "/";
 let live = false;
@@ -14,7 +16,27 @@ export function enableLiveNavigation() {
   live = true;
 }
 
-function navigate(href: string) {
+type LeaveAttempt = { pathChanges: boolean; changedSearch: string[] };
+type LeaveCheck = { blocks: (attempt: LeaveAttempt) => boolean; ask: (signal: AbortSignal) => Promise<boolean> };
+const checks = new Set<{ current: LeaveCheck }>();
+const stayListeners = new Set<() => void>();
+
+function changedSearch(next: URLSearchParams) {
+  const keys = new Set([...currentParams.keys(), ...next.keys()]);
+  return [...keys].filter((key) => currentParams.getAll(key).join("\n") !== next.getAll(key).join("\n"));
+}
+
+async function navigate(href: string, options: { ignoreBlocker?: boolean } = {}) {
+  if (!options.ignoreBlocker) {
+    const url = new URL(href, location.origin);
+    const attempt = { pathChanges: url.pathname !== pathname, changedSearch: changedSearch(url.searchParams) };
+    for (const { current: check } of checks) {
+      if (check.blocks(attempt) && !(await check.ask(new AbortController().signal))) {
+        stayListeners.forEach((listener) => listener());
+        return;
+      }
+    }
+  }
   document.body.dataset.navigation = href;
   window.dispatchEvent(new CustomEvent("fixture-navigation", { detail: href }));
   if (!live) return;
@@ -51,3 +73,39 @@ export function useNavigationPending() {
   return false;
 }
 export function usePageChange() {}
+(window as unknown as { fixtureRouter: typeof router }).fixtureRouter = router;
+
+/** The router's blocker: fixture navigations wait for it, and reload or close is prevented. */
+export function useNavigationBlocker(enabled: boolean, check: LeaveCheck) {
+  const latest = useRef(check);
+  useEffect(() => {
+    latest.current = check;
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    checks.add(latest);
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => {
+      checks.delete(latest);
+      window.removeEventListener("beforeunload", beforeUnload);
+    };
+  }, [enabled]);
+}
+
+export function useNavigationStayed(onStay: () => void) {
+  const latest = useRef(onStay);
+  useEffect(() => {
+    latest.current = onStay;
+  });
+  useEffect(() => {
+    const listener = () => latest.current();
+    stayListeners.add(listener);
+    return () => {
+      stayListeners.delete(listener);
+    };
+  }, []);
+}

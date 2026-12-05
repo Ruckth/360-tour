@@ -20,7 +20,8 @@ function StartAdminReceiptRoute() {
     <CheckoutBackendProvider backend={timing.backend}>
       <ReceiptView
         orderId={orderId as OrderId}
-        onNewSale={() => router.push("/admin/checkout")}
+        // New sale asks before discarding a refund or task draft.
+        onNewSale={() => router.push("/admin/checkout", { ignoreBlocker: true })}
         onOpenOrder={(id) => router.push(orderPath(id))}
       />
       {timing.readout}

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -7,9 +7,10 @@ import { AppointmentIntakeFields } from "@/components/admin/AppointmentIntakeFie
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 
+/** `onDirtyChange` reports typed, unsaved answers, so the sheet asks before closing or leaving loses them. */
 export function AppointmentIntakeDetails({
-  appointmentId, editable,
-}: { appointmentId: Id<"appointments">; editable: boolean }) {
+  appointmentId, editable, onDirtyChange,
+}: { appointmentId: Id<"appointments">; editable: boolean; onDirtyChange?: (dirty: boolean) => void }) {
   const record = useQuery(api.services.intake.appointmentDetails, { appointmentId });
   if (!record) return null;
   const later = record.snapshot.fields.filter(field => field.stage === "beforeService" && field.audience.includes("desk"));
@@ -28,17 +29,24 @@ export function AppointmentIntakeDetails({
         })}
       </dl>
       {later.length ? <BeforeServiceAnswers key={appointmentId} appointmentId={appointmentId} fields={later}
-        answers={record.beforeServiceAnswers ?? {}} revision={record.revision} editable={editable} /> : null}
+        answers={record.beforeServiceAnswers ?? {}} revision={record.revision} editable={editable} onDirtyChange={onDirtyChange} /> : null}
       {editable ? <ButtonLink href={`/service-fulfillment/${appointmentId}`} variant="outline">Assigned staff view</ButtonLink> : null}
     </Card>
   );
 }
 
-function BeforeServiceAnswers({ appointmentId, fields, answers, revision, editable }: {
+function BeforeServiceAnswers({ appointmentId, fields, answers, revision, editable, onDirtyChange }: {
   appointmentId: Id<"appointments">; fields: IntakeField[]; answers: IntakeAnswers; revision: number; editable: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const save = useMutation(api.services.intake.saveBeforeServiceAnswers);
   const [draft, setDraft] = useState<{ revision: number; answers: IntakeAnswers }>();
+  // Changed from what is saved: an answer typed and then put back loses nothing.
+  const dirty = draft !== undefined && fields.some(({ key }) => draft.answers[key] !== answers[key]);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -62,7 +70,7 @@ function BeforeServiceAnswers({ appointmentId, fields, answers, revision, editab
         <AppointmentIntakeFields prefix="ap-later" stage="beforeService" fields={fields} answers={draft?.answers ?? answers}
           onChange={next => setDraft({ revision, answers: next })} />
       </fieldset>
-      {editable && !stale ? <Button type="submit" variant="outline" disabled={!draft || saving}>Save service details</Button> : null}
+      {editable && !stale ? <Button type="submit" variant="outline" disabled={!dirty || saving}>Save service details</Button> : null}
       {stale ? <Button type="button" variant="outline" onClick={() => { setDraft(undefined); setError(""); }}>Review current answers</Button> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </form>

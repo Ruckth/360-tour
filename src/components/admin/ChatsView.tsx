@@ -128,7 +128,7 @@ export function ChatsView() {
   const presenceMinute = Math.floor(now / 60_000) * 60_000;
   const largeViewport = useMediaQuery("(min-width: 1024px)");
   const isLargeViewport = largeViewport === true;
-  const { searchParams, isCurrentQuery, setLeaveReply, selectedSessionId, updateParams, selectSession, openQueueSession, closeQueueSession, restoreQueueFocus } = useAdminChatNavigation(largeViewport === false);
+  const { searchParams, isCurrentQuery, selectedSessionId, updateParams, selectSession, openQueueSession, closeQueueSession, restoreQueueFocus } = useAdminChatNavigation(largeViewport === false);
   const adminStatus = readOption(searchParams.get("state"), adminStatusOptions, FILTER_DEFAULTS.state);
   // Older Done links omitted activity because All used to be the default.
   const status = readOption(
@@ -282,7 +282,6 @@ export function ChatsView() {
   ) as TranscriptPaginationResult;
   const sessionDetail = useLatestDefined(liveSessionDetail, selectedSessionId ?? "none");
   const reply = useAdminReplyComposer(selectedSessionId, sessionDetail?.session.latestGuestMessageId);
-  useEffect(() => { setLeaveReply(reply.confirmLeave); }, [reply.confirmLeave, setLeaveReply]);
   const unqualifiedDeepLink =
     Boolean(selectedSessionId) &&
     incomingSessionId === selectedSessionId &&
@@ -415,7 +414,7 @@ export function ChatsView() {
         {...detailProps}
         compact={compact}
         emptyList={!loadingSessions && failedPage === undefined && sessions.length === 0}
-        onBack={compact ? () => void closeQueueSession() : undefined}
+        onBack={compact ? closeQueueSession : undefined}
         actions={actions}
         replyAction={replyAction}
         actionError={actionError}
@@ -429,7 +428,6 @@ export function ChatsView() {
         now={now}
         session={{ ...selectedSession, latestGuestMessageId:
           selectedSession.latestGuestMessageId ?? sessionDetail?.session.latestGuestMessageId }}
-        beforeLeave={reply.confirmLeave}
         onDeleted={() => {
           if (isCurrentQuery(searchParams.toString())) selectSession(null);
         }}
@@ -852,6 +850,8 @@ export function ChatsView() {
                 const overdue = session.staffTask && session.staffTaskDueAt !== undefined && session.staffTaskDueAt <= now;
                 const waiting = session.needsReply && (session.adminStatus ?? "open") === "open";
                 const place = session.propertyName ?? session.propertySlug;
+                // The open chat shows its draft in the composer; other rows say one is waiting.
+                const draft = !selected && reply.hasDraft(session._id);
                 return (
                   <div
                     key={session._id}
@@ -884,6 +884,7 @@ export function ChatsView() {
                         <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground" title={preview}>
                           {preview}
                         </span>
+                        {draft ? <span className="shrink-0 text-xs font-medium text-gold-text">Draft</span> : null}
                         {/* In the Needs-you queue every row needs you; elsewhere (search, other tabs) say so. */}
                         {overdue ? <span className="text-xs text-destructive">Follow-up overdue</span> : null}
                         {waiting && queue !== "waiting" ? (
@@ -950,7 +951,7 @@ export function ChatsView() {
       <Dialog
         open={largeViewport === false && Boolean(selectedSession)}
         onOpenChange={(isOpen) => {
-          if (!isOpen) void closeQueueSession();
+          if (!isOpen) closeQueueSession();
         }}
       >
         <DialogContent

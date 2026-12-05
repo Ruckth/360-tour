@@ -150,6 +150,8 @@ function LoadedBookingFinancials({
     setOpening(true);
     setProblems([]);
     try {
+      // The booking sheet asks about its note and drops it on Discard, so opening checkout asks only
+      // about work typed meanwhile.
       if (beforeTakePayment && !(await beforeTakePayment())) return;
       setProblems(await openCheckout(booking._id));
     } catch (err) {

@@ -37,10 +37,12 @@ export function takeDeferredFocus(region: Element) {
 
 /**
  * A Radix dialog's autofocus handlers (Dialog, Sheet): the caller's, then, on close, keepFocusOnClose
- * with its opener: the trigger, as Radix returns focus there, else what had focus when it opened.
+ * with its opener: the trigger, else what had focus when it opened. Unless kept, focus goes back to the
+ * opener: Radix returns it only to a trigger, and a dialog opened from code (a confirmation, the leave
+ * question) has none.
  */
 export function useDialogFocus({ onOpenAutoFocus, onCloseAutoFocus }: { onOpenAutoFocus?: (event: Event) => void; onCloseAutoFocus?: (event: Event) => void }) {
-  const opener = useRef<Element | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
   return {
     onOpenAutoFocus: (event: Event) => {
       const id = event.currentTarget instanceof Element ? event.currentTarget.id : "";
@@ -50,7 +52,9 @@ export function useDialogFocus({ onOpenAutoFocus, onCloseAutoFocus }: { onOpenAu
     },
     onCloseAutoFocus: (event: Event) => {
       onCloseAutoFocus?.(event);
-      if (!event.defaultPrevented && keepFocusOnClose(opener.current)) event.preventDefault();
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      if (!keepFocusOnClose(opener.current)) opener.current?.focus();
     },
   };
 }

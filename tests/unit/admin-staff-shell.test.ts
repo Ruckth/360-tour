@@ -67,6 +67,7 @@ vi.mock('@/platform/navigation', () => ({
   },
   useNavigationPending: () => false,
   usePageChange: () => {},
+  useNavigationBlocker: () => undefined,
 }));
 
 let root: Root;
@@ -103,7 +104,7 @@ it('waits for staff access before showing any page', async () => {
 it('sends a cashier from another admin page to checkout without rendering it', async () => {
   as('cashier');
   await render();
-  expect(state.replace).toHaveBeenCalledWith('/admin/checkout');
+  expect(state.replace).toHaveBeenCalledWith('/admin/checkout', { ignoreBlocker: true });
   expect(document.getElementById('page')).toBeNull();
 });
 
@@ -114,7 +115,7 @@ it('keeps the page on screen while a link to a page this person may not open is 
   state.tab = 'team';
   state.page = { pathname: '/admin/chats', tab: null };
   await render();
-  expect(state.replace).toHaveBeenCalledWith('/admin/settings');
+  expect(state.replace).toHaveBeenCalledWith('/admin/settings', { ignoreBlocker: true });
   expect(document.getElementById('page')).not.toBeNull();
 
   // Had that page rendered anyway, it would stay hidden behind the spinner until the redirect lands.
@@ -143,7 +144,7 @@ it('sends a manager from Settings › Team to Settings, with Approvals and the c
   state.pathname = '/admin/settings';
   state.tab = 'team';
   await render();
-  expect(state.replace).toHaveBeenCalledWith('/admin/settings');
+  expect(state.replace).toHaveBeenCalledWith('/admin/settings', { ignoreBlocker: true });
   expect(approvals()?.textContent).toBe('Approvals3 waiting');
   // The nav badge is gone.
   expect(document.querySelector('[data-sidebar="sidebar"] [data-approval-count]')).toBeNull();
@@ -155,7 +156,7 @@ it('opens Settings › Branches to owners only: a manager is sent to Settings', 
   state.tab = 'branches';
   as('manager');
   await render();
-  expect(state.replace).toHaveBeenCalledWith('/admin/settings');
+  expect(state.replace).toHaveBeenCalledWith('/admin/settings', { ignoreBlocker: true });
   expect(document.getElementById('page')).toBeNull();
   state.replace.mockClear();
   as('owner');

@@ -123,7 +123,13 @@ export function AppointmentSheet({
   const [notice, setNotice] = useState("");
   const [editorSaving, setEditorSaving] = useState(false);
   const [draftDirty, setDraftDirty] = useState(false);
-  const { confirmDiscard } = useUnsavedGuard(draftDirty);
+  // Service details answers typed on the sheet are unsaved work too.
+  const [intakeDirty, setIntakeDirty] = useState(false);
+  const { confirmDiscard } = useUnsavedGuard(draftDirty || intakeDirty);
+  // The edit form replaces the service details, so typed answers ask first.
+  const startEditing = () => void confirmDiscard().then((discard) => { if (discard) setEditing(true); });
+  // Rebooking closes this sheet without asking again, so unsaved answers are asked about here.
+  const bookAgain = (appointment: Appointment) => void confirmDiscard().then((discard) => { if (discard) onBookAgain(appointment); });
   const [stayOpen, setStayOpen] = useState(false);
   const stay = useQuery(api.bookings.admin.getForAdmin, appointment?.bookingId ? { bookingId: appointment.bookingId } : "skip");
   const now = useNow();
@@ -195,7 +201,7 @@ export function AppointmentSheet({
                 <SheetTitle className="text-balance font-serif text-2xl font-semibold"><span className="sr-only">Appointment · </span>{appointment.guestName || "Unnamed guest"}</SheetTitle>
                 <SheetDescription className="mt-2 flex flex-wrap items-center gap-2"><StatusBadge {...status} />
                   {!editing && next ? (
-                    <Button variant={balanceDue ? "outline" : "default"} onClick={() => (next === "book_again" ? onBookAgain(appointment) : run(next))} disabled={feePending || pending !== null || (next === "book_again" && services.length === 0)}>
+                    <Button variant={balanceDue ? "outline" : "default"} onClick={() => (next === "book_again" ? bookAgain(appointment) : run(next))} disabled={feePending || pending !== null || (next === "book_again" && services.length === 0)}>
                       {pending === next ? <Spinner className="text-current" /> : null}
                       {next === "book_again" ? <><Repeat aria-hidden className="size-4" />Book again</> : ACTION_LABELS[next]}
                     </Button>
@@ -203,7 +209,7 @@ export function AppointmentSheet({
                 </SheetDescription>
               </div>
               <div className="flex shrink-0 items-center gap-0.5">
-                <Button size="icon" variant="ghost" aria-label="Edit appointment" disabled={feePending || pending !== null || editing} onClick={() => setEditing(true)}><Pencil aria-hidden className="size-4" /></Button>
+                <Button size="icon" variant="ghost" aria-label="Edit appointment" disabled={feePending || pending !== null || editing} onClick={startEditing}><Pencil aria-hidden className="size-4" /></Button>
                 {!editing ? (
                   <MoreMenu
                     label="More appointment actions"
@@ -212,7 +218,7 @@ export function AppointmentSheet({
                       ...actions.filter((action) => action !== next).map((action) => ({ label: ACTION_LABELS[action], onSelect: () => void run(action) })),
                       // Date or time, turnaround, status and details: one item, then a choice.
                       { label: "Fix time, turnaround or status…", onSelect: () => setDialog("choose") },
-                      { label: "Book again", onSelect: () => onBookAgain(appointment), hidden: !canBookAgain(appointment) || next === "book_again", disabled: services.length === 0 },
+                      { label: "Book again", onSelect: () => bookAgain(appointment), hidden: !canBookAgain(appointment) || next === "book_again", disabled: services.length === 0 },
                       { label: "Verify attendee…", onSelect: () => setDialog("attendee"), hidden: !canLinkAttendee, disabled: Boolean(appointment.coverage || appointment.restoredCoverageAt !== undefined) },
                       { label: "Copy reference", onSelect: () => void copyReference() },
                       { label: "Cancel appointment", onSelect: () => setDialog("cancel"), destructive: true, hidden: !CANCELLABLE.includes(appointment.status) },
@@ -286,7 +292,7 @@ export function AppointmentSheet({
                     {sourceLabel(appointment.source)}
                   </Detail>
                 </dl></Card>
-                {appointment.intakeRevision ? <AppointmentIntakeDetails appointmentId={appointment._id} editable={appointment.status === "booked" || appointment.status === "arrived"} /> : null}
+                {appointment.intakeRevision ? <AppointmentIntakeDetails appointmentId={appointment._id} editable={appointment.status === "booked" || appointment.status === "arrived"} onDirtyChange={setIntakeDirty} /> : null}
                 {appointment.status === "no_show" || appointment.status === "cancelled" ? (
                   <Card className="p-4 shadow-none"><AppointmentFeeAction key={`fee:${appointment._id}`} appointment={appointment} onPendingChange={setFeePending} /></Card>
                 ) : null}
@@ -315,7 +321,7 @@ export function AppointmentSheet({
             onPick={(choice) => {
               if (choice === "details") {
                 setDialog(null);
-                setEditing(true);
+                startEditing();
               } else setDialog(choice);
             }}
           />

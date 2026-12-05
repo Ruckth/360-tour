@@ -190,7 +190,7 @@ it("opens OTA calendars from the setup checklist link and clears the panel on cl
   const dialog = document.querySelector<HTMLButtonElement>('[data-testid="ota-calendars"]');
   expect(dialog).not.toBeNull();
   await act(async () => dialog!.click());
-  expect(nav.replace).toHaveBeenCalledWith("/admin/hotel", { scroll: false });
+  expect(nav.replace).toHaveBeenCalledWith("/admin/hotel", { scroll: false, ignoreBlocker: true });
   nav.search = "panel=bogus";
   await act(async () => root.render(createElement(AdminBookingsView)));
   expect(document.querySelector('[data-testid="ota-calendars"]')).toBeNull();
@@ -204,7 +204,7 @@ it("opens a stay from an admin Search link and clears the link on close (D03)", 
   const sheet = document.querySelector<HTMLButtonElement>('[data-testid="booking-sheet"]');
   expect(sheet?.dataset.booking).toBe("k57booking0000000000000000000001");
   await act(async () => sheet!.click());
-  expect(nav.replace).toHaveBeenCalledWith("/admin/hotel", { scroll: false });
+  expect(nav.replace).toHaveBeenCalledWith("/admin/hotel", { scroll: false, ignoreBlocker: true });
   nav.search = "booking=not%20an%20id";
   await act(async () => root.render(createElement(AdminBookingsView)));
   expect(document.querySelector('[data-testid="booking-sheet"]')).toBeNull();

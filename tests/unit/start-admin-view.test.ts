@@ -305,7 +305,7 @@ describe("Start admin route components wiring", () => {
       host.querySelector<HTMLButtonElement>('[data-action="new-sale"]')?.click();
       host.querySelector<HTMLButtonElement>('[data-action="open-order"]')?.click();
     });
-    expect(state.push).toHaveBeenNthCalledWith(1, "/admin/checkout");
+    expect(state.push).toHaveBeenNthCalledWith(1, "/admin/checkout", { ignoreBlocker: true });
     expect(state.push).toHaveBeenNthCalledWith(2, "/admin/checkout?order=order-next");
 
     await act(async () => root.unmount());

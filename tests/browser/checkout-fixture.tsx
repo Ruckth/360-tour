@@ -1,4 +1,5 @@
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import type { Id } from "convex/_generated/dataModel";
 import { IntlProvider } from "@/platform/intl";
 import { useState } from "react";
@@ -137,7 +138,7 @@ function Harness({ initialOrder }: { initialOrder: OrderId | null }) {
 void seed().then((initialOrder) =>
   createRoot(document.getElementById("root")!).render(
     <IntlProvider locale={locale} timeZone="Asia/Bangkok" messages={locale === "th" ? th : en}>
-      <ConfirmProvider><Harness initialOrder={initialOrder} /></ConfirmProvider>
+      <ConfirmProvider><UnsavedChangesBlocker /><Harness initialOrder={initialOrder} /></ConfirmProvider>
     </IntlProvider>,
   ),
 );

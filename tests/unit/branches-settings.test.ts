@@ -44,6 +44,7 @@ import { AdminSettingsView } from "@/components/admin/AdminSettingsView";
 import { BranchesSettings } from "@/components/admin/branch/BranchesSettings";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
+import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 
 const now = Date.parse("2026-12-01T08:00:00Z");
 const issuer = (branchCode: string, address: string) => ({
@@ -133,7 +134,8 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-const renderBranches = () => act(async () => root.render(createElement(BranchesSettings)));
+// Inside the admin frame's ConfirmProvider: the profile dialog registers its unsaved fields.
+const renderBranches = () => act(async () => root.render(createElement(ConfirmProvider, null, createElement(BranchesSettings))));
 const buttonsIn = (el: HTMLElement) => [...el.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
 const cardFor = (key: string) => host.querySelector<HTMLElement>(`[data-testid="branch-card"][data-branch-key="${key}"]`)!;
 const setInputValue = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
@@ -185,6 +187,20 @@ describe("Settings › Branches", () => {
     await renderBranches();
     expect(cardFor("koh-samui").textContent).toContain("· System");
     expect(cardFor("koh-samui").textContent).not.toContain("system:seed");
+  });
+
+  it("counts typed Add branch fields as unsaved work, so Back or a link asks, until the dialog closes", async () => {
+    await renderBranches();
+    const addBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Add branch"))!;
+    await act(async () => addBtn.click());
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(hasDirtyUnsavedGuard()).toBe(false);
+    await setInputValue(dialog.querySelector<HTMLInputElement>("input")!, "Chiang Mai");
+    expect(hasDirtyUnsavedGuard()).toBe(true);
+    const cancel = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Cancel")!;
+    await act(async () => cancel.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(hasDirtyUnsavedGuard()).toBe(false);
   });
 
   it("creates a new branch in Setup and validates issuer fields", async () => {

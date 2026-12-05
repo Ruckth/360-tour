@@ -49,28 +49,33 @@ test('stay edits keep the reviewed revision while guarding an abandoned draft', 
   await page.getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Edit booking', exact: true })).toHaveCount(0);
 });
-test('chat navigation guards an unsent reply and retains it when kept', async ({ page }) => {
+test('switching chats keeps an unsent reply as a draft without asking', async ({ page }) => {
   await page.goto('/tests/browser/chats.html?path=/admin/chats&session=chat-anna&view=needs_reply');
   await page.locator('[data-fixture-ready]').waitFor();
+  const list = page.getByRole('complementary', { name: 'Chat list' });
   await page.getByRole('textbox', { name: 'Type an admin reply' }).fill('Unsent answer');
-  await page.getByRole('complementary', { name: 'Chat list' }).getByRole('button', { name: /Somchai P/ }).first().click();
-  await page.getByRole('button', { name: 'Keep editing' }).click();
+  await list.getByRole('button', { name: /Somchai P/ }).first().click();
+  await expect(page.getByRole('heading', { name: 'Somchai P.', exact: true })).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Type an admin reply' })).toHaveValue('');
+  // Anna's row says a draft is waiting; opening it restores the text.
+  await expect(list.getByRole('button', { name: /Anna Müller/ }).first()).toContainText('Draft');
+  await list.getByRole('button', { name: /Anna Müller/ }).first().click();
   await expect(page.getByRole('heading', { name: 'Anna Müller', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Type an admin reply' })).toHaveValue('Unsent answer');
-  await page.getByRole('complementary', { name: 'Chat list' }).getByRole('button', { name: /Somchai P/ }).first().click();
-  await page.getByRole('button', { name: 'Discard', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Somchai P.', exact: true })).toBeVisible();
 });
 
 
-test('Done keeps an unsent reply editable when discard is cancelled', async ({ page }) => {
+test('No reply needed keeps an unsent reply as a draft without asking', async ({ page }) => {
   await page.goto('/tests/browser/chats.html?path=/admin/chats&session=chat-anna&view=needs_reply');
   await page.locator('[data-fixture-ready]').waitFor();
   await page.getByRole('textbox', { name: 'Type an admin reply' }).fill('Unsent answer');
   await page.getByRole('button', { name: 'No reply needed', exact: true }).click();
-  await page.getByRole('button', { name: 'Keep editing' }).click();
-  await expect(page.getByRole('heading', { name: 'Anna Müller', exact: true })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Type an admin reply' })).toHaveValue('Unsent answer');
-  const calls = await page.evaluate(() => (window as unknown as { fixtureCalls: Array<[string, unknown]> }).fixtureCalls);
-  expect(calls.filter(([name]) => name === 'setSessionStatus')).toEqual([]);
+  await expect.poll(async () => {
+    const calls = await page.evaluate(() => (window as unknown as { fixtureCalls: Array<[string, unknown]> }).fixtureCalls);
+    return calls.filter(([name]) => name === 'setSessionStatus').length;
+  }).toBe(1);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  const saved = await page.evaluate(() => sessionStorage.getItem('admin-reply-drafts:v1:user_fixture'));
+  expect(JSON.parse(saved ?? '{}')).toMatchObject({ 'chat-anna': { draft: 'Unsent answer' } });
 });

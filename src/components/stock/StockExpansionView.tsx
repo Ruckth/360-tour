@@ -99,13 +99,13 @@ export function StockExpansionView() {
   const [createOriginId, setCreateOriginId] = useState<Id<"branches"> | null>(null);
   const [lotPickerOpen, setLotPickerOpen] = useState(false);
 
-  function updateSearch(values: Record<string, string | null>) {
+  function updateSearch(values: Record<string, string | null>, options: { ignoreBlocker?: boolean; onlyWhileOn?: string } = {}) {
     const params = new URLSearchParams(searchParams);
     for (const [key, value] of Object.entries(values)) {
       if (value) params.set(key, value);
       else params.delete(key);
     }
-    router.replace(params.size ? `/admin/stock/expansion?${params}` : "/admin/stock/expansion", { scroll: false });
+    router.replace(params.size ? `/admin/stock/expansion?${params}` : "/admin/stock/expansion", { scroll: false, ...options });
   }
   function setActiveTransferId(id: Id<"stockTransfers"> | null) {
     updateSearch({ transferId: id });
@@ -380,8 +380,10 @@ export function StockExpansionView() {
           destinations={otherBranches}
           onClose={() => setCreateOriginId(null)}
           onCreated={(transferId) => {
-            setCreateOriginId(null);
-            setActiveTransferId(transferId);
+            // Created: the sheet closes first, so only other unsaved work asks, and a transfer that
+            // finishes after staff left this page doesn't move them.
+            flushSync(() => setCreateOriginId(null));
+            updateSearch({ transferId }, { onlyWhileOn: "/admin/stock/expansion" });
             show("Transfer draft created.", "success");
           }}
         />
@@ -394,7 +396,8 @@ export function StockExpansionView() {
           transferId={activeTransferId}
           destinations={otherBranches}
           access={access}
-          onClose={() => setActiveTransferId(null)}
+          // The transfer sheet asks before it closes.
+          onClose={() => updateSearch({ transferId: null }, { ignoreBlocker: true })}
           onSuccess={(msg) => show(msg, "success")}
         />
       ) : null}

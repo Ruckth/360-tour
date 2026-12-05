@@ -5,6 +5,7 @@ import { SignInButton, SignOutButton, useUser } from "@/platform/auth";
 import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "convex/_generated/api";
 import { CalendarCheck, LogOut, Shield } from "lucide-react";
+import Link from "@/platform/link";
 import { usePagePathname, usePageSearchParams, usePathname, useRouter, useSearchParams } from "@/platform/navigation";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { MarketingInvitation } from "@/components/admin/marketing/MarketingAccess";
@@ -12,6 +13,7 @@ import { AdminMain } from "@/components/admin/AdminMain";
 import { AdminRail, AdminTabBar } from "@/components/admin/AdminNav";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import { adminAccessRedirect, adminNoAccess, adminTillOnly, type StaffAccessView } from "@/components/admin/admin-access";
 import { AdminBranchProvider, useAdminBranch } from "@/components/admin/branch/branch-context";
 import { BranchChooser, BranchReturnBanner, BranchRevokedBanner, GateCard, NoAccessCard } from "@/components/admin/branch/BranchScreens";
@@ -166,8 +168,10 @@ function ClaimInvitation({ access }: { access: StaffAccessView }) {
  */
 export function AdminFrame(props: { userEmail?: string; checkoutBackend?: CheckoutBackend; children: ReactNode }) {
   // Above the sidebar and header too, so the branch switcher can ask before discarding changes.
+  // The one unsaved-changes blocker for every admin page, so nested editors ask once per navigation.
   return (
     <ConfirmProvider>
+      <UnsavedChangesBlocker />
       <AdminBranchProvider>
         <AdminFrameBody {...props} />
       </AdminBranchProvider>
@@ -185,8 +189,10 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
   // A cashier on another admin page (or on /admin) goes to checkout; a manager on Team goes to Settings.
   // Read from where the router is heading, so they are sent on before that page loads.
   const redirect = adminAccessRedirect(pathname, tab, access);
+  // Access wins over unsaved work: the page is no longer theirs to edit. The replace also closes an
+  // open leave question, so a late Discard can't carry them back to that page.
   useEffect(() => {
-    if (redirect) router.replace(redirect);
+    if (redirect) router.replace(redirect, { ignoreBlocker: true });
   }, [redirect, router]);
   // The page on screen, which stays (in its own layout and branch scope) while the next one loads.
   const page = usePagePathname();
@@ -259,9 +265,10 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
                   <Menu.Portal>
                     <Menu.Positioner align="end" sideOffset={6} className="z-50">
                       <Menu.Popup className="min-w-40 rounded-xl border bg-popover p-1 shadow-xl">
-                        <Menu.LinkItem href="/service-fulfillment" className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted">
+                        {/* A router link, so unsaved work gets the app's question rather than the browser's. */}
+                        <Menu.Item render={<Link href="/service-fulfillment" />} className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted">
                           <CalendarCheck aria-hidden className="size-4" /> My services
-                        </Menu.LinkItem>
+                        </Menu.Item>
                         <SignOutButton redirectUrl="/admin">
                           <Menu.Item className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted">
                             <LogOut aria-hidden className="size-4" /> Sign out

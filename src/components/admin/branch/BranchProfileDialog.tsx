@@ -18,6 +18,7 @@ import { FieldLabel as Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import {
   isBranchChangedError,
   slugifyBranchValue,
@@ -90,6 +91,9 @@ function BranchProfileDialogBody({
   const [draft, setDraft] = useState<BranchProfileDraft>(() =>
     branch ? draftFromBranch(branch) : emptyDraft(defaultIssuer?.legalName ?? "", defaultIssuer?.taxId ?? ""),
   );
+  // Leaving the page (a link, Back) asks before typed profile fields are lost.
+  const [opened] = useState(draft);
+  useUnsavedGuard((Object.keys(draft) as (keyof BranchProfileDraft)[]).some((key) => draft[key] !== opened[key]));
   const [slugTouched, setSlugTouched] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<BranchProfileProblem | null>(null);

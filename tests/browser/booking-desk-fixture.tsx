@@ -11,6 +11,7 @@ import { RESORT_BRANCH_KEY } from "convex/shared/resortBranch";
 import { AdminBookingsView } from "@/components/admin/AdminBookingsView";
 import { AdminStaffBookingsView } from "@/components/admin/AdminStaffBookingsView";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import type { StaffAccessView } from "@/components/admin/admin-access";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { CheckoutBackendProvider, type OrderId } from "@/components/checkout/backend";
@@ -450,6 +451,7 @@ createRoot(document.getElementById("root")!).render(
   <IntlProvider locale="en" timeZone="Asia/Bangkok" messages={{ ...en, ...commerceEn }}>
     <StaffAccessProvider access={access}>
       <ConfirmProvider>
+        <UnsavedChangesBlocker />
         {checkout ? <Desk checkout={checkout} /> : <AdminBranchProvider><StartAdminHotelRoute /></AdminBranchProvider>}
       </ConfirmProvider>
     </StaffAccessProvider>

@@ -89,13 +89,14 @@ export function AdminSettingsView() {
     if (!(await confirmDiscard())) return false;
     setDirty(false);
     setIntakeDirty(false);
-    router.replace(adminSettingsTabPath(next), { scroll: false });
+    // Asked above; the old tab's guard is still mounted until the new tab renders.
+    router.replace(adminSettingsTabPath(next), { scroll: false, ignoreBlocker: true });
     return true;
   };
   const legacyTab = searchParams.get("tab") === "admins";
   // Old ?tab=admins links open Team under its own address.
   useEffect(() => {
-    if (legacyTab) router.replace(adminSettingsTabPath("team"), { scroll: false });
+    if (legacyTab) router.replace(adminSettingsTabPath("team"), { scroll: false, ignoreBlocker: true });
   }, [legacyTab, router]);
   const settings = useQuery(api.settings.settings.get, {});
 

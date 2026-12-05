@@ -161,7 +161,8 @@ function HotelBookings() {
     if (!searchParams.has(name)) return;
     const params = new URLSearchParams(searchParams.toString());
     params.delete(name);
-    router.replace(params.size ? `/admin/hotel?${params}` : "/admin/hotel", { scroll: false });
+    // The booking sheet asks before it closes (the calendars panel holds no draft), so this never asks again.
+    router.replace(params.size ? `/admin/hotel?${params}` : "/admin/hotel", { scroll: false, ignoreBlocker: true });
   }
   function closeCalendars() {
     setManagingCalendars(false);

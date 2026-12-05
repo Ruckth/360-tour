@@ -6,10 +6,12 @@ import type { Id } from "convex/_generated/dataModel";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { useAdminReplyComposer, type AdminReplyComposer } from "@/components/admin/useAdminReplyComposer";
 
-const auth = vi.hoisted(() => ({ token: "test-token" as string | null }));
+const auth = vi.hoisted(() => ({ token: "test-token" as string | null, userId: "user_0" }));
 vi.mock("@/platform/auth", () => ({
-  useAuth: () => ({ getToken: async () => auth.token }),
+  useAuth: () => ({ getToken: async () => auth.token, userId: auth.userId }),
 }));
+// Drafts live in one store for the tab, so each test signs in as a new staff member.
+let run = 0;
 
 const A = "session-a" as Id<"conversations">;
 const B = "session-b" as Id<"conversations">;
@@ -45,6 +47,8 @@ function response(ok: boolean, body: { channel?: string; error?: string }) {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   auth.token = "test-token";
+  auth.userId = `user_${++run}`;
+  sessionStorage.clear();
   const node = document.createElement("div");
   document.body.append(node);
   root = createRoot(node);
@@ -78,6 +82,61 @@ describe("useAdminReplyComposer", () => {
     await act(async () => composer.send());
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ replyToMessageId: next });
     expect(composer.draft).toBe("");
+  });
+
+  it("keeps the stale-draft check for a draft restored after a reload", async () => {
+    const first = "guest-first" as Id<"messages">;
+    const next = "guest-next" as Id<"messages">;
+    const fetchMock = vi.fn().mockResolvedValue(response(true, { channel: "web" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const reload = async (latestGuestMessage: Id<"messages">) => {
+      await act(async () => root.unmount());
+      root = createRoot(document.body.appendChild(document.createElement("div")));
+      await render(A, latestGuestMessage);
+    };
+    await render(A, first);
+    await act(async () => composer.setDraft("Check-in is at 3 PM."));
+    // A newer guest message arrived meanwhile: the restored draft needs a review first.
+    await reload(next);
+    expect(composer.draft).toBe("Check-in is at 3 PM.");
+    await act(async () => composer.send());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(composer.error).toBe("A new guest message arrived. Read it and edit your draft before sending.");
+    // Still the latest guest message: the restored draft answers it.
+    await reload(first);
+    await act(async () => composer.send());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ content: "Check-in is at 3 PM.", replyToMessageId: first });
+    expect(composer.draft).toBe("");
+  });
+
+  it("keeps newer drafts in both chats when a reply finishes after Chats was left and opened again", async () => {
+    const first = "guest-first" as Id<"messages">;
+    const guestB = "guest-b" as Id<"messages">;
+    const reply = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(reply.promise));
+    await render(A, first);
+    await act(async () => composer.setDraft("Yes."));
+    let sending!: Promise<void>;
+    await act(async () => { sending = composer.send(); });
+    // Staff leave Chats while it sends, come back (a new composer) and type in two chats.
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await render(B, guestB);
+    await act(async () => composer.setDraft("Your table is booked."));
+    await render(A, first);
+    expect(composer.pending).toBe(true);
+    await act(async () => composer.setDraft("Yes. See you at 3 PM."));
+    await act(async () => {
+      reply.resolve(response(true, { channel: "web" }));
+      await sending;
+    });
+    expect(composer).toMatchObject({ draft: "Yes. See you at 3 PM.", pending: false, status: "Reply sent" });
+    await render(B, guestB);
+    expect(composer.draft).toBe("Your table is booked.");
+    expect(JSON.parse(sessionStorage.getItem(`admin-reply-drafts:v1:${auth.userId}`)!)).toMatchObject({
+      [A]: { draft: "Yes. See you at 3 PM." },
+      [B]: { draft: "Your table is booked." },
+    });
   });
 
   it("keeps a draft for a newer guest turn when an earlier identical reply finishes", async () => {

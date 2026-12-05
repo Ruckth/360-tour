@@ -48,6 +48,7 @@ vi.mock("@/platform/navigation", () => ({
   usePageSearchParams: () => mocks.search,
   // The router has taken no navigation beyond the URL the test renders.
   useRouter: () => ({ replace: mocks.replace, latestLocation: () => ({ pathname: "/admin/chats", search: mocks.latestSearch ?? mocks.search.toString() }) }),
+  useNavigationStayed: () => undefined,
 }));
 vi.mock("convex/react", () => ({
   useMutation: () => mocks.mutation,
