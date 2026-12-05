@@ -1,5 +1,5 @@
-import { redirect } from "@tanstack/react-router";
-import { adminPropertyTab, adminRedirectPath, adminSettingsTabPath, isAdminStaffTab, type AdminPropertyTab, type AdminStaffTab } from "@/components/admin/admin-routes";
+import { redirect, type RegisteredRouter } from "@tanstack/react-router";
+import { adminPageTitle, adminPropertyTab, adminRedirectPath, adminSettingsTabPath, isAdminStaffTab, type AdminPropertyTab, type AdminStaffTab } from "@/components/admin/admin-routes";
 import { isLocale, type Locale } from "@/i18n/routing";
 
 export type AdminLayoutInput = {
@@ -86,14 +86,38 @@ export function createAdminRedirect(target: AdminRedirectTarget) {
 
 /**
  * Admin viewport head (carried over from the retired Next admin layout):
- * edge-to-edge on notched phones/iPads with light & dark theme colors.
+ * edge-to-edge on notched phones/iPads with light & dark theme colors, and a tab title
+ * naming the page that renders (the deepest route match), e.g. "Coupons · Marketing · Admin".
  */
-export function buildAdminHead() {
+type RouteId = RegisteredRouter["routeTree"]["types"]["fileRouteTypes"]["id"];
+
+/**
+ * Admin pages the sidebar doesn't list (one record, a preview), by route: named on their own, so
+ * their tab doesn't read like the list they came from. Typed by route, so a renamed route fails typecheck.
+ */
+const ADMIN_PAGE_NAMES: Readonly<Record<string, string>> = {
+  "/admin/receipt/$orderId": "Receipt",
+  "/admin/customers/$id": "Customer",
+  "/admin/properties/$id": "Property",
+  "/admin/checkout/preview": "Checkout preview",
+  "/admin/marketing/access": "Marketing access",
+  "/admin/marketing/coupons/$id": "Coupon",
+  "/admin/marketing/profitability/transactions": "Transactions",
+  "/admin/stock/purchasing/requests/$id": "Purchase request",
+  "/admin/stock/purchasing/orders/$id": "Purchase order",
+  "/admin/stock/purchasing/receipts/$id": "Goods receipt",
+} satisfies Partial<Record<RouteId, string>>;
+
+/** The admin's head; `page` is the deepest route match, whose page names the tab ("Coupons · Marketing · Admin"). */
+export function buildAdminHead(page?: { routeId: string; pathname: string; search: object }) {
+  const tab = page && "tab" in page.search ? page.search.tab : undefined;
+  const name = page && Object.hasOwn(ADMIN_PAGE_NAMES, page.routeId) ? ADMIN_PAGE_NAMES[page.routeId] : undefined;
   return {
     meta: [
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#ffffff" },
       { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#0b0f17" },
+      { title: name ? `${name} · Admin` : adminPageTitle(page?.pathname ?? "", typeof tab === "string" ? tab : null) },
     ],
   };
 }

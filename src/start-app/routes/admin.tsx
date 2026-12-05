@@ -50,7 +50,10 @@ export const Route = createFileRoute("/admin")({
   },
   loader: ({ location }) =>
     loadStartAdminLayoutServerFn({ data: { locale: pathLocale(location.pathname) } }),
-  head: buildAdminHead,
+  // Per-deploy config (are Clerk keys set) and the path's locale, which no /admin page changes, so
+  // opening an admin page (even the current one again) never calls the server function again.
+  staleTime: Infinity,
+  head: ({ matches }) => buildAdminHead(matches.at(-1)),
   component: StartAdminLayoutRoute,
   errorComponent: StartAdminViewError,
   notFoundComponent: StartAdminNotFound,

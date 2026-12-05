@@ -202,6 +202,12 @@
 	100% { transform: translateX(200%); }
 }
 
+/* Admin page change (AdminMain): the top bar moves quickly at first, then slows until the page renders. */
+@keyframes admin-nav-progress {
+	from { transform: scaleX(0.1); }
+	to { transform: scaleX(0.9); }
+}
+
 /* Ken Burns — gentle zoom on hero images while displayed */
 .hero-ken-burns {
 	animation: ken-burns 8s ease-out forwards;

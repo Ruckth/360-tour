@@ -4,11 +4,15 @@ import {
   activeAdminSubLink,
   adminMarketingPath,
   adminNavItem,
+  adminPagePath,
   adminRedirectPath,
   adminStaffTabPath,
   isAdminMarketingPage,
   isAdminStaffTab,
   searchAdminNav,
+  type AdminHref,
+  type AdminNavLink,
+  type StaffTabHref,
 } from "@/components/admin/admin-routes";
 
 describe("admin routes", () => {
@@ -174,5 +178,54 @@ describe("admin routes", () => {
       expect(activeAdminSubLink(marketing, "/admin/marketing/coupons/abc123", null)).toBe("/admin/marketing/coupons");
       expect(activeAdminSubLink(marketing, "/admin/marketing/couponsx", null)).toBeUndefined();
     });
+  });
+
+  // Checked by `bun run typecheck`: nav hrefs are typed against the generated route tree.
+  it("accepts only hrefs of registered routes, so renaming a route fails typecheck instead of the sidebar", () => {
+    const links: AdminNavLink[] = [
+      { href: "/admin/hotel?panel=ota-calendars", label: "OTA calendars" },
+      { href: "/admin/customers/customer-1", label: "A customer" },
+      // @ts-expect-error "/admin/hotels" is no registered route.
+      { href: "/admin/hotels", label: "Hotel bookings" },
+      // @ts-expect-error The catch-all "/admin/$" route names no page.
+      { href: "/admin/anything", label: "Anything" },
+      { href: "/admin/staff/roster?date=2026-12-05", label: "Roster" },
+      // @ts-expect-error "typo" is no Staff bookings tab, though "/admin/staff/$tab" takes any segment.
+      { href: "/admin/staff/typo", label: "Typo" },
+    ];
+    expect(links).toHaveLength(6);
+  });
+
+  it("narrows Staff bookings hrefs from the registered route, so a bad tab and a renamed route both fail typecheck", () => {
+    const hrefs: AdminHref[] = [
+      "/admin/staff/services",
+      "/admin/staff/calendar?date=2026-12-05",
+      // @ts-expect-error "typo" is no Staff bookings tab.
+      "/admin/staff/typo",
+      // @ts-expect-error Nor with a query.
+      "/admin/staff/typo?date=2026-12-05",
+    ];
+    // Were "/admin/staff/$tab" renamed, the tabs would name no route, even when it stays under /admin/staff.
+    // @ts-expect-error Renamed to "/admin/spa/$tab".
+    const renamed: StaffTabHref<"/admin/hotel" | "/admin/spa/$tab"> = "/admin/staff/calendar";
+    // @ts-expect-error Moved to "/admin/staff/schedule/$tab".
+    const moved: StaffTabHref<"/admin/hotel" | "/admin/staff/schedule/$tab"> = "/admin/staff/calendar";
+    const registered: StaffTabHref<"/admin/hotel" | "/admin/staff/$tab"> = "/admin/staff/calendar";
+    expect([...hrefs, renamed, moved, registered]).toHaveLength(7);
+  });
+
+  it.each([
+    ["/admin", "/admin/today"],
+    ["/admin/stock", "/admin/stock/balances"],
+    ["/admin/staff", "/admin/staff/calendar"],
+    ["/admin/marketing", "/admin/marketing/dashboard"],
+    // Pages, unknown sections (sent to Chats, but not Chats) and other sites' paths name themselves.
+    ["/admin/today", "/admin/today"],
+    ["/admin/staff/roster", "/admin/staff/roster"],
+    ["/admin/typo", "/admin/typo"],
+    ["/admin/receipt", "/admin/receipt"],
+    ["/rooms", "/rooms"],
+  ])("names the page %s opens: %s", (pathname, page) => {
+    expect(adminPagePath(pathname)).toBe(page);
   });
 });

@@ -1,0 +1,238 @@
+// @vitest-environment happy-dom
+// The real admin shell on the real router (memory history); only auth and Convex are mocked. While
+// another page loads, the page on screen stays mounted as it is, acts on its own URL, and focus is
+// never stranded on <body>.
+import type { Window as HappyDOMWindow } from 'happy-dom';
+import { act, createElement, useEffect, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { getFunctionName, type FunctionReference } from 'convex/server';
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router';
+import { AdminShell } from '@/components/admin/AdminShell';
+import { useAdminBranch } from '@/components/admin/branch/branch-context';
+import { branchStorageKeys } from '@/components/admin/branch/branch-selection';
+import { parseUrlSearch, stringifyUrlSearch } from '@/platform/search';
+import { KOH_SAMUI, PHUKET } from './admin-shell-convex';
+
+/** The manager's branches; null for the default (Koh Samui only). */
+const access = vi.hoisted(() => ({ branches: null as null | typeof KOH_SAMUI[] }));
+
+vi.mock('@/platform/auth', () => ({
+  useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
+  UserButton: () => null,
+  SignInButton: () => null,
+  SignOutButton: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock('convex/react', async (importOriginal) => {
+  const { shellConvex, staffAccessFor } = await import('./admin-shell-convex');
+  const shell = shellConvex({ role: 'manager' });
+  return {
+    ...await importOriginal<typeof import('convex/react')>(),
+    useConvex: () => ({}),
+    useConvexAuth: () => ({ isAuthEnabled: true, isAuthenticated: true }),
+    ...shell,
+    useQuery: (ref: FunctionReference<'query'>, args: unknown) => {
+      const name = args === 'skip' ? null : getFunctionName(ref);
+      // Approvals' expired requests: none.
+      if (name === 'pos/staffApprovals:recentExpired') return [];
+      if (name === 'auth/staffAccess:myAccess' && access.branches) return staffAccessFor('manager', 'staff@example.com', access.branches);
+      return shell.useQuery(ref, args);
+    },
+  };
+});
+
+const SLOW_MS = 300;
+const slow = () => new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+
+/** Chats, where staff may be halfway through a reply: a remount would lose it. */
+let chatsMounts = 0;
+function ChatsPage() {
+  useEffect(() => {
+    chatsMounts += 1;
+  }, []);
+  return createElement('textarea', { id: 'reply', 'aria-label': 'Reply' });
+}
+
+/** Stock balances with the working branch, and a way to switch it (as the header's branch control does). */
+function BalancesPage() {
+  const branch = useAdminBranch();
+  return createElement('div', null,
+    createElement('p', null, `Balances page · ${branch.current?.name ?? 'no branch'}`),
+    createElement('button', { type: 'button', onClick: () => void branch.select(PHUKET.id) }, 'Use Phuket'));
+}
+
+function shellRouter(entries: string[], index = entries.length - 1) {
+  const root = createRootRoute({ component: () => createElement(Outlet) });
+  const admin = createRoute({ getParentRoute: () => root, path: '/admin', component: () => createElement(AdminShell, null, createElement(Outlet)) });
+  const page = (path: string, text: string) =>
+    createRoute({ getParentRoute: () => admin, path, loader: slow, component: () => createElement('p', null, text) });
+  return createRouter({
+    routeTree: root.addChildren([
+      admin.addChildren([
+        createRoute({ getParentRoute: () => admin, path: '/chats', component: ChatsPage }),
+        page('/hotel', 'Hotel page'),
+        page('/settings', 'Settings page'),
+        createRoute({ getParentRoute: () => admin, path: '/stock/balances', loader: slow, component: BalancesPage }),
+        page('/checkout', 'Checkout page'),
+        page('/staff/calendar', 'Staff calendar page'),
+      ]),
+    ]),
+    history: createMemoryHistory({ initialEntries: entries, initialIndex: index }),
+    defaultPreload: 'intent',
+    parseSearch: parseUrlSearch,
+    stringifySearch: stringifyUrlSearch,
+  });
+}
+
+let root: Root;
+const initialViewport = { width: window.innerWidth, height: window.innerHeight };
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  chatsMounts = 0;
+  access.branches = null;
+  sessionStorage.clear();
+  localStorage.clear();
+  // Wide enough for the full sidebar rather than the drawer.
+  (window as unknown as HappyDOMWindow).happyDOM.setWindowSize({ width: 1440, height: 900 });
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = '';
+  (window as unknown as HappyDOMWindow).happyDOM.setWindowSize(initialViewport);
+  vi.unstubAllGlobals();
+});
+
+async function wait(ms: number) {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+}
+
+const hasText = (text: string) => document.body.textContent?.includes(text) ?? false;
+
+/** `page`: text the first page shows, checked so a render error can't make the checks below pass vacuously. */
+async function open(entries: string[], page = 'Reply') {
+  const router = shellRouter(entries);
+  await act(async () => {
+    await router.load();
+    root.render(createElement(RouterProvider, { router }));
+  });
+  await wait(0);
+  expect(hasText(page) || document.querySelector(`[aria-label="${page}"]`) !== null, document.body.textContent?.slice(0, 300)).toBe(true);
+  return router;
+}
+
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const approvalsButton = () => document.querySelector<HTMLButtonElement>('header [data-testid="approvals-button"]')!;
+const button = (text: string) => [...document.querySelectorAll('button')].find((element) => element.textContent?.trim() === text)!;
+/** Opens Approvals (focusing it first, as a keyboard does, or not, as a click in Safari doesn't) and closes it with Escape. */
+async function openAndEscapeApprovals(focused: boolean) {
+  if (focused) await act(async () => approvalsButton().focus());
+  await act(async () => approvalsButton().click());
+  expect(dialog()).not.toBeNull();
+  await act(async () => {
+    dialog()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  await wait(20);
+  expect(dialog()).toBeNull();
+}
+const typeReply = (text: string) => {
+  const reply = document.querySelector<HTMLTextAreaElement>('#reply')!;
+  reply.value = text;
+  return reply;
+};
+
+it('keeps the page on screen mounted, unsent reply and all, while Back to a page this person may not open redirects', async () => {
+  // A manager on Chats, with Settings › Team (owners only) one step back in history.
+  const router = await open(['/admin/settings?tab=team', '/admin/chats']);
+  const reply = typeReply('Unsent reply');
+  expect(chatsMounts).toBe(1);
+
+  await act(async () => router.history.back());
+  await wait(SLOW_MS / 2);
+  // The shell has sent the router on from Team to Settings, which is still loading.
+  expect(router.state.status).toBe('pending');
+  expect(router.state.location.pathname).toBe('/admin/settings');
+  expect(router.state.location.search).toEqual({});
+  expect(document.querySelector('#reply')).toBe(reply);
+  expect(reply.value).toBe('Unsent reply');
+  expect(chatsMounts).toBe(1);
+
+  await wait(SLOW_MS + 100);
+  expect(hasText('Settings page')).toBe(true);
+});
+
+it('keeps the page on screen mounted while a page of another branch scope loads', async () => {
+  const router = await open(['/admin/chats']);
+  const reply = typeReply('Unsent reply');
+  // Chats shows the resort's data; Stock, the working branch's.
+  await act(async () => {
+    void router.navigate({ href: '/admin/stock/balances' });
+  });
+  await wait(SLOW_MS / 2);
+  expect(router.state.status).toBe('pending');
+  expect(document.querySelector('#reply')).toBe(reply);
+  expect(reply.value).toBe('Unsent reply');
+  expect(chatsMounts).toBe(1);
+
+  await wait(SLOW_MS + 100);
+  expect(hasText('Balances page')).toBe(true);
+});
+
+it.each([['by keyboard', true], ['by a click that focuses nothing (Safari)', false]])(
+  "gives focus back to Approvals, opened %s, when the page loading behind it is left with Back",
+  async (_how, focused) => {
+    const router = await open(['/admin/chats']);
+    const hotel = [...document.querySelectorAll<HTMLAnchorElement>('[data-sidebar="sidebar"] a')].find((link) => link.textContent?.trim() === 'Hotel bookings')!;
+    if (focused) await act(async () => hotel.focus());
+    await act(async () => hotel.click());
+    await wait(SLOW_MS / 3);
+    expect(document.querySelector('main')?.getAttribute('aria-busy')).toBe('true');
+
+    // Approvals opened and closed with Escape while Hotel bookings loads: focus waits for that page.
+    await openAndEscapeApprovals(focused);
+    expect(document.activeElement).toBe(document.body);
+
+    // Back before it loads: the router settles on Chats again, so focus returns to Approvals.
+    await act(async () => router.history.back());
+    await wait(SLOW_MS);
+    expect(router.state.status).toBe('idle');
+    expect(router.state.location.pathname).toBe('/admin/chats');
+    expect(hasText('Hotel page')).toBe(false);
+    expect(document.activeElement).toBe(approvalsButton());
+  },
+);
+
+it('switches branch on the page on screen, superseding a page still loading', async () => {
+  access.branches = [KOH_SAMUI, PHUKET];
+  sessionStorage.setItem(branchStorageKeys('staff@example.com').session, KOH_SAMUI.id);
+  const router = await open(['/admin/stock/balances?q=Samui'], 'Balances page · Koh Samui');
+  await act(async () => {
+    void router.navigate({ href: '/admin/checkout' });
+  });
+  await wait(SLOW_MS / 3);
+  expect(router.state.status).toBe('pending');
+
+  await act(async () => button('Use Phuket').click());
+  await wait(SLOW_MS * 2);
+  // The URL is the page on screen's, without Koh Samui's search; Checkout never opened.
+  expect(router.state.status).toBe('idle');
+  expect(router.state.location.href).toBe('/admin/stock/balances');
+  expect(hasText('Balances page · Phuket')).toBe(true);
+  expect(hasText('Checkout page')).toBe(false);
+});
+
+it("keeps a loading page's own query when a first branch is chosen on Stock", async () => {
+  access.branches = [KOH_SAMUI, PHUKET];
+  // No branch chosen yet: Stock asks in place.
+  const router = await open(['/admin/stock/balances'], 'Balances page · no branch');
+  await act(async () => {
+    void router.navigate({ href: '/admin/staff/calendar?appointment=123' });
+  });
+  await wait(SLOW_MS / 3);
+  await act(async () => button('Use Phuket').click());
+  await wait(SLOW_MS * 2);
+  expect(router.state.location.href).toBe('/admin/staff/calendar?appointment=123');
+  expect(hasText('Staff calendar page')).toBe(true);
+});

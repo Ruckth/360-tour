@@ -5,9 +5,10 @@ import { SignInButton, SignOutButton, useUser } from "@/platform/auth";
 import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "convex/_generated/api";
 import { CalendarCheck, LogOut, Shield } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
+import { usePagePathname, usePageSearchParams, usePathname, useRouter, useSearchParams } from "@/platform/navigation";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { MarketingInvitation } from "@/components/admin/marketing/MarketingAccess";
+import { AdminMain } from "@/components/admin/AdminMain";
 import { AdminRail, AdminTabBar } from "@/components/admin/AdminNav";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
@@ -22,7 +23,7 @@ import { CheckoutHeaderStaff } from "@/components/checkout/CheckoutHeaderStaff";
 import { convexCheckoutBackend } from "@/components/checkout/convex-backend";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 
@@ -182,13 +183,19 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
   const access = useStaffAccess();
   const tillOnly = adminTillOnly(access);
   // A cashier on another admin page (or on /admin) goes to checkout; a manager on Team goes to Settings.
+  // Read from where the router is heading, so they are sent on before that page loads.
   const redirect = adminAccessRedirect(pathname, tab, access);
   useEffect(() => {
     if (redirect) router.replace(redirect);
   }, [redirect, router]);
+  // The page on screen, which stays (in its own layout and branch scope) while the next one loads.
+  const page = usePagePathname();
+  // It also stays while a redirect lands (the screen never goes blank). A page this person may not see
+  // is never shown: opened directly, it waits behind a spinner until the redirect lands.
+  const pageBlocked = adminAccessRedirect(page, usePageSearchParams().get("tab"), access) !== null;
   // The chat inbox and checkout fill the viewport and scroll their panes; other views scroll the page.
   const checkout = pathname.startsWith("/admin/checkout");
-  const fitsViewport = pathname.startsWith("/admin/chats") || checkout;
+  const fitsViewport = /^\/admin\/(chats|checkout)(\/|$)/.test(page);
   const [, , section, report] = pathname.split("/");
   const reportLabel = section === "marketing" && (report === "dashboard" || report === "profitability")
     ? ADMIN_MARKETING_PAGES.find(page => page.id === report)?.label
@@ -211,7 +218,7 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
   }, []);
 
   // Stock renders its branch chooser in the workspace so a bookmarked task can resume in place.
-  if (branch.needsChoice && !redirect && !pathname.startsWith("/admin/stock/") && pathname !== "/admin/stock") return <BranchChooser email={access.email ?? userEmail ?? null} />;
+  if (branch.needsChoice && !redirect && !page.startsWith("/admin/stock/") && page !== "/admin/stock") return <BranchChooser email={access.email ?? userEmail ?? null} />;
 
   return (
     <SidebarProvider
@@ -230,10 +237,11 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
           cashier has only the till, so they get none. */}
       {tillOnly ? null : <AdminSidebar userEmail={userEmail} />}
       {tillOnly ? null : <AdminRail />}
-      <SidebarInset className="min-h-0 min-w-0">
-        <header className="flex h-[var(--admin-header)] shrink-0 items-center gap-3 border-b border-border bg-card/95 px-4 pt-[env(safe-area-inset-top)] sm:px-6">
+      <AdminMain className="min-h-0 min-w-0">
+        <header data-admin-chrome="" className="flex h-[var(--admin-header)] shrink-0 items-center gap-3 border-b border-border bg-card/95 px-4 pt-[env(safe-area-inset-top)] sm:px-6">
           {tillOnly ? null : <SidebarTrigger className="-ml-1 hidden xl:inline-flex" />}
-          <h1 className="min-w-0 flex-1 truncate font-serif text-2xl font-semibold tracking-tight text-foreground">
+          {/* The page heading: focus moves here after opening another page (AdminMain). */}
+          <h1 tabIndex={-1} className="min-w-0 flex-1 truncate font-serif text-2xl font-semibold tracking-tight text-foreground outline-none">
             {adminNavItem(pathname)?.label ?? "Admin"}
             {reportLabel && <span className="sr-only"> · {reportLabel}</span>}
           </h1>
@@ -282,7 +290,7 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
             <ButtonLink href="/admin/marketing" variant="outline" size="sm">Review invitation</ButtonLink>
           </div>
         ) : null}
-        {redirect ? (
+        {pageBlocked ? (
           <div className="grid flex-1 place-items-center p-10">
             <Spinner label="Loading" className="size-6" />
           </div>
@@ -290,7 +298,7 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
           <Fragment key={branch.scopeKey}>{children}</Fragment>
         )}
         {tillOnly ? null : <AdminTabBar />}
-      </SidebarInset>
+      </AdminMain>
     </SidebarProvider>
   );
 }

@@ -1,9 +1,29 @@
 import { BedDouble, Boxes, Building2, CalendarClock, HelpCircle, House, Mail, Megaphone, MessageCircle, Settings, ShoppingBag, UsersRound, type LucideIcon } from "lucide-react";
+import type { RegisteredRouter } from "@tanstack/react-router";
+import type { AppHref } from "@/platform/navigation";
 
-/** `keywords` are extra words the sidebar search matches, e.g. the channels a page covers. */
-export type AdminNavLink = { href: string; label: string; keywords?: readonly string[] };
-/** `shortLabel` names the section where space is tight: the iPad rail and the phone tab bar. */
-export type AdminNavItem = AdminNavLink & { icon: LucideIcon; shortLabel?: string; children?: readonly AdminNavLink[] };
+/**
+ * The Staff bookings tab hrefs, when `RoutePaths` (the generated route paths) has the exact tab route
+ * `/admin/staff/$tab`; none once that route is renamed or moved, even within `/admin/staff`.
+ */
+export type StaffTabHref<RoutePaths extends string> =
+  "/admin/staff/$tab" extends RoutePaths ? `/admin/staff/${AdminStaffTab}` | `/admin/staff/${AdminStaffTab}?${string}` : never;
+/**
+ * A registered admin path; under `/admin/staff/` only the real Staff bookings tabs (`/admin/staff/typo`
+ * fails typecheck).
+ */
+export type AdminHref = Exclude<AppHref, `/admin/staff/${string}`> | StaffTabHref<RegisteredRouter["routeTree"]["types"]["fileRouteTypes"]["to"]>;
+
+/**
+ * `href` must name a registered route (so renaming a route breaks typecheck, not the sidebar).
+ * `keywords` are extra words the sidebar search matches, e.g. the channels a page covers.
+ */
+export type AdminNavLink = { href: AdminHref; label: string; keywords?: readonly string[] };
+/**
+ * `shortLabel` names the section where space is tight: the iPad rail and the phone tab bar.
+ * `tabBar` puts it on the phone tab bar.
+ */
+export type AdminNavItem = AdminNavLink & { icon: LucideIcon; shortLabel?: string; tabBar?: true; children?: readonly AdminNavLink[] };
 
 export const ADMIN_STAFF_TABS = ["calendar", "roster", "staff", "services"] as const;
 export type AdminStaffTab = (typeof ADMIN_STAFF_TABS)[number];
@@ -40,7 +60,7 @@ export function isOwnerOnlySettingsTab(tab: AdminSettingsTab): boolean {
   return tab === "team" || tab === "branches";
 }
 
-export function adminSettingsTabPath(tab: AdminSettingsTab): string {
+export function adminSettingsTabPath(tab: AdminSettingsTab): AdminHref {
   return tab === "business" ? "/admin/settings" : `/admin/settings?tab=${tab}`;
 }
 
@@ -84,7 +104,7 @@ export function isAdminStockPage(value: string): value is AdminStockPage {
   return ADMIN_STOCK_PAGES.some((page) => page.id === value);
 }
 
-export function adminStockPath(page: AdminStockPage): string {
+export function adminStockPath(page: AdminStockPage): AdminHref {
   return `/admin/stock/${page}`;
 }
 
@@ -105,27 +125,28 @@ export function isAdminMarketingPage(value: string): value is AdminMarketingPage
   return ADMIN_MARKETING_PAGES.some((page) => page.id === value);
 }
 
-export function adminMarketingPath(page: AdminMarketingPage): string {
+export function adminMarketingPath(page: AdminMarketingPage): AdminHref {
   return `/admin/marketing/${page}`;
 }
 
 /** Sidebar sections, in order. Add a route `src/start-app/routes/admin.<section>.tsx` and list it here. */
 export const ADMIN_NAV: readonly AdminNavItem[] = [
   { href: "/admin/today", label: "Today", icon: House, keywords: ["home", "summary", "arrivals", "departures", "dashboard"] },
-  { href: "/admin/chats", label: "Chats", icon: MessageCircle, keywords: ["inbox", "messages", "conversations"] },
-  { href: "/admin/hotel", label: "Hotel bookings", shortLabel: "Hotel", icon: BedDouble, keywords: ["reservations", "tourScenes"] },
+  { href: "/admin/chats", label: "Chats", icon: MessageCircle, tabBar: true, keywords: ["inbox", "messages", "conversations"] },
+  { href: "/admin/hotel", label: "Hotel bookings", shortLabel: "Hotel", icon: BedDouble, tabBar: true, keywords: ["reservations", "tourScenes"] },
   {
     href: "/admin/staff/calendar",
     label: "Staff bookings",
     shortLabel: "Spa",
     icon: CalendarClock,
+    tabBar: true,
     children: ADMIN_STAFF_TABS.map((tab) => ({
       href: adminStaffTabPath(tab),
       label: ADMIN_STAFF_TAB_LABELS[tab],
       keywords: STAFF_TAB_KEYWORDS[tab],
     })),
   },
-  { href: "/admin/checkout", label: "Checkout", icon: ShoppingBag, keywords: ["POS", "pay", "orders", "receipt", "till", "bill"] },
+  { href: "/admin/checkout", label: "Checkout", icon: ShoppingBag, tabBar: true, keywords: ["POS", "pay", "orders", "receipt", "till", "bill"] },
   { href: "/admin/customers", label: "Customers", icon: UsersRound, keywords: ["guests", "payers", "profiles", "contacts", "duplicates", "merge"] },
   {
     href: adminStockPath(ADMIN_STOCK_DEFAULT),
@@ -152,9 +173,16 @@ export const ADMIN_NAV: readonly AdminNavItem[] = [
 ];
 
 /** The sections on the phone tab bar, besides Menu: the ones staff use all day. Search is in Menu. */
-export const ADMIN_TAB_BAR: readonly AdminNavItem[] = ["/admin/chats", "/admin/hotel", "/admin/staff/calendar", "/admin/checkout"].map(
-  (href) => ADMIN_NAV.find((item) => item.href === href)!,
-);
+export const ADMIN_TAB_BAR: readonly AdminNavItem[] = ADMIN_NAV.filter((item) => item.tabBar);
+
+/** The tab title for an admin page: its sub-page, then its section, e.g. "Coupons · Marketing · Admin". */
+export function adminPageTitle(pathname: string, tabParam: string | null): string {
+  const section = adminNavItem(pathname);
+  if (!section) return "Admin";
+  const subHref = activeAdminSubLink(section, pathname, tabParam);
+  const sub = section.children?.find((child) => child.href === subHref);
+  return [sub?.label, section.label, "Admin"].filter(Boolean).join(" · ");
+}
 
 /** "/admin/staff/services" -> "/admin/staff": the part of a path that picks the sidebar section. */
 function adminSection(pathname: string) {
@@ -179,7 +207,7 @@ export function isAdminStaffTab(value: string): value is AdminStaffTab {
   return (ADMIN_STAFF_TABS as readonly string[]).includes(value);
 }
 
-export function adminStaffTabPath(tab: AdminStaffTab): string {
+export function adminStaffTabPath(tab: AdminStaffTab): AdminHref {
   return `/admin/staff/${tab}`;
 }
 
@@ -208,6 +236,15 @@ export function adminRedirectPath(pathname: string): string | null {
     return subpage ? null : adminMarketingPath(ADMIN_MARKETING_DEFAULT);
   }
   return adminNavItem(pathname) ? null : ADMIN_HOME;
+}
+
+/**
+ * The admin page a path shows: `/admin` and section roots such as `/admin/stock` name the page they open.
+ * An unknown section is sent to Chats, but it isn't Chats, so it stays itself.
+ */
+export function adminPagePath(pathname: string): string {
+  const target = /^\/admin(\/[^/]+)?$/.test(pathname) ? adminRedirectPath(pathname) : null;
+  return target?.startsWith(pathname === "/admin" ? "/admin/" : `${pathname}/`) ? target : pathname;
 }
 
 /**

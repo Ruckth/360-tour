@@ -161,8 +161,10 @@ export function VillaCard({
 
       <div className="p-5 md:p-7">
         <h3 className="font-serif text-xl font-semibold text-card-foreground md:text-2xl">
+          {/* No preload: the room page loads from the server per villa, and a pointer crossing the list would load each. */}
           <Link
             href={localizeHref(`/rooms/${property.id}`, locale)}
+            preload={false}
             className="inline-flex min-h-11 items-center gap-1 rounded-sm underline decoration-border underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-ring"
           >
             {property.name}
