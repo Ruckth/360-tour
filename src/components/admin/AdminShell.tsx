@@ -190,10 +190,12 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
   // Read from where the router is heading, so they are sent on before that page loads.
   const redirect = adminAccessRedirect(pathname, tab, access);
   // Access wins over unsaved work: the page is no longer theirs to edit. The replace also closes an
-  // open leave question, so a late Discard can't carry them back to that page.
+  // open leave question, so a late Discard can't carry them back to that page. It is dropped once the
+  // router has moved on from the page it was worked out for (staff clicked elsewhere meanwhile).
+  // Access comes from a Convex query, which a route's beforeLoad can't wait for.
   useEffect(() => {
-    if (redirect) router.replace(redirect, { ignoreBlocker: true });
-  }, [redirect, router]);
+    if (redirect) router.replace(redirect, { ignoreBlocker: true, onlyWhileOn: pathname });
+  }, [pathname, redirect, router]);
   // The page on screen, which stays (in its own layout and branch scope) while the next one loads.
   const page = usePagePathname();
   // It also stays while a redirect lands (the screen never goes blank). A page this person may not see

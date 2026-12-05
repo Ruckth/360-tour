@@ -1,7 +1,7 @@
 /**
  * What `/admin/checkout` opens with: a new order, one order, the order for one booking or
  * appointment, or a new order for one customer. `?bill=` is the old name for `?order=`; it still opens the order (`legacy`), and
- * the page rewrites the URL.
+ * the checkout route redirects it to `?order=` before the page renders.
  */
 export type CheckoutSource =
   | { kind: "new" }

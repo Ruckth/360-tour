@@ -31,7 +31,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { staffDateTime } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
-import { useRouter, useSearchParams } from "@/platform/navigation";
+import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
 import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { stockLotHref, STOCK_MAX_LINES, STOCK_PAGE_SIZE, stripSearchParams } from "./stock-format";
 import { StockBalanceRow, type BalanceRow } from "./StockBalanceRow";
@@ -73,10 +73,22 @@ function createBatchSession(kind: BatchSession["kind"], rows: BalanceRow[], scop
 export function StockBalancesView() {
   const { current: branch } = useAdminBranch();
   const router = useRouter();
-  const searchParams = useSearchParams();
+  // This page's own URL: a navigation to another page that has started doesn't empty its filters.
+  const searchParams = usePageSearchParams();
   const viewParam = searchParams.get("view");
   const view = viewParam === "recount" || viewParam === "low-stock" ? viewParam : "catalog";
-  const search = view === "catalog" ? searchParams.get("q") ?? "" : "";
+  const urlSearch = view === "catalog" ? searchParams.get("q") ?? "" : "";
+  // What staff typed, shown at once: the page's URL follows a moment later (it commits after the write).
+  // `writes` are the values written that haven't landed. Once the router settles on an entry, a value
+  // among them is this page's own write landing (with those before it); anything else (Back, a link, a
+  // branch cleanup) replaces what was typed, and the box shows the URL again.
+  const settledEntry = useSettledEntry();
+  const [typed, setTyped] = useState<{ value: string; writes: string[]; entry: string | null } | null>(null);
+  if (typed && settledEntry !== null && settledEntry !== typed.entry) {
+    const writes = typed.writes.slice(typed.writes.lastIndexOf(urlSearch) + 1);
+    setTyped(writes.length && writes.length < typed.writes.length ? { ...typed, writes, entry: settledEntry } : null);
+  }
+  const search = typed?.value ?? urlSearch;
   const receiveVariantParam = searchParams.get("receiveVariantId") as Id<"productVariants"> | null;
   const countVariantParam = searchParams.get("countVariantId") as Id<"productVariants"> | null;
 
@@ -90,6 +102,7 @@ export function StockBalancesView() {
   const encodedReturnTo = encodeURIComponent(currentBalancesHref);
 
   function replaceFilters(nextView: BalanceView, nextSearch = "") {
+    setTyped(nextView === "catalog" ? (current) => ({ value: nextSearch, writes: [...(current?.writes ?? []), nextSearch], entry: current?.entry ?? settledEntry }) : null);
     const params = new URLSearchParams(searchParams);
     if (nextView !== "catalog") params.set("view", nextView);
     else params.delete("view");
@@ -165,7 +178,8 @@ export function StockBalancesView() {
     router.replace(
       expansionRedirectId
         ? stockLotHref(expansionRedirectId, currentBalancesHref)
-        : stripSearchParams("/admin/stock/balances", searchParams, ["receiveVariantId", "countVariantId"]),
+        : stripSearchParams(balancesPath, searchParams, ["receiveVariantId", "countVariantId"]),
+      { onlyWhileOn: balancesPath },
     );
   }, [currentBalancesHref, expansionRedirectId, pendingRouteAction, routeFlagKey, router, searchParams]);
 

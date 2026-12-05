@@ -10,6 +10,8 @@ const initialParams = new URLSearchParams(location.search);
 const pathname = initialParams.get("path") ?? "/";
 let live = false;
 let currentParams = initialParams;
+// Each live navigation lands at once: a new settled entry.
+let settledEntry = 0;
 const listeners = new Set<() => void>();
 
 export function enableLiveNavigation() {
@@ -41,6 +43,7 @@ async function navigate(href: string, options: { ignoreBlocker?: boolean } = {})
   window.dispatchEvent(new CustomEvent("fixture-navigation", { detail: href }));
   if (!live) return;
   currentParams = new URL(href, location.origin).searchParams;
+  settledEntry += 1;
   listeners.forEach((listener) => listener());
 }
 const latestLocation = () => ({ pathname, search: currentParams.toString() });
@@ -52,6 +55,7 @@ const subscribe = (listener: () => void) => {
   };
 };
 const readParams = () => currentParams;
+const readSettledEntry = () => String(settledEntry);
 
 export function usePathname() {
   return pathname;
@@ -73,6 +77,10 @@ export function useNavigationPending() {
   return false;
 }
 export function usePageChange() {}
+/** Fixtures never have a navigation loading: the router is always settled, on a new entry after each one. */
+export function useSettledEntry() {
+  return useSyncExternalStore(subscribe, readSettledEntry, readSettledEntry);
+}
 (window as unknown as { fixtureRouter: typeof router }).fixtureRouter = router;
 
 /** The router's blocker: fixture navigations wait for it, and reload or close is prevented. */

@@ -10,7 +10,9 @@ import { getFunctionName, type FunctionReference } from 'convex/server';
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { useAdminBranch } from '@/components/admin/branch/branch-context';
+import { useUnsavedGuard } from '@/hooks/use-unsaved-guard';
 import { branchStorageKeys } from '@/components/admin/branch/branch-selection';
+import { StockBalancesView } from '@/components/stock/StockBalancesView';
 import { parseUrlSearch, stringifyUrlSearch } from '@/platform/search';
 import { KOH_SAMUI, PHUKET } from './admin-shell-convex';
 
@@ -36,6 +38,8 @@ vi.mock('convex/react', async (importOriginal) => {
       // Approvals' expired requests: none.
       if (name === 'pos/staffApprovals:recentExpired') return [];
       if (name === 'auth/staffAccess:myAccess' && access.branches) return staffAccessFor('manager', 'staff@example.com', access.branches);
+      // The real Stock balances page: a stock reader with nothing in stock.
+      if (name === 'commerce/stock:access') return { read: true, receiver: false, canManageGrants: false, recountCount: 0 };
       return shell.useQuery(ref, args);
     },
   };
@@ -61,6 +65,15 @@ function BalancesPage() {
     createElement('button', { type: 'button', onClick: () => void branch.select(PHUKET.id) }, 'Use Phuket'));
 }
 
+/** The stand-in with typed work that leaving would lose. */
+function DirtyBalancesPage() {
+  useUnsavedGuard(true);
+  return createElement(BalancesPage);
+}
+
+/** What /admin/stock/balances renders: the stand-in above, or the real page. */
+let balancesView: () => ReturnType<typeof createElement> | null = BalancesPage;
+
 function shellRouter(entries: string[], index = entries.length - 1) {
   const root = createRootRoute({ component: () => createElement(Outlet) });
   const admin = createRoute({ getParentRoute: () => root, path: '/admin', component: () => createElement(AdminShell, null, createElement(Outlet)) });
@@ -72,7 +85,7 @@ function shellRouter(entries: string[], index = entries.length - 1) {
         createRoute({ getParentRoute: () => admin, path: '/chats', component: ChatsPage }),
         page('/hotel', 'Hotel page'),
         page('/settings', 'Settings page'),
-        createRoute({ getParentRoute: () => admin, path: '/stock/balances', loader: slow, component: BalancesPage }),
+        createRoute({ getParentRoute: () => admin, path: '/stock/balances', loader: slow, component: () => createElement(balancesView) }),
         page('/checkout', 'Checkout page'),
         page('/staff/calendar', 'Staff calendar page'),
       ]),
@@ -90,6 +103,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   chatsMounts = 0;
   access.branches = null;
+  balancesView = BalancesPage;
   sessionStorage.clear();
   localStorage.clear();
   // Wide enough for the full sidebar rather than the drawer.
@@ -204,35 +218,171 @@ it.each([['by keyboard', true], ['by a click that focuses nothing (Safari)', fal
   },
 );
 
-it('switches branch on the page on screen, superseding a page still loading', async () => {
+/** A Koh Samui manager who may also work in Phuket. */
+function inKohSamui() {
   access.branches = [KOH_SAMUI, PHUKET];
-  sessionStorage.setItem(branchStorageKeys('staff@example.com').session, KOH_SAMUI.id);
-  const router = await open(['/admin/stock/balances?q=Samui'], 'Balances page · Koh Samui');
-  await act(async () => {
-    void router.navigate({ href: '/admin/checkout' });
-  });
+  const keys = branchStorageKeys('staff@example.com');
+  sessionStorage.setItem(keys.session, KOH_SAMUI.id);
+  return keys;
+}
+const sidebarLink = (label: string) =>
+  [...document.querySelectorAll<HTMLAnchorElement>('[data-sidebar="sidebar"] a')].find((link) => link.textContent?.trim() === label)!;
+/** Back or Forward, and the page it settles on. */
+async function step(router: ReturnType<typeof shellRouter>, direction: 'back' | 'forward') {
+  await act(async () => router.history[direction]());
+  await wait(SLOW_MS * 2);
+  expect(router.state.status).toBe('idle');
+  return router.state.location.href;
+}
+
+it.each([
+  ['a sidebar click, from filtered Stock', '/admin/stock/balances?q=Samui', () => sidebarLink('Hotel bookings').click(), '/admin/hotel', 'Hotel page'],
+  ['a Staff appointment link, from unfiltered Stock', '/admin/stock/balances', (router: ReturnType<typeof shellRouter>) => {
+    void router.navigate({ href: '/admin/staff/calendar?appointment=123' });
+  }, '/admin/staff/calendar?appointment=123', 'Staff calendar page'],
+])('lets %s that is still loading open in the newly chosen branch, writing no history', async (_what, stock, go, destination, text) => {
+  const keys = inKohSamui();
+  const router = await open(['/admin/settings', stock], 'Balances page · Koh Samui');
+  await act(async () => go(router));
+  await wait(SLOW_MS / 3);
+  expect(router.state.status).toBe('pending');
+  expect(router.history.length).toBe(3);
+
+  await act(async () => button('Use Phuket').click());
+  await wait(SLOW_MS * 2);
+  // Phuket is saved, and staff land where they clicked: the switch wrote no URL.
+  expect(sessionStorage.getItem(keys.session)).toBe(PHUKET.id);
+  expect(router.state.status).toBe('idle');
+  expect(router.state.location.href).toBe(destination);
+  expect(hasText(text)).toBe(true);
+  expect(router.history.length).toBe(3);
+  // Back steps through the entries as they were: Stock, untouched (its page checks its own params), then Settings.
+  expect(await step(router, 'back')).toBe(stock);
+  expect(hasText('Balances page · Phuket')).toBe(true);
+  expect(await step(router, 'back')).toBe('/admin/settings');
+});
+
+it('lets Back that is still loading land when the branch is switched meanwhile, leaving the entry it left as it was', async () => {
+  inKohSamui();
+  const router = await open(['/admin/hotel', '/admin/stock/balances?q=Samui'], 'Balances page · Koh Samui');
+  await act(async () => router.history.back());
   await wait(SLOW_MS / 3);
   expect(router.state.status).toBe('pending');
 
   await act(async () => button('Use Phuket').click());
   await wait(SLOW_MS * 2);
-  // The URL is the page on screen's, without Koh Samui's search; Checkout never opened.
-  expect(router.state.status).toBe('idle');
-  expect(router.state.location.href).toBe('/admin/stock/balances');
+  // Before, the switch replaced the entry Back had reached (Hotel bookings) with Stock.
+  expect(router.state.location.href).toBe('/admin/hotel');
+  expect(hasText('Hotel page')).toBe(true);
+  expect(router.history.length).toBe(2);
+  expect(await step(router, 'forward')).toBe('/admin/stock/balances?q=Samui');
   expect(hasText('Balances page · Phuket')).toBe(true);
-  expect(hasText('Checkout page')).toBe(false);
 });
 
-it("keeps a loading page's own query when a first branch is chosen on Stock", async () => {
-  access.branches = [KOH_SAMUI, PHUKET];
-  // No branch chosen yet: Stock asks in place.
-  const router = await open(['/admin/stock/balances'], 'Balances page · no branch');
-  await act(async () => {
-    void router.navigate({ href: '/admin/staff/calendar?appointment=123' });
-  });
+it('cleans the page up once the router settles back on it after a switch made while leaving', async () => {
+  inKohSamui();
+  const router = await open(['/admin/settings', '/admin/stock/balances?q=Samui'], 'Balances page · Koh Samui');
+  await act(async () => sidebarLink('Hotel bookings').click());
   await wait(SLOW_MS / 3);
   await act(async () => button('Use Phuket').click());
+  await wait(0);
+  // Nothing is written while the router is on its way.
+  expect(router.state.location.href).toBe('/admin/hotel');
+
+  // Back before Hotel bookings loads: the router settles on Stock again, which drops Koh Samui's search.
+  expect(await step(router, 'back')).toBe('/admin/stock/balances');
+  expect(hasText('Balances page · Phuket')).toBe(true);
+  expect(hasText('Hotel page')).toBe(false);
+  expect(router.history.length).toBe(3);
+  expect(await step(router, 'back')).toBe('/admin/settings');
+});
+
+it('cleans the page up at once when the switch comes during a navigation the leave guard holds back', async () => {
+  inKohSamui();
+  balancesView = DirtyBalancesPage;
+  const router = await open(['/admin/settings', '/admin/stock/balances?q=Samui'], 'Balances page · Koh Samui');
+  await act(async () => sidebarLink('Hotel bookings').click());
+  await wait(0);
+  const question = () => document.querySelector<HTMLElement>('[role="alertdialog"]')?.textContent ?? '';
+  expect(question()).toContain('Discard unsaved changes?');
+  // The guard holds the click back, so the router hasn't moved.
+  expect(router.state.location.href).toBe('/admin/stock/balances?q=Samui');
+
+  // The switch asks its own question, which answers the click's as Keep editing.
+  await act(async () => button('Use Phuket').click());
+  await wait(0);
+  expect(question()).toContain('Discard unsaved changes and switch to Phuket?');
+  await act(async () => button('Discard and switch').click());
   await wait(SLOW_MS * 2);
-  expect(router.state.location.href).toBe('/admin/staff/calendar?appointment=123');
-  expect(hasText('Staff calendar page')).toBe(true);
+  expect(router.state.location.href).toBe('/admin/stock/balances');
+  expect(hasText('Balances page · Phuket')).toBe(true);
+  expect(hasText('Hotel page')).toBe(false);
+  expect(router.history.length).toBe(2);
+  expect(await step(router, 'back')).toBe('/admin/settings');
+});
+
+it("keeps Stock balances' search on screen while another page loads", async () => {
+  balancesView = StockBalancesView;
+  const router = await open(['/admin/stock/balances?q=Samui'], 'Balances');
+  const box = () => document.querySelector<HTMLInputElement>('input[aria-label="Search catalog by name or SKU"]')!;
+  expect(box().value).toBe('Samui');
+
+  await act(async () => {
+    void router.navigate({ href: '/admin/checkout' });
+  });
+  await wait(SLOW_MS / 3);
+  expect(router.state.status).toBe('pending');
+  expect(router.state.location.pathname).toBe('/admin/checkout');
+  // The page on screen still shows its own filter, not Checkout's empty query.
+  expect(box().value).toBe('Samui');
+
+  await wait(SLOW_MS + 100);
+  expect(hasText('Checkout page')).toBe(true);
+});
+
+it('shows what staff type in the Stock balances search at once, before the URL commits', async () => {
+  balancesView = StockBalancesView;
+  const router = await open(['/admin/stock/balances'], 'Balances');
+  const box = () => document.querySelector<HTMLInputElement>('input[aria-label="Search catalog by name or SKU"]')!;
+  /** A keystroke, and what the box shows straight after it: the page's own URL hasn't committed yet. */
+  const type = (value: string) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box(), value);
+    box().dispatchEvent(new Event('input', { bubbles: true }));
+    return box().value;
+  };
+  await act(async () => {
+    expect(type('S')).toBe('S');
+    expect(type('Sa')).toBe('Sa');
+  });
+  await wait(SLOW_MS * 2);
+  expect(router.state.location.href).toBe('/admin/stock/balances?q=Sa');
+  expect(box().value).toBe('Sa');
+});
+
+/** Typing in the real Stock balances search: one keystroke, as an input event. */
+function typeInStockSearch(value: string) {
+  const box = document.querySelector<HTMLInputElement>('input[aria-label="Search catalog by name or SKU"]')!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, value);
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+}
+const stockSearch = () => document.querySelector<HTMLInputElement>('input[aria-label="Search catalog by name or SKU"]')!.value;
+
+it.each([
+  ['Back', (router: ReturnType<typeof shellRouter>) => router.history.back(), '/admin/stock/balances?q=Earlier', 'Earlier'],
+  ['a link to another search', (router: ReturnType<typeof shellRouter>) => {
+    void router.navigate({ href: '/admin/stock/balances?q=Linked' });
+  }, '/admin/stock/balances?q=Linked', 'Linked'],
+])('shows the URL again when %s overtakes what was typed in the Stock balances search', async (_what, overtake, href, shown) => {
+  balancesView = StockBalancesView;
+  const router = await open(['/admin/stock/balances?q=Earlier', '/admin/stock/balances?q=Current'], 'Balances');
+  expect(stockSearch()).toBe('Current');
+  await act(async () => {
+    typeInStockSearch('New');
+    expect(stockSearch()).toBe('New');
+    // Before that write lands.
+    overtake(router);
+  });
+  await wait(SLOW_MS * 2);
+  expect(router.state.location.href).toBe(href);
+  expect(stockSearch()).toBe(shown);
 });

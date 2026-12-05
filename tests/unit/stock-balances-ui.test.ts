@@ -56,7 +56,9 @@ vi.mock("convex/react", () => ({
 vi.mock("@/platform/navigation", () => ({
   useSelectedLayoutSegment: () => mockNav.segment,
   usePathname: () => "/admin/stock/balances",
-  useSearchParams: () => mockNav.searchParams,
+  usePageSearchParams: () => mockNav.searchParams,
+  // A new URL stands in for a new settled entry.
+  useSettledEntry: () => mockNav.searchParams.toString(),
   useRouter: () => ({ push: mockNav.push, replace: mockNav.replace }),
 }));
 vi.mock("@/components/admin/branch/branch-context", () => ({

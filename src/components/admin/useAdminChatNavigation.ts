@@ -32,7 +32,11 @@ export function useAdminChatNavigation(compact: boolean) {
     const latest = router.latestLocation();
     return latest.pathname === "/admin/chats" && new URLSearchParams(latest.search).toString() === query;
   }, [router]);
-  const updateParams = useCallback(
+  /**
+   * Writes Chats' URL, always scoped to Chats (`onlyWhileOn: "/admin/chats"`), so it is safe in an effect
+   * and the `navigation/no-effect-url-writes` rule leaves it alone.
+   */
+  const updateChatParams = useCallback(
     (patch: Partial<Record<FilterParam | "session", string | null>>, push = false) => {
       // Compose rapid filter changes against the latest requested URL, including an uncommitted navigation.
       const params = new URLSearchParams(navigationQueryRef.current);
@@ -56,7 +60,7 @@ export function useAdminChatNavigation(compact: boolean) {
   const selectedSessionId = searchParams.get("session") as Id<"conversations"> | null;
   function selectSession(sessionId: Id<"conversations"> | null) {
     if (sessionId === selectedSessionId) return;
-    updateParams({ session: sessionId });
+    updateChatParams({ session: sessionId });
   }
   function openQueueSession(sessionId: Id<"conversations">, trigger: HTMLButtonElement) {
     if (!compact || selectedSessionId) {
@@ -66,7 +70,7 @@ export function useAdminChatNavigation(compact: boolean) {
     if (new URLSearchParams(navigationQueryRef.current).has("session")) return;
     queueHistory.current = navigationQueryRef.current;
     queueTrigger.current = trigger;
-    updateParams({ session: sessionId }, true);
+    updateChatParams({ session: sessionId }, true);
   }
   function closeQueueSession() {
     if (closingQueue.current) return;
@@ -87,5 +91,5 @@ export function useAdminChatNavigation(compact: boolean) {
     event.preventDefault();
     queueTrigger.current.focus({ preventScroll: true });
   }
-  return { searchParams, isCurrentQuery, selectedSessionId, updateParams, selectSession, openQueueSession, closeQueueSession, restoreQueueFocus };
+  return { searchParams, isCurrentQuery, selectedSessionId, updateChatParams, selectSession, openQueueSession, closeQueueSession, restoreQueueFocus };
 }
