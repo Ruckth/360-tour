@@ -112,6 +112,8 @@ const same = (a: Entry, b: Entry) => (a.key === undefined && b.key === undefined
  * is on its way lands on the wrong entry.
  */
 const SETTLE_MS = 60;
+/** How many moves the guard makes for one way back, or for one Discard, before it gives up (see `abandon`). */
+const MAX_TRIES = 3;
 
 /**
  * A held Back/Forward. It starts at a move the guard keeps from the router, and the guard moves the
@@ -122,7 +124,16 @@ const SETTLE_MS = 60;
  * made in the moment the browser is elsewhere wait, and are made on the page's entry once it is back.
  * The hold ends once the browser is back with no question open and moves have paused, or when
  * Discard's own move lands on its entry: the router hears only that move. Discard moves once moves
- * have paused, so a press still on its way lands first and is held like any other.
+ * have paused, so a press still on its way lands first and is held like any other. A navigation that
+ * changes the page cancels a Discard still to come.
+ *
+ * Every recovery is bounded: when the guard can't steer the browser within `MAX_TRIES` moves (an
+ * entry that is gone, or one it can't tell apart), or the page has nothing left to lose with no
+ * question open, it gives up and the router follows the browser (`abandon`).
+ *
+ * Known limits, left as they are: a page that is itself on an entry TanStack never wrote (a fragment
+ * typed on the editor, then a jump from the Back menu) can't be found again, so the guard gives up;
+ * and a Back pressed within `SETTLE_MS` of Discard's move can take the browser one entry further.
  */
 type Hold = {
   /** The page's entry, which the router never left. Writes made on it keep it current. */
@@ -131,12 +142,12 @@ type Hold = {
   writes: (() => void)[];
   /** Where the guard's move on its way goes. */
   moving?: Entry;
-  /** Whether any move has landed since the guard's last one. */
-  landed: boolean;
   /** Runs `settle` once moves pause. */
   timer?: ReturnType<typeof setTimeout>;
   /** Discard: the entry to go to. */
   leaving?: Entry;
+  /** The guard's moves since the browser was last back home, or since Discard. */
+  tries: number;
   /** True once the browser is back home; false if the hold ended first. */
   returned: Promise<boolean>;
   arrive: (back: boolean) => void;
@@ -152,7 +163,7 @@ function newHold(home: Entry): Hold {
   const returned = new Promise<boolean>((resolve) => {
     arrive = resolve;
   });
-  return { home, writes: [], landed: false, returned, arrive };
+  return { home, writes: [], tries: 0, returned, arrive };
 }
 
 /**
@@ -164,6 +175,7 @@ function steer(held: Hold, paused = false) {
   if (!same(browserEntry(), held.home)) return move(held, held.home);
   for (const write of held.writes.splice(0)) write();
   held.arrive(true);
+  if (!held.leaving) held.tries = 0;
   if (!held.leaving && question) return;
   if (!paused) wait(held);
   else if (held.leaving) move(held, held.leaving);
@@ -172,10 +184,9 @@ function steer(held: Hold, paused = false) {
 
 function move(held: Hold, to: Entry) {
   const delta = to.index - browserEntry().index;
-  // The entry is gone, and `go(0)` would reload: stay where the browser is.
-  if (!delta) return end(held);
+  // The entry is gone (and `go(0)` would reload), or it can't be reached: give up.
+  if (!delta || ++held.tries > MAX_TRIES) return abandon(held);
   held.moving = to;
-  held.landed = false;
   wait(held);
   window.history.go(delta);
 }
@@ -185,10 +196,8 @@ function wait(held: Hold) {
   held.timer = setTimeout(() => settle(held), SETTLE_MS);
 }
 
-/** Moves have paused. */
+/** Moves have paused: steer from wherever the browser is, even if the guard's move went nowhere. */
 function settle(held: Hold) {
-  // The guard's move went nowhere: its entry is gone.
-  if (held.moving && !held.landed) return end(held);
   held.moving = undefined;
   steer(held, true);
 }
@@ -199,18 +208,38 @@ function end(held: Hold) {
   if (hold === held) hold = null;
 }
 
+// While the router follows the browser after the guard gave up: the guard lets that move through.
+let following = false;
+
+/**
+ * Gives up a hold the guard can't finish: nothing is held any more, and the router follows the
+ * browser, so the address and the page agree. On the page's own entry, the page simply stays.
+ */
+function abandon(held: Hold) {
+  end(held);
+  cancelQuestion();
+  if (same(browserEntry(), held.home)) return;
+  following = true;
+  try {
+    window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
+  } finally {
+    following = false;
+  }
+}
+
 /** Discard on a held Back/Forward: one move to `destination`, made from the page's entry once moves pause. */
 function leaveTo(held: Hold, destination: Entry) {
   if (hold !== held) return;
   held.leaving = destination;
+  held.tries = 0;
   if (!held.moving) steer(held);
 }
 
 function onPopState(event: PopStateEvent) {
+  if (following) return;
   const held = hold;
   if (!held) return popGuard?.(event);
   const here = browserEntry();
-  held.landed = true;
   // Discard's own move lands on its entry: the router follows it, with every waiting write made on
   // the page's entry. Any other move, even to that entry, is held.
   if (held.leaving && held.moving === held.leaving && same(here, held.leaving) && !held.writes.length) return end(held);
@@ -242,11 +271,14 @@ export function createGuardedHistory() {
     window.history[method] = (data: unknown, unused: string, url?: string | URL | null) => {
       const make = () => {
         const from = browserEntry();
+        const page = withoutTrailingSlash(window.location.pathname);
         write.call(window.history, data, unused, url);
         if (!hold) return;
         hold.home = browserEntry();
-        // A push drops the entries ahead, where Discard may have been going.
-        if (method === "pushState" && hold.leaving && hold.leaving.index > from.index) hold.leaving = undefined;
+        // A navigation to another page wins over a Discard still to come, even once the page is clean,
+        // and a push drops the entries ahead, where Discard may have been going.
+        const otherPage = withoutTrailingSlash(window.location.pathname) !== page;
+        if (otherPage || (method === "pushState" && hold.leaving && hold.leaving.index > from.index)) hold.leaving = undefined;
       };
       const held = hold;
       if (!held || (!held.writes.length && same(browserEntry(), held.home))) return make();
@@ -470,6 +502,9 @@ export function useNavigationBlocker(enabled: boolean, check: LeaveCheck) {
     return () => {
       leaveChecks.delete(latest);
       if (popGuard === onPop) popGuard = null;
+      // Nothing left to lose: a hold with no question open and no Discard on its way gives up. (A
+      // Discard finishes or gives up within `MAX_TRIES` moves.)
+      if (hold && !question && !hold.leaving) abandon(hold);
     };
   }, [attempt, enabled, router]);
   const shouldBlockFn = useCallback(

@@ -13,7 +13,7 @@ const DRAFT = "Late checkout at 2 PM";
 type LeaveGuardWindow = Window & {
   leaveGuard: {
     router: {
-      navigate: (options: { href: string; replace?: boolean }) => Promise<void>;
+      navigate: (options: { href: string; replace?: boolean; ignoreBlocker?: boolean }) => Promise<void>;
       state: { location: { pathname: string; searchStr: string; hash: string } };
       history: { location: { pathname: string } };
     };
@@ -444,3 +444,61 @@ for (const { press, refused } of [
     expect(await asked()).toHaveLength(1);
   });
 }
+
+test("a Back the guard can't steer gives up within a few moves, with the address and the router together", async ({ page }) => {
+  await open(page, "/reports");
+  // As typing #notes, then #other, in the address bar: two entries TanStack never wrote, both read as its first.
+  for (const hash of ["notes", "other"]) {
+    await page.evaluate((fragment) => {
+      location.hash = fragment;
+    }, hash);
+    await settledOn(page, `/reports#${hash}`);
+  }
+  await go(page, "/editor");
+  await draft(page).fill(DRAFT);
+  // As picking /reports#notes from the Back menu.
+  await traverse(page, -2);
+  await expect(question(page)).toBeVisible();
+  await settledOn(page, "/editor");
+  // Counts the guard's own moves from here.
+  await page.evaluate(() => {
+    const counted = window as unknown as { guardMoves: number };
+    counted.guardMoves = 0;
+    history.go = (delta?: number) => {
+      counted.guardMoves += 1;
+      History.prototype.go.call(history, delta);
+    };
+  });
+  await question(page).getByRole("button", { name: "Discard" }).click();
+  // Discard can't reach /reports#notes by number (it reads as /reports#other's twin): the guard gives
+  // up after three moves, where the browser is, and the router follows.
+  await settledOn(page, "/reports#other");
+  expect(await page.evaluate(() => (window as unknown as { guardMoves: number }).guardMoves)).toBe(3);
+  await expect(question(page)).toBeHidden();
+  // Nothing is held any more: Back and Forward reach the router.
+  await page.evaluate(() => Reflect.deleteProperty(history, "go"));
+  await traverse(page, -1);
+  await settledOn(page, "/reports#notes");
+  await traverse(page, 1);
+  await settledOn(page, "/reports#other");
+});
+
+test("a page change while Discard's move waits wins over it", async ({ page }) => {
+  await open(page, "/hotel", "/reports", "/editor");
+  await draft(page).fill(DRAFT);
+  await traverse(page, -1);
+  await expect(question(page)).toBeVisible();
+  await settledOn(page, "/editor");
+  // As an access redirect, which skips the guard: a replace 20 ms after Discard, before its move.
+  await page.evaluate(() => {
+    [...document.querySelectorAll("button")].find((button) => button.textContent === "Discard")!.click();
+    setTimeout(() => {
+      void (window as unknown as LeaveGuardWindow).leaveGuard.router.navigate({ href: "/hotel", replace: true, ignoreBlocker: true });
+    }, 20);
+  });
+  await settledOn(page, "/hotel");
+  await expect(heading(page)).toHaveText("Hotel");
+  // The editor's entry became /hotel, and /reports is still one Back away.
+  await traverse(page, -1);
+  await settledOn(page, "/reports");
+});
