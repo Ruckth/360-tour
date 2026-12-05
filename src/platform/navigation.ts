@@ -408,13 +408,13 @@ export function usePagePathname() {
 }
 
 /**
- * The history entry the router has settled on (TanStack's key), or null while a navigation or a search
- * update loads. It changes with every navigation that commits, the page's own replace included, and a Back
- * to an entry whose URL looks the same. For work that waits until staff's navigation is over, and for an
- * input that tells its own URL writes landing from someone else's.
+ * The position in history of the entry the router has settled on (TanStack's index), or null while a
+ * navigation or a search update loads. Back, Forward and a push move it; a replace (a page writing its
+ * own URL) keeps it. For work that waits until staff's navigation is over, and for a page whose local
+ * state takes the URL's values only when staff move to another entry.
  */
 export function useSettledEntry() {
-  return useRouterState({ select: (state) => (state.status === "idle" ? state.resolvedLocation?.state.__TSR_key ?? "" : null) });
+  return useRouterState({ select: (state) => (state.status === "idle" ? state.resolvedLocation?.state.__TSR_index ?? 0 : null) });
 }
 
 /**

@@ -18,6 +18,8 @@ import { KOH_SAMUI, PHUKET } from './admin-shell-convex';
 
 /** The manager's branches; null for the default (Koh Samui only). */
 const access = vi.hoisted(() => ({ branches: null as null | typeof KOH_SAMUI[] }));
+/** Stock: whether this person receives goods, and the linked-item lookup (undefined while it loads). */
+const stock = vi.hoisted(() => ({ receiver: false, lookup: [] as unknown[] | undefined }));
 
 vi.mock('@/platform/auth', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: {} }),
@@ -39,7 +41,8 @@ vi.mock('convex/react', async (importOriginal) => {
       if (name === 'pos/staffApprovals:recentExpired') return [];
       if (name === 'auth/staffAccess:myAccess' && access.branches) return staffAccessFor('manager', 'staff@example.com', access.branches);
       // The real Stock balances page: a stock reader with nothing in stock.
-      if (name === 'commerce/stock:access') return { read: true, receiver: false, canManageGrants: false, recountCount: 0 };
+      if (name === 'commerce/stock:access') return { read: true, receiver: stock.receiver, canManageGrants: false, recountCount: 0 };
+      if (name === 'commerce/stock:selectedBalances') return stock.lookup;
       return shell.useQuery(ref, args);
     },
   };
@@ -103,6 +106,8 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   chatsMounts = 0;
   access.branches = null;
+  stock.receiver = false;
+  stock.lookup = [];
   balancesView = BalancesPage;
   sessionStorage.clear();
   localStorage.clear();
@@ -385,4 +390,74 @@ it.each([
   await wait(SLOW_MS * 2);
   expect(router.state.location.href).toBe(href);
   expect(stockSearch()).toBe(shown);
+});
+
+it('shows the search of the entry Back lands on, even with keystrokes still on their way', async () => {
+  balancesView = StockBalancesView;
+  const router = await open(['/admin/stock/balances?q=Sa', '/admin/stock/balances'], 'Balances');
+  await act(async () => {
+    typeInStockSearch('S');
+    typeInStockSearch('Sa');
+    typeInStockSearch('Sam');
+    // Before those writes land.
+    router.history.back();
+  });
+  await wait(SLOW_MS * 2);
+  expect(router.state.location.href).toBe('/admin/stock/balances?q=Sa');
+  expect(stockSearch()).toBe('Sa');
+});
+
+it('keeps what staff typed when Stock balances drops a prefill flag it has used', async () => {
+  balancesView = StockBalancesView;
+  stock.receiver = true;
+  // The linked item is still being looked up.
+  stock.lookup = undefined;
+  const router = await open(['/admin/stock/balances?q=Old&receiveVariantId=k17variant00001'], 'Balances');
+  expect(stockSearch()).toBe('Old');
+  await act(async () => {
+    // The lookup finishes (the item isn't in this branch) as staff type, before their write lands.
+    stock.lookup = [];
+    typeInStockSearch('New');
+  });
+  await wait(SLOW_MS * 2);
+  // Only the flag went: the search is what staff typed.
+  expect(router.state.location.href).toBe('/admin/stock/balances?q=New');
+  expect(stockSearch()).toBe('New');
+  expect(hasText('That item could not be prefilled')).toBe(true);
+});
+
+it("drops a Stock search edit made while another page loads, leaving that page's entry alone", async () => {
+  balancesView = StockBalancesView;
+  const router = await open(['/admin/settings', '/admin/stock/balances'], 'Balances');
+  await act(async () => sidebarLink('Hotel bookings').click());
+  await wait(SLOW_MS / 3);
+  expect(router.state.status).toBe('pending');
+
+  await act(async () => typeInStockSearch('New'));
+  await wait(SLOW_MS * 2);
+  // Before, the edit replaced Hotel bookings' entry with Stock and pulled the router back.
+  expect(router.state.location.href).toBe('/admin/hotel');
+  expect(hasText('Hotel page')).toBe(true);
+  expect(router.history.length).toBe(3);
+  expect(await step(router, 'back')).toBe('/admin/stock/balances');
+});
+
+it("cleans the old branch's search once the router settles back on Stock after a revocation while leaving", async () => {
+  const keys = inKohSamui();
+  balancesView = StockBalancesView;
+  const router = await open(['/admin/settings', '/admin/stock/balances?q=Samui'], 'Balances');
+  expect(stockSearch()).toBe('Samui');
+
+  // Koh Samui is taken away while Hotel bookings loads: staff now work in Phuket.
+  access.branches = [PHUKET];
+  await act(async () => sidebarLink('Hotel bookings').click());
+  await wait(SLOW_MS / 3);
+  expect(router.state.status).toBe('pending');
+  expect(sessionStorage.getItem(keys.session)).toBe(PHUKET.id);
+
+  // Back before Hotel bookings loads: Stock, in Phuket, without Koh Samui's search.
+  expect(await step(router, 'back')).toBe('/admin/stock/balances');
+  expect(stockSearch()).toBe('');
+  expect(hasText('Hotel page')).toBe(false);
+  expect(router.history.length).toBe(3);
 });

@@ -57,8 +57,8 @@ vi.mock("@/platform/navigation", () => ({
   useSelectedLayoutSegment: () => mockNav.segment,
   usePathname: () => "/admin/stock/balances",
   usePageSearchParams: () => mockNav.searchParams,
-  // A new URL stands in for a new settled entry.
-  useSettledEntry: () => mockNav.searchParams.toString(),
+  // One history entry: the page writes its own URL with replace.
+  useSettledEntry: () => 0,
   useRouter: () => ({ push: mockNav.push, replace: mockNav.replace }),
 }));
 vi.mock("@/components/admin/branch/branch-context", () => ({
@@ -222,7 +222,7 @@ describe("Balances, counts, adjustments, opening & access improvements (S01-S24)
 
     // S07: Empty recount view shows positive branch confirmation and no false last-count time
     await act(async () => (recountTab as HTMLButtonElement).click());
-    expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/balances?view=recount", { scroll: false });
+    expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/balances?view=recount", { scroll: false, onlyWhileOn: "/admin/stock/balances" });
     mockNav.searchParams = new URLSearchParams("view=recount");
     await act(async () => root.render(wrap(createElement(StockBalancesView))));
     expect(document.body.textContent).toContain("0 items need a recount at Koh Samui");

@@ -92,7 +92,9 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
     typeof window === "undefined" ? { session: null, device: null } : { session: readStorage(session, keys.session), device: readStorage(local, keys.device) },
   );
   const [currentId, setCurrentId] = useState<AdminBranchId | null>(null);
-  const [revoked, setRevoked] = useState<(NonNullable<AdminBranch["revoked"]> & { href: string | null }) | null>(null);
+  const [revoked, setRevoked] = useState<AdminBranch["revoked"]>(null);
+  // This page's URL, to clean once the router settles back on it after a branch change (see below).
+  const [cleanLater, setCleanLater] = useState<{ page: string } | null>(null);
   // The branches as last seen, so a branch removed mid-session can still be named.
   const [seen, setSeen] = useState(branches);
 
@@ -109,8 +111,10 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
     const from = seen.find((branch) => branch.id === revokedId)?.name ?? null;
     const to = switchable ? branches.find((branch) => branch.id === resolvedId)?.name ?? null : null;
     const discarded = (switchable || redirect !== null) && hasDirtyUnsavedGuard();
-    // If the shell redirects to a page the remaining grants allow, that already drops the URL.
-    setRevoked({ from, to, discarded, href: redirect ? null : branchSwitchHref(pathname, search) });
+    setRevoked({ from, to, discarded });
+    // The banner says the changes were discarded: the branch is gone, so there is nothing to keep. If the
+    // shell redirects to a page the remaining grants allow, that already drops the URL.
+    if (!redirect) setCleanLater({ page: pathname });
   } else if (resolvedId !== null && currentId === null && revoked?.to === null) {
     setRevoked(null);
   }
@@ -124,15 +128,6 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (resolvedId) writeStorage(session, keys.session, resolvedId);
   }, [resolvedId, keys]);
-
-  const cleanedFor = useRef<AdminBranch["revoked"]>(null);
-  useEffect(() => {
-    if (!revoked || cleanedFor.current === revoked) return;
-    cleanedFor.current = revoked;
-    // The banner says the changes were discarded: the branch is gone, so there is nothing to keep.
-    // Cleans this page's URL only: a page that has started loading opens in the remaining branch.
-    if (revoked.href) router.replace(revoked.href, { ignoreBlocker: true, onlyWhileOn: pathname });
-  }, [pathname, revoked, router]);
 
   // The assignment and route may change while a confirmation dialog is open.
   const selectionContext = useMemo(
@@ -159,23 +154,28 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  // A switch never writes the URL while the router is on its way elsewhere (a link, Back): any write
-  // would land on the entry the browser is on, overwriting it. Staff's navigation goes on and lands in
-  // the new branch. This page's URL is cleaned once the router settles, only if it settled back here,
-  // and from the URL it settled on; a page that opened instead checks its own params.
+  // A branch change never writes the URL while the router is on its way elsewhere (a link, Back): any
+  // write would land on the entry the browser is on, overwriting it. Staff's navigation goes on and lands
+  // in the new branch. This page's URL is cleaned once the router settles, only if it settled back here,
+  // and from the URL it settled on; a page that opened instead checks its own params. A revocation
+  // cleans up the same way, at once when nothing is loading.
   const leaving = useCallback(() => {
     const heading = router.latestLocation();
     return heading.pathname !== pathname || new URLSearchParams(heading.search).toString() !== search.toString();
   }, [pathname, router, search]);
   const settledEntry = useSettledEntry();
-  const [cleanLater, setCleanLater] = useState<{ page: string } | null>(null);
   const cleanedLater = useRef<typeof cleanLater>(null);
   useEffect(() => {
     if (!cleanLater || settledEntry === null || cleanedLater.current === cleanLater) return;
+    if (cleanLater.page === pathname) {
+      // A navigation has started since this render: try again once the router settles.
+      if (leaving()) return;
+      const href = branchSwitchHref(pathname, search);
+      if (href) router.replace(href, { ignoreBlocker: true, onlyWhileOn: pathname });
+    }
+    // Done: written, nothing to clean, or the router settled on another page.
     cleanedLater.current = cleanLater;
-    const href = cleanLater.page === pathname ? branchSwitchHref(pathname, search) : null;
-    if (href) router.replace(href, { ignoreBlocker: true, onlyWhileOn: pathname });
-  }, [cleanLater, settledEntry, pathname, search, router]);
+  }, [cleanLater, settledEntry, pathname, search, router, leaving]);
 
   /** Switches; false when staff stay or it isn't allowed, "later" when the URL waits for the router to settle. */
   const switchTo = useCallback(

@@ -101,8 +101,8 @@ vi.mock("@/platform/navigation", () => ({
   usePathname: () => `/admin/stock/${mockNav.segment ?? "balances"}`,
   useSearchParams: () => mockNav.searchParams,
   usePageSearchParams: () => mockNav.searchParams,
-  // A new URL stands in for a new settled entry.
-  useSettledEntry: () => mockNav.searchParams.toString(),
+  // One history entry: the page writes its own URL with replace.
+  useSettledEntry: () => 0,
   useRouter: () => ({ push: mockNav.push, replace: mockNav.replace }),
 }));
 vi.mock("@/components/admin/branch/branch-context", () => ({

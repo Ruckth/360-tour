@@ -78,17 +78,16 @@ export function StockBalancesView() {
   const viewParam = searchParams.get("view");
   const view = viewParam === "recount" || viewParam === "low-stock" ? viewParam : "catalog";
   const urlSearch = view === "catalog" ? searchParams.get("q") ?? "" : "";
-  // What staff typed, shown at once: the page's URL follows a moment later (it commits after the write).
-  // `writes` are the values written that haven't landed. Once the router settles on an entry, a value
-  // among them is this page's own write landing (with those before it); anything else (Back, a link, a
-  // branch cleanup) replaces what was typed, and the box shows the URL again.
+  // The search box and the filtering follow what staff type here; each edit replaces this entry's URL,
+  // which commits a moment later and never feeds back. The URL's search takes over when staff move to
+  // another history entry (Back, Forward, a link), and until staff type here (a branch change's cleanup
+  // replaces the entry this page has just remounted on).
   const settledEntry = useSettledEntry();
-  const [typed, setTyped] = useState<{ value: string; writes: string[]; entry: string | null } | null>(null);
-  if (typed && settledEntry !== null && settledEntry !== typed.entry) {
-    const writes = typed.writes.slice(typed.writes.lastIndexOf(urlSearch) + 1);
-    setTyped(writes.length && writes.length < typed.writes.length ? { ...typed, writes, entry: settledEntry } : null);
+  const [box, setBox] = useState(() => ({ search: urlSearch, entry: settledEntry, typed: false }));
+  if (settledEntry !== null && (settledEntry !== box.entry || (!box.typed && box.search !== urlSearch))) {
+    setBox({ search: urlSearch, entry: settledEntry, typed: false });
   }
-  const search = typed?.value ?? urlSearch;
+  const search = box.search;
   const receiveVariantParam = searchParams.get("receiveVariantId") as Id<"productVariants"> | null;
   const countVariantParam = searchParams.get("countVariantId") as Id<"productVariants"> | null;
 
@@ -101,14 +100,21 @@ export function StockBalancesView() {
   const currentBalancesHref = returnParams.size ? `${balancesPath}?${returnParams}` : balancesPath;
   const encodedReturnTo = encodeURIComponent(currentBalancesHref);
 
-  function replaceFilters(nextView: BalanceView, nextSearch = "") {
-    setTyped(nextView === "catalog" ? (current) => ({ value: nextSearch, writes: [...(current?.writes ?? []), nextSearch], entry: current?.entry ?? settledEntry }) : null);
+  /** This page's URL: the committed one, with the search staff see now (and `view`, if given). */
+  function pageParams(nextView = view, nextSearch = search) {
     const params = new URLSearchParams(searchParams);
     if (nextView !== "catalog") params.set("view", nextView);
     else params.delete("view");
     if (nextView === "catalog" && nextSearch) params.set("q", nextSearch);
     else params.delete("q");
-    router.replace(params.size ? `${balancesPath}?${params}` : balancesPath, { scroll: false });
+    return params;
+  }
+
+  function replaceFilters(nextView: BalanceView, nextSearch = "") {
+    setBox((current) => ({ ...current, search: nextView === "catalog" ? nextSearch : "", typed: true }));
+    const params = pageParams(nextView, nextSearch);
+    // Dropped once staff have left: it would replace the next page's entry and pull the router back.
+    router.replace(params.size ? `${balancesPath}?${params}` : balancesPath, { scroll: false, onlyWhileOn: balancesPath });
   }
 
   // Active sheets (ordered targets frozen into batchSession at launch, capped at STOCK_MAX_LINES)
@@ -172,16 +178,14 @@ export function StockBalancesView() {
     }
   }
 
-  // Consume the action only after the selected branch resolves the requested item.
+  // Consume the action only after the selected branch resolves the requested item. Only the flag goes:
+  // the search is what staff see now, even if their own write hasn't landed yet.
+  const keptParams = pageParams();
+  const strippedHref = stripSearchParams(balancesPath, keptParams, ["receiveVariantId", "countVariantId"]);
   useEffect(() => {
     if (!routeFlagKey || pendingRouteAction) return;
-    router.replace(
-      expansionRedirectId
-        ? stockLotHref(expansionRedirectId, currentBalancesHref)
-        : stripSearchParams(balancesPath, searchParams, ["receiveVariantId", "countVariantId"]),
-      { onlyWhileOn: balancesPath },
-    );
-  }, [currentBalancesHref, expansionRedirectId, pendingRouteAction, routeFlagKey, router, searchParams]);
+    router.replace(expansionRedirectId ? stockLotHref(expansionRedirectId, currentBalancesHref) : strippedHref, { onlyWhileOn: balancesPath });
+  }, [currentBalancesHref, expansionRedirectId, pendingRouteAction, routeFlagKey, router, strippedHref]);
 
   if (branch && pendingRouteAction) {
     if (pendingRouteAction.branchId === null) {

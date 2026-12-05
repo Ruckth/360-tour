@@ -4,6 +4,7 @@
 // window real, a destination's route code is held back until the test releases it.
 import type { Page } from "@playwright/test";
 import { api } from "../../convex/_generated/api";
+import { branchStorageKeys } from "../../src/components/admin/branch/branch-selection";
 import { chooseBranchIfPrompted } from "../support/choose-branch.mjs";
 import { localBackend, signedInBackend } from "./backend";
 import { expect, test } from "./fixtures";
@@ -92,6 +93,31 @@ async function expectHeldOn(page: Page, source: AdminPage, held: Held) {
   await expect(page).toHaveTitle(titleOf(source));
 }
 
+/**
+ * Works in Koh Samui with a stock role, so Stock balances shows its search. These are the roles
+ * stock-workflows.spec.ts gives the same owner and also leaves in place; they are written only when
+ * missing, and if that spec writes them first, the stale-revision error is moot.
+ */
+async function workInKohSamuiStock(page: Page, owner: Awaited<ReturnType<typeof signedInBackend>>) {
+  const stock = api.commerce.stock;
+  const branch = (await owner.query(api.branches.branches.list)).find((candidate) => candidate.key === "koh-samui");
+  if (!branch) throw new Error("The integration seed must provide the Koh Samui branch.");
+  const branchId = branch._id;
+  const { email } = await owner.query(api.auth.staffAccess.myAccess);
+  if (!email) throw new Error("The integration owner must be signed in.");
+  if (!(await owner.query(stock.access, { branchId })).read) {
+    const grant = (await owner.query(stock.listGrants, { branchId, email, paginationOpts: { cursor: null, numItems: 25 } })).page.find((row) => row.email === email);
+    if (!grant) throw new Error("The integration owner must have a staff grant.");
+    await owner.mutation(stock.setGrant, {
+      branchId, staffGrantId: grant.staffGrantId, expectedRevision: grant.stockGrant?.revision ?? 0,
+      roles: { requester: true, approver: true, buyer: true, receiver: true, lead: true },
+    }).catch(async (error: unknown) => {
+      if (!(await owner.query(stock.access, { branchId })).read) throw error;
+    });
+  }
+  await page.evaluate(({ key, branchId }) => sessionStorage.setItem(key, branchId), { key: branchStorageKeys(email).session, branchId });
+}
+
 /** Clicks `held`'s link, checks the pending window, then lets it load and land. */
 async function openHeld(page: Page, source: AdminPage, held: Held, whilePending?: () => Promise<void>) {
   await sidebarLink(page, held.page).click();
@@ -124,7 +150,8 @@ test("@smoke every sidebar click lands, also while the page it leaves keeps runn
       clientMessageId: crypto.randomUUID(),
     });
 
-    // Choose the working branch once, so branch pages render rather than ask.
+    // Work in one branch, so branch pages render rather than ask, with Stock balances' search on screen.
+    await workInKohSamuiStock(page, owner);
     await page.goto("/admin/stock/balances");
     await chooseBranchIfPrompted(page, page.getByRole("heading", { name: "Balances", exact: true }));
 
@@ -169,9 +196,31 @@ test("@smoke every sidebar click lands, also while the page it leaves keeps runn
       await page.goto("/admin/settings");
       let source = byLabel("Settings");
       await expectLanded(page, source);
+      const search = page.getByRole("searchbox", { name: "Search catalog by name or SKU" });
       for (const next of held) {
-        await openHeld(page, source, next);
-        source = next.page;
+        if (next.page !== PURCHASING) {
+          await openHeld(page, source, next);
+          source = next.page;
+          continue;
+        }
+        // One real write from the page left behind: staff type in Stock balances' search while Stock
+        // purchasing loads. The box shows it, but the write must not replace the destination's entry.
+        await openHeld(page, source, next, async () => {
+          await search.fill("late write");
+          await expect(search).toHaveValue("late write");
+          await expectHeldOn(page, source, next);
+        });
+        // Stock purchasing stays, as its own entry: Back reaches Stock balances, which never took the
+        // dropped search, and Forward returns.
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await expectLanded(page, PURCHASING);
+        await page.goBack();
+        await expectLanded(page, byLabel("Stock"));
+        await expect(page).toHaveURL((url) => !url.searchParams.has("q"));
+        await expect(search).toHaveValue("");
+        await page.goForward();
+        await expectLanded(page, PURCHASING);
+        source = PURCHASING;
       }
     });
 

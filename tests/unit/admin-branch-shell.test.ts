@@ -32,7 +32,7 @@ vi.mock('convex/react', () => ({
   useQueries: () => ({}),
 }));
 vi.mock('@/platform/navigation', () => ({
-  useSettledEntry: () => '',
+  useSettledEntry: () => 0,
   usePathname: () => state.pathname,
   useSearchParams: () => new URLSearchParams(state.search),
   useRouter: () => ({ push: vi.fn(), replace: state.replace, latestLocation: () => ({ pathname: state.pathname, search: state.search }) }),
