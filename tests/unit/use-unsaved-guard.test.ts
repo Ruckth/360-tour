@@ -141,7 +141,7 @@ async function settle() {
     });
   }
 }
-/** A held Back/Forward is undone once presses pause (the guard's settle time), then everything settles. */
+/** A held Back/Forward ends once moves pause (the guard's settle time), then everything settles. */
 async function afterMoves() {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -277,7 +277,8 @@ describe("leaving a page with unsaved changes", () => {
     await act(async () => window.history.back());
     await settle();
     await act(async () => button("Discard").click());
-    await settle();
+    // Discard moves once moves have paused.
+    await afterMoves();
     expect(router.state.location.pathname).toBe("/admin/hotel");
     expect(heading()).toBe("Hotel bookings");
 
