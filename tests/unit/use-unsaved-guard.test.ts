@@ -450,7 +450,7 @@ describe("leaving a page with unsaved changes", () => {
     expect(router.state.location.pathname).toBe("/admin/editor");
   });
 
-  it("closes the question as Keep editing when the page changes under it, so a late Discard can't act", async () => {
+  it("closes the question as Keep editing when the page changes under it, and keeps it through a search the page keeps", async () => {
     // As the admin shell's access redirect: a cashier's owner page goes to checkout at once.
     await open();
     await type("Late checkout");
@@ -462,7 +462,7 @@ describe("leaving a page with unsaved changes", () => {
     expect(address()).toEqual({ router: "/admin/checkout", browser: "/admin/checkout" });
     expect(heading()).toBe("Checkout");
 
-    // A search change the editor keeps closes it too, and the next attempt asks again.
+    // A search the editor keeps (Chats' `?q=`) leaves the link where it led, so the question stays.
     await act(async () => reactRoot.unmount());
     history.destroy();
     reactRoot = createRoot(document.body.appendChild(document.createElement("div")));
@@ -473,18 +473,26 @@ describe("leaving a page with unsaved changes", () => {
     expect(dialogs()).toHaveLength(1);
     await act(async () => platformRouter.push("/admin/editor?session=a&q=villa"));
     await settle();
-    expect(dialogs()).toHaveLength(0);
+    expect(dialogs()).toHaveLength(1);
     expect(router.state.location.search).toEqual({ session: "a", q: "villa" });
+    await act(async () => button("Keep editing").click());
+    await afterMoves();
     expect(noteValue()).toBe("Late checkout");
-    await act(async () => window.history.back());
-    await settle();
+    // A search the editor guards, written without asking (after a save), closes it.
+    await clickSidebar();
+    expect(dialogs()).toHaveLength(1);
+    await act(async () => platformRouter.push("/admin/editor?session=b&q=villa", { ignoreBlocker: true }));
+    await afterMoves();
     expect(dialogs()).toHaveLength(0);
+    expect(window.location.search).toBe("?session=b&q=villa");
+    // The next attempt asks again.
     await act(async () => window.history.back());
     await settle();
     expect(dialogs()).toHaveLength(1);
     await act(async () => button("Keep editing").click());
     await afterMoves();
-    expect(router.state.location.pathname).toBe("/admin/editor");
+    expect(router.state.location.search).toEqual({ session: "b", q: "villa" });
+    expect(window.location.search).toBe("?session=b&q=villa");
     expect(noteValue()).toBe("Late checkout");
   });
 

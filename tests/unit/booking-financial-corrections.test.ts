@@ -13,6 +13,7 @@ import { BookingFinancials, RecordPaymentDialog } from "@/components/admin/Booki
 import { CancelStayDialog, ReopenBookingDialog } from "@/components/admin/BookingCorrectionDialogs";
 import { BookingHistory } from "@/components/admin/BookingHistory";
 import { BookingSheet, EditBookingDialog } from "@/components/admin/BookingSheet";
+import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 import { staffAccessFor } from "./admin-shell-convex";
 
@@ -553,6 +554,25 @@ describe("calendar booking action intent", () => {
     // No bypass: the leave guard asks about the new note before checkout replaces the page.
     expect(navigation.push).toHaveBeenCalledExactlyOnceWith("/admin/checkout?order=order1", { onlyWhileOn: "/admin/hotel" });
     expect(notes().value).toBe("Towels at 3");
+  });
+
+  it("Take payment's Discard puts back the note as saved when staff answer, so checkout doesn't ask again", async () => {
+    queries.getForAdmin.mockReturnValue(owing);
+    queries.bookingFinancials.mockReturnValue({ ...financials, money: owing.money, payments: [] });
+    queries.stayAppointments.mockReturnValue({ appointments: [], complete: true });
+    mutations.openStayCheckout.mockResolvedValue({ orderId: "order1", skipped: [] });
+    const props = { bookingId: owing._id, properties: [], onClose: vi.fn() };
+    await render(createElement(BookingSheet, props));
+    await type("booking-notes", "Late checkout");
+    await click(button("Take payment"));
+    // A colleague saves a note while the question is open.
+    queries.getForAdmin.mockReturnValue({ ...owing, adminNotes: "Gate code 4411", revision: 8 });
+    await render(createElement(BookingSheet, props));
+    await click(button("Discard"));
+    expect((document.getElementById("booking-notes") as HTMLTextAreaElement).value).toBe("Gate code 4411");
+    // Nothing typed is left, so checkout opens without a second question.
+    expect(hasDirtyUnsavedGuard()).toBe(false);
+    expect(navigation.push).toHaveBeenCalledExactlyOnceWith("/admin/checkout?order=order1", { onlyWhileOn: "/admin/hotel" });
   });
 
   it("waits for loaded money, opens the existing fixed-amount payment review once, and returns to details", async () => {

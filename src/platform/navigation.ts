@@ -1,4 +1,4 @@
-import { createBrowserHistory, deepEqual, useBlocker, useRouter as useTanstackRouter, useRouterState, useSearch, type AnyRouter, type RegisteredRouter } from "@tanstack/react-router";
+import { createBrowserHistory, deepEqual, useBlocker, useRouter as useTanstackRouter, useRouterState, useSearch, type AnyRouter, type HistoryLocation, type RegisteredRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from "react";
 import { stringifyUrlSearch } from "./search";
 
@@ -31,16 +31,23 @@ export type LeaveCheck = { blocks: (attempt: LeaveAttempt) => boolean; ask: (sig
 // The mounted blocker's check, also run for navigations that leave the app (see `navigate`).
 const leaveChecks = new Set<{ current: LeaveCheck }>();
 const stayListeners = new Set<() => void>();
-// The open question. There is one at a time: anything else that tries to leave meanwhile stays put.
-let question: AbortController | null = null;
+/**
+ * The open question, and for Back/Forward the entry Discard goes to. There is one at a time:
+ * anything else that tries to leave meanwhile stays put.
+ */
+let question: { asked: AbortController; destination?: Entry } | null = null;
 
 /** Asks once. Leaving needs Discard, given while the question still applied. */
-async function askToLeave(check: LeaveCheck) {
-  const asked = new AbortController();
+async function askToLeave(check: LeaveCheck, destination?: Entry) {
+  const asked = { asked: new AbortController(), destination };
   question = asked;
   try {
-    const leave = (await check.ask(asked.signal)) && !asked.signal.aborted;
-    if (!leave) for (const listener of stayListeners) listener();
+    const leave = (await check.ask(asked.asked.signal)) && !asked.asked.signal.aborted;
+    if (!leave) {
+      for (const listener of stayListeners) listener();
+      // A Back/Forward pressed while the dialog was open can arrive after it closed. It is held too.
+      if (guarded) holdOn(entryOf(window.history.state));
+    }
     return leave;
   } finally {
     if (question === asked) question = null;
@@ -49,7 +56,7 @@ async function askToLeave(check: LeaveCheck) {
 
 /** Closes the open question as Keep editing: the page it asked about has changed since. */
 function cancelQuestion() {
-  question?.abort();
+  question?.asked.abort();
   question = null;
 }
 
@@ -84,31 +91,129 @@ function entryOf(state: unknown) {
   const tanstack = state as { __TSR_key?: string; key?: string; __TSR_index?: number } | null;
   return { key: tanstack?.__TSR_key ?? tanstack?.key, index: tanstack?.__TSR_index ?? 0 };
 }
+type Entry = ReturnType<typeof entryOf>;
 
 /**
- * How long Back/Forward must pause before a blocked one is undone. Browsers queue history moves, so
+ * How long Back/Forward must pause before a held one is undone. Browsers queue history moves, so
  * a move made while another press is on its way lands on the wrong entry.
  */
 const SETTLE_MS = 60;
 
-// The mounted blocker's Back/Forward handler, run by the one popstate listener below.
+/**
+ * A held Back/Forward: from the move the guard kept from the router until the browser is back on the
+ * page's entry, or until Discard's move lands. Meanwhile every move belongs to it and never reaches
+ * the router, and URL writes wait: they would land on whichever entry the browser is on. Nothing else
+ * ends it: the work being saved or the question closing still lets the browser get back.
+ */
+type Hold = {
+  /** The page's entry, which the router never left. */
+  home: Entry;
+  /** URL writes (pushState/replaceState), made in order once the browser is back on `home`. */
+  writes: (() => void)[];
+  timer?: ReturnType<typeof setTimeout>;
+  /** The guard's move back to `home` is on its way. */
+  restoring: boolean;
+  /** Discard: where to go instead. `moving` once that move is on its way. */
+  leaving?: Entry;
+  moving: boolean;
+};
+let hold: Hold | null = null;
+// Whether the app's history is the guarded one, which holds Back/Forward (see `createGuardedHistory`).
+let guarded = false;
+// The mounted blocker's check for a Back/Forward that isn't held yet.
 let popGuard: ((event: PopStateEvent) => void) | null = null;
-let popGuardInstalled = false;
-function installPopGuard() {
-  if (popGuardInstalled) return;
-  popGuardInstalled = true;
-  window.addEventListener("popstate", (event) => popGuard?.(event), { capture: true });
+
+/** Holds from `home` (unless already held), and waits for presses to pause. */
+function holdOn(home: Entry) {
+  const held = (hold ??= { home, writes: [], restoring: false, moving: false });
+  clearTimeout(held.timer);
+  held.timer = setTimeout(settle, SETTLE_MS);
+}
+
+/** Once presses pause: moves the browser back to the page's entry, unless it is there already. */
+function settle() {
+  const held = hold;
+  if (!held || held.leaving) return;
+  const here = entryOf(window.history.state);
+  if (here.key === held.home.key) backHome(held);
+  else if (held.restoring) holdOn(held.home);
+  else {
+    held.restoring = true;
+    window.history.go(held.home.index - here.index);
+  }
+}
+
+/** The browser is on the page's entry again: the hold ends, and the waiting writes are made there. */
+function backHome(held: Hold) {
+  clearTimeout(held.timer);
+  hold = null;
+  for (const write of held.writes) write();
+}
+
+/** Discard on a held Back/Forward: one move to `destination`, after the guard's own move back has landed. */
+function leaveTo(destination: Entry) {
+  const held = (hold ??= { home: entryOf(window.history.state), writes: [], restoring: false, moving: false });
+  clearTimeout(held.timer);
+  held.leaving = destination;
+  if (!held.restoring) move(held, destination);
+}
+
+function move(held: Hold, destination: Entry) {
+  const here = entryOf(window.history.state);
+  held.moving = true;
+  if (here.key !== destination.key) window.history.go(destination.index - here.index);
+  // Already there (Discard before the move back): the router follows the browser.
+  else window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
+}
+
+function onPopState(event: PopStateEvent) {
+  const held = hold;
+  if (!held) return popGuard?.(event);
+  // Discard's move has landed, and the router follows it. The page's waiting writes are dropped:
+  // the router has them, and the page they describe is being left.
+  if (held.moving) {
+    hold = null;
+    return;
+  }
+  event.stopImmediatePropagation();
+  held.restoring = false;
+  if (held.leaving) move(held, held.leaving);
+  else if (entryOf(window.history.state).key === held.home.key) backHome(held);
+  else holdOn(held.home);
 }
 
 /**
  * The app's browser history (`getRouter`), with the leave guard's popstate listener ahead of
  * TanStack's. Browsers run a window's listeners in the order they were added, capture or not, and a
- * held Back/Forward must never reach the router. On the server, undefined: the router's own history.
+ * held Back/Forward must never reach the router. URL writes wait while one is held (see `Hold`).
+ * On the server, undefined: the router's own history.
  */
 export function createGuardedHistory() {
   if (typeof window === "undefined") return undefined;
-  installPopGuard();
-  return createBrowserHistory();
+  if (!guarded) window.addEventListener("popstate", onPopState, { capture: true });
+  guarded = true;
+  const history = createBrowserHistory();
+  for (const method of ["pushState", "replaceState"] as const) {
+    // TanStack's own, which tells the router about writes made by other code.
+    const write = window.history[method];
+    window.history[method] = (data: unknown, unused: string, url?: string | URL | null) => {
+      if (!hold) return write.call(window.history, data, unused, url);
+      // TanStack's own write has told the router already, so it stays quiet when it is made.
+      const quiet = history._ignoreSubscribers;
+      hold.writes.push(() => {
+        history._ignoreSubscribers = quiet;
+        write.call(window.history, data, unused, url);
+        history._ignoreSubscribers = false;
+      });
+    };
+  }
+  const destroy = history.destroy;
+  history.destroy = () => {
+    clearTimeout(hold?.timer);
+    hold = null;
+    destroy();
+  };
+  return history;
 }
 
 /** `/admin/chats/` and `/admin/chats` are the same page. */
@@ -250,13 +355,13 @@ export function useRouter() {
 /**
  * While `enabled`, router navigations that `check.blocks` (links, push/replace, Back/Forward, full URLs)
  * wait for `check.ask`, one question at a time, and reload or closing the tab gets the browser's prompt.
- * A push or replace that happens while the question is open (a redirect, a save) closes it as Keep
- * editing, so a late Discard never acts on a page that has changed.
+ * A push or replace made while the question is open closes it as Keep editing when it changes what the
+ * question is about: another page, a search param the check guards, or the entry Forward would reach.
  *
- * Back/Forward have already moved the browser when they are heard. This blocker hears them first
- * and keeps them from the router, so the page stays. The browser goes back to the page's history entry
- * (found by TanStack's key, not by counting moves) once presses stop. Discard then goes to the entry
- * the first press reached, and only that move reaches the router.
+ * Back/Forward have already moved the browser when they are heard. With the guarded history this
+ * blocker hears them first and holds them (see `Hold`): the router never sees them, so the page stays,
+ * and the browser goes back to the page's entry (by TanStack's key) once presses pause. Discard goes to
+ * the entry the first press reached, and only that move reaches the router.
  *
  * TanStack's browser history keeps its own beforeunload listener for the page's lifetime; it only
  * prevents unloading while this is enabled.
@@ -267,75 +372,55 @@ export function useNavigationBlocker(enabled: boolean, check: LeaveCheck) {
   useEffect(() => {
     latest.current = check;
   });
-  // Close the question when the history changes under it, or when its host (and dialog) unmounts.
+  const attempt = useCallback(
+    (from: { pathname: string; search: string }, to: { pathname: string; search: string }): LeaveAttempt => ({
+      pathChanges: from.pathname !== to.pathname,
+      changedSearch: changedSearch(router.options.parseSearch(from.search), router.options.parseSearch(to.search)),
+    }),
+    [router],
+  );
+  // Close the question when the page changes under it, or when its host (and dialog) unmounts.
   useEffect(() => {
-    const stop = router.history.subscribe(({ action }: { action: { type: string } }) => {
-      if (action.type === "PUSH" || action.type === "REPLACE") cancelQuestion();
+    let shown: HistoryLocation = router.history.location;
+    const stop = router.history.subscribe(({ location, action }: { location: HistoryLocation; action: { type: string } }) => {
+      const before = shown;
+      shown = location;
+      if (!question || (action.type !== "PUSH" && action.type !== "REPLACE")) return;
+      const change = attempt(before, location);
+      // A push drops the entries ahead of the page, where a held Forward would have gone.
+      const { destination } = question;
+      const dropsDestination = action.type === "PUSH" && destination !== undefined && destination.index > entryOf(before.state).index;
+      if (change.pathChanges || dropsDestination || latest.current.blocks(change)) cancelQuestion();
     });
     return () => {
       stop();
       cancelQuestion();
     };
-  }, [router]);
+  }, [attempt, router]);
   useEffect(() => {
     if (!enabled) return;
     leaveChecks.add(latest);
-    // The entry the page shows: the router's, which a held Back/Forward never moves.
-    const home = () => entryOf(router.history.location.state);
-    let settling: ReturnType<typeof setTimeout> | undefined;
-    // Discard's move, let through to the router when it lands.
-    let release: string | undefined;
-    const settle = () => {
-      clearTimeout(settling);
-      settling = setTimeout(() => {
-        settling = undefined;
-        const here = entryOf(window.history.state);
-        const to = home();
-        if (here.key !== to.key) window.history.go(to.index - here.index);
-      }, SETTLE_MS);
-    };
-    const leave = (destination: ReturnType<typeof entryOf>) => {
-      clearTimeout(settling);
-      settling = undefined;
-      const here = entryOf(window.history.state);
-      release = destination.key;
-      if (here.key !== destination.key) window.history.go(destination.index - here.index);
-      // Still there (Discard before the move back): the router follows the browser.
-      else window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
-    };
-    const onPopState = (event: PopStateEvent) => {
-      const here = entryOf(window.history.state);
-      const released = release !== undefined && release === here.key;
-      release = undefined;
-      if (released) return;
-      const to = home();
+    const onPop = (event: PopStateEvent) => {
       const page = router.history.location;
-      const held =
-        here.key === to.key ||
-        question !== null ||
-        settling !== undefined ||
-        latest.current.blocks({
-          pathChanges: window.location.pathname !== page.pathname,
-          changedSearch: changedSearch(router.options.parseSearch(page.search), router.options.parseSearch(window.location.search)),
-        });
+      const home = entryOf(page.state);
+      const here = entryOf(window.history.state);
+      // Back on the page's own entry: TanStack undoing a move another blocker refused. Its business.
+      if (here.key === home.key) return;
       // A move that loses nothing (a hash, a param the page keeps) reaches the router as usual.
-      if (!held) return;
+      if (!question && !latest.current.blocks(attempt(page, window.location))) return;
       event.stopImmediatePropagation();
-      if (here.key === to.key) return;
-      settle();
+      holdOn(home);
       if (question) return;
-      void askToLeave(latest.current).then((discard) => {
-        if (discard) leave(here);
+      void askToLeave(latest.current, here).then((discard) => {
+        if (discard) leaveTo(here);
       });
     };
-    installPopGuard();
-    popGuard = onPopState;
+    popGuard = onPop;
     return () => {
       leaveChecks.delete(latest);
-      if (popGuard === onPopState) popGuard = null;
-      clearTimeout(settling);
+      if (popGuard === onPop) popGuard = null;
     };
-  }, [enabled, router]);
+  }, [attempt, enabled, router]);
   const shouldBlockFn = useCallback(
     ({ action, current, next }: { action: string; current: { pathname: string; search: unknown }; next: { pathname: string; search: unknown } }) => {
       // Back/Forward reach the router only once allowed (see `onPopState`).
