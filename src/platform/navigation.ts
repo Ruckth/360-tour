@@ -1,14 +1,27 @@
-import { useRouter as useTanstackRouter, useRouterState, type AnyRouter } from "@tanstack/react-router";
+import { useRouter as useTanstackRouter, useRouterState, useSearch, type AnyRouter } from "@tanstack/react-router";
 import { useMemo } from "react";
+import { stringifyUrlSearch } from "./search";
 
-type NavigationOptions = { scroll?: boolean };
+/** `onlyWhileOn`: drop the navigation once the router has left that path or is on its way to another. */
+type NavigationOptions = { scroll?: boolean; onlyWhileOn?: string };
 
+/** The router's location: during a pending navigation, already the destination. Right for app chrome (the sidebar). */
 export function usePathname() {
   return useRouterState({ select: (state) => state.location.pathname });
 }
 
+/** The router's search params: during a pending navigation, already the destination's. Pages use `usePageSearchParams`. */
 export function useSearchParams() {
   const search = useRouterState({ select: (state) => state.location.searchStr });
+  return useMemo(() => new URLSearchParams(search), [search]);
+}
+
+/**
+ * The search params of the page this component renders in, read from its route match. They stay the
+ * same while a navigation to another page is pending, so the page never reacts to the next page's URL.
+ */
+export function usePageSearchParams() {
+  const search = useSearch({ strict: false, select: (params) => stringifyUrlSearch(params) });
   return useMemo(() => new URLSearchParams(search), [search]);
 }
 
@@ -22,6 +35,8 @@ export function useRouter() {
   const router = useTanstackRouter<AnyRouter>();
   return useMemo(() => {
     function navigate(href: string, replace: boolean, options: NavigationOptions = {}) {
+      // latestLocation already holds a navigation that has started but not rendered yet.
+      if (options.onlyWhileOn !== undefined && router.latestLocation.pathname !== options.onlyWhileOn) return;
       void router.navigate({
         href,
         replace,

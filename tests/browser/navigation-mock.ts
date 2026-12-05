@@ -36,6 +36,8 @@ export function usePathname() {
 export function useSearchParams() {
   return useSyncExternalStore(subscribe, readParams, readParams);
 }
+/** Fixtures have no pending navigations, so the page's params are the router's. */
+export const usePageSearchParams = useSearchParams;
 export function useRouter() {
   return router;
 }

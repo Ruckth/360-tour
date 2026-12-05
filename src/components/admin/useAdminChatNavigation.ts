@@ -2,13 +2,14 @@
 
 import type { Id } from "convex/_generated/dataModel";
 import { useCallback, useEffect, useRef } from "react";
-import { useRouter, useSearchParams } from "@/platform/navigation";
+import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { FILTER_DEFAULTS, type FilterParam } from "./admin-chat-filters";
 
 /** Keeps the queue URL and draft guard in sync with the phone conversation dialog. */
 export function useAdminChatNavigation(compact: boolean) {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  // This page's own URL: a sidebar navigation that has started must not look like "no chat selected".
+  const searchParams = usePageSearchParams();
   const navigationQueryRef = useRef(searchParams.toString());
   const queueHistory = useRef<string | null>(null);
   const queueTrigger = useRef<HTMLButtonElement>(null);
@@ -39,7 +40,8 @@ export function useAdminChatNavigation(compact: boolean) {
       const commit = () => {
         navigationQueryRef.current = query;
         const navigate = push ? router.push : router.replace;
-        navigate(`/admin/chats${query ? `?${query}` : ""}`, { scroll: false });
+        // Dropped once staff have left Chats, so a late write can't pull them back.
+        navigate(`/admin/chats${query ? `?${query}` : ""}`, { scroll: false, onlyWhileOn: "/admin/chats" });
       };
       if (params.get("session") !== new URLSearchParams(navigationQueryRef.current).get("session")) {
         void leaveReply.current().then(leave => { if (leave) commit(); });

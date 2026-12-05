@@ -43,6 +43,7 @@ vi.mock("@/platform/auth", () => ({
 }));
 vi.mock("@/platform/navigation", () => ({
   useSearchParams: () => mocks.search,
+  usePageSearchParams: () => mocks.search,
   useRouter: () => ({ replace: mocks.replace }),
 }));
 vi.mock("convex/react", () => ({
