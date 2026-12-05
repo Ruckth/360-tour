@@ -3,8 +3,14 @@ import { useRef } from "react";
 /** Set on the page region while another page loads; that page places focus once it renders (AdminMain). */
 export const PAGE_LOADING = "data-page-loading";
 
-/** A dialog closed while a page loaded, with its opener: for a navigation that ends on the same page instead. */
-let deferred: { opener: HTMLElement | null } | null = null;
+/**
+ * Per loading page region (one shell): a dialog closed while its page loaded, with its opener, for a
+ * navigation that ends on the same page instead. A remounted shell has a new region, so starts clean.
+ */
+const deferred = new WeakMap<Element, { opener: HTMLElement | null }>();
+
+/** An element focus can go back to: never <body> (as when Safari doesn't focus a clicked button) or a removed one. */
+const focusable = (element: Element | null) => (element instanceof HTMLElement && element !== document.body && element.isConnected ? element : null);
 
 /**
  * For a closing dialog or sheet: whether focus should stay where it is instead of going back to its
@@ -16,27 +22,30 @@ let deferred: { opener: HTMLElement | null } | null = null;
 export function keepFocusOnClose(opener: Element | null): boolean {
   const active = document.activeElement;
   if (active && active !== document.body) return true;
-  if (!document.querySelector(`[${PAGE_LOADING}]`)) return false;
-  deferred = { opener: opener instanceof HTMLElement ? opener : null };
+  const region = document.querySelector(`[${PAGE_LOADING}]`);
+  if (!region) return false;
+  deferred.set(region, { opener: focusable(opener) });
   return true;
 }
 
-/** Once, as a navigation settles: the dialog closed while it loaded (see keepFocusOnClose), or null. */
-export function takeDeferredFocus() {
-  const taken = deferred;
-  deferred = null;
+/** Once, as a navigation in `region` settles: the dialog closed while it loaded (see keepFocusOnClose), or null. */
+export function takeDeferredFocus(region: Element) {
+  const taken = deferred.get(region) ?? null;
+  deferred.delete(region);
   return taken;
 }
 
 /**
  * A Radix dialog's autofocus handlers (Dialog, Sheet): the caller's, then, on close, keepFocusOnClose
- * with the element that had focus when the dialog opened.
+ * with its opener: the trigger, as Radix returns focus there, else what had focus when it opened.
  */
 export function useDialogFocus({ onOpenAutoFocus, onCloseAutoFocus }: { onOpenAutoFocus?: (event: Event) => void; onCloseAutoFocus?: (event: Event) => void }) {
   const opener = useRef<Element | null>(null);
   return {
     onOpenAutoFocus: (event: Event) => {
-      opener.current = document.activeElement;
+      const id = event.currentTarget instanceof Element ? event.currentTarget.id : "";
+      const trigger = id ? [...document.querySelectorAll("[aria-controls]")].find((element) => element.getAttribute("aria-controls") === id) ?? null : null;
+      opener.current = focusable(trigger) ?? focusable(document.activeElement);
       onOpenAutoFocus?.(event);
     },
     onCloseAutoFocus: (event: Event) => {

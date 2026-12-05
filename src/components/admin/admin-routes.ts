@@ -1,16 +1,18 @@
 import { BedDouble, Boxes, Building2, CalendarClock, HelpCircle, House, Mail, Megaphone, MessageCircle, Settings, ShoppingBag, UsersRound, type LucideIcon } from "lucide-react";
+import type { RegisteredRouter } from "@tanstack/react-router";
 import type { AppHref } from "@/platform/navigation";
 
 /**
- * `hrefs` with the Staff bookings tab route (`/admin/staff/$tab`) narrowed to the real tabs. Derived from
- * the route, so it names no Staff tab at all once that route is renamed.
+ * The Staff bookings tab hrefs, when `RoutePaths` (the generated route paths) has the exact tab route
+ * `/admin/staff/$tab`; none once that route is renamed or moved, even within `/admin/staff`.
  */
-export type WithStaffTabs<Href extends string> =
-  Href extends `/admin/staff/${string}?${string}` ? `/admin/staff/${AdminStaffTab}?${string}`
-  : Href extends `/admin/staff/${string}` ? `/admin/staff/${AdminStaffTab}`
-  : Href;
-/** A registered admin path; a Staff bookings tab must be a real one (`/admin/staff/typo` fails typecheck). */
-export type AdminHref = WithStaffTabs<AppHref>;
+export type StaffTabHref<RoutePaths extends string> =
+  "/admin/staff/$tab" extends RoutePaths ? `/admin/staff/${AdminStaffTab}` | `/admin/staff/${AdminStaffTab}?${string}` : never;
+/**
+ * A registered admin path; under `/admin/staff/` only the real Staff bookings tabs (`/admin/staff/typo`
+ * fails typecheck).
+ */
+export type AdminHref = Exclude<AppHref, `/admin/staff/${string}`> | StaffTabHref<RegisteredRouter["routeTree"]["types"]["fileRouteTypes"]["to"]>;
 
 /**
  * `href` must name a registered route (so renaming a route breaks typecheck, not the sidebar).

@@ -12,7 +12,7 @@ import {
   searchAdminNav,
   type AdminHref,
   type AdminNavLink,
-  type WithStaffTabs,
+  type StaffTabHref,
 } from "@/components/admin/admin-routes";
 
 describe("admin routes", () => {
@@ -205,11 +205,13 @@ describe("admin routes", () => {
       // @ts-expect-error Nor with a query.
       "/admin/staff/typo?date=2026-12-05",
     ];
-    // Were "/admin/staff/$tab" renamed (here to "/admin/spa/$tab"), the tabs would name no route.
-    // @ts-expect-error The Staff tab hrefs come from the route, not from the tab list alone.
-    const renamed: WithStaffTabs<"/admin/hotel" | `/admin/spa/${string}`> = "/admin/staff/calendar";
-    const registered: WithStaffTabs<"/admin/hotel" | `/admin/staff/${string}`> = "/admin/staff/calendar";
-    expect([...hrefs, renamed, registered]).toHaveLength(6);
+    // Were "/admin/staff/$tab" renamed, the tabs would name no route, even when it stays under /admin/staff.
+    // @ts-expect-error Renamed to "/admin/spa/$tab".
+    const renamed: StaffTabHref<"/admin/hotel" | "/admin/spa/$tab"> = "/admin/staff/calendar";
+    // @ts-expect-error Moved to "/admin/staff/schedule/$tab".
+    const moved: StaffTabHref<"/admin/hotel" | "/admin/staff/schedule/$tab"> = "/admin/staff/calendar";
+    const registered: StaffTabHref<"/admin/hotel" | "/admin/staff/$tab"> = "/admin/staff/calendar";
+    expect([...hrefs, renamed, moved, registered]).toHaveLength(7);
   });
 
   it.each([

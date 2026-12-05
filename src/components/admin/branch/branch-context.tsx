@@ -6,7 +6,7 @@ import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { hasUnsavedChanges } from "@/lib/react/use-unsaved-changes";
-import { usePagePathname, usePathname, useRouter, useSearchParams } from "@/platform/navigation";
+import { usePagePathname, usePageSearchParams, useRouter } from "@/platform/navigation";
 import {
   branchReadOnlyRoute,
   branchRouteScope,
@@ -79,14 +79,14 @@ const local = () => window.localStorage;
 export function AdminBranchProvider({ children }: { children: ReactNode }) {
   const access = useStaffAccess();
   const confirm = useConfirm();
-  const pathname = usePathname();
-  const search = useSearchParams();
+  // The page on screen: while another page loads, still this one. Its scope key (and so the page under
+  // it) stays put until the next page renders, and a branch switch rewrites this page's URL, not the
+  // destination's (the switch supersedes that navigation: staff acted on the page they see).
+  const pathname = usePagePathname();
+  const search = usePageSearchParams();
   const router = useRouter();
-  // Whose data the page on screen shows. While another page loads it is still this page's, so its
-  // scope key (and the page under it) stays put until the next page renders.
-  const pagePathname = usePagePathname();
-  const readOnly = branchReadOnlyRoute(pagePathname);
-  const scope = branchRouteScope(pagePathname);
+  const readOnly = branchReadOnlyRoute(pathname);
+  const scope = branchRouteScope(pathname);
   const branches = access.branches;
   const keys = useMemo(() => branchStorageKeys(access.email), [access.email]);
   const [remembered, setRemembered] = useState<{ session: string | null; device: string | null }>(() =>

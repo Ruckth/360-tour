@@ -37,12 +37,14 @@ export function AdminMain({ className, children }: { className?: string; childre
       origin.current = document.activeElement;
     },
     onRendered: () => {
-      takeDeferredFocus();
-      if (main.current) focusPageHeading(main.current, origin.current);
+      if (main.current) {
+        takeDeferredFocus(main.current);
+        focusPageHeading(main.current, origin.current);
+      }
       origin.current = null;
     },
     onSettled: () => {
-      const closed = takeDeferredFocus();
+      const closed = main.current ? takeDeferredFocus(main.current) : null;
       const wasInApp = closed !== null || (origin.current !== null && origin.current !== document.body);
       if (main.current && wasInApp) recoverFocus(main.current, closed?.opener ?? null);
       origin.current = null;
@@ -81,8 +83,9 @@ function focusPageHeading(main: HTMLElement, origin: Element | null) {
 function recoverFocus(main: HTMLElement, opener: HTMLElement | null) {
   const active = document.activeElement;
   if ((active && active !== document.body) || document.querySelector(OPEN_DIALOG)) return;
-  if (opener?.isConnected) opener.focus({ preventScroll: true });
-  else focusHeading(main);
+  opener?.focus({ preventScroll: true });
+  // No opener, or it took no focus (hidden, disabled, gone).
+  if (!document.activeElement || document.activeElement === document.body) focusHeading(main);
 }
 
 function focusHeading(main: HTMLElement) {
