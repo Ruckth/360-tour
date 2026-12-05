@@ -31,7 +31,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { staffDateTime } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
-import { useRouter, useSearchParams } from "@/platform/navigation";
+import { usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
 import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { stockLotHref, STOCK_MAX_LINES, STOCK_PAGE_SIZE, stripSearchParams } from "./stock-format";
 import { StockBalanceRow, type BalanceRow } from "./StockBalanceRow";
@@ -73,10 +73,27 @@ function createBatchSession(kind: BatchSession["kind"], rows: BalanceRow[], scop
 export function StockBalancesView() {
   const { current: branch } = useAdminBranch();
   const router = useRouter();
-  const searchParams = useSearchParams();
+  // This page's own URL: a navigation to another page that has started doesn't empty its filters.
+  const searchParams = usePageSearchParams();
   const viewParam = searchParams.get("view");
   const view = viewParam === "recount" || viewParam === "low-stock" ? viewParam : "catalog";
-  const search = view === "catalog" ? searchParams.get("q") ?? "" : "";
+  const urlSearch = view === "catalog" ? searchParams.get("q") ?? "" : "";
+  // The search box and the filtering follow what staff type here; each edit replaces this entry's URL,
+  // which commits a moment later and never feeds back. The URL's search takes over when staff move to
+  // another history entry (Back, Forward, a link), and until staff type here (a branch change's cleanup
+  // replaces the entry this page has just remounted on). `owed` is the view of an edit made while staff
+  // were leaving, which `onlyWhileOn` dropped: it is written once the router settles back on this entry.
+  const settledEntry = useSettledEntry();
+  const [box, setBox] = useState(() => ({ search: urlSearch, entry: settledEntry, typed: false, owed: null as BalanceView | null }));
+  if (settledEntry !== null) {
+    if (settledEntry !== box.entry || (!box.typed && box.search !== urlSearch)) {
+      setBox({ search: urlSearch, entry: settledEntry, typed: false, owed: null });
+    } else if (box.owed === view && box.search === urlSearch) {
+      // The owed edit has landed, or the URL already said the same.
+      setBox({ ...box, owed: null });
+    }
+  }
+  const search = box.search;
   const receiveVariantParam = searchParams.get("receiveVariantId") as Id<"productVariants"> | null;
   const countVariantParam = searchParams.get("countVariantId") as Id<"productVariants"> | null;
 
@@ -89,13 +106,23 @@ export function StockBalancesView() {
   const currentBalancesHref = returnParams.size ? `${balancesPath}?${returnParams}` : balancesPath;
   const encodedReturnTo = encodeURIComponent(currentBalancesHref);
 
-  function replaceFilters(nextView: BalanceView, nextSearch = "") {
+  /** This page's URL: the committed one, with the search staff see now (and `view`, if given). */
+  function pageParams(nextView = view, nextSearch = search) {
     const params = new URLSearchParams(searchParams);
     if (nextView !== "catalog") params.set("view", nextView);
     else params.delete("view");
     if (nextView === "catalog" && nextSearch) params.set("q", nextSearch);
     else params.delete("q");
-    router.replace(params.size ? `${balancesPath}?${params}` : balancesPath, { scroll: false });
+    return params;
+  }
+
+  function replaceFilters(nextView: BalanceView, nextSearch = "") {
+    // Dropped while staff are on their way to another page: it would replace that page's entry and pull
+    // the router back. The edit stays on screen and is owed to the URL (see below).
+    const leaving = router.latestLocation().pathname !== balancesPath;
+    setBox((current) => ({ ...current, search: nextView === "catalog" ? nextSearch : "", typed: true, owed: leaving ? nextView : null }));
+    const params = pageParams(nextView, nextSearch);
+    router.replace(params.size ? `${balancesPath}?${params}` : balancesPath, { scroll: false, onlyWhileOn: balancesPath });
   }
 
   // Active sheets (ordered targets frozen into batchSession at launch, capped at STOCK_MAX_LINES)
@@ -159,15 +186,17 @@ export function StockBalancesView() {
     }
   }
 
-  // Consume the action only after the selected branch resolves the requested item.
+  // Once the router has settled on this page, its URL catches up: with an edit owed from while staff were
+  // leaving, and without a prefill flag consumed below (only after the selected branch resolves the item).
+  // Built from the latest committed URL: with nothing owed, only the flags go and everything else stays as
+  // it is. While staff are on their way elsewhere it waits: Back to this entry settles the router here again.
+  const flagUsed = Boolean(routeFlagKey) && !pendingRouteAction;
+  const settledHref = stripSearchParams(balancesPath, box.owed ? pageParams(box.owed) : searchParams, flagUsed ? ["receiveVariantId", "countVariantId"] : []);
   useEffect(() => {
-    if (!routeFlagKey || pendingRouteAction) return;
-    router.replace(
-      expansionRedirectId
-        ? stockLotHref(expansionRedirectId, currentBalancesHref)
-        : stripSearchParams("/admin/stock/balances", searchParams, ["receiveVariantId", "countVariantId"]),
-    );
-  }, [currentBalancesHref, expansionRedirectId, pendingRouteAction, routeFlagKey, router, searchParams]);
+    if (settledEntry === null) return;
+    if (flagUsed && expansionRedirectId) router.replace(stockLotHref(expansionRedirectId, currentBalancesHref), { onlyWhileOn: balancesPath });
+    else if (flagUsed || box.owed) router.replace(settledHref, { scroll: false, onlyWhileOn: balancesPath });
+  }, [box.owed, currentBalancesHref, expansionRedirectId, flagUsed, router, settledEntry, settledHref]);
 
   if (branch && pendingRouteAction) {
     if (pendingRouteAction.branchId === null) {

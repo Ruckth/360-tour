@@ -52,7 +52,7 @@ vi.mock("convex/react", () => ({
 }));
 vi.mock("@/platform/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(state.tab ? `tab=${state.tab}` : ""),
+  usePageSearchParams: () => new URLSearchParams(state.tab ? `tab=${state.tab}` : ""),
 }));
 vi.mock("@/components/admin/SetupChecklist", () => ({ SetupChecklistCard: () => null }));
 vi.mock("@/components/admin/useChannelConfig", () => ({

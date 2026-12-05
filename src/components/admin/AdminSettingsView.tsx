@@ -14,7 +14,7 @@ import {
   type SettingsInput,
 } from "convex/shared/siteSettings";
 import { RotateCw } from "lucide-react";
-import { useRouter, useSearchParams } from "@/platform/navigation";
+import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
@@ -65,7 +65,8 @@ function PanelSpinner({ label }: { label: string }) {
 
 export function AdminSettingsView() {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  // This page's own URL: while another page loads, the open tab stays (not Business, the default).
+  const searchParams = usePageSearchParams();
   const access = useStaffAccess();
   // Changing settings needs the settings capability; Team and Branches need manageTeam (owners).
   const readOnly = !access.capabilities.settings;
@@ -93,11 +94,6 @@ export function AdminSettingsView() {
     router.replace(adminSettingsTabPath(next), { scroll: false, ignoreBlocker: true });
     return true;
   };
-  const legacyTab = searchParams.get("tab") === "admins";
-  // Old ?tab=admins links open Team under its own address.
-  useEffect(() => {
-    if (legacyTab) router.replace(adminSettingsTabPath("team"), { scroll: false, ignoreBlocker: true });
-  }, [legacyTab, router]);
   const settings = useQuery(api.settings.settings.get, {});
 
 

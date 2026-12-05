@@ -15,6 +15,9 @@ export type AppHref = AppPath | `${AppPath}?${string}`;
 
 /**
  * `onlyWhileOn`: drop the navigation once the router has left that path or is on its way to another.
+ * Every write from an effect, or from a timer or promise an effect started, passes the page's own path
+ * (the `navigation/no-effect-url-writes` lint rule): the page is still on screen while the next one
+ * loads, and its write would abort that navigation.
  * `ignoreBlocker`: skip the unsaved-changes prompt, for a URL change made after saving or after the
  * editor already asked (see `useUnsavedGuard`).
  */
@@ -358,12 +361,32 @@ const pageOf = (location: Located, pagePath?: PagePath) => {
   return pagePath ? pagePath(pathname) : pathname;
 };
 
-/** The router's location: during a pending navigation, already the destination. Right for app chrome (the sidebar). */
+/*
+ * Two views of the URL. TanStack moves its location to the destination as soon as a navigation starts,
+ * while the page on screen stays mounted (and keeps running effects) until the next page renders:
+ *
+ * - Pending (`usePathname`, `useSearchParams`, `router.latestLocation()`): where the router is or is
+ *   heading. Right for app chrome that should follow a click at once (the sidebar highlight), and for
+ *   inputs driven straight by the URL, which must see the page's own write in the same render.
+ * - Committed (`usePagePathname`, `usePageSearchParams`): the page on screen, from its route match. Right
+ *   for what a page renders and acts on, so it never shows or reacts to the next page's URL (a filter
+ *   emptying, a tab switching back to its default). It follows the page's own URL writes once they commit,
+ *   a moment after the write: an input bound to it keeps what was typed in local state until then.
+ */
+
+/**
+ * The router's location: during a pending navigation, already the destination's path. For app chrome
+ * (the sidebar); a page reads `usePagePathname`.
+ */
 export function usePathname() {
   return useRouterState({ select: (state) => state.location.pathname });
 }
 
-/** The router's search params: during a pending navigation, already the destination's. Pages use `usePageSearchParams`. */
+/**
+ * The router's search params: during a pending navigation, already the destination's. For chrome, and for
+ * a page input bound straight to the URL. Anything else a page shows or decides from its URL reads
+ * `usePageSearchParams`, or it flashes the next page's values while that page loads.
+ */
 export function useSearchParams() {
   const search = useRouterState({ select: (state) => state.location.searchStr });
   return useMemo(() => new URLSearchParams(search), [search]);
@@ -372,6 +395,7 @@ export function useSearchParams() {
 /**
  * The search params of the page this component renders in, read from its route match. They stay the
  * same while a navigation to another page is pending, so the page never reacts to the next page's URL.
+ * After the page's own `push`/`replace` they change once that navigation commits, not in the same render.
  */
 export function usePageSearchParams() {
   const search = useSearch({ strict: false, select: (params) => stringifyUrlSearch(params) });
@@ -381,6 +405,19 @@ export function usePageSearchParams() {
 /** The pathname of the page on screen: during a pending navigation, still the current page's. */
 export function usePagePathname() {
   return useRouterState({ select: (state) => withoutTrailingSlash(state.matches.at(-1)?.pathname ?? state.location.pathname) });
+}
+
+/**
+ * The position in history of the entry the router has settled on (TanStack's index), or null while a
+ * navigation or a search update loads. Back, Forward and a push move it; a replace (a page writing its
+ * own URL) keeps it. For work that waits until staff's navigation is over, and for a page whose local
+ * state takes the URL's values only when staff move to another entry.
+ *
+ * Known limit: a `#fragment` typed into the address bar adds an entry with the same index as the one
+ * before it, so Back or Forward between those two entries doesn't count as a move.
+ */
+export function useSettledEntry() {
+  return useRouterState({ select: (state) => (state.status === "idle" ? state.resolvedLocation?.state.__TSR_index ?? 0 : null) });
 }
 
 /**

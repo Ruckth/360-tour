@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   facts: [] as unknown[],
 }));
 vi.mock("@/platform/navigation", () => ({
-  useSearchParams: () => mocks.search,
+  usePageSearchParams: () => mocks.search,
   useRouter: () => ({ replace: mocks.replace, push: vi.fn() }),
 }));
 vi.mock("convex/react", () => ({

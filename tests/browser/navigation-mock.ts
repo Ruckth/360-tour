@@ -10,6 +10,8 @@ const initialParams = new URLSearchParams(location.search);
 const pathname = initialParams.get("path") ?? "/";
 let live = false;
 let currentParams = initialParams;
+// Each live navigation lands at once. A push moves to the next history entry; a replace keeps it.
+let settledEntry = 0;
 const listeners = new Set<() => void>();
 
 export function enableLiveNavigation() {
@@ -26,7 +28,7 @@ function changedSearch(next: URLSearchParams) {
   return [...keys].filter((key) => currentParams.getAll(key).join("\n") !== next.getAll(key).join("\n"));
 }
 
-async function navigate(href: string, options: { ignoreBlocker?: boolean } = {}) {
+async function navigate(href: string, options: { ignoreBlocker?: boolean } = {}, push = false) {
   if (!options.ignoreBlocker) {
     const url = new URL(href, location.origin);
     const attempt = { pathChanges: url.pathname !== pathname, changedSearch: changedSearch(url.searchParams) };
@@ -41,10 +43,11 @@ async function navigate(href: string, options: { ignoreBlocker?: boolean } = {})
   window.dispatchEvent(new CustomEvent("fixture-navigation", { detail: href }));
   if (!live) return;
   currentParams = new URL(href, location.origin).searchParams;
+  if (push) settledEntry += 1;
   listeners.forEach((listener) => listener());
 }
 const latestLocation = () => ({ pathname, search: currentParams.toString() });
-const router = { push: navigate, replace: navigate, latestLocation, back: () => undefined, forward: () => undefined, refresh: () => undefined, prefetch: () => undefined };
+const router = { push: (href: string, options?: { ignoreBlocker?: boolean }) => navigate(href, options, true), replace: navigate, latestLocation, back: () => undefined, forward: () => undefined, refresh: () => undefined, prefetch: () => undefined };
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => {
@@ -52,6 +55,7 @@ const subscribe = (listener: () => void) => {
   };
 };
 const readParams = () => currentParams;
+const readSettledEntry = () => settledEntry;
 
 export function usePathname() {
   return pathname;
@@ -73,6 +77,10 @@ export function useNavigationPending() {
   return false;
 }
 export function usePageChange() {}
+/** Fixtures never have a navigation loading: the router is always settled, on the next entry after a push. */
+export function useSettledEntry() {
+  return useSyncExternalStore(subscribe, readSettledEntry, readSettledEntry);
+}
 (window as unknown as { fixtureRouter: typeof router }).fixtureRouter = router;
 
 /** The router's blocker: fixture navigations wait for it, and reload or close is prevented. */

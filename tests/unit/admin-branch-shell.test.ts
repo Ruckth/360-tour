@@ -32,9 +32,10 @@ vi.mock('convex/react', () => ({
   useQueries: () => ({}),
 }));
 vi.mock('@/platform/navigation', () => ({
+  useSettledEntry: () => 0,
   usePathname: () => state.pathname,
   useSearchParams: () => new URLSearchParams(state.search),
-  useRouter: () => ({ push: vi.fn(), replace: state.replace }),
+  useRouter: () => ({ push: vi.fn(), replace: state.replace, latestLocation: () => ({ pathname: state.pathname, search: state.search }) }),
   usePagePathname: () => state.pathname,
   usePageSearchParams: () => new URLSearchParams(state.search),
   useNavigationPending: () => false,
@@ -427,7 +428,7 @@ describe('access changes', () => {
     await render();
     const banner = [...document.querySelectorAll('[role="status"]')].find((node) => node.textContent?.includes('Your access'));
     expect(banner?.textContent).toContain('Unsaved changes for Phuket were discarded.');
-    expect(state.replace).toHaveBeenCalledWith('/admin/staff/calendar', { ignoreBlocker: true });
+    expect(state.replace).toHaveBeenCalledWith('/admin/staff/calendar', { ignoreBlocker: true, onlyWhileOn: '/admin/staff/calendar' });
   });
 
   it('drops the property record URL when its working branch is revoked', async () => {
@@ -438,7 +439,7 @@ describe('access changes', () => {
     await render();
     manager([KOH_SAMUI]);
     await render();
-    expect(state.replace).toHaveBeenCalledExactlyOnceWith('/admin/properties', { ignoreBlocker: true });
+    expect(state.replace).toHaveBeenCalledExactlyOnceWith('/admin/properties', { ignoreBlocker: true, onlyWhileOn: '/admin/properties/villa-1' });
     expect(page()?.textContent).toBe('Koh Samui');
   });
 
@@ -475,7 +476,7 @@ describe('access changes', () => {
       await render();
 
       if (pathname.startsWith('/admin/properties')) {
-        expect(state.replace).toHaveBeenCalledExactlyOnceWith('/admin/marketing/dashboard', { ignoreBlocker: true });
+        expect(state.replace).toHaveBeenCalledExactlyOnceWith('/admin/marketing/dashboard', { ignoreBlocker: true, onlyWhileOn: pathname });
         state.pathname = '/admin/marketing/dashboard';
         state.search = '';
         await render();

@@ -100,7 +100,11 @@ vi.mock("@/platform/navigation", () => ({
   useSelectedLayoutSegment: () => mockNav.segment,
   usePathname: () => `/admin/stock/${mockNav.segment ?? "balances"}`,
   useSearchParams: () => mockNav.searchParams,
-  useRouter: () => ({ push: mockNav.push, replace: mockNav.replace }),
+  usePageSearchParams: () => mockNav.searchParams,
+  // One history entry: the page writes its own URL with replace.
+  useSettledEntry: () => 0,
+  // Staff are on Stock balances, so its URL writes go ahead.
+  useRouter: () => ({ push: mockNav.push, replace: mockNav.replace, latestLocation: () => ({ pathname: "/admin/stock/balances", search: "" }) }),
 }));
 vi.mock("@/components/admin/branch/branch-context", () => ({
   useAdminBranch: () => ({
@@ -623,7 +627,7 @@ describe("Stock UI components and workflow regressions", () => {
       link.getAttribute("href"),
     ]);
     expect(rowActions).toEqual([["Open lots", href]]);
-    expect(mockNav.replace).toHaveBeenCalledExactlyOnceWith(href);
+    expect(mockNav.replace).toHaveBeenCalledExactlyOnceWith(href, { onlyWhileOn: "/admin/stock/balances" });
 
     mockNav.searchParams = new URL(href, "https://stock.local").searchParams;
     await act(async () => root.render(wrap(createElement(StockExpansionView))));
@@ -1062,7 +1066,7 @@ describe("Stock UI components and workflow regressions", () => {
 
     await act(async () => root.render(wrap(createElement(StockPurchasingHubView))));
 
-    expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/purchasing?tab=requests&returnTo=%2Fadmin%2Fstock%2Fbalances");
+    expect(mockNav.replace).toHaveBeenCalledWith("/admin/stock/purchasing?tab=requests&returnTo=%2Fadmin%2Fstock%2Fbalances", { onlyWhileOn: "/admin/stock/purchasing" });
     expect(document.body.textContent).toContain("Request stock · Koh Samui");
     expect(document.body.textContent).toContain("Spa Oil");
     expect(mockConvex.query).toHaveBeenCalledWith(getFunctionName(api.commerce.stock.selectedBalances), expect.objectContaining({

@@ -3,6 +3,7 @@ import { api } from '../../convex/_generated/api';
 import { branchStorageKeys } from '../../src/components/admin/branch/branch-selection';
 import { signedInBackend } from './backend';
 import { expect, test } from './fixtures';
+import { grantAllStockRoles } from './stock-roles';
 
 const stock = api.commerce.stock;
 const purchasing = api.commerce.purchasing;
@@ -14,12 +15,8 @@ async function setupStockOwner(page: import('@playwright/test').Page) {
   if (!branch) throw new Error('The integration seed must provide the Koh Samui branch.');
   const branchId = branch._id;
   const access = await owner.query(api.auth.staffAccess.myAccess);
-  const manager = (await owner.query(stock.listGrants, { branchId, paginationOpts: firstPage })).page.find(row => row.email === access.email);
-  if (!manager) throw new Error('The integration owner must have a staff grant.');
-  await owner.mutation(stock.setGrant, {
-    branchId, staffGrantId: manager.staffGrantId, expectedRevision: manager.stockGrant?.revision ?? 0,
-    roles: { requester: true, approver: true, buyer: true, receiver: true, lead: true },
-  });
+  if (!access.email) throw new Error('The integration owner must be signed in.');
+  await grantAllStockRoles(owner, branchId, access.email);
   const policy = await owner.query(stock.branchPolicy, { branchId });
   await owner.mutation(stock.setBranchPolicy, { branchId, directOrder: true, directReceipt: true, expectedRevision: policy?.revision ?? 0 });
   await page.evaluate(({ storageKey, branchId }) => sessionStorage.setItem(storageKey, branchId), {

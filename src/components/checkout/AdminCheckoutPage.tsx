@@ -39,6 +39,8 @@ function CheckoutPage() {
 
   // ?booking= / ?appointment=: open (or reuse) its order, then switch the URL to ?order=. If the
   // cashier opens another order meanwhile (the URL changes) or leaves the page, the late result is dropped.
+  // `params` is the router's location, so the order follows the page's own writes at once; leaving
+  // clears `target`, and onlyWhileOn drops a result that lands after the router has left.
   const target = source.kind === "booking" || source.kind === "appointment" ? `${source.kind}:${source.id}` : null;
   useEffect(() => {
     if (!target) {
@@ -50,17 +52,11 @@ function CheckoutPage() {
     opened.current = attempt;
     const [kind, id] = target.split(":");
     openOrderFor(kind === "booking" ? { bookingId: id as Id<"bookings"> } : { appointmentId: id as Id<"appointments"> }).then(
-      ({ orderId }) => opened.current === attempt && router.replace(orderPath(orderId)),
+      ({ orderId }) => opened.current === attempt && router.replace(orderPath(orderId), { onlyWhileOn: "/admin/checkout" }),
       (err: unknown) => opened.current === attempt && setOpenError({ target, message: errorText(err, "Couldn't open that booking at checkout.") }),
     );
   }, [target, openOrderFor, router, retry]);
   useEffect(() => () => { opened.current = null; }, []);
-
-  // Old `?bill=` links (from before orders) open the same order under its new URL.
-  const legacyBill = source.kind === "order" && source.legacy ? source.id : null;
-  useEffect(() => {
-    if (legacyBill) router.replace(orderPath(legacyBill));
-  }, [legacyBill, router]);
 
   const onOrderChange = useCallback(
     (orderId: OrderId | null) => router.replace(orderId ? orderPath(orderId) : "/admin/checkout"),
