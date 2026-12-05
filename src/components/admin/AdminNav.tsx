@@ -109,6 +109,7 @@ export function AdminTabBar() {
   return (
     <nav
       aria-label="Admin sections"
+      data-admin-chrome=""
       className={cn("sticky bottom-0 z-30 mt-auto grid shrink-0 gap-1", TAB_COLUMNS[sections.length + 1] ?? "grid-cols-5", " border-t border-border bg-sidebar/95 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-sidebar-foreground backdrop-blur md:hidden")}
     >
       {sections.map((item) => (

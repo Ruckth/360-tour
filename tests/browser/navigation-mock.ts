@@ -45,3 +45,8 @@ export function useRouter() {
 export function useSelectedLayoutSegment() {
   return null;
 }
+/** Fixtures never load another page, so no page change is ever pending or rendered. */
+export function useNavigationPending() {
+  return false;
+}
+export function usePageRendered() {}

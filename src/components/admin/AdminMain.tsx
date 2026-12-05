@@ -1,0 +1,92 @@
+"use client";
+
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useNavigationPending, usePageRendered } from "@/platform/navigation";
+import { SidebarInset } from "@/components/ui/sidebar";
+import { cn } from "@/lib/utils";
+
+/** Once shown, the bar stays at least this long, so a quick page change reads as a blink, not a flicker. */
+export const NAV_PROGRESS_MIN_MS = 300;
+/** How long the finished bar takes to fade out. */
+export const NAV_PROGRESS_FADE_MS = 200;
+
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+function subscribeReducedMotion(onChange: () => void) {
+  const media = window.matchMedia(REDUCED_MOTION);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+const prefersReducedMotion = () => window.matchMedia(REDUCED_MOTION).matches;
+
+/**
+ * The admin's page region (<main>). From the moment staff open another page it is busy and shows a
+ * thin top progress bar, while the current page stays on screen until the next one renders. Then
+ * focus moves to the new page's heading, so screen readers announce it.
+ */
+export function AdminMain({ className, children }: { className?: string; children: ReactNode }) {
+  const pending = useNavigationPending();
+  const main = useRef<HTMLDivElement>(null);
+  usePageRendered(() => {
+    if (main.current) focusPageHeading(main.current);
+  });
+  return (
+    <SidebarInset ref={main} aria-busy={pending || undefined} className={className}>
+      <NavigationProgress pending={pending} />
+      {children}
+    </SidebarInset>
+  );
+}
+
+/**
+ * Moves focus to the page's heading (`h1`, else `<main>`), unless the page holds focus itself: a part
+ * that stayed mounted (the Staff bookings tab strip) or a field the new page focused. Focus in the
+ * admin's own header or tab bar (`data-admin-chrome`) moves like focus in the sidebar.
+ */
+function focusPageHeading(main: HTMLElement) {
+  const active = document.activeElement;
+  if (active && active !== document.body && main.contains(active) && !active.closest("[data-admin-chrome]")) return;
+  const heading = main.querySelector<HTMLElement>("h1") ?? main;
+  if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+}
+
+type Phase = "hidden" | "loading" | "done";
+
+/** The top bar: "loading" while the next page loads and at least NAV_PROGRESS_MIN_MS, then "done" while it fades. */
+function NavigationProgress({ pending }: { pending: boolean }) {
+  const reducedMotion = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false);
+  const [phase, setPhase] = useState<Phase>("hidden");
+  // Set during render, so the bar shows in the same frame as the moved sidebar highlight.
+  if (pending && phase !== "loading") setPhase("loading");
+  const shownAt = useRef(0);
+  useEffect(() => {
+    if (pending) shownAt.current = performance.now();
+  }, [pending]);
+  useEffect(() => {
+    if (pending || phase === "hidden") return;
+    const timer = phase === "loading"
+      ? setTimeout(() => setPhase(reducedMotion ? "hidden" : "done"), Math.max(0, NAV_PROGRESS_MIN_MS - (performance.now() - shownAt.current)))
+      : setTimeout(() => setPhase("hidden"), NAV_PROGRESS_FADE_MS);
+    return () => clearTimeout(timer);
+  }, [pending, phase, reducedMotion]);
+
+  if (phase === "hidden") return null;
+  return (
+    <div
+      aria-hidden="true"
+      data-admin-nav-progress={phase}
+      data-reduced-motion={reducedMotion || undefined}
+      className="pointer-events-none fixed inset-x-0 top-[env(safe-area-inset-top)] z-[60] h-0.5"
+    >
+      <div
+        className={cn(
+          "h-full origin-left bg-primary",
+          // Reduced motion: a still, full-width bar that appears and disappears without animating.
+          !reducedMotion && (phase === "loading"
+            ? "animate-[admin-nav-progress_8s_cubic-bezier(0.1,0.7,0.2,1)_forwards]"
+            : "opacity-0 transition-opacity duration-200"),
+        )}
+      />
+    </div>
+  );
+}

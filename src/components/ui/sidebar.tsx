@@ -231,6 +231,8 @@ const Sidebar = React.forwardRef<
             }}
             onCloseAutoFocus={(event) => {
               event.preventDefault()
+              // Choosing a page may have moved focus to its heading already (AdminMain); only refocus when focus was lost.
+              if (document.activeElement && document.activeElement !== document.body) return
               if (returnFocus.current?.isConnected) returnFocus.current.focus()
             }}
             // Escape in a filled field (the search) clears it first instead of closing the panel.

@@ -8,6 +8,7 @@ import { CalendarCheck, LogOut, Shield } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { MarketingInvitation } from "@/components/admin/marketing/MarketingAccess";
+import { AdminMain } from "@/components/admin/AdminMain";
 import { AdminRail, AdminTabBar } from "@/components/admin/AdminNav";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
@@ -22,7 +23,7 @@ import { CheckoutHeaderStaff } from "@/components/checkout/CheckoutHeaderStaff";
 import { convexCheckoutBackend } from "@/components/checkout/convex-backend";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 
@@ -230,10 +231,11 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
           cashier has only the till, so they get none. */}
       {tillOnly ? null : <AdminSidebar userEmail={userEmail} />}
       {tillOnly ? null : <AdminRail />}
-      <SidebarInset className="min-h-0 min-w-0">
-        <header className="flex h-[var(--admin-header)] shrink-0 items-center gap-3 border-b border-border bg-card/95 px-4 pt-[env(safe-area-inset-top)] sm:px-6">
+      <AdminMain className="min-h-0 min-w-0">
+        <header data-admin-chrome="" className="flex h-[var(--admin-header)] shrink-0 items-center gap-3 border-b border-border bg-card/95 px-4 pt-[env(safe-area-inset-top)] sm:px-6">
           {tillOnly ? null : <SidebarTrigger className="-ml-1 hidden xl:inline-flex" />}
-          <h1 className="min-w-0 flex-1 truncate font-serif text-2xl font-semibold tracking-tight text-foreground">
+          {/* The page heading: focus moves here after opening another page (AdminMain). */}
+          <h1 tabIndex={-1} className="min-w-0 flex-1 truncate font-serif text-2xl font-semibold tracking-tight text-foreground outline-none">
             {adminNavItem(pathname)?.label ?? "Admin"}
             {reportLabel && <span className="sr-only"> · {reportLabel}</span>}
           </h1>
@@ -290,7 +292,7 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
           <Fragment key={branch.scopeKey}>{children}</Fragment>
         )}
         {tillOnly ? null : <AdminTabBar />}
-      </SidebarInset>
+      </AdminMain>
     </SidebarProvider>
   );
 }

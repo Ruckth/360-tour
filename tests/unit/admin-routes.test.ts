@@ -9,6 +9,7 @@ import {
   isAdminMarketingPage,
   isAdminStaffTab,
   searchAdminNav,
+  type AdminNavLink,
 } from "@/components/admin/admin-routes";
 
 describe("admin routes", () => {
@@ -174,5 +175,18 @@ describe("admin routes", () => {
       expect(activeAdminSubLink(marketing, "/admin/marketing/coupons/abc123", null)).toBe("/admin/marketing/coupons");
       expect(activeAdminSubLink(marketing, "/admin/marketing/couponsx", null)).toBeUndefined();
     });
+  });
+
+  // Checked by `bun run typecheck`: nav hrefs are typed against the generated route tree.
+  it("accepts only hrefs of registered routes, so renaming a route fails typecheck instead of the sidebar", () => {
+    const links: AdminNavLink[] = [
+      { href: "/admin/hotel?panel=ota-calendars", label: "OTA calendars" },
+      { href: "/admin/customers/customer-1", label: "A customer" },
+      // @ts-expect-error "/admin/hotels" is no registered route.
+      { href: "/admin/hotels", label: "Hotel bookings" },
+      // @ts-expect-error The catch-all "/admin/$" route names no page.
+      { href: "/admin/anything", label: "Anything" },
+    ];
+    expect(links).toHaveLength(4);
   });
 });

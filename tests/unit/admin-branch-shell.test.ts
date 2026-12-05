@@ -36,6 +36,8 @@ vi.mock('@/platform/navigation', () => ({
   usePathname: () => state.pathname,
   useSearchParams: () => new URLSearchParams(state.search),
   useRouter: () => ({ push: vi.fn(), replace: state.replace }),
+  useNavigationPending: () => false,
+  usePageRendered: () => {},
 }));
 vi.mock('@/platform/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children?: ReactNode }) => createElement('a', { href, ...rest }, children),

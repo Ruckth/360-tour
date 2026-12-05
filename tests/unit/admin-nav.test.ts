@@ -18,6 +18,8 @@ vi.mock('@/platform/navigation', () => ({
   usePathname: () => route.pathname,
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: vi.fn() }),
+  useNavigationPending: () => false,
+  usePageRendered: () => {},
 }));
 
 let root: Root;

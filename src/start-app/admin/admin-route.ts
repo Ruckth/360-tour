@@ -1,5 +1,5 @@
 import { redirect } from "@tanstack/react-router";
-import { adminPropertyTab, adminRedirectPath, adminSettingsTabPath, isAdminStaffTab, type AdminPropertyTab, type AdminStaffTab } from "@/components/admin/admin-routes";
+import { adminPageTitle, adminPropertyTab, adminRedirectPath, adminSettingsTabPath, isAdminStaffTab, type AdminPropertyTab, type AdminStaffTab } from "@/components/admin/admin-routes";
 import { isLocale, type Locale } from "@/i18n/routing";
 
 export type AdminLayoutInput = {
@@ -86,14 +86,17 @@ export function createAdminRedirect(target: AdminRedirectTarget) {
 
 /**
  * Admin viewport head (carried over from the retired Next admin layout):
- * edge-to-edge on notched phones/iPads with light & dark theme colors.
+ * edge-to-edge on notched phones/iPads with light & dark theme colors, and a tab title
+ * naming the page that renders (the deepest route match), e.g. "Coupons · Marketing · Admin".
  */
-export function buildAdminHead() {
+export function buildAdminHead(page?: { pathname: string; search: object }) {
+  const tab = page && "tab" in page.search ? page.search.tab : undefined;
   return {
     meta: [
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#ffffff" },
       { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#0b0f17" },
+      { title: adminPageTitle(page?.pathname ?? "", typeof tab === "string" ? tab : null) },
     ],
   };
 }

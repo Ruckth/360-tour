@@ -105,7 +105,15 @@ describe("start admin route helpers and server logic", () => {
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#ffffff" },
       { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#0b0f17" },
+      { title: "Admin" },
     ]);
+    // Each page has its own tab title: its sub-page, then its section.
+    const title = (pathname: string, search: object = {}) => buildAdminHead({ pathname, search }).meta.at(-1);
+    expect(title("/admin/hotel")).toEqual({ title: "Hotel bookings · Admin" });
+    expect(title("/admin/marketing/coupons/c1")).toEqual({ title: "Coupons · Marketing · Admin" });
+    expect(title("/admin/settings", { tab: "team" })).toEqual({ title: "Team · Settings · Admin" });
+    expect(title("/admin/staff/roster")).toEqual({ title: "Roster · Staff bookings · Admin" });
+    expect(title("/admin/receipt/order-1")).toEqual({ title: "Checkout · Admin" });
 
     expect(validateAdminSettingsSearch({ tab: "team", extra: "1" })).toEqual({ tab: "team", extra: "1" });
     expect(validateAdminSettingsSearch({ tab: "" })).toEqual({ tab: "" });
@@ -318,7 +326,8 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
       options: {
         beforeLoad: (args: { location: { pathname: string } }) => void;
         loader: (args: { location: { pathname: string } }) => Promise<{ clerkConfigured: boolean; locale?: string; commerce?: Record<string, unknown> }>;
-        head: () => { meta: Array<Record<string, string>> };
+        head: (context: { matches: Array<{ pathname: string; search: object }> }) => { meta: Array<Record<string, string>> };
+        staleTime?: number;
       };
     };
 
@@ -341,10 +350,15 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
     expect(loaded.clerkConfigured).toBe(true);
     expect(loaded.locale).toBe("en");
     expect(loaded).not.toHaveProperty("commerce");
-    expect(route.options.head().meta[0]).toEqual({
+    const head = route.options.head({ matches: [{ pathname: "/", search: {} }, { pathname: "/admin/chats", search: {} }] });
+    expect(head.meta[0]).toEqual({
       name: "viewport",
       content: "width=device-width, initial-scale=1, viewport-fit=cover",
     });
+    // The title names the deepest match: the page that renders.
+    expect(head.meta.at(-1)).toEqual({ title: "Chats · Admin" });
+    // Layout config never changes between admin pages, so opening one never refetches it.
+    expect(route.options.staleTime).toBe(Infinity);
   });
 
   it("handles /admin/marketing/access, /admin/staff/$tab, /admin/$, and /admin/checkout/preview guards", async () => {

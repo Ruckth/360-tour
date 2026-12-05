@@ -58,6 +58,8 @@ vi.mock('@/platform/navigation', () => ({
   useSelectedLayoutSegment: () => state.pathname.split('/')[3],
   useSearchParams: () => new URLSearchParams(state.tab ? `tab=${state.tab}` : ''),
   useRouter: () => ({ push: vi.fn(), replace: state.replace }),
+  useNavigationPending: () => false,
+  usePageRendered: () => {},
 }));
 
 let root: Root;
