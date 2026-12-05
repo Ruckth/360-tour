@@ -277,7 +277,8 @@ describe("leaving a page with unsaved changes", () => {
     await act(async () => window.history.back());
     await settle();
     await act(async () => button("Discard").click());
-    await settle();
+    // Discard moves once moves have paused.
+    await afterMoves();
     expect(router.state.location.pathname).toBe("/admin/hotel");
     expect(heading()).toBe("Hotel bookings");
 

@@ -375,3 +375,72 @@ test("Discard stays on the page when a push has dropped the entry it was going t
   await settledOn(page, "/editor");
   await expect(draft(page)).toHaveValue(DRAFT);
 });
+
+test("Back to an entry the browser added itself is held like any other, and Discard lands there once", async ({ page }) => {
+  await open(page, "/hotel", "/reports");
+  // As typing #notes in the address bar: an entry TanStack never wrote, with no key of its own.
+  await page.evaluate(() => {
+    location.hash = "notes";
+  });
+  await settledOn(page, "/reports#notes");
+  await go(page, "/editor");
+  await expect(heading(page)).toHaveText("Editor");
+  await draft(page).fill(DRAFT);
+  const asked = await recordQuestions(page);
+  await traverse(page, -1);
+  await expect(question(page)).toBeVisible();
+  await settledOn(page, "/editor");
+  // Back again without answering: the editor and its text stay, and the one question stays open.
+  await traverse(page, -1);
+  await settledOn(page, "/editor");
+  await expect(heading(page)).toHaveText("Editor");
+  // By selector: the open dialog hides the page from the accessibility tree.
+  await expect(page.locator("main textarea")).toHaveValue(DRAFT);
+  await expect(question(page)).toBeVisible();
+  await question(page).getByRole("button", { name: "Discard" }).click();
+  await settledOn(page, "/reports#notes");
+  await expect(heading(page)).toHaveText("Reports");
+  expect(await asked()).toEqual([{ browser: "/editor", router: "/editor" }]);
+  // Every entry is where it was.
+  await traverse(page, -1);
+  await settledOn(page, "/reports");
+});
+
+for (const { press, refused } of [
+  { press: "Back", refused: false },
+  { press: "Forward", refused: false },
+  { press: "Back", refused: true },
+] as const) {
+  test(`a second ${press} queued with Discard${refused ? ", which another blocker refuses," : ""} still ends where the first ${press} went`, async ({ page }) => {
+    const delta = press === "Back" ? -1 : 1;
+    // The first press reaches /reports; a second one in the same direction would reach /hotel.
+    if (press === "Back") await open(page, "/hotel", "/reports", "/editor");
+    else {
+      await open(page, "/editor", "/reports", "/hotel");
+      await traverse(page, -2);
+      await settledOn(page, "/editor");
+    }
+    await draft(page).fill(DRAFT);
+    if (refused) await page.evaluate(() => (window as unknown as LeaveGuardWindow).leaveGuard.refusePageChanges());
+    const asked = await recordQuestions(page);
+    await traverse(page, delta);
+    await expect(question(page)).toBeVisible();
+    await settledOn(page, "/editor");
+    // The second press is on its way when Discard is given.
+    await page.evaluate((move) => {
+      history.go(move);
+      [...document.querySelectorAll("button")].find((button) => button.textContent === "Discard")!.click();
+    }, delta);
+    if (refused) {
+      // The other blocker refuses /reports: the editor and its text stay, and nothing asks again.
+      await settledOn(page, "/editor");
+      await expect(question(page)).toBeHidden();
+      await expect(draft(page)).toHaveValue(DRAFT);
+    } else {
+      await settledOn(page, "/reports");
+      await expect(heading(page)).toHaveText("Reports");
+      await expect(question(page)).toBeHidden();
+    }
+    expect(await asked()).toHaveLength(1);
+  });
+}
