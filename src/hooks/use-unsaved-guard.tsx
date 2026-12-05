@@ -19,8 +19,6 @@ type Guard = { search: SearchRule };
 // Every mounted guard that holds typed work. One blocker reads them all, so nested editors ask once.
 const dirtyGuards = new Set<Guard>();
 const listeners = new Set<() => void>();
-// Counts guards turning dirty, so work that finishes later can tell whether anything was typed meanwhile.
-let dirtied = 0;
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => {
@@ -42,16 +40,6 @@ function losesWork({ pathChanges, changedSearch }: LeaveAttempt) {
 }
 
 /**
- * For a navigation that follows async work (opening checkout after the sheet asked): call when the
- * work starts. The returned check is true while no editor has turned dirty since, so the navigation may
- * pass `ignoreBlocker` for what was already asked about and still asks about anything typed meanwhile.
- */
-export function markUnsavedWork() {
-  const at = dirtied;
-  return () => dirtied === at;
-}
-
-/**
  * Registers typed work that leaving would lose. While any guard is dirty, `UnsavedChangesBlocker`
  * asks "Discard unsaved changes?" once per attempt before:
  * - any navigation to another page: links, ⌘K, `router.push`/`replace`, browser Back/Forward, full URLs;
@@ -64,8 +52,9 @@ export function markUnsavedWork() {
  *
  * Code that changes the URL right after `confirmDiscard()` (or its own confirm) passes
  * `ignoreBlocker: true` to `router.push`/`replace`, so staff are never asked twice. After async work,
- * close the saved editor first (flushSync) so only other unsaved work asks, or scope the bypass with
- * `markUnsavedWork()`, and pass `onlyWhileOn` so a late result never moves staff off another page.
+ * close or reset the editor that was saved or discarded first (flushSync), navigate without the bypass
+ * so anything typed meanwhile still asks, and pass `onlyWhileOn` so a late result never moves staff
+ * off another page.
  * `confirmDiscard` is for actions that aren't navigations (closing a sheet, switching an in-page tab).
  */
 export function useUnsavedGuard(dirty: boolean, { search = true }: { search?: SearchRule } = {}) {
@@ -78,7 +67,6 @@ export function useUnsavedGuard(dirty: boolean, { search = true }: { search?: Se
     if (!dirty) return;
     const guard: Guard = { search: JSON.parse(searchKey) as SearchRule };
     dirtyGuards.add(guard);
-    dirtied += 1;
     changed();
     return () => {
       dirtyGuards.delete(guard);
@@ -99,6 +87,6 @@ export function useUnsavedGuard(dirty: boolean, { search = true }: { search?: Se
 export function UnsavedChangesBlocker() {
   const confirm = useConfirm();
   const dirty = useSyncExternalStore(subscribe, hasDirtyUnsavedGuard, () => false);
-  useNavigationBlocker(dirty, { blocks: losesWork, ask: () => confirm(DISCARD_CHANGES) });
+  useNavigationBlocker(dirty, { blocks: losesWork, ask: (signal) => confirm({ ...DISCARD_CHANGES, signal }) });
   return null;
 }

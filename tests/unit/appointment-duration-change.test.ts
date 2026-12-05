@@ -110,3 +110,51 @@ it('asks before closing the sheet or opening its editor loses typed service deta
   await act(async () => button('Discard').click());
   expect(onClose).toHaveBeenCalledOnce();
 });
+
+const pressureIntake = (saved: Record<string, string>) => ({
+  snapshot: { fields: [{ key: 'pressure', label: 'Pressure', type: 'text', purpose: 'care', subject: 'occupant', stage: 'beforeService', audience: ['desk'], visibility: 'standard', required: false }] },
+  bookingAnswers: {}, beforeServiceAnswers: saved, revision: 1,
+});
+async function answerPressure(value: string) {
+  const answer = document.getElementById('ap-later-pressure') as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(answer, value);
+    answer.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+it('counts a service details answer put back to its saved value as nothing to lose', async () => {
+  mocks.intake = pressureIntake({ pressure: 'Soft' });
+  const onClose = vi.fn();
+  await act(async () => root.render(createElement(IntlProvider, intl, createElement(ConfirmProvider, null, createElement(AppointmentSheet, {
+    appointment: { ...appointment, intakeRevision: 'rev-1' }, services: [thai], staffById: new Map(), serviceById: new Map([[thai._id, thai]]), onBookAgain: vi.fn(), onClose,
+  })))));
+  await answerPressure('Firm');
+  expect(hasDirtyUnsavedGuard()).toBe(true);
+  await answerPressure('Soft');
+  expect(hasDirtyUnsavedGuard()).toBe(false);
+  expect(button('Save service details').disabled).toBe(true);
+  await act(async () => button('Close').click());
+  expect(document.querySelector('[role=alertdialog]')).toBeNull();
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it('asks before Book again drops a typed service details answer', async () => {
+  mocks.intake = pressureIntake({});
+  const onBookAgain = vi.fn();
+  const sheet = (status: Doc<'appointments'>['status']) => createElement(IntlProvider, intl, createElement(ConfirmProvider, null, createElement(AppointmentSheet, {
+    appointment: { ...appointment, status, intakeRevision: 'rev-1' }, services: [thai], staffById: new Map(), serviceById: new Map([[thai._id, thai]]), onBookAgain, onClose: vi.fn(),
+  })));
+  await act(async () => root.render(sheet('booked')));
+  await answerPressure('Firm');
+  // The guest doesn't arrive while staff are still typing: the sheet now offers Book again.
+  await act(async () => root.render(sheet('no_show')));
+  const dialog = () => document.querySelector('[role=alertdialog]');
+  await act(async () => button('Book again').click());
+  expect(dialog()?.textContent).toContain('Discard unsaved changes?');
+  await act(async () => button('Keep editing').click());
+  expect(onBookAgain).not.toHaveBeenCalled();
+  await act(async () => button('Book again').click());
+  await act(async () => button('Discard').click());
+  expect(onBookAgain).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ _id: appointment._id, status: 'no_show' }));
+});

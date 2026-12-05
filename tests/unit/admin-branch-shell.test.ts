@@ -475,7 +475,7 @@ describe('access changes', () => {
       await render();
 
       if (pathname.startsWith('/admin/properties')) {
-        expect(state.replace).toHaveBeenCalledExactlyOnceWith('/admin/marketing/dashboard');
+        expect(state.replace).toHaveBeenCalledExactlyOnceWith('/admin/marketing/dashboard', { ignoreBlocker: true });
         state.pathname = '/admin/marketing/dashboard';
         state.search = '';
         await render();

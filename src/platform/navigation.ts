@@ -1,4 +1,4 @@
-import { deepEqual, useBlocker, useRouter as useTanstackRouter, useRouterState, useSearch, type AnyRouter, type RegisteredRouter } from "@tanstack/react-router";
+import { createBrowserHistory, deepEqual, useBlocker, useRouter as useTanstackRouter, useRouterState, useSearch, type AnyRouter, type RegisteredRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from "react";
 import { stringifyUrlSearch } from "./search";
 
@@ -22,33 +22,51 @@ type NavigationOptions = { scroll?: boolean; onlyWhileOn?: string; ignoreBlocker
 
 /** What a navigation would change: the page, and which search params. A hash-only change changes neither. */
 export type LeaveAttempt = { pathChanges: boolean; changedSearch: string[] };
-/** `blocks`: whether an attempt would lose work. `ask`: whether staff want to leave anyway. */
-export type LeaveCheck = { blocks: (attempt: LeaveAttempt) => boolean; ask: () => Promise<boolean> };
+/**
+ * `blocks`: whether an attempt would lose work. `ask`: whether staff want to leave anyway; when
+ * `signal` aborts, the question no longer applies and closes as Keep editing.
+ */
+export type LeaveCheck = { blocks: (attempt: LeaveAttempt) => boolean; ask: (signal: AbortSignal) => Promise<boolean> };
 
 // The mounted blocker's check, also run for navigations that leave the app (see `navigate`).
 const leaveChecks = new Set<{ current: LeaveCheck }>();
 const stayListeners = new Set<() => void>();
-let asking = false;
+// The open question. There is one at a time: anything else that tries to leave meanwhile stays put.
+let question: AbortController | null = null;
 
-/** Asks once. While the question is open, anything else that tries to leave stays where it is. */
+/** Asks once. Leaving needs Discard, given while the question still applied. */
 async function askToLeave(check: LeaveCheck) {
-  asking = true;
+  const asked = new AbortController();
+  question = asked;
   try {
-    const leave = await check.ask();
+    const leave = (await check.ask(asked.signal)) && !asked.signal.aborted;
     if (!leave) for (const listener of stayListeners) listener();
     return leave;
   } finally {
-    asking = false;
+    if (question === asked) question = null;
   }
 }
 
-/** Full URLs (`https:`, `mailto:`) load another document, so the router can't compare them with this page. */
-const leavesDocument = (href: string) => /^[a-z][a-z\d+.-]*:/i.test(href.trim());
+/** Closes the open question as Keep editing: the page it asked about has changed since. */
+function cancelQuestion() {
+  question?.abort();
+  question = null;
+}
+
+/** A full URL (`https:`, `mailto:`), which the router loads as another document; null for app paths. */
+function fullUrl(href: string) {
+  if (!/^[a-z][a-z\d+.-]*:/i.test(href.trim())) return null;
+  try {
+    return new URL(href.trim());
+  } catch {
+    return null;
+  }
+}
 
 /** Asks before a navigation that leaves the app, then lets the router load it without the browser asking again. */
 async function leaveDocument(router: AnyRouter, href: string, replace: boolean) {
   for (const { current: check } of leaveChecks) {
-    if (asking) return;
+    if (question) return;
     if (check.blocks({ pathChanges: true, changedSearch: [] }) && !(await askToLeave(check))) return;
   }
   void router.navigate({ href, replace, ignoreBlocker: true });
@@ -61,8 +79,37 @@ function changedSearch(current: unknown, next: unknown) {
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((key) => !deepEqual(before[key], after[key]));
 }
 
-/** TanStack numbers its history entries, so a Back that was undone can be repeated exactly. */
-const historyIndex = (state: unknown) => (state as { __TSR_index?: number } | null)?.__TSR_index ?? 0;
+/** TanStack's id and number for a history entry, kept in its `history.state`. */
+function entryOf(state: unknown) {
+  const tanstack = state as { __TSR_key?: string; key?: string; __TSR_index?: number } | null;
+  return { key: tanstack?.__TSR_key ?? tanstack?.key, index: tanstack?.__TSR_index ?? 0 };
+}
+
+/**
+ * How long Back/Forward must pause before a blocked one is undone. Browsers queue history moves, so
+ * a move made while another press is on its way lands on the wrong entry.
+ */
+const SETTLE_MS = 60;
+
+// The mounted blocker's Back/Forward handler, run by the one popstate listener below.
+let popGuard: ((event: PopStateEvent) => void) | null = null;
+let popGuardInstalled = false;
+function installPopGuard() {
+  if (popGuardInstalled) return;
+  popGuardInstalled = true;
+  window.addEventListener("popstate", (event) => popGuard?.(event), { capture: true });
+}
+
+/**
+ * The app's browser history (`getRouter`), with the leave guard's popstate listener ahead of
+ * TanStack's. Browsers run a window's listeners in the order they were added, capture or not, and a
+ * held Back/Forward must never reach the router. On the server, undefined: the router's own history.
+ */
+export function createGuardedHistory() {
+  if (typeof window === "undefined") return undefined;
+  installPopGuard();
+  return createBrowserHistory();
+}
 
 /** `/admin/chats/` and `/admin/chats` are the same page. */
 const withoutTrailingSlash = (path: string) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
@@ -166,8 +213,16 @@ export function useRouter() {
 
     function navigate(href: string, replace: boolean, options: NavigationOptions = {}) {
       if (options.onlyWhileOn !== undefined && latestLocation().pathname !== withoutTrailingSlash(options.onlyWhileOn)) return;
-      // TanStack hands the blocker this page as the destination of a full URL, so it would never ask.
-      if (leavesDocument(href) && !options.ignoreBlocker) return void leaveDocument(router, href, replace);
+      const url = fullUrl(href);
+      if (url && !options.ignoreBlocker) {
+        const page = router.history.location;
+        // mailto:, tel: and other handlers open another app and leave this page as it is.
+        if (url.protocol !== "http:" && url.protocol !== "https:") options = { ...options, ignoreBlocker: true };
+        // Only the hash differs: this page stays, so the usual comparison applies (it never asks).
+        else if (url.origin === window.location.origin && url.pathname === page.pathname && url.search === page.search) href = url.pathname + url.search + url.hash;
+        // Another document. TanStack hands the blocker this page as its destination, so ask here.
+        else return void leaveDocument(router, href, replace);
+      }
       void router.navigate({
         href,
         replace,
@@ -195,6 +250,14 @@ export function useRouter() {
 /**
  * While `enabled`, router navigations that `check.blocks` (links, push/replace, Back/Forward, full URLs)
  * wait for `check.ask`, one question at a time, and reload or closing the tab gets the browser's prompt.
+ * A push or replace that happens while the question is open (a redirect, a save) closes it as Keep
+ * editing, so a late Discard never acts on a page that has changed.
+ *
+ * Back/Forward have already moved the browser when they are heard. This blocker hears them first
+ * and keeps them from the router, so the page stays. The browser goes back to the page's history entry
+ * (found by TanStack's key, not by counting moves) once presses stop. Discard then goes to the entry
+ * the first press reached, and only that move reaches the router.
+ *
  * TanStack's browser history keeps its own beforeunload listener for the page's lifetime; it only
  * prevents unloading while this is enabled.
  */
@@ -204,35 +267,84 @@ export function useNavigationBlocker(enabled: boolean, check: LeaveCheck) {
   useEffect(() => {
     latest.current = check;
   });
+  // Close the question when the history changes under it, or when its host (and dialog) unmounts.
+  useEffect(() => {
+    const stop = router.history.subscribe(({ action }: { action: { type: string } }) => {
+      if (action.type === "PUSH" || action.type === "REPLACE") cancelQuestion();
+    });
+    return () => {
+      stop();
+      cancelQuestion();
+    };
+  }, [router]);
   useEffect(() => {
     if (!enabled) return;
     leaveChecks.add(latest);
+    // The entry the page shows: the router's, which a held Back/Forward never moves.
+    const home = () => entryOf(router.history.location.state);
+    let settling: ReturnType<typeof setTimeout> | undefined;
+    // Discard's move, let through to the router when it lands.
+    let release: string | undefined;
+    const settle = () => {
+      clearTimeout(settling);
+      settling = setTimeout(() => {
+        settling = undefined;
+        const here = entryOf(window.history.state);
+        const to = home();
+        if (here.key !== to.key) window.history.go(to.index - here.index);
+      }, SETTLE_MS);
+    };
+    const leave = (destination: ReturnType<typeof entryOf>) => {
+      clearTimeout(settling);
+      settling = undefined;
+      const here = entryOf(window.history.state);
+      release = destination.key;
+      if (here.key !== destination.key) window.history.go(destination.index - here.index);
+      // Still there (Discard before the move back): the router follows the browser.
+      else window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
+    };
+    const onPopState = (event: PopStateEvent) => {
+      const here = entryOf(window.history.state);
+      const released = release !== undefined && release === here.key;
+      release = undefined;
+      if (released) return;
+      const to = home();
+      const page = router.history.location;
+      const held =
+        here.key === to.key ||
+        question !== null ||
+        settling !== undefined ||
+        latest.current.blocks({
+          pathChanges: window.location.pathname !== page.pathname,
+          changedSearch: changedSearch(router.options.parseSearch(page.search), router.options.parseSearch(window.location.search)),
+        });
+      // A move that loses nothing (a hash, a param the page keeps) reaches the router as usual.
+      if (!held) return;
+      event.stopImmediatePropagation();
+      if (here.key === to.key) return;
+      settle();
+      if (question) return;
+      void askToLeave(latest.current).then((discard) => {
+        if (discard) leave(here);
+      });
+    };
+    installPopGuard();
+    popGuard = onPopState;
     return () => {
       leaveChecks.delete(latest);
+      if (popGuard === onPopState) popGuard = null;
+      clearTimeout(settling);
     };
-  }, [enabled]);
-  // A question left open by an unmounted host (its dialog went with it) must not hold later navigations.
-  useEffect(
-    () => () => {
-      asking = false;
-    },
-    [],
-  );
+  }, [enabled, router]);
   const shouldBlockFn = useCallback(
     ({ action, current, next }: { action: string; current: { pathname: string; search: unknown }; next: { pathname: string; search: unknown } }) => {
+      // Back/Forward reach the router only once allowed (see `onPopState`).
+      if (action !== "PUSH" && action !== "REPLACE") return false;
       if (!latest.current.blocks({ pathChanges: current.pathname !== next.pathname, changedSearch: changedSearch(current.search, next.search) })) return false;
-      if (asking) return true;
-      if (action === "PUSH" || action === "REPLACE") return askToLeave(latest.current).then((leave) => !leave);
-      // Back/Forward have already moved the browser. Blocking at once moves it back, so the address
-      // and the page agree while staff decide, and a second Back stays put; Discard repeats the move.
-      const target = historyIndex(window.history.state);
-      void askToLeave(latest.current).then((leave) => {
-        const steps = target - historyIndex(window.history.state);
-        if (leave && steps) router.history.go(steps, { ignoreBlocker: true });
-      });
-      return true;
+      if (question) return true;
+      return askToLeave(latest.current).then((leave) => !leave);
     },
-    [router],
+    [],
   );
   useBlocker({ shouldBlockFn, disabled: !enabled, enableBeforeUnload: enabled });
 }

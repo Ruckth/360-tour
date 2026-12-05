@@ -17,7 +17,7 @@ export function enableLiveNavigation() {
 }
 
 type LeaveAttempt = { pathChanges: boolean; changedSearch: string[] };
-type LeaveCheck = { blocks: (attempt: LeaveAttempt) => boolean; ask: () => Promise<boolean> };
+type LeaveCheck = { blocks: (attempt: LeaveAttempt) => boolean; ask: (signal: AbortSignal) => Promise<boolean> };
 const checks = new Set<{ current: LeaveCheck }>();
 const stayListeners = new Set<() => void>();
 
@@ -31,7 +31,7 @@ async function navigate(href: string, options: { ignoreBlocker?: boolean } = {})
     const url = new URL(href, location.origin);
     const attempt = { pathChanges: url.pathname !== pathname, changedSearch: changedSearch(url.searchParams) };
     for (const { current: check } of checks) {
-      if (check.blocks(attempt) && !(await check.ask())) {
+      if (check.blocks(attempt) && !(await check.ask(new AbortController().signal))) {
         stayListeners.forEach((listener) => listener());
         return;
       }

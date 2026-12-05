@@ -41,7 +41,8 @@ function BeforeServiceAnswers({ appointmentId, fields, answers, revision, editab
 }) {
   const save = useMutation(api.services.intake.saveBeforeServiceAnswers);
   const [draft, setDraft] = useState<{ revision: number; answers: IntakeAnswers }>();
-  const dirty = draft !== undefined;
+  // Changed from what is saved: an answer typed and then put back loses nothing.
+  const dirty = draft !== undefined && fields.some(({ key }) => draft.answers[key] !== answers[key]);
   useEffect(() => {
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
@@ -69,7 +70,7 @@ function BeforeServiceAnswers({ appointmentId, fields, answers, revision, editab
         <AppointmentIntakeFields prefix="ap-later" stage="beforeService" fields={fields} answers={draft?.answers ?? answers}
           onChange={next => setDraft({ revision, answers: next })} />
       </fieldset>
-      {editable && !stale ? <Button type="submit" variant="outline" disabled={!draft || saving}>Save service details</Button> : null}
+      {editable && !stale ? <Button type="submit" variant="outline" disabled={!dirty || saving}>Save service details</Button> : null}
       {stale ? <Button type="button" variant="outline" onClick={() => { setDraft(undefined); setError(""); }}>Review current answers</Button> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </form>

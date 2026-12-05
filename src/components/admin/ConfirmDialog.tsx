@@ -18,6 +18,8 @@ export type ConfirmOptions = {
   cancelLabel?: string;
   destructive?: boolean;
   returnFocusTo?: () => HTMLElement | null;
+  /** Closes the dialog as Cancel when aborted: the question no longer applies. */
+  signal?: AbortSignal;
 };
 
 type Confirm = (options: ConfirmOptions) => Promise<boolean>;
@@ -40,12 +42,17 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   const returnFocusTo = useRef<ConfirmOptions["returnFocusTo"]>(undefined);
 
   const confirm = useCallback<Confirm>(
-    (options) =>
+    ({ signal, ...options }) =>
       new Promise<boolean>((resolve) => {
+        if (signal?.aborted) return resolve(false);
         setPending((current) => {
           current?.resolve(false);
           return { ...options, resolve };
         });
+        signal?.addEventListener("abort", () => {
+          resolve(false);
+          setPending((current) => (current?.resolve === resolve ? null : current));
+        }, { once: true });
       }),
     [],
   );

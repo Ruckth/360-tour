@@ -24,7 +24,6 @@ import { Spinner } from "@/components/ui/spinner";
 import { errorText } from "@/lib/staff-bookings";
 import { staffDateTime } from "@/lib/staff-time";
 import { useStayCheckout, useStaySpa } from "./stay-spa";
-import { markUnsavedWork } from "@/hooks/use-unsaved-guard";
 import { cn } from "@/lib/utils";
 import { BookingPromotionLine } from "./BookingPromotion";
 import { bookingPromotion, discountLines } from "@/lib/booking/coupon";
@@ -151,9 +150,10 @@ function LoadedBookingFinancials({
     setOpening(true);
     setProblems([]);
     try {
+      // The booking sheet asks about its note and drops it on Discard, so opening checkout asks only
+      // about work typed meanwhile.
       if (beforeTakePayment && !(await beforeTakePayment())) return;
-      // The booking sheet asked before payment, so opening checkout asks again only about later typing.
-      setProblems(await openCheckout(booking._id, { skipPrompt: beforeTakePayment ? markUnsavedWork() : undefined }));
+      setProblems(await openCheckout(booking._id));
     } catch (err) {
       setProblems([errorText(err, "Couldn't open checkout for this stay.")]);
     } finally {

@@ -189,8 +189,10 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
   // A cashier on another admin page (or on /admin) goes to checkout; a manager on Team goes to Settings.
   // Read from where the router is heading, so they are sent on before that page loads.
   const redirect = adminAccessRedirect(pathname, tab, access);
+  // Access wins over unsaved work: the page is no longer theirs to edit. The replace also closes an
+  // open leave question, so a late Discard can't carry them back to that page.
   useEffect(() => {
-    if (redirect) router.replace(redirect);
+    if (redirect) router.replace(redirect, { ignoreBlocker: true });
   }, [redirect, router]);
   // The page on screen, which stays (in its own layout and branch scope) while the next one loads.
   const page = usePagePathname();

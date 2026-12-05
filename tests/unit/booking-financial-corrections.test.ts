@@ -35,7 +35,7 @@ const mutations = vi.hoisted(() => ({
   unlinkGuestCustomer: vi.fn(),
   undoGuestLinkChange: vi.fn(),
 }));
-const queries = vi.hoisted(() => ({ bookingFinancials: vi.fn(), getForAdmin: vi.fn(), quoteBookingEdit: vi.fn(),
+const queries = vi.hoisted(() => ({ bookingFinancials: vi.fn(), getForAdmin: vi.fn(), quoteBookingEdit: vi.fn(), stayAppointments: vi.fn(),
   bookingCustomer: vi.fn(() => ({ customer: null, link: null, state: { customerId: null, source: null, review: false }, candidates: [] })) }));
 const pages = vi.hoisted(() => ({ read: vi.fn(), loadMore: vi.fn() }));
 // The edit dialog's availability months: loaded, nothing blocked. One stable client, like ConvexProvider's.
@@ -57,7 +57,8 @@ vi.mock("convex/react", () => ({
   usePaginatedQuery: (_ref: unknown, args: unknown) => pages.read(args),
   useConvex: () => client,
 }));
-vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const navigation = vi.hoisted(() => ({ push: vi.fn(), latestLocation: () => ({ pathname: "/admin/hotel", search: "" }) }));
+vi.mock("@/platform/navigation", () => ({ useRouter: () => navigation }));
 
 /** A resort (Bangkok, UTC+7) wall-clock time, whatever zone the test machine runs in. */
 const at = (date: string, time: string) => Date.parse(`${date}T${time}:00+07:00`);
@@ -132,6 +133,8 @@ beforeEach(() => {
   for (const mutation of Object.values(mutations)) mutation.mockReset().mockResolvedValue(null);
   queries.bookingFinancials.mockReset().mockReturnValue(financials);
   queries.getForAdmin.mockReset().mockReturnValue(booking);
+  queries.stayAppointments.mockReset();
+  navigation.push.mockReset();
   queries.quoteBookingEdit.mockReset().mockReturnValue({ subtotal: 2000000, discountAmount: 300000, total: 1700000, currency: "THB", promotion: null, couponRemoved: false, repriced: false });
   pages.read.mockReset().mockReturnValue({ results: [], status: "Exhausted", loadMore: pages.loadMore });
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -529,6 +532,28 @@ describe("editing the stay price", () => {
 describe("calendar booking action intent", () => {
   const owing: BookingDetail = { ...booking, status: "confirmed", paymentStatus: "pending", amountPaid: 0,
     money: { ...money, gross: 0, net: 0, credit: 0, refundable: 0, owed: 1700000 } };
+
+  it("Take payment puts a discarded note back first, so checkout asks about a note typed while it opens", async () => {
+    queries.getForAdmin.mockReturnValue(owing);
+    queries.bookingFinancials.mockReturnValue({ ...financials, money: owing.money, payments: [] });
+    queries.stayAppointments.mockReturnValue({ appointments: [], complete: true });
+    let opened!: (value: unknown) => void;
+    mutations.openStayCheckout.mockImplementation(() => new Promise((resolve) => { opened = resolve; }));
+    await render(createElement(BookingSheet, { bookingId: owing._id, properties: [], onClose: vi.fn() }));
+    const notes = () => document.getElementById("booking-notes") as HTMLTextAreaElement;
+    await type("booking-notes", "Late checkout");
+    await click(button("Take payment"));
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("Discard unsaved changes?");
+    expect(mutations.openStayCheckout).not.toHaveBeenCalled();
+    await click(button("Discard"));
+    expect(notes().value).toBe("");
+    expect(mutations.openStayCheckout).toHaveBeenCalledOnce();
+    await type("booking-notes", "Towels at 3");
+    await act(async () => opened({ orderId: "order1", skipped: [] }));
+    // No bypass: the leave guard asks about the new note before checkout replaces the page.
+    expect(navigation.push).toHaveBeenCalledExactlyOnceWith("/admin/checkout?order=order1", { onlyWhileOn: "/admin/hotel" });
+    expect(notes().value).toBe("Towels at 3");
+  });
 
   it("waits for loaded money, opens the existing fixed-amount payment review once, and returns to details", async () => {
     queries.getForAdmin.mockReturnValue(owing);

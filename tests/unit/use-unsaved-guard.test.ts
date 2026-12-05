@@ -7,7 +7,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Id } from "convex/_generated/dataModel";
 import {
-  createBrowserHistory,
   createRootRoute,
   createRoute,
   createRouter,
@@ -18,9 +17,9 @@ import {
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
 import { useStayCheckout } from "@/components/admin/stay-spa";
 import { useAdminChatNavigation } from "@/components/admin/useAdminChatNavigation";
-import { hasDirtyUnsavedGuard, markUnsavedWork, UnsavedChangesBlocker, useUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { hasDirtyUnsavedGuard, UnsavedChangesBlocker, useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import Link from "@/platform/link";
-import { useRouter } from "@/platform/navigation";
+import { createGuardedHistory, useRouter } from "@/platform/navigation";
 import { parseUrlSearch, stringifyUrlSearch } from "@/platform/search";
 
 // Opening a stay's checkout is one mutation; the test decides when it answers.
@@ -32,7 +31,8 @@ const page = { nested: false, search: true as boolean | string[], sheet: false }
 let platformRouter: PlatformRouter;
 let setDirty: (dirty: boolean) => void;
 let confirmDiscard: () => Promise<boolean>;
-let takePayment: (alreadyAsked: boolean) => Promise<string[]>;
+let takePayment: () => Promise<string[]>;
+let discardThenPay: () => Promise<string[]>;
 let saveSheet: () => Promise<void>;
 let typeInSheet: (text: string) => void;
 
@@ -84,14 +84,20 @@ function Editor() {
   const [text, setText] = useState("");
   const [forced, setForced] = useState<boolean | null>(null);
   const dirty = forced ?? text !== "";
-  const guard = useUnsavedGuard(dirty, { search: page.search });
+  const { confirmDiscard: askDiscard } = useUnsavedGuard(dirty, { search: page.search });
   const openCheckout = useStayCheckout();
   const [sheetOpen, setSheetOpen] = useState(page.sheet);
   useEffect(() => {
     setDirty = setForced;
-    confirmDiscard = guard.confirmDiscard;
-    takePayment = (alreadyAsked) => openCheckout("booking-1" as Id<"bookings">, { skipPrompt: alreadyAsked ? markUnsavedWork() : undefined });
-  }, [guard.confirmDiscard, openCheckout]);
+    confirmDiscard = askDiscard;
+    takePayment = () => openCheckout("booking-1" as Id<"bookings">);
+    // As the booking sheet's Take payment: ask about the note, put the saved one back, then open checkout.
+    discardThenPay = async () => {
+      if (!(await askDiscard())) return [];
+      flushSync(() => setText(""));
+      return openCheckout("booking-1" as Id<"bookings">);
+    };
+  }, [askDiscard, openCheckout]);
   return createElement(
     "main",
     null,
@@ -118,7 +124,7 @@ function adminRouter() {
   const reports = createRoute({ getParentRoute: () => root, path: "/admin/reports", component: () => createElement("h1", null, "Reports") });
   const till = createRoute({ getParentRoute: () => root, path: "/admin/checkout", component: () => createElement("h1", null, "Checkout") });
   const chatsPage = createRoute({ getParentRoute: () => root, path: "/admin/chats", component: ChatsPage });
-  history = createBrowserHistory();
+  history = createGuardedHistory()!;
   return createRouter({
     routeTree: root.addChildren([editor, hotel, reports, till, chatsPage]),
     history,
@@ -134,6 +140,13 @@ async function settle() {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
   }
+}
+/** A held Back/Forward is undone once presses pause (the guard's settle time), then everything settles. */
+async function afterMoves() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  });
+  await settle();
 }
 
 const dialogs = () => document.querySelectorAll('[role="alertdialog"]');
@@ -257,7 +270,7 @@ describe("leaving a page with unsaved changes", () => {
     await settle();
     expect(dialogs()).toHaveLength(1);
     await act(async () => button("Keep editing").click());
-    await settle();
+    await afterMoves();
     expect(router.state.location.pathname).toBe("/admin/editor");
     expect(window.location.pathname).toBe("/admin/editor");
     expect(noteValue()).toBe("Late checkout");
@@ -281,12 +294,12 @@ describe("leaving a page with unsaved changes", () => {
     await settle();
     expect(dialogs()).toHaveLength(1);
     await act(async () => button("Keep editing").click());
-    await settle();
-    expect(router.state.location.pathname).toBe("/admin/editor");
+    await afterMoves();
+    expect(address()).toEqual({ router: "/admin/editor", browser: "/admin/editor" });
     expect(noteValue()).toBe("Second note");
   });
 
-  it("a second Back while the question is open stays put, and the address always matches the page", async () => {
+  it("a second Back while the question is open stays put, and the address returns to the page", async () => {
     window.history.replaceState(null, "", "/admin/hotel");
     await open("/admin/hotel");
     await act(async () => platformRouter.push("/admin/reports"));
@@ -294,14 +307,15 @@ describe("leaving a page with unsaved changes", () => {
     await act(async () => platformRouter.push("/admin/editor"));
     await settle();
     await type("Late checkout");
-    // Each press is its own task, as in a browser.
+    // Each press is its own task, as in a browser. Real-browser timing: tests/browser/leave-guard.spec.ts.
     await act(async () => window.history.back());
     await act(async () => window.history.back());
     await settle();
     expect(dialogs()).toHaveLength(1);
+    await afterMoves();
     expect(address()).toEqual({ router: "/admin/editor", browser: "/admin/editor" });
     await act(async () => button("Keep editing").click());
-    await settle();
+    await afterMoves();
     expect(address()).toEqual({ router: "/admin/editor", browser: "/admin/editor" });
     expect(noteValue()).toBe("Late checkout");
 
@@ -310,7 +324,7 @@ describe("leaving a page with unsaved changes", () => {
     await settle();
     expect(dialogs()).toHaveLength(1);
     await act(async () => button("Discard").click());
-    await settle();
+    await afterMoves();
     expect(dialogs()).toHaveLength(0);
     // The Back that asked: one page back, where the browser and the router both are.
     expect(address()).toEqual({ router: "/admin/reports", browser: "/admin/reports" });
@@ -407,6 +421,73 @@ describe("leaving a page with unsaved changes", () => {
     expect(navigate).toHaveBeenCalledExactlyOnceWith({ href: "https://example.com/help", replace: false, ignoreBlocker: true });
   });
 
+  it("lets mailto: and tel: open their app without asking, and a full URL to this page compare as usual", async () => {
+    await open();
+    await type("Late checkout");
+    const navigate = vi.spyOn(router, "navigate").mockResolvedValue(undefined);
+    await act(async () => platformRouter.push("mailto:mia@example.com"));
+    await act(async () => platformRouter.push("tel:+6681234567"));
+    await settle();
+    expect(dialogs()).toHaveLength(0);
+    expect(navigate.mock.calls.map(([options]) => options)).toEqual([
+      expect.objectContaining({ href: "mailto:mia@example.com", ignoreBlocker: true }),
+      expect.objectContaining({ href: "tel:+6681234567", ignoreBlocker: true }),
+    ]);
+    navigate.mockRestore();
+
+    // Only the hash differs: the page and the text stay, so nothing asks.
+    await act(async () => platformRouter.push(`${window.location.origin}/admin/editor#notes`));
+    await settle();
+    expect(dialogs()).toHaveLength(0);
+    expect(router.state.location.href).toBe("/admin/editor#notes");
+    expect(noteValue()).toBe("Late checkout");
+    // Another document on this site still asks.
+    await act(async () => platformRouter.push(`${window.location.origin}/admin/hotel`));
+    await settle();
+    expect(dialogs()).toHaveLength(1);
+    await act(async () => button("Keep editing").click());
+    await settle();
+    expect(router.state.location.pathname).toBe("/admin/editor");
+  });
+
+  it("closes the question as Keep editing when the page changes under it, so a late Discard can't act", async () => {
+    // As the admin shell's access redirect: a cashier's owner page goes to checkout at once.
+    await open();
+    await type("Late checkout");
+    await clickSidebar();
+    expect(dialogs()).toHaveLength(1);
+    await act(async () => platformRouter.replace("/admin/checkout", { ignoreBlocker: true }));
+    await settle();
+    expect(dialogs()).toHaveLength(0);
+    expect(address()).toEqual({ router: "/admin/checkout", browser: "/admin/checkout" });
+    expect(heading()).toBe("Checkout");
+
+    // A search change the editor keeps closes it too, and the next attempt asks again.
+    await act(async () => reactRoot.unmount());
+    history.destroy();
+    reactRoot = createRoot(document.body.appendChild(document.createElement("div")));
+    page.search = ["session"];
+    await open("/admin/editor?session=a");
+    await type("Late checkout");
+    await clickSidebar();
+    expect(dialogs()).toHaveLength(1);
+    await act(async () => platformRouter.push("/admin/editor?session=a&q=villa"));
+    await settle();
+    expect(dialogs()).toHaveLength(0);
+    expect(router.state.location.search).toEqual({ session: "a", q: "villa" });
+    expect(noteValue()).toBe("Late checkout");
+    await act(async () => window.history.back());
+    await settle();
+    expect(dialogs()).toHaveLength(0);
+    await act(async () => window.history.back());
+    await settle();
+    expect(dialogs()).toHaveLength(1);
+    await act(async () => button("Keep editing").click());
+    await afterMoves();
+    expect(router.state.location.pathname).toBe("/admin/editor");
+    expect(noteValue()).toBe("Late checkout");
+  });
+
   it("has the browser confirm reload or close only while dirty", async () => {
     // TanStack's history keeps its beforeunload listener for the page's lifetime; only whether it
     // prevents unloading changes.
@@ -446,9 +527,8 @@ describe("leaving a page with unsaved changes", () => {
     checkout.open = () => order.promise;
     await open();
     let opening!: Promise<string[]>;
-    // The booking sheet had nothing to ask about, so the bypass covers nothing typed later.
     await act(async () => {
-      opening = takePayment(true);
+      opening = takePayment();
     });
     await type("Late checkout");
     await act(async () => {
@@ -463,16 +543,46 @@ describe("leaving a page with unsaved changes", () => {
     expect(noteValue()).toBe("Late checkout");
   });
 
-  it("opens checkout without a second question for work the sheet already asked about", async () => {
+  it("Discard drops the note before checkout opens, so only a note typed meanwhile asks", async () => {
     await open();
     await type("Late checkout");
+    let paying!: Promise<string[]>;
     await act(async () => {
-      await takePayment(true);
+      paying = discardThenPay();
+    });
+    await act(async () => button("Discard").click());
+    await act(async () => {
+      await paying;
     });
     await settle();
     expect(dialogs()).toHaveLength(0);
     expect(router.state.location.pathname).toBe("/admin/checkout");
     expect(heading()).toBe("Checkout");
+
+    await act(async () => reactRoot.unmount());
+    history.destroy();
+    reactRoot = createRoot(document.body.appendChild(document.createElement("div")));
+    const order = deferred<unknown>();
+    checkout.open = () => order.promise;
+    await open();
+    await type("Late checkout");
+    await act(async () => {
+      paying = discardThenPay();
+    });
+    await act(async () => button("Discard").click());
+    await settle();
+    expect(noteValue()).toBe("");
+    await type("Towels at 3");
+    await act(async () => {
+      order.resolve({ orderId: "order-1", skipped: [] });
+      await paying;
+    });
+    await settle();
+    expect(dialogs()).toHaveLength(1);
+    await act(async () => button("Keep editing").click());
+    await settle();
+    expect(address()).toEqual({ router: "/admin/editor", browser: "/admin/editor" });
+    expect(noteValue()).toBe("Towels at 3");
   });
 
   it("a checkout that opens after staff left the page leaves them where they are", async () => {
@@ -481,7 +591,7 @@ describe("leaving a page with unsaved changes", () => {
     await open();
     let opening!: Promise<string[]>;
     await act(async () => {
-      opening = takePayment(false);
+      opening = takePayment();
     });
     await clickSidebar();
     expect(heading()).toBe("Hotel bookings");

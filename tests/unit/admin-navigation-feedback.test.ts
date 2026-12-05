@@ -17,6 +17,8 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import { AdminMain, NAV_PROGRESS_FADE_MS, NAV_PROGRESS_MIN_MS } from "@/components/admin/AdminMain";
+import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import { UnsavedChangesBlocker, useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import Link from "@/platform/link";
 import { parseUrlSearch, stringifyUrlSearch } from "@/platform/search";
@@ -31,6 +33,7 @@ const LABELS: Record<string, string> = {
   "/admin/staff/calendar": "Staff bookings",
   "/admin/staff/roster": "Staff bookings",
   "/admin/autofocus": "Search",
+  "/admin/editor": "Editor",
 };
 
 type Frame = { pathname: string; status: string; bar: string | null; busy: string | null };
@@ -72,10 +75,16 @@ function ApprovalsDialog() {
   );
 }
 
+/** A form with typed work: leaving asks first (the admin's leave guard). */
+function EditorPage() {
+  useUnsavedGuard(true);
+  return createElement("input", { "aria-label": "Note" });
+}
+
 /** Like AdminShell: the sidebar (with its search) outside <main>; the header (page heading, Approvals) and the phone tab bar inside it. */
 function Shell({ heading }: { heading: boolean }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  return createElement("div", null,
+  return createElement(ConfirmProvider, null, createElement(UnsavedChangesBlocker), createElement("div", null,
     createElement(FrameProbe),
     createElement("nav", { "aria-label": "Sidebar" },
       createElement("input", { "aria-label": "Search pages" }),
@@ -90,7 +99,7 @@ function Shell({ heading }: { heading: boolean }) {
       createElement(Outlet),
       createElement("nav", { "aria-label": "Tab bar", "data-admin-chrome": "" }, createElement(Link, { href: "/admin/hotel" }, "Hotel tab")),
     ),
-  );
+  ));
 }
 
 function adminRouter(initial: string, { heading = true } = {}) {
@@ -128,6 +137,7 @@ function adminRouter(initial: string, { heading = true } = {}) {
         component: FilterPage,
       }),
       page("/admin/autofocus", "", { component: () => createElement("input", { "aria-label": "Find", autoFocus: true }) }),
+      page("/admin/editor", "", { component: EditorPage }),
       staff.addChildren([
         createRoute({ getParentRoute: () => staff, path: "/calendar", component: () => createElement("p", null, "Calendar") }),
         createRoute({ getParentRoute: () => staff, path: "/roster", component: () => createElement("p", null, "Roster") }),
@@ -314,6 +324,30 @@ describe("focus after a page change", () => {
     expect(heading.tabIndex).toBe(-1);
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     focus.mockRestore();
+  });
+
+  it("after the leave question, Keep editing hands focus back to the link and Discard ends on the new page's heading", async () => {
+    await open("/admin/editor");
+    const link = sidebarLink("Hotel bookings");
+    const answer = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")].find((button) => button.textContent === name)!;
+    await act(async () => link.focus());
+    await click(link);
+    await wait(0);
+    expect(document.querySelector("[role=alertdialog]")).not.toBeNull();
+    await click(answer("Keep editing"));
+    await wait(50);
+    expect(document.querySelector("[role=alertdialog]")).toBeNull();
+    expect(main().querySelector("h1")?.textContent).toBe("Editor");
+    expect(document.activeElement).toBe(link);
+
+    await click(link);
+    await wait(0);
+    await click(answer("Discard"));
+    await wait(100);
+    expect(hasText("Hotel page")).toBe(true);
+    const heading = main().querySelector("h1")!;
+    expect(heading.textContent).toBe("Hotel bookings");
+    expect(document.activeElement).toBe(heading);
   });
 
   it("moves from the admin's own tab bar inside <main> as from the sidebar", async () => {

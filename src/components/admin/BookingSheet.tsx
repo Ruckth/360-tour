@@ -9,7 +9,8 @@ import { useMutation, useQueries, useQuery, type RequestForQueries } from "conve
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { VillaPicker } from "@/components/admin/VillaPicker";
 import { BookingRangePicker } from "@/components/booking/BookingDatePicker";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
@@ -216,7 +217,8 @@ function BookingDetails({
     !booking.hasStripePayment &&
     booking.money.gross === 0;
   const notesChanged = notes.trim() !== (booking.adminNotes ?? "");
-  useEffect(() => { onDirtyChange(notesChanged); return () => onDirtyChange(false); }, [notesChanged, onDirtyChange]);
+  // A layout effect, so a note dropped with flushSync stops guarding before the code that follows.
+  useLayoutEffect(() => { onDirtyChange(notesChanged); return () => onDirtyChange(false); }, [notesChanged, onDirtyChange]);
   const villaName = (id: string) => properties.find((p) => p._id === id)?.name ?? (id === booking.propertyId ? booking.propertyName : "Another villa");
 
   async function act(name: string, run: () => Promise<unknown>, done = "") {
@@ -246,6 +248,20 @@ function BookingDetails({
     } finally {
       setPending(null);
     }
+  }
+
+  /**
+   * Before Take payment: asks about an unsaved note, then puts the saved one back. Checkout then opens
+   * like any navigation, so a note typed while it opens is asked about again, not dropped.
+   */
+  async function discardNotes() {
+    if (!(await beforeLeave())) return false;
+    flushSync(() => {
+      setNotes(booking.adminNotes ?? "");
+      setNotesRevision(null);
+      setNotesError("");
+    });
+    return true;
   }
 
   async function remove() {
@@ -372,7 +388,7 @@ function BookingDetails({
         booking={booking}
         initialAction={paymentShortcut}
         villaName={villaName}
-        beforeTakePayment={beforeLeave}
+        beforeTakePayment={discardNotes}
         orders={
           <BookingOrders
             source={{ bookingId: booking._id }}
