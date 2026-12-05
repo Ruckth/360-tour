@@ -56,6 +56,7 @@ vi.mock('convex/react', () => ({
     Object.keys(queries).map((id) => [id, state.stale && id === `appr${state.pending + 1}` ? 'revoked' : 'pending']),
   ) }));
 vi.mock('@/platform/navigation', () => ({
+  useSettledEntry: () => '',
   usePathname: () => state.pathname,
   useSelectedLayoutSegment: () => state.pathname.split('/')[3],
   useSearchParams: () => new URLSearchParams(state.tab ? `tab=${state.tab}` : ''),

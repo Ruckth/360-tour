@@ -408,6 +408,16 @@ export function usePagePathname() {
 }
 
 /**
+ * The history entry the router has settled on (TanStack's key), or null while a navigation or a search
+ * update loads. It changes with every navigation that commits, the page's own replace included, and a Back
+ * to an entry whose URL looks the same. For work that waits until staff's navigation is over, and for an
+ * input that tells its own URL writes landing from someone else's.
+ */
+export function useSettledEntry() {
+  return useRouterState({ select: (state) => (state.status === "idle" ? state.resolvedLocation?.state.__TSR_key ?? "" : null) });
+}
+
+/**
  * True from the moment a navigation to another page (pathname) starts until that page renders. Updates
  * that change only the search params (filters, a chosen chat, typing in search) don't count, nor does
  * an alias that `pagePath` maps to the page already on screen.

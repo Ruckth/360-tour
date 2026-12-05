@@ -378,23 +378,31 @@ describe("start admin route lifecycle with mocked TanStack Start runtime", () =>
     };
     try {
       const settings = (await import("@/start-app/routes/admin.settings")).Route as unknown as {
-        options: { beforeLoad: (args: { search: { tab?: string } }) => void };
+        options: { beforeLoad: (args: { search: { tab?: string; people?: string } }) => void };
       };
       expect(thrown(() => settings.options.beforeLoad({ search: { tab: "admins" } }))).toEqual({
         __redirect: true, to: "/admin/settings", search: { tab: "team" }, replace: true, statusCode: 307,
+      });
+      // Only the tab changes: the link's other params stay.
+      expect(thrown(() => settings.options.beforeLoad({ search: { tab: "admins", people: "marketing" } }))).toMatchObject({
+        search: { tab: "team", people: "marketing" },
       });
       expect(thrown(() => settings.options.beforeLoad({ search: { tab: "team" } }))).toBeUndefined();
       expect(thrown(() => settings.options.beforeLoad({ search: {} }))).toBeUndefined();
 
       const checkout = (await import("@/start-app/routes/admin.checkout.index")).Route as unknown as {
-        options: { beforeLoad: (args: { location: { searchStr: string } }) => void };
+        options: { beforeLoad: (args: { location: { searchStr: string; search: Record<string, unknown> } }) => void };
       };
-      expect(thrown(() => checkout.options.beforeLoad({ location: { searchStr: "?bill=k17billbbb0001" } }))).toEqual({
+      const at = (searchStr: string) => ({ location: { searchStr, search: Object.fromEntries(new URLSearchParams(searchStr)) } });
+      expect(thrown(() => checkout.options.beforeLoad(at("?bill=k17billbbb0001")))).toEqual({
         __redirect: true, to: "/admin/checkout", search: { order: "k17billbbb0001" }, replace: true, statusCode: 307,
       });
+      // Only `bill` becomes `order`, in its place: the link's other params stay.
+      const kept = thrown(() => checkout.options.beforeLoad(at("?timing=1&bill=k17billbbb0001&ref=sms"))) as { search: object };
+      expect(Object.entries(kept.search)).toEqual([["timing", "1"], ["order", "k17billbbb0001"], ["ref", "sms"]]);
       for (const searchStr of ["", "?order=k17orderbb0001", "?bill=k17billbbb0001&order=k17orderbb0001", "?bill=bad"]) {
         // A current link, or one the page explains as invalid, stays as it is.
-        expect(thrown(() => checkout.options.beforeLoad({ location: { searchStr } })), searchStr).toBeUndefined();
+        expect(thrown(() => checkout.options.beforeLoad(at(searchStr))), searchStr).toBeUndefined();
       }
     } finally {
       vi.doUnmock("@/components/admin/AdminSettingsView");
