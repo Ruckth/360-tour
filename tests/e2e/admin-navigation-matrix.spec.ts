@@ -118,16 +118,23 @@ test("@smoke every sidebar click lands, also while the page it leaves keeps runn
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   const owner = await signedInBackend(page);
-  // A waiting chat (AI paused, so it stays waiting), which desktop Chats selects on arrival.
+  // A waiting chat (AI paused, so it stays waiting), so desktop Chats always has one to select on arrival.
+  // In the full suite other specs' waiting chats may come first: which one it selects doesn't matter.
   const guest = localBackend();
   const credentials = await guest.mutation(api.messaging.chat.createSession, {
     channel: "web",
     visitorId: `e2e:navigation-matrix:${crypto.randomUUID()}`,
   });
-  /** Chats still shows the seeded chat, selected. */
-  const seededChatOpen = async () => {
+  /** Opens Chats and waits for it to select a waiting chat by itself (an effect's URL write); returns its id. */
+  const openChatsSelecting = async () => {
+    await page.goto(CHATS.path);
+    await expect(page).toHaveURL((url) => Boolean(url.searchParams.get("session")));
+    return new URL(page.url()).searchParams.get("session")!;
+  };
+  /** Chats still shows the chat it selected, selected. */
+  const stillSelected = (sessionId: string) => async () => {
     await expect(page).toHaveTitle(/^Chats · Admin$/);
-    await expect(page.locator(`[data-session-id="${credentials.sessionId}"] button[aria-current="true"]`)).toBeVisible();
+    await expect(page.locator(`[data-session-id="${sessionId}"] button[aria-current="true"]`)).toBeVisible();
   };
   try {
     await owner.mutation(api.messaging.adminChat.setAiPaused, { sessionId: credentials.sessionId, paused: true });
@@ -142,11 +149,10 @@ test("@smoke every sidebar click lands, also while the page it leaves keeps runn
     await page.goto("/admin/stock/balances");
     await chooseBranchIfPrompted(page, page.getByRole("heading", { name: "Balances", exact: true }));
 
-    await test.step("NAV-2: Chats selects the waiting chat, and Hotel bookings still opens while Chats waits for it", async () => {
+    await test.step("NAV-2: Chats selects a waiting chat, and Hotel bookings still opens while Chats waits for it", async () => {
       const hotel = await hold(page, byLabel("Hotel bookings"));
-      await page.goto(CHATS.path);
-      await expect(page).toHaveURL((url) => url.searchParams.get("session") === credentials.sessionId);
-      await openHeld(page, CHATS, hotel, seededChatOpen);
+      const selected = await openChatsSelecting();
+      await openHeld(page, CHATS, hotel, stillSelected(selected));
     });
 
     await test.step("NAV-1: Chats to every page and back, so each page is left and reached by the sidebar", async () => {
@@ -161,13 +167,12 @@ test("@smoke every sidebar click lands, also while the page it leaves keeps runn
     await test.step("NAV-3: of two quick clicks from Chats, the last one wins, even when the first loads later", async () => {
       const hotel = await hold(page, byLabel("Hotel bookings"));
       const leads = await hold(page, byLabel("Leads"));
-      await page.goto(CHATS.path);
-      await expect(page).toHaveURL((url) => url.searchParams.get("session") === credentials.sessionId);
+      const selected = await openChatsSelecting();
       await sidebarLink(page, hotel.page).click();
       await expectHeldOn(page, CHATS, hotel);
       await sidebarLink(page, leads.page).click();
       await expectHeldOn(page, CHATS, leads);
-      await seededChatOpen();
+      await stillSelected(selected)();
       // Hotel bookings' code arrives first: that navigation was superseded, so nothing opens yet.
       const hotelLoaded = page.waitForEvent("requestfinished", (request) => hotel.url.test(request.url()));
       hotel.release();

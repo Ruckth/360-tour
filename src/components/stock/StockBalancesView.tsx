@@ -188,10 +188,10 @@ export function StockBalancesView() {
 
   // Once the router has settled on this page, its URL catches up: with an edit owed from while staff were
   // leaving, and without a prefill flag consumed below (only after the selected branch resolves the item).
-  // Built from the latest committed URL, so the view, the search and everything else stay. While staff
-  // are on their way elsewhere it waits: Back to this entry settles the router here again.
+  // Built from the latest committed URL: with nothing owed, only the flags go and everything else stays as
+  // it is. While staff are on their way elsewhere it waits: Back to this entry settles the router here again.
   const flagUsed = Boolean(routeFlagKey) && !pendingRouteAction;
-  const settledHref = stripSearchParams(balancesPath, pageParams(box.owed ?? view), flagUsed ? ["receiveVariantId", "countVariantId"] : []);
+  const settledHref = stripSearchParams(balancesPath, box.owed ? pageParams(box.owed) : searchParams, flagUsed ? ["receiveVariantId", "countVariantId"] : []);
   useEffect(() => {
     if (settledEntry === null) return;
     if (flagUsed && expansionRedirectId) router.replace(stockLotHref(expansionRedirectId, currentBalancesHref), { onlyWhileOn: balancesPath });

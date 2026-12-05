@@ -528,3 +528,16 @@ it('drops a used prefill flag once Back settles on Stock, when the lookup finish
   expect(hasText('Hotel page')).toBe(false);
   expect(router.history.length).toBe(3);
 });
+
+it('drops only a used prefill flag, keeping the rest of the committed URL as it is', async () => {
+  balancesView = StockBalancesView;
+  // The lookup finishes at once: the item isn't in this branch.
+  stock.receiver = true;
+  const router = await open(['/admin/stock/balances?view=low-stock&q=linen&receiveVariantId=k17variant00001'], 'Balances');
+  await wait(SLOW_MS * 3);
+  expect(router.state.status).toBe('idle');
+  // Before, the cleanup rebuilt the URL for the Low stock view, which has no search, and lost `q`.
+  expect(router.state.location.href).toBe('/admin/stock/balances?view=low-stock&q=linen');
+  expect(hasText('That item could not be prefilled')).toBe(true);
+  expect(router.history.length).toBe(1);
+});
