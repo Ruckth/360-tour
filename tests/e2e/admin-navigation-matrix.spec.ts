@@ -8,6 +8,7 @@ import { branchStorageKeys } from "../../src/components/admin/branch/branch-sele
 import { chooseBranchIfPrompted } from "../support/choose-branch.mjs";
 import { localBackend, signedInBackend } from "./backend";
 import { expect, test } from "./fixtures";
+import { grantAllStockRoles } from "./stock-roles";
 
 /**
  * An admin page: `label` names it in the header, `title` ends its tab title (if not `label`), and
@@ -93,28 +94,14 @@ async function expectHeldOn(page: Page, source: AdminPage, held: Held) {
   await expect(page).toHaveTitle(titleOf(source));
 }
 
-/**
- * Works in Koh Samui with a stock role, so Stock balances shows its search. These are the roles
- * stock-workflows.spec.ts gives the same owner and also leaves in place; they are written only when
- * missing, and if that spec writes them first, the stale-revision error is moot.
- */
+/** Works in Koh Samui with every stock role (as stock-workflows.spec.ts does), so Stock balances shows its search. */
 async function workInKohSamuiStock(page: Page, owner: Awaited<ReturnType<typeof signedInBackend>>) {
-  const stock = api.commerce.stock;
   const branch = (await owner.query(api.branches.branches.list)).find((candidate) => candidate.key === "koh-samui");
   if (!branch) throw new Error("The integration seed must provide the Koh Samui branch.");
   const branchId = branch._id;
   const { email } = await owner.query(api.auth.staffAccess.myAccess);
   if (!email) throw new Error("The integration owner must be signed in.");
-  if (!(await owner.query(stock.access, { branchId })).read) {
-    const grant = (await owner.query(stock.listGrants, { branchId, email, paginationOpts: { cursor: null, numItems: 25 } })).page.find((row) => row.email === email);
-    if (!grant) throw new Error("The integration owner must have a staff grant.");
-    await owner.mutation(stock.setGrant, {
-      branchId, staffGrantId: grant.staffGrantId, expectedRevision: grant.stockGrant?.revision ?? 0,
-      roles: { requester: true, approver: true, buyer: true, receiver: true, lead: true },
-    }).catch(async (error: unknown) => {
-      if (!(await owner.query(stock.access, { branchId })).read) throw error;
-    });
-  }
+  await grantAllStockRoles(owner, branchId, email);
   await page.evaluate(({ key, branchId }) => sessionStorage.setItem(key, branchId), { key: branchStorageKeys(email).session, branchId });
 }
 

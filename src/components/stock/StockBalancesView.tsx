@@ -81,11 +81,17 @@ export function StockBalancesView() {
   // The search box and the filtering follow what staff type here; each edit replaces this entry's URL,
   // which commits a moment later and never feeds back. The URL's search takes over when staff move to
   // another history entry (Back, Forward, a link), and until staff type here (a branch change's cleanup
-  // replaces the entry this page has just remounted on).
+  // replaces the entry this page has just remounted on). `owed` is the view of an edit made while staff
+  // were leaving, which `onlyWhileOn` dropped: it is written once the router settles back on this entry.
   const settledEntry = useSettledEntry();
-  const [box, setBox] = useState(() => ({ search: urlSearch, entry: settledEntry, typed: false }));
-  if (settledEntry !== null && (settledEntry !== box.entry || (!box.typed && box.search !== urlSearch))) {
-    setBox({ search: urlSearch, entry: settledEntry, typed: false });
+  const [box, setBox] = useState(() => ({ search: urlSearch, entry: settledEntry, typed: false, owed: null as BalanceView | null }));
+  if (settledEntry !== null) {
+    if (settledEntry !== box.entry || (!box.typed && box.search !== urlSearch)) {
+      setBox({ search: urlSearch, entry: settledEntry, typed: false, owed: null });
+    } else if (box.owed === view && box.search === urlSearch) {
+      // The owed edit has landed, or the URL already said the same.
+      setBox({ ...box, owed: null });
+    }
   }
   const search = box.search;
   const receiveVariantParam = searchParams.get("receiveVariantId") as Id<"productVariants"> | null;
@@ -111,9 +117,11 @@ export function StockBalancesView() {
   }
 
   function replaceFilters(nextView: BalanceView, nextSearch = "") {
-    setBox((current) => ({ ...current, search: nextView === "catalog" ? nextSearch : "", typed: true }));
+    // Dropped while staff are on their way to another page: it would replace that page's entry and pull
+    // the router back. The edit stays on screen and is owed to the URL (see below).
+    const leaving = router.latestLocation().pathname !== balancesPath;
+    setBox((current) => ({ ...current, search: nextView === "catalog" ? nextSearch : "", typed: true, owed: leaving ? nextView : null }));
     const params = pageParams(nextView, nextSearch);
-    // Dropped once staff have left: it would replace the next page's entry and pull the router back.
     router.replace(params.size ? `${balancesPath}?${params}` : balancesPath, { scroll: false, onlyWhileOn: balancesPath });
   }
 
@@ -178,14 +186,17 @@ export function StockBalancesView() {
     }
   }
 
-  // Consume the action only after the selected branch resolves the requested item. Only the flag goes:
-  // the search is what staff see now, even if their own write hasn't landed yet.
-  const keptParams = pageParams();
-  const strippedHref = stripSearchParams(balancesPath, keptParams, ["receiveVariantId", "countVariantId"]);
+  // Once the router has settled on this page, its URL catches up: with an edit owed from while staff were
+  // leaving, and without a prefill flag consumed below (only after the selected branch resolves the item).
+  // Built from the latest committed URL, so the view, the search and everything else stay. While staff
+  // are on their way elsewhere it waits: Back to this entry settles the router here again.
+  const flagUsed = Boolean(routeFlagKey) && !pendingRouteAction;
+  const settledHref = stripSearchParams(balancesPath, pageParams(box.owed ?? view), flagUsed ? ["receiveVariantId", "countVariantId"] : []);
   useEffect(() => {
-    if (!routeFlagKey || pendingRouteAction) return;
-    router.replace(expansionRedirectId ? stockLotHref(expansionRedirectId, currentBalancesHref) : strippedHref, { onlyWhileOn: balancesPath });
-  }, [currentBalancesHref, expansionRedirectId, pendingRouteAction, routeFlagKey, router, strippedHref]);
+    if (settledEntry === null) return;
+    if (flagUsed && expansionRedirectId) router.replace(stockLotHref(expansionRedirectId, currentBalancesHref), { onlyWhileOn: balancesPath });
+    else if (flagUsed || box.owed) router.replace(settledHref, { scroll: false, onlyWhileOn: balancesPath });
+  }, [box.owed, currentBalancesHref, expansionRedirectId, flagUsed, router, settledEntry, settledHref]);
 
   if (branch && pendingRouteAction) {
     if (pendingRouteAction.branchId === null) {

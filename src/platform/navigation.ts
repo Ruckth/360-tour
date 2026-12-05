@@ -412,6 +412,9 @@ export function usePagePathname() {
  * navigation or a search update loads. Back, Forward and a push move it; a replace (a page writing its
  * own URL) keeps it. For work that waits until staff's navigation is over, and for a page whose local
  * state takes the URL's values only when staff move to another entry.
+ *
+ * Known limit: a `#fragment` typed into the address bar adds an entry with the same index as the one
+ * before it, so Back or Forward between those two entries doesn't count as a move.
  */
 export function useSettledEntry() {
   return useRouterState({ select: (state) => (state.status === "idle" ? state.resolvedLocation?.state.__TSR_index ?? 0 : null) });

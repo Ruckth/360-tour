@@ -59,7 +59,8 @@ vi.mock("@/platform/navigation", () => ({
   usePageSearchParams: () => mockNav.searchParams,
   // One history entry: the page writes its own URL with replace.
   useSettledEntry: () => 0,
-  useRouter: () => ({ push: mockNav.push, replace: mockNav.replace }),
+  // Staff are on Stock balances, so its URL writes go ahead.
+  useRouter: () => ({ push: mockNav.push, replace: mockNav.replace, latestLocation: () => ({ pathname: "/admin/stock/balances", search: "" }) }),
 }));
 vi.mock("@/components/admin/branch/branch-context", () => ({
   useAdminBranch: () => ({

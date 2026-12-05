@@ -461,3 +461,70 @@ it("cleans the old branch's search once the router settles back on Stock after a
   expect(hasText('Hotel page')).toBe(false);
   expect(router.history.length).toBe(3);
 });
+
+const stockTab = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent?.trim() === label)!;
+const searchParam = (router: ReturnType<typeof shellRouter>, name: string) => new URLSearchParams(router.state.location.searchStr).get(name);
+
+it('writes a Stock search typed while leaving once Back settles on Stock again, so the box and the URL agree', async () => {
+  balancesView = StockBalancesView;
+  const router = await open(['/admin/settings', '/admin/stock/balances?q=original'], 'Balances');
+  await act(async () => sidebarLink('Hotel bookings').click());
+  await wait(SLOW_MS / 3);
+  expect(router.state.status).toBe('pending');
+  // Its write is dropped while Hotel bookings loads, but the edit stays on screen.
+  await act(async () => typeInStockSearch('new filter'));
+  expect(stockSearch()).toBe('new filter');
+  expect(router.state.location.pathname).toBe('/admin/hotel');
+
+  // Back before Hotel bookings loads: the same Stock entry, which then takes the edit.
+  await act(async () => router.history.back());
+  await wait(SLOW_MS * 3);
+  expect(router.state.status).toBe('idle');
+  expect(router.state.location.pathname).toBe('/admin/stock/balances');
+  expect(searchParam(router, 'q')).toBe('new filter');
+  expect(stockSearch()).toBe('new filter');
+  expect(hasText('Hotel page')).toBe(false);
+  expect(router.history.length).toBe(3);
+});
+
+it('keeps a Stock view chosen before a prefill lookup finishes when it drops the used flag', async () => {
+  balancesView = StockBalancesView;
+  stock.receiver = true;
+  stock.lookup = undefined;
+  const router = await open(['/admin/stock/balances?q=Old&receiveVariantId=k17variant00001'], 'Balances');
+  await act(async () => {
+    // The lookup finishes (the item isn't in this branch) as staff pick Low stock, before that write lands.
+    stock.lookup = [];
+    stockTab('Low stock').click();
+  });
+  await wait(SLOW_MS * 3);
+  expect(router.state.status).toBe('idle');
+  // Before, the cleanup was built from the Catalog URL and replaced staff's choice.
+  expect(router.state.location.href).toBe('/admin/stock/balances?view=low-stock');
+  expect(stockTab('Low stock').getAttribute('aria-selected')).toBe('true');
+  expect(hasText('That item could not be prefilled')).toBe(true);
+});
+
+it('drops a used prefill flag once Back settles on Stock, when the lookup finished while another page loaded', async () => {
+  balancesView = StockBalancesView;
+  stock.receiver = true;
+  stock.lookup = undefined;
+  const router = await open(['/admin/settings', '/admin/stock/balances?q=Old&receiveVariantId=k17variant00001'], 'Balances');
+  await act(async () => {
+    // The lookup finishes as Hotel bookings starts loading.
+    stock.lookup = [];
+    sidebarLink('Hotel bookings').click();
+  });
+  await wait(SLOW_MS / 3);
+  expect(router.state.status).toBe('pending');
+  expect(hasText('That item could not be prefilled')).toBe(true);
+
+  await act(async () => router.history.back());
+  await wait(SLOW_MS * 3);
+  expect(router.state.status).toBe('idle');
+  // Before, the flag stayed: a reload or a return to this entry would prefill again.
+  expect(router.state.location.href).toBe('/admin/stock/balances?q=Old');
+  expect(stockSearch()).toBe('Old');
+  expect(hasText('Hotel page')).toBe(false);
+  expect(router.history.length).toBe(3);
+});
