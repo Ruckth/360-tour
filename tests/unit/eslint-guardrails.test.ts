@@ -104,3 +104,22 @@ it('requires app dropdowns across JSX and element factories, including in the te
   expect(await violations('src/views/choice.ts', 'import { createElement } from "other"; createElement("select");')).toHaveLength(0);
   expect(await violations('tests/unit/fixture.tsx', 'export const Mock = () => <select />;')).toHaveLength(0);
 });
+
+it('flags URL writes in app effects that could abort a navigation, and honours a named exemption', async () => {
+  const eslint = new ESLint();
+  const filePath = 'src/components/admin/guard-fixture.tsx';
+  const rule = 'navigation/no-effect-url-writes';
+  const ids = async (source: string, path = filePath) => (await eslint.lintText(source, { filePath: path }))[0].messages.map(m => m.ruleId);
+  expect((await eslint.calculateConfigForFile(filePath)).rules[rule]).toEqual([2, { helpers: ['updateParams', 'updateSearch'] }]);
+  const write = 'useEffect(() => { if (stale) router.replace("/admin/hotel"); }, [stale]);\nexport {};\n';
+  const helper = 'useEffect(() => { updateParams({ session }); }, [session]);\nexport {};\n';
+  expect(await ids(write)).toContain(rule);
+  expect(await ids(helper)).toContain(rule);
+  expect(await ids(write.replace('"/admin/hotel")', '"/admin/hotel", { onlyWhileOn: "/admin/hotel" })'))).not.toContain(rule);
+  const exempt = `useEffect(() => {\n  // eslint-disable-next-line ${rule} -- updateParams always passes onlyWhileOn\n  updateParams({ session });\n}, [session]);\nexport {};\n`;
+  const [result] = await eslint.lintText(exempt, { filePath });
+  expect(result.messages.map(m => m.ruleId)).not.toContain(rule);
+  expect(result.suppressedMessages.map(m => m.ruleId)).toEqual([rule]);
+  // Tests drive routers from effects freely; the rule covers app code.
+  expect(await ids(write, 'tests/unit/fixture.tsx')).not.toContain(rule);
+});

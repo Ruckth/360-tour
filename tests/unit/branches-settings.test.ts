@@ -36,7 +36,7 @@ vi.mock("convex/react", async () => {
 });
 vi.mock("@/platform/navigation", () => ({
   useRouter: () => ({ replace: mocks.replace }),
-  useSearchParams: () => new URLSearchParams(mocks.tab ? `tab=${mocks.tab}` : ""),
+  usePageSearchParams: () => new URLSearchParams(mocks.tab ? `tab=${mocks.tab}` : ""),
 }));
 vi.mock("@/components/admin/SetupChecklist", () => ({ SetupChecklistCard: () => null }));
 

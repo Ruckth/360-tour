@@ -59,7 +59,7 @@ vi.mock('@/platform/navigation', () => ({
   usePathname: () => state.pathname,
   useSelectedLayoutSegment: () => state.pathname.split('/')[3],
   useSearchParams: () => new URLSearchParams(state.tab ? `tab=${state.tab}` : ''),
-  useRouter: () => ({ push: vi.fn(), replace: state.replace }),
+  useRouter: () => ({ push: vi.fn(), replace: state.replace, latestLocation: () => ({ pathname: state.pathname, search: state.tab ? `tab=${state.tab}` : '' }) }),
   usePagePathname: () => state.page?.pathname ?? state.pathname,
   usePageSearchParams: () => {
     const tab = state.page ? state.page.tab : state.tab;
@@ -104,7 +104,7 @@ it('waits for staff access before showing any page', async () => {
 it('sends a cashier from another admin page to checkout without rendering it', async () => {
   as('cashier');
   await render();
-  expect(state.replace).toHaveBeenCalledWith('/admin/checkout', { ignoreBlocker: true });
+  expect(state.replace).toHaveBeenCalledWith('/admin/checkout', { ignoreBlocker: true, onlyWhileOn: state.pathname });
   expect(document.getElementById('page')).toBeNull();
 });
 
@@ -115,7 +115,7 @@ it('keeps the page on screen while a link to a page this person may not open is 
   state.tab = 'team';
   state.page = { pathname: '/admin/chats', tab: null };
   await render();
-  expect(state.replace).toHaveBeenCalledWith('/admin/settings', { ignoreBlocker: true });
+  expect(state.replace).toHaveBeenCalledWith('/admin/settings', { ignoreBlocker: true, onlyWhileOn: '/admin/settings' });
   expect(document.getElementById('page')).not.toBeNull();
 
   // Had that page rendered anyway, it would stay hidden behind the spinner until the redirect lands.
@@ -144,7 +144,7 @@ it('sends a manager from Settings › Team to Settings, with Approvals and the c
   state.pathname = '/admin/settings';
   state.tab = 'team';
   await render();
-  expect(state.replace).toHaveBeenCalledWith('/admin/settings', { ignoreBlocker: true });
+  expect(state.replace).toHaveBeenCalledWith('/admin/settings', { ignoreBlocker: true, onlyWhileOn: '/admin/settings' });
   expect(approvals()?.textContent).toBe('Approvals3 waiting');
   // The nav badge is gone.
   expect(document.querySelector('[data-sidebar="sidebar"] [data-approval-count]')).toBeNull();
@@ -156,7 +156,7 @@ it('opens Settings › Branches to owners only: a manager is sent to Settings', 
   state.tab = 'branches';
   as('manager');
   await render();
-  expect(state.replace).toHaveBeenCalledWith('/admin/settings', { ignoreBlocker: true });
+  expect(state.replace).toHaveBeenCalledWith('/admin/settings', { ignoreBlocker: true, onlyWhileOn: '/admin/settings' });
   expect(document.getElementById('page')).toBeNull();
   state.replace.mockClear();
   as('owner');

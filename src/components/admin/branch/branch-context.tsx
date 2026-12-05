@@ -130,8 +130,9 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
     if (!revoked || cleanedFor.current === revoked) return;
     cleanedFor.current = revoked;
     // The banner says the changes were discarded: the branch is gone, so there is nothing to keep.
-    if (revoked.href) router.replace(revoked.href, { ignoreBlocker: true });
-  }, [revoked, router]);
+    // Cleans this page's URL only: a page that has started loading opens in the remaining branch.
+    if (revoked.href) router.replace(revoked.href, { ignoreBlocker: true, onlyWhileOn: pathname });
+  }, [pathname, revoked, router]);
 
   // The assignment and route may change while a confirmation dialog is open.
   const selectionContext = useMemo(
@@ -158,6 +159,16 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  // Switching an established branch acts on the page on screen. With nothing on its URL to clean up,
+  // a page still loading is superseded by this one's own URL, so staff stay where they switched. (A
+  // first choice lets that page open: it was asked in place, before any branch was set.)
+  const pageWhileLeaving = useCallback(() => {
+    const heading = router.latestLocation();
+    const query = search.toString();
+    if (heading.pathname === pathname && new URLSearchParams(heading.search).toString() === query) return null;
+    return query ? `${pathname}?${query}` : pathname;
+  }, [pathname, router, search]);
+
   const select = useCallback(
     async (id: AdminBranchId) => {
       const target = branches.find((branch) => branch.id === id);
@@ -180,7 +191,7 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
       }
       // Keep a first-time Stock bookmark until its branch-aware view can check access.
       const firstStockChoice = !currentId && (pathname === "/admin/stock" || pathname.startsWith("/admin/stock/"));
-      const href = firstStockChoice ? null : branchSwitchHref(pathname, search);
+      const href = firstStockChoice ? null : branchSwitchHref(pathname, search) ?? (currentId ? pageWhileLeaving() : null);
       const back = currentId ? branchReturnHref(pathname, search) : null;
       if (back && href && currentId) {
         const landedOn = href.split("?")[0];
@@ -197,7 +208,7 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
       writeStorage(local, keys.device, id);
       return true;
     },
-    [branches, currentBranch, currentId, switchable, confirm, keys, pathname, search, router],
+    [branches, currentBranch, currentId, switchable, confirm, keys, pathname, search, router, pageWhileLeaving],
   );
 
   const dismissRevoked = useCallback(() => setRevoked(null), []);

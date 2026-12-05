@@ -31,7 +31,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { StickyActionBar } from "@/components/ui/sticky-action-bar";
 import { staffDateTime } from "@/lib/staff-time";
 import { cn } from "@/lib/utils";
-import { useRouter, useSearchParams } from "@/platform/navigation";
+import { usePageSearchParams, useRouter } from "@/platform/navigation";
 import { ReceiveDeliverySheet } from "./ReceiveDeliverySheet";
 import { stockLotHref, STOCK_MAX_LINES, STOCK_PAGE_SIZE, stripSearchParams } from "./stock-format";
 import { StockBalanceRow, type BalanceRow } from "./StockBalanceRow";
@@ -73,10 +73,15 @@ function createBatchSession(kind: BatchSession["kind"], rows: BalanceRow[], scop
 export function StockBalancesView() {
   const { current: branch } = useAdminBranch();
   const router = useRouter();
-  const searchParams = useSearchParams();
+  // This page's own URL: a navigation to another page that has started doesn't empty its filters.
+  const searchParams = usePageSearchParams();
   const viewParam = searchParams.get("view");
   const view = viewParam === "recount" || viewParam === "low-stock" ? viewParam : "catalog";
-  const search = view === "catalog" ? searchParams.get("q") ?? "" : "";
+  const urlSearch = view === "catalog" ? searchParams.get("q") ?? "" : "";
+  // What staff typed, shown at once: the page's URL follows a moment later (it commits after the write).
+  const [typed, setTyped] = useState<string | null>(null);
+  if (typed !== null && typed === urlSearch) setTyped(null);
+  const search = typed ?? urlSearch;
   const receiveVariantParam = searchParams.get("receiveVariantId") as Id<"productVariants"> | null;
   const countVariantParam = searchParams.get("countVariantId") as Id<"productVariants"> | null;
 
@@ -90,6 +95,7 @@ export function StockBalancesView() {
   const encodedReturnTo = encodeURIComponent(currentBalancesHref);
 
   function replaceFilters(nextView: BalanceView, nextSearch = "") {
+    setTyped(nextView === "catalog" ? nextSearch : null);
     const params = new URLSearchParams(searchParams);
     if (nextView !== "catalog") params.set("view", nextView);
     else params.delete("view");
@@ -165,7 +171,8 @@ export function StockBalancesView() {
     router.replace(
       expansionRedirectId
         ? stockLotHref(expansionRedirectId, currentBalancesHref)
-        : stripSearchParams("/admin/stock/balances", searchParams, ["receiveVariantId", "countVariantId"]),
+        : stripSearchParams(balancesPath, searchParams, ["receiveVariantId", "countVariantId"]),
+      { onlyWhileOn: balancesPath },
     );
   }, [currentBalancesHref, expansionRedirectId, pendingRouteAction, routeFlagKey, router, searchParams]);
 

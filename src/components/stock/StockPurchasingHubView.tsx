@@ -73,6 +73,8 @@ const scrollRegion = (label: string) => ({ role: "region", "aria-label": label, 
 export function StockPurchasingHubView() {
   const { current: branch } = useAdminBranch();
   const router = useRouter();
+  // The router's location, not the page's own: the reference fields are inputs driven by the URL, which
+  // would lag behind typing until each write commits. URL writes from effects pass onlyWhileOn.
   const searchParams = useSearchParams();
   const queue = validatePurchasingSearch(Object.fromEntries(searchParams));
   const tabParam = queue.tab ?? null;
@@ -147,10 +149,10 @@ export function StockPurchasingHubView() {
     if (next) setPendingAutoOpen(next);
   }
 
-  // Strip one-shot flags from history with router.replace so Back doesn't reopen
+  // Strip one-shot flags from history with router.replace so Back doesn't reopen.
   useEffect(() => {
     if (!openNewFromParam && !openReceiveFromParam && !variantsParam) return;
-    router.replace(stripSearchParams("/admin/stock/purchasing", searchParams, ["new", "receive", "variants"]));
+    router.replace(stripSearchParams(PURCHASING_HUB_PATH, searchParams, ["new", "receive", "variants"]), { onlyWhileOn: PURCHASING_HUB_PATH });
   }, [openNewFromParam, openReceiveFromParam, variantsParam, router, searchParams]);
 
   // Drop pending auto-open if branch switched before resolving
