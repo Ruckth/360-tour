@@ -128,7 +128,7 @@ export function ChatsView() {
   const presenceMinute = Math.floor(now / 60_000) * 60_000;
   const largeViewport = useMediaQuery("(min-width: 1024px)");
   const isLargeViewport = largeViewport === true;
-  const { searchParams, isCurrentQuery, selectedSessionId, updateParams, selectSession, openQueueSession, closeQueueSession, restoreQueueFocus } = useAdminChatNavigation(largeViewport === false);
+  const { searchParams, isCurrentQuery, selectedSessionId, updateChatParams, selectSession, openQueueSession, closeQueueSession, restoreQueueFocus } = useAdminChatNavigation(largeViewport === false);
   const adminStatus = readOption(searchParams.get("state"), adminStatusOptions, FILTER_DEFAULTS.state);
   // Older Done links omitted activity because All used to be the default.
   const status = readOption(
@@ -141,15 +141,15 @@ export function ChatsView() {
   const assignment = readOption(searchParams.get("assignment"), assignmentOptions, FILTER_DEFAULTS.assignment);
   const messageStartAt = searchParams.get("from") ?? "";
   const messageEndAt = searchParams.get("to") ?? "";
-  const setStatus = (value: SessionStatus) => updateParams({ view: value });
-  const setAdminStatus = (value: InboxStateFilter) => updateParams({ state: value, view: "all" });
+  const setStatus = (value: SessionStatus) => updateChatParams({ view: value });
+  const setAdminStatus = (value: InboxStateFilter) => updateChatParams({ state: value, view: "all" });
   const queue: InboxQueue = adminStatus !== "open" ? "done" : status === "needs_reply" ? "waiting" : "open";
-  const setQueue = (value: InboxQueue) => updateParams(queueParams(value));
-  const setEmptyFilter = (value: EmptyChatFilter) => updateParams({ empty: value });
-  const setChannelFilter = (value: SessionChannelFilter) => updateParams({ channel: value });
-  const setAssignment = (value: AssignmentFilter) => updateParams({ assignment: value });
-  const setMessageStartAt = (value: string) => updateParams({ from: value });
-  const setMessageEndAt = (value: string) => updateParams({ to: value });
+  const setQueue = (value: InboxQueue) => updateChatParams(queueParams(value));
+  const setEmptyFilter = (value: EmptyChatFilter) => updateChatParams({ empty: value });
+  const setChannelFilter = (value: SessionChannelFilter) => updateChatParams({ channel: value });
+  const setAssignment = (value: AssignmentFilter) => updateChatParams({ assignment: value });
+  const setMessageStartAt = (value: string) => updateChatParams({ from: value });
+  const setMessageEndAt = (value: string) => updateChatParams({ to: value });
   // Typing stays local; the URL follows after a short pause.
   const urlSearchQuery = searchParams.get("q") ?? "";
   const [searchQuery, setSearchQuery] = useState(urlSearchQuery);
@@ -301,13 +301,12 @@ export function ChatsView() {
       return;
     }
     // Keep the incoming transcript visible until the matching queue URL commits.
-    // eslint-disable-next-line navigation/no-effect-url-writes -- updateParams always passes onlyWhileOn: "/admin/chats"
-    updateParams({
+    updateChatParams({
       view: selectedStatus === "open" && sessionDetail.session.inboxState === "processing" ? "in_progress" : "all",
       state: selectedStatus === "open" ? "open" : "done",
       session: selectedSessionId,
     });
-  }, [incomingSessionId, unqualifiedDeepLink, sessionDetail, searchParams, selectedSessionId, updateParams, isCurrentQuery]);
+  }, [incomingSessionId, unqualifiedDeepLink, sessionDetail, searchParams, selectedSessionId, updateChatParams, isCurrentQuery]);
   const transcriptMessages = useMemo(
     () => chronologicalTranscriptMessages(transcriptPagination.results),
     [transcriptPagination.results],
@@ -436,7 +435,7 @@ export function ChatsView() {
           // A completed mutation must not replace navigation requested while it was pending.
           if (!isCurrentQuery(searchParams.toString())) return;
           if (nextStatus === "open") {
-            updateParams({ ...queueParams("open"), session: selectedSession._id });
+            updateChatParams({ ...queueParams("open"), session: selectedSession._id });
             return;
           }
           const index = sessions.findIndex((session) => session._id === selectedSession._id);
@@ -455,9 +454,8 @@ export function ChatsView() {
 
   useEffect(() => {
     if (!isLargeViewport || selectedSessionId || !sessions.length) return;
-    // eslint-disable-next-line navigation/no-effect-url-writes -- updateParams always passes onlyWhileOn: "/admin/chats"
-    updateParams({ session: sessions[0]._id });
-  }, [isLargeViewport, selectedSessionId, sessions, updateParams]);
+    updateChatParams({ session: sessions[0]._id });
+  }, [isLargeViewport, selectedSessionId, sessions, updateChatParams]);
 
   // When ?q changes from outside (back/forward, a link, clearing filters), adopt it instead of
   // writing the old text back. Our own writes are recognised by the last value we sent.
@@ -471,11 +469,10 @@ export function ChatsView() {
     if (urlSearchQuery === trimmedSearchQuery) return;
     const timeout = window.setTimeout(() => {
       lastWrittenSearchQuery.current = trimmedSearchQuery;
-      // eslint-disable-next-line navigation/no-effect-url-writes -- updateParams always passes onlyWhileOn: "/admin/chats"
-      updateParams({ q: trimmedSearchQuery });
+      updateChatParams({ q: trimmedSearchQuery });
     }, 300);
     return () => window.clearTimeout(timeout);
-  }, [urlSearchQuery, trimmedSearchQuery, updateParams]);
+  }, [urlSearchQuery, trimmedSearchQuery, updateChatParams]);
 
   const activeFilterCount = [
     status === "active" || status === "inactive",
@@ -505,7 +502,7 @@ export function ChatsView() {
                 size="sm"
                 onClick={() => {
                   setSearchQuery("");
-                  updateParams({
+                  updateChatParams({
                     q: null,
                     empty: null,
                     channel: null,
@@ -616,7 +613,7 @@ export function ChatsView() {
               <div className="flex items-center justify-between max-md:contents">
                 <h2 className="font-serif text-2xl font-semibold max-md:sr-only">Chats</h2>
                 <ChatQualityPanel />
-                <SmsFollowUpDialog onOpenSession={(id) => updateParams({ view: "all", state: "open", session: id })} />
+                <SmsFollowUpDialog onOpenSession={(id) => updateChatParams({ view: "all", state: "open", session: id })} />
                 <Button
                   type="button"
                   variant="ghost"
@@ -763,7 +760,7 @@ export function ChatsView() {
                         size="sm"
                         disabled={activeFilterCount === 0}
                         onClick={() => {
-                          updateParams({
+                          updateChatParams({
                             empty: null,
                             channel: null,
                             assignment: null,

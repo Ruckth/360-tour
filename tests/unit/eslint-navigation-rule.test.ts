@@ -29,6 +29,9 @@ tester.run('no-effect-url-writes', navigation.rules['no-effect-url-writes'], {
     // Only routers' methods and the configured helpers are URL writes.
     { code: 'useEffect(() => { rows.push(row); text.replace("a", "b"); }, [row]);', options },
     { code: 'useEffect(() => { updateParams({ session }); }, [session]);' },
+    // A router from useRouter() under another name, scoped to its page; a value that isn't a router.
+    { code: 'function Page() { const nav = useRouter(); useEffect(() => nav.replace(href, { onlyWhileOn }), [nav]); }', options },
+    { code: 'function Page() { const list = useList(); useEffect(() => { list.push(item); }, [list]); }', options },
   ],
   invalid: [
     { code: 'useEffect(() => { if (noVip) router.replace(viewPath("all")); }, [noVip, router]);', options, errors: [error('router.replace')] },
@@ -41,5 +44,13 @@ tester.run('no-effect-url-writes', navigation.rules['no-effect-url-writes'], {
     { code: 'useEffect(() => { updateSearch({ new: undefined }); updateParams({ session: first }); }, [first]);', options, errors: [error('updateSearch'), error('updateParams')] },
     // An options object without onlyWhileOn doesn't count; neither does one passed by reference.
     { code: 'useEffect(() => { router.replace(href, options); }, [href]);', options, errors: [error('router.replace')] },
+    // A router from useRouter() under any name.
+    { code: 'function Page() { const nav = useRouter(); useEffect(() => nav.replace(href), [nav]); }', options, errors: [error('nav.replace')] },
+    { code: 'function Page() { const go = React.useRouter(); useEffect(() => { setTimeout(() => go.push("/admin/today")); }, [go]); }', options, errors: [error('go.push')] },
+    // An onlyWhileOn that names nothing drops nothing; nor does one outside the options argument.
+    { code: 'useEffect(() => { router.replace(href, { onlyWhileOn: undefined }); }, [href]);', options, errors: [error('router.replace')] },
+    { code: 'useEffect(() => { router.replace(href, { scroll: false, onlyWhileOn: null }); }, [href]);', options, errors: [error('router.replace')] },
+    { code: 'useEffect(() => { updateSearch({ transferId }, { onlyWhileOn: void 0 }); }, [transferId]);', options, errors: [error('updateSearch')] },
+    { code: 'useEffect(() => { void router.navigate({ href, onlyWhileOn: "/admin/hotel" }); }, [href]);', options, errors: [error('router.navigate')] },
   ],
 });

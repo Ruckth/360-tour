@@ -650,7 +650,7 @@ describe("leaving a page with unsaved changes", () => {
 
   it("after Keep editing, Chats composes its next write and judges late results from the chat staff kept", async () => {
     await open("/admin/chats?session=a");
-    await act(async () => chats.updateParams({ session: "b" }));
+    await act(async () => chats.updateChatParams({ session: "b" }));
     await settle();
     expect(dialogs()).toHaveLength(1);
     await act(async () => button("Keep editing").click());
@@ -659,7 +659,7 @@ describe("leaving a page with unsaved changes", () => {
     // A status change that finishes now may still move the queue on.
     expect(chats.isCurrentQuery("session=a")).toBe(true);
     // Searching keeps the open chat and its form, so it neither asks nor reopens chat b.
-    await act(async () => chats.updateParams({ q: "villa" }));
+    await act(async () => chats.updateChatParams({ q: "villa" }));
     await settle();
     expect(dialogs()).toHaveLength(0);
     expect(router.state.location.search).toEqual({ session: "a", q: "villa" });

@@ -171,7 +171,7 @@
     "type": "Syntax error",
     "path": "src/components/stock/StockPurchasingHubView.tsx",
     "rule": "*",
-    "sha256": "8ac936b1661d86c18590fc5bf64f0792e943847e0d6c7ae80dc546d7db75ac93",
+    "sha256": "dc119c54a473b8b8d75157eba696e648b53ce58dcc38d9a05b2440c0d05a10f5",
     "count": 1,
     "reason": "Semgrep 1.185 rejects the whole file (reported at line 1, no span; cause not found). The file gets no Semgrep coverage; TypeScript and ESLint still check it."
   },

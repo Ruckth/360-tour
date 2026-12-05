@@ -1,49 +1,57 @@
 // The admin sidebar always lands where staff click (output/navigation/navigation-expectations.html,
 // NAV-1 to NAV-3 and NAV-14). A page still on screen while the next one loads must never pull the
-// router back: Chats, with a waiting chat to auto-select, is where that used to happen.
+// router back: Chats, with a waiting chat to auto-select, is where that used to happen. To make that
+// window real, a destination's route code is held back until the test releases it.
 import type { Page } from "@playwright/test";
 import { api } from "../../convex/_generated/api";
 import { chooseBranchIfPrompted } from "../support/choose-branch.mjs";
 import { localBackend, signedInBackend } from "./backend";
 import { expect, test } from "./fixtures";
 
+/**
+ * An admin page: `label` names it in the header, `title` ends its tab title (if not `label`), and
+ * `chunk` is its route's code (`assets/<chunk>-<hash>.js`).
+ */
+type AdminPage = { label: string; path: string; chunk: string; title?: string };
+
 /** Every sidebar section an owner sees, with the page its link opens. */
 const PAGES = [
-  { label: "Today", path: "/admin/today" },
-  { label: "Chats", path: "/admin/chats" },
-  { label: "Hotel bookings", path: "/admin/hotel" },
-  { label: "Staff bookings", path: "/admin/staff/calendar" },
-  { label: "Checkout", path: "/admin/checkout" },
-  { label: "Customers", path: "/admin/customers" },
-  { label: "Stock", path: "/admin/stock/balances" },
-  { label: "Business facts", path: "/admin/questions" },
-  { label: "Properties", path: "/admin/properties" },
-  { label: "Leads", path: "/admin/leads" },
-  { label: "Marketing", path: "/admin/marketing/dashboard" },
-  { label: "Settings", path: "/admin/settings" },
-] as const;
-type AdminPage = (typeof PAGES)[number];
-const CHATS = PAGES[1];
-const byLabel = (label: AdminPage["label"]) => PAGES.find((page) => page.label === label)!;
+  { label: "Today", path: "/admin/today", chunk: "admin.today" },
+  { label: "Chats", path: "/admin/chats", chunk: "admin.chats" },
+  { label: "Hotel bookings", path: "/admin/hotel", chunk: "admin.hotel" },
+  { label: "Staff bookings", path: "/admin/staff/calendar", chunk: "admin.staff.$tab" },
+  { label: "Checkout", path: "/admin/checkout", chunk: "admin.checkout.index" },
+  { label: "Customers", path: "/admin/customers", chunk: "admin.customers.index" },
+  { label: "Stock", title: "Balances · Stock", path: "/admin/stock/balances", chunk: "admin.stock.balances" },
+  { label: "Business facts", path: "/admin/questions", chunk: "admin.questions" },
+  { label: "Properties", path: "/admin/properties", chunk: "admin.properties.index" },
+  { label: "Leads", path: "/admin/leads", chunk: "admin.leads" },
+  { label: "Marketing", path: "/admin/marketing/dashboard", chunk: "admin.marketing.dashboard" },
+  { label: "Settings", path: "/admin/settings", chunk: "admin.settings" },
+] as const satisfies readonly AdminPage[];
+type Label = (typeof PAGES)[number]["label"];
+const byLabel = (label: Label): AdminPage => PAGES.find((page) => page.label === label)!;
+const CHATS = byLabel("Chats");
+/** Stock's purchasing page, under Stock in the sidebar while a Stock page is open. */
+const PURCHASING: AdminPage = { label: "Stock", title: "Purchasing · Stock", path: "/admin/stock/purchasing", chunk: "admin.stock.purchasing.index" };
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The sidebar link (Chats carries its waiting count in its name). */
-const sidebarLink = (page: Page, { label }: AdminPage) =>
-  page.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: new RegExp(`^${escape(label)}\\b`) });
+/**
+ * The sidebar link to the page, by address: names overlap ("Checkout rules" under Settings). A section's
+ * own link comes before a sub-page link to the same address (Stock, then its Balances).
+ */
+const sidebarLink = (page: Page, { path }: AdminPage) =>
+  page.getByRole("navigation", { name: "Admin sections" }).locator(`a[href="${path}"]`).first();
+const heading = (page: Page) => page.locator("header[data-admin-chrome] h1");
+/** The tab title names the page that rendered, never the one the router is heading to (the header does). */
+const titleOf = ({ label, title = label }: AdminPage) => new RegExp(`${escape(title)} · Admin$`);
 
-/** The page opened, rendered and stayed: no late write from the page left behind pulls the router back. */
+/** The page opened and rendered: its URL, heading and tab title, and nothing is loading any more. */
 async function expectLanded(page: Page, target: AdminPage) {
-  const heading = page.locator("header[data-admin-chrome] h1");
-  const onPage = (url: URL) => url.pathname === target.path;
-  await expect(page).toHaveURL(onPage);
-  await expect(heading).toHaveText(new RegExp(`^${escape(target.label)}`));
-  // The title follows the page that rendered, not the one the router is heading to.
-  await expect(page).toHaveTitle(new RegExp(`${escape(target.label)} · Admin$`));
+  await expect(page).toHaveURL((url) => url.pathname === target.path);
+  await expect(heading(page)).toHaveText(new RegExp(`^${escape(target.label)}`));
+  await expect(page).toHaveTitle(titleOf(target));
   await expect(page.locator("main[aria-busy]")).toHaveCount(0);
-  // Long enough for a debounce, a query result or an auto-selected chat to try writing the URL.
-  await page.waitForTimeout(400);
-  await expect(page).toHaveURL(onPage);
-  await expect(heading).toHaveText(new RegExp(`^${escape(target.label)}`));
 }
 
 async function open(page: Page, target: AdminPage) {
@@ -51,7 +59,49 @@ async function open(page: Page, target: AdminPage) {
   await expectLanded(page, target);
 }
 
-test("@smoke every sidebar click lands and stays, from Chats with a waiting chat too", async ({ page }) => {
+type Held = { page: AdminPage; requested: () => boolean; release: () => void; url: RegExp };
+/**
+ * Holds a page's route code until `release`, so a navigation to it stays pending while the page it
+ * leaves is still on screen. Set up before the document loads, so no preload has fetched it yet.
+ */
+async function hold(page: Page, target: AdminPage): Promise<Held> {
+  const url = new RegExp(`/assets/${escape(target.chunk)}-[\\w-]+\\.js$`);
+  let requested = false;
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(url, async (route) => {
+    requested = true;
+    await released;
+    await route.continue();
+  });
+  return { page: target, requested: () => requested, release, url };
+}
+
+/**
+ * The router is on its way to `held` (the address bar and the header already say so) and `source` is
+ * still on screen: the page left behind has rendered and run its effects against the pending URL
+ * without pulling it back.
+ */
+async function expectHeldOn(page: Page, source: AdminPage, held: Held) {
+  await expect.poll(held.requested, { message: `${held.page.label}'s route code is held` }).toBe(true);
+  await expect(page.locator('main[aria-busy="true"]')).toHaveCount(1);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page).toHaveURL((url) => url.pathname === held.page.path);
+  await expect(page).toHaveTitle(titleOf(source));
+}
+
+/** Clicks `held`'s link, checks the pending window, then lets it load and land. */
+async function openHeld(page: Page, source: AdminPage, held: Held, whilePending?: () => Promise<void>) {
+  await sidebarLink(page, held.page).click();
+  await expectHeldOn(page, source, held);
+  await whilePending?.();
+  held.release();
+  await expectLanded(page, held.page);
+}
+
+test("@smoke every sidebar click lands, also while the page it leaves keeps running, Chats with a waiting chat included", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   const owner = await signedInBackend(page);
@@ -61,6 +111,11 @@ test("@smoke every sidebar click lands and stays, from Chats with a waiting chat
     channel: "web",
     visitorId: `e2e:navigation-matrix:${crypto.randomUUID()}`,
   });
+  /** Chats still shows the seeded chat, selected. */
+  const seededChatOpen = async () => {
+    await expect(page).toHaveTitle(/^Chats · Admin$/);
+    await expect(page.locator(`[data-session-id="${credentials.sessionId}"] button[aria-current="true"]`)).toBeVisible();
+  };
   try {
     await owner.mutation(api.messaging.adminChat.setAiPaused, { sessionId: credentials.sessionId, paused: true });
     await guest.mutation(api.messaging.chat.sendMessage, {
@@ -73,10 +128,11 @@ test("@smoke every sidebar click lands and stays, from Chats with a waiting chat
     await page.goto("/admin/stock/balances");
     await chooseBranchIfPrompted(page, page.getByRole("heading", { name: "Balances", exact: true }));
 
-    await test.step("NAV-2: Chats selects the waiting chat, and Hotel bookings still opens", async () => {
+    await test.step("NAV-2: Chats selects the waiting chat, and Hotel bookings still opens while Chats waits for it", async () => {
+      const hotel = await hold(page, byLabel("Hotel bookings"));
       await page.goto(CHATS.path);
-      await expect(page).toHaveURL(/\/admin\/chats\?(.+&)?session=/);
-      await open(page, byLabel("Hotel bookings"));
+      await expect(page).toHaveURL((url) => url.searchParams.get("session") === credentials.sessionId);
+      await openHeld(page, CHATS, hotel, seededChatOpen);
     });
 
     await test.step("NAV-1: Chats to every page and back, so each page is left and reached by the sidebar", async () => {
@@ -88,10 +144,35 @@ test("@smoke every sidebar click lands and stays, from Chats with a waiting chat
       }
     });
 
-    await test.step("NAV-3: of two quick clicks, the last one wins", async () => {
-      await sidebarLink(page, byLabel("Hotel bookings")).click();
-      await sidebarLink(page, byLabel("Leads")).click();
-      await expectLanded(page, byLabel("Leads"));
+    await test.step("NAV-3: of two quick clicks from Chats, the last one wins, even when the first loads later", async () => {
+      const hotel = await hold(page, byLabel("Hotel bookings"));
+      const leads = await hold(page, byLabel("Leads"));
+      await page.goto(CHATS.path);
+      await expect(page).toHaveURL((url) => url.searchParams.get("session") === credentials.sessionId);
+      await sidebarLink(page, hotel.page).click();
+      await expectHeldOn(page, CHATS, hotel);
+      await sidebarLink(page, leads.page).click();
+      await expectHeldOn(page, CHATS, leads);
+      await seededChatOpen();
+      // Hotel bookings' code arrives first: that navigation was superseded, so nothing opens yet.
+      const hotelLoaded = page.waitForEvent("requestfinished", (request) => hotel.url.test(request.url()));
+      hotel.release();
+      await hotelLoaded;
+      await expectHeldOn(page, CHATS, leads);
+      leads.release();
+      await expectLanded(page, leads.page);
+    });
+
+    await test.step("Settings, Checkout, Stock balances, Stock purchasing, Customers: pages with URL effects, each left while the next loads", async () => {
+      const chain = [byLabel("Checkout"), byLabel("Stock"), PURCHASING, byLabel("Customers"), byLabel("Today")];
+      const held = await Promise.all(chain.map((target) => hold(page, target)));
+      await page.goto("/admin/settings");
+      let source = byLabel("Settings");
+      await expectLanded(page, source);
+      for (const next of held) {
+        await openHeld(page, source, next);
+        source = next.page;
+      }
     });
 
     await test.step("NAV-14: a dirty draft asks once; Keep editing keeps it, Discard lands once", async () => {

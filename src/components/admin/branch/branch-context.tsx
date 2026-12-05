@@ -5,7 +5,7 @@ import { adminAccessRedirect } from "@/components/admin/admin-access";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
-import { usePagePathname, usePageSearchParams, useRouter } from "@/platform/navigation";
+import { usePagePathname, usePageSearchParams, useRouter, useSettledEntry } from "@/platform/navigation";
 import {
   branchReadOnlyRoute,
   branchRouteScope,
@@ -79,8 +79,8 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
   const access = useStaffAccess();
   const confirm = useConfirm();
   // The page on screen: while another page loads, still this one. Its scope key (and so the page under
-  // it) stays put until the next page renders, and a branch switch rewrites this page's URL, not the
-  // destination's (the switch supersedes that navigation: staff acted on the page they see).
+  // it) stays put until the next page renders, and a branch switch cleans this page's URL, never the
+  // destination's.
   const pathname = usePagePathname();
   const search = usePageSearchParams();
   const router = useRouter();
@@ -159,18 +159,27 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  // Switching an established branch acts on the page on screen. With nothing on its URL to clean up,
-  // a page still loading is superseded by this one's own URL, so staff stay where they switched. (A
-  // first choice lets that page open: it was asked in place, before any branch was set.)
-  const pageWhileLeaving = useCallback(() => {
+  // A switch never writes the URL while the router is on its way elsewhere (a link, Back): any write
+  // would land on the entry the browser is on, overwriting it. Staff's navigation goes on and lands in
+  // the new branch. This page's URL is cleaned once the router settles, only if it settled back here,
+  // and from the URL it settled on; a page that opened instead checks its own params.
+  const leaving = useCallback(() => {
     const heading = router.latestLocation();
-    const query = search.toString();
-    if (heading.pathname === pathname && new URLSearchParams(heading.search).toString() === query) return null;
-    return query ? `${pathname}?${query}` : pathname;
+    return heading.pathname !== pathname || new URLSearchParams(heading.search).toString() !== search.toString();
   }, [pathname, router, search]);
+  const settledEntry = useSettledEntry();
+  const [cleanLater, setCleanLater] = useState<{ page: string } | null>(null);
+  const cleanedLater = useRef<typeof cleanLater>(null);
+  useEffect(() => {
+    if (!cleanLater || settledEntry === null || cleanedLater.current === cleanLater) return;
+    cleanedLater.current = cleanLater;
+    const href = cleanLater.page === pathname ? branchSwitchHref(pathname, search) : null;
+    if (href) router.replace(href, { ignoreBlocker: true, onlyWhileOn: pathname });
+  }, [cleanLater, settledEntry, pathname, search, router]);
 
-  const select = useCallback(
-    async (id: AdminBranchId) => {
+  /** Switches; false when staff stay or it isn't allowed, "later" when the URL waits for the router to settle. */
+  const switchTo = useCallback(
+    async (id: AdminBranchId): Promise<false | "now" | "later"> => {
       const target = branches.find((branch) => branch.id === id);
       if (!target || id === currentId || !switchable) return false;
       if (hasDirtyUnsavedGuard()) {
@@ -191,7 +200,8 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
       }
       // Keep a first-time Stock bookmark until its branch-aware view can check access.
       const firstStockChoice = !currentId && (pathname === "/admin/stock" || pathname.startsWith("/admin/stock/"));
-      const href = firstStockChoice ? null : branchSwitchHref(pathname, search) ?? (currentId ? pageWhileLeaving() : null);
+      const later = !firstStockChoice && leaving();
+      const href = firstStockChoice || later ? null : branchSwitchHref(pathname, search);
       const back = currentId ? branchReturnHref(pathname, search) : null;
       if (back && href && currentId) {
         const landedOn = href.split("?")[0];
@@ -201,15 +211,17 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
       }
       // Already asked above (with the branch named), so the leave guard doesn't ask again.
       if (href) router.replace(href, { ignoreBlocker: true });
+      setCleanLater(later ? { page: pathname } : null);
       setRevoked(null);
       setCurrentId(id);
       setRemembered({ session: id, device: id });
       writeStorage(session, keys.session, id);
       writeStorage(local, keys.device, id);
-      return true;
+      return later ? "later" : "now";
     },
-    [branches, currentBranch, currentId, switchable, confirm, keys, pathname, search, router, pageWhileLeaving],
+    [branches, currentBranch, currentId, switchable, confirm, keys, pathname, search, router, leaving],
   );
+  const select = useCallback(async (id: AdminBranchId) => (await switchTo(id)) !== false, [switchTo]);
 
   const dismissRevoked = useCallback(() => setRevoked(null), []);
   const returnBranch = previous && pathname === previous.landedOn ? previousBranch : undefined;
@@ -220,11 +232,13 @@ export function AdminBranchProvider({ children }: { children: ReactNode }) {
       setPrevious(null);
       return false;
     }
-    if (!(await select(target.id))) return false;
+    const switched = await switchTo(target.id);
+    if (!switched) return false;
     setPrevious(null);
-    router.replace(target.href, { ignoreBlocker: true });
+    // Reopens the record on the page on screen; a navigation on its way still wins.
+    if (switched === "now") router.replace(target.href, { ignoreBlocker: true });
     return true;
-  }, [previous, returnBranch, select, router]);
+  }, [previous, returnBranch, switchTo, router]);
   const dismissReturn = useCallback(() => setPrevious(null), []);
   const value = useMemo<AdminBranch>(
     () => ({
