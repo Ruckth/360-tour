@@ -5,6 +5,7 @@ import { SignInButton, SignOutButton, useUser } from "@/platform/auth";
 import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "convex/_generated/api";
 import { CalendarCheck, LogOut, Shield } from "lucide-react";
+import Link from "@/platform/link";
 import { usePagePathname, usePageSearchParams, usePathname, useRouter, useSearchParams } from "@/platform/navigation";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { MarketingInvitation } from "@/components/admin/marketing/MarketingAccess";
@@ -262,9 +263,10 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
                   <Menu.Portal>
                     <Menu.Positioner align="end" sideOffset={6} className="z-50">
                       <Menu.Popup className="min-w-40 rounded-xl border bg-popover p-1 shadow-xl">
-                        <Menu.LinkItem href="/service-fulfillment" className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted">
+                        {/* A router link, so unsaved work gets the app's question rather than the browser's. */}
+                        <Menu.Item render={<Link href="/service-fulfillment" />} className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted">
                           <CalendarCheck aria-hidden className="size-4" /> My services
-                        </Menu.LinkItem>
+                        </Menu.Item>
                         <SignOutButton redirectUrl="/admin">
                           <Menu.Item className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted">
                             <LogOut aria-hidden className="size-4" /> Sign out

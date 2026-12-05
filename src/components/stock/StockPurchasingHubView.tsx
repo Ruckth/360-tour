@@ -5,6 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ArrowLeft, Filter, PackageCheck, Plus, X } from "lucide-react";
+import { flushSync } from "react-dom";
 import { useEffect, useMemo, useState } from "react";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import list from "./StockRecordList.module.css";
@@ -830,10 +831,13 @@ export function StockPurchasingHubView() {
             setNewRequestPrefill([]);
           }}
           onSaved={(requestId) => {
-            setNewRequestOpen(false);
-            setNewRequestPrefill([]);
-            // Saved: the sheet's inputs are posted, so the leave guard doesn't ask.
-            router.push(detailHref(`requests/${requestId}`), { ignoreBlocker: true });
+            // Saved: the sheet closes first, so only other unsaved work asks, and a save that
+            // finishes after staff left this page doesn't move them.
+            flushSync(() => {
+              setNewRequestOpen(false);
+              setNewRequestPrefill([]);
+            });
+            router.push(detailHref(`requests/${requestId}`), { onlyWhileOn: PURCHASING_HUB_PATH });
           }}
         />
       ) : null}
@@ -851,10 +855,12 @@ export function StockPurchasingHubView() {
             setNewOrderPrefill([]);
           }}
           onSaved={(orderId) => {
-            setNewOrderOpen(false);
-            setNewOrderForHold(null);
-            setNewOrderPrefill([]);
-            router.push(detailHref(`orders/${orderId}`), { ignoreBlocker: true });
+            flushSync(() => {
+              setNewOrderOpen(false);
+              setNewOrderForHold(null);
+              setNewOrderPrefill([]);
+            });
+            router.push(detailHref(`orders/${orderId}`), { onlyWhileOn: PURCHASING_HUB_PATH });
           }}
         />
       ) : null}
@@ -872,9 +878,11 @@ export function StockPurchasingHubView() {
             setReceivePrefill({ lines: [], variantIds: [] });
           }}
           onPosted={(receiptId) => {
-            setReceiveOpen(false);
-            setReceivePrefill({ lines: [], variantIds: [] });
-            router.push(detailHref(`receipts/${receiptId}`), { ignoreBlocker: true });
+            flushSync(() => {
+              setReceiveOpen(false);
+              setReceivePrefill({ lines: [], variantIds: [] });
+            });
+            router.push(detailHref(`receipts/${receiptId}`), { onlyWhileOn: PURCHASING_HUB_PATH });
           }}
         />
       ) : null}

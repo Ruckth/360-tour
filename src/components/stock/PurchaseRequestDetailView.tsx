@@ -6,6 +6,7 @@ import { resortTodayIso } from "convex/shared/time";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ArrowLeft, Check, Pencil, Send, ShoppingCart, Undo2 } from "lucide-react";
+import { flushSync } from "react-dom";
 import { useState, type FormEvent } from "react";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import { STOCK_TABLE } from "./stock-table";
@@ -100,6 +101,7 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
   if (detail === undefined) return <SkeletonRows label="Loading purchase request" rows={5} />;
 
   const { request, lines, orders, permissions } = detail;
+  const requestPath = `/admin/stock/purchasing/requests/${request._id}`;
 
   if (request.branchId !== branch.id) {
     const targetBranch = branches.find((b) => b.id === request.branchId);
@@ -472,11 +474,12 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
           // The sheet asks before it closes, and a save keeps the inputs: dropping ?edit=1 never asks again.
           onClose={() => {
             setEditOpen(false);
-            if (searchParams.get("edit") === "1") router.replace(`/admin/stock/purchasing/requests/${request._id}${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`, { ignoreBlocker: true });
+            if (searchParams.get("edit") === "1") router.replace(`${requestPath}${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`, { ignoreBlocker: true });
           }}
           onSaved={(_, warning) => {
-            setEditOpen(false);
-            if (searchParams.get("edit") === "1") router.replace(`/admin/stock/purchasing/requests/${request._id}${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`, { ignoreBlocker: true });
+            // Saved: the sheet closes first, so only other unsaved work asks.
+            flushSync(() => setEditOpen(false));
+            if (searchParams.get("edit") === "1") router.replace(`${requestPath}${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`, { onlyWhileOn: requestPath });
             setSubmitWarning(warning);
             show("Request updated.", "success");
           }}
@@ -507,9 +510,10 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
           }}
           onClose={() => setCreateOrderOpen(false)}
           onSaved={(orderId) => {
-            setCreateOrderOpen(false);
-            // Saved: the sheet's inputs are kept, so the leave guard doesn't ask.
-            router.push(`/admin/stock/purchasing/orders/${orderId}?returnTo=${encodeURIComponent(`/admin/stock/purchasing/requests/${request._id}`)}`, { ignoreBlocker: true });
+            // Saved: the sheet closes first, so only other unsaved work asks, and a save that
+            // finishes after staff left this request doesn't move them.
+            flushSync(() => setCreateOrderOpen(false));
+            router.push(`/admin/stock/purchasing/orders/${orderId}?returnTo=${encodeURIComponent(requestPath)}`, { onlyWhileOn: requestPath });
           }}
         />
       ) : null}
@@ -547,8 +551,9 @@ export function PurchaseRequestDetailView({ requestId }: { requestId: string }) 
               show("Uncommitted demand closed.", "success");
             } else {
               await removeReq({ requestId: request._id, expectedRevision, reason, operationKey: opKey });
-              // Deleted with the typed reason, so the reason sheet's guard doesn't ask.
-              router.push("/admin/stock/purchasing?tab=requests", { ignoreBlocker: true });
+              // Deleted with the typed reason: the sheet closes first, so only other unsaved work asks.
+              flushSync(() => setReasonAction(null));
+              router.push("/admin/stock/purchasing?tab=requests", { onlyWhileOn: requestPath });
               return;
             }
             setReasonAction(null);

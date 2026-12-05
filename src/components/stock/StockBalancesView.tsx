@@ -11,6 +11,7 @@ import {
   Smartphone,
   X,
 } from "lucide-react";
+import { flushSync } from "react-dom";
 import { useEffect, useMemo, useState } from "react";
 import {
   EmptyState,
@@ -661,9 +662,10 @@ export function StockBalancesView() {
           }))}
           onClose={() => setReceivePrefillItems(null)}
           onPosted={(receiptId) => {
-            setReceivePrefillItems(null);
-            // Posted: the sheet's inputs are saved, so the leave guard doesn't ask.
-            router.push(`/admin/stock/purchasing/receipts/${receiptId}?returnTo=${encodedReturnTo}`, { ignoreBlocker: true });
+            // Posted: the sheet closes first, so only other unsaved work asks, and a post that
+            // finishes after staff left this page doesn't move them.
+            flushSync(() => setReceivePrefillItems(null));
+            router.push(`/admin/stock/purchasing/receipts/${receiptId}?returnTo=${encodedReturnTo}`, { onlyWhileOn: balancesPath });
           }}
         />
       ) : null}

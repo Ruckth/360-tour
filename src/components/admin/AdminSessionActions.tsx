@@ -14,6 +14,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 
+const CLOSES_FOLLOW_UP = ["session"];
+
 function AssigneePicker({id, value, disabled, onSelect}: {id: string; value: string; disabled: boolean; onSelect: (value: string) => void}) {
   const staff = usePaginatedQuery(api.messaging.adminChat.assignees, {}, {initialNumItems: 40});
   const options = staff.results.map(person => ({
@@ -61,7 +63,8 @@ export function AdminSessionActions({
   const [taskOpen, setTaskOpen] = useState(false);
   const [task, setTask] = useState("");
   const [openingTask, setOpeningTask] = useState("");
-  const { confirmDiscard } = useUnsavedGuard(taskOpen && (task !== openingTask || dueTime !== openingDueTime));
+  // Only a change of the open chat (filters clear it too) closes the follow-up form; searching keeps it open.
+  const { confirmDiscard } = useUnsavedGuard(taskOpen && (task !== openingTask || dueTime !== openingDueTime), { search: CLOSES_FOLLOW_UP });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);

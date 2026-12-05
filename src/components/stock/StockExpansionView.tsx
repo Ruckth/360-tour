@@ -99,7 +99,7 @@ export function StockExpansionView() {
   const [createOriginId, setCreateOriginId] = useState<Id<"branches"> | null>(null);
   const [lotPickerOpen, setLotPickerOpen] = useState(false);
 
-  function updateSearch(values: Record<string, string | null>, options: { ignoreBlocker?: boolean } = {}) {
+  function updateSearch(values: Record<string, string | null>, options: { ignoreBlocker?: boolean; onlyWhileOn?: string } = {}) {
     const params = new URLSearchParams(searchParams);
     for (const [key, value] of Object.entries(values)) {
       if (value) params.set(key, value);
@@ -380,9 +380,10 @@ export function StockExpansionView() {
           destinations={otherBranches}
           onClose={() => setCreateOriginId(null)}
           onCreated={(transferId) => {
-            setCreateOriginId(null);
-            // Created: the sheet's inputs are saved, so the leave guard doesn't ask.
-            updateSearch({ transferId }, { ignoreBlocker: true });
+            // Created: the sheet closes first, so only other unsaved work asks, and a transfer that
+            // finishes after staff left this page doesn't move them.
+            flushSync(() => setCreateOriginId(null));
+            updateSearch({ transferId }, { onlyWhileOn: "/admin/stock/expansion" });
             show("Transfer draft created.", "success");
           }}
         />

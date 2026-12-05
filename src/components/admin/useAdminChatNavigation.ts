@@ -2,7 +2,7 @@
 
 import type { Id } from "convex/_generated/dataModel";
 import { useCallback, useEffect, useRef } from "react";
-import { usePageSearchParams, useRouter } from "@/platform/navigation";
+import { useNavigationStayed, usePageSearchParams, useRouter } from "@/platform/navigation";
 import { FILTER_DEFAULTS, type FilterParam } from "./admin-chat-filters";
 
 /** Keeps the queue URL in sync with the phone conversation dialog. Reply drafts are kept, so nothing here asks. */
@@ -19,6 +19,11 @@ export function useAdminChatNavigation(compact: boolean) {
     closingQueue.current = false;
     if (!searchParams.has("session")) queueHistory.current = null;
   }, [searchParams]);
+  // Keep editing cancelled a write: compose the next one, and judge late results, against the URL staff kept.
+  useNavigationStayed(() => {
+    const latest = router.latestLocation();
+    if (latest.pathname === "/admin/chats") navigationQueryRef.current = new URLSearchParams(latest.search).toString();
+  });
   // Filters and the open chat live in the URL so views can be shared and deep-linked (?session=<id>).
   // A late result (a status change) may act only while nothing else has been
   // requested since: not by this page, and not by a link or the sidebar that the router already took.

@@ -5,6 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ArrowLeft, ExternalLink, Flag, PackagePlus, Pencil, RotateCcw, Undo2 } from "lucide-react";
+import { flushSync } from "react-dom";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { SkeletonRows } from "@/components/admin/admin-bulk";
 import { STOCK_TABLE } from "./stock-table";
@@ -134,7 +135,8 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
     ? `/admin/stock/purchasing/orders/${receipt.orderId}`
     : "/admin/stock/purchasing?tab=receipts";
   const defaultBackLabel = receipt.orderId ? (receipt.orderReference ? `Order ${receipt.orderReference}` : "Order") : "Receipts";
-  const currentReceiptHref = stockDetailHref(`/admin/stock/purchasing/receipts/${receipt._id}`, returnTo);
+  const receiptPath = `/admin/stock/purchasing/receipts/${receipt._id}`;
+  const currentReceiptHref = stockDetailHref(receiptPath, returnTo);
   const sourceOrderHref = returnTo?.split("?")[0] === defaultBackHref ? returnTo : stockDetailHref(defaultBackHref, currentReceiptHref);
   // Cost columns and the receipt total are for buyers and stock leads; the server omits them for everyone else.
   const seeCost = permissions.buyer || permissions.lead;
@@ -624,10 +626,13 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
             setReceivingMissing(false);
           }}
           onPosted={(newReceiptId) => {
-            setFollowUpAdjustment(null);
-            setReceivingMissing(false);
-            // Posted or saved: the sheet's inputs are kept, so the leave guard doesn't ask.
-            router.push(`/admin/stock/purchasing/receipts/${newReceiptId}?returnTo=${encodeURIComponent(currentReceiptHref)}`, { ignoreBlocker: true });
+            // Posted: the sheet closes first, so only other unsaved work asks, and a post that
+            // finishes after staff left this receipt doesn't move them.
+            flushSync(() => {
+              setFollowUpAdjustment(null);
+              setReceivingMissing(false);
+            });
+            router.push(`/admin/stock/purchasing/receipts/${newReceiptId}?returnTo=${encodeURIComponent(currentReceiptHref)}`, { onlyWhileOn: receiptPath });
           }}
         />
       ) : null}
@@ -655,8 +660,8 @@ export function SupplierReceiptDetailView({ receiptId }: { receiptId: string }) 
           ]}
           onClose={() => setReplacementReturn(null)}
           onSaved={(orderId) => {
-            setReplacementReturn(null);
-            router.push(`/admin/stock/purchasing/orders/${orderId}?returnTo=${encodeURIComponent(currentReceiptHref)}`, { ignoreBlocker: true });
+            flushSync(() => setReplacementReturn(null));
+            router.push(`/admin/stock/purchasing/orders/${orderId}?returnTo=${encodeURIComponent(currentReceiptHref)}`, { onlyWhileOn: receiptPath });
           }}
         />
       ) : null}

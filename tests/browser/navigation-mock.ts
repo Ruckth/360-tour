@@ -16,14 +16,26 @@ export function enableLiveNavigation() {
   live = true;
 }
 
-type LeaveAttempt = { pathChanges: boolean; searchChanges: boolean };
-const blockers = new Set<{ current: (attempt: LeaveAttempt) => Promise<boolean> }>();
+type LeaveAttempt = { pathChanges: boolean; changedSearch: string[] };
+type LeaveCheck = { blocks: (attempt: LeaveAttempt) => boolean; ask: () => Promise<boolean> };
+const checks = new Set<{ current: LeaveCheck }>();
+const stayListeners = new Set<() => void>();
+
+function changedSearch(next: URLSearchParams) {
+  const keys = new Set([...currentParams.keys(), ...next.keys()]);
+  return [...keys].filter((key) => currentParams.getAll(key).join("\n") !== next.getAll(key).join("\n"));
+}
 
 async function navigate(href: string, options: { ignoreBlocker?: boolean } = {}) {
   if (!options.ignoreBlocker) {
     const url = new URL(href, location.origin);
-    const attempt = { pathChanges: url.pathname !== pathname, searchChanges: url.searchParams.toString() !== currentParams.toString() };
-    for (const blocker of blockers) if (await blocker.current(attempt)) return;
+    const attempt = { pathChanges: url.pathname !== pathname, changedSearch: changedSearch(url.searchParams) };
+    for (const { current: check } of checks) {
+      if (check.blocks(attempt) && !(await check.ask())) {
+        stayListeners.forEach((listener) => listener());
+        return;
+      }
+    }
   }
   document.body.dataset.navigation = href;
   window.dispatchEvent(new CustomEvent("fixture-navigation", { detail: href }));
@@ -64,10 +76,10 @@ export function usePageChange() {}
 (window as unknown as { fixtureRouter: typeof router }).fixtureRouter = router;
 
 /** The router's blocker: fixture navigations wait for it, and reload or close is prevented. */
-export function useNavigationBlocker(enabled: boolean, shouldBlock: (attempt: LeaveAttempt) => Promise<boolean>) {
-  const latest = useRef(shouldBlock);
+export function useNavigationBlocker(enabled: boolean, check: LeaveCheck) {
+  const latest = useRef(check);
   useEffect(() => {
-    latest.current = shouldBlock;
+    latest.current = check;
   });
   useEffect(() => {
     if (!enabled) return;
@@ -75,11 +87,25 @@ export function useNavigationBlocker(enabled: boolean, shouldBlock: (attempt: Le
       event.preventDefault();
       event.returnValue = "";
     };
-    blockers.add(latest);
+    checks.add(latest);
     window.addEventListener("beforeunload", beforeUnload);
     return () => {
-      blockers.delete(latest);
+      checks.delete(latest);
       window.removeEventListener("beforeunload", beforeUnload);
     };
   }, [enabled]);
+}
+
+export function useNavigationStayed(onStay: () => void) {
+  const latest = useRef(onStay);
+  useEffect(() => {
+    latest.current = onStay;
+  });
+  useEffect(() => {
+    const listener = () => latest.current();
+    stayListeners.add(listener);
+    return () => {
+      stayListeners.delete(listener);
+    };
+  }, []);
 }

@@ -123,7 +123,11 @@ export function AppointmentSheet({
   const [notice, setNotice] = useState("");
   const [editorSaving, setEditorSaving] = useState(false);
   const [draftDirty, setDraftDirty] = useState(false);
-  const { confirmDiscard } = useUnsavedGuard(draftDirty);
+  // Service details answers typed on the sheet are unsaved work too.
+  const [intakeDirty, setIntakeDirty] = useState(false);
+  const { confirmDiscard } = useUnsavedGuard(draftDirty || intakeDirty);
+  // The edit form replaces the service details, so typed answers ask first.
+  const startEditing = () => void confirmDiscard().then((discard) => { if (discard) setEditing(true); });
   const [stayOpen, setStayOpen] = useState(false);
   const stay = useQuery(api.bookings.admin.getForAdmin, appointment?.bookingId ? { bookingId: appointment.bookingId } : "skip");
   const now = useNow();
@@ -203,7 +207,7 @@ export function AppointmentSheet({
                 </SheetDescription>
               </div>
               <div className="flex shrink-0 items-center gap-0.5">
-                <Button size="icon" variant="ghost" aria-label="Edit appointment" disabled={feePending || pending !== null || editing} onClick={() => setEditing(true)}><Pencil aria-hidden className="size-4" /></Button>
+                <Button size="icon" variant="ghost" aria-label="Edit appointment" disabled={feePending || pending !== null || editing} onClick={startEditing}><Pencil aria-hidden className="size-4" /></Button>
                 {!editing ? (
                   <MoreMenu
                     label="More appointment actions"
@@ -286,7 +290,7 @@ export function AppointmentSheet({
                     {sourceLabel(appointment.source)}
                   </Detail>
                 </dl></Card>
-                {appointment.intakeRevision ? <AppointmentIntakeDetails appointmentId={appointment._id} editable={appointment.status === "booked" || appointment.status === "arrived"} /> : null}
+                {appointment.intakeRevision ? <AppointmentIntakeDetails appointmentId={appointment._id} editable={appointment.status === "booked" || appointment.status === "arrived"} onDirtyChange={setIntakeDirty} /> : null}
                 {appointment.status === "no_show" || appointment.status === "cancelled" ? (
                   <Card className="p-4 shadow-none"><AppointmentFeeAction key={`fee:${appointment._id}`} appointment={appointment} onPendingChange={setFeePending} /></Card>
                 ) : null}
@@ -315,7 +319,7 @@ export function AppointmentSheet({
             onPick={(choice) => {
               if (choice === "details") {
                 setDialog(null);
-                setEditing(true);
+                startEditing();
               } else setDialog(choice);
             }}
           />

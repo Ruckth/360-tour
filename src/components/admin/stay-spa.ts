@@ -37,17 +37,20 @@ export function useStaySpa(stay: StayRef | null | undefined): StaySpa | undefine
 
 /**
  * One transaction opens the stay's order and attaches its appointments before navigation.
- * `ignoreBlocker`: the caller already asked about unsaved changes.
+ * `skipPrompt`: from `markUnsavedWork()` once the caller asked about unsaved changes, so checkout opens
+ * without a second question unless something was typed while it opened.
  */
 export function useStayCheckout() {
   const openStayCheckout = useMutation(api.pos.commands.openStayCheckout.openStayCheckout);
   const router = useRouter();
   return useCallback(
-    async (bookingId: Id<"bookings">, { ignoreBlocker = false } = {}): Promise<string[]> => {
+    async (bookingId: Id<"bookings">, { skipPrompt }: { skipPrompt?: () => boolean } = {}): Promise<string[]> => {
+      // Once staff have moved to another page, a late order doesn't pull them to checkout.
+      const from = router.latestLocation().pathname;
       const { orderId, skipped } = await openStayCheckout({ bookingId });
       // Paid/cancelled appointments and rows already on this order need no action from staff.
       const problems = skipped.filter(({ reason }) => !/already on this order|nothing left to pay/i.test(reason)).map(({ reason }) => reason);
-      if (problems.length === 0) router.push(orderPath(orderId), { ignoreBlocker });
+      if (problems.length === 0) router.push(orderPath(orderId), { ignoreBlocker: skipPrompt?.() ?? false, onlyWhileOn: from });
       return problems;
     },
     [openStayCheckout, router],

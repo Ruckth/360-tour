@@ -37,7 +37,7 @@ vi.mock("convex/react", () => ({
   ),
 }));
 vi.mock("@/platform/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), latestLocation: () => ({ pathname: "/admin/hotel", search: "" }) }),
   useSearchParams: () => new URLSearchParams(),
 }));
 // The real phone widget is a country combobox; a plain input keeps these tests about the booking rules.

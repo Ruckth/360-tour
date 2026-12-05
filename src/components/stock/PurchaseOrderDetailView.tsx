@@ -5,6 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { ArrowLeft, CheckCircle2, PackageCheck, Pencil, Printer, Send } from "lucide-react";
+import { flushSync } from "react-dom";
 import { useState } from "react";
 import { EmptyState, SkeletonRows } from "@/components/admin/admin-bulk";
 import { STOCK_TABLE } from "./stock-table";
@@ -642,9 +643,10 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
           canAddSupplier={permissions.buyer}
           onClose={() => setReceiveOpen(false)}
           onPosted={(receiptId) => {
-            setReceiveOpen(false);
-            // Posted: the sheet's inputs are saved, so the leave guard doesn't ask.
-            router.push(stockDetailHref(`/admin/stock/purchasing/receipts/${receiptId}`, currentOrderHref), { ignoreBlocker: true });
+            // Posted: the sheet closes first, so only other unsaved work asks, and a post that
+            // finishes after staff left this order doesn't move them.
+            flushSync(() => setReceiveOpen(false));
+            router.push(stockDetailHref(`/admin/stock/purchasing/receipts/${receiptId}`, currentOrderHref), { onlyWhileOn: `/admin/stock/purchasing/orders/${order._id}` });
           }}
         />
       ) : null}

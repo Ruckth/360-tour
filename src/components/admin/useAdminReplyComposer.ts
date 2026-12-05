@@ -2,7 +2,7 @@
 
 import { useAuth } from "@/platform/auth";
 import type { Id } from "convex/_generated/dataModel";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { DISCARD_CHANGES } from "@/hooks/use-unsaved-guard";
 import { sourceLabel } from "@/components/admin/labels";
@@ -22,12 +22,26 @@ type Entries = Partial<Record<SessionId, ReplyEntry>>;
 // asks and coming back restores the text. Each staff member has their own key, so a shared desk
 // computer never shows one person's draft to the next.
 const DRAFTS_KEY = "admin-reply-drafts:v1:";
+// One store per staff member for the whole tab, changed one conversation at a time: a reply that
+// finishes after Chats unmounted touches only its own chat. It also keeps the drafts when storage is
+// blocked or full, so they still outlive Chats until the tab reloads.
+const stores = new Map<string, Entries>();
+const storeListeners = new Set<() => void>();
+// Sends in flight, per staff member and chat, across remounts of the composer.
+const sending = new Set<string>();
 
-function readDrafts(userId: string | null | undefined): Entries {
-  if (!userId) return {};
+function subscribeDrafts(listener: () => void) {
+  storeListeners.add(listener);
+  return () => {
+    storeListeners.delete(listener);
+  };
+}
+
+function loadDrafts(userId: string): Entries {
+  const entries: Entries = {};
+  if (!userId) return entries;
   try {
     const saved: unknown = JSON.parse(window.sessionStorage.getItem(DRAFTS_KEY + userId) ?? "{}");
-    const entries: Entries = {};
     if (!saved || typeof saved !== "object") return entries;
     for (const [id, value] of Object.entries(saved as Record<string, { draft?: unknown; replyToMessageId?: unknown; requestId?: unknown } | null>)) {
       if (typeof value?.draft !== "string" || !value.draft.trim()) continue;
@@ -37,24 +51,54 @@ function readDrafts(userId: string | null | undefined): Entries {
         ...(typeof value.requestId === "string" ? { requestId: value.requestId } : {}),
       };
     }
-    return entries;
   } catch {
-    return {};
+    // Blocked storage or a damaged value: start empty.
   }
+  return entries;
 }
 
-function saveDrafts(userId: string | null | undefined, entries: Entries) {
+/** This staff member's drafts; "" (signed out) is kept in memory only. */
+function draftsOf(userId: string): Entries {
+  let entries = stores.get(userId);
+  if (!entries) {
+    entries = loadDrafts(userId);
+    stores.set(userId, entries);
+  }
+  return entries;
+}
+
+function saveDrafts(userId: string, entries: Entries) {
   if (!userId) return;
+  const key = DRAFTS_KEY + userId;
   const drafts = Object.fromEntries(Object.entries(entries).flatMap(([id, entry]) => entry?.draft.trim()
     ? [[id, { draft: entry.draft, replyToMessageId: entry.replyToMessageId, requestId: entry.requestId }]]
     : []));
+  const text = Object.keys(drafts).length ? JSON.stringify(drafts) : null;
   try {
-    if (Object.keys(drafts).length) window.sessionStorage.setItem(DRAFTS_KEY + userId, JSON.stringify(drafts));
-    else window.sessionStorage.removeItem(DRAFTS_KEY + userId);
+    if (text) window.sessionStorage.setItem(key, text);
+    else window.sessionStorage.removeItem(key);
   } catch {
-    // Blocked or full storage: the drafts stay in memory while Chats is open.
+    // Blocked or full: the store above keeps the drafts. The stored copy must not bring back a reply
+    // that was sent or cleared since, so drop it, or empty it if removing fails.
+    try {
+      if (text) window.sessionStorage.removeItem(key);
+      else window.sessionStorage.setItem(key, "{}");
+    } catch {
+      // Storage is unusable; a reload restores nothing from it.
+    }
   }
 }
+
+/** Changes one conversation's entry, read from the store as it is now (never from a component's copy). */
+function updateDraft(userId: string, id: SessionId, patch: (current: ReplyEntry) => ReplyEntry) {
+  const current = draftsOf(userId);
+  const entries = { ...current, [id]: patch(current[id] ?? { draft: "" }) };
+  stores.set(userId, entries);
+  saveDrafts(userId, entries);
+  for (const listener of storeListeners) listener();
+}
+
+const NO_DRAFTS: Entries = {};
 
 export type AdminReplyComposer = {
   draft: string;
@@ -78,42 +122,32 @@ export type AdminReplyComposer = {
  */
 export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessageId?: Id<'messages'>): AdminReplyComposer {
   const { getToken, userId } = useAuth();
+  const owner = userId ?? "";
   const confirm = useConfirm();
-  const [store, setStore] = useState(() => ({ userId, entries: readDrafts(userId) }));
-  // Another staff member signed in on this tab: show only their own drafts.
-  if (store.userId !== userId) setStore({ userId, entries: readDrafts(userId) });
-  // Async sends and rapid edits read the latest entries before React commits them.
-  const storeRef = useRef(store);
-  useLayoutEffect(() => {
-    storeRef.current = store;
-  }, [store]);
-  const entries = store.entries;
-  // State lags a render behind; this guards a double submit before React commits `pending`.
-  const pendingSessions = useRef(new Set<SessionId>());
+  const entries = useSyncExternalStore(subscribeDrafts, () => draftsOf(owner), () => NO_DRAFTS);
   const entry = sessionId ? entries[sessionId] : undefined;
   /** Asks before an action replaces or settles this chat's draft (not before navigation: drafts are kept). */
   async function prepareDiscard() {
-    const draft = sessionId ? storeRef.current.entries[sessionId]?.draft : undefined;
+    const draft = sessionId ? draftsOf(owner)[sessionId]?.draft : undefined;
     if (draft?.trim() && !(await confirm(DISCARD_CHANGES))) return null;
     return () => {
-      if (!sessionId || draft === undefined || storeRef.current.entries[sessionId]?.draft !== draft) return;
+      if (!sessionId || draft === undefined || draftsOf(owner)[sessionId]?.draft !== draft) return;
       update(sessionId, current => ({ ...current, draft: "" }));
     };
   }
 
   function update(id: SessionId, patch: (current: ReplyEntry) => ReplyEntry) {
-    const current = storeRef.current;
-    const next = { userId: current.userId, entries: { ...current.entries, [id]: patch(current.entries[id] ?? { draft: "" }) } };
-    storeRef.current = next;
-    setStore(next);
-    saveDrafts(next.userId, next.entries);
+    updateDraft(owner, id, patch);
   }
 
   async function send(onSent?: (sessionId: SessionId) => void) {
     const id = sessionId;
-    const content = entry?.draft.trim() ?? "";
-    if (!id || !content || pendingSessions.current.has(id)) return;
-    if (entry?.replyToMessageId !== replyToMessageId) {
+    // The store as it is now: a double submit can come before React renders `pending`.
+    const saved = id ? draftsOf(owner)[id] : undefined;
+    const content = saved?.draft.trim() ?? "";
+    const sendKey = `${owner}\n${id}`;
+    if (!id || !content || sending.has(sendKey)) return;
+    if (saved?.replyToMessageId !== replyToMessageId) {
       update(id, (current) => ({
         ...current,
         error: "A new guest message arrived. Read it and edit your draft before sending.",
@@ -121,9 +155,9 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
       }));
       return;
     }
-    const targetMessageId = entry?.replyToMessageId;
-    const requestId = entry?.requestId ?? crypto.randomUUID();
-    pendingSessions.current.add(id);
+    const targetMessageId = saved?.replyToMessageId;
+    const requestId = saved?.requestId ?? crypto.randomUUID();
+    sending.add(sendKey);
     update(id, (current) => ({ ...current, requestId, pending: true, error: undefined, status: undefined }));
     let sent = false;
     try {
@@ -175,7 +209,7 @@ export function useAdminReplyComposer(sessionId: SessionId | null, replyToMessag
         error: error instanceof Error ? error.message : "Unable to send reply",
       }));
     } finally {
-      pendingSessions.current.delete(id);
+      sending.delete(sendKey);
       update(id, (current) => ({ ...current, pending: false }));
     }
     // Outside the try: a navigation problem is not a failed reply.

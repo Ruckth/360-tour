@@ -3,6 +3,7 @@
 import { SelectField } from "@/components/ui/select-field";
 import { useMemo, useState } from "react";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
+import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import { Button } from "@/components/ui/button";
 import commerceEn from "../../../messages/commerce/en.json";
 import { CheckoutStaffControls } from "./ApprovalsPanel";
@@ -36,6 +37,8 @@ export function CheckoutPreview({ embedded = false, initial }: { embedded?: bool
     // ReceiptView guards refund drafts with a confirm dialog, so the standalone preview needs the provider too.
     <CommerceMessages messages={commerceEn}>
     <ConfirmProvider>
+    {/* Standalone, nothing else asks before leaving; embedded, the admin frame's blocker does. */}
+    {embedded ? null : <UnsavedChangesBlocker />}
     <CheckoutBackendProvider backend={backend}>
       {/* Checkout and receipt follow the app's light or dark theme, as under the admin shell. */}
       <div className={embedded ? "flex min-h-0 flex-1 flex-col" : "flex h-dvh flex-col bg-background text-foreground"}>
