@@ -99,7 +99,7 @@ const cases = [];
 function test(n, title, run) { cases.push({ n, name: 'R9-A' + n + ' ' + title, run }); }
 
 const hold = tab => tab.evaluate(k => new Promise(resolve => {
-  navigator.locks.request(k, () => new Promise(release => { window.releaseTestLock = release; resolve(); }));
+  void navigator.locks.request(k, () => new Promise(release => { window.releaseTestLock = release; resolve(); }));
 }), key);
 const release = tab => tab.evaluate(() => window.releaseTestLock());
 
