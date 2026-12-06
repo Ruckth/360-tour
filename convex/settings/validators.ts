@@ -1,6 +1,6 @@
 import { v } from 'convex/values';
 import { CALENDAR_COLOR_BY, CALENDAR_DENSITIES, CALENDAR_SURFACES } from '../shared/calendarColors';
-import { guestPolicyValidator } from '../shared/guestPolicy';
+import { guestPolicyValidator } from '../shared/guestPolicyValidators';
 import { siteModeValidator } from '../shared/siteSettings';
 
 const literals = <T extends string>(values: readonly T[]) => v.union(...values.map(value => v.literal(value)));

@@ -1,11 +1,13 @@
-import { v, type Infer } from 'convex/values';
+import type { Infer } from 'convex/values';
+import type { policySnapshotValidator, stayTermsValidator } from './guestPolicyValidators';
 import type { EffectiveSettings } from './siteSettings';
 
 /**
  * The guest policy (W11, contract D): one source for the facts guests read on the Terms, the booking
  * summary, the pay page, the villa perks and from the AI concierge. Times, the cancellation text and
  * the hold come from Settings, so a change there reaches every mention without a release; the perks
- * below are fixed owner decisions. Pure: no ctx, no I/O.
+ * below are fixed owner decisions. Pure: no ctx, no I/O. Its Convex validators live in
+ * ./guestPolicyValidators, so the guest pages that import this file don't ship them.
  */
 export type GuestPolicy = {
 	/** Check-in from, resort time (HH:mm). */
@@ -22,15 +24,6 @@ export type GuestPolicy = {
 	 */
 	policyRevision: number;
 };
-
-/** The allowlisted policy fields the public settings query returns. */
-export const guestPolicyValidator = v.object({
-	checkInLocal: v.string(),
-	checkOutLocal: v.string(),
-	cancellationText: v.union(v.string(), v.null()),
-	newStayHoldMinutes: v.number(),
-	policyRevision: v.number(),
-});
 
 type PolicySettings = Pick<EffectiveSettings, 'checkInTime' | 'checkOutTime' | 'cancellationPolicy' | 'bookingRules' | 'policyRevision'>;
 
@@ -54,13 +47,6 @@ export function policyChanged(before: GuestPolicy, after: GuestPolicy) {
  * What a stay keeps of the policy in force when it was created (`bookings.policySnapshot`): the
  * cancellation text the guest booked under stays that version when Settings change later.
  */
-export const policySnapshotValidator = v.object({
-	policyRevision: v.number(),
-	cancellationText: v.union(v.string(), v.null()),
-	checkInLocal: v.string(),
-	checkOutLocal: v.string(),
-	at: v.number(),
-});
 export type PolicySnapshot = Infer<typeof policySnapshotValidator>;
 
 export function policySnapshot(policy: GuestPolicy, at: number): PolicySnapshot {
@@ -76,10 +62,6 @@ export function policySnapshot(policy: GuestPolicy, at: number): PolicySnapshot 
  * shown today's text as theirs. A ranged stay not yet reviewed keeps its saved offer here until the
  * guest agrees to the re-quoted offer on the pay page; that review replaces the offer and the agreement.
  */
-export const stayTermsValidator = v.union(
-	v.object({ saved: v.literal(true), cancellationText: v.union(v.string(), v.null()) }),
-	v.object({ saved: v.literal(false) }),
-);
 export type StayTerms = Infer<typeof stayTermsValidator>;
 
 export function stayTerms(stay: { rangeOffer?: { cancellationPolicy: string }; termsAcceptance?: { cancellationPolicy: string }; policySnapshot?: PolicySnapshot }): StayTerms {

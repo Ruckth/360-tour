@@ -14,7 +14,8 @@ import { mergeSiteSettings, type EffectiveSettings } from "convex/shared/siteSet
 import { IntlProvider } from "@/platform/intl";
 import { locales } from "@/i18n/routing";
 import type { GuestFacts } from "@/lib/booking/use-guest-facts";
-import { getLocalizedDirectBenefits, getLocationBullets, withGuestPolicyFallback, type PublicMessages } from "@/lib/i18n/public-content";
+import { getLocalizedDirectBenefits } from "@/lib/i18n/direct-benefits";
+import { getLocationBullets, withGuestPolicyFallback, type PublicMessages } from "@/lib/i18n/public-content";
 import en from "../../messages/en.json";
 
 /**

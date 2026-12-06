@@ -7,7 +7,7 @@ import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { bookingPriceOverride, stayPaymentOrigin, storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
 import { marketingAttributionValidator } from '../shared/marketingAttribution';
-import { policySnapshotValidator } from '../shared/guestPolicy';
+import { policySnapshotValidator } from '../shared/guestPolicyValidators';
 
 // Owned by bookings; assembled only by convex/schema.ts.
 export const bookingsTables = {

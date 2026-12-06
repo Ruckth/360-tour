@@ -2,7 +2,7 @@
 
 import { Check } from "lucide-react";
 import { useTranslations } from "@/platform/intl";
-import { getLocalizedDirectBenefits } from "@/lib/i18n/public-content";
+import { getLocalizedDirectBenefits } from "@/lib/i18n/direct-benefits";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 import { useGuestFacts } from "@/lib/booking/use-guest-facts";
 

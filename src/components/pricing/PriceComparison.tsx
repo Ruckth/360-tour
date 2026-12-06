@@ -13,7 +13,7 @@ import { OtaRateComparison, useOtaComparison } from "@/components/pricing/OtaRat
 import { Button } from "@/components/ui/button";
 import { localizeHref } from "@/i18n/routing";
 import { calculateDirectQuote } from "convex/shared/pricing";
-import { getLocalizedDirectBenefits } from "@/lib/i18n/public-content";
+import { getLocalizedDirectBenefits } from "@/lib/i18n/direct-benefits";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 import { useGuestFacts } from "@/lib/booking/use-guest-facts";
 import { currencyPrefix, type PublicVilla } from "@/lib/villas";

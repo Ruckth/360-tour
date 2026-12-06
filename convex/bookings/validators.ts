@@ -1,7 +1,7 @@
 import { stayRangeOfferValidator } from '../shared/stayRange';
 import { v } from 'convex/values';
 import { chatCouponValidator } from '../shared/chatCouponTypes';
-import { stayTermsValidator } from '../shared/guestPolicy';
+import { stayTermsValidator } from '../shared/guestPolicyValidators';
 
 /** Sent by the guest's page: the booking terms version it displayed and the language it used. */
 export const acceptedTermsInput = v.object({ version: v.string(), locale: v.string() });
