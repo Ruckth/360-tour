@@ -25,6 +25,9 @@ vi.mock("@/platform/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }));
 
+// The legal pages read live guest facts from Convex; these tests render without a client, so they use the route's initial facts.
+vi.mock("@/lib/booking/use-guest-facts", () => ({ useGuestFacts: (initial?: unknown) => initial ?? undefined }));
+
 vi.mock("@/platform/link", () => ({
   default: ({
     href,
