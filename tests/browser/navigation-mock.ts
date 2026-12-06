@@ -69,6 +69,8 @@ export const usePagePathname = usePathname;
 export function useRouter() {
   return router;
 }
+/** Fixtures never load another document, so no link crosses a secret-link page boundary. */
+export const crossesSecretBoundary: (href: string) => boolean = () => false;
 export function useSelectedLayoutSegment() {
   return null;
 }
