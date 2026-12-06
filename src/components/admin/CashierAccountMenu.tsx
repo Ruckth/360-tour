@@ -1,0 +1,48 @@
+"use client";
+
+import { Menu } from "@base-ui/react/menu";
+import { CalendarCheck, LogOut } from "lucide-react";
+import { SignOutButton } from "@/platform/auth";
+import Link from "@/platform/link";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { Badge } from "@/components/ui/badge";
+
+const ITEM = "flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted";
+
+const initials = (email: string) =>
+  email.split("@")[0].split(/[.\s_-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+
+/**
+ * A till-only cashier's account, in the till's own bar (the admin has no top bar and gives them no
+ * navigation): who is signed in, as Cashier, with My services and Sign out.
+ */
+export function CashierAccountMenu() {
+  const email = useStaffAccess().email ?? "Staff";
+  return (
+    <Menu.Root>
+      <Menu.Trigger aria-label="Account menu" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-ring">
+        <span aria-hidden>{initials(email)}</span>
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner align="end" sideOffset={6} className="z-50">
+          <Menu.Popup className="min-w-48 max-w-[calc(100vw-1rem)] rounded-xl border bg-popover p-1 shadow-xl">
+            <div className="grid gap-1 px-3 py-2">
+              <span className="truncate text-sm font-medium">{email}</span>
+              <Badge variant="outline" data-testid="cashier-badge" className="justify-self-start">Cashier</Badge>
+            </div>
+            <Menu.Separator className="mx-1 my-1 h-px bg-border" />
+            {/* A router link, so unsaved work gets the app's question rather than the browser's. */}
+            <Menu.Item render={<Link href="/service-fulfillment" />} className={ITEM}>
+              <CalendarCheck aria-hidden className="size-4" /> My services
+            </Menu.Item>
+            <SignOutButton redirectUrl="/admin">
+              <Menu.Item className={ITEM}>
+                <LogOut aria-hidden className="size-4" /> Sign out
+              </Menu.Item>
+            </SignOutButton>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}

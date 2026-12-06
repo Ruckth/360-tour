@@ -11,7 +11,7 @@ import { useSidebar } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 import Link from "@/platform/link";
 import { useAdminBranch } from "./branch-context";
-import { BRANCH_STATE_META, BranchPill, BranchStatePill } from "./branch-pills";
+import { BRANCH_STATE_META, BranchStatePill } from "./branch-pills";
 import type { AdminBranchId, AdminBranchOption } from "./branch-selection";
 
 const SWITCH_HINT = "Switching closes the open record and clears filters, search and selection.";
@@ -55,7 +55,7 @@ function ManageBranchesBody() {
 
 /**
  * The branch list as a bottom sheet (centered on tablets), opened by `children`. Used by the
- * header pill and by the sidebar inside the phone/tablet drawer, which is itself a modal sheet.
+ * rail and by the sidebar inside the phone/tablet drawer, which is itself a modal sheet.
  * `onLeave` runs after a switch or the Manage branches link (the drawer closes with it).
  */
 function BranchSheet({ children, onLeave }: { children: ReactElement; onLeave?: () => void }) {
@@ -194,45 +194,34 @@ export function SidebarBranchSwitcher() {
 }
 
 /**
- * Header pill, shown whenever the full sidebar isn't: below `xl`, and at `xl` while the sidebar
- * is collapsed. Two or more branches open the bottom sheet; one branch shows the static pill and
- * company routes "Company". Checkout and receipts, the till included, show nothing.
+ * The rail's branch (iPads, the collapsed desktop sidebar), for staff with two or more branches:
+ * the working branch's name under a pin, opening the list. The full sidebar and the phone menu
+ * show the branch to everyone; company routes, the resort desk and checkout show nothing here.
  */
-export function HeaderBranchPill({ tillOnly = false }: { tillOnly?: boolean }) {
+export function RailBranchButton({ className }: { className?: string }) {
   const { branches, current, readOnly, scope } = useAdminBranch();
   const company = useShowsCompany();
-  const { state } = useSidebar();
-  const visibility = tillOnly || state === "collapsed" ? "" : "xl:hidden";
-
-  if (scope === "resort") {
-    const resort = branches.find(branch => branch.key === RESORT_BRANCH_KEY);
-    return <BranchPill name={resort?.name ?? "Resort desk"} label="Resort desk" className={resort ? visibility : ""} />;
-  }
-  if (readOnly) return null;
-  if (company) return <BranchPill name="Company" company label="Branch" className={visibility} />;
-  if (!current) return null;
-  if (branches.length < 2) return <BranchPill name={current.name} label="Branch" className={visibility} />;
+  if (scope === "resort" || readOnly || company || !current || branches.length < 2) return null;
 
   const pill = current.state === "active" ? null : BRANCH_STATE_META[current.state];
   return (
     <BranchSheet>
       <button
         type="button"
-        data-branch-switcher=""
+        data-branch-rail=""
+        title="Switch branch"
         className={cn(
-          "inline-flex h-9 max-w-40 shrink-0 items-center gap-1.5 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11",
-          visibility,
+          "flex w-12 shrink-0 flex-col items-center gap-0.5 rounded-xl px-0.5 py-1.5 text-sidebar-foreground/80 outline-none transition-colors hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+          className,
         )}
       >
-        <MapPin aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="relative">
+          <MapPin aria-hidden className="size-4" />
+          {pill ? <span aria-hidden className={cn("absolute -top-0.5 -right-1 size-1.5 rounded-full", TONES[pill.tone].dot)} /> : null}
+        </span>
         <span className="sr-only">Branch: </span>
-        <span className="truncate">{current.name}</span>
-        {pill ? (
-          <>
-            <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", TONES[pill.tone].dot)} />
-            <span className="sr-only">, {pill.label}</span>
-          </>
-        ) : null}
+        <span className="line-clamp-2 w-full break-words text-center text-[10px] font-medium leading-3">{current.name}</span>
+        {pill ? <span className="sr-only">, {pill.label}</span> : null}
       </button>
     </BranchSheet>
   );

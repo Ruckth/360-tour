@@ -83,11 +83,11 @@ it('opens the full sidebar from Menu, with search inside it', async () => {
   expect(drawer()!.querySelector('[aria-label="Search admin pages"]')).toBeTruthy();
 });
 
-it('lists every section, in sidebar order, on the iPad rail', async () => {
+it('lists every section, in sidebar order, on the iPad rail, each icon named in full', async () => {
   viewport(1180);
   route.pathname = '/admin/staff/roster';
   await render();
   const sections = [...rail().querySelectorAll('a')];
   expect(sections.map((a) => a.getAttribute('href'))).toEqual(ADMIN_NAV.map((item) => item.href));
-  expect(sections.find((a) => a.getAttribute('aria-current') === 'page')?.textContent?.trim()).toBe('Spa (Staff bookings)');
+  expect(sections.find((a) => a.getAttribute('aria-current') === 'page')?.textContent?.trim()).toBe('Staff bookings');
 });

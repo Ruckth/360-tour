@@ -77,7 +77,8 @@ const render = () => act(async () => root.render(createElement(AdminShell, null,
 const as = (role: ShellRole) => { state.access = staffAccessFor(role); };
 const sidebarLinks = () => [...document.querySelectorAll('[data-sidebar="sidebar"] a')].map((a) => a.textContent?.trim());
 const navs = () => document.querySelectorAll('nav[aria-label="Admin sections"], [data-sidebar="sidebar"]');
-const approvals = () => document.querySelector('header [data-testid="approvals-button"]');
+/** Approvals, beside the sidebar's search on desktops (the admin has no top bar). */
+const approvals = () => document.querySelector('[data-testid="approvals-button"]');
 const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text);
 
 beforeEach(() => {
@@ -125,20 +126,21 @@ it('keeps the page on screen while a link to a page this person may not open is 
   expect(document.getElementById('page')).toBeNull();
 });
 
-it('gives a cashier the till alone: no navigation or approvals, Sign out in the header', async () => {
+it('gives a cashier the till alone: no top bar, navigation or approvals (their account is in the till)', async () => {
   as('cashier');
   state.pathname = '/admin/checkout';
   await render();
   expect(state.replace).not.toHaveBeenCalled();
   expect(document.getElementById('page')).not.toBeNull();
-  expect(document.querySelector('header [data-testid="cashier-badge"]')?.textContent).toBe('Cashier');
+  expect(document.querySelector('header')).toBeNull();
   expect(navs()).toHaveLength(0);
   expect(approvals()).toBeNull();
-  expect(document.querySelector('header')?.textContent).toContain('Sign out');
-  expect(document.querySelector('header')?.textContent).not.toContain('Concierge operations');
+  expect(document.body.textContent).not.toContain('Concierge operations');
+  // The page is still named, for screen readers.
+  expect(document.querySelector('h1.sr-only')?.textContent).toBe('Checkout');
 });
 
-it('sends a manager from Settings › Team to Settings, with Approvals and the count in the header', async () => {
+it('sends a manager from Settings › Team to Settings, with Approvals and the count in the sidebar', async () => {
   as('manager');
   state.pending = 3;
   state.stale = true;
@@ -147,9 +149,8 @@ it('sends a manager from Settings › Team to Settings, with Approvals and the c
   await render();
   expect(state.replace).toHaveBeenCalledWith('/admin/settings', { ignoreBlocker: true, onlyWhileOn: '/admin/settings' });
   expect(approvals()?.textContent).toBe('Approvals3 waiting');
-  // The nav badge is gone.
-  expect(document.querySelector('[data-sidebar="sidebar"] [data-approval-count]')).toBeNull();
-  expect(document.querySelector('header')?.textContent).not.toContain('Sign out');
+  expect(approvals()?.closest('[data-sidebar="sidebar"]')).not.toBeNull();
+  expect(document.querySelector('header')).toBeNull();
 });
 
 it('opens Settings › Branches to owners only: a manager is sent to Settings', async () => {
@@ -269,12 +270,15 @@ it('keeps the phone branch switcher available during an approvals failure and re
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     await render();
-    const trigger = document.querySelector<HTMLButtonElement>('header [aria-label="Approvals unavailable"]')!;
+    // On a phone, Approvals and the branch are in the menu.
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-admin-menu]')!.click());
+    const drawer = document.querySelector('[data-mobile="true"]')!;
+    const trigger = drawer.querySelector<HTMLButtonElement>('[aria-label="Approvals unavailable"]')!;
     expect(trigger).toBeTruthy();
-    expect(document.querySelector('header [data-branch-switcher]')?.textContent).toContain('Koh Samui');
+    expect(drawer.querySelector('[data-branch-switcher]')?.textContent).toContain('Koh Samui');
     expect(button('Try again')).toBeUndefined();
     await act(async () => trigger.click());
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('could not be loaded');
+    expect(document.querySelector('[role="dialog"][aria-label="Approvals unavailable"]')?.textContent).toContain('could not be loaded');
     state.pending = 2;
     state.approvalsUnavailable = false;
     await act(async () => button('Try again')!.click());

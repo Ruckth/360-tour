@@ -3,6 +3,8 @@
 import type { Id } from "convex/_generated/dataModel";
 import { CalendarDays, ChevronRight, Link2, ListOrdered, Plus, Search, UserRound, UserRoundPlus, X } from "lucide-react";
 import { useDeferredValue, useEffect, useRef, useState, type FormEvent } from "react";
+import { adminTillOnly } from "@/components/admin/admin-access";
+import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
 import { formatMoney } from "@/components/admin/labels";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Badge } from "@/components/ui/badge";
@@ -62,7 +64,10 @@ export function OrderStrip({
 }) {
   const actions = useCheckoutBackend().useActions();
   // Cashiers get the open orders and today's receipts by number, not the full order lists (an operations area).
-  const cashier = useStaffAccess().role === "cashier";
+  const access = useStaffAccess();
+  const cashier = access.role === "cashier";
+  // A cashier with only the till: their account sits at the end of this bar.
+  const tillOnly = adminTillOnly(access);
   const [panel, setPanel] = useState<Panel>(null);
   const [ordersFilter, setOrdersFilter] = useState<OrderFilter>("unpaid");
   const filterKey = ordersFilterScope ? `checkout:orders-filter:${ordersFilterScope}` : null;
@@ -248,6 +253,7 @@ export function OrderStrip({
             <span>New order</span>
           </Button>
         ) : null}
+        {tillOnly ? <CashierAccountMenu /> : null}
       </div>
     </div>
   );

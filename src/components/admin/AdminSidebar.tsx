@@ -3,12 +3,13 @@
 import { UserButton } from "@/platform/auth";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
-import { CalendarCheck, ChevronRight, Search, Shield } from "lucide-react";
+import { CalendarCheck, ChevronRight, PanelLeft, Search, Shield } from "lucide-react";
 import Link from "@/platform/link";
 import { usePathname, useRouter, useSearchParams } from "@/platform/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { OPEN_ADMIN_SEARCH, RailTiles } from "@/components/admin/AdminNav";
-import { SidebarBranchSwitcher } from "@/components/admin/branch/BranchSwitcher";
+import { ApprovalsNavButton } from "@/components/admin/AdminApprovals";
+import { ADMIN_MENU, OPEN_ADMIN_SEARCH, RailTiles } from "@/components/admin/AdminNav";
+import { RailBranchButton, SidebarBranchSwitcher } from "@/components/admin/branch/BranchSwitcher";
 import { activeAdminSubLink, adminNavItem, searchAdminNav } from "@/components/admin/admin-routes";
 import { useAdminNav } from "@/components/admin/staff-access";
 import { useWaitingChatsBadge } from "@/components/admin/waiting-chats";
@@ -30,8 +31,10 @@ import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
   SidebarSeparator,
+  SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { OpenHoldBadge } from "@/components/stock/open-hold-count";
 import { cn } from "@/lib/utils";
 
@@ -68,6 +71,8 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
   // Resolved on the whole section, not the filtered results, so searching can't move the highlight.
   const activeSub = section ? activeAdminSubLink(section, pathname, tab) : undefined;
   const { isMobile, setOpen, setOpenMobile, state } = useSidebar();
+  // Approvals sit in this header on desktops and in the phone menu; on iPads the rail has them.
+  const phone = useIsMobile();
   const profile = useQuery(api.settings.settings.publicProfile, {});
   const [query, setQuery] = useState("");
   // Sections opened or closed by hand; otherwise only the current section shows its sub-pages.
@@ -115,14 +120,15 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
     };
   }, [focusSearch]);
 
-  // Collapsed on desktop: the same labelled rail as on iPads, so no section is an unnamed icon.
+  // Collapsed on desktop: the same slim rail as on iPads, each section's name on hover and focus.
   if (iconMode) {
     return (
       <Sidebar variant="inset" collapsible="icon">
-        <SidebarContent role="navigation" aria-label="Admin sections" className="gap-1 p-1">
-          <RailTiles onMenu={() => setOpen(true)} onSearch={focusSearch} />
+        <SidebarContent role="navigation" aria-label="Admin sections" className="items-center gap-1 px-0 py-1">
+          <RailTiles first={{ icon: PanelLeft, label: "Expand sidebar", onClick: () => setOpen(true) }} onSearch={focusSearch} approvals />
         </SidebarContent>
-        <SidebarFooter className="items-center p-2">
+        <SidebarFooter className="items-center gap-2 p-1 pb-2">
+          <RailBranchButton />
           <UserButton appearance={USER_BUTTON_APPEARANCE} />
         </SidebarFooter>
       </Sidebar>
@@ -133,44 +139,59 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
   return (
     <Sidebar variant="inset" collapsible="icon">
       <SidebarHeader className="gap-2 p-2">
-        <div className="flex h-12 items-center gap-2 rounded-lg px-2 group-data-[collapsible=icon]:justify-center">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+        {/* The admin has no top bar: collapsing the sidebar lives here, Approvals beside search. In
+            the drawer, room is left for its Close button. */}
+        <div className={cn("flex h-12 items-center gap-1 rounded-lg pl-2 group-data-[collapsible=icon]:justify-center", isMobile && "pr-11")}>
+          <span className="me-1 flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
             <Shield aria-hidden="true" className="size-4" />
           </span>
           <span className="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
             <span className="truncate text-sm font-medium">{profile?.businessName ?? " "}</span>
             <span className="block truncate text-xs text-sidebar-foreground/70">Concierge operations</span>
           </span>
+          {isMobile ? null : <SidebarTrigger className="shrink-0 text-sidebar-foreground/70" />}
         </div>
         {/* The working branch: a switcher with two or more branches, static text with one. */}
         <SidebarBranchSwitcher />
-        <div role="search" className="relative group-data-[collapsible=icon]:hidden">
-          <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-sidebar-foreground/60" />
-          <SidebarInput
-            ref={search}
-            type="search"
-            value={query}
-            placeholder="Search admin…"
-            aria-label="Search admin pages"
-            aria-keyshortcuts={shortcut === "⌘K" ? "Meta+K" : "Control+K"}
-            className={cn("pl-8 pr-10 text-base sm:text-sm [&::-webkit-search-cancel-button]:hidden", isMobile ? "h-11" : "h-9")}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && searching && firstHit) {
-                event.preventDefault();
-                router.push(firstHit);
+        <div className="flex items-center gap-1 group-data-[collapsible=icon]:hidden">
+          <div role="search" className="relative min-w-0 flex-1">
+            <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-sidebar-foreground/60" />
+            <SidebarInput
+              ref={search}
+              type="search"
+              value={query}
+              placeholder="Search admin…"
+              aria-label="Search admin pages"
+              aria-keyshortcuts={shortcut === "⌘K" ? "Meta+K" : "Control+K"}
+              className={cn("pl-8 pr-10 text-base sm:text-sm [&::-webkit-search-cancel-button]:hidden", isMobile ? "h-11" : "h-9")}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && searching && firstHit) {
+                  event.preventDefault();
+                  router.push(firstHit);
+                  close();
+                } else if (event.key === "Escape" && query) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setQuery("");
+                }
+              }}
+            />
+            {!isMobile ? (
+              <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-sidebar-border px-1 font-mono text-xs text-sidebar-foreground/60">
+                {searching ? "↵" : shortcut}
+              </kbd>
+            ) : null}
+          </div>
+          {!isMobile ? <ApprovalsNavButton look="icon" /> : phone ? (
+            // The menu closes for the panel, so focus comes back to Menu.
+            <ApprovalsNavButton
+              look="icon"
+              onOpen={() => {
                 close();
-              } else if (event.key === "Escape" && query) {
-                event.preventDefault();
-                event.stopPropagation();
-                setQuery("");
-              }
-            }}
-          />
-          {!isMobile ? (
-            <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-sidebar-border px-1 font-mono text-xs text-sidebar-foreground/60">
-              {searching ? "↵" : shortcut}
-            </kbd>
+                return document.querySelector<HTMLElement>(`[${ADMIN_MENU}]`);
+              }}
+            />
           ) : null}
         </div>
       </SidebarHeader>

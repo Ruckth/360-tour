@@ -240,7 +240,7 @@ function PropertyHeader({ property, deleteBlocker, dirty, onDeleted }: { propert
   return (
     <section className="flex flex-wrap items-center gap-3 border border-border bg-card px-4 py-3">
       <div className="min-w-0 flex-1">
-        {/* The admin header already has the page's h1 ("Villas"). */}
+        {/* The admin shell already has the page's h1 (for screen readers). */}
         <h2 className="flex items-center gap-2 truncate text-lg font-semibold text-foreground">
           {property.name}
           <StatusBadge {...PROPERTY_STATUS[property.status]} />

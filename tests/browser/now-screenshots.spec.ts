@@ -288,7 +288,7 @@ for (const [size, state] of [
     await page.goto(
       `/tests/browser/admin-shell.html?role=${size === "phone" ? "cashier&path=/admin/checkout" : "manager&path=/admin/chats&pending=1"}`,
     );
-    await page.locator("header h1").waitFor();
+    await page.locator("main h1").waitFor({ state: "attached" });
     if (size === "ipad") {
       await page
         .getByRole("textbox", { name: "Type an admin reply" })

@@ -1,18 +1,26 @@
 "use client";
 
 import { Menu, Search, type LucideIcon } from "lucide-react";
+import type { ReactElement } from "react";
 import Link from "@/platform/link";
 import { usePathname } from "@/platform/navigation";
 import { adminTabBarFor } from "@/components/admin/admin-access";
+import { ApprovalsNavButton, useAdminApprovals } from "@/components/admin/AdminApprovals";
 import { adminNavItem, type AdminNavItem } from "@/components/admin/admin-routes";
+import { RailBranchButton } from "@/components/admin/branch/BranchSwitcher";
 import { useAdminNav } from "@/components/admin/staff-access";
 import { useSidebar } from "@/components/ui/sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useWaitingChatsBadge, type WaitingBadge } from "@/components/admin/waiting-chats";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
 /** Asks the sidebar to open with its search field focused (it owns the field and the results). */
 export const OPEN_ADMIN_SEARCH = "admin:open-search";
 const openSearch = () => window.dispatchEvent(new Event(OPEN_ADMIN_SEARCH));
+
+/** Marks the phone tab bar's Menu, where focus returns after a panel opened from the phone menu. */
+export const ADMIN_MENU = "data-admin-menu";
 
 type TileProps = { icon: LucideIcon; label: string; current?: boolean; className?: string };
 
@@ -25,18 +33,22 @@ const tile = (current: boolean | undefined, className?: string) =>
     className,
   );
 
-function TileBody({ icon: Icon, label, fullLabel, badge }: TileProps & { fullLabel?: string; badge?: WaitingBadge | null }) {
+const COUNT_BADGE = "rounded-full bg-destructive px-1 text-center text-[11px] font-semibold leading-4 text-white";
+
+function TileBody({ icon: Icon, label, fullLabel, badge, dot }: TileProps & { fullLabel?: string; badge?: WaitingBadge | null; dot?: string }) {
   return (
     <>
       <span className="relative">
         <Icon aria-hidden="true" className="size-5" />
-        {badge ? <span aria-hidden="true" data-testid="nav-waiting-badge" className="absolute -top-1.5 left-3 min-w-5 rounded-full bg-destructive px-1 text-center text-[11px] font-semibold leading-4 text-white">{badge.text}</span> : null}
+        {badge ? <span aria-hidden="true" data-testid="nav-waiting-badge" className={cn("absolute -top-1.5 left-3 min-w-5", COUNT_BADGE)}>{badge.text}</span> : null}
+        {dot ? <span aria-hidden="true" data-testid="nav-approvals-dot" className="absolute -top-0.5 left-3.5 size-2.5 rounded-full bg-gold ring-2 ring-sidebar" /> : null}
       </span>
       <span className="px-0.5 text-center leading-4">
         {label}
         {/* The visible short name stays first in the accessible name (WCAG 2.5.3). */}
         {fullLabel && fullLabel !== label ? <span className="sr-only"> ({fullLabel})</span> : null}
         {badge ? <span className="sr-only">, {badge.label}</span> : null}
+        {dot ? <span className="sr-only">, {dot}</span> : null}
       </span>
     </>
   );
@@ -55,57 +67,104 @@ function SectionTile({ item, current, className }: { item: AdminNavItem; current
 /** Tab bar columns: its sections plus Menu. */
 const TAB_COLUMNS: Record<number, string> = { 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4", 5: "grid-cols-5" };
 
-function ActionTile({ onClick, className, ...body }: TileProps & { onClick: () => void }) {
+/** A rail button: the icon alone, named by its tooltip (hover or keyboard focus) and its accessible name. */
+const railTile = (current?: boolean) =>
+  cn(
+    "relative flex size-10 shrink-0 items-center justify-center rounded-xl outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring pointer-coarse:size-11",
+    current
+      ? "bg-sidebar-accent text-sidebar-accent-foreground"
+      : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+  );
+
+function RailTip({ label, children }: { label: string; children: ReactElement }) {
   return (
-    <button type="button" onClick={onClick} className={tile(body.current, className)}>
-      <TileBody {...body} />
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="right">{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
-/** The rail's tiles: Menu and Search, then every section with its short label. */
-export function RailTiles({ onMenu, onSearch }: { onMenu: () => void; onSearch: () => void }) {
+type RailAction = { icon: LucideIcon; label: string; onClick: () => void };
+
+function RailButton({ icon: Icon, label, onClick }: RailAction) {
+  return (
+    <RailTip label={label}>
+      <button type="button" onClick={onClick} className={railTile()}>
+        <Icon aria-hidden="true" className="size-5" />
+        <span className="sr-only">{label}</span>
+      </button>
+    </RailTip>
+  );
+}
+
+/**
+ * The rail's tiles: `first` (Menu, or expanding the collapsed sidebar), Search, Approvals when
+ * `approvals`, then every section as its icon. Names show on hover and keyboard focus.
+ */
+export function RailTiles({ first, onSearch, approvals }: { first: RailAction; onSearch: () => void; approvals: boolean }) {
   const current = adminNavItem(usePathname())?.href;
   const nav = useAdminNav();
+  const waiting = useWaitingChatsBadge();
   return (
     <>
-      <ActionTile icon={Menu} label="Menu" onClick={onMenu} className="min-h-14 shrink-0" />
-      <ActionTile icon={Search} label="Search" onClick={onSearch} className="min-h-14 shrink-0" />
-      <div aria-hidden="true" className="mx-2 my-1 h-px shrink-0 bg-sidebar-border" />
-      {nav.map((item) => (
-        <SectionTile key={item.href} item={item} current={item.href === current} className="min-h-14 shrink-0" />
-      ))}
+      <RailButton {...first} />
+      <RailButton icon={Search} label="Search" onClick={onSearch} />
+      {approvals ? <ApprovalsNavButton look="tile" side="right" /> : null}
+      <div aria-hidden="true" className="my-1 h-px w-6 shrink-0 bg-sidebar-border" />
+      {nav.map((item) => {
+        const here = item.href === current;
+        const badge = item.href === "/admin/chats" ? waiting : null;
+        return (
+          <RailTip key={item.href} label={item.label}>
+            <Link href={item.href} aria-current={here ? "page" : undefined} className={railTile(here)}>
+              <item.icon aria-hidden="true" className="size-5" />
+              <span className="sr-only">{item.label}{badge ? `, ${badge.label}` : ""}</span>
+              {badge ? <span aria-hidden="true" data-testid="nav-waiting-badge" className={cn("absolute -top-0.5 -right-0.5 min-w-4", COUNT_BADGE)}>{badge.text}</span> : null}
+            </Link>
+          </RailTip>
+        );
+      })}
     </>
   );
 }
 
 /**
- * iPad navigation (768–1279px): a rail of every section with short labels, always visible.
- * Menu expands it to the full sidebar, with sub-pages, search and the account. The collapsed
- * desktop sidebar shows the same rail.
+ * iPad navigation (768–1279px): a slim rail of every section's icon, always visible, with
+ * Approvals and the branch. Menu expands it to the full sidebar, with sub-pages, search and the
+ * account. The collapsed desktop sidebar shows the same rail.
  */
 export function AdminRail() {
-  const { setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
+  // Approvals and the branch render only while this rail is the navigation on screen, so they
+  // exist once: the sidebar holds them on desktops, the phone menu on phones.
+  const phone = useIsMobile();
+  const shown = isMobile && !phone;
   return (
     <nav
       aria-label="Admin sections"
-      className="sticky top-0 hidden h-dvh w-[5.5rem] shrink-0 flex-col gap-1 overflow-y-auto border-r border-sidebar-border bg-sidebar p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sidebar-foreground md:flex xl:hidden"
+      className="sticky top-0 hidden h-dvh w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-sidebar-border bg-sidebar px-1.5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sidebar-foreground md:flex xl:hidden"
     >
-      <RailTiles onMenu={() => setOpenMobile(true)} onSearch={openSearch} />
+      <RailTiles first={{ icon: Menu, label: "Menu", onClick: () => setOpenMobile(true) }} onSearch={openSearch} approvals={shown} />
+      {shown ? <RailBranchButton className="mt-auto" /> : null}
     </nav>
   );
 }
 
 /**
  * Phone navigation (below 768px): a bottom tab bar with the daily sections and Menu. Menu lists
- * every section, in the sidebar's order, with the search field, and is marked current on the
- * pages it holds.
+ * every section, in the sidebar's order, with the search field and Approvals, and is marked current
+ * on the pages it holds. A dot on Menu says approvals are waiting.
  */
 export function AdminTabBar() {
   const current = adminNavItem(usePathname())?.href;
   const { setOpenMobile } = useSidebar();
   const sections = adminTabBarFor(useAdminNav());
   const inMenu = !sections.some((item) => item.href === current);
+  const approvals = useAdminApprovals();
+  const waiting = approvals?.state === "ready" && approvals.count
+    ? `${approvals.count}${approvals.more ? "+" : ""} ${approvals.count === 1 && !approvals.more ? "approval" : "approvals"} waiting`
+    : undefined;
   return (
     <nav
       aria-label="Admin sections"
@@ -115,7 +174,9 @@ export function AdminTabBar() {
       {sections.map((item) => (
         <SectionTile key={item.href} item={item} current={item.href === current} className="min-h-14" />
       ))}
-      <ActionTile icon={Menu} label="Menu" current={inMenu} onClick={() => setOpenMobile(true)} className="min-h-14" />
+      <button type="button" {...{ [ADMIN_MENU]: "" }} onClick={() => setOpenMobile(true)} className={tile(inMenu, "min-h-14")}>
+        <TileBody icon={Menu} label="Menu" dot={waiting} />
+      </button>
     </nav>
   );
 }

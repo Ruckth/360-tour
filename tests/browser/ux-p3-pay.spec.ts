@@ -182,8 +182,8 @@ for (const size of Object.keys(UX_VIEWPORTS) as UxViewport[]) {
 
 /*
  * The approver's phone order sheet inside the real admin shell (admin-shell-fixture.tsx): the
- * header stays visible, so the sheet is the screen less the header, a little shorter than 94dvh.
- * The pay panel and its Confirm still fit, and stay reachable.
+ * admin has no top bar, so the sheet is the cashier's, at most 94dvh over the dimmed page. The
+ * pay panel and its Confirm fit, and stay reachable.
  */
 for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
   test.describe(`approver's phone sheet in the admin shell ${viewport.width}x${viewport.height}`, () => {
@@ -191,17 +191,15 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
 
     async function openSheet(page: Page) {
       await page.goto("/tests/browser/admin-shell.html?role=manager&path=/admin/checkout&pending=0");
-      await page.locator("header h1").waitFor();
+      await page.locator("main h1").waitFor({ state: "attached" });
       await page.getByRole("button", { name: /^View order/ }).click();
       const sheet = page.getByRole("dialog", { name: "Order #1043" });
       await expect(sheet).toBeVisible();
       await page.waitForTimeout(400);
       const box = (await sheet.boundingBox())!;
-      const header = (await page.locator("header").first().boundingBox())!;
-      // Under the header, to the bottom of the screen: shorter than the cashier's 94dvh.
-      expect(box.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+      // To the bottom of the screen, at most the cashier's 94dvh.
       expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 0.5);
-      expect(box.height).toBeLessThan(viewport.height * 0.94);
+      expect(box.height).toBeLessThanOrEqual(viewport.height * 0.94 + 0.5);
       return sheet;
     }
 

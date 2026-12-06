@@ -382,7 +382,9 @@ test('Stock sections stay keyboard reachable with an expanded sidebar, icon rail
   await local.getByRole('link', { name: 'Balances' }).focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/stock\/balances/);
-  await expect(page.locator('header')).toContainText('Koh Samui');
+  // On a phone the branch is in the menu (the admin has no top bar).
+  await page.locator('[data-admin-menu]').click();
+  await expect(page.locator('[data-mobile="true"]')).toContainText('Koh Samui');
 });
 
 test.describe('Stock touch layouts', () => {

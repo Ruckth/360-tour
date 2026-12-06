@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "@/platform/link";
+import { keepFocusOnClose } from "@/lib/focus-return";
 import { useNow } from "@/lib/staff-bookings";
 import { ShieldCheck } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -19,20 +20,26 @@ const ApprovalsList = lazy(() => import("./ApprovalsList"));
 
 const isTarget = (row: ApprovalQueueRow): row is Extract<ApprovalQueueRow, { kind: "adjustment" | "returnItems" }> => row.kind === "adjustment" || row.kind === "returnItems";
 
-/**
- * Marks the approvals button and panel. A checkout sheet stays open when they are used, so a
- * manager can approve over an open order on a phone (CheckoutLayers).
- */
+/** Marks the approvals button and panel: using them leaves an open checkout sheet as it is (CheckoutLayers). */
 export const APPROVALS_AREA = "data-approvals";
 
 /**
- * The admin header's staff controls: a Cashier badge for cashiers; for managers and owners, the
- * Approvals button with the number waiting, which opens the approvals panel over the current page.
+ * The approvals queue as the admin's navigation shows it (AdminApprovals): the number waiting and a
+ * way to open the panel, or, when the queue failed to load, a way to try again.
  */
-export function CheckoutStaffControls({ heldGoods = null }: { heldGoods?: string | null } = {}) {
+export type ApprovalsHandle =
+  | { state: "ready"; count: number; more: boolean; heldGoods: string | null; open: (opener: HTMLElement | null) => void }
+  | { state: "unavailable"; retry: () => void };
+
+/**
+ * Staff controls: a Cashier badge for cashiers; for managers and owners, the Approvals button with
+ * the number waiting, which opens the approvals panel over the current page. With `publish`, the
+ * panel has no button of its own: it hands the queue to `publish` for the navigation to show.
+ */
+export function CheckoutStaffControls({ heldGoods = null, publish }: { heldGoods?: string | null; publish?: (handle: ApprovalsHandle | null) => void } = {}) {
   const access = useStaffAccess();
   if (access.role === "cashier") return <Badge variant="outline" data-testid="cashier-badge">Cashier</Badge>;
-  if (access.capabilities.approve) return <ApprovalsButton heldGoods={heldGoods} />;
+  if (access.capabilities.approve) return <ApprovalsButton heldGoods={heldGoods} publish={publish} />;
   return null;
 }
 
@@ -59,7 +66,7 @@ export const AUTO_PAGES = 5;
  * Only the selected request reads its detail, so the panel never fans out to orders or details.
  * "Nothing waiting" shows only once the server says there are no more pages.
  */
-function ApprovalsButton({ heldGoods }: { heldGoods: string | null }) {
+function ApprovalsButton({ heldGoods, publish }: { heldGoods: string | null; publish?: (handle: ApprovalsHandle | null) => void }) {
   const backend = useCheckoutBackend();
   const page = backend.usePendingApprovals();
   // Returns and edits need the commerce readers; without them only today's requests show.
@@ -98,6 +105,13 @@ function ApprovalsButton({ heldGoods }: { heldGoods: string | null }) {
   }, [status, count, checking, autoPages, loadMore]);
   const searching = !count && more && (page.status === "LoadingMore" || autoPages < AUTO_PAGES);
 
+  // Opened from the navigation (`publish`): focus goes back to `opener` when the panel closes.
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    publish?.({ state: "ready", count, more, heldGoods, open: (from) => { opener.current = from; setOpen(true); } });
+  }, [publish, count, more, heldGoods]);
+  useEffect(() => (publish ? () => publish(null) : undefined), [publish]);
+
   // Read the queue as it is when the decision lands, not as it was when Approve was tapped.
   const rowsNow = useRef(rows);
   useEffect(() => { rowsNow.current = rows; }, [rows]);
@@ -127,32 +141,41 @@ function ApprovalsButton({ heldGoods }: { heldGoods: string | null }) {
   return (
     <>
       <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) { setNotice(""); setSelectedId(null); } }}>
-        <DialogTrigger asChild>
-          <Button
-            variant="outline"
-            className="shrink-0 border-gold/60 text-gold-text hover:bg-gold/10 hover:text-gold-text"
-            data-testid="approvals-button"
-            {...{ [APPROVALS_AREA]: "" }}
-          >
-            <ShieldCheck aria-hidden className="size-4" />
-            Approvals
-            {heldGoods ? <span className="sr-only">, {heldGoods}</span> : null}
-            {count ? (
-              <span data-approval-count="" className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-gold px-1.5 text-xs font-semibold text-navy font-sans tabular-nums">
-                {count}{more ? "+" : ""}
-                <span className="sr-only"> waiting</span>
-              </span>
-            ) : null}
-          </Button>
-        </DialogTrigger>
+        {publish ? null : (
+          <DialogTrigger asChild>
+            <Button
+              variant="outline"
+              className="shrink-0 border-gold/60 text-gold-text hover:bg-gold/10 hover:text-gold-text"
+              data-testid="approvals-button"
+              {...{ [APPROVALS_AREA]: "" }}
+            >
+              <ShieldCheck aria-hidden className="size-4" />
+              Approvals
+              {heldGoods ? <span className="sr-only">, {heldGoods}</span> : null}
+              {count ? (
+                <span data-approval-count="" className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-gold px-1.5 text-xs font-semibold text-navy font-sans tabular-nums">
+                  {count}{more ? "+" : ""}
+                  <span className="sr-only"> waiting</span>
+                </span>
+              ) : null}
+            </Button>
+          </DialogTrigger>
+        )}
         <CheckoutDialogContent
           panel
           className={cn("gap-3 max-md:h-[85dvh] max-md:content-start", PANEL_TARGETS)}
           {...{ [APPROVALS_AREA]: "" }}
           // Focus the title, not the first control: that would open an ⓘ tip or arm Decline.
-          onCloseAutoFocus={() => {
+          onCloseAutoFocus={(event) => {
             if (closedWith.current) toast.show(closedWith.current);
             closedWith.current = "";
+            // Opened from the navigation, the dialog has no trigger to return focus to: back to what opened
+            // it, as other dialogs do (kept while a page loads, which then places focus).
+            if (!publish) return;
+            event.preventDefault();
+            const back = opener.current;
+            opener.current = null;
+            if (!keepFocusOnClose(back)) back?.focus();
           }}
           onOpenAutoFocus={(event) => {
             event.preventDefault();

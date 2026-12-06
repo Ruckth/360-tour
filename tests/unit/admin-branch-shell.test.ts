@@ -63,8 +63,15 @@ const buttons = () => [...document.querySelectorAll('button')];
 const button = (text: string) => buttons().find((b) => b.textContent?.trim() === text);
 const click = (element: Element | undefined | null) => act(async () => (element as HTMLElement).click());
 const sidebar = () => document.querySelector('[data-sidebar="sidebar"]');
-const headerPill = () => document.querySelector('header [data-branch-switcher]');
-/** The bottom sheet's branch rows (the header pill opens it). */
+/** The rail's branch button (iPads, the collapsed desktop sidebar), which opens the bottom sheet. */
+const railBranch = () => document.querySelector('[data-branch-rail]');
+const collapse = () => click(sidebar()?.querySelector('[data-sidebar="trigger"]'));
+/** Opens the branch sheet from the rail, collapsing the desktop sidebar to it first. */
+const openBranchSheet = async () => {
+  if (!railBranch()) await collapse();
+  await click(railBranch());
+};
+/** The bottom sheet's branch rows (the rail's branch button opens it). */
 const sheetRow = (name: string) => [...document.querySelectorAll('[role="dialog"] [role="group"] button')].find((b) => b.textContent?.includes(name));
 
 beforeEach(() => {
@@ -90,18 +97,20 @@ describe('branch switcher', () => {
     expect(page()?.textContent).toBe('Koh Samui');
     expect(sidebar()?.querySelector('[data-branch-static]')?.textContent).toBe('BranchKoh Samui');
     expect(document.querySelector('[data-branch-switcher]')).toBeNull();
-    expect(document.querySelector('header [data-branch-pill]')?.textContent).toBe('Branch: Koh Samui');
+    // One branch needs no switching: the collapsed rail shows none.
+    await collapse();
+    expect(railBranch()).toBeNull();
     expect(document.body.textContent).not.toContain('Choose a branch');
   });
 
-  it('gives two-branch staff a switcher in the sidebar and the header, listing each branch with its state', async () => {
+  it('gives two-branch staff a switcher in the sidebar and the rail, listing each branch with its state', async () => {
     manager();
     localStorage.setItem(`admin:last-branch:${EMAIL}`, KOH_SAMUI.id);
     await render();
     const trigger = sidebar()?.querySelector('[data-branch-switcher]');
     expect(trigger?.textContent).toBe('BranchKoh Samui');
     expect(trigger?.getAttribute('aria-haspopup')).toBe('menu');
-    await click(headerPill());
+    await openBranchSheet();
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain('Switch branch');
     expect(sheetRow('Koh Samui')?.getAttribute('aria-current')).toBe('true');
@@ -114,7 +123,7 @@ describe('branch switcher', () => {
     expect(page()?.dataset.mount).toBe('2');
     expect(sessionStorage.getItem(`admin:branch:${EMAIL}`)).toBe(PHUKET.id);
     expect(localStorage.getItem(`admin:last-branch:${EMAIL}`)).toBe(PHUKET.id);
-    expect(headerPill()?.textContent).toBe('Branch: Phuket, Setup · hidden from guests');
+    expect(railBranch()?.textContent).toBe('Branch: Phuket, Setup · hidden from guests');
     // Nothing in the URL belonged to the old branch, so it stays.
     expect(state.replace).not.toHaveBeenCalled();
   });
@@ -125,7 +134,7 @@ describe('branch switcher', () => {
     state.pathname = '/admin/staff/calendar';
     state.search = 'appointment=appt1&date=2026-12-02&staff=staff1';
     await render();
-    await click(headerPill());
+    await openBranchSheet();
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Switching closes the open record and clears filters, search and selection.');
     await click(sheetRow('Phuket'));
     expect(state.replace).toHaveBeenCalledWith('/admin/staff/calendar', { ignoreBlocker: true });
@@ -140,7 +149,7 @@ describe('branch switcher', () => {
       state.pathname = '/admin/staff/calendar';
       state.search = 'appointment=appt1&date=2026-12-02&staff=staff1';
       await render();
-      await click(headerPill());
+      await openBranchSheet();
       await click(sheetRow('Phuket'));
       state.search = '';
       state.replace.mockClear();
@@ -194,7 +203,7 @@ describe('branch switcher', () => {
       sessionStorage.setItem(`admin:branch:${EMAIL}`, KOH_SAMUI.id);
       state.pathname = '/admin/stock/balances';
       await render();
-      await click(headerPill());
+      await openBranchSheet();
       await click(sheetRow('Phuket'));
       expect(button('Back to Koh Samui')).toBeUndefined();
     });
@@ -205,7 +214,7 @@ describe('branch switcher', () => {
     sessionStorage.setItem(`admin:branch:${EMAIL}`, KOH_SAMUI.id);
     state.pathname = '/admin/properties/villa-1';
     await render();
-    await click(headerPill());
+    await openBranchSheet();
     await click(sheetRow('Phuket'));
     expect(state.replace).toHaveBeenCalledExactlyOnceWith('/admin/properties', { ignoreBlocker: true });
     expect(page()?.textContent).toBe('Phuket');
@@ -218,14 +227,14 @@ describe('branch switcher', () => {
     expect(page()?.textContent).toBe('Koh Samui');
   });
 
-  it('shows the header pill at xl once the sidebar is collapsed', async () => {
+  it('shows the branch on the rail once the desktop sidebar is collapsed', async () => {
     manager();
     sessionStorage.setItem(`admin:branch:${EMAIL}`, KOH_SAMUI.id);
     await render();
-    expect(headerPill()?.className).toContain('xl:hidden');
-    await click(document.querySelector('header [data-sidebar="trigger"]'));
+    expect(railBranch()).toBeNull();
+    await collapse();
     expect(sidebar()?.closest('[data-state]')?.getAttribute('data-state')).toBe('collapsed');
-    expect(headerPill()?.className).not.toContain('xl:hidden');
+    expect(railBranch()?.textContent).toBe('Branch: Koh Samui');
   });
 
   it('closes the phone/tablet drawer after switching from its switcher', async () => {
@@ -249,7 +258,7 @@ describe('branch switcher', () => {
     await click(sidebar()?.querySelector('[data-branch-switcher]'));
     const manage = [...document.querySelectorAll('[role="menu"] a')].find((a) => a.textContent === 'Manage branches');
     expect(manage?.getAttribute('href')).toBe('/admin/settings?tab=branches');
-    await click(headerPill());
+    await openBranchSheet();
     expect([...document.querySelectorAll('[role="dialog"] a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Manage branches', '/admin/settings?tab=branches']]);
 
     await act(async () => root.unmount());
@@ -278,7 +287,7 @@ describe('branch switcher', () => {
       await render();
       expect(page()?.textContent, path).toBe('Koh Samui');
       expect(document.querySelector('[data-branch-switcher]'), path).toBeNull();
-      expect(document.querySelector('[data-branch-pill]'), path).toBeNull();
+      expect(document.querySelector('[data-branch-rail]'), path).toBeNull();
       expect(document.querySelector('[data-branch-static]'), path).toBeNull();
     }
     // Nothing was chosen there, so the first list route still asks.
@@ -292,7 +301,7 @@ describe('unsaved changes', () => {
     sessionStorage.setItem(`admin:branch:${EMAIL}`, KOH_SAMUI.id);
     state.dirty = true;
     await render();
-    await click(headerPill());
+    await openBranchSheet();
     await click(sheetRow('Phuket'));
     const confirm = document.querySelector('[role="alertdialog"]');
     expect(confirm?.textContent).toContain('Discard unsaved changes and switch to Phuket?');
@@ -308,7 +317,7 @@ describe('unsaved changes', () => {
     sessionStorage.setItem(`admin:branch:${EMAIL}`, KOH_SAMUI.id);
     state.dirty = true;
     await render();
-    await click(headerPill());
+    await openBranchSheet();
     await click(sheetRow('Phuket'));
     state.dirty = false;
     await click(button('Discard and switch'));
@@ -322,7 +331,7 @@ describe('unsaved changes', () => {
     state.pathname = '/admin/staff/calendar';
     state.search = 'appointment=appt1';
     await render();
-    await click(headerPill());
+    await openBranchSheet();
     await click(sheetRow('Phuket'));
     manager([KOH_SAMUI]);
     await render();
@@ -366,7 +375,7 @@ describe('first landing', () => {
       expect(document.body.textContent, path).not.toContain('Choose a branch');
       expect(sidebar()?.querySelector('[data-branch-static]')?.textContent, path).toBe('BranchCompany');
       expect(sidebar()?.querySelector('[data-branch-static] svg.lucide-building-2'), path).not.toBeNull();
-      expect(document.querySelector('header [data-branch-pill]')?.textContent, path).toBe('Branch: Company');
+      expect(railBranch(), path).toBeNull();
       expect(document.querySelector('[data-branch-switcher]'), path).toBeNull();
     }
     // A branch route still asks.
@@ -515,7 +524,7 @@ describe('access changes', () => {
     expect([...sidebar()!.querySelectorAll('a')].map((a) => a.textContent?.trim())).toContain('Marketing');
     expect([...sidebar()!.querySelectorAll('a')].map((a) => a.textContent?.trim())).not.toContain('Chats');
     expect(sidebar()?.querySelector('[data-branch-static]')?.textContent).toBe('BranchCompany');
-    expect(document.querySelector('header [data-branch-pill]')?.textContent).toBe('Branch: Company');
+    expect(railBranch()).toBeNull();
     expect(document.body.textContent).not.toContain('Choose a branch');
   });
 

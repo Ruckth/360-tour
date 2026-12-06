@@ -521,7 +521,7 @@ export function ReceiptView({ orderId, onNewSale, onOpenOrder }: { orderId: Orde
               const linkable = paid && Boolean(linkTarget(line)) && (canLink || view.links.some((l) => l.lineId === line._id && l.status === "active"));
               const note = lineNotes[line._id];
               const unscheduled = line.kind === "service" && !line.schedule?.date && !line.startAt && !view.links.some((l) => l.lineId === line._id && l.status === "active");
-              return <li key={line._id} className="scroll-mt-[calc(var(--admin-header,3.5rem)+0.5rem)] px-4 py-3 sm:px-5 sm:py-4">
+              return <li key={line._id} className="scroll-mt-[calc(var(--admin-top,3.5rem)+0.5rem)] px-4 py-3 sm:px-5 sm:py-4">
                 <div className="flex items-baseline justify-between gap-3">
                   <p className="text-[15px] font-medium">{line.name}{line.qty > 1 ? ` ×${line.qty}` : ""}</p>
                   <p className="shrink-0 text-[15px] font-medium font-sans tabular-nums">{formatMoney(line.net)}</p>

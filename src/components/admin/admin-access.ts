@@ -72,7 +72,7 @@ export function adminNavFor(access: (Access & Partial<Pick<StaffAccessView, "bra
 }
 
 /**
- * Whether this person gets the till alone: no navigation, Sign out in the header. That is a
+ * Whether this person gets the till alone: no navigation, their account in the till's bar. That is a
  * cashier whose only section is Checkout. A cashier with Stock or Marketing access keeps navigation.
  */
 export function adminTillOnly(access: Access | null | undefined): boolean {

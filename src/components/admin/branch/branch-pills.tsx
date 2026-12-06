@@ -21,7 +21,7 @@ export function BranchStatePill({ state, showActive = false, className }: { stat
 
 /**
  * The one read-only branch pill: a map-pin (building for Company) and the name. `label` adds a
- * screen-reader prefix ("Branch: Koh Samui") where the pill stands alone, as in the header.
+ * screen-reader prefix ("Branch: Koh Samui") where the pill stands alone.
  */
 export function BranchPill({ name, company = false, label, className }: { name: string; company?: boolean; label?: string; className?: string }) {
   const Icon = company ? Building2 : MapPin;

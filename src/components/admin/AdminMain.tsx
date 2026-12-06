@@ -65,8 +65,8 @@ const OPEN_DIALOG = '[role="dialog"][data-state="open"], [role="alertdialog"][da
  * Moves focus to the new page's heading (`h1`, else `<main>`) when focus is still on what opened the
  * page (`origin`) or was lost with the old page. Focus stays where it is when staff moved it during the
  * wait (⌘K search), the new page focused a field, an open dialog holds it, or what opened the page is
- * part of the page and stayed (the Staff bookings tab strip). The admin's own header and tab bar
- * (`data-admin-chrome`) count as navigation, like the sidebar.
+ * part of the page and stayed (the Staff bookings tab strip). The admin's tab bar
+ * (`data-admin-chrome`) counts as navigation, like the sidebar.
  */
 function focusPageHeading(main: HTMLElement, origin: Element | null) {
   if (document.querySelector(OPEN_DIALOG)) return;
