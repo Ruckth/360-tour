@@ -28,13 +28,13 @@ export function CheckoutSheetContent({ className, onEscapeKeyDown, onInteractOut
     <SheetContent
       className={cn(className, TOUCH_TARGETS)}
       onEscapeKeyDown={escape(onEscapeKeyDown)}
-      // Using the header's Approvals (button or panel) leaves an open checkout sheet as it is.
+      // Using Approvals (button or panel) leaves an open checkout sheet as it is.
       onInteractOutside={(event) => {
         const target = event.target instanceof Element ? event.target : null;
         if (target?.closest("[data-approvals]")) event.preventDefault();
         else onInteractOutside?.(event);
       }}
-      // Tabbing out of a non-modal sheet (an approver's phone order) doesn't close it.
+      // Tabbing out of the sheet doesn't close it.
       onFocusOutside={(event) => {
         event.preventDefault();
         onFocusOutside?.(event);

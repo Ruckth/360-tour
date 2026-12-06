@@ -60,7 +60,7 @@ function ChatsPage() {
   return createElement('textarea', { id: 'reply', 'aria-label': 'Reply' });
 }
 
-/** Stock balances with the working branch, and a way to switch it (as the header's branch control does). */
+/** Stock balances with the working branch, and a way to switch it (as the sidebar's branch control does). */
 function BalancesPage() {
   const branch = useAdminBranch();
   return createElement('div', null,
@@ -143,7 +143,7 @@ async function open(entries: string[], page = 'Reply') {
 }
 
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
-const approvalsButton = () => document.querySelector<HTMLButtonElement>('header [data-testid="approvals-button"]')!;
+const approvalsButton = () => document.querySelector<HTMLButtonElement>('[data-testid="approvals-button"]')!;
 const button = (text: string) => [...document.querySelectorAll('button')].find((element) => element.textContent?.trim() === text)!;
 /** Opens Approvals (focusing it first, as a keyboard does, or not, as a click in Safari doesn't) and closes it with Escape. */
 async function openAndEscapeApprovals(focused: boolean) {

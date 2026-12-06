@@ -11,7 +11,7 @@ import { expect, test } from "./fixtures";
 import { grantAllStockRoles } from "./stock-roles";
 
 /**
- * An admin page: `label` names it in the header, `title` ends its tab title (if not `label`), and
+ * An admin page: `label` names it in the page heading, `title` ends its tab title (if not `label`), and
  * `chunk` is its route's code (`assets/<chunk>-<hash>.js`).
  */
 type AdminPage = { label: string; path: string; chunk: string; title?: string };
@@ -44,8 +44,9 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  */
 const sidebarLink = (page: Page, { path }: AdminPage) =>
   page.getByRole("navigation", { name: "Admin sections" }).locator(`a[href="${path}"]`).first();
-const heading = (page: Page) => page.locator("header[data-admin-chrome] h1");
-/** The tab title names the page that rendered, never the one the router is heading to (the header does). */
+/** The page heading (for screen readers: the admin has no top bar). It names where the router is heading. */
+const heading = (page: Page) => page.locator("main h1");
+/** The tab title names the page that rendered, never the one the router is heading to (the heading does). */
 const titleOf = ({ label, title = label }: AdminPage) => new RegExp(`${escape(title)} · Admin$`);
 
 /** The page opened and rendered: its URL, heading and tab title, and nothing is loading any more. */
@@ -82,7 +83,7 @@ async function hold(page: Page, target: AdminPage): Promise<Held> {
 }
 
 /**
- * The router is on its way to `held` (the address bar and the header already say so) and `source` is
+ * The router is on its way to `held` (the address bar and the page heading already say so) and `source` is
  * still on screen: the page left behind has rendered and run its effects against the pending URL
  * without pulling it back.
  */

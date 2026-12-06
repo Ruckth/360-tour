@@ -42,6 +42,8 @@ const key = (value: string) => act(async () => {
 const trigger = () => act(async () => {
   [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Toggle Sidebar'))!.click();
 });
+/** The phone tab bar's Menu, which opens the sidebar as a drawer. */
+const menu = () => act(async () => document.querySelector<HTMLButtonElement>('[data-admin-menu]')!.click());
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   route.pathname = '/admin/checkout';
@@ -104,10 +106,10 @@ it('keeps the checkout rail on its receipts, so paying does not expand the sideb
   expect(railState()).toBe('expanded');
 });
 
-it('opens and closes the real mobile sidebar with the shell trigger', async () => {
+it('opens and closes the real mobile sidebar from Menu', async () => {
   viewport(390);
   await renderShell();
-  await trigger();
+  await menu();
   expect(document.querySelector('[role=dialog][data-mobile=true]')).toBeTruthy();
   await act(async () => {
     [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button')].find(b => b.textContent?.trim() === 'Close')!.click();
@@ -167,7 +169,7 @@ for (const theme of ['light', 'dark'] as const) {
     const classesOn = async (pathname: string) => {
       route.pathname = pathname;
       await renderShell();
-      await trigger();
+      await menu();
       const { panel, overlay } = mobileSidebar();
       expect(panel.closest('.dark'), pathname).toBe(html);
       expect(overlay.closest('.dark'), pathname).toBe(html);
@@ -195,3 +197,20 @@ for (const theme of ['light', 'dark'] as const) {
     expect(document.body.querySelector('.dark, .checkout-theme')).toBeNull();
   });
 }
+
+it('keeps keyboard focus on the toggle when the desktop sidebar expands or collapses', async () => {
+  await renderShell();
+  const toggle = () => document.querySelector<HTMLButtonElement>('[data-sidebar-toggle]')!;
+  const frame = () => act(async () => { await new Promise((done) => requestAnimationFrame(() => done(null))); });
+  expect(railState()).toBe('collapsed');
+  await act(async () => toggle().click());
+  await frame();
+  expect(railState()).toBe('expanded');
+  expect(document.activeElement).toBe(toggle());
+  expect(toggle().textContent).toContain('Toggle Sidebar');
+  await act(async () => toggle().click());
+  await frame();
+  expect(railState()).toBe('collapsed');
+  expect(document.activeElement).toBe(toggle());
+  expect(toggle().textContent).toContain('Expand sidebar');
+});

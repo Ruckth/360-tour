@@ -15,7 +15,7 @@ import { HistoryList } from "@/components/checkout/EditHistory";
 import { createFixtureBackend } from "@/components/checkout/fixture-backend";
 import { OrderLineRow } from "@/components/checkout/OrderLineRow";
 import { ReceiptView } from "@/components/checkout/ReceiptView";
-import { HEADER_TOOLS, p95, resetTiming, TimingReadout, timingRows, withTiming } from "@/components/checkout/timing";
+import { PAGE_TOOLS, p95, resetTiming, TimingReadout, timingRows, withTiming } from "@/components/checkout/timing";
 import { timingOptIn, useCheckoutTiming } from "@/components/checkout/timing-gate";
 import { historyEntry, receiptAttempt, receiptReturnable } from "@/components/checkout/commerce-readers";
 import { fieldChanges } from "@/components/checkout/history-changes";
@@ -899,11 +899,10 @@ describe("?timing=1", () => {
   });
 
   // Audit r2 finding 3: at 390 the fixed panel took taps meant for View order and Cash.
-  it("sits in the admin header as a button, closed, and never over the page", async () => {
+  it("sits in the admin's page tools as a button, closed, and never over the page", async () => {
     resetTiming();
-    const header = document.body.appendChild(document.createElement("header"));
-    const slot = header.appendChild(document.createElement("div"));
-    slot.setAttribute(HEADER_TOOLS, "");
+    const slot = document.body.appendChild(document.createElement("div"));
+    slot.setAttribute(PAGE_TOOLS, "");
     await act(async () => root.render(createElement(TimingReadout)));
     const trigger = document.querySelector<HTMLElement>('[data-testid="checkout-timing"]')!;
     expect(slot.contains(trigger)).toBe(true);

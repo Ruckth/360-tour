@@ -1152,7 +1152,7 @@ describe("Customer profile", () => {
   it("returns focus to the ⋯ menu after Edit opened from it on a phone", async () => {
     // Phones (below 640px) get Edit in the ⋯ menu instead of a header button.
     vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
-      matches: query.includes("640"), media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {},
+      matches: /640px|40rem/.test(query), media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {},
       addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
     }));
     await render();

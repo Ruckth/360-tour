@@ -10,7 +10,7 @@ import type { CheckoutBackend } from "./backend";
 /**
  * ?timing=1 on checkout or a receipt: every checkout write (sale, payment, refund, approval and the
  * commerce writers) is timed on this device, and a small staff-only panel shows each action's p95
- * over its last 100 runs, from a Timing button in the admin header. The desk-iPad rehearsal doubles as the real-iPad speed check (plan v27,
+ * over its last 100 runs, from a Timing button above the admin page. The desk-iPad rehearsal doubles as the real-iPad speed check (plan v27,
  * Speed gates). Samples stay on this device (localStorage) across reloads until Reset. Loaded only
  * when asked for; the customer display never loads it.
  */
@@ -96,19 +96,19 @@ const subscribe = (listener: () => void) => {
 const read = () => samples;
 const readNone = (): Samples => ({});
 
-/** The admin header's slot for page tools (AdminShell); absent outside the admin shell. */
-export const HEADER_TOOLS = "data-admin-header-tools";
+/** The admin's slot for page tools, above the page (AdminShell); absent outside the admin shell. */
+export const PAGE_TOOLS = "data-admin-page-tools";
 const noSubscribe = () => () => {};
-const headerSlot = () => document.querySelector<HTMLElement>(`[${HEADER_TOOLS}]`);
+const toolsSlot = () => document.querySelector<HTMLElement>(`[${PAGE_TOOLS}]`);
 
 /**
- * The staff-only readout: a Timing button in the admin header that opens p95 per action on this
- * device. It never sits over the page: closed it is only the header button, and open it is a
+ * The staff-only readout: a Timing button above the admin page that opens p95 per action on this
+ * device. It never sits over the page: closed it is only that button, and open it is a
  * non-modal popover, so a tap on the till outside it closes it and still reaches its control.
  */
 export function TimingReadout() {
   const current = useSyncExternalStore(subscribe, read, readNone);
-  const slot = useSyncExternalStore(noSubscribe, headerSlot, () => null);
+  const slot = useSyncExternalStore(noSubscribe, toolsSlot, () => null);
   const rows = timingRows(current);
   const readout = (
     <Popover>

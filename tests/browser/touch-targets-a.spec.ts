@@ -60,16 +60,15 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1180, height: 820 
     });
     test("cashier account controls", async ({ page }) => {
       await page.goto("/tests/browser/admin-shell.html?role=cashier&path=/admin/checkout");
-      await page.locator("header h1").waitFor();
-      await targets(page, "cashier app header");
-      if (viewport.width === 390) {
-        await page.getByRole("button", { name: "Account menu", exact: true }).click();
-        await targets(page, "account menu");
-        const signOut = page.getByRole("menuitem", { name: "Sign out", exact: true });
-        const box = await signOut.boundingBox();
-        expect(box!.width).toBeGreaterThanOrEqual(44);
-        expect(box!.height).toBeGreaterThanOrEqual(44);
-      }
+      await page.locator("main h1").waitFor({ state: "attached" });
+      await targets(page, "cashier till bar");
+      // The account menu sits in the till's bar at every width (the admin has no top bar).
+      await page.getByRole("button", { name: "Account menu", exact: true }).click();
+      await targets(page, "account menu");
+      const signOut = page.getByRole("menuitem", { name: "Sign out", exact: true });
+      const box = await signOut.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      expect(box!.height).toBeGreaterThanOrEqual(44);
     });
     test("receipt, refund and approvals", async ({ page }) => {
       await open(page, "?role=manager&scenario=refund");

@@ -209,7 +209,8 @@ async function checkAuth(browser: Browser, target: Target, ownerSession: Browser
           await expect(page.getByRole("complementary", { name: "Order", exact: true })).toBeVisible();
           await expect(page.getByRole("link", { name: "Settings", exact: true })).toHaveCount(0);
           await assert.rejects(client.query(api.auth.staffAccess.listPeople, {}));
-          await page.getByRole("button", { name: "Sign out", exact: true }).last().click();
+          await page.getByRole("button", { name: "Account menu", exact: true }).click();
+          await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
         } else {
           await assert.rejects(client.query(api.pos.catalog.stableCatalog, {}));
           await page.goto("/admin/checkout");

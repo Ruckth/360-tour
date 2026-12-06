@@ -31,7 +31,7 @@ const initialViewport = { width: window.innerWidth, height: window.innerHeight }
 const viewport = (width: number) => (window as unknown as HappyDOMWindow).happyDOM.setWindowSize({ width, height: 900 });
 const render = () => act(async () => root.render(createElement(AdminShell, null, 'Page')));
 const navs = () => [...document.querySelectorAll<HTMLElement>('nav[aria-label="Admin sections"]')];
-const tabBar = () => navs().find((nav) => nav.className.includes('md:hidden'))!;
+const tabBar = () => navs().find((nav) => nav.closest('[data-admin-chrome]'))!;
 const rail = () => navs().find((nav) => nav.className.includes('xl:hidden') && !nav.className.includes('md:hidden'))!;
 const tile = (nav: HTMLElement, text: string) =>
   [...nav.querySelectorAll<HTMLElement>('a, button')].find((el) => el.textContent?.trim() === text)!;
@@ -49,12 +49,12 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it('puts the daily sections, Checkout and Menu on the phone tab bar, marking the current one', async () => {
+it('puts Menu first, then the daily sections and Checkout, on the phone tab bar, marking the current one', async () => {
   viewport(360);
   route.pathname = '/admin/hotel';
   await render();
   const labels = [...tabBar().children].map((el) => el.textContent?.trim());
-  expect(labels).toEqual(['Chats', 'Hotel (Hotel bookings)', 'Spa (Staff bookings)', 'Checkout', 'Menu']);
+  expect(labels).toEqual(['Menu', 'Chats', 'Hotel (Hotel bookings)', 'Spa (Staff bookings)', 'Checkout']);
   expect(ADMIN_TAB_BAR.map((item) => item.href)).toEqual(['/admin/chats', '/admin/hotel', '/admin/staff/calendar', '/admin/checkout']);
   expect(tile(tabBar(), 'Hotel (Hotel bookings)').getAttribute('aria-current')).toBe('page');
   expect(tile(tabBar(), 'Chats').getAttribute('aria-current')).toBeNull();
@@ -83,11 +83,11 @@ it('opens the full sidebar from Menu, with search inside it', async () => {
   expect(drawer()!.querySelector('[aria-label="Search admin pages"]')).toBeTruthy();
 });
 
-it('lists every section, in sidebar order, on the iPad rail', async () => {
+it('lists every section, in sidebar order, on the iPad rail, each icon named in full', async () => {
   viewport(1180);
   route.pathname = '/admin/staff/roster';
   await render();
   const sections = [...rail().querySelectorAll('a')];
   expect(sections.map((a) => a.getAttribute('href'))).toEqual(ADMIN_NAV.map((item) => item.href));
-  expect(sections.find((a) => a.getAttribute('aria-current') === 'page')?.textContent?.trim()).toBe('Spa (Staff bookings)');
+  expect(sections.find((a) => a.getAttribute('aria-current') === 'page')?.textContent?.trim()).toBe('Staff bookings');
 });

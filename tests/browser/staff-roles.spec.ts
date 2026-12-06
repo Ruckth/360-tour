@@ -349,7 +349,7 @@ test.describe("navigation by role", () => {
     await expect(sidebar.getByRole("link", { name: "Marketing" })).toHaveCount(0);
 
     await page.setViewportSize({ width: 390, height: 844 });
-    const tabBar = page.locator("nav.md\\:hidden");
-    await expect(tabBar.locator("a, button")).toHaveText(["Chats", "Hotel (Hotel bookings)", "Spa (Staff bookings)", "Checkout", "Menu"]);
+    const tabBar = page.locator("[data-admin-chrome] nav");
+    await expect(tabBar.locator("a, button")).toHaveText(["Menu", "Chats", "Hotel (Hotel bookings)", "Spa (Staff bookings)", "Checkout"]);
   });
 });

@@ -1,15 +1,15 @@
 "use client";
 
-import { Menu } from "@base-ui/react/menu";
 import { SignInButton, SignOutButton, useUser } from "@/platform/auth";
 import { useMutation, useQuery, useConvexAuth } from "convex/react";
 import { api } from "convex/_generated/api";
-import { CalendarCheck, LogOut, Shield } from "lucide-react";
-import Link from "@/platform/link";
+import { Shield } from "lucide-react";
 import { usePagePathname, usePageSearchParams, usePathname, useRouter, useSearchParams } from "@/platform/navigation";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { MarketingInvitation } from "@/components/admin/marketing/MarketingAccess";
+import { AdminApprovalsProvider, AdminApprovalsQueue } from "@/components/admin/AdminApprovals";
 import { AdminMain } from "@/components/admin/AdminMain";
+import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
 import { AdminRail, AdminTabBar } from "@/components/admin/AdminNav";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
@@ -17,19 +17,17 @@ import { UnsavedChangesBlocker } from "@/hooks/use-unsaved-guard";
 import { adminAccessRedirect, adminNoAccess, adminTillOnly, type StaffAccessView } from "@/components/admin/admin-access";
 import { AdminBranchProvider, useAdminBranch } from "@/components/admin/branch/branch-context";
 import { BranchChooser, BranchReturnBanner, BranchRevokedBanner, GateCard, NoAccessCard } from "@/components/admin/branch/BranchScreens";
-import { HeaderBranchPill } from "@/components/admin/branch/BranchSwitcher";
 import { ADMIN_MARKETING_PAGES, adminNavItem } from "@/components/admin/admin-routes";
 import { ROLE_LABELS, StaffAccessProvider, useStaffAccess } from "@/components/admin/staff-access";
 import type { CheckoutBackend } from "@/components/checkout/backend";
-import { CheckoutHeaderStaff } from "@/components/checkout/CheckoutHeaderStaff";
 import { convexCheckoutBackend } from "@/components/checkout/convex-backend";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { SidebarProvider } from "@/components/ui/sidebar";
 import { errorText } from "@/lib/staff-bookings";
 import { cn } from "@/lib/utils";
 
-/** Auth gates, sidebar and header for every `/admin/*` page. Pages render only once the admin is connected. */
+/** Auth gates and navigation for every `/admin/*` page. Pages render only once the admin is connected. */
 export function AdminShell({ children }: { children: ReactNode }) {
   const convexAuth = useConvexAuth();
   const { isLoaded, isSignedIn, user } = useUser();
@@ -162,9 +160,9 @@ function ClaimInvitation({ access }: { access: StaffAccessView }) {
 }
 
 /**
- * The admin's frame for the signed-in person: header, navigation and the page. Cashiers get the
- * till alone, with Sign out in the header. Approvers get Approvals in the header on every page.
- * `checkoutBackend` feeds the header's approvals (Convex; browser fixtures pass their own).
+ * The admin's frame for the signed-in person: navigation and the page, with no top bar. Cashiers
+ * get the till alone, with their account in its bar. Approvers get Approvals in the navigation on
+ * every page. `checkoutBackend` feeds approvals (Convex; browser fixtures pass their own).
  */
 export function AdminFrame(props: { userEmail?: string; checkoutBackend?: CheckoutBackend; children: ReactNode }) {
   // Above the sidebar and header too, so the branch switcher can ask before discarding changes.
@@ -173,7 +171,9 @@ export function AdminFrame(props: { userEmail?: string; checkoutBackend?: Checko
     <ConfirmProvider>
       <UnsavedChangesBlocker />
       <AdminBranchProvider>
-        <AdminFrameBody {...props} />
+        <AdminApprovalsProvider>
+          <AdminFrameBody {...props} />
+        </AdminApprovalsProvider>
       </AdminBranchProvider>
     </ConfirmProvider>
   );
@@ -215,13 +215,13 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
   const [open, setOpen] = useState(true);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
 
-  // Sheets are portaled to <body>, outside the provider below, so the header height they stop
-  // under (the phone order sheet, toasts) is set on <html> too.
+  // What covers the top of an admin page: only the notch's safe area, as the admin has no top bar.
+  // Set on <html>, since sheets and toasts are portaled outside the frame.
   useEffect(() => {
     const root = document.documentElement.style;
-    root.setProperty("--admin-header", "calc(4rem + env(safe-area-inset-top))");
+    root.setProperty("--admin-top", "env(safe-area-inset-top)");
     return () => {
-      root.removeProperty("--admin-header");
+      root.removeProperty("--admin-top");
     };
   }, []);
 
@@ -233,64 +233,36 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
       open={checkoutFlow ? checkoutOpen : open}
       onOpenChange={checkoutFlow ? setCheckoutOpen : setOpen}
       className={cn(
-        // --admin-header: the header's height, so the phone order sheet stops under it.
-        // --admin-tab-bar: the phone tab bar's height, so bars pinned to the bottom sit above it.
-        "bg-background pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] [--admin-header:calc(4rem+env(safe-area-inset-top))]",
-        tillOnly ? "[--admin-tab-bar:0px]" : "[--admin-tab-bar:calc(3.8125rem+max(0.25rem,env(safe-area-inset-bottom)))] md:[--admin-tab-bar:0px]",
+        // --admin-tab-bar: the phone tab bar's height, so bars pinned to the bottom sit above it;
+        // 3.5rem more while the approvals bell floats above it (phones only, AdminTabBar).
+        "bg-background pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]",
+        tillOnly
+          ? "[--admin-tab-bar:0px]"
+          : "[--admin-tab-bar:calc(3.8125rem+max(0.25rem,env(safe-area-inset-bottom)))] md:[--admin-tab-bar:0px] max-md:has-[[data-approvals-float]]:[--admin-tab-bar:calc(7.3125rem+max(0.25rem,env(safe-area-inset-bottom)))]",
         fitsViewport ? "h-dvh min-h-0 overflow-hidden" : "min-h-dvh",
       )}
     >
       {/* Navigation changes form with the window but never disappears: the sidebar from 1280px
           (a drawer below, opened from Menu), an icon rail on iPads, a tab bar on phones. A
-          cashier has only the till, so they get none. */}
+          cashier has only the till, so they get none: their account is in the till's own bar. */}
       {tillOnly ? null : <AdminSidebar userEmail={userEmail} />}
       {tillOnly ? null : <AdminRail />}
-      <AdminMain className="min-h-0 min-w-0">
-        <header data-admin-chrome="" className="flex h-[var(--admin-header)] shrink-0 items-center gap-3 border-b border-border bg-card/95 px-4 pt-[env(safe-area-inset-top)] sm:px-6">
-          {tillOnly ? null : <SidebarTrigger className="-ml-1 hidden xl:inline-flex" />}
-          {/* The page heading: focus moves here after opening another page (AdminMain). */}
-          <h1 tabIndex={-1} className="min-w-0 flex-1 truncate font-serif text-2xl font-semibold tracking-tight text-foreground outline-none">
-            {adminNavItem(pathname)?.label ?? "Admin"}
-            {reportLabel && <span className="sr-only"> · {reportLabel}</span>}
-          </h1>
-          <HeaderBranchPill tillOnly={tillOnly} />
-          {/* Page tools render here (checkout ?timing=1), so they never sit over the page. */}
-          <div data-admin-header-tools="" className="contents" />
-          {access.capabilities.approve || checkoutFlow ? <CheckoutHeaderStaff backend={checkoutBackend} /> : null}
-          {tillOnly ? (
-            <>
-              <div className="sm:hidden">
-                <Menu.Root>
-                  <Menu.Trigger aria-label="Account menu" className="inline-flex size-9 items-center justify-center rounded-full bg-muted text-xs font-semibold hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-11">
-                    <span aria-hidden>{(userEmail ?? access.email ?? "Staff").split("@")[0].split(/[.\s_-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</span>
-                  </Menu.Trigger>
-                  <Menu.Portal>
-                    <Menu.Positioner align="end" sideOffset={6} className="z-50">
-                      <Menu.Popup className="min-w-40 rounded-xl border bg-popover p-1 shadow-xl">
-                        {/* A router link, so unsaved work gets the app's question rather than the browser's. */}
-                        <Menu.Item render={<Link href="/service-fulfillment" />} className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted">
-                          <CalendarCheck aria-hidden className="size-4" /> My services
-                        </Menu.Item>
-                        <SignOutButton redirectUrl="/admin">
-                          <Menu.Item className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm outline-none data-highlighted:bg-muted">
-                            <LogOut aria-hidden className="size-4" /> Sign out
-                          </Menu.Item>
-                        </SignOutButton>
-                      </Menu.Popup>
-                    </Menu.Positioner>
-                  </Menu.Portal>
-                </Menu.Root>
-              </div>
-              <ButtonLink href="/service-fulfillment" variant="ghost" size="sm" className="hidden sm:inline-flex">My services</ButtonLink>
-              <SignOutButton redirectUrl="/admin">
-                <Button variant="outline" className="hidden shrink-0 sm:inline-flex">
-                  <LogOut aria-hidden className="size-4" />
-                  Sign out
-                </Button>
-              </SignOutButton>
-            </>
-          ) : null}
-        </header>
+      <AdminMain className="min-h-0 min-w-0 pt-[env(safe-area-inset-top)]">
+        {/* No top bar: the page heading is for screen readers, and focus moves to it after opening
+            another page (AdminMain). Navigation shows where staff are. */}
+        <h1 tabIndex={-1} className="sr-only">
+          {adminNavItem(pathname)?.label ?? "Admin"}
+          {reportLabel && <span> · {reportLabel}</span>}
+        </h1>
+        {/* Page tools render here (checkout ?timing=1), above the page rather than over it. */}
+        <div data-admin-page-tools="" className="flex shrink-0 justify-end gap-2 px-4 pt-2 empty:hidden sm:px-6" />
+        {/* A cashier's account is in the till's bar. Without it (receipts, a page loading or
+            failing), it shows here. */}
+        {tillOnly ? (
+          <div className="flex shrink-0 justify-end px-4 pt-2 sm:px-6 [main:has([data-till-account])_&]:hidden">
+            <CashierAccountMenu />
+          </div>
+        ) : null}
         <BranchRevokedBanner />
         <BranchReturnBanner />
         {access.marketingInvitation ? (
@@ -308,6 +280,8 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
         )}
         {tillOnly ? null : <AdminTabBar />}
       </AdminMain>
+      {/* One approvals queue and panel; the sidebar, rail or phone menu shows its button. */}
+      {access.capabilities.approve ? <AdminApprovalsQueue backend={checkoutBackend} /> : null}
     </SidebarProvider>
   );
 }

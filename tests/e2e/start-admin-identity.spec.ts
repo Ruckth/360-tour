@@ -52,7 +52,9 @@ test("the same checkout pathname loads commerce on modal sign-in and clears it o
     await expect(page.getByRole("tab", { name: "Frequent", exact: true })).toBeVisible();
     // Clerk's programmatic fixture sets the session without completing the modal's UI.
     await page.evaluate(() => window.Clerk?.closeSignIn());
-    await page.getByRole("button", { name: "Sign out", exact: true }).last().click();
+    // A cashier's account menu is in the till's bar.
+    await page.getByRole("button", { name: "Account menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Admin", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Frequent", exact: true })).toHaveCount(0);
   } finally {

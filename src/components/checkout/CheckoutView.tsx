@@ -113,9 +113,6 @@ function CheckoutContent({
   useEffect(() => { reviewLocked.current = paymentSubmitting || busy; }, [paymentSubmitting, busy]);
   const access = useStaffAccess();
   const cashier = access.role === "cashier";
-  // Approvers keep the header's Approvals usable over the phone order sheet, so for them the sheet
-  // is non-modal: it stops under the header, and the page behind it is inert instead.
-  const keepHeader = access.capabilities.approve;
   const customNeedsManager = cashier && access.cashierRules.customPrice === "manager";
   // A cashier's custom item that needs a manager: asked for, not added.
   const [askItem, setAskItem] = useState<{ name: string; price: number } | null>(null);
@@ -281,7 +278,7 @@ function CheckoutContent({
   const message = error || earlierError || notice || (missing ? (cashier ? "Not available." : "That order link is invalid or the order no longer exists. Start a new order or choose one from Orders.") : "");
 
   return (
-    <div inert={sheetOpen && keepHeader} className={cn("relative isolate flex min-h-0 flex-1 flex-col overflow-y-auto bg-background", TOUCH_TARGETS)}>
+    <div className={cn("relative isolate flex min-h-0 flex-1 flex-col overflow-y-auto bg-background", TOUCH_TARGETS)}>
       {discountNotice && discountNotice.orderId !== orderId ? <DiscountNoticeTarget orderId={discountNotice.orderId} /> : null}
       <Backdrop src={catalog?.rooms.find((room) => room.imageUrl)?.imageUrl} />
       <OrderStrip key={ordersFilterScope} ordersFilterScope={ordersFilterScope} view={missing ? null : view} title={title} run={run} onOrderChange={changeOrder} canStartNew={orderId !== null || Boolean(notice)} customerDisplay={customerDisplay} saleId={saleId} payer={pendingPayer && orderId === null ? { preview: payerPreview ?? undefined, loading: payerLoading, onClear: pendingPayer.onClear } : undefined} />
@@ -316,7 +313,7 @@ function CheckoutContent({
       {/* The pill is the sheet's trigger, so closing the sheet puts focus back on it. Once the
           order can be paid, Cash ฿X beside it opens the sheet on the cash panel, prefilled; its
           Confirm is still the one that takes the money. */}
-      <Sheet open={sheetOpen} onOpenChange={(open) => { if (open) setSheetOpen(true); else void closeSheet(); }} modal={!keepHeader}>
+      <Sheet open={sheetOpen} onOpenChange={(open) => { if (open) setSheetOpen(true); else void closeSheet(); }}>
         <div data-admin-bottom-bar="lg" className={cn("fixed inset-x-4 bottom-[calc(1rem+max(var(--admin-tab-bar,0px),env(safe-area-inset-bottom)))] z-30 flex min-h-14 items-stretch gap-1 rounded-2xl p-1 lg:hidden", count ? "bg-primary text-primary-foreground shadow-xl shadow-navy/25 dark:shadow-black/40" : "border border-border bg-card text-foreground shadow-sm")}>
           {count || request || topUp || canStartMembershipSale ? <SheetTrigger asChild>
             <button
@@ -348,8 +345,7 @@ function CheckoutContent({
             </button>
           ) : null}
         </div>
-        {/* --admin-header is set on <html> by the shell, since the sheet is portaled outside it. */}
-        <CheckoutSheetContent side="bottom" showCloseButton={false} className={cn(keepHeader ? "max-h-[calc(100dvh-var(--admin-header,6dvh))]" : "max-h-[94dvh]", "h-auto gap-0 rounded-t-2xl border-border/80 bg-card p-0")}>
+        <CheckoutSheetContent side="bottom" showCloseButton={false} className="h-auto max-h-[94dvh] gap-0 rounded-t-2xl border-border/80 bg-card p-0">
           <div aria-hidden className="mx-auto mt-2 h-1.5 w-12 shrink-0 rounded-full bg-muted-foreground/30" />
           <SheetTitle className="sr-only">{title}</SheetTitle>
           <SheetDescription className="sr-only">Items, totals and payment</SheetDescription>

@@ -155,11 +155,11 @@ export function AdminStaffTabs({ children }: { children: ReactNode }) {
   }
 
   return (
-    // The calendar fills the viewport under the 4rem admin header from tablet up; the other tabs scroll the page.
+    // The calendar fills the viewport from tablet up (the admin has no top bar); the other tabs scroll the page.
     <div
       className={cn(
         "mx-auto flex w-full max-w-7xl flex-col px-4 py-4 sm:px-6",
-        tab === "calendar" && "md:h-[calc(100dvh-4rem)] md:min-h-[40rem]",
+        tab === "calendar" && "md:h-[calc(100dvh-env(safe-area-inset-top))] md:min-h-[40rem]",
       )}
     >
       <div className="mb-4 shrink-0">

@@ -29,7 +29,7 @@ beforeEach(() => {
     const target = new EventTarget();
     queries.push({ target, query });
     return {
-      get matches() { return width < Number(query.match(/[\d.]+/)?.[0]); },
+      get matches() { const [, value, unit] = query.match(/([\d.]+)(px|rem)/)!; return width < Number(value) * (unit === "rem" ? 16 : 1); },
       media: query,
       addEventListener: target.addEventListener.bind(target),
       removeEventListener: target.removeEventListener.bind(target),

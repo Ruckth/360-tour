@@ -3,6 +3,8 @@
 import type { Id } from "convex/_generated/dataModel";
 import { CalendarDays, ChevronRight, Link2, ListOrdered, Plus, Search, UserRound, UserRoundPlus, X } from "lucide-react";
 import { useDeferredValue, useEffect, useRef, useState, type FormEvent } from "react";
+import { adminTillOnly } from "@/components/admin/admin-access";
+import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
 import { formatMoney } from "@/components/admin/labels";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { Badge } from "@/components/ui/badge";
@@ -62,7 +64,10 @@ export function OrderStrip({
 }) {
   const actions = useCheckoutBackend().useActions();
   // Cashiers get the open orders and today's receipts by number, not the full order lists (an operations area).
-  const cashier = useStaffAccess().role === "cashier";
+  const access = useStaffAccess();
+  const cashier = access.role === "cashier";
+  // A cashier with only the till: their account sits at the end of this bar.
+  const tillOnly = adminTillOnly(access);
   const [panel, setPanel] = useState<Panel>(null);
   const [ordersFilter, setOrdersFilter] = useState<OrderFilter>("unpaid");
   const filterKey = ordersFilterScope ? `checkout:orders-filter:${ordersFilterScope}` : null;
@@ -161,8 +166,8 @@ export function OrderStrip({
   }
 
   return (
-    <div ref={strip} className={cn("flex items-center px-4 pt-3 pb-2 sm:px-6", phone ? "gap-2" : "flex-wrap gap-x-3 gap-y-2")}>
-      <div className={cn("min-w-0", phone ? "flex-1" : "max-w-full", !source && !view?.parentOrder && "lg:hidden")}>
+    <div ref={strip} className={cn("flex items-center px-4 pt-3 pb-2 sm:px-6", phone ? cn("gap-2", payer && !order && "flex-wrap") : "flex-wrap gap-x-3 gap-y-2")}>
+      <div className={cn(phone ? "min-w-20 flex-1" : "min-w-0 max-w-full", !source && !view?.parentOrder && "lg:hidden")}>
         {/* Wide screens name the order once, in the order panel beside the catalog (shown from lg). */}
         <p className="truncate text-sm font-semibold lg:hidden" data-testid="order-title">{title}</p>
         {source || view?.parentOrder ? <p className="truncate text-xs text-muted-foreground">
@@ -182,7 +187,7 @@ export function OrderStrip({
           phone, Add booking and New order sit in ⋯, and focus goes back to ⋯. */}
       {payer && !order ? <PendingPayer payer={payer} phone={phone} /> : <Dialog open={panel === "customer"} onOpenChange={(open) => { if (!customerPending) changePanel(open ? "customer" : null); }}>
         <DialogTrigger asChild>
-          <Button variant="outline" className={cn(phone ? "max-w-[40vw] shrink-0 px-3" : "max-w-[60vw]")} disabled={order?.state === "discarded"} aria-label={customer ? `Customer: ${customer.name}. Change customer` : "Customer"}>
+          <Button variant="outline" className={cn(phone ? "max-w-[40vw] min-w-11 shrink px-3" : "max-w-[60vw]")} disabled={order?.state === "discarded"} aria-label={customer ? `Customer: ${customer.name}. Change customer` : "Customer"}>
             {customer ? <UserRound aria-hidden className="size-4" /> : <UserRoundPlus aria-hidden className="size-4" />}
             <span className="truncate">{customer ? customer.name : "Customer"}</span>
           </Button>
@@ -248,6 +253,8 @@ export function OrderStrip({
             <span>New order</span>
           </Button>
         ) : null}
+        {/* Marked, so the admin frame's own copy (for pages without this bar) stays hidden. */}
+        {tillOnly ? <span data-till-account="" className="contents"><CashierAccountMenu /></span> : null}
       </div>
     </div>
   );
@@ -255,11 +262,14 @@ export function OrderStrip({
 
 const MORE_LABEL = "More checkout actions";
 
-/** A ?customer= payer before the first item: their name and when they'll be linked, or why they can't be. */
+/**
+ * A ?customer= payer before the first item: their name and when they'll be linked, or why they can't
+ * be. On phones it takes its own row under the title and actions.
+ */
 function PendingPayer({ payer, phone }: { payer: NonNullable<Parameters<typeof OrderStrip>[0]["payer"]>; phone: boolean }) {
   const { preview } = payer;
   return (
-    <div role="group" aria-label="Customer for this sale" className={cn("flex min-w-0 items-center gap-2 rounded-lg border border-border py-1 pr-1 pl-3 text-sm", phone ? "max-w-[50vw] shrink" : "max-w-[60vw]")}>
+    <div role="group" aria-label="Customer for this sale" className={cn("flex min-w-0 items-center gap-2 rounded-lg border border-border py-1 pr-1 pl-3 text-sm", phone ? "order-last basis-full" : "max-w-[60vw]")}>
       <UserRound aria-hidden className="size-4 shrink-0" />
       <span className="min-w-0" aria-live="polite">
         {preview === undefined ? <span className="block text-muted-foreground">Loading customer…</span>
