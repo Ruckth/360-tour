@@ -3,9 +3,10 @@ import { decodeEscapes, isSecretPath, SECRET_QUERY_KEYS, secretRouteTemplate } f
 /**
  * Secret-link pages (shop plan W13a-1, contract C); the classification itself is shared with Convex in
  * convex/shared/secretLinks.ts. Every answer for such a page is private, hidden from search and sends no
- * referrer (privateResponses, around the whole server entry). Navigation reaches them only by loading a
- * new document (platform/navigation). Analytics, first-party capture, chat records and error reports
- * keep only the route template. Browser-safe and pure.
+ * referrer (privateResponses, around the whole server entry, and nitro-errors.ts for the errors Nitro
+ * answers before Start). Navigation reaches them only by loading a new document (platform/navigation).
+ * Analytics, first-party capture, chat records and error reports keep only the route template.
+ * Browser-safe and pure.
  */
 
 export {
@@ -60,7 +61,7 @@ export function secretLinkRequest(pathname: string, search: string, routeId: str
   return { action: "strip", location: `${pathname}${query ? `?${query}` : ""}` };
 }
 
-function withHeaders(response: Response, headers: Record<string, string>) {
+export function withHeaders(response: Response, headers: Readonly<Record<string, string>>) {
   try {
     for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
     return response;

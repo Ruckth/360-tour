@@ -3,6 +3,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { signedInBackend } from "./backend";
 import { api } from "../../convex/_generated/api";
+import en from "../../messages/en.json" with { type: "json" };
+import th from "../../messages/th.json" with { type: "json" };
 
 /*
  * Secret-link pages (shop plan W13a-1): every outbound request is inspected in full (URL, all headers,
@@ -74,6 +76,8 @@ test("booking to pay to confirmation and back are separate documents, with no pr
   await page.getByLabel("Full name").fill("Secret Link Guest");
   await page.getByLabel("Email").fill("secret-link@example.com");
   await page.getByLabel("Phone / WhatsApp").fill("+66 77 111 333");
+  // A guest must accept the booking terms before Continue to Pay is enabled.
+  await page.locator("#booking-terms-agree").check();
   const requests = recordRequests(page, new URL(baseURL!).origin, ["/booking/pay", "/booking/success"]);
   await page.getByRole("button", { name: "Continue to Pay" }).click();
 
@@ -117,11 +121,13 @@ test("Clerk never receives a secret link, fresh, signed in or with a stale sessi
   test.setTimeout(150_000);
   const origin = new URL(baseURL!).origin;
   const token = "e2e-clerk-secret-link-token";
+  // Each pay page shows its own language's answer for an unknown booking.
+  const unknownBooking = (messages: typeof en) => [messages.Booking.unableToVerify, messages.Booking.bookingNotFound];
   const documents = [
-    { path: `/booking/pay?bookingId=missing&token=${token}`, status: 200 },
-    { path: `/th/booking/pay?bookingId=missing&token=${token}`, status: 200 },
+    { path: `/booking/pay?bookingId=missing&token=${token}`, status: 200, texts: unknownBooking(en) },
+    { path: `/th/booking/pay?bookingId=missing&token=${token}`, status: 200, texts: unknownBooking(th) },
     // Not a route yet: the private not-found page, still with Clerk's browser SDK on it.
-    { path: `/th/trip/${token}`, status: 404 },
+    { path: `/th/trip/${token}`, status: 404, texts: ["404"] },
   ];
   const requests = recordRequests(page, origin, ["/booking/pay", "/th/booking/pay", `/th/trip/${token}`]);
   const sessionCookies = async () => {
@@ -132,7 +138,10 @@ test("Clerk never receives a secret link, fresh, signed in or with a stale sessi
     };
   };
   const openSecretLinks = async () => {
-    for (const { path, status } of documents) {
+    for (const { path, status, texts } of documents) {
+      // The Thai page remembers Thai (NEXT_LOCALE), which would send the next English link through a
+      // locale redirect. Forget it, so any redirect left could only be Clerk's.
+      await page.context().clearCookies({ name: "NEXT_LOCALE" });
       // The browser SDK must really run on the page and talk to Clerk, or the leak check proves nothing.
       const clerkCalled = page.waitForRequest((sent) => isClerkRequest(sent.url()), { timeout: 30_000 });
       const response = await page.goto(path);
@@ -142,7 +151,7 @@ test("Clerk never receives a secret link, fresh, signed in or with a stale sessi
       expect(response?.headers()["referrer-policy"], path).toBe("no-referrer");
       await clerkCalled;
       await page.waitForFunction(() => window.Clerk?.loaded === true, undefined, { timeout: 30_000 });
-      if (status === 200) await expect(page.getByText(/Unable to verify this booking\.|Booking not found\./)).toBeVisible();
+      await expect(page.getByText(new RegExp(texts.map((text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"))).first(), path).toBeVisible();
     }
   };
 

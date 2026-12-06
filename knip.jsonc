@@ -4,7 +4,7 @@
   "playwright": { "config": ["playwright*.config.ts"] },
   // Convex exports functions by file path; maintenance and test module discovery are dynamic.
   "entry": [
-    "src/start-app/{start,server,router,client}.{ts,tsx}!",
+    "src/start-app/{start,server,router,client,nitro-errors}.{ts,tsx}!",
     "src/platform/*.{ts,tsx}!",
     "convex/*.ts!",
     "convex/maintenance/*.ts!",

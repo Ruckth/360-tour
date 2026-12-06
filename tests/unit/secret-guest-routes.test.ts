@@ -85,6 +85,24 @@ describe("request boundary (real Start pipeline)", () => {
     expect(Object.fromEntries(Object.keys(PRIVATE).map((name) => [name, response.headers.get(name)]))).toEqual(PRIVATE);
   });
 
+  it("answers privately when Nitro's h3 rejects a malformed secret path before Start runs", async () => {
+    const { H3 } = await import("nitro/h3");
+    const { default: nitroErrors } = await import("@/start-app/nitro-errors");
+    // Nitro's built-in answer, as in production: JSON, with no privacy headers of its own.
+    const defaultHandler = (error: { status: number }) => ({ status: error.status, headers: { "content-type": "application/json" }, body: { error: true } });
+    const nitro = new H3({ onError: (error, event) => nitroErrors(error, event, { defaultHandler }) });
+    nitro.get("/**", () => "page");
+    for (const [path, privacy] of [
+      ["/trip/s3cret%", PRIVATE],
+      ["/%74rip/s3cret%", PRIVATE],
+      ["/rooms/pool-villa%", { "cache-control": null, "referrer-policy": null, "x-robots-tag": null }], // public: Nitro's own answer
+    ] as const) {
+      const response = await nitro.fetch(new Request(`https://resort.example${path}`));
+      expect(response.status, path).toBe(400);
+      expect(Object.fromEntries(Object.keys(PRIVATE).map((name) => [name, response.headers.get(name)])), path).toEqual(privacy);
+    }
+  });
+
   it("keeps Clerk away from every secret URL, by the router's own match, and on every other page", async () => {
     clerk.calls.length = 0;
     for (const path of [
