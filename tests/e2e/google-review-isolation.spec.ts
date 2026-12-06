@@ -13,7 +13,10 @@ import { expect, test } from "./fixtures";
  */
 const READ = "https://maps.app.goo.gl/e2eW9Fixture";
 const WRITE = "https://g.page/r/CE2EW9/review";
-const GOOGLE_HOST = /(^|\.)(google(\.com)?\.[a-z]{2,3}|google\.com|goo\.gl|g\.page|g\.co|gstatic\.com|googleapis\.com|googleusercontent\.com|googletagmanager\.com|google-analytics\.com|doubleclick\.net)$/;
+// Every Google ccTLD (google.co.th, maps.google.co.uk), plus Google's asset, API, tag, ad and video hosts.
+const GOOGLE_HOST = /(^|\.)(google(\.com?)?\.[a-z]{2,3}|google\.com|goo\.gl|g\.page|g\.co|gstatic\.com|googleapis\.com|googleusercontent\.com|googletagmanager\.com|google-analytics\.com|doubleclick\.net|youtube\.com|ytimg\.com)$/;
+/** An absence check needs a quiet window after the destination has rendered: mount-time requests can start late. */
+const QUIET_MS = 1_500;
 
 test.describe.configure({ mode: "serial" });
 
@@ -64,16 +67,19 @@ test("no guest page requests Google while the review link is on, before or after
   await page.waitForLoadState("networkidle");
   expect(google, "direct villa visit").toEqual([]);
 
+  // Client-side navigation: waitForLoadState returns at once, so wait for home's own heading, then a quiet window.
   await header.getByRole("link", { name: resort.name, exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
-  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("heading", { level: 1, name: en.Home.sanctuaryTitle })).toBeVisible();
+  await page.waitForTimeout(QUIET_MS);
   expect(google, "villa → home").toEqual([]);
 
   await page.goto("/rooms/pool-villa");
   await expect(link).toBeVisible();
   await header.getByRole("link", { name: en.Nav.book, exact: true }).click();
   await expect(page).toHaveURL(/\/booking\?unit=pool-villa/);
-  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("heading", { level: 1, name: en.Booking.reserveTitle })).toBeVisible();
+  await page.waitForTimeout(QUIET_MS);
   expect(google, "villa → booking").toEqual([]);
 
   const checkIn = new Date(Date.now() + 210 * 86_400_000).toISOString().slice(0, 10);

@@ -7,7 +7,6 @@ const publicReads = new Set([
   "catalog/publicProperties:getBySlug",
   "catalog/publicProperties:list",
   "catalog/publicProperties:listSlugs",
-  "catalog/publicProperties:featuredReviews",
 ]);
 const modes = new Set(["healthy", "timeout"]);
 
