@@ -83,16 +83,25 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
   // Sub-pages are hidden in icon mode, so the section icon carries the highlight there.
   const iconMode = state === "collapsed" && !isMobile;
   // Expanding or collapsing (a toggle, or ⌘B) swaps the sidebar's controls for the other layout's.
-  // If the focused one went with them, focus the toggle that replaced it.
-  const laidOut = useRef(false);
+  // If the focused one went with them, focus the toggle that replaced it. Only then: a page opening
+  // checkout collapses it too, and AdminMain places focus on that page.
+  const toggleUsed = useRef(false);
   useEffect(() => {
-    if (!laidOut.current) {
-      laidOut.current = true;
-      return;
-    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() === "b" && (event.metaKey || event.ctrlKey)) toggleUsed.current = true;
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
+  useEffect(() => {
+    if (!toggleUsed.current) return;
+    toggleUsed.current = false;
     const active = document.activeElement;
     if (!isMobile && (!active || active === document.body)) document.querySelector<HTMLElement>("[data-sidebar-toggle]")?.focus();
   }, [iconMode, isMobile]);
+  const markToggled = () => {
+    toggleUsed.current = true;
+  };
   const searching = query.trim() !== "";
   const nav = useAdminNav();
   const results = searchAdminNav(query, nav);
@@ -136,7 +145,7 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
     return (
       <Sidebar variant="inset" collapsible="icon">
         <SidebarContent role="navigation" aria-label="Admin sections" className="items-center gap-1 px-0 py-1">
-          <RailTiles first={{ icon: PanelLeft, label: "Expand sidebar", toggle: true, onClick: () => setOpen(true) }} onSearch={focusSearch} approvals />
+          <RailTiles first={{ icon: PanelLeft, label: "Expand sidebar", toggle: true, onClick: () => { markToggled(); setOpen(true); } }} onSearch={focusSearch} approvals />
         </SidebarContent>
         <SidebarFooter className="items-center gap-2 p-1 pb-2">
           <RailBranchButton />
@@ -160,7 +169,7 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
             <span className="truncate text-sm font-medium">{profile?.businessName ?? " "}</span>
             <span className="block truncate text-xs text-sidebar-foreground/70">Concierge operations</span>
           </span>
-          {isMobile ? null : <SidebarTrigger data-sidebar-toggle="" className="shrink-0 text-sidebar-foreground/70" />}
+          {isMobile ? null : <SidebarTrigger data-sidebar-toggle="" onClick={markToggled} className="shrink-0 text-sidebar-foreground/70" />}
         </div>
         {/* The working branch: a switcher with two or more branches, static text with one. */}
         <SidebarBranchSwitcher />
