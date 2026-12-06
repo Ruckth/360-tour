@@ -350,6 +350,6 @@ test.describe("navigation by role", () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     const tabBar = page.locator("nav.md\\:hidden");
-    await expect(tabBar.locator("a, button")).toHaveText(["Chats", "Hotel (Hotel bookings)", "Spa (Staff bookings)", "Checkout", "Menu"]);
+    await expect(tabBar.locator("a, button")).toHaveText(["Menu", "Chats", "Hotel (Hotel bookings)", "Spa (Staff bookings)", "Checkout"]);
   });
 });

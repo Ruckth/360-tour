@@ -49,12 +49,12 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it('puts the daily sections, Checkout and Menu on the phone tab bar, marking the current one', async () => {
+it('puts Menu first, then the daily sections and Checkout, on the phone tab bar, marking the current one', async () => {
   viewport(360);
   route.pathname = '/admin/hotel';
   await render();
   const labels = [...tabBar().children].map((el) => el.textContent?.trim());
-  expect(labels).toEqual(['Chats', 'Hotel (Hotel bookings)', 'Spa (Staff bookings)', 'Checkout', 'Menu']);
+  expect(labels).toEqual(['Menu', 'Chats', 'Hotel (Hotel bookings)', 'Spa (Staff bookings)', 'Checkout']);
   expect(ADMIN_TAB_BAR.map((item) => item.href)).toEqual(['/admin/chats', '/admin/hotel', '/admin/staff/calendar', '/admin/checkout']);
   expect(tile(tabBar(), 'Hotel (Hotel bookings)').getAttribute('aria-current')).toBe('page');
   expect(tile(tabBar(), 'Chats').getAttribute('aria-current')).toBeNull();

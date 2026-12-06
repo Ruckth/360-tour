@@ -124,7 +124,7 @@ test.describe("manager on a phone", () => {
   test("opens Checkout from any page in 1 tap: Checkout replaces Search on the tab bar", async ({ page }) => {
     await open(page, "?role=manager&path=/admin/chats&pending=0");
     const tabBar = sections(page);
-    await expect(tabBar.locator("a, button")).toHaveText(["Chats", "Hotel (Hotel bookings)", "Spa (Staff bookings)", "Checkout", "Menu"]);
+    await expect(tabBar.locator("a, button")).toHaveText(["Menu", "Chats", "Hotel (Hotel bookings)", "Spa (Staff bookings)", "Checkout"]);
     const count = tapper();
     await count.tap(tabBar.getByRole("link", { name: "Checkout" }));
     await expect(page).toHaveURL(/\/admin\/checkout$/);
@@ -134,7 +134,7 @@ test.describe("manager on a phone", () => {
   test("a manager outside the resort keeps one-tap Checkout without resort desk links", async ({ page }) => {
     await open(page, "?role=manager&scope=other&path=/admin/staff/calendar&pending=0");
     const tabBar = sections(page);
-    await expect(tabBar.locator("a, button")).toHaveText(["Spa (Staff bookings)", "Checkout", "Menu"]);
+    await expect(tabBar.locator("a, button")).toHaveText(["Menu", "Spa (Staff bookings)", "Checkout"]);
     await expect(tabBar.getByRole("link", { name: /Chats|Hotel/ })).toHaveCount(0);
     const count = tapper();
     await count.tap(tabBar.getByRole("link", { name: "Checkout" }));

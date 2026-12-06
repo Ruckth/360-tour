@@ -152,7 +152,7 @@ export function AdminRail() {
 }
 
 /**
- * Phone navigation (below 768px): a bottom tab bar with the daily sections and Menu. Menu lists
+ * Phone navigation (below 768px): a bottom tab bar with Menu first, at the left, then the daily sections. Menu lists
  * every section, in the sidebar's order, with the search field and Approvals, and is marked current
  * on the pages it holds. A dot on Menu says approvals are waiting.
  */
@@ -171,12 +171,12 @@ export function AdminTabBar() {
       data-admin-chrome=""
       className={cn("sticky bottom-0 z-30 mt-auto grid shrink-0 gap-1", TAB_COLUMNS[sections.length + 1] ?? "grid-cols-5", " border-t border-border bg-sidebar/95 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-sidebar-foreground backdrop-blur md:hidden")}
     >
-      {sections.map((item) => (
-        <SectionTile key={item.href} item={item} current={item.href === current} className="min-h-14" />
-      ))}
       <button type="button" {...{ [ADMIN_MENU]: "" }} onClick={() => setOpenMobile(true)} className={tile(inMenu, "min-h-14")}>
         <TileBody icon={Menu} label="Menu" dot={waiting} />
       </button>
+      {sections.map((item) => (
+        <SectionTile key={item.href} item={item} current={item.href === current} className="min-h-14" />
+      ))}
     </nav>
   );
 }
