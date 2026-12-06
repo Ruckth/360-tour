@@ -5,6 +5,7 @@ import { IntlProvider } from "@/platform/intl";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import messages from "../../messages/en.json";
 import type { CaptureResult } from "posthog-js";
+import { gunzipSync } from "node:zlib";
 
 /*
  * M1 with the real posthog-js (not a stand-in), offline: fetch, XMLHttpRequest and sendBeacon are
@@ -24,7 +25,18 @@ const HOST = "https://ph.invalid";
 const OPT_KEY = "__ph_opt_in_out_phc_test";
 const intl = { locale: "en", messages, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
 const requests: string[] = [];
-const beacon = vi.fn((url: string) => (requests.push(url), true));
+const beacon = vi.fn((...[url]: [url: string, body?: unknown]) => (requests.push(url), true));
+
+/** What the SDK actually put on the wire through sendBeacon: each sent event, decompressed. */
+async function beaconEvents(): Promise<{ event: string; properties: Record<string, unknown> }[]> {
+  const batches = await Promise.all(beacon.mock.calls.map(async ([, body]) => {
+    const bytes = body instanceof Blob ? Buffer.from(await body.arrayBuffer()) : Buffer.from(String(body));
+    const text = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes).toString() : bytes.toString();
+    const payload = JSON.parse(text) as { batch?: unknown[] } | unknown[];
+    return (Array.isArray(payload) ? payload : payload.batch ?? [payload]) as { event: string; properties: Record<string, unknown> }[];
+  }));
+  return batches.flat();
+}
 let root: Root | null = null;
 
 class OfflineXhr {
@@ -90,7 +102,7 @@ async function page(path: string) {
   const capture = await import("@/lib/marketing/capture");
   const { AnalyticsConsent } = await import("@/components/global/AnalyticsConsent");
   const render = async (to: string) => {
-    nav.pathname = to;
+    nav.pathname = to.split(/[?#]/, 1)[0];
     window.history.replaceState(null, "", to);
     await act(async () => root!.render(createElement(IntlProvider, intl, createElement(AnalyticsConsent))));
     await settle();
@@ -110,12 +122,25 @@ async function otherTab(...writes: [key: string, value: string | null][]) {
   await settle();
 }
 
+// PostHog's durable copies from before it kept nothing on the device (entry address, referrer, campaign).
+const LEGACY = JSON.stringify({ $initial_current_url: "https://resort.example/booking?utm_campaign=CODE-PRIVATE", $initial_referrer: "https://mail.example.com/PRIVATE" });
+function seedLegacyStorage() {
+  window.localStorage.setItem("ph_phc_test_posthog", LEGACY);
+  window.sessionStorage.setItem("ph_phc_test_posthog", LEGACY);
+  window.localStorage.setItem("ph_phc_test_session_registered_properties", LEGACY);
+  document.cookie = `ph_phc_test_posthog=${encodeURIComponent(LEGACY)}; path=/`;
+}
+const legacyLeftovers = () => [...Object.keys(window.localStorage), ...Object.keys(window.sessionStorage), document.cookie]
+  .filter((entry) => /ph_phc_test_(posthog|session_registered)/.test(entry));
+
 // One page's life with the one real SDK instance (posthog-js is loaded once per test file).
 it("lifts an opt-out the SDK saved earlier, ends opted out when another tab withdraws, and opts in afresh without an $opt_in event", async () => {
   // A returning guest: their last No left PostHog's saved opt-out, and they said Yes again where PostHog never loaded.
   window.localStorage.setItem(OPT_KEY, "0");
   window.localStorage.setItem("analytics-consent-v2", "yes");
+  seedLegacyStorage(); // and copies an older SDK kept
   const { posthog, captured, capture, navigate } = await page("/");
+  expect(legacyLeftovers()).toEqual([]);
   // Starting up alone would leave it opted out; it was opted in explicitly.
   expect(posthog.has_opted_in_capturing()).toBe(true);
   expect(captured).toEqual(["$pageview"]);
@@ -123,7 +148,9 @@ it("lifts an opt-out the SDK saved earlier, ends opted out when another tab with
   const before = posthog.get_distinct_id();
 
   const requestsBeforeWithdrawal = requests.length;
+  seedLegacyStorage(); // an older tab wrote its copy again
   await otherTab(["analytics-consent-v2", "no"], ["marketing-visitor", null]);
+  expect(legacyLeftovers()).toEqual([]);
   expect(requests.slice(requestsBeforeWithdrawal)).toEqual([]);
   expect(posthog.has_opted_out_capturing()).toBe(true);
   expect(posthog.is_capturing()).toBe(false);
@@ -190,4 +217,80 @@ it("lifts an opt-out the SDK saved earlier, ends opted out when another tab with
   await inFlight;
   expect(beacon).not.toHaveBeenCalled();
   expect(performanceEvents).toHaveLength(2);
+
+  // A page view goes out at once, through the beacon, with only its allowlisted fields: no query,
+  // campaign value or session-entry copy of the address, and another site only as its origin.
+  const events: CaptureResult[] = [];
+  posthog.on("eventCaptured", (event: CaptureResult) => void events.push(event));
+  const guest = await import("@/lib/marketing/guest-events");
+  const { trackGuestEvent } = await import("@/lib/marketing/analytics");
+  Object.defineProperty(document, "referrer", { value: "https://mail.example.com/inbox/7?q=x", configurable: true });
+  await navigate("/booking?utm_campaign=CODE-PRIVATE&gclid=CLICK-PRIVATE&coupon=DCNT-PRIVATE&checkin=2026-12-01");
+  beacon.mockClear();
+  await act(async () => capture.setConsent("yes"));
+  await settle();
+  const wire = (await beaconEvents()).filter((event) => event.event === "$pageview");
+  expect(wire).toHaveLength(1);
+  expect(wire[0].properties.$current_url).toBe(`${window.location.origin}/booking`);
+  expect(Object.keys(wire[0].properties).filter((key) => /utm|gclid|campaign|session_entry|referrer$|title|raw_user_agent/.test(key) && key !== "$referrer")).toEqual([]);
+  expect(JSON.stringify(wire)).not.toMatch(/PRIVATE|inbox/);
+  expect(Object.entries(window.localStorage).flatMap(([key, value]) => String(value).includes("PRIVATE") ? [key + "=" + String(value)] : [])).toEqual([]);
+  // Moving on to a secret-link page before the SDK's old batching interval sends nothing more.
+  const sentBefore = requests.length;
+  await navigate("/booking/pay?bookingId=b1&token=SECRET-TOKEN");
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 3_500)));
+  expect(requests.slice(sentBefore)).toEqual([]);
+
+  // A secret-link page sends nothing at all, even a direct call or a switched-on guest event.
+  const seen = events.length;
+  guest.setGuestCommerceAnalytics(true);
+  await navigate("/th/booking/pay?bookingId=b1&token=SECRET-TOKEN");
+  posthog.capture("$pageview");
+  trackGuestEvent("qr_shown", { surface: "pay", method: "promptpay" });
+  await settle();
+  expect(events).toHaveLength(seen);
+
+  // Typed guest events: only while switched on, only their checked fields, only under consent.
+  await navigate("/rooms/mossbell");
+  const guestEvents = () => events.filter((event) => event.event === "view_item").map((event) => event.properties);
+  guest.setGuestCommerceAnalytics(false);
+  trackGuestEvent("view_item", { surface: "public", itemKind: "stay", currency: "THB", locale: "en" });
+  await settle();
+  expect(guestEvents()).toEqual([]);
+  guest.setGuestCommerceAnalytics(true);
+  trackGuestEvent("view_item", { surface: "public", itemKind: "stay", currency: "THB", locale: "en" });
+  trackGuestEvent("view_item", { surface: "public", currency: "thb" as "THB" });
+  await settle();
+  expect(guestEvents()).toEqual([{
+    token: "phc_test", distinct_id: posthog.get_distinct_id(), $process_person_profile: false,
+    surface: "public", item_kind: "stay", currency: "THB", locale: "en",
+  }]);
+  await act(async () => capture.setConsent("no"));
+  trackGuestEvent("view_item", { surface: "public" });
+  await settle();
+  expect(guestEvents()).toHaveLength(1);
+  expect(JSON.stringify(events)).not.toContain("SECRET-TOKEN");
+  Reflect.deleteProperty(document, "referrer");
+}, 20_000);
+
+it("never asks for the measurement choice on a secret-link page", async () => {
+  const { navigate } = await page("/booking/pay?bookingId=b1&token=SECRET-TOKEN");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await navigate("/th/trip/SECRET-TOKEN");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await navigate("/rooms/mossbell");
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(requests).toEqual([]);
+});
+
+it("forgets PostHog's old stored copies on a page where the SDK never loads, keeping both choices", async () => {
+  seedLegacyStorage();
+  window.localStorage.setItem(OPT_KEY, "0");
+  window.localStorage.setItem("analytics-consent-v2", "no");
+  await page("/");
+  expect(legacyLeftovers()).toEqual([]);
+  expect(window.localStorage.getItem(OPT_KEY)).toBe("0");
+  expect(window.localStorage.getItem("analytics-consent-v2")).toBe("no");
+  expect(JSON.stringify({ ...window.localStorage, ...window.sessionStorage }) + document.cookie).not.toContain("PRIVATE");
+  expect(requests).toEqual([]);
 });

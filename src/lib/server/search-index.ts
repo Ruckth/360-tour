@@ -1,16 +1,25 @@
-import { locales, localizeHref } from "@/i18n/routing";
+import { defaultLocale, locales, localizeHref } from "@/i18n/routing";
 import { siteUrl } from "@/lib/site-url";
+import { isSecretPath, SECRET_PATH_PREFIXES } from "@/start-app/guest/secret-route";
+
+/**
+ * Secret-link pages (see secret-route.ts), bare and under each locale, spelled out so no wildcard
+ * reaches a public page such as /rooms/pay. They also answer with noindex, but a crawler that obeys
+ * these rules never sees it: the links must stay out of anything public.
+ */
+const SECRET_LINK_DISALLOW = SECRET_PATH_PREFIXES.flatMap((prefix) =>
+  [prefix, ...locales.filter((locale) => locale !== defaultLocale).map((locale) => `/${locale}${prefix}`)].map((path) => `${path}/`));
 
 export function robotsDocument() {
   return {
-    rules: { userAgent: "*", allow: "/", disallow: ["/admin", "/api", "/booking/pay", "/booking/success", "/chat", "/*/booking/pay", "/*/booking/success", "/*/chat", "/sign-in", "/sign-up", "/display"] },
+    rules: { userAgent: "*", allow: "/", disallow: ["/admin", "/api", "/booking/pay", "/booking/success", "/chat", "/*/booking/pay", "/*/booking/success", "/*/chat", "/sign-in", "/sign-up", "/display", ...SECRET_LINK_DISALLOW] },
     sitemap: `${siteUrl()}/sitemap.xml`,
   };
 }
 
 export function sitemapEntries(slugs: string[]) {
   const base = siteUrl();
-  const paths = ["/", "/experiences", "/services", "/booking", ...slugs.map(slug => `/rooms/${slug}`)];
+  const paths = ["/", "/experiences", "/services", "/booking", ...slugs.map(slug => `/rooms/${slug}`)].filter(path => !isSecretPath(path));
   const localized = paths.flatMap(path => locales.map(locale => ({
     url: `${base}${localizeHref(path, locale)}`,
     changeFrequency: path === "/" ? "weekly" as const : "monthly" as const,

@@ -81,6 +81,8 @@ describe('input cleaning', () => {
 		['//evil.example', '/'],
 		['/booking\n', '/booking'],
 		['/' + 'a'.repeat(300), '/' + 'a'.repeat(199)],
+		['/th/trip/s3cret-token?mk=f1', '/trip/$token'],
+		['/booking/pay?bookingId=b1&token=s3cret-token', '/booking/pay'],
 	])('landing path %s', (raw, expected) => expect(cleanLandingPath(raw)).toBe(expected));
 
 	it.each([

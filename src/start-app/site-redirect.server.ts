@@ -7,6 +7,7 @@ import { defaultLocale, isLocale, locales, localizeHref, stripLocalePrefix } fro
 import { bypassesI18n } from "@/lib/i18n-exempt";
 import { isMarketingBot } from "@/lib/marketing/bot";
 import { isInternalMarketingPath, marketingSlugForPath } from "@/lib/marketing/proxy";
+import { isSecretPath } from "./guest/secret-route";
 import { requestLanguage } from "./locale-preference.server";
 
 export async function siteRedirect(request: Request) {
@@ -32,13 +33,16 @@ export async function siteRedirect(request: Request) {
   if (/\.[^/]+$/.test(pathname) || pathname.startsWith("/api/")) return;
   if (pathname !== "/display") setResponseHeader("cache-control", "private, no-store, max-age=0");
   if (bypassesI18n(pathname)) return;
-  const languages = [...locales, "x-default"] as const;
-  const alternates = languages.map((language) => {
-    const target = new URL(url.origin);
-    target.pathname = localizeHref(pathname, language === "x-default" ? defaultLocale : language);
-    return `<${target.href}>; rel="alternate"; hreflang="${language}"`;
-  });
-  setResponseHeader("link", alternates.join(", "));
+  // A secret-link page is never offered to search engines, so it gets no alternates (they would repeat its token).
+  if (!isSecretPath(pathname)) {
+    const languages = [...locales, "x-default"] as const;
+    const alternates = languages.map((language) => {
+      const target = new URL(url.origin);
+      target.pathname = localizeHref(pathname, language === "x-default" ? defaultLocale : language);
+      return `<${target.href}>; rel="alternate"; hreflang="${language}"`;
+    });
+    setResponseHeader("link", alternates.join(", "));
+  }
   const first = pathname.split("/")[1];
   const cookie = getCookie("NEXT_LOCALE");
   const language = requestLanguage(request.headers.get("accept-language"));

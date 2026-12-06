@@ -1,5 +1,6 @@
 import type { Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
+import { recordedPagePath, recordedReferrer } from '../shared/secretLinks';
 
 type SearchableSession = {
 	_id?: Id<'conversations'>;
@@ -55,8 +56,9 @@ export function buildAdminSearchText(session: SearchableSession) {
 			session.visitorContactApp,
 			session.visitorContactHandle,
 			session.propertySlug,
-			session.currentPath,
-			session.referrer,
+			// Applied again here, so a row saved before the rule never puts a full address in the index.
+			recordedPagePath(session.currentPath),
+			recordedReferrer(session.referrer),
 			session.visitorId,
 			session.channel,
 			session.timeZone,

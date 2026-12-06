@@ -1,6 +1,6 @@
 import { useRouter as useRouterContext } from "@tanstack/react-router";
 import { useEffect, useRef, type ComponentPropsWithRef, type MouseEvent } from "react";
-import { useRouter } from "@/platform/navigation";
+import { crossesSecretBoundary, useRouter } from "@/platform/navigation";
 
 type LinkProps = Omit<ComponentPropsWithRef<"a">, "href"> & {
   href: string;
@@ -37,7 +37,9 @@ export default function Link({ href, target, preload = true, onClick, onMouseEnt
     onClick?.(event);
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
         event.shiftKey || event.altKey || (target && target !== "_self") ||
-        event.currentTarget.hasAttribute("download") || !isAppHref(href)) return;
+        event.currentTarget.hasAttribute("download") || !isAppHref(href) ||
+        // The browser loads a secret-link page, or leaves one, as a new document.
+        crossesSecretBoundary(href)) return;
     event.preventDefault();
     cancelPreload();
     router.push(href);

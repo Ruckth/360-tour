@@ -1,5 +1,6 @@
 import { SESSION_IDLE_MS, type MarketingCapture } from 'convex/shared/marketingAttribution';
 import { validateMarketingSlug } from "convex/shared/marketingSlugs";
+import { isSecretPath } from "@/start-app/guest/secret-route";
 
 /**
  * Release 3a: which of our links brought this visitor (client only), and the one measurement choice.
@@ -36,9 +37,9 @@ export type StartSession = (args: {
 /** `local`: this tab made the change; otherwise another tab did, or the saved answer disappeared. */
 export type ConsentTransition = { granted: boolean; local: boolean };
 
-/** Staff and in-store screens are never measured and never asked. */
+/** Staff and in-store screens, and secret-link pages (see secret-route.ts), are never measured and never asked. */
 export function isUntrackedPath(pathname: string): boolean {
-  return /^\/(?:admin|display|dev)(?:\/|$)/.test(pathname);
+  return /^\/(?:admin|display|dev)(?:\/|$)/.test(pathname) || isSecretPath(pathname);
 }
 
 // ---------------------------------------------------------------- storage
@@ -237,15 +238,22 @@ function slugFrom(search: string): string | undefined {
 let memoryArrival: Arrival | null = null;
 let arrivalUnsaved = false;
 
-/** Notes a link arrival from the URL (a new link replaces the old one) and returns this tab's link. */
+/** The link an earlier public page saved for this tab, without reading the address bar. */
+function savedArrival(): Arrival | null {
+  const stored = arrivalUnsaved ? null : readRaw(tab, ARRIVAL_KEY);
+  const saved = stored?.readable ? parse<Arrival>(stored.raw) : memoryArrival;
+  return validSlug(saved?.slug) ? saved : null;
+}
+
+/**
+ * Notes a link arrival from the URL (a new link replaces the old one) and returns this tab's link. The
+ * address of a secret-link (or staff) page is never read or saved: there only the saved link counts.
+ */
 function tabArrival(): Arrival | null {
+  if (isUntrackedPath(window.location.pathname)) return savedArrival();
   const search = window.location.search;
   const slug = slugFrom(search);
-  if (!slug) {
-    const stored = arrivalUnsaved ? null : readRaw(tab, ARRIVAL_KEY);
-    const saved = stored?.readable ? parse<Arrival>(stored.raw) : memoryArrival;
-    return validSlug(saved?.slug) ? saved : null;
-  }
+  if (!slug) return savedArrival();
   // The coupon comes only from the link's own URL: the short link drops it once the offer is paused or removed.
   const coupon = new URLSearchParams(search).get("coupon")?.trim().slice(0, 64);
   const arrival: Arrival = coupon ? { slug, coupon } : { slug };
@@ -299,6 +307,8 @@ let inFlight: Job | null = null;
 export function capturePageView(startSession: StartSession | null, now = Date.now()): Promise<void> {
   try {
     syncConsent();
+    // The address bar decides, whoever calls: a secret-link page notes no link and starts no session.
+    if (isUntrackedPath(window.location.pathname)) return Promise.resolve();
     const arrival = tabArrival();
     if (readConsent() !== "yes" || !startSession) return Promise.resolve();
     if (inFlight) return inFlight.promise;

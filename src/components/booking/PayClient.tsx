@@ -4,7 +4,6 @@ import { api } from 'convex/_generated/api';
 import { satangToBaht } from 'convex/shared/money';
 
 import Link from "@/platform/link";
-import { useRouter } from "@/platform/navigation";
 import { CalendarDays, CreditCard, Home, ShieldCheck, Users } from "lucide-react";
 import { useLocale, useTranslations } from "@/platform/intl";
 import { useEffect, useState } from "react";
@@ -31,7 +30,6 @@ export function PayClient({
   /** The total the funnel showed before creating the booking (`?quoted=`). */
   quotedTotal?: number | null;
 }) {
-  const router = useRouter();
   const locale = useLocale();
   const t = useTranslations("Booking");
   const couponT = useTranslations("Coupon");
@@ -91,10 +89,6 @@ export function PayClient({
       active = false;
     };
   }, [accessToken, bookingId, convex, t, checkRun]);
-
-  useEffect(() => {
-    router.prefetch(successHref);
-  }, [router, successHref]);
 
   const payable = booking?.payState === "payable";
   const pendingTerms = booking?.pendingTerms;

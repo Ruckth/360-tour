@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import { adminMutation, adminQuery, internalMutation, type MutationCtx, type QueryCtx } from '../auth/model';
 import { normalizeSuggestedQuestion } from '../shared/chatSuggestions';
+import { recordedPagePath } from '../shared/secretLinks';
 import { currentClaim, durableTurnValidator } from '../messaging/model';
 import { queueStaffAlert } from '../messaging/model';
 import { groupUnknownQuestions } from './knowledgeGrouping';
@@ -111,7 +112,8 @@ export const recordUnknownQuestion = internalMutation({
       normalizedQuestion,
       detectedTopic: sanitizeOptionalText(args.detectedTopic, 80),
       userId: session?.visitorId,
-      pageUrl: sanitizeOptionalText(args.pageUrl, 500) ?? session?.currentPath,
+      // Only a pathname (a secret-link page as its template), whatever the caller passed.
+      pageUrl: recordedPagePath(args.pageUrl ?? session?.currentPath, 500),
       status: 'new',
       adminNotified: false,
       createdAt: now,

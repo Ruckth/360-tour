@@ -1,9 +1,16 @@
-import type { BeforeSendFn, PostHog } from "posthog-js";
+import type { BeforeSendFn, PostHog, Properties } from "posthog-js";
 import { stripLocalePrefix } from "@/i18n/routing";
+import { redactSecretPath } from "@/start-app/guest/secret-route";
 import { consentGeneration, isUntrackedPath, mayCapture, onConsentTransition } from "./capture";
+import {
+  guestCommerceAnalyticsEnabled, guestEventPayload, guestEventProperties, isGuestEventName,
+  type GuestEventName, type GuestEventProps,
+} from "./guest-events";
 
 /**
- * PostHog page views and guest performance timings under the shared measurement choice (see capture.ts). Client only.
+ * PostHog page views, guest performance timings and typed guest events under the shared measurement
+ * choice (see capture.ts). Client only. Staff and secret-link pages send nothing, and every URL the SDK
+ * collects is scrubbed before it leaves (see privateEvent).
  *
  * The SDK is loaded and started only while the answer is Yes, and every event checks the consent
  * generation it started in, after the SDK has loaded too. A withdrawal heard in any tab resets the SDK's
@@ -50,12 +57,55 @@ function performanceProperties(properties: Record<string, unknown>) {
   return null;
 }
 
-// The SDK adds location and referrer details by default. Keep only the timing and ingestion fields.
-const stripPerformanceContext: BeforeSendFn = (event) => {
-  if (event?.event !== PERFORMANCE_EVENT) return event;
-  const properties = event.properties;
-  const timing = properties && performanceProperties(properties);
-  if (!properties || !timing) return null;
+/**
+ * A URL the SDK collected, reduced to what is safe to keep: one of our pages keeps its path (a secret
+ * page only its template), any other site only its origin. Query strings and hashes never survive:
+ * they carry booking dates, codes and the old links' tokens.
+ */
+function scrubUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return value;
+    return url.origin === window.location.origin ? `${url.origin}${redactSecretPath(url.pathname)}` : url.origin;
+  } catch {
+    return value.startsWith("/") ? redactSecretPath(value.split(/[?#]/, 1)[0]) : value;
+  }
+}
+
+/**
+ * The page-view fields that are sent: the page (each URL scrubbed), the device, and the SDK's session
+ * bookkeeping. Nothing else, so no campaign values, titles or session-entry copies of the address.
+ */
+const PAGEVIEW_FIELDS = [
+  "$current_url", "$pathname", "$host", "$referrer", "$referring_domain",
+  "$session_id", "$window_id", "$pageview_id", "$insert_id", "$time", "$lib", "$lib_version",
+  "$os", "$os_version", "$browser", "$browser_version", "$device_type", "$browser_language", "$timezone",
+  "$screen_height", "$screen_width", "$viewport_height", "$viewport_width",
+] as const;
+
+function pageviewProperties(properties: Properties) {
+  const kept: Properties = {};
+  for (const key of PAGEVIEW_FIELDS) {
+    const value: unknown = properties[key];
+    if (typeof value === "string") kept[key] = scrubUrl(value);
+    else if (typeof value === "number") kept[key] = value;
+  }
+  return kept;
+}
+
+/**
+ * Last stop before anything is sent. Nothing leaves a staff or secret-link page, whatever the SDK
+ * captured on its own. Only page views, timings and guest events are sent, each with its allowlisted
+ * fields; every other event is dropped.
+ */
+const privateEvent: BeforeSendFn = (event) => {
+  if (!event || isUntrackedPath(window.location.pathname)) return null;
+  const properties = event.properties ?? {};
+  const allowed = event.event === "$pageview" ? pageviewProperties(properties)
+    : event.event === PERFORMANCE_EVENT ? performanceProperties(properties)
+    : isGuestEventName(event.event) ? guestEventProperties(event.event, properties)
+    : null;
+  if (!allowed) return null;
   return {
     event: event.event,
     timestamp: event.timestamp,
@@ -65,7 +115,7 @@ const stripPerformanceContext: BeforeSendFn = (event) => {
       distinct_id: properties.distinct_id,
       // PostHog processes person profiles by default when this ingestion flag is absent.
       $process_person_profile: properties.$process_person_profile === true,
-      ...timing,
+      ...allowed,
     },
   };
 };
@@ -90,8 +140,41 @@ const OPTIONS = {
   disable_conversations: true,
   disable_product_tours: true,
   person_profiles: "identified_only",
-  before_send: stripPerformanceContext,
+  // Every event goes out when it is captured, never from a batch that could flush on a later page. The
+  // SDK stores nothing on the device (it would keep the entry address and referrer, query and all), so
+  // its identity lasts one page load; the measurement choice itself is stored separately (opt-in/out).
+  request_batching: false,
+  persistence: "memory",
+  save_campaign_params: false,
+  save_referrer: false,
+  disable_capture_url_hashes: true,
+  before_send: privateEvent,
 } as const;
+
+/**
+ * PostHog's state from before it kept nothing on the device: `ph_<key>_posthog` in local storage, the
+ * session copy and a cookie (set for the parent domain too) held the entry address, referrer and
+ * campaign values. Removed once per page load, SDK or not, and again on withdrawal. PostHog's own
+ * opt-in/out entry (`__ph_opt_in_out_<key>`) and the measurement choice stay.
+ */
+function forgetStoredAnalytics() {
+  const stored = /^ph_.+_(posthog|session_registered_properties)$/;
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    try {
+      for (const key of Object.keys(storage)) if (stored.test(key)) storage.removeItem(key);
+    } catch {
+      // Storage may be blocked; there is nothing stored then.
+    }
+  }
+  const labels = window.location.hostname.split(".");
+  const domains = ["", ...labels.slice(0, -1).map((_, i) => `; domain=.${labels.slice(i).join(".")}`)];
+  for (const cookie of document.cookie.split(";")) {
+    const name = cookie.split("=", 1)[0].trim();
+    if (!stored.test(name)) continue;
+    for (const domain of domains) document.cookie = `${name}=; max-age=0; path=/${domain}`;
+  }
+}
+let forgotten = false;
 
 function restart(posthog: PostHog) {
   // Reset first: it clears the SDK's consent, so opting in after it is what sticks.
@@ -104,6 +187,7 @@ onConsentTransition(({ granted, local }) => {
   try {
     if (!granted) {
       freshStart = false;
+      forgetStoredAnalytics();
       if (sdk) {
         sdk.reset();
         sdk.opt_out_capturing();
@@ -121,6 +205,14 @@ onConsentTransition(({ granted, local }) => {
 /** Called on every route (staff ones too, which are never measured), with null when there is no PostHog key. */
 export function analyticsRoute(path: string, config: AnalyticsConfig | null) {
   route = { path, config };
+  if (!forgotten) {
+    forgotten = true;
+    try {
+      forgetStoredAnalytics();
+    } catch {
+      // Analytics must never break the page.
+    }
+  }
   void sendPageview();
 }
 
@@ -175,6 +267,30 @@ export async function captureGuestPerformance(timing: GuestPerformanceTiming, st
   }
 }
 
+/**
+ * One guest shopping event (guest-events.ts), under the measurement choice and the owner's
+ * `guestCommerceAnalytics` switch. Nothing is sent from staff or secret-link pages, and only the
+ * checked fields go. The choice is checked again once the SDK has loaded. Never throws.
+ */
+export function trackGuestEvent(name: GuestEventName, props: GuestEventProps): void {
+  void sendGuestEvent(name, props, consentGeneration());
+}
+
+async function sendGuestEvent(name: GuestEventName, props: GuestEventProps, startedIn: number) {
+  const config = route?.config;
+  const allowed = () => guestCommerceAnalyticsEnabled() && mayCapture(startedIn) && !isUntrackedPath(window.location.pathname);
+  const properties = guestEventPayload(name, props);
+  if (!config || !properties || !allowed()) return;
+  try {
+    const posthog = await loadSdk();
+    if (!allowed()) return;
+    initializeSdk(posthog, config);
+    posthog.capture(name, properties, { send_instantly: true, transport: "sendBeacon" });
+  } catch {
+    // Measurements must never delay or break a guest action.
+  }
+}
+
 const alreadySent = (generation: number, path: string) => sent?.generation === generation && sent.path === path;
 
 async function sendPageview() {
@@ -193,7 +309,7 @@ async function sendPageview() {
   try {
     initializeSdk(posthog, current.config);
     sent = { generation, path: current.path };
-    posthog.capture("$pageview");
+    posthog.capture("$pageview", undefined, { send_instantly: true, transport: "sendBeacon" });
   } catch {
     // Analytics must never break the page.
   }

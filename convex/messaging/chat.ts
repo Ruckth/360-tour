@@ -7,6 +7,7 @@ import type { Doc } from '../_generated/dataModel';
 import { guestMutation, guestQuery, internalQuery, type MutationCtx, publicMutation } from '../auth/model';
 import { PRESENCE_WRITE_THROTTLE_MS } from '../shared/chatPresence';
 import { cleanCapture, marketingCaptureValidator } from '../shared/marketingAttribution';
+import { recordedPagePath, recordedReferrer } from '../shared/secretLinks';
 import { assertValidEmail, normalizeEmail } from '../shared/validation';
 import { buildAdminChatMetadataPatch, buildAdminSearchText, getAdminChatSortAt } from './adminChatMetadata';
 import { consumeChatAdmission } from './chatAdmission';
@@ -92,6 +93,10 @@ export const createSession = publicMutation({
 		}
 
 		const marketingCapture = cleanCapture(args.marketing);
+		// Staff read and search these: the pathname only (a secret-link page as its template) and the
+		// referring site's origin, whatever the browser sent.
+		const currentPath = recordedPagePath(args.currentPath);
+		const referrer = recordedReferrer(args.referrer);
 		const now = Date.now();
 		const guestToken = createGuestToken();
 		const sessionId = await ctx.db.insert('conversations', {
@@ -102,8 +107,8 @@ export const createSession = publicMutation({
 			propertySlug: args.propertySlug,
 			channel: args.channel,
 			visitorId: args.visitorId,
-			currentPath: args.currentPath,
-			referrer: args.referrer,
+			currentPath,
+			referrer,
 			userAgent: args.userAgent,
 			timeZone: args.timeZone,
 			browserLanguage: args.browserLanguage,
@@ -118,8 +123,8 @@ export const createSession = publicMutation({
 				propertySlug: args.propertySlug,
 				channel: args.channel,
 				visitorId: args.visitorId,
-				currentPath: args.currentPath,
-				referrer: args.referrer,
+				currentPath,
+				referrer,
 				userAgent: args.userAgent,
 				timeZone: args.timeZone,
 				browserLanguage: args.browserLanguage,
@@ -164,8 +169,9 @@ export const touchSession = guestMutation({
 
 		const context = {
 			propertySlug: args.propertySlug ?? session.propertySlug,
-			currentPath: args.currentPath ?? session.currentPath,
-			referrer: args.referrer ?? session.referrer,
+			// The stored values too: a row saved before this rule may still hold a full address.
+			currentPath: recordedPagePath(args.currentPath) ?? recordedPagePath(session.currentPath),
+			referrer: recordedReferrer(args.referrer) ?? recordedReferrer(session.referrer),
 			userAgent: args.userAgent ?? session.userAgent,
 			timeZone: args.timeZone ?? session.timeZone,
 			browserLanguage: args.browserLanguage ?? session.browserLanguage,
