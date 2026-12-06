@@ -138,6 +138,15 @@ it('gives a cashier the till alone: no top bar, navigation or approvals (their a
   expect(document.body.textContent).not.toContain('Concierge operations');
   // The page is still named, for screen readers.
   expect(document.querySelector('h1.sr-only')?.textContent).toBe('Checkout');
+  // The till's own bar holds the account menu, so the shell adds none.
+  expect(document.querySelector('[aria-label="Account menu"]')).toBeNull();
+});
+
+it("keeps a cashier's account on receipts, where the till's bar is gone", async () => {
+  as('cashier');
+  state.pathname = '/admin/receipt/order_1';
+  await render();
+  expect(document.querySelector('[aria-label="Account menu"]')).not.toBeNull();
 });
 
 it('sends a manager from Settings › Team to Settings, with Approvals and the count in the sidebar', async () => {

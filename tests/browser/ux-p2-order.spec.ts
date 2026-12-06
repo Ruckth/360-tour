@@ -28,7 +28,7 @@ for (const size of Object.keys(UX_VIEWPORTS) as UxViewport[]) {
   test.describe(size, () => {
     test.use({ viewport: UX_VIEWPORTS[size] });
 
-    test("checkout shows at most 22 controls at the start and 28 with a line open", async ({ page }) => {
+    test("checkout shows at most 22 controls at the start and 29 with a line open", async ({ page }) => {
       await open(page, "?role=cashier");
       expect(await controlsOnScreen(page)).toBeLessThanOrEqual(22);
       await expect(page.getByRole("button", { name: "Filters" })).toHaveCount(0);
@@ -43,7 +43,9 @@ for (const size of Object.keys(UX_VIEWPORTS) as UxViewport[]) {
       // The plan's budget is 30 with a line open; therapist chips, date and time fold into one
       // Schedule row that opens on tap. The shorter tender bar also exposes History and Add coupon.
       expect(await controlsOnScreen(page)).toBeLessThanOrEqual(30);
-      expect(await controlsOnScreen(page)).toBeLessThanOrEqual(28);
+      // 29: the cashier's account menu is in the till's bar now (it was in the admin's top bar, which
+      // this fixture doesn't render, so it wasn't counted before).
+      expect(await controlsOnScreen(page)).toBeLessThanOrEqual(29);
       const schedule = panel.getByRole("button", { name: /^Schedule/ });
       await expect(schedule).toHaveText("ScheduleAny therapist · Not scheduled");
       await expect(schedule).toHaveAttribute("aria-expanded", "false");
@@ -96,7 +98,9 @@ for (const size of Object.keys(UX_VIEWPORTS) as UxViewport[]) {
       await expect(page.getByRole("dialog", { name: "Custom item" }).getByRole("textbox", { name: "Name" })).toHaveValue("Champagne");
     });
 
-    test("over-limit discount to approval: 5 taps, 1 typed, 0 scrolls", async ({ page }) => {
+    // On a phone the order is a modal sheet: the manager approves on the line, one tap fewer.
+    const approveTaps = size === "phone" ? 4 : 5;
+    test(`over-limit discount to approval: ${approveTaps} taps, 1 typed, 0 scrolls`, async ({ page }) => {
       await open(page, "?role=cashier&scenario=spa");
       const panel = await orderPanel(page, size);
       const count = new TaskCounter();
@@ -122,15 +126,20 @@ for (const size of Object.keys(UX_VIEWPORTS) as UxViewport[]) {
 
       await page.evaluate(() => window.fixture.setRole("manager"));
       await page.waitForTimeout(300);
-      await count.tap(page.getByTestId("approvals-button"), "Approvals");
-      const request = page.getByRole("dialog", { name: "Approvals" }).getByTestId("approval-request");
-      await expect(request).toContainText("Mint asks for a ฿180 discount (15%)");
-      await expect(request).toContainText("“Service delay”");
-      await count.tap(request.getByRole("button", { name: "Approve" }), "Approve");
-      await expect(page.getByTestId("toast")).toHaveText("Approved 15% discount on #1043");
+      if (size === "phone") {
+        await count.tap(panel.getByRole("button", { name: "Approve" }), "Approve");
+        await expect(panel.locator('[data-approval-status="applied"]')).toHaveText("Approved by Ploy");
+      } else {
+        await count.tap(page.getByTestId("approvals-button"), "Approvals");
+        const request = page.getByRole("dialog", { name: "Approvals" }).getByTestId("approval-request");
+        await expect(request).toContainText("Mint asks for a ฿180 discount (15%)");
+        await expect(request).toContainText("“Service delay”");
+        await count.tap(request.getByRole("button", { name: "Approve" }), "Approve");
+        await expect(page.getByTestId("toast")).toHaveText("Approved 15% discount on #1043");
+      }
       await expect(panel.getByTestId("order-due")).toHaveText("฿1,020");
 
-      expect({ taps: count.taps, typed: count.typed, scrolls: count.scrolls }, count.log.join("\n")).toEqual({ taps: 5, typed: 1, scrolls: 0 });
+      expect({ taps: count.taps, typed: count.typed, scrolls: count.scrolls }, count.log.join("\n")).toEqual({ taps: approveTaps, typed: 1, scrolls: 0 });
     });
 
     test("an order with nothing due closes in one tap", async ({ page }) => {

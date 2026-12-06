@@ -83,12 +83,12 @@ function RailTip({ label, children }: { label: string; children: ReactElement })
   );
 }
 
-type RailAction = { icon: LucideIcon; label: string; onClick: () => void };
+type RailAction = { icon: LucideIcon; label: string; onClick: () => void; toggle?: boolean };
 
-function RailButton({ icon: Icon, label, onClick }: RailAction) {
+function RailButton({ icon: Icon, label, onClick, toggle }: RailAction) {
   return (
     <RailTip label={label}>
-      <button type="button" onClick={onClick} className={railTile()}>
+      <button type="button" onClick={onClick} data-sidebar-toggle={toggle ? "" : undefined} className={railTile()}>
         <Icon aria-hidden="true" className="size-5" />
         <span className="sr-only">{label}</span>
       </button>

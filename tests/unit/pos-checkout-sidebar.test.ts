@@ -197,3 +197,20 @@ for (const theme of ['light', 'dark'] as const) {
     expect(document.body.querySelector('.dark, .checkout-theme')).toBeNull();
   });
 }
+
+it('keeps keyboard focus on the toggle when the desktop sidebar expands or collapses', async () => {
+  await renderShell();
+  const toggle = () => document.querySelector<HTMLButtonElement>('[data-sidebar-toggle]')!;
+  const frame = () => act(async () => { await new Promise((done) => requestAnimationFrame(() => done(null))); });
+  expect(railState()).toBe('collapsed');
+  await act(async () => toggle().click());
+  await frame();
+  expect(railState()).toBe('expanded');
+  expect(document.activeElement).toBe(toggle());
+  expect(toggle().textContent).toContain('Toggle Sidebar');
+  await act(async () => toggle().click());
+  await frame();
+  expect(railState()).toBe('collapsed');
+  expect(document.activeElement).toBe(toggle());
+  expect(toggle().textContent).toContain('Expand sidebar');
+});

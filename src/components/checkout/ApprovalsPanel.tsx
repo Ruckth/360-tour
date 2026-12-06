@@ -173,7 +173,11 @@ function ApprovalsButton({ heldGoods, publish }: { heldGoods: string | null; pub
             // it, as other dialogs do (kept while a page loads, which then places focus).
             if (!publish) return;
             event.preventDefault();
-            const back = opener.current;
+            // The opener may be hidden now (a phone turned to an iPad): then the Approvals button on
+            // screen, or the page heading.
+            const shown = (el: HTMLElement | null) => !!el?.isConnected && el.getClientRects().length > 0;
+            const back = [opener.current, ...document.querySelectorAll<HTMLElement>('[data-testid="approvals-button"]')].find(shown)
+              ?? document.querySelector<HTMLElement>("main h1");
             opener.current = null;
             if (!keepFocusOnClose(back)) back?.focus();
           }}

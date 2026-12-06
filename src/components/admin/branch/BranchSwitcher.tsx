@@ -211,7 +211,7 @@ export function RailBranchButton({ className }: { className?: string }) {
         data-branch-rail=""
         title="Switch branch"
         className={cn(
-          "flex w-12 shrink-0 flex-col items-center gap-0.5 rounded-xl px-0.5 py-1.5 text-sidebar-foreground/80 outline-none transition-colors hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+          "flex w-12 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 pointer-coarse:min-h-11 text-sidebar-foreground/80 outline-none transition-colors hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-sidebar-ring",
           className,
         )}
       >

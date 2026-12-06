@@ -62,6 +62,9 @@ function mobileMenuGroup(href: string): typeof mobileMenuGroups[number] {
   return "Manage";
 }
 
+/** Expanding or collapsing swaps the toggle for the other layout's: keep focus on it. */
+const focusToggle = () => requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-sidebar-toggle]")?.focus());
+
 export function AdminSidebar({ userEmail }: { userEmail?: string }) {
   const pathname = usePathname();
   const tab = useSearchParams().get("tab");
@@ -125,7 +128,7 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
     return (
       <Sidebar variant="inset" collapsible="icon">
         <SidebarContent role="navigation" aria-label="Admin sections" className="items-center gap-1 px-0 py-1">
-          <RailTiles first={{ icon: PanelLeft, label: "Expand sidebar", onClick: () => setOpen(true) }} onSearch={focusSearch} approvals />
+          <RailTiles first={{ icon: PanelLeft, label: "Expand sidebar", toggle: true, onClick: () => { setOpen(true); focusToggle(); } }} onSearch={focusSearch} approvals />
         </SidebarContent>
         <SidebarFooter className="items-center gap-2 p-1 pb-2">
           <RailBranchButton />
@@ -149,7 +152,7 @@ export function AdminSidebar({ userEmail }: { userEmail?: string }) {
             <span className="truncate text-sm font-medium">{profile?.businessName ?? " "}</span>
             <span className="block truncate text-xs text-sidebar-foreground/70">Concierge operations</span>
           </span>
-          {isMobile ? null : <SidebarTrigger className="shrink-0 text-sidebar-foreground/70" />}
+          {isMobile ? null : <SidebarTrigger data-sidebar-toggle="" onClick={focusToggle} className="shrink-0 text-sidebar-foreground/70" />}
         </div>
         {/* The working branch: a switcher with two or more branches, static text with one. */}
         <SidebarBranchSwitcher />

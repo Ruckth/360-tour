@@ -9,6 +9,7 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { MarketingInvitation } from "@/components/admin/marketing/MarketingAccess";
 import { AdminApprovalsProvider, AdminApprovalsQueue } from "@/components/admin/AdminApprovals";
 import { AdminMain } from "@/components/admin/AdminMain";
+import { CashierAccountMenu } from "@/components/admin/CashierAccountMenu";
 import { AdminRail, AdminTabBar } from "@/components/admin/AdminNav";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { ConfirmProvider } from "@/components/admin/ConfirmDialog";
@@ -237,7 +238,7 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
         "bg-background pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]",
         tillOnly
           ? "[--admin-tab-bar:0px]"
-          : "[--admin-tab-bar:calc(3.8125rem+max(0.25rem,env(safe-area-inset-bottom)))] md:[--admin-tab-bar:0px] has-[[data-approvals-float]]:[--admin-tab-bar:calc(7.3125rem+max(0.25rem,env(safe-area-inset-bottom)))]",
+          : "[--admin-tab-bar:calc(3.8125rem+max(0.25rem,env(safe-area-inset-bottom)))] md:[--admin-tab-bar:0px] max-md:has-[[data-approvals-float]]:[--admin-tab-bar:calc(7.3125rem+max(0.25rem,env(safe-area-inset-bottom)))]",
         fitsViewport ? "h-dvh min-h-0 overflow-hidden" : "min-h-dvh",
       )}
     >
@@ -255,6 +256,12 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
         </h1>
         {/* Page tools render here (checkout ?timing=1), above the page rather than over it. */}
         <div data-admin-page-tools="" className="flex shrink-0 justify-end gap-2 px-4 pt-2 empty:hidden sm:px-6" />
+        {/* A cashier's account is in the till's bar; on receipts (loading and errors too), here. */}
+        {tillOnly && !checkout ? (
+          <div className="flex shrink-0 justify-end px-4 pt-2 sm:px-6">
+            <CashierAccountMenu />
+          </div>
+        ) : null}
         <BranchRevokedBanner />
         <BranchReturnBanner />
         {access.marketingInvitation ? (
