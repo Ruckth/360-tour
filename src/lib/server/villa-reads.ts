@@ -1,9 +1,9 @@
 import { api } from "convex/_generated/api";
-import type { Review } from "@/lib/data/reviews";
 import { getPublicMessages, normalizePublicLocale } from "@/lib/i18n/messages-loader";
 import {
   catalogFrom,
-  reviewFromDb,
+  detailWithoutRetiredReviews,
+  listWithoutRetiredReviews,
   villaFromDb,
   type DbVillaDetail,
   type DbVillaList,
@@ -23,7 +23,7 @@ export const MAX_LAST_GOOD_DETAILS = 200;
 export const MAX_ORDERED_KEYS = 512;
 export const VILLA_PAGE_SIZE = 100;
 
-export type VillaPage = { villa: PublicVilla; reviews: Review[] };
+export type VillaPage = { villa: PublicVilla };
 export type VillaQueryClient = { query: import("convex/browser").ConvexHttpClient["query"] };
 
 /** No saved data can answer this read during a backend outage. Retriable, unlike a missing villa. */
@@ -72,9 +72,11 @@ export async function readAllSlugs(client: VillaQueryClient) {
   }
 }
 
-export const queryList = (client: VillaQueryClient) => client.query(api.catalog.publicProperties.list, {});
-export const queryDetail = (client: VillaQueryClient, slug: string) =>
-  client.query(api.catalog.publicProperties.getBySlug, { slug });
+/** Origin reads, emptied of retired review content before anything caches them (W9). */
+export const queryList = async (client: VillaQueryClient) =>
+  listWithoutRetiredReviews(await client.query(api.catalog.publicProperties.list, {}));
+export const queryDetail = async (client: VillaQueryClient, slug: string) =>
+  detailWithoutRetiredReviews(await client.query(api.catalog.publicProperties.getBySlug, { slug }));
 
 /** Per-read diagnostics, filled by the source and the recovery policy. */
 export type VillaReadTrace = {
@@ -324,10 +326,10 @@ export function createVillaReader(source: VillaSource, options: VillaReaderOptio
       if (detail === null || inactiveListedSlugs.has(slug) || recentMissingSlugs.has(slug)) return null;
       if (!listed) throw new VillaUnavailableError();
       trace.fallback = "catalog";
-      return { villa: villaFromDb(listed, messages, tag), reviews: [] };
+      return { villa: villaFromDb(listed, messages, tag) };
     }
     if (trace.recovery) trace.fallback = "detail";
-    return { villa: villaFromDb(detail.villa, messages, tag), reviews: detail.reviews.map(reviewFromDb) };
+    return { villa: villaFromDb(detail.villa, messages, tag) };
   });
 
   return {

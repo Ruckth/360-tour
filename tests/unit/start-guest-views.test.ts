@@ -90,9 +90,15 @@ describe("shared guest views", () => {
 
   it("links to our own Google listing only, opening it in a new tab without sending our page", () => {
     expect(intl(React.createElement(GoogleReviewLink, { href: null }))).toBe("");
-    for (const unsafe of ["http://maps.app.goo.gl/x", "https://evil.example/google.com", "javascript:alert(1)", "https://user:pw@g.page/r/x"]) {
-      expect(intl(React.createElement(GoogleReviewLink, { href: unsafe }))).toBe("");
+    const place = "ChIJN1t_tDeuEmsRUsoyG83frY4";
+    for (const unsafe of [
+      "http://maps.app.goo.gl/x", "https://evil.example/google.com", "javascript:alert(1)", "https://user:pw@g.page/r/x",
+      "https://mail.google.com/", "https://g.page/r/CTEST/review",
+      `https://www.google.com/maps/place/Auralis?q=place_id:${place}`, `https://maps.app.goo.gl/%43${place.slice(1)}`,
+    ]) {
+      expect(intl(React.createElement(GoogleReviewLink, { href: unsafe })), unsafe).toBe("");
     }
+    expect(intl(React.createElement(GoogleReviewLink, { href: `https://g.page/r/CTEST/review?placeid=${place}`, kind: "write" }))).toBe("");
     const read = intl(React.createElement(GoogleReviewLink, { href: "https://maps.app.goo.gl/abc123" }), th, "th");
     expect(read).toContain('href="https://maps.app.goo.gl/abc123"');
     expect(read).toContain('rel="noopener noreferrer"');

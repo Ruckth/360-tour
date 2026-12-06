@@ -49,7 +49,6 @@ const villa = (overrides: Partial<PublicVilla> = {}): PublicVilla => ({
   amenities: [],
   tourRoomIds: [],
   directDiscountPercent: 0,
-  rating: null,
   ...overrides,
 });
 
@@ -309,8 +308,8 @@ describe("shared page rules", () => {
     const labels = getPublicMessages("en").Resort.highlights;
     expect(resortHighlights([villa()], labels)).toEqual([{ stat: "1", label: labels.villaTypes }]);
     expect(resortHighlights([
-      villa({ rating: { average: 5, count: 2 }, directDiscountPercent: 1500 }),
-      villa({ id: "b", rating: { average: 4, count: 2 } }),
+      villa({ directDiscountPercent: 1500 }),
+      villa({ id: "b" }),
     ], labels)).toEqual([
       { stat: "2", label: labels.villaTypes },
       { stat: "15%", label: labels.directSavings },

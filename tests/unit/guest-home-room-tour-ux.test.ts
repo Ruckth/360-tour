@@ -80,7 +80,6 @@ const sampleVilla: PublicVilla = {
   amenities: ["Private pool"],
   tourRoomIds: ["pv-living"],
   directDiscountPercent: 1500,
-  rating: { average: 4.9, count: 12 },
 };
 
 let root: Root | null = null;

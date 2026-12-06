@@ -120,7 +120,6 @@ const sampleVilla: PublicVilla = {
   amenities: ["Private pool", "High-speed Wi-Fi"],
   tourRoomIds: ["pv-living"],
   directDiscountPercent: 1500,
-  rating: { average: 4.9, count: 12 },
 };
 
 

@@ -15,7 +15,9 @@ const tourQueries = new Set([
   "catalog/properties:getTourRooms",
 ]);
 const catalogFunctions = new Map([
-  ["catalog/publicProperties:featuredReviews", "Query"],
+  ["catalog/publicProperties:getBySlug", "Query"],
+  ["catalog/publicProperties:list", "Query"],
+  ["catalog/properties:update", "Mutation"],
   ["pos/orders:listOpenOrders", "Query"],
   ["messaging/adminChat:listSessions", "Query"],
   ["catalog/properties:updateRoom", "Mutation"],

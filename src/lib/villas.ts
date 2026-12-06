@@ -1,7 +1,6 @@
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { resort } from "@/lib/data/resort-config";
-import type { Review } from "@/lib/data/reviews";
 import {
   localizePropertyLike,
   type LocalizableProperty,
@@ -10,14 +9,10 @@ import {
 
 // Admin-managed catalog content comes only from Convex. Bundled translations are presentation.
 
-export type RatingSummary = { average: number; count: number };
-
 export type PublicVilla = LocalizableProperty & {
   rangedPrice?: DbVilla["rangedPrice"];
   currency: string;
   directDiscountPercent: number;
-  /** Null when the villa has no reviews: we never show invented ratings. */
-  rating: RatingSummary | null;
 };
 
 export type VillaCatalog = { source: "db"; villas: PublicVilla[] };
@@ -25,12 +20,22 @@ export type VillaCatalog = { source: "db"; villas: PublicVilla[] };
 export type DbVillaList = FunctionReturnType<typeof api.catalog.publicProperties.list>;
 export type DbVillaDetail = NonNullable<FunctionReturnType<typeof api.catalog.publicProperties.getBySlug>>;
 type DbVilla = DbVillaList["villas"][number];
-type DbReview = DbVillaDetail["reviews"][number];
 
-export function summarizeRatings(reviews: { rating: number }[]): RatingSummary | null {
-  if (!reviews.length) return null;
-  const total = reviews.reduce((sum, review) => sum + review.rating, 0);
-  return { average: Math.round((total / reviews.length) * 100) / 100, count: reviews.length };
+/**
+ * Staff-typed reviews are retired (W9). A backend that still returns review text or a rating
+ * (before its cutover, or after a backend rollback) is emptied here, before the response is
+ * cached or shown. The Convex compatibility fields stay, empty.
+ */
+export function listWithoutRetiredReviews(list: DbVillaList): DbVillaList {
+  return { ...list, villas: list.villas.map(withoutRetiredRating) };
+}
+
+export function detailWithoutRetiredReviews(detail: DbVillaDetail | null): DbVillaDetail | null {
+  return detail && { ...detail, villa: withoutRetiredRating(detail.villa), reviews: [] };
+}
+
+function withoutRetiredRating(villa: DbVilla): DbVilla {
+  return { ...villa, reviewCount: 0, averageRating: null };
 }
 
 export function currencyPrefix(currency: string) {
@@ -58,33 +63,10 @@ export function villaFromDb(row: DbVilla, messages: PublicMessages, localeTag: s
       directDiscountPercent: row.directDiscountPercent,
       translations: row.translations,
       contentEditedAt: row.contentEditedAt,
-      rating:
-        row.reviewCount > 0 && row.averageRating !== null
-          ? { average: row.averageRating, count: row.reviewCount }
-          : null,
     },
     messages,
     localeTag,
   );
-}
-
-export function reviewFromDb(row: DbReview): Review {
-  return {
-    id: row.id,
-    propertyId: row.propertySlug,
-    author: {
-      name: row.authorName,
-      city: row.authorCity,
-      country: row.authorCountry,
-      avatarUrl: row.authorAvatarUrl,
-    },
-    rating: row.rating,
-    title: row.title,
-    body: row.body,
-    date: row.date,
-    verified: row.verified,
-    photos: row.photos,
-  };
 }
 
 /** Missing or empty backend data never invents bookable inventory. */

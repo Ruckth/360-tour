@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Review } from "@/lib/data/reviews";
 import { getLocalizedResort, getPublicMessages } from "@/lib/i18n/server-content";
 import type { PublicVilla } from "@/lib/villas";
 import {
@@ -49,21 +48,7 @@ const sampleVilla: PublicVilla = {
   amenities: ["Private pool", "High-speed Wi-Fi"],
   tourRoomIds: ["pv-living"],
   directDiscountPercent: 1500,
-  rating: { average: 4.9, count: 12 },
 };
-
-const sampleReviews: Review[] = [
-  {
-    id: "rev-1",
-    propertyId: "pool-villa",
-    author: { name: "Nadia", city: "Singapore", country: "Singapore", avatarUrl: "" },
-    rating: 5,
-    title: "Unforgettable view",
-    body: "Waking up to the bay was extraordinary.",
-    date: "2026-09-01",
-    verified: true,
-  },
-];
 
 describe("start room contract & validation", () => {
   it("resolves optional {-$locale} segment with as-needed English canonicalization", () => {
@@ -125,7 +110,6 @@ describe("start room metadata & head builder", () => {
       locale: "th",
       slug: "pool-villa",
       villa: sampleVilla,
-      reviews: sampleReviews,
       meta: {
         title: `Pool Villa — ${resortTh.name}`,
         description: sampleVilla.description,
@@ -178,7 +162,7 @@ describe("start room server orchestration (loadStartRoomData)", () => {
     const getTourModulePreloads = vi.fn(async () => [href]);
     const result = await loadStartRoomData({ slug: "pool-villa", locale }, {
       getStartVilla: async () => ({
-        page: missing ? null : { villa: sampleVilla, reviews: [] },
+        page: missing ? null : { villa: sampleVilla },
         cache,
         ...(recovery ? { recovery: "backoff" as const } : {}),
       }),
@@ -212,7 +196,7 @@ describe("start room server orchestration (loadStartRoomData)", () => {
     const getTourModulePreloads = vi.fn(async (renderer: "three" | "pannellum") => [`/assets/${renderer}.js`]);
     const result = await loadStartRoomData({ slug, locale: "en" }, {
       getStartVilla: async () => ({
-        page: { villa: sampleVilla, reviews: [] },
+        page: { villa: sampleVilla },
         cache: "hit",
         recovery,
       }),
@@ -241,7 +225,7 @@ describe("start room server orchestration (loadStartRoomData)", () => {
   ] as const)("limits the local trial switch to loopback (%s %s)", async (origin, vercelEnv, enabled) => {
     const getTourModulePreloads = vi.fn(async (renderer: "three" | "pannellum") => [`/assets/${renderer}.js`]);
     const result = await loadStartRoomData({ slug: "pool-villa", locale: "en" }, {
-      getStartVilla: async () => ({ page: { villa: sampleVilla, reviews: [] }, cache: "hit" }),
+      getStartVilla: async () => ({ page: { villa: sampleVilla }, cache: "hit" }),
       villaCacheHeader: mockVillaCacheHeader,
       isVillaUnavailableError: (error): error is MockVillaUnavailableError => error instanceof MockVillaUnavailableError,
       getLocalizedResort,
@@ -259,7 +243,7 @@ describe("start room server orchestration (loadStartRoomData)", () => {
 
   it("reads getStartVilla once, falls back to resort description without og:image, and hides x-villa-cache in production", async () => {
     const getStartVilla = vi.fn().mockResolvedValue({
-      page: { villa: { ...sampleVilla, description: "", images: [] }, reviews: [] },
+      page: { villa: { ...sampleVilla, description: "", images: [] } },
       cache: "hit",
     } satisfies StartVillaRead);
     const setResponseStatus = vi.fn();
@@ -286,6 +270,8 @@ describe("start room server orchestration (loadStartRoomData)", () => {
     expect(result.status).toBe("ok");
     if (result.status !== "ok") throw new Error("expected ok");
     expect(result.data.meta.description).toBe(getLocalizedResort("en").description);
+    // Staff-typed reviews are retired (W9): the loader carries none to the page.
+    expect(result.data).not.toHaveProperty("reviews");
     expect(result.data.meta.ogImage).toBeUndefined();
     expect(result.data.meta.canonicalUrl).toBe("https://tour.helpgueststay.com/rooms/pool-villa");
     expect(result.data.cacheHeader).toBeUndefined();
@@ -296,7 +282,7 @@ describe("start room server orchestration (loadStartRoomData)", () => {
 
   it("exposes Preview-only x-villa-cache using villaCacheHeader(read)", async () => {
     const getStartVilla = vi.fn().mockResolvedValue({
-      page: { villa: sampleVilla, reviews: sampleReviews },
+      page: { villa: sampleVilla },
       cache: "stale",
       recovery: "backoff",
     } satisfies StartVillaRead);
@@ -333,7 +319,7 @@ describe("start room server orchestration (loadStartRoomData)", () => {
     { state: "stale", recovery: "backoff", expected: "recovery" },
   ] as const)("publishes the verified Preview cache class for $state/$recovery", async ({ state, recovery, expected }) => {
     const getStartVilla = vi.fn().mockResolvedValue({
-      page: { villa: sampleVilla, reviews: sampleReviews }, cache: state, recovery,
+      page: { villa: sampleVilla }, cache: state, recovery,
     } satisfies StartVillaRead);
     const setResponseHeader = vi.fn();
     const result = await loadStartRoomData(
@@ -637,7 +623,7 @@ describe("start room route static boundary and wiring", () => {
 
       // Happy path shares one getStartVilla read across loader, head, and x-villa-cache header.
       getStartVilla.mockResolvedValueOnce({
-        page: { villa: sampleVilla, reviews: sampleReviews },
+        page: { villa: sampleVilla },
         cache: "hit",
       } satisfies StartVillaRead);
       const ctx = route.options.beforeLoad({

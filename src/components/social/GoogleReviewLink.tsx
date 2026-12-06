@@ -1,7 +1,7 @@
 "use client";
 
 import { api } from "convex/_generated/api";
-import { googleUrl } from "convex/shared/googleReviews";
+import { googleReviewUrl } from "convex/shared/googleReviews";
 import { useQuery } from "convex/react";
 import { ExternalLink } from "lucide-react";
 import { useTranslations } from "@/platform/intl";
@@ -15,7 +15,7 @@ export function useGoogleReviewLinks() {
 /**
  * "Read our reviews on Google" (or "Review us on Google") as a plain link to our own listing.
  * No Google script and no request to Google until the guest taps it. Renders nothing without a
- * saved https Google link, so a missing setting never shows an empty or made-up rating.
+ * saved Google listing or review-form link, so a missing setting never shows an empty or made-up rating.
  */
 export function GoogleReviewLink({
   href,
@@ -27,7 +27,7 @@ export function GoogleReviewLink({
   className?: string;
 }) {
   const t = useTranslations("GoogleReviews");
-  const url = href ? googleUrl(href) : null;
+  const url = href ? googleReviewUrl(href, kind === "read" ? "readUrl" : "writeUrl") : null;
   if (!url) return null;
   return (
     <a
