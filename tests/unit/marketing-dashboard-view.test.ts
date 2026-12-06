@@ -550,7 +550,7 @@ describe("dashboard view", () => {
 
   it("expands secondary metric definitions in place under each metric at phone width", () => {
     const matchMedia = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
-      matches: query === "(width < 640px)",
+      matches: query === "(width < 40rem)",
       media: query,
       onchange: null,
       addEventListener: () => {},

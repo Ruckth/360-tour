@@ -167,7 +167,7 @@ export function OrderStrip({
 
   return (
     <div ref={strip} className={cn("flex items-center px-4 pt-3 pb-2 sm:px-6", phone ? "gap-2" : "flex-wrap gap-x-3 gap-y-2")}>
-      <div className={cn("min-w-0", phone ? "flex-1" : "max-w-full", !source && !view?.parentOrder && "lg:hidden")}>
+      <div className={cn(phone ? "min-w-20 flex-1" : "min-w-0 max-w-full", !source && !view?.parentOrder && "lg:hidden")}>
         {/* Wide screens name the order once, in the order panel beside the catalog (shown from lg). */}
         <p className="truncate text-sm font-semibold lg:hidden" data-testid="order-title">{title}</p>
         {source || view?.parentOrder ? <p className="truncate text-xs text-muted-foreground">
@@ -187,7 +187,7 @@ export function OrderStrip({
           phone, Add booking and New order sit in ⋯, and focus goes back to ⋯. */}
       {payer && !order ? <PendingPayer payer={payer} phone={phone} /> : <Dialog open={panel === "customer"} onOpenChange={(open) => { if (!customerPending) changePanel(open ? "customer" : null); }}>
         <DialogTrigger asChild>
-          <Button variant="outline" className={cn(phone ? "max-w-[40vw] shrink-0 px-3" : "max-w-[60vw]")} disabled={order?.state === "discarded"} aria-label={customer ? `Customer: ${customer.name}. Change customer` : "Customer"}>
+          <Button variant="outline" className={cn(phone ? "max-w-[40vw] min-w-11 shrink px-3" : "max-w-[60vw]")} disabled={order?.state === "discarded"} aria-label={customer ? `Customer: ${customer.name}. Change customer` : "Customer"}>
             {customer ? <UserRound aria-hidden className="size-4" /> : <UserRoundPlus aria-hidden className="size-4" />}
             <span className="truncate">{customer ? customer.name : "Customer"}</span>
           </Button>
@@ -253,7 +253,8 @@ export function OrderStrip({
             <span>New order</span>
           </Button>
         ) : null}
-        {tillOnly ? <CashierAccountMenu /> : null}
+        {/* Marked, so the admin frame's own copy (for pages without this bar) stays hidden. */}
+        {tillOnly ? <span data-till-account="" className="contents"><CashierAccountMenu /></span> : null}
       </div>
     </div>
   );

@@ -256,9 +256,10 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
         </h1>
         {/* Page tools render here (checkout ?timing=1), above the page rather than over it. */}
         <div data-admin-page-tools="" className="flex shrink-0 justify-end gap-2 px-4 pt-2 empty:hidden sm:px-6" />
-        {/* A cashier's account is in the till's bar; on receipts (loading and errors too), here. */}
-        {tillOnly && !checkout ? (
-          <div className="flex shrink-0 justify-end px-4 pt-2 sm:px-6">
+        {/* A cashier's account is in the till's bar. Without it (receipts, a page loading or
+            failing), it shows here. */}
+        {tillOnly ? (
+          <div className="flex shrink-0 justify-end px-4 pt-2 sm:px-6 [main:has([data-till-account])_&]:hidden">
             <CashierAccountMenu />
           </div>
         ) : null}

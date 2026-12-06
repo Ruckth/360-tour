@@ -370,7 +370,7 @@ it("ignores Enter in the catalog search while the payer is checked: no item, no 
 
 it("disables Add booking in the phone More menu while the payer is checked", { timeout: 30_000 }, async () => {
   vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
-    matches: query.includes("640"), media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {},
+    matches: /640px|40rem/.test(query), media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {},
     addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
   }));
   const { backend, customerId } = await setup();

@@ -24,7 +24,7 @@ vi.mock('convex/react', () => ({
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('640'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: /640px|40rem/.test(query), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-01T10:00:00+07:00'));
   state.apply.mockReset().mockResolvedValue({ ok: true, batchId: 'b1', warnings: [], skipped: [], changed: 3 });

@@ -138,8 +138,8 @@ it('gives a cashier the till alone: no top bar, navigation or approvals (their a
   expect(document.body.textContent).not.toContain('Concierge operations');
   // The page is still named, for screen readers.
   expect(document.querySelector('h1.sr-only')?.textContent).toBe('Checkout');
-  // The till's own bar holds the account menu, so the shell adds none.
-  expect(document.querySelector('[aria-label="Account menu"]')).toBeNull();
+  // This page has no till bar (as when checkout fails to load), so the frame shows the account menu.
+  expect(document.querySelector('[aria-label="Account menu"]')).not.toBeNull();
 });
 
 it("keeps a cashier's account on receipts, where the till's bar is gone", async () => {

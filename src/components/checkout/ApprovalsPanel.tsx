@@ -173,13 +173,13 @@ function ApprovalsButton({ heldGoods, publish }: { heldGoods: string | null; pub
             // it, as other dialogs do (kept while a page loads, which then places focus).
             if (!publish) return;
             event.preventDefault();
-            // The opener may be hidden now (a phone turned to an iPad): then the Approvals button on
-            // screen, or the page heading.
+            // The opener may be gone now (the window resized): then the Approvals button or phone
+            // Menu on screen, else the page heading, without scrolling to it.
             const shown = (el: HTMLElement | null) => !!el?.isConnected && el.getClientRects().length > 0;
-            const back = [opener.current, ...document.querySelectorAll<HTMLElement>('[data-testid="approvals-button"]')].find(shown)
-              ?? document.querySelector<HTMLElement>("main h1");
+            const visible = [opener.current, ...document.querySelectorAll<HTMLElement>('[data-testid="approvals-button"], [data-admin-menu]')].find(shown);
+            const back = visible ?? document.querySelector<HTMLElement>("main h1");
             opener.current = null;
-            if (!keepFocusOnClose(back)) back?.focus();
+            if (!keepFocusOnClose(back)) back?.focus({ preventScroll: !visible });
           }}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
