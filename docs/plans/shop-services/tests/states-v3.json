@@ -1,0 +1,2043 @@
+[
+ {
+  "name": "01-shop-home-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop"
+ },
+ {
+  "name": "02-shop-home-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop"
+ },
+ {
+  "name": "03-shop-service-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('.steps').scrollIntoView();\nawait writes;\n})()"
+ },
+ {
+  "name": "04-shop-service-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop/movement",
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=guests][data-value=\"1\"]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "05-shop-details-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=guests][data-value=\"1\"]').click();;\nawait writes;\ndocument.querySelector('[data-action=to-details]').click();\nawait writes;\n})()",
+  "full": false
+ },
+ {
+  "name": "06-shop-promptpay-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=guests][data-value=\"1\"]').click();;\nawait writes;\ndocument.querySelector('[data-action=to-details]').click();;\nawait writes;\ndocument.querySelector('[data-action=checkout]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "07-shop-card-declined-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/massage",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=slot][data-value=\"massage|0|13:00\"]').click();;\nawait writes;\ndocument.querySelector('[data-action=to-details]').click();;\nawait writes;\ndocument.querySelector('[data-action=checkout]').click();;\nawait writes;\ndocument.querySelector('[data-action=card-decline]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "08-shop-confirm-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=guests][data-value=\"1\"]').click();;\nawait writes;\ndocument.querySelector('[data-action=to-details]').click();;\nawait writes;\ndocument.querySelector('[data-action=checkout]').click();;\nawait writes;\ndocument.querySelector('[data-action=pp-confirm]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "09-account-queue-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nconst i=document.querySelector('#pos-search');;\nawait writes;\ni.value='Maya';;\nawait writes;\ni.dispatchEvent(new Event('input',{bubbles:true}));;\nawait writes;\ndocument.querySelector('[data-action=checkin][data-value=\"AC-103\"]').click();;\nawait writes;\ndocument.querySelector('.db [data-action=go][data-value=account]').click();\nawait writes;\n})()",
+  "tall": true
+ },
+ {
+  "name": "10-account-queue-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nconst i=document.querySelector('#pos-search');;\nawait writes;\ni.value='Maya';;\nawait writes;\ni.dispatchEvent(new Event('input',{bubbles:true}));;\nawait writes;\ndocument.querySelector('[data-action=checkin][data-value=\"AC-103\"]').click();;\nawait writes;\ndocument.querySelector('.db [data-action=go][data-value=account]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "11-account-code-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=code-open][data-value=\"AC-102\"]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "12-account-cancel-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=cancel-open][data-value=\"AC-102\"]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "13-account-past-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/bookings",
+  "tall": true
+ },
+ {
+  "name": "14-pos-desk-820",
+  "width": 820,
+  "height": 1180,
+  "hash": "#pos"
+ },
+ {
+  "name": "15-pos-desk-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos"
+ },
+ {
+  "name": "16-pos-pay-820",
+  "width": 820,
+  "height": 1180,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=checkin][data-value=\"AC-107\"]').click();;\nawait writes;\nconst t=document.querySelector('#tendered');;\nawait writes;\nt.value='2000';;\nawait writes;\nt.dispatchEvent(new Event('input',{bubbles:true}));\nawait writes;\n})()"
+ },
+ {
+  "name": "17-pos-receipt-820",
+  "width": 820,
+  "height": 1180,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=checkin][data-value=\"AC-107\"]').click();;\nawait writes;\nconst t=document.querySelector('#tendered');;\nawait writes;\nt.value='2000';;\nawait writes;\nt.dispatchEvent(new Event('input',{bubbles:true}));;\nawait writes;\ndocument.querySelector('[data-action=pos-collect]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "18-pos-walkin-820",
+  "width": 820,
+  "height": 1180,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=walkin]').click();;\nawait writes;\ndocument.querySelector('[data-action=wi-guests][data-value=\"1\"]').click();;\nawait writes;\nconst n=document.querySelector('#wi-name');;\nawait writes;\nn.value='Ma';;\nawait writes;\nn.dispatchEvent(new Event('input',{bubbles:true}));\nawait writes;\n})()"
+ },
+ {
+  "name": "19-pos-takings-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=takings-open]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "20-pos-record-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst i=document.querySelector('#pos-search');;\nawait writes;\ni.value='Maya';;\nawait writes;\ni.dispatchEvent(new Event('input',{bubbles:true}));;\nawait writes;\ndocument.querySelector('[data-action=record][data-value=c1]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "21-pos-search-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "js": "(async()=>{await writes;\nconst i=document.querySelector('#pos-search');;\nawait writes;\ni.value='Maya';;\nawait writes;\ni.dispatchEvent(new Event('input',{bubbles:true}));\nawait writes;\n})()"
+ },
+ {
+  "name": "22-pos-desk-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos"
+ },
+ {
+  "name": "23-settings-1280",
+  "width": 1280,
+  "height": 1500,
+  "hash": "#settings",
+  "full": false
+ },
+ {
+  "name": "24-settings-820",
+  "width": 820,
+  "height": 1180,
+  "hash": "#settings",
+  "full": false
+ },
+ {
+  "name": "25-settings-dirty-error-1280",
+  "width": 1280,
+  "height": 1500,
+  "hash": "#settings",
+  "js": "(async()=>{await writes;\nconst v=document.querySelector('#s-depval');;\nawait writes;\nv.value='1000';;\nawait writes;\nv.dispatchEvent(new Event('input',{bubbles:true}));;\nawait writes;\nconst p=document.querySelector('#s-price');;\nawait writes;\np.value='950';;\nawait writes;\np.dispatchEvent(new Event('input',{bubbles:true}));;\nawait writes;\ndocument.querySelector('[data-action=save-settings]').click();;\nawait writes;\ndocument.querySelector('#sec-booking').scrollIntoView();\nawait writes;\n})()",
+  "full": false
+ },
+ {
+  "name": "26-settings-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": false
+ },
+ {
+  "name": "27-pos-row-menu-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\ndocument.querySelector('.roster [data-row=\"AC-106\"] details').open=true;\nawait writes;\n})()"
+ },
+ {
+  "name": "28-pos-cancel-sheet-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('.roster [data-row=\"AC-106\"] [data-action=staff-cancel]');\nawait writes;\n})()"
+ },
+ {
+  "name": "29-pos-cancel-override-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('.roster [data-row=\"AC-106\"] [data-action=staff-cancel]');;\nawait writes;\nc('[data-action=settle-preset][data-value=refund]');\nawait writes;\n})()"
+ },
+ {
+  "name": "30-account-split-refund-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','AC-102');;\nawait writes;\nc('.results [data-row=\"AC-102\"] [data-action=collect]');;\nawait writes;\nc('[data-action=tender]');;\nawait writes;\nc('[data-action=pos-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('.db [data-action=go][data-value=account]');;\nawait writes;\nc('.acct-tabs [data-value=bookings]');;\nawait writes;\nc('[data-booking=\"AC-102\"]');;\nawait writes;\nc('[data-action=cancel-open][data-value=\"AC-102\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "31-pos-split-refund-done-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','AC-102');;\nawait writes;\nc('.results [data-row=\"AC-102\"] [data-action=collect]');;\nawait writes;\nc('[data-action=tender]');;\nawait writes;\nc('[data-action=pos-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('.results [data-row=\"AC-102\"] [data-action=staff-cancel]');;\nawait writes;\nc('#overlay [data-action=settle-confirm]');\nawait writes;\n})()"
+ },
+ {
+  "name": "32-account-missed-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nc('[data-action=pp-confirm]');;\nawait writes;\nt('#clock','1110');;\nawait writes;\nc('.db [data-action=go][data-value=account]');;\nawait writes;\nc('.acct-tabs [data-value=bookings]');;\nawait writes;\n})()",
+  "tall": true
+ },
+ {
+  "name": "33-pos-missed-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#clock','1110');;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "34-pos-closed-queue-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','Maya');;\nawait writes;\nc('[data-action=checkin][data-value=\"AC-103\"]');;\nawait writes;\nc('[data-action=clear-search]');;\nawait writes;\nt('#clock','1110');;\nawait writes;\nc('[data-action=pos-session][data-value=\"soundbath|0|17:30\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "35-pos-closed-queue-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','Maya');;\nawait writes;\nc('[data-action=checkin][data-value=\"AC-103\"]');;\nawait writes;\nc('[data-action=clear-search]');;\nawait writes;\nt('#clock','1110');;\nawait writes;\nc('[data-action=pos-session][data-value=\"soundbath|0|17:30\"]');;\nawait writes;\ndocument.querySelector('#q-title').scrollIntoView();\nawait writes;\n})()",
+  "full": false
+ },
+ {
+  "name": "36-pos-queue-remove-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=movement]');;\nawait writes;\nc('[data-action=wi-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nt('#wi-name','Walk Four');;\nawait writes;\nc('[data-action=tender]');;\nawait writes;\nc('[data-action=wi-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=movement]');;\nawait writes;\nc('[data-action=wi-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nt('#wi-name','Walk Queue');;\nawait writes;\nc('[data-action=pos-method][data-value=Card]');;\nawait writes;\nc('[data-action=wi-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('.qrow [data-action=q-remove]');\nawait writes;\n})()"
+ },
+ {
+  "name": "37-pos-pay-queue-820",
+  "width": 820,
+  "height": 1180,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','Leo');;\nawait writes;\nc('.results [data-action=checkin][data-value=\"AC-112\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "38-pos-pass-later-session-820",
+  "width": 820,
+  "height": 1180,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event(i.type==='time'?'change':'input',{bubbles:true}))};;\nawait writes;\nc('.db [data-action=go][data-value=settings]');;\nawait writes;\nc('[data-action=add-time]');;\nawait writes;\nt('#s-time-2','09:00');;\nawait writes;\nc('[data-action=save-settings]');;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nt('#clock','510');;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=movement]');;\nawait writes;\nc('[data-action=wi-session][data-value=\"movement|0|08:00\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nt('#wi-name','Early Four');;\nawait writes;\nc('[data-action=tender]');;\nawait writes;\nc('[data-action=wi-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=movement]');;\nawait writes;\nc('[data-action=wi-session][data-value=\"movement|0|08:00\"]');;\nawait writes;\nt('#wi-name','Early One');;\nawait writes;\nc('[data-action=tender]');;\nawait writes;\nc('[data-action=wi-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nt('#pos-search','Priya');;\nawait writes;\nc('.results [data-action=checkin][data-value=\"AC-109\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "39-settings-new-service-1280",
+  "width": 1280,
+  "height": 1500,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-new]');\nawait writes;\n})()"
+ },
+ {
+  "name": "40-settings-new-service-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-new]');\nawait writes;\n})()"
+ },
+ {
+  "name": "41-settings-private-error-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-kind][data-value=private]');;\nawait writes;\nc('[data-action=save-settings]');;\nawait writes;\ndocument.querySelector('#sec-details').scrollIntoView();\nawait writes;\n})()"
+ },
+ {
+  "name": "42-account-passes-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','Maya');;\nawait writes;\nc('[data-action=checkin][data-value=\"AC-103\"]');;\nawait writes;\nc('.db [data-action=go][data-value=account]');;\nawait writes;\nc('.acct-tabs [data-value=bookings]');;\nawait writes;\n})()",
+  "tall": true
+ },
+ {
+  "name": "43-pos-call-next-pay-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','Leo');;\nawait writes;\nc('.results [data-action=checkin][data-value=\"AC-112\"]');;\nawait writes;\nc('[data-action=pos-checkin-unpaid]');;\nawait writes;\nc('[data-action=clear-search]');;\nawait writes;\nc('[data-action=pos-session][data-value=\"soundbath|0|17:30\"]');;\nawait writes;\nc('[data-action=call-next]');\nawait writes;\n})()"
+ },
+ {
+  "name": "44-pos-queue-chip-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','Leo');;\nawait writes;\nc('.results [data-action=checkin][data-value=\"AC-112\"]');;\nawait writes;\nc('[data-action=pos-checkin-unpaid]');;\nawait writes;\nc('[data-action=clear-search]');;\nawait writes;\nc('[data-action=pos-session][data-value=\"soundbath|0|17:30\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "45-account-pay-at-shop-cancel-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=type][data-value=dated]');;\nawait writes;\nc('[data-action=day][data-value=\"0\"]');;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nc('[data-action=acct-booking]');;\nawait writes;\nc('[data-action=paybal-open]');;\nawait writes;\nc('[data-action=pp-confirm]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('[data-action=ask-open][data-value^=cancel]');\nawait writes;\n})()"
+ },
+ {
+  "name": "46-account-day-pass-card-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=type][data-value=dated]');;\nawait writes;\nc('[data-action=day][data-value=\"0\"]');;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nc('[data-action=acct-booking]');\nawait writes;\n})()",
+  "tall": true
+ },
+ {
+  "name": "47-settings-day-removal-error-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-svc][data-value=soundbath]');;\nawait writes;\nc('#s-day-0');;\nawait writes;\nc('[data-action=remove-time][data-value=\"0\"]');;\nawait writes;\ndocument.querySelector('#sec-schedule').scrollIntoView();\nawait writes;\n})()"
+ },
+ {
+  "name": "48-settings-day-removal-error-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-svc][data-value=soundbath]');;\nawait writes;\nc('#s-day-0');;\nawait writes;\ndocument.querySelector('#e-s-days').scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "49-pos-walkin-partial-seats-820",
+  "width": 820,
+  "height": 1180,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=movement]');;\nawait writes;\nc('[data-action=wi-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nt('#wi-name','Pair');;\nawait writes;\nc('[data-action=tender]');;\nawait writes;\nc('[data-action=wi-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=movement]');;\nawait writes;\nc('[data-action=wi-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "50-pos-closed-queue-cancel-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=movement]');;\nawait writes;\nc('[data-action=wi-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nt('#wi-name','Walk Four');;\nawait writes;\nc('[data-action=tender]');;\nawait writes;\nc('[data-action=wi-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nt('#pos-search','Priya');;\nawait writes;\nc('.results [data-action=checkin][data-value=\"AC-109\"]');;\nawait writes;\nc('[data-action=pos-checkin-unpaid]');;\nawait writes;\nc('[data-action=clear-search]');;\nawait writes;\nt('#clock','1110');;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "51-pos-closed-queue-cancel-sheet-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=movement]');;\nawait writes;\nc('[data-action=wi-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nt('#wi-name','Walk Four');;\nawait writes;\nc('[data-action=tender]');;\nawait writes;\nc('[data-action=wi-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nt('#pos-search','Priya');;\nawait writes;\nc('.results [data-action=checkin][data-value=\"AC-109\"]');;\nawait writes;\nc('[data-action=pos-checkin-unpaid]');;\nawait writes;\nc('[data-action=clear-search]');;\nawait writes;\nt('#clock','1110');;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('[data-action=q-refund]');\nawait writes;\n})()"
+ },
+ {
+  "name": "52-pos-late-checkin-820",
+  "width": 820,
+  "height": 1180,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#clock','1110');;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('.roster [data-row=\"AC-106\"] [data-action=checkin]');\nawait writes;\n})()"
+ },
+ {
+  "name": "53-settings-late-rule-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-svc][data-value=massage]');;\nawait writes;\ndocument.querySelector('#sec-cancel').scrollIntoView();\nawait writes;\n})()"
+ },
+ {
+  "name": "54-pos-plan-attention-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('[data-action=plan-edit]');;\nawait writes;\nc('[data-action=plan-save]');;\nawait writes;\nc('.db [data-action=go][data-value=settings]');;\nawait writes;\nt('#s-duration','90');;\nawait writes;\nc('[data-action=save-settings]');;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nS.sessions['movement|0|10:00'].plan.forEach(r=>{if(r[2]===90)r[2]=60});;\nawait writes;\nsave();;\nawait writes;\npaint();;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\ndocument.querySelector('.plan-panel').scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "55-settings-duration-warning-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('[data-action=plan-edit]');;\nawait writes;\nc('[data-action=plan-save]');;\nawait writes;\nc('.db [data-action=go][data-value=settings]');;\nawait writes;\nt('#s-duration','90');;\nawait writes;\ndocument.querySelector('#dur-warn').scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "56-settings-private-blocked-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('.db [data-action=go][data-value=settings]');;\nawait writes;\nc('[data-action=set-svc][data-value=massage]');;\nawait writes;\nc('[data-action=set-kind][data-value=group]');;\nawait writes;\nt('#s-capacity','8');;\nawait writes;\nt('#s-max','4');;\nawait writes;\nt('#pl-set-0-0','Sea sala');;\nawait writes;\nc('[data-action=save-settings]');;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=massage]');;\nawait writes;\nc('[data-action=wi-session][data-value=\"massage|0|10:00\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nt('#wi-name','Trio');;\nawait writes;\nc('[data-action=tender]');;\nawait writes;\nc('[data-action=wi-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('[data-action=pos-session][data-value=\"massage|0|10:00\"]');;\nawait writes;\nc('[data-action=plan-edit]');;\nawait writes;\nt('#plan-limit','12');;\nawait writes;\nt('#pl-pos-0-0','Sea sala');;\nawait writes;\nc('[data-action=plan-save]');;\nawait writes;\nc('.db [data-action=go][data-value=settings]');;\nawait writes;\nc('[data-action=set-svc][data-value=massage]');;\nawait writes;\nc('[data-action=set-kind][data-value=private]');;\nawait writes;\nc('[data-action=save-settings]');;\nawait writes;\ndocument.querySelector('#e-s-kind').scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "57-pos-private-plan-editor-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('.db [data-action=go][data-value=settings]');;\nawait writes;\nc('[data-action=set-svc][data-value=massage]');;\nawait writes;\nc('[data-action=set-kind][data-value=group]');;\nawait writes;\nt('#s-capacity','8');;\nawait writes;\nt('#s-max','4');;\nawait writes;\nt('#pl-set-0-0','Sea sala');;\nawait writes;\nc('[data-action=save-settings]');;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=massage]');;\nawait writes;\nc('[data-action=wi-session][data-value=\"massage|0|10:00\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nt('#wi-name','Trio');;\nawait writes;\nc('[data-action=tender]');;\nawait writes;\nc('[data-action=wi-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('[data-action=pos-session][data-value=\"massage|0|10:00\"]');;\nawait writes;\nc('[data-action=plan-edit]');;\nawait writes;\nt('#plan-limit','12');;\nawait writes;\nt('#pl-pos-0-0','Sea sala');;\nawait writes;\nc('[data-action=plan-save]');;\nawait writes;\nObject.assign(S.services.massage,{kind:'private',capacity:1});;\nawait writes;\nS.services.massage.policy.maxGuests=1;;\nawait writes;\nsave();;\nawait writes;\npaint();;\nawait writes;\nc('[data-action=pos-session][data-value=\"massage|0|10:00\"]');;\nawait writes;\nc('[data-action=plan-edit]');;\nawait writes;\ndocument.querySelector('.plan-panel').scrollIntoView({block:'start'});\nawait writes;\n})()"
+ },
+ {
+  "name": "58-pos-daypass-choice-820",
+  "width": 820,
+  "height": 1180,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event(i.type==='time'?'change':'input',{bubbles:true}))};;\nawait writes;\nc('.db [data-action=go][data-value=settings]');;\nawait writes;\nc('[data-action=add-time]');;\nawait writes;\nt('#s-time-2','09:00');;\nawait writes;\nc('[data-action=save-settings]');;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nt('#clock','510');;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=movement]');;\nawait writes;\nc('[data-action=wi-session][data-value=\"movement|0|08:00\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nt('#wi-name','Three');;\nawait writes;\nc('[data-action=tender]');;\nawait writes;\nc('[data-action=wi-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=movement]');;\nawait writes;\nc('[data-action=wi-session][data-value=\"movement|0|08:00\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nt('#wi-name','QueueThree');;\nawait writes;\nc('[data-action=tender]');;\nawait writes;\nc('[data-action=wi-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nt('#pos-search','Priya');;\nawait writes;\nc('.results [data-action=checkin][data-value=\"AC-109\"]');;\nawait writes;\n})()"
+ },
+ {
+  "name": "59-pos-daypass-choice-queue-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event(i.type==='time'?'change':'input',{bubbles:true}))};;\nawait writes;\nc('.db [data-action=go][data-value=settings]');;\nawait writes;\nc('[data-action=add-time]');;\nawait writes;\nt('#s-time-2','09:00');;\nawait writes;\nc('[data-action=save-settings]');;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nt('#clock','510');;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=movement]');;\nawait writes;\nc('[data-action=wi-session][data-value=\"movement|0|08:00\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nt('#wi-name','Three');;\nawait writes;\nc('[data-action=tender]');;\nawait writes;\nc('[data-action=wi-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=movement]');;\nawait writes;\nc('[data-action=wi-session][data-value=\"movement|0|08:00\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');;\nawait writes;\nt('#wi-name','QueueThree');;\nawait writes;\nc('[data-action=tender]');;\nawait writes;\nc('[data-action=wi-collect]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nt('#pos-search','Priya');;\nawait writes;\nc('.results [data-action=checkin][data-value=\"AC-109\"]');;\nawait writes;\nc('#pick-queue');\nawait writes;\ndocument.querySelector('#overlay .ov-panel').scrollTop=0;\n})()"
+ },
+ {
+  "name": "60-pos-checkin-opens-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\ndocument.querySelector('#arr-title').scrollIntoView({block:'start'});\nawait writes;\n})()"
+ },
+ {
+  "name": "61-pos-walkin-wait-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-svc][data-value=soundbath]');\nawait writes;\n})()"
+ },
+ {
+  "name": "62-account-pass-opens-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-103",
+  "full": false
+ },
+ {
+  "name": "63-settings-private-deposit-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-svc][data-value=massage]');;\nawait writes;\nt('#s-term-timed','deposit');;\nawait writes;\nt('#s-late','keep-deposit');;\nawait writes;\ndocument.querySelector('#sec-cancel').scrollIntoView();\nawait writes;\n})()"
+ },
+ {
+  "name": "64-shop-private-deposit-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "tall": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-svc][data-value=massage]');;\nawait writes;\nt('#s-term-timed','deposit');;\nawait writes;\nt('#s-late','keep-deposit');;\nawait writes;\nc('[data-action=save-settings]');;\nawait writes;\nc('.db [data-action=go][data-value=shop]');;\nawait writes;\nc('[data-action=book][data-value=massage]');;\nawait writes;\nc('[data-action=day][data-value=\"1\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "65-settings-savebar-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-svc][data-value=soundbath]');;\nawait writes;\nc('#s-day-0');\nawait writes;\n})()"
+ },
+ {
+  "name": "66-settings-savebar-820",
+  "width": 820,
+  "height": 1180,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-svc][data-value=soundbath]');;\nawait writes;\nc('#s-day-0');\nawait writes;\n})()"
+ },
+ {
+  "name": "67-settings-first-error-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-svc][data-value=soundbath]');;\nawait writes;\nc('#s-day-0');;\nawait writes;\nc('[data-action=first-error]');\nawait writes;\n})()"
+ },
+ {
+  "name": "68-account-shop-only-unpaid-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-svc][data-value=movement]');;\nawait writes;\nt('#s-term-timed','shop');;\nawait writes;\nt('#s-term-dated','shop');;\nawait writes;\nt('#s-term-open','shop');;\nawait writes;\nc('#s-online-PromptPay');;\nawait writes;\nc('#s-online-Card');;\nawait writes;\nt('#s-late','refund');;\nawait writes;\nc('[data-action=save-settings]');;\nawait writes;\nc('.db [data-action=go][data-value=shop]');;\nawait writes;\nc('[data-action=book][data-value=movement]');;\nawait writes;\nc('[data-action=day][data-value=\"0\"]');;\nawait writes;\nc('[data-action=slot][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nconst ref=document.querySelector('#confirm-ref').textContent;;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('[data-row=\"'+ref+'\"] [data-action=checkin]');;\nawait writes;\nc('[data-action=pos-checkin-unpaid]');;\nawait writes;\nc('.db [data-action=go][data-value=account]');;\nawait writes;\nc('.acct-tabs [data-value=bookings]');;\nawait writes;\nc('[data-booking=\"'+ref+'\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "69-account-unpaid-online-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-svc][data-value=movement]');;\nawait writes;\nt('#s-term-timed','shop');;\nawait writes;\nt('#s-late','refund');;\nawait writes;\nc('[data-action=save-settings]');;\nawait writes;\nc('.db [data-action=go][data-value=shop]');;\nawait writes;\nc('[data-action=book][data-value=movement]');;\nawait writes;\nc('[data-action=day][data-value=\"0\"]');;\nawait writes;\nc('[data-action=slot][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nconst ref=document.querySelector('#confirm-ref').textContent;;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('[data-row=\"'+ref+'\"] [data-action=checkin]');;\nawait writes;\nc('[data-action=pos-checkin-unpaid]');;\nawait writes;\nc('.db [data-action=go][data-value=account]');;\nawait writes;\nc('.acct-tabs [data-value=bookings]');;\nawait writes;\nc('[data-booking=\"'+ref+'\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "70-r5-account-overview-queue-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','Maya');;\nawait writes;\nc('[data-action=checkin][data-value=\"AC-103\"]');;\nawait writes;\nc('.db [data-action=go][data-value=account]');;\nawait writes;\n})()",
+  "tall": true
+ },
+ {
+  "name": "71-r5-account-overview-queue-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','Maya');;\nawait writes;\nc('[data-action=checkin][data-value=\"AC-103\"]');;\nawait writes;\nc('.db [data-action=go][data-value=account]');;\nawait writes;\n})()"
+ },
+ {
+  "name": "72-r5-my-bookings-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/bookings",
+  "tall": true
+ },
+ {
+  "name": "73-r5-booking-detail-top-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false
+ },
+ {
+  "name": "74-r5-checkin-code-sheet-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=code-open]');\nawait writes;\n})()"
+ },
+ {
+  "name": "75-r5-self-cancel-split-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=paybal-open]');;\nawait writes;\nc('[data-action=pay-tab][data-value=Card]');;\nawait writes;\nc('[data-action=card-pay]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('[data-action=cancel-open]');\nawait writes;\n})()"
+ },
+ {
+  "name": "76-r5-ask-to-cancel-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='630';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=ask-open][data-value^=cancel]');;\nawait writes;\nt('#ask-msg','Our flight moved to Sunday morning.');\nawait writes;\n})()"
+ },
+ {
+  "name": "77-r5-request-pending-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='630';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=ask-open][data-value^=cancel]');;\nawait writes;\nt('#ask-msg','Our flight moved to Sunday morning.');;\nawait writes;\nc('[data-action=ask-send]');\nawait writes;\n})()",
+  "tall": true
+ },
+ {
+  "name": "78-r5-points-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/points",
+  "tall": true
+ },
+ {
+  "name": "79-r5-wallet-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/wallet",
+  "tall": true
+ },
+ {
+  "name": "80-r5-settings-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/settings",
+  "tall": true
+ },
+ {
+  "name": "81-r5-pos-to-chase-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/booking/AC-102",
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=cancel-open][data-value=\"AC-102\"]');;\nawait writes;\nc('[data-action=cancel-confirm]');;\nawait writes;\nc('.db [data-action=go][data-value=shop]');;\nawait writes;\nc('[data-action=book][data-value=massage]');;\nawait writes;\nc('[data-action=day][data-value=\"0\"]');;\nawait writes;\nc('[data-action=slot][data-value=\"massage|0|13:00\"]');;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nc('[data-action=card-pay]');;\nawait writes;\nc('[data-action=acct-booking]');;\nawait writes;\nc('[data-action=ask-open][data-value^=change]');;\nawait writes;\nt('#ask-day','1');;\nawait writes;\nt('#ask-time','13:00');;\nawait writes;\nt('#ask-msg','Feeling unwell today. Tomorrow at the same time?');;\nawait writes;\nc('[data-action=ask-send]');;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nc('#chase-btn');\nawait writes;\n})()",
+  "full": false
+ },
+ {
+  "name": "82-r5-pos-to-chase-820",
+  "width": 820,
+  "height": 1000,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=cancel-open][data-value=\"AC-102\"]');;\nawait writes;\nc('[data-action=cancel-confirm]');;\nawait writes;\nc('.db [data-action=go][data-value=shop]');;\nawait writes;\nc('[data-action=book][data-value=massage]');;\nawait writes;\nc('[data-action=day][data-value=\"0\"]');;\nawait writes;\nc('[data-action=slot][data-value=\"massage|0|13:00\"]');;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nc('[data-action=card-pay]');;\nawait writes;\nc('[data-action=acct-booking]');;\nawait writes;\nc('[data-action=ask-open][data-value^=change]');;\nawait writes;\nt('#ask-day','1');;\nawait writes;\nt('#ask-time','13:00');;\nawait writes;\nt('#ask-msg','Feeling unwell today. Tomorrow at the same time?');;\nawait writes;\nc('[data-action=ask-send]');;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nc('#chase-btn');\nawait writes;\n})()"
+ },
+ {
+  "name": "83-r5-pos-customer-record-1280",
+  "width": 1280,
+  "height": 1500,
+  "hash": "#account/booking/AC-102",
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=cancel-open][data-value=\"AC-102\"]');;\nawait writes;\nc('[data-action=cancel-confirm]');;\nawait writes;\nc('.db [data-action=go][data-value=shop]');;\nawait writes;\nc('[data-action=book][data-value=massage]');;\nawait writes;\nc('[data-action=day][data-value=\"0\"]');;\nawait writes;\nc('[data-action=slot][data-value=\"massage|0|13:00\"]');;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nc('[data-action=card-pay]');;\nawait writes;\nc('[data-action=acct-booking]');;\nawait writes;\nc('[data-action=ask-open][data-value^=change]');;\nawait writes;\nt('#ask-day','1');;\nawait writes;\nt('#ask-time','13:00');;\nawait writes;\nt('#ask-msg','Feeling unwell today. Tomorrow at the same time?');;\nawait writes;\nc('[data-action=ask-send]');;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nt('#pos-search','Maya');;\nawait writes;\nc('.results [data-action=record][data-value=c1]');\nawait writes;\n})()",
+  "full": false
+ },
+ {
+  "name": "84-r5-staff-change-picker-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=cancel-open][data-value=\"AC-102\"]');;\nawait writes;\nc('[data-action=cancel-confirm]');;\nawait writes;\nc('.db [data-action=go][data-value=shop]');;\nawait writes;\nc('[data-action=book][data-value=massage]');;\nawait writes;\nc('[data-action=day][data-value=\"0\"]');;\nawait writes;\nc('[data-action=slot][data-value=\"massage|0|13:00\"]');;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nc('[data-action=card-pay]');;\nawait writes;\nc('[data-action=acct-booking]');;\nawait writes;\nc('[data-action=ask-open][data-value^=change]');;\nawait writes;\nt('#ask-day','1');;\nawait writes;\nt('#ask-time','13:00');;\nawait writes;\nt('#ask-msg','Feeling unwell today. Tomorrow at the same time?');;\nawait writes;\nc('[data-action=ask-send]');;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nc('#chase-btn');;\nawait writes;\nc('#overlay [data-action=staff-change]');\nawait writes;\n})()"
+ },
+ {
+  "name": "85-r5-request-resolved-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='630';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=ask-open][data-value^=cancel]');;\nawait writes;\nc('[data-action=ask-send]');;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nc('#chase-btn');;\nawait writes;\nc('#overlay [data-action=staff-cancel]');;\nawait writes;\nc('#overlay [data-action=settle-confirm]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('.db [data-action=go][data-value=account]');;\nawait writes;\nc('.acct-tabs [data-value=bookings]');;\nawait writes;\nc('[data-booking=\"AC-102\"]');\nawait writes;\n})()",
+  "tall": true
+ },
+ {
+  "name": "86-r5-settings-name-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=name-change]');;\nawait writes;\nt('#acct-name','Maya Chen-Lopez');;\nawait writes;\nc('[data-action=name-save]');\nawait writes;\n})()"
+ },
+ {
+  "name": "87-r6-account-header-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account",
+  "tall": true
+ },
+ {
+  "name": "88-r6-account-header-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account"
+ },
+ {
+  "name": "89-r6-request-closed-by-noshow-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "tall": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nc('[data-action=pp-confirm]');;\nawait writes;\nconst ref=document.querySelector('#confirm-ref').textContent;;\nawait writes;\nc('[data-action=acct-booking]');;\nawait writes;\nc('[data-action=ask-open][data-value^=change]');;\nawait writes;\nc('[data-action=ask-send]');;\nawait writes;\n{const k=document.querySelector('#clock');k.value='630';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('[data-row=\"'+ref+'\"] [data-action=noshow]');;\nawait writes;\nc('[data-action=settle-confirm]');;\nawait writes;\nc('.db [data-action=go][data-value=account]');;\nawait writes;\nc('.acct-tabs [data-value=bookings]');;\nawait writes;\nc('[data-booking=\"'+ref+'\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "90-r6-resolve-request-first-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop/movement",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nc('[data-action=pp-confirm]');;\nawait writes;\nconst ref=document.querySelector('#confirm-ref').textContent;;\nawait writes;\nc('[data-action=acct-booking]');;\nawait writes;\nc('[data-action=ask-open][data-value^=cancel]');;\nawait writes;\nt('#ask-msg','Sick today');;\nawait writes;\nc('[data-action=ask-send]');;\nawait writes;\n{const k=document.querySelector('#clock');k.value='630';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\ndocument.querySelector('[data-row=\"'+ref+'\"]').scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "91-r6-pay-at-shop-paid-early-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "tall": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=type][data-value=dated]');;\nawait writes;\nc('[data-action=day][data-value=\"0\"]');;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nc('[data-action=acct-booking]');;\nawait writes;\nc('[data-action=paybal-open]');;\nawait writes;\nc('[data-action=pp-confirm]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nwindow.scrollTo(0,0);\nawait writes;\n})()"
+ },
+ {
+  "name": "92-r6-pay-warning-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-svc][data-value=massage]');;\nawait writes;\nt('#s-term-timed','shop');;\nawait writes;\nc('[data-action=save-settings]');;\nawait writes;\nc('.db [data-action=go][data-value=shop]');;\nawait writes;\nc('[data-action=book][data-value=massage]');;\nawait writes;\nc('[data-action=day][data-value=\"0\"]');;\nawait writes;\nc('[data-action=slot][data-value=\"massage|0|13:00\"]');;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nc('[data-action=acct-booking]');;\nawait writes;\ndocument.querySelector('#pay-warning').scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "93-r6-staff-move-deadline-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='630';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=ask-open][data-value^=change]');;\nawait writes;\nt('#ask-day','2');;\nawait writes;\nc('[data-action=ask-send]');;\nawait writes;\nc('.db [data-action=go][data-value=pos]');;\nawait writes;\nc('#chase-btn');;\nawait writes;\nc('#overlay [data-action=staff-change]');\nawait writes;\n})()"
+ },
+ {
+  "name": "94-r6-focus-pay-drawer-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('.roster [data-row=\"AC-106\"] [data-action=checkin]').click();;\nawait writes;\nconst f=[...document.querySelectorAll('#overlay .ov-panel button:not([disabled])')];;\nawait writes;\nf[2].focus();;\nawait writes;\ndocument.title='active:'+(document.activeElement.closest('#overlay')?'inside':'outside');\nawait writes;\n})()"
+ },
+ {
+  "name": "95-r6-settings-consent-birthday-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=date-change][data-value=birthday]');;\nawait writes;\nt('#acct-birthday-m','2');;\nawait writes;\nt('#acct-birthday-d','31');;\nawait writes;\nc('[data-action=date-save]');;\nawait writes;\ndocument.querySelector('#h-name').scrollIntoView();\nawait writes;\n})()"
+ },
+ {
+  "name": "96-r6-settings-offers-consent-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst k=document.querySelector('#ok-WhatsApp');;\nawait writes;\nk.click();;\nawait writes;\ndocument.querySelector('#h-off').scrollIntoView();\nawait writes;\n})()"
+ },
+ {
+  "name": "97-r6-missed-settle-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nc('[data-action=pp-confirm]');;\nawait writes;\nconst ref=document.querySelector('#confirm-ref').textContent;;\nawait writes;\nc('[data-action=acct-booking]');;\nawait writes;\n{const k=document.querySelector('#clock');k.value='720';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\nc('.db [data-action=go][data-value=account]');;\nawait writes;\nc('.acct-tabs [data-value=bookings]');;\nawait writes;\nc('[data-booking=\"'+ref+'\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "98-r6-takings-missed-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='720';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n;;\nawait writes;\ndocument.querySelector('#takings-btn').click();;\nawait writes;\ndocument.querySelector('#overlay .ov-panel').scrollTop=400;\nawait writes;\n})()"
+ },
+ {
+  "name": "99-r8-settle-sheet-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('.roster [data-row=\"AC-106\"] [data-action=staff-cancel]');;\nawait writes;\nt('#settle-refund','100');;\nawait writes;\nt('#settle-voucher','100');;\nawait writes;\n})()"
+ },
+ {
+  "name": "100-r8-settle-sheet-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('.roster [data-row=\"AC-106\"] [data-action=staff-cancel]');;\nawait writes;\nt('#settle-refund','100');;\nawait writes;\nt('#settle-voucher','100');;\nawait writes;\n})()"
+ },
+ {
+  "name": "101-r8-voucher-wallet-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/wallet"
+ },
+ {
+  "name": "102-r8-voucher-wallet-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/wallet",
+  "tall": true
+ },
+ {
+  "name": "103-r8-voucher-checkout-split-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop/massage",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('#f-voucher');;\nawait writes;\n})()"
+ },
+ {
+  "name": "104-r8-voucher-checkout-split-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/massage",
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('#f-voucher');;\nawait writes;\n})()",
+  "tall": true
+ },
+ {
+  "name": "105-r8-voucher-checkout-covered-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop/movement",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('#f-voucher');;\nawait writes;\n})()"
+ },
+ {
+  "name": "106-r8-voucher-checkout-covered-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('#f-voucher');;\nawait writes;\n})()",
+  "tall": true
+ },
+ {
+  "name": "107-r8-pos-voucher-tender-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','AC-102');;\nawait writes;\nc('.results [data-row=\"AC-102\"] [data-action=collect]');;\nawait writes;\nc('#pos-voucher');;\nawait writes;\n})()"
+ },
+ {
+  "name": "108-r8-pos-voucher-tender-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','AC-102');;\nawait writes;\nc('.results [data-row=\"AC-102\"] [data-action=collect]');;\nawait writes;\nc('#pos-voucher');;\nawait writes;\n})()"
+ },
+ {
+  "name": "109-r8-open-pass-validity-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop/soundbath",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=type][data-value=open]');;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nc('[data-action=pp-confirm]');;\nawait writes;\n})()"
+ },
+ {
+  "name": "110-r8-open-pass-validity-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/soundbath",
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=type][data-value=open]');;\nawait writes;\nc('[data-action=to-details]');;\nawait writes;\nc('[data-action=checkout]');;\nawait writes;\nc('[data-action=pp-confirm]');;\nawait writes;\n})()"
+ },
+ {
+  "name": "111-r8-settings-passdays-cancellation-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#settings",
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-svc][data-value=soundbath]');;\nawait writes;\n})()"
+ },
+ {
+  "name": "112-r8-settings-passdays-cancellation-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=set-svc][data-value=soundbath]');;\nawait writes;\n})()"
+ },
+ {
+  "name": "113-r8-pos-expired-pass-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','AC-114');;\nawait writes;\n})()"
+ },
+ {
+  "name": "114-r8-pos-expired-pass-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','AC-114');;\nawait writes;\n})()"
+ },
+ {
+  "name": "115-r8-pos-extend-sheet-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','AC-114');;\nawait writes;\nc('.results [data-row=\"AC-114\"] [data-action=pass-extend]');;\nawait writes;\nc('[data-action=extend-days][data-value=\"60\"]');;\nawait writes;\n})()"
+ },
+ {
+  "name": "116-r8-pos-extend-sheet-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','AC-114');;\nawait writes;\nc('.results [data-row=\"AC-114\"] [data-action=pass-extend]');;\nawait writes;\nc('[data-action=extend-days][data-value=\"60\"]');;\nawait writes;\n})()"
+ },
+ {
+  "name": "117-r8-guest-expired-pass-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/booking/AC-103",
+  "js": "(async()=>{await writes;\nS.bookings['AC-103'].validUntil=-3;;\nawait writes;\nsave();;\nawait writes;\npaint();;\nawait writes;\n})()"
+ },
+ {
+  "name": "118-r8-guest-expired-pass-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-103",
+  "tall": true,
+  "js": "(async()=>{await writes;\nS.bookings['AC-103'].validUntil=-3;;\nawait writes;\nsave();;\nawait writes;\npaint();;\nawait writes;\n})()"
+ },
+ {
+  "name": "119-r8-staff-move-menu-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\ndocument.querySelector('.roster [data-row=\"AC-106\"] details').open=true;;\nawait writes;\ndocument.querySelector('.roster [data-row=\"AC-106\"]').scrollIntoView({block:'center'});;\nawait writes;\n})()"
+ },
+ {
+  "name": "120-r8-staff-move-menu-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\ndocument.querySelector('.roster [data-row=\"AC-106\"] details').open=true;;\nawait writes;\ndocument.querySelector('.roster [data-row=\"AC-106\"]').scrollIntoView({block:'center'});;\nawait writes;\n})()"
+ },
+ {
+  "name": "121-r8-staff-move-sheet-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('.roster [data-row=\"AC-106\"] [data-action=staff-move]');;\nawait writes;\nc('[data-action=resched-day][data-value=\"1\"]');;\nawait writes;\n})()"
+ },
+ {
+  "name": "122-r8-staff-move-sheet-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('.roster [data-row=\"AC-106\"] [data-action=staff-move]');;\nawait writes;\nc('[data-action=resched-day][data-value=\"1\"]');;\nawait writes;\n})()"
+ },
+ {
+  "name": "123-r8-phone-booking-day-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-day][data-value=\"1\"]');;\nawait writes;\nt('#wi-name','Ploy Phone');;\nawait writes;\nc('[data-action=wi-pay][data-value=later]');;\nawait writes;\n})()"
+ },
+ {
+  "name": "124-r8-phone-booking-day-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nc('[data-action=walkin]');;\nawait writes;\nc('[data-action=wi-day][data-value=\"1\"]');;\nawait writes;\nt('#wi-name','Ploy Phone');;\nawait writes;\nc('[data-action=wi-pay][data-value=later]');;\nawait writes;\n})()"
+ },
+ {
+  "name": "125-r8-takings-vouchers-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','AC-102');;\nawait writes;\nc('.results [data-row=\"AC-102\"] [data-action=collect]');;\nawait writes;\nc('#pos-voucher');;\nawait writes;\nc('#overlay [data-action=pos-collect]:not([data-value])');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('[data-action=clear-search]');;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('.roster [data-row=\"AC-106\"] [data-action=staff-cancel]');;\nawait writes;\nc('[data-action=settle-preset][data-value=voucher]');;\nawait writes;\nc('#overlay [data-action=settle-confirm]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('#takings-btn');;\nawait writes;\n})()"
+ },
+ {
+  "name": "126-r8-takings-vouchers-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();;\nawait writes;\nconst t=(s,v)=>{const i=document.querySelector(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))};;\nawait writes;\nt('#pos-search','AC-102');;\nawait writes;\nc('.results [data-row=\"AC-102\"] [data-action=collect]');;\nawait writes;\nc('#pos-voucher');;\nawait writes;\nc('#overlay [data-action=pos-collect]:not([data-value])');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('[data-action=clear-search]');;\nawait writes;\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');;\nawait writes;\nc('.roster [data-row=\"AC-106\"] [data-action=staff-cancel]');;\nawait writes;\nc('[data-action=settle-preset][data-value=voucher]');;\nawait writes;\nc('#overlay [data-action=settle-confirm]');;\nawait writes;\nc('#overlay .ov-head [data-action=close]');;\nawait writes;\nc('#takings-btn');;\nawait writes;\n})()"
+ },
+ {
+  "name": "127-r8c-pos-strip-scroll-820",
+  "width": 820,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=pos-session][data-value=\"soundbath|0|17:30\"]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "128-r8c-pos-other-day-header-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=pos-day][data-value=\"1\"]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "129-r8c-account-points-back-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/points",
+  "tall": true,
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=\"acct-booking\"][data-value=\"AC-101\"]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "130-r8c-account-hidden-book-again-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "tall": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc('[data-action=set-svc][data-value=soundbath]');\nawait writes;\nc('#s-listed');\nawait writes;\nc('[data-action=save-settings]');\nawait writes;\nc('.db [data-action=go][data-value=account]');\nawait writes;\nc('.acct-bnav [data-value=bookings]');\nawait writes;\nc('[data-booking=\"AC-103\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "131-r8c-account-started-booking-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "tall": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc('[data-action=to-details]');\nawait writes;\nc('[data-action=checkout]');\nawait writes;\nc('[data-action=pp-confirm]');\nawait writes;\nc('[data-action=acct-booking]');\nawait writes;\n{const k=document.querySelector('#clock');k.value='630';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n})()"
+ },
+ {
+  "name": "132-r8c-account-signout-feedback-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('.acct-top [data-action=acct-signout]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "133-r8c-updated-another-tab-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nui.updated=true;paint();\nawait writes;\n})()"
+ },
+ {
+  "name": "134-r8c-updated-another-tab-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nui.updated=true;paint();\nawait writes;\n})()"
+ },
+ {
+  "name": "135-r8c-recovery-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop",
+  "full": false,
+  "js": "(async()=>{await writes;\nrecovery=true;paint();\nawait writes;\n})()"
+ },
+ {
+  "name": "136-r8c-recovery-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop",
+  "full": false,
+  "js": "(async()=>{await writes;\nrecovery=true;paint();\nawait writes;\n})()"
+ },
+ {
+  "name": "137-r8c-to-chase-promptpay-phone-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#pos-search','AC-102');await c('collect','AC-102','.results ');await c('pos-method','PromptPay','#overlay ');await c('pos-collect',null,'#overlay ');await c('close',null,'#overlay .ov-head ');\nawait f('#pos-search','AC-102');q('.results [data-row=\"AC-102\"] summary').click();await writes;await c('staff-cancel','AC-102','.results ');await c('settle-preset','refund','#overlay ');await c('settle-confirm',null,'#overlay ');await c('close',null,'#overlay .ov-head ');\nawait c('chase-open');check('#overlay','PromptPay (phone)');check('#overlay','Stripe refund');\nawait writes;\n})()"
+ },
+ {
+  "name": "138-r8c-pos-voucher-split-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc('[data-action=walkin]');\nawait writes;\nc('[data-action=wi-guests][data-value=\"1\"]');\nawait writes;\n{const i=document.querySelector('#wi-name');i.value='Maya Chen';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('[data-action=wi-customer][data-value=c1]');\nawait writes;\nc('#wi-use-voucher');\nawait writes;\ndocument.querySelector('#wi-use-voucher').scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "139-r9b-shop-member-line-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop",
+  "full": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=book][data-value=massage]\");\nawait writes;\nc(\"[data-action=day][data-value=\\\"1\\\"]\");\nawait writes;\nc(\"[data-action=slot][data-value=\\\"massage|1|13:00\\\"]\");\nawait writes;\n})()"
+ },
+ {
+  "name": "140-r9b-shop-member-line-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop",
+  "full": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=book][data-value=massage]\");\nawait writes;\nc(\"[data-action=day][data-value=\\\"1\\\"]\");\nawait writes;\nc(\"[data-action=slot][data-value=\\\"massage|1|13:00\\\"]\");\nawait writes;\n})()",
+  "tall": true
+ },
+ {
+  "name": "141-r9b-shop-member-confirm-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop",
+  "full": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=book][data-value=massage]\");\nawait writes;\nc(\"[data-action=day][data-value=\\\"1\\\"]\");\nawait writes;\nc(\"[data-action=slot][data-value=\\\"massage|1|13:00\\\"]\");\nawait writes;\nc(\"[data-action=to-details]\");\nawait writes;\nc(\"[data-action=checkout]\");\nawait writes;\nc(\"#overlay [data-action=card-pay]\");\nawait writes;\n})()"
+ },
+ {
+  "name": "142-r9b-shop-member-confirm-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop",
+  "full": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=book][data-value=massage]\");\nawait writes;\nc(\"[data-action=day][data-value=\\\"1\\\"]\");\nawait writes;\nc(\"[data-action=slot][data-value=\\\"massage|1|13:00\\\"]\");\nawait writes;\nc(\"[data-action=to-details]\");\nawait writes;\nc(\"[data-action=checkout]\");\nawait writes;\nc(\"#overlay [data-action=card-pay]\");\nawait writes;\n})()",
+  "tall": true
+ },
+ {
+  "name": "143-r9b-pos-new-booking-member-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=walkin]\");\nawait writes;\nc(\"[data-action=wi-svc][data-value=movement]\");\nawait writes;\n{const i=document.querySelector(\"#wi-name\");i.value=\"Maya\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\"[data-action=wi-customer][data-value=c1]\");\nawait writes;\ndocument.querySelector(\"#wi-member\")?.scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "144-r9b-pos-new-booking-member-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=walkin]\");\nawait writes;\nc(\"[data-action=wi-svc][data-value=movement]\");\nawait writes;\n{const i=document.querySelector(\"#wi-name\");i.value=\"Maya\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\"[data-action=wi-customer][data-value=c1]\");\nawait writes;\ndocument.querySelector(\"#wi-member\")?.scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "145-r9b-pos-receipt-member-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=walkin]\");\nawait writes;\nc(\"[data-action=wi-svc][data-value=movement]\");\nawait writes;\n{const i=document.querySelector(\"#wi-name\");i.value=\"Maya\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\"[data-action=wi-customer][data-value=c1]\");\nawait writes;\ndocument.querySelector(\"#wi-member\")?.scrollIntoView({block:'center'});\nawait writes;\nc(\"#overlay [data-action=tender]\");\nawait writes;\nc(\"#overlay [data-action=wi-collect]\");\nawait writes;\ndocument.querySelector(\"#receipt-member\")?.scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "146-r9b-pos-receipt-member-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=walkin]\");\nawait writes;\nc(\"[data-action=wi-svc][data-value=movement]\");\nawait writes;\n{const i=document.querySelector(\"#wi-name\");i.value=\"Maya\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\"[data-action=wi-customer][data-value=c1]\");\nawait writes;\ndocument.querySelector(\"#wi-member\")?.scrollIntoView({block:'center'});\nawait writes;\nc(\"#overlay [data-action=tender]\");\nawait writes;\nc(\"#overlay [data-action=wi-collect]\");\nawait writes;\ndocument.querySelector(\"#receipt-member\")?.scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "147-r9b-pos-pay-member-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=book][data-value=movement]\");\nawait writes;\nc(\"[data-action=day][data-value=\\\"1\\\"]\");\nawait writes;\nc(\"[data-action=slot][data-value=\\\"movement|1|10:00\\\"]\");\nawait writes;\nc(\"[data-action=to-details]\");\nawait writes;\nc(\"[data-action=checkout]\");\nawait writes;\nc(\"#overlay [data-action=pp-confirm]\");\nawait writes;\nc(\".db [data-action=go][data-value=pos]\");\nawait writes;\n{const i=document.querySelector(\"#pos-search\");i.value=\"Maya\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('.results [data-row=\"AC-'+(S.seq.ref-1)+'\"] [data-action=collect]');\nawait writes;\ndocument.querySelector(\"#pay-member\")?.scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "148-r9b-pos-pay-member-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=book][data-value=movement]\");\nawait writes;\nc(\"[data-action=day][data-value=\\\"1\\\"]\");\nawait writes;\nc(\"[data-action=slot][data-value=\\\"movement|1|10:00\\\"]\");\nawait writes;\nc(\"[data-action=to-details]\");\nawait writes;\nc(\"[data-action=checkout]\");\nawait writes;\nc(\"#overlay [data-action=pp-confirm]\");\nawait writes;\nc(\".db [data-action=go][data-value=pos]\");\nawait writes;\n{const i=document.querySelector(\"#pos-search\");i.value=\"Maya\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('.results [data-row=\"AC-'+(S.seq.ref-1)+'\"] [data-action=collect]');\nawait writes;\ndocument.querySelector(\"#pay-member\")?.scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "149-r9b-new-booking-later-today-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=walkin]\");\nawait writes;\nc(\"[data-action=wi-svc][data-value=massage]\");\nawait writes;\nc(\"[data-action=wi-session][data-value=\\\"massage|0|13:00\\\"]\");\nawait writes;\n{const i=document.querySelector(\"#wi-name\");i.value=\"Ploy Later\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\"[data-action=wi-pay][data-value=later]\");\nawait writes;\n})()"
+ },
+ {
+  "name": "150-r9b-new-booking-later-today-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=walkin]\");\nawait writes;\nc(\"[data-action=wi-svc][data-value=massage]\");\nawait writes;\nc(\"[data-action=wi-session][data-value=\\\"massage|0|13:00\\\"]\");\nawait writes;\n{const i=document.querySelector(\"#wi-name\");i.value=\"Ploy Later\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\"[data-action=wi-pay][data-value=later]\");\nawait writes;\n})()"
+ },
+ {
+  "name": "151-r9b-open-pass-validity-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop",
+  "full": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=book][data-value=soundbath]\");\nawait writes;\nc(\"[data-action=type][data-value=open]\");\nawait writes;\n})()"
+ },
+ {
+  "name": "152-r9b-open-pass-validity-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop",
+  "full": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=book][data-value=soundbath]\");\nawait writes;\nc(\"[data-action=type][data-value=open]\");\nawait writes;\n})()",
+  "tall": true
+ },
+ {
+  "name": "153-r9b-closed-queue-guest-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const i=document.querySelector(\"#clock\");i.value=\"990\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n{const i=document.querySelector(\"#pos-search\");i.value=\"Maya\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\"[data-action=checkin][data-value=\\\"AC-103\\\"]\");\nawait writes;\n{const i=document.querySelector(\"#clock\");i.value=\"1110\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\".db [data-action=go][data-value=account]\");\nawait writes;\nc(\".acct [data-action=acct-tab][data-value=bookings]\");\nawait writes;\nc(\"[data-booking=\\\"AC-103\\\"]\");\nawait writes;\n})()"
+ },
+ {
+  "name": "154-r9b-closed-queue-guest-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const i=document.querySelector(\"#clock\");i.value=\"990\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n{const i=document.querySelector(\"#pos-search\");i.value=\"Maya\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\"[data-action=checkin][data-value=\\\"AC-103\\\"]\");\nawait writes;\n{const i=document.querySelector(\"#clock\");i.value=\"1110\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\".db [data-action=go][data-value=account]\");\nawait writes;\nc(\".acct [data-action=acct-tab][data-value=bookings]\");\nawait writes;\nc(\"[data-booking=\\\"AC-103\\\"]\");\nawait writes;\n})()",
+  "tall": true
+ },
+ {
+  "name": "155-r9b-chase-unseated-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const i=document.querySelector(\"#clock\");i.value=\"990\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n{const i=document.querySelector(\"#pos-search\");i.value=\"Maya\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\"[data-action=checkin][data-value=\\\"AC-103\\\"]\");\nawait writes;\n{const i=document.querySelector(\"#clock\");i.value=\"1110\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\".db [data-action=go][data-value=account]\");\nawait writes;\nc(\".acct [data-action=acct-tab][data-value=bookings]\");\nawait writes;\nc(\"[data-booking=\\\"AC-103\\\"]\");\nawait writes;\nc(\"[data-action=ask-open][data-value=\\\"cancel:AC-103\\\"]\");\nawait writes;\n{const i=document.querySelector(\"#ask-msg\");i.value=\"Please refund me.\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\"#overlay [data-action=ask-send][data-value=\\\"cancel:AC-103\\\"]\");\nawait writes;\nc(\".db [data-action=go][data-value=pos]\");\nawait writes;\nc(\"#chase-btn\");\nawait writes;\n})()"
+ },
+ {
+  "name": "156-r9b-chase-unseated-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const i=document.querySelector(\"#clock\");i.value=\"990\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n{const i=document.querySelector(\"#pos-search\");i.value=\"Maya\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\"[data-action=checkin][data-value=\\\"AC-103\\\"]\");\nawait writes;\n{const i=document.querySelector(\"#clock\");i.value=\"1110\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\".db [data-action=go][data-value=account]\");\nawait writes;\nc(\".acct [data-action=acct-tab][data-value=bookings]\");\nawait writes;\nc(\"[data-booking=\\\"AC-103\\\"]\");\nawait writes;\nc(\"[data-action=ask-open][data-value=\\\"cancel:AC-103\\\"]\");\nawait writes;\n{const i=document.querySelector(\"#ask-msg\");i.value=\"Please refund me.\";i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc(\"#overlay [data-action=ask-send][data-value=\\\"cancel:AC-103\\\"]\");\nawait writes;\nc(\".db [data-action=go][data-value=pos]\");\nawait writes;\nc(\"#chase-btn\");\nawait writes;\n})()"
+ },
+ {
+  "name": "157-r9b-balance-voucher-covered-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=paybal-open][data-value=\\\"AC-102\\\"]\");\nawait writes;\nc(\"#pay-use-voucher\");\nawait writes;\n})()"
+ },
+ {
+  "name": "158-r9b-balance-voucher-covered-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=paybal-open][data-value=\\\"AC-102\\\"]\");\nawait writes;\nc(\"#pay-use-voucher\");\nawait writes;\n})()"
+ },
+ {
+  "name": "159-r9b-balance-voucher-split-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=book][data-value=movement]\");\nawait writes;\nc(\"[data-action=day][data-value=\\\"2\\\"]\");\nawait writes;\nc(\"[data-action=slot][data-value=\\\"movement|2|10:00\\\"]\");\nawait writes;\nc(\"[data-action=guests][data-value=\\\"1\\\"]\");\nawait writes;\nc(\"[data-action=to-details]\");\nawait writes;\nc(\"[data-action=checkout]\");\nawait writes;\nc(\"#overlay [data-action=pp-confirm]\");\nawait writes;\nc(\"[data-action=acct-booking]\");\nawait writes;\nc('[data-action=paybal-open][data-value=\"AC-'+(S.seq.ref-1)+'\"]');\nawait writes;\nc(\"#pay-use-voucher\");\nawait writes;\nc(\"#overlay [data-action=pay-tab][data-value=Card]\");\nawait writes;\n})()"
+ },
+ {
+  "name": "160-r9b-balance-voucher-split-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc(\"[data-action=book][data-value=movement]\");\nawait writes;\nc(\"[data-action=day][data-value=\\\"2\\\"]\");\nawait writes;\nc(\"[data-action=slot][data-value=\\\"movement|2|10:00\\\"]\");\nawait writes;\nc(\"[data-action=guests][data-value=\\\"1\\\"]\");\nawait writes;\nc(\"[data-action=to-details]\");\nawait writes;\nc(\"[data-action=checkout]\");\nawait writes;\nc(\"#overlay [data-action=pp-confirm]\");\nawait writes;\nc(\"[data-action=acct-booking]\");\nawait writes;\nc('[data-action=paybal-open][data-value=\"AC-'+(S.seq.ref-1)+'\"]');\nawait writes;\nc(\"#pay-use-voucher\");\nawait writes;\nc(\"#overlay [data-action=pay-tab][data-value=Card]\");\nawait writes;\n})()"
+ },
+ {
+  "name": "161-r9b-record-chase-status-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc('[data-action=cancel-open][data-value=\"AC-102\"]');\nawait writes;\nc('[data-action=cancel-confirm][data-value=\"AC-102\"]');\nawait writes;\nc('.db [data-action=go][data-value=pos]');\nawait writes;\n{const i=document.querySelector('#pos-search');i.value='Maya';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('.results [data-action=record][data-value=c1]');\nawait writes;\nc('#overlay [data-action=refund-replied]');\nawait writes;\n})()"
+ },
+ {
+  "name": "162-r9b-record-chase-status-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc('[data-action=cancel-open][data-value=\"AC-102\"]');\nawait writes;\nc('[data-action=cancel-confirm][data-value=\"AC-102\"]');\nawait writes;\nc('.db [data-action=go][data-value=pos]');\nawait writes;\n{const i=document.querySelector('#pos-search');i.value='Maya';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('.results [data-action=record][data-value=c1]');\nawait writes;\nc('#overlay [data-action=refund-replied]');\nawait writes;\n})()"
+ },
+ {
+  "name": "163-r9c-settings-shop-wide-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('#sec-shop-wide').scrollIntoView({block:'start'});\nawait writes;\n})()"
+ },
+ {
+  "name": "164-r9c-settings-shop-wide-820",
+  "width": 820,
+  "height": 1180,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('#sec-shop-wide').scrollIntoView({block:'start'});\nawait writes;\n})()"
+ },
+ {
+  "name": "165-r9c-settings-shop-wide-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('#sec-shop-wide').scrollIntoView({block:'start'});\nawait writes;\n})()"
+ },
+ {
+  "name": "166-r9c-account-overview-member-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account",
+  "full": false
+ },
+ {
+  "name": "167-r9c-account-overview-member-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account",
+  "full": false
+ },
+ {
+  "name": "168-r9c-wallet-masked-voucher-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/wallet",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=wallet-show][data-value=\"V-0001\"]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "169-r9c-wallet-masked-voucher-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/wallet",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=wallet-show][data-value=\"V-0001\"]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "170-r9c-ask-cancel-label-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='630';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\ndocument.querySelector('[data-action=ask-open][data-value=\"cancel:AC-102\"]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "171-r9c-ask-cancel-label-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='630';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\ndocument.querySelector('[data-action=ask-open][data-value=\"cancel:AC-102\"]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "172-r9c-queued-pass-policy-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n{const i=document.querySelector('#pos-search');i.value='Maya';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('[data-action=checkin][data-value=\"AC-103\"]');\nawait writes;\nc('.db [data-action=go][data-value=account]');\nawait writes;\nc('.acct [data-action=acct-tab][data-value=bookings]');\nawait writes;\nc('[data-booking=\"AC-103\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "173-r9c-queued-pass-policy-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": true,
+  "tall": true,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n{const i=document.querySelector('#pos-search');i.value='Maya';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('[data-action=checkin][data-value=\"AC-103\"]');\nawait writes;\nc('.db [data-action=go][data-value=account]');\nawait writes;\nc('.acct-bnav [data-value=bookings]');\nawait writes;\nc('[data-booking=\"AC-103\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "174-r9c-multi-voucher-receipt-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const i=document.querySelector('#pos-search');i.value='AC-102';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('.results [data-row=\"AC-102\"] [data-action=staff-cancel]');\nawait writes;\nc('#overlay [data-action=settle-preset][data-value=voucher]');\nawait writes;\nc('#overlay [data-action=settle-confirm]');\nawait writes;\nc('#overlay .ov-head [data-action=close]');\nawait writes;\nc('[data-action=clear-search]');\nawait writes;\nc('[data-action=walkin]');\nawait writes;\nc('#overlay [data-action=wi-svc][data-value=movement]');\nawait writes;\nc('#overlay [data-action=wi-day][data-value=\"1\"]');\nawait writes;\nc('#overlay [data-action=wi-guests][data-value=\"1\"]');\nawait writes;\n{const i=document.querySelector('#wi-name');i.value='Maya';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('#overlay [data-action=wi-customer][data-value=c1]');\nawait writes;\nc('#wi-use-voucher');\nawait writes;\nc('#overlay [data-action=pos-method][data-value=Card]');\nawait writes;\nc('#overlay [data-action=wi-collect]');\nawait writes;\n})()"
+ },
+ {
+  "name": "175-r9c-multi-voucher-receipt-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const i=document.querySelector('#pos-search');i.value='AC-102';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('.results [data-row=\"AC-102\"] [data-action=staff-cancel]');\nawait writes;\nc('#overlay [data-action=settle-preset][data-value=voucher]');\nawait writes;\nc('#overlay [data-action=settle-confirm]');\nawait writes;\nc('#overlay .ov-head [data-action=close]');\nawait writes;\nc('[data-action=clear-search]');\nawait writes;\nc('[data-action=walkin]');\nawait writes;\nc('#overlay [data-action=wi-svc][data-value=movement]');\nawait writes;\nc('#overlay [data-action=wi-day][data-value=\"1\"]');\nawait writes;\nc('#overlay [data-action=wi-guests][data-value=\"1\"]');\nawait writes;\n{const i=document.querySelector('#wi-name');i.value='Maya';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('#overlay [data-action=wi-customer][data-value=c1]');\nawait writes;\nc('#wi-use-voucher');\nawait writes;\nc('#overlay [data-action=pos-method][data-value=Card]');\nawait writes;\nc('#overlay [data-action=wi-collect]');\nawait writes;\n})()"
+ },
+ {
+  "name": "176-r9c-stale-settle-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');\nawait writes;\nc('.roster [data-row=\"AC-106\"] [data-action=staff-cancel]');\nawait writes;\naddPayment(S.bookings['AC-106'],600,'Cash','shop');save();paint();\nawait writes;\nc('#overlay [data-action=settle-confirm]');\nawait writes;\n})()"
+ },
+ {
+  "name": "177-r9c-stale-settle-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc('[data-action=pos-session][data-value=\"movement|0|10:00\"]');\nawait writes;\nc('.roster [data-row=\"AC-106\"] [data-action=staff-cancel]');\nawait writes;\naddPayment(S.bookings['AC-106'],600,'Cash','shop');save();paint();\nawait writes;\nc('#overlay [data-action=settle-confirm]');\nawait writes;\n})()"
+ },
+ {
+  "name": "178-r9c-card-refund-guest-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-103",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('[data-action=cancel-open][data-value=\"AC-103\"]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "179-r9c-card-refund-staff-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const i=document.querySelector('#pos-search');i.value='AC-103';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\ndocument.querySelector('.results [data-row=\"AC-103\"] [data-action=staff-cancel]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "180-r9c-takings-not-seated-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n{const i=document.querySelector('#pos-search');i.value='Maya';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('[data-action=checkin][data-value=\"AC-103\"]');\nawait writes;\n{const k=document.querySelector('#clock');k.value='1110';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('#takings-btn');\nawait writes;\ndocument.querySelector('#tk-closed-list')?.scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "181-r9c-takings-not-seated-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n{const i=document.querySelector('#pos-search');i.value='Maya';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('[data-action=checkin][data-value=\"AC-103\"]');\nawait writes;\n{const k=document.querySelector('#clock');k.value='1110';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('#takings-btn');\nawait writes;\ndocument.querySelector('#tk-closed-list')?.scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "182-r9c-booking-not-found-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/booking/AC-999",
+  "full": false
+ },
+ {
+  "name": "183-r9c-booking-not-found-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-999",
+  "full": false
+ },
+ {
+  "name": "184-r10b-settle-done-card-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const i=document.querySelector('#pos-search');i.value='AC-103';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('.results [data-row=\"AC-103\"] [data-action=staff-cancel]');\nawait writes;\nc('#overlay [data-action=settle-confirm][data-value=\"AC-103\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "185-r10b-settle-done-card-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const i=document.querySelector('#pos-search');i.value='AC-103';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('.results [data-row=\"AC-103\"] [data-action=staff-cancel]');\nawait writes;\nc('#overlay [data-action=settle-confirm][data-value=\"AC-103\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "186-r10b-settle-done-voucher-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const i=document.querySelector('#pos-search');i.value='AC-114';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('.results [data-row=\"AC-114\"] [data-action=pass-settle]');\nawait writes;\nc('#overlay [data-action=settle-preset][data-value=voucher]');\nawait writes;\nc('#overlay [data-action=settle-confirm][data-value=\"AC-114\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "187-r10b-settle-done-voucher-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const i=document.querySelector('#pos-search');i.value='AC-114';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('.results [data-row=\"AC-114\"] [data-action=pass-settle]');\nawait writes;\nc('#overlay [data-action=settle-preset][data-value=voucher]');\nawait writes;\nc('#overlay [data-action=settle-confirm][data-value=\"AC-114\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "188-r10b-extend-sheet-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const i=document.querySelector('#pos-search');i.value='AC-114';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\ndocument.querySelector('.results [data-row=\"AC-114\"] [data-action=pass-extend]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "189-r10b-extend-sheet-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const i=document.querySelector('#pos-search');i.value='AC-114';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\ndocument.querySelector('.results [data-row=\"AC-114\"] [data-action=pass-extend]').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "190-r10b-wallet-masked-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/wallet",
+  "full": false
+ },
+ {
+  "name": "191-r10b-wallet-masked-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/wallet",
+  "full": false
+ },
+ {
+  "name": "192-r10b-keep-open-notice-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n{const i=document.querySelector('#pos-search');i.value='Maya';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('[data-action=checkin][data-value=\"AC-103\"]');\nawait writes;\n{const k=document.querySelector('#clock');k.value='1110';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('#chase-btn');\nawait writes;\nc('[data-closed=\"AC-103\"] [data-action=q-keep]');\nawait writes;\nc('#overlay .ov-head [data-action=close]');\nawait writes;\nc('.db [data-action=go][data-value=account]');\nawait writes;\nc('.acct [data-action=acct-tab][data-value=bookings]');\nawait writes;\nc('[data-booking=\"AC-103\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "193-r10b-keep-open-notice-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const k=document.querySelector('#clock');k.value='990';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\n{const i=document.querySelector('#pos-search');i.value='Maya';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('[data-action=checkin][data-value=\"AC-103\"]');\nawait writes;\n{const k=document.querySelector('#clock');k.value='1110';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('#chase-btn');\nawait writes;\nc('[data-closed=\"AC-103\"] [data-action=q-keep]');\nawait writes;\nc('#overlay .ov-head [data-action=close]');\nawait writes;\nc('.db [data-action=go][data-value=account]');\nawait writes;\nc('.acct-bnav [data-value=bookings]');\nawait writes;\nc('[data-booking=\"AC-103\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "194-r10b-staff-move-notice-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const i=document.querySelector('#pos-search');i.value='AC-102';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('.results [data-row=\"AC-102\"] [data-action=staff-move]');\nawait writes;\nc('#overlay [data-action=resched-day][data-value=\"2\"]');\nawait writes;\nc('#overlay [data-action=resched-confirm][data-value=\"AC-102\"]');\nawait writes;\nc('.db [data-action=go][data-value=account]');\nawait writes;\nc('.acct [data-action=acct-tab][data-value=bookings]');\nawait writes;\nc('[data-booking=\"AC-102\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "195-r10b-staff-move-notice-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\n{const i=document.querySelector('#pos-search');i.value='AC-102';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\nc('.results [data-row=\"AC-102\"] [data-action=staff-move]');\nawait writes;\nc('#overlay [data-action=resched-day][data-value=\"2\"]');\nawait writes;\nc('#overlay [data-action=resched-confirm][data-value=\"AC-102\"]');\nawait writes;\nc('.db [data-action=go][data-value=account]');\nawait writes;\nc('.acct-bnav [data-value=bookings]');\nawait writes;\nc('[data-booking=\"AC-102\"]');\nawait writes;\n})()"
+ },
+ {
+  "name": "196-r10b-phone-match-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc('[data-action=walkin]');\nawait writes;\n{const i=document.querySelector('#wi-phone');i.value='081 234 5678';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\ndocument.querySelector('#overlay .picked')?.scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "197-r10b-phone-match-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc('[data-action=walkin]');\nawait writes;\n{const i=document.querySelector('#wi-phone');i.value='081 234 5678';i.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\ndocument.querySelector('#overlay .picked')?.scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "198-r10b-confirm-cancelled-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop/movement",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc('[data-action=day][data-value=\"2\"]');\nawait writes;\nc('[data-action=slot][data-value=\"movement|2|10:00\"]');\nawait writes;\nc('[data-action=to-details]');\nawait writes;\nc('[data-action=method][data-value=Card]');\nawait writes;\nc('[data-action=checkout]');\nawait writes;\nc('#overlay [data-action=card-pay]');\nawait writes;\nconst r=ui.shop.done;settleBooking(S.bookings[r],{refund:300,voucher:0},'cancel');save();paint();\nawait writes;\n})()"
+ },
+ {
+  "name": "199-r10b-confirm-cancelled-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=s=>document.querySelector(s).click();\nc('[data-action=day][data-value=\"2\"]');\nawait writes;\nc('[data-action=slot][data-value=\"movement|2|10:00\"]');\nawait writes;\nc('[data-action=to-details]');\nawait writes;\nc('[data-action=method][data-value=Card]');\nawait writes;\nc('[data-action=checkout]');\nawait writes;\nc('#overlay [data-action=card-pay]');\nawait writes;\nconst r=ui.shop.done;settleBooking(S.bookings[r],{refund:300,voucher:0},'cancel');save();paint();\nawait writes;\n})()"
+ },
+ {
+  "name": "200-r10b-paid-checkin-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('.roster [data-row=\"AC-106\"] [data-action=checkin]').click();\nawait writes;\naddPayment(S.bookings['AC-106'],600,'Card','shop');save();paint();\nawait writes;\n})()"
+ },
+ {
+  "name": "201-r10b-paid-checkin-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\ndocument.querySelector('.roster [data-row=\"AC-106\"] [data-action=checkin]').click();\nawait writes;\naddPayment(S.bookings['AC-106'],600,'Card','shop');save();paint();\nawait writes;\n})()"
+ },
+ {
+  "name": "202-r10b-takings-missed-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='720';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\ndocument.querySelector('#takings-btn').click();\nawait writes;\ndocument.querySelector('#tk-missed-list')?.scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "203-r10b-takings-missed-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='720';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\ndocument.querySelector('#takings-btn').click();\nawait writes;\ndocument.querySelector('#tk-missed-list')?.scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "204-r10b-chase-missed-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='720';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\ndocument.querySelector('#chase-btn').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "205-r10b-chase-missed-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\n{const k=document.querySelector('#clock');k.value='720';k.dispatchEvent(new Event('input',{bubbles:true}))};\nawait writes;\ndocument.querySelector('#chase-btn').click();\nawait writes;\n})()"
+ },
+ {
+  "name": "206-r11a-pos-party-capacity-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=async(name,value,scope='')=>{document.querySelector(scope+'[data-action='+JSON.stringify(name)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(sel,value)=>{const el=document.querySelector(sel);el.value=String(value);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nawait c('go','shop','.db ');await c('book','soundbath');await c('type','dated');await c('day',0);await c('guests',1);await c('to-details');await c('method','Card');await c('checkout');await c('card-pay');\nawait c('go','settings','.db ');await c('set-svc','soundbath');document.querySelector('#s-queue-off').click();await writes;await c('save-settings');await c('go','pos','.db ');await c('pos-session','soundbath|0|17:30');await c('plan-edit');await f('#plan-limit',2);await c('plan-save');\ndocument.querySelector('.plan-panel [role=alert]').scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "207-r11a-settings-party-capacity-820",
+  "width": 820,
+  "height": 900,
+  "hash": "#shop",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=async(name,value,scope='')=>{document.querySelector(scope+'[data-action='+JSON.stringify(name)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(sel,value)=>{const el=document.querySelector(sel);el.value=String(value);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nawait c('go','shop','.db ');await c('book','soundbath');await c('type','dated');await c('day',0);await c('guests',1);await c('to-details');await c('method','Card');await c('checkout');await c('card-pay');\nawait c('go','settings','.db ');await c('set-svc','soundbath');document.querySelector('#s-queue-off').click();await writes;await f('#s-max',2);await f('#s-capacity',2);await c('save-settings');\ndocument.querySelector('#e-s-capacity').scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "208-r11a-pos-existing-queue-priority-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=async(name,value,scope='')=>{document.querySelector(scope+'[data-action='+JSON.stringify(name)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(sel,value)=>{const el=document.querySelector(sel);el.value=String(value);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\n\nawait c('pos-session','soundbath|0|17:30');await f('#clock',990);await f('#pos-search','AC-112');await c('checkin','AC-112','.results ');await c('pos-checkin-unpaid');\nawait c('go','settings','.db ');await c('set-svc','soundbath');document.querySelector('#s-queue-off').click();await writes;await c('save-settings');await c('go','pos','.db ');await c('pos-session','soundbath|0|17:30');await f('#pos-search','AC-103');\ndocument.querySelector('.results .block').scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "209-r11a-account-code-cancelled-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=async(name,value,scope='')=>{document.querySelector(scope+'[data-action='+JSON.stringify(name)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(sel,value)=>{const el=document.querySelector(sel);el.value=String(value);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\n\nawait c('code-open','AC-102');\nawait write(()=>{const b=S.bookings['AC-102'];settleBooking(b,{refund:paidOf(b),voucher:0},'cancel')});\nif(document.querySelector('#ov-title').textContent!=='Booking cancelled')throw Error('Expected cancelled code sheet');\nawait writes;\n})()"
+ },
+ {
+  "name": "210-r11a-shop-no-show-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=async(name,value,scope='')=>{document.querySelector(scope+'[data-action='+JSON.stringify(name)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(sel,value)=>{const el=document.querySelector(sel);el.value=String(value);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\n\nawait c('day',0);await c('slot','movement|0|10:00');await c('to-details');await c('method','Card');await c('checkout');await c('card-pay');\nconst ref=document.querySelector('#confirm-ref').textContent;await f('#clock',630);\nawait write(()=>{const b=S.bookings[ref];settleBooking(b,{refund:paidOf(b),voucher:0},'noshow')});\nif(!document.querySelector('#confirm-no-show'))throw Error('Expected no-show confirmation');\nawait writes;\n})()"
+ },
+ {
+  "name": "211-r11a-settings-stale-save-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=async(name,value,scope='')=>{document.querySelector(scope+'[data-action='+JSON.stringify(name)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(sel,value)=>{const el=document.querySelector(sel);el.value=String(value);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\n\nawait f('#s-price',1500);\nawait write(()=>{S.services.movement.price=1000});\nawait c('save-settings');\nconst notice=document.querySelector('.save-review');if(!notice.textContent.includes('Both tabs changed Price.'))throw Error('Expected stale save notice');\nnotice.scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "212-r11a-pos-row-menu-notice-cleared-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst c=async(name,value,scope='')=>{document.querySelector(scope+'[data-action='+JSON.stringify(name)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(sel,value)=>{const el=document.querySelector(sel);el.value=String(value);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\n\nawait f('#pos-search','AC-102');ui.updated=true;liveMsg='Updated in another tab.';paint();\nconst summary=document.querySelector('.results details.menu > summary');summary.focus();summary.click();await writes;\nif(!summary.parentElement.open||document.querySelector('.db-update'))throw Error('Expected open menu with notice cleared');\nsummary.scrollIntoView({block:'center'});\nawait writes;\n})()"
+ },
+ {
+  "name": "213-r12-settings-rebase-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#s-price',1000);\nawait write(()=>{S.services.movement.price=1100;S.services.movement.description='An updated description from another tab.'});\nawait c('save-settings');\ncheck('.save-review','Both tabs changed Price.');scroll('.savebar');\nawait writes;\n})()"
+ },
+ {
+  "name": "214-r12-settings-rebase-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#s-price',1000);\nawait write(()=>{S.services.movement.price=1100;S.services.movement.description='An updated description from another tab.'});\nawait c('save-settings');\ncheck('.save-review','Both tabs changed Price.');scroll('.savebar');\nawait writes;\n})()"
+ },
+ {
+  "name": "215-r12-extended-pass-cancelled-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait write(()=>{S.bookings['AC-103'].validUntil=-1});\nawait f('#pos-search','AC-103');await c('pass-extend','AC-103','.results ');await c('extend-confirm');\nawait c('staff-cancel','AC-103','.results ');await c('settle-confirm');\nlocation.hash='account/booking/AC-103';await new Promise(resolve=>addEventListener('hashchange',resolve,{once:true}));\ncheck('#policy-text','Cancellations went through the resort');scroll('#policy-text');\nawait writes;\n})()"
+ },
+ {
+  "name": "216-r12-phone-search-local-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#pos-search','081 234-5678');check('#res-title','3 bookings');\nawait writes;\n})()"
+ },
+ {
+  "name": "217-r12-phone-matching-guests-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('walkin');await f('#wi-phone','081-234');check('.match','Maya Chen');scroll('.match');\nawait writes;\n})()"
+ },
+ {
+  "name": "218-r12-chase-missed-request-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop/movement",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('day',0);await c('slot','movement|0|10:00');await c('to-details');await c('method','Card');await c('checkout');await c('card-pay');\nconst ref=check('#confirm-ref').textContent;\nawait c('acct-booking',ref);await c('ask-open','cancel:'+ref);await f('#ask-msg','I cannot make it.');await c('ask-send');\nawait c('go','pos','.db ');await f('#clock',720);await c('chase-open');scroll('[data-missed=\"'+ref+'\"]');check('[data-missed=\"'+ref+'\"]','Missed · asked to cancel');\nawait writes;\n})()"
+ },
+ {
+  "name": "219-r12-guest-payment-closed-missed-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('paybal-open','AC-102');\nawait write(()=>settleBooking(S.bookings['AC-102'],{refund:0,voucher:0},'noshow'));\ncheck('.toast','The resort marked this booking as missed.');\nawait writes;\n})()"
+ },
+ {
+  "name": "220-r12-desk-payment-closed-noshow-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#clock',720);await f('#pos-search','AC-106');await c('collect','AC-106','.results ');\nawait write(()=>settleBooking(S.bookings['AC-106'],{refund:0,voucher:0},'noshow'));\ncheck('.toast','This booking was marked as a no-show. No balance was collected.');\nawait writes;\n})()"
+ },
+ {
+  "name": "221-r12-walk-in-refund-locked-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#clock',990);await c('pos-session','soundbath|0|17:30');await c('walkin');await f('#wi-name','Walk-in Guest');\nawait c('pos-method','Card','#overlay ');await c('wi-collect');await c('close',null,'#overlay ');\nawait c('q-remove','AC-115');check('#settle-why','Walk-in sales are refunded in full.');\nif(!q('[data-action=settle-preset][data-value=keep]').disabled)throw Error('Keep all must be disabled');\nawait writes;\n})()"
+ },
+ {
+  "name": "222-r12-latest-move-notice-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#pos-search','AC-102');await c('staff-move','AC-102','.results ');\nawait c('resched-day',2);await c('resched-slot','movement|2|08:00');await c('resched-confirm');\nlocation.hash='account/booking/AC-102';await new Promise(resolve=>addEventListener('hashchange',resolve,{once:true}));\nawait f('#clock',630);await c('ask-open','change:AC-102');await c('ask-send');await c('go','pos','.db ');await c('chase-open');\nawait c('staff-change','AC-102','#overlay ');await c('resched-day',1);await c('resched-slot','movement|1|10:00');await c('resched-confirm');\nlocation.hash='account/booking/AC-102';await new Promise(resolve=>addEventListener('hashchange',resolve,{once:true}));\ncheck('[data-request=change]','On Sat 5 Dec 10:30 the resort moved this booking to Sun 6 Dec, 10:00–11:00.');\nif(q('#staff-notice'))throw Error('Earlier move notice is still shown');\nawait writes;\n})()"
+ },
+ {
+  "name": "223-r12-change-request-future-dates-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#clock',630);await c('ask-open','change:AC-102');\nconst select=check('#ask-day');if([...select.options].some(el=>el.value==='0'))throw Error('Past date offered');await f('#ask-day',1);check('#ask-time','08:00');\nawait writes;\n})()"
+ },
+ {
+  "name": "224-r12-settings-capacity-alignment-820",
+  "width": 820,
+  "height": 900,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#s-capacity',1);check('#e-s-capacity','Capacity can’t go below');scroll('.grid3');\nawait writes;\n})()"
+ },
+ {
+  "name": "225-r12-settings-capacity-alignment-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#s-capacity',1);check('#e-s-capacity','Capacity can’t go below');scroll('.grid3');\nawait writes;\n})()"
+ },
+ {
+  "name": "226-r12-shop-checked-in-balance-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('day',0);await c('slot','movement|0|10:00');await c('to-details');await c('method','Card');await c('checkout');await c('card-pay');\nconst ref=check('#confirm-ref').textContent;\nawait write(()=>doCheckin(S.bookings[ref]));\ncheck('.confirm h1','Checked in');check('#confirm-balance','฿510');\nawait writes;\n})()"
+ },
+ {
+  "name": "227-r12-shop-queued-payment-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/soundbath",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('type','open');await c('to-details');await c('method','Card');await c('checkout');await c('card-pay');\nconst ref=check('#confirm-ref').textContent;\nawait f('#clock',990);await write(()=>doCheckin(S.bookings[ref]));\ncheck('.confirm h1','In queue');check('.ok-mark.waiting');check('#confirm-online','฿990');\nawait writes;\n})()"
+ },
+ {
+  "name": "228-r12-shop-self-cancel-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('day',2);await c('slot','movement|2|10:00');await c('to-details');await c('method','Card');await c('checkout');await c('card-pay');\nconst ref=check('#confirm-ref').textContent;\nawait write(()=>settleBooking(S.bookings[ref],{refund:paidOf(S.bookings[ref]),voucher:0},'cancel',true));\ncheck('.confirm h1','Your booking is cancelled.');check('#confirm-cancelled','Card refund started');\nawait writes;\n})()"
+ },
+ {
+  "name": "229-r12-refund-pending-pill-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('cancel-open','AC-102');await c('cancel-confirm','AC-102');\nconst pill=check('[data-pending] .apill','Pending');if(pill.offsetWidth>=pill.parentElement.offsetWidth)throw Error('Pill fills its cell');\nscroll('[data-pending]');\nawait writes;\n})()"
+ },
+ {
+  "name": "230-r12-self-cancel-voucher-codes-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/massage",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait write(()=>issueVoucher('c1',400,'fixture'));\nawait c('day',2);await c('slot','massage|2|13:00');await c('to-details');q('#f-voucher').click();await writes;await c('checkout');\nconst ref=check('#confirm-ref').textContent;\nawait c('acct-booking',ref);await c('cancel-open',ref);check('#refund-split','V-••01');check('#refund-split','V-••02');\nawait writes;\n})()"
+ },
+ {
+  "name": "231-r12-settle-ended-no-guest-account-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#clock',720);await f('#pos-search','AC-110');await c('noshow','AC-110','.results ');await c('settle-confirm');\ncheck('#overlay','Takings and To chase are updated.');\nawait writes;\n})()"
+ },
+ {
+  "name": "232-r12-shop-missed-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('day',0);await c('slot','movement|0|10:00');await c('to-details');await c('method','Card');await c('checkout');await c('card-pay');\nconst ref=check('#confirm-ref').textContent;\nawait f('#clock',630);\nawait write(()=>settleBooking(S.bookings[ref],{refund:paidOf(S.bookings[ref]),voucher:0},'noshow'));\ncheck('.confirm h1','Missed');check('#confirm-no-show','The resort marked this booking as missed.');\nawait writes;\n})()"
+ },
+ {
+  "name": "233-r12-shop-single-guest-card-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#shop",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait write(()=>{S.services.movement.capacity=1});\ncheck('[data-card=movement] .meta','Up to 1 guest ·');\nawait writes;\n})()"
+ },
+ {
+  "name": "234-r12-shop-single-guest-hero-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#shop/movement",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait write(()=>{S.services.movement.capacity=1});\nif(check('.hero .facts span').textContent!=='Up to 1 guest')throw Error('Expected singular guest limit');\nawait writes;\n})()"
+ },
+ {
+  "name": "235-r12-guest-code-missed-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('code-open','AC-102');\nawait write(()=>settleBooking(S.bookings['AC-102'],{refund:0,voucher:0},'noshow'));\ncheck('#ov-title','Missed');check('[data-code-booking]','The resort marked this booking as missed.');\nawait writes;\n})()"
+ },
+ {
+  "name": "236-r13-settings-members-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#demo-plan',15);check('#demo-plan-msg','Spa Plus');scroll('#sec-members');\nawait writes;\n})()"
+ },
+ {
+  "name": "237-r13-settings-members-820",
+  "width": 820,
+  "height": 1000,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#demo-plan',15);check('#demo-plan-msg','Spa Plus');scroll('#sec-members');\nawait writes;\n})()"
+ },
+ {
+  "name": "238-r13-settings-members-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#demo-plan',15);check('#demo-plan-msg','Spa Plus');scroll('#sec-members');\nawait writes;\n})()"
+ },
+ {
+  "name": "239-r13-settings-vouchers-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\ncheck('#sec-vouchers','365 days');scroll('#sec-vouchers');\nawait writes;\n})()"
+ },
+ {
+  "name": "240-r13-settings-vouchers-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\ncheck('#sec-vouchers','365 days');scroll('#sec-vouchers');\nawait writes;\n})()"
+ },
+ {
+  "name": "241-r13-settings-plan-refused-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#s-price',3);q('#s-depkind').value='percent';q('#s-depkind').dispatchEvent(new Event('input',{bubbles:true}));await writes;await f('#s-depval',20);await c('save-settings');await f('#demo-plan',0);await c('save-settings');await f('#demo-plan',20);check('#demo-plan-msg','Morning movement');scroll('#sec-members');\nawait writes;\n})()"
+ },
+ {
+  "name": "242-r13-chase-stripe-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('cancel-open','AC-102');await c('cancel-confirm','AC-102');await c('go','pos','.db ');await c('chase-open');check('#overlay','Stripe refund ฿300 PromptPay');\nawait writes;\n})()"
+ },
+ {
+  "name": "243-r13-chase-stripe-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('cancel-open','AC-102');await c('cancel-confirm','AC-102');await c('go','pos','.db ');await c('chase-open');check('#overlay','Stripe refund ฿300 PromptPay');\nawait writes;\n})()"
+ },
+ {
+  "name": "244-r13-chase-stripe-replied-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('cancel-open','AC-102');await c('cancel-confirm','AC-102');await c('go','pos','.db ');await c('chase-open');await c('refund-replied',null,'#overlay ');check('#chase-status','Stripe sent');\nawait writes;\n})()"
+ },
+ {
+  "name": "245-r13-chase-stripe-replied-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('cancel-open','AC-102');await c('cancel-confirm','AC-102');await c('go','pos','.db ');await c('chase-open');await c('refund-replied',null,'#overlay ');check('#chase-status','Stripe sent');\nawait writes;\n})()"
+ },
+ {
+  "name": "246-r13-guest-stripe-receipt-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('cancel-open','AC-102');await c('cancel-confirm','AC-102');check('[data-pending]','Stripe emails you');scroll('[data-pending]');\nawait writes;\n})()"
+ },
+ {
+  "name": "247-r13-guest-stripe-receipt-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('cancel-open','AC-102');await c('cancel-confirm','AC-102');check('[data-pending]','Stripe emails you');scroll('[data-pending]');\nawait writes;\n})()"
+ },
+ {
+  "name": "248-r13-guest-cancel-stripe-split-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('cancel-open','AC-102');check('#refund-split','Stripe');\nawait writes;\n})()"
+ },
+ {
+  "name": "249-r13-settle-sheet-stripe-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#pos-search','AC-102');q('.results [data-row=\"AC-102\"] summary').click();await writes;await c('staff-cancel','AC-102','.results ');await c('settle-preset','refund','#overlay ');check('#refund-split','Stripe emails the guest');\nawait writes;\n})()"
+ },
+ {
+  "name": "250-r13-wallet-membership-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": true,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#pos-search','AC-102');q('.results [data-row=\"AC-102\"] summary').click();await writes;await c('staff-cancel','AC-102','.results ');await c('settle-preset','voucher','#overlay ');await c('settle-confirm',null,'#overlay ');await c('close',null,'#overlay .ov-head ');await c('go','account','.db ');await c('acct-tab','wallet','.acct ');check('[data-membership]','Spa membership');check('[data-voucher=\"V-0002\"]','Gift voucher');\nawait writes;\n})()"
+ },
+ {
+  "name": "251-r13-wallet-membership-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#pos",
+  "full": true,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#pos-search','AC-102');q('.results [data-row=\"AC-102\"] summary').click();await writes;await c('staff-cancel','AC-102','.results ');await c('settle-preset','voucher','#overlay ');await c('settle-confirm',null,'#overlay ');await c('close',null,'#overlay .ov-head ');await c('go','account','.db ');await c('acct-tab','wallet','.acct ');check('[data-membership]','Spa membership');check('[data-voucher=\"V-0002\"]','Gift voucher');\nawait writes;\n})()"
+ },
+ {
+  "name": "252-r13-wallet-show-membership-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/wallet",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('wallet-show','member');check('#overlay','Spa membership · 10% off services');\nawait writes;\n})()"
+ },
+ {
+  "name": "253-r13-account-overview-plan-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#demo-plan',15);await c('go','account','.db ');check('.passcard','Spa Plus');\nawait writes;\n})()"
+ },
+ {
+  "name": "254-r13-account-no-membership-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#demo-plan',0);await c('go','account','.db ');check('.passcard','Guest card');\nawait writes;\n})()"
+ },
+ {
+  "name": "255-r13-wallet-no-membership-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#settings",
+  "full": true,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait f('#demo-plan',0);await c('go','account','.db ');await c('acct-tab','wallet','.acct ');if(q('[data-membership]'))throw Error('membership card shown');\nawait writes;\n})()"
+ },
+ {
+  "name": "256-r13-pos-phone-match-plan-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#pos",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('walkin');await c('wi-svc','movement','#overlay ');await f('#wi-name','Maya Chen');await f('#wi-phone','081 234 5678');check('.picked-match','Spa membership · 10% off services');scroll('.picked');\nawait writes;\n})()"
+ },
+ {
+  "name": "257-r13-chase-stripe-noreply-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('cancel-open','AC-102');await c('cancel-confirm','AC-102');await c('go','pos','.db ');await c('chase-open');await c('refund-noreply',null,'#overlay ');check('#overlay','Stripe couldn’t refund ฿300 PromptPay');\nawait writes;\n})()"
+ },
+ {
+  "name": "258-r13-chase-stripe-noreply-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('cancel-open','AC-102');await c('cancel-confirm','AC-102');await c('go','pos','.db ');await c('chase-open');await c('refund-noreply',null,'#overlay ');check('#overlay','Stripe couldn’t refund ฿300 PromptPay');\nawait writes;\n})()"
+ },
+ {
+  "name": "259-r13-guest-stripe-failed-receipt-390",
+  "width": 390,
+  "height": 844,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('cancel-open','AC-102');await c('cancel-confirm','AC-102');await c('go','pos','.db ');await c('chase-open');await c('refund-noreply',null,'#overlay ');check('#overlay','Stripe couldn’t refund ฿300 PromptPay');await c('close',null,'#overlay .ov-head ');await c('go','account','.db ');await c('acct-tab','bookings','.acct ');q('[data-booking=\"AC-102\"]').click();await writes;check('[data-pending]','Stripe didn’t get your bank account in time');scroll('[data-pending]');\nawait writes;\n})()"
+ },
+ {
+  "name": "260-r13-guest-stripe-failed-receipt-1280",
+  "width": 1280,
+  "height": 900,
+  "hash": "#account/booking/AC-102",
+  "full": false,
+  "js": "(async()=>{await writes;\nconst q=s=>document.querySelector(s);\nconst c=async(action,value,scope='')=>{q(scope+'[data-action='+JSON.stringify(action)+']'+(value==null?'':'[data-value='+JSON.stringify(String(value))+']')).click();await writes};\nconst f=async(s,v)=>{const el=q(s);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));await writes};\nconst check=(s,copy)=>{const el=q(s);if(!el||copy&&!el.textContent.includes(copy))throw Error('Unexpected state at '+s);return el};\nconst scroll=s=>check(s).scrollIntoView({block:'center'});\nawait c('cancel-open','AC-102');await c('cancel-confirm','AC-102');await c('go','pos','.db ');await c('chase-open');await c('refund-noreply',null,'#overlay ');check('#overlay','Stripe couldn’t refund ฿300 PromptPay');await c('close',null,'#overlay .ov-head ');await c('go','account','.db ');await c('acct-tab','bookings','.acct ');q('[data-booking=\"AC-102\"]').click();await writes;check('[data-pending]','Stripe didn’t get your bank account in time');scroll('[data-pending]');\nawait writes;\n})()"
+ }
+]
