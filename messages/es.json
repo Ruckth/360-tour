@@ -710,7 +710,7 @@
     },
     "privacy": {
       "offersTitle": "Novedades y ofertas",
-      "offersBody": "Enviamos novedades y ofertas, como una oferta para volver, solo a los huéspedes que lo aceptan. Registramos cada canal que aceptas, cuándo y el texto que viste. Los mensajes sobre una reserva o factura que ya tienes, y un correo de opinión después de la estancia, se envían en cualquier caso. Puedes dejar de recibir ofertas en cualquier momento diciéndonoslo o con el enlace para darte de baja de nuestros correos de ofertas.",
+      "offersBody": "Enviamos novedades y ofertas, como una oferta para volver, solo a los huéspedes que lo aceptan. Registramos cada canal que aceptas, cuándo y el texto que viste. Los mensajes sobre una reserva o factura que ya tienes, y un correo de opinión después de la estancia, se envían en cualquier caso. Puedes dejar de recibir ofertas en cualquier momento diciéndonoslo o desactivándolas en «Ofertas y novedades» de tu cuenta del resort.",
       "rememberTitle": "Datos recordados en este dispositivo",
       "rememberBody": "Si marcas «{rememberMe}» al reservar, tu nombre, correo y teléfono se guardan en este navegador durante {days} días para que el formulario los rellene la próxima vez. Los datos de pago y los enlaces de reserva nunca se guardan. Para borrarlos, toca «{forgetMe}» en el formulario de reserva o borra los datos de este sitio en tu navegador."
     },
@@ -908,7 +908,7 @@
     "accept": "Permitir"
   },
   "Legal": {
-    "lastUpdated": "Última actualización: 12 de noviembre de 2026",
+    "lastUpdated": "Última actualización: 7 de diciembre de 2026",
     "returnHome": "Volver al inicio",
     "contactTitle": "Contacto",
     "privacy": {

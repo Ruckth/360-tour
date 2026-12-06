@@ -88,6 +88,9 @@ describe("privacy page", () => {
     expect(text()).toContain("Messages about a booking or bill you already have, and one feedback email after a stay, are sent either way.");
     expect(text()).not.toContain("offers box");
     expect(text()).not.toContain("Remember me");
+    // Only ways to stop offers that exist today: telling us, or the account's offers switch. No email unsubscribe link yet.
+    expect(text()).toContain("You can stop offers at any time by telling us, or by turning them off under “Offers and news” in your resort account.");
+    expect(text()).not.toMatch(/unsubscribe/i);
     const measurement = [...document.querySelectorAll("p")].find((p) => p.textContent?.includes("in the 30 days before it"));
     expect(measurement?.textContent).toContain("Raw visit records and link-open records are kept for 90 days and then deleted; daily totals without personal identifiers are kept.");
     expect(measurement?.textContent).toContain("Measurement stays off until you allow it.");
@@ -142,6 +145,13 @@ describe("privacy page", () => {
     live.facts = facts();
     await legalPage(locale, messages, "terms");
     expect(latinWords()).toEqual([]);
+  });
+});
+
+describe("stopping offers", () => {
+  it.each(["en", "th", "zh-CN", "ja", "ko", "fr", "de", "es", "ru", "it", "hi"])("%s names the account's own offers section, the switch that exists today", (locale) => {
+    const messages = readMessages(locale);
+    expect(messages.GuestPolicy.privacy.offersBody).toContain(messages.Account.offersTitle);
   });
 });
 

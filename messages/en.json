@@ -710,7 +710,7 @@
     },
     "privacy": {
       "offersTitle": "News and offers",
-      "offersBody": "We send news and offers, such as a return offer, only to guests who agree to them. We record each channel you agree to, when, and the wording you saw. Messages about a booking or bill you already have, and one feedback email after a stay, are sent either way. You can stop offers at any time by telling us, or with the unsubscribe link in our offer emails.",
+      "offersBody": "We send news and offers, such as a return offer, only to guests who agree to them. We record each channel you agree to, when, and the wording you saw. Messages about a booking or bill you already have, and one feedback email after a stay, are sent either way. You can stop offers at any time by telling us, or by turning them off under “Offers and news” in your resort account.",
       "rememberTitle": "Details remembered on this device",
       "rememberBody": "If you tick “{rememberMe}” when booking, your name, email and phone are saved in this browser for {days} days so the form can fill them in next time. Payment details and booking links are never saved. To remove them, tap “{forgetMe}” on the booking form or clear this site’s data in your browser."
     },
@@ -908,7 +908,7 @@
     "accept": "Allow"
   },
   "Legal": {
-    "lastUpdated": "Last updated 12 November 2026",
+    "lastUpdated": "Last updated 7 December 2026",
     "returnHome": "Return home",
     "contactTitle": "Contact",
     "privacy": {

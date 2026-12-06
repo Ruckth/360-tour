@@ -68,11 +68,13 @@ export function policySnapshot(policy: GuestPolicy, at: number): PolicySnapshot 
 }
 
 /**
- * The cancellation terms a guest sees for their own stay: the text they agreed to online
+ * The cancellation terms a guest sees for their own stay, in the order staff see them
+ * (admin `governingPolicy`): a ranged stay's saved offer, else the text the guest agreed to online
  * (`termsAcceptance`, bookings/private/bookingTerms), else the policy saved when the stay was created
  * (`policySnapshot`). A blank saved text is null: none was set. Stays from before both have
  * `saved: false`: their original wording is not known, so the guest is referred to staff rather than
- * shown today's text as theirs.
+ * shown today's text as theirs. A ranged stay not yet reviewed keeps its saved offer here until the
+ * guest agrees to the re-quoted offer on the pay page; that review replaces the offer and the agreement.
  */
 export const stayTermsValidator = v.union(
 	v.object({ saved: v.literal(true), cancellationText: v.union(v.string(), v.null()) }),
@@ -80,7 +82,8 @@ export const stayTermsValidator = v.union(
 );
 export type StayTerms = Infer<typeof stayTermsValidator>;
 
-export function stayTerms(stay: { termsAcceptance?: { cancellationPolicy: string }; policySnapshot?: PolicySnapshot }): StayTerms {
+export function stayTerms(stay: { rangeOffer?: { cancellationPolicy: string }; termsAcceptance?: { cancellationPolicy: string }; policySnapshot?: PolicySnapshot }): StayTerms {
+	if (stay.rangeOffer) return { saved: true, cancellationText: stay.rangeOffer.cancellationPolicy.trim() || null };
 	if (stay.termsAcceptance) return { saved: true, cancellationText: stay.termsAcceptance.cancellationPolicy.trim() || null };
 	if (stay.policySnapshot) return { saved: true, cancellationText: stay.policySnapshot.cancellationText };
 	return { saved: false };

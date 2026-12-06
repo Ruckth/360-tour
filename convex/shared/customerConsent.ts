@@ -48,7 +48,8 @@ export type ConsentLocale = (typeof CONSENT_LOCALES)[number];
  * Frozen text for the unticked offers box on the online booking form (W11): email news and offers
  * only (not birthday or anniversary greetings). Immutable: a new wording is a new constant and version.
  * Nothing shows it or records it yet. A tick on its own proves no inbox, so capture waits for an
- * email-verified step bound to this version and locale, with outreach checked per purpose; until then
+ * email-verified step bound to this version and locale, with outreach checked per purpose and the
+ * unsubscribe this wording promises working in every offer email; until then
  * guests opt in from their signed-in account (`pos/guestAccount` setConsent, source `guest_account`).
  */
 export const BOOKING_OFFERS_CONSENT_V1 = {

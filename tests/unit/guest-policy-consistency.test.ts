@@ -113,6 +113,8 @@ describe("hold and cancellation facts", () => {
     expect(stayTerms(stay)).toEqual({ saved: true, cancellationText: CANCEL });
     // What the guest agreed to wins over the snapshot (one text either way for a web booking).
     expect(stayTerms({ ...stay, termsAcceptance: { cancellationPolicy: "Agreed text." } })).toEqual({ saved: true, cancellationText: "Agreed text." });
+    // A ranged stay keeps its saved offer, the same text staff see (admin governingPolicy).
+    expect(stayTerms({ ...stay, termsAcceptance: { cancellationPolicy: "Agreed text." }, rangeOffer: { cancellationPolicy: "Offer text." } })).toEqual({ saved: true, cancellationText: "Offer text." });
     expect(stayTerms({ policySnapshot: policySnapshot(guestPolicyFrom(savedSettings({ cancellationPolicy: " " })), 1) })).toMatchObject({ saved: true, cancellationText: null });
     expect(stayTerms({})).toEqual({ saved: false });
   });

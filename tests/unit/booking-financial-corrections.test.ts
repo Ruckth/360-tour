@@ -11,6 +11,7 @@ import { BookingQuickActions } from "@/components/admin/BookingQuickActions";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BookingFinancials, RecordPaymentDialog } from "@/components/admin/BookingFinancials";
 import { CancelStayDialog, ReopenBookingDialog } from "@/components/admin/BookingCorrectionDialogs";
+import { BookingTermsAccepted, governingPolicy } from "@/components/admin/BookingTermsAccepted";
 import { BookingHistory } from "@/components/admin/BookingHistory";
 import { BookingSheet, EditBookingDialog } from "@/components/admin/BookingSheet";
 import { hasDirtyUnsavedGuard } from "@/hooks/use-unsaved-guard";
@@ -292,6 +293,23 @@ describe("booking payments and refunds", () => {
 
 describe("cancel and reopen", () => {
   const paidFuture = { ...booking, status: "confirmed", checkIn: "2026-11-20", historical: false, notifyByDefault: true, money: { ...money, total: 2550000, credit: 0, refundable: 2550000, refundContext: "cancellation" } } as BookingDetail;
+
+  it("shows staff the cancellation policy saved when the stay was booked, not today's (W11)", async () => {
+    const saved = { ...paidFuture, source: "line", termsAcceptance: null, savedCancellationPolicy: "Full refund up to 7 days before arrival.", currentCancellationPolicy: "No refunds." } as BookingDetail;
+    await render(createElement(CancelStayDialog, { booking: saved, onClose: vi.fn() }));
+    expect(document.body.textContent).toContain("Cancellation policy saved when booked (the guest's agreement isn't recorded)");
+    expect(document.body.textContent).toContain("Full refund up to 7 days before arrival.");
+    expect(document.body.textContent).not.toContain("No refunds.");
+    await render(createElement(BookingTermsAccepted, { booking: saved }));
+    expect(document.querySelector('[data-testid="booking-terms-saved"]')?.textContent).toBe("Full refund up to 7 days before arrival.");
+    // The order guests see too: saved offer, then agreement, then saved policy; today's only for stays from before saved policies.
+    const agreed = { cancellationPolicy: "Agreed text." } as NonNullable<BookingDetail["termsAcceptance"]>;
+    const offer = { cancellationPolicy: "Offer text." } as NonNullable<BookingDetail["rangeOffer"]>;
+    expect(governingPolicy({ ...saved, rangeOffer: offer, termsAcceptance: agreed }).text).toBe("Offer text.");
+    expect(governingPolicy({ ...saved, termsAcceptance: agreed }).text).toBe("Agreed text.");
+    expect(governingPolicy({ ...saved, savedCancellationPolicy: "" })).toEqual({ label: "Cancellation policy saved when booked (the guest's agreement isn't recorded)", text: "" });
+    expect(governingPolicy({ ...saved, savedCancellationPolicy: null })).toEqual({ label: "Current cancellation policy (booked before policies were saved; the guest's agreement isn't recorded)", text: "No refunds." });
+  });
 
   it("cancels keeping the payment by default, with the guest email choice explicit", async () => {
     const onClose = vi.fn();

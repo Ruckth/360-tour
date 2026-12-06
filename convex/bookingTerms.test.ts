@@ -171,11 +171,25 @@ describe('payment link', () => {
 });
 
 describe('staff', () => {
-	it('staff-created bookings claim no acceptance and show the current policy as current', async () => {
+	it('staff-created bookings claim no acceptance and keep the policy saved when booked', async () => {
 		const { owner } = await setup();
 		const bookingId = await owner.mutation(api.bookings.commands.createBooking.createBooking, stay);
 		const detail = (await owner.query(api.bookings.admin.getForAdmin, { bookingId }))!;
-		expect(detail).toMatchObject({ termsAcceptance: null, currentCancellationPolicy: POLICY, cancellationException: null });
+		expect(detail).toMatchObject({ termsAcceptance: null, savedCancellationPolicy: POLICY, currentCancellationPolicy: POLICY, cancellationException: null });
+	});
+
+	it('shows staff the saved policy a chat stay was booked under after Settings change, and today\'s only for older stays (W11)', async () => {
+		const { t, owner, sessionId, setPolicy } = await setup();
+		await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay });
+		const chat = await t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId });
+		if (chat.needsReview) throw new Error('unexpected review');
+		await setPolicy('No refunds.');
+		const detail = (await owner.query(api.bookings.admin.getForAdmin, { bookingId: chat.bookingId }))!;
+		expect(detail).toMatchObject({ termsAcceptance: null, savedCancellationPolicy: POLICY, currentCancellationPolicy: 'No refunds.' });
+		// The guest reads the same text on the pay page.
+		expect((await t.query(api.bookings.bookings.getById, { id: chat.bookingId, accessToken: chat.accessToken }))?.terms).toEqual({ saved: true, cancellationText: POLICY });
+		await t.run((ctx) => ctx.db.patch(chat.bookingId, { policySnapshot: undefined }));
+		expect((await owner.query(api.bookings.admin.getForAdmin, { bookingId: chat.bookingId }))?.savedCancellationPolicy).toBeNull();
 	});
 
 	it('a manager cancels as a policy exception with a reason, audited; reopen clears it but history keeps it', async () => {

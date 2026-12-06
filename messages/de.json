@@ -710,7 +710,7 @@
     },
     "privacy": {
       "offersTitle": "Neuigkeiten und Angebote",
-      "offersBody": "Neuigkeiten und Angebote, etwa ein Angebot für einen weiteren Aufenthalt, senden wir nur an Gäste, die zustimmen. Wir speichern jeden Kanal, dem Sie zustimmen, den Zeitpunkt und den Wortlaut, den Sie gesehen haben. Nachrichten zu einer bestehenden Buchung oder Rechnung und eine Feedback-E-Mail nach dem Aufenthalt erhalten Sie in jedem Fall. Sie können Angebote jederzeit abbestellen: Sagen Sie es uns, oder nutzen Sie den Abmeldelink in unseren Angebots-E-Mails.",
+      "offersBody": "Neuigkeiten und Angebote, etwa ein Angebot für einen weiteren Aufenthalt, senden wir nur an Gäste, die zustimmen. Wir speichern jeden Kanal, dem Sie zustimmen, den Zeitpunkt und den Wortlaut, den Sie gesehen haben. Nachrichten zu einer bestehenden Buchung oder Rechnung und eine Feedback-E-Mail nach dem Aufenthalt erhalten Sie in jedem Fall. Sie können Angebote jederzeit abbestellen: Sagen Sie es uns, oder schalten Sie sie in Ihrem Resort-Konto unter „Angebote und Neuigkeiten“ aus.",
       "rememberTitle": "Auf diesem Gerät gespeicherte Angaben",
       "rememberBody": "Wenn Sie bei der Buchung „{rememberMe}“ ankreuzen, werden Ihr Name, Ihre E-Mail-Adresse und Ihre Telefonnummer {days} Tage lang in diesem Browser gespeichert, damit das Formular sie beim nächsten Mal ausfüllen kann. Zahlungsdaten und Buchungslinks werden nie gespeichert. Zum Entfernen tippen Sie im Buchungsformular auf „{forgetMe}“ oder löschen die Daten dieser Website in Ihrem Browser."
     },
@@ -908,7 +908,7 @@
     "accept": "Erlauben"
   },
   "Legal": {
-    "lastUpdated": "Zuletzt aktualisiert am 12. November 2026",
+    "lastUpdated": "Zuletzt aktualisiert am 7. Dezember 2026",
     "returnHome": "Zur Startseite",
     "contactTitle": "Kontakt",
     "privacy": {

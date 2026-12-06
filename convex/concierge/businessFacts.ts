@@ -1,5 +1,5 @@
 import { paginationOptsValidator } from 'convex/server';
-import { isRetiredPolicyFixture } from '../shared/retiredPolicyFacts';
+import { isRetiredPolicyFixture, RETIRED_POLICY_FACTS } from '../shared/retiredPolicyFacts';
 import { v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import { adminMutation, adminQuery, internalQuery, type MutationCtx, type QueryCtx } from '../auth/model';
@@ -101,12 +101,14 @@ export async function searchApprovedFacts(ctx: QueryCtx, args: { query: string; 
     const slug = args.propertySlug;
     const property = slug ? await ctx.db.query('properties').withIndex('by_slug', q => q.eq('slug', slug)).unique() : null;
     if (slug && (!property || property.status !== 'active')) throw new Error('Unknown active property');
+    // A few extra rows, so retired fixtures still stored on a deployment never take a real fact's place.
+    const candidates = 6 + RETIRED_POLICY_FACTS.length;
     const scoped = property ? await ctx.db.query('businessFacts').withSearchIndex('search_text', q =>
       q.search('searchText', terms).eq('status', 'approved').eq('propertyId', property._id)
-    ).take(6) : [];
+    ).take(candidates) : [];
     const global = await ctx.db.query('businessFacts').withSearchIndex('search_text', q =>
       q.search('searchText', terms).eq('status', 'approved').eq('propertyId', undefined)
-    ).take(6);
+    ).take(candidates);
     // Property facts override global facts on the same maintained subject (title). Retired AI-eval policy
     // fixtures never answer: guest policy comes only from Settings (shared/retiredPolicyFacts, W11).
     const subjects = new Set(scoped.map(fact => fact.title.trim().toLowerCase()));
