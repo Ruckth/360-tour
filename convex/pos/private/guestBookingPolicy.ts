@@ -1,4 +1,5 @@
 import type { Doc } from '../../_generated/dataModel';
+import { stayTerms } from '../../shared/guestPolicy';
 import { checkoutExpiresAt } from '../../shared/siteSettings';
 import { stayMoney } from '../../shared/stayMoney';
 
@@ -64,9 +65,10 @@ export function serviceEligibility(appointment: Doc<'appointments'>, facts: Serv
 	return { cancel: 'self', change: 'request', blocker: null };
 }
 
-/** The cancellation policy text the guest agreed to, when one was recorded. */
+/** The cancellation policy saved on this stay, in the order the pay page, chat and staff use (`stayTerms`); null when none was saved or it was blank. */
 export function stayPolicy(stay: Doc<'bookings'>) {
-	return stay.termsAcceptance?.cancellationPolicy ?? stay.rangeOffer?.cancellationPolicy ?? null;
+	const terms = stayTerms(stay);
+	return terms.saved ? terms.cancellationText : null;
 }
 export function servicePolicy(appointment: Doc<'appointments'>) {
 	return appointment.rangeOffer?.cancellationPolicy ?? null;

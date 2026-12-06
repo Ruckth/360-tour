@@ -5,9 +5,11 @@ import { createElement, type ComponentProps, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { BOOKING_TERMS_FINGERPRINT, textFingerprint } from "../../convex/bookings/private/bookingTerms";
+import { DIRECT_LATE_CHECKOUT_LOCAL, FREE_ARRIVAL_PICKUP_MIN_NIGHTS } from "../../convex/shared/guestPolicy";
 import { LegalPage } from "@/components/legal/LegalPage";
 import type { GuestFacts } from "@/lib/booking/use-guest-facts";
 import { IntlProvider } from "@/platform/intl";
+import { resort } from "@/lib/data/resort-config";
 import en from "../../messages/en.json";
 
 vi.mock("@/lib/booking/use-guest-facts", () => ({ useGuestFacts: (initial?: GuestFacts | null) => initial ?? undefined }));
@@ -27,18 +29,23 @@ const termsCopy = (messages: Messages) => ({
   policyTerms: messages.GuestPolicy.terms,
 });
 
-// A stored terms version must name one wording. Changing any of that copy in any locale changes the
-// fingerprint embedded in the version stored on the booking.
+/** The code values the Terms page prints into that copy: the free pickup nights, the free late check-out time and the contact email. */
+const termsCodeValues = { pickupNights: FREE_ARRIVAL_PICKUP_MIN_NIGHTS, lateCheckout: DIRECT_LATE_CHECKOUT_LOCAL, contactEmail: resort.contactEmail };
+
+// A stored terms version must name one wording. Changing any of that copy in any locale, or a code value
+// it prints, changes the fingerprint embedded in the version stored on the booking.
 it("the guest terms copy matches its pinned booking terms version", () => {
   const dir = path.resolve(import.meta.dirname, "../../messages");
   const copy = Object.fromEntries(readdirSync(dir).filter((file) => file.endsWith(".json")).sort().map((file) => (
     [file, termsCopy(JSON.parse(readFileSync(path.join(dir, file), "utf8")) as Messages)]
   )));
-  expect(textFingerprint(JSON.stringify(copy))).toBe(BOOKING_TERMS_FINGERPRINT);
+  expect(textFingerprint(JSON.stringify({ code: termsCodeValues, copy }))).toBe(BOOKING_TERMS_FINGERPRINT);
 });
 
-// So the fingerprint can't miss new copy: with every pinned message masked, the Terms page shows only
-// Settings facts (times, minutes, the cancellation text), in every state it can render.
+// So the fingerprint can't miss new copy: with every pinned message masked, the Terms page shows no
+// words in any state it can render. Masking drops placeholders, so interpolated values never show here:
+// Settings facts (times, minutes, the cancellation text) are kept in the settings history, and the code
+// values the page prints are pinned above.
 it("the Terms page shows no copy outside the pinned messages", () => {
   const mask = (value: unknown): unknown => typeof value === "string" ? "§"
     : Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, mask(item)]));

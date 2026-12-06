@@ -13,13 +13,14 @@ export type TermsAcceptance = Infer<typeof termsAcceptanceValidator>;
  * (`Legal.lastUpdated`, `Legal.contactTitle`, `Legal.returnHome`, `Legal.terms` and
  * `GuestPolicy.terms` in every `messages/*.json`). Changing that copy must bump this, the
  * `Legal.lastUpdated` date and `BOOKING_TERMS_FINGERPRINT` (tests/unit/booking-terms-copy.test.ts
- * fails otherwise, and also fails if the page shows copy from anywhere else), so a stored version
- * always names the exact wording, recoverable from git. The hold minutes and times on that page come
- * from Settings, whose changes are kept in the settings record history; the cancellation text is
- * fingerprinted into each version below.
+ * fails otherwise, and also fails if the page shows copy outside those messages), so a stored version
+ * always names the exact wording, recoverable from git. The code values the page prints into that copy
+ * (free pickup nights, free late check-out time, contact email) are pinned by the same fingerprint. The
+ * hold minutes and times come from Settings, whose changes are kept in the settings record history; the
+ * cancellation text is fingerprinted into each version below.
  */
 export const BOOKING_TERMS_VERSION = '2026-12-07';
-export const BOOKING_TERMS_FINGERPRINT = '152a89a83b8e9a';
+export const BOOKING_TERMS_FINGERPRINT = '12d4cce93a4c7d';
 
 /** Stable 53-bit change detector (cyrb53), not a security hash: the stored text is the evidence. */
 export function textFingerprint(text: string) {
