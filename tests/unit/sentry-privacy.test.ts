@@ -27,6 +27,8 @@ describe("pairing secrets in Sentry reports", () => {
     expect(redactSecrets(`/x?%74oken=${SECRET}&keep=1`)).toBe("/x?%74oken=[redacted]&keep=1");
     expect(redactSecrets(`/chat?returnTo=%2Fbooking%2Fpay%3Ftoken%3D${SECRET}&property=v`)).toBe("/chat?returnTo=[redacted]&property=v");
     expect(redactSecrets(`https://shop.test/chat?returnTo=${encodeURIComponent(`/th/trip/${SECRET}`)}`)).toBe("https://shop.test/chat?returnTo=[redacted]");
+    expect(redactSecrets(`/rooms/x?accessToken=${SECRET}&keep=1`)).toBe("/rooms/x?accessToken=[redacted]&keep=1");
+    expect(redactSecrets(`/rooms/x?access_token=${SECRET}`)).toBe("/rooms/x?access_token=[redacted]");
     expect(redactSecrets("/rooms/pool-villa?checkin=2026-12-01")).toBe("/rooms/pool-villa?checkin=2026-12-01");
   });
 

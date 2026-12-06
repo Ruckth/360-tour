@@ -21,7 +21,7 @@ export const QUERY_SECRET_PATHS = ['/booking/pay', '/booking/success'] as const;
 export const SECRET_PATH_PREFIXES = ['/pay', '/trip', '/receipt', '/gift', '/villa', '/menu'] as const;
 
 /** Query keys that carry a secret on any URL (the old links, and the display pairing secret). */
-export const SECRET_QUERY_KEYS = ['token', 'bookingtoken', 'booking_token', 'proposal', 'pair'] as const;
+export const SECRET_QUERY_KEYS = ['token', 'bookingtoken', 'booking_token', 'accesstoken', 'access_token', 'proposal', 'pair'] as const;
 
 const LOCALE_SHAPED = /^[a-z]{2}(?:-[a-z]{2,4})?$/;
 

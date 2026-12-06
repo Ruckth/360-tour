@@ -91,7 +91,8 @@ async function leaveDocument(router: AnyRouter, href: string, replace: boolean, 
     if (question) return;
     if (check.blocks({ pathChanges: true, changedSearch: [] }) && !(await askToLeave(check))) return;
   }
-  void router.navigate({ href, replace, ignoreBlocker: true, reloadDocument });
+  // Pass reloadDocument only when asked, so ordinary leaves keep main's call shape.
+  void router.navigate({ href, replace, ignoreBlocker: true, ...(reloadDocument ? { reloadDocument: true } : {}) });
 }
 
 /** The search params whose values differ between two parsed search objects. */
