@@ -672,6 +672,59 @@
     "directDiscount": "直订优惠 {percent}%",
     "standardRate": "标准价"
   },
+  "GuestPolicy": {
+    "benefits": {
+      "arrivalPickup": "直接预订入住{nights}晚及以上，抵达时免费机场接机",
+      "welcomeBasket": "欢迎礼篮",
+      "lateCheckout": "延迟退房至{time}",
+      "allInPrice": "直接预订价格已含增值税和服务费",
+      "directSupport": "WhatsApp 直接支持"
+    },
+    "homePitch": {
+      "save": "直接预订，可在我们的标准价格基础上最多节省{percent}%。",
+      "noSave": "直接预订，由我们的团队直接为您服务。",
+      "pickup": "直接预订入住{nights}晚及以上，抵达时可享免费机场接机。"
+    },
+    "transferBullet": "机场接送由我们的团队安排",
+    "terms": {
+      "pricesTitle": "价格",
+      "pricesBody": "付款时不会另外加收：付款前显示的总额即为实际收取的金额。其他预订网站的价格按其所列显示，可能有所不同。",
+      "pricesAllIn": "本网站的直接预订价格已含增值税和服务费。",
+      "holdTitle": "报价、保留日期与付款",
+      "holdQuote": "预订表单或聊天中显示的价格摘要只是报价，不会为您保留日期。",
+      "holdMinutes": "确认预订后，我们会在您付款期间为您保留日期{minutes}分钟。您的预订页面会显示保留结束的确切时间。",
+      "holdPay": "开始银行卡付款后，日期会一直保留到该付款页面过期。如果在付款前保留结束，日期将被释放，您可以重新预订。",
+      "holdConfirmed": "付款经核实或我们的团队确认后，您的预订即告确认。",
+      "arrivalTitle": "抵达与离开",
+      "arrivalTimes": "入住时间为{checkIn}起，退房时间为{checkOut}前，以度假村当地时间（苏梅岛）为准。",
+      "arrivalLateCheckout": "直接预订可延迟退房至{time}。",
+      "arrivalPickup": "直接向我们预订且入住{nights}晚及以上，抵达时可享免费机场接机。其他机场行程为我们的付费接送服务。",
+      "cancellationTitle": "取消",
+      "cancellationIntro": "我们的取消政策：",
+      "cancellationNone": "付款前请向我们询问取消条款。",
+      "cancellationKept": "预订时显示的政策会随预订一并保存，即使之后政策变更，仍按该版本执行。",
+      "cancellationRequest": "如需取消已付款的预订，请向我们发送申请；是否退款由我们的团队确认。如果我们无法提供您已付款的项目，我们会主动发起退款。",
+      "changesTitle": "变更",
+      "changesBody": "如需更改日期、入住人数或抵达信息，请联系我们。",
+      "unavailable": "无法加载当前的预订条款。请刷新此页面，或在预订前联系我们。"
+    },
+    "privacy": {
+      "offersTitle": "资讯与优惠",
+      "offersBody": "我们只向同意接收的客人发送资讯和优惠，例如回访优惠。我们会记录您同意的每个渠道、同意时间以及您看到的文字。与您现有预订或账单相关的消息，以及入住后的一封反馈邮件，无论是否同意都会发送。您可以随时停止接收优惠：告诉我们，或使用优惠邮件中的退订链接。",
+      "rememberTitle": "在此设备上记住的信息",
+      "rememberBody": "如果您在预订时勾选“{rememberMe}”，您的姓名、邮箱和电话会在此浏览器中保存{days}天，以便下次自动填写表单。付款信息和预订链接绝不会被保存。如需删除，请在预订表单中点按“{forgetMe}”，或在浏览器中清除本网站的数据。"
+    },
+    "consent": {
+      "rememberMe": "在此设备上记住我",
+      "rememberMeNotice": "在此浏览器中保存您的姓名、邮箱和电话{days}天，绝不保存付款信息或预订链接。",
+      "forgetMe": "忘记我"
+    },
+    "pay": {
+      "title": "您的取消条款",
+      "none": "您预订时未设定取消条款。付款前请咨询我们的团队。",
+      "unavailable": "此预订保存的取消条款无法在此显示。请咨询我们的团队。"
+    }
+  },
   "Reviews": {
     "pv-r1": {
       "title": "泳池美得令人惊艳",

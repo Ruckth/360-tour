@@ -1,6 +1,6 @@
 import { assertStayRangeReviewed, payableStayRangeOffer } from '../private/stayRange';
 import { stayDepositDue, stayRangeReviewValidator } from '../../shared/stayRange';
-import { acceptedTermsSnapshot, recordFirstTermsAcceptance } from '../private/bookingTerms';
+import { acceptedTermsSnapshot, recordFirstTermsAcceptance, stayPolicyText } from '../private/bookingTerms';
 import { acceptedTermsInput, stripeCreateCheckoutResult } from '../validators';
 import { ConvexError, v } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
@@ -76,7 +76,8 @@ export const beginCheckout = internalMutation({
       throw new ConvexError({ code: 'stay_range_changed', message: 'The villa now has ranged pricing. Start a new booking to review it.' });
     }
     if (args.acceptedTerms && !booking.termsAcceptance) {
-      await recordFirstTermsAcceptance(ctx, booking, await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'payment_link'));
+      // The terms the pay page showed: the policy this stay was booked under (W11), else today's.
+      await recordFirstTermsAcceptance(ctx, booking, await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'payment_link', stayPolicyText(booking)));
     }
     if (reviewOnly) {
       const success = new URL('/booking/success', args.siteUrl);

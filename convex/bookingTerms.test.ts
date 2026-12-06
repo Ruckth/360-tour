@@ -132,20 +132,41 @@ describe('payment link', () => {
 		const { bookingId, accessToken } = chat;
 		const load = () => t.query(api.bookings.bookings.getById, { id: bookingId, accessToken });
 		const displayed = (await load())!.pendingTerms!;
+		expect(displayed.cancellationPolicy).toBe(POLICY);
 		const begin = (version: string, token = accessToken) => t.mutation(internal.bookings.payments.stripe.beginCheckout,
 			{ bookingId, accessToken: token, siteUrl: 'https://example.com', acceptedTerms: { version, locale: 'fr' } });
 		await expect(begin(displayed.version, 'wrong')).rejects.toThrow('Booking access denied');
-		await setPolicy('New policy');
-		expect(await code(begin(displayed.version))).toBe('terms_changed');
+		expect(await code(begin('not-the-version-shown'))).toBe('terms_changed');
 		expect((await booking(bookingId)).checkoutRequest).toBeUndefined();
 		expect((await booking(bookingId)).termsAcceptance).toBeUndefined();
-		const fresh = (await load())!.pendingTerms!;
-		await begin(fresh.version);
+		// W11: the stay keeps the policy it was booked under, so a later Settings change doesn't move what the guest agrees to.
+		await setPolicy('New policy');
+		expect((await load())!.pendingTerms).toEqual(displayed);
+		await begin(displayed.version);
 		await setPolicy('Later policy');
-		await begin(fresh.version);
-		expect((await booking(bookingId)).termsAcceptance).toMatchObject({ version: fresh.version, cancellationPolicy: 'New policy', via: 'payment_link', locale: 'fr' });
+		await begin(displayed.version);
+		expect((await booking(bookingId)).termsAcceptance).toMatchObject({ version: displayed.version, cancellationPolicy: POLICY, via: 'payment_link', locale: 'fr' });
+		expect((await booking(bookingId)).termsAcceptance?.cancellationPolicy).toBe((await booking(bookingId)).policySnapshot?.cancellationText);
 		expect((await history(bookingId)).filter(row => row.kind === 'terms_accepted')).toHaveLength(1);
 		expect((await load())!.pendingTerms).toBeUndefined();
+	});
+
+	it('asks a stay from before policy snapshots to agree to the current policy, and again once it changes', async () => {
+		const { t, sessionId, booking, setPolicy } = await setup();
+		await t.mutation(internal.bookings.bookings.prepareChatBooking, { sessionId, ...stay });
+		const chat = await t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId });
+		if (chat.needsReview) throw new Error('unexpected review');
+		const { bookingId, accessToken } = chat;
+		await t.run((ctx) => ctx.db.patch(bookingId, { policySnapshot: undefined }));
+		const load = () => t.query(api.bookings.bookings.getById, { id: bookingId, accessToken });
+		const begin = (version: string) => t.mutation(internal.bookings.payments.stripe.beginCheckout,
+			{ bookingId, accessToken, siteUrl: 'https://example.com', acceptedTerms: { version, locale: 'en' } });
+		const displayed = (await load())!.pendingTerms!;
+		await setPolicy('New policy');
+		expect(await code(begin(displayed.version))).toBe('terms_changed');
+		const fresh = (await load())!.pendingTerms!;
+		await begin(fresh.version);
+		expect((await booking(bookingId)).termsAcceptance).toMatchObject({ cancellationPolicy: 'New policy', via: 'payment_link' });
 	});
 });
 

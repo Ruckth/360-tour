@@ -173,7 +173,8 @@ describe("localized public content overlays", () => {
   it("localizes resort, room, pricing, review, and tour content", () => {
     expect(getLocalizedResort("de").tagline).toBe("Wo der Ozean auf Ruhe trifft");
     expect(getLocalizedRooms("ja").find((room) => room.id === "pv-living")?.name).toBe("リビングエリア");
-    expect(getLocalizedPricingByPropertyId("pool-villa", "ko")?.directBenefits[0]?.benefit).toBe("무료 공항 픽업");
+    // The pickup perk carries its condition (W11): free only from the minimum stay.
+    expect(getLocalizedPricingByPropertyId("pool-villa", "ko")?.directBenefits[0]?.benefit).toBe("직접 예약 3박 이상 숙박 시 도착 공항 픽업 무료");
 
     const germanProof = getLocalizedSocialProofByPropertyId("pool-villa", "de");
     expect(germanProof?.reviews[0]?.author.name).toBe("Sophie Laurent");

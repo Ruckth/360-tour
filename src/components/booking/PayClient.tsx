@@ -37,6 +37,7 @@ export function PayClient({
   const couponT = useTranslations("Coupon");
   const chatT = useTranslations("Chat");
   const villaT = useTranslations("Villa");
+  const policyT = useTranslations("GuestPolicy");
   const navT = useTranslations("Nav");
   const convex = useConvex();
   const successHref = localizeHref(
@@ -196,6 +197,16 @@ export function PayClient({
           </p>
         ) : null}
         {booking?.rangeFinal ? <div className="mt-3 text-sm"><p>{booking.rangeFinal.condition}</p>{payable && (booking.netPaid ?? 0) > 0 ? <p>{t("stayDepositCredit", { amount: amount(booking.netPaid ?? 0) })}</p> : null}</div> : null}
+        {booking && !(payable && pendingTerms) ? (
+          // The cancellation terms this stay keeps (W11): the ones agreed to, else the ones it was booked under; never today's.
+          // While an agreement is due, the agreement below shows the text instead.
+          <div data-testid="pay-cancellation-terms" className="mt-3 rounded-xl border border-border p-3 text-sm">
+            <h2 className="font-semibold text-foreground">{policyT("pay.title")}</h2>
+            <p className="mt-1 whitespace-pre-line text-muted-foreground">
+              {booking.terms.saved ? (booking.terms.cancellationText ?? policyT("pay.none")) : policyT("pay.unavailable")}
+            </p>
+          </div>
+        ) : null}
         {payable && !booking.rangeOffer && quotedTotal !== null && booking.total !== quotedTotal ? (
           <Alert variant="warning" className="mt-3">
             <AlertDescription>

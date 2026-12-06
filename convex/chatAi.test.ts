@@ -128,6 +128,40 @@ describe("concierge without AI credentials", () => {
   });
 });
 
+describe("site mode (W11)", () => {
+  const reality = "Is Auralis Cove a real luxury villa resort?";
+  async function replies(mode?: "live") {
+    vi.stubEnv("AI_API_KEY", "");
+    const t = convexTest(schema, modules);
+    if (mode) await (await adminTest(t)).mutation(api.settings.settings.update, { switches: { siteMode: mode } });
+    const sessionId = await createWebSession(t);
+    return {
+      reality: (await generateTestReply(t, { sessionId, userMessage: reality })).response,
+      checkIn: (await generateTestReply(t, { sessionId, userMessage: "What time is check-in?" })).response,
+    };
+  }
+
+  it("keeps the demo disclosure and demo-default labels in demo mode, the default", async () => {
+    try {
+      const demo = await replies();
+      expect(demo.reality).toContain("demo/preview experience");
+      expect(demo.checkIn).toBe("Demo default, not a host-confirmed policy: Check-in is from 14:00; check-out is by 11:00 (Asia/Bangkok).");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("answers as the resort's own site in live mode, with Settings facts as policy", async () => {
+    try {
+      const live = await replies("live");
+      expect(live.reality).not.toMatch(/demo|preview/i);
+      expect(live.checkIn).toBe("Check-in is from 14:00; check-out is by 11:00 (Asia/Bangkok).");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe("chat AI guardrails", () => {
   it("does not claim real-world verification for English reality questions", () => {
     const reply = getResortRealityDisclosure(
@@ -163,6 +197,27 @@ describe("chat AI guardrails", () => {
 
     expect(reply).toContain(expected);
     expect(reply).toContain("Auralis Cove Retreat");
+  });
+
+  it.each([
+    { locale: "en", message: "Is Auralis Cove a real luxury villa resort?", demo: "demo/preview" },
+    { locale: "th", message: "ที่พักนี้มีอยู่จริงไหม", demo: "เดโม/พรีวิว" },
+    { locale: "zh-CN", message: "Auralis Cove Retreat 是真的吗？", demo: "演示/预览" },
+    { locale: "ja", message: "Auralis Cove Retreat は本当にあるリゾートですか？", demo: "デモ/プレビュー" },
+    { locale: "ko", message: "Auralis Cove Retreat는 진짜 리조트인가요?", demo: "데모/미리보기" },
+    { locale: "fr", message: "Auralis Cove Retreat est-il un vrai resort ?", demo: "démonstration/aperçu" },
+    { locale: "de", message: "Ist Auralis Cove Retreat ein echtes Resort?", demo: "Demo-/Vorschau" },
+    { locale: "es", message: "¿Es real Auralis Cove Retreat?", demo: "demo/vista previa" },
+    { locale: "ru", message: "Auralis Cove Retreat настоящий курорт?", demo: "демо/предпросмотр" },
+    { locale: "it", message: "Auralis Cove Retreat è un resort reale?", demo: "demo/anteprima" },
+    { locale: "hi", message: "क्या Auralis Cove Retreat असली resort है?", demo: "demo/preview" },
+  ])("answers $locale reality questions on a live site as the resort's own booking site", ({ message, demo }) => {
+    const reply = getResortRealityDisclosure(message, "https://tour.helpgueststay.com/api/line/webhook", "Baan Sabai Villas");
+
+    expect(reply).toContain("Baan Sabai Villas");
+    expect(reply).not.toContain(demo);
+    expect(reply).not.toMatch(/demo|preview|verified/i);
+    expect(reply).not.toContain("/api/line/webhook");
   });
 
   it("does not intercept ordinary villa questions", () => {

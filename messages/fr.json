@@ -672,6 +672,59 @@
     "directDiscount": "-{percent} % en direct",
     "standardRate": "Tarif standard"
   },
+  "GuestPolicy": {
+    "benefits": {
+      "arrivalPickup": "Accueil gratuit à l’aéroport à l’arrivée pour les séjours réservés en direct dès {nights} nuits",
+      "welcomeBasket": "Panier de bienvenue",
+      "lateCheckout": "Départ tardif jusqu’à {time}",
+      "allInPrice": "Tarifs directs tout compris, TVA et frais de service inclus",
+      "directSupport": "Assistance WhatsApp directe"
+    },
+    "homePitch": {
+      "save": "Réservez en direct et économisez jusqu’à {percent} % sur notre tarif standard.",
+      "noSave": "Réservez en direct et profitez de l’aide de notre propre équipe.",
+      "pickup": "Les séjours réservés en direct de {nights} nuits ou plus incluent un accueil gratuit à l’aéroport à votre arrivée."
+    },
+    "transferBullet": "Transferts aéroport organisés par notre équipe",
+    "terms": {
+      "pricesTitle": "Prix",
+      "pricesBody": "Rien n’est ajouté au paiement : le total affiché avant le paiement est le montant débité. Les prix des autres sites de réservation sont affichés tels qu’ils les indiquent et peuvent varier.",
+      "pricesAllIn": "Nos tarifs directs sur ce site incluent la TVA et les frais de service.",
+      "holdTitle": "Devis, blocage des dates et paiement",
+      "holdQuote": "Un récapitulatif de prix, dans le formulaire de réservation ou dans notre chat, est un devis : il ne réserve pas les dates.",
+      "holdMinutes": "Lorsque vous confirmez une réservation, nous bloquons les dates pendant {minutes} minutes le temps du paiement. La page de votre réservation indique l’heure exacte de fin du blocage.",
+      "holdPay": "Lancer le paiement par carte maintient le blocage jusqu’à l’expiration de cette page de paiement. Si le blocage prend fin avant le paiement, les dates sont libérées et vous pouvez réserver à nouveau.",
+      "holdConfirmed": "Votre réservation est confirmée dès que votre paiement est vérifié ou que notre équipe la confirme.",
+      "arrivalTitle": "Arrivée et départ",
+      "arrivalTimes": "L’arrivée se fait à partir de {checkIn} et le départ jusqu’à {checkOut}, heure du resort (Koh Samui).",
+      "arrivalLateCheckout": "Les réservations en direct incluent un départ tardif jusqu’à {time}.",
+      "arrivalPickup": "Les séjours de {nights} nuits ou plus réservés directement auprès de nous incluent un accueil gratuit à l’aéroport à l’arrivée. Les autres trajets vers l’aéroport relèvent de notre service de transfert payant.",
+      "cancellationTitle": "Annulation",
+      "cancellationIntro": "Notre politique d’annulation :",
+      "cancellationNone": "Demandez-nous les conditions d’annulation avant de payer.",
+      "cancellationKept": "La politique affichée lors de la réservation est enregistrée avec votre réservation et continue de s’appliquer si elle change ensuite.",
+      "cancellationRequest": "Pour annuler une réservation payée, envoyez-nous une demande ; notre équipe confirme tout remboursement. Si nous ne pouvons pas fournir une prestation que vous avez payée, nous lançons le remboursement nous-mêmes.",
+      "changesTitle": "Modifications",
+      "changesBody": "Contactez-nous pour modifier vos dates, le nombre de voyageurs ou les détails de votre arrivée.",
+      "unavailable": "Les conditions de réservation actuelles n’ont pas pu être chargées. Rechargez cette page ou contactez-nous avant de réserver."
+    },
+    "privacy": {
+      "offersTitle": "Actualités et offres",
+      "offersBody": "Nous envoyons des actualités et des offres, comme une offre pour revenir, uniquement aux clients qui l’acceptent. Nous enregistrons chaque canal accepté, la date et le texte que vous avez vu. Les messages concernant une réservation ou une facture existante, ainsi qu’un e-mail d’avis après le séjour, sont envoyés dans tous les cas. Vous pouvez arrêter les offres à tout moment en nous le disant ou avec le lien de désabonnement de nos e-mails d’offres.",
+      "rememberTitle": "Informations mémorisées sur cet appareil",
+      "rememberBody": "Si vous cochez « {rememberMe} » lors de la réservation, vos nom, e-mail et téléphone sont enregistrés dans ce navigateur pendant {days} jours pour que le formulaire les remplisse la prochaine fois. Les données de paiement et les liens de réservation ne sont jamais enregistrés. Pour les supprimer, touchez « {forgetMe} » dans le formulaire de réservation ou effacez les données de ce site dans votre navigateur."
+    },
+    "consent": {
+      "rememberMe": "Se souvenir de moi sur cet appareil",
+      "rememberMeNotice": "Enregistre vos nom, e-mail et téléphone dans ce navigateur pendant {days} jours, jamais de données de paiement ni de liens de réservation.",
+      "forgetMe": "M’oublier"
+    },
+    "pay": {
+      "title": "Vos conditions d’annulation",
+      "none": "Aucune condition d’annulation n’était définie lors de votre réservation. Interrogez notre équipe avant de payer.",
+      "unavailable": "Les conditions d’annulation enregistrées avec cette réservation ne peuvent pas être affichées ici. Interrogez notre équipe."
+    }
+  },
   "Reviews": {
     "pv-r1": {
       "title": "La piscine était absolument superbe",

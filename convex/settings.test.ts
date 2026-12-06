@@ -7,7 +7,7 @@ import { fixtureGuestToken, fixtureGuestTokenHash } from "./testing/fixtures.tes
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import schema from './schema';
-import { SITE_DEFAULTS } from './shared/siteSettings';
+import { RETIRED_EMAIL_FOOTER, SITE_DEFAULTS } from './shared/siteSettings';
 
 const modules = import.meta.glob('./**/*.ts');
 const DAY = 86_400_000;
@@ -67,6 +67,56 @@ describe('settings get/update', () => {
 		expect(profile).not.toHaveProperty('ai');
 		expect(profile).not.toHaveProperty('email');
 		expect(profile).not.toHaveProperty('updatedByEmail');
+	});
+
+	it('publishes the guest policy, and a Settings change reaches it at once', async () => {
+		const { t, admin } = await setup();
+		expect((await t.query(api.settings.settings.publicProfile, {})).guestPolicy).toEqual({
+			checkInLocal: '14:00', checkOutLocal: '11:00', cancellationText: SITE_DEFAULTS.cancellationPolicy, newStayHoldMinutes: 30, policyRevision: 0
+		});
+		await admin.mutation(api.settings.settings.update, {
+			business: { cancellationPolicy: 'Full refund up to 7 days before arrival.', checkOutTime: '10:30' }, bookingRules: { unpaidHoldMinutes: 45 }
+		});
+		const policy = (await t.query(api.settings.settings.publicProfile, {})).guestPolicy;
+		expect(policy).toEqual({ checkInLocal: '14:00', checkOutLocal: '10:30', cancellationText: 'Full refund up to 7 days before arrival.', newStayHoldMinutes: 45, policyRevision: 1 });
+		// Only the allowlisted policy fields: nothing else from Settings rides along.
+		expect(Object.keys(policy).sort()).toEqual(['cancellationText', 'checkInLocal', 'checkOutLocal', 'newStayHoldMinutes', 'policyRevision']);
+		await admin.mutation(api.settings.settings.update, { business: { cancellationPolicy: '' } });
+		expect((await t.query(api.settings.settings.publicProfile, {})).guestPolicy).toMatchObject({ cancellationText: null, policyRevision: 2 });
+		// Changes a guest wouldn't read leave the policy revision alone, so no review is asked again.
+		await admin.mutation(api.settings.settings.update, { ai: { tone: 'playful' }, bookingRules: { minNights: 2 }, business: { tagline: 'New tagline' } });
+		expect((await t.query(api.settings.settings.publicProfile, {})).guestPolicy.policyRevision).toBe(2);
+	});
+
+	it('keeps the guest switches off (demo mode) until the owner turns them on, with history and restore', async () => {
+		const { t, admin } = await setup();
+		expect(await t.query(api.settings.settings.publicProfile, {})).toMatchObject({ siteMode: 'demo', allInRates: false });
+		await admin.mutation(api.settings.settings.update, { switches: { siteMode: 'live', allInRates: true } });
+		expect(await t.query(api.settings.settings.publicProfile, {})).toMatchObject({ siteMode: 'live', allInRates: true });
+		const changes = await t.run(ctx => ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'settings').eq('entityId', 'default')).collect());
+		const latest = changes[changes.length - 1];
+		expect(latest.after).toMatchObject({ siteMode: 'live', allInRates: true });
+		expect(latest.before).toMatchObject({ siteMode: 'demo', allInRates: false });
+		// Restoring the earlier snapshot restores its switches; one from before switches existed keeps the current ones.
+		await admin.mutation(api.settings.settings.restore, { historyId: latest._id, expectedRevision: 1, side: 'before' });
+		expect(await t.query(api.settings.settings.publicProfile, {})).toMatchObject({ siteMode: 'demo', allInRates: false });
+		await admin.mutation(api.settings.settings.update, { switches: { allInRates: true } });
+		const { siteMode, allInRates, ...withoutSwitches } = latest.after as Record<string, unknown>;
+		expect([siteMode, allInRates]).toEqual(['live', true]);
+		const legacy = await t.run(ctx => ctx.db.insert('recordChanges', {
+			entityType: latest.entityType, entityId: latest.entityId, recordedAt: latest.recordedAt, effectiveAt: latest.effectiveAt,
+			actor: latest.actor, kind: latest.kind, before: latest.before, after: withoutSwitches,
+		}));
+		await admin.mutation(api.settings.settings.restore, { historyId: legacy, expectedRevision: 3, side: 'after' });
+		expect(await t.query(api.settings.settings.publicProfile, {})).toMatchObject({ siteMode: 'demo', allInRates: true });
+	});
+
+	it('sends no retired brand footer, even one saved from the old prefilled form', async () => {
+		const { t } = await setup();
+		expect(SITE_DEFAULTS.email.footer).toBe('');
+		expect((await t.query(internal.settings.settings.effective, {})).email.footer).toBe('');
+		await t.run(ctx => ctx.db.insert('siteSettings', { key: 'default', revision: 1, email: { footer: RETIRED_EMAIL_FOOTER }, updatedAt: 1, updatedByEmail: 'admin@example.com' }));
+		expect((await t.query(internal.settings.settings.effective, {})).email.footer).toBe('');
 	});
 
 	it.each([

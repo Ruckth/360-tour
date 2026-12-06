@@ -7,6 +7,7 @@ import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { bookingPriceOverride, stayPaymentOrigin, storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
 import { marketingAttributionValidator } from '../shared/marketingAttribution';
+import { policySnapshotValidator } from '../shared/guestPolicy';
 
 // Owned by bookings; assembled only by convex/schema.ts.
 export const bookingsTables = {
@@ -139,6 +140,8 @@ export const bookingsTables = {
 		/** Release 3a: which marketing link brought a web or web-chat booking. Set once at creation; never on admin bookings. */
 		marketingAttribution: v.optional(marketingAttributionValidator),
 		affiliateSnapshot: v.optional(affiliateSnapshot),
+		/** W11: the guest policy in force when the stay was created (shared/guestPolicy); its cancellation text stays this version when Settings change. */
+		policySnapshot: v.optional(policySnapshotValidator),
 		/** Bumped on every staff/system write that goes through lib/bookingMoney; absent = 0. */
 		revision: v.optional(v.number()),
 		stayStatusTransition: v.optional(v.object({ revision: v.number(), actor: v.string(), reason: v.optional(v.string()), at: v.optional(v.number()) })),

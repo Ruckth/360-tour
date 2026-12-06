@@ -1,4 +1,5 @@
 import { bahtToSatang } from '../../shared/money';
+import { isRetiredPolicyFixture } from '../../shared/retiredPolicyFacts';
 import type { MutationCtx } from '../../_generated/server';
 import type { Id } from '../../_generated/dataModel';
 import { writeBooking } from '../../bookings/model';
@@ -39,19 +40,9 @@ const serviceSeeds = [
 
 const answerSeeds = [
 	{
-		title: 'Check-in and check-out times',
-		answer: 'Check-in is from 2:00 PM and check-out is by 11:00 AM (Koh Samui time). Direct bookings get a free late check-out until 2:00 PM, subject to availability. Early check-in can be arranged if the villa is ready — just let us know your arrival time.',
-		questions: ['What time is check-in?', 'What time is check in?', 'When is check-in?', 'What are the check-in and check-out times?', 'What time is check-out?', 'Check-in time', 'เช็คอินกี่โมง', '체크인 시간이 언제예요?']
-	},
-	{
 		title: 'Pet policy',
 		answer: 'Pets are not allowed in the villas, with the exception of registered assistance animals. Please tell us in advance if you are travelling with an assistance animal so we can prepare.',
 		questions: ['Do you allow pets?', 'Are pets allowed?', 'Can I bring my dog?', 'Is the villa pet friendly?', 'Pet policy']
-	},
-	{
-		title: 'Cancellation policy',
-		answer: 'Free cancellation up to 48 hours before check-in. Cancellations within 48 hours of arrival, or no-shows, are charged the first night. Unpaid chat bookings expire automatically after 24 hours.',
-		questions: ['Can I cancel for free?', 'What if I need to cancel?', 'How do I cancel my booking?']
 	},
 	{
 		title: 'Breakfast',
@@ -89,7 +80,7 @@ async function propertyBySlug(ctx: MutationCtx, slug: string) {
 
 export async function seedAiEvalData(ctx: MutationCtx) {
 	const now = Date.now();
-	const counts = { staff: 0, services: 0, timeOff: 0, occupiedAppointments: 0, facts: 0, blockedDates: 0 };
+	const counts = { staff: 0, services: 0, timeOff: 0, occupiedAppointments: 0, facts: 0, retiredFacts: 0, blockedDates: 0 };
 
 	const existingStaff = await aiEvalStaff(ctx);
 	const staffIds: Record<string, Id<'staff'>> = {};
@@ -143,6 +134,10 @@ export async function seedAiEvalData(ctx: MutationCtx) {
 	}
 
  const existingFacts = await ctx.db.query('businessFacts').withIndex('by_status_and_updatedAt', q => q.eq('status', 'approved')).take(1000);
+ for (const row of existingFacts) {
+  // Retired policy fixtures (shared/retiredPolicyFacts): fact search already skips them; seeding deletes them.
+  if (isRetiredPolicyFixture(row)) { await ctx.db.delete(row._id); counts.retiredFacts++; }
+ }
  for (const seed of answerSeeds) {
   if (existingFacts.some(row => row.title === AI_EVAL_TAG + ' ' + seed.title)) continue;
   await ctx.db.insert('businessFacts', { title: AI_EVAL_TAG + ' ' + seed.title, body: seed.answer, searchText: seed.title + ' ' + seed.answer, source: 'AI-EVAL fixture', status: 'approved', revision: 1, createdAt: now, updatedAt: now, createdByAdminEmail: AI_EVAL_EMAIL, updatedByAdminEmail: AI_EVAL_EMAIL });

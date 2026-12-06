@@ -375,6 +375,125 @@ describe('hold rollout and staff edits', () => {
 	});
 });
 
+describe('the guest policy a stay was booked under', () => {
+	it('freezes the cancellation text and times on a new stay; later Settings changes leave it alone', async () => {
+		const { t, admin } = await setup();
+		await admin.mutation(api.settings.settings.update, { business: { cancellationPolicy: 'Full refund up to 7 days before arrival.' } });
+		const terms = await t.query(api.bookings.bookings.getBookingTerms, {});
+		const { bookingId } = await t.mutation(api.bookings.bookings.create, { ...webStay, acceptedTerms: { version: terms.version, locale: 'en' } });
+		const booking = await t.run((ctx) => ctx.db.get(bookingId));
+		expect(booking?.policySnapshot).toEqual({ policyRevision: 1, cancellationText: 'Full refund up to 7 days before arrival.', checkInLocal: '14:00', checkOutLocal: '11:00', at: now });
+		// One text: what the guest agreed to on the form is the policy the stay keeps.
+		expect(booking?.termsAcceptance?.cancellationPolicy).toBe(booking?.policySnapshot?.cancellationText);
+		await admin.mutation(api.settings.settings.update, { business: { cancellationPolicy: 'No refunds.', checkInTime: '15:00' } });
+		expect((await t.run((ctx) => ctx.db.get(bookingId)))?.policySnapshot).toEqual(booking?.policySnapshot);
+	});
+
+	it('shows the summary the current policy, and a booked chat guest the text they booked under', async () => {
+		const { t, admin, prepare } = await setup();
+		await admin.mutation(api.settings.settings.update, { business: { cancellationPolicy: 'Old rule.' }, bookingRules: { unpaidHoldMinutes: 40 } });
+		const prepared = await prepare();
+		const { guestPolicy } = await t.query(api.settings.settings.publicProfile, {});
+		// The chat summary carries what the guest reads before saying yes.
+		expect(prepared).toMatchObject({ cancellationPolicy: 'Old rule.', unpaidHoldMinutes: 40 });
+		expect(await t.query(api.bookings.bookings.getConfirmProposal, { token: prepared.confirmToken })).toMatchObject({
+			cancellationPolicy: guestPolicy.cancellationText, unpaidHoldMinutes: guestPolicy.newStayHoldMinutes
+		});
+		const confirmed = await t.mutation(api.bookings.bookings.confirmProposal, { token: prepared.confirmToken });
+		if (confirmed.needsReview) throw new Error('Expected a confirmed booking');
+		await admin.mutation(api.settings.settings.update, { business: { cancellationPolicy: 'New rule.' } });
+		expect(await t.query(api.bookings.bookings.getConfirmProposal, { token: prepared.confirmToken })).toMatchObject({ cancellationPolicy: 'Old rule.' });
+		expect((await t.query(api.settings.settings.publicProfile, {})).guestPolicy.cancellationText).toBe('New rule.');
+	});
+
+	it('asks a chat guest again when the policy changes between the summary and their yes', async () => {
+		const { t, admin, prepare, sessionId } = await setup();
+		const first = await prepare();
+		expect(first).toMatchObject({ cancellationPolicy: 'Free cancellation up to 48 hours before check-in.', unpaidHoldMinutes: 30 });
+		await admin.mutation(api.settings.settings.update, { business: { cancellationPolicy: 'New rule.' } });
+		const again = await t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId });
+		expect(again).toMatchObject({ needsReview: true, policyChanged: true, quote: { cancellationPolicy: 'New rule.' } });
+		expect(await t.run((ctx) => ctx.db.query('bookings').take(1))).toHaveLength(0);
+		vi.setSystemTime(now + 1);
+		const booked = await t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId });
+		if (booked.needsReview) throw new Error('Expected a booking under the reviewed policy');
+		expect((await t.run((ctx) => ctx.db.get(booked.bookingId)))?.policySnapshot).toMatchObject({ policyRevision: 1, cancellationText: 'New rule.' });
+	});
+
+	it('refreshes a chat summary from before policy revisions instead of booking it on a yes', async () => {
+		const { t, prepare, sessionId } = await setup();
+		await prepare();
+		await t.run(async (ctx) => {
+			const session = await ctx.db.get(sessionId);
+			const { policyRevision, ...legacy } = session!.pendingBookingQuote!;
+			expect(policyRevision).toBe(0);
+			await ctx.db.patch(sessionId, { pendingBookingQuote: legacy });
+		});
+		const again = await t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId });
+		expect(again).toMatchObject({ needsReview: true, policyChanged: true, quote: { cancellationPolicy: 'Free cancellation up to 48 hours before check-in.', unpaidHoldMinutes: 30 } });
+		expect(await t.run((ctx) => ctx.db.query('bookings').take(1))).toHaveLength(0);
+	});
+
+	it('asks again on the Confirm & pay page when the policy moved after the summary was prepared', async () => {
+		const { t, admin, prepare } = await setup();
+		const { confirmToken } = await prepare();
+		await admin.mutation(api.settings.settings.update, { bookingRules: { unpaidHoldMinutes: 45 } });
+		const shown = await t.query(api.bookings.bookings.getConfirmProposal, { token: confirmToken });
+		const review = await t.mutation(api.bookings.bookings.confirmProposal, { token: confirmToken, acceptedTerms: { version: shown!.termsVersion, locale: 'en' } });
+		if (!review.needsReview) throw new Error('Expected a new summary');
+		expect(review).toMatchObject({ policyChanged: true, quote: { unpaidHoldMinutes: 45 } });
+		expect(await t.run((ctx) => ctx.db.query('bookings').take(1))).toHaveLength(0);
+		const again = await t.query(api.bookings.bookings.getConfirmProposal, { token: review.quote.confirmToken });
+		const booked = await t.mutation(api.bookings.bookings.confirmProposal, { token: review.quote.confirmToken, acceptedTerms: { version: again!.termsVersion, locale: 'en' } });
+		if (booked.needsReview) throw new Error('Expected a booking');
+		const stay = await t.run((ctx) => ctx.db.get(booked.bookingId));
+		expect(stay?.policySnapshot).toMatchObject({ policyRevision: 1 });
+		expect(stay?.unpaidHoldExpiresAt).toBe(now + 45 * 60_000);
+	});
+
+	it('shows the saved terms on the pay page and in the chat stay lookup, and takes agreement to them, not today\'s', async () => {
+		const { t, admin, propertyId, prepare, sessionId } = await setup();
+		await admin.mutation(api.settings.settings.update, { business: { cancellationPolicy: 'Booked rule.' } });
+		const { confirmToken } = await prepare();
+		// Confirmed in chat: no agreement yet, so the pay page asks for one.
+		const confirmed = await t.mutation(internal.bookings.bookings.confirmChatBooking, { sessionId });
+		if (confirmed.needsReview) throw new Error('Expected a booking');
+		void confirmToken;
+		await admin.mutation(api.settings.settings.update, { business: { cancellationPolicy: 'Later rule.' } });
+		const pay = await t.query(api.bookings.bookings.getById, { id: confirmed.bookingId, accessToken: confirmed.accessToken });
+		expect(pay?.terms).toEqual({ saved: true, cancellationText: 'Booked rule.' });
+		expect(pay?.pendingTerms).toMatchObject({ cancellationPolicy: 'Booked rule.' });
+		const [listed] = await t.query(internal.bookings.bookings.listChatGuestBookings, { sessionId });
+		expect(listed.cancellationTerms).toEqual({ saved: true, cancellationText: 'Booked rule.' });
+		// Agreeing on the pay page records the text the stay was booked under, even though Settings moved on.
+		await t.mutation(internal.bookings.payments.stripe.beginCheckout, {
+			bookingId: confirmed.bookingId, accessToken: confirmed.accessToken, siteUrl: 'https://example.com', acceptedTerms: { version: pay!.pendingTerms!.version, locale: 'en' },
+		});
+		expect((await t.run((ctx) => ctx.db.get(confirmed.bookingId)))?.termsAcceptance).toMatchObject({ cancellationPolicy: 'Booked rule.', via: 'payment_link' });
+		// A saved blank policy is "none"; a stay from before snapshots is "not available", never today's text.
+		await admin.mutation(api.settings.settings.update, { business: { cancellationPolicy: '' } });
+		const blank = await t.mutation(api.bookings.bookings.create, { ...webStay, checkIn: day(20), checkOut: day(22) });
+		expect((await t.query(api.bookings.bookings.getById, { id: blank.bookingId, accessToken: blank.accessToken }))?.terms).toEqual({ saved: true, cancellationText: null });
+		const legacyToken = 'legacy-terms-token';
+		const legacy = await t.run((ctx) => insertFixture(ctx, 'bookings', {
+			propertyId, guestName: 'Legacy guest', guestPhone: '+66812345678', checkIn: day(30), checkOut: day(32), guests: 2, nights: 2,
+			subtotal: 20000, discountAmount: 0, total: 20000, currency: 'THB', accessToken: legacyToken, paymentStatus: 'pending', status: 'confirmed', source: 'web', createdAt: now
+		}));
+		expect((await t.query(api.bookings.bookings.getById, { id: legacy, accessToken: legacyToken }))?.terms).toEqual({ saved: false });
+	});
+
+	it('charges a confirmed all-in rate exactly as quoted, with nothing added at payment', async () => {
+		const { t, admin } = await setup();
+		await admin.mutation(api.settings.settings.update, { switches: { allInRates: true } });
+		expect((await t.query(api.settings.settings.publicProfile, {})).allInRates).toBe(true);
+		const booking = await t.mutation(api.bookings.bookings.create, webStay);
+		// 2 nights at the gross ฿100 rate: the quote, the booking and the checkout request agree to the satang.
+		expect((await t.run((ctx) => ctx.db.get(booking.bookingId)))?.total).toBe(20000);
+		const request = await startCheckout(t, booking, false);
+		expect(request.total).toBe(20000);
+	});
+});
+
 describe('proposal confirm links', () => {
 	it('GET preview reads have no booking, availability, order, session or scheduler side effects', async () => {
 		const { t, sessionId, prepare } = await setup();

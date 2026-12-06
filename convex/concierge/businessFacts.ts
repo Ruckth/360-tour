@@ -1,4 +1,5 @@
 import { paginationOptsValidator } from 'convex/server';
+import { isRetiredPolicyFixture } from '../shared/retiredPolicyFacts';
 import { v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import { adminMutation, adminQuery, internalQuery, type MutationCtx, type QueryCtx } from '../auth/model';
@@ -106,9 +107,11 @@ export async function searchApprovedFacts(ctx: QueryCtx, args: { query: string; 
     const global = await ctx.db.query('businessFacts').withSearchIndex('search_text', q =>
       q.search('searchText', terms).eq('status', 'approved').eq('propertyId', undefined)
     ).take(6);
-    // Property facts override global facts on the same maintained subject (title).
+    // Property facts override global facts on the same maintained subject (title). Retired AI-eval policy
+    // fixtures never answer: guest policy comes only from Settings (shared/retiredPolicyFacts, W11).
     const subjects = new Set(scoped.map(fact => fact.title.trim().toLowerCase()));
-    const selected: Doc<'businessFacts'>[] = [...scoped, ...global.filter(fact => !subjects.has(fact.title.trim().toLowerCase()))].slice(0, 6);
+    const selected: Doc<'businessFacts'>[] = [...scoped, ...global.filter(fact => !subjects.has(fact.title.trim().toLowerCase()))]
+      .filter(fact => !isRetiredPolicyFixture(fact)).slice(0, 6);
     let remaining = 8000; // Conservative character cap in addition to bounded rows/body size.
     const facts = selected.flatMap(fact => {
       const size = fact.title.length + fact.body.length + fact.source.length;

@@ -40,6 +40,21 @@ export async function currentBookingTerms(ctx: QueryCtx) {
 }
 
 /**
+ * The cancellation text a stay was created under (W11 `policySnapshot`; a blank one is ''), or
+ * undefined for stays from before snapshots. A guest agreeing later (the proposal or pay page) agrees
+ * to this text, not to whatever Settings say by then.
+ */
+export function stayPolicyText(booking: Pick<Doc<'bookings'>, 'policySnapshot'> | null | undefined) {
+	return booking?.policySnapshot ? booking.policySnapshot.cancellationText ?? '' : undefined;
+}
+
+/** The terms shown for agreement on an existing stay: the policy it was booked under, else today's. */
+export async function stayBookingTerms(ctx: QueryCtx, booking: Pick<Doc<'bookings'>, 'policySnapshot'>) {
+	const frozen = stayPolicyText(booking);
+	return frozen === undefined ? await currentBookingTerms(ctx) : bookingTermsForPolicy(frozen);
+}
+
+/**
  * The snapshot for a guest who agreed on `via`; undefined when the page sent no agreement (an
  * older page or an API caller), so nothing is claimed; `terms_changed` when the page showed an
  * older version, so an acceptance of text the guest didn't see is never stored.

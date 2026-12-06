@@ -31,13 +31,14 @@ export function presentMutationToolResult(write: MutationToolResult, siteUrl?: s
   switch (write.name) {
     case 'prepare_booking': {
       const { confirmToken, ...details } = write.result;
-      return humanToolResult({ ...details, confirmUrl: proposalUrl(siteUrl, confirmToken, details.coupon?.code), next: 'Share confirmUrl as "Confirm & pay", or offer replying "yes". No booking or hold exists until confirmation.' });
+      return humanToolResult({ ...details, confirmUrl: proposalUrl(siteUrl, confirmToken, details.coupon?.code), next: 'Read back the cancellationPolicy word for word and the unpaidHoldMinutes hold, then share confirmUrl as "Confirm & pay", or offer replying "yes". No booking or hold exists until confirmation.' });
     }
     case 'confirm_booking': {
       const booking = write.result;
       if (booking.needsReview) {
         const { confirmToken, ...quote } = booking.quote;
-        return humanToolResult({ ...quote, needsReview: true, confirmUrl: proposalUrl(siteUrl, confirmToken, quote.coupon?.code) });
+        // policyChanged: the booking terms moved since the last summary (W11), not the price.
+        return humanToolResult({ ...quote, needsReview: true, policyChanged: booking.policyChanged, confirmUrl: proposalUrl(siteUrl, confirmToken, quote.coupon?.code) });
       }
       return humanToolResult({
         confirmationCode: booking.confirmationCode,

@@ -77,9 +77,9 @@ export function ProposalPayClient({ token }: { token: string }) {
     };
   }, [convex, token, t]);
 
-  async function explainRefusal() {
+  async function explainRefusal(summaryToken = activeToken) {
     try {
-      const reason = await convex.query(api.bookings.bookings.getConfirmProposalStatus, { token: activeToken });
+      const reason = await convex.query(api.bookings.bookings.getConfirmProposalStatus, { token: summaryToken });
       setSummary(null);
       setClosed(reason);
     } catch {
@@ -88,13 +88,13 @@ export function ProposalPayClient({ token }: { token: string }) {
   }
 
   /** The policy changed after this page loaded: show the new one and ask again. */
-  async function reloadTerms() {
+  async function reloadTerms(summaryToken = activeToken) {
     setAgreedVersion(null);
     setError(t("termsChanged"));
     try {
-      const result = await convex.query(api.bookings.bookings.getConfirmProposal, { token: activeToken });
+      const result = await convex.query(api.bookings.bookings.getConfirmProposal, { token: summaryToken });
       if (result) setSummary(result);
-      else await explainRefusal();
+      else await explainRefusal(summaryToken);
     } catch {
       setError(t("liveVerificationUnavailable"));
     }
@@ -112,14 +112,16 @@ export function ProposalPayClient({ token }: { token: string }) {
         ...(summary.termsAlreadyAccepted ? {} : { acceptedTerms: { version: summary.termsVersion, locale } }),
       });
       if (booking.needsReview) {
-        const { confirmToken, ...quote } = booking.quote;
+        const { confirmToken, cancellationPolicy, ...quote } = booking.quote;
         setActiveToken(confirmToken);
-        setSummary(previous => previous ? { ...previous, ...quote, holdExpiresAt: null } : null);
-        setError(t("summaryPriceChanged"));
         const url = new URL(window.location.href);
         url.searchParams.set("proposal", confirmToken);
         if (quote.coupon) url.searchParams.set("coupon", quote.coupon.code);
         window.history.replaceState(null, "", url);
+        // New booking terms (W11): read the new summary with its terms and ask for agreement again.
+        if (booking.policyChanged) return await reloadTerms(confirmToken);
+        setSummary(previous => previous ? { ...previous, ...quote, cancellationPolicy: cancellationPolicy ?? "", holdExpiresAt: null } : null);
+        setError(t("summaryPriceChanged"));
         return;
       }
       const checkout = await convex.action(api.bookings.payments.stripe.createCheckout, {

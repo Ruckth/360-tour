@@ -75,11 +75,11 @@ async function policyReply(
   siteUrl?: string,
   locale?: string,
 ): Promise<string | null> {
-  const reply =
-    getResortRealityDisclosure(userMessage, siteUrl) ??
-    capabilityReply(userMessage);
-  if (reply) return reply;
+  const reality = getResortRealityDisclosure(userMessage, siteUrl);
+  const capability = capabilityReply(userMessage);
+  if (!reality && capability) return capability;
   if (
+    !reality &&
     !isCheckTimeQuestion(userMessage) &&
     !isCancellationPolicyQuestion(userMessage)
   )
@@ -88,6 +88,10 @@ async function policyReply(
     internal.settings.settings.effective,
     {},
   );
+  // 'live' (the owner's launch switch, W11): no demo framing and Settings facts are policy. A reality
+  // question then gets the resort's own-site answer, which never claims independent verification.
+  const live = settings.siteMode === "live";
+  if (reality) return live ? getResortRealityDisclosure(userMessage, siteUrl, settings.businessName) : reality;
   const guestLocale = locale ?? replyLocale(userMessage);
   // A saved policy is authoritative text; let the concierge translate it when needed.
   if (
@@ -108,7 +112,7 @@ async function policyReply(
       ["checkInTime", "checkOutTime", "timezone"].includes(field),
     )
     : defaultFields.includes("cancellationPolicy");
-  if (!usesDefault || !policy) return policy;
+  if (live || !usesDefault || !policy) return policy;
   const label =
     guestLocale === "th"
       ? "ค่าเริ่มต้นสำหรับเดโม ยังไม่ใช่นโยบายที่เจ้าของยืนยัน: "
@@ -160,7 +164,7 @@ export async function generateConciergeReply(
   if (isMessaging && args.bookingFlow) {
     await ctx.runMutation(internal.bookings.bookings.touchChatBookingFlow, { sessionId: args.sessionId, ...(args.durableTurn ? { durableTurn: args.durableTurn } : {}) });
   }
-  const realityDisclosure = getResortRealityDisclosure(args.userMessage, args.siteUrl);
+  const realityDisclosure = getResortRealityDisclosure(args.userMessage, args.siteUrl, settings.siteMode === 'live' ? settings.businessName : undefined);
   if (realityDisclosure) {
     emit('guardrail', 'guardrail');
     return { response: realityDisclosure, model: 'guardrail' };

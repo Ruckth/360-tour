@@ -146,7 +146,9 @@ export const messagingTables = {
 				confirmSecret: v.optional(v.string()),
 				proposalId: v.optional(v.string()),
 				expiresAt: v.optional(v.number()),
-				bookingId: v.optional(v.id('bookings'))
+				bookingId: v.optional(v.id('bookings')),
+				/** W11: the guest policy revision this summary was prepared under; confirming under another asks again. */
+				policyRevision: v.optional(v.number())
 			})
 		),
 		confirmedServiceContact: v.optional(v.object({ guestName: v.string(), guestPhone: v.string(), createdAt: v.number() })),

@@ -91,8 +91,12 @@ export const SITE_DEFAULTS = {
 	checkOutTime: '11:00',
 	cancellationPolicy: 'Free cancellation up to 48 hours before check-in.',
 	ai: { tone: 'warm, concise, and helpful', extraInstructions: '', maxWords: 150, fastReplies: false },
-	email: { fromName: '', ownerNotificationEmail: '', footer: 'Spin & Stay — Spin around every room. Then book your stay.' }
+	// No default footer: the retired brand line (RETIRED_EMAIL_FOOTER) must not reach guest emails.
+	email: { fromName: '', ownerNotificationEmail: '', footer: '' }
 };
+
+/** The old default email footer, from a retired brand. */
+export const RETIRED_EMAIL_FOOTER = 'Spin & Stay — Spin around every room. Then book your stay.';
 
 export const BUSINESS_FIELDS = [
 	'businessName',
@@ -119,7 +123,22 @@ export type AiSettings = { tone: string; extraInstructions: string; maxWords: nu
 
 export type EmailSettings = { fromName: string; ownerNotificationEmail: string; footer: string };
 
-export type EffectiveSettings = BusinessSettings & {
+/**
+ * Guest-facing switches, all off until the owner turns them on (W11):
+ * - `siteMode`: 'demo' keeps today's demonstration-resort disclosure on the Terms and in the
+ *   concierge; 'live' (the owner's launch decision) uses production copy and presents Settings
+ *   facts as policy.
+ * - `allInRates`: the owner confirms that villa nightly rates include VAT and service charge; only
+ *   then do guests read the all-in claim.
+ */
+export const siteModeValidator = v.union(v.literal('demo'), v.literal('live'));
+export type SiteMode = 'demo' | 'live';
+export type GuestSwitches = { siteMode: SiteMode; allInRates: boolean };
+export const GUEST_SWITCH_DEFAULTS: GuestSwitches = { siteMode: 'demo', allInRates: false };
+
+export type EffectiveSettings = BusinessSettings & GuestSwitches & {
+	/** Bumped only when a guest policy fact changes (shared/guestPolicy `policyChanged`); 0 until then. */
+	policyRevision: number;
 	bookingRules: BookingRules;
 	chatReplyLimits: ChatReplyLimits;
 	ai: AiSettings;
@@ -138,6 +157,9 @@ export function mergeSiteSettings(row: Doc<'siteSettings'> | null): EffectiveSet
 		bookingRules: resolveBookingRules(row),
 		chatReplyLimits: resolveChatReplyLimits(row),
 		demoDefaultFields: BUSINESS_FIELDS.filter(field => row?.[field] === undefined),
+		siteMode: row?.siteMode ?? GUEST_SWITCH_DEFAULTS.siteMode,
+		allInRates: row?.allInRates ?? GUEST_SWITCH_DEFAULTS.allInRates,
+		policyRevision: row?.policyRevision ?? 0,
 		ai: {
 			tone: row?.ai?.tone || SITE_DEFAULTS.ai.tone,
 			extraInstructions: row?.ai?.extraInstructions ?? SITE_DEFAULTS.ai.extraInstructions,
@@ -147,7 +169,8 @@ export function mergeSiteSettings(row: Doc<'siteSettings'> | null): EffectiveSet
 		email: {
 			fromName: row?.email?.fromName ?? SITE_DEFAULTS.email.fromName,
 			ownerNotificationEmail: row?.email?.ownerNotificationEmail ?? SITE_DEFAULTS.email.ownerNotificationEmail,
-			footer: row?.email?.footer ?? SITE_DEFAULTS.email.footer
+			// A footer saved while the retired default prefilled the form reads as blank.
+			footer: row?.email?.footer === RETIRED_EMAIL_FOOTER ? '' : (row?.email?.footer ?? SITE_DEFAULTS.email.footer)
 		},
 		updatedAt: row?.updatedAt ?? null,
 		updatedByEmail: row?.updatedByEmail ?? null

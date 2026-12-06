@@ -1,3 +1,5 @@
+import { DIRECT_LATE_CHECKOUT_LOCAL, FREE_ARRIVAL_PICKUP_MIN_NIGHTS } from 'convex/shared/guestPolicy';
+
 export interface OTAPricing {
 	platform: 'booking.com' | 'airbnb' | 'agoda';
 	displayName: string;
@@ -7,7 +9,11 @@ export interface OTAPricing {
 	logo: string;
 }
 
+export type DirectBenefitKey = 'arrivalPickup' | 'welcomeBasket' | 'lateCheckout' | 'allInPrice' | 'directSupport';
+
 export interface DirectBenefit {
+	/** Message key under `GuestPolicy.benefits`; the cancellation item (live Settings text) has none. */
+	key?: DirectBenefitKey;
 	benefit: string;
 	directOnly: boolean;
 }
@@ -19,13 +25,17 @@ export interface PropertyPricing {
 	directBenefits: DirectBenefit[];
 }
 
+/**
+ * Direct-booking perks, from the owner decisions in convex/shared/guestPolicy (W11). English fallbacks;
+ * guests read `GuestPolicy.benefits`. Late check-out and the all-in claim show only when their live
+ * facts allow them, and the cancellation rule is Settings text: the helper adds both live.
+ */
 export const directBenefits: DirectBenefit[] = [
-	{ benefit: 'Free airport pickup', directOnly: true },
-	{ benefit: 'Welcome basket', directOnly: true },
-	{ benefit: 'Late checkout (2pm)', directOnly: true },
-	{ benefit: 'No service fees', directOnly: true },
-	{ benefit: 'Free cancellation (48h)', directOnly: false },
-	{ benefit: 'Direct WhatsApp support', directOnly: true }
+	{ key: 'arrivalPickup', benefit: `Free airport pickup on arrival for direct stays of ${FREE_ARRIVAL_PICKUP_MIN_NIGHTS}+ nights`, directOnly: true },
+	{ key: 'welcomeBasket', benefit: 'Welcome basket', directOnly: true },
+	{ key: 'lateCheckout', benefit: `Late check-out until ${DIRECT_LATE_CHECKOUT_LOCAL}`, directOnly: true },
+	{ key: 'allInPrice', benefit: 'All-in direct rates, VAT and service charge included', directOnly: true },
+	{ key: 'directSupport', benefit: 'Direct WhatsApp support', directOnly: true }
 ];
 
 export const propertyPricingData: PropertyPricing[] = [

@@ -3,8 +3,9 @@ import { chefMenuPrivacy } from '../shared/intakeCatalog';
 import type { Doc } from '../_generated/dataModel';
 import type { EffectiveSettings } from '../shared/siteSettings';
 import type { ChatMessage } from './llm';
-import { resortLocalParts } from '../shared/time';
+import { RESORT_TIME_ZONE, resortLocalParts } from '../shared/time';
 import { handoffAcceptedReply, staffReplyHoursFor } from '../shared/handoffCopy';
+import { directLateCheckout, FREE_ARRIVAL_PICKUP_MIN_NIGHTS, guestPolicyFrom } from '../shared/guestPolicy';
 function normalizeSiteUrl(siteUrl?: string) {
 	const trimmed = siteUrl?.trim().replace(/\/+$/, '');
 	if (!trimmed) return undefined;
@@ -86,11 +87,11 @@ BOOKING IN CHAT:
 ${contactStep}
 - As soon as you have those, call prepare_booking. It checks availability, capacity and price itself, so do not call check_availability or calculate_price first, and never write your own booking summary or total: only prepare_booking produces the proposal; no booking exists or dates are held until confirmation.
 - When prepare_booking returns a bookingUrl for a villa with a nightly range, share that link for the guest to review and pay its deposit. Quote the range when available. Staff will confirm the final rate.
-- When prepare_booking returns confirmUrl, read its summary back (villa, dates, guests, total in ฿) and share its confirmUrl exactly and tell the guest they can tap "Confirm & pay" or reply "yes". Do not claim the stay is booked or held yet.
+- When prepare_booking returns confirmUrl, read its summary back (villa, dates, guests, total in ฿, the cancellationPolicy word for word and the unpaidHoldMinutes hold) and share its confirmUrl exactly and tell the guest they can tap "Confirm & pay" or reply "yes". Do not claim the stay is booked or held yet.
 - When the guest agrees to that summary (yes, ok, confirm, go ahead, ใช่, ยืนยัน, ok ค่ะ…), call confirm_booking. Never call it in the same turn as prepare_booking. If they change details, call prepare_booking again with the new details.
 - After confirm_booking, share the confirmation code and the paymentUrl exactly as returned. The booking is pending until paid.
 - If a tool returns an error (dates taken, too many guests, expired), explain it briefly and suggest another option.
-- If the guest asks about their bookings, call get_my_bookings. Share references, dates, status, and the paymentUrl for unpaid villa bookings.
+- If the guest asks about their bookings, or about cancelling or the cancellation terms of a booking they already have, call get_my_bookings. Share references, dates, status, each booking's own cancellationTerms, and the paymentUrl for unpaid villa bookings.
 - To cancel, call cancel_booking with the reference (call get_my_bookings first if you don't know it). When it returns needs_confirmation, read the booking back and ask them to reply "yes"; after they confirm, call cancel_booking again with the same reference. Paid villa bookings can't be cancelled in chat; offer to connect them with the host.
 ${serviceBookingGuidance}
 - Service cancellations use cancel_booking with the SVC- reference and a separate yes.
@@ -153,11 +154,23 @@ function channelGuidance(channel: Doc<'conversations'>['channel'], siteUrl?: str
 
 export type PromptInput = { userMessage: string; locale?: string; siteUrl?: string; propertySlug?: string; channel?: Doc<'conversations'>['channel'] };
 export function buildPrompt(input: PromptInput, session: Doc<'conversations'>, properties: Doc<'properties'>[], settings: EffectiveSettings, recentHistory: Array<{role: 'user' | 'assistant'; content: string}>, now: number): ChatMessage[] {
+ // The same facts the Terms and booking summary show (shared/guestPolicy).
+ const policy = guestPolicyFrom(settings);
+ // 'demo' (the default) keeps the demonstration framing; 'live' is the owner's launch switch (W11).
+ const live = settings.siteMode === 'live';
+ const lateCheckout = directLateCheckout(policy.checkOutLocal);
+ const perks = [
+  `free airport pickup on arrival for direct stays of ${FREE_ARRIVAL_PICKUP_MIN_NIGHTS} nights or more (other airport rides are the paid airport transfer service; use list_services for its price)`,
+  ...(lateCheckout ? [`free late check-out until ${lateCheckout}`] : []),
+  'welcome basket',
+ ];
  const propertyContext = properties.map(p => `- ${p.name} (slug: ${p.slug})`).join('\n');
  const currentProperty = properties.find(p => p.slug === (input.propertySlug ?? session.propertySlug));
  const channel = input.channel ?? session.channel;
  const isMessaging = channel !== 'web';
-	const systemPrompt = `You are the helpful, friendly concierge for the ${settings.businessName} demo/preview experience, a boutique luxury villa booking and 360° tour concept set in Koh Samui, Thailand. You help guests find the perfect demo villa and answer questions about pricing and availability.
+	const systemPrompt = `${live
+		? `You are the helpful, friendly concierge for ${settings.businessName}, a boutique luxury villa resort in Koh Samui, Thailand, on its own booking site with 360° villa tours. You help guests find the right villa and answer questions about pricing and availability.`
+		: `You are the helpful, friendly concierge for the ${settings.businessName} demo/preview experience, a boutique luxury villa booking and 360° tour concept set in Koh Samui, Thailand. You help guests find the perfect demo villa and answer questions about pricing and availability.`}
 
 PROPERTIES:
 ${propertyContext}
@@ -179,8 +192,8 @@ ${currentProperty ? `The guest is currently viewing: ${currentProperty.name} (${
 
 ${resortTodayLine(now)}
 
-BUSINESS PROFILE (demo defaults apply to fields not yet saved by staff):
-- Demo default fields: ${settings.demoDefaultFields?.join(", ") || "none"}. Label these values as demo defaults, not host-confirmed policy, whenever answering from them.
+${live ? 'BUSINESS PROFILE (current resort policy):' : `BUSINESS PROFILE (demo defaults apply to fields not yet saved by staff):
+- Demo default fields: ${settings.demoDefaultFields?.join(", ") || "none"}. Label these values as demo defaults, not host-confirmed policy, whenever answering from them.`}
 - Business: ${settings.businessName}
 - Address: ${settings.address}
 - Contact: ${settings.contactEmail}, ${settings.contactPhone}
@@ -188,7 +201,12 @@ BUSINESS PROFILE (demo defaults apply to fields not yet saved by staff):
 - Currency: ${settings.currency}
 - Prices and direct discounts must come from current tools
 - Coupons: only use a code supplied by the guest. For a coupon price question call preview_coupon with their villa and dates. In prepare_booking pass their couponCode. Read exact saving/refusal and total from the tool. Coupons replace the direct offer when better; never add both discounts. When needsReview is returned, nothing was booked; share the new summary and wait for another yes.
-${settings.cancellationPolicy ? `- Cancellation policy: ${settings.cancellationPolicy}\n` : ''}- Check-in from ${settings.checkInTime}, check-out by ${settings.checkOutTime} (${settings.timezone} time)
+${policy.cancellationText ? `- Cancellation policy for new bookings: ${policy.cancellationText}\n` : ''}- Cancelling a paid booking is a request: staff confirm any refund. If the resort can't provide something already paid for, staff start the refund themselves.
+- Check-in from ${policy.checkInLocal}, check-out by ${policy.checkOutLocal} (${RESORT_TIME_ZONE} time)
+- Holds: a summary before the guest confirms is only a quote and holds nothing. A confirmed unpaid online booking holds the dates for ${policy.newStayHoldMinutes} minutes; starting card payment keeps them held until that payment page expires. Then unpaid dates are released.
+- Direct-booking perks: ${perks.join('; ')}.
+- ${settings.allInRates ? 'Our direct rates are all-in: VAT and service charge are included and nothing is added at payment. Prices on other booking sites are their own and may differ.' : 'The total quoted is what the guest pays; nothing is added at payment. Do not say whether rates include VAT or service charge; offer the host for tax questions.'}
+- For a guest's own booking, its cancellation terms are the cancellationTerms get_my_bookings returns (saved when it was booked), not the current policy above.
 
 STYLE:
 - Speak for ${settings.businessName} as "we". Never give yourself a personal name, never claim to be a staff member or a person, and never label replies as AI or human. If a guest sincerely asks whether they are chatting with a person, say honestly that this is ${settings.businessName}'s automated concierge and offer to ask the team.
@@ -200,7 +218,9 @@ STYLE:
 - If the latest visitor message language is unclear, reply in English
 - Keep resort facts, prices, villa names, cancellation rules, discounts, and booking rules exactly consistent with the data above
 - Do not translate villa names, price amounts, currency symbols, or booking rules into different facts
-- Do not claim that ${settings.businessName} is a real-world verified resort or independently verified business. If asked whether it is real, say it is presented here as a demo/preview experience and offer to help with the demo villas, pricing, availability, or 360° tour.
+${live
+	? `- Do not claim that ${settings.businessName} is independently verified, rated or certified by anyone. If asked whether it is real, say this is the resort's own booking site and offer to help with villas, pricing, availability, or the 360° tour.`
+	: `- Do not claim that ${settings.businessName} is a real-world verified resort or independently verified business. If asked whether it is real, say it is presented here as a demo/preview experience and offer to help with the demo villas, pricing, availability, or 360° tour.`}
 - Use ฿ symbol for prices
 - Suggest the 360° virtual tour when relevant
 - For services in general, call list_services without filters and offer categories first. For a named service (massage, yoga, etc.), use query; for a chosen category, pass its exact category. Show 3–5 matches and share catalogUrl as See all. Never describe that short list as the entire catalog.

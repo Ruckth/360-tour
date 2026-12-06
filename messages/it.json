@@ -672,6 +672,59 @@
     "directDiscount": "-{percent}% prenotando diretto",
     "standardRate": "Tariffa standard"
   },
+  "GuestPolicy": {
+    "benefits": {
+      "arrivalPickup": "Transfer gratuito dall’aeroporto all’arrivo per prenotazioni dirette di {nights}+ notti",
+      "welcomeBasket": "Cesto di benvenuto",
+      "lateCheckout": "Check-out posticipato fino alle {time}",
+      "allInPrice": "Tariffe dirette con IVA e servizio inclusi",
+      "directSupport": "Supporto WhatsApp diretto"
+    },
+    "homePitch": {
+      "save": "Prenota direttamente e risparmia fino al {percent}% sulla nostra tariffa standard.",
+      "noSave": "Prenota direttamente e ricevi assistenza dal nostro team.",
+      "pickup": "Le prenotazioni dirette di {nights} notti o più includono il transfer gratuito dall’aeroporto all’arrivo."
+    },
+    "transferBullet": "Transfer aeroportuali organizzati dal nostro team",
+    "terms": {
+      "pricesTitle": "Prezzi",
+      "pricesBody": "Al pagamento non si aggiunge nulla: il totale mostrato prima del pagamento è l’importo addebitato. I prezzi di altri siti di prenotazione sono mostrati come li indicano loro e possono variare.",
+      "pricesAllIn": "Le nostre tariffe dirette su questo sito includono IVA e costo del servizio.",
+      "holdTitle": "Preventivi, blocco delle date e pagamento",
+      "holdQuote": "Un riepilogo del prezzo, nel modulo di prenotazione o nella nostra chat, è un preventivo: non riserva le date.",
+      "holdMinutes": "Quando confermi una prenotazione, blocchiamo le date per {minutes} minuti mentre paghi. La pagina della prenotazione mostra l’ora esatta in cui il blocco termina.",
+      "holdPay": "Avviando il pagamento con carta, le date restano bloccate finché quella pagina di pagamento non scade. Se il blocco termina prima del pagamento, le date vengono liberate e puoi prenotare di nuovo.",
+      "holdConfirmed": "La prenotazione è confermata quando il pagamento è verificato o quando il nostro team la conferma.",
+      "arrivalTitle": "Arrivo e partenza",
+      "arrivalTimes": "Il check-in è dalle {checkIn} e il check-out entro le {checkOut}, ora del resort (Koh Samui).",
+      "arrivalLateCheckout": "Le prenotazioni dirette includono il check-out posticipato fino alle {time}.",
+      "arrivalPickup": "I soggiorni di {nights} notti o più prenotati direttamente con noi includono il transfer gratuito dall’aeroporto all’arrivo. Gli altri tragitti per l’aeroporto sono il nostro servizio di transfer a pagamento.",
+      "cancellationTitle": "Cancellazione",
+      "cancellationIntro": "La nostra politica di cancellazione:",
+      "cancellationNone": "Chiedici le condizioni di cancellazione prima di pagare.",
+      "cancellationKept": "La politica mostrata al momento della prenotazione viene salvata con la prenotazione e resta valida anche se in seguito cambia.",
+      "cancellationRequest": "Per cancellare una prenotazione pagata, inviaci una richiesta; il nostro team conferma l’eventuale rimborso. Se non possiamo fornire qualcosa che hai pagato, avviamo noi il rimborso.",
+      "changesTitle": "Modifiche",
+      "changesBody": "Contattaci per modificare date, ospiti o dettagli di arrivo.",
+      "unavailable": "Non è stato possibile caricare le condizioni di prenotazione attuali. Ricarica questa pagina o contattaci prima di prenotare."
+    },
+    "privacy": {
+      "offersTitle": "Novità e offerte",
+      "offersBody": "Inviamo novità e offerte, come un’offerta per tornare, solo agli ospiti che le accettano. Registriamo ogni canale che accetti, quando e il testo che hai visto. I messaggi su una prenotazione o un conto che hai già, e un’email di feedback dopo il soggiorno, vengono inviati comunque. Puoi interrompere le offerte in qualsiasi momento dicendocelo o con il link di disiscrizione nelle nostre email di offerte.",
+      "rememberTitle": "Dati ricordati su questo dispositivo",
+      "rememberBody": "Se selezioni «{rememberMe}» durante la prenotazione, nome, email e telefono vengono salvati in questo browser per {days} giorni, così il modulo potrà compilarli la prossima volta. I dati di pagamento e i link di prenotazione non vengono mai salvati. Per eliminarli, tocca «{forgetMe}» nel modulo di prenotazione o cancella i dati di questo sito nel browser."
+    },
+    "consent": {
+      "rememberMe": "Ricordami su questo dispositivo",
+      "rememberMeNotice": "Salva nome, email e telefono in questo browser per {days} giorni, mai dati di pagamento o link di prenotazione.",
+      "forgetMe": "Dimenticami"
+    },
+    "pay": {
+      "title": "Le tue condizioni di cancellazione",
+      "none": "Al momento della prenotazione non erano previste condizioni di cancellazione. Chiedi al nostro team prima di pagare.",
+      "unavailable": "Le condizioni di cancellazione salvate con questa prenotazione non possono essere mostrate qui. Chiedi al nostro team."
+    }
+  },
   "Reviews": {
     "pv-r1": {
       "title": "La piscina era meravigliosa",

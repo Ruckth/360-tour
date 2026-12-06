@@ -1,5 +1,6 @@
 import { defaultLocale, isLocale, type Locale } from "@/i18n/routing";
-import { directBenefits, getPricingByPropertyId } from "@/lib/data/pricing";
+import { DIRECT_LATE_CHECKOUT_LOCAL, directLateCheckout, FREE_ARRIVAL_PICKUP_MIN_NIGHTS } from "convex/shared/guestPolicy";
+import { directBenefits, getPricingByPropertyId, type DirectBenefit } from "@/lib/data/pricing";
 import { getPropertyById, properties, type Property } from "@/lib/data/properties";
 import type { PropertySocialProof } from "@/lib/data/reviews";
 import { resort } from "@/lib/data/resort-config";
@@ -41,7 +42,7 @@ const resortHighlightKeys = [
   "directSavings",
 ] as const;
 
-const locationBulletKeys = ["bophut", "airport", "fisherman", "transfer"] as const;
+const locationBulletKeys = ["bophut", "airport", "fisherman"] as const;
 
 const propertyAmenityKeys = {
   "pool-villa": ["privatePool", "wifi", "airConditioning", "kitchen", "gardenView", "kingBed"],
@@ -56,15 +57,6 @@ const propertyAmenityKeys = {
     "designerLighting",
   ],
 } as const satisfies Record<PropertyKey, readonly string[]>;
-
-const pricingBenefitKeys = [
-  "freeAirportPickup",
-  "welcomeBasket",
-  "lateCheckout",
-  "noServiceFees",
-  "freeCancellation",
-  "directWhatsappSupport",
-] as const;
 
 const tourHighlightKeys = ["one", "two", "three", "four"] as const;
 
@@ -98,7 +90,29 @@ export function getLocalizedResort(messages: PublicMessages) {
 }
 
 export function getLocationBullets(messages: PublicMessages) {
-  return valuesFromKeys(messages.Resort.locationBullets, locationBulletKeys);
+  // The transfer line claims nothing free or included: the pickup rule lives in the perks (W11).
+  const transfer = nonBlank(messages.GuestPolicy?.transferBullet) ?? "Airport transfers arranged by our team";
+  return [...valuesFromKeys(messages.Resort.locationBullets, locationBulletKeys), transfer];
+}
+
+const nonBlank = (value: unknown) => (typeof value === "string" && value.trim() ? value : undefined);
+
+/** Every string of `fallback`, where `value` lacks it or has it blank; keeps `value`'s own strings. */
+function fillStrings(value: unknown, fallback: unknown): unknown {
+  if (typeof fallback === "string") return nonBlank(value) ?? fallback;
+  if (!fallback || typeof fallback !== "object") return value;
+  const own = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  return Object.fromEntries(Object.entries(fallback).map(([key, child]) => [key, fillStrings(own[key], child)]));
+}
+
+/**
+ * The locale's dictionary with English for any missing or blank guest policy string (W11): Terms,
+ * perks, the pay page and the home pitch are never blank or a raw key. Applied once where the server
+ * loads a dictionary, so the browser receives one resolved dictionary.
+ */
+export function withGuestPolicyFallback(messages: PublicMessages, english: PublicMessages): PublicMessages {
+  if (messages === english) return messages;
+  return { ...messages, GuestPolicy: fillStrings(messages.GuestPolicy, english.GuestPolicy) as PublicMessages["GuestPolicy"] };
 }
 
 export function getLocationImageAlt(messages: PublicMessages) {
@@ -223,27 +237,42 @@ export function getLocalizedSocialProofByPropertyId(
   };
 }
 
-/** Direct-booking perks shared by every villa. */
-export function getLocalizedDirectBenefits(messages: PublicMessages) {
-  const benefits = messages.Pricing.benefits;
-  return directBenefits.map((benefit, index) => ({
-    ...benefit,
-    benefit: benefits[pricingBenefitKeys[index]] ?? benefit.benefit,
-  }));
+/** Fills `{name}` placeholders; the guest policy texts use plain values only. */
+function fill(template: string, values: Record<string, string>) {
+  return template.replace(/\{(\w+)\}/g, (match, name: string) => values[name] ?? match);
+}
+
+/**
+ * The live facts some perks depend on (publicProfile, W11). Unknown (still loading) means not shown:
+ * late check-out needs the normal check-out time, the all-in claim the owner's confirmation.
+ */
+export type PerkFacts = { checkOutLocal?: string; allInRates?: boolean; cancellationText?: string | null };
+
+function localizeBenefits(benefits: readonly DirectBenefit[], messages: PublicMessages, facts: PerkFacts): DirectBenefit[] {
+  const text: Partial<Record<string, string>> = messages.GuestPolicy?.benefits ?? {};
+  const late = facts.checkOutLocal ? directLateCheckout(facts.checkOutLocal) : null;
+  const values = { nights: String(FREE_ARRIVAL_PICKUP_MIN_NIGHTS), time: late ?? DIRECT_LATE_CHECKOUT_LOCAL };
+  return benefits
+    .filter((benefit) => (benefit.key !== "lateCheckout" || late !== null) && (benefit.key !== "allInPrice" || facts.allInRates === true))
+    .map((benefit) => {
+      const template = benefit.key ? nonBlank(text[benefit.key]) : undefined;
+      return { ...benefit, benefit: template ? fill(template, values) : benefit.benefit };
+    });
+}
+
+/**
+ * Direct-booking perks shared by every villa, under the same rules as the Terms and the concierge,
+ * then the live cancellation rule: the Settings text, word for word, when given (it applies to every
+ * booking, so it is not marked direct-only).
+ */
+export function getLocalizedDirectBenefits(messages: PublicMessages, facts: PerkFacts = {}): DirectBenefit[] {
+  const perks = localizeBenefits(directBenefits, messages, facts);
+  return facts.cancellationText ? [...perks, { benefit: facts.cancellationText, directOnly: false }] : perks;
 }
 
 export function getLocalizedPricingByPropertyId(propertyId: string, messages: PublicMessages) {
   const pricing = getPricingByPropertyId(propertyId);
-  if (!pricing) return undefined;
-
-  const benefits = messages.Pricing.benefits;
-  return {
-    ...pricing,
-    directBenefits: pricing.directBenefits.map((benefit, index) => ({
-      ...benefit,
-      benefit: benefits[pricingBenefitKeys[index]] ?? benefit.benefit,
-    })),
-  };
+  return pricing ? { ...pricing, directBenefits: localizeBenefits(pricing.directBenefits, messages, {}) } : undefined;
 }
 
 export function getLocalizedTourConclusion(

@@ -672,6 +672,59 @@
     "directDiscount": "{percent} % Rabatt direkt",
     "standardRate": "Standardpreis"
   },
+  "GuestPolicy": {
+    "benefits": {
+      "arrivalPickup": "Kostenlose Abholung vom Flughafen bei Ankunft für Direktbuchungen ab {nights} Nächten",
+      "welcomeBasket": "Willkommenskorb",
+      "lateCheckout": "Später Check-out bis {time} Uhr",
+      "allInPrice": "Direktpreise inklusive Mehrwertsteuer und Servicegebühr",
+      "directSupport": "Direkter WhatsApp-Support"
+    },
+    "homePitch": {
+      "save": "Buchen Sie direkt und sparen Sie bis zu {percent} % auf unseren Standardpreis.",
+      "noSave": "Buchen Sie direkt und erhalten Sie Hilfe von unserem eigenen Team.",
+      "pickup": "Direkt gebuchte Aufenthalte ab {nights} Nächten enthalten eine kostenlose Abholung vom Flughafen bei der Ankunft."
+    },
+    "transferBullet": "Flughafentransfers organisiert unser Team",
+    "terms": {
+      "pricesTitle": "Preise",
+      "pricesBody": "Beim Bezahlen kommt nichts hinzu: Der vor der Zahlung angezeigte Gesamtbetrag ist der berechnete Betrag. Preise anderer Buchungsportale zeigen wir so, wie diese sie angeben; sie können abweichen.",
+      "pricesAllIn": "Unsere Direktpreise auf dieser Website enthalten Mehrwertsteuer und Servicegebühr.",
+      "holdTitle": "Angebote, Reservierungen und Zahlung",
+      "holdQuote": "Eine Preisübersicht im Buchungsformular oder in unserem Chat ist ein Angebot: Sie reserviert die Daten nicht.",
+      "holdMinutes": "Wenn Sie eine Buchung bestätigen, halten wir die Daten {minutes} Minuten lang für Sie frei, während Sie bezahlen. Auf Ihrer Buchungsseite sehen Sie, wann die Reservierung genau endet.",
+      "holdPay": "Sobald Sie die Kartenzahlung starten, bleiben die Daten reserviert, bis diese Zahlungsseite abläuft. Endet die Reservierung vor der Zahlung, werden die Daten freigegeben, und Sie können erneut buchen.",
+      "holdConfirmed": "Ihre Buchung ist bestätigt, sobald Ihre Zahlung geprüft ist oder unser Team sie bestätigt.",
+      "arrivalTitle": "Anreise und Abreise",
+      "arrivalTimes": "Check-in ab {checkIn} Uhr, Check-out bis {checkOut} Uhr, Ortszeit des Resorts (Koh Samui).",
+      "arrivalLateCheckout": "Direktbuchungen umfassen einen späten Check-out bis {time} Uhr.",
+      "arrivalPickup": "Direkt bei uns gebuchte Aufenthalte ab {nights} Nächten enthalten eine kostenlose Abholung vom Flughafen bei der Ankunft. Andere Flughafenfahrten sind unser kostenpflichtiger Transferservice.",
+      "cancellationTitle": "Stornierung",
+      "cancellationIntro": "Unsere Stornierungsbedingungen:",
+      "cancellationNone": "Fragen Sie uns vor der Zahlung nach den Stornierungsbedingungen.",
+      "cancellationKept": "Die bei der Buchung angezeigten Bedingungen werden mit Ihrer Buchung gespeichert und gelten weiter, auch wenn sie sich später ändern.",
+      "cancellationRequest": "Um eine bezahlte Buchung zu stornieren, senden Sie uns eine Anfrage; unser Team bestätigt eine etwaige Erstattung. Können wir etwas Bezahltes nicht erbringen, veranlassen wir die Erstattung selbst.",
+      "changesTitle": "Änderungen",
+      "changesBody": "Kontaktieren Sie uns für Änderungen an Daten, Gästen oder Anreisedetails.",
+      "unavailable": "Die aktuellen Buchungsbedingungen konnten nicht geladen werden. Laden Sie diese Seite neu oder kontaktieren Sie uns vor der Buchung."
+    },
+    "privacy": {
+      "offersTitle": "Neuigkeiten und Angebote",
+      "offersBody": "Neuigkeiten und Angebote, etwa ein Angebot für einen weiteren Aufenthalt, senden wir nur an Gäste, die zustimmen. Wir speichern jeden Kanal, dem Sie zustimmen, den Zeitpunkt und den Wortlaut, den Sie gesehen haben. Nachrichten zu einer bestehenden Buchung oder Rechnung und eine Feedback-E-Mail nach dem Aufenthalt erhalten Sie in jedem Fall. Sie können Angebote jederzeit abbestellen: Sagen Sie es uns, oder nutzen Sie den Abmeldelink in unseren Angebots-E-Mails.",
+      "rememberTitle": "Auf diesem Gerät gespeicherte Angaben",
+      "rememberBody": "Wenn Sie bei der Buchung „{rememberMe}“ ankreuzen, werden Ihr Name, Ihre E-Mail-Adresse und Ihre Telefonnummer {days} Tage lang in diesem Browser gespeichert, damit das Formular sie beim nächsten Mal ausfüllen kann. Zahlungsdaten und Buchungslinks werden nie gespeichert. Zum Entfernen tippen Sie im Buchungsformular auf „{forgetMe}“ oder löschen die Daten dieser Website in Ihrem Browser."
+    },
+    "consent": {
+      "rememberMe": "Auf diesem Gerät merken",
+      "rememberMeNotice": "Speichert deinen Namen, deine E-Mail-Adresse und Telefonnummer {days} Tage in diesem Browser, nie Zahlungsdaten oder Buchungslinks.",
+      "forgetMe": "Angaben löschen"
+    },
+    "pay": {
+      "title": "Deine Stornierungsbedingungen",
+      "none": "Bei deiner Buchung waren keine Stornierungsbedingungen festgelegt. Bitte frag vor der Zahlung unser Team.",
+      "unavailable": "Die mit dieser Buchung gespeicherten Stornierungsbedingungen können hier nicht angezeigt werden. Bitte frag unser Team."
+    }
+  },
   "Reviews": {
     "pv-r1": {
       "title": "Der Pool war absolut beeindruckend",

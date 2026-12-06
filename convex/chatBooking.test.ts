@@ -1,11 +1,12 @@
 import { markBookingPaid } from './bookings/model';
 import { generateTestReply } from './testing/turn.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
+import { asTestOwner } from './testing/staff.test-support';
 // @vitest-environment edge-runtime
 
 import { convexTest } from "convex-test";
 import { describe, expect, it, vi } from "vitest";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 
@@ -283,6 +284,46 @@ describe("AI chat booking through generateReply", () => {
     const bookings = await listBookings(t);
     expect(bookings).toHaveLength(1);
     expect(bookings[0]).toMatchObject({ source: "line", guestPhone: "0812345678" });
+  });
+
+  it("reads the policy back, asks again after it changes, books the reviewed policy and shows it later (W11)", async () => {
+    const { t, sessionId } = await setup("line");
+    const owner = await asTestOwner(t, { emailVerified: true, email: "owner@example.com", tokenIdentifier: "owner" });
+    const setPolicy = (cancellationPolicy: string) => owner.mutation(api.settings.settings.update, { business: { cancellationPolicy } });
+    const reply = (userMessage: string) =>
+      generateTestReply(t, { sessionId, userMessage, channel: "line", siteUrl: "https://tour.example.com", bookingFlow: true });
+    await setPolicy("Full refund up to 7 days before arrival.");
+
+    await runWithAi([aiResponse(null, [{ name: "prepare_booking", args: { ...stay, guestPhone: "0812345678" } }]), aiResponse("ok")], async () => {
+      const proposal = await reply(`Book pool villa ${checkIn} to ${checkOut} for 2, Rugby 0812345678`);
+      expect(proposal.response).toContain("Cancellation policy: Full refund up to 7 days before arrival.");
+      expect(proposal.response).toContain("After you confirm, we hold the dates for 30 minutes while you pay.");
+      expect(proposal.response).toContain("Reply yes");
+    });
+
+    // Staff change the policy before the guest's yes: the yes books nothing and the guest sees the new terms.
+    await setPolicy("No refunds.");
+    await runWithAi([aiResponse(null, [{ name: "confirm_booking" }]), aiResponse("ok")], async () => {
+      const review = await reply("yes");
+      expect(review.response).toContain("Our booking terms changed.");
+      expect(review.response).toContain("Cancellation policy: No refunds.");
+      expect(review.response).not.toContain("payment is pending");
+    });
+    expect(await listBookings(t)).toHaveLength(0);
+
+    await runWithAi([aiResponse(null, [{ name: "confirm_booking" }]), aiResponse("ok")], async () => {
+      expect((await reply("yes")).response).toContain("payment is pending");
+    });
+    const [booking] = await listBookings(t);
+    expect(booking.policySnapshot).toMatchObject({ cancellationText: "No refunds." });
+
+    // Later, the stay lookup shows the terms saved with the booking, not today's policy.
+    await setPolicy("Free cancellation any time.");
+    await runWithAi([aiResponse(null, [{ name: "get_my_bookings" }]), aiResponse("ok")], async () => {
+      const status = await reply("My bookings?");
+      expect(status.response).toContain("Cancellation terms for this booking: No refunds.");
+      expect(status.response).not.toContain("Free cancellation any time.");
+    });
   });
 
   it("tells the model the guest name and the proposal waiting for yes", async () => {

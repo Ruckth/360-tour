@@ -1,8 +1,9 @@
 import { settingsPublicProfileResult } from './validators';
 import { v } from 'convex/values';
-import { adminQuery, internalQuery, publicQuery, staffAccess, staffMutation, type QueryCtx } from '../auth/model';
-import { BOOKING_RULE_RANGES, bookingRulesValidator, BUSINESS_FIELDS, mergeSiteSettings, resolveBookingRules, validateSettingsInput, type BookingRules, type EffectiveSettings, type SettingsInput } from '../shared/siteSettings';
+import { adminQuery, internalQuery, publicQuery, staffAccess, staffMutation, type MutationCtx, type QueryCtx } from '../auth/model';
+import { BOOKING_RULE_RANGES, bookingRulesValidator, BUSINESS_FIELDS, mergeSiteSettings, resolveBookingRules, siteModeValidator, validateSettingsInput, type BookingRules, type EffectiveSettings, type GuestSwitches, type SettingsInput } from '../shared/siteSettings';
 import { settingsSnapshot } from './configurationWriter';
+import { guestPolicyFrom, policyChanged } from '../shared/guestPolicy';
 import { getEffectiveSettings, getSiteSettingsRow } from './model';
 import { appendRecordHistory } from './recordWriter';
 import { CHAT_REPLY_LIMIT_RANGES, chatReplyLimitsValidator, resolveChatReplyLimits, type ChatReplyLimits } from '../shared/siteSettings';
@@ -37,7 +38,7 @@ export const effective = internalQuery({
 	handler: async (ctx): Promise<EffectiveSettings> => await getEffectiveSettings(ctx)
 });
 
-/** Non-sensitive profile fields; safe for any visitor. */
+/** Non-sensitive profile fields, the guest policy (times, cancellation text, hold) and the guest switches; safe for any visitor. */
 export const publicProfile = publicQuery({
   returns: settingsPublicProfileResult,
   reason: "Anonymous site profile with explicitly listed public settings.",
@@ -57,7 +58,10 @@ export const publicProfile = publicQuery({
 			timezone: s.timezone,
 			checkInTime: s.checkInTime,
 			checkOutTime: s.checkOutTime,
-			bookingRules: s.bookingRules
+			bookingRules: s.bookingRules,
+			guestPolicy: guestPolicyFrom(s),
+			siteMode: s.siteMode,
+			allInRates: s.allInRates
 		};
 	}
 });
@@ -86,7 +90,9 @@ export const update = staffMutation({
 			})
 		),
 		ai: v.optional(v.object({ tone: text, extraInstructions: text, maxWords: v.optional(v.number()), fastReplies: v.optional(v.boolean()) })),
-		email: v.optional(v.object({ fromName: text, ownerNotificationEmail: text, footer: text }))
+		email: v.optional(v.object({ fromName: text, ownerNotificationEmail: text, footer: text })),
+		/** W11 guest switches (shared/siteSettings GuestSwitches); omitted fields stay as they are. */
+		switches: v.optional(v.object({ siteMode: v.optional(siteModeValidator), allInRates: v.optional(v.boolean()) }))
 	},
 	handler: async (ctx, args) => {
 		const admin = ctx.staff;
@@ -104,11 +110,13 @@ export const update = staffMutation({
 			...(bookingRules ? { bookingRules: { ...row?.bookingRules, ...bookingRules } } : {}),
 			...(ai ? { ai: { ...row?.ai, ...ai } } : {}),
 			...(email ? { email: { ...row?.email, ...email } } : {}),
+			...definedSwitches(args.switches),
 			updatedAt: Date.now(),
 			updatedByEmail: admin.email
 		};
 		if (row) await ctx.db.patch(row._id, fields);
 		else await ctx.db.insert('siteSettings', { key: 'default', ...fields });
+		await bumpPolicyRevision(ctx, before);
 		await appendRecordHistory(ctx, { entityType: 'settings', entityId: 'default', actor: admin.email, kind: 'updated', before: settingsSnapshot(before), after: settingsSnapshot(await getEffectiveSettings(ctx)),
 		 ...(ai?.extraInstructions !== undefined && ai.extraInstructions !== before.ai.extraInstructions ? { reason: 'AI instructions changed; instruction text is excluded from history.' } : {}) });
 		return null;
@@ -185,19 +193,23 @@ export const restore = staffMutation({
 		const clean = validateSettingsInput(input);
 		const problem = Object.values(clean.errors)[0];
 		if (problem) throw new Error(problem);
-		const before = settingsSnapshot(mergeSiteSettings(row));
+		const current = mergeSiteSettings(row);
+		const before = settingsSnapshot(current);
 		const fields = {
 			...clean.business,
 			bookingRules: clean.bookingRules,
 			chatReplyLimits: clean.chatReplyLimits,
 			ai: { ...row?.ai, ...clean.ai },
 			email: { ...row?.email, ...clean.email },
+			// Snapshots from before the guest switches keep the current ones.
+			...definedSwitches(savedSwitches(source)),
 			revision: (row?.revision ?? 0) + 1,
 			updatedAt: Date.now(),
 			updatedByEmail: admin.email
 		};
 		if (row) await ctx.db.patch(row._id, fields);
 		else await ctx.db.insert('siteSettings', { key: 'default', ...fields });
+		await bumpPolicyRevision(ctx, current);
 		await appendRecordHistory(ctx, {
 			entityType: 'settings',
 			entityId: 'default',
@@ -210,6 +222,27 @@ export const restore = staffMutation({
 		return { ...(await getEffectiveSettings(ctx)), revision: fields.revision };
 	}
 });
+
+/** Only the switches given; an omitted one keeps its saved value. */
+function definedSwitches(input: Partial<GuestSwitches> | undefined): Partial<GuestSwitches> {
+	return Object.fromEntries(Object.entries(input ?? {}).filter(([, value]) => value !== undefined));
+}
+
+/** The switches a history snapshot recorded, when it has them. */
+function savedSwitches(source: Record<string, unknown>): Partial<GuestSwitches> {
+	return {
+		...(source.siteMode === 'demo' || source.siteMode === 'live' ? { siteMode: source.siteMode } : {}),
+		...(typeof source.allInRates === 'boolean' ? { allInRates: source.allInRates } : {}),
+	};
+}
+
+/** After a Settings write: a new policy revision when a guest would read different facts, so reviews made before it are asked again. */
+async function bumpPolicyRevision(ctx: MutationCtx, before: EffectiveSettings) {
+	const row = await getSiteSettingsRow(ctx);
+	if (row && policyChanged(guestPolicyFrom(before), guestPolicyFrom(mergeSiteSettings(row)))) {
+		await ctx.db.patch(row._id, { policyRevision: before.policyRevision + 1 });
+	}
+}
 
 const DAY_MS = 86_400_000;
 

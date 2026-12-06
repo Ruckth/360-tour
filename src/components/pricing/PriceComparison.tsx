@@ -15,6 +15,7 @@ import { localizeHref } from "@/i18n/routing";
 import { calculateDirectQuote } from "convex/shared/pricing";
 import { getLocalizedDirectBenefits } from "@/lib/i18n/public-content";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
+import { useGuestFacts } from "@/lib/booking/use-guest-facts";
 import { currencyPrefix, type PublicVilla } from "@/lib/villas";
 
 export function PriceComparison({
@@ -32,7 +33,9 @@ export function PriceComparison({
   const pricingT = useTranslations("Pricing");
   const propertyId = property.id;
   const comparison = useOtaComparison(propertyId);
-  const benefits = getLocalizedDirectBenefits(usePublicMessages());
+  // The same perk rules as everywhere (W11): late check-out and the all-in claim need the live facts.
+  const facts = useGuestFacts();
+  const benefits = getLocalizedDirectBenefits(usePublicMessages(), { checkOutLocal: facts?.policy.checkOutLocal, allInRates: facts?.allInRates });
   // Server-rendered villa pricing, refreshed by the live Convex query (what checkout charges).
   const pricePerNight = comparison?.pricePerNight ?? property.pricePerNight;
   const discountPercent = comparison?.directDiscountPercent ?? property.directDiscountPercent;

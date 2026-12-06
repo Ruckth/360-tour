@@ -672,6 +672,59 @@
     "directDiscount": "{percent}% off direct",
     "standardRate": "Standard rate"
   },
+  "GuestPolicy": {
+    "benefits": {
+      "arrivalPickup": "Free airport pickup on arrival for direct stays of {nights}+ nights",
+      "welcomeBasket": "Welcome basket",
+      "lateCheckout": "Late check-out until {time}",
+      "allInPrice": "All-in direct rates, VAT and service charge included",
+      "directSupport": "Direct WhatsApp support"
+    },
+    "homePitch": {
+      "save": "Book direct and save up to {percent}% off our standard rate.",
+      "noSave": "Book direct and get help from our own team.",
+      "pickup": "Direct stays of {nights} nights or more include a free airport pickup on arrival."
+    },
+    "transferBullet": "Airport transfers arranged by our team",
+    "terms": {
+      "pricesTitle": "Prices",
+      "pricesBody": "Nothing is added when you pay: the total shown before you pay is the amount charged. Prices from other booking sites are shown as they list them and may differ.",
+      "pricesAllIn": "Our direct rates on this site include VAT and service charge.",
+      "holdTitle": "Quotes, holds and payment",
+      "holdQuote": "A price summary, on the booking form or in our chat, is a quote: it does not reserve the dates.",
+      "holdMinutes": "When you confirm a booking, we hold the dates for {minutes} minutes while you pay. Your booking page shows the exact time the hold ends.",
+      "holdPay": "Starting card payment keeps the dates held until that payment page expires. If the hold ends before you pay, the dates are released and you can book again.",
+      "holdConfirmed": "Your booking is confirmed once your payment is verified or our team confirms it.",
+      "arrivalTitle": "Arrival and departure",
+      "arrivalTimes": "Check-in is from {checkIn} and check-out is by {checkOut}, resort time (Koh Samui).",
+      "arrivalLateCheckout": "Direct bookings include late check-out until {time}.",
+      "arrivalPickup": "Stays of {nights} nights or more booked directly with us include a free airport pickup on arrival. Other airport rides are our paid transfer service.",
+      "cancellationTitle": "Cancellation",
+      "cancellationIntro": "Our cancellation policy:",
+      "cancellationNone": "Ask us for the cancellation terms before you pay.",
+      "cancellationKept": "The policy shown when you book is saved with your booking and still applies if the policy changes later.",
+      "cancellationRequest": "To cancel a paid booking, send us a request; our team confirms any refund. If we can’t provide something you have paid for, we start the refund ourselves.",
+      "changesTitle": "Changes",
+      "changesBody": "Contact us about changes to your dates, guests or arrival details.",
+      "unavailable": "The current booking terms could not be loaded. Please reload this page, or contact us before you book."
+    },
+    "privacy": {
+      "offersTitle": "News and offers",
+      "offersBody": "We send news and offers, such as a return offer, only to guests who agree to them. We record each channel you agree to, when, and the wording you saw. Messages about a booking or bill you already have, and one feedback email after a stay, are sent either way. You can stop offers at any time by telling us, or with the unsubscribe link in our offer emails.",
+      "rememberTitle": "Details remembered on this device",
+      "rememberBody": "If you tick “{rememberMe}” when booking, your name, email and phone are saved in this browser for {days} days so the form can fill them in next time. Payment details and booking links are never saved. To remove them, tap “{forgetMe}” on the booking form or clear this site’s data in your browser."
+    },
+    "consent": {
+      "rememberMe": "Remember me on this device",
+      "rememberMeNotice": "Saves your name, email and phone in this browser for {days} days, never payment details or booking links.",
+      "forgetMe": "Forget me"
+    },
+    "pay": {
+      "title": "Your cancellation terms",
+      "none": "No cancellation terms were set when you booked. Please ask our team before you pay.",
+      "unavailable": "The cancellation terms saved with this booking can’t be shown here. Please ask our team."
+    }
+  },
   "Reviews": {
     "pv-r1": {
       "title": "The pool was absolutely stunning",

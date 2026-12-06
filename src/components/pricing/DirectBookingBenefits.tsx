@@ -4,10 +4,15 @@ import { Check } from "lucide-react";
 import { useTranslations } from "@/platform/intl";
 import { getLocalizedDirectBenefits } from "@/lib/i18n/public-content";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
+import { useGuestFacts } from "@/lib/booking/use-guest-facts";
 
 export function DirectBookingBenefits() {
   const t = useTranslations("Villa");
-  const benefits = getLocalizedDirectBenefits(usePublicMessages());
+  // Late check-out, the all-in claim and the cancellation rule join once the live Settings facts load.
+  const facts = useGuestFacts();
+  const benefits = getLocalizedDirectBenefits(usePublicMessages(), {
+    checkOutLocal: facts?.policy.checkOutLocal, allInRates: facts?.allInRates, cancellationText: facts?.policy.cancellationText,
+  });
 
   return (
     <section className="mt-8 rounded-2xl border border-border bg-card p-5 md:p-6">

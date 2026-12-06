@@ -3,7 +3,7 @@ import { appointmentAudit } from '../shared/appointmentAudit';
 import { cashierRulesFields } from '../shared/staffTypes';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
-import { bookingRulesValidator, chatReplyLimitsValidator } from '../shared/siteSettings';
+import { bookingRulesValidator, chatReplyLimitsValidator, siteModeValidator } from '../shared/siteSettings';
 import { calendarPreferenceFields } from './validators';
 
 import { intakePlacementsValidator, intakePreferencesValidator, propertyIntakePolicyValidator } from '../shared/intakeCatalog';
@@ -79,6 +79,11 @@ export const settingsTables = {
 		checkInTime: v.optional(settingsPublicProfileResult.fields.checkInTime),
 		checkOutTime: v.optional(settingsPublicProfileResult.fields.checkOutTime),
 		cancellationPolicy: v.optional(v.string()),
+		/** W11: bumped only when a guest policy fact changes (shared/guestPolicy); stays and reviews pin it. */
+		policyRevision: v.optional(v.number()),
+		/** W11 guest switches (shared/siteSettings GuestSwitches); missing means the default (off / demo). */
+		siteMode: v.optional(siteModeValidator),
+		allInRates: v.optional(v.boolean()),
 		ai: v.optional(
 			v.object({
 				tone: v.optional(v.string()),
