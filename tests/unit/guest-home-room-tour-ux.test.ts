@@ -204,9 +204,21 @@ describe("Slice 2: Home, rooms, reviews, and 360 tour UX", () => {
     expect(directions.getAttribute("href")).toBe(RESORT_DIRECTIONS_URL);
     expect(directions.getAttribute("target")).toBe("_blank");
 
-    const showMapBtn = container.querySelector("button")!;
-    await act(async () => showMapBtn.click());
-    expect(container.querySelector("iframe")).not.toBeNull();
+    // The opt-in map stays offline here: happy-dom would otherwise fetch the Google Maps embed.
+    const { settings } = (window as unknown as { happyDOM: { settings: { disableIframePageLoading: boolean } } }).happyDOM;
+    const loading = settings.disableIframePageLoading;
+    settings.disableIframePageLoading = true;
+    // happy-dom reports each refused frame load on the Node console it was created with.
+    const blocked = vi.spyOn((await import("node:console")).default, "error").mockImplementation(() => {});
+    try {
+      const showMapBtn = container.querySelector("button")!;
+      await act(async () => showMapBtn.click());
+      expect(container.querySelector("iframe")?.getAttribute("src")).toMatch(/^https:\/\/www\.google\.com\/maps\?/);
+      expect(String(blocked.mock.calls[0]?.[0])).toContain("Iframe page loading is disabled");
+    } finally {
+      settings.disableIframePageLoading = loading;
+      blocked.mockRestore();
+    }
   });
 
   it("G11 & G12: RoomDetailClient supports direct thumbnail selection, counter, boundary state, and non-duplicated mobile tour CTA", async () => {
