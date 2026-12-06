@@ -31,7 +31,7 @@ const initialViewport = { width: window.innerWidth, height: window.innerHeight }
 const viewport = (width: number) => (window as unknown as HappyDOMWindow).happyDOM.setWindowSize({ width, height: 900 });
 const render = () => act(async () => root.render(createElement(AdminShell, null, 'Page')));
 const navs = () => [...document.querySelectorAll<HTMLElement>('nav[aria-label="Admin sections"]')];
-const tabBar = () => navs().find((nav) => nav.className.includes('md:hidden'))!;
+const tabBar = () => navs().find((nav) => nav.closest('[data-admin-chrome]'))!;
 const rail = () => navs().find((nav) => nav.className.includes('xl:hidden') && !nav.className.includes('md:hidden'))!;
 const tile = (nav: HTMLElement, text: string) =>
   [...nav.querySelectorAll<HTMLElement>('a, button')].find((el) => el.textContent?.trim() === text)!;

@@ -35,20 +35,18 @@ const tile = (current: boolean | undefined, className?: string) =>
 
 const COUNT_BADGE = "rounded-full bg-destructive px-1 text-center text-[11px] font-semibold leading-4 text-white";
 
-function TileBody({ icon: Icon, label, fullLabel, badge, dot }: TileProps & { fullLabel?: string; badge?: WaitingBadge | null; dot?: string }) {
+function TileBody({ icon: Icon, label, fullLabel, badge }: TileProps & { fullLabel?: string; badge?: WaitingBadge | null }) {
   return (
     <>
       <span className="relative">
         <Icon aria-hidden="true" className="size-5" />
         {badge ? <span aria-hidden="true" data-testid="nav-waiting-badge" className={cn("absolute -top-1.5 left-3 min-w-5", COUNT_BADGE)}>{badge.text}</span> : null}
-        {dot ? <span aria-hidden="true" data-testid="nav-approvals-dot" className="absolute -top-0.5 left-3.5 size-2.5 rounded-full bg-gold ring-2 ring-sidebar" /> : null}
       </span>
       <span className="px-0.5 text-center leading-4">
         {label}
         {/* The visible short name stays first in the accessible name (WCAG 2.5.3). */}
         {fullLabel && fullLabel !== label ? <span className="sr-only"> ({fullLabel})</span> : null}
         {badge ? <span className="sr-only">, {badge.label}</span> : null}
-        {dot ? <span className="sr-only">, {dot}</span> : null}
       </span>
     </>
   );
@@ -152,9 +150,11 @@ export function AdminRail() {
 }
 
 /**
- * Phone navigation (below 768px): a bottom tab bar with Menu first, at the left, then the daily sections. Menu lists
- * every section, in the sidebar's order, with the search field and Approvals, and is marked current
- * on the pages it holds. A dot on Menu says approvals are waiting.
+ * Phone navigation (below 768px): a bottom tab bar with Menu first, at the left, then the daily
+ * sections. Menu lists every section, in the sidebar's order, with the search field and Approvals,
+ * and is marked current on the pages it holds. While approvals wait, a bell floats above Menu: two
+ * taps to approve. It sits in its own 3.5rem row (AdminShell lifts bars pinned to the bottom by as
+ * much), so it never covers the end of the page.
  */
 export function AdminTabBar() {
   const current = adminNavItem(usePathname())?.href;
@@ -162,21 +162,31 @@ export function AdminTabBar() {
   const sections = adminTabBarFor(useAdminNav());
   const inMenu = !sections.some((item) => item.href === current);
   const approvals = useAdminApprovals();
-  const waiting = approvals?.state === "ready" && approvals.count
-    ? `${approvals.count}${approvals.more ? "+" : ""} ${approvals.count === 1 && !approvals.more ? "approval" : "approvals"} waiting`
-    : undefined;
+  // Phones only: on iPads the rail holds the bell, and this bar is hidden.
+  const phone = useIsMobile();
+  const waiting = phone && approvals?.state === "ready" && approvals.count > 0;
+  const columns = TAB_COLUMNS[sections.length + 1] ?? "grid-cols-5";
   return (
-    <nav
-      aria-label="Admin sections"
-      data-admin-chrome=""
-      className={cn("sticky bottom-0 z-30 mt-auto grid shrink-0 gap-1", TAB_COLUMNS[sections.length + 1] ?? "grid-cols-5", " border-t border-border bg-sidebar/95 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-sidebar-foreground backdrop-blur md:hidden")}
-    >
-      <button type="button" {...{ [ADMIN_MENU]: "" }} onClick={() => setOpenMobile(true)} className={tile(inMenu, "min-h-14")}>
-        <TileBody icon={Menu} label="Menu" dot={waiting} />
-      </button>
-      {sections.map((item) => (
-        <SectionTile key={item.href} item={item} current={item.href === current} className="min-h-14" />
-      ))}
-    </nav>
+    <div data-admin-chrome="" className="pointer-events-none sticky bottom-0 z-30 mt-auto shrink-0 md:hidden">
+      {waiting ? (
+        <div data-approvals-float="" className={cn("grid h-14 items-start px-1", columns)}>
+          <div className="pointer-events-auto justify-self-center">
+            {/* Closing the panel returns focus to Menu, which stays when the bell goes. */}
+            <ApprovalsNavButton look="float" side="top" onOpen={() => document.querySelector<HTMLElement>(`[${ADMIN_MENU}]`)} />
+          </div>
+        </div>
+      ) : null}
+      <nav
+        aria-label="Admin sections"
+        className={cn("pointer-events-auto grid gap-1 border-t border-border bg-sidebar/95 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-sidebar-foreground backdrop-blur", columns)}
+      >
+        <button type="button" {...{ [ADMIN_MENU]: "" }} onClick={() => setOpenMobile(true)} className={tile(inMenu, "min-h-14")}>
+          <TileBody icon={Menu} label="Menu" />
+        </button>
+        {sections.map((item) => (
+          <SectionTile key={item.href} item={item} current={item.href === current} className="min-h-14" />
+        ))}
+      </nav>
+    </div>
   );
 }

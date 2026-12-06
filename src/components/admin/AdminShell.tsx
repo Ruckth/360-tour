@@ -232,9 +232,12 @@ function AdminFrameBody({ userEmail, checkoutBackend = convexCheckoutBackend, ch
       open={checkoutFlow ? checkoutOpen : open}
       onOpenChange={checkoutFlow ? setCheckoutOpen : setOpen}
       className={cn(
-        // --admin-tab-bar: the phone tab bar's height, so bars pinned to the bottom sit above it.
+        // --admin-tab-bar: the phone tab bar's height, so bars pinned to the bottom sit above it;
+        // 3.5rem more while the approvals bell floats above it (phones only, AdminTabBar).
         "bg-background pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]",
-        tillOnly ? "[--admin-tab-bar:0px]" : "[--admin-tab-bar:calc(3.8125rem+max(0.25rem,env(safe-area-inset-bottom)))] md:[--admin-tab-bar:0px]",
+        tillOnly
+          ? "[--admin-tab-bar:0px]"
+          : "[--admin-tab-bar:calc(3.8125rem+max(0.25rem,env(safe-area-inset-bottom)))] md:[--admin-tab-bar:0px] has-[[data-approvals-float]]:[--admin-tab-bar:calc(7.3125rem+max(0.25rem,env(safe-area-inset-bottom)))]",
         fitsViewport ? "h-dvh min-h-0 overflow-hidden" : "min-h-dvh",
       )}
     >

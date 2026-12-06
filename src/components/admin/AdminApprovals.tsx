@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 /*
  * Approvals in the admin: one queue and panel for the whole frame (AdminApprovalsQueue), and a
  * button wherever the navigation on screen has room for it: the sidebar header, the rail, the
- * phone menu. The admin has no top bar, so the panel has no fixed place of its own.
+ * phone menu, and above the phone tab bar while approvals wait. The admin has no top bar, so the panel has no fixed place of its own.
  */
 
 type Store = { get: () => ApprovalsHandle | null; set: (handle: ApprovalsHandle | null) => void; subscribe: (listener: () => void) => () => void };
@@ -79,6 +79,8 @@ const LOOKS = {
   icon: "size-9 rounded-md text-gold-text hover:bg-sidebar-accent max-xl:size-11 pointer-coarse:size-11",
   // The rail (iPads, the collapsed desktop sidebar), the size of its section tiles.
   tile: "size-10 rounded-xl text-gold-text hover:bg-sidebar-accent/60 pointer-coarse:size-11",
+  // Floating above the phone tab bar's Menu while approvals wait.
+  float: "size-12 rounded-full border border-sidebar-border bg-sidebar text-gold-text shadow-lg",
 };
 const COUNT = "absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 font-sans text-[10px] font-semibold leading-none text-navy tabular-nums";
 
@@ -87,7 +89,7 @@ const COUNT = "absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center
  * current page. `onOpen` runs first and returns where focus goes when the panel closes (the phone
  * menu closes itself and returns Menu); by default, this button.
  */
-export function ApprovalsNavButton({ look, side = "bottom", onOpen }: { look: keyof typeof LOOKS; side?: "bottom" | "right"; onOpen?: () => HTMLElement | null }) {
+export function ApprovalsNavButton({ look, side = "bottom", onOpen }: { look: keyof typeof LOOKS; side?: "bottom" | "right" | "top"; onOpen?: () => HTMLElement | null }) {
   const approvals = useAdminApprovals();
   const button = useRef<HTMLButtonElement>(null);
   const [problemOpen, setProblemOpen] = useState(false);

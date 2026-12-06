@@ -56,17 +56,15 @@ for (const [device, viewport] of [["iPad", IPAD], ["phone", PHONE]] as const) {
   test.describe(`manager on ${device}`, () => {
     test.use({ viewport });
 
-    test(`approves from Chats in ${device === "phone" ? 3 : 2} taps without leaving the page or losing the reply draft`, async ({ page }) => {
+    test("approves from Chats in 2 taps without leaving the page or losing the reply draft", async ({ page }) => {
       await open(page, "?role=manager&path=/admin/chats&pending=1");
       await expect(heading(page)).toHaveText("Chats");
-      // The count sits on Approvals alone; on a phone, Menu shows a dot for it.
-      await expect(page.locator("[data-approval-count]")).toHaveCount(device === "phone" ? 0 : 1);
-      if (device === "phone") await expect(menuButton(page)).toHaveText("Menu, 1 approval waiting");
+      // One bell with the count: on the rail, or floating above Menu on a phone.
+      await expect(page.locator("[data-approval-count]")).toHaveCount(1);
       const reply = page.getByRole("textbox", { name: "Type an admin reply" });
       await reply.fill(DRAFT);
 
       const count = tapper();
-      if (device === "phone") await count.tap(menuButton(page));
       await expect(approvalsButton(page)).toHaveText("Approvals1 waiting");
       await count.tap(approvalsButton(page));
       await expect(panel(page).getByTestId("approval-request")).toContainText("Mint asks for a ฿180 discount (15%)");
@@ -76,21 +74,20 @@ for (const [device, viewport] of [["iPad", IPAD], ["phone", PHONE]] as const) {
       // The last decision closes the panel and says what happened.
       await expect(panel(page)).toHaveCount(0);
       await expect(page.getByTestId("toast")).toHaveText("Approved 15% discount on #1043");
-      expect(count.taps).toBe(device === "phone" ? 3 : 2);
+      expect(count.taps).toBe(2);
       // Same page: no navigation, and the draft is still there.
       expect(await page.locator("body").getAttribute("data-navigation")).toBeNull();
       await expect(heading(page)).toHaveText("Chats");
       await expect(reply).toHaveValue(DRAFT);
       if (device === "phone") {
-        // The menu closed for the panel; focus came back to Menu, which has no dot now.
+        // Nothing waits, so the floating bell is gone; focus came back to Menu.
         await expect(menuButton(page)).toBeFocused();
-        await expect(menuButton(page)).toHaveText("Menu");
+        await expect(approvalsButton(page)).toHaveCount(0);
       } else await expect(approvalsButton(page)).toHaveText("Approvals");
     });
 
     test("the approvals panel keeps to one sentence and stays open while others wait", async ({ page }) => {
       await open(page, "?role=manager&path=/admin/chats&pending=2");
-      if (device === "phone") await menuButton(page).click();
       await approvalsButton(page).click();
       const requests = panel(page).getByTestId("approval-request");
       await expect(requests).toHaveCount(2);
