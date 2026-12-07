@@ -99,6 +99,10 @@ export const bookingsTables = {
   nextCheckAt: v.optional(v.number()),
   checks: v.optional(v.number()),
   orphaned: v.optional(v.boolean()),
+  /** A refund Stripe has not sent (now) that the stay's ledger already counts as refunded, in minor units. */
+  countedMinor: v.optional(v.number()),
+  /** The webhook API version Thai QR was proven with, when this event came with another: staff close it. */
+  apiVersionExpected: v.optional(v.string()),
   note: v.optional(v.string()),
   resolvedBy: v.optional(v.string()),
  }).index('by_provider_and_eventId', ['provider', 'eventId'])
@@ -255,7 +259,9 @@ export const bookingsTables = {
 			/** W1a-2: the way to pay the guest chose, frozen with the retry key. Absent: an older card request. */
 			method: v.optional(gatewayTender),
 			/** W1a-2: the guest's language for Stripe's page and the return links, frozen for retries. */
-			locale: v.optional(messageLanguage)
+			locale: v.optional(messageLanguage),
+			/** W1a-2: the Stripe-Version the request pins, frozen so a retry after a deploy replays it exactly. */
+			apiVersion: v.optional(v.string())
 		})),
 		confirmationEmailsQueuedAt: v.optional(v.number()),
 		// A missing recipient row means unsent only when this cycle started under recipient tracking.

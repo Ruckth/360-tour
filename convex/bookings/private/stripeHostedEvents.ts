@@ -1,6 +1,6 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { promptPayReadiness, readGuestPayments, stripeConfigKey } from '../../settings/model';
+import { checkPromptPayEventVersion, promptPayReadiness, readGuestPayments, stripeConfigKey } from '../../settings/model';
 import type { GatewayTender } from '../../shared/financeValidators';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../../shared/guestProfileOptions';
 import { checkoutBalance, isPayable } from './stays';
@@ -97,22 +97,51 @@ export async function findGatewayEvent(ctx: QueryCtx, eventId: string) {
   return await ctx.db.query('stayGatewayEvents').withIndex('by_provider_and_eventId', q => q.eq('provider', 'stripe').eq('eventId', eventId)).unique();
 }
 
-/** Stores one signed event once. A redelivery finds the first row and replays its result instead. */
+/**
+ * Stores one signed event once. A redelivery finds the first row and replays its result instead.
+ * With Thai QR on, an event at a webhook version other than the proven one goes to staff (and Thai
+ * QR back to trial): its payload may not read the way the proof did. Its money is still handled.
+ */
 export async function recordGatewayEvent(ctx: MutationCtx, event: StripeEventRef, facts: EventFacts) {
+  const proven = await checkPromptPayEventVersion(ctx, event.apiVersion);
+  const row: EventFacts = { ...facts };
+  if (proven !== null) {
+    delete row.nextCheckAt;
+    Object.assign(row, {
+      state: 'review', apiVersionExpected: proven,
+      note: `Stripe sent this with webhook API version ${event.apiVersion}, but Thai QR was proven with ${proven}. Check it in Stripe, then mark it done. Thai QR is back in test until the owner repeats the test payment.${facts.note ? ` ${facts.note}` : ''}`,
+    });
+  }
   return await ctx.db.insert('stayGatewayEvents', {
     provider: 'stripe', eventId: event.eventId, type: event.type, eventCreated: event.created, receivedAt: Date.now(),
-    ...(event.apiVersion ? { apiVersion: event.apiVersion } : {}), ...facts,
+    ...(event.apiVersion ? { apiVersion: event.apiVersion } : {}), ...row,
   });
 }
 
-/** The newest status of each refund on a payment, in Stripe's event order. */
+/** Rows held for a webhook version change close only by staff. */
+export function closesByItself(row: GatewayEvent) {
+  return row.apiVersionExpected === undefined;
+}
+
+/** Within one second, a final refund status outranks `pending`, which outranks `requires_action`. */
+const REFUND_RANK: Partial<Record<GatewayEvent['kind'], number>> = {
+  refund_requires_action: 1, refund_pending: 2, refund_succeeded: 3, refund_failed: 3, refund_canceled: 3,
+};
+
+/** Whether status `a` is at least as new as `b` in Stripe's order (a later arrival wins a full tie). */
+export function newerRefundStatus(a: Pick<GatewayEvent, 'kind' | 'eventCreated'>, b: Pick<GatewayEvent, 'kind' | 'eventCreated'>) {
+  if (a.eventCreated !== b.eventCreated) return a.eventCreated > b.eventCreated;
+  return (REFUND_RANK[a.kind] ?? 0) >= (REFUND_RANK[b.kind] ?? 0);
+}
+
+/** The newest status of each refund on a payment, in Stripe's event order. Rows are read in arrival order. */
 export async function latestRefunds(ctx: QueryCtx, paymentIntentId: string) {
   const rows = await ctx.db.query('stayGatewayEvents').withIndex('by_paymentIntentId', q => q.eq('paymentIntentId', paymentIntentId)).take(200);
   const latest = new Map<string, GatewayEvent>();
   for (const row of rows) {
     if (!row.kind.startsWith('refund_')) continue;
     const seen = latest.get(row.objectId);
-    if (!seen || row.eventCreated > seen.eventCreated || (row.eventCreated === seen.eventCreated && row._creationTime > seen._creationTime)) latest.set(row.objectId, row);
+    if (!seen || newerRefundStatus(row, seen)) latest.set(row.objectId, row);
   }
   return [...latest.values()];
 }
@@ -127,7 +156,7 @@ export async function succeededRefundTotal(ctx: QueryCtx, paymentIntentId: strin
 /** Older rows of the same refund no longer need staff once a newer status arrived. */
 export async function supersedeRefundRows(ctx: MutationCtx, refundId: string, keep: Id<'stayGatewayEvents'>) {
   const rows = await ctx.db.query('stayGatewayEvents').withIndex('by_objectId', q => q.eq('objectId', refundId)).take(50);
-  for (const row of rows) if (row._id !== keep && row.state !== 'done') await ctx.db.patch(row._id, { state: 'done' });
+  for (const row of rows) if (row._id !== keep && row.state !== 'done' && closesByItself(row)) await ctx.db.patch(row._id, { state: 'done', nextCheckAt: undefined });
 }
 
 export function refundKind(status: string | undefined): GatewayEvent['kind'] | null {

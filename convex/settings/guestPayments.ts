@@ -3,7 +3,7 @@ import { publicQuery, staffMutation, staffQuery } from '../auth/model';
 import { transferSetup } from '../bookings/model';
 import { normalizeEmail } from '../shared/validation';
 import {
-  getEffectiveSettings, getSiteSettingsRow, promptPayReadiness, readGuestPayments, resolveGuestPayments, STRIPE_API_VERSION, stripeConfigKey, stripeConfigured,
+  currentPromptPayProof, getEffectiveSettings, getSiteSettingsRow, promptPayReadiness, readGuestPayments, resolveGuestPayments, stripeConfigKey, stripeConfigured,
   TRANSFER_CHECK_HOURS, type TransferAccount,
 } from './model';
 import { appendRecordHistory } from './recordWriter';
@@ -70,18 +70,21 @@ export const get = staffQuery({
       : setup && 'blocker' in setup ? setup.blocker
       : settings.stayGuestTransfer ? 'on' as const : 'off' as const;
     const configKey = await stripeConfigKey();
-    const proof = settings.stripePromptPayProof;
+    const proof = currentPromptPayProof(settings, configKey);
     return {
       ...settings,
       readiness: {
         transfer,
         card: stripeConfigured(),
         promptpay: promptPayReadiness(settings, configKey),
-        /** The trial payment and refund for this Stripe account, waiting for the owner's confirmation. */
-        promptPayProof: proof && proof.configKey === configKey
-          ? { paymentIntentId: proof.paymentIntentId, apiVersion: proof.apiVersion, apiVersionMatches: proof.apiVersion === STRIPE_API_VERSION, provedAt: proof.provedAt, confirmedAt: proof.confirmedAt ?? null }
-          : null,
-        stripeApiVersion: STRIPE_API_VERSION,
+        /**
+         * The trial payment and full refund on this Stripe key. `apiVersion` is the webhook version its
+         * events came with; `staleVersion` a different one a later stay event came with (back to trial).
+         */
+        promptPayProof: proof ? {
+          paymentIntentId: proof.paymentIntentId, apiVersion: proof.apiVersion, amountMinor: proof.amountMinor ?? null, provedAt: proof.provedAt,
+          confirmedAt: proof.confirmedAt ?? null, staleVersion: proof.staleVersion ?? null,
+        } : null,
         /**
          * A new booking's date hold, in minutes. Thai QR never extends it and needs 32 minutes of it
          * left when the guest opens Stripe's page, so a short hold hides Thai QR on new bookings.
@@ -103,7 +106,10 @@ export const update = staffMutation({
     rememberGuestDetails: v.optional(v.boolean()),
     transferAccount: v.optional(v.union(v.null(), accountInput)),
     transferCheckHours: v.optional(v.number()),
-    /** W1a-2: Thai QR on Stripe's page. Turning it on starts a trial for the owner's own test stay. */
+    /**
+     * W1a-2: Thai QR on Stripe's page. Turning it on starts a trial for the owner's own test stay;
+     * a proof still valid for this Stripe key and webhook version skips the trial (see promptPayReadiness).
+     */
     stripeHostedPromptPay: v.optional(v.boolean()),
     /** W1a-2: the owner checked the recorded trial payment (paid in a real bank app, browser closed) and its refund. */
     confirmPromptPayProof: v.optional(v.literal(true)),
@@ -133,9 +139,10 @@ export const update = staffMutation({
       : before.stripeHostedPromptPay ? before.stripePromptPayTrialEmail ?? undefined : normalizeEmail(ctx.staff.email);
     let proof = before.stripePromptPayProof ?? undefined;
     if (args.confirmPromptPayProof) {
-      if (!stripeHostedPromptPay || !proof || proof.configKey !== configKey) throw new ConvexError('Make the Thai QR test payment and refund it first.');
-      if (proof.apiVersion !== STRIPE_API_VERSION) throw new ConvexError(`Set the Stripe webhook endpoint to API version ${STRIPE_API_VERSION}, then repeat the test payment.`);
-      if (!proof.confirmedAt) proof = { ...proof, confirmedAt: now, confirmedBy: ctx.staff.email };
+      const current = currentPromptPayProof(before, configKey);
+      if (!stripeHostedPromptPay || !current) throw new ConvexError('Make the Thai QR test payment and refund it in full first.');
+      if (current.staleVersion) throw new ConvexError(`Stripe now sends webhook API version ${current.staleVersion}, not ${current.apiVersion} as on the test payment. Make the test payment and refund it again.`);
+      if (!current.confirmedAt) proof = { ...current, confirmedAt: now, confirmedBy: ctx.staff.email };
     }
     const guestPaymentConfig = {
       revision: before.revision + 1,

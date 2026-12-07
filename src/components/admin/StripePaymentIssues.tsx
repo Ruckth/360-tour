@@ -24,13 +24,14 @@ const KIND: Record<Issue["kind"], string> = {
   refund_canceled: "Refund cancelled",
 };
 
-const amount = (row: Issue) => row.amountMinor === null ? "" :
-  `${row.currency?.toUpperCase() === "THB" ? "฿" : `${row.currency?.toUpperCase() ?? ""} `}${(row.amountMinor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (minor: number, currency: string | null) =>
+  `${currency?.toUpperCase() === "THB" ? "฿" : `${currency?.toUpperCase() ?? ""} `}${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /**
  * W1a-2 Stripe payments and refunds for stays that staff should know about (mount is WIRE-1).
- * Waiting rows close by themselves when Stripe reports back; failed refunds need a person.
- * Sales totals only drop when a refund succeeds.
+ * Waiting rows close by themselves when Stripe reports back, or by staff once their check date
+ * passed without news; failed refunds need a person. Sales totals only drop when a refund succeeds,
+ * and a refund the stay already counts says so, so nobody records it twice.
  */
 export function StripePaymentIssues() {
   const issues = useQuery(api.bookings.payments.stripe.hostedPaymentIssues, {});
@@ -46,7 +47,7 @@ export function StripePaymentIssues() {
       <div className="space-y-2">
         <h3 className="text-sm font-medium">Waiting for Stripe</h3>
         {issues.waiting.length === 0 ? <p className="text-sm text-muted-foreground">Nothing waiting.</p>
-          : <ul className="space-y-2">{issues.waiting.map(row => <li key={row.id} className="rounded-md border p-3 text-sm"><Summary row={row} /></li>)}</ul>}
+          : <ul className="space-y-2">{issues.waiting.map(row => row.closable ? <ReviewRow key={row.id} row={row} /> : <li key={row.id} className="rounded-md border p-3 text-sm"><Summary row={row} /></li>)}</ul>}
       </div>
     </section>
   );
@@ -58,10 +59,14 @@ function Summary({ row }: { row: Issue }) {
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">{KIND[row.kind]}</Badge>
         {row.tender === "promptpay" && <Badge variant="outline">Thai QR</Badge>}
-        <span className="font-medium tabular-nums">{amount(row)}</span>
+        {row.amountMinor !== null && <span className="font-medium tabular-nums">{money(row.amountMinor, row.currency)}</span>}
       </div>
       <p className="text-muted-foreground">{row.objectId} · {staffDateTime(row.receivedAt)}</p>
+      {row.countedInLedger !== null && (
+        <p className="font-medium" data-testid="counted-in-ledger">The stay already counts {money(row.countedInLedger, row.currency)} of this as refunded. Do not record another refund for it.</p>
+      )}
       {row.note && <p>{row.note}</p>}
+      {row.state === "waiting" && row.closable && <p className="text-muted-foreground">Stripe has not reported back by its expected date. Check it in Stripe, then close it.</p>}
     </div>
   );
 }

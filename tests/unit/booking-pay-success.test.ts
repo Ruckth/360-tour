@@ -347,12 +347,13 @@ describe("W1a-2 Thai QR on Stripe's page", () => {
     client.action.mockResolvedValue({ url: "https://checkout.stripe.com/qr" });
     await methods("th");
     expect(labels()).toEqual([th.HostedPay.promptpay, Pay.transfer, Pay.card]);
+    // The refund notice is there before the tap that leaves for Stripe's page.
+    expect(document.body.textContent).toContain(th.HostedPay.refundNote);
     await act(async () => { document.querySelector("button")!.click(); });
     const [ref, args] = client.action.mock.calls[0];
     expect(getFunctionName(ref)).toBe("bookings/payments/stripe:createCheckout");
     expect(args).toEqual({ bookingId: "b1", accessToken: "secret", method: "promptpay", locale: "th" });
     expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/qr");
-    expect(document.body.textContent).toContain(th.HostedPay.refundNote);
   });
 
   it("keeps card first elsewhere and shows no Thai QR the server does not offer", async () => {

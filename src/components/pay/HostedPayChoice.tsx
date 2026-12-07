@@ -59,7 +59,8 @@ export function HostedPayChoice({ bookingId, accessToken, locale, acceptedTerms,
           <span className="block text-xs font-normal opacity-80">{t("promptpayHint")}</span>
         </span>
       </Button>
-      {selected && <p className="text-xs text-muted-foreground">{t("refundNote")}</p>}
+      {/* Read before paying: the tap above leaves for Stripe's page. */}
+      <p className="text-xs text-muted-foreground">{t("refundNote")}</p>
       {problem && <p role="alert" className="text-sm text-destructive">{t(problem)}</p>}
     </div>
   );

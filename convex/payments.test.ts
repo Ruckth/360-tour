@@ -229,6 +229,19 @@ it('retries a lost Thai QR create reply with the same key and body, and adopts m
   expect(calls[1].headers).toEqual(calls[0].headers);
   expect(String(calls[1].body)).toBe(String(calls[0].body));
 
+  // The pinned version is frozen with the request: a deploy that moves the pin still replays the old one.
+  const frozen = await hostedSetup();
+  frozen.replies.push(() => { throw new Error('Connection lost'); }, frozen.session('cs_frozen'));
+  await expect(frozen.pay('promptpay')).rejects.toThrow('Connection lost');
+  expect((await frozen.read()).checkoutRequest?.apiVersion).toBe(STRIPE_VERSION);
+  await frozen.t.run(async ctx => {
+    const booking = (await ctx.db.get(frozen.bookingId))!;
+    await ctx.db.patch(frozen.bookingId, { checkoutRequest: { ...booking.checkoutRequest!, apiVersion: '2026-01-28.clover' } });
+  });
+  await frozen.pay('promptpay');
+  expect(frozen.calls.map(call => call.headers['Stripe-Version'])).toEqual([STRIPE_VERSION, '2026-01-28.clover']);
+  expect(frozen.calls[1].headers['Idempotency-Key']).toBe(frozen.calls[0].headers['Idempotency-Key']);
+
   // A second stay: its reply is lost, and Stripe's signed payment arrives first.
   const other = await hostedSetup();
   const { request } = await other.t.mutation(internal.bookings.payments.stripe.beginCheckout, { bookingId: other.bookingId, accessToken: other.accessToken, siteUrl: 'https://example.com', method: 'promptpay' });
