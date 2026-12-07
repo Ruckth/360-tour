@@ -779,3 +779,44 @@ it('the email takes a villa name as it is, never as a pattern or a placeholder',
 	expect(email.text).toContain(`Here is a fresh link to your stay at ${villa}, 2026-11-13 to 2026-11-15.`);
 	expect(email.html).toContain(`your stay at ${escapeHtml(villa)}, 2026-11-13 to 2026-11-15.`);
 });
+
+it('lapsed holds never hide a stay that was paid and then cancelled, even one that lapsed itself', async () => {
+	const mail = stubMail();
+	const { t, book, patch, ask, wait, settle } = await recovery();
+	// The audit's probe: a paid stay the guest cancelled, then newer holds on its address that lapse.
+	const refunded = (await book(day(10), day(12))).bookingId;
+	await patch(refunded, { status: 'cancelled', cancelledBy: 'guest', amountPaid: 20000, amountRefunded: 20000 });
+	const holds: Id<'bookings'>[] = [];
+	for (let index = 0; index < 6; index += 1) {
+		if (index === 4) await wait(60 * 60_000); // the booking form allows five an hour per email
+		holds.push((await book(day(30 + 3 * index), day(32 + 3 * index))).bookingId);
+	}
+	await wait(2 * DAY_MS); // all six lapse
+	// A deposit that arrived after its hold lapsed: still `system:expiry`, with money to refund.
+	await patch(holds[0], { amountPaid: 5000 });
+	expect((await t.run((ctx) => ctx.db.get(holds[0])))!.cancelledBy).toBe('system:expiry');
+	await ask('trip-guest@example.com');
+	await settle();
+	expect(mail.trips.map(checkInOf)).toEqual([day(30), day(10)]);
+});
+
+it('the cooldown runs from when the email was accepted, not from the request', async () => {
+	const mail = stubMail(1);
+	const { book, ask, wait, settle, deliveries } = await recovery();
+	await book();
+	await ask('trip-guest@example.com', { client: 'cooldown-from-sent-0-0000' });
+	await settle(); // the first attempt fails
+	await wait(60_000); // the retry is accepted a minute after the request
+	const [sent] = await deliveries();
+	expect(sent).toMatchObject({ state: 'sent', attempts: 2 });
+	expect(sent.sentAt! - sent.createdAt).toBeGreaterThanOrEqual(60_000);
+	await wait(14 * 60_000 + 30_000); // 15½ minutes after the request, 14½ after the send
+	await ask('trip-guest@example.com', { client: 'cooldown-from-sent-1-0000' });
+	await settle();
+	expect(mail.trips).toHaveLength(1);
+	expect(await deliveries()).toHaveLength(1);
+	await wait(60_000); // now past 15 minutes from the send
+	await ask('trip-guest@example.com', { client: 'cooldown-from-sent-2-0000' });
+	await settle();
+	expect(mail.trips).toHaveLength(2);
+});

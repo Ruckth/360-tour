@@ -247,6 +247,8 @@ export const bookingsTables = {
 		.index('by_guestEmailNormalized', ['guestEmailNormalized'])
 		// Find my trip reads each status in its own bounded range, so lapsed holds cannot crowd out a real stay.
 		.index('by_guestEmailNormalized_and_status', ['guestEmailNormalized', 'status'])
+		// Find my trip splits cancelled stays into paid and never paid, so lapsed holds cannot crowd out a refund.
+		.index('by_guestEmailNormalized_and_status_and_amountPaid', ['guestEmailNormalized', 'status', 'amountPaid'])
 		.index('by_confirmationCode', ['confirmationCode'])
 		.index('by_customerId_and_checkIn', ['customerId', 'checkIn'])
 		.index('by_customerLinkReview_and_checkIn', ['customerLinkReview', 'checkIn'])

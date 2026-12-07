@@ -18,21 +18,27 @@ import {
 /**
  * "Find my trip" (shop plan W2a-2): a guest types the email they booked with and gets a fresh My trip
  * link by email. The answer never says whether a stay uses that email: the request does the same work
- * either way (rate limits, one bounded index read, one scheduled dispatch) and always answers "sent".
+ * either way (rate limits, the same five bounded index reads, one scheduled dispatch) and always answers
+ * "sent".
  * A link goes only to the address stored on the stay, as a transactional message, and replaces the old
  * link only once the email is accepted for delivery (private/tripDelivery.ts).
  */
 
 const HOUR_MS = 60 * 60_000;
 /**
- * Stays read per request through the email and status index, newest first in each status. Each status has
- * its own range, so holds (which anyone can make with any address) only fill `pending` while open and
- * `cancelled` once lapsed; they can never push a confirmed or completed stay out of the read.
+ * Stays read per request, the same five bounded ranges for every address, newest first in each. Holds
+ * (which anyone can make with any address) only fill `pending` while open and the never-paid `cancelled`
+ * range once lapsed, so they can never push out a confirmed, completed, or paid and cancelled stay.
  */
-const LOOKUP_RANGES: readonly (readonly [Doc<'bookings'>['status'], number])[] = [
-	['confirmed', 10], ['completed', 10], ['pending', 5], ['cancelled', 5],
-];
-const LOOKUP_ROWS = LOOKUP_RANGES.reduce((sum, [, rows]) => sum + rows, 0);
+const STATUS_RANGES = [['confirmed', 10], ['completed', 10], ['pending', 5]] as const;
+/**
+ * Cancelled stays come in two ranges split by `amountPaid` alone: not `paymentStatus` (a part payment
+ * stays `pending`) and not `cancelledBy` (a late deposit on a lapsed hold keeps `system:expiry` and has
+ * money to refund). The paid range is ordered by amount, so past five it keeps the five largest payments;
+ * only real money enters it, and the ranking orders what is kept by date.
+ */
+const CANCELLED_ROWS = 5;
+const LOOKUP_ROWS = STATUS_RANGES.reduce((sum, [, rows]) => sum + rows, 0) + 2 * CANCELLED_ROWS;
 /** Stays sent per request (newest first), each in its own email. */
 const MAX_STAYS = 3;
 /** Requests per typed address (an hour and a day) and per browser session (an hour). */
@@ -106,10 +112,21 @@ export const request = publicMutation({
 		}
 		for (const [key, limit, window] of limits) await enforceRateLimit(ctx, key, limit, window);
 		// The same work whatever it finds: the same bounded reads, one scheduled dispatch (with no stays, or some).
-		const ranges = await Promise.all(LOOKUP_RANGES.map(([status, rows]) => ctx.db.query('bookings')
-			.withIndex('by_guestEmailNormalized_and_status', (q) => q.eq('guestEmailNormalized', email).eq('status', status))
+		const cancelled = (paid: boolean) => ctx.db.query('bookings')
+			.withIndex('by_guestEmailNormalized_and_status_and_amountPaid', (q) => {
+				const range = q.eq('guestEmailNormalized', email).eq('status', 'cancelled');
+				return paid ? range.gt('amountPaid', 0) : range.eq('amountPaid', 0);
+			})
 			.order('desc')
-			.take(rows)));
+			.take(CANCELLED_ROWS);
+		const ranges = await Promise.all([
+			...STATUS_RANGES.map(([status, rows]) => ctx.db.query('bookings')
+				.withIndex('by_guestEmailNormalized_and_status', (q) => q.eq('guestEmailNormalized', email).eq('status', status))
+				.order('desc')
+				.take(rows)),
+			cancelled(true),
+			cancelled(false),
+		]);
 		const stays = ranges.flat().sort((a, b) => b._creationTime - a._creationTime);
 		await ctx.scheduler.runAfter(0, internal.bookings.tripRecovery.dispatch, {
 			bookingIds: stays.map((stay) => stay._id), emailHash, locale: guestLocale(args.locale),
