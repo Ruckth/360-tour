@@ -14,7 +14,10 @@ const project = fileURLToPath(new URL("../..", import.meta.url));
 // A literal only the server-side villa runtime cache logs (src/lib/server/villa-runtime-cache.ts).
 const canary = "[villas] runtime cache read failed";
 const jsFile = /\.(?:m?js|cjs)$/;
-const checkoutGzipBytes = 536_206 + 10_240;
+// Next's admin checkout baseline plus headroom. The first 10 KiB ran out by December 2026; the owner
+// approved another 10 KiB (shop plan Wave 1, 2026-12-07) for the guest privacy code every page loads.
+// Follow-up: admin pages still load guest-site code from the shared entry chunk.
+const checkoutGzipBytes = 536_206 + 20_480;
 
 const budgets = {
   home: { route: "/{-$locale}/", next: "/[locale]/(home)", path: "/", brotliKiB: 285 },
