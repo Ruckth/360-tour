@@ -51,3 +51,24 @@ export const settingsPublicProfileResult = v.object({
 "siteMode": siteModeValidator,
 "allInRates": v.boolean(),
 });
+
+/** W1a: the resort's own bank account for guest transfers. `version` bumps whenever any field changes. */
+export const transferAccountValidator = v.object({
+  bankName: v.string(),
+  accountName: v.string(),
+  accountNumber: v.string(),
+  /** The company's 13-digit tax-ID PromptPay, for our own Thai QR (tag 29). */
+  promptPayId: v.optional(v.string()),
+  version: v.number(),
+});
+
+/** W1a: how guests pay (settings/guestPayments.ts). Every switch is off when missing. */
+export const guestPaymentConfigValidator = v.object({
+  revision: v.number(),
+  stayGuestTransfer: v.optional(v.boolean()),
+  rememberGuestDetails: v.optional(v.boolean()),
+  transferAccount: v.optional(transferAccountValidator),
+  transferCheckHours: v.optional(v.number()),
+  updatedAt: v.number(),
+  updatedByEmail: v.string(),
+});

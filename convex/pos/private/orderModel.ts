@@ -6,6 +6,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { isDocumentedLiveRefund } from '../../bookings/model';
 import { checkoutExpiresAt } from '../../shared/siteSettings';
+import { TRANSFER_CHECK_OPEN } from '../../shared/bookingMoney';
 import { attemptKey } from '../../shared/bookingMoney';
 import { couponVersion } from '../../marketing/model';
 import { resortTodayIso } from '../../shared/time';
@@ -292,7 +293,9 @@ export function appointmentRangePosReason(appointment: Doc<'appointments'>): str
 }
 
 export function bookingCheckoutBlock(booking: Doc<'bookings'>) {
-	return checkoutExpiresAt(booking) > Date.now() ? ONLINE_CHECKOUT : null;
+	if (checkoutExpiresAt(booking) > Date.now()) return ONLINE_CHECKOUT;
+	// W1a: a guest transfer check holds the stay; only its own confirmation may post it.
+	return booking.activeTransferCheckId ? TRANSFER_CHECK_OPEN : null;
 }
 
 export function bookingClosedReason(booking: Doc<'bookings'>) {

@@ -3,13 +3,13 @@ import type { QueryCtx } from '../../_generated/server';
 import { bookingHoldExpiresAt } from '../../shared/siteSettings';
 import { stayMoney } from '../../shared/stayMoney';
 import { stayDepositDue } from '../../shared/stayRange';
-import { checkoutBalance, isPayable } from '../payments/stripe';
+import { checkoutBalance, isPayable } from './stays';
 import { payableStayRangeOffer } from './stayRange';
 
 /** The hold lapsed: still pending past its deadline, or already released by expiry maintenance. */
 export function holdExpired(booking: Doc<'bookings'>, now: number) {
 	if (booking.status === 'cancelled') return booking.cancelledBy === 'system:expiry';
-	return booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && now >= bookingHoldExpiresAt(booking);
+	return booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && !booking.activeTransferCheckId && now >= bookingHoldExpiresAt(booking);
 }
 
 /** What online payment can do for this stay, mirroring `beginCheckout`'s own checks. */

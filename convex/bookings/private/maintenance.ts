@@ -6,6 +6,8 @@ import { writeBooking } from './money';
 
 export async function expireHold(ctx: MutationCtx, booking: Doc<'bookings'>) {
   if ((booking.source === 'admin' && !booking.rangeOffer) || booking.status !== 'pending' || booking.paymentStatus === 'paid') return false;
+  // A guest transfer check holds the dates; closing the check runs this again (bookings/transferChecks.ts).
+  if (booking.activeTransferCheckId) return false;
   if (bookingHoldExpiresAt(booking) > Date.now()) return false;
   await releaseBookingDates(ctx, booking);
   // Keep the session identity/amount: a delayed signed payment webhook may still recover

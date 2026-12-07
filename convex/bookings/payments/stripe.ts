@@ -1,5 +1,5 @@
 import { assertStayRangeReviewed, payableStayRangeOffer } from '../private/stayRange';
-import { stayDepositDue, stayRangeReviewValidator } from '../../shared/stayRange';
+import { stayRangeReviewValidator } from '../../shared/stayRange';
 import { acceptedTermsSnapshot, recordFirstTermsAcceptance, stayPolicyText } from '../private/bookingTerms';
 import { acceptedTermsInput, stripeCreateCheckoutResult } from '../validators';
 import { ConvexError, v } from 'convex/values';
@@ -12,33 +12,21 @@ import { assertBookingRevision, bookingRevision } from '../../shared/bookingMone
 import { writeBooking } from '../private/money';
 import { onlineRangeMinimum } from '../../shared/rangedPrice';
 import { stayMoney } from '../../shared/stayMoney';
-import { bookingBalance, roundMoney } from '../../shared/orderMath';
+import { roundMoney } from '../../shared/orderMath';
 import { assertDeskStayReleased } from '../../pos/model';
 import { requestStayStripeRefund } from '../private/rangeRefunds';
 import { appendRecordHistory } from '../../settings/model';
 import { bookingHoldExpiresAt, checkoutExpiresAt } from '../../shared/siteSettings';
-import { isDocumentedLiveRefund, recordStayPayment } from '../private/stays';
+import { checkoutBalance, isPayable, recordStayPayment } from '../private/stays';
+import { yieldTransferToCard } from '../private/transferCheck';
 
 const CHECKOUT_LIFETIME_SECONDS = 60 * 60;
 
 
 
 
-type Booking = import('../../_generated/dataModel').Doc<'bookings'>;
-
-/** Returned provider money is waived, never silently presented for collection again. */
-export function checkoutBalance(booking: Booking) {
-  if (booking.rangeOffer && !booking.rangeFinal) {
-    return stayDepositDue(booking.rangeOffer, bookingBalance(booking).paid, booking.providerRefundWaived);
-  }
-  return Math.max(0, bookingBalance(booking).owed);
-}
-
-/** Pending or confirmed stays may pay their remaining, unwaived balance online. */
-export function isPayable(booking: Booking) {
-  return (booking.status === 'pending' || booking.status === 'confirmed') &&
-    (booking.paymentStatus === 'pending' || booking.paymentStatus === 'paid' || isDocumentedLiveRefund(booking)) && checkoutBalance(booking) > 0;
-}
+// The online balance rules live with the stay ledger (private/stays.ts); transfer checks share them.
+export { checkoutBalance, isPayable };
 
 export const beginCheckout = internalMutation({
   args: { bookingId: v.id('bookings'), accessToken: v.string(), acceptedTerms: v.optional(acceptedTermsInput), rangeReview: v.optional(stayRangeReviewValidator), rangeRevision: v.optional(v.number()), siteUrl: v.string() },
@@ -53,6 +41,8 @@ export const beginCheckout = internalMutation({
     if (booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && now >= bookingHoldExpiresAt(booking)) {
       throw new Error('Booking expired. Please create a new booking.');
     }
+    // W1a: an unsent guest transfer gives way to the card; a sent one keeps the stay until staff decide.
+    booking = await yieldTransferToCard(ctx, booking);
     await assertDeskStayReleased(ctx, booking);
     const property = await ctx.db.get(booking.propertyId);
     if (!property) throw new Error('Property not found');
@@ -209,7 +199,8 @@ export const expireCheckout = internalMutation({
       if (attempt) await ctx.db.patch(attempt._id, { expiredRevision: bookingRevision(expired) });
       return;
     }
-    if (bookingHoldExpiresAt(booking) > Date.now()) return;
+    // A guest transfer check holds the dates; closing it runs hold expiry again.
+    if (booking.activeTransferCheckId || bookingHoldExpiresAt(booking) > Date.now()) return;
     await releaseBookingDates(ctx, booking);
     await writeBooking(ctx, booking, {
       status: 'cancelled', paymentStatus: stayMoney(booking).gross > 0 ? booking.paymentStatus : 'failed', cancelledAt: Date.now(), cancelledBy: 'system:stripe',
@@ -324,6 +315,8 @@ async function applyCapture(ctx: MutationCtx, args: Capture) {
       // Older sessions have no original stay snapshot. Only a still-live, edit-locked session is provable.
       needsCaptureReview('Checkout session mismatch');
     }
+    // W1a: a guest transfer check holds this stay; staff reconcile any card money that still arrives.
+    if (booking.activeTransferCheckId) needsCaptureReview('A guest bank transfer check is open on this stay');
     const expected = saved?.amount ?? booking.stripeCheckoutAmount ?? booking.total;
     // An expiry can win the race with a delayed signed completion. Recover only an
     // automatically expired stay, with the original session and amount. The payment

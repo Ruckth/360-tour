@@ -20,6 +20,12 @@ import { appendBookingHistory, bookingSnapshot } from './money';
 import { assertNoBookingOverlap, findBlockingNight, STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR } from './stayOverlap';
 import { currentStayRangeOffer } from './stayRange';
 import { applyGuestRule } from './guestLinks';
+import { MESSAGE_LANGUAGES } from '../../shared/guestProfileOptions';
+
+/** A supported site language, or nothing (pages then fall back to English). */
+export function guestLocaleOf(locale: string | undefined) {
+	return MESSAGE_LANGUAGES.find(language => language === locale);
+}
 
 export type BookingSource = 'web' | 'whatsapp' | 'messenger' | 'line' | 'instagram' | 'admin';
 
@@ -251,6 +257,8 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		createdBy: actor,
 		...(input.guestEmailsOff ? { guestEmailsOff: true } : {}),
 		...(input.termsAcceptance && input.source !== 'admin' ? { termsAcceptance: input.termsAcceptance } : {}),
+		// W1a: the language the guest booked in; pay pages order the ways to pay by it.
+		...(input.source !== 'admin' && guestLocaleOf(input.termsAcceptance?.locale) ? { guestLocale: guestLocaleOf(input.termsAcceptance?.locale) } : {}),
 		policySnapshot: policySnapshot(guestPolicy, createdAt),
 		createdAt,
 		unpaidHoldExpiresAt

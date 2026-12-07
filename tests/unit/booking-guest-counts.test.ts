@@ -54,8 +54,12 @@ describe("initialGuestCounts", () => {
     [{ guests: "", adults: "3", children: "" }, { adults: 3, children: 0 }],
     [{ guests: "4", adults: "0", children: "" }, { adults: 1, children: 0 }],
     [{ guests: "2", adults: "", children: "5" }, { adults: 1, children: 5 }],
-    [{ guests: "", adults: "", children: "" }, { adults: 1, children: 0 }],
-    [{ guests: "x", adults: "", children: "-2" }, { adults: 1, children: 0 }],
+    // No party in the link: two adults, within what the villa sleeps.
+    [{ guests: "", adults: "", children: "" }, { adults: 2, children: 0 }],
+    [{ guests: "x", adults: "", children: "-2" }, { adults: 2, children: 0 }],
+    [{ guests: "", adults: "", children: "", maxGuests: 1 }, { adults: 1, children: 0 }],
+    [{ guests: "", adults: "", children: "1", maxGuests: 2 }, { adults: 1, children: 1 }],
+    [{ guests: "", adults: "", children: "", maxGuests: 8 }, { adults: 2, children: 0 }],
     [{ guests: "3.7", adults: "", children: "1.9" }, { adults: 2, children: 1 }],
   ])("%o starts with %o", (params, expected) => {
     expect(initialGuestCounts(params)).toEqual(expected);
@@ -196,6 +200,7 @@ describe("booking link party size", () => {
   it.each([
     [{ initialGuests: "4" }, { adults: 4, childCount: 0 }],
     [{ initialGuests: "4", initialChildren: "1" }, { adults: 3, childCount: 1 }],
+    [{}, { adults: 2, childCount: 0 }],
   ])("shows %o beside the dates on the first step", async (params, expected) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     root = createRoot(document.body.appendChild(document.createElement("div")));
