@@ -82,7 +82,8 @@ describe("guest route tree", () => {
       expect(source).toContain(`createFileRoute("${path}")`);
       // Account children inherit the locale guard from the account layout.
       if (!path.startsWith("/{-$locale}/account/") && file !== "{-$locale}.rooms.$id.tsx") {
-        expect(source).toContain("beforeLoad: guestLocaleContext");
+        // A route with its own path param (My trip) wraps the guard so its params keep their type.
+        expect(source).toMatch(/beforeLoad: (guestLocaleContext,|\(\{ params, location \}\) => guestLocaleContext\(\{ params, location \}\))/);
       }
     }
     // A global or localized guest splat could swallow the root 404.
