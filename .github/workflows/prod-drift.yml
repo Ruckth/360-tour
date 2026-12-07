@@ -1,0 +1,37 @@
+name: Production drift
+# A held or failing production deploy is silent: PRs merge green and Previews still build. This daily check fails and
+# opens one issue when either
+#   - vercel.json has held production auto-deploy (git.deploymentEnabled.main = false) for more than MAX_DAYS days, or
+#   - auto-deploy is on, but main has commits that no successful Production deployment has shipped for more than
+#     MAX_DAYS days (read from the GitHub deployment records Vercel's git integration writes).
+# The logic lives in scripts/prod-drift.sh. Manual `vercel deploy --prod` runs write no GitHub record, which is why a hold is judged by its age, not by records.
+# The issue closes itself once neither applies. Always checks main, whichever ref a manual run starts from.
+on:
+  schedule:
+    - cron: '0 2 * * *' # 09:00 Bangkok
+  workflow_dispatch:
+permissions:
+  contents: read
+  deployments: read
+  issues: write
+concurrency:
+  group: prod-drift
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      MAX_DAYS: '3'
+      TITLE: Production is behind main
+      BOT: app/github-actions
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check production against main
+        run: bash scripts/prod-drift.sh
