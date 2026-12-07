@@ -163,7 +163,7 @@ After an authorized multi-branch reset and backend deploy, run `maintenance/seed
 
 During the multi-branch cutover, `vercel.json` sets `git.deploymentEnabled.main` to `false`. Merging to `main` skips the automatic production deployment. Pull request previews still build. Follow the authorized cutover before deploying this revision manually. Remove the hold after verifying the production branch data and both owner claims.
 
-The daily **Production drift** workflow (`.github/workflows/prod-drift.yml`) fails and opens one issue, "Production is behind main", when `main` has commits that production has not deployed for more than 3 days. The issue says whether this hold is on, and it closes itself once production catches up. A hold must never stay on silently.
+The daily **Production drift** workflow (`.github/workflows/prod-drift.yml`) fails and opens one issue, "Production is behind main", when this hold has been on for more than 3 days, or, with auto-deploy on, when `main` has commits that no successful Production deployment has shipped for more than 3 days. Manual `vercel deploy --prod` runs write no GitHub deployment record, so a hold is judged by its age. The issue closes itself once production catches up. A hold must never stay on silently.
 
 ## Admin Setup
 
