@@ -14,8 +14,8 @@ async function open(page: Page, query = "") {
 
 const actions = (page: Page) => page.getByTestId("booking-actions");
 
+// The stay starts for two adults (fewer when the villa sleeps fewer), so Continue goes straight on.
 async function toDetails(page: Page) {
-  await page.getByRole("button", { name: en.Booking.addAdult, exact: true }).click();
   await actions(page).getByRole("button", { name: en.Booking.continue, exact: true }).click();
 }
 
@@ -58,7 +58,6 @@ for (const viewport of viewports) {
       await expect(barTotal).toContainText(en.Booking.nightsSelected.replace("{count}", "2"));
       await expect(barTotal).toContainText(`${en.Booking.total} ${total}`);
       await expect(barTotal).not.toContainText(en.Villa.perNight);
-      await page.getByRole("button", { name: en.Booking.addAdult, exact: true }).click();
       await expect(page.getByRole("status").filter({ hasText: "Total guests" })).toHaveText("Total guests: 2.");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
     });
