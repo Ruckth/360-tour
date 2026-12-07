@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { properties } from "@/lib/data/properties";
 import { getPublicMessages } from "@/lib/i18n/messages-loader";
 import { localizePropertyLike } from "@/lib/i18n/server-content";
-import { catalogFrom, summarizeRatings, type DbVillaList } from "@/lib/villas";
+import { catalogFrom, detailWithoutRetiredReviews, listWithoutRetiredReviews, type DbVillaList } from "@/lib/villas";
 
 // The catalog helpers now take the active locale's message object; these tests exercise
 // the English catalog, so bind the English dictionary once.
@@ -79,10 +79,16 @@ describe("backend villa catalog", () => {
     }
   });
 
-  it("uses only the database review aggregate for public ratings", () => {
-    const pool = catalogEn({hasProperties:true,villas:[dbVilla({reviewCount:6,averageRating:4.83})]}).villas[0];
-    expect(pool?.rating?.count).toBe(6);
-    expect(pool?.rating?.average).toBeCloseTo(4.83, 2);
+  it("never carries a retired review aggregate or review text into public villa data (W9)", () => {
+    const legacy = dbVilla({ reviewCount: 6, averageRating: 4.83 });
+    const pool = catalogEn({ hasProperties: true, villas: [legacy] }).villas[0];
+    expect(pool).not.toHaveProperty("rating");
+    expect(JSON.stringify(pool)).not.toContain("4.83");
+    expect(listWithoutRetiredReviews({ hasProperties: true, villas: [legacy] }).villas[0]).toMatchObject({ reviewCount: 0, averageRating: null });
+    const review = { id: "r1", propertySlug: "pool-villa", authorName: "Nadia", authorCity: "", authorCountry: "", authorAvatarUrl: "", rating: 5, title: "Unforgettable view", body: "Body", date: "2026-09-01", verified: true, photos: [] };
+    const detail = detailWithoutRetiredReviews({ villa: legacy, reviews: [review as never] });
+    expect(detail).toMatchObject({ villa: { slug: "pool-villa", reviewCount: 0, averageRating: null }, reviews: [] });
+    expect(detailWithoutRetiredReviews(null)).toBeNull();
   });
 
   it("serves DB villas once the database has properties, even if none are active", () => {
@@ -92,13 +98,8 @@ describe("backend villa catalog", () => {
       { hasProperties: true, villas: [dbVilla({ reviewCount: 2, averageRating: 4.5 }), dbVilla({ slug: "new", name: "New" })] },
     );
     expect(catalog.source).toBe("db");
-    expect(catalog.villas[0]).toMatchObject({ id: "pool-villa", pricePerNight: 900000, directDiscountPercent: 1000, rating: { average: 4.5, count: 2 } });
-    expect(catalog.villas[1]).toMatchObject({ id: "new", rating: null });
-  });
-
-  it("summarizes ratings", () => {
-    expect(summarizeRatings([])).toBeNull();
-    expect(summarizeRatings([{ rating: 5 }, { rating: 4 }, { rating: 4 }])).toEqual({ average: 4.33, count: 3 });
+    expect(catalog.villas[0]).toMatchObject({ id: "pool-villa", pricePerNight: 900000, directDiscountPercent: 1000 });
+    expect(catalog.villas[1]).toMatchObject({ id: "new" });
   });
 });
 

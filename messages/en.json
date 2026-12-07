@@ -725,72 +725,6 @@
       "unavailable": "The cancellation terms saved with this booking can’t be shown here. Please ask our team."
     }
   },
-  "Reviews": {
-    "pv-r1": {
-      "title": "The pool was absolutely stunning",
-      "body": "We spent every morning swimming in the infinity pool watching the sunrise over Koh Tao. The villa is even more beautiful in person than the photos. The kitchen was fully equipped and the king bed was incredibly comfortable. Our host was responsive and provided excellent restaurant recommendations."
-    },
-    "pv-r2": {
-      "title": "Perfect honeymoon getaway",
-      "body": "My wife and I chose the Tideglass Pool Residence for our honeymoon and it exceeded every expectation. The private pool area is so peaceful, and the open-plan living space feels incredibly luxurious. The tropical garden surrounding the villa gives you complete privacy. We will definitely be back."
-    },
-    "pv-r3": {
-      "title": "Felt like a five-star resort",
-      "body": "The villa is impeccably maintained. Every detail has been thought of, from the quality linens to the Bluetooth speaker by the pool. Air conditioning worked perfectly even in the hottest part of the day. The location is quiet but close enough to walk to shops and restaurants."
-    },
-    "pv-r4": {
-      "title": "Beautiful villa, great for families",
-      "body": "We stayed with our two kids and had an amazing time. The pool is safe and the garden provides plenty of space for the children to play. The villa is spacious with two proper bedrooms. Only minor note is that the WiFi could be a bit stronger by the pool area."
-    },
-    "pv-r5": {
-      "title": "Best stay in Thailand",
-      "body": "After travelling through Thailand for three weeks, this was by far our favourite accommodation. The pool villa is paradise. Waking up, opening the sliding doors, and diving straight into the pool - you cannot beat that. The host arranged a private chef one evening which was unforgettable."
-    },
-    "pv-r6": {
-      "title": "Superhost for a reason",
-      "body": "From check-in to check-out, everything was seamless. The villa photos are accurate, the amenities are top-notch, and the location on Koh Tao is ideal. We did the 360 tour before booking and what you see is exactly what you get. Highly recommend."
-    },
-    "gs-r1": {
-      "title": "Garden view at sunset was magical",
-      "body": "The private terrace looking out over the tropical garden is where we spent every evening. Watching the sunset with the frangipani trees swaying - it was like being in a painting. The rain shower is also fantastic after a day at the beach. Such a peaceful retreat."
-    },
-    "gs-r2": {
-      "title": "Perfect for couples",
-      "body": "The Mossbell Garden Suite is exactly what you need for a romantic getaway. Cosy but not cramped, beautifully designed, and the garden setting feels very private. We loved having breakfast on the terrace every morning. The bed is extremely comfortable."
-    },
-    "gs-r3": {
-      "title": "Charming and well-located",
-      "body": "A lovely space surrounded by nature. The garden is lush and well-maintained, and you can hear birds singing in the morning. The suite itself is modern with nice touches. Walking distance to the best restaurants and dive shops on the island."
-    },
-    "gs-r4": {
-      "title": "Great value for Koh Tao",
-      "body": "Honestly surprised by the quality at this price point. The suite is spotless, tastefully decorated, and the air conditioning keeps it perfectly cool. The garden terrace is a highlight. Communication with the host was quick and helpful."
-    },
-    "gs-r5": {
-      "title": "Peaceful island escape",
-      "body": "Exactly what we were looking for. A quiet retreat with beautiful surroundings. The garden is filled with tropical flowers and the sound of nature is incredibly calming. We used the suite as our base for diving and exploring the island. Highly recommended."
-    },
-    "ph-r1": {
-      "title": "A loft hideaway full of soft light",
-      "body": "The tall windows alone are worth the stay. We had slow mornings on the window ledge, coffee in hand, with the trees just outside. The Canopy Halo Loft is beautifully styled with warm wood, woven details, and a kitchenette that made it easy to settle in."
-    },
-    "ph-r2": {
-      "title": "Worth every penny",
-      "body": "We celebrated our anniversary at the Canopy Halo Loft and it was perfect. The sleeping nook is cozy, the lounge feels intimate, and the whole space has this calm studio atmosphere. The host arranged flowers and champagne for our arrival. Truly special."
-    },
-    "ph-r3": {
-      "title": "The best accommodation in Koh Tao",
-      "body": "We have stayed at many places on the island but nothing compares to the Canopy Halo Loft. The loft feels airy without losing warmth, the designer details are gorgeous, and the treetop windows make every morning feel cinematic."
-    },
-    "ph-r4": {
-      "title": "Elevated luxury on a tropical island",
-      "body": "The attention to detail in the Canopy Halo Loft is remarkable. From the quality of the mattress to the kitchenette styling, everything feels intentional. We spent our evenings in the lounge with the string lights on and did not want to leave."
-    },
-    "ph-r5": {
-      "title": "Unforgettable stay",
-      "body": "Traveling with friends, the Canopy Halo Loft gave us the space and comfort we needed. The lounge, kitchenette, and sleeping area flow together beautifully, and the treetop light is genuinely stunning. Photos do not do it justice."
-    }
-  },
   "TourSnippets": {
     "pv-ts1": {
       "quote": "The infinity pool at sunrise is absolutely magical!"
@@ -1367,5 +1301,18 @@
       "deleteFailed": "We couldn't send your request. Try again.",
       "questions": "Other questions about your data? Email"
     }
+  },
+  "GoogleReviews": {
+    "read": "Read our reviews on Google",
+    "write": "Review us on Google",
+    "newTab": "(opens in a new tab)"
+  },
+  "PayTrust": {
+    "secure": "Secure payment",
+    "waysToPay": "Ways to pay",
+    "transfer": "Bank transfer",
+    "promptpay": "Thai QR (PromptPay)",
+    "card": "Card",
+    "cardNote": "Your card details never touch our servers."
   }
 }

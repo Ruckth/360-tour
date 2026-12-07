@@ -43,9 +43,6 @@ vi.mock("@/components/admin/OtaRatesDialog", () => ({
 vi.mock("@/components/admin/IcalSourcesDialog", () => ({
   IcalSourcesPanel: () => createElement("div", { "data-testid": "ical-panel" }, "iCal panel"),
 }));
-vi.mock("@/components/admin/PropertyReviewsEditor", () => ({
-  PropertyReviewsEditor: () => createElement("div", { "data-testid": "reviews-panel" }, "Reviews panel"),
-}));
 vi.mock("convex/react", () => ({
   useAction: (ref: FunctionReference<"action">) => (args: unknown) => state.mediaAction(getFunctionName(ref), args),
   useQuery: (ref: FunctionReference<"query">) => {
@@ -174,18 +171,21 @@ const renderEditor = () => render(createElement(AdminPropertyEditor, {
 }));
 
 describe("Addressable villa editor sections & OTA-to-direct jump (M32, M33)", () => {
-  it("M32: validates all 6 section tabs, falls back invalid values to Details, and drives tab state from URL", async () => {
-    expect(validateAdminPropertySearch({ tab: "reviews", extra: "1" })).toEqual({ tab: "reviews", extra: "1" });
+  it("M32: validates all 5 section tabs, falls back invalid values to Details, and drives tab state from URL", async () => {
+    expect(validateAdminPropertySearch({ tab: "pricing", extra: "1" })).toEqual({ tab: "pricing", extra: "1" });
+    // Staff-typed reviews are retired (W9): an old ?tab=reviews link opens Details.
+    expect(validateAdminPropertySearch({ tab: "reviews" })).toEqual({ tab: "details" });
     expect(validateAdminPropertySearch({ tab: "calendar" })).toEqual({ tab: "calendar" });
     expect(validateAdminPropertySearch({ tab: "details" })).toEqual({ tab: "details" });
     expect(validateAdminPropertySearch({ tab: "bogus" })).toEqual({ tab: "details" });
-    expect(validateAdminPropertySearch({ tab: ["reviews", "calendar"] })).toEqual({ tab: "details" });
+    expect(validateAdminPropertySearch({ tab: ["pricing", "calendar"] })).toEqual({ tab: "details" });
 
-    state.tabParam = "reviews";
+    state.tabParam = "pricing";
     await renderEditor();
-    expect(host.querySelector('[data-testid="reviews-panel"]')).not.toBeNull();
-    expect(host.querySelector('#villa-tab-reviews')?.getAttribute("aria-selected")).toBe("true");
-    expect(host.querySelector('#villa-tab-reviews')?.getAttribute("href")).toBe("/admin/properties/prop-1?tab=reviews");
+    expect(host.querySelector('[data-testid="ota-draft"]')).not.toBeNull();
+    expect(host.querySelector('#villa-tab-pricing')?.getAttribute("aria-selected")).toBe("true");
+    expect(host.querySelector('#villa-tab-pricing')?.getAttribute("href")).toBe("/admin/properties/prop-1?tab=pricing");
+    expect(host.querySelector('#villa-tab-reviews')).toBeNull();
     expect(host.querySelector('#villa-tab-calendar')?.getAttribute("href")).toBe("/admin/properties/prop-1?tab=calendar");
 
     // Invalid tab opens Details.
@@ -200,7 +200,7 @@ describe("Addressable villa editor sections & OTA-to-direct jump (M32, M33)", ()
     state.tabParam = "calendar";
     await renderEditor();
     expect(host.querySelector('[data-testid="ical-panel"]')).not.toBeNull();
-    state.tabParam = ["reviews", "calendar"];
+    state.tabParam = ["pricing", "calendar"];
     await renderEditor();
     expect(host.querySelector('#villa-tab-details')?.getAttribute("aria-selected")).toBe("true");
   });

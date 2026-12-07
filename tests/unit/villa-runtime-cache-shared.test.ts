@@ -365,7 +365,7 @@ describe("per-reader recovery fence across workers", () => {
     db.state.down = true;
     vi.advanceTimersByTime(EVICT_MS);
     const trace = {};
-    expect(await a.reader.getVilla("extra-99", "en", trace)).toMatchObject({ villa: { id: "extra-99" }, reviews: [] });
+    expect(await a.reader.getVilla("extra-99", "en", trace)).toEqual({ villa: expect.objectContaining({ id: "extra-99" }) });
     expect(trace).toMatchObject({ fallback: "catalog" });
   });
 

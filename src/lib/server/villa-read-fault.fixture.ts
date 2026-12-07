@@ -12,7 +12,7 @@ import type { VillaRuntimeCache } from "@/lib/server/villa-runtime-cache";
 
 export const VILLA_FAULT_TOKEN_HEADER = "x-villa-fault-token";
 export const VILLA_FAULT_HOLD_MS = 4_000;
-const ALLOWED = new Set(["list", "getBySlug", "listSlugs", "featuredReviews"].map((name) => `catalog/publicProperties:${name}`));
+const ALLOWED = new Set(["list", "getBySlug", "listSlugs"].map((name) => `catalog/publicProperties:${name}`));
 
 type Env = Record<string, string | undefined>;
 type Config = { digest: Buffer; run: string };

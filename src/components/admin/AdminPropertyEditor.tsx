@@ -29,7 +29,6 @@ import { IcalSourcesPanel } from "./IcalSourcesDialog";
 import { MobileSectionPicker } from "./MobileSectionPicker";
 import { OtaRatesPanel } from "./OtaRatesDialog";
 import { PropertyPhotosEditor } from "./PropertyPhotosEditor";
-import { PropertyReviewsEditor } from "./PropertyReviewsEditor";
 import { PropertyRoomsEditor } from "./PropertyRoomsEditor";
 import { ConfigurationHistoryRecords, HistoryDisclosure, RecordHistoryPanel } from "./RecordHistoryPanel";
 import { StatusBadge } from "./StatusBadge";
@@ -178,8 +177,6 @@ export function AdminPropertyEditor({ propertyId, tab = "details", onDirtyChange
               <PropertyPhotosEditor r2Uploads={data.r2Uploads} property={data.property} />
             ) : tab === "tourScenes" ? (
               <PropertyRoomsEditor r2Uploads={data.r2Uploads} propertyId={data.property._id} rooms={data.rooms} />
-            ) : tab === "reviews" ? (
-              <PropertyReviewsEditor propertyId={data.property._id} />
             ) : tab === "calendar" ? (
               <>
               <VillaCalendarColor property={data.property} />

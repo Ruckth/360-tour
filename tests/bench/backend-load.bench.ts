@@ -6,7 +6,6 @@ import { execFileSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect, test } from "@playwright/test";
 import { clerk, clerkSetup, setupClerkTestingToken } from "@clerk/testing/playwright";
-import type { Id } from "../../convex/_generated/dataModel";
 import { api } from "../../convex/_generated/api";
 import { localBackend } from "../e2e/backend";
 
@@ -44,7 +43,7 @@ async function pairedCadence() {
   };
 }
 
-test("seeded catalog reads under edits and staff checkout and inbox controls", async ({ page }) => {
+test("seeded villa detail and catalog reads under live villa edits, with staff checkout and inbox controls", async ({ page }) => {
   const out = process.env.BENCH_CATALOG_OUT;
   test.skip(!out, "Opt in through the disposable seeded integration harness.");
   const app = new URL(process.env.E2E_BASE_URL!);
@@ -63,23 +62,13 @@ test("seeded catalog reads under edits and staff checkout and inbox controls", a
     writer.setAuth(token);
   }
   await renew();
-  const villa = await reader.query(api.catalog.publicProperties.getBySlug, { slug: "pool-villa" });
+  // A live edit on an active villa, then the villa detail and catalog reads it changes.
+  // (Staff-typed reviews, the earlier write workload, are retired: W9.)
+  const slug = "pool-villa";
+  const villa = await reader.query(api.catalog.publicProperties.getBySlug, { slug });
   if (!villa) throw new Error("The normal seeded demo resort is required");
-  const draft = await writer.mutation(api.catalog.adminProperties.create, { name: "Catalog measurement", slug: "catalog-cost-fixture" });
-  const fields = {
-    rating: 5, authorName: "Fixture guest", authorCity: "", authorCountry: "", verified: true,
-    title: "Review fixture", date: "2026-09-01", body: "Our room had a private terrace. ".repeat(8),
-  };
-  let reviewId: Id<"reviews"> | undefined;
-  for (let i = 0; i < 200; i++) {
-    if (i % 50 === 0) await renew();
-    const id = await writer.mutation(api.catalog.adminReviews.create, {
-      ...fields, propertyId: i % 5 === 0 ? draft : villa.villa._id, title: "Stay " + i,
-    });
-    if (i === 199) reviewId = id;
-  }
-  if (!reviewId) throw new Error("Fixture review missing");
-  const targetReview = reviewId;
+  const propertyId = villa.villa._id;
+  const originalTagline = villa.villa.tagline;
   const endpoint = new URL(process.env.BENCH_SPAN_ENDPOINT!);
   expect(["127.0.0.1", "localhost"]).toContain(endpoint.hostname);
   expect(endpoint.protocol).toBe("http:");
@@ -108,7 +97,7 @@ test("seeded catalog reads under edits and staff checkout and inbox controls", a
   const lockSha = createHash("sha256").update(readFileSync("bun.lock")).digest("hex");
   let sequence = 0;
   let epoch = 0;
-  const persist = () => writeFileSync(out!, JSON.stringify({ revision, lockSha, versions, fixtureReviews: 200, editCadenceMs: 350, batchesByConcurrency, paired: Boolean(cadence), samples }) + "\n", { mode: 0o600 });
+  const persist = () => writeFileSync(out!, JSON.stringify({ revision, lockSha, versions, editedVilla: slug, editCadenceMs: 350, batchesByConcurrency, paired: Boolean(cadence), samples }) + "\n", { mode: 0o600 });
   async function time<T>(operation: string, concurrency: number, batch: number, task: () => Promise<T>) {
     const t0 = performance.now();
     try {
@@ -136,14 +125,19 @@ test("seeded catalog reads under edits and staff checkout and inbox controls", a
         await cadence?.begin(epoch);
         await mark("start", runId);
         const started = performance.now();
-        const title = "Measured stay " + ++sequence;
-        await time("review-write", concurrency, batch, () => writer.mutation(
-          api.catalog.adminReviews.update, { ...fields, reviewId: targetReview, title },
-        ));
+        const tagline = "Measured stay " + ++sequence;
+        await time("property-write", concurrency, batch, () => writer.mutation(api.catalog.properties.update, { propertyId, tagline }));
         for (const phase of ["post-edit", "warm"]) {
-          const responses = await Promise.all(Array.from({ length: concurrency }, () =>
-            time("featured-" + phase, concurrency, batch, () => reader.query(api.catalog.publicProperties.featuredReviews, { limit: 6 }))));
-          expect(responses.every(rows => rows.length === 6 && rows.some(row => row.title === title))).toBe(true);
+          const [details, catalogs] = await Promise.all([
+            Promise.all(Array.from({ length: concurrency }, () =>
+              time("detail-" + phase, concurrency, batch, () => reader.query(api.catalog.publicProperties.getBySlug, { slug }))),
+            ),
+            Promise.all(Array.from({ length: concurrency }, () =>
+              time("catalog-" + phase, concurrency, batch, () => reader.query(api.catalog.publicProperties.list, {}))),
+            ),
+          ]);
+          expect(details.every(detail => detail?.villa.tagline === tagline)).toBe(true);
+          expect(catalogs.every(list => list.villas.some(row => row.slug === slug && row.tagline === tagline))).toBe(true);
         }
         for (const op of staffControls) {
           await Promise.all(Array.from({ length: concurrency }, () => time(op.name, concurrency, batch, async () => { await op.query(); })));
@@ -156,6 +150,8 @@ test("seeded catalog reads under edits and staff checkout and inbox controls", a
     }
   } finally {
     persist();
+    await renew();
+    await writer.mutation(api.catalog.properties.update, { propertyId, tagline: originalTagline });
     await clerk.signOut({ page });
   }
 });

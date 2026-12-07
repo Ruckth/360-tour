@@ -3,9 +3,13 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ExperiencesView } from "@/components/experiences/ExperiencesView";
-import { ServicesView, type ServiceResults } from "@/components/services/ServicesView";
+import { HomeView } from "@/components/home/HomeView";
+import { TrustRow, type TrustRowMethod } from "@/components/pay/TrustRow";
+import { GoogleReviewLink } from "@/components/social/GoogleReviewLink";
 import { IntlProvider } from "@/platform/intl";
+import { ServicesView, type ServiceResults } from "@/components/services/ServicesView";
 import { getPublicMessages } from "@/lib/i18n/server-content";
+import type { PublicVilla } from "@/lib/villas";
 
 vi.mock("@/platform/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children?: React.ReactNode }) =>
@@ -15,8 +19,19 @@ vi.mock("@/platform/image", () => ({
   default: ({ src, alt }: { src: string; alt: string }) => React.createElement("img", { src, alt }),
 }));
 
+vi.mock("@/platform/dynamic", () => ({ default: () => () => null }));
+vi.mock("@/platform/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("convex/react", () => ({ useQuery: () => undefined, useConvex: () => ({}) }));
+
 const th = getPublicMessages("th");
 const thaiIntl = { locale: "th", messages: th, children: null };
+const en = getPublicMessages("en");
+const intl = (node: React.ReactElement, messages = en, locale = "en") =>
+  renderToStaticMarkup(React.createElement(IntlProvider, { locale, messages, timeZone: "Asia/Bangkok" } as unknown as React.ComponentProps<typeof IntlProvider>, node));
 
 describe("shared guest views", () => {
   it("renders localized experiences with locale-prefixed navigation", () => {
@@ -57,5 +72,54 @@ describe("shared guest views", () => {
     expect(html).toContain('href="/th/services?category=Spa&amp;q=massage"');
     expect(html).toContain('action="/th/services"');
     expect(html).toContain('aria-current="page"');
+  });
+
+  it("renders no staff-typed reviews, ratings or Reviews section on home (W9)", () => {
+    const villa = {
+      id: "pool-villa", slug: "pool-villa", name: "Pool Villa", tagline: "Tagline", description: "Description",
+      pricePerNight: 1_200_000, currency: "THB", maxGuests: 4, bedrooms: 2, bathrooms: 2, area: 180,
+      images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 1500, rating: { average: 4.9, count: 12 },
+    } as PublicVilla;
+    const html = intl(React.createElement(HomeView, { locale: "en", messages: en, villas: [villa] }));
+    expect(html).not.toContain('id="reviews"');
+    expect(html).not.toContain(en.Home.reviewsTitle);
+    expect(html).not.toContain(en.Resort.highlights.guestRating);
+    expect(html).not.toMatch(/>4\.9</);
+    expect(html).not.toMatch(/Koh Tao/i);
+  });
+
+  it("links to our own Google listing only, opening it in a new tab without sending our page", () => {
+    expect(intl(React.createElement(GoogleReviewLink, { href: null }))).toBe("");
+    const place = "ChIJN1t_tDeuEmsRUsoyG83frY4";
+    for (const unsafe of [
+      "http://maps.app.goo.gl/x", "https://evil.example/google.com", "javascript:alert(1)", "https://user:pw@g.page/r/x",
+      "https://mail.google.com/", "https://g.page/r/CTEST/review",
+      `https://www.google.com/maps/place/Auralis?q=place_id:${place}`, `https://maps.app.goo.gl/%43${place.slice(1)}`,
+    ]) {
+      expect(intl(React.createElement(GoogleReviewLink, { href: unsafe })), unsafe).toBe("");
+    }
+    expect(intl(React.createElement(GoogleReviewLink, { href: `https://g.page/r/CTEST/review?placeid=${place}`, kind: "write" }))).toBe("");
+    const read = intl(React.createElement(GoogleReviewLink, { href: "https://maps.app.goo.gl/abc123" }), th, "th");
+    expect(read).toContain('href="https://maps.app.goo.gl/abc123"');
+    expect(read).toContain('rel="noopener noreferrer"');
+    expect(read).toContain(th.GoogleReviews.read);
+    expect(read).toContain(th.GoogleReviews.newTab);
+    expect(intl(React.createElement(GoogleReviewLink, { href: "https://g.page/r/CTEST/review", kind: "write" }))).toContain(en.GoogleReviews.write);
+  });
+
+  it("TrustRow names only the ways to pay it is given, in a fixed order, and mentions card details only with card", () => {
+    const row = (methods: TrustRowMethod[], messages = en, locale = "en") => {
+      document.body.innerHTML = intl(React.createElement(TrustRow, { methods }), messages, locale);
+      return document.body;
+    };
+    expect(row([]).innerHTML).toBe("");
+    const transfer = row(["transfer"]);
+    expect(transfer.textContent).toContain(en.PayTrust.secure);
+    expect([...transfer.querySelectorAll("li")].map((li) => li.textContent)).toEqual([en.PayTrust.transfer]);
+    expect(transfer.textContent).not.toContain(en.PayTrust.cardNote);
+    const all = row(["card", "transfer", "promptpay", "card"], th, "th");
+    expect(all.querySelector("ul")?.getAttribute("aria-label")).toBe(th.PayTrust.waysToPay);
+    expect([...all.querySelectorAll("li")].map((li) => li.textContent)).toEqual([th.PayTrust.transfer, th.PayTrust.promptpay, th.PayTrust.card]);
+    expect(all.textContent).toContain(th.PayTrust.cardNote);
   });
 });

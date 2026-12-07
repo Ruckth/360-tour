@@ -71,7 +71,7 @@ bun run convex run seed:seedAll '{"scenario":"demo-resort"}' --codegen disable
 # Production execution uses --prod after the deployment mapping is checked again.
 ```
 
-The scenario refuses every nonempty database, preventing a partial repair or second seed. Its response includes per-table counts and test access tokens: treat that output as private. Expected key counts: properties 3, tourScenes 5, reviews 7, reviewStats 3, staff 5, services 6, appointments 4, bookings 2, bookingPayments 1, orders 3, orderLines 1, conversations 1, messages 1. `empty` creates no records; `busy-weekend` creates six stays and 12 blocked nights in addition to the demo catalog/inbox.
+The scenario refuses every nonempty database, preventing a partial repair or second seed. Its response includes per-table counts and test access tokens: treat that output as private. Expected key counts: properties 3, tourScenes 5, reviews 0, reviewStats 0, tourSnippets 4, staff 5, services 6, appointments 4, bookings 2, bookingPayments 1, orders 3, orderLines 1, conversations 1, messages 1. `empty` creates no records; `busy-weekend` creates six stays and 12 blocked nights in addition to the demo catalog/inbox.
 
 For a current multi-branch reset, use the [Production Data procedure](../../DEPLOYMENT.md#production-data). After the reset and seed, run `auth/owners:grantOwner` for the real owner and then for the recovery owner. Both sign in to claim.
 

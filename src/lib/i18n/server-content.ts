@@ -7,8 +7,8 @@ import {
   getLocalizedPropertyTagline as getLocalizedPropertyTaglinePure,
   getLocalizedResort as getLocalizedResortPure,
   getLocalizedRooms as getLocalizedRoomsPure,
-  getLocalizedSocialProofByPropertyId as getLocalizedSocialProofByPropertyIdPure,
   getLocalizedTourConclusion as getLocalizedTourConclusionPure,
+  getLocalizedTourSnippets as getLocalizedTourSnippetsPure,
   getLocationBullets as getLocationBulletsPure,
   getLocationImageAlt as getLocationImageAltPure,
   localizePropertyLike as localizePropertyLikePure,
@@ -68,8 +68,8 @@ export function getLocalizedRooms(locale?: string) {
   return getLocalizedRoomsPure(getPublicMessages(locale));
 }
 
-export function getLocalizedSocialProofByPropertyId(propertyId: string, locale?: string) {
-  return getLocalizedSocialProofByPropertyIdPure(propertyId, getPublicMessages(locale));
+export function getLocalizedTourSnippets(propertyId: string, locale?: string) {
+  return getLocalizedTourSnippetsPure(propertyId, getPublicMessages(locale));
 }
 
 export function getLocalizedDirectBenefits(locale?: string) {

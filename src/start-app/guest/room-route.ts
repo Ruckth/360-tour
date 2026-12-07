@@ -1,5 +1,4 @@
 import { defaultLocale, isLocale, localizeHref, type Locale } from "@/i18n/routing";
-import type { Review } from "@/lib/data/reviews";
 import type { PublicMessages } from "@/lib/i18n/public-content";
 import type { PublicVilla } from "@/lib/villas";
 import type { TourRenderer } from "@/lib/tour/renderer";
@@ -21,7 +20,7 @@ export type StartRoomSearch = { tour?: "1"; tourRenderer?: "pannellum" };
 export type StartRoomInput = { slug: string; locale: Locale };
 
 export type StartVillaRead = {
-  page: { villa: PublicVilla; reviews: Review[] } | null;
+  page: { villa: PublicVilla } | null;
   cache: VillaCacheObservation;
   recovery?: "backoff" | "read-error";
 };
@@ -46,7 +45,6 @@ export type StartRoomLoaderData = {
   locale: Locale;
   slug: string;
   villa: PublicVilla;
-  reviews: Review[];
   meta: StartRoomMetadata;
   loadingLabel: string;
   tourModulePreloads?: readonly string[];
@@ -418,7 +416,7 @@ export async function loadStartRoomData(
     };
   }
 
-  const { villa, reviews } = read.page;
+  const { villa } = read.page;
   const baseUrl = deps.siteUrl();
   const ogImage = resolveAbsoluteImageUrl(baseUrl, villa.images[0]);
   const url = new URL(request.url);
@@ -445,7 +443,6 @@ export async function loadStartRoomData(
       locale,
       slug,
       villa,
-      reviews,
       meta: {
         title: `${villa.name} — ${resort.name}`,
         description: villa.description || resort.description,

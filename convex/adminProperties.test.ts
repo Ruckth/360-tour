@@ -88,9 +88,10 @@ describe('villa create, slug and delete', () => {
 		const { t, admin } = await setup();
 		const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Villa' });
 		await admin.mutation(api.catalog.adminProperties.createRoom, { propertyId, name: 'Living', imagePath: '/living.webp' });
-		await admin.mutation(api.catalog.adminReviews.create, {
-			propertyId, authorName: 'Ann', authorCity: 'Paris', authorCountry: 'France', rating: 5, title: '', body: 'Lovely',
-			date: '2026-09-01', verified: true
+		// Review rows from before W9 (the editor is retired) still go with their draft.
+		await t.run(async (ctx) => {
+			await ctx.db.insert('reviews', { propertyId, authorName: 'Ann', authorCity: 'Paris', authorCountry: 'France', authorAvatarUrl: '', rating: 5, title: '', body: 'Lovely', date: '2026-09-01', verified: true });
+			await ctx.db.insert('reviewStats', { propertyId, overallRating: 5, totalReviews: 1, ratingTotal: 5 });
 		});
 		await admin.mutation(api.catalog.properties.upsertOtaRate, { propertyId, platform: 'agoda', nightlyRate: 900000 });
 

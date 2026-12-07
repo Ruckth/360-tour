@@ -49,7 +49,6 @@ const villa = (overrides: Partial<PublicVilla> = {}): PublicVilla => ({
   amenities: [],
   tourRoomIds: [],
   directDiscountPercent: 0,
-  rating: null,
   ...overrides,
 });
 
@@ -234,26 +233,26 @@ describe("guest server data", () => {
   const isUnavailable = (error: unknown): error is { retryAfterSeconds: number } =>
     error instanceof Error && error.name === "VillaUnavailableError";
 
-  it("returns the live catalog villas and featured reviews for home", async () => {
+  it("returns the live catalog villas for home, with no reviews (W9)", async () => {
     const deps = responseDeps();
     const getCatalog = vi.fn(async () => ({ villas: [villa()] }));
-    const result = await loadStartHomeData("ko", { ...deps, getCatalog, getFeaturedReviews: async () => [], isVillaUnavailableError: isUnavailable });
+    const result = await loadStartHomeData("ko", { ...deps, getCatalog, isVillaUnavailableError: isUnavailable });
     expect(getCatalog).toHaveBeenCalledWith("ko");
-    expect(result).toEqual({ status: "ok", data: { villas: [villa()], reviews: [] } });
+    expect(result).toEqual({ status: "ok", data: { villas: [villa()] } });
     expect(deps.setResponseStatus).not.toHaveBeenCalled();
   });
 
   it("answers a cold catalog outage with 503 Retry-After and other failures with 500", async () => {
     const unavailable = Object.assign(new Error("down"), { name: "VillaUnavailableError", retryAfterSeconds: 30 });
     const deps = responseDeps();
-    expect(await loadStartHomeData("en", { ...deps, getCatalog: () => Promise.reject(unavailable), getFeaturedReviews: async () => [], isVillaUnavailableError: isUnavailable }))
+    expect(await loadStartHomeData("en", { ...deps, getCatalog: () => Promise.reject(unavailable), isVillaUnavailableError: isUnavailable }))
       .toEqual({ status: "unavailable", retryAfterSeconds: 30 });
     expect(deps.setResponseStatus).toHaveBeenCalledWith(503, "Service Unavailable");
     expect(deps.setResponseHeader).toHaveBeenCalledWith("Retry-After", "30");
     expect(deps.setResponseHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
 
     const failing = responseDeps();
-    expect(await loadStartHomeData("en", { ...failing, getCatalog: () => Promise.reject(new Error("boom")), getFeaturedReviews: async () => [], isVillaUnavailableError: isUnavailable }))
+    expect(await loadStartHomeData("en", { ...failing, getCatalog: () => Promise.reject(new Error("boom")), isVillaUnavailableError: isUnavailable }))
       .toEqual({ status: "error" });
     expect(failing.setResponseStatus).toHaveBeenCalledWith(500, "Internal Server Error");
   });
@@ -305,16 +304,14 @@ describe("shared page rules", () => {
     expect(payPageProps({ bookingId: "b1", token: "stay-token", paid })).toMatchObject({ kind: "booking" });
   });
 
-  it("computes home highlights only from live data", () => {
+  it("computes home highlights only from live data, with no rating claims (W9)", () => {
     const labels = getPublicMessages("en").Resort.highlights;
     expect(resortHighlights([villa()], labels)).toEqual([{ stat: "1", label: labels.villaTypes }]);
     expect(resortHighlights([
-      villa({ rating: { average: 5, count: 2 }, directDiscountPercent: 1500 }),
-      villa({ id: "b", rating: { average: 4, count: 2 } }),
+      villa({ directDiscountPercent: 1500 }),
+      villa({ id: "b" }),
     ], labels)).toEqual([
       { stat: "2", label: labels.villaTypes },
-      { stat: "4.5", label: labels.guestRating },
-      { stat: "4", label: labels.reviews },
       { stat: "15%", label: labels.directSavings },
     ]);
   });

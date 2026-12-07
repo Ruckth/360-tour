@@ -2,7 +2,6 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { normalizeStaffReplyHours } from '../shared/handoffCopy';
 
-export { initializeReviewStats, adjustReviewStats } from './reviewStats';
 export { preparePropertyPriceEdit } from './private/propertyEdits';
 
 /**

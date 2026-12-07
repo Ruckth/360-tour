@@ -725,72 +725,6 @@
       "unavailable": "इस बुकिंग के साथ सहेजी गई रद्दीकरण शर्तें यहाँ नहीं दिखाई जा सकतीं। कृपया हमारी टीम से पूछें।"
     }
   },
-  "Reviews": {
-    "pv-r1": {
-      "title": "पूल सच में शानदार था",
-      "body": "हमें infinity pool वाली सुबहें, खुला living space और private tropical garden बहुत पसंद आया। villa साफ, आरामदायक और अच्छी तरह equipped थी, और host ने जल्दी जवाब देकर अच्छे सुझाव दिए।"
-    },
-    "pv-r2": {
-      "title": "हनीमून के लिए परफेक्ट जगह",
-      "body": "हमें infinity pool वाली सुबहें, खुला living space और private tropical garden बहुत पसंद आया। villa साफ, आरामदायक और अच्छी तरह equipped थी, और host ने जल्दी जवाब देकर अच्छे सुझाव दिए।"
-    },
-    "pv-r3": {
-      "title": "पाँच सितारा resort जैसा लगा",
-      "body": "हमें infinity pool वाली सुबहें, खुला living space और private tropical garden बहुत पसंद आया। villa साफ, आरामदायक और अच्छी तरह equipped थी, और host ने जल्दी जवाब देकर अच्छे सुझाव दिए।"
-    },
-    "pv-r4": {
-      "title": "परिवारों के लिए सुंदर villa",
-      "body": "हमें infinity pool वाली सुबहें, खुला living space और private tropical garden बहुत पसंद आया। villa साफ, आरामदायक और अच्छी तरह equipped थी, और host ने जल्दी जवाब देकर अच्छे सुझाव दिए।"
-    },
-    "pv-r5": {
-      "title": "Thailand में सबसे अच्छा stay",
-      "body": "हमें infinity pool वाली सुबहें, खुला living space और private tropical garden बहुत पसंद आया। villa साफ, आरामदायक और अच्छी तरह equipped थी, और host ने जल्दी जवाब देकर अच्छे सुझाव दिए।"
-    },
-    "pv-r6": {
-      "title": "Superhost होने की वजह साफ है",
-      "body": "हमें infinity pool वाली सुबहें, खुला living space और private tropical garden बहुत पसंद आया। villa साफ, आरामदायक और अच्छी तरह equipped थी, और host ने जल्दी जवाब देकर अच्छे सुझाव दिए।"
-    },
-    "gs-r1": {
-      "title": "सूर्यास्त पर garden view जादुई था",
-      "body": "Mossbell Garden Suite शांत, private और greenery से घिरी हुई थी। terrace, rain shower और garden की आवाज़ों ने stay को बहुत relaxing बना दिया।"
-    },
-    "gs-r2": {
-      "title": "couples के लिए perfect",
-      "body": "Mossbell Garden Suite शांत, private और greenery से घिरी हुई थी। terrace, rain shower और garden की आवाज़ों ने stay को बहुत relaxing बना दिया।"
-    },
-    "gs-r3": {
-      "title": "आकर्षक और अच्छी location",
-      "body": "Mossbell Garden Suite शांत, private और greenery से घिरी हुई थी। terrace, rain shower और garden की आवाज़ों ने stay को बहुत relaxing बना दिया।"
-    },
-    "gs-r4": {
-      "title": "Koh Tao के लिए बढ़िया value",
-      "body": "Mossbell Garden Suite शांत, private और greenery से घिरी हुई थी। terrace, rain shower और garden की आवाज़ों ने stay को बहुत relaxing बना दिया।"
-    },
-    "gs-r5": {
-      "title": "शांत island escape",
-      "body": "Mossbell Garden Suite शांत, private और greenery से घिरी हुई थी। terrace, rain shower और garden की आवाज़ों ने stay को बहुत relaxing बना दिया।"
-    },
-    "ph-r1": {
-      "title": "नरम रोशनी से भरा loft",
-      "body": "Canopy Halo Loft bright, warm और thoughtful details से भरा है। ऊँची windows, lounge और kitchenette इसे पेड़ों के ऊपर private studio जैसा बनाते हैं।"
-    },
-    "ph-r2": {
-      "title": "हर baht के लायक",
-      "body": "Canopy Halo Loft bright, warm और thoughtful details से भरा है। ऊँची windows, lounge और kitchenette इसे पेड़ों के ऊपर private studio जैसा बनाते हैं।"
-    },
-    "ph-r3": {
-      "title": "Koh Tao में सबसे अच्छा accommodation",
-      "body": "Canopy Halo Loft bright, warm और thoughtful details से भरा है। ऊँची windows, lounge और kitchenette इसे पेड़ों के ऊपर private studio जैसा बनाते हैं।"
-    },
-    "ph-r4": {
-      "title": "tropical island पर elevated luxury",
-      "body": "Canopy Halo Loft bright, warm और thoughtful details से भरा है। ऊँची windows, lounge और kitchenette इसे पेड़ों के ऊपर private studio जैसा बनाते हैं।"
-    },
-    "ph-r5": {
-      "title": "यादगार stay",
-      "body": "Canopy Halo Loft bright, warm और thoughtful details से भरा है। ऊँची windows, lounge और kitchenette इसे पेड़ों के ऊपर private studio जैसा बनाते हैं।"
-    }
-  },
   "TourSnippets": {
     "pv-ts1": {
       "quote": "sunrise पर infinity pool सच में magical है!"
@@ -1367,5 +1301,18 @@
       "deleteFailed": "आपका अनुरोध नहीं भेजा जा सका। फिर से कोशिश करें।",
       "questions": "अपने डेटा के बारे में और सवाल? ईमेल करें"
     }
+  },
+  "GoogleReviews": {
+    "read": "Google पर हमारी समीक्षाएँ पढ़ें",
+    "write": "Google पर हमारी समीक्षा करें",
+    "newTab": "(नए टैब में खुलता है)"
+  },
+  "PayTrust": {
+    "secure": "सुरक्षित भुगतान",
+    "waysToPay": "भुगतान के तरीके",
+    "transfer": "बैंक ट्रांसफ़र",
+    "promptpay": "थाई QR (PromptPay)",
+    "card": "कार्ड",
+    "cardNote": "आपके कार्ड का विवरण कभी हमारे सर्वर तक नहीं पहुँचता।"
   }
 }

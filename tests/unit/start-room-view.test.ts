@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import enMessages from "../../messages/en.json";
-import type { Review } from "@/lib/data/reviews";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import type { PublicVilla } from "@/lib/villas";
 import { localizeHref } from "@/i18n/routing";
 import { StartRoomError, StartRoomNotFound } from "@/start-app/guest/StartRoomBoundaries";
@@ -13,7 +13,8 @@ import {
   StartRoomUnavailableError,
 } from "@/start-app/guest/room-route";
 
-const { mockSearch, mockReplace, mockTourViewerRender, mockLoadTourViewer, mockPreloadTourViewer } = vi.hoisted(() => ({
+const { mockSearch, mockReplace, mockTourViewerRender, mockLoadTourViewer, mockPreloadTourViewer, mockGoogleLinks } = vi.hoisted(() => ({
+  mockGoogleLinks: { current: undefined as { readUrl: string | null; writeUrl: string | null } | null | undefined },
   mockSearch: { current: new URLSearchParams() },
   mockReplace: vi.fn(),
   mockTourViewerRender: vi.fn(),
@@ -88,7 +89,8 @@ vi.mock("@/platform/intl", () => ({
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: () => undefined,
+  useQuery: (ref: FunctionReference<"query">) =>
+    getFunctionName(ref) === "settings/googleReviews:publicLinks" ? mockGoogleLinks.current : undefined,
 }));
 
 // RoomDetailClient mounts the viewer through RoomTourViewer, which imports it only after the tour is requested.
@@ -118,26 +120,14 @@ const sampleVilla: PublicVilla = {
   amenities: ["Private pool", "High-speed Wi-Fi"],
   tourRoomIds: ["pv-living"],
   directDiscountPercent: 1500,
-  rating: { average: 4.9, count: 12 },
 };
 
-const sampleReviews: Review[] = [
-  {
-    id: "rev-1",
-    propertyId: "pool-villa",
-    author: { name: "Nadia", city: "Singapore", country: "Singapore", avatarUrl: "" },
-    rating: 5,
-    title: "Unforgettable view",
-    body: "Waking up to the bay was extraordinary.",
-    date: "2026-09-01",
-    verified: true,
-  },
-];
 
 describe("RoomDetailClient SSR and client-only WebGL island", () => {
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     mockSearch.current = new URLSearchParams();
+    mockGoogleLinks.current = undefined;
     mockReplace.mockReset();
     mockTourViewerRender.mockReset();
     // RoomTourViewer caches its import per module instance; each test starts without it.
@@ -160,7 +150,7 @@ describe("RoomDetailClient SSR and client-only WebGL island", () => {
       React.createElement(
         Suspense,
         { fallback: React.createElement("div", null, "Loading villa...") },
-        React.createElement(RoomDetailClient, { property: sampleVilla, reviews: sampleReviews }),
+        React.createElement(RoomDetailClient, { property: sampleVilla }),
       ),
     );
 
@@ -169,7 +159,6 @@ describe("RoomDetailClient SSR and client-only WebGL island", () => {
     expect(html).toContain("Private infinity pool overlooking the bay");
     expect(html).toContain("Spacious hillside sanctuary with private pool and ocean deck.");
     expect(html).toContain("Private pool");
-    expect(html).toContain("Unforgettable view");
     expect(html).toContain("Explore 360");
     expect(html).not.toContain("mock-webgl-tour");
     expect(mockTourViewerRender).not.toHaveBeenCalled();
@@ -183,10 +172,26 @@ describe("RoomDetailClient SSR and client-only WebGL island", () => {
     expect(html).not.toContain('alt="Pool Villa photo 1"');
   });
 
+  it("shows no staff-typed rating or reviews, and the Google link only while the owner has switched it on (W9)", async () => {
+    const { RoomDetailClient } = await import("@/components/rooms/RoomDetailClient");
+    const render = () => renderToStaticMarkup(React.createElement(RoomDetailClient, { property: sampleVilla }));
+    for (const links of [undefined, null, { readUrl: null, writeUrl: "https://g.page/r/CTEST/review" }]) {
+      mockGoogleLinks.current = links;
+      const html = render();
+      expect(html).not.toContain(enMessages.GoogleReviews.read);
+      expect(html).not.toMatch(/>4\.9</);
+      expect(html).not.toContain(enMessages.Villa.whatGuestsSay);
+    }
+    mockGoogleLinks.current = { readUrl: "https://maps.app.goo.gl/abc123", writeUrl: null };
+    const html = render();
+    expect(html).toMatch(/<a href="https:\/\/maps\.app\.goo\.gl\/abc123" target="_blank" rel="noopener noreferrer"[^>]*>Read our reviews on Google/);
+    expect(html).toContain(enMessages.GoogleReviews.newTab);
+  });
+
   it("prioritizes the main photo over gallery thumbnails on an ordinary room visit", async () => {
     const { RoomDetailClient } = await import("@/components/rooms/RoomDetailClient");
     const property = { ...sampleVilla, images: [...sampleVilla.images, "/pool-view.webp"] };
-    const html = renderToStaticMarkup(React.createElement(RoomDetailClient, { property, reviews: sampleReviews }));
+    const html = renderToStaticMarkup(React.createElement(RoomDetailClient, { property }));
     const page = new DOMParser().parseFromString(html, "text/html");
     expect(page.querySelector('[data-testid="tour-viewer-loading"]')).toBeNull();
     const hero = page.querySelector('img[alt="Pool Villa photo 1"]');
@@ -206,7 +211,7 @@ describe("RoomDetailClient SSR and client-only WebGL island", () => {
     const root = createRoot(container);
 
     await act(async () => {
-      root.render(React.createElement(RoomDetailClient, { property: sampleVilla, reviews: sampleReviews }));
+      root.render(React.createElement(RoomDetailClient, { property: sampleVilla }));
       await Promise.resolve();
     });
 
@@ -229,7 +234,7 @@ describe("RoomDetailClient SSR and client-only WebGL island", () => {
     document.body.appendChild(container);
     const root = createRoot(container);
     await act(async () => {
-      root.render(React.createElement(RoomDetailClient, { property: sampleVilla, reviews: sampleReviews }));
+      root.render(React.createElement(RoomDetailClient, { property: sampleVilla }));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(container.querySelector('img[alt="Pool Villa photo 1"]')).toBeNull();
@@ -263,7 +268,7 @@ describe("RoomDetailClient SSR and client-only WebGL island", () => {
     document.body.appendChild(container);
     const root = createRoot(container);
     await act(async () => {
-      root.render(React.createElement(RoomDetailClient, { property: sampleVilla, reviews: sampleReviews }));
+      root.render(React.createElement(RoomDetailClient, { property: sampleVilla }));
     });
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
@@ -286,7 +291,7 @@ describe("RoomDetailClient SSR and client-only WebGL island", () => {
         React.createElement(
           Suspense,
           { fallback: React.createElement("div", null, "Loading villa...") },
-          React.createElement(RoomDetailClient, { property: sampleVilla, reviews: sampleReviews }),
+          React.createElement(RoomDetailClient, { property: sampleVilla }),
         ),
       );
       // The import resolves through a short promise chain; one macrotask settles it.

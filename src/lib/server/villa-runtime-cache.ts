@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   convexUrl,
   queryDetail,
-  queryFeaturedReviews,
   queryList,
   readAllSlugs,
   VILLA_REVALIDATE_SECONDS,
@@ -17,8 +16,14 @@ import {
 // Structurally matches `RuntimeCache` from @vercel/functions so the Start entry can pass
 // `getCache()` on Vercel and a bounded in-memory cache in local harnesses.
 
-/** Bump when the cached raw DTO shape or its meaning changes. */
-export const VILLA_DTO_VERSION = 2;
+/** Bump when the cached raw DTO shape or its meaning changes. 3: staff-typed reviews retired (W9). */
+export const VILLA_DTO_VERSION = 3;
+/**
+ * Earlier versions a draining or rolled-back build still reads. Every invalidation also rotates
+ * their generations and expires their tags, so such a build re-reads the backend (whose review
+ * reads are empty) instead of serving cached staff-typed reviews (W9).
+ */
+export const RETIRED_VILLA_DTO_VERSIONS: readonly number[] = [2];
 
 export type VillaRuntimeCache = {
   get(key: string): Promise<unknown>;
@@ -32,8 +37,8 @@ type Env = Record<string, string | undefined>;
 const environmentName = (env: Env) => env.VERCEL_ENV ?? "local";
 
 /** Keys are scoped by environment, Convex deployment URL and DTO version. */
-export function villaCacheNamespace(url: string, env: Env = process.env) {
-  return `villas:${environmentName(env)}:${url}:v${VILLA_DTO_VERSION}`;
+export function villaCacheNamespace(url: string, env: Env = process.env, version = VILLA_DTO_VERSION) {
+  return `villas:${environmentName(env)}:${url}:v${version}`;
 }
 
 /** Short, comma-free tag scope for one namespace (environment + Convex deployment + version). */
@@ -44,15 +49,15 @@ const tagScope = (namespace: string) => createHash("sha256").update(namespace).d
  * `villa:<scope>:<slug>` and shared reads (catalog, sitemap, reviews) add `villas-index:<scope>`.
  * Correctness never depends on tags: invalidation rotates shared generations.
  */
-export function villaCacheTags(url: string, key: string, env: Env = process.env) {
-  const scope = tagScope(villaCacheNamespace(url, env));
+export function villaCacheTags(url: string, key: string, env: Env = process.env, version = VILLA_DTO_VERSION) {
+  const scope = tagScope(villaCacheNamespace(url, env, version));
   const slug = key.startsWith("detail:") ? key.slice("detail:".length) : undefined;
   return [`villas:${scope}`, slug ? `villa:${scope}:${slug}` : `villas-index:${scope}`];
 }
 
 /** Tags that expire one villa (its detail and every shared read) or, without a slug, everything. */
-export function villaExpiryTags(url: string, slug?: string, env: Env = process.env) {
-  const scope = tagScope(villaCacheNamespace(url, env));
+export function villaExpiryTags(url: string, slug?: string, env: Env = process.env, version = VILLA_DTO_VERSION) {
+  const scope = tagScope(villaCacheNamespace(url, env, version));
   return slug ? [`villa:${scope}:${slug}`, `villas-index:${scope}`] : [`villas:${scope}`];
 }
 
@@ -215,7 +220,7 @@ export function createRuntimeCacheSource({
   const rotations = new Map<string, Promise<boolean>>();
   let storageRetryAt = 0;
   const benchmarkScope = benchmark ? `:bench-scope:${benchmark.deployment}` : "";
-  const namespace = (url: string) => villaCacheNamespace(url, env) + benchmarkScope;
+  const namespace = (url: string, version = VILLA_DTO_VERSION) => villaCacheNamespace(url, env, version) + benchmarkScope;
   const scopedTags = (tags: string[]) => benchmarkScope ? tags.map((tag) => tag + benchmarkScope) : tags;
   const dataSuffix = benchmark ? `:bench-data:${benchmark.dataNamespace}` : "";
   /** Keys whose background refresh failed recently: full data key -> retry time. */
@@ -529,13 +534,19 @@ export function createRuntimeCacheSource({
     return run;
   }
 
-  /** Trusted server callers only: rotate one villa's detail plus shared reads, or everything. */
+  /**
+   * Trusted server callers only: rotate one villa's detail plus shared reads, or everything, in
+   * this version's namespace and in each retired one.
+   */
   async function expire(slug?: string): Promise<VillaInvalidation> {
     const url = convexUrl();
     const scopes = slug ? [`slug:${slug}`, "index"] : ["all"];
-    const rotated = await Promise.all(scopes.map((scope) => rotate(`${namespace(url)}:gen:${scope}`)));
+    const versions = [VILLA_DTO_VERSION, ...RETIRED_VILLA_DTO_VERSIONS];
+    const rotated = await Promise.all(versions.flatMap((version) =>
+      scopes.map((scope) => rotate(`${namespace(url, version)}:gen:${scope}`))));
     // Storage cleanup only; the SDK resolves this even when the request failed.
-    const cleanup = cache().expireTag(scopedTags(villaExpiryTags(url, slug, env))).catch((error: unknown) =>
+    const tags = versions.flatMap((version) => villaExpiryTags(url, slug, env, version));
+    const cleanup = cache().expireTag(scopedTags(tags)).catch((error: unknown) =>
       console.warn("[villas] runtime cache tag expiry failed", error));
     waitUntil?.(cleanup);
     const where = scope();
@@ -548,7 +559,6 @@ export function createRuntimeCacheSource({
     list: (url, trace) => cached(url, "list", single(queryList), trace),
     detail: (url, slug, trace) => cached(url, `detail:${slug}`, single((c) => queryDetail(c, slug)), trace),
     slugs: (url, trace) => cached(url, "slugs", readAllSlugs, trace),
-    featuredReviews: (url, trace) => cached(url, "featured-reviews", single(queryFeaturedReviews), trace),
     peek,
     expire,
     listen: (owner) => {

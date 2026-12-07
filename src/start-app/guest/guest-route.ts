@@ -1,6 +1,5 @@
 import { redirect, rootRouteId } from "@tanstack/react-router";
 import { defaultLocale, isLocale, localizeHref, type Locale } from "@/i18n/routing";
-import type { Review } from "@/lib/data/reviews";
 import type { PublicMessages } from "@/lib/i18n/public-content";
 import { firstParam, type PageSearch } from "@/lib/page-search";
 import { servicesQuery, type ServicesQuery } from "@/lib/services-query";
@@ -94,27 +93,26 @@ type ResponseDeps = {
   setResponseHeader: (name: string, value: string) => void;
 };
 
-export type StartHomeData = { villas: PublicVilla[]; reviews: Review[] };
+export type StartHomeData = { villas: PublicVilla[] };
 export type StartHomeResult =
   | { status: "ok"; data: StartHomeData }
   | { status: "unavailable"; retryAfterSeconds: number }
   | { status: "error" };
 
 /**
- * Home reads the live villa catalog (required) and featured reviews (an empty list when the
- * read fails). A cold catalog outage is a 503 with Retry-After; any other failure is a 500.
+ * Home reads the live villa catalog. A cold catalog outage is a 503 with Retry-After; any other
+ * failure is a 500. Guest reviews live on Google, so home reads none.
  */
 export async function loadStartHomeData(
   locale: Locale,
   deps: ResponseDeps & {
     getCatalog: (locale: string) => Promise<{ villas: PublicVilla[] }>;
-    getFeaturedReviews: () => Promise<Review[]>;
     isVillaUnavailableError: (error: unknown) => error is { retryAfterSeconds: number };
   },
 ): Promise<StartHomeResult> {
   try {
-    const [catalog, reviews] = await Promise.all([deps.getCatalog(locale), deps.getFeaturedReviews()]);
-    return { status: "ok", data: { villas: catalog.villas, reviews } };
+    const catalog = await deps.getCatalog(locale);
+    return { status: "ok", data: { villas: catalog.villas } };
   } catch (error) {
     deps.setResponseHeader("Cache-Control", "no-store");
     if (deps.isVillaUnavailableError(error)) {

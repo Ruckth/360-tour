@@ -163,8 +163,8 @@ export function SiteShell({ children }: { children: ReactNode }) {
   return children;
 }
 
-/** Header, footer and chat widget for public pages. `hasReviews` shows the header's Reviews link. */
-export function PublicSiteShell({ children, hasReviews }: { children: ReactNode; hasReviews?: boolean }) {
+/** Header, footer and chat widget for public pages. */
+export function PublicSiteShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const normalizedPath = stripLocalePrefix(pathname);
 
@@ -178,7 +178,7 @@ export function PublicSiteShell({ children, hasReviews }: { children: ReactNode;
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <SiteHeader hasReviews={hasReviews} />
+      <SiteHeader />
       <ChatContextProvider>
         <main tabIndex={-1} className="flex-1">{children}</main>
         <SiteFooter />

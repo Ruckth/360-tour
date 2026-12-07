@@ -104,7 +104,7 @@ function StartRoomRouteComponent() {
   const renderer = roomTourRenderer(data.pannellumAvailable, Route.useSearch());
   return (
     <Suspense fallback={<div className="min-h-screen px-5 py-24">{data.loadingLabel}</div>}>
-      <RoomDetailClient property={data.villa} reviews={data.reviews} renderer={renderer} />
+      <RoomDetailClient property={data.villa} renderer={renderer} />
     </Suspense>
   );
 }

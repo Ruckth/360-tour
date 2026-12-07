@@ -46,17 +46,9 @@ const loadShell = createServerFn({ method: "GET" })
         resolvedLocale = cookieLocale;
       }
     }
-    let hasReviews = false;
-    if (data.guest) {
-      const [{ hasStartFeaturedReviews }, { getRequest }] = await Promise.all([
-        import("../villas.server"),
-        import("@tanstack/react-start/server"),
-      ]);
-      hasReviews = await hasStartFeaturedReviews(getRequest());
-    }
     return {
       locale: resolvedLocale, guest: data.guest, messages: content.getPublicMessages(resolvedLocale),
-      resort: content.getLocalizedResort(resolvedLocale).name, site: siteUrl(), hasReviews,
+      resort: content.getLocalizedResort(resolvedLocale).name, site: siteUrl(),
     };
   });
 
@@ -173,14 +165,14 @@ function RootError({ reset }: ErrorComponentProps) {
 }
 
 function Site() {
-  const { locale, messages, hasReviews, guest } = Route.useLoaderData();
+  const { locale, messages, guest } = Route.useLoaderData();
   const convexUrl = import.meta.env.VITE_CONVEX_URL;
   if (!convexUrl) throw new Error("VITE_CONVEX_URL is required");
   return (
     <IntlProvider locale={locale} messages={messages} timeZone="Asia/Bangkok">
       <ClerkProvider publishableKey={import.meta.env.VITE_CLERK_PUBLISHABLE_KEY}>
         <Providers convexUrl={convexUrl}>
-          <SiteShell>{guest ? <PublicSiteShell hasReviews={hasReviews}><Outlet /></PublicSiteShell> : <Outlet />}</SiteShell>
+          <SiteShell>{guest ? <PublicSiteShell><Outlet /></PublicSiteShell> : <Outlet />}</SiteShell>
         </Providers>
       </ClerkProvider>
     </IntlProvider>

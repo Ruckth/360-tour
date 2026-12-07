@@ -1,10 +1,9 @@
 import { api } from "convex/_generated/api";
-import type { FunctionReturnType } from "convex/server";
-import type { Review } from "@/lib/data/reviews";
 import { getPublicMessages, normalizePublicLocale } from "@/lib/i18n/messages-loader";
 import {
   catalogFrom,
-  reviewFromDb,
+  detailWithoutRetiredReviews,
+  listWithoutRetiredReviews,
   villaFromDb,
   type DbVillaDetail,
   type DbVillaList,
@@ -23,10 +22,8 @@ export const MAX_LAST_GOOD_DETAILS = 200;
 /** Ordering records outlive last-good entries (detail + shared keys) with headroom. */
 export const MAX_ORDERED_KEYS = 512;
 export const VILLA_PAGE_SIZE = 100;
-export const FEATURED_REVIEW_LIMIT = 6;
 
-export type DbFeaturedReviews = FunctionReturnType<typeof api.catalog.publicProperties.featuredReviews>;
-export type VillaPage = { villa: PublicVilla; reviews: Review[] };
+export type VillaPage = { villa: PublicVilla };
 export type VillaQueryClient = { query: import("convex/browser").ConvexHttpClient["query"] };
 
 /** No saved data can answer this read during a backend outage. Retriable, unlike a missing villa. */
@@ -75,11 +72,11 @@ export async function readAllSlugs(client: VillaQueryClient) {
   }
 }
 
-export const queryList = (client: VillaQueryClient) => client.query(api.catalog.publicProperties.list, {});
-export const queryDetail = (client: VillaQueryClient, slug: string) =>
-  client.query(api.catalog.publicProperties.getBySlug, { slug });
-export const queryFeaturedReviews = (client: VillaQueryClient) =>
-  client.query(api.catalog.publicProperties.featuredReviews, { limit: FEATURED_REVIEW_LIMIT });
+/** Origin reads, emptied of retired review content before anything caches them (W9). */
+export const queryList = async (client: VillaQueryClient) =>
+  listWithoutRetiredReviews(await client.query(api.catalog.publicProperties.list, {}));
+export const queryDetail = async (client: VillaQueryClient, slug: string) =>
+  detailWithoutRetiredReviews(await client.query(api.catalog.publicProperties.getBySlug, { slug }));
 
 /** Per-read diagnostics, filled by the source and the recovery policy. */
 export type VillaReadTrace = {
@@ -105,13 +102,12 @@ export type VillaReadTrace = {
   observedSeq?: number;
 };
 
-/** Fresh anonymous reads keyed by recovery key: `list`, `detail:<slug>`, `featured-reviews`. */
+/** Fresh anonymous reads keyed by recovery key: `list`, `detail:<slug>`. */
 export type VillaSource = {
   list(url: string, trace?: VillaReadTrace): Promise<DbVillaList>;
   detail(url: string, slug: string, trace?: VillaReadTrace): Promise<DbVillaDetail | null>;
   /** Complete paged inventory for the sitemap. */
   slugs(url: string, trace?: VillaReadTrace): Promise<string[]>;
-  featuredReviews(url: string, trace?: VillaReadTrace): Promise<DbFeaturedReviews>;
   /** A still-valid cached value that may answer while the backend is in backoff. */
   peek?(url: string, key: string, trace?: VillaReadTrace): Promise<{ value: unknown } | undefined>;
   /** Registers the reader that owns this source's background refreshes (one reader per source). */
@@ -288,8 +284,6 @@ export function createVillaReader(source: VillaSource, options: VillaReaderOptio
     return list;
   });
 
-  const loadFeaturedReviews = perRequest(() => read("featured-reviews", (url, local) => source.featuredReviews(url, local)));
-
   async function readCatalogSlugs(url: string) {
     const { villas } = await withReadTimeout(source.list(url));
     return villas.map(({ slug }) => slug);
@@ -332,15 +326,11 @@ export function createVillaReader(source: VillaSource, options: VillaReaderOptio
       if (detail === null || inactiveListedSlugs.has(slug) || recentMissingSlugs.has(slug)) return null;
       if (!listed) throw new VillaUnavailableError();
       trace.fallback = "catalog";
-      return { villa: villaFromDb(listed, messages, tag), reviews: [] };
+      return { villa: villaFromDb(listed, messages, tag) };
     }
     if (trace.recovery) trace.fallback = "detail";
-    return { villa: villaFromDb(detail.villa, messages, tag), reviews: detail.reviews.map(reviewFromDb) };
+    return { villa: villaFromDb(detail.villa, messages, tag) };
   });
-
-  async function getFeaturedReviews(): Promise<Review[]> {
-    return ((await loadFeaturedReviews()) ?? []).map(reviewFromDb);
-  }
 
   return {
     read,
@@ -348,7 +338,6 @@ export function createVillaReader(source: VillaSource, options: VillaReaderOptio
     getCatalog,
     getSlugs,
     getVilla,
-    getFeaturedReviews,
     /** Per-key ordering records (bounded by MAX_ORDERED_KEYS). For bounded-state tests. */
     orderedKeys: () => applied.size,
   };

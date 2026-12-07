@@ -76,7 +76,6 @@ export const ADMIN_PROPERTY_TABS = [
   ["photos", "Photos"],
   ["tourScenes", "360 rooms"],
   ["pricing", "Pricing & OTA"],
-  ["reviews", "Reviews"],
   ["calendar", "Calendar sync"],
 ] as const;
 export type AdminPropertyTab = (typeof ADMIN_PROPERTY_TABS)[number][0];

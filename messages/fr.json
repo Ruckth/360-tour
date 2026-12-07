@@ -725,72 +725,6 @@
       "unavailable": "Les conditions d’annulation enregistrées avec cette réservation ne peuvent pas être affichées ici. Interrogez notre équipe."
     }
   },
-  "Reviews": {
-    "pv-r1": {
-      "title": "La piscine était absolument superbe",
-      "body": "Nous avons adoré les matins dans la piscine à débordement, la sensation d’espace et le jardin tropical très privé. La villa était encore plus belle que prévu, parfaitement équipée et le host a répondu vite avec d’excellentes recommandations."
-    },
-    "pv-r2": {
-      "title": "Escapade parfaite pour une lune de miel",
-      "body": "Nous avons adoré les matins dans la piscine à débordement, la sensation d’espace et le jardin tropical très privé. La villa était encore plus belle que prévu, parfaitement équipée et le host a répondu vite avec d’excellentes recommandations."
-    },
-    "pv-r3": {
-      "title": "Comme un resort cinq étoiles",
-      "body": "Nous avons adoré les matins dans la piscine à débordement, la sensation d’espace et le jardin tropical très privé. La villa était encore plus belle que prévu, parfaitement équipée et le host a répondu vite avec d’excellentes recommandations."
-    },
-    "pv-r4": {
-      "title": "Belle villa, idéale en famille",
-      "body": "Nous avons adoré les matins dans la piscine à débordement, la sensation d’espace et le jardin tropical très privé. La villa était encore plus belle que prévu, parfaitement équipée et le host a répondu vite avec d’excellentes recommandations."
-    },
-    "pv-r5": {
-      "title": "Notre meilleur séjour en Thailand",
-      "body": "Nous avons adoré les matins dans la piscine à débordement, la sensation d’espace et le jardin tropical très privé. La villa était encore plus belle que prévu, parfaitement équipée et le host a répondu vite avec d’excellentes recommandations."
-    },
-    "pv-r6": {
-      "title": "Superhost pour une bonne raison",
-      "body": "Nous avons adoré les matins dans la piscine à débordement, la sensation d’espace et le jardin tropical très privé. La villa était encore plus belle que prévu, parfaitement équipée et le host a répondu vite avec d’excellentes recommandations."
-    },
-    "gs-r1": {
-      "title": "La vue jardin au coucher du soleil était magique",
-      "body": "La Mossbell Garden Suite était calme, intime et entourée de verdure. La terrasse privée, la douche pluie et le chant des oiseaux ont rendu le séjour très reposant, avec tout à distance facile sur l’île."
-    },
-    "gs-r2": {
-      "title": "Parfait pour les couples",
-      "body": "La Mossbell Garden Suite était calme, intime et entourée de verdure. La terrasse privée, la douche pluie et le chant des oiseaux ont rendu le séjour très reposant, avec tout à distance facile sur l’île."
-    },
-    "gs-r3": {
-      "title": "Charmant et très bien situé",
-      "body": "La Mossbell Garden Suite était calme, intime et entourée de verdure. La terrasse privée, la douche pluie et le chant des oiseaux ont rendu le séjour très reposant, avec tout à distance facile sur l’île."
-    },
-    "gs-r4": {
-      "title": "Excellent rapport qualité-prix pour Koh Tao",
-      "body": "La Mossbell Garden Suite était calme, intime et entourée de verdure. La terrasse privée, la douche pluie et le chant des oiseaux ont rendu le séjour très reposant, avec tout à distance facile sur l’île."
-    },
-    "gs-r5": {
-      "title": "Échappée paisible sur l’île",
-      "body": "La Mossbell Garden Suite était calme, intime et entourée de verdure. La terrasse privée, la douche pluie et le chant des oiseaux ont rendu le séjour très reposant, avec tout à distance facile sur l’île."
-    },
-    "ph-r1": {
-      "title": "Un refuge loft rempli de lumière douce",
-      "body": "Le Canopy Halo Loft est lumineux, chaleureux et soigneusement stylé. Les hautes fenêtres, le coin lounge et la kitchenette donnent une vraie atmosphère de studio privé au-dessus des arbres."
-    },
-    "ph-r2": {
-      "title": "Vaut chaque baht",
-      "body": "Le Canopy Halo Loft est lumineux, chaleureux et soigneusement stylé. Les hautes fenêtres, le coin lounge et la kitchenette donnent une vraie atmosphère de studio privé au-dessus des arbres."
-    },
-    "ph-r3": {
-      "title": "Le meilleur hébergement de Koh Tao",
-      "body": "Le Canopy Halo Loft est lumineux, chaleureux et soigneusement stylé. Les hautes fenêtres, le coin lounge et la kitchenette donnent une vraie atmosphère de studio privé au-dessus des arbres."
-    },
-    "ph-r4": {
-      "title": "Luxe élevé sur une île tropicale",
-      "body": "Le Canopy Halo Loft est lumineux, chaleureux et soigneusement stylé. Les hautes fenêtres, le coin lounge et la kitchenette donnent une vraie atmosphère de studio privé au-dessus des arbres."
-    },
-    "ph-r5": {
-      "title": "Séjour inoubliable",
-      "body": "Le Canopy Halo Loft est lumineux, chaleureux et soigneusement stylé. Les hautes fenêtres, le coin lounge et la kitchenette donnent une vraie atmosphère de studio privé au-dessus des arbres."
-    }
-  },
   "TourSnippets": {
     "pv-ts1": {
       "quote": "La piscine à débordement au lever du soleil est magique !"
@@ -1367,5 +1301,18 @@
       "deleteFailed": "Impossible d'envoyer votre demande. Réessayez.",
       "questions": "D'autres questions sur vos données ? Écrivez à"
     }
+  },
+  "GoogleReviews": {
+    "read": "Lire nos avis sur Google",
+    "write": "Donnez votre avis sur Google",
+    "newTab": "(s’ouvre dans un nouvel onglet)"
+  },
+  "PayTrust": {
+    "secure": "Paiement sécurisé",
+    "waysToPay": "Moyens de paiement",
+    "transfer": "Virement bancaire",
+    "promptpay": "QR thaïlandais (PromptPay)",
+    "card": "Carte",
+    "cardNote": "Vos données de carte ne passent jamais par nos serveurs."
   }
 }

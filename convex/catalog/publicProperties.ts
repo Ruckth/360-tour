@@ -1,24 +1,19 @@
 import { publicVillaSlugsPage, publicPropertiesListResult, publicPropertiesGetBySlugResult, publicPropertiesFeaturedReviewsResult } from './validators';
-import { type QueryCtx, publicQuery } from '../auth/model';
-import { v } from 'convex/values';
+import { publicQuery } from '../auth/model';
+import { v, type Infer } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import type { Doc } from '../_generated/dataModel';
 
 // Guest-facing villa content for the public site. Only active villas are returned, and
 // internal fields (tenant, iCal export token, status) are never exposed.
+//
+// Staff-typed reviews are retired from the public site (W9): guests read our reviews on
+// Google instead. The review fields stay in these responses, always empty, so a previous
+// site build still renders (without reviews). Stored reviews remain for staff (Customers).
 
 const MAX_VILLAS = 100;
-const MAX_REVIEWS_SHOWN = 20;
-const MAX_FEATURED_REVIEWS_EXAMINED = 200;
 
-async function villaSocialProof(ctx: QueryCtx, propertyId: Doc<'properties'>['_id']) {
-	return await ctx.db
-		.query('reviewStats')
-		.withIndex('by_property', (q) => q.eq('propertyId', propertyId))
-		.first();
-}
-
-function publicVilla(property: Doc<'properties'>, proof: Doc<'reviewStats'> | null) {
+function publicVilla(property: Doc<'properties'>) {
 	return {
 		_id: property._id,
 		slug: property.slug,
@@ -38,31 +33,14 @@ function publicVilla(property: Doc<'properties'>, proof: Doc<'reviewStats'> | nu
 		directDiscountPercent: property.directDiscountPercent,
 		translations: property.translations ?? [],
 		contentEditedAt: property.contentEditedAt ?? null,
-		reviewCount: proof?.totalReviews ?? 0,
-		averageRating: proof?.overallRating ?? null
-	};
-}
-
-function publicReview(review: Doc<'reviews'>, propertySlug: string) {
-	return {
-		id: review._id,
-		propertySlug,
-		authorName: review.authorName,
-		authorCity: review.authorCity,
-		authorCountry: review.authorCountry,
-		authorAvatarUrl: review.authorAvatarUrl,
-		rating: review.rating,
-		title: review.title,
-		body: review.body,
-		date: review.date,
-		verified: review.verified,
-		photos: review.photos ?? []
+		/** Retired: always 0 and null. */
+		reviewCount: 0,
+		averageRating: null as number | null
 	};
 }
 
 /**
- * Featured catalog of active villas with a review summary. `hasProperties` is false
- * only for an empty database.
+ * Featured catalog of active villas. `hasProperties` is false only for an empty database.
  */
 export const list = publicQuery({
   returns: publicPropertiesListResult,
@@ -74,14 +52,11 @@ export const list = publicQuery({
 			.query('properties')
 			.withIndex('by_status', (q) => q.eq('status', 'active'))
 			.take(MAX_VILLAS);
-		const villas = await Promise.all(
-			active.map(async (property) => publicVilla(property, await villaSocialProof(ctx, property._id)))
-		);
-		return { hasProperties, villas };
+		return { hasProperties, villas: active.map(publicVilla) };
 	}
 });
 
-/** All active villa paths can be enumerated without reading review summaries. */
+/** All active villa paths, one page at a time. */
 export const listSlugs = publicQuery({
 	returns: publicVillaSlugsPage,
 	reason: "Anonymous sitemap inventory; only active villa slugs are returned.",
@@ -98,49 +73,25 @@ export const listSlugs = publicQuery({
 	}
 });
 
-/** One active villa with its newest reviews, or null for unknown, draft and archived villas. */
+/** One active villa (`reviews` is always empty), or null for unknown, draft and archived villas. */
 export const getBySlug = publicQuery({
   returns: publicPropertiesGetBySlugResult,
   reason: "Anonymous catalogue/availability read; existing active-status checks and public projection remain.",
 	args: { slug: v.string() },
-	handler: async (ctx, args) => {
+	handler: async (ctx, args): Promise<Infer<typeof publicPropertiesGetBySlugResult>> => {
 		const property = await ctx.db
 			.query('properties')
 			.withIndex('by_slug', (q) => q.eq('slug', args.slug))
 			.unique();
 		if (!property || property.status !== 'active') return null;
-		const [proof, reviews] = await Promise.all([
-			villaSocialProof(ctx, property._id),
-			ctx.db.query('reviews').withIndex('by_property_date', q => q.eq('propertyId', property._id)).order('desc').take(MAX_REVIEWS_SHOWN)
-		]);
-		return {
-			villa: publicVilla(property, proof),
-			reviews: reviews.map((review) => publicReview(review, property.slug))
-		};
+		return { villa: publicVilla(property), reviews: [] };
 	}
 });
 
-/** Highest-rated reviews across active villas, for the home page. */
+/** Retired: always an empty list. Kept for previous site builds, whose root and home loaders still read it. */
 export const featuredReviews = publicQuery({
   returns: publicPropertiesFeaturedReviewsResult,
-  reason: "Anonymous catalogue/availability read; existing active-status checks and public projection remain.",
+  reason: "Retired anonymous read kept for previous site builds; always returns an empty list.",
 	args: { limit: v.optional(v.number()) },
-	handler: async (ctx, args) => {
-		const limit = Math.min(Math.max(Math.floor(args.limit ?? 6), 1), 20);
-		const slugs = new Map<string, string | null>();
-		const results: ReturnType<typeof publicReview>[] = [];
-		let examined = 0;
-		const rankedReviews = ctx.db.query('reviews').withIndex('by_rating').order('desc');
-		for await (const review of rankedReviews) {
-			examined++;
-			if (!slugs.has(review.propertyId)) {
-				const property = await ctx.db.get(review.propertyId);
-				slugs.set(review.propertyId, property?.status === 'active' ? property.slug : null);
-			}
-			const slug = slugs.get(review.propertyId);
-			if (slug) results.push(publicReview(review, slug));
-			if (results.length >= limit || examined >= MAX_FEATURED_REVIEWS_EXAMINED) break;
-		}
-		return results;
-	}
+	handler: async (): Promise<Infer<typeof publicPropertiesFeaturedReviewsResult>> => []
 });

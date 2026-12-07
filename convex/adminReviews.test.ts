@@ -2,66 +2,63 @@
 
 import { asTestOwner } from './testing/staff.test-support';
 import { convexTest } from 'convex-test';
+import { makeFunctionReference } from 'convex/server';
 import { describe, expect, it } from 'vitest';
 import { api } from './_generated/api';
-import type { Id } from './_generated/dataModel';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.ts');
 
-async function setup() {
-	const t = convexTest(schema, modules);
-	const admin = await asTestOwner(t, { emailVerified: true, email: 'admin@example.com', tokenIdentifier: 'admin' });
-	const propertyId = await admin.mutation(api.catalog.adminProperties.create, { name: 'Villa' });
-	return { t, admin, propertyId };
-}
+// W9: staff-typed reviews are retired. Guests read our reviews on Google; the rows already
+// stored stay (no reset) and remain readable for Customers' review links.
+describe('retired staff-typed reviews', () => {
+	async function setup() {
+		const t = convexTest(schema, modules);
+		const owner = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'owner' });
+		const propertyId = await owner.mutation(api.catalog.adminProperties.create, { name: 'Villa', slug: 'villa' });
+		await owner.mutation(api.catalog.properties.update, { propertyId, pricePerNight: 500000 });
+		await owner.mutation(api.catalog.adminProperties.setStatus, { propertyId, status: 'active' });
+		const reviewId = await t.run(async ctx => {
+			await ctx.db.insert('reviewStats', { propertyId, overallRating: 5, totalReviews: 1, ratingTotal: 5 });
+			return await ctx.db.insert('reviews', {
+				propertyId, authorName: 'Ann', authorCity: 'Paris', authorCountry: 'France', authorAvatarUrl: '', rating: 5,
+				title: 'Great stay', body: 'Lovely villa on Koh Samui', date: '2026-09-01', verified: true,
+			});
+		});
+		return { t, owner, propertyId, reviewId };
+	}
 
-const fields = (rating: number, date = '2026-09-01') => ({
-	authorName: 'Ann', authorCity: 'Paris', authorCountry: 'France', rating, title: 'Great stay', body: 'Lovely villa',
-	date, verified: true
-});
-const review = (propertyId: Id<'properties'>, rating: number, date?: string) => ({ propertyId, ...fields(rating, date) });
-
-async function reviewStats(t: Awaited<ReturnType<typeof setup>>['t'], propertyId: Id<'properties'>) {
-	return await t.run((ctx) => ctx.db.query('reviewStats').withIndex('by_property', (q) => q.eq('propertyId', propertyId)).first());
-}
-
-describe('admin reviews', () => {
-	it('requires an admin', async () => {
-		const { t, propertyId } = await setup();
-		await expect(t.query(api.catalog.adminReviews.list, { propertyId })).rejects.toThrow('Not authenticated');
-		const stranger = t.withIdentity({ emailVerified: true, email: 'guest@example.com', tokenIdentifier: 'guest' });
-		await expect(stranger.mutation(api.catalog.adminReviews.create, review(propertyId, 5))).rejects.toThrow('Not authorized');
+	it('has no endpoint that writes or lists reviews for staff any more', async () => {
+		const { owner, propertyId, reviewId } = await setup();
+		for (const [kind, name, args] of [
+			['query', 'catalog/adminReviews:list', { propertyId }],
+			['mutation', 'catalog/adminReviews:create', { propertyId }],
+			['mutation', 'catalog/adminReviews:update', { reviewId }],
+			['mutation', 'catalog/adminReviews:remove', { reviewId }],
+		] as const) {
+			const call = kind === 'query'
+				? owner.query(makeFunctionReference<'query'>(name), args)
+				: owner.mutation(makeFunctionReference<'mutation'>(name), args);
+			await expect(call, name).rejects.toThrow();
+		}
 	});
 
-	it('keeps social proof in sync with real reviews', async () => {
-		const { t, admin, propertyId } = await setup();
-		const first = await admin.mutation(api.catalog.adminReviews.create, review(propertyId, 5, '2026-08-01'));
-		const second = await admin.mutation(api.catalog.adminReviews.create, { ...review(propertyId, 4, '2026-09-10'), photos: ['https://images.unsplash.com/p.jpg'] });
-		expect(await reviewStats(t, propertyId)).toMatchObject({ overallRating: 4.5, totalReviews: 2 });
-
-		const listed = await admin.query(api.catalog.adminReviews.list, { propertyId });
-		expect(listed.reviews.map((r) => r._id)).toEqual([second, first]);
-		expect(listed.summary).toEqual({ overallRating: 4.5, totalReviews: 2 });
-
-		await admin.mutation(api.catalog.adminReviews.update, { reviewId: first, ...fields(3) });
-		expect(await reviewStats(t, propertyId)).toMatchObject({ overallRating: 3.5, totalReviews: 2 });
-
-		await admin.mutation(api.catalog.adminReviews.remove, { reviewId: second });
-		await admin.mutation(api.catalog.adminReviews.remove, { reviewId: first });
-		expect(await reviewStats(t, propertyId)).toBeNull();
+	it('shows no review, rating or count on any public villa read, while the stored rows stay', async () => {
+		const { t, propertyId, reviewId } = await setup();
+		const list = await t.query(api.catalog.publicProperties.list, {});
+		expect(list.villas).toMatchObject([{ _id: propertyId, reviewCount: 0, averageRating: null }]);
+		const detail = await t.query(api.catalog.publicProperties.getBySlug, { slug: 'villa' });
+		expect(detail).toMatchObject({ villa: { reviewCount: 0, averageRating: null }, reviews: [] });
+		expect(await t.query(api.catalog.publicProperties.featuredReviews, { limit: 6 })).toEqual([]);
+		for (const response of [list, detail]) expect(JSON.stringify(response)).not.toContain('Great stay');
+		// No reset: the row and its frozen totals remain.
+		expect(await t.run(ctx => ctx.db.get(reviewId))).toMatchObject({ title: 'Great stay' });
+		expect(await t.run(ctx => ctx.db.query('reviewStats').collect())).toHaveLength(1);
 	});
 
-	it('validates review input', async () => {
-		const { admin, propertyId } = await setup();
-		await expect(admin.mutation(api.catalog.adminReviews.create, review(propertyId, 6))).rejects.toThrow('Rating');
-		await expect(admin.mutation(api.catalog.adminReviews.create, review(propertyId, 4.5))).rejects.toThrow('whole number');
-		await expect(admin.mutation(api.catalog.adminReviews.create, review(propertyId, 5, '01/09/2026'))).rejects.toThrow('YYYY-MM-DD');
-		await expect(admin.mutation(api.catalog.adminReviews.create, { ...review(propertyId, 5), authorName: ' ' })).rejects.toThrow('Guest name');
-		await expect(admin.mutation(api.catalog.adminReviews.create, { ...review(propertyId, 5), body: '' })).rejects.toThrow('Review text');
-		await expect(
-			admin.mutation(api.catalog.adminReviews.create, { ...review(propertyId, 5), photos: ['http://example.com/x.jpg'] })
-		).rejects.toThrow('Images must be');
-		await expect(admin.mutation(api.catalog.adminReviews.create, { ...review(propertyId, 5), photos: ['https://example.com/x.jpg'] })).rejects.toThrow('uploaded photo');
+	it('keeps stored reviews readable for Customers review links', async () => {
+		const { owner, reviewId } = await setup();
+		const choices = await owner.query(api.pos.customerLinks.reviewChoices, { cursor: null });
+		expect(choices.page).toMatchObject([{ _id: reviewId, title: 'Great stay', rating: 5 }]);
 	});
 });

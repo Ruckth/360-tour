@@ -269,11 +269,14 @@ describe("Start admin route components wiring", () => {
     const Property = (propertyMod.Route as unknown as { options: { component: React.ComponentType } }).options.component;
     const renderProperty = () => renderToStaticMarkup(React.createElement(ConfirmProvider, null, React.createElement(Property)));
     state.params = { id: "villa-42" };
-    state.search = { tab: "reviews" };
+    state.search = { tab: "pricing" };
     const propertyHtml = renderProperty();
     expect(propertyHtml).toContain('data-property-id="villa-42"');
-    expect(propertyHtml).toContain('data-property-tab="reviews"');
-    state.search = { tab: ["reviews", "calendar"] };
+    expect(propertyHtml).toContain('data-property-tab="pricing"');
+    state.search = { tab: ["pricing", "calendar"] };
+    expect(renderProperty()).toContain('data-property-tab="details"');
+    // W9-1 retired the Reviews tab: an old ?tab=reviews link falls back to Details.
+    state.search = { tab: "reviews" };
     expect(renderProperty()).toContain('data-property-tab="details"');
 
     const couponMod = await import("@/start-app/routes/admin.marketing.coupons.$id");

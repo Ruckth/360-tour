@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-const operations = ['featured-post-edit', 'featured-warm', 'checkout', 'inbox', 'review-write'];
+// A live villa edit, then the villa detail and catalog reads it changes (staff-typed reviews were retired in W9),
+// alongside the staff checkout and inbox controls.
+const operations = ['detail-post-edit', 'detail-warm', 'catalog-post-edit', 'catalog-warm', 'checkout', 'inbox', 'property-write'];
+const freshReads = ['catalog/publicProperties:getBySlug', 'catalog/publicProperties:list'];
 const concurrencies = [1, 10];
 
 /** @param {number[]} values */
@@ -42,7 +45,7 @@ function arm(file, spansFile) {
   for (const count of concurrencies) {
     assert(Number.isInteger(batches[count]) && batches[count] > 0);
     for (const op of operations) {
-      const expected = batches[count] * (op === 'review-write' ? 1 : count);
+      const expected = batches[count] * (op === 'property-write' ? 1 : count);
       assert.equal(groups.get(op + '/' + count)?.length, expected, 'Incomplete ' + op + '/' + count);
     }
     for (let i = 0; i < batches[count]; i++) windows.set('catalog-' + count + '-' + i, count);
@@ -52,8 +55,8 @@ function arm(file, spansFile) {
   for (const window of spans.value.runs) {
     const count = windows.get(window.runId);
     assert(count && windows.delete(window.runId), 'Duplicate or unexpected backend window');
-    assert(window.convex.some(row => row.function === 'catalog/adminReviews:update'), 'Missing origin write');
-    assert(window.convex.some(row => row.function === 'catalog/publicProperties:featuredReviews' && !row.cached), 'Missing fresh query');
+    assert(window.convex.some(row => row.function === 'catalog/properties:update'), 'Missing origin write');
+    for (const read of freshReads) assert(window.convex.some(row => row.function === read && !row.cached), 'Missing fresh ' + read);
     for (const row of window.convex) {
       assert.equal(row.outcome, 'success', 'A backend execution failed');
       const key = [row.function, count, row.cached ? 'cached' : 'fresh'].join('/');
@@ -69,7 +72,7 @@ function arm(file, spansFile) {
     [field, summarize(rows.flatMap(row => Number.isFinite(row[field]) ? [row[field]] : []))]))]));
   return {
     revision: load.revision, sha256: { samples: input.sha256, spans: spans.sha256 }, lockSha: load.lockSha, versions: load.versions,
-    fixture: { reviews: load.fixtureReviews, editCadenceMs: load.editCadenceMs, paired: Boolean(load.paired), batches },
+    fixture: { editedVilla: load.editedVilla, editCadenceMs: load.editCadenceMs, paired: Boolean(load.paired), batches },
     operations: Object.fromEntries([...groups].map(([tag, values]) => [tag, summarize(values)])), backend,
   };
 }
@@ -84,9 +87,9 @@ const comparisons = Object.keys(control.operations).sort().map(operation => {
   const before = control.operations[operation];
   const after = candidate.operations[operation];
   const p95Percent = 100 * (Number(after.p95) / Number(before.p95) - 1);
-  // A post-edit read executes the changed function. An immediately repeated warm read can be
-  // answered by Convex without executing the handler. The warm rows are reported separately.
-  const maxChange = operation.startsWith('featured-post-edit/') ? -20 : operation.startsWith('featured-warm/') ? null : 5;
+  // A post-edit read executes the changed query. An immediately repeated warm read can be
+  // answered by Convex without executing the handler, so warm rows are reported, not gated.
+  const maxChange = /^(detail|catalog)-warm\//.test(operation) ? null : 5;
   return { operation, control: before, candidate: after, p95Percent, maxChange, passed: maxChange === null ? null : p95Percent <= maxChange };
 });
 const passed = comparisons.every(row => row.passed !== false);

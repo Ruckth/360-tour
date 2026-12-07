@@ -363,7 +363,7 @@ describe('Phase 4a audit fixes', () => {
 	});
 	const followUp = (s: Awaited<ReturnType<typeof setup>>, customerId: Id<'customers'>) => s.t.run(async ctx => (await ctx.db.query('followUps').collect()).find(task => task.customerId === customerId && task.kind === 'balance')!);
 
-	it("gives a branch manager's review editor catalog fields only, never the review's customer link", async () => {
+	it("never shows a linked review, or its customer link, on the public villa pages (W9 retired the review editor)", async () => {
 		const s = await setup();
 		const mia = await s.create('Mia');
 		const { propertyId, reviewId } = await s.t.run(async ctx => {
@@ -371,12 +371,15 @@ describe('Phase 4a audit fixes', () => {
 			return { propertyId, reviewId: await ctx.db.insert('reviews', { propertyId, authorName: 'Mia', authorCity: '', authorCountry: '', authorAvatarUrl: '', rating: 5, title: 'Lovely', body: '', date: '2026-11-20', verified: true }) };
 		});
 		await s.owner.mutation(api.pos.customerLinks.linkReview, { reviewId, customerId: mia, expected: { customerId: null, source: null } });
-		const { reviews } = await s.manager.query(api.catalog.adminReviews.list, { propertyId });
-		expect(reviews).toHaveLength(1);
-		expect(reviews[0]).toMatchObject({ _id: reviewId, rating: 5, title: 'Lovely' });
-		expect(Object.keys(reviews[0])).not.toContain('customerId');
-		expect(JSON.stringify(reviews)).not.toContain(mia);
-		expect(JSON.stringify(reviews)).not.toContain('owner@example.com');
+		const villa = await s.t.query(api.catalog.publicProperties.getBySlug, { slug: 'pool-villa' });
+		expect(villa).toMatchObject({ villa: { _id: propertyId, reviewCount: 0, averageRating: null }, reviews: [] });
+		const featured = await s.t.query(api.catalog.publicProperties.featuredReviews, {});
+		expect(featured).toEqual([]);
+		for (const response of [villa, featured]) {
+			expect(JSON.stringify(response)).not.toContain(reviewId);
+			expect(JSON.stringify(response)).not.toContain(mia);
+			expect(JSON.stringify(response)).not.toContain('owner@example.com');
+		}
 	});
 
 	it('keeps a claimed balance with its owner while its bill waits for approval, and brings it back when the request is rejected', async () => {

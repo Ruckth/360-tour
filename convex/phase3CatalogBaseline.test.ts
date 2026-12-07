@@ -349,11 +349,12 @@ describe('Catalog cost measurements: tour scenes (1 / 10 / 50 scenes and 10x unr
 });
 
 describe('Catalog cost measurements: single-villa detail & OTA (0 / 20 reviews and 10x unrelated)', () => {
+	// Staff-typed reviews are retired (W9): stored reviews are never read or returned.
 	it.each([
-		{ label: '0 reviews', storedReviews: 0, expectedReturned: 0, expectedDocsRead: 1 },
-		{ label: '20 reviews', storedReviews: 20, expectedReturned: 20, expectedDocsRead: 22 },
-		{ label: '50 stored reviews (capped at 20)', storedReviews: 50, expectedReturned: 20, expectedDocsRead: 22 }
-	])('measures catalog/publicProperties:getBySlug at $label', async ({ label, storedReviews, expectedReturned, expectedDocsRead }) => {
+		{ label: '0 reviews', storedReviews: 0 },
+		{ label: '20 stored reviews (none returned)', storedReviews: 20 },
+		{ label: '50 stored reviews (none returned)', storedReviews: 50 }
+	])('measures catalog/publicProperties:getBySlug at $label', async ({ label, storedReviews }) => {
 		const { t } = await setupHarness();
 		await t.run(async (ctx) => {
 			const propertyId = await ctx.db.insert('properties', makeProperty('target-villa', 'active', ['scene-01', 'scene-02']));
@@ -368,15 +369,15 @@ describe('Catalog cost measurements: single-villa detail & OTA (0 / 20 reviews a
 		);
 
 		expect(m.result).not.toBeNull();
-		expect(m.result?.reviews).toHaveLength(expectedReturned);
-		expect(m.result?.villa.reviewCount).toBe(storedReviews);
-		expect(m.metrics.documentsRead).toBe(expectedDocsRead);
-		expect(m.metrics.databaseQueries).toBe(3);
+		expect(m.result?.reviews).toEqual([]);
+		expect(m.result?.villa.reviewCount).toBe(0);
+		expect(m.metrics.documentsRead).toBe(1);
+		expect(m.metrics.databaseQueries).toBe(1);
 
 		record(
 			'villa-detail', label,
 			'catalog/publicProperties:getBySlug', m,
-			`1 villa + ${expectedReturned} reviews returned`
+			`1 villa; ${storedReviews} stored reviews not read`
 		);
 	});
 
@@ -506,9 +507,9 @@ describe('Catalog cost measurements: catalogue listing (1 / 100 active villas an
 
 		expect(pubList.result.hasProperties).toBe(true);
 		expect(pubList.rowsReturned).toBe(activeCount);
-		// 1 doc for `properties.first()` + activeCount from `by_status` + activeCount `reviewStats` N+1 joins.
-		expect(pubList.metrics.documentsRead).toBe(1 + activeCount * 2);
-		expect(pubList.metrics.databaseQueries).toBe(2 + activeCount);
+		// 1 doc for `properties.first()` + activeCount from `by_status`; retired reviewStats are not joined (W9).
+		expect(pubList.metrics.documentsRead).toBe(1 + activeCount);
+		expect(pubList.metrics.databaseQueries).toBe(2);
 
 		expect(legacyList.rowsReturned).toBe(activeCount);
 		expect(legacyList.metrics.documentsRead).toBe(activeCount);
@@ -521,155 +522,29 @@ describe('Catalog cost measurements: catalogue listing (1 / 100 active villas an
 		record(
 			'catalogue-list', label,
 			'catalog/publicProperties:list', pubList,
-			`1 hasProperties probe + ${activeCount} properties + ${activeCount} reviewStats N+1 lookups`
+			`1 hasProperties probe + ${activeCount} properties`
 		);
 		record('catalogue-list', label, 'catalog/properties:list', legacyList);
 		record('catalogue-list', label, 'catalog/publicProperties:listSlugs', slugList);
 	});
 });
 
-describe('Catalog cost measurements: secondary candidate catalog/publicProperties:featuredReviews', () => {
-	it('benchmarks ranked reviews on all-active, realistic mixed active/archived, archived-top, bounded-200, and 10x total rows', async () => {
-		// Scenario A: 200 reviews, all on 5 active villas (best case for active match density).
-		{
-			const { t } = await setupHarness();
-			await t.run(async (ctx) => {
-				const activeIds: Id<'properties'>[] = [];
-				for (let v = 0; v < 5; v++) {
-					activeIds.push(await ctx.db.insert('properties', makeProperty(`active-${v}`, 'active')));
-				}
-				for (let i = 0; i < 200; i++) {
-					await ctx.db.insert('reviews', makeReview(activeIds[i % activeIds.length], i, i >= 120 ? 5 : 4));
-				}
-			});
-			const m = await measureQuery(t, api.catalog.publicProperties.featuredReviews, { limit: 6 }, (r) => r.length);
-			expect(m.rowsReturned).toBe(6);
-			// Six ranked reviews and five distinct villas.
-			expect(m.metrics.documentsRead).toBe(11);
-			expect(m.metrics.databaseQueries).toBe(6);
-			record(
-				'featured-reviews', '200 reviews all active (5 active villas, limit=6)',
-				'catalog/publicProperties:featuredReviews', m,
-				'6 ranked review docs + 5 property lookups'
-			);
-		}
-
-		// Scenario B: Realistic mixed 200 reviews (60% active across 6 villas, 40% archived/draft across 4 villas, interleaved).
-		{
-			const { t } = await setupHarness();
-			await t.run(async (ctx) => {
-				const villas: Id<'properties'>[] = [];
-				for (let v = 0; v < 6; v++) {
-					villas.push(await ctx.db.insert('properties', makeProperty(`mix-active-${v}`, 'active')));
-				}
-				for (let v = 0; v < 4; v++) {
-					villas.push(
-						await ctx.db.insert('properties', makeProperty(`mix-inactive-${v}`, v % 2 === 0 ? 'archived' : 'draft'))
-					);
-				}
-				for (let i = 0; i < 200; i++) {
-					const rating = i % 3 === 0 ? 4 : 5;
-					await ctx.db.insert('reviews', makeReview(villas[i % villas.length], i, rating));
-				}
-			});
-			const m = await measureQuery(t, api.catalog.publicProperties.featuredReviews, { limit: 6 }, (r) => r.length);
-			expect(m.rowsReturned).toBe(6);
-			// Reviews and distinct villas needed to return the six highest-ranked eligible reviews.
-			expect(m.metrics.documentsRead).toBeGreaterThanOrEqual(6);
-			expect(m.metrics.documentsRead).toBeLessThanOrEqual(30);
-			record(
-				'featured-reviews', 'Realistic mixed 200 reviews (60% active / 40% archived+draft interleaved, limit=6)',
-				'catalog/publicProperties:featuredReviews', m,
-				`Stops after the sixth active review`
-			);
-		}
-
-		// Scenario C: Realistic mixed 200 reviews with 80 newest 5-star reviews on 8 archived/draft villas ahead of 120 active reviews.
-		{
-			const { t } = await setupHarness();
-			await t.run(async (ctx) => {
-				const activeIds: Id<'properties'>[] = [];
-				const inactiveIds: Id<'properties'>[] = [];
-				for (let v = 0; v < 6; v++) {
-					activeIds.push(await ctx.db.insert('properties', makeProperty(`archtop-active-${v}`, 'active')));
-				}
-				for (let v = 0; v < 8; v++) {
-					inactiveIds.push(
-						await ctx.db.insert('properties', makeProperty(`archtop-inactive-${v}`, v % 2 === 0 ? 'archived' : 'draft'))
-					);
-				}
-				// Insert active first (older _creationTime), then archived 5-star reviews (newer _creationTime -> scanned first in desc order).
-				for (let i = 0; i < 120; i++) {
-					await ctx.db.insert('reviews', makeReview(activeIds[i % activeIds.length], i, i >= 60 ? 5 : 4));
-				}
-				for (let i = 0; i < 80; i++) {
-					await ctx.db.insert('reviews', makeReview(inactiveIds[i % inactiveIds.length], 120 + i, 5));
-				}
-			});
-			const m = await measureQuery(t, api.catalog.publicProperties.featuredReviews, { limit: 6 }, (r) => r.length);
-			expect(m.rowsReturned).toBe(6);
-			// 80 inactive + 6 active reviews, with 14 distinct property lookups.
-			expect(m.metrics.documentsRead).toBe(100);
-			expect(m.metrics.databaseQueries).toBe(15);
-			record(
-				'featured-reviews', 'Realistic mixed 200 reviews (80 archived/draft 5-star first, then 120 active, limit=6)',
-				'catalog/publicProperties:featuredReviews', m,
-				'86 review docs and 14 distinct property lookups'
-			);
-		}
-
-		// Scenario D: Original bounded-200 behavior (201 archived/draft 5-star reviews ahead of 20 active reviews).
-		{
-			const { t } = await setupHarness();
-			await t.run(async (ctx) => {
-				const activeId = await ctx.db.insert('properties', makeProperty('bound-active', 'active'));
-				const archivedId = await ctx.db.insert('properties', makeProperty('bound-archived', 'archived'));
-				for (let i = 0; i < 20; i++) {
-					await ctx.db.insert('reviews', makeReview(activeId, i, 5));
-				}
-				// Inserted after active reviews so by_rating desc visits all 201 archived rows first.
-				for (let i = 0; i < 201; i++) {
-					await ctx.db.insert('reviews', makeReview(archivedId, 20 + i, 5));
-				}
-			});
-			const m = await measureQuery(t, api.catalog.publicProperties.featuredReviews, { limit: 6 }, (r) => r.length);
-			expect(m.result).toEqual([]);
-			expect(m.rowsReturned).toBe(0);
-			// Bounded-200 scan reads exactly 200 review docs + 1 cached archived property doc = 201.
-			expect(m.metrics.documentsRead).toBe(201);
-			expect(m.metrics.databaseQueries).toBe(2);
-			record(
-				'featured-reviews', 'Original bounded-200 cap (201 archived 5-star ahead of 20 active, limit=6)',
-				'catalog/publicProperties:featuredReviews', m,
-				'Returns [] after bounded 200-review scan + 1 cached inactive property lookup'
-			);
-		}
-
-		// Scenario E: 10x total reviews (2,000 mixed reviews vs 200) verifies take(200) stays bounded at 200 review reads.
-		{
-			const { t } = await setupHarness();
-			await t.run(async (ctx) => {
-				const villas: Id<'properties'>[] = [];
-				for (let v = 0; v < 6; v++) {
-					villas.push(await ctx.db.insert('properties', makeProperty(`scale-active-${v}`, 'active')));
-				}
-				for (let v = 0; v < 4; v++) {
-					villas.push(await ctx.db.insert('properties', makeProperty(`scale-archived-${v}`, 'archived')));
-				}
-				for (let i = 0; i < 2000; i++) {
-					await ctx.db.insert('reviews', makeReview(villas[i % villas.length], i % 365, i % 3 === 0 ? 4 : 5));
-				}
-			});
-			const m = await measureQuery(t, api.catalog.publicProperties.featuredReviews, { limit: 6 }, (r) => r.length);
-			expect(m.rowsReturned).toBe(6);
-			expect(m.metrics.documentsRead).toBeGreaterThanOrEqual(6);
-			expect(m.metrics.documentsRead).toBeLessThanOrEqual(30);
-			record(
-				'featured-reviews', '10x total reviews (2,000 mixed active/archived, limit=6)',
-				'catalog/publicProperties:featuredReviews', m,
-				'Stops at the sixth eligible review despite 10× total reviews'
-			);
-		}
+describe('Catalog cost measurements: retired catalog/publicProperties:featuredReviews', () => {
+	it('returns an empty list without reading 2,000 stored reviews', async () => {
+		const { t } = await setupHarness();
+		await t.run(async (ctx) => {
+			const villa = await ctx.db.insert('properties', makeProperty('scale-active', 'active'));
+			for (let i = 0; i < 2000; i++) await ctx.db.insert('reviews', makeReview(villa, i % 365, 5));
+		});
+		const m = await measureQuery(t, api.catalog.publicProperties.featuredReviews, { limit: 6 }, (r) => r.length);
+		expect(m.result).toEqual([]);
+		expect(m.metrics.documentsRead).toBe(0);
+		expect(m.metrics.databaseQueries).toBe(0);
+		record(
+			'featured-reviews', 'Retired (W9): 2,000 stored reviews, limit=6',
+			'catalog/publicProperties:featuredReviews', m,
+			'Always [] for previous site builds; reads nothing'
+		);
 	});
 });
 

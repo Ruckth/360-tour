@@ -9,13 +9,12 @@ export const loadStartHomeServerFn = createServerFn({ method: "GET" })
   .validator(validateGuestLocaleInput)
   .handler(async ({ data }) => {
     // Dynamic imports keep Convex reads and response helpers on the server.
-    const [villas, { getRequest, setResponseHeader, setResponseStatus }] = await Promise.all([
+    const [villas, { setResponseHeader, setResponseStatus }] = await Promise.all([
       import("../villas.server"),
       import("@tanstack/react-start/server"),
     ]);
     return loadStartHomeData(data.locale, {
       getCatalog: villas.getStartVillaCatalog,
-      getFeaturedReviews: () => villas.getStartFeaturedReviews(getRequest()),
       isVillaUnavailableError: (error): error is InstanceType<typeof villas.VillaUnavailableError> =>
         error instanceof villas.VillaUnavailableError,
       setResponseHeader,
@@ -36,7 +35,7 @@ export const Route = createFileRoute("/{-$locale}/")({
 });
 
 function StartHome() {
-  const { villas, reviews } = Route.useLoaderData();
+  const { villas } = Route.useLoaderData();
   const { guestLocale } = Route.useRouteContext();
-  return <HomeView locale={guestLocale} messages={usePublicMessages()} villas={villas} reviews={reviews} />;
+  return <HomeView locale={guestLocale} messages={usePublicMessages()} villas={villas} />;
 }
