@@ -389,7 +389,7 @@ function DetailsForm({ property, priceInputRef, onDirtyChange }: { property: Pro
           <Textarea id="pr-description" name="description" defaultValue={property.description} className="min-h-24" />
         </Field>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {!rangedPrice && <Field label="Price per night" htmlFor="pr-price">
+          {!rangedPrice && <Field label="Price per night, incl. VAT and service charge" htmlFor="pr-price">
             <Input ref={priceInputRef} id="pr-price" name="pricePerNight" type="number" step="0.01" min={0} value={fixedPrice} onChange={event => setFixedPrice(event.target.value)} required />
           </Field>}
           <Field label="Currency" htmlFor="pr-currency">

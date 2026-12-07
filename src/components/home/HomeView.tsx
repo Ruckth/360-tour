@@ -17,6 +17,7 @@ import {
   type PublicMessages,
 } from "@/lib/i18n/public-content";
 import type { PublicVilla } from "@/lib/villas";
+import { FREE_ARRIVAL_PICKUP_MIN_NIGHTS, maxDirectDiscount } from "convex/shared/guestPolicy";
 
 const amenityIcons = {
   waves: Waves,
@@ -36,13 +37,27 @@ export function resortHighlights(
 ) {
   const reviewCount = villas.reduce((sum, villa) => sum + (villa.rating?.count ?? 0), 0);
   const ratingTotal = villas.reduce((sum, villa) => sum + (villa.rating ? villa.rating.average * villa.rating.count : 0), 0);
-  const maxDiscount = Math.max(0, ...villas.map((villa) => villa.directDiscountPercent));
+  const maxDiscount = maxDirectDiscount(villas);
   return [
     { stat: String(villas.length), label: labels.villaTypes },
     reviewCount ? { stat: (ratingTotal / reviewCount).toFixed(1), label: labels.guestRating } : null,
     reviewCount ? { stat: String(reviewCount), label: labels.reviews } : null,
     maxDiscount ? { stat: `${maxDiscount / 100}%`, label: labels.directSavings } : null,
   ].filter((item): item is { stat: string; label: string } => item !== null);
+}
+
+/**
+ * The booking call to action (W11): a saving only off our own standard rate, from the live villas'
+ * largest direct discount (OTA comparisons need checked OTA rates and stay on the villa pages), and
+ * the airport pickup rule.
+ */
+export function DirectPitch({ villas }: { villas: readonly Pick<PublicVilla, "directDiscountPercent">[] }) {
+  const policy = useTranslations("GuestPolicy");
+  const maxDiscount = maxDirectDiscount(villas);
+  return <>
+    {maxDiscount ? policy("homePitch.save", { percent: maxDiscount / 100 }) : policy("homePitch.noSave")}{" "}
+    {policy("homePitch.pickup", { nights: FREE_ARRIVAL_PICKUP_MIN_NIGHTS })}
+  </>;
 }
 
 /**
@@ -225,7 +240,7 @@ export function HomeView({
             {t("readyTitle", { resortName: resort.name })}
           </h2>
           <p className="mt-4 text-sm text-white/70 md:text-lg">
-            {t("readyCopy")}
+            <DirectPitch villas={villas} />
           </p>
           <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row sm:justify-center md:mt-10 md:gap-4">
             <ButtonLink href={localizeHref("/booking", locale)} variant="gold" className="w-full sm:w-auto">

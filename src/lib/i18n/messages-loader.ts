@@ -10,7 +10,7 @@ import ru from "../../../messages/ru.json";
 import th from "../../../messages/th.json";
 import zhCN from "../../../messages/zh-CN.json";
 import { defaultLocale, isLocale, type Locale } from "@/i18n/routing";
-import type { PublicMessages } from "@/lib/i18n/public-content";
+import { withGuestPolicyFallback, type PublicMessages } from "@/lib/i18n/public-content";
 
 /**
  * The ONLY module that statically imports every locale dictionary. Nothing with a
@@ -40,7 +40,18 @@ export function normalizePublicLocale(locale?: string): Locale {
   return defaultLocale;
 }
 
-/** The active locale's full message dictionary, falling back to the default locale. */
+const resolved = new Map<Locale, PublicMessages>();
+
+/**
+ * The active locale's full message dictionary, falling back to the default locale, with English for
+ * any missing or blank guest policy string (resolved once per locale).
+ */
 export function getPublicMessages(locale?: string): PublicMessages {
-  return messagesByLocale[normalizePublicLocale(locale)];
+  const key = normalizePublicLocale(locale);
+  let messages = resolved.get(key);
+  if (!messages) {
+    messages = withGuestPolicyFallback(messagesByLocale[key], messagesByLocale[defaultLocale]);
+    resolved.set(key, messages);
+  }
+  return messages;
 }

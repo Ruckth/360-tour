@@ -9,12 +9,18 @@ import type { acceptedTermsInput, termsAcceptanceValidator } from '../validators
 export type TermsAcceptance = Infer<typeof termsAcceptanceValidator>;
 
 /**
- * The guest terms (`Legal.terms` and `Legal.lastUpdated` in every `messages/*.json`) as of this
- * date. Changing that copy must bump this and `BOOKING_TERMS_FINGERPRINT` (bookingTerms.test.ts
- * fails otherwise), so a stored version always names the exact wording, recoverable from git.
+ * The guest terms page copy as of this date: every message the Terms page can show
+ * (`Legal.lastUpdated`, `Legal.contactTitle`, `Legal.returnHome`, `Legal.terms` and
+ * `GuestPolicy.terms` in every `messages/*.json`). Changing that copy must bump this, the
+ * `Legal.lastUpdated` date and `BOOKING_TERMS_FINGERPRINT` (tests/unit/booking-terms-copy.test.ts
+ * fails otherwise, and also fails if the page shows copy outside those messages), so a stored version
+ * always names the exact wording, recoverable from git. The code values the page prints into that copy
+ * (free pickup nights, free late check-out time, contact email) are pinned by the same fingerprint. The
+ * hold minutes and times come from Settings, whose changes are kept in the settings record history; the
+ * cancellation text is fingerprinted into each version below.
  */
-export const BOOKING_TERMS_VERSION = '2026-11-12';
-export const BOOKING_TERMS_FINGERPRINT = '1e49ed363991e5';
+export const BOOKING_TERMS_VERSION = '2026-12-07';
+export const BOOKING_TERMS_FINGERPRINT = '12d4cce93a4c7d';
 
 /** Stable 53-bit change detector (cyrb53), not a security hash: the stored text is the evidence. */
 export function textFingerprint(text: string) {
@@ -37,6 +43,21 @@ export function bookingTermsForPolicy(cancellationPolicy: string) {
 
 export async function currentBookingTerms(ctx: QueryCtx) {
 	return bookingTermsForPolicy((await getEffectiveSettings(ctx)).cancellationPolicy);
+}
+
+/**
+ * The cancellation text a stay was created under (W11 `policySnapshot`; a blank one is ''), or
+ * undefined for stays from before snapshots. A guest agreeing later (the proposal or pay page) agrees
+ * to this text, not to whatever Settings say by then.
+ */
+export function stayPolicyText(booking: Pick<Doc<'bookings'>, 'policySnapshot'> | null | undefined) {
+	return booking?.policySnapshot ? booking.policySnapshot.cancellationText ?? '' : undefined;
+}
+
+/** The terms shown for agreement on an existing stay: the policy it was booked under, else today's. */
+export async function stayBookingTerms(ctx: QueryCtx, booking: Pick<Doc<'bookings'>, 'policySnapshot'>) {
+	const frozen = stayPolicyText(booking);
+	return frozen === undefined ? await currentBookingTerms(ctx) : bookingTermsForPolicy(frozen);
 }
 
 /**

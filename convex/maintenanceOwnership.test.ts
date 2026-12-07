@@ -5,6 +5,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { internal } from './_generated/api';
 import { createHarness } from './testing/harness';
 import { seedScenario } from './maintenance/scenarios';
+import { AI_EVAL_EMAIL } from './maintenance/seeds/aiEvalData';
+import { RETIRED_POLICY_FACTS } from './shared/retiredPolicyFacts';
+import { searchApprovedFacts } from './concierge/businessFacts';
 import { generateConciergeReply } from './concierge/model';
 import schema from './schema';
 
@@ -49,9 +52,21 @@ it('requires cleanup confirmation and preserves unrelated fixture data through a
     await ctx.db.patch(unpaidId, { guestName: 'AI-EVAL unpaid guest' });
   });
   const paidBefore = await t.run(ctx => ctx.db.get(paidId));
+  // Copies of the retired policy fixtures from earlier seeds go (W11: those facts come only from Settings);
+  // a fact staff edited since is not the fixture and stays.
+  const fixture = (title: string, body: string) => ({ title, body, searchText: `${title} ${body}`, source: 'AI-EVAL fixture', status: 'approved' as const, revision: 1, createdAt: 1, updatedAt: 1, createdByAdminEmail: AI_EVAL_EMAIL, updatedByAdminEmail: AI_EVAL_EMAIL });
+  const [retired, edited] = await t.run(async ctx => [
+    await ctx.db.insert('businessFacts', fixture(RETIRED_POLICY_FACTS[1].title, RETIRED_POLICY_FACTS[1].body)),
+    await ctx.db.insert('businessFacts', fixture(RETIRED_POLICY_FACTS[0].title, 'Edited by staff.')),
+  ]);
   const seeded = await t.mutation(internal.maintenance.aiEval.seed, {});
-  expect(seeded).toMatchObject({ staff: 5, services: 5, occupiedAppointments: 2, facts: 5, timeOff: 1 });
-  expect(await t.mutation(internal.maintenance.aiEval.seed, {})).toMatchObject({ staff: 0, services: 0, occupiedAppointments: 0, facts: 0, timeOff: 0 });
+  expect(seeded).toMatchObject({ staff: 5, services: 5, occupiedAppointments: 2, facts: 3, retiredFacts: 1, timeOff: 1 });
+  expect(await t.run(ctx => ctx.db.get(retired))).toBeNull();
+  expect(await t.run(ctx => ctx.db.get(edited))).toMatchObject({ body: 'Edited by staff.' });
+  await t.run(ctx => ctx.db.delete(edited));
+  const titles = (await t.run(ctx => ctx.db.query('businessFacts').collect())).map(fact => fact.title);
+  expect(titles.some(title => /check-in|cancellation/i.test(title))).toBe(false);
+  expect(await t.mutation(internal.maintenance.aiEval.seed, {})).toMatchObject({ staff: 0, services: 0, occupiedAppointments: 0, facts: 0, retiredFacts: 0, timeOff: 0 });
   const unrelated = await t.run(ctx => ctx.db.insert('staff', { name: 'Unrelated staff', role: 'Host', color: '#000000', workingHours: [], breaks: [], status: 'active', createdAt: 1, updatedAt: 1 }));
   const snapshot = await t.run(ctx => ctx.db.query('staff').collect());
   await expect(t.mutation(makeFunctionReference<'mutation'>('maintenance/aiEval:cleanup'), { confirm: 'wrong' })).rejects.toThrow();
@@ -60,7 +75,7 @@ it('requires cleanup confirmation and preserves unrelated fixture data through a
   expect(await t.run(ctx => ctx.db.get(paidId))).toEqual(paidBefore);
   expect(await t.run(ctx => ctx.db.get(unpaidId))).toMatchObject({ status: 'cancelled' });
   const cleanup = await t.mutation(internal.maintenance.aiEval.cleanup, { confirm: 'AI-EVAL' });
-  expect(cleanup.removed).toMatchObject({ staff: 5, services: 5, appointments: 2, facts: 5, timeOff: 1 });
+  expect(cleanup.removed).toMatchObject({ staff: 5, services: 5, appointments: 2, facts: 3, timeOff: 1 });
   expect(await t.run(ctx => ctx.db.get(unrelated))).toMatchObject({ name: 'Unrelated staff' });
   expect(await t.run(ctx => ctx.db.query('staff').collect())).toHaveLength(6);
   expect(await t.run(ctx => ctx.db.get(paidId))).toEqual(paidBefore);
@@ -104,4 +119,18 @@ it('retains explicit model flags, tool/LLM traces and messaging channel behavior
     { role: 'user', content: 'quote' }, { role: 'assistant', content: 'Fixture reply' },
     { role: 'user', content: 'book' }, { role: 'assistant', content: 'Fixture reply' },
   ]);
+});
+
+it('never answers from a retired policy fixture already stored on a deployment, before any reseed', async () => {
+  const t = createHarness(convexTest);
+  const fact = (title: string, body: string, author: string, source: string) => ({ title, body, searchText: `${title} ${body}`, source, status: 'approved' as const, revision: 1, createdAt: 1, updatedAt: 1, createdByAdminEmail: author, updatedByAdminEmail: author });
+  const [retired, edited, ordinary] = await t.run(async ctx => [
+    await ctx.db.insert('businessFacts', fact(RETIRED_POLICY_FACTS[1].title, RETIRED_POLICY_FACTS[1].body, AI_EVAL_EMAIL, 'AI-EVAL fixture')),
+    await ctx.db.insert('businessFacts', fact(RETIRED_POLICY_FACTS[0].title, 'Check-in help: edited by staff.', AI_EVAL_EMAIL, 'AI-EVAL fixture')),
+    await ctx.db.insert('businessFacts', fact('Cancellation help', 'Reception explains cancellation for groups.', 'owner@example.com', 'Front desk')),
+  ]);
+  const found = (await t.run(ctx => searchApprovedFacts(ctx, { query: 'cancellation check-in' }))).facts.map(row => row.factId);
+  // The exact fixture is skipped; a fact staff edited and an ordinary fact still answer.
+  expect(found).not.toContain(retired);
+  expect(found).toEqual(expect.arrayContaining([edited, ordinary]));
 });

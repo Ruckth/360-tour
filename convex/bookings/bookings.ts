@@ -1,5 +1,5 @@
 import { acceptedTermsInput, bookingsCreateResult, bookingsGetBookingTermsResult, bookingsGetByIdResult, bookingsGetConfirmProposalResult, bookingsGetConfirmProposalStatusResult, bookingsConfirmProposalResult } from './validators';
-import { acceptedTermsSnapshot, bookingTermsForPolicy, currentBookingTerms, recordFirstTermsAcceptance, type TermsAcceptance } from './private/bookingTerms';
+import { acceptedTermsSnapshot, bookingTermsForPolicy, currentBookingTerms, recordFirstTermsAcceptance, stayBookingTerms, stayPolicyText, type TermsAcceptance } from './private/bookingTerms';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
@@ -20,7 +20,8 @@ import { cleanCapture, marketingCaptureValidator, type MarketingCapture } from '
 import { normalizeCouponCode } from '../shared/offers';
 import { enforceRateLimit } from '../messaging/model';
 import { bookingHoldExpiresAt, checkoutExpiresAt } from '../shared/siteSettings';
-import { getEffectiveSettings } from '../settings/model';
+import { getEffectiveSettings, getGuestPolicy } from '../settings/model';
+import { guestPolicyFrom, stayTerms } from '../shared/guestPolicy';
 import { assertValidEmail } from '../shared/validation';
 import { currentClaim, durableToolValidator, durableTurnValidator, startDurablePreparation, withDurableTool } from '../messaging/model';
 import { queueCancellationEmail } from './private/stays';
@@ -214,7 +215,7 @@ export const getById = publicQuery({
 		const pendingTerms = args.accessToken && payState === 'payable'
       ? rangeOffer && !booking.rangeFinal && booking.termsAcceptance?.version !== rangeOffer.termsVersion
         ? { version: rangeOffer.termsVersion, cancellationPolicy: rangeOffer.cancellationPolicy }
-        : !booking.termsAcceptance ? await currentBookingTerms(ctx) : undefined
+        : !booking.termsAcceptance ? await stayBookingTerms(ctx, booking) : undefined
       : undefined;
 		const depositLimit = 20;
 		const deposits = booking.rangeOffer ? await ctx.db.query('bookingPayments')
@@ -224,7 +225,8 @@ export const getById = publicQuery({
 		const rangeDeposits = deposits?.slice(0, depositLimit).map(({ _id, amount, currency, depositOffer }) => ({
 			id: _id, amount, currency, offer: depositOffer,
 		}));
-		return { ...toPublicBooking(booking), pendingTerms, rangeDeposits,
+		// `terms`: the cancellation terms this stay keeps (W11); never today's Settings presented as the guest's.
+		return { ...toPublicBooking(booking), pendingTerms, terms: stayTerms(booking), rangeDeposits,
       rangeDepositsTruncated: deposits ? deposits.length > depositLimit : undefined, propertyName: rangeOffer?.propertyName ?? property?.name, payState,
       amountDue: rangeOffer && !booking.rangeFinal && payState === 'payable' ? stayDepositDue(rangeOffer, stayMoney(booking).net, booking.providerRefundWaived) : checkoutBalance(booking), holdExpiresAt,
       rangeOffer, rangeFinal: booking.rangeFinal ? { rate: booking.rangeFinal.rate, condition: booking.rangeFinal.condition } : undefined,
@@ -314,7 +316,10 @@ async function prepareChatBookingRecord(ctx: MutationCtx, args: PrepareChatBooki
 	if (couponCode) await assertGuestSuppliedCoupon(ctx, args.sessionId, couponCode);
 	const { property, nights, quote, offer, coupon } = await quoteChatStay(ctx, { ...args, couponCode });
 	const now = Date.now();
-	const { bookingRules } = await getEffectiveSettings(ctx);
+	const settings = await getEffectiveSettings(ctx);
+	const { bookingRules } = settings;
+	// The summary carries the policy it was prepared under; confirming under a newer one asks again.
+	const policy = guestPolicyFrom(settings);
 	const proposalId = crypto.randomUUID();
 	const confirmSecret = randomSecret();
 	const expiresAt = now + bookingRules.chatQuoteValidityMinutes * 60_000;
@@ -338,7 +343,8 @@ async function prepareChatBookingRecord(ctx: MutationCtx, args: PrepareChatBooki
 			createdAt: now,
 			proposalId,
 			confirmSecret,
-			expiresAt
+			expiresAt,
+			policyRevision: policy.policyRevision
 		}
 	});
 
@@ -356,7 +362,10 @@ async function prepareChatBookingRecord(ctx: MutationCtx, args: PrepareChatBooki
 		subtotal: offer.subtotal,
 		discountAmount: offer.discount,
 		...(coupon ? { coupon } : {}),
-		currency: quote.currency
+		currency: quote.currency,
+		// What the guest reads before saying yes (chat shows both; W11).
+		cancellationPolicy: policy.cancellationText,
+		unpaidHoldMinutes: policy.newStayHoldMinutes
 	};
 }
 
@@ -429,15 +438,19 @@ async function confirmPreparedBooking(
 
 	const activeCode = await activeGuestCoupon(ctx, args.sessionId);
 	const currentQuote = await quoteChatStay(ctx, { ...pending, couponCode: activeCode });
-	if (activeCode !== pending.coupon?.code || currentQuote.offer.total !== pending.total || currentQuote.quote.currency !== pending.currency
+	// The summary shows the policy it was prepared under (W11). Once Settings move on, or for a summary from
+	// before revisions, the guest gets a new summary with the current policy and confirms that one instead.
+	const policyMoved = pending.policyRevision !== (await getGuestPolicy(ctx)).policyRevision;
+	if (policyMoved || activeCode !== pending.coupon?.code || currentQuote.offer.total !== pending.total || currentQuote.quote.currency !== pending.currency
       || (pending.subtotal !== undefined && currentQuote.offer.subtotal !== pending.subtotal)
       || (pending.discountAmount !== undefined && currentQuote.offer.discount !== pending.discountAmount)
       || couponSnapshotIdentity(currentQuote.coupon) !== couponSnapshotIdentity(pending.coupon)) {
+    // A new summary under today's price and policy; the guest confirms it again.
     const quote = await prepareChatBookingRecord(ctx, {
       sessionId: args.sessionId, propertySlug: pending.propertySlug, checkIn: pending.checkIn, checkOut: pending.checkOut,
       guests: pending.guests, guestName: pending.guestName, guestPhone: pending.guestPhone, couponCode: activeCode, deadlineAt: args.deadlineAt
     }, args.byGuest);
-    return { needsReview: true as const, quote };
+    return { needsReview: true as const, policyChanged: policyMoved, quote };
   }
   if (pending.coupon?.status === 'applied' && pending.total <= 0) throw new Error('This code covers the whole stay. Please contact the host to book.');
 	const { bookingId, accessToken } = await createBookingRecord(ctx, {
@@ -517,7 +530,7 @@ export const getConfirmProposal = publicQuery({
 		if (!result) return null;
 		const { pending, booking } = result;
 		const settings = await getEffectiveSettings(ctx);
-		const terms = booking?.termsAcceptance ?? bookingTermsForPolicy(settings.cancellationPolicy);
+		const terms = booking?.termsAcceptance ?? bookingTermsForPolicy(stayPolicyText(booking) ?? settings.cancellationPolicy);
 		const property = booking ? await ctx.db.get(booking.propertyId) : await loadProperty(ctx, pending.propertySlug);
 		if (!property) return null;
 		const stay = booking ?? pending;
@@ -577,7 +590,7 @@ export const confirmProposal = publicMutation({
 	handler: async (ctx, args) => {
 		const result = await loadConfirmProposal(ctx, args.token);
 		if (!result) throw new ConvexError({ code: 'PROPOSAL_UNAVAILABLE', message: 'This summary has expired. Ask in the chat for a new one.' });
-		const termsAcceptance = result.booking?.termsAcceptance ? undefined : await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'proposal_link');
+		const termsAcceptance = result.booking?.termsAcceptance ? undefined : await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'proposal_link', stayPolicyText(result.booking));
 		return await confirmPreparedBooking(ctx, { sessionId: result.session._id, byGuest: true, marketing: args.marketing, termsAcceptance });
 	}
 });
@@ -628,6 +641,8 @@ export const listChatGuestBookings = internalQuery({
 				currency: b.currency,
 				status: b.status,
 				paymentStatus: b.paymentStatus,
+				// The terms this stay keeps (W11), for answers about it; never today's policy.
+				cancellationTerms: stayTerms(b),
 				accessToken: b.paymentStatus === 'pending' && b.status === 'pending' ? b.accessToken : undefined
 			}))
 		);

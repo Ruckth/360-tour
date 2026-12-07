@@ -190,6 +190,30 @@ describe('guest data', () => {
 		expect((await nicha.query(api.pos.guestAccount.booking, { key: `service:${serviceId}` }))?.cancellationPolicy).toBe('Service range policy text');
 	});
 
+	it('shows the policy saved on a chat or desk stay, in the order the pay page and staff use', async () => {
+		const { t, nicha, a, stay } = await twoGuests();
+		const saved = await stay(a, { checkIn: day(8), checkOut: day(10) });
+		const blank = await stay(a, { checkIn: day(12), checkOut: day(14) });
+		const ranged = await stay(a, { checkIn: day(16), checkOut: day(18) });
+		const snapshot = (cancellationText: string | null) => ({ policyRevision: 1, cancellationText, checkInLocal: '14:00', checkOutLocal: '11:00', at: 1 });
+		await t.run(async ctx => {
+			await ctx.db.patch(saved, { policySnapshot: snapshot('Full refund up to 7 days before arrival.') });
+			await ctx.db.patch(blank, { policySnapshot: snapshot(null) });
+			await ctx.db.patch(ranged, {
+				termsAcceptance: { version: 'v1', termsVersion: 'v1', locale: 'en', cancellationPolicy: 'Agreed on the booking form', acceptedAt: 1, via: 'booking_form' },
+				rangeOffer: {
+					version: 'v2', propertyName: 'Hill Villa', propertySlug: 'hill-villa', checkIn: day(16), checkOut: day(18), nights: 2,
+					currency: 'THB', minimum: 150000, maximum: 250000, deposit: 100000, minimumTotal: 300000, maximumTotal: 500000,
+					dueNow: 100000, conditions: 'Seasonal rate', termsVersion: 'v1', cancellationPolicy: 'Re-quoted offer policy', directDiscountPercent: 0,
+				},
+			});
+		});
+		const policy = async (id: Id<'bookings'>) => (await nicha.query(api.pos.guestAccount.booking, { key: `stay:${id}` }))?.cancellationPolicy;
+		expect(await policy(saved)).toBe('Full refund up to 7 days before arrival.');
+		expect(await policy(blank)).toBeNull();
+		expect(await policy(ranged)).toBe('Re-quoted offer policy');
+	});
+
 	it('keeps the nearest stay on the overview and pages every reservation for this guest', async () => {
 		const { nicha, a, b, stay } = await twoGuests();
 		for (let offset = 1; offset <= 55; offset++) {

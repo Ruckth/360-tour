@@ -16,7 +16,7 @@ import { readBudget } from '../lib/readBudget';
 import { stayFinancials } from './private/stayCorrections';
 import { rangedPriceValidator } from '../shared/rangedPrice';
 import { payableStayRangeOffer } from './private/stayRange';
-import { currentBookingTerms } from './private/bookingTerms';
+import { currentBookingTerms, stayPolicyText } from './private/bookingTerms';
 import { MAX_ROWS_PER_NIGHT, scanOverlappingBookings, scanOverlappingDateBlocks } from './private/stayOverlap';
 import { assertValidIsoDate } from '../shared/validation';
 import { archivedVillaBlocker, archivedVillaPolicy, assertBookingEditable, CLEANUP_SCAN_LIMIT, DAY_MS, deleteBlocker, GuestSuggestion, loadBooking, MAX_CALENDAR_DAYS, MAX_CALENDAR_VILLAS, MAX_GUEST_SUGGESTIONS, planBookingEditPricing, stayAttendanceEnabled, SEARCH_SCAN_LIMIT, toAdminBooking, stayAttachProblem } from './private/stays';
@@ -196,7 +196,9 @@ export const getForAdmin = adminQuery({
 			cancellationException: booking.cancellationException ?? null,
 			/** What the guest agreed to online; null for staff-entered, chat-only and older stays. */
 			termsAcceptance: booking.termsAcceptance ?? null,
-			/** Today's policy, shown when nothing was accepted, labelled as current rather than agreed. */
+			/** The policy saved when the stay was created (W11), which the guest is told keeps applying; '' when none was set, null for stays from before saved policies. */
+			savedCancellationPolicy: stayPolicyText(booking) ?? null,
+			/** Today's policy, shown only for stays with neither an agreement nor a saved policy, labelled as current. */
 			currentCancellationPolicy: (await currentBookingTerms(ctx)).cancellationPolicy,
 			/** Started before today: corrections default to not emailing the guest. */
 			historical: isHistoricalStay(booking),

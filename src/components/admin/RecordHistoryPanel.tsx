@@ -43,6 +43,8 @@ const LABELS: Record<string, string> = {
   checkInTime: "Check-in time",
   checkOutTime: "Check-out time",
   cancellationPolicy: "Cancellation policy",
+  siteMode: "Site mode (demo or live)",
+  allInRates: "Nightly rates include VAT and service charge",
   chatReplyLimits: "Reply limits",
   web: "Website visitors", line: "LINE", facebook: "Facebook Messenger", instagram: "Instagram", perChat: "Per chat",
   bookingRules: "Booking rules",

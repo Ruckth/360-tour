@@ -17,7 +17,7 @@ vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ prefetch: () => {}
 const booking = {
   _id: "b1", checkIn: "2030-01-10", checkOut: "2030-01-12", guests: 3, nights: 2, subtotal: 2000000, discountAmount: 0,
   customPrice: false, total: 2000000, currency: "THB", paymentStatus: "pending", status: "pending", propertyName: "Pool Villa",
-  payState: "payable", amountDue: 2000000,
+  payState: "payable", amountDue: 2000000, terms: { saved: false },
 };
 const never = () => new Promise<never>(() => {});
 let root: Root;
@@ -57,6 +57,21 @@ describe("G30 pay screen stay summary", () => {
     await show(createElement(PayClient, { bookingId: "b2", accessToken: "" }));
     expect(document.querySelector('[data-testid="pay-stay-summary"]')).toBeNull();
     expect(document.body.textContent).toContain(en.Booking.missingToken);
+  });
+});
+
+describe("W11 the cancellation terms saved with the stay", () => {
+  const terms = () => document.querySelector('[data-testid="pay-cancellation-terms"]')?.textContent ?? "";
+  it.each([
+    [{ saved: true, cancellationText: "Full refund up to 7 days before arrival.", checkInLocal: "14:00", checkOutLocal: "11:00" }, "Full refund up to 7 days before arrival."],
+    [{ saved: true, cancellationText: null, checkInLocal: "14:00", checkOutLocal: "11:00" }, en.GuestPolicy.pay.none],
+    [{ saved: false }, en.GuestPolicy.pay.unavailable],
+  ])("shows them by Pay: %o", async (saved, shown) => {
+    client.query.mockResolvedValue({ ...booking, terms: saved });
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    expect(terms()).toBe(`${en.GuestPolicy.pay.title}${shown}`);
+    const pay = [...document.querySelectorAll("button")].find((button) => button.textContent === en.Booking.pay)!;
+    expect(document.querySelector('[data-testid="pay-cancellation-terms"]')!.compareDocumentPosition(pay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 

@@ -214,3 +214,26 @@ it("a policy changed after opening reloads the summary, clears the agreement and
   expect(client.mutation.mock.calls[1][1]).toMatchObject({ acceptedTerms: { version: "2026-11-12.def" } });
   expect(client.action).toHaveBeenCalledTimes(1);
 });
+it("asks for agreement again with the new terms when the policy changed after the summary was prepared", async () => {
+  client.query
+    .mockResolvedValueOnce(summary)
+    .mockResolvedValueOnce({ ...summary, cancellationPolicy: "New rule.", unpaidHoldMinutes: 45, termsVersion: "2026-11-12.new" });
+  client.mutation.mockResolvedValueOnce({
+    needsReview: true, policyChanged: true,
+    quote: { confirmToken: "new-proposal", expiresAt: 1, property: "Pool Villa", checkIn: "2026-12-01", checkOut: "2026-12-03", nights: 2, guests: 2, guestName: "Guest", guestPhone: "+66812345678",
+      total: 20000, subtotal: 20000, discountAmount: 0, currency: "THB", cancellationPolicy: "New rule.", unpaidHoldMinutes: 45 },
+  });
+  await render();
+  await agree();
+  await act(async () => confirmButton().click());
+  // The new summary is read under its own token, with its terms; the earlier agreement no longer counts.
+  expect(client.query.mock.calls.at(-1)?.[1]).toEqual({ token: "new-proposal" });
+  expect(document.body.textContent).toContain(en.Booking.termsChanged);
+  expect(document.body.textContent).toContain("New rule.");
+  expect(document.body.textContent).toContain("45 minutes after you confirm");
+  expect(document.querySelector<HTMLInputElement>("#proposal-terms-agree")!.checked).toBe(false);
+  expect(client.action).not.toHaveBeenCalled();
+  await agree();
+  await act(async () => confirmButton().click());
+  expect(client.mutation.mock.calls[1][1]).toMatchObject({ token: "new-proposal", acceptedTerms: { version: "2026-11-12.new" } });
+});

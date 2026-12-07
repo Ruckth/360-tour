@@ -523,14 +523,36 @@ function isRealityQuestion(message: string): boolean {
  return !!normalized && realityGuardrailPatterns.some(candidate => candidate.patterns.some(pattern => pattern.test(normalized)));
 }
 
-export function getResortRealityDisclosure(message: string, siteUrl?: string) {
+/**
+ * Live mode (W11 siteMode): the resort's own booking site, in the guest's language. It says whose site
+ * this is and never claims anyone independently verified, rated or certified the resort.
+ */
+const liveRealityByLocale: Record<RealityGuardrailLocale, (name: string, linkText: string) => string> = {
+	en: (name, linkText) => `This is ${name}'s own booking site, so you book directly with the resort here. I can help with villas, prices, availability and the 360° tour${linkText}.`,
+	th: (name, linkText) => `นี่คือเว็บไซต์จองของ ${name} เอง คุณจองกับรีสอร์ตได้โดยตรงที่นี่ ผมช่วยเรื่องวิลล่า ราคา ห้องว่าง และทัวร์ 360° ได้ครับ${linkText}`,
+	'zh-CN': (name, linkText) => `这是 ${name} 自己的预订网站，您可以在这里直接向度假村预订。我可以帮您了解别墅、价格、可订情况和 360° 导览${linkText}。`,
+	ja: (name, linkText) => `こちらは ${name} 自身の予約サイトで、リゾートに直接ご予約いただけます。ヴィラ、料金、空室状況、360°ツアーのご案内ができます${linkText}。`,
+	ko: (name, linkText) => `이곳은 ${name}의 자체 예약 사이트로, 리조트에 직접 예약하실 수 있습니다. 빌라, 가격, 예약 가능 여부, 360° 투어를 도와드릴 수 있습니다${linkText}.`,
+	fr: (name, linkText) => `Ceci est le site de réservation de ${name} : vous réservez directement auprès du resort. Je peux vous aider pour les villas, les prix, les disponibilités et la visite à 360°${linkText}.`,
+	de: (name, linkText) => `Dies ist die eigene Buchungsseite von ${name}: Sie buchen hier direkt beim Resort. Ich helfe Ihnen gern mit Villen, Preisen, Verfügbarkeit und der 360°-Tour${linkText}.`,
+	es: (name, linkText) => `Este es el sitio de reservas propio de ${name}: aquí reserva directamente con el resort. Puedo ayudarle con las villas, los precios, la disponibilidad y el tour 360°${linkText}.`,
+	ru: (name, linkText) => `Это собственный сайт бронирования ${name}: здесь вы бронируете напрямую у курорта. Я могу помочь с виллами, ценами, наличием мест и 360°-туром${linkText}.`,
+	it: (name, linkText) => `Questo è il sito di prenotazione di ${name}: qui prenoti direttamente con il resort. Posso aiutarti con ville, prezzi, disponibilità e tour a 360°${linkText}.`,
+	hi: (name, linkText) => `यह ${name} की अपनी बुकिंग साइट है, यहाँ आप सीधे रिज़ॉर्ट से बुक करते हैं। मैं विला, कीमतों, उपलब्धता और 360° टूर में मदद कर सकता हूँ${linkText}।`,
+};
+
+/**
+ * The answer to "is this resort real?": in demo mode (the default) the demonstration disclosure; with
+ * `liveBusinessName` (live mode) the resort's own booking site. Null for other messages.
+ */
+export function getResortRealityDisclosure(message: string, siteUrl?: string, liveBusinessName?: string) {
 	if (!isRealityQuestion(message)) return null;
  const locale = detectReplyLocale(message) ?? 'en';
 
 	const normalizedSiteUrl = normalizeSiteUrl(siteUrl);
 	const linkText = normalizedSiteUrl ? ` ${normalizedSiteUrl}` : '';
 
-	return realityDisclosureByLocale[locale](linkText);
+	return liveBusinessName ? liveRealityByLocale[locale](liveBusinessName, linkText) : realityDisclosureByLocale[locale](linkText);
 }
 
 export function getUnknownFallbackResponse(message: string, locale?: string) {
@@ -539,6 +561,7 @@ export function getUnknownFallbackResponse(message: string, locale?: string) {
 
 
 import type { EffectiveSettings } from './siteSettings';
+import { RESORT_TIME_ZONE } from './time';
 
 export function replyLocale(message: string): 'en' | 'th' | 'ko' {
 	const locale = detectReplyLocale(message);
@@ -562,9 +585,10 @@ export function isCheckTimeQuestion(message: string) {
 export function checkTimeReply(message: string, settings: EffectiveSettings, requestedLocale?: string) {
 	if (!isCheckTimeQuestion(message)) return null;
 	const locale = requestedLocale ?? replyLocale(message);
-	if (locale === 'th') return `เช็กอินตั้งแต่ ${settings.checkInTime} น. และเช็กเอาต์ภายใน ${settings.checkOutTime} น. ตามเวลา ${settings.timezone} ครับ`;
-	if (locale === 'ko') return `체크인은 ${settings.checkInTime}부터, 체크아웃은 ${settings.checkOutTime}까지입니다. 시간대는 ${settings.timezone}입니다.`;
-	return `Check-in is from ${settings.checkInTime}; check-out is by ${settings.checkOutTime} (${settings.timezone}).`;
+	// The booking engine's resort clock (shared/time), the same as the Terms, never the editable Settings zone.
+	if (locale === 'th') return `เช็กอินตั้งแต่ ${settings.checkInTime} น. และเช็กเอาต์ภายใน ${settings.checkOutTime} น. ตามเวลา ${RESORT_TIME_ZONE} ครับ`;
+	if (locale === 'ko') return `체크인은 ${settings.checkInTime}부터, 체크아웃은 ${settings.checkOutTime}까지입니다. 시간대는 ${RESORT_TIME_ZONE}입니다.`;
+	return `Check-in is from ${settings.checkInTime}; check-out is by ${settings.checkOutTime} (${RESORT_TIME_ZONE}).`;
 }
 
 export function capabilityReply(message: string) {
@@ -594,9 +618,17 @@ export function isCancellationPolicyQuestion(message: string) {
 	return /^(?:(?:what(?: is|'s)|tell me|explain)\s+)?(?:(?:the|your)\s+)?cancellation policy[\s?!.]*$|^(?:นโยบายยกเลิก|นโยบายการยกเลิก)(?:เป็นยังไง|คืออะไร|ครับ|ค่ะ|\s|[?!.])*$|^취소\s*정책(?:은|이|을|\s|무엇인가요|알려주세요|[?!.])*$/iu.test(message.trim());
 }
 
+/** The current policy, scoped to new bookings: a booking already made keeps the terms saved with it (get_my_bookings). */
 export function cancellationPolicyReply(message: string, settings: EffectiveSettings) {
 	if (!isCancellationPolicyQuestion(message)) return null;
-	return settings.cancellationPolicy || { en: 'Please ask the host for the current cancellation policy.', th: 'กรุณาสอบถามนโยบายยกเลิกล่าสุดกับเจ้าหน้าที่ครับ', ko: '현재 취소 정책은 담당자에게 문의해 주세요.' }[replyLocale(message)];
+	const locale = replyLocale(message);
+	const policy = settings.cancellationPolicy.trim();
+	if (!policy) return { en: 'Please ask the host for the current cancellation policy.', th: 'กรุณาสอบถามนโยบายยกเลิกล่าสุดกับเจ้าหน้าที่ครับ', ko: '현재 취소 정책은 담당자에게 문의해 주세요.' }[locale];
+	return {
+		en: `For new bookings: ${policy}\nA booking you already have keeps the terms saved when it was booked; ask me to look it up.`,
+		th: `สำหรับการจองใหม่: ${policy}\nการจองที่มีอยู่แล้วใช้เงื่อนไขที่บันทึกไว้ตอนจอง ให้ผมค้นหาการจองนั้นได้ครับ`,
+		ko: `새 예약 기준: ${policy}\n이미 하신 예약은 예약 당시 저장된 조건이 적용됩니다. 예약 조회를 요청해 주세요.`,
+	}[locale];
 }
 
 export function isCancellationRequest(message: string) {
@@ -634,13 +666,40 @@ export function committedReply(name: string, result: Record<string, unknown>, me
 	return null;
 }
 
+/**
+ * The policy a villa proposal was prepared under (W11): the Settings cancellation text word for word
+ * (or a referral when none is set) and how long a confirmed unpaid stay holds its dates. Absent on
+ * summaries stored before W11; those are refreshed with these lines before a yes can book them.
+ */
+function proposalPolicyLines(result: Record<string, unknown>, locale: 'en' | 'th' | 'ko') {
+	const lines: string[] = [];
+	if (typeof result.cancellationPolicy === 'string' && result.cancellationPolicy.trim()) {
+		lines.push(`${{ en: 'Cancellation policy', th: 'นโยบายการยกเลิก', ko: '취소 정책' }[locale]}: ${result.cancellationPolicy.trim()}`);
+	} else if (result.cancellationPolicy === null) {
+		lines.push({ en: 'No cancellation policy is set; please ask the host before you pay.', th: 'ยังไม่ได้กำหนดนโยบายการยกเลิก กรุณาสอบถามเจ้าหน้าที่ก่อนชำระเงินครับ', ko: '취소 정책이 정해져 있지 않습니다. 결제 전에 담당자에게 문의해 주세요.' }[locale]);
+	}
+	if (typeof result.unpaidHoldMinutes === 'number') {
+		const minutes = result.unpaidHoldMinutes;
+		lines.push({
+			en: `After you confirm, we hold the dates for ${minutes} minutes while you pay.`,
+			th: `หลังยืนยัน เราจะกันวันไว้ ${minutes} นาทีระหว่างรอชำระเงินครับ`,
+			ko: `확인 후 결제하시는 동안 ${minutes}분간 날짜를 보류합니다.`,
+		}[locale]);
+	}
+	return lines.map(line => `${line}\n`).join('');
+}
+
 export function proposalReply(name: string, result: Record<string, unknown>, message: string): string | null {
 	if (result.error || result.ok === false) return null;
 	const locale = replyLocale(message);
 	const confirm = { en: 'Reply yes to confirm this summary.', th: 'ตอบ “ใช่” เพื่อยืนยันรายละเอียดนี้ครับ', ko: '이 내용을 확인하고 동의하시면 “네”라고 답해 주세요.' }[locale];
 	if ((name === 'prepare_booking' || (name === 'confirm_booking' && result.needsReview === true)) && typeof result.total === 'number') {
-		const title = result.needsReview ? { en: 'The price or coupon changed. Review this new proposal; nothing is booked yet.', th: 'ราคาหรือคูปองเปลี่ยน กรุณาตรวจรายละเอียดใหม่ ยังไม่ได้สร้างการจองครับ', ko: '요금 또는 쿠폰이 변경되었습니다. 새 제안을 확인해 주세요. 아직 예약되지 않았습니다.' }[locale] : { en: 'Villa booking proposal — not booked yet.', th: 'รายละเอียดที่เตรียมไว้ ยังไม่ได้สร้างการจองวิลล่าครับ', ko: '빌라 예약 제안입니다. 아직 예약되지 않았습니다.' }[locale];
-		return `${title}\n${result.property} · ${result.checkIn} → ${result.checkOut}\n${result.guests} guests · ${result.nights} nights\n${result.currency} ${result.total.toLocaleString('en-US')}\n${chatCouponSummary(result.coupon, result.currency, locale)}\n${typeof result.confirmUrl === 'string' ? `${{ en: 'Confirm & pay', th: 'ยืนยันและชำระเงิน', ko: '확인 및 결제' }[locale]}: ${result.confirmUrl}\n` : ''}${confirm}`;
+		const title = result.needsReview
+			? result.policyChanged
+				? { en: 'Our booking terms changed. Review this new proposal; nothing is booked yet.', th: 'เงื่อนไขการจองเปลี่ยนแปลง กรุณาตรวจรายละเอียดใหม่ ยังไม่ได้สร้างการจองครับ', ko: '예약 조건이 변경되었습니다. 새 제안을 확인해 주세요. 아직 예약되지 않았습니다.' }[locale]
+				: { en: 'The price or coupon changed. Review this new proposal; nothing is booked yet.', th: 'ราคาหรือคูปองเปลี่ยน กรุณาตรวจรายละเอียดใหม่ ยังไม่ได้สร้างการจองครับ', ko: '요금 또는 쿠폰이 변경되었습니다. 새 제안을 확인해 주세요. 아직 예약되지 않았습니다.' }[locale]
+			: { en: 'Villa booking proposal — not booked yet.', th: 'รายละเอียดที่เตรียมไว้ ยังไม่ได้สร้างการจองวิลล่าครับ', ko: '빌라 예약 제안입니다. 아직 예약되지 않았습니다.' }[locale];
+		return `${title}\n${result.property} · ${result.checkIn} → ${result.checkOut}\n${result.guests} guests · ${result.nights} nights\n${result.currency} ${result.total.toLocaleString('en-US')}\n${chatCouponSummary(result.coupon, result.currency, locale)}\n${proposalPolicyLines(result, locale)}${typeof result.confirmUrl === 'string' ? `${{ en: 'Confirm & pay', th: 'ยืนยันและชำระเงิน', ko: '확인 및 결제' }[locale]}: ${result.confirmUrl}\n` : ''}${confirm}`;
 	}
   if (name === 'preview_coupon' && typeof result.total === 'number') {
     return `${result.property} · ${result.checkIn} → ${result.checkOut}\n${chatCouponSummary(result.coupon, result.currency, locale)}\n${result.currency} ${result.total.toLocaleString('en-US')}\n${typeof result.bookingUrl === 'string' ? result.bookingUrl : ''}\n${{ en: 'No booking or hold yet. Review the final price in checkout.', th: 'ยังไม่ได้จองหรือกันวัน กรุณาตรวจราคาสุดท้ายก่อนยืนยันครับ', ko: '아직 예약되지 않았습니다. 결제 단계에서 최종 요금을 확인해 주세요.' }[locale]}`;
@@ -672,7 +731,26 @@ export function bookingStatusReply(result: Record<string, unknown>, message: str
 	const title = rows.length
 		? { en: 'Your booking records:', th: 'รายการจองของคุณ:', ko: '예약 내역:' }[replyLocale(message)]
 		: { en: 'No booking records were found for this guest.', th: 'ไม่พบรายการจองของผู้เข้าพักนี้ครับ', ko: '이 고객의 예약 내역이 없습니다.' }[replyLocale(message)];
-	return [title, ...rows.map(row => [row.reference, row.property ?? row.service, row.date ?? row.checkIn, row.time ?? row.checkOut, `status: ${row.status}`, ...(row.paymentStatus ? [`payment: ${row.paymentStatus}`] : []), ...(typeof row.total === 'number' ? [`${row.currency} ${row.total.toLocaleString('en-US')}`] : []), ...(typeof row.paymentUrl === 'string' ? [row.paymentUrl] : [])].join(' · '))].join('\n');
+	const locale = replyLocale(message);
+	return [title, ...rows.map(row => [
+		[row.reference, row.property ?? row.service, row.date ?? row.checkIn, row.time ?? row.checkOut, `status: ${row.status}`, ...(row.paymentStatus ? [`payment: ${row.paymentStatus}`] : []), ...(typeof row.total === 'number' ? [`${row.currency} ${row.total.toLocaleString('en-US')}`] : []), ...(typeof row.paymentUrl === 'string' ? [row.paymentUrl] : [])].join(' · '),
+		savedTermsLine(row.cancellationTerms, locale),
+	].filter(Boolean).join('\n'))].join('\n');
+}
+
+/**
+ * A villa booking's own cancellation terms (W11 shared/guestPolicy `stayTerms`): the text saved with
+ * it, never today's policy; a staff referral when none was set or the booking predates saved terms.
+ */
+function savedTermsLine(value: unknown, locale: 'en' | 'th' | 'ko'): string | null {
+	if (!value || typeof value !== 'object') return null;
+	const terms = value as { saved?: boolean; cancellationText?: string | null };
+	if (terms.saved && terms.cancellationText) {
+		return `${{ en: 'Cancellation terms for this booking', th: 'เงื่อนไขการยกเลิกของการจองนี้', ko: '이 예약의 취소 조건' }[locale]}: ${terms.cancellationText}`;
+	}
+	return terms.saved
+		? { en: 'No cancellation terms were set when this was booked; please ask the host.', th: 'ไม่ได้กำหนดเงื่อนไขการยกเลิกไว้ตอนจอง กรุณาสอบถามเจ้าหน้าที่ครับ', ko: '예약 당시 정해진 취소 조건이 없습니다. 담당자에게 문의해 주세요.' }[locale]
+		: { en: "This booking's cancellation terms can't be shown here; please ask the host.", th: 'ไม่สามารถแสดงเงื่อนไขการยกเลิกของการจองนี้ได้ กรุณาสอบถามเจ้าหน้าที่ครับ', ko: '이 예약의 취소 조건은 여기에서 표시할 수 없습니다. 담당자에게 문의해 주세요.' }[locale];
 }
 
 

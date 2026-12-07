@@ -1,6 +1,7 @@
 import { stayRangeOfferValidator } from '../shared/stayRange';
 import { v } from 'convex/values';
 import { chatCouponValidator } from '../shared/chatCouponTypes';
+import { stayTermsValidator } from '../shared/guestPolicyValidators';
 
 /** Sent by the guest's page: the booking terms version it displayed and the language it used. */
 export const acceptedTermsInput = v.object({ version: v.string(), locale: v.string() });
@@ -62,6 +63,7 @@ export const bookingsGetByIdResult = v.union(v.null(), v.object({
 "payState": v.union(v.literal("payable"), v.literal("settled"), v.literal("expired"), v.literal("closed")),
 "amountDue": v.number(),
 "holdExpiresAt": v.optional(v.number()),
+"terms": stayTermsValidator,
 }));
 
 export const bookingsGetConfirmProposalStatusResult = v.union(v.literal("summary_expired"), v.literal("hold_expired"), v.literal("settled"), v.literal("unavailable"));
@@ -102,6 +104,7 @@ export const bookingsConfirmProposalResult = v.union(v.object({
 "quote": v.optional(v.null()),
 }), v.object({
 "needsReview": v.literal(true),
+"policyChanged": v.boolean(),
 "quote": v.object({
 "currency": v.string(),
 "coupon": v.optional(chatCouponValidator),
@@ -117,6 +120,8 @@ export const bookingsConfirmProposalResult = v.union(v.object({
 "total": v.number(),
 "subtotal": v.number(),
 "discountAmount": v.number(),
+"cancellationPolicy": v.union(v.string(), v.null()),
+"unpaidHoldMinutes": v.number(),
 }),
 }));
 

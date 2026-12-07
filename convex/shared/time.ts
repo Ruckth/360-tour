@@ -3,6 +3,8 @@
  * UTC clock times in the Convex production runtime.
  */
 export const RESORT_OFFSET_MS = 7 * 60 * 60_000;
+/** The resort clock's zone name, as guests read it next to check-in and check-out times. */
+export const RESORT_TIME_ZONE = 'Asia/Bangkok';
 
 /** The resort's calendar date (Asia/Bangkok), not the UTC date, for "today" rules. */
 export function resortTodayIso(now = Date.now()): string {

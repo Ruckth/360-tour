@@ -40,6 +40,36 @@ export const WITHDRAWAL_WORDING = MARKETING_WITHDRAWAL_V1;
 /** Every version ever shown, so history can still show the words behind an old event. */
 export const CONSENT_WORDINGS: Record<string, string> = { [MARKETING_CONSENT_V1.version]: MARKETING_CONSENT_V1.text, [MARKETING_WITHDRAWAL_V1.version]: MARKETING_WITHDRAWAL_V1.text };
 
+/** The guest site's languages; a guest-facing consent wording has a text in each. */
+export const CONSENT_LOCALES = ['en', 'th', 'zh-CN', 'ja', 'ko', 'fr', 'de', 'es', 'ru', 'it', 'hi'] as const;
+export type ConsentLocale = (typeof CONSENT_LOCALES)[number];
+
+/**
+ * Frozen text for the unticked offers box on the online booking form (W11): email news and offers
+ * only (not birthday or anniversary greetings). Immutable: a new wording is a new constant and version.
+ * Nothing shows it or records it yet. A tick on its own proves no inbox, so capture waits for an
+ * email-verified step bound to this version and locale, with outreach checked per purpose and the
+ * unsubscribe this wording promises working in every offer email; until then
+ * guests opt in from their signed-in account (`pos/guestAccount` setConsent, source `guest_account`).
+ */
+export const BOOKING_OFFERS_CONSENT_V1 = {
+	version: 'booking-offers-v1',
+	channels: ['email'],
+	texts: {
+		en: 'Email me news and offers, such as a return offer. Booking emails come either way, and I can unsubscribe at any time.',
+		th: 'ส่งข่าวสารและข้อเสนอให้ฉันทางอีเมล เช่น ข้อเสนอสำหรับการกลับมาพักอีกครั้ง อีเมลเกี่ยวกับการจองจะส่งถึงฉันไม่ว่ากรณีใด และฉันยกเลิกการรับได้ทุกเมื่อ',
+		'zh-CN': '通过邮件向我发送资讯和优惠，例如回访优惠。预订相关邮件照常发送，我可以随时退订。',
+		ja: 'お知らせや特典（再訪特典など）をメールで受け取る。予約に関するメールはこの選択にかかわらず届き、いつでも配信を停止できます。',
+		ko: '재방문 혜택 같은 소식과 혜택을 이메일로 받겠습니다. 예약 이메일은 선택과 관계없이 발송되며, 언제든지 수신을 거부할 수 있습니다.',
+		fr: 'Je souhaite recevoir par e-mail des actualités et des offres, comme une offre pour revenir. Les e-mails de réservation arrivent dans tous les cas, et je peux me désabonner à tout moment.',
+		de: 'Schickt mir Neuigkeiten und Angebote per E-Mail, etwa ein Angebot für einen weiteren Aufenthalt. Buchungs-E-Mails kommen ohnehin, und ich kann mich jederzeit abmelden.',
+		es: 'Quiero recibir por correo novedades y ofertas, como una oferta para volver. Los correos de la reserva llegan igualmente y puedo darme de baja en cualquier momento.',
+		ru: 'Присылайте мне новости и предложения по электронной почте, например предложение для следующего визита. Письма о бронировании приходят в любом случае, и я могу отписаться в любой момент.',
+		it: 'Desidero ricevere via email novità e offerte, come un’offerta per tornare. Le email sulla prenotazione arrivano comunque e posso disiscrivermi in qualsiasi momento.',
+		hi: 'मुझे ईमेल से समाचार और ऑफ़र भेजें, जैसे दोबारा आने का ऑफ़र। बुकिंग ईमेल हर हाल में आते हैं, और मैं कभी भी अनसब्सक्राइब कर सकता/सकती हूँ।',
+	} satisfies Record<ConsentLocale, string>,
+} as const;
+
 /** Outreach task triggers (To chase, Outreach filter). */
 export const outreachTrigger = v.union(v.literal('review_request'), v.literal('return_offer'), v.literal('birthday'), v.literal('anniversary'));
 export type OutreachTrigger = Infer<typeof outreachTrigger>;

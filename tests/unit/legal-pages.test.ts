@@ -10,6 +10,15 @@ import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 
 vi.mock("@/platform/navigation", () => ({ usePathname: () => "/privacy" }));
+// The live guest facts from Settings; until they load the page uses the facts its route loader read (initial).
+type Facts = import("@/lib/booking/use-guest-facts").GuestFacts;
+const live = vi.hoisted(() => ({ facts: undefined as undefined | Facts }));
+vi.mock("@/lib/booking/use-guest-facts", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/booking/use-guest-facts")>(),
+  useGuestFacts: (initial?: Facts | null) => live.facts ?? initial ?? undefined,
+}));
+const policy = (fields: Partial<Facts["policy"]> = {}): Facts["policy"] => ({ checkInLocal: "14:00", checkOutLocal: "11:00", cancellationText: null, newStayHoldMinutes: 30, policyRevision: 1, ...fields });
+const facts = (fields: Partial<Facts> = {}): Facts => ({ policy: policy(), siteMode: "demo", allInRates: false, ...fields });
 vi.mock("@/platform/link", async () => {
   const { createElement } = await import("react");
   return { default: ({ children, href, className }: { children: ReactNode; href: string; className?: string }) => createElement("a", { href, className }, children) };
@@ -59,6 +68,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  live.facts = undefined;
   if (root) await act(async () => root!.unmount());
   root = null;
   document.body.innerHTML = "";
@@ -71,8 +81,16 @@ describe("privacy page", () => {
     await legalPage("en", en, "privacy");
     expect(document.querySelector("h1")?.textContent).toBe("Privacy policy");
     expect([...document.querySelectorAll("h2")].map((h) => h.textContent)).toEqual([
-      "Information we collect", "How we use it", "Visit measurement", "Who receives it", "Your choices", "Contact",
+      "Information we collect", "How we use it", "News and offers", "Visit measurement", "Who receives it", "Your choices", "Contact",
     ]);
+    // Offers only with agreement, kept apart from booking messages; the booking-form opt-ins are described once offered.
+    expect(text()).toContain("only to guests who agree to them");
+    expect(text()).toContain("Messages about a booking or bill you already have, and one feedback email after a stay, are sent either way.");
+    expect(text()).not.toContain("offers box");
+    expect(text()).not.toContain("Remember me");
+    // Only ways to stop offers that exist today: telling us, or the account's offers switch. No email unsubscribe link yet.
+    expect(text()).toContain("You can stop offers at any time by telling us, or by turning them off under “Offers and news” in your resort account.");
+    expect(text()).not.toMatch(/unsubscribe/i);
     const measurement = [...document.querySelectorAll("p")].find((p) => p.textContent?.includes("in the 30 days before it"));
     expect(measurement?.textContent).toContain("Raw visit records and link-open records are kept for 90 days and then deleted; daily totals without personal identifiers are kept.");
     expect(measurement?.textContent).toContain("Measurement stays off until you allow it.");
@@ -81,6 +99,23 @@ describe("privacy page", () => {
     expect(mail?.getAttribute("href")).toBe(`mailto:${resort.contactEmail}`);
     expect(mail?.parentElement?.textContent).toBe(`Email ${resort.contactEmail} with privacy questions.`);
     expect(document.querySelector('a[href="/"]')?.textContent).toBe("Return home");
+  });
+
+  it("describes remembered details once the booking form offers them", async () => {
+    vi.doMock("convex/shared/guestPolicy", async (importOriginal) => ({ ...await importOriginal<typeof import("convex/shared/guestPolicy")>(), REMEMBER_ME_OFFERED: true }));
+    onTestFinished(() => void vi.doUnmock("convex/shared/guestPolicy"));
+    live.facts = facts();
+    capture.setConsent("no");
+    await legalPage("en", en, "privacy");
+    const remembered = document.getElementById("remembered")?.parentElement?.textContent ?? "";
+    expect(remembered).toContain("If you tick “Remember me on this device” when booking, your name, email and phone are saved in this browser for 180 days");
+    expect(remembered).toContain("Payment details and booking links are never saved.");
+    expect(remembered).toContain("tap “Forget me” on the booking form");
+    await act(async () => root!.unmount());
+    document.body.innerHTML = "";
+    await legalPage("th", th, "privacy");
+    expect(text()).toContain(th.GuestPolicy.consent.rememberMe);
+    expect(latinWords()).toEqual([]);
   });
 
   it("shows the Thai policy, retention sentence included, with no English left", async () => {
@@ -107,31 +142,136 @@ describe("privacy page", () => {
     expect(latinWords()).toEqual([]);
     await act(async () => root!.unmount());
     document.body.innerHTML = "";
+    live.facts = facts();
     await legalPage(locale, messages, "terms");
     expect(latinWords()).toEqual([]);
   });
 });
 
+describe("stopping offers", () => {
+  it.each(["en", "th", "zh-CN", "ja", "ko", "fr", "de", "es", "ru", "it", "hi"])("%s names the account's own offers section, the switch that exists today", (locale) => {
+    const messages = readMessages(locale);
+    expect(messages.GuestPolicy.privacy.offersBody).toContain(messages.Account.offersTitle);
+  });
+});
+
 describe("terms page", () => {
-  it("shows the English terms", async () => {
+  it("shows the English terms in live mode", async () => {
+    live.facts = facts({ siteMode: "live" });
     await legalPage("en", en, "terms");
     expect(document.querySelector("h1")?.textContent).toBe("Terms of use and booking");
     expect([...document.querySelectorAll("h2")].map((h) => h.textContent)).toEqual([
-      "Current site status", "Bookings and payment", "Changes and cancellation", "Contact",
+      "Prices", "Quotes, holds and payment", "Arrival and departure", "Cancellation", "Changes", "Contact",
     ]);
-    expect(text()).toContain("Unpaid pending requests expire after 24 hours.");
+    expect(text()).not.toContain("24 hours");
+    expect(text()).not.toContain("VAT");
     expect(document.querySelector('a[href^="mailto:"]')?.parentElement?.textContent).toBe(`Email ${resort.contactEmail} with booking questions.`);
     // The measurement choice belongs to the privacy page only.
     expect(document.querySelector("button")).toBeNull();
   });
 
+  it("says the terms are unavailable, with no policy or site status, when the facts can't be read", async () => {
+    await legalPage("en", en, "terms");
+    expect(document.querySelector('[data-testid="terms-unavailable"]')?.textContent).toBe(en.GuestPolicy.terms.unavailable);
+    expect([...document.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Contact"]);
+    expect([...document.querySelectorAll("nav a")].map((a) => a.textContent)).toEqual(["Contact"]);
+    expect(text()).not.toMatch(/demonstration|hold the dates|VAT|late check-out/);
+  });
+
+  it("shows the live hold minutes, times and cancellation text, word for word", async () => {
+    live.facts = facts({ policy: policy({ checkInLocal: "15:00", checkOutLocal: "10:30", cancellationText: "Full refund up to 7 days before arrival.", newStayHoldMinutes: 45, policyRevision: 3 }) });
+    await legalPage("en", en, "terms");
+    expect(text()).toContain("we hold the dates for 45 minutes while you pay");
+    expect(text()).toContain("Check-in is from 15:00 and check-out is by 10:30");
+    expect(text()).toContain("Direct bookings include late check-out until 14:00.");
+    expect(document.querySelector('[data-testid="cancellation-text"]')?.textContent).toBe("Full refund up to 7 days before arrival.");
+    expect(text()).toContain("still applies if the policy changes later");
+  });
+
+  it("keeps the demonstration notice in demo mode (the default) and drops it in live mode", async () => {
+    live.facts = facts();
+    await legalPage("en", en, "terms");
+    expect(document.querySelector("h2")?.textContent).toBe("Current site status");
+    expect(text()).toContain("demonstration resort");
+    await act(async () => root!.unmount());
+    document.body.innerHTML = "";
+    live.facts = facts({ siteMode: "live" });
+    await legalPage("en", en, "terms");
+    expect(text()).not.toMatch(/demonstration|demo/i);
+    expect(document.querySelector("h2")?.textContent).toBe("Prices");
+  });
+
+  it("claims all-in direct rates only once the owner confirms them, and never for other sites", async () => {
+    live.facts = facts();
+    await legalPage("en", en, "terms");
+    expect(text()).not.toContain("include VAT");
+    expect(text()).toContain("Prices from other booking sites are shown as they list them");
+    await act(async () => root!.unmount());
+    document.body.innerHTML = "";
+    live.facts = facts({ allInRates: true });
+    await legalPage("en", en, "terms");
+    expect(text()).toContain("Our direct rates on this site include VAT and service charge.");
+  });
+
+  it("asks guests to request the terms when Settings has no cancellation text", async () => {
+    live.facts = facts();
+    await legalPage("en", en, "terms");
+    expect(text()).toContain("Ask us for the cancellation terms before you pay.");
+    expect(document.querySelector('[data-testid="cancellation-text"]')).toBeNull();
+  });
+
   it("shows the Thai terms", async () => {
+    live.facts = facts({ policy: policy({ cancellationText: "ยกเลิกฟรีก่อนเช็กอิน 48 ชั่วโมง" }) });
     await legalPage("th", th, "terms");
     expect(document.querySelector("h1")?.textContent).toBe(th.Legal.terms.title);
-    expect(text()).toContain(th.Legal.terms.bookingBody);
+    expect(text()).toContain(th.GuestPolicy.terms.pricesBody);
+    expect(text()).toContain("ยกเลิกฟรีก่อนเช็กอิน 48 ชั่วโมง");
     expect(document.querySelector('a[href^="mailto:"]')?.textContent).toBe(resort.contactEmail);
     expect(document.querySelector('a[href="/th"]')?.textContent).toBe(th.Legal.returnHome);
     expect(latinWords()).toEqual([]);
+  });
+});
+
+describe("terms page server render", () => {
+  async function serverHtml(initialFacts: Facts | null) {
+    const { renderToString } = await import("react-dom/server");
+    const { LegalPage } = await import("@/components/legal/LegalPage");
+    const intl = { locale: "en", messages: en, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>;
+    const page = () => createElement(IntlProvider, intl, createElement(LegalPage, { kind: "terms", initialFacts }));
+    return { html: renderToString(page()), page };
+  }
+
+  it("puts the demo notice in the first HTML and hydrates it without a mismatch", async () => {
+    const { html, page } = await serverHtml(facts());
+    expect(html).toContain("Current site status");
+    expect(html).toContain("demonstration resort");
+    const { hydrateRoot } = await import("react-dom/client");
+    const container = document.body.appendChild(document.createElement("div"));
+    container.innerHTML = html;
+    const errors: unknown[] = [];
+    await act(async () => { root = hydrateRoot(container, page(), { onRecoverableError: (error) => errors.push(error) }); });
+    expect(errors).toEqual([]);
+    expect(text()).toContain("demonstration resort");
+  });
+
+  it("leaves the demo notice out of live-mode HTML, and says unavailable when the server read failed", async () => {
+    const liveHtml = (await serverHtml(facts({ siteMode: "live" }))).html;
+    expect(liveHtml).not.toMatch(/demonstration|Current site status/);
+    expect(liveHtml).toContain("Prices");
+    const failed = (await serverHtml(null)).html;
+    expect(failed).toContain('data-testid="terms-unavailable"');
+    expect(failed).not.toMatch(/demonstration|hold the dates/);
+  });
+
+  it("reads the facts for the route from the public profile, and null when Convex can't be read", async () => {
+    const profile = { guestPolicy: policy({ newStayHoldMinutes: 45 }), siteMode: "live" as const, allInRates: true };
+    const read = vi.fn(async (operation: (client: { query: () => Promise<unknown> }) => Promise<unknown>) => operation({ query: async () => profile }));
+    vi.doMock("@/lib/server/convex-read", () => ({ readConvex: read }));
+    const { getGuestFacts } = await import("@/lib/server/guest-facts");
+    expect(await getGuestFacts()).toEqual({ policy: profile.guestPolicy, siteMode: "live", allInRates: true });
+    read.mockResolvedValueOnce(null);
+    expect(await getGuestFacts()).toBeNull();
+    vi.doUnmock("@/lib/server/convex-read");
   });
 });
 

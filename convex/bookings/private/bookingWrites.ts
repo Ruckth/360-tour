@@ -11,7 +11,8 @@ import { ensureLinkedOrder } from '../../pos/model';
 import { calculateDirectQuote } from '../../shared/pricing';
 import { assertPositiveInt, assertValidEmail, assertValidIsoDate } from '../../shared/validation';
 import { captureAffiliateSnapshot, couponUnavailable, couponVersion, holdCouponRedemption, resolveMarketingAttribution, syncAffiliateCredit } from '../../marketing/model';
-import { getEffectiveSettings } from '../../settings/model';
+import { getEffectiveSettings, getGuestPolicy } from '../../settings/model';
+import { policySnapshot } from '../../shared/guestPolicy';
 import { type MarketingCapture } from '../../shared/marketingAttribution';
 import { resortLocalParts } from '../../shared/time';
 import { blockBookingDates } from './availabilityWrites';
@@ -217,10 +218,12 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 	const accessToken = crypto.randomUUID();
 	const { guestPhoneDigits, guestEmailNormalized } = guestLookupFields({ guestPhone, guestEmail });
 	const createdAt = Date.now();
+	// The policy in force now: it sets the hold and is saved with the stay (its cancellation text stays this version).
+	const guestPolicy = await getGuestPolicy(ctx);
 	const marketingAttribution = input.source !== 'admin' && input.marketing
 		? await resolveMarketingAttribution(ctx, input.marketing, createdAt) : undefined;
 	const unpaidHoldExpiresAt = input.source === 'admin' && !rangeOffer ? undefined
-		: createdAt + (await getEffectiveSettings(ctx)).bookingRules.unpaidHoldMinutes * 60_000;
+		: createdAt + guestPolicy.newStayHoldMinutes * 60_000;
 	const bookingId = await ctx.db.insert('bookings', {
 		propertyId: property._id,
 		guestName,
@@ -248,6 +251,7 @@ export async function createBookingRecord(ctx: MutationCtx, input: BookingInput,
 		createdBy: actor,
 		...(input.guestEmailsOff ? { guestEmailsOff: true } : {}),
 		...(input.termsAcceptance && input.source !== 'admin' ? { termsAcceptance: input.termsAcceptance } : {}),
+		policySnapshot: policySnapshot(guestPolicy, createdAt),
 		createdAt,
 		unpaidHoldExpiresAt
 	});
