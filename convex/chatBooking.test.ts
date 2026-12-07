@@ -1,7 +1,7 @@
 import { markBookingPaid } from './bookings/model';
 import { generateTestReply } from './testing/turn.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
-import { asTestOwner } from './testing/staff.test-support';
+import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 // @vitest-environment edge-runtime
 
 import { convexTest } from "convex-test";
@@ -488,6 +488,27 @@ describe("get_my_bookings / cancel_booking", () => {
         sessionId, reference: confirmationCode, turnStartedAt: Date.now(),
       }),
     ).rejects.toThrow("cancelled by the host");
+  });
+
+  it.each(["reserved", "submitted"] as const)("refuses to cancel in chat while a %s bank transfer check holds the stay (W1a)", async (state) => {
+    const { t, sessionId } = await setup("whatsapp");
+    const { confirmationCode, bookingId } = await bookViaChat(t, sessionId);
+    const checkId = await t.run(async (ctx) => {
+      const branchId = await seedTestBranch(ctx);
+      const id = await ctx.db.insert("guestTransferChecks", {
+        bookingId, branchId, attemptKey: "1", reference: confirmationCode, amountMinor: 100, currency: "THB", bookingRevision: 0,
+        account: { version: 1, bankName: "Bank", accountName: "Resort", accountNumber: "1234567890" }, accountKey: "1234567890",
+        subjectHash: "test", state, createdAt: Date.now(), dueAt: Date.now() + 3_600_000,
+        ...(state === "submitted" ? { submittedAt: Date.now(), deadlineAt: Date.now() + 3_600_000 } : {}),
+      });
+      await ctx.db.patch(bookingId, { activeTransferCheckId: id });
+      return id;
+    });
+    for (const turnStartedAt of [Date.now(), Date.now() + 1]) {
+      await expect(t.mutation(internal.bookings.bookings.cancelChatBooking, { sessionId, reference: confirmationCode, turnStartedAt }))
+        .rejects.toThrow("staff must check it before it can be cancelled");
+    }
+    expect((await listBookings(t))[0]).toMatchObject({ status: "pending", activeTransferCheckId: checkId });
   });
 
   it("cancels through generateReply across two guest messages", async () => {

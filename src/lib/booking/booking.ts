@@ -47,14 +47,16 @@ function urlCount(value: string): number | undefined {
 
 /**
  * Starting party from booking-link params. Explicit adults/children win; adults are derived
- * from the total guest count only when the adults value is missing. Capacity is checked later.
+ * from the total guest count only when the adults value is missing. With no party in the link
+ * the stay starts for two adults, or fewer when the villa sleeps fewer. Capacity is checked later.
  */
-export function initialGuestCounts({ guests, adults, children }: { guests: string; adults: string; children: string }) {
+export function initialGuestCounts({ guests, adults, children, maxGuests }: { guests: string; adults: string; children: string; maxGuests?: number }) {
   const childCount = Math.max(0, urlCount(children) ?? 0);
   const explicitAdults = urlCount(adults);
-  const totalGuests = Math.max(1, urlCount(guests) ?? 1);
+  const totalGuests = urlCount(guests);
+  const defaultAdults = Math.min(2, (maxGuests ?? 2) - childCount);
   return {
-    adults: Math.max(1, explicitAdults ?? totalGuests - childCount),
+    adults: Math.max(1, explicitAdults ?? (totalGuests !== undefined ? Math.max(1, totalGuests) - childCount : defaultAdults)),
     children: childCount,
   };
 }

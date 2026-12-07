@@ -2,7 +2,7 @@ import { checkoutExpiresAt } from '../../shared/siteSettings';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { attemptKey, bookingRevision, cleanReason, effectiveTime, resolveNotify } from '../../shared/bookingMoney';
+import { attemptKey, bookingRevision, cleanReason, effectiveTime, resolveNotify, TRANSFER_CHECK_OPEN } from '../../shared/bookingMoney';
 import { activeSourceLink, orderLineLinks } from '../../pos/model';
 import { isSettledOrder, markOrderValueStale } from '../../pos/model';
 import { lineNet, orderTitle, roundMoney } from '../../shared/orderMath';
@@ -195,6 +195,7 @@ export async function cancelStayRecord(ctx: MutationCtx, booking: Booking, input
 	if (checkoutExpiresAt(booking) > Date.now()) {
 		throw new Error('The Stripe checkout is active. Wait for it to expire before cancelling.');
 	}
+	if (booking.activeTransferCheckId) throw new ConvexError(TRANSFER_CHECK_OPEN);
 	const reason = cleanReason(input.reason, 'Reason', false);
 	const effectiveAt = effectiveTime(input.effectiveAt);
 	const money = stayMoney(booking);

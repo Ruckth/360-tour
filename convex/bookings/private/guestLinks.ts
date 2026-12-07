@@ -128,7 +128,7 @@ async function writeLink(ctx: MutationCtx, booking: Doc<'bookings'>, next: LinkF
  */
 export function linkableStay(booking: Doc<'bookings'>) {
 	if (booking.status === 'cancelled') return false;
-	const lapsedHold = booking.source !== 'admin' && booking.status === 'pending' && booking.paymentStatus !== 'paid' && bookingHoldExpiresAt(booking) <= Date.now();
+	const lapsedHold = booking.source !== 'admin' && booking.status === 'pending' && booking.paymentStatus !== 'paid' && !booking.activeTransferCheckId && bookingHoldExpiresAt(booking) <= Date.now();
 	return !lapsedHold;
 }
 

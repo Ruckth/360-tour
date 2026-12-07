@@ -7,14 +7,14 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { assertStayPrice, bookingRevision, cleanReason, effectiveTime, resolveNotify, type BookingPatch } from '../../shared/bookingMoney';
+import { assertStayPrice, bookingRevision, cleanReason, effectiveTime, resolveNotify, TRANSFER_CHECK_OPEN, type BookingPatch } from '../../shared/bookingMoney';
 import { demoCode } from '../../shared/codes';
 import { resortTodayIso } from '../../shared/time';
 import { refundMethod } from '../../shared/financeValidators';
 import { deletePlaceholderOrders, orderDeleteBlocker, schedulePointsSource } from '../../pos/model';
 import { roundMoney } from '../../shared/orderMath';
 import { calculateDirectQuote } from '../../shared/pricing';
-import { stayMoney } from '../../shared/stayMoney';
+import { checkoutBalance, stayMoney } from '../../shared/stayMoney';
 import { quoteCouponBooking } from '../../marketing/model';
 import { appendRecordHistory } from '../../settings/model';
 import { assertMoney, satangToBaht } from '../../shared/money';
@@ -27,6 +27,14 @@ function assertNotCancelled(booking: Doc<'bookings'>): void {
 	if (booking.status === 'cancelled') {
 		throw new Error('This booking was cancelled.');
 	}
+}
+
+export { checkoutBalance };
+
+/** Pending or confirmed stays may pay their remaining, unwaived balance online (card or guest transfer). */
+export function isPayable(booking: Doc<'bookings'>) {
+	return (booking.status === 'pending' || booking.status === 'confirmed') &&
+		(booking.paymentStatus === 'pending' || booking.paymentStatus === 'paid' || isDocumentedLiveRefund(booking)) && checkoutBalance(booking) > 0;
 }
 
 export function isDocumentedLiveRefund(booking: Doc<'bookings'>) {
@@ -77,6 +85,8 @@ export async function recordStayPayment(ctx: MutationCtx, bookingId: Id<'booking
 	if (input.origin !== 'online' && checkoutExpiresAt(booking) > Date.now()) {
 		throw new Error('An active Stripe checkout must expire before changing this booking manually.');
 	}
+	// The staff transfer confirmation releases its own check in the same transaction before posting.
+	if (booking.activeTransferCheckId) throw new ConvexError(TRANSFER_CHECK_OPEN);
 	const money = stayMoney(booking);
 	const unpriced = Boolean(booking.rangeOffer && !booking.rangeFinal);
 	const due = unpriced ? stayDepositDue(booking.rangeOffer!, money.net, booking.providerRefundWaived) : money.owed;
@@ -273,6 +283,7 @@ export function assertBookingEditable(booking: Doc<'bookings'>) {
 	if (checkoutExpiresAt(booking) > Date.now()) {
 		throw new Error('The guest has a Stripe checkout open. Wait for it to finish or expire before editing.');
 	}
+	if (booking.activeTransferCheckId) throw new ConvexError(TRANSFER_CHECK_OPEN);
 }
 
 /** One read-only policy for preview and save, including override reset and frozen coupon rules. */
@@ -367,6 +378,7 @@ export function deleteBlocker(booking: Doc<'bookings'>, now: number): string | n
 	if (checkoutExpiresAt(booking) > now) {
 		return 'The guest has a Stripe checkout open. Wait for it to expire before deleting.';
 	}
+	if (booking.activeTransferCheckId) return TRANSFER_CHECK_OPEN;
 	return null;
 }
 

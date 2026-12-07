@@ -41,7 +41,7 @@ export function stayEligibility(stay: Doc<'bookings'>, facts: StayFacts): Eligib
 		return { cancel: 'unavailable', change: 'request', blocker: 'started' };
 	}
 	const request = (blocker: Blocker): Eligibility => ({ cancel: 'request', change: 'request', blocker });
-	if (checkoutExpiresAt(stay) > facts.now) return { cancel: 'wait', change: 'request', blocker: 'payment_open' };
+	if (checkoutExpiresAt(stay) > facts.now || stay.activeTransferCheckId) return { cancel: 'wait', change: 'request', blocker: 'payment_open' };
 	const money = stayMoney(stay);
 	if (money.gross > 0 || money.net > 0 || stay.paymentStatus !== 'pending') return request('money');
 	if (stay.status !== 'pending') return request('confirmed');

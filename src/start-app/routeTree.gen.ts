@@ -26,6 +26,7 @@ import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminStaffRouteImport } from './routes/admin.staff'
 import { Route as AdminStockRouteImport } from './routes/admin.stock'
 import { Route as AdminTodayRouteImport } from './routes/admin.today'
+import { Route as AdminTransfersRouteImport } from './routes/admin.transfers'
 import { Route as DevCheckoutPreviewRouteImport } from './routes/dev.checkout-preview'
 import { Route as ServiceFulfillmentIndexRouteImport } from './routes/service-fulfillment.index'
 import { Route as ServiceFulfillmentAppointmentIdRouteImport } from './routes/service-fulfillment.$appointmentId'
@@ -164,6 +165,11 @@ const AdminStockRoute = AdminStockRouteImport.update({
 const AdminTodayRoute = AdminTodayRouteImport.update({
   id: '/today',
   path: '/today',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminTransfersRoute = AdminTransfersRouteImport.update({
+  id: '/transfers',
+  path: '/transfers',
   getParentRoute: () => AdminRoute,
 } as any)
 const DevCheckoutPreviewRoute = DevCheckoutPreviewRouteImport.update({
@@ -481,6 +487,7 @@ export interface FileRoutesByFullPath {
   '/admin/staff': typeof AdminStaffRouteWithChildren
   '/admin/stock': typeof AdminStockRouteWithChildren
   '/admin/today': typeof AdminTodayRoute
+  '/admin/transfers': typeof AdminTransfersRoute
   '/dev/checkout-preview': typeof DevCheckoutPreviewRoute
   '/service-fulfillment/$appointmentId': typeof ServiceFulfillmentAppointmentIdRoute
   '/{-$locale}/account': typeof Char123LocaleChar125AccountRouteWithChildren
@@ -550,6 +557,7 @@ export interface FileRoutesByTo {
   '/admin/questions': typeof AdminQuestionsRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/today': typeof AdminTodayRoute
+  '/admin/transfers': typeof AdminTransfersRoute
   '/dev/checkout-preview': typeof DevCheckoutPreviewRoute
   '/service-fulfillment/$appointmentId': typeof ServiceFulfillmentAppointmentIdRoute
   '/{-$locale}/chat': typeof Char123LocaleChar125ChatRoute
@@ -623,6 +631,7 @@ export interface FileRoutesById {
   '/admin/staff': typeof AdminStaffRouteWithChildren
   '/admin/stock': typeof AdminStockRouteWithChildren
   '/admin/today': typeof AdminTodayRoute
+  '/admin/transfers': typeof AdminTransfersRoute
   '/dev/checkout-preview': typeof DevCheckoutPreviewRoute
   '/service-fulfillment/$appointmentId': typeof ServiceFulfillmentAppointmentIdRoute
   '/{-$locale}/account': typeof Char123LocaleChar125AccountRouteWithChildren
@@ -698,6 +707,7 @@ export interface FileRouteTypes {
     | '/admin/staff'
     | '/admin/stock'
     | '/admin/today'
+    | '/admin/transfers'
     | '/dev/checkout-preview'
     | '/service-fulfillment/$appointmentId'
     | '/{-$locale}/account'
@@ -767,6 +777,7 @@ export interface FileRouteTypes {
     | '/admin/questions'
     | '/admin/settings'
     | '/admin/today'
+    | '/admin/transfers'
     | '/dev/checkout-preview'
     | '/service-fulfillment/$appointmentId'
     | '/{-$locale}/chat'
@@ -839,6 +850,7 @@ export interface FileRouteTypes {
     | '/admin/staff'
     | '/admin/stock'
     | '/admin/today'
+    | '/admin/transfers'
     | '/dev/checkout-preview'
     | '/service-fulfillment/$appointmentId'
     | '/{-$locale}/account'
@@ -1043,6 +1055,13 @@ declare module '@tanstack/react-router' {
       path: '/today'
       fullPath: '/admin/today'
       preLoaderRoute: typeof AdminTodayRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/transfers': {
+      id: '/admin/transfers'
+      path: '/transfers'
+      fullPath: '/admin/transfers'
+      preLoaderRoute: typeof AdminTransfersRouteImport
       parentRoute: typeof AdminRoute
     }
     '/dev/checkout-preview': {
@@ -1510,6 +1529,7 @@ interface AdminRouteChildren {
   AdminStaffRoute: typeof AdminStaffRouteWithChildren
   AdminStockRoute: typeof AdminStockRouteWithChildren
   AdminTodayRoute: typeof AdminTodayRoute
+  AdminTransfersRoute: typeof AdminTransfersRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminCheckoutPreviewRoute: typeof AdminCheckoutPreviewRoute
   AdminCustomersIdRoute: typeof AdminCustomersIdRoute
@@ -1532,6 +1552,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminStaffRoute: AdminStaffRouteWithChildren,
   AdminStockRoute: AdminStockRouteWithChildren,
   AdminTodayRoute: AdminTodayRoute,
+  AdminTransfersRoute: AdminTransfersRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminCheckoutPreviewRoute: AdminCheckoutPreviewRoute,
   AdminCustomersIdRoute: AdminCustomersIdRoute,

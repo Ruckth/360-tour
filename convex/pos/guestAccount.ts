@@ -85,7 +85,7 @@ type BookingStatus = Infer<typeof bookingStatus>;
 function stayStatus(booking: Doc<'bookings'>, day: string, now: number): BookingStatus {
 	if (booking.status === 'cancelled') return 'cancelled';
 	if (booking.status === 'pending') {
-		const expires = booking.paymentStatus !== 'paid' && (booking.source !== 'admin' || booking.rangeOffer);
+		const expires = booking.paymentStatus !== 'paid' && (booking.source !== 'admin' || booking.rangeOffer) && !booking.activeTransferCheckId;
 		return booking.checkOut < day || (expires && bookingHoldExpiresAt(booking) <= now) ? 'ended' : 'pending_payment';
 	}
 	const state = stayState(booking, day);

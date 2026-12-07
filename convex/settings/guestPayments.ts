@@ -1,0 +1,128 @@
+import { ConvexError, v } from 'convex/values';
+import { publicQuery, staffMutation, staffQuery } from '../auth/model';
+import { transferSetup } from '../bookings/model';
+import { getSiteSettingsRow, readGuestPayments, resolveGuestPayments, TRANSFER_CHECK_HOURS, type TransferAccount } from './model';
+import { appendRecordHistory } from './recordWriter';
+
+/**
+ * W1a: how guests pay. The owner keeps the resort's bank account here and turns each new way to pay
+ * on. Every switch is off until saved on: missing configuration offers nothing new. Saving an account
+ * never turns transfer on by itself, and turning a switch off stops new attempts only; checks already
+ * waiting still finish (bookings/transferChecks.ts). The plain readers live in settings/model.ts.
+ */
+
+const TAX_ID = /^\d{13}$/;
+
+/** A Thai 13-digit tax or citizen ID with a valid check digit. */
+export function validThaiTaxId(value: string) {
+  if (!TAX_ID.test(value)) return false;
+  const digits = [...value].map(Number);
+  const sum = digits.slice(0, 12).reduce((total, digit, index) => total + digit * (13 - index), 0);
+  return (11 - (sum % 11)) % 10 === digits[12];
+}
+
+function cleanText(value: string, label: string, max: number) {
+  const text = value.trim().replace(/\s+/g, ' ');
+  if (text.length < 2 || text.length > max) throw new ConvexError(`${label} must be 2–${max} characters.`);
+  return text;
+}
+
+/** Bank, account name and number as guests will copy them; the PromptPay ID is digits only. */
+export function cleanTransferAccount(input: { bankName: string; accountName: string; accountNumber: string; promptPayId?: string }) {
+  const accountNumber = input.accountNumber.trim().replace(/\s+/g, ' ');
+  const digits = accountNumber.replace(/\D/g, '');
+  if (!/^[\d\s-]+$/.test(accountNumber) || digits.length < 6 || digits.length > 20) {
+    throw new ConvexError('Enter the account number as 6–20 digits (dashes and spaces are allowed).');
+  }
+  const promptPayId = input.promptPayId?.replace(/[\s-]/g, '') || undefined;
+  if (promptPayId !== undefined && !validThaiTaxId(promptPayId)) {
+    throw new ConvexError('Enter the company tax ID registered for PromptPay (13 digits), or leave it empty.');
+  }
+  return {
+    bankName: cleanText(input.bankName, 'Bank name', 80),
+    accountName: cleanText(input.accountName, 'Account name', 120),
+    accountNumber,
+    ...(promptPayId ? { promptPayId } : {}),
+  };
+}
+
+function sameAccount(a: Omit<TransferAccount, 'version'>, b: TransferAccount | null) {
+  return !!b && a.bankName === b.bankName && a.accountName === b.accountName && a.accountNumber === b.accountNumber && a.promptPayId === b.promptPayId;
+}
+
+/** Whether the server can start a hosted card checkout (the existing Stripe path). */
+function cardConfigured() {
+  return Boolean(process.env.STRIPE_SECRET_KEY?.trim() && process.env.STRIPE_WEBHOOK_SECRET?.trim());
+}
+
+/**
+ * The owner's view: saved settings plus what guests can actually use now. Transfer reads as `on`
+ * only when guests are really offered it: a till moving to payment attempts (`till_mode`) or a
+ * missing main branch (`no_branch`) blocks it even with the switch on, and is shown either way.
+ */
+export const get = staffQuery({
+  capability: 'settings',
+  args: {},
+  handler: async (ctx) => {
+    const settings = await readGuestPayments(ctx);
+    const setup = settings.transferAccount ? await transferSetup(ctx, { ignoreSwitch: true }) : null;
+    const transfer = !settings.transferAccount ? 'needs_account' as const
+      : setup && 'blocker' in setup ? setup.blocker
+      : settings.stayGuestTransfer ? 'on' as const : 'off' as const;
+    return { ...settings, readiness: { transfer, card: cardConfigured() } };
+  },
+});
+
+const accountInput = v.object({ bankName: v.string(), accountName: v.string(), accountNumber: v.string(), promptPayId: v.optional(v.string()) });
+
+/** Omitted fields keep their saved value. `transferAccount: null` removes the account (transfer then stops). */
+export const update = staffMutation({
+  capability: 'settings',
+  args: {
+    expectedRevision: v.number(),
+    stayGuestTransfer: v.optional(v.boolean()),
+    rememberGuestDetails: v.optional(v.boolean()),
+    transferAccount: v.optional(v.union(v.null(), accountInput)),
+    transferCheckHours: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const row = await getSiteSettingsRow(ctx);
+    const before = resolveGuestPayments(row);
+    if (args.expectedRevision !== before.revision) throw new ConvexError('Payment settings changed. Review the latest settings and try again.');
+    if (args.transferCheckHours !== undefined && (!Number.isInteger(args.transferCheckHours)
+      || args.transferCheckHours < TRANSFER_CHECK_HOURS.min || args.transferCheckHours > TRANSFER_CHECK_HOURS.max)) {
+      throw new ConvexError(`Give staff ${TRANSFER_CHECK_HOURS.min}–${TRANSFER_CHECK_HOURS.max} whole hours to check a transfer.`);
+    }
+    let transferAccount = before.transferAccount;
+    if (args.transferAccount === null) transferAccount = null;
+    else if (args.transferAccount) {
+      const clean = cleanTransferAccount(args.transferAccount);
+      if (!sameAccount(clean, transferAccount)) transferAccount = { ...clean, version: (row?.guestPaymentConfig?.transferAccount?.version ?? 0) + 1 };
+    }
+    const stayGuestTransfer = args.stayGuestTransfer ?? before.stayGuestTransfer;
+    if (stayGuestTransfer && !transferAccount) throw new ConvexError('Save the bank account before turning on bank transfer.');
+    const now = Date.now();
+    const guestPaymentConfig = {
+      revision: before.revision + 1,
+      stayGuestTransfer,
+      rememberGuestDetails: args.rememberGuestDetails ?? before.rememberGuestDetails,
+      ...(transferAccount ? { transferAccount } : {}),
+      transferCheckHours: args.transferCheckHours ?? before.transferCheckHours,
+      updatedAt: now,
+      updatedByEmail: ctx.staff.email,
+    };
+    if (row) await ctx.db.patch(row._id, { guestPaymentConfig });
+    else await ctx.db.insert('siteSettings', { key: 'default', guestPaymentConfig, updatedAt: now, updatedByEmail: ctx.staff.email });
+    const after = resolveGuestPayments({ guestPaymentConfig });
+    await appendRecordHistory(ctx, { entityType: 'guestPayments', entityId: 'default', actor: ctx.staff.email, kind: 'updated', before, after });
+    return { revision: after.revision };
+  },
+});
+
+/** The guest-side switches only; no bank details (those are shown per booking, to its link holder). */
+export const publicSwitches = publicQuery({
+  returns: v.object({ rememberGuestDetails: v.boolean() }),
+  reason: 'Anonymous guest switches with no account or booking data.',
+  args: {},
+  handler: async (ctx) => ({ rememberGuestDetails: (await readGuestPayments(ctx)).rememberGuestDetails }),
+});

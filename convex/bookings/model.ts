@@ -11,3 +11,4 @@ export { bookingSnapshot, appendBookingHistory, writeBooking } from './private/m
 export type { ChatCouponSnapshot } from '../shared/chatCouponTypes';
 export { readChatLinkedStay } from './private/chatLinkedStay';
 export { applyGuestRule, moveGuestLinks } from './private/guestLinks';
+export { completeTransferSettlement, prepareTransferSettlement, transferSetup, type PreparedTransferSettlement, type TransferSettlementInput } from './private/transferCheck';

@@ -25,8 +25,9 @@ import { guestPolicyFrom, stayTerms } from '../shared/guestPolicy';
 import { assertValidEmail } from '../shared/validation';
 import { currentClaim, durableToolValidator, durableTurnValidator, startDurablePreparation, withDurableTool } from '../messaging/model';
 import { queueCancellationEmail } from './private/stays';
-import { checkoutBalance } from './payments/stripe';
+import { checkoutBalance } from './private/stays';
 import { guestPayment, guestPayState, holdExpired } from './private/guestPay';
+import { activeCheck, transferReceiptNumber } from './private/transferCheck';
 
 function assertBookingAccess(
 	booking: Doc<'bookings'>,
@@ -193,8 +194,12 @@ export const getById = publicQuery({
 		// Read only after access is established, so an unauthorized link learns nothing about the stay.
 		const property = await ctx.db.get(booking.propertyId);
 		const { rangeOffer, payState, amountDue } = await guestPayment(ctx, booking, property, Date.now());
+		// An open bank transfer check keeps the dates until staff decide (bookings/transferChecks.ts).
+		const transferDueAt = (await activeCheck(ctx, booking))?.dueAt ?? 0;
 		const holdExpiresAt = payState === 'payable' && booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer)
-			? bookingHoldExpiresAt(booking) : undefined;
+			? Math.max(bookingHoldExpiresAt(booking), transferDueAt) : undefined;
+		// A stay paid by a confirmed transfer shows the till's numbered receipt, never the booking's own code.
+		const transferReceipt = booking.paymentStatus === 'paid' ? await transferReceiptNumber(ctx, booking._id) : null;
 		const pendingTerms = args.accessToken && payState === 'payable'
       ? rangeOffer && !booking.rangeFinal && booking.termsAcceptance?.version !== rangeOffer.termsVersion
         ? { version: rangeOffer.termsVersion, cancellationPolicy: rangeOffer.cancellationPolicy }
@@ -209,7 +214,7 @@ export const getById = publicQuery({
 			id: _id, amount, currency, offer: depositOffer,
 		}));
 		// `terms`: the cancellation terms this stay keeps (W11); never today's Settings presented as the guest's.
-		return { ...toPublicBooking(booking), pendingTerms, terms: stayTerms(booking), rangeDeposits,
+		return { ...toPublicBooking(booking), ...(transferReceipt ? { receiptNumber: transferReceipt } : {}), pendingTerms, terms: stayTerms(booking), rangeDeposits,
       rangeDepositsTruncated: deposits ? deposits.length > depositLimit : undefined, propertyName: rangeOffer?.propertyName ?? property?.name, payState,
       amountDue, holdExpiresAt,
       rangeOffer, rangeFinal: booking.rangeFinal ? { rate: booking.rangeFinal.rate, condition: booking.rangeFinal.condition } : undefined,
@@ -500,7 +505,7 @@ async function loadConfirmProposal(ctx: QueryCtx | MutationCtx, token: string) {
 	if (pending.bookingId && (!booking
 		|| (booking.status !== 'pending' && booking.status !== 'confirmed')
 		|| stayMoney(booking).net >= booking.total
-		|| (booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && bookingHoldExpiresAt(booking) <= Date.now()))) return null;
+		|| (booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && !booking.activeTransferCheckId && bookingHoldExpiresAt(booking) <= Date.now()))) return null;
 	return { session, pending, booking };
 }
 
@@ -659,6 +664,9 @@ export const cancelChatBooking = internalMutation({
 		}
 		if (checkoutExpiresAt(booking) > Date.now()) {
 			throw new Error('The payment checkout is active. Please wait for it to expire before cancelling.');
+		}
+		if (booking.activeTransferCheckId) {
+			throw new Error('A bank transfer is open for this booking, and staff must check it before it can be cancelled. Offer to connect the guest with the host.');
 		}
 
 		const pending = session.pendingCancellation;

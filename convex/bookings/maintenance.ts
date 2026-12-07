@@ -16,7 +16,9 @@ export const expireBookingHold = internalMutation({
       !booking ||
       (booking.source === 'admin' && !booking.rangeOffer) ||
       booking.status !== 'pending' ||
-      booking.paymentStatus === 'paid'
+      booking.paymentStatus === 'paid' ||
+      // Closing the guest's transfer check runs expiry again, once.
+      booking.activeTransferCheckId
     )
       return;
     // Staff edits bump the revision but must not disable expiry. Always re-read the

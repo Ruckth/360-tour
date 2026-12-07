@@ -263,7 +263,7 @@ function LiveBookingFunnel({
   initialCheckIn = "",
   initialCheckOut = "",
   initialNights = "",
-  initialGuests = "1",
+  initialGuests = "",
   initialAdults = "",
   initialChildren = "",
   initialProperty = "garden-suite",
@@ -306,6 +306,7 @@ function LiveBookingFunnel({
     guests: initialGuests,
     adults: initialAdults,
     children: initialChildren,
+    maxGuests: (rows.find(row => row.slug === initialProperty) ?? rows[0]).maxGuests,
   });
 
   const [step, setStep] = useState<BookingStep>("select");

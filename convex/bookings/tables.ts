@@ -8,11 +8,14 @@ import { v } from 'convex/values';
 import { bookingPriceOverride, stayPaymentOrigin, storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
 import { marketingAttributionValidator } from '../shared/marketingAttribution';
 import { policySnapshotValidator } from '../shared/guestPolicyValidators';
+import { messageLanguage } from '../shared/guestProfileOptions';
+import { transferTables } from './transferTables';
 import { tripTables } from './tripTables';
 
 // Owned by bookings; assembled only by convex/schema.ts.
 export const bookingsTables = {
   ...tripTables,
+  ...transferTables,
   bookingConfirmationDeliveries: defineTable({
     bookingId: v.id('bookings'), recipient: confirmationRecipient,
     generation: v.string(), attempt: v.number(),
@@ -144,6 +147,13 @@ export const bookingsTables = {
 		affiliateSnapshot: v.optional(affiliateSnapshot),
 		/** W11: the guest policy in force when the stay was created (shared/guestPolicy); its cancellation text stays this version when Settings change. */
 		policySnapshot: v.optional(policySnapshotValidator),
+		/** W1a: the guest's site language when they booked online (one of the 11 site locales); absent for staff and older stays. */
+		guestLocale: v.optional(messageLanguage),
+		/**
+		 * W1a: the guest bank transfer check that holds this stay (bookings/transferChecks.ts). While set, no
+		 * other payment, edit or cancellation may touch the stay until staff confirm or close the check.
+		 */
+		activeTransferCheckId: v.optional(v.id('guestTransferChecks')),
 		/** Bumped on every staff/system write that goes through lib/bookingMoney; absent = 0. */
 		revision: v.optional(v.number()),
 		stayStatusTransition: v.optional(v.object({ revision: v.number(), actor: v.string(), reason: v.optional(v.string()), at: v.optional(v.number()) })),
@@ -277,7 +287,11 @@ export const bookingsTables = {
 		cancelledBy: v.optional(v.string()),
 		cancelReason: v.optional(v.string()),
 		amendedAt: v.optional(v.number()),
-		amendedBy: v.optional(v.string())
+		amendedBy: v.optional(v.string()),
+		/** W1a: the bank credit staff matched to a guest transfer check before this payment was posted. */
+		bankEvidence: v.optional(v.object({
+			checkId: v.id('guestTransferChecks'), accountKey: v.string(), creditKey: v.string(), receivedAt: v.number()
+		}))
 	})
 		.index('by_bookingId_and_recordedAt', ['bookingId', 'recordedAt'])
 		.index('by_bookingId_and_priceStage_and_status', ['bookingId', 'priceStage', 'status'])

@@ -4,7 +4,7 @@ import { cashierRulesFields } from '../shared/staffTypes';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { bookingRulesValidator, chatReplyLimitsValidator, siteModeValidator } from '../shared/siteSettings';
-import { calendarPreferenceFields } from './validators';
+import { calendarPreferenceFields, guestPaymentConfigValidator } from './validators';
 import { googleReviewSettings } from '../shared/googleReviews';
 
 import { intakePlacementsValidator, intakePreferencesValidator, propertyIntakePolicyValidator } from '../shared/intakeCatalog';
@@ -85,6 +85,8 @@ export const settingsTables = {
 		/** W11 guest switches (shared/siteSettings GuestSwitches); missing means the default (off / demo). */
 		siteMode: v.optional(siteModeValidator),
 		allInRates: v.optional(v.boolean()),
+		/** W1a: transfer account, switches and check window (settings/guestPayments.ts); missing means everything off. */
+		guestPaymentConfig: v.optional(guestPaymentConfigValidator),
 		ai: v.optional(
 			v.object({
 				tone: v.optional(v.string()),

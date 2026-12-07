@@ -45,6 +45,7 @@ const routeIds = [
   "/admin/stock/purchasing/receipts/$id",
   "/admin/stock/purchasing/requests/$id",
   "/admin/today",
+  "/admin/transfers",
   "/api/admin/chat/reply",
   "/api/admin/config-status",
   "/api/internal/villa-cache",

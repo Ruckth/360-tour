@@ -30,6 +30,8 @@ const state = vi.hoisted(() => ({
   sendTestEmail: vi.fn(),
   reconcileDirectPanel: vi.fn(),
   confirm: vi.fn(),
+  guestPayments: null as null | Record<string, unknown>,
+  updateGuestPayments: vi.fn(),
 }));
 
 vi.mock("@/components/admin/ConfirmDialog", () => ({ useConfirm: () => state.confirm }));
@@ -40,12 +42,14 @@ vi.mock("convex/react", () => ({
     if (name === "settings/settings:get") return state.settings;
     if (name === "settings/settings:channelHealth") return state.channelHealth;
     if (name === "settings/settings:serverConfig") return state.serverConfig;
+    if (name === "settings/guestPayments:get") return state.guestPayments;
     return undefined;
   },
   useMutation: (ref: FunctionReference<"mutation">) => {
     const name = getFunctionName(ref);
     if (name === "settings/settings:restore") return state.restore;
     if (name === "commerce/paymentCutover:reconcileDirectPanel") return state.reconcileDirectPanel;
+    if (name === "settings/guestPayments:update") return state.updateGuestPayments;
     return state.update;
   },
   usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }),
@@ -76,6 +80,7 @@ vi.mock("@/components/ui/time-picker", () => ({
 
 import { AdminSettingsView } from "@/components/admin/AdminSettingsView";
 import { PaymentsCutover } from "@/components/admin/checkout-rules/PaymentsCutover";
+import { GuestPaymentsSettings } from "@/components/admin/GuestPaymentsSettings";
 import type { RulesView } from "@/components/admin/checkout-rules/use-checkout-rules";
 import { StaffAccessProvider } from "@/components/admin/staff-access";
 
@@ -351,5 +356,61 @@ describe("PaymentsCutover open direct panel outcomes (M27)", () => {
     expect(row2.querySelectorAll<HTMLButtonElement>("button")[0].disabled).toBe(true);
     expect(row2.querySelectorAll<HTMLButtonElement>("button")[1].disabled).toBe(false);
     expect(row2.querySelectorAll<HTMLButtonElement>("button")[2].disabled).toBe(false);
+  });
+});
+
+describe("GuestPaymentsSettings (W1a)", () => {
+  const saved = {
+    revision: 3, stayGuestTransfer: false, rememberGuestDetails: false, transferAccount: null, transferCheckHours: 24,
+    updatedAt: null, updatedByEmail: null, readiness: { transfer: "needs_account", card: true },
+  };
+  const field = (id: string) => host.querySelector<HTMLInputElement>(`#${id}`)!;
+  const save = () => act(async () => { host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(); });
+
+  beforeEach(() => {
+    state.guestPayments = saved;
+    state.updateGuestPayments.mockReset().mockResolvedValue({ revision: 4 });
+  });
+
+  it("starts with every new way to pay off and saves the account without turning transfer on", async () => {
+    await render(createElement(GuestPaymentsSettings));
+    expect(host.textContent).toContain("Add the bank account to offer bank transfer.");
+    expect(host.textContent).toContain("Card checkout stays on.");
+    const switches = [...host.querySelectorAll<HTMLInputElement>('input[role="switch"], input[type="checkbox"]')];
+    expect(switches.length).toBe(2);
+    expect(switches.every((input) => !input.checked)).toBe(true);
+    await setInput(field("gp-bank"), "Kasikornbank");
+    await setInput(field("gp-name"), "Resort Co., Ltd.");
+    await setInput(field("gp-number"), "123-4-56789-0");
+    await setInput(field("gp-hours"), "12");
+    await save();
+    expect(state.updateGuestPayments).toHaveBeenCalledWith({
+      expectedRevision: 3, stayGuestTransfer: false, rememberGuestDetails: false, transferCheckHours: 12,
+      transferAccount: { bankName: "Kasikornbank", accountName: "Resort Co., Ltd.", accountNumber: "123-4-56789-0" },
+    });
+    expect(host.textContent).toContain("Saved.");
+  });
+
+  it.each([
+    ["on", "Guests can pay stays by bank transfer."],
+    ["off", "Guests are not offered bank transfer."],
+    ["till_mode", "while this till takes payments through the new payments panel"],
+    ["no_branch", "until the resort’s main branch is set up"],
+  ])("tells the owner what guests see when readiness is %s", async (transfer, text) => {
+    state.guestPayments = { ...saved, stayGuestTransfer: transfer !== "off", readiness: { transfer, card: false } };
+    await render(createElement(GuestPaymentsSettings));
+    expect(host.textContent).toContain(text);
+    expect(host.textContent).toContain("Card checkout is not configured on this server.");
+    if (transfer !== "on") expect(host.textContent).not.toContain("Guests can pay stays by bank transfer.");
+  });
+
+  it("shows the server refusal instead of a saved state", async () => {
+    state.updateGuestPayments.mockRejectedValue(Object.assign(new Error("refused"), { data: "Save the bank account before turning on bank transfer." }));
+    await render(createElement(GuestPaymentsSettings));
+    await act(async () => { host.querySelector<HTMLInputElement>('input[aria-label="Offer bank transfer to guests"]')!.click(); });
+    await save();
+    expect(state.updateGuestPayments).toHaveBeenCalledWith(expect.objectContaining({ stayGuestTransfer: true, transferAccount: null }));
+    expect(host.textContent).toContain("Save the bank account before turning on bank transfer.");
+    expect(host.textContent).not.toContain("Saved.");
   });
 });
