@@ -1,0 +1,150 @@
+// @vitest-environment happy-dom
+import type { Id } from "convex/_generated/dataModel";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GuestTransferCheck } from "@/components/pay/TransferInstructions";
+
+const state = vi.hoisted(() => ({
+  locale: "en",
+  options: undefined as undefined | { transfer: { offered: boolean; blocker: string | null; check: unknown }; guestLocale: string | null },
+  startTransfer: vi.fn(),
+  markSent: vi.fn(),
+}));
+
+vi.mock("convex/react", () => ({
+  useQuery: (ref: FunctionReference<"query">) => (getFunctionName(ref) === "bookings/transferChecks:stayPayOptions" ? state.options : undefined),
+  useMutation: (ref: FunctionReference<"mutation">) => {
+    const name = getFunctionName(ref);
+    if (name === "bookings/transferChecks:startTransfer") return state.startTransfer;
+    if (name === "bookings/transferChecks:markTransferSent") return state.markSent;
+    throw new Error(`Unexpected mutation ${name}`);
+  },
+}));
+// Pay strings arrive with WIRE-1, so the screens are checked by their message keys.
+vi.mock("@/platform/intl", () => ({
+  useLocale: () => state.locale,
+  useTranslations: () => (key: string, values?: Record<string, unknown>) => (values ? `${key}:${JSON.stringify(values)}` : key),
+}));
+
+import { StayPayMethods, payRailOrder } from "@/components/pay/StayPayMethods";
+
+const bookingId = "booking1" as Id<"bookings">;
+const accessToken = "guest-link-token";
+const check = (patch: Partial<GuestTransferCheck> = {}): GuestTransferCheck => ({
+  checkId: "check1" as Id<"guestTransferChecks">, state: "reserved", amountMinor: 2_167_500, currency: "THB", reference: "MIA-2611",
+  account: { bankName: "Kasikornbank", accountName: "Resort Co., Ltd.", accountNumber: "123-4-56789-0", promptPayId: "0105555123450" },
+  holdUntil: Date.parse("2026-11-14T05:00:00Z"), submittedAt: null, closeReason: null, receiptNumber: null, ...patch,
+});
+const offer = (current: GuestTransferCheck | null, offered = true) => {
+  state.options = { transfer: { offered, blocker: offered ? null : "off", check: current }, guestLocale: null };
+};
+
+let root: Root;
+let host: HTMLDivElement;
+const writeText = vi.fn();
+const onPayByCard = vi.fn();
+const render = (props: Partial<Parameters<typeof StayPayMethods>[0]> = {}) =>
+  act(async () => root.render(createElement(StayPayMethods, { bookingId, accessToken, locale: state.locale, onPayByCard, ...props })));
+const buttons = () => [...host.querySelectorAll("button")];
+const button = (text: string) => buttons().find(item => item.textContent?.startsWith(text));
+const click = (element: Element | undefined) => act(async () => { (element as HTMLElement).click(); });
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  writeText.mockReset().mockResolvedValue(undefined);
+  onPayByCard.mockReset();
+  state.locale = "en";
+  state.startTransfer.mockReset().mockResolvedValue(check());
+  state.markSent.mockReset().mockResolvedValue(check({ state: "submitted" }));
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+describe("ways to pay a stay (W1a)", () => {
+  it("puts bank transfer first for Thai guests and card first otherwise", async () => {
+    expect(payRailOrder("th")).toEqual(["transfer", "card"]);
+    expect(payRailOrder("en")).toEqual(["card", "transfer"]);
+    offer(null);
+    state.locale = "th";
+    await render();
+    expect(buttons().map(item => item.textContent)).toEqual(["transfertransferHint", "cardcardHint"]);
+    state.locale = "en";
+    await render();
+    expect(buttons().map(item => item.textContent)).toEqual(["cardcardHint", "transfertransferHint"]);
+  });
+
+  it("offers only the card while transfer is off", async () => {
+    offer(null, false);
+    await render();
+    expect(buttons().map(item => item.textContent)).toEqual(["cardcardHint"]);
+    await click(button("card"));
+    expect(onPayByCard).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the transfer the guest chose on the details step once, without another tap", async () => {
+    offer(null);
+    const acceptedTerms = { version: "2026-11", locale: "en" };
+    await render({ initialRail: "transfer", acceptedTerms });
+    await render({ initialRail: "transfer", acceptedTerms });
+    expect(state.startTransfer).toHaveBeenCalledTimes(1);
+    expect(state.startTransfer).toHaveBeenCalledWith({ bookingId, accessToken, acceptedTerms });
+    offer(check());
+    await render({ initialRail: "transfer", acceptedTerms });
+    expect(state.startTransfer).toHaveBeenCalledTimes(1);
+    expect(button("sent")).toBeDefined();
+  });
+
+  it("copies the exact amount and account digits, shows the QR and marks the transfer sent", async () => {
+    offer(check());
+    await render({ initialRail: "transfer" });
+    await click(host.querySelector('[aria-label="copy amount"]')!);
+    expect(writeText).toHaveBeenLastCalledWith("21675.00");
+    await click(host.querySelector('[aria-label="copy accountNumber"]')!);
+    expect(writeText).toHaveBeenLastCalledWith("1234567890");
+    await click(host.querySelector('[aria-label="copy reference"]')!);
+    expect(writeText).toHaveBeenLastCalledWith("MIA-2611");
+    expect(host.querySelector('svg[role="img"] path')?.getAttribute("d")).toMatch(/^M\d/);
+    expect(host.textContent).toContain(`sendBy:`);
+    await click(button("sent"));
+    expect(state.markSent).toHaveBeenCalledWith({ bookingId, accessToken, checkId: "check1" });
+    // Card stays open until the guest sends.
+    expect(button("payByCard")).toBeDefined();
+  });
+
+  it("shows no QR without a PromptPay ID", async () => {
+    offer(check({ account: { ...check().account, promptPayId: null } }));
+    await render({ initialRail: "transfer" });
+    expect(host.querySelector("svg[role=img]")).toBeNull();
+    expect(host.textContent).toContain("accountNumber");
+  });
+
+  it("hides the card once the transfer is sent, and shows the till receipt once staff confirm it", async () => {
+    offer(check({ state: "submitted", submittedAt: Date.parse("2026-11-14T04:00:00Z") }));
+    await render();
+    expect(host.textContent).toContain("checking:");
+    expect(button("card")).toBeUndefined();
+    expect(button("sent")).toBeUndefined();
+    offer(check({ state: "confirmed", receiptNumber: "R-000042" }));
+    await render();
+    expect(host.textContent).toBe('confirmed:{"receipt":"R-000042"}');
+  });
+
+  it("explains a released transfer and lets the guest try again or pay by card", async () => {
+    offer(check({ state: "closed", closeReason: "not_found" }));
+    await render({ initialRail: "transfer" });
+    expect(state.startTransfer).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("closed.not_found");
+    await click(button("tryAgain"));
+    expect(state.startTransfer).toHaveBeenCalledTimes(1);
+  });
+});
