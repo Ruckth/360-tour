@@ -159,10 +159,12 @@ it('holds a stay while Stripe confirms a completed but unpaid checkout, replays 
   expect(freed.stripeCheckoutSessionId).toBeUndefined();
   expect(freed.stripeCheckoutProcessingAt).toBeUndefined();
   expect((await t.run(ctx => ctx.db.query('stayGatewayEvents').collect())).map(row => [row.kind, row.state])).toEqual([['processing', 'done'], ['closed_unpaid', 'done']]);
-  // A refund status for money that is not a stay's is acknowledged and ignored.
+  // A refund status for money that is not (yet) a stay's is acknowledged and kept without a stay, for no one to act on.
   const refund = { id: 'evt_refund_other', created, type: 'refund.updated', data: { object: { id: 're_other', payment_intent: 'pi_other', amount: 100, currency: 'thb', status: 'pending' } } };
   expect((await signedStripeDelivery(t, refund)).status).toBe(200);
-  expect(await t.run(ctx => ctx.db.query('stayGatewayEvents').collect())).toHaveLength(2);
+  const kept = (await t.run(ctx => ctx.db.query('stayGatewayEvents').collect()))[2];
+  expect(kept).toMatchObject({ objectId: 're_other', paymentIntentId: 'pi_other', state: 'done' });
+  expect(kept.bookingId).toBeUndefined();
 });
 
 it('confirms a processing stay once from async_payment_succeeded and replays an older legacy completion of the same session', async () => {

@@ -97,19 +97,25 @@ export async function findGatewayEvent(ctx: QueryCtx, eventId: string) {
   return await ctx.db.query('stayGatewayEvents').withIndex('by_provider_and_eventId', q => q.eq('provider', 'stripe').eq('eventId', eventId)).unique();
 }
 
+/** Why a Thai QR event at an unproven webhook version waits for staff. */
+export function versionHoldNote(seen: string | undefined, proven: string) {
+  return `Stripe sent this with webhook API version ${seen ?? 'unknown'}, but Thai QR was proven with ${proven}. Check it in Stripe, then mark it done. Thai QR is back in test until the owner repeats the test payment.`;
+}
+
 /**
  * Stores one signed event once. A redelivery finds the first row and replays its result instead.
- * With Thai QR on, an event at a webhook version other than the proven one goes to staff (and Thai
- * QR back to trial): its payload may not read the way the proof did. Its money is still handled.
+ * With Thai QR on, any stay event at a webhook version other than the proven one puts Thai QR back
+ * in trial; a Thai QR event also goes to staff, since its payload may not read the way the proof
+ * did. Card events read the same fields at any version and carry on. Money is always handled.
  */
 export async function recordGatewayEvent(ctx: MutationCtx, event: StripeEventRef, facts: EventFacts) {
   const proven = await checkPromptPayEventVersion(ctx, event.apiVersion);
   const row: EventFacts = { ...facts };
-  if (proven !== null) {
+  if (proven !== null && facts.tender === 'promptpay') {
     delete row.nextCheckAt;
     Object.assign(row, {
       state: 'review', apiVersionExpected: proven,
-      note: `Stripe sent this with webhook API version ${event.apiVersion}, but Thai QR was proven with ${proven}. Check it in Stripe, then mark it done. Thai QR is back in test until the owner repeats the test payment.${facts.note ? ` ${facts.note}` : ''}`,
+      note: `${versionHoldNote(event.apiVersion, proven)}${facts.note ? ` ${facts.note}` : ''}`,
     });
   }
   return await ctx.db.insert('stayGatewayEvents', {

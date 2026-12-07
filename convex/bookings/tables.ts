@@ -97,8 +97,9 @@ export const bookingsTables = {
   receivedAt: v.number(),
   state: v.union(v.literal('waiting'), v.literal('review'), v.literal('done')),
   nextCheckAt: v.optional(v.number()),
-  checks: v.optional(v.number()),
   orphaned: v.optional(v.boolean()),
+  /** A Thai QR refund Stripe reported succeeded that the stay's ledger could not count yet: closes when it does. */
+  ledgerBehind: v.optional(v.boolean()),
   /** A refund Stripe has not sent (now) that the stay's ledger already counts as refunded, in minor units. */
   countedMinor: v.optional(v.number()),
   /** The webhook API version Thai QR was proven with, when this event came with another: staff close it. */

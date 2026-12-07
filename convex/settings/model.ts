@@ -42,11 +42,6 @@ export type GuestPaymentSettings = {
 export type PromptPayProof = NonNullable<NonNullable<Doc<'siteSettings'>['guestPaymentConfig']>['stripePromptPayProof']>;
 
 /**
- * W1a-2: the Stripe API version every Stripe request pins (Stripe-Version header). Webhook payloads
- * follow the endpoint's own version, which Stripe sends as the event's `api_version`; hosted
- * PromptPay turns on only when the proof payment's event used this same version.
- */
-/**
  * The Stripe API version our own requests pin (new hosted sessions). The webhook endpoint keeps its
  * own version: the Thai QR proof records the one its events carried, see promptPayReadiness.
  */
