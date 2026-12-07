@@ -1,7 +1,11 @@
 import { ConvexError, v } from 'convex/values';
 import { publicQuery, staffMutation, staffQuery } from '../auth/model';
 import { transferSetup } from '../bookings/model';
-import { getSiteSettingsRow, readGuestPayments, resolveGuestPayments, TRANSFER_CHECK_HOURS, type TransferAccount } from './model';
+import { normalizeEmail } from '../shared/validation';
+import {
+  getEffectiveSettings, getSiteSettingsRow, promptPayReadiness, readGuestPayments, resolveGuestPayments, STRIPE_API_VERSION, stripeConfigKey, stripeConfigured,
+  TRANSFER_CHECK_HOURS, type TransferAccount,
+} from './model';
 import { appendRecordHistory } from './recordWriter';
 
 /**
@@ -50,15 +54,11 @@ function sameAccount(a: Omit<TransferAccount, 'version'>, b: TransferAccount | n
   return !!b && a.bankName === b.bankName && a.accountName === b.accountName && a.accountNumber === b.accountNumber && a.promptPayId === b.promptPayId;
 }
 
-/** Whether the server can start a hosted card checkout (the existing Stripe path). */
-function cardConfigured() {
-  return Boolean(process.env.STRIPE_SECRET_KEY?.trim() && process.env.STRIPE_WEBHOOK_SECRET?.trim());
-}
-
 /**
- * The owner's view: saved settings plus what guests can actually use now. Transfer reads as `on`
- * only when guests are really offered it: a till moving to payment attempts (`till_mode`) or a
- * missing main branch (`no_branch`) blocks it even with the switch on, and is shown either way.
+ * The owner's view: saved settings plus what guests can actually use now, per way to pay. Transfer
+ * reads as `on` only when guests are really offered it: a till moving to payment attempts
+ * (`till_mode`) or a missing main branch (`no_branch`) blocks it even with the switch on, and is
+ * shown either way.
  */
 export const get = staffQuery({
   capability: 'settings',
@@ -69,7 +69,26 @@ export const get = staffQuery({
     const transfer = !settings.transferAccount ? 'needs_account' as const
       : setup && 'blocker' in setup ? setup.blocker
       : settings.stayGuestTransfer ? 'on' as const : 'off' as const;
-    return { ...settings, readiness: { transfer, card: cardConfigured() } };
+    const configKey = await stripeConfigKey();
+    const proof = settings.stripePromptPayProof;
+    return {
+      ...settings,
+      readiness: {
+        transfer,
+        card: stripeConfigured(),
+        promptpay: promptPayReadiness(settings, configKey),
+        /** The trial payment and refund for this Stripe account, waiting for the owner's confirmation. */
+        promptPayProof: proof && proof.configKey === configKey
+          ? { paymentIntentId: proof.paymentIntentId, apiVersion: proof.apiVersion, apiVersionMatches: proof.apiVersion === STRIPE_API_VERSION, provedAt: proof.provedAt, confirmedAt: proof.confirmedAt ?? null }
+          : null,
+        stripeApiVersion: STRIPE_API_VERSION,
+        /**
+         * A new booking's date hold, in minutes. Thai QR never extends it and needs 32 minutes of it
+         * left when the guest opens Stripe's page, so a short hold hides Thai QR on new bookings.
+         */
+        newStayHoldMinutes: (await getEffectiveSettings(ctx)).bookingRules.unpaidHoldMinutes,
+      },
+    };
   },
 });
 
@@ -84,6 +103,10 @@ export const update = staffMutation({
     rememberGuestDetails: v.optional(v.boolean()),
     transferAccount: v.optional(v.union(v.null(), accountInput)),
     transferCheckHours: v.optional(v.number()),
+    /** W1a-2: Thai QR on Stripe's page. Turning it on starts a trial for the owner's own test stay. */
+    stripeHostedPromptPay: v.optional(v.boolean()),
+    /** W1a-2: the owner checked the recorded trial payment (paid in a real bank app, browser closed) and its refund. */
+    confirmPromptPayProof: v.optional(v.literal(true)),
   },
   handler: async (ctx, args) => {
     const row = await getSiteSettingsRow(ctx);
@@ -102,12 +125,27 @@ export const update = staffMutation({
     const stayGuestTransfer = args.stayGuestTransfer ?? before.stayGuestTransfer;
     if (stayGuestTransfer && !transferAccount) throw new ConvexError('Save the bank account before turning on bank transfer.');
     const now = Date.now();
+    const stripeHostedPromptPay = args.stripeHostedPromptPay ?? before.stripeHostedPromptPay;
+    const configKey = await stripeConfigKey();
+    if (stripeHostedPromptPay && !before.stripeHostedPromptPay && !configKey) throw new ConvexError('Connect Stripe before turning on Thai QR.');
+    // Turning the switch on starts a trial for the owner's own stays; turning it off ends the trial.
+    const trialEmail = !stripeHostedPromptPay ? undefined
+      : before.stripeHostedPromptPay ? before.stripePromptPayTrialEmail ?? undefined : normalizeEmail(ctx.staff.email);
+    let proof = before.stripePromptPayProof ?? undefined;
+    if (args.confirmPromptPayProof) {
+      if (!stripeHostedPromptPay || !proof || proof.configKey !== configKey) throw new ConvexError('Make the Thai QR test payment and refund it first.');
+      if (proof.apiVersion !== STRIPE_API_VERSION) throw new ConvexError(`Set the Stripe webhook endpoint to API version ${STRIPE_API_VERSION}, then repeat the test payment.`);
+      if (!proof.confirmedAt) proof = { ...proof, confirmedAt: now, confirmedBy: ctx.staff.email };
+    }
     const guestPaymentConfig = {
       revision: before.revision + 1,
       stayGuestTransfer,
       rememberGuestDetails: args.rememberGuestDetails ?? before.rememberGuestDetails,
       ...(transferAccount ? { transferAccount } : {}),
       transferCheckHours: args.transferCheckHours ?? before.transferCheckHours,
+      stripeHostedPromptPay,
+      ...(trialEmail ? { stripePromptPayTrialEmail: trialEmail } : {}),
+      ...(proof ? { stripePromptPayProof: proof } : {}),
       updatedAt: now,
       updatedByEmail: ctx.staff.email,
     };

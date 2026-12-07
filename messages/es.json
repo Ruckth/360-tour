@@ -1407,5 +1407,14 @@
     "chat": "Chatea con nosotros",
     "email": "Escríbenos",
     "loading": "Cargando…"
+  },
+  "HostedPay": {
+    "promptpay": "QR tailandés (PromptPay)",
+    "promptpayHint": "Escanea con cualquier app bancaria tailandesa en la página segura de Stripe.",
+    "opening": "Abriendo el QR tailandés…",
+    "refundNote": "Si se reembolsa este pago, Stripe te pedirá por correo la cuenta bancaria desde la que pagaste y enviará el dinero allí.",
+    "processing": "Estamos comprobando tu pago. Esta página se actualizará cuando termine.",
+    "unavailable": "El QR tailandés no está disponible para esta reserva. Paga con tarjeta o por transferencia bancaria.",
+    "error": "No pudimos abrir el QR tailandés. Inténtalo de nuevo o paga con tarjeta o por transferencia bancaria."
   }
 }

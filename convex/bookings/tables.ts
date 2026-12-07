@@ -5,7 +5,7 @@ import { affiliateSnapshot } from '../shared/affiliateTypes';
 import { stayRangeFinalValidator, stayRangeOfferValidator } from '../shared/stayRange';
 import { defineTable } from 'convex/server';
 import { v } from 'convex/values';
-import { bookingPriceOverride, stayPaymentOrigin, storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
+import { bookingPriceOverride, gatewayTender, paymentProvider, stayPaymentOrigin, storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
 import { marketingAttributionValidator } from '../shared/marketingAttribution';
 import { policySnapshotValidator } from '../shared/guestPolicyValidators';
 import { messageLanguage } from '../shared/guestProfileOptions';
@@ -63,7 +63,49 @@ export const bookingsTables = {
   checkIn: v.string(), checkOut: v.string(), expiresAt: v.number(),
   rangeOfferVersion: v.optional(v.string()),
   expiredRevision: v.optional(v.number()),
+  /** W1a-2: the one way to pay this session offers. Absent: an older card-only session. */
+  method: v.optional(gatewayTender),
  }).index('by_sessionId', ['sessionId']).index('by_bookingId_and_attempt', ['bookingId', 'attempt']),
+
+ /**
+  * W1a-2: signed Stripe events for stays, one row per event (`eventId`), so a redelivery replays the
+  * first result. Refund rows keep each refund's status history; `state` is what staff still need to
+  * do: `waiting` (processing payment or refund in progress, next check at `nextCheckAt`), `review`
+  * (failed refund, unresolved processing), `done` (applied, superseded or resolved).
+  */
+ stayGatewayEvents: defineTable({
+  provider: paymentProvider,
+  eventId: v.string(),
+  type: v.string(),
+  kind: v.union(
+   v.literal('captured'), v.literal('processing'), v.literal('closed_unpaid'),
+   v.literal('refund_requires_action'), v.literal('refund_pending'), v.literal('refund_succeeded'), v.literal('refund_failed'), v.literal('refund_canceled'),
+  ),
+  /** The Checkout Session or Refund id. */
+  objectId: v.string(),
+  bookingId: v.optional(v.id('bookings')),
+  /** `<bookingId>:<attempt>`: our reference for the checkout attempt (metadata[attempt] on new sessions). */
+  attemptKey: v.optional(v.string()),
+  paymentIntentId: v.optional(v.string()),
+  chargeId: v.optional(v.string()),
+  amountMinor: v.optional(v.number()),
+  currency: v.optional(v.string()),
+  tender: v.optional(gatewayTender),
+  /** The webhook endpoint's API version that shaped this event. */
+  apiVersion: v.optional(v.string()),
+  eventCreated: v.number(),
+  receivedAt: v.number(),
+  state: v.union(v.literal('waiting'), v.literal('review'), v.literal('done')),
+  nextCheckAt: v.optional(v.number()),
+  checks: v.optional(v.number()),
+  orphaned: v.optional(v.boolean()),
+  note: v.optional(v.string()),
+  resolvedBy: v.optional(v.string()),
+ }).index('by_provider_and_eventId', ['provider', 'eventId'])
+  .index('by_attemptKey', ['attemptKey'])
+  .index('by_state_and_nextCheckAt', ['state', 'nextCheckAt'])
+  .index('by_objectId', ['objectId'])
+  .index('by_paymentIntentId', ['paymentIntentId']),
 
  stripeCaptureReviews: defineTable({
   bookingReference: v.string(), sessionId: v.string(), paymentIntentId: v.string(),
@@ -190,6 +232,13 @@ export const bookingsTables = {
 		 */
 		stripeCheckoutUrl: v.optional(v.string()),
 		stripeCheckoutExpiresAt: v.optional(v.number()),
+		/** W1a-2: the way to pay the saved session offers. Absent: card (older sessions were card-only). */
+		stripeCheckoutMethod: v.optional(gatewayTender),
+		/**
+		 * W1a-2: Stripe said the session completed but the money is not in yet. The session's claim on the
+		 * stay (stripeCheckoutExpiresAt) is extended until the payment succeeds or fails.
+		 */
+		stripeCheckoutProcessingAt: v.optional(v.number()),
 
 		unpaidHoldExpiresAt: v.optional(v.number()),
 		checkoutAttempt: v.optional(v.number()),
@@ -202,7 +251,11 @@ export const bookingsTables = {
 			checkOut: v.string(),
 			propertyName: v.string(),
 			siteUrl: v.string(),
-			guestEmail: v.optional(v.string())
+			guestEmail: v.optional(v.string()),
+			/** W1a-2: the way to pay the guest chose, frozen with the retry key. Absent: an older card request. */
+			method: v.optional(gatewayTender),
+			/** W1a-2: the guest's language for Stripe's page and the return links, frozen for retries. */
+			locale: v.optional(messageLanguage)
 		})),
 		confirmationEmailsQueuedAt: v.optional(v.number()),
 		// A missing recipient row means unsent only when this cycle started under recipient tracking.
@@ -295,7 +348,10 @@ export const bookingsTables = {
 		/** W1a: the bank credit staff matched to a guest transfer check before this payment was posted. */
 		bankEvidence: v.optional(v.object({
 			checkId: v.id('guestTransferChecks'), accountKey: v.string(), creditKey: v.string(), receivedAt: v.number()
-		}))
+		})),
+		/** W1a-2: the gateway and the way the guest paid on its page (online payments from now on). */
+		provider: v.optional(paymentProvider),
+		tender: v.optional(gatewayTender)
 	})
 		.index('by_bookingId_and_recordedAt', ['bookingId', 'recordedAt'])
 		.index('by_bookingId_and_priceStage_and_status', ['bookingId', 'priceStage', 'status'])

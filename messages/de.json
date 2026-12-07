@@ -1407,5 +1407,14 @@
     "chat": "Mit uns chatten",
     "email": "E-Mail an uns",
     "loading": "Wird geladen…"
+  },
+  "HostedPay": {
+    "promptpay": "Thai-QR (PromptPay)",
+    "promptpayHint": "Auf der sicheren Stripe-Seite mit einer beliebigen thailändischen Banking-App scannen.",
+    "opening": "Thai-QR wird geöffnet…",
+    "refundNote": "Wird diese Zahlung erstattet, fragt Stripe per E-Mail nach dem Bankkonto, von dem Sie bezahlt haben, und überweist das Geld dorthin.",
+    "processing": "Wir prüfen Ihre Zahlung. Diese Seite aktualisiert sich, sobald sie abgeschlossen ist.",
+    "unavailable": "Thai-QR ist für diese Buchung nicht verfügbar. Bitte per Karte oder Banküberweisung bezahlen.",
+    "error": "Thai-QR konnte nicht geöffnet werden. Versuchen Sie es erneut oder zahlen Sie per Karte oder Banküberweisung."
   }
 }

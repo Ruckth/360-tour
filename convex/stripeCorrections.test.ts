@@ -182,3 +182,90 @@ it('does not start a stale fixed guest checkout after the villa adopts ranged pr
   await expect(begin()).rejects.toThrow('The villa now has ranged pricing');
   expect((await read())?.checkoutRequest).toBeUndefined();
 });
+
+// ── W1a-2: Thai QR money that arrives late, and PromptPay refunds that wait for the guest's bank ──
+
+async function thaiQr(deposit = 0) {
+  const base = await setup(deposit);
+  vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_qr');
+  vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_test_qr');
+  const { stripeConfigKey, STRIPE_API_VERSION } = await import('./settings/model');
+  const configKey = (await stripeConfigKey())!;
+  await base.t.run(async ctx => {
+    // Thai QR switched on and proven on this Stripe account; the stay holds its dates for two hours.
+    await ctx.db.insert('siteSettings', { key: 'default', updatedAt: now, updatedByEmail: 'owner@example.com', guestPaymentConfig: {
+      revision: 1, stripeHostedPromptPay: true, updatedAt: now, updatedByEmail: 'owner@example.com',
+      stripePromptPayProof: { configKey, paymentIntentId: 'pi_proof', apiVersion: STRIPE_API_VERSION, provedAt: now, confirmedAt: now, confirmedBy: 'owner@example.com' },
+    } });
+    await ctx.db.patch(base.bookingId, { unpaidHoldExpiresAt: now + 2 * 60 * 60_000 });
+  });
+  const { request } = await base.t.mutation(internal.bookings.payments.stripe.beginCheckout, { bookingId: base.bookingId, accessToken: base.accessToken, siteUrl: 'https://example.com', method: 'promptpay' });
+  if (!request) throw new Error('No request');
+  await base.t.mutation(internal.bookings.payments.stripe.saveCheckoutSession, { bookingId: base.bookingId, accessToken: base.accessToken, sessionId: 'cs_qr', url: 'https://checkout.stripe.com/qr', expiresAt: request.expiresAt, attempt: request.attempt, total: request.total, currency: request.currency, checkIn: request.checkIn, checkOut: request.checkOut, method: 'promptpay' });
+  const paid = (paymentIntentId: string, eventId: string) => base.t.mutation(internal.bookings.payments.stripe.receiveCheckout, {
+    bookingId: base.bookingId, sessionId: 'cs_qr', amountTotal: request.total, currency: 'thb', paymentIntentId, attempt: request.attempt, methodTypes: ['promptpay'],
+    priorToCutover: false, event: { eventId, type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000), apiVersion: STRIPE_API_VERSION },
+  });
+  return { ...base, request, paid };
+}
+
+it('counts a Thai QR refund only once Stripe reports it succeeded, and keeps waiting and failed refunds in front of staff', async () => {
+  const { t, admin, read, paid, bookingId } = await thaiQr();
+  await paid('pi_qr', 'evt_paid');
+  expect(await read()).toMatchObject({ status: 'confirmed', paymentStatus: 'paid', amountPaid: 20000 });
+  const refundState = (eventId: string, status: string, ago: number, refundId = 're_qr', amount = 5000) => t.mutation(internal.bookings.payments.stripe.recordRefundState, {
+    event: { eventId, type: 'refund.updated', created: now / 1000 - ago }, refundId, paymentIntentId: 'pi_qr', chargeId: 'py_qr', amount, currency: 'thb', status,
+  });
+  const chargeRefunded = (amountRefunded: number, eventId: string) => t.mutation(internal.bookings.payments.stripe.recordRefund, {
+    paymentIntentId: 'pi_qr', chargeId: 'py_qr', eventId, eventCreated: now / 1000 - 10, amount: 20000, amountRefunded, currency: 'thb', refunds: [],
+  });
+  const issues = () => admin.query(api.bookings.payments.stripe.hostedPaymentIssues, {});
+  // Stripe emails the guest for the bank account they paid from. charge.refunded already counts it.
+  await refundState('evt_r1', 'requires_action', 50);
+  await chargeRefunded(5000, 'evt_c1');
+  expect((await read())!.amountRefunded ?? 0).toBe(0);
+  expect((await issues()).waiting).toMatchObject([{ kind: 'refund_requires_action', amountMinor: 5000, tender: 'promptpay' }]);
+  await refundState('evt_r2', 'pending', 40);
+  // An older status delivered late never reopens a newer one.
+  await refundState('evt_r0', 'requires_action', 60);
+  expect((await issues()).waiting).toMatchObject([{ kind: 'refund_pending' }]);
+  await refundState('evt_r3', 'succeeded', 30);
+  expect(await read()).toMatchObject({ amountPaid: 20000, amountRefunded: 5000 });
+  expect((await issues()).waiting).toEqual([]);
+  // Redeliveries and the cumulative snapshot never subtract twice.
+  await refundState('evt_r3', 'succeeded', 30);
+  await chargeRefunded(5000, 'evt_c2');
+  const refunds = await t.run(ctx => ctx.db.query('bookingRefunds').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', bookingId)).take(10));
+  expect(refunds).toMatchObject([{ amount: 5000, method: 'stripe', providerChargeId: 'py_qr' }]);
+  // A second refund fails: the money is back in Stripe and staff must refund it another way.
+  await refundState('evt_f1', 'requires_action', 20, 're_qr2', 3000);
+  await chargeRefunded(8000, 'evt_c3');
+  await refundState('evt_f2', 'failed', 10, 're_qr2', 3000);
+  expect(await read()).toMatchObject({ amountRefunded: 5000 });
+  const { waiting, review } = await issues();
+  expect(waiting).toEqual([]);
+  expect(review).toMatchObject([{ kind: 'refund_failed', amountMinor: 3000, objectId: 're_qr2' }]);
+  await expect(admin.mutation(api.bookings.payments.stripe.resolveHostedPaymentIssue, { id: review[0].id, note: ' ' })).rejects.toThrow('1–500');
+  await admin.mutation(api.bookings.payments.stripe.resolveHostedPaymentIssue, { id: review[0].id, note: 'Refunded by bank transfer' });
+  await admin.mutation(api.bookings.payments.stripe.resolveHostedPaymentIssue, { id: review[0].id, note: 'Refunded by bank transfer' });
+  expect((await issues()).review).toEqual([]);
+  // Only resort staff see these.
+  const outsider = t.withIdentity({ emailVerified: true, email: 'other@example.com', tokenIdentifier: 'other' });
+  await expect(outsider.query(api.bookings.payments.stripe.hostedPaymentIssues, {})).rejects.toThrow();
+});
+
+it('records Thai QR money that arrives after its session and hold ended once, and sends a second debit to review', async () => {
+  const { t, read, paid, bookingId } = await thaiQr();
+  vi.setSystemTime(now + 3 * 60 * 60_000);
+  await t.mutation(internal.bookings.payments.stripe.expireCheckout, { bookingId, sessionId: 'cs_qr' });
+  expect(await read()).toMatchObject({ status: 'cancelled', cancelledBy: 'system:stripe' });
+  expect(await t.run(ctx => ctx.db.query('availability').collect())).toHaveLength(0);
+  // The bank app still paid the QR the guest had open: the stay comes back and the money is recorded once.
+  await paid('pi_late', 'evt_late');
+  expect(await read()).toMatchObject({ status: 'confirmed', paymentStatus: 'paid', amountPaid: 20000 });
+  // The same QR paid again from a saved picture: never a second payment; staff send it back.
+  await paid('pi_again', 'evt_again');
+  const payments = await t.run(ctx => ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', bookingId)).take(10));
+  expect(payments).toMatchObject([{ providerPaymentIntentId: 'pi_late', tender: 'promptpay', provider: 'stripe' }]);
+  expect(await t.run(ctx => ctx.db.query('stripeCaptureReviews').collect())).toMatchObject([{ paymentIntentId: 'pi_again', reason: 'Checkout replay mismatch', status: 'open' }]);
+});

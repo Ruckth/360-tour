@@ -3,7 +3,7 @@
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { MAX_STAY_APPOINTMENTS } from './services/model';
 import schema from './schema';
@@ -169,6 +169,19 @@ describe('stay checkout', () => {
 			expect(await t.run((ctx) => ctx.db.query('orders').take(1))).toEqual([]);
 			expect(await t.run((ctx) => ctx.db.query('orderLines').take(1))).toEqual([]);
 		}
+	});
+
+	it('keeps the stay off the till while Stripe confirms a Thai QR payment, and frees it when that payment fails (W1a-2)', async () => {
+		const { t, bookingId, open } = await setup();
+		await t.run((ctx) => ctx.db.patch(bookingId, { stripeCheckoutSessionId: 'cs_qr', stripeCheckoutExpiresAt: now + 60000, checkoutAttempt: 1, stripeCheckoutMethod: 'promptpay' }));
+		const event = (eventId: string, type: string) => ({ eventId, type, created: Math.floor(now / 1000) });
+		await t.mutation(internal.bookings.payments.stripe.markCheckoutProcessing, { bookingId, sessionId: 'cs_qr', attempt: 1, event: event('evt_processing', 'checkout.session.completed') });
+		// Hours after the session's own end the bank may still pay it, so the desk cannot take money twice.
+		vi.spyOn(Date, 'now').mockReturnValue(now + 2 * 60 * 60_000);
+		await expect(open()).rejects.toThrow('Online checkout is in progress');
+		expect(await t.run((ctx) => ctx.db.query('orders').take(1))).toEqual([]);
+		await t.mutation(internal.bookings.payments.stripe.failCheckout, { bookingId, sessionId: 'cs_qr', attempt: 1, event: event('evt_failed', 'checkout.session.async_payment_failed') });
+		await expect(open()).resolves.toMatchObject({ added: [] });
 	});
 
 	it('rolls back every attachment if a later write exceeds the bill limit', async () => {

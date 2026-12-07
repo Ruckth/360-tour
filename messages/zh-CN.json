@@ -1407,5 +1407,14 @@
     "chat": "在线咨询",
     "email": "给我们发邮件",
     "loading": "加载中…"
+  },
+  "HostedPay": {
+    "promptpay": "泰国二维码（PromptPay）",
+    "promptpayHint": "在 Stripe 的安全页面上用任意泰国银行 App 扫码。",
+    "opening": "正在打开泰国二维码…",
+    "refundNote": "如果这笔付款被退款，Stripe 会发邮件向你索取付款所用的银行账户，然后把钱退到该账户。",
+    "processing": "我们正在确认你的付款。完成后此页面会自动更新。",
+    "unavailable": "此预订无法使用泰国二维码。请用银行卡或银行转账付款。",
+    "error": "无法打开泰国二维码。请重试，或用银行卡或银行转账付款。"
   }
 }

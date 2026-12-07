@@ -38,7 +38,14 @@ http.route({
     if (!(await validStripeSignature(body, request.headers.get('stripe-signature'), secret))) {
       return new Response('Invalid signature', { status: 400 });
     }
-    let event: { id?: string; created?: number; type?: string; data?: { object?: { id?: string; client_reference_id?: string; metadata?: Record<string, string | undefined>; payment_status?: string; amount_total?: number; currency?: string; payment_intent?: string; amount_refunded?: number; amount?: number; refunds?: { data?: Array<{ id?: string; amount?: number; currency?: string; status?: string }> } } } };
+    let event: {
+      id?: string; created?: number; type?: string; api_version?: string;
+      data?: { object?: {
+        id?: string; client_reference_id?: string; metadata?: Record<string, string | undefined>; payment_status?: string; amount_total?: number; currency?: string;
+        payment_intent?: string; payment_method_types?: string[]; amount_refunded?: number; amount?: number; status?: string; charge?: string;
+        refunds?: { data?: Array<{ id?: string; amount?: number; currency?: string; status?: string }> };
+      } };
+    };
     try {
       event = JSON.parse(body);
     } catch {
@@ -46,13 +53,34 @@ http.route({
     }
     const isServiceMetadata = (metadata?: Record<string, string | undefined>) =>
       metadata?.entityType === 'appointment' || Boolean(metadata?.appointmentId);
+    // W1a-2: stay events are kept by id (stayGatewayEvents) with the endpoint's API version.
+    const stripeEvent = event.id && Number.isSafeInteger(event.created) && event.type
+      ? { eventId: event.id, type: event.type, created: event.created!, ...(event.api_version ? { apiVersion: event.api_version } : {}) }
+      : undefined;
+    const attemptOf = (metadata?: Record<string, string | undefined>) => {
+      const attempt = Number(metadata?.attempt);
+      return Number.isSafeInteger(attempt) && attempt > 0 ? { attempt } : {};
+    };
     if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
       const session = event.data?.object;
+      const service = isServiceMetadata(session?.metadata);
+      // W1a-2: a stay checkout that completed before its money arrived is processing, not an error.
+      if (!service && event.type === 'checkout.session.completed' && session?.payment_status === 'unpaid' && session.id && session.client_reference_id && stripeEvent) {
+        try {
+          await ctx.runMutation(internal.bookings.payments.stripe.markCheckoutProcessing, {
+            bookingId: session.client_reference_id, sessionId: session.id, event: stripeEvent, ...attemptOf(session.metadata),
+          });
+          return new Response('ok');
+        } catch (error) {
+          console.error('Stripe checkout processing could not be recorded', error);
+          return new Response('Could not record processing', { status: 500 });
+        }
+      }
       if (session?.payment_status !== 'paid' || !session.id || !session.client_reference_id || !Number.isSafeInteger(session.amount_total) || !session.currency || !session.payment_intent) {
         return new Response('Incomplete checkout', { status: 400 });
       }
       try {
-        const result = isServiceMetadata(session.metadata)
+        const result = service
           ? await ctx.runMutation(internal.services.payments.stripe.receiveCheckout, {
             priorToCutover: isCutoverReplay(event.created),
             appointmentId: session.metadata?.appointmentId ?? session.client_reference_id,
@@ -68,6 +96,9 @@ http.route({
             amountTotal: session.amount_total!,
             currency: session.currency,
             paymentIntentId: session.payment_intent,
+            ...attemptOf(session.metadata),
+            ...(Array.isArray(session.payment_method_types) ? { methodTypes: session.payment_method_types.filter(type => typeof type === 'string') } : {}),
+            ...(stripeEvent ? { event: stripeEvent } : {}),
           });
         if (result?.orphaned && !isCutoverReplay(event.created)) return new Response('Payment requires reconciliation', { status: 500 });
       } catch (error) {
@@ -82,6 +113,11 @@ http.route({
           await ctx.runMutation(internal.services.payments.stripe.expireCheckout, {
             appointmentId: session.metadata?.appointmentId ?? session.client_reference_id,
             sessionId: session.id,
+          });
+        } else if (event.type === 'checkout.session.async_payment_failed' && stripeEvent) {
+          // W1a-2: a failed payment closes the session now; it no longer waits for its local end time.
+          await ctx.runMutation(internal.bookings.payments.stripe.failCheckout, {
+            bookingId: session.client_reference_id, sessionId: session.id, event: stripeEvent, ...attemptOf(session.metadata),
           });
         } else {
           await ctx.runMutation(internal.bookings.payments.stripe.expireCheckout, {
@@ -114,6 +150,23 @@ http.route({
       } catch (error) {
         console.error('Stripe refund could not update booking', error);
         return new Response('Could not reconcile refund', { status: 500 });
+      }
+    } else if (event.type === 'refund.created' || event.type === 'refund.updated' || event.type === 'refund.failed') {
+      // W1a-2: refund progress (PromptPay refunds wait for the guest's bank account). Stays only.
+      const refund = event.data?.object;
+      if (!stripeEvent || !refund?.id || !refund.payment_intent || !refund.currency || !refund.status || !Number.isSafeInteger(refund.amount)) {
+        return new Response('Incomplete refund', { status: 400 });
+      }
+      try {
+        if (!isServiceMetadata(refund.metadata) && !await ctx.runQuery(internal.services.payments.stripe.hasPaymentIntent, { paymentIntentId: refund.payment_intent })) {
+          await ctx.runMutation(internal.bookings.payments.stripe.recordRefundState, {
+            event: stripeEvent, refundId: refund.id, paymentIntentId: refund.payment_intent, amount: refund.amount!, currency: refund.currency, status: refund.status,
+            ...(typeof refund.charge === 'string' ? { chargeId: refund.charge } : {}),
+          });
+        }
+      } catch (error) {
+        console.error('Stripe refund status could not be recorded', error);
+        return new Response('Could not record refund status', { status: 500 });
       }
     }
     return new Response('ok');

@@ -7,19 +7,24 @@ import { CreditCard, Landmark } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useTranslations } from "@/platform/intl";
+import { HostedPayChoice } from "./HostedPayChoice";
 import { TransferInstructions } from "./TransferInstructions";
 
-export type PayRail = "card" | "transfer";
+export type PayRail = "card" | "transfer" | "promptpay";
 
-/** Language only changes the order of the ways to pay: Thai guests see bank transfer first. */
+/**
+ * Language only changes the order of the ways to pay: Thai guests see Thai QR (when Stripe offers
+ * it) and bank transfer first; everyone else sees card first.
+ */
 export function payRailOrder(locale: string): PayRail[] {
-  return locale === "th" ? ["transfer", "card"] : ["card", "transfer"];
+  return locale === "th" ? ["promptpay", "transfer", "card"] : ["card", "promptpay", "transfer"];
 }
 
 /**
  * W1a ways to pay a stay (mounted on the pay page by WIRE-1). Card checkout always stays; bank
- * transfer appears only while the owner's switch is on and the stay can take it. `initialRail`
- * is the rail the guest picked on the details step, so it opens in one tap.
+ * transfer appears only while the owner's switch is on and the stay can take it, and Thai QR on
+ * Stripe's page (W1a-2) only while the server offers it. `initialRail` is the rail the guest picked
+ * on the details step, so it opens in one tap.
  */
 export function StayPayMethods({ bookingId, accessToken, locale, initialRail, acceptedTerms, onPayByCard, cardBusy }: {
   bookingId: Id<"bookings">;
@@ -31,6 +36,7 @@ export function StayPayMethods({ bookingId, accessToken, locale, initialRail, ac
   cardBusy?: boolean;
 }) {
   const t = useTranslations("Pay");
+  const hosted = useTranslations("HostedPay");
   const options = useQuery(api.bookings.transferChecks.stayPayOptions, { bookingId, accessToken });
   const startTransfer = useMutation(api.bookings.transferChecks.startTransfer);
   const [rail, setRail] = useState<PayRail | null>(initialRail ?? null);
@@ -52,7 +58,10 @@ export function StayPayMethods({ bookingId, accessToken, locale, initialRail, ac
   if (check && (check.state === "submitted" || check.state === "confirmed")) {
     return <TransferInstructions bookingId={bookingId} accessToken={accessToken} check={check} />;
   }
-  const rails = payRailOrder(locale).filter(item => item === "card" || offered || check?.state === "reserved");
+  // Stripe is still confirming a payment: nothing new starts until it succeeds or fails.
+  if (options.hosted.processing) return <p role="status" className="text-sm">{hosted("processing")}</p>;
+  const rails = payRailOrder(locale).filter(item => item === "card"
+    || (item === "promptpay" ? options.hosted.promptpay.offered : offered || check?.state === "reserved"));
   const openCheck = check?.state === "reserved" ? check : null;
 
   async function chooseTransfer() {
@@ -73,7 +82,10 @@ export function StayPayMethods({ bookingId, accessToken, locale, initialRail, ac
     <div className="space-y-3">
       <h2 className="text-base font-semibold">{t("methodsTitle")}</h2>
       <div className="grid gap-2">
-        {rails.map(item => item === "card" ? (
+        {rails.map(item => item === "promptpay" ? (
+          <HostedPayChoice key="promptpay" bookingId={bookingId} accessToken={accessToken} locale={locale} acceptedTerms={acceptedTerms}
+            selected={rail === "promptpay"} onChoose={() => setRail("promptpay")} disabled={cardBusy || starting} />
+        ) : item === "card" ? (
           <Button key="card" type="button" variant={rail === "card" ? "default" : "outline"} className="h-auto justify-start py-3" disabled={cardBusy} onClick={() => { setRail("card"); onPayByCard(); }}>
             <CreditCard aria-hidden /><span className="text-left"><span className="block">{t("card")}</span><span className="block text-xs font-normal opacity-80">{t("cardHint")}</span></span>
           </Button>

@@ -128,3 +128,65 @@ it('keeps post-cutover orphaned money visible as failed Stripe deliveries for re
   expect(orphans).toHaveLength(1);
   expect(orphans[0].after).toMatchObject({ type: 'checkout', amount: 10050, currency: 'thb', paymentIntentId: 'pi_late_payment' });
 });
+
+// ── W1a-2: stay checkout events over the signed webhook ─────────────────────────────────────────
+
+it('holds a stay while Stripe confirms a completed but unpaid checkout, replays redeliveries and frees it when the payment fails', async () => {
+  const t = createHarness(convexTest);
+  const seed = await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
+  const stay = seed.bookings[1];
+  vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_events'); vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_cutover_test'); vi.stubEnv('SITE_URL', 'https://example.test');
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'cs_async', url: 'https://checkout.stripe.com/async', expires_at: Math.floor(Date.now() / 1000) + 3600 }))));
+  await t.action(api.bookings.payments.stripe.createCheckout, stay);
+  const booking = (await t.run(ctx => ctx.db.get(stay.bookingId)))!;
+  const session = { id: 'cs_async', client_reference_id: stay.bookingId, amount_total: booking.total, currency: 'thb', metadata: { bookingId: stay.bookingId, attempt: '1', method: 'card' } };
+  const created = Math.floor(Date.now() / 1000);
+  const processing = { id: 'evt_processing', created, api_version: '2026-11-18.endive', type: 'checkout.session.completed', data: { object: { ...session, payment_status: 'unpaid' } } };
+  expect((await signedStripeDelivery(t, processing)).status).toBe(200);
+  expect((await signedStripeDelivery(t, processing)).status).toBe(200);
+  const held = (await t.run(ctx => ctx.db.get(stay.bookingId)))!;
+  expect(held).toMatchObject({ paymentStatus: 'pending', stripeCheckoutSessionId: 'cs_async' });
+  expect(held.stripeCheckoutProcessingAt).toBeTypeOf('number');
+  expect(held.stripeCheckoutExpiresAt).toBeGreaterThan(Date.now() + 71 * 60 * 60_000);
+  // Nothing new starts on the stay while the money is on its way.
+  await expect(t.action(api.bookings.payments.stripe.createCheckout, stay)).rejects.toThrow('checking your payment');
+  expect((await t.query(api.bookings.transferChecks.stayPayOptions, stay)).hosted.processing).toBe(true);
+  expect(await t.run(ctx => ctx.db.query('stayGatewayEvents').collect())).toMatchObject([{ eventId: 'evt_processing', kind: 'processing', state: 'waiting', apiVersion: '2026-11-18.endive' }]);
+  // A failed payment closes the session at once; the confirmed stay can pay again.
+  const failed = { id: 'evt_failed', created, type: 'checkout.session.async_payment_failed', data: { object: { ...session, payment_status: 'unpaid' } } };
+  expect((await signedStripeDelivery(t, failed)).status).toBe(200);
+  const freed = (await t.run(ctx => ctx.db.get(stay.bookingId)))!;
+  expect(freed.stripeCheckoutSessionId).toBeUndefined();
+  expect(freed.stripeCheckoutProcessingAt).toBeUndefined();
+  expect((await t.run(ctx => ctx.db.query('stayGatewayEvents').collect())).map(row => [row.kind, row.state])).toEqual([['processing', 'done'], ['closed_unpaid', 'done']]);
+  // A refund status for money that is not a stay's is acknowledged and ignored.
+  const refund = { id: 'evt_refund_other', created, type: 'refund.updated', data: { object: { id: 're_other', payment_intent: 'pi_other', amount: 100, currency: 'thb', status: 'pending' } } };
+  expect((await signedStripeDelivery(t, refund)).status).toBe(200);
+  expect(await t.run(ctx => ctx.db.query('stayGatewayEvents').collect())).toHaveLength(2);
+});
+
+it('confirms a processing stay once from async_payment_succeeded and replays an older legacy completion of the same session', async () => {
+  const t = createHarness(convexTest);
+  const seed = await t.mutation(internal.maintenance.seed.seedAll, { scenario: 'demo-resort' });
+  const stay = seed.bookings[1];
+  vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_events'); vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_cutover_test'); vi.stubEnv('SITE_URL', 'https://example.test');
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'cs_paid', url: 'https://checkout.stripe.com/paid', expires_at: Math.floor(Date.now() / 1000) + 3600 }))));
+  await t.action(api.bookings.payments.stripe.createCheckout, stay);
+  const booking = (await t.run(ctx => ctx.db.get(stay.bookingId)))!;
+  const session = { id: 'cs_paid', client_reference_id: stay.bookingId, amount_total: booking.total, currency: 'thb', payment_intent: 'pi_paid', payment_method_types: ['card'], metadata: { bookingId: stay.bookingId, attempt: '1', method: 'card' } };
+  const created = Math.floor(Date.now() / 1000);
+  expect((await signedStripeDelivery(t, { id: 'evt_unpaid', created, type: 'checkout.session.completed', data: { object: { ...session, payment_status: 'unpaid' } } })).status).toBe(200);
+  const succeeded = { id: 'evt_succeeded', created, type: 'checkout.session.async_payment_succeeded', data: { object: { ...session, payment_status: 'paid' } } };
+  expect((await signedStripeDelivery(t, succeeded)).status).toBe(200);
+  expect((await signedStripeDelivery(t, succeeded)).status).toBe(200);
+  // An older-style completion of the same session (no attempt, no method types) is a replay, not new money.
+  const legacy = { id: 'evt_legacy', created, type: 'checkout.session.completed', data: { object: { id: 'cs_paid', client_reference_id: stay.bookingId, amount_total: booking.total, currency: 'thb', payment_intent: 'pi_paid', payment_status: 'paid' } } };
+  expect((await signedStripeDelivery(t, legacy)).status).toBe(200);
+  const paid = (await t.run(ctx => ctx.db.get(stay.bookingId)))!;
+  expect(paid).toMatchObject({ paymentStatus: 'paid' });
+  expect(paid.stripeCheckoutProcessingAt).toBeUndefined();
+  const payments = await t.run(ctx => ctx.db.query('bookingPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', 'pi_paid')).take(5));
+  expect(payments).toMatchObject([{ amount: booking.total, provider: 'stripe', tender: 'card' }]);
+  expect((await t.run(ctx => ctx.db.query('stayGatewayEvents').collect())).map(row => [row.eventId, row.kind, row.state]))
+    .toEqual([['evt_unpaid', 'processing', 'done'], ['evt_succeeded', 'captured', 'done'], ['evt_legacy', 'captured', 'done']]);
+});
