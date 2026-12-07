@@ -1,5 +1,6 @@
 import { asTestOwner } from './testing/staff.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
+import { holdForTransferCheck } from './testing/transferCheck.test-support';
 // @vitest-environment edge-runtime
 
 import { convexTest } from 'convex-test';
@@ -501,6 +502,67 @@ describe('reopen', () => {
 		await expect(admin.mutation(api.bookings.commands.reopenBooking.reopenBooking, { bookingId, expectedRevision: await rev(bookingId), confirmed: true, reason: 'Mistake' })).rejects.toThrow('Give a reason');
 		await admin.mutation(api.bookings.commands.reopenBooking.reopenBooking, { bookingId, expectedRevision: await rev(bookingId), confirmed: true, reason: 'Mistake', archivedVillaReason: 'Recording the real stay' });
 		expect((await get(bookingId)).status).toBe('confirmed');
+	});
+});
+
+describe('an open guest bank transfer holds the stay (W1a)', () => {
+	const waiting = 'A guest bank transfer is waiting';
+	type Setup = Awaited<ReturnType<typeof setup>>;
+	type Path = (s: Setup) => Promise<{ bookingId: Id<'bookings'>; run: () => Promise<unknown> }>;
+	const paidStay = async ({ create, pay }: Setup) => {
+		const bookingId = await create(5, 6, { confirmed: true });
+		await pay(bookingId, { notifyGuest: false });
+		return bookingId;
+	};
+	const paths: Array<[string, Path]> = [
+		['cancelPayment', async (s) => {
+			const bookingId = await paidStay(s);
+			const paymentId = (await s.financials(bookingId)).payments[0]._id;
+			return { bookingId, run: async () => s.admin.mutation(api.bookings.commands.cancelPayment.cancelPayment, { bookingId, paymentId, expectedRevision: await s.rev(bookingId), reason: 'Entered on the wrong booking' }) };
+		}],
+		['recordRefund', async (s) => {
+			const bookingId = await paidStay(s);
+			return { bookingId, run: () => s.refund(bookingId, 50000) };
+		}],
+		['reopenBooking', async (s) => {
+			const bookingId = await s.create(5, 6, { confirmed: true });
+			await s.admin.mutation(api.bookings.commands.cancelStay.cancelStay, { bookingId, expectedRevision: await s.rev(bookingId), notifyGuest: false });
+			return { bookingId, run: async () => s.admin.mutation(api.bookings.commands.reopenBooking.reopenBooking, { bookingId, expectedRevision: await s.rev(bookingId), confirmed: true, reason: 'Guest is coming after all', notifyGuest: false }) };
+		}],
+		['deleteBooking', async (s) => {
+			const bookingId = await s.create(5, 6);
+			return { bookingId, run: async () => s.admin.mutation(api.bookings.commands.deleteBooking.deleteBooking, { bookingId, expectedRevision: await s.rev(bookingId) }) };
+		}],
+		['deleteBookings', async (s) => {
+			const bookingId = await s.create(5, 6);
+			return { bookingId, run: async () => {
+				const { skipped } = await s.admin.mutation(api.bookings.commands.deleteBookings.deleteBookings, { bookingIds: [bookingId] });
+				if (skipped.length) throw new Error(skipped[0].reason);
+			} };
+		}],
+		['setting a custom price', async (s) => {
+			const bookingId = await s.create(5, 6, { confirmed: true });
+			return { bookingId, run: () => s.edit(bookingId, { priceOverride: { total: 900000, reason: 'Repeat guest' } }) };
+		}],
+	];
+
+	it.each(paths)('refuses %s and changes nothing', async (_, arrange) => {
+		const s = await setup();
+		const { bookingId, run } = await arrange(s);
+		await s.t.run((ctx) => holdForTransferCheck(ctx, bookingId));
+		const before = await s.get(bookingId);
+		await expect(run()).rejects.toThrow(waiting);
+		expect(await s.get(bookingId)).toEqual(before);
+	});
+
+	it('flags the stay on an open till bill, so no till can take its money', async () => {
+		const { t, admin, create, order, settle } = await setup();
+		const bookingId = await create(5, 6, { confirmed: true });
+		const { orderId } = await admin.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
+		await t.run((ctx) => holdForTransferCheck(ctx, bookingId));
+		const view = await order(orderId);
+		expect(view.lines.find((line) => line.bookingId === bookingId)?.sourceIssue).toMatchObject({ kind: 'online', message: expect.stringContaining(waiting) });
+		await expect(settle(orderId, [{ method: 'cash', amount: view.totals.due }])).rejects.toThrow(waiting);
 	});
 });
 

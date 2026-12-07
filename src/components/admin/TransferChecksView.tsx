@@ -2,9 +2,13 @@
 
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
+import { formatReceiptNumber } from "convex/shared/orderMath";
 import type { FunctionReturnType } from "convex/server";
 import { useMutation, useQuery } from "convex/react";
 import { useState, type FormEvent } from "react";
+import { useConfirm } from "@/components/admin/ConfirmDialog";
+import { useStaffAccess } from "@/components/admin/staff-access";
+import { paymentDateInput, paymentDateValue } from "@/components/checkout/payment-time";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +21,7 @@ import { staffDateTime } from "@/lib/staff-time";
 
 type Queue = FunctionReturnType<typeof api.bookings.transferChecks.queue>;
 type Row = Queue["waiting"][number];
+type Credit = Queue["exceptions"][number];
 
 const baht = (minor: number) => `฿${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -28,16 +33,14 @@ const CLOSED: Record<NonNullable<Row["closeReason"]>, string> = {
   stay_changed: "Stay changed",
 };
 
-/** A `datetime-local` value for a time in this browser's zone, and back. */
-const localInput = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-const fromLocalInput = (value: string) => (value ? new Date(value).getTime() : NaN);
-
 /**
  * W1a guest bank transfers for the till: staff look for each credit on the bank statement, then
  * confirm it ("Money found", which posts it in the till and issues the receipt) or release it.
+ * Money no check posted is recorded to resolve, by staff who can manage bookings.
  */
 export function TransferChecksView() {
   const queue = useQuery(api.bookings.transferChecks.queue, {});
+  const canRecord = useStaffAccess().capabilities.bookings;
   if (queue === undefined) return <div className="flex justify-center p-8"><Spinner /></div>;
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6 p-4 md:p-6">
@@ -49,27 +52,39 @@ export function TransferChecksView() {
       </header>
       {!queue.tillReady && (
         <Alert><AlertDescription>
-          This till takes payments through the new payments panel, which cannot confirm guest transfers yet. Close open checks and record any money as an exception.
+          This till takes payments through the new payments panel, which cannot confirm guest transfers yet. Close open checks and record any money to resolve.
         </AlertDescription></Alert>
       )}
-      <Section title="To check" empty="No transfers waiting." rows={queue.waiting} render={row => <WaitingRow key={row.checkId} row={row} tillReady={queue.tillReady} />} />
-      <Section title="Not sent yet" empty="No guest has transfer details open." rows={queue.notSent} render={row => <NotSentRow key={row.checkId} row={row} />} />
-      <Section title="Money to resolve" empty="Nothing to resolve." rows={queue.exceptions} render={row => <ExceptionRow key={row.checkId} row={row} />} />
-      <Section title="Recent" empty="No recent outcomes." rows={queue.recent} render={row => <RecentRow key={row.checkId} row={row} />} />
+      <Section title="To check" empty="No transfers waiting." count={queue.waiting.length}>
+        {queue.waiting.map(row => <WaitingRow key={row.checkId} row={row} tillReady={queue.tillReady} />)}
+      </Section>
+      <Section title="Not sent yet" empty="No guest has transfer details open." count={queue.notSent.length}>
+        {queue.notSent.map(row => <NotSentRow key={row.checkId} row={row} />)}
+      </Section>
+      <Section title="Money to resolve" empty="Nothing to resolve." count={queue.exceptions.length} action={canRecord && <UnmatchedMoney />}>
+        {queue.exceptions.map(credit => <CreditRow key={credit.creditId} credit={credit} canResolve={canRecord} />)}
+      </Section>
+      <Section title="Recent" empty="No recent outcomes." count={queue.recent.length}>
+        {queue.recent.map(row => <RecentRow key={row.checkId} row={row} canRecord={canRecord} />)}
+      </Section>
     </div>
   );
 }
 
-function Section({ title, empty, rows, render }: { title: string; empty: string; rows: Row[]; render: (row: Row) => React.ReactNode }) {
+function Section({ title, empty, count, action, children }: { title: string; empty: string; count: number; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="space-y-2">
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">{title} <span className="tabular-nums">({rows.length})</span></h2>
-      {rows.length ? <ul className="divide-y rounded-lg border">{rows.map(render)}</ul> : <p className="text-sm text-muted-foreground">{empty}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">{title} <span className="tabular-nums">({count})</span></h2>
+        {action}
+      </div>
+      {count ? <ul className="divide-y rounded-lg border">{children}</ul> : <p className="text-sm text-muted-foreground">{empty}</p>}
     </section>
   );
 }
 
 function Summary({ row }: { row: Row }) {
+  const open = row.state === "reserved" || row.state === "submitted";
   return (
     <div className="min-w-0 space-y-0.5">
       <p className="font-medium"><span className="font-mono">{row.reference}</span> · {row.guestName}</p>
@@ -80,17 +95,36 @@ function Summary({ row }: { row: Row }) {
         {row.submittedAt ? <span className="text-muted-foreground">sent {staffDateTime(row.submittedAt)} · check by {staffDateTime(row.deadlineAt ?? row.dueAt)}</span>
           : <span className="text-muted-foreground">opened {staffDateTime(row.createdAt)} · closes {staffDateTime(row.dueAt)}</span>}
       </p>
+      {open && row.stayChanged && <p className="text-sm text-muted-foreground">The stay was edited after the guest opened this transfer.</p>}
     </div>
   );
+}
+
+/** Asks before releasing a check, naming the guest and amount, and says when it also frees the dates. */
+function useConfirmRelease() {
+  const confirm = useConfirm();
+  return (row: Row) => {
+    const sent = row.state === "submitted";
+    return confirm({
+      title: sent ? `No ${baht(row.amountMinor)} from ${row.guestName} on the statement?` : `Close ${row.guestName}’s unsent transfer?`,
+      description: row.closingReleasesStay
+        ? "The stay’s date hold has ended, so this also cancels the stay and frees its dates."
+        : sent ? "The guest is told the transfer was not found and can pay another way. The stay keeps its dates."
+          : "The guest can still pay by card or open the transfer again. The stay keeps its dates.",
+      confirmLabel: sent ? "Not found" : "Close",
+      destructive: row.closingReleasesStay,
+    });
+  };
 }
 
 function WaitingRow({ row, tillReady }: { row: Row; tillReady: boolean }) {
   const settle = useMutation(api.pos.commands.settleOrder.settleTransferCheck);
   const release = useMutation(api.bookings.transferChecks.release);
+  const confirmRelease = useConfirmRelease();
   const [open, setOpen] = useState(false);
   const [credit, setCredit] = useState("");
   const [amount, setAmount] = useState((row.amountMinor / 100).toFixed(2));
-  const [receivedAt, setReceivedAt] = useState(() => localInput(Date.now()));
+  const [receivedAt, setReceivedAt] = useState(() => paymentDateInput(Date.now()));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -98,14 +132,16 @@ function WaitingRow({ row, tillReady }: { row: Row; tillReady: boolean }) {
   async function confirm(event: FormEvent) {
     event.preventDefault();
     if (row.bookingRevision === null) return;
+    const at = paymentDateValue(receivedAt);
+    if (at === null) return setMessage("Enter when the money arrived.");
     setBusy(true);
     setMessage(null);
     try {
       const result = await settle({
         checkId: row.checkId, expectedBookingRevision: row.bookingRevision, amountMinor: parseMoneyInput(amount),
-        creditReference: credit, receivedAt: fromLocalInput(receivedAt), ...(note.trim() ? { note } : {}),
+        creditReference: credit, receivedAt: at, ...(note.trim() ? { note } : {}),
       });
-      setMessage(`Paid. Receipt R-${String(result.receiptNumber).padStart(6, "0")}.`);
+      setMessage(`Paid. Receipt ${formatReceiptNumber(result.receiptNumber)}.`);
     } catch (error) {
       setMessage(errorText(error, "Could not confirm this transfer."));
     } finally {
@@ -114,9 +150,11 @@ function WaitingRow({ row, tillReady }: { row: Row; tillReady: boolean }) {
   }
 
   async function notFound() {
+    if (!(await confirmRelease(row))) return;
     setBusy(true);
+    setMessage(null);
     try {
-      await release({ checkId: row.checkId as Id<"guestTransferChecks"> });
+      await release({ checkId: row.checkId });
     } catch (error) {
       setMessage(errorText(error, "Could not release this check."));
     } finally {
@@ -139,11 +177,11 @@ function WaitingRow({ row, tillReady }: { row: Row; tillReady: boolean }) {
             <Input id={`credit-${row.checkId}`} value={credit} onChange={e => setCredit(e.target.value)} required autoComplete="off" /></div>
           <div className="space-y-1"><Label htmlFor={`amount-${row.checkId}`}>Amount received (THB)</Label>
             <Input id={`amount-${row.checkId}`} value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" required /></div>
-          <div className="space-y-1"><Label htmlFor={`at-${row.checkId}`}>Arrived at</Label>
+          <div className="space-y-1"><Label htmlFor={`at-${row.checkId}`}>Arrived at (resort time)</Label>
             <Input id={`at-${row.checkId}`} type="datetime-local" value={receivedAt} onChange={e => setReceivedAt(e.target.value)} required /></div>
           <div className="space-y-1"><Label htmlFor={`note-${row.checkId}`}>Note (optional)</Label>
             <Input id={`note-${row.checkId}`} value={note} onChange={e => setNote(e.target.value)} maxLength={500} /></div>
-          <p className="text-sm text-muted-foreground sm:col-span-2">Posts {baht(row.amountMinor)} as a bank transfer in the till and issues the receipt. The stay’s till bill must hold only the room charge.</p>
+          <p className="text-sm text-muted-foreground sm:col-span-2">Posts {baht(row.amountMinor)} as a bank transfer in the till and issues the receipt. Other items on the stay’s till bill move to their own bill.</p>
           <Button type="submit" disabled={busy || !credit.trim()} className="sm:col-span-2">Confirm and issue receipt</Button>
         </form>
       )}
@@ -154,37 +192,85 @@ function WaitingRow({ row, tillReady }: { row: Row; tillReady: boolean }) {
 
 function NotSentRow({ row }: { row: Row }) {
   const release = useMutation(api.bookings.transferChecks.release);
+  const confirmRelease = useConfirmRelease();
   const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
   return (
-    <li className="flex flex-wrap items-start justify-between gap-3 p-3">
-      <Summary row={row} />
-      <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
-        setBusy(true);
-        try { await release({ checkId: row.checkId }); } finally { setBusy(false); }
-      }}>Close</Button>
+    <li className="space-y-2 p-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <Summary row={row} />
+        <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
+          if (!(await confirmRelease(row))) return;
+          setBusy(true);
+          setMessage(null);
+          try {
+            await release({ checkId: row.checkId });
+          } catch (error) {
+            setMessage(errorText(error, "Could not close this transfer."));
+          } finally {
+            setBusy(false);
+          }
+        }}>Close</Button>
+      </div>
+      {message && <p role="status" className="text-sm">{message}</p>}
     </li>
   );
 }
 
-function RecentRow({ row }: { row: Row }) {
+/** Records money no check posted (late, extra or with no check at all), so it is never matched to a stay. */
+function CreditForm({ idPrefix, checkId, onDone }: { idPrefix: string; checkId?: Id<"guestTransferChecks">; onDone: () => void }) {
   const record = useMutation(api.bookings.transferChecks.recordException);
-  const [open, setOpen] = useState(false);
   const [credit, setCredit] = useState("");
   const [amount, setAmount] = useState("");
-  const [receivedAt, setReceivedAt] = useState(() => localInput(Date.now()));
+  const [receivedAt, setReceivedAt] = useState(() => paymentDateInput(Date.now()));
   const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const at = paymentDateValue(receivedAt);
+    if (at === null) return setMessage("Enter when the money arrived.");
+    setBusy(true);
+    setMessage(null);
     try {
-      await record({ checkId: row.checkId, creditReference: credit, amountMinor: parseMoneyInput(amount), receivedAt: fromLocalInput(receivedAt), note });
-      setOpen(false);
+      await record({ ...(checkId ? { checkId } : {}), creditReference: credit, amountMinor: parseMoneyInput(amount), receivedAt: at, note });
+      onDone();
     } catch (error) {
       setMessage(errorText(error, "Could not record this money."));
+    } finally {
+      setBusy(false);
     }
   }
 
+  return (
+    <form onSubmit={submit} className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-2">
+      <div className="space-y-1"><Label htmlFor={`${idPrefix}-credit`}>Bank reference of the credit</Label>
+        <Input id={`${idPrefix}-credit`} value={credit} onChange={e => setCredit(e.target.value)} required autoComplete="off" /></div>
+      <div className="space-y-1"><Label htmlFor={`${idPrefix}-amount`}>Amount received (THB)</Label>
+        <Input id={`${idPrefix}-amount`} value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" required /></div>
+      <div className="space-y-1"><Label htmlFor={`${idPrefix}-at`}>Arrived at (resort time)</Label>
+        <Input id={`${idPrefix}-at`} type="datetime-local" value={receivedAt} onChange={e => setReceivedAt(e.target.value)} required /></div>
+      <div className="space-y-1"><Label htmlFor={`${idPrefix}-note`}>What happened</Label>
+        <Input id={`${idPrefix}-note`} value={note} onChange={e => setNote(e.target.value)} required minLength={3} maxLength={500} /></div>
+      <Button type="submit" disabled={busy} className="sm:col-span-2">Keep on the list to resolve</Button>
+      {message && <p role="status" className="text-sm sm:col-span-2">{message}</p>}
+    </form>
+  );
+}
+
+function UnmatchedMoney() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="w-full space-y-2 sm:w-auto">
+      <Button size="sm" variant="outline" onClick={() => setOpen(!open)}>Money with no check</Button>
+      {open && <CreditForm idPrefix="unmatched" onDone={() => setOpen(false)} />}
+    </div>
+  );
+}
+
+function RecentRow({ row, canRecord }: { row: Row; canRecord: boolean }) {
+  const [open, setOpen] = useState(false);
   return (
     <li className="space-y-3 p-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -193,44 +279,35 @@ function RecentRow({ row }: { row: Row }) {
           {row.state === "confirmed"
             ? <Badge variant="secondary">Paid{row.receiptNumber ? ` · ${row.receiptNumber}` : ""}</Badge>
             : <Badge variant="outline">{row.closeReason ? CLOSED[row.closeReason] : "Closed"}</Badge>}
-          {row.state === "closed" && !row.credit && <Button size="sm" variant="outline" onClick={() => setOpen(!open)}>Money arrived</Button>}
+          {canRecord && <Button size="sm" variant="outline" onClick={() => setOpen(!open)}>{row.state === "confirmed" ? "More money arrived" : "Money arrived"}</Button>}
         </div>
       </div>
-      {open && (
-        <form onSubmit={submit} className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-2">
-          <div className="space-y-1"><Label htmlFor={`x-credit-${row.checkId}`}>Bank reference of the credit</Label>
-            <Input id={`x-credit-${row.checkId}`} value={credit} onChange={e => setCredit(e.target.value)} required autoComplete="off" /></div>
-          <div className="space-y-1"><Label htmlFor={`x-amount-${row.checkId}`}>Amount received (THB)</Label>
-            <Input id={`x-amount-${row.checkId}`} value={amount} onChange={e => setAmount(e.target.value)} inputMode="decimal" required /></div>
-          <div className="space-y-1"><Label htmlFor={`x-at-${row.checkId}`}>Arrived at</Label>
-            <Input id={`x-at-${row.checkId}`} type="datetime-local" value={receivedAt} onChange={e => setReceivedAt(e.target.value)} required /></div>
-          <div className="space-y-1"><Label htmlFor={`x-note-${row.checkId}`}>What happened</Label>
-            <Input id={`x-note-${row.checkId}`} value={note} onChange={e => setNote(e.target.value)} required minLength={3} maxLength={500} /></div>
-          <Button type="submit" className="sm:col-span-2">Keep on the list to resolve</Button>
-          {message && <p role="status" className="text-sm sm:col-span-2">{message}</p>}
-        </form>
-      )}
+      {open && <CreditForm idPrefix={`x-${row.checkId}`} checkId={row.checkId} onDone={() => setOpen(false)} />}
     </li>
   );
 }
 
-function ExceptionRow({ row }: { row: Row }) {
+function CreditRow({ credit, canResolve }: { credit: Credit; canResolve: boolean }) {
   const resolve = useMutation(api.bookings.transferChecks.resolveException);
   const [note, setNote] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   return (
     <li className="space-y-2 p-3">
-      <Summary row={row} />
-      {row.credit && (
-        <p className="text-sm">Arrived {baht(row.credit.amountMinor)} at {staffDateTime(row.credit.receivedAt)} · ref <span className="font-mono">{row.credit.reference}</span>{row.credit.note ? ` · ${row.credit.note}` : ""}</p>
-      )}
-      <form className="flex flex-wrap gap-2" onSubmit={async event => {
+      <p className="font-medium">
+        {credit.checkReference ? <><span className="font-mono">{credit.checkReference}</span>{credit.guestName ? ` · ${credit.guestName}` : ""}</> : "No transfer check"}
+      </p>
+      <p className="text-sm">
+        <span className="font-semibold tabular-nums">{baht(credit.amountMinor)}</span> arrived {staffDateTime(credit.receivedAt)} · ref <span className="font-mono">{credit.reference}</span>
+        {credit.checkAmountMinor !== null && credit.checkAmountMinor !== credit.amountMinor ? ` · the check was for ${baht(credit.checkAmountMinor)}` : ""}
+      </p>
+      <p className="text-sm text-muted-foreground">{credit.note} · recorded by {credit.recordedBy}</p>
+      {canResolve && <form className="flex flex-wrap gap-2" onSubmit={async event => {
         event.preventDefault();
-        try { await resolve({ checkId: row.checkId, note }); } catch (error) { setMessage(errorText(error, "Could not resolve this.")); }
+        try { await resolve({ creditId: credit.creditId, note }); } catch (error) { setMessage(errorText(error, "Could not resolve this.")); }
       }}>
         <Input aria-label="How it was resolved" placeholder="Refunded, or applied to a new booking…" value={note} onChange={e => setNote(e.target.value)} className="min-w-0 flex-1" required minLength={3} maxLength={500} />
         <Button type="submit" size="sm">Resolved</Button>
-      </form>
+      </form>}
       {message && <p role="status" className="text-sm">{message}</p>}
     </li>
   );

@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 
 import { asTestOwner, seedTestBranch } from './testing/staff.test-support';
+import { holdForTransferCheck } from './testing/transferCheck.test-support';
 import { convexTest } from 'convex-test';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Id } from './_generated/dataModel';
@@ -620,6 +621,25 @@ it('blocks registering or instructing a direct stay collection after Stripe has 
   await expect(onlineForStay(t, bookingId)).resolves.toMatchObject({ request: { total: 60_000 } });
   await expect(owner.mutation(rollout.instructDirectPanel, { ...registration, tillId: partlyFilledSplit.tillId, instruction })).rejects.toThrow('Stripe checkout');
   await expect(owner.mutation(rollout.openDirectPanel, { ...registration, panelKey: 'other', instruction })).rejects.toThrow('Stripe checkout');
+});
+
+it('refuses till collection for a stay that a guest bank transfer holds, before any money is taken', async () => {
+  const { t, owner, room, request, bookingId } = await stayFixture();
+  const input = { ...request, expectedRevision: room.revision, expectedDue: room.due, legs: [{ key: 'cash', method: 'cash' as const, amount: room.due }] };
+  const attempt = await claim(owner, input);
+  await t.run(ctx => holdForTransferCheck(ctx, bookingId));
+  await expect(owner.mutation(arm, { ...attempt, load: input.load, legKey: 'cash' }))
+    .resolves.toMatchObject({ status: 'refused', message: expect.stringContaining('A guest bank transfer is waiting') });
+});
+
+it('blocks instructing a direct stay collection while a guest bank transfer holds the stay', async () => {
+  const { t, owner, room, settingsId, bookingId } = await stayFixture();
+  await t.run(ctx => ctx.db.patch(settingsId, { paymentsMode: 'direct' }));
+  const registration = { orderId: room._id, panelKey: 'stay-panel' };
+  const panel = await owner.mutation(rollout.openDirectPanel, registration);
+  await t.run(ctx => holdForTransferCheck(ctx, bookingId));
+  const instruction = { revision: room.revision, due: room.due, tenders: [{ method: 'card' as const, amount: room.due }] };
+  await expect(owner.mutation(rollout.instructDirectPanel, { ...registration, tillId: panel.tillId, instruction })).rejects.toThrow('A guest bank transfer is waiting');
 });
 
 it('retries Pay the room first with one key and collects the posted ฿350 tote after standard cutover', async () => {

@@ -1,7 +1,8 @@
 import type { Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import type { BookingPatch, HistoryEntry } from '../../shared/bookingMoney';
-import { bookingRevision } from '../../shared/bookingMoney';
+import { ConvexError } from 'convex/values';
+import { bookingRevision, TRANSFER_CHECK_OPEN } from '../../shared/bookingMoney';
 import type { Booking } from '../../shared/stayMoney';
 import { syncAffiliateCredit, syncCouponRedemption } from '../../marketing/model';
 import { appendRecordHistory } from '../../settings/model';
@@ -32,6 +33,16 @@ export function bookingSnapshot(booking: Booking) {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** Booking fields customer value reads (pos/private/customerValue.ts): a change to one queues the guest's recompute. */
+/**
+ * W1a: while a guest bank transfer check is open it holds the stay. Nothing may change the stay's
+ * status, dates or money until the check is confirmed or closed (both clear the lock first), so a
+ * writer added later cannot cancel or reprice a stay the guest says they paid.
+ */
+const TRANSFER_LOCKED_FIELDS = [
+	'propertyId', 'checkIn', 'checkOut', 'nights', 'subtotal', 'discountAmount', 'total', 'currency', 'priceOverride',
+	'promotion', 'status', 'paymentStatus', 'amountPaid', 'amountRefunded',
+] as const satisfies ReadonlyArray<keyof Booking>;
+
 const VALUE_FIELDS = ['status', 'stayStatus', 'checkIn', 'checkOut', 'currency', 'paymentStatus', 'total', 'amountPaid', 'amountRefunded'] as const;
 
 export async function appendBookingHistory(ctx: MutationCtx, bookingId: Id<'bookings'>, entry: HistoryEntry & { before?: unknown; after?: unknown }) {
@@ -49,6 +60,9 @@ export async function appendBookingHistory(ctx: MutationCtx, bookingId: Id<'book
  * every changed history field (plus `details`), all in the caller's transaction. Returns the new row.
  */
 export async function writeBooking(ctx: MutationCtx, booking: Booking, patch: BookingPatch, entry: HistoryEntry, options: { deferCouponSync?: boolean; paymentUnlinked?: boolean; guestAccountCancellation?: boolean } = {}): Promise<Booking> {
+	if (booking.activeTransferCheckId && TRANSFER_LOCKED_FIELDS.some(field => field in patch && !same(patch[field], booking[field]))) {
+		throw new ConvexError(TRANSFER_CHECK_OPEN);
+	}
 	await ctx.db.patch(booking._id, { ...patch, revision: bookingRevision(booking) + 1 });
 	const changed = HISTORY_FIELDS.filter((field: HistoryField) => field in patch && !same(patch[field], booking[field]));
 	await appendBookingHistory(ctx, booking._id, {

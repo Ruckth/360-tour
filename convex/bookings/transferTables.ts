@@ -48,7 +48,7 @@ export const transferTables = {
     closedAt: v.optional(v.number()),
     closedBy: v.optional(v.string()),
     closeReason: v.optional(transferCloseReason),
-    /** Normalized bank credit reference, consumed once per account (confirmation or late credit). */
+    /** Normalized bank credit reference of the confirming credit, consumed once per account. */
     creditKey: v.optional(v.string()),
     credit: v.optional(v.object({
       reference: v.string(), amountMinor: v.number(), receivedAt: v.number(),
@@ -56,14 +56,35 @@ export const transferTables = {
     })),
     /** The settled till order; receipts are read from it, never from the booking. */
     orderId: v.optional(v.id('orders')),
-    /** Money found for a closed check: staff refund or honour it outside this record. */
-    exceptionStatus: v.optional(v.union(v.literal('open'), v.literal('resolved'))),
-    exceptionResolution: v.optional(v.object({ note: v.string(), by: v.string(), at: v.number() })),
   })
     .index('by_bookingId_and_attemptKey', ['bookingId', 'attemptKey'])
     .index('by_branchId_and_state_and_submittedAt', ['branchId', 'state', 'submittedAt'])
     .index('by_state_and_dueAt', ['state', 'dueAt'])
     .index('by_subjectHash_and_state', ['subjectHash', 'state'])
     .index('by_accountKey_and_creditKey', ['accountKey', 'creditKey'])
-    .index('by_exceptionStatus_and_closedAt', ['exceptionStatus', 'closedAt']),
+    .index('by_state_and_closedAt', ['state', 'closedAt']),
+  /**
+   * Bank credits staff found that no check posted: late, unsent, wrong-amount or extra payments for a
+   * check, or money with no check at all. Each consumes its bank reference within the account, like a
+   * confirmation, so it can never also pay a stay. Staff refund or honour it, then resolve it here.
+   */
+  guestTransferCredits: defineTable({
+    branchId: v.id('branches'),
+    accountKey: v.string(),
+    creditKey: v.string(),
+    /** The bank reference as staff copied it. */
+    reference: v.string(),
+    amountMinor: v.number(),
+    receivedAt: v.number(),
+    checkId: v.optional(v.id('guestTransferChecks')),
+    bookingId: v.optional(v.id('bookings')),
+    note: v.string(),
+    recordedAt: v.number(),
+    recordedBy: v.string(),
+    status: v.union(v.literal('open'), v.literal('resolved')),
+    resolution: v.optional(v.object({ note: v.string(), by: v.string(), at: v.number() })),
+  })
+    .index('by_accountKey_and_creditKey', ['accountKey', 'creditKey'])
+    .index('by_status_and_recordedAt', ['status', 'recordedAt'])
+    .index('by_checkId', ['checkId']),
 };

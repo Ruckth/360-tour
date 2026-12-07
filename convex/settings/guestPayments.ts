@@ -1,5 +1,6 @@
 import { ConvexError, v } from 'convex/values';
 import { publicQuery, staffMutation, staffQuery } from '../auth/model';
+import { transferSetup } from '../bookings/model';
 import { getSiteSettingsRow, readGuestPayments, resolveGuestPayments, TRANSFER_CHECK_HOURS, type TransferAccount } from './model';
 import { appendRecordHistory } from './recordWriter';
 
@@ -54,19 +55,21 @@ function cardConfigured() {
   return Boolean(process.env.STRIPE_SECRET_KEY?.trim() && process.env.STRIPE_WEBHOOK_SECRET?.trim());
 }
 
-/** The owner's view: saved settings plus what guests can actually use now. */
+/**
+ * The owner's view: saved settings plus what guests can actually use now. Transfer reads as `on`
+ * only when guests are really offered it: a till moving to payment attempts (`till_mode`) or a
+ * missing main branch (`no_branch`) blocks it even with the switch on, and is shown either way.
+ */
 export const get = staffQuery({
   capability: 'settings',
   args: {},
   handler: async (ctx) => {
     const settings = await readGuestPayments(ctx);
-    return {
-      ...settings,
-      readiness: {
-        transfer: !settings.transferAccount ? 'needs_account' as const : settings.stayGuestTransfer ? 'on' as const : 'off' as const,
-        card: cardConfigured(),
-      },
-    };
+    const setup = settings.transferAccount ? await transferSetup(ctx, { ignoreSwitch: true }) : null;
+    const transfer = !settings.transferAccount ? 'needs_account' as const
+      : setup && 'blocker' in setup ? setup.blocker
+      : settings.stayGuestTransfer ? 'on' as const : 'off' as const;
+    return { ...settings, readiness: { transfer, card: cardConfigured() } };
   },
 });
 

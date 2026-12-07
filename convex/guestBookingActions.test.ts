@@ -201,6 +201,28 @@ describe('guest self-service cancel', () => {
 	});
 });
 
+describe('guest bank transfer (W1a)', () => {
+	it('makes a guest wait while a bank transfer check holds the stay, and leaves it as it was', async () => {
+		const { t, linked, stay } = await setup();
+		const { id: customerId, guest } = await linked('Nicha', 'nicha@example.com');
+		const id = await stay(customerId);
+		await t.run(async ctx => {
+			const branchId = await seedTestBranch(ctx);
+			const checkId = await ctx.db.insert('guestTransferChecks', {
+				bookingId: id, branchId, attemptKey: '1', reference: 'T-ABCDEF', amountMinor: 400_000, currency: 'THB', bookingRevision: 0,
+				account: { version: 1, bankName: 'Bank', accountName: 'Resort', accountNumber: '1234567890' }, accountKey: '1234567890',
+				subjectHash: 'test', state: 'submitted', createdAt: Date.now(), submittedAt: Date.now(), deadlineAt: Date.now() + HOUR, dueAt: Date.now() + HOUR,
+			});
+			await ctx.db.patch(id, { activeTransferCheckId: checkId });
+		});
+		const key = `stay:${id}`;
+		const actions = await guest.query(api.pos.guestBookingActions.bookingActions, { key });
+		expect(actions).toMatchObject({ cancel: 'wait', blocker: 'payment_open' });
+		await expect(guest.mutation(api.pos.guestBookingActions.cancelBooking, { key, expectedRevision: actions!.revision })).rejects.toThrow();
+		expect(await t.run(ctx => ctx.db.get(id))).toMatchObject({ status: 'pending' });
+	});
+});
+
 describe('stale and racing requests', () => {
 	it('refuses a cancel against a revision the guest did not see (staff edit or payment)', async () => {
 		const { t, linked, stay } = await setup();

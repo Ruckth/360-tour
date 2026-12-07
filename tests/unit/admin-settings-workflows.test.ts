@@ -391,6 +391,19 @@ describe("GuestPaymentsSettings (W1a)", () => {
     expect(host.textContent).toContain("Saved.");
   });
 
+  it.each([
+    ["on", "Guests can pay stays by bank transfer."],
+    ["off", "Guests are not offered bank transfer."],
+    ["till_mode", "while this till takes payments through the new payments panel"],
+    ["no_branch", "until the resort’s main branch is set up"],
+  ])("tells the owner what guests see when readiness is %s", async (transfer, text) => {
+    state.guestPayments = { ...saved, stayGuestTransfer: transfer !== "off", readiness: { transfer, card: false } };
+    await render(createElement(GuestPaymentsSettings));
+    expect(host.textContent).toContain(text);
+    expect(host.textContent).toContain("Card checkout is not configured on this server.");
+    if (transfer !== "on") expect(host.textContent).not.toContain("Guests can pay stays by bank transfer.");
+  });
+
   it("shows the server refusal instead of a saved state", async () => {
     state.updateGuestPayments.mockRejectedValue(Object.assign(new Error("refused"), { data: "Save the bank account before turning on bank transfer." }));
     await render(createElement(GuestPaymentsSettings));

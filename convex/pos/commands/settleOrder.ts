@@ -20,7 +20,7 @@ import { assertCustomerReviewed, CUSTOMER_POS_INTEGRATION_ENABLED } from '../pri
 import { markCustomerValueStale } from '../private/customerValueQueue';
 import { assertDeskStayReleased, closeSettledDirectPanel } from '../private/directPanels';
 import { openSourceOrder } from '../private/sourceModel';
-import { isRoomPaymentLine } from '../private/stayPaymentRouting';
+import { isRoomPaymentLine, splitRoomCharge } from '../private/stayPaymentRouting';
 import { assertCurrentPaymentSource, checkPaymentCart, checkPaymentTotals, isCommerceLine } from '../private/paymentReview';
 import { assertCatalogueCollection } from '../private/catalogueCollection';
 import { paymentEvidence } from '../private/paymentRecovery';
@@ -273,13 +273,22 @@ export const settleTransferCheck = staffMutation({
     if (cutoverStarted(settings)) paymentError('till_mode', 'This till takes payments through the new payments panel, which cannot confirm guest transfers yet. Close the check and record the money as an exception.');
     await assertDeskStayReleased(ctx, booking);
     const opened = await openSourceOrder(ctx, { bookingId: booking._id }, ctx.staff);
-    const order = await ctx.db.get(opened.orderId);
+    let order = await ctx.db.get(opened.orderId);
     if (!order || order.status !== 'draft' || !canAccessCheckoutOrderBranch(ctx.staff, order)) paymentError('order_unavailable', 'Open this stay in checkout and try again.');
     if (order.activeAttemptId) paymentError('payment_in_progress', 'A till is taking payment for this stay. Resolve that payment first.');
     await assertNoPendingApprovals(ctx, order._id);
-    const lines = await orderLines(ctx, order._id);
-    if (!lines.length || lines.some(line => !isRoomPaymentLine(line) || line.bookingId !== booking._id)) {
-      paymentError('split_first', 'This stay’s till bill has other items. Split the room charge into its own bill first, so they never share this receipt.');
+    let lines = await orderLines(ctx, order._id);
+    const rooms = lines.filter(isRoomPaymentLine);
+    if (!rooms.length) paymentError('order_unavailable', 'The stay’s till bill has no room charge. Open this stay in checkout and try again.');
+    if (rooms.some(line => line.bookingId !== booking._id)) {
+      paymentError('other_stay', 'This till bill also charges another stay. Remove the other stay from the bill, then confirm again.');
+    }
+    // Other items on the stay's bill move to their own Shop & spa bill, so they never share this receipt.
+    const others = lines.filter(line => !isRoomPaymentLine(line));
+    if (others.length) {
+      await splitRoomCharge(ctx, order, others, booking._id, ctx.staff.email);
+      order = (await ctx.db.get(order._id))!;
+      lines = await orderLines(ctx, order._id);
     }
     const totals = await checkPaymentTotals(ctx, order, lines, { revision: order.revision, due: check.amountMinor }, false);
     const customer = order.customerId ? await ctx.db.get(order.customerId) : null;

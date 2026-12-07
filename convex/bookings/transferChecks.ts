@@ -3,16 +3,16 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { internalMutation, publicMutation, publicQuery, staffMutation, staffQuery, type QueryCtx } from '../auth/model';
 import { assertDeskStayReleased } from '../pos/model';
-import { readGuestPayments } from '../settings/model';
+import { appendRecordHistory, readGuestPayments } from '../settings/model';
 import { bookingRevision } from '../shared/bookingMoney';
 import { bookingHoldExpiresAt } from '../shared/siteSettings';
 import { formatReceiptNumber } from '../shared/orderMath';
 import { acceptedTermsSnapshot, recordFirstTermsAcceptance, stayPolicyText } from './private/bookingTerms';
-import { checkoutBalance } from './private/stays';
+import { checkoutBalance, isPayable } from './private/stays';
 import {
   accountKeyOf, activeCheck, assertCreditTime, assertCreditUnused, canUseTransferCheck, closeTransferCheck, CONFIRMED_STAY_CLAIM_MS,
-  guestCheckView, logCheck, MAX_CHECKS_PER_STAY, newTransferReference, normalizeCreditKey, scheduleClose, stayChecks,
-  stayTransferBlocker, transferError, transferSetup, transferSubject, transferTillReady, type TransferCheck,
+  creditUse, guestCheckView, logCheck, MAX_CHECKS_PER_STAY, newTransferReference, normalizeCreditKey, scheduleClose, stayChecks,
+  stayTransferBlocker, TRANSFER_CREDIT_HISTORY, transferAccountForCredits, transferError, transferSetup, transferSubject, transferTillReady, type TransferCheck,
 } from './private/transferCheck';
 import { transferCheckState, transferCloseReason } from './transferTables';
 import { acceptedTermsInput } from './validators';
@@ -145,6 +145,11 @@ export const markTransferSent = publicMutation({
     if (check.state !== 'reserved' || booking.activeTransferCheckId !== check._id || now >= check.dueAt) {
       transferError('check_closed', 'The time to pay this stay ended. Start again, or contact the resort if you already sent the money.');
     }
+    // The stay must still owe exactly this amount; otherwise the check closes and the guest is told.
+    if (!isPayable(booking) || booking.currency !== check.currency || checkoutBalance(booking) !== check.amountMinor) {
+      await closeTransferCheck(ctx, check, 'stay_changed', 'system:guest');
+      return await guestCheckView(ctx, (await ctx.db.get(check._id))!);
+    }
     if (await otherWaiting(ctx, check.subjectHash, booking._id)) transferError('another_waiting', ANOTHER_WAITING);
     // Turning the switch off stops new transfers only; a guest who already paid still gets checked.
     const deadlineAt = now + (await readGuestPayments(ctx)).transferCheckHours * 3_600_000;
@@ -175,7 +180,12 @@ async function staffRow(ctx: QueryCtx, check: TransferCheck) {
     checkOut: booking?.checkOut ?? null,
     /** The revision "Money found" must send back; a changed stay is refused. */
     bookingRevision: booking ? bookingRevision(booking) : null,
+    /** The stay changed after the guest opened the transfer (the check keeps the revision it started from). */
+    stayChanged: !booking || bookingRevision(booking) !== check.bookingRevision,
     stayStillHeld: booking?.activeTransferCheckId === check._id,
+    /** A pending stay whose date hold has ended: closing the check cancels it and frees its dates. */
+    closingReleasesStay: !!booking && booking.status === 'pending' && booking.source !== 'admin' && booking.paymentStatus !== 'paid'
+      && Date.now() >= bookingHoldExpiresAt(booking),
     createdAt: check.createdAt,
     submittedAt: check.submittedAt ?? null,
     deadlineAt: check.deadlineAt ?? null,
@@ -185,8 +195,25 @@ async function staffRow(ctx: QueryCtx, check: TransferCheck) {
     credit: check.credit ?? null,
     /** Read from the settled till order, never from the booking. */
     receiptNumber: order?.status === 'paid' && order.receiptNumber !== undefined ? formatReceiptNumber(order.receiptNumber) : null,
-    exceptionStatus: check.exceptionStatus ?? null,
-    exceptionResolution: check.exceptionResolution ?? null,
+  };
+}
+
+async function creditRow(ctx: QueryCtx, credit: Doc<'guestTransferCredits'>) {
+  const check = credit.checkId ? await ctx.db.get(credit.checkId) : null;
+  const booking = credit.bookingId ? await ctx.db.get(credit.bookingId) : null;
+  return {
+    creditId: credit._id,
+    checkId: credit.checkId ?? null,
+    checkReference: check?.reference ?? null,
+    checkState: check?.state ?? null,
+    checkAmountMinor: check?.amountMinor ?? null,
+    guestName: booking?.guestName ?? null,
+    reference: credit.reference,
+    amountMinor: credit.amountMinor,
+    receivedAt: credit.receivedAt,
+    note: credit.note,
+    recordedAt: credit.recordedAt,
+    recordedBy: credit.recordedBy,
   };
 }
 
@@ -194,20 +221,20 @@ const QUEUE_LIMIT = 100;
 
 /**
  * The till's transfer list: sent transfers to check (deadline soonest first), unsent ones, recent
- * outcomes and money found for closed checks. Only checks for branches this staff member serves.
+ * outcomes and money to resolve. Only rows for branches this staff member serves (one branch in Wave 1).
  */
 export const queue = staffQuery({
   capability: 'checkout',
   args: {},
   handler: async (ctx) => {
-    const byState = async (state: TransferCheck['state'], order: 'asc' | 'desc', limit: number) => {
-      const rows = await ctx.db.query('guestTransferChecks').withIndex('by_state_and_dueAt', q => q.eq('state', state)).order(order).take(limit);
-      return rows.filter(row => canUseTransferCheck(ctx.staff, row));
-    };
-    const [waiting, notSent, confirmed, closed] = await Promise.all([
-      byState('submitted', 'asc', QUEUE_LIMIT), byState('reserved', 'asc', QUEUE_LIMIT), byState('confirmed', 'desc', 25), byState('closed', 'desc', 25),
-    ]);
-    const exceptions = (await ctx.db.query('guestTransferChecks').withIndex('by_exceptionStatus_and_closedAt', q => q.eq('exceptionStatus', 'open')).order('asc').take(QUEUE_LIMIT))
+    const open = async (state: 'reserved' | 'submitted') =>
+      (await ctx.db.query('guestTransferChecks').withIndex('by_state_and_dueAt', q => q.eq('state', state)).take(QUEUE_LIMIT))
+        .filter(row => canUseTransferCheck(ctx.staff, row));
+    const done = async (state: 'confirmed' | 'closed') =>
+      (await ctx.db.query('guestTransferChecks').withIndex('by_state_and_closedAt', q => q.eq('state', state)).order('desc').take(25))
+        .filter(row => canUseTransferCheck(ctx.staff, row));
+    const [waiting, notSent, confirmed, closed] = await Promise.all([open('submitted'), open('reserved'), done('confirmed'), done('closed')]);
+    const credits = (await ctx.db.query('guestTransferCredits').withIndex('by_status_and_recordedAt', q => q.eq('status', 'open')).take(QUEUE_LIMIT))
       .filter(row => canUseTransferCheck(ctx.staff, row));
     const rows = (list: TransferCheck[]) => Promise.all(list.map(check => staffRow(ctx, check)));
     const recent = [...confirmed, ...closed].sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0)).slice(0, 25);
@@ -215,7 +242,7 @@ export const queue = staffQuery({
       waiting: await rows(waiting),
       notSent: await rows(notSent),
       recent: await rows(recent),
-      exceptions: await rows(exceptions),
+      exceptions: await Promise.all(credits.map(credit => creditRow(ctx, credit))),
       tillReady: await transferTillReady(ctx),
     };
   },
@@ -235,49 +262,63 @@ export const release = staffMutation({
 });
 
 /**
- * Money that arrived for a closed check (late, unsent, wrong amount): consume the bank credit so it is
- * never matched twice, and keep it open on the exception list until staff refund or honour it.
+ * Money no check posted: late, unsent, wrong-amount or extra payments for a check, or a credit with
+ * no check at all. It consumes the bank reference so it is never matched to a stay, and stays on the
+ * list until staff refund or honour it. The same credit again is a no-op.
  */
 export const recordException = staffMutation({
   capability: 'bookings',
-  args: { checkId: v.id('guestTransferChecks'), creditReference: v.string(), amountMinor: v.number(), receivedAt: v.number(), note: v.string() },
+  args: {
+    checkId: v.optional(v.id('guestTransferChecks')), creditReference: v.string(), amountMinor: v.number(), receivedAt: v.number(), note: v.string(),
+  },
   handler: async (ctx, args) => {
-    const check = await ctx.db.get(args.checkId);
-    if (!check || !canUseTransferCheck(ctx.staff, check)) throw new ConvexError('Transfer check not found.');
-    if (check.state !== 'closed') transferError('check_open', 'Close this check first. An open check is confirmed in the till.');
-    const creditKey = normalizeCreditKey(args.creditReference);
-    if (check.creditKey) {
-      if (check.creditKey === creditKey) return { recorded: false };
-      transferError('credit_recorded', 'Another bank credit is already recorded on this check.');
+    const check = args.checkId ? await ctx.db.get(args.checkId) : null;
+    if (args.checkId && (!check || !canUseTransferCheck(ctx.staff, check))) throw new ConvexError('Transfer check not found.');
+    if (check?.state === 'reserved' || check?.state === 'submitted') {
+      transferError('check_open', 'This transfer is still open. Confirm it in the till, or close it first.');
     }
+    let target: { branchId: Id<'branches'>; accountKey: string };
+    if (check) target = check;
+    else {
+      const setup = await transferAccountForCredits(ctx);
+      if (!setup) transferError('no_account', 'Save the bank account under payment settings first.');
+      if (!canUseTransferCheck(ctx.staff, setup)) throw new ConvexError('Transfer check not found.');
+      target = setup;
+    }
+    const creditKey = normalizeCreditKey(args.creditReference);
     if (!Number.isSafeInteger(args.amountMinor) || args.amountMinor < 1) transferError('invalid_amount', 'Enter the amount that arrived.');
     const note = args.note.trim();
     if (note.length < 3 || note.length > 500) transferError('invalid_note', 'Say what happened in 3–500 characters.');
     const now = Date.now();
-    assertCreditTime(check, args.receivedAt, now);
-    await assertCreditUnused(ctx, check.accountKey, creditKey);
-    await ctx.db.patch(check._id, {
-      creditKey, exceptionStatus: 'open',
-      credit: { reference: args.creditReference.trim().slice(0, 100), amountMinor: args.amountMinor, receivedAt: args.receivedAt, recordedAt: now, recordedBy: ctx.staff.email, note },
+    if (check) assertCreditTime(check, args.receivedAt, now);
+    else if (!Number.isSafeInteger(args.receivedAt) || args.receivedAt > now + 5 * 60_000) transferError('invalid_credit_time', 'Enter when the money arrived; it cannot be in the future.');
+    const { credit: same } = await creditUse(ctx, target.accountKey, creditKey);
+    if (same && same.checkId === args.checkId && same.amountMinor === args.amountMinor) return { recorded: false, creditId: same._id };
+    await assertCreditUnused(ctx, target.accountKey, creditKey);
+    const creditId = await ctx.db.insert('guestTransferCredits', {
+      branchId: target.branchId, accountKey: target.accountKey, creditKey, reference: args.creditReference.trim().slice(0, 100),
+      amountMinor: args.amountMinor, receivedAt: args.receivedAt, ...(check ? { checkId: check._id, bookingId: check.bookingId } : {}),
+      note, recordedAt: now, recordedBy: ctx.staff.email, status: 'open',
     });
-    await logCheck(ctx, check._id, ctx.staff.email, 'exception_recorded', { creditKey, amountMinor: args.amountMinor, receivedAt: args.receivedAt }, note);
-    return { recorded: true };
+    const entry = { creditId, creditKey, amountMinor: args.amountMinor, receivedAt: args.receivedAt };
+    if (check) await logCheck(ctx, check._id, ctx.staff.email, 'credit_recorded', entry, note);
+    else await appendRecordHistory(ctx, { entityType: TRANSFER_CREDIT_HISTORY, entityId: creditId, actor: ctx.staff.email, kind: 'recorded', after: entry, reason: note });
+    return { recorded: true, creditId };
   },
 });
 
-/** The exception was refunded or honoured outside this record; the note says how. */
+/** The money was refunded or honoured outside this record; the note says how. */
 export const resolveException = staffMutation({
   capability: 'bookings',
-  args: { checkId: v.id('guestTransferChecks'), note: v.string() },
+  args: { creditId: v.id('guestTransferCredits'), note: v.string() },
   handler: async (ctx, args) => {
-    const check = await ctx.db.get(args.checkId);
-    if (!check || !canUseTransferCheck(ctx.staff, check)) throw new ConvexError('Transfer check not found.');
-    if (check.exceptionStatus === 'resolved') return { resolved: false };
-    if (check.exceptionStatus !== 'open') transferError('no_exception', 'This check has no money to resolve.');
+    const credit = await ctx.db.get(args.creditId);
+    if (!credit || !canUseTransferCheck(ctx.staff, credit)) throw new ConvexError('Recorded money not found.');
+    if (credit.status === 'resolved') return { resolved: false };
     const note = args.note.trim();
     if (note.length < 3 || note.length > 500) transferError('invalid_note', 'Say how it was resolved in 3–500 characters.');
-    await ctx.db.patch(check._id, { exceptionStatus: 'resolved', exceptionResolution: { note, by: ctx.staff.email, at: Date.now() } });
-    await logCheck(ctx, check._id, ctx.staff.email, 'exception_resolved', {}, note);
+    await ctx.db.patch(credit._id, { status: 'resolved', resolution: { note, by: ctx.staff.email, at: Date.now() } });
+    await appendRecordHistory(ctx, { entityType: TRANSFER_CREDIT_HISTORY, entityId: credit._id, actor: ctx.staff.email, kind: 'resolved', after: { checkId: credit.checkId ?? null }, reason: note });
     return { resolved: true };
   },
 });

@@ -1,4 +1,5 @@
 import { asTestOwner } from './testing/staff.test-support';
+import { holdForTransferCheck } from './testing/transferCheck.test-support';
 import { insertFixture } from './testing/completeFixture.test-support';
 // @vitest-environment edge-runtime
 
@@ -311,6 +312,14 @@ describe('linking a paid room row to a stay', () => {
 		await expect(link(orderId, lineId, { bookingId }, { revision: 9 })).rejects.toThrow(/changed since you opened it/);
 		await admin.mutation(api.pos.commands.attach.attach, { bookingId });
 		await expect(link(orderId, lineId, { bookingId })).rejects.toThrow(/still open/);
+	});
+
+	it('refuses a stay that a guest bank transfer holds', async () => {
+		const { t, villa, stay, paidRow, link } = await setup();
+		const bookingId = await stay();
+		const { orderId, lineId } = await paidRow({ kind: 'room', propertyId: villa });
+		await t.run((ctx) => holdForTransferCheck(ctx, bookingId));
+		await expect(link(orderId, lineId, { bookingId })).rejects.toThrow('A guest bank transfer is waiting');
 	});
 
 	it('refunds the exact linked payment even when older cancelled payments fill the receipt history page', async () => {

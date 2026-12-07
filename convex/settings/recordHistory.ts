@@ -10,7 +10,8 @@ export const list = authenticatedQuery({
   const marketing = ['marketingCampaign','marketingLink','coupon','marketingSpend','marketingAffiliate'].includes(args.entityType);
   let fullDetail = true;
   if (marketing) fullDetail = canReadMarketingPersonalData(await requireMarketingPermission(ctx, 'view'));
-  else if (['staffGrant', 'cashierRules', 'marketingGrant', 'branch'].includes(args.entityType)) await requireOwner(ctx);
+  // Guest payment settings hold the resort's bank account, owner-only like the settings themselves (W1a).
+  else if (['staffGrant', 'cashierRules', 'marketingGrant', 'branch', 'guestPayments'].includes(args.entityType)) await requireOwner(ctx);
   // A stay's customer link (and every stay's, with no entityId) is Customers data: company-wide staff only.
   // Follow-ups and chat or review customer links (Customers Phase 4a), and occasions (4b), are Customers data too.
   else if (['bookingCustomer', 'customerFollowUp', 'conversationCustomer', 'reviewCustomer', 'customerOccasions'].includes(args.entityType)) requireCompanyScope(await requireStaff(ctx, 'customers'));

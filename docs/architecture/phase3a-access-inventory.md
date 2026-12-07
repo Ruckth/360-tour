@@ -635,8 +635,8 @@ The inventory test compares every source registration with this table and requir
 | `bookings/transferChecks.markTransferSent` | `publicMutation` | Booking access-token capability; marks only this stay’s own open transfer check as sent. | Check belongs to the stay and still holds it; deadline frozen once; one waiting transfer per guest contact. |
 | `bookings/transferChecks.queue` | `staffQuery` | Staff capability 'checkout'. | Bounded per state; rows limited to the staff member’s branches; receipts read from the settled till order. |
 | `bookings/transferChecks.release` | `staffMutation` | Staff capability 'checkout'. | Branch scope; closes an open check once and re-runs the stay’s hold expiry. |
-| `bookings/transferChecks.recordException` | `staffMutation` | Staff capability 'bookings'. | Branch scope; closed check only; bank credit unused per account and timed after the check opened. |
-| `bookings/transferChecks.resolveException` | `staffMutation` | Staff capability 'bookings'. | Branch scope; open exception only; note required. |
+| `bookings/transferChecks.recordException` | `staffMutation` | Staff capability 'bookings'. | Branch scope; a confirmed or closed check, or no check (the saved account and default branch); bank credit unused per account across checks and recorded money; timed after the check opened, never in the future; same credit replays. |
+| `bookings/transferChecks.resolveException` | `staffMutation` | Staff capability 'bookings'. | Branch scope of the recorded credit; resolves once; note required; history recorded. |
 | `settings/guestPayments.get` | `staffQuery` | Staff capability 'settings' (owner). | Returns saved switches, account and readiness; no secrets. |
 | `settings/guestPayments.update` | `staffMutation` | Staff capability 'settings' (owner). | Revision check, account validation (digits, PromptPay tax-ID check digit), 1–24 check hours, transfer needs an account; history recorded. |
 | `settings/guestPayments.publicSwitches` | `publicQuery` | Anonymous guest switches with no account or booking data. | Returns the remember-details switch only. |

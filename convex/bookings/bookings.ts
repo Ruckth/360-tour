@@ -665,6 +665,9 @@ export const cancelChatBooking = internalMutation({
 		if (checkoutExpiresAt(booking) > Date.now()) {
 			throw new Error('The payment checkout is active. Please wait for it to expire before cancelling.');
 		}
+		if (booking.activeTransferCheckId) {
+			throw new Error('A bank transfer is open for this booking, and staff must check it before it can be cancelled. Offer to connect the guest with the host.');
+		}
 
 		const pending = session.pendingCancellation;
 		const confirmedByGuest =

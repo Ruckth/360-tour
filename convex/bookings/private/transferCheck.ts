@@ -25,6 +25,7 @@ const CREDIT_CLOCK_SKEW_MS = 15 * 60_000;
 const MAX_TRANSFER_MINOR = 99_999_999;
 
 export const TRANSFER_HISTORY = 'guestTransferCheck';
+export const TRANSFER_CREDIT_HISTORY = 'guestTransferCredit';
 
 export function transferError(code: string, message: string): never {
   throw new ConvexError({ code, message });
@@ -56,14 +57,21 @@ export async function transferTillReady(ctx: QueryCtx) {
 }
 
 /** The account and branch a new check would use, or why transfer is not offered. */
-export async function transferSetup(ctx: QueryCtx): Promise<{ account: TransferAccount; branchId: Id<'branches'>; checkHours: number } | { blocker: 'off' | 'till_mode' | 'no_branch' }> {
+export async function transferSetup(ctx: QueryCtx, options: { ignoreSwitch?: boolean } = {}): Promise<{ account: TransferAccount; branchId: Id<'branches'>; checkHours: number } | { blocker: 'off' | 'till_mode' | 'no_branch' }> {
   const settings = await readGuestPayments(ctx);
-  const account = transferAccountReady(settings);
+  const account = options.ignoreSwitch ? settings.transferAccount : transferAccountReady(settings);
   if (!account) return { blocker: 'off' };
   if (!await transferTillReady(ctx)) return { blocker: 'till_mode' };
   const branch = await readDefaultBranch(ctx);
   if (!branch || branch.state === 'archived') return { blocker: 'no_branch' };
   return { account, branchId: branch._id, checkHours: settings.transferCheckHours };
+}
+
+/** The saved account (switch on or off) and resort branch that money with no check is recorded against. */
+export async function transferAccountForCredits(ctx: QueryCtx) {
+  const account = (await readGuestPayments(ctx)).transferAccount;
+  const branch = account ? await readDefaultBranch(ctx) : null;
+  return account && branch ? { accountKey: accountKeyOf(account.accountNumber), branchId: branch._id } : null;
 }
 
 /** Digits of the account number: the bank credit namespace. */
@@ -176,10 +184,17 @@ export function assertCreditTime(check: TransferCheck, receivedAt: number, now: 
   if (receivedAt < check.createdAt - CREDIT_CLOCK_SKEW_MS) transferError('credit_before_check', 'This credit arrived before the guest saw the transfer details. It belongs to another payment.');
 }
 
-/** Bank credits are unique within the account: one credit never pays two stays. */
+/** Where a bank credit was already used within the account: a confirmed check or a recorded credit. */
+export async function creditUse(ctx: QueryCtx, accountKey: string, creditKey: string) {
+  const check = await ctx.db.query('guestTransferChecks').withIndex('by_accountKey_and_creditKey', q => q.eq('accountKey', accountKey).eq('creditKey', creditKey)).first();
+  const credit = check ? null : await ctx.db.query('guestTransferCredits').withIndex('by_accountKey_and_creditKey', q => q.eq('accountKey', accountKey).eq('creditKey', creditKey)).first();
+  return { check, credit };
+}
+
+/** Bank credits are unique within the account: one credit never pays two stays or sits on two records. */
 export async function assertCreditUnused(ctx: QueryCtx, accountKey: string, creditKey: string) {
-  const used = await ctx.db.query('guestTransferChecks').withIndex('by_accountKey_and_creditKey', q => q.eq('accountKey', accountKey).eq('creditKey', creditKey)).first();
-  if (used) transferError('credit_used', 'This bank credit was already matched to another transfer check.');
+  const { check, credit } = await creditUse(ctx, accountKey, creditKey);
+  if (check || credit) transferError('credit_used', 'This bank credit was already matched to another transfer check or recorded as money to resolve.');
 }
 
 export function canUseTransferCheck(actor: StaffActor, check: Pick<TransferCheck, 'branchId'>) {

@@ -18,6 +18,8 @@ const READINESS: Record<Settings["readiness"]["transfer"], string> = {
   needs_account: "Add the bank account to offer bank transfer.",
   off: "Guests are not offered bank transfer.",
   on: "Guests can pay stays by bank transfer. Staff confirm each one under Transfers.",
+  till_mode: "Guests are not offered bank transfer while this till takes payments through the new payments panel, which cannot confirm transfers yet.",
+  no_branch: "Guests are not offered bank transfer until the resort’s main branch is set up for the till.",
 };
 
 /**
@@ -83,6 +85,7 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
         </div>
         <p className="text-sm text-muted-foreground">
           Guests see these details and a PromptPay QR with the exact amount. Staff confirm each transfer in the till, which issues the receipt.
+          The PromptPay tax ID must pay into this same account, because staff look for the money on its statement.
           Keep this off until your accountant approves that receipt for transfers.
         </p>
         <label className="flex items-center justify-between gap-4">

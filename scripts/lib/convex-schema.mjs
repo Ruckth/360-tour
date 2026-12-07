@@ -20,7 +20,10 @@ export const COMMERCE_TABLE_NAMES = [
 export const BOOKING_DELIVERY_TABLES = ['bookingConfirmationDeliveries', 'stripeCheckoutAttempts', 'stripeCaptureReviews']
   .map(name => ({ name, source: 'convex/bookings/tables.ts' }));
 /** W1a guest bank transfer checks (bookings). */
-export const TRANSFER_CHECK_TABLES = [{ name: 'guestTransferChecks', source: 'convex/bookings/transferTables.ts' }];
+export const TRANSFER_CHECK_TABLES = [
+  { name: 'guestTransferChecks', source: 'convex/bookings/transferTables.ts' },
+  { name: 'guestTransferCredits', source: 'convex/bookings/transferTables.ts' },
+];
 export const SERVICE_PAYMENT_TABLES = ['serviceStripeCheckoutAttempts', 'serviceStripeCaptureReviews', 'serviceStripeRefundCharges']
   .map(name => ({ name, source: 'convex/services/tables.ts' }));
 export const STAFF_CHANNEL_TABLES = ['staffChannelInbound', 'staffChannelRefs', 'smsConsents']

@@ -45,6 +45,30 @@ async function seedSecondBranch(ctx: MutationCtx, samui: Id<'branches'>, now: nu
   }
 }
 
+/**
+ * W1a demo rows for /admin/transfers: a transfer the check window closed, and the late money it left to
+ * resolve. Both are closed or recorded, so nothing holds the stay. (The seed till runs payment attempts,
+ * which cannot confirm transfers, so there is no till-receipt example.)
+ */
+async function seedTransferExample(ctx: MutationCtx, branchId: Id<'branches'>, bookingId: Id<'bookings'>,
+  account: { bankName: string; accountName: string; accountNumber: string; version: number }, now: number) {
+  const booking = (await ctx.db.get(bookingId))!;
+  const hour = 3_600_000;
+  const opened = now - 30 * hour;
+  const amountMinor = booking.total - booking.amountPaid;
+  const accountKey = account.accountNumber.replace(/\D/g, '');
+  const checkId = await ctx.db.insert('guestTransferChecks', {
+    bookingId, branchId, attemptKey: 'seed-transfer-1', reference: booking.confirmationCode ?? 'DEMO-TRANSFER', amountMinor, currency: booking.currency,
+    bookingRevision: booking.revision ?? 0, account, accountKey, subjectHash: 'seed:scenario-guest-2', state: 'closed', createdAt: opened,
+    submittedAt: opened + hour, deadlineAt: opened + 25 * hour, dueAt: opened + 25 * hour,
+    closedAt: opened + 25 * hour, closedBy: 'system:transfer-clock', closeReason: 'deadline',
+  });
+  await ctx.db.insert('guestTransferCredits', {
+    branchId, accountKey, creditKey: 'DEMO0001', reference: 'DEMO 0001', amountMinor, receivedAt: now - 2 * hour, checkId, bookingId,
+    note: 'Arrived after the check window (demo data)', recordedAt: now - hour, recordedBy: 'system:seed', status: 'open',
+  });
+}
+
 /** Atomic, bounded sample data. Refuses any nonempty database; it never clears or partially repairs one. */
 export async function seedScenario(ctx: MutationCtx, name: ScenarioName, demoAccess = false,
   primaryBranch?: Pick<Doc<'branches'>, 'name' | 'slug' | 'issuer'>) {
@@ -88,6 +112,7 @@ export async function seedScenario(ctx: MutationCtx, name: ScenarioName, demoAcc
     }
     bookings.push(stay);
   }
+  if (guestPaymentConfig) await seedTransferExample(ctx, samui, bookings[1].bookingId, guestPaymentConfig.transferAccount, now);
   const order = await insertOrder(ctx, 'system:seed');
   await ctx.db.insert('orderLines', { orderId: order._id, kind: 'extra', name: 'Welcome refreshments', unitPrice: 15000, catalogUnitPrice: 15000, currency: 'THB', qty: 1, createdAt: now });
   await ctx.db.patch(order._id, { total: 15000, due: 15000, itemCount: 1, hasItems: true });

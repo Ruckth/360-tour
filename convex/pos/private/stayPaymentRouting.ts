@@ -5,6 +5,8 @@ import { COMMERCE_LIMITS } from '../../shared/commerce';
 import { reserveWrites } from '../../lib/readBudget';
 import { paymentError, paymentGet, paymentRange, type PaymentCtx } from './paymentAttempt';
 import { insertOrder } from './orderLinks';
+import { assertStayRowsRemovable } from './directPanels';
+import { refreshOrder } from './orderModel';
 
 const ROUTING = 'checkoutRoomRouting';
 const SPLIT_REQUEST = 'checkoutRoomSplitRequest';
@@ -70,4 +72,32 @@ export async function moveRoomHandovers(ctx: MutationCtx, handovers: Doc<'handov
       ...(handover.successorOrderId === from ? { successorOrderId: to } : {}),
     });
   }
+}
+
+/**
+ * Splits a stay's mixed bill: the non-room rows move to a new Shop & spa bill linked to the stay,
+ * the room charge stays on this order, and the stay's room route records both. The caller checks
+ * the order (draft, no attempt, approvals) and that `moved` are exactly its non-room rows.
+ */
+export async function splitRoomCharge(ctx: MutationCtx, order: Doc<'orders'>, moved: Doc<'orderLines'>[], bookingId: Id<'bookings'>, actor: string) {
+  const handovers = await readRoomHandovers(ctx, order._id, new Set(moved.map(line => line._id)));
+  await assertStayRowsRemovable(ctx, order._id, moved);
+  const shop = await insertOrder(ctx, actor, { parentOrderId: order._id, bookingId, customerId: order.customerId });
+  await moveRoomHandovers(ctx, handovers, order._id, shop._id);
+  for (const line of moved) {
+    reserveWrites(ctx, 1);
+    await ctx.db.patch(line._id, { orderId: shop._id });
+  }
+  reserveWrites(ctx, 2);
+  await ctx.db.patch(order._id, { promotion: undefined, bookingId, implicitSourceLink: undefined });
+  await ctx.db.patch(shop._id, {
+    promotion: order.promotion, implicitSourceLink: undefined,
+    ...(order.stockBranchId ? { stockBranchId: order.stockBranchId } : {}),
+    ...(order.creditBranchId ? { creditBranchId: order.creditBranchId } : {}),
+  });
+  await refreshOrder(ctx, order._id, bookingId);
+  await refreshOrder(ctx, shop._id, bookingId);
+  const route = { roomOrderId: order._id, shopOrderId: shop._id };
+  await updateRoomRoute(ctx, bookingId, actor, route, false);
+  return route;
 }
