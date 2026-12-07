@@ -1385,5 +1385,27 @@
     "termsTitle": "Condizioni di cancellazione",
     "termsNone": "Per questo soggiorno non sono state fissate condizioni di cancellazione. Chiedici se hai domande.",
     "termsUnknown": "Chiedici le condizioni di cancellazione di questo soggiorno."
+  },
+  "FindTrip": {
+    "pageTitle": "Trova il mio viaggio",
+    "eyebrow": "Il mio viaggio",
+    "title": "Trova il mio viaggio",
+    "intro": "Inserisci l'email usata per prenotare e ti invieremo un nuovo link al tuo soggiorno.",
+    "emailLabel": "Email della prenotazione",
+    "submit": "Inviami il link",
+    "sending": "Invio in corso…",
+    "invalidEmail": "Inserisci un indirizzo email valido.",
+    "note": "Inviamo i link solo all'email salvata in una prenotazione. Un nuovo link sostituisce quello vecchio.",
+    "sentTitle": "Controlla la posta",
+    "sentCopy": "Se abbiamo una prenotazione con questa email, ti abbiamo inviato il link. Può volerci qualche minuto: controlla anche la cartella spam.",
+    "tryAnother": "Usa un'altra email",
+    "limited": "Al momento non possiamo inviare un altro link. Se abbiamo una prenotazione con questa email, un link potrebbe essere già nella tua casella di posta o nella cartella spam. Puoi anche contattarci qui sotto.",
+    "error": "Qualcosa è andato storto. Riprova.",
+    "askTitle": "Chiedici il tuo link",
+    "askCopy": "Contattaci e invieremo un nuovo link all'email della tua prenotazione.",
+    "askSubject": "Inviatemi un nuovo link Il mio viaggio",
+    "chat": "Chatta con noi",
+    "email": "Scrivici",
+    "loading": "Caricamento…"
   }
 }

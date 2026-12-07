@@ -65,10 +65,12 @@ import type * as bookings_private_stayRange from "../bookings/private/stayRange.
 import type * as bookings_private_stays from "../bookings/private/stays.js";
 import type * as bookings_private_transferCheck from "../bookings/private/transferCheck.js";
 import type * as bookings_private_tripAccess from "../bookings/private/tripAccess.js";
+import type * as bookings_private_tripDelivery from "../bookings/private/tripDelivery.js";
 import type * as bookings_tables from "../bookings/tables.js";
 import type * as bookings_transferChecks from "../bookings/transferChecks.js";
 import type * as bookings_transferTables from "../bookings/transferTables.js";
 import type * as bookings_trip from "../bookings/trip.js";
+import type * as bookings_tripRecovery from "../bookings/tripRecovery.js";
 import type * as bookings_tripTables from "../bookings/tripTables.js";
 import type * as bookings_validators from "../bookings/validators.js";
 import type * as branches_branches from "../branches/branches.js";
@@ -602,10 +604,12 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/stays": typeof bookings_private_stays;
   "bookings/private/transferCheck": typeof bookings_private_transferCheck;
   "bookings/private/tripAccess": typeof bookings_private_tripAccess;
+  "bookings/private/tripDelivery": typeof bookings_private_tripDelivery;
   "bookings/tables": typeof bookings_tables;
   "bookings/transferChecks": typeof bookings_transferChecks;
   "bookings/transferTables": typeof bookings_transferTables;
   "bookings/trip": typeof bookings_trip;
+  "bookings/tripRecovery": typeof bookings_tripRecovery;
   "bookings/tripTables": typeof bookings_tripTables;
   "bookings/validators": typeof bookings_validators;
   "branches/branches": typeof branches_branches;

@@ -75,6 +75,7 @@ const routeIds = [
   "/{-$locale}/rooms/$id",
   "/{-$locale}/services",
   "/{-$locale}/terms",
+  "/{-$locale}/trip/",
   "/{-$locale}/trip/$token",
 ];
 

@@ -6,7 +6,9 @@ import type { Doc, Id } from '../_generated/dataModel';
 import schema from '../schema';
 import { asTestOwner } from '../testing/staff.test-support';
 import { DAY_MS, resortDateTime } from '../shared/time';
+import { escapeHtml } from '../settings/model';
 import { issueTripLink, tripWindows, type TripLinkScope } from './private/tripAccess';
+import { tripRecoveryEmail } from './private/tripDelivery';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const now = Date.UTC(2026, 10, 3, 5);
@@ -21,6 +23,7 @@ beforeEach(() => {
 afterEach(() => {
 	vi.useRealTimers();
 	vi.unstubAllEnvs();
+	vi.unstubAllGlobals();
 });
 
 async function setup() {
@@ -300,4 +303,520 @@ it('the operator lever closes one stay\'s links, or every live link, and they an
 	expect(grants.map((grant) => grant.revokedReason)).toEqual(['revoked', 'revoked', 'revoked']);
 	// A new link still needs the switch, and replaces nothing that is live.
 	expect(await issue(b.bookingId)).toMatchObject({ version: 2 });
+});
+
+// ---------------------------------------------------------------- Find my trip (W2a-2)
+
+const RECOVERY_ENV = {
+	GUEST_TRIP_RECOVERY_ENABLED: 'true', RESEND_API_KEY: 're_test_only', EMAIL_FROM: 'stay@example.com', SITE_URL: 'https://resort.example',
+} as const;
+const CLIENT = 'c0ffee00-0000-4000-8000-000000000001';
+type Mail = { from: string; to: string; subject: string; html: string; text: string; key: string | null };
+
+/**
+ * Stubs the email provider: each send answers with an id, except the first `failures` My trip sends,
+ * which fail with a provider error that quotes the address. Keeps every My trip call's key and body.
+ */
+function stubMail(failures = 0) {
+	const trips: Mail[] = [];
+	const calls: { key: string | null; body: string }[] = [];
+	vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
+		const json = (value: unknown, status: number) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+		const body = String(init?.body);
+		const key = new Headers(init?.headers).get('Idempotency-Key');
+		if (!key?.startsWith('trip-recovery/')) return json({ id: 'other-email' }, 200);
+		calls.push({ key, body });
+		if (calls.length <= failures) return json({ name: 'internal_server_error', message: 'Could not send to trip-guest@example.com' }, 500);
+		trips.push({ ...(JSON.parse(body) as Omit<Mail, 'key'>), key });
+		return json({ id: `email-${calls.length}` }, 200);
+	}));
+	return { trips, calls };
+}
+
+async function recovery() {
+	for (const [name, value] of Object.entries(RECOVERY_ENV)) vi.stubEnv(name, value);
+	const base = await setup();
+	const { t } = base;
+	const ask = (email: string, extra: { locale?: string; client?: string } = {}) =>
+		t.mutation(api.bookings.tripRecovery.request, { email, locale: 'en', client: CLIENT, ...extra });
+	/** Lets time pass; only what the server scheduled runs. */
+	const wait = async (ms = 1) => {
+		vi.advanceTimersByTime(ms);
+		await t.finishInProgressScheduledFunctions();
+	};
+	/** Request → dispatch → first send. */
+	const settle = async () => {
+		for (let step = 0; step < 3; step += 1) await wait();
+	};
+	const deliveries = () => t.run((ctx) => ctx.db.query('tripRecoveryDeliveries').collect());
+	const grants = (bookingId: Id<'bookings'>) => t.run((ctx) => ctx.db.query('tripLinkGrants')
+		.withIndex('by_bookingId_and_scope_and_version', (q) => q.eq('bookingId', bookingId).eq('scope', 'trip_view')).collect());
+	const tokenIn = (mail: Mail) => /\/trip\/([A-Za-z0-9_-]{43})(?:\s|$)/.exec(mail.text)![1];
+	return { ...base, ask, wait, settle, deliveries, grants, tokenIn };
+}
+
+it('Find my trip answers the same for any email, and emails a fresh link only to the address stored on the stay', async () => {
+	const mail = stubMail();
+	const { t, book, issue, view, ask, settle, deliveries, grants, tokenIn } = await recovery();
+	const { bookingId } = await book();
+	const old = (await issue(bookingId))!;
+
+	const unknown = await ask('nobody@example.com');
+	const known = await ask('  Trip-Guest@Example.COM ', { client: 'c0ffee00-0000-4000-8000-000000000002' });
+	expect(unknown).toEqual({ state: 'sent' });
+	expect(known).toEqual(unknown);
+	await settle();
+
+	expect(mail.trips).toHaveLength(1);
+	const [sent] = mail.trips;
+	expect(sent).toMatchObject({ to: 'trip-guest@example.com', from: '"Auralis Cove Retreat" <stay@example.com>', subject: 'Your My trip link' });
+	expect(sent.text).toContain(`Pool Villa, ${day(10)} to ${day(12)}`);
+	expect(sent.html).toContain(`href="https://resort.example/trip/${tokenIn(sent)}"`);
+	expect(sent.html).not.toMatch(/offer|unsubscribe|discount/i); // transactional only
+
+	// The new link opens the stay; the one it replaced no longer works.
+	expect(await view(tokenIn(sent))).toMatchObject({ state: 'trip', propertyName: 'Pool Villa' });
+	expect(await view(old.token)).toEqual(UNAVAILABLE);
+	expect((await grants(bookingId)).map((grant) => [grant.version, grant.issuedBy, grant.revokedReason])).toEqual([[1, 'test', 'replaced'], [2, 'recovery', undefined]]);
+
+	// One row for the one stay; once sent it holds no secret, and the limits hold no address.
+	const rows = await deliveries();
+	expect(rows).toHaveLength(1);
+	expect(rows[0]).toMatchObject({
+		bookingId, state: 'sent', attempts: 1, providerId: 'email-1', sentAt: expect.any(Number), recipient: 'trip-guest@example.com', locale: 'en',
+	});
+	expect(rows[0].envelope).toBeUndefined();
+	expect(JSON.stringify(rows)).not.toContain(tokenIn(sent));
+	const limits = await t.run((ctx) => ctx.db.query('rateLimits').collect());
+	const recoveryKeys = limits.map((row) => row.key).filter((key) => key.startsWith('trip-recovery:'));
+	// Two addresses (an hour and a day each), two sessions, the site's request breaker and its email budget.
+	expect(recoveryKeys).toHaveLength(8);
+	expect(recoveryKeys.join(' ')).not.toMatch(/@|example|c0ffee/i);
+});
+
+it('the email is in the language of the page that asked, links to that language and escapes the villa name', async () => {
+	const mail = stubMail();
+	const { t, book, ask, wait, settle, tokenIn } = await recovery();
+	const { bookingId } = await book();
+	const propertyId = (await t.run((ctx) => ctx.db.get(bookingId)))!.propertyId;
+	await t.run((ctx) => ctx.db.patch(propertyId, { name: 'Pool <Villa> & "Spa"' }));
+	await ask('trip-guest@example.com', { locale: 'th' });
+	await settle();
+	await wait(15 * 60_000); // past the stay's cooldown
+	await ask('trip-guest@example.com', { locale: 'xx' });
+	await settle();
+	const [thai, fallback] = mail.trips;
+	expect(thai.subject).toBe('ลิงก์ ทริปของฉัน ของคุณ');
+	expect(thai.html).toContain(`href="https://resort.example/th/trip/${tokenIn(thai)}"`);
+	expect(thai.html).toContain('Pool &lt;Villa&gt; &amp; &quot;Spa&quot;');
+	expect(thai.html).not.toContain('<Villa>');
+	expect(fallback.subject).toBe('Your My trip link');
+	expect(fallback.text).toContain(`https://resort.example/trip/${tokenIn(fallback)}`);
+});
+
+it('tries are limited per address (an hour and a day), per browser session and by a site breaker, the same whether or not a stay uses the email', async () => {
+	stubMail();
+	const { t, book, ask, wait } = await recovery();
+	await book();
+	for (const email of ['trip-guest@example.com', 'nobody@example.com']) {
+		for (let index = 0; index < 3; index += 1) {
+			expect(await ask(email, { client: `session-${email.length}-${index}-0000000000` })).toEqual({ state: 'sent' });
+		}
+		expect(await ask(email, { client: 'another-session-0000000000' })).toEqual({ state: 'limited' });
+	}
+	const session = 'one-session-00000000000000';
+	for (let index = 0; index < 10; index += 1) expect(await ask(`guest${index}@example.com`, { client: session })).toEqual({ state: 'sent' });
+	expect(await ask('guest10@example.com', { client: session })).toEqual({ state: 'limited' });
+
+	// The site breaker sits far above real use (the email budget that matters is counted in the dispatch).
+	await t.run(async (ctx) => {
+		const site = await ctx.db.query('rateLimits').withIndex('by_key', (q) => q.eq('key', 'trip-recovery:global')).unique();
+		expect(site!.count).toBe(16);
+		await ctx.db.patch(site!._id, { count: 5000 });
+	});
+	expect(await ask('fresh@example.com', { client: 'fresh-session-000000000000' })).toEqual({ state: 'limited' });
+
+	// Malformed input is refused before anything is counted or read.
+	const limitRows = () => t.run((ctx) => ctx.db.query('rateLimits').collect());
+	const counted = await limitRows();
+	expect(await ask('not-an-email')).toEqual({ state: 'invalid' });
+	expect(await ask(`${'a'.repeat(250)}@example.com`)).toEqual({ state: 'invalid' });
+	expect(await ask('trip-guest@example.com', { client: 'short' })).toEqual({ state: 'invalid' });
+	expect(await limitRows()).toEqual(counted);
+
+	await wait(60 * 60_000); // an hour later the hourly limits start again
+	expect(await ask('trip-guest@example.com', { client: session })).toEqual({ state: 'sent' });
+	expect(await ask('trip-guest@example.com', { client: session })).toEqual({ state: 'sent' });
+	await wait(60 * 60_000); // but an address gets five tries a day
+	expect(await ask('trip-guest@example.com', { client: session })).toEqual({ state: 'limited' });
+});
+
+it('the guestTripRecovery switch: off offers no form and starts nothing, while an accepted send still finishes', async () => {
+	const mail = stubMail();
+	const { t, book, ask, wait, settle, deliveries } = await recovery();
+	await book();
+	const status = () => t.query(api.bookings.tripRecovery.status, {});
+	expect(await status()).toEqual({ available: true });
+	const off: [string, string, string][] = [
+		['GUEST_TRIP_RECOVERY_ENABLED', '', 'true'], ['GUEST_TRIP_VIEW_ENABLED', 'false', 'true'],
+		['SITE_URL', 'http://resort.example', RECOVERY_ENV.SITE_URL], ['RESEND_API_KEY', '', RECOVERY_ENV.RESEND_API_KEY],
+		['EMAIL_FROM', '', RECOVERY_ENV.EMAIL_FROM],
+	];
+	for (const [name, value, restore] of off) {
+		vi.stubEnv(name, value);
+		expect(await status(), name).toEqual({ available: false });
+		expect(await ask('trip-guest@example.com'), name).toEqual({ state: 'off' });
+		vi.stubEnv(name, restore);
+	}
+	await settle();
+	expect(await deliveries()).toEqual([]);
+
+	// Accepted, then the switch goes off: the send still goes out.
+	expect(await ask('trip-guest@example.com')).toEqual({ state: 'sent' });
+	await wait(); // the dispatch queues it
+	vi.stubEnv('GUEST_TRIP_RECOVERY_ENABLED', 'false');
+	await settle();
+	expect(mail.trips).toHaveLength(1);
+	expect((await deliveries()).map((row) => row.state)).toEqual(['sent']);
+
+	// Asked, but not yet a dispatch when the switch goes off: nothing is queued.
+	vi.stubEnv('GUEST_TRIP_RECOVERY_ENABLED', 'true');
+	await ask('trip-guest@example.com');
+	vi.stubEnv('GUEST_TRIP_RECOVERY_ENABLED', 'false');
+	await settle();
+	expect(await deliveries()).toHaveLength(1);
+	expect(mail.trips).toHaveLength(1);
+});
+
+it('the old link keeps working until the provider accepts the email, and every retry sends the same email under the same key', async () => {
+	const mail = stubMail(2);
+	const { book, issue, view, ask, wait, settle, deliveries, tokenIn } = await recovery();
+	const { bookingId } = await book();
+	const old = (await issue(bookingId))!;
+	await ask('trip-guest@example.com');
+	await settle();
+	expect((await deliveries())[0]).toMatchObject({ state: 'retry', attempts: 1, issue: 'provider:internal_server_error' });
+	expect(await view(old.token)).toMatchObject({ state: 'trip' });
+
+	await wait(60_000);
+	expect((await deliveries())[0]).toMatchObject({ state: 'retry', attempts: 2 });
+	expect(await view(old.token)).toMatchObject({ state: 'trip' });
+
+	await wait(2 * 60_000);
+	const [row] = await deliveries();
+	expect(row).toMatchObject({ bookingId, state: 'sent', attempts: 3, providerId: 'email-3' });
+	expect(row.issue).toBeUndefined();
+	expect(row.envelope).toBeUndefined();
+	expect(mail.calls).toHaveLength(3);
+	expect(new Set(mail.calls.map((call) => call.key))).toEqual(new Set([`trip-recovery/${row._id}`]));
+	expect(new Set(mail.calls.map((call) => call.body)).size).toBe(1);
+	expect(await view(old.token)).toEqual(UNAVAILABLE);
+	expect(await view(tokenIn(mail.trips[0]))).toMatchObject({ state: 'trip' });
+});
+
+it('a send that never goes out withdraws its link and leaves the old one working', async () => {
+	stubMail(Number.POSITIVE_INFINITY);
+	const { book, issue, view, ask, wait, settle, deliveries, grants } = await recovery();
+	const { bookingId } = await book();
+	const old = (await issue(bookingId))!;
+	await ask('trip-guest@example.com');
+	await settle();
+	for (const pause of [60_000, 2 * 60_000, 4 * 60_000]) await wait(pause);
+	const [row] = await deliveries();
+	expect(row).toMatchObject({ state: 'failed', attempts: 4, issue: 'provider:internal_server_error' });
+	expect(row.envelope).toBeUndefined();
+	expect((await grants(bookingId)).map((grant) => [grant.version, grant.revokedAt])).toEqual([[1, undefined]]);
+	expect(await view(old.token)).toMatchObject({ state: 'trip' });
+});
+
+it('a stopped worker is retried after its lease with the same email, and a stale attempt sends nothing', async () => {
+	const mail = stubMail();
+	const { t, book, ask, wait, deliveries } = await recovery();
+	await book();
+	await ask('trip-guest@example.com');
+	await wait(); // the dispatch queues the send
+	const [queued] = await deliveries();
+	// A worker took attempt 1 and stopped before recording an answer.
+	const taken = await t.mutation(internal.bookings.tripRecovery.prepareSend, { deliveryId: queued._id, attempt: 0 });
+	expect(taken).toMatchObject({ attempt: 1, idempotencyKey: `trip-recovery/${queued._id}` });
+	await wait(); // the scheduled send for attempt 0 is now stale
+	expect(mail.calls).toHaveLength(0);
+	await wait(5 * 60_000); // the lease runs out
+	expect((await deliveries())[0]).toMatchObject({ state: 'retry', attempts: 1, issue: 'worker_stopped' });
+	await wait(60_000);
+	expect((await deliveries())[0]).toMatchObject({ state: 'sent', attempts: 2 });
+	expect(mail.calls).toHaveLength(1);
+	expect(JSON.parse(mail.calls[0].body)).toMatchObject({ to: taken!.envelope.to, html: taken!.envelope.html });
+});
+
+it('a second request while a send is on its way rides on it, and a stay whose address changed gets nothing', async () => {
+	const mail = stubMail();
+	const { book, issue, view, patch, ask, wait, settle, deliveries } = await recovery();
+	const { bookingId } = await book();
+	await ask('trip-guest@example.com');
+	await ask('trip-guest@example.com', { client: 'c0ffee00-0000-4000-8000-000000000002' });
+	await settle();
+	expect(mail.trips).toHaveLength(1);
+	expect(await deliveries()).toHaveLength(1);
+
+	await wait(15 * 60_000); // past the stay's cooldown
+	const current = (await issue(bookingId))!;
+	await ask('trip-guest@example.com', { client: 'c0ffee00-0000-4000-8000-000000000003' });
+	await wait(); // accepted for trip-guest@example.com
+	await patch(bookingId, { guestEmail: 'someone-else@example.com', guestEmailNormalized: 'someone-else@example.com' });
+	await settle();
+	expect(mail.trips).toHaveLength(1);
+	expect((await deliveries()).map((row) => [row.state, row.issue])).toEqual([['sent', undefined], ['failed', 'recipient_changed']]);
+	expect(await view(current.token)).toMatchObject({ state: 'trip' });
+});
+
+it('emails at most three stays, newest first, only while their receipts are open and never one marked for no guest email', async () => {
+	const mail = stubMail();
+	const { book, patch, ask, wait, settle } = await recovery();
+	const stays: Id<'bookings'>[] = [];
+	for (let index = 0; index < 6; index += 1) {
+		if (index === 5) await wait(60 * 60_000); // the booking form allows five an hour per email
+		stays.push((await book(day(20 + 3 * index), day(22 + 3 * index))).bookingId);
+		await patch(stays[index], { status: 'confirmed' }); // an unpaid hold lapses after 30 minutes
+	}
+	await patch(stays[5], { guestEmailsOff: true });
+	await patch(stays[4], { checkIn: day(-400), checkOut: day(-398) }); // receipts closed
+	await ask('trip-guest@example.com');
+	await settle();
+	expect(mail.trips.map((sent) => sent.text.match(/\d{4}-\d{2}-\d{2}/)![0])).toEqual([day(29), day(26), day(23)]);
+	expect(mail.trips.every((sent) => sent.to === 'trip-guest@example.com')).toBe(true);
+});
+
+it('ended sends are deleted a week after the request, and a step the scheduler lost is restarted', async () => {
+	const mail = stubMail();
+	const { t, book, ask, wait, settle, deliveries } = await recovery();
+	const { bookingId } = await book();
+	await ask('trip-guest@example.com');
+	await settle();
+	expect(await deliveries()).toHaveLength(1);
+	await wait(6 * DAY_MS);
+	expect(await deliveries()).toHaveLength(1);
+	await wait(DAY_MS); // the sweep set for the deletion time
+	expect(await deliveries()).toEqual([]);
+
+	const lost = Date.now() - 60 * 60_000;
+	await t.run((ctx) => ctx.db.insert('tripRecoveryDeliveries', {
+		dispatchKey: `trip_recovery:${bookingId}`, kind: 'trip_recovery', bookingId, recipient: 'trip-guest@example.com', locale: 'en',
+		state: 'queued', attempts: 0, nextAt: lost, createdAt: lost,
+	}));
+	await t.mutation(internal.bookings.tripRecovery.sweepDeliveries, {});
+	await settle();
+	expect((await deliveries()).map((row) => row.state)).toEqual(['sent']);
+	expect(mail.trips).toHaveLength(2);
+});
+
+const checkInOf = (mail: Mail) => mail.text.match(/\d{4}-\d{2}-\d{2}/)![0];
+
+it('holds that lapsed unpaid get no email, and live stays come before cancelled and past ones', async () => {
+	const mail = stubMail();
+	const { t, book, patch, ask, wait, settle } = await recovery();
+	// The audit's probe: a paid stay, then three newer checkouts the guest abandoned.
+	const paid = await book(day(10), day(12));
+	await patch(paid.bookingId, { status: 'confirmed', paymentStatus: 'paid' });
+	const holds: Id<'bookings'>[] = [];
+	for (const offset of [40, 43, 46]) holds.push((await book(day(offset), day(offset + 2))).bookingId);
+	await wait(2 * DAY_MS); // expiry maintenance releases the three holds
+	expect(await t.run(async (ctx) => Promise.all(holds.map(async (id) => (await ctx.db.get(id))!.cancelledBy)))).toEqual(Array(3).fill('system:expiry'));
+	await ask('trip-guest@example.com');
+	await settle();
+	expect(mail.trips.map(checkInOf)).toEqual([day(10)]);
+
+	// Newer, one of each: a cancelled stay that was paid, a past stay, and an unpaid hold still open.
+	const cancelledPaid = (await book(day(50), day(52))).bookingId;
+	await patch(cancelledPaid, { status: 'cancelled', cancelledBy: 'guest', amountPaid: 10000, amountRefunded: 10000 });
+	const past = (await book(day(55), day(57))).bookingId;
+	await patch(past, { status: 'confirmed', checkIn: day(-60), checkOut: day(-58) }); // trip view closed, receipts open
+	await book(day(60), day(62));
+	await wait(15 * 60_000); // past the paid stay's cooldown
+	await ask('trip-guest@example.com');
+	await settle();
+	// The confirmed stay before the newer unpaid hold, then the paid cancellation; the past stay misses out.
+	expect(mail.trips.slice(1).map(checkInOf)).toEqual([day(10), day(60), day(50)]);
+});
+
+it('the site budget counts emails, not requests: requests for unknown addresses never lock a guest out', async () => {
+	const mail = stubMail();
+	const { t, book, view, ask, wait, settle, deliveries, tokenIn } = await recovery();
+	await book();
+	for (let index = 0; index < 300; index += 1) {
+		const sent = await ask(`stranger${index}@example.org`, { client: `attacker-session-${String(index).padStart(6, '0')}` });
+		expect(sent).toEqual({ state: 'sent' });
+	}
+	expect(await ask('trip-guest@example.com', { client: 'real-guest-session-000000' })).toEqual({ state: 'sent' });
+	await settle();
+	expect(mail.trips.map((sent) => sent.to)).toEqual(['trip-guest@example.com']);
+	const link = tokenIn(mail.trips[0]);
+
+	// Past the hourly email budget the guest still hears "sent"; the dispatch is dropped with a fixed reason for staff.
+	await t.run(async (ctx) => {
+		const budget = await ctx.db.query('rateLimits').withIndex('by_key', (q) => q.eq('key', 'trip-recovery:sends')).unique();
+		expect(budget!.count).toBe(1);
+		await ctx.db.patch(budget!._id, { count: 300 });
+	});
+	await wait(15 * 60_000);
+	expect(await ask('trip-guest@example.com', { client: 'real-guest-session-000001' })).toEqual({ state: 'sent' });
+	await settle();
+	expect(mail.trips).toHaveLength(1);
+	expect((await deliveries()).map((row) => [row.state, row.issue, row.grantId])).toEqual([
+		['sent', undefined, expect.anything()], ['failed', 'site_budget', undefined],
+	]);
+	expect(await view(link)).toMatchObject({ state: 'trip' });
+});
+
+it('a stay emailed in the last 15 minutes is not emailed again, and gets at most three dispatches a day', async () => {
+	const mail = stubMail();
+	const { book, patch, view, ask, wait, settle, deliveries, tokenIn } = await recovery();
+	await patch((await book()).bookingId, { status: 'confirmed' }); // an unpaid hold lapses after 30 minutes
+	const asked = (index: number) => ask('trip-guest@example.com', { client: `cooldown-session-${index}-000000` });
+	await asked(1);
+	await settle();
+	expect(mail.trips).toHaveLength(1);
+	await wait(5 * 60_000);
+	expect(await asked(2)).toEqual({ state: 'sent' });
+	await settle();
+	expect(mail.trips).toHaveLength(1);
+	expect(await deliveries()).toHaveLength(1);
+	expect(await view(tokenIn(mail.trips[0]))).toMatchObject({ state: 'trip' });
+
+	for (const index of [3, 4]) {
+		await wait(60 * 60_000);
+		await asked(index);
+		await settle();
+	}
+	expect(mail.trips).toHaveLength(3);
+	await wait(60 * 60_000);
+	expect(await asked(5)).toEqual({ state: 'sent' });
+	await settle();
+	expect(mail.trips).toHaveLength(3);
+	expect(await deliveries()).toHaveLength(3);
+	expect(await view(tokenIn(mail.trips[2]))).toMatchObject({ state: 'trip' });
+});
+
+it('a dispatch ends without sending when email is not set up, links are off, or its stay is gone', async () => {
+	const mail = stubMail();
+	const { t, book, ask, wait, deliveries, grants } = await recovery();
+	const { bookingId } = await book();
+	const cases: [string, () => Promise<unknown>][] = [
+		['not_configured', async () => vi.stubEnv('EMAIL_FROM', '')],
+		['link_unavailable', async () => vi.stubEnv('GUEST_TRIP_VIEW_ENABLED', 'false')],
+		['stay_gone', () => t.run((ctx) => ctx.db.delete(bookingId))],
+	];
+	for (const [issue, change] of cases) {
+		await ask('trip-guest@example.com');
+		await wait(); // the dispatch queues the send
+		await change();
+		await wait(); // the send ends here
+		expect((await deliveries()).slice(-1)[0], issue).toMatchObject({ state: 'failed', attempts: 0, issue });
+		vi.stubEnv('EMAIL_FROM', RECOVERY_ENV.EMAIL_FROM);
+		vi.stubEnv('GUEST_TRIP_VIEW_ENABLED', 'true');
+	}
+	expect(mail.calls).toHaveLength(0);
+	expect(await grants(bookingId)).toEqual([]);
+});
+
+it('a first send older than the provider key lasts is not retried, and both links stay live', async () => {
+	stubMail(Number.POSITIVE_INFINITY);
+	const { t, book, issue, view, ask, wait, settle, deliveries, grants } = await recovery();
+	const { bookingId } = await book();
+	const old = (await issue(bookingId))!;
+	await ask('trip-guest@example.com');
+	await settle();
+	const [row] = await deliveries();
+	expect(row).toMatchObject({ state: 'retry', attempts: 1 });
+	// The provider may have accepted that first attempt after all, now more than 23 hours ago.
+	await t.run((ctx) => ctx.db.patch(row._id, { firstSendAt: Date.now() - 23 * 60 * 60_000 }));
+	await wait(60_000);
+	const [ended] = await deliveries();
+	expect(ended).toMatchObject({ state: 'failed', attempts: 1, issue: 'outcome_unknown' });
+	expect(ended.envelope).toBeUndefined();
+	expect((await grants(bookingId)).map((grant) => [grant.version, grant.revokedAt])).toEqual([[1, undefined], [2, undefined]]);
+	expect(await view(old.token)).toMatchObject({ state: 'trip' });
+});
+
+it('lapsed holds fill only their own part of the lookup, so ten of them never hide a paid stay', async () => {
+	const mail = stubMail();
+	const { book, patch, ask, wait, settle } = await recovery();
+	// The audit's probe: a paid stay, then ten holds on its address (the booking form allows five an hour).
+	const paid = await book(day(10), day(12));
+	await patch(paid.bookingId, { status: 'confirmed', paymentStatus: 'paid', amountPaid: 20000 });
+	for (let index = 0; index < 10; index += 1) {
+		if (index % 5 === 0) await wait(60 * 60_000); // the paid stay used one of the first hour's five
+		await book(day(30 + 3 * index), day(32 + 3 * index));
+	}
+	await wait(2 * DAY_MS); // all ten lapse
+	await ask('trip-guest@example.com');
+	await settle();
+	expect(mail.trips.map(checkInOf)).toEqual([day(10)]);
+});
+
+it('a dispatch that sent nothing does not use up a stay\'s three emails a day', async () => {
+	const mail = stubMail();
+	const { t, book, patch, ask, wait, settle, deliveries } = await recovery();
+	await patch((await book()).bookingId, { status: 'confirmed' });
+	await t.run((ctx) => ctx.db.insert('rateLimits', { key: 'trip-recovery:sends', count: 300, expiresAt: Date.now() + 60 * 60_000 }));
+	for (let index = 0; index < 3; index += 1) {
+		await ask('trip-guest@example.com', { client: `budget-session-${index}-0000000` });
+		await settle();
+	}
+	expect((await deliveries()).map((row) => row.issue)).toEqual(['site_budget', 'site_budget', 'site_budget']);
+	await wait(2 * 60 * 60_000); // the site budget is free again
+	await ask('trip-guest@example.com', { client: 'budget-session-3-0000000' });
+	await settle();
+	expect(mail.trips).toHaveLength(1);
+	expect((await deliveries()).slice(-1)[0]).toMatchObject({ state: 'sent' });
+});
+
+it('the email takes a villa name as it is, never as a pattern or a placeholder', () => {
+	const villa = "Villa $' & $& Co {checkIn} $1";
+	const email = tripRecoveryEmail({
+		locale: 'en', link: 'https://resort.example/trip/x', villa, checkIn: '2026-11-13', checkOut: '2026-11-15', businessName: 'Resort', footer: '',
+	});
+	expect(email.text).toContain(`Here is a fresh link to your stay at ${villa}, 2026-11-13 to 2026-11-15.`);
+	expect(email.html).toContain(`your stay at ${escapeHtml(villa)}, 2026-11-13 to 2026-11-15.`);
+});
+
+it('lapsed holds never hide a stay that was paid and then cancelled, even one that lapsed itself', async () => {
+	const mail = stubMail();
+	const { t, book, patch, ask, wait, settle } = await recovery();
+	// The audit's probe: a paid stay the guest cancelled, then newer holds on its address that lapse.
+	const refunded = (await book(day(10), day(12))).bookingId;
+	await patch(refunded, { status: 'cancelled', cancelledBy: 'guest', amountPaid: 20000, amountRefunded: 20000 });
+	const holds: Id<'bookings'>[] = [];
+	for (let index = 0; index < 6; index += 1) {
+		if (index === 4) await wait(60 * 60_000); // the booking form allows five an hour per email
+		holds.push((await book(day(30 + 3 * index), day(32 + 3 * index))).bookingId);
+	}
+	await wait(2 * DAY_MS); // all six lapse
+	// A deposit that arrived after its hold lapsed: still `system:expiry`, with money to refund.
+	await patch(holds[0], { amountPaid: 5000 });
+	expect((await t.run((ctx) => ctx.db.get(holds[0])))!.cancelledBy).toBe('system:expiry');
+	await ask('trip-guest@example.com');
+	await settle();
+	expect(mail.trips.map(checkInOf)).toEqual([day(30), day(10)]);
+});
+
+it('the cooldown runs from when the email was accepted, not from the request', async () => {
+	const mail = stubMail(1);
+	const { book, ask, wait, settle, deliveries } = await recovery();
+	await book();
+	await ask('trip-guest@example.com', { client: 'cooldown-from-sent-0-0000' });
+	await settle(); // the first attempt fails
+	await wait(60_000); // the retry is accepted a minute after the request
+	const [sent] = await deliveries();
+	expect(sent).toMatchObject({ state: 'sent', attempts: 2 });
+	expect(sent.sentAt! - sent.createdAt).toBeGreaterThanOrEqual(60_000);
+	await wait(14 * 60_000 + 30_000); // 15½ minutes after the request, 14½ after the send
+	await ask('trip-guest@example.com', { client: 'cooldown-from-sent-1-0000' });
+	await settle();
+	expect(mail.trips).toHaveLength(1);
+	expect(await deliveries()).toHaveLength(1);
+	await wait(60_000); // now past 15 minutes from the send
+	await ask('trip-guest@example.com', { client: 'cooldown-from-sent-2-0000' });
+	await settle();
+	expect(mail.trips).toHaveLength(2);
 });
