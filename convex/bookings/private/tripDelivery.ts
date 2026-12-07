@@ -1,6 +1,7 @@
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
-import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import type { MutationCtx } from '../../_generated/server';
+import { enforceRateLimit, rateLimitReached } from '../../messaging/model';
 import { escapeHtml, footerHtml, fromHeader, getEffectiveSettings } from '../../settings/model';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../../shared/guestProfileOptions';
 import { DAY_MS } from '../../shared/time';
@@ -38,6 +39,14 @@ const SWEEP_BATCH = 50;
 /** The scheduler normally runs each step on time; the sweep only picks up a step that is this late. */
 const SWEEP_GRACE_MS = 10 * 60_000;
 const IN_FLIGHT: ReadonlySet<Delivery['state']> = new Set(['queued', 'sending', 'retry']);
+/** A stay emailed this recently is not emailed again: a new request rides on that email. */
+const SENT_COOLDOWN_MS = 15 * 60_000;
+/** Dispatches per stay in any 24 hours, so nobody can keep rotating a guest's link. */
+const STAY_DAILY_DISPATCHES = 3;
+/** Emails queued an hour for the whole site; past it a dispatch is dropped with `site_budget` for staff. */
+const SITE_SEND_BUDGET = 300;
+const SITE_SEND_BUDGET_KEY = 'trip-recovery:sends';
+const HOUR_MS = 60 * 60_000;
 
 export const tripDispatchKey = (bookingId: Id<'bookings'>) => `trip_recovery:${bookingId}`;
 
@@ -59,29 +68,38 @@ export function tripLinkUrl(base: string, locale: MessageLanguage, token: string
 	return `${base}${locale === 'en' ? '' : `/${locale}`}/trip/${token}`;
 }
 
-/** The stay's current dispatch, if any: the newest row of its key. */
-function currentDispatch(ctx: QueryCtx, bookingId: Id<'bookings'>) {
-	return ctx.db.query('tripRecoveryDeliveries')
-		.withIndex('by_dispatchKey', (q) => q.eq('dispatchKey', tripDispatchKey(bookingId)))
-		.order('desc')
-		.first();
-}
-
 /**
- * Accepts one dispatch for a stay, to its stored address, unless one is already on its way (a second
- * request then rides on it, so two sends never race to replace each other's link). True when queued.
+ * Accepts one dispatch for a stay, to its stored address. None of what follows shows to the requester,
+ * who has already been told "sent". A request rides on the stay's newest dispatch while it is on its way
+ * (so two sends never race to replace each other's link) or was sent in the last 15 minutes; a stay gets
+ * at most three dispatches in 24 hours; and past the site's hourly email budget the dispatch is recorded
+ * as dropped (`site_budget`) instead of sent. True when queued.
  */
 export async function queueTripDelivery(
 	ctx: MutationCtx,
 	job: { bookingId: Id<'bookings'>; recipient: string; locale: MessageLanguage },
 	now = Date.now(),
 ): Promise<boolean> {
-	const current = await currentDispatch(ctx, job.bookingId);
+	const recent = await ctx.db.query('tripRecoveryDeliveries')
+		.withIndex('by_dispatchKey', (q) => q.eq('dispatchKey', tripDispatchKey(job.bookingId)))
+		.order('desc')
+		.take(STAY_DAILY_DISPATCHES);
+	const current = recent[0] as Delivery | undefined;
 	if (current && IN_FLIGHT.has(current.state)) return false;
-	const deliveryId = await ctx.db.insert('tripRecoveryDeliveries', {
-		dispatchKey: tripDispatchKey(job.bookingId), kind: 'trip_recovery', bookingId: job.bookingId,
-		recipient: job.recipient, locale: job.locale, state: 'queued', attempts: 0, nextAt: now, createdAt: now,
-	});
+	if (current?.state === 'sent' && now - current.createdAt < SENT_COOLDOWN_MS) return false;
+	if (recent.length === STAY_DAILY_DISPATCHES && now - recent[STAY_DAILY_DISPATCHES - 1].createdAt < DAY_MS) return false;
+	const row = {
+		dispatchKey: tripDispatchKey(job.bookingId), kind: 'trip_recovery' as const, bookingId: job.bookingId,
+		recipient: job.recipient, locale: job.locale, attempts: 0, createdAt: now,
+	};
+	if (await rateLimitReached(ctx, SITE_SEND_BUDGET_KEY, SITE_SEND_BUDGET)) {
+		const purgeAt = now + TRIP_DELIVERY_RETENTION_MS;
+		await ctx.db.insert('tripRecoveryDeliveries', { ...row, state: 'failed', issue: 'site_budget', nextAt: purgeAt });
+		await ctx.scheduler.runAt(purgeAt, internal.bookings.tripRecovery.sweepDeliveries, {});
+		return false;
+	}
+	await enforceRateLimit(ctx, SITE_SEND_BUDGET_KEY, SITE_SEND_BUDGET, HOUR_MS);
+	const deliveryId = await ctx.db.insert('tripRecoveryDeliveries', { ...row, state: 'queued', nextAt: now });
 	await ctx.scheduler.runAfter(0, internal.bookings.tripRecovery.send, { deliveryId, attempt: 0 });
 	return true;
 }
@@ -299,8 +317,10 @@ export function tripRecoveryEmail(input: {
 	locale: MessageLanguage; link: string; villa: string; checkIn: string; checkOut: string; businessName: string; footer: string;
 }): { subject: string; html: string; text: string } {
 	const copy = COPY[input.locale];
-	const fill = (escape: (value: string) => string) => copy.intro
-		.replace('{villa}', escape(input.villa)).replace('{checkIn}', escape(input.checkIn)).replace('{checkOut}', escape(input.checkOut));
+	const values = { villa: input.villa, checkIn: input.checkIn, checkOut: input.checkOut };
+	// One pass with a replacer function: a villa name is never read as a pattern (`$&`) or as a placeholder.
+	const fill = (escape: (value: string) => string) =>
+		copy.intro.replace(/\{(villa|checkIn|checkOut)\}/g, (_match, name: keyof typeof values) => escape(values[name]));
 	const paragraph = (text: string) => `<p style="margin: 0 0 16px; line-height: 1.5;">${text}</p>`;
 	const html = [
 		paragraph(fill(escapeHtml)),

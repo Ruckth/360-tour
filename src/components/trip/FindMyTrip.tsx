@@ -16,6 +16,12 @@ const SESSION_KEY = "find-my-trip:client";
 const CLIENT_KEY = /^[A-Za-z0-9-]{16,64}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** 32 random hex digits; `randomUUID` is missing in older browsers (Safari before 15.4). */
+function randomKey(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /** A random key for this browser tab, so the server can limit tries per session; never the email. */
 export function findTripClientKey(storage?: Pick<Storage, "getItem" | "setItem">): string {
   try {
@@ -23,11 +29,11 @@ export function findTripClientKey(storage?: Pick<Storage, "getItem" | "setItem">
     const store = storage ?? globalThis.sessionStorage;
     const stored = store?.getItem(SESSION_KEY);
     if (stored && CLIENT_KEY.test(stored)) return stored;
-    const fresh = crypto.randomUUID();
+    const fresh = randomKey();
     store?.setItem(SESSION_KEY, fresh);
     return fresh;
   } catch {
-    return crypto.randomUUID();
+    return randomKey();
   }
 }
 
@@ -45,7 +51,7 @@ export function FindMyTrip() {
   const [outcome, setOutcome] = useState<Outcome>("idle");
   const available = status?.available === true && outcome !== "off";
   return (
-    <main data-testid="find-trip" data-state={status === undefined ? "loading" : available ? outcome : "unavailable"}
+    <div data-testid="find-trip" data-state={status === undefined ? "loading" : available ? outcome : "unavailable"}
       className="mx-auto w-full max-w-md px-4 pb-16 pt-24 sm:pt-28">
       <header>
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gold-text">{t("eyebrow")}</p>
@@ -56,7 +62,7 @@ export function FindMyTrip() {
         : !available ? <AskUs />
           : outcome === "sent" ? <Sent onReset={() => setOutcome("idle")} />
             : <FindForm outcome={outcome} setOutcome={setOutcome} />}
-    </main>
+    </div>
   );
 }
 
@@ -81,8 +87,8 @@ function FindForm({ outcome, setOutcome }: { outcome: Outcome; setOutcome: (outc
     }
     setInvalid(false);
     setOutcome("sending");
-    client.current ??= findTripClientKey();
     try {
+      client.current ??= findTripClientKey();
       const result = await request({ email: typed, locale, client: client.current });
       if (result.state === "invalid") {
         setInvalid(true);

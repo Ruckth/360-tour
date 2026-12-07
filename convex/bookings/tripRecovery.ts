@@ -1,11 +1,15 @@
 import { v } from 'convex/values';
 import { Resend } from 'resend';
 import { internal } from '../_generated/api';
+import type { Doc, Id } from '../_generated/dataModel';
+import type { QueryCtx } from '../_generated/server';
 import { internalAction, internalMutation, publicMutation, publicQuery } from '../auth/model';
 import { enforceRateLimit, rateLimitReached } from '../messaging/model';
 import { sha256 } from '../shared/displayTokens';
 import { messageLanguage } from '../shared/guestProfileOptions';
+import { DAY_MS } from '../shared/time';
 import { assertValidEmail, normalizeEmail } from '../shared/validation';
+import { holdExpired } from './private/guestPay';
 import { tripRecoveryEnabled, tripWindows } from './private/tripAccess';
 import {
 	finishTripDelivery, guestLocale, prepareTripDelivery, queueTripDelivery, recoverTripDelivery, sweepTripDeliveries,
@@ -25,14 +29,28 @@ const HOUR_MS = 60 * 60_000;
 const LOOKUP_ROWS = 10;
 /** Stays sent per request (newest first), each in its own email. */
 const MAX_STAYS = 3;
-/** Requests an hour: per typed address, per browser session, and for the whole site. */
+/** Requests per typed address (an hour and a day) and per browser session (an hour). */
 const ADDRESS_LIMIT = 3;
+const ADDRESS_DAILY_LIMIT = 5;
 const CLIENT_LIMIT = 10;
-const GLOBAL_LIMIT = 300;
+/**
+ * Requests an hour for the whole site: only a circuit breaker against a flood, far above real use. The
+ * budget that matters, emails sent, is counted where a stay is actually emailed (`queueTripDelivery`),
+ * so requests for addresses with no stay can never use up a real guest's chance.
+ */
+const REQUEST_BREAKER = 5000;
+/** Payment rows read to tell whether a lapsed hold was ever paid. */
+const PAYMENT_ROWS = 10;
 /** The browser's random session key (crypto.randomUUID or similar). */
 const CLIENT_KEY = /^[A-Za-z0-9-]{16,64}$/;
 
-/** Purpose-labelled, so neither the rate-limit key nor the dispatch argument holds the address itself. */
+/**
+ * Purpose-labelled, so neither the rate-limit key nor the dispatch argument holds the address itself. It
+ * has no secret, so someone who can read the database could still test a list of addresses against it
+ * (rate-limit rows last an hour or a day, scheduled arguments a little longer). That is accepted while
+ * the switch is off. ENABLEMENT GATE: replace it with an HMAC under a server-only secret before setting
+ * `GUEST_TRIP_RECOVERY_ENABLED`.
+ */
 const addressHash = (email: string) => sha256(`trip-recovery-to:v1:${email}`);
 
 function plausibleEmail(email: string) {
@@ -74,14 +92,15 @@ export const request = publicMutation({
 		if (!plausibleEmail(email) || !CLIENT_KEY.test(args.client)) return { state: 'invalid' as const };
 		const emailHash = await addressHash(email);
 		const limits = [
-			[`trip-recovery:to:${emailHash}`, ADDRESS_LIMIT],
-			[`trip-recovery:client:${await sha256(`trip-recovery-client:v1:${args.client}`)}`, CLIENT_LIMIT],
-			['trip-recovery:global', GLOBAL_LIMIT],
+			[`trip-recovery:to:${emailHash}`, ADDRESS_LIMIT, HOUR_MS],
+			[`trip-recovery:to-day:${emailHash}`, ADDRESS_DAILY_LIMIT, DAY_MS],
+			[`trip-recovery:client:${await sha256(`trip-recovery-client:v1:${args.client}`)}`, CLIENT_LIMIT, HOUR_MS],
+			['trip-recovery:global', REQUEST_BREAKER, HOUR_MS],
 		] as const;
 		for (const [key, limit] of limits) {
 			if (await rateLimitReached(ctx, key, limit)) return { state: 'limited' as const };
 		}
-		for (const [key, limit] of limits) await enforceRateLimit(ctx, key, limit, HOUR_MS);
+		for (const [key, limit, window] of limits) await enforceRateLimit(ctx, key, limit, window);
 		// The same work whatever it finds: one bounded read, one scheduled dispatch (with no stays, or some).
 		const stays = await ctx.db.query('bookings')
 			.withIndex('by_guestEmailNormalized', (q) => q.eq('guestEmailNormalized', email))
@@ -94,9 +113,33 @@ export const request = publicMutation({
 	},
 });
 
+async function hasRecordedPayment(ctx: QueryCtx, bookingId: Id<'bookings'>) {
+	const payments = await ctx.db.query('bookingPayments')
+		.withIndex('by_bookingId_and_recordedAt', (q) => q.eq('bookingId', bookingId)).take(PAYMENT_ROWS);
+	return payments.some((payment) => payment.status === 'recorded');
+}
+
 /**
- * Queues one email per eligible stay, newest first, at most three: the stay still has the typed address,
- * its receipts are still open, and staff did not mark it as one that gets no guest email.
+ * Which of a guest's stays get an email first (lower first), or null for none: its receipts have closed,
+ * or it never became a stay (a hold that lapsed unpaid; anyone can make one with any address). Live stays
+ * (not cancelled, trip view still open) come first, those confirmed or paid before unpaid holds; then
+ * cancelled stays that were paid; then past stays; last, cancelled stays that were never paid.
+ */
+async function stayRank(ctx: QueryCtx, booking: Doc<'bookings'>, now: number): Promise<number | null> {
+	const { viewUntil, receiptsUntil } = tripWindows(booking);
+	if (now >= receiptsUntil) return null;
+	const paid = await hasRecordedPayment(ctx, booking._id);
+	const lapsed = holdExpired(booking, now);
+	if (lapsed && !paid) return null;
+	if (booking.status === 'cancelled' || lapsed) return paid ? 2 : 4;
+	if (now >= viewUntil) return 3;
+	return paid || booking.status !== 'pending' ? 0 : 1;
+}
+
+/**
+ * Queues one email per eligible stay, at most three: the stay still has the typed address, staff did not
+ * mark it as one that gets no guest email, and `stayRank` keeps it. Best rank first, newest first within
+ * a rank.
  */
 export const dispatch = internalMutation({
 	args: { bookingIds: v.array(v.id('bookings')), emailHash: v.string(), locale: messageLanguage },
@@ -105,15 +148,18 @@ export const dispatch = internalMutation({
 		// Switching recovery off stops requests that have not become a dispatch yet.
 		if (!tripRecoveryEnabled()) return null;
 		const now = Date.now();
-		let stays = 0;
+		const ranked: { bookingId: Id<'bookings'>; recipient: string; rank: number }[] = [];
+		// `bookingIds` come newest first; the sort below is stable, so each rank keeps that order.
 		for (const bookingId of args.bookingIds.slice(0, LOOKUP_ROWS)) {
-			if (stays >= MAX_STAYS) break;
 			const booking = await ctx.db.get(bookingId);
 			if (!booking?.guestEmail || booking.guestEmailsOff) continue;
 			if (await addressHash(normalizeEmail(booking.guestEmail)) !== args.emailHash) continue;
-			if (now >= tripWindows(booking).receiptsUntil) continue;
-			stays += 1;
-			await queueTripDelivery(ctx, { bookingId, recipient: booking.guestEmail.trim(), locale: args.locale }, now);
+			const rank = await stayRank(ctx, booking, now);
+			if (rank !== null) ranked.push({ bookingId, recipient: booking.guestEmail.trim(), rank });
+		}
+		ranked.sort((a, b) => a.rank - b.rank);
+		for (const { bookingId, recipient } of ranked.slice(0, MAX_STAYS)) {
+			await queueTripDelivery(ctx, { bookingId, recipient, locale: args.locale }, now);
 		}
 		return null;
 	},

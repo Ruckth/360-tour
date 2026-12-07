@@ -58,6 +58,7 @@ describe("Find my trip page", () => {
   it("never submits the address in a URL: a POST form, a labelled email field and a 44 px button", async () => {
     await show();
     expect(page().dataset.state).toBe("idle");
+    expect(page().tagName).toBe("DIV"); // the site shell already has the page's <main>
     expect(form().getAttribute("method")).toBe("post");
     expect(input().getAttribute("autocomplete")).toBe("email");
     expect(input().maxLength).toBe(254);
@@ -130,6 +131,16 @@ describe("Find my trip page", () => {
     expect(document.querySelector("[data-testid=find-trip-ask]")).not.toBeNull();
   });
 
+  it("never sticks on Sending… when the browser cannot make a session key", async () => {
+    vi.stubGlobal("crypto", {});
+    await show();
+    await type("guest@example.com");
+    await submit();
+    expect(state.request).not.toHaveBeenCalled();
+    expect(document.querySelector("[role=alert]")?.textContent).toBe(en.FindTrip.error);
+    expect(form().querySelector("button[type=submit]")?.textContent).toBe(en.FindTrip.submit);
+  });
+
   it("waits for the switch before showing anything to fill in", async () => {
     state.status = undefined;
     await show();
@@ -149,5 +160,8 @@ describe("findTripClientKey", () => {
     expect(findTripClientKey(storage)).not.toBe("bad key!");
     const blocked = { getItem: () => { throw new Error("SecurityError"); }, setItem: () => {} };
     expect(findTripClientKey(blocked)).toMatch(/^[A-Za-z0-9-]{16,64}$/);
+    // Older browsers have no randomUUID.
+    vi.stubGlobal("crypto", { getRandomValues: (bytes: Uint8Array) => bytes.fill(0xab) });
+    expect(findTripClientKey({ getItem: () => null, setItem: () => {} })).toBe("ab".repeat(16));
   });
 });

@@ -42,6 +42,10 @@ export function tripLinksEnabled(): boolean {
  * The `guestTripRecovery` switch (W2a-2; off unless `GUEST_TRIP_RECOVERY_ENABLED=true`, and only with
  * `guestTripView` on, since recovery issues links). Off stops new "Find my trip" requests; sends already
  * accepted still finish, and links already issued keep working.
+ *
+ * ENABLEMENT GATES, besides `guestTripView`'s: click tracking and open tracking must be off for the Resend
+ * sending domain (otherwise Resend rewrites the secret link through its tracking redirect), and the address
+ * hash in `bookings/tripRecovery.ts` must become an HMAC under a server-only secret.
  */
 export function tripRecoveryEnabled(): boolean {
 	return process.env.GUEST_TRIP_RECOVERY_ENABLED === 'true' && tripLinksEnabled();
