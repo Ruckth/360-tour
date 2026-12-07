@@ -131,7 +131,9 @@ it("requires all budget entries by default and catches empty chunks, renderer le
 
     asset("room", randomBytes(286 * 1024));
     expect(run("--route", "room").stderr).toContain("Brotli bytes");
-    asset("checkout", randomBytes(546_430));
+    // Gzip's 32 KiB window can't see a repeat 280 kB back; Brotli's can. So only the gzip ceiling trips.
+    const block = randomBytes(280_000);
+    asset("checkout", Buffer.concat([block, block]));
     const oversize = run("--route", "checkout");
     expect(oversize.status).toBe(1);
     expect(oversize.stderr).toContain("gzip bytes");

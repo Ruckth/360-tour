@@ -52,6 +52,23 @@ describe("capture before consent", () => {
     expect(capture.arrivalCoupon()).toBe("DCNT-F1-20");
   });
 
+  it("never reads or saves a link from a secret-link page's own address", async () => {
+    visit("/booking/pay?proposal=p1&mk=f9&coupon=SECRET-CODE");
+    expect(capture.captureForBooking()).toBeUndefined();
+    expect(capture.arrivalCoupon()).toBe("");
+    expect(window.sessionStorage.length).toBe(0);
+    // Only the link an earlier public page saved counts there, also under consent.
+    visit("/?mk=f1&coupon=DCNT-F1-20");
+    await capture.capturePageView(startSession(), NOW);
+    capture.setConsent("yes");
+    visit("/th/booking/success?bookingId=b1&token=t1&mk=f9&coupon=SECRET-CODE");
+    expect(capture.captureForBooking()).toEqual({ slug: "f1" });
+    expect(capture.arrivalCoupon()).toBe("DCNT-F1-20");
+    visit("/trip/s3cret?mk=f9");
+    expect(capture.captureForBooking()).toEqual({ slug: "f1" });
+    expect(JSON.stringify(window.sessionStorage)).not.toMatch(/f9|SECRET-CODE/);
+  });
+
   it("ignores reserved and malformed slugs", async () => {
     for (const slug of ["admin", "F1", "f1!", "x".repeat(40)]) {
       visit(`/?mk=${encodeURIComponent(slug)}&coupon=X`);

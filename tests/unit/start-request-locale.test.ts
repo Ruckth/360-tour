@@ -19,12 +19,24 @@ vi.mock("@tanstack/react-start/server", () => ({
 
 it("builds all alternate language links from the public path", async () => {
   const { siteRedirect } = await import("@/start-app/site-redirect.server");
-  await siteRedirect(new Request("https://example.test/booking/pay?accessToken=test-value&mk=campaign"));
+  setHeader.mockClear();
+  await siteRedirect(new Request("https://example.test/rooms/pool-villa?checkin=2026-12-01&mk=campaign"));
   const links = setHeader.mock.calls.find(([key]) => key === "link")?.[1];
   expect(typeof links).toBe("string");
   expect(links.match(/hreflang=/g)).toHaveLength(12);
-  expect(links).toContain("<https://example.test/th/booking/pay>");
+  expect(links).toContain("<https://example.test/th/rooms/pool-villa>");
   expect(links).not.toContain("?");
+});
+
+it("offers no alternates for a secret-link page, its locale redirect or its 404", async () => {
+  const { siteRedirect } = await import("@/start-app/site-redirect.server");
+  for (const path of ["/booking/pay?bookingId=b1&token=test-value", "/en/booking/success?token=test-value", "/th/trip/test-value", "/xx/pay/test-value"]) {
+    setHeader.mockClear();
+    const response = await siteRedirect(new Request("https://example.test" + path));
+    expect(setHeader.mock.calls.filter(([key]) => key === "link"), path).toEqual([]);
+    expect(JSON.stringify(setHeader.mock.calls), path).not.toContain("test-value");
+    if (path.startsWith("/en/")) expect(response?.headers.get("location")).toBe("https://example.test/booking/success?token=test-value");
+  }
 });
 
 it("lets Clerk attach headers to admin and locale redirects", async () => {

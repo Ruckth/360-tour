@@ -20,7 +20,7 @@ export function AnalyticsConsent() {
   const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
   const host = process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com';
   useEffect(() => analyticsRoute(pathname, key ? { key, host } : null), [pathname, key, host]);
-  // Never on staff screens or the counter display: those aren't visitors.
+  // Never on staff screens or the counter display (those aren't visitors), nor on secret-link pages, which measure nothing.
   if (isUntrackedPath(pathname)) return null;
   const page = stripLocalePrefix(pathname).replace(/\/$/, "");
   // These pages place the same choice in the flow, beside the relevant guest controls.

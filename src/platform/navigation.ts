@@ -1,5 +1,6 @@
 import { createBrowserHistory, deepEqual, useBlocker, useRouter as useTanstackRouter, useRouterState, useSearch, type AnyRouter, type HistoryLocation, type RegisteredRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from "react";
+import { isSecretPath } from "@/start-app/guest/secret-route";
 import { stringifyUrlSearch } from "./search";
 
 /** A route path with each `$param` filled in. A splat route (`/admin/$`) would match any path, so it names none. */
@@ -81,13 +82,17 @@ function fullUrl(href: string) {
   }
 }
 
-/** Asks before a navigation that leaves the app, then lets the router load it without the browser asking again. */
-async function leaveDocument(router: AnyRouter, href: string, replace: boolean) {
-  for (const { current: check } of leaveChecks) {
+/**
+ * Asks before a navigation that leaves the app (or, with `reloadDocument`, this document), then lets the
+ * router load it without the browser asking again.
+ */
+async function leaveDocument(router: AnyRouter, href: string, replace: boolean, { reloadDocument = false, ignoreBlocker = false } = {}) {
+  if (!ignoreBlocker) for (const { current: check } of leaveChecks) {
     if (question) return;
     if (check.blocks({ pathChanges: true, changedSearch: [] }) && !(await askToLeave(check))) return;
   }
-  void router.navigate({ href, replace, ignoreBlocker: true });
+  // Pass reloadDocument only when asked, so ordinary leaves keep main's call shape.
+  void router.navigate({ href, replace, ignoreBlocker: true, ...(reloadDocument ? { reloadDocument: true } : {}) });
 }
 
 /** The search params whose values differ between two parsed search objects. */
@@ -475,6 +480,26 @@ export function useSelectedLayoutSegment(parentPath: string) {
   return pathname.startsWith(prefix) ? pathname.slice(prefix.length).split("/")[0] || null : null;
 }
 
+/**
+ * A secret-link page (shop plan W13a-1) is always its own document: going to it or leaving it loads a
+ * new page, never a client navigation or a prefetch. So it starts with its private response headers
+ * (no referrer from its first request on), no loader or prefetch request ever carries its address, and
+ * leaving it drops that address from the router. A change of fragment alone stays in the page.
+ */
+export function crossesSecretBoundary(href: string) {
+  if (typeof window === "undefined") return false;
+  const target = new URL(href, window.location.href);
+  if (target.origin !== window.location.origin) return false;
+  const here = window.location;
+  if (target.pathname === here.pathname && target.search === here.search) return false;
+  return isSecretPath(target.pathname) || isSecretPath(here.pathname);
+}
+
+/** Whether a prefetch of `target` would load a secret-link page or run from one (its address would be the referrer). */
+function touchesSecretPage(target: URL) {
+  return isSecretPath(target.pathname) || (typeof window !== "undefined" && isSecretPath(window.location.pathname));
+}
+
 export function useRouter() {
   const router = useTanstackRouter<AnyRouter>();
   return useMemo(() => {
@@ -486,6 +511,8 @@ export function useRouter() {
 
     function navigate(href: string, replace: boolean, options: NavigationOptions = {}) {
       if (options.onlyWhileOn !== undefined && latestLocation().pathname !== withoutTrailingSlash(options.onlyWhileOn)) return;
+      // Going to or leaving a secret-link page loads a new document (see `crossesSecretBoundary`).
+      if (crossesSecretBoundary(href)) return void leaveDocument(router, href, replace, { reloadDocument: true, ignoreBlocker: options.ignoreBlocker });
       const url = fullUrl(href);
       if (url && !options.ignoreBlocker) {
         const page = router.history.location;
@@ -512,7 +539,8 @@ export function useRouter() {
       latestLocation,
       prefetch(href: string) {
         const url = new URL(href, router.origin);
-        if (url.origin !== router.origin) return;
+        // Never prefetch a secret-link page, nor anything from one, not even the page itself.
+        if (url.origin !== router.origin || touchesSecretPage(url)) return;
         router.preloadRoute({ to: url.pathname, href: url.pathname + url.search + url.hash })
           .catch((error: unknown) => console.warn(`Could not preload ${href}`, error));
       },

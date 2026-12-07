@@ -1,6 +1,7 @@
 import { v, type Infer } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import { validateMarketingSlug } from './marketingSlugs';
+import { redactSecretPath } from './secretLinks';
 
 /**
  * Release 3a: which marketing link brought a booking.
@@ -86,7 +87,8 @@ export function cleanCapture(capture: MarketingCapture | undefined): MarketingCa
 export function cleanLandingPath(path: string): string {
 	const bare = path.split(/[?#]/, 1)[0].trim();
 	const safe = bare.startsWith('/') && !bare.startsWith('//') ? bare : '/';
-	return safe.replace(/[\s\u0000-\u001f\u007f]/g, '').slice(0, 200) || '/';
+	// A secret-link page is kept as its route template only.
+	return redactSecretPath(safe.replace(/[\s\u0000-\u001f\u007f]/g, '')).slice(0, 200) || '/';
 }
 
 /** A lower-case host name, or undefined for junk, our own site or anything too long. */

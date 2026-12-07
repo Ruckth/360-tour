@@ -9,6 +9,7 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import { adminMutation, adminQuery, internalMutation, eligibleChatAssignee, listChatAssignees, findStaffGrantByEmail, canAccessResortDesk, validStaffEmail, type QueryCtx } from '../auth/model';
 import { isChatSessionActive } from '../shared/chatPresence';
+import { recordedPagePath, recordedReferrer } from '../shared/secretLinks';
 import { getAdminChatMessageCount, getAdminChatSortAt, normalizeAdminSearchText } from './adminChatMetadata';
 import { getChannelReplyWindow } from './channelReplyWindow';
 import { sessionWithLiveSmsConsent } from './channels/smsConsent';
@@ -340,6 +341,13 @@ function adminSessionMetadata(session: Doc<'conversations'>) {
   delete metadata.lastDeliveryStatus;
   delete metadata.inboxProjectionVersion;
   delete metadata.lastActivityAt;
+  // A row saved before the secret-link rule may hold a full address: staff see the same reduced form.
+  const currentPath = recordedPagePath(session.currentPath);
+  const referrer = recordedReferrer(session.referrer);
+  if (currentPath) metadata.currentPath = currentPath;
+  else delete metadata.currentPath;
+  if (referrer) metadata.referrer = referrer;
+  else delete metadata.referrer;
   return metadata;
 }
 

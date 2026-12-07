@@ -19,6 +19,10 @@ export default defineConfig({
   test: {
     // Treat the requested value as a ceiling, including on smaller CI runners.
     maxWorkers,
+    // Start's server packages load their router and Start entries from virtual modules. Running them
+    // through Vite lets a test supply those (tests/unit/secret-guest-routes.test.ts drives the real
+    // request pipeline), and keeps one copy of Start's request scope across the chain.
+    server: { deps: { inline: [/\/@tanstack\/(react-start|react-start-server|start-server-core)\//] } },
     projects: Object.entries(testProjects(dirname)).map(([name, include]) => ({
       extends: true,
       test: {
@@ -32,6 +36,7 @@ export default defineConfig({
   },
   resolve: {
     alias: [
+      { find: /^(#tanstack-router-entry|#tanstack-start-entry|tanstack-start-manifest:v)$/, replacement: path.resolve(dirname, "tests/unit/start-entries.fixture.ts") },
       { find: "@", replacement: path.resolve(dirname, "src") },
       {
         find: /^convex\/(?!server$|values$|browser$|react$|react-clerk$)(.*)$/,

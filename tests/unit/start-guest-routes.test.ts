@@ -20,6 +20,7 @@ import {
   validateGuestLocaleInput,
   validateServicesInput,
 } from "@/start-app/guest/guest-route";
+import { isSecretPath } from "@/start-app/guest/secret-route";
 
 const routesDir = resolve(__dirname, "../../src/start-app/routes");
 
@@ -89,6 +90,50 @@ describe("guest route tree", () => {
     expect(readdirSync(routesDir)).not.toContain("$.tsx");
     expect(files.some((file) => file.endsWith(".$.tsx"))).toBe(false);
   });
+
+  it("treats exactly the old booking pay and success pages as secret links, under every locale prefix", () => {
+    const secret = ["{-$locale}.booking.pay.tsx", "{-$locale}.booking.success.tsx"];
+    for (const [file, routePath] of Object.entries(expected)) {
+      const path = routePath.replace("/{-$locale}", "").replace(/\$\w+/g, "x").replace(/(.)\/$/, "$1");
+      for (const prefix of ["", "/th", "/zh-CN", "/en"]) {
+        expect(isSecretPath(`${prefix}${path}`), `${prefix}${path}`).toBe(secret.includes(file));
+      }
+    }
+    for (const file of secret) {
+      const source = readFileSync(resolve(routesDir, file), "utf8");
+      // No loader: a hover preload or a chat app's link preview reads nothing and changes nothing.
+      expect(source, file).not.toMatch(/\bloader\s*:/);
+      // A generic title only, no page-specific social card.
+      expect(source, file).not.toContain("social:");
+    }
+  });
+
+  it("lets only the anonymous secret-link leaves skip Clerk, by the app router's own match", async () => {
+    const { matchedRouteId } = await import("@/start-app/guest/route-match.server");
+    const { ANONYMOUS_SECRET_ROUTES, secretLinkRequest } = await import("@/start-app/guest/secret-route");
+    const decide = (path: string) => {
+      const url = new URL(path, "https://resort.example");
+      return [matchedRouteId(url.pathname), secretLinkRequest(url.pathname, url.search, matchedRouteId(url.pathname)).action];
+    };
+    expect([...ANONYMOUS_SECRET_ROUTES].sort()).toEqual(
+      Object.entries(expected).filter(([file]) => file.endsWith(".booking.pay.tsx") || file.endsWith(".booking.success.tsx")).map(([, id]) => id).sort());
+    expect(decide("/booking/pay?token=t")).toEqual(["/{-$locale}/booking/pay", "skip-clerk"]);
+    expect(decide("/th/booking/success/?token=t")).toEqual(["/{-$locale}/booking/success", "skip-clerk"]);
+    // Repeated trailing slashes still reach the pay leaf, so Clerk is still skipped.
+    expect(decide("/booking/pay//?token=t")).toEqual(["/{-$locale}/booking/pay", "skip-clerk"]);
+    expect(decide("/zh-CN/booking/pay///?token=t")).toEqual(["/{-$locale}/booking/pay", "skip-clerk"]);
+    // The staff splat wins over a locale-shaped guess: its secret-looking address gets a bare 404.
+    expect(decide("/admin/booking/pay?token=t")).toEqual(["/admin/$", "not-found"]);
+    // An encoded separator is read as a (mistyped) locale on the home page: a bare 404, without Clerk.
+    expect(decide("/booking%2Fpay?token=t")).toEqual(["/{-$locale}/", "not-found"]);
+    // No route yet: the private not-found page, without Clerk.
+    expect(decide("/th/trip/t")).toEqual([undefined, "skip-clerk"]);
+    // Staff pages, the staff receipt and guest accounts keep Clerk.
+    expect(decide("/admin/receipt/k17abc")).toEqual(["/admin/receipt/$orderId", "clerk"]);
+    expect(decide("/admin/today")).toEqual(["/admin/today", "clerk"]);
+    expect(decide("/th/account/bookings")[1]).toBe("clerk");
+    expect(decide("/th/chat?returnTo=%2Fbooking%2Fpay%3Ftoken%3Dt")[1]).toBe("strip");
+  }, 60_000); // loads the whole generated route tree
 
   it("keeps Next-only modules and the Next app out of guest route sources", () => {
     const sources = [

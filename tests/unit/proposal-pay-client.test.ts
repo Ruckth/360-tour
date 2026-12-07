@@ -122,6 +122,18 @@ it("resumes checkout with the agreed policy and no new acceptance", async () => 
   expect(client.mutation.mock.calls[0][1]).not.toHaveProperty("acceptedTerms");
   expect(client.action).toHaveBeenCalledOnce();
 });
+it("confirms with only the link a public page saved, never one in the proposal link itself", async () => {
+  vi.spyOn(window.location, "assign").mockImplementation(() => {});
+  window.sessionStorage.clear();
+  window.history.replaceState(null, "", "/booking/pay?proposal=signed-proposal&mk=f9&coupon=SECRET-CODE");
+  await render();
+  await agree();
+  await act(async () => confirmButton().click());
+  expect(client.mutation.mock.calls[0][1]).toMatchObject({ token: "signed-proposal" });
+  expect(client.mutation.mock.calls[0][1].marketing).toEqual({});
+  expect(JSON.stringify(window.sessionStorage)).not.toMatch(/f9|SECRET-CODE/);
+  window.history.replaceState(null, "", "/");
+});
 it("shows the existing deadline when returning to an already confirmed hold", async () => {
   const holdExpiresAt = Date.UTC(2026, 11, 1, 10, 30);
   client.query.mockResolvedValue({ ...summary, holdExpiresAt });

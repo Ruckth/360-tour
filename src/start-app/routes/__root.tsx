@@ -16,6 +16,7 @@ import { PublicSiteShell, SiteShell } from "@/components/global/SiteShell";
 import { defaultLocale, isLocale, localizeHref, type Locale } from "@/i18n/routing";
 import { bypassesI18n } from "@/lib/i18n-exempt";
 import { themeInitScript } from "@/lib/theme";
+import { isSecretPath } from "../guest/secret-route";
 import { GLOBAL_NOT_FOUND_MESSAGE, withRootNotFoundHead } from "../not-found";
 import { pathLocale } from "../request-locale";
 import cssUrl from "../start.css?url";
@@ -188,9 +189,14 @@ function Site() {
 
 function Document({ children }: { children: ReactNode }) {
   const data = Route.useLoaderData();
+  // The response headers cover a secret-link page loaded directly. These cover one reached by client
+  // navigation: from the moment it renders, nothing it requests carries a referrer.
+  const secret = useRouterState({ select: (state) => isSecretPath(state.location.pathname) });
   return (
     <html lang={data?.locale ?? defaultLocale} suppressHydrationWarning data-scroll-behavior="smooth">
       <head>
+        {secret && <meta name="referrer" content="no-referrer" />}
+        {secret && <meta name="robots" content="noindex, nofollow" />}
         {/* nosemgrep: raw-html-sink -- themeInitScript is a build-time constant */}
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         {/* nosemgrep: raw-html-sink -- JSON with "<" escaped, so it cannot close the script */}

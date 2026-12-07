@@ -88,6 +88,8 @@ export default defineConfig(({ mode }) => {
       react(),
       nitro({
         preset: vercel ? "vercel" : "node-server",
+        // Private headers on the errors Nitro answers before Start (a malformed secret-link path).
+        errorHandler: here("./src/start-app/nitro-errors.ts"),
         // Match Next's local wire encoding only in the isolated Start tour benchmark.
         ...(!vercel && process.env.BENCH_START_WIRE_GZIP === "1" && {
           compressPublicAssets: { gzip: true },

@@ -1,4 +1,5 @@
 import { localizeHref, stripLocalePrefix } from "@/i18n/routing";
+import { isSecretPath } from "@/start-app/guest/secret-route";
 
 export const CHAT_RETURN_TO_PARAM = "returnTo";
 
@@ -40,7 +41,8 @@ export function buildChatHref({
     params.set("property", propertySlug);
   }
 
-  if (stripLocalePrefix(pathname) !== "/chat") {
+  // A secret-link page's address never goes into the chat link (it would land in the chat URL and its records).
+  if (stripLocalePrefix(pathname) !== "/chat" && !isSecretPath(pathname)) {
     params.set(CHAT_RETURN_TO_PARAM, getPathWithSearch(pathname, search));
   }
 
@@ -54,7 +56,8 @@ export function getSafeChatReturnTo(value: string | null) {
   try {
     const url = new URL(value, CHAT_RETURN_ORIGIN);
     if (url.origin !== CHAT_RETURN_ORIGIN) return null;
-    if (stripLocalePrefix(url.pathname) === "/chat") return null;
+    // An older chat link may point back at a secret-link page: never reuse its address.
+    if (stripLocalePrefix(url.pathname) === "/chat" || isSecretPath(url.pathname)) return null;
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {
     return null;
