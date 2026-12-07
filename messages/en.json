@@ -1385,5 +1385,27 @@
     "termsTitle": "Cancellation terms",
     "termsNone": "No cancellation terms were set for this stay. Ask us if you have a question.",
     "termsUnknown": "Ask us about the cancellation terms for this stay."
+  },
+  "FindTrip": {
+    "pageTitle": "Find my trip",
+    "eyebrow": "My trip",
+    "title": "Find my trip",
+    "intro": "Enter the email you booked with and we'll send you a fresh link to your stay.",
+    "emailLabel": "Your booking email",
+    "submit": "Email me my link",
+    "sending": "Sending…",
+    "invalidEmail": "Enter a valid email address.",
+    "note": "We only send links to the email saved on a booking. A new link replaces the old one.",
+    "sentTitle": "Check your inbox",
+    "sentCopy": "If we have a booking for that email, we've sent the link. It can take a few minutes, so check your spam folder too.",
+    "tryAnother": "Use a different email",
+    "limited": "Too many tries. Please try again later, or contact us.",
+    "error": "Something went wrong. Please try again.",
+    "askTitle": "Ask us for your link",
+    "askCopy": "Contact us and we'll send a fresh link to the email on your booking.",
+    "askSubject": "Please send me a fresh My trip link",
+    "chat": "Chat with us",
+    "email": "Email us",
+    "loading": "Loading…"
   }
 }

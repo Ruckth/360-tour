@@ -72,6 +72,7 @@ describe("guest route tree", () => {
     "{-$locale}.terms.tsx": "/{-$locale}/terms",
     "{-$locale}.rooms.$id.tsx": "/{-$locale}/rooms/$id",
     "{-$locale}.trip.$token.tsx": "/{-$locale}/trip/$token",
+    "{-$locale}.trip.index.tsx": "/{-$locale}/trip/",
   };
 
   it("maps every localized guest page to an optional-locale file route and has no catch-all", () => {
@@ -131,6 +132,9 @@ describe("guest route tree", () => {
     // My trip (W2a-1) is an anonymous secret-link leaf, in any locale and letter case.
     expect(decide("/th/trip/t")).toEqual(["/{-$locale}/trip/$token", "skip-clerk"]);
     expect(decide("/Trip/t/")).toEqual(["/{-$locale}/trip/$token", "skip-clerk"]);
+    // Find my trip (W2a-2) is an ordinary public page: no secret in its address, so Clerk as usual.
+    expect(decide("/trip")).toEqual(["/{-$locale}/trip/", "clerk"]);
+    expect(decide("/th/trip/")).toEqual(["/{-$locale}/trip/", "clerk"]);
     // No route yet: the private not-found page, without Clerk.
     expect(decide("/th/receipt/t")).toEqual([undefined, "skip-clerk"]);
     // Staff pages, the staff receipt and guest accounts keep Clerk.

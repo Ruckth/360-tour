@@ -1385,5 +1385,27 @@
     "termsTitle": "Conditions d'annulation",
     "termsNone": "Aucune condition d'annulation n'a été définie pour ce séjour. Posez-nous vos questions.",
     "termsUnknown": "Demandez-nous les conditions d'annulation de ce séjour."
+  },
+  "FindTrip": {
+    "pageTitle": "Retrouver mon voyage",
+    "eyebrow": "Mon voyage",
+    "title": "Retrouver mon voyage",
+    "intro": "Saisissez l'e-mail utilisé pour réserver et nous vous enverrons un nouveau lien vers votre séjour.",
+    "emailLabel": "E-mail de réservation",
+    "submit": "Recevoir mon lien par e-mail",
+    "sending": "Envoi…",
+    "invalidEmail": "Saisissez une adresse e-mail valide.",
+    "note": "Nous envoyons les liens uniquement à l'e-mail enregistré sur une réservation. Un nouveau lien remplace l'ancien.",
+    "sentTitle": "Consultez votre boîte de réception",
+    "sentCopy": "Si nous avons une réservation avec cet e-mail, nous avons envoyé le lien. Cela peut prendre quelques minutes ; pensez à vérifier vos spams.",
+    "tryAnother": "Utiliser un autre e-mail",
+    "limited": "Trop de tentatives. Réessayez plus tard ou contactez-nous.",
+    "error": "Une erreur s'est produite. Veuillez réessayer.",
+    "askTitle": "Demandez-nous votre lien",
+    "askCopy": "Contactez-nous et nous enverrons un nouveau lien à l'e-mail de votre réservation.",
+    "askSubject": "Merci de m'envoyer un nouveau lien Mon voyage",
+    "chat": "Discuter avec nous",
+    "email": "Nous écrire",
+    "loading": "Chargement…"
   }
 }

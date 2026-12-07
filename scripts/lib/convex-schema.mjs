@@ -28,8 +28,11 @@ export const SERVICE_PAYMENT_TABLES = ['serviceStripeCheckoutAttempts', 'service
   .map(name => ({ name, source: 'convex/services/tables.ts' }));
 export const STAFF_CHANNEL_TABLES = ['staffChannelInbound', 'staffChannelRefs', 'smsConsents']
   .map(name => ({ name, source: 'convex/messaging/tables.ts' }));
-/** Hashed My trip secret-link grants (bookings), reviewed in shop plan W2a-1. */
-export const TRIP_TABLES = [{ name: 'tripLinkGrants', source: 'convex/bookings/tripTables.ts' }];
+/** Hashed My trip secret-link grants (W2a-1) and Find my trip delivery rows (W2a-2), bookings. */
+export const TRIP_TABLES = [
+  { name: 'tripLinkGrants', source: 'convex/bookings/tripTables.ts' },
+  { name: 'tripRecoveryDeliveries', source: 'convex/bookings/tripTables.ts' },
+];
 export const INTAKE_TABLES = [
   {name: 'guestDocumentScanDaily', source: 'convex/settings/tables.ts'},
   {name: 'stayingGuests', source: 'convex/bookings/tables.ts'},

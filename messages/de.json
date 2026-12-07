@@ -1385,5 +1385,27 @@
     "termsTitle": "Stornobedingungen",
     "termsNone": "Für diesen Aufenthalt wurden keine Stornobedingungen festgelegt. Fragen Sie uns gern.",
     "termsUnknown": "Fragen Sie uns nach den Stornobedingungen für diesen Aufenthalt."
+  },
+  "FindTrip": {
+    "pageTitle": "Meine Reise finden",
+    "eyebrow": "Meine Reise",
+    "title": "Meine Reise finden",
+    "intro": "Geben Sie die E-Mail-Adresse Ihrer Buchung ein. Wir senden Ihnen einen neuen Link zu Ihrem Aufenthalt.",
+    "emailLabel": "E-Mail-Adresse der Buchung",
+    "submit": "Link per E-Mail senden",
+    "sending": "Wird gesendet…",
+    "invalidEmail": "Geben Sie eine gültige E-Mail-Adresse ein.",
+    "note": "Wir senden Links nur an die E-Mail-Adresse, die bei einer Buchung gespeichert ist. Ein neuer Link ersetzt den alten.",
+    "sentTitle": "Sehen Sie in Ihr Postfach",
+    "sentCopy": "Wenn wir eine Buchung mit dieser E-Mail-Adresse haben, haben wir den Link gesendet. Das kann einige Minuten dauern – sehen Sie auch im Spam-Ordner nach.",
+    "tryAnother": "Andere E-Mail-Adresse verwenden",
+    "limited": "Zu viele Versuche. Bitte versuchen Sie es später noch einmal oder kontaktieren Sie uns.",
+    "error": "Etwas ist schiefgelaufen. Bitte versuchen Sie es noch einmal.",
+    "askTitle": "Fragen Sie uns nach Ihrem Link",
+    "askCopy": "Kontaktieren Sie uns, und wir senden einen neuen Link an die E-Mail-Adresse Ihrer Buchung.",
+    "askSubject": "Bitte senden Sie mir einen neuen Link zu „Meine Reise“",
+    "chat": "Mit uns chatten",
+    "email": "E-Mail an uns",
+    "loading": "Wird geladen…"
   }
 }

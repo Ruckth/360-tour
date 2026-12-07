@@ -1385,5 +1385,27 @@
     "termsTitle": "Condiciones de cancelación",
     "termsNone": "No se fijaron condiciones de cancelación para esta estancia. Pregúntanos si tienes dudas.",
     "termsUnknown": "Pregúntanos por las condiciones de cancelación de esta estancia."
+  },
+  "FindTrip": {
+    "pageTitle": "Buscar mi viaje",
+    "eyebrow": "Mi viaje",
+    "title": "Buscar mi viaje",
+    "intro": "Escribe el correo con el que reservaste y te enviaremos un enlace nuevo a tu estancia.",
+    "emailLabel": "Correo de la reserva",
+    "submit": "Enviarme el enlace",
+    "sending": "Enviando…",
+    "invalidEmail": "Escribe un correo electrónico válido.",
+    "note": "Solo enviamos enlaces al correo guardado en una reserva. Un enlace nuevo sustituye al anterior.",
+    "sentTitle": "Revisa tu bandeja de entrada",
+    "sentCopy": "Si tenemos una reserva con ese correo, te hemos enviado el enlace. Puede tardar unos minutos; revisa también la carpeta de spam.",
+    "tryAnother": "Usar otro correo",
+    "limited": "Demasiados intentos. Inténtalo más tarde o contáctanos.",
+    "error": "Algo ha fallado. Inténtalo de nuevo.",
+    "askTitle": "Pídenos tu enlace",
+    "askCopy": "Contáctanos y enviaremos un enlace nuevo al correo de tu reserva.",
+    "askSubject": "Envíenme un enlace nuevo de Mi viaje",
+    "chat": "Chatea con nosotros",
+    "email": "Escríbenos",
+    "loading": "Cargando…"
   }
 }
