@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import schema from '../schema';
+import { asTestOwner } from '../testing/staff.test-support';
 import { DAY_MS, resortDateTime } from '../shared/time';
 import { issueTripLink, tripWindows, type TripLinkScope } from './private/tripAccess';
 
@@ -121,6 +122,23 @@ it('what is owed matches the pay page, before and after a part payment', async (
 	expect(Number.isInteger((await view(link.token) as { money: { owed: number } }).money.owed)).toBe(true);
 });
 
+it('a ranged stay the guest has not reviewed owes what the pay page charges, after the deposit changes', async () => {
+	const { t, issue, view } = await setup();
+	const owner = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'owner' });
+	const propertyId = (await t.run((ctx) => ctx.db.query('properties').first()))!._id;
+	const range = { minimum: 300000, maximum: 450000, deposit: 50000, conditions: 'Pool access changes the nightly rate.' };
+	await owner.mutation(api.catalog.properties.update, { propertyId, rangedPrice: range });
+	const booking = await t.mutation(api.bookings.bookings.create, { propertySlug: 'villa', checkIn: day(10), checkOut: day(13), guests: 2, ...guest });
+	const link = (await issue(booking.bookingId))!;
+	const payPage = () => t.query(api.bookings.bookings.getById, { id: booking.bookingId, accessToken: booking.accessToken });
+	expect(await payPage()).toMatchObject({ payState: 'payable', amountDue: 150000 });
+	expect(await view(link.token)).toMatchObject({ money: { total: null, owed: 150000 } });
+
+	await owner.mutation(api.catalog.properties.update, { propertyId, rangedPrice: { ...range, deposit: 80000 } });
+	expect(await payPage()).toMatchObject({ payState: 'payable', amountDue: 240000 });
+	expect(await view(link.token)).toMatchObject({ money: { owed: 240000 } });
+});
+
 it('the stage follows the resort clock and the recorded stay, and the calendar fields stay stable', async () => {
 	const { book, issue, view, patch } = await setup();
 	const booking = await book();
@@ -177,7 +195,8 @@ it('a cancelled stay shows what was paid and refunded, with each record and only
 	const cancelled = await view(link.token);
 	expect(cancelled).toMatchObject({
 		state: 'trip', stage: 'cancelled', awaitingPayment: false,
-		money: { total: null, paid: 18000, refunded: 4000, owed: 0, refundPending: 500 },
+		// Paid is everything received (the payments below add up to it); net is what was kept.
+		money: { total: null, paid: 22000, refunded: 4000, net: 18000, owed: 0, refundPending: 500 },
 	});
 	const { records, more } = (cancelled as Extract<typeof cancelled, { state: 'trip' }>).receipts;
 	expect(more).toBe(false);
@@ -202,14 +221,15 @@ it('the trip view closes 30 days after check-out, then receipts alone until a ye
 
 	// A receipt grant never shows the stay page, even during the stay.
 	const receiptsOnly = await view(receipts.token);
-	expect(receiptsOnly).toMatchObject({ state: 'receipts', propertyName: 'Pool Villa', checkIn: day(10), receiptsUntil });
+	expect(receiptsOnly).toMatchObject({ state: 'receipts', reason: 'receiptLink', propertyName: 'Pool Villa', checkIn: day(10), receiptsUntil });
 	expect(receiptsOnly).not.toHaveProperty('money');
 	expect(receiptsOnly).not.toHaveProperty('stage');
 
 	vi.setSystemTime(viewUntil - 1);
 	expect(await view(trip.token)).toMatchObject({ state: 'trip', stage: 'after', viewUntil });
 	vi.setSystemTime(viewUntil);
-	expect(await view(trip.token)).toMatchObject({ state: 'receipts' });
+	expect(await view(trip.token)).toMatchObject({ state: 'receipts', reason: 'ended' });
+	expect(await view(receipts.token)).toMatchObject({ state: 'receipts', reason: 'receiptLink' });
 	vi.setSystemTime(receiptsUntil - 1);
 	expect(await view(receipts.token)).toMatchObject({ state: 'receipts' });
 	vi.setSystemTime(receiptsUntil);
@@ -259,4 +279,25 @@ it('the purge deletes only grants past their last day', async () => {
 	expect(await t.mutation(internal.bookings.trip.purgeExpiredTripLinks, {})).toEqual({ deleted: 1 });
 	const left = await t.run((ctx) => ctx.db.query('tripLinkGrants').collect());
 	expect(left.map((grant) => grant.bookingId)).toEqual([live.bookingId]);
+});
+
+it('the operator lever closes one stay\'s links, or every live link, and they answer like any wrong link', async () => {
+	const { t, book, issue, view } = await setup();
+	const a = await book(day(10), day(12));
+	const b = await book(day(20), day(22));
+	const tripA = (await issue(a.bookingId))!;
+	const receiptsA = (await issue(a.bookingId, 'receipt_view'))!;
+	const tripB = (await issue(b.bookingId))!;
+
+	expect(await t.mutation(internal.bookings.trip.revokeTripLinks, { bookingId: a.bookingId })).toEqual({ revoked: 2 });
+	expect(await view(tripA.token)).toEqual(UNAVAILABLE);
+	expect(await view(receiptsA.token)).toEqual(UNAVAILABLE);
+	expect(await view(tripB.token)).toMatchObject({ state: 'trip' });
+
+	expect(await t.mutation(internal.bookings.trip.revokeTripLinks, {})).toEqual({ revoked: 1 });
+	expect(await view(tripB.token)).toEqual(UNAVAILABLE);
+	const grants = await t.run((ctx) => ctx.db.query('tripLinkGrants').collect());
+	expect(grants.map((grant) => grant.revokedReason)).toEqual(['revoked', 'revoked', 'revoked']);
+	// A new link still needs the switch, and replaces nothing that is live.
+	expect(await issue(b.bookingId)).toMatchObject({ version: 2 });
 });

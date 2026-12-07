@@ -7,12 +7,11 @@ import { getGuestPolicy } from '../settings/model';
 import { sha256 } from '../shared/displayTokens';
 import { stayTerms } from '../shared/guestPolicy';
 import { stayTermsValidator } from '../shared/guestPolicyValidators';
-import { formatReceiptNumber } from '../shared/orderMath';
-import { bookingHoldExpiresAt } from '../shared/siteSettings';
+import { paidReceiptNumber } from '../pos/model';
 import { stayMoney } from '../shared/stayMoney';
 import { resortDateTime } from '../shared/time';
-import { checkoutBalance } from './payments/stripe';
-import { readTripLink } from './private/tripAccess';
+import { guestPayment, holdExpired } from './private/guestPay';
+import { closeStayLinks, readTripLink } from './private/tripAccess';
 
 /**
  * My trip (shop plan W2a-1): what one secret link shows. View only: nothing here starts a payment, a
@@ -23,7 +22,7 @@ import { readTripLink } from './private/tripAccess';
 
 /** Payment records and refunds shown, newest first, each list read with one bounded index range. */
 const RECORD_ROWS = 20;
-/** Expired grants deleted per purge run; a full batch schedules the next run. */
+/** Grants deleted (purge) or closed (revoke) per run; a full batch schedules the next run. */
 const PURGE_BATCH = 200;
 
 const tripMethod = v.union(
@@ -48,6 +47,7 @@ const tripRecord = v.object({
 	/** The numbered receipt of the settled desk order that took this payment, when there is one. */
 	receiptNumber: v.union(v.string(), v.null()),
 });
+/** `more`: older records exist past this page (the page's pending refunds then cover only these rows). */
 const tripRecords = v.object({ records: v.array(tripRecord), more: v.boolean() });
 
 const stayHeader = {
@@ -62,7 +62,14 @@ export type TripStage = Infer<typeof tripStage>;
 
 const tripViewResult = v.union(
 	v.object({ state: v.literal('unavailable') }),
-	v.object({ state: v.literal('receipts'), ...stayHeader, receipts: tripRecords, receiptsUntil: v.number() }),
+	v.object({
+		state: v.literal('receipts'),
+		...stayHeader,
+		/** `receiptLink`: a link for receipts only, at any point of the stay. `ended`: a trip link past its view window. */
+		reason: v.union(v.literal('receiptLink'), v.literal('ended')),
+		receipts: tripRecords,
+		receiptsUntil: v.number(),
+	}),
 	v.object({
 		state: v.literal('trip'),
 		...stayHeader,
@@ -78,10 +85,12 @@ const tripViewResult = v.union(
 			currency: v.string(),
 			/** Null while a ranged price is not final, and on a cancelled stay. */
 			total: v.union(v.number(), v.null()),
-			/** Received, net of refunds. */
+			/** Everything received, before refunds (the payments in the records add up to it). */
 			paid: v.number(),
 			refunded: v.number(),
-			/** What the stay still owes, as the pay page works it out; 0 on a cancelled stay. */
+			/** Kept after refunds: `paid - refunded`. */
+			net: v.number(),
+			/** What the stay owes now: the pay page's own amount (shared helper); 0 on a cancelled stay. */
 			owed: v.number(),
 			refundPending: v.number(),
 		}),
@@ -104,17 +113,13 @@ const REFUND_METHODS: Record<Doc<'bookingRefunds'>['method'], TripMethod> = {
 	card: 'card', promptpay: 'promptpay', transfer: 'transfer', cash: 'cash', stripe: 'online', other: 'other', unrecorded: 'other',
 };
 
-/** An unpaid online hold past its deadline: expiry maintenance is about to cancel it (bookings.getById agrees). */
-function holdLapsed(booking: Doc<'bookings'>, now: number) {
-	return booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer !== undefined) && now >= bookingHoldExpiresAt(booking);
-}
-
 /**
  * Which words the page uses. Wording only, not attendance (W5b-1 owns that): a recorded check-out ends the
  * stay early and a recorded check-in starts it early; otherwise the booked check-in and check-out times do.
  */
 function stayStage(booking: Doc<'bookings'>, startsAt: number, endsAt: number, now: number): TripStage {
-	if (booking.status === 'cancelled' || holdLapsed(booking, now)) return 'cancelled';
+	// An unpaid hold past its deadline: expiry maintenance is about to cancel it (the pay page says expired).
+	if (booking.status === 'cancelled' || holdExpired(booking, now)) return 'cancelled';
 	if (booking.stayStatus === 'checked_out' || booking.status === 'completed' || now >= endsAt) return 'after';
 	if (booking.stayStatus === 'checked_in' || now >= startsAt) return 'during';
 	return 'before';
@@ -129,13 +134,12 @@ async function stayRecords(ctx: QueryCtx, bookingId: Id<'bookings'>) {
 	for (const [index, payment] of payments.slice(0, RECORD_ROWS).entries()) {
 		// A cancelled entry was a staff mistake, never money received.
 		if (payment.status !== 'recorded') continue;
-		const order = payment.orderId ? await ctx.db.get(payment.orderId) : null;
 		records.push({
 			key: `payment-${index}`, kind: 'payment', at: payment.effectiveAt, amount: payment.amount, currency: payment.currency,
 			method: STORED_METHODS[payment.method], refunded: payment.refunded,
 			refundPending: payment.rangeRefund?.status === 'pending' ? payment.rangeRefund.amount : 0,
-			// Only a paid order's number: a voided one no longer stands as a receipt.
-			receiptNumber: order?.status === 'paid' && order.receiptNumber !== undefined ? formatReceiptNumber(order.receiptNumber) : null,
+			// Only a paid order's number (read through the POS model): a voided one no longer stands as a receipt.
+			receiptNumber: payment.orderId ? await paidReceiptNumber(ctx, payment.orderId) : null,
 		});
 	}
 	for (const [index, refund] of refunds.slice(0, RECORD_ROWS).entries()) {
@@ -166,7 +170,9 @@ export const view = publicQuery({
 			checkIn: booking.checkIn,
 			checkOut: booking.checkOut,
 		};
-		if (link.access === 'receipts') return { state: 'receipts', ...header, receipts, receiptsUntil: link.receiptsUntil };
+		if (link.access === 'receipts') {
+			return { state: 'receipts', ...header, reason: link.viewClosed ? 'ended' : 'receiptLink', receipts, receiptsUntil: link.receiptsUntil };
+		}
 
 		const snapshot = booking.policySnapshot;
 		const policy = snapshot ?? await getGuestPolicy(ctx);
@@ -175,7 +181,7 @@ export const view = publicQuery({
 		const stage = stayStage(booking, startsAt, endsAt, now);
 		const money = stayMoney(booking);
 		const cancelled = stage === 'cancelled';
-		const owed = cancelled ? 0 : checkoutBalance(booking);
+		const owed = cancelled ? 0 : (await guestPayment(ctx, booking, property, now)).amountDue;
 		return {
 			state: 'trip', ...header, stage, nights: booking.nights, guests: booking.guests,
 			checkInLocal: policy.checkInLocal, checkOutLocal: policy.checkOutLocal,
@@ -183,7 +189,7 @@ export const view = publicQuery({
 			money: {
 				currency: booking.currency,
 				total: cancelled || (booking.rangeOffer && !booking.rangeFinal) ? null : booking.total,
-				paid: money.net, refunded: money.refunded, owed,
+				paid: money.gross, refunded: money.refunded, net: money.net, owed,
 				refundPending: receipts.records.reduce((sum, record) => sum + record.refundPending, 0),
 			},
 			terms: stayTerms(booking),
@@ -205,5 +211,38 @@ export const purgeExpiredTripLinks = internalMutation({
 		for (const grant of expired) await ctx.db.delete(grant._id);
 		if (expired.length === PURGE_BATCH) await ctx.scheduler.runAfter(0, internal.bookings.trip.purgeExpiredTripLinks, {});
 		return { deleted: expired.length };
+	},
+});
+
+/**
+ * Operator lever for an incident (run from the Convex dashboard): closes live My trip links at once, one
+ * stay's or every one. Closed links get the same answer as any wrong link; nothing reopens them, and new
+ * links still need the switch. All links: 200 a run, chained over one fixed range of the expiry index.
+ */
+export const revokeTripLinks = internalMutation({
+	args: {
+		bookingId: v.optional(v.id('bookings')),
+		since: v.optional(v.number()),
+		cursor: v.optional(v.union(v.string(), v.null())),
+	},
+	returns: v.object({ revoked: v.number() }),
+	handler: async (ctx, args): Promise<{ revoked: number }> => {
+		const now = Date.now();
+		if (args.bookingId) {
+			let revoked = 0;
+			for (const scope of ['trip_view', 'receipt_view'] as const) revoked += (await closeStayLinks(ctx, args.bookingId, scope, 'revoked', now)).closed;
+			return { revoked };
+		}
+		const since = args.since ?? now;
+		const page = await ctx.db.query('tripLinkGrants').withIndex('by_expiresAt', (q) => q.gt('expiresAt', since))
+			.paginate({ cursor: args.cursor ?? null, numItems: PURGE_BATCH });
+		let revoked = 0;
+		for (const grant of page.page) {
+			if (grant.revokedAt !== undefined) continue;
+			await ctx.db.patch(grant._id, { revokedAt: now, revokedReason: 'revoked' });
+			revoked += 1;
+		}
+		if (!page.isDone) await ctx.scheduler.runAfter(0, internal.bookings.trip.revokeTripLinks, { since, cursor: page.continueCursor });
+		return { revoked };
 	},
 });

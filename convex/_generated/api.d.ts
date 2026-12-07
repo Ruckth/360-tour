@@ -55,6 +55,7 @@ import type * as bookings_private_confirmationDelivery from "../bookings/private
 import type * as bookings_private_confirmationMessage from "../bookings/private/confirmationMessage.js";
 import type * as bookings_private_emails from "../bookings/private/emails.js";
 import type * as bookings_private_guestLinks from "../bookings/private/guestLinks.js";
+import type * as bookings_private_guestPay from "../bookings/private/guestPay.js";
 import type * as bookings_private_maintenance from "../bookings/private/maintenance.js";
 import type * as bookings_private_money from "../bookings/private/money.js";
 import type * as bookings_private_rangeRefunds from "../bookings/private/rangeRefunds.js";
@@ -587,6 +588,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/confirmationMessage": typeof bookings_private_confirmationMessage;
   "bookings/private/emails": typeof bookings_private_emails;
   "bookings/private/guestLinks": typeof bookings_private_guestLinks;
+  "bookings/private/guestPay": typeof bookings_private_guestPay;
   "bookings/private/maintenance": typeof bookings_private_maintenance;
   "bookings/private/money": typeof bookings_private_money;
   "bookings/private/rangeRefunds": typeof bookings_private_rangeRefunds;

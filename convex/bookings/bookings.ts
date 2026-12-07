@@ -25,9 +25,8 @@ import { guestPolicyFrom, stayTerms } from '../shared/guestPolicy';
 import { assertValidEmail } from '../shared/validation';
 import { currentClaim, durableToolValidator, durableTurnValidator, startDurablePreparation, withDurableTool } from '../messaging/model';
 import { queueCancellationEmail } from './private/stays';
-import { stayDepositDue } from '../shared/stayRange';
-import { payableStayRangeOffer } from './private/stayRange';
-import { checkoutBalance, isPayable } from './payments/stripe';
+import { checkoutBalance } from './payments/stripe';
+import { guestPayment, guestPayState, holdExpired } from './private/guestPay';
 
 function assertBookingAccess(
 	booking: Doc<'bookings'>,
@@ -37,21 +36,6 @@ function assertBookingAccess(
 		// ConvexError keeps this refusal (same message) distinguishable from outages in production.
 		throw new ConvexError('Booking access denied');
 	}
-}
-
-/** The hold lapsed: still pending past its deadline, or already released by expiry maintenance. */
-function holdExpired(booking: Doc<'bookings'>, now: number) {
-	if (booking.status === 'cancelled') return booking.cancelledBy === 'system:expiry';
-	return booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && now >= bookingHoldExpiresAt(booking);
-}
-
-/** What online payment can do for this stay, mirroring `beginCheckout`'s own checks. */
-function guestPayState(booking: Doc<'bookings'>, now: number): 'payable' | 'settled' | 'expired' | 'closed' {
-	if (holdExpired(booking, now)) return 'expired';
-	if (isPayable(booking) || (booking.status === 'confirmed' && booking.rangeOffer?.previousVersion && !booking.rangeReview)) return 'payable';
-	if (booking.status === 'confirmed' && booking.rangeOffer && !booking.rangeFinal && stayMoney(booking).net > 0) return 'settled';
-	if (booking.status !== 'cancelled' && booking.paymentStatus === 'paid' && checkoutBalance(booking) <= 0) return 'settled';
-	return 'closed';
 }
 
 function toPublicBooking(booking: Doc<'bookings'>) {
@@ -208,8 +192,7 @@ export const getById = publicQuery({
 		else await requireAdmin(ctx);
 		// Read only after access is established, so an unauthorized link learns nothing about the stay.
 		const property = await ctx.db.get(booking.propertyId);
-		const rangeOffer = await payableStayRangeOffer(ctx, booking, property);
-		const payState = booking.rangeOffer && !rangeOffer ? 'closed' : guestPayState(booking, Date.now());
+		const { rangeOffer, payState, amountDue } = await guestPayment(ctx, booking, property, Date.now());
 		const holdExpiresAt = payState === 'payable' && booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer)
 			? bookingHoldExpiresAt(booking) : undefined;
 		const pendingTerms = args.accessToken && payState === 'payable'
@@ -228,7 +211,7 @@ export const getById = publicQuery({
 		// `terms`: the cancellation terms this stay keeps (W11); never today's Settings presented as the guest's.
 		return { ...toPublicBooking(booking), pendingTerms, terms: stayTerms(booking), rangeDeposits,
       rangeDepositsTruncated: deposits ? deposits.length > depositLimit : undefined, propertyName: rangeOffer?.propertyName ?? property?.name, payState,
-      amountDue: rangeOffer && !booking.rangeFinal && payState === 'payable' ? stayDepositDue(rangeOffer, stayMoney(booking).net, booking.providerRefundWaived) : checkoutBalance(booking), holdExpiresAt,
+      amountDue, holdExpiresAt,
       rangeOffer, rangeFinal: booking.rangeFinal ? { rate: booking.rangeFinal.rate, condition: booking.rangeFinal.condition } : undefined,
       rangeRevision: rangeOffer ? booking.revision ?? 0 : undefined, netPaid: rangeOffer ? stayMoney(booking).net : undefined };
 

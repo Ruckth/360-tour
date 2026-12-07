@@ -94,6 +94,7 @@ function TripMoney({ view }: { view: TripStay }) {
         {money.total !== null ? row(t("stayTotal"), money.total) : null}
         {row(t("paid"), money.paid)}
         {money.refunded > 0 ? row(t("refunded"), money.refunded) : null}
+        {money.refunded > 0 ? row(t("netPaid"), money.net) : null}
       </dl>
       {money.owed > 0 ? (
         <div className="mt-3 rounded-xl bg-gold/10 px-3 py-2.5">

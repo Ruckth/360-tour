@@ -27,12 +27,13 @@ export type TripRecords = TripStay["receipts"];
 export function TripPage({ token }: { token: string }) {
   const view = useQuery(api.bookings.trip.view, { token });
   return (
-    <main data-testid="trip-page" data-state={view?.state ?? "loading"} className="mx-auto w-full max-w-2xl px-4 pb-16 pt-24 sm:px-6 sm:pt-28">
+    // The site shell already holds the page's one <main>.
+    <div data-testid="trip-page" data-state={view?.state ?? "loading"} className="mx-auto w-full max-w-2xl px-4 pb-16 pt-24 sm:px-6 sm:pt-28">
       {view === undefined ? <TripLoading />
         : view.state === "unavailable" ? <TripUnavailable />
           : view.state === "receipts" ? <TripReceiptsOnly view={view} />
             : <TripOverview view={view} />}
-    </main>
+    </div>
   );
 }
 
@@ -73,7 +74,10 @@ function TripReceiptsOnly({ view }: { view: Extract<TripView, { state: "receipts
   const locale = useLocale();
   return (
     <>
-      <TripHeading title={t("receiptsTitle")} copy={t("receiptsOnlyCopy", { date: tripDay(view.receiptsUntil, locale) })} />
+      <TripHeading
+        title={t("receiptsTitle")}
+        copy={t(view.reason === "ended" ? "receiptsOnlyCopy" : "receiptLinkCopy", { date: tripDay(view.receiptsUntil, locale) })}
+      />
       <section className="mt-6 rounded-2xl border border-border bg-card p-5 text-sm">
         <h2 className="font-serif text-xl font-semibold text-foreground">{view.propertyName}</h2>
         <p className="mt-1 text-muted-foreground">{t("stayDates", { checkIn: tripDate(view.checkIn, locale), checkOut: tripDate(view.checkOut, locale) })}</p>
