@@ -41,8 +41,10 @@ const SWEEP_GRACE_MS = 10 * 60_000;
 const IN_FLIGHT: ReadonlySet<Delivery['state']> = new Set(['queued', 'sending', 'retry']);
 /** A stay emailed this recently is not emailed again: a new request rides on that email. */
 const SENT_COOLDOWN_MS = 15 * 60_000;
-/** Dispatches per stay in any 24 hours, so nobody can keep rotating a guest's link. */
+/** Emails sent or on their way per stay in any 24 hours, so nobody can keep rotating a guest's link. */
 const STAY_DAILY_DISPATCHES = 3;
+/** A stay's dispatches read for that cap: an address asks at most five times a day, so ten cover a day. */
+const STAY_DISPATCH_SCAN = 10;
 /** Emails queued an hour for the whole site; past it a dispatch is dropped with `site_budget` for staff. */
 const SITE_SEND_BUDGET = 300;
 const SITE_SEND_BUDGET_KEY = 'trip-recovery:sends';
@@ -72,8 +74,9 @@ export function tripLinkUrl(base: string, locale: MessageLanguage, token: string
  * Accepts one dispatch for a stay, to its stored address. None of what follows shows to the requester,
  * who has already been told "sent". A request rides on the stay's newest dispatch while it is on its way
  * (so two sends never race to replace each other's link) or was sent in the last 15 minutes; a stay gets
- * at most three dispatches in 24 hours; and past the site's hourly email budget the dispatch is recorded
- * as dropped (`site_budget`) instead of sent. True when queued.
+ * at most three emails in 24 hours (a dispatch that ended without sending does not count); and past the
+ * site's hourly email budget the dispatch is recorded as dropped (`site_budget`) instead of sent. True
+ * when queued.
  */
 export async function queueTripDelivery(
 	ctx: MutationCtx,
@@ -83,11 +86,12 @@ export async function queueTripDelivery(
 	const recent = await ctx.db.query('tripRecoveryDeliveries')
 		.withIndex('by_dispatchKey', (q) => q.eq('dispatchKey', tripDispatchKey(job.bookingId)))
 		.order('desc')
-		.take(STAY_DAILY_DISPATCHES);
+		.take(STAY_DISPATCH_SCAN);
 	const current = recent[0] as Delivery | undefined;
 	if (current && IN_FLIGHT.has(current.state)) return false;
-	if (current?.state === 'sent' && now - current.createdAt < SENT_COOLDOWN_MS) return false;
-	if (recent.length === STAY_DAILY_DISPATCHES && now - recent[STAY_DAILY_DISPATCHES - 1].createdAt < DAY_MS) return false;
+	if (current?.state === 'sent' && now - (current.sentAt ?? current.createdAt) < SENT_COOLDOWN_MS) return false;
+	const sentToday = recent.filter((row) => row.state !== 'failed' && now - row.createdAt < DAY_MS).length;
+	if (sentToday >= STAY_DAILY_DISPATCHES) return false;
 	const row = {
 		dispatchKey: tripDispatchKey(job.bookingId), kind: 'trip_recovery' as const, bookingId: job.bookingId,
 		recipient: job.recipient, locale: job.locale, attempts: 0, createdAt: now,
@@ -112,7 +116,7 @@ async function end(
 	if (outcome.state === 'failed' && row.grantId && !outcome.keepGrant) await withdrawTripLink(ctx, row.grantId);
 	const purgeAt = Math.max(row.createdAt + TRIP_DELIVERY_RETENTION_MS, now);
 	await ctx.db.patch(row._id, outcome.state === 'sent'
-		? { state: 'sent', providerId: outcome.providerId, issue: undefined, envelope: undefined, nextAt: purgeAt }
+		? { state: 'sent', providerId: outcome.providerId, sentAt: now, issue: undefined, envelope: undefined, nextAt: purgeAt }
 		: { state: 'failed', issue: outcome.issue, envelope: undefined, nextAt: purgeAt });
 	await ctx.scheduler.runAt(purgeAt, internal.bookings.tripRecovery.sweepDeliveries, {});
 	return null;

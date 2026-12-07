@@ -1399,7 +1399,7 @@
     "sentTitle": "Sehen Sie in Ihr Postfach",
     "sentCopy": "Wenn wir eine Buchung mit dieser E-Mail-Adresse haben, haben wir den Link gesendet. Das kann einige Minuten dauern – sehen Sie auch im Spam-Ordner nach.",
     "tryAnother": "Andere E-Mail-Adresse verwenden",
-    "limited": "Zu viele Versuche. Bitte versuchen Sie es später noch einmal oder kontaktieren Sie uns.",
+    "limited": "Wir können gerade keinen weiteren Link senden. Wenn wir eine Buchung mit dieser E-Mail-Adresse haben, ist ein Link vielleicht schon in Ihrem Posteingang oder Spam-Ordner. Sie können uns auch unten kontaktieren.",
     "error": "Etwas ist schiefgelaufen. Bitte versuchen Sie es noch einmal.",
     "askTitle": "Fragen Sie uns nach Ihrem Link",
     "askCopy": "Kontaktieren Sie uns, und wir senden einen neuen Link an die E-Mail-Adresse Ihrer Buchung.",

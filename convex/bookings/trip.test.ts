@@ -6,7 +6,9 @@ import type { Doc, Id } from '../_generated/dataModel';
 import schema from '../schema';
 import { asTestOwner } from '../testing/staff.test-support';
 import { DAY_MS, resortDateTime } from '../shared/time';
+import { escapeHtml } from '../settings/model';
 import { issueTripLink, tripWindows, type TripLinkScope } from './private/tripAccess';
+import { tripRecoveryEmail } from './private/tripDelivery';
 
 const modules = import.meta.glob('/convex/**/*.ts');
 const now = Date.UTC(2026, 10, 3, 5);
@@ -380,7 +382,9 @@ it('Find my trip answers the same for any email, and emails a fresh link only to
 	// One row for the one stay; once sent it holds no secret, and the limits hold no address.
 	const rows = await deliveries();
 	expect(rows).toHaveLength(1);
-	expect(rows[0]).toMatchObject({ bookingId, state: 'sent', attempts: 1, providerId: 'email-1', recipient: 'trip-guest@example.com', locale: 'en' });
+	expect(rows[0]).toMatchObject({
+		bookingId, state: 'sent', attempts: 1, providerId: 'email-1', sentAt: expect.any(Number), recipient: 'trip-guest@example.com', locale: 'en',
+	});
 	expect(rows[0].envelope).toBeUndefined();
 	expect(JSON.stringify(rows)).not.toContain(tokenIn(sent));
 	const limits = await t.run((ctx) => ctx.db.query('rateLimits').collect());
@@ -624,11 +628,7 @@ it('holds that lapsed unpaid get no email, and live stays come before cancelled 
 
 	// Newer, one of each: a cancelled stay that was paid, a past stay, and an unpaid hold still open.
 	const cancelledPaid = (await book(day(50), day(52))).bookingId;
-	await patch(cancelledPaid, { status: 'cancelled', cancelledBy: 'guest' });
-	await t.run((ctx) => ctx.db.insert('bookingPayments', {
-		bookingId: cancelledPaid, origin: 'manual', amount: 10000, currency: 'THB', method: 'cash', effectiveAt: Date.now(),
-		recordedAt: Date.now(), recordedBy: 'test', refunded: 0, status: 'recorded',
-	}));
+	await patch(cancelledPaid, { status: 'cancelled', cancelledBy: 'guest', amountPaid: 10000, amountRefunded: 10000 });
 	const past = (await book(day(55), day(57))).bookingId;
 	await patch(past, { status: 'confirmed', checkIn: day(-60), checkOut: day(-58) }); // trip view closed, receipts open
 	await book(day(60), day(62));
@@ -736,4 +736,46 @@ it('a first send older than the provider key lasts is not retried, and both link
 	expect(ended.envelope).toBeUndefined();
 	expect((await grants(bookingId)).map((grant) => [grant.version, grant.revokedAt])).toEqual([[1, undefined], [2, undefined]]);
 	expect(await view(old.token)).toMatchObject({ state: 'trip' });
+});
+
+it('lapsed holds fill only their own part of the lookup, so ten of them never hide a paid stay', async () => {
+	const mail = stubMail();
+	const { book, patch, ask, wait, settle } = await recovery();
+	// The audit's probe: a paid stay, then ten holds on its address (the booking form allows five an hour).
+	const paid = await book(day(10), day(12));
+	await patch(paid.bookingId, { status: 'confirmed', paymentStatus: 'paid', amountPaid: 20000 });
+	for (let index = 0; index < 10; index += 1) {
+		if (index % 5 === 0) await wait(60 * 60_000); // the paid stay used one of the first hour's five
+		await book(day(30 + 3 * index), day(32 + 3 * index));
+	}
+	await wait(2 * DAY_MS); // all ten lapse
+	await ask('trip-guest@example.com');
+	await settle();
+	expect(mail.trips.map(checkInOf)).toEqual([day(10)]);
+});
+
+it('a dispatch that sent nothing does not use up a stay\'s three emails a day', async () => {
+	const mail = stubMail();
+	const { t, book, patch, ask, wait, settle, deliveries } = await recovery();
+	await patch((await book()).bookingId, { status: 'confirmed' });
+	await t.run((ctx) => ctx.db.insert('rateLimits', { key: 'trip-recovery:sends', count: 300, expiresAt: Date.now() + 60 * 60_000 }));
+	for (let index = 0; index < 3; index += 1) {
+		await ask('trip-guest@example.com', { client: `budget-session-${index}-0000000` });
+		await settle();
+	}
+	expect((await deliveries()).map((row) => row.issue)).toEqual(['site_budget', 'site_budget', 'site_budget']);
+	await wait(2 * 60 * 60_000); // the site budget is free again
+	await ask('trip-guest@example.com', { client: 'budget-session-3-0000000' });
+	await settle();
+	expect(mail.trips).toHaveLength(1);
+	expect((await deliveries()).slice(-1)[0]).toMatchObject({ state: 'sent' });
+});
+
+it('the email takes a villa name as it is, never as a pattern or a placeholder', () => {
+	const villa = "Villa $' & $& Co {checkIn} $1";
+	const email = tripRecoveryEmail({
+		locale: 'en', link: 'https://resort.example/trip/x', villa, checkIn: '2026-11-13', checkOut: '2026-11-15', businessName: 'Resort', footer: '',
+	});
+	expect(email.text).toContain(`Here is a fresh link to your stay at ${villa}, 2026-11-13 to 2026-11-15.`);
+	expect(email.html).toContain(`your stay at ${escapeHtml(villa)}, 2026-11-13 to 2026-11-15.`);
 });

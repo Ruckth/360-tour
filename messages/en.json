@@ -1399,7 +1399,7 @@
     "sentTitle": "Check your inbox",
     "sentCopy": "If we have a booking for that email, we've sent the link. It can take a few minutes, so check your spam folder too.",
     "tryAnother": "Use a different email",
-    "limited": "Too many tries. Please try again later, or contact us.",
+    "limited": "We can't send another link right now. If we have a booking for that email, a link may already be in your inbox or spam folder. You can also contact us below.",
     "error": "Something went wrong. Please try again.",
     "askTitle": "Ask us for your link",
     "askCopy": "Contact us and we'll send a fresh link to the email on your booking.",

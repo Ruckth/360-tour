@@ -103,10 +103,15 @@ describe("Find my trip page", () => {
     await type("guest@example.com");
     await submit();
     expect(document.querySelector("[role=alert]")?.textContent).toBe(en.FindTrip.limited);
+    // Someone else may have used up the tries: the guest gets the ways to reach the resort.
+    const contact = [...document.querySelectorAll("[data-testid=find-trip-contact] a")].map((link) => link.getAttribute("href"));
+    expect(contact[0]).toMatch(/^mailto:/);
+    expect(contact[1]).toBe("/chat");
 
     state.request = vi.fn(async () => ({ state: "invalid" }));
     await submit();
     expect(input().getAttribute("aria-invalid")).toBe("true");
+    expect(document.querySelector("[data-testid=find-trip-contact]")).toBeNull();
 
     state.request = vi.fn(async () => { throw new Error("offline"); });
     await submit();

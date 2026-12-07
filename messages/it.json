@@ -1399,7 +1399,7 @@
     "sentTitle": "Controlla la posta",
     "sentCopy": "Se abbiamo una prenotazione con questa email, ti abbiamo inviato il link. Può volerci qualche minuto: controlla anche la cartella spam.",
     "tryAnother": "Usa un'altra email",
-    "limited": "Troppi tentativi. Riprova più tardi o contattaci.",
+    "limited": "Al momento non possiamo inviare un altro link. Se abbiamo una prenotazione con questa email, un link potrebbe essere già nella tua casella di posta o nella cartella spam. Puoi anche contattarci qui sotto.",
     "error": "Qualcosa è andato storto. Riprova.",
     "askTitle": "Chiedici il tuo link",
     "askCopy": "Contattaci e invieremo un nuovo link all'email della tua prenotazione.",

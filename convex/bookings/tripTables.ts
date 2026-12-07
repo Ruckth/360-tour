@@ -59,6 +59,8 @@ export const tripTables = {
 		nextAt: v.number(),
 		createdAt: v.number(),
 		firstSendAt: v.optional(v.number()),
+		/** When the provider accepted the email; the stay's cooldown runs from here. */
+		sentAt: v.optional(v.number()),
 		/** The grant this email carries; issued on the first attempt and kept for every retry. */
 		grantId: v.optional(v.id('tripLinkGrants')),
 		grantVersion: v.optional(v.number()),

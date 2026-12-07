@@ -245,6 +245,8 @@ export const bookingsTables = {
 		.index('by_guestPhone', ['guestPhone'])
 		.index('by_guestPhoneDigits', ['guestPhoneDigits'])
 		.index('by_guestEmailNormalized', ['guestEmailNormalized'])
+		// Find my trip reads each status in its own bounded range, so lapsed holds cannot crowd out a real stay.
+		.index('by_guestEmailNormalized_and_status', ['guestEmailNormalized', 'status'])
 		.index('by_confirmationCode', ['confirmationCode'])
 		.index('by_customerId_and_checkIn', ['customerId', 'checkIn'])
 		.index('by_customerLinkReview_and_checkIn', ['customerLinkReview', 'checkIn'])

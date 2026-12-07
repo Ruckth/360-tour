@@ -2,7 +2,6 @@ import { v } from 'convex/values';
 import { Resend } from 'resend';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
-import type { QueryCtx } from '../_generated/server';
 import { internalAction, internalMutation, publicMutation, publicQuery } from '../auth/model';
 import { enforceRateLimit, rateLimitReached } from '../messaging/model';
 import { sha256 } from '../shared/displayTokens';
@@ -25,8 +24,15 @@ import {
  */
 
 const HOUR_MS = 60 * 60_000;
-/** Stays read through the email index per request. */
-const LOOKUP_ROWS = 10;
+/**
+ * Stays read per request through the email and status index, newest first in each status. Each status has
+ * its own range, so holds (which anyone can make with any address) only fill `pending` while open and
+ * `cancelled` once lapsed; they can never push a confirmed or completed stay out of the read.
+ */
+const LOOKUP_RANGES: readonly (readonly [Doc<'bookings'>['status'], number])[] = [
+	['confirmed', 10], ['completed', 10], ['pending', 5], ['cancelled', 5],
+];
+const LOOKUP_ROWS = LOOKUP_RANGES.reduce((sum, [, rows]) => sum + rows, 0);
 /** Stays sent per request (newest first), each in its own email. */
 const MAX_STAYS = 3;
 /** Requests per typed address (an hour and a day) and per browser session (an hour). */
@@ -39,8 +45,6 @@ const CLIENT_LIMIT = 10;
  * so requests for addresses with no stay can never use up a real guest's chance.
  */
 const REQUEST_BREAKER = 5000;
-/** Payment rows read to tell whether a lapsed hold was ever paid. */
-const PAYMENT_ROWS = 10;
 /** The browser's random session key (crypto.randomUUID or similar). */
 const CLIENT_KEY = /^[A-Za-z0-9-]{16,64}$/;
 
@@ -101,11 +105,12 @@ export const request = publicMutation({
 			if (await rateLimitReached(ctx, key, limit)) return { state: 'limited' as const };
 		}
 		for (const [key, limit, window] of limits) await enforceRateLimit(ctx, key, limit, window);
-		// The same work whatever it finds: one bounded read, one scheduled dispatch (with no stays, or some).
-		const stays = await ctx.db.query('bookings')
-			.withIndex('by_guestEmailNormalized', (q) => q.eq('guestEmailNormalized', email))
+		// The same work whatever it finds: the same bounded reads, one scheduled dispatch (with no stays, or some).
+		const ranges = await Promise.all(LOOKUP_RANGES.map(([status, rows]) => ctx.db.query('bookings')
+			.withIndex('by_guestEmailNormalized_and_status', (q) => q.eq('guestEmailNormalized', email).eq('status', status))
 			.order('desc')
-			.take(LOOKUP_ROWS);
+			.take(rows)));
+		const stays = ranges.flat().sort((a, b) => b._creationTime - a._creationTime);
 		await ctx.scheduler.runAfter(0, internal.bookings.tripRecovery.dispatch, {
 			bookingIds: stays.map((stay) => stay._id), emailHash, locale: guestLocale(args.locale),
 		});
@@ -113,22 +118,17 @@ export const request = publicMutation({
 	},
 });
 
-async function hasRecordedPayment(ctx: QueryCtx, bookingId: Id<'bookings'>) {
-	const payments = await ctx.db.query('bookingPayments')
-		.withIndex('by_bookingId_and_recordedAt', (q) => q.eq('bookingId', bookingId)).take(PAYMENT_ROWS);
-	return payments.some((payment) => payment.status === 'recorded');
-}
-
 /**
  * Which of a guest's stays get an email first (lower first), or null for none: its receipts have closed,
  * or it never became a stay (a hold that lapsed unpaid; anyone can make one with any address). Live stays
  * (not cancelled, trip view still open) come first, those confirmed or paid before unpaid holds; then
  * cancelled stays that were paid; then past stays; last, cancelled stays that were never paid.
  */
-async function stayRank(ctx: QueryCtx, booking: Doc<'bookings'>, now: number): Promise<number | null> {
+function stayRank(booking: Doc<'bookings'>, now: number): number | null {
 	const { viewUntil, receiptsUntil } = tripWindows(booking);
 	if (now >= receiptsUntil) return null;
-	const paid = await hasRecordedPayment(ctx, booking._id);
+	// Gross money received (corrections lower it; refunds do not), so a paid stay that was refunded still counts.
+	const paid = booking.amountPaid > 0;
 	const lapsed = holdExpired(booking, now);
 	if (lapsed && !paid) return null;
 	if (booking.status === 'cancelled' || lapsed) return paid ? 2 : 4;
@@ -154,7 +154,7 @@ export const dispatch = internalMutation({
 			const booking = await ctx.db.get(bookingId);
 			if (!booking?.guestEmail || booking.guestEmailsOff) continue;
 			if (await addressHash(normalizeEmail(booking.guestEmail)) !== args.emailHash) continue;
-			const rank = await stayRank(ctx, booking, now);
+			const rank = stayRank(booking, now);
 			if (rank !== null) ranked.push({ bookingId, recipient: booking.guestEmail.trim(), rank });
 		}
 		ranked.sort((a, b) => a.rank - b.rank);

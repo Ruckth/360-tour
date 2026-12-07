@@ -116,6 +116,8 @@ function FindForm({ outcome, setOutcome }: { outcome: Outcome; setOutcome: (outc
       {outcome === "limited" || outcome === "error" ? (
         <p role="alert" className="mt-3 text-sm text-destructive">{t(outcome)}</p>
       ) : null}
+      {/* Tries are counted per address, so someone else may have used them up: offer the resort instead. */}
+      {outcome === "limited" ? <ContactButtons className="mt-3" /> : null}
       <p className="mt-4 text-xs leading-relaxed text-muted-foreground">{t("note")}</p>
     </form>
   );
@@ -139,19 +141,26 @@ function Sent({ onReset }: { onReset: () => void }) {
 /** While the switch is off (or email is not set up): the ways to ask the resort instead. */
 function AskUs() {
   const t = useTranslations("FindTrip");
-  const locale = useLocale();
-  const mail = `mailto:${resort.contactEmail}?subject=${encodeURIComponent(t("askSubject"))}`;
   return (
     <section data-testid="find-trip-ask" className="mt-6 rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
       <h2 className="font-serif text-2xl font-semibold text-foreground">{t("askTitle")}</h2>
       <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{t("askCopy")}</p>
-      <div className="mt-6 grid gap-3">
-        <Button asChild className="min-h-11"><a href={mail}><Mail aria-hidden className="size-4" />{t("email")}</a></Button>
-        <Button asChild variant="outline" className="min-h-11">
-          <a href={localizeHref("/chat", locale)}><MessageCircle aria-hidden className="size-4" />{t("chat")}</a>
-        </Button>
-      </div>
+      <ContactButtons className="mt-6" />
     </section>
+  );
+}
+
+function ContactButtons({ className }: { className: string }) {
+  const t = useTranslations("FindTrip");
+  const locale = useLocale();
+  const mail = `mailto:${resort.contactEmail}?subject=${encodeURIComponent(t("askSubject"))}`;
+  return (
+    <div data-testid="find-trip-contact" className={`grid gap-3 ${className}`}>
+      <Button asChild className="min-h-11"><a href={mail}><Mail aria-hidden className="size-4" />{t("email")}</a></Button>
+      <Button asChild variant="outline" className="min-h-11">
+        <a href={localizeHref("/chat", locale)}><MessageCircle aria-hidden className="size-4" />{t("chat")}</a>
+      </Button>
+    </div>
   );
 }
 

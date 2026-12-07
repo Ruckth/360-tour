@@ -1399,7 +1399,7 @@
     "sentTitle": "Consultez votre boîte de réception",
     "sentCopy": "Si nous avons une réservation avec cet e-mail, nous avons envoyé le lien. Cela peut prendre quelques minutes ; pensez à vérifier vos spams.",
     "tryAnother": "Utiliser un autre e-mail",
-    "limited": "Trop de tentatives. Réessayez plus tard ou contactez-nous.",
+    "limited": "Nous ne pouvons pas envoyer d'autre lien pour le moment. Si nous avons une réservation avec cet e-mail, un lien se trouve peut-être déjà dans votre boîte de réception ou vos spams. Vous pouvez aussi nous contacter ci-dessous.",
     "error": "Une erreur s'est produite. Veuillez réessayer.",
     "askTitle": "Demandez-nous votre lien",
     "askCopy": "Contactez-nous et nous enverrons un nouveau lien à l'e-mail de votre réservation.",

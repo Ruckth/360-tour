@@ -1399,7 +1399,7 @@
     "sentTitle": "Revisa tu bandeja de entrada",
     "sentCopy": "Si tenemos una reserva con ese correo, te hemos enviado el enlace. Puede tardar unos minutos; revisa también la carpeta de spam.",
     "tryAnother": "Usar otro correo",
-    "limited": "Demasiados intentos. Inténtalo más tarde o contáctanos.",
+    "limited": "Ahora mismo no podemos enviar otro enlace. Si tenemos una reserva con ese correo, puede que ya tengas un enlace en tu bandeja de entrada o en la carpeta de spam. También puedes contactarnos abajo.",
     "error": "Algo ha fallado. Inténtalo de nuevo.",
     "askTitle": "Pídenos tu enlace",
     "askCopy": "Contáctanos y enviaremos un enlace nuevo al correo de tu reserva.",
