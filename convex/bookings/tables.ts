@@ -8,9 +8,11 @@ import { v } from 'convex/values';
 import { bookingPriceOverride, stayPaymentOrigin, storedPaymentMethod, storedRefundMethod } from '../shared/financeValidators';
 import { marketingAttributionValidator } from '../shared/marketingAttribution';
 import { policySnapshotValidator } from '../shared/guestPolicyValidators';
+import { tripTables } from './tripTables';
 
 // Owned by bookings; assembled only by convex/schema.ts.
 export const bookingsTables = {
+  ...tripTables,
   bookingConfirmationDeliveries: defineTable({
     bookingId: v.id('bookings'), recipient: confirmationRecipient,
     generation: v.string(), attempt: v.number(),

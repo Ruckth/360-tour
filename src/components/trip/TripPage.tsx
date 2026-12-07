@@ -1,0 +1,121 @@
+"use client";
+import { api } from "convex/_generated/api";
+import { useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { nightsBetween } from "convex/shared/dates";
+import { resortTodayIso } from "convex/shared/time";
+import { Link2Off, MessageCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { localizeHref } from "@/i18n/routing";
+import { resort } from "@/lib/data/resort-config";
+import { useLocale, useTranslations } from "@/platform/intl";
+import { tripDate, tripDay } from "./format";
+import { TripHelp } from "./TripHelp";
+import { TripReceipts } from "./TripReceipts";
+import { TripStayCard } from "./TripStayCard";
+
+export type TripView = FunctionReturnType<typeof api.bookings.trip.view>;
+export type TripStay = Extract<TripView, { state: "trip" }>;
+export type TripRecords = TripStay["receipts"];
+
+/**
+ * My trip (shop plan W2a-1): the guest's own page from a secret link, with no login and nothing to type.
+ * View only. The stay, what is owed, the receipts and help; receipts alone once the trip view has closed;
+ * one answer for every link that does not work. Reads go over the Convex socket, never in a URL.
+ */
+export function TripPage({ token }: { token: string }) {
+  const view = useQuery(api.bookings.trip.view, { token });
+  return (
+    <main data-testid="trip-page" data-state={view?.state ?? "loading"} className="mx-auto w-full max-w-2xl px-4 pb-16 pt-24 sm:px-6 sm:pt-28">
+      {view === undefined ? <TripLoading />
+        : view.state === "unavailable" ? <TripUnavailable />
+          : view.state === "receipts" ? <TripReceiptsOnly view={view} />
+            : <TripOverview view={view} />}
+    </main>
+  );
+}
+
+function TripHeading({ title, copy }: { title: string; copy: string }) {
+  const t = useTranslations("Trip");
+  return (
+    <header>
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gold-text">{t("eyebrow")}</p>
+      <h1 className="mt-2 font-serif text-3xl font-semibold text-foreground sm:text-4xl">{title}</h1>
+      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{copy}</p>
+    </header>
+  );
+}
+
+function TripOverview({ view }: { view: TripStay }) {
+  const t = useTranslations("Trip");
+  const days = Math.max(0, nightsBetween(resortTodayIso(), view.checkIn));
+  const title = view.stage === "before" ? t("stageBefore", { days })
+    : view.stage === "during" ? t("stageDuring")
+      : view.stage === "after" ? t("stageAfter")
+        : t("stageCancelled");
+  const copy = view.stage === "before" ? t("stageBeforeCopy")
+    : view.stage === "during" ? t("stageDuringCopy")
+      : view.stage === "after" ? t("stageAfterCopy")
+        : t("stageCancelledCopy");
+  return (
+    <>
+      <TripHeading title={title} copy={copy} />
+      <TripStayCard view={view} />
+      <TripReceipts receipts={view.receipts} />
+      <TripHelp terms={view.terms} />
+    </>
+  );
+}
+
+function TripReceiptsOnly({ view }: { view: Extract<TripView, { state: "receipts" }> }) {
+  const t = useTranslations("Trip");
+  const locale = useLocale();
+  return (
+    <>
+      <TripHeading title={t("receiptsTitle")} copy={t("receiptsOnlyCopy", { date: tripDay(view.receiptsUntil, locale) })} />
+      <section className="mt-6 rounded-2xl border border-border bg-card p-5 text-sm">
+        <h2 className="font-serif text-xl font-semibold text-foreground">{view.propertyName}</h2>
+        <p className="mt-1 text-muted-foreground">{t("stayDates", { checkIn: tripDate(view.checkIn, locale), checkOut: tripDate(view.checkOut, locale) })}</p>
+        {view.reference ? <p className="mt-1 text-xs text-muted-foreground">{t("reference", { reference: view.reference })}</p> : null}
+      </section>
+      <TripReceipts receipts={view.receipts} />
+      <TripHelp />
+    </>
+  );
+}
+
+function TripLoading() {
+  const t = useTranslations("Trip");
+  return (
+    <div role="status" aria-live="polite">
+      <span className="sr-only">{t("loading")}</span>
+      <Skeleton className="h-3 w-20" />
+      <Skeleton className="mt-3 h-9 w-3/4" />
+      <Skeleton className="mt-6 h-56 w-full rounded-2xl" />
+      <Skeleton className="mt-6 h-32 w-full rounded-2xl" />
+    </div>
+  );
+}
+
+/** Wrong, changed, expired and replaced links all land here, with the same words. */
+function TripUnavailable() {
+  const t = useTranslations("Trip");
+  const locale = useLocale();
+  const mail = `mailto:${resort.contactEmail}?subject=${encodeURIComponent(t("freshLinkSubject"))}`;
+  return (
+    <section className="mx-auto max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
+      <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-gold/10">
+        <Link2Off aria-hidden className="size-7 text-gold" />
+      </span>
+      <h1 className="mt-5 font-serif text-2xl font-semibold text-foreground">{t("unavailableTitle")}</h1>
+      <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{t("unavailableCopy")}</p>
+      <div className="mt-6 grid gap-3">
+        <Button asChild className="min-h-11"><a href={mail}>{t("askFreshLink")}</a></Button>
+        <Button asChild variant="outline" className="min-h-11">
+          <a href={localizeHref("/chat", locale)}><MessageCircle aria-hidden className="size-4" />{t("chat")}</a>
+        </Button>
+      </div>
+    </section>
+  );
+}

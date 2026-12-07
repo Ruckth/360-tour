@@ -36,7 +36,7 @@ export function secretRoutePolicy(pathname: string): {
  * one of these leaves skips Clerk's server check (start.ts). Each new secret-link route adds its ID here;
  * until it does, its pages answer 404 (see secretLinkRequest).
  */
-export const ANONYMOUS_SECRET_ROUTES: readonly string[] = ["/{-$locale}/booking/pay", "/{-$locale}/booking/success"];
+export const ANONYMOUS_SECRET_ROUTES: readonly string[] = ["/{-$locale}/booking/pay", "/{-$locale}/booking/success", "/{-$locale}/trip/$token"];
 
 /**
  * What the server does with a page request before Clerk sees it. Clerk's handshake redirect carries the

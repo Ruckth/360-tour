@@ -62,7 +62,10 @@ import type * as bookings_private_stayCorrections from "../bookings/private/stay
 import type * as bookings_private_stayOverlap from "../bookings/private/stayOverlap.js";
 import type * as bookings_private_stayRange from "../bookings/private/stayRange.js";
 import type * as bookings_private_stays from "../bookings/private/stays.js";
+import type * as bookings_private_tripAccess from "../bookings/private/tripAccess.js";
 import type * as bookings_tables from "../bookings/tables.js";
+import type * as bookings_trip from "../bookings/trip.js";
+import type * as bookings_tripTables from "../bookings/tripTables.js";
 import type * as bookings_validators from "../bookings/validators.js";
 import type * as branches_branches from "../branches/branches.js";
 import type * as branches_model from "../branches/model.js";
@@ -591,7 +594,10 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/stayOverlap": typeof bookings_private_stayOverlap;
   "bookings/private/stayRange": typeof bookings_private_stayRange;
   "bookings/private/stays": typeof bookings_private_stays;
+  "bookings/private/tripAccess": typeof bookings_private_tripAccess;
   "bookings/tables": typeof bookings_tables;
+  "bookings/trip": typeof bookings_trip;
+  "bookings/tripTables": typeof bookings_tripTables;
   "bookings/validators": typeof bookings_validators;
   "branches/branches": typeof branches_branches;
   "branches/model": typeof branches_model;

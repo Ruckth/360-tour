@@ -71,6 +71,7 @@ describe("guest route tree", () => {
     "{-$locale}.services.tsx": "/{-$locale}/services",
     "{-$locale}.terms.tsx": "/{-$locale}/terms",
     "{-$locale}.rooms.$id.tsx": "/{-$locale}/rooms/$id",
+    "{-$locale}.trip.$token.tsx": "/{-$locale}/trip/$token",
   };
 
   it("maps every localized guest page to an optional-locale file route and has no catch-all", () => {
@@ -90,8 +91,8 @@ describe("guest route tree", () => {
     expect(files.some((file) => file.endsWith(".$.tsx"))).toBe(false);
   });
 
-  it("treats exactly the old booking pay and success pages as secret links, under every locale prefix", () => {
-    const secret = ["{-$locale}.booking.pay.tsx", "{-$locale}.booking.success.tsx"];
+  it("treats exactly the old booking pay and success pages and My trip as secret links, under every locale prefix", () => {
+    const secret = ["{-$locale}.booking.pay.tsx", "{-$locale}.booking.success.tsx", "{-$locale}.trip.$token.tsx"];
     for (const [file, routePath] of Object.entries(expected)) {
       const path = routePath.replace("/{-$locale}", "").replace(/\$\w+/g, "x").replace(/(.)\/$/, "$1");
       for (const prefix of ["", "/th", "/zh-CN", "/en"]) {
@@ -115,7 +116,8 @@ describe("guest route tree", () => {
       return [matchedRouteId(url.pathname), secretLinkRequest(url.pathname, url.search, matchedRouteId(url.pathname)).action];
     };
     expect([...ANONYMOUS_SECRET_ROUTES].sort()).toEqual(
-      Object.entries(expected).filter(([file]) => file.endsWith(".booking.pay.tsx") || file.endsWith(".booking.success.tsx")).map(([, id]) => id).sort());
+      Object.entries(expected).filter(([file]) => file.endsWith(".booking.pay.tsx") || file.endsWith(".booking.success.tsx") || file.endsWith(".trip.$token.tsx"))
+        .map(([, id]) => id).sort());
     expect(decide("/booking/pay?token=t")).toEqual(["/{-$locale}/booking/pay", "skip-clerk"]);
     expect(decide("/th/booking/success/?token=t")).toEqual(["/{-$locale}/booking/success", "skip-clerk"]);
     // Repeated trailing slashes still reach the pay leaf, so Clerk is still skipped.
@@ -125,8 +127,11 @@ describe("guest route tree", () => {
     expect(decide("/admin/booking/pay?token=t")).toEqual(["/admin/$", "not-found"]);
     // An encoded separator is read as a (mistyped) locale on the home page: a bare 404, without Clerk.
     expect(decide("/booking%2Fpay?token=t")).toEqual(["/{-$locale}/", "not-found"]);
+    // My trip (W2a-1) is an anonymous secret-link leaf, in any locale and letter case.
+    expect(decide("/th/trip/t")).toEqual(["/{-$locale}/trip/$token", "skip-clerk"]);
+    expect(decide("/Trip/t/")).toEqual(["/{-$locale}/trip/$token", "skip-clerk"]);
     // No route yet: the private not-found page, without Clerk.
-    expect(decide("/th/trip/t")).toEqual([undefined, "skip-clerk"]);
+    expect(decide("/th/receipt/t")).toEqual([undefined, "skip-clerk"]);
     // Staff pages, the staff receipt and guest accounts keep Clerk.
     expect(decide("/admin/receipt/k17abc")).toEqual(["/admin/receipt/$orderId", "clerk"]);
     expect(decide("/admin/today")).toEqual(["/admin/today", "clerk"]);
