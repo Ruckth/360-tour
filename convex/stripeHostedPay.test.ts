@@ -158,7 +158,7 @@ it('holds a stay event from another webhook version for staff and puts Thai QR b
   expect(await deliver(h.t, event('checkout.session.async_payment_succeeded', { ...paid, payment_status: 'paid' }, { version: '2026-11-18.endive' }))).toBe(200);
   expect(await h.read(guest)).toMatchObject({ paymentStatus: 'paid' });
   const held = (await h.issues()).review;
-  expect(held).toMatchObject([{ kind: 'captured', objectId: 'cs_newer', closable: true }]);
+  expect(held).toMatchObject([{ kind: 'captured', objectId: 'cs_newer' }]);
   expect(held[0].note).toContain('Thai QR was proven with 2025-06-30.basil');
   const settings = await h.settings();
   expect(settings.readiness).toMatchObject({ promptpay: 'trial', promptPayProof: { apiVersion: ENDPOINT_VERSION, staleVersion: '2026-11-18.endive' } });
@@ -255,7 +255,7 @@ it('tells staff a returned Thai QR refund is already counted, so it is never ref
   // Stripe's documented path: the guest's bank sends it back, then it fails after 45 days.
   expect(await step('requires_action', 4)).toBe(200);
   const returned = (await h.issues()).waiting;
-  expect(returned).toMatchObject([{ kind: 'refund_requires_action', countedInLedger: 5000, closable: false }]);
+  expect(returned).toMatchObject([{ kind: 'refund_requires_action', countedInLedger: 5000 }]);
   expect(returned[0].note).toContain('do not refund again unless Stripe reports it failed');
   expect(await step('failed', 5)).toBe(200);
   const failed = await h.issues();
@@ -288,10 +288,9 @@ it('ranks same-second refund statuses, and lets staff close one Stripe never fin
   // A refund that waits for the guest's bank account past Stripe's 45 days with no news.
   expect(await deliver(h.t, event('refund.created', refund('pyr_wait', 'pi_tie', 'py_tie', 1000, 'requires_action'), { created }))).toBe(200);
   const [waiting] = (await h.issues()).waiting;
-  expect(waiting).toMatchObject({ objectId: 'pyr_wait', closable: false });
+  expect(waiting).toMatchObject({ objectId: 'pyr_wait', nextCheckAt: created * 1000 + 46 * 24 * HOUR });
   await expect(h.owner.mutation(api.bookings.payments.stripe.resolveHostedPaymentIssue, { id: waiting.id, note: 'Checked' })).rejects.toThrow('still working on this one');
   vi.spyOn(Date, 'now').mockReturnValue(created * 1000 + 47 * 24 * HOUR);
-  expect((await h.issues()).waiting).toMatchObject([{ objectId: 'pyr_wait', closable: true }]);
   await h.owner.mutation(api.bookings.payments.stripe.resolveHostedPaymentIssue, { id: waiting.id, note: 'Stripe shows it cancelled; guest refunded by bank transfer.' });
   expect(await h.issues()).toEqual({ waiting: [], review: [] });
 });
@@ -370,8 +369,8 @@ async function handEnteredRefund(h: Awaited<ReturnType<typeof setup>>, s: Stay) 
   const { refundId } = await h.owner.mutation(api.bookings.commands.recordRefund.recordRefund, {
     bookingId: s.bookingId, expectedRevision: (await h.read(s)).revision!, amount: 2000, currency: 'THB', method: 'stripe', reason: 'Refunded in dashboard', idempotencyKey: 'manual-qr',
   });
-  const link = async () => h.owner.mutation(api.bookings.payments.stripe.linkRecordedStripeRefund, {
-    bookingId: s.bookingId, refundId, expectedRevision: (await h.read(s)).revision!, chargeId: 'py_hand', providerRefundId: 'pyr_hand',
+  const link = async (chargeId = 'py_hand', providerRefundId = 'pyr_hand') => h.owner.mutation(api.bookings.payments.stripe.linkRecordedStripeRefund, {
+    bookingId: s.bookingId, refundId, expectedRevision: (await h.read(s)).revision!, chargeId, providerRefundId,
   });
   return { link };
 }
@@ -403,7 +402,7 @@ it('catches the stay up when staff link a hand-entered refund after Stripe repor
   expect((await h.read(mine)).amountRefunded).toBe(2000);
   const review = (await h.issues()).review;
   expect(review.map(row => row.objectId)).toEqual(['pyr_more', 'pyr_hand']);
-  expect(review[0].note).toContain('typed in by hand on this stay is not linked to charge py_hand');
+  expect(review[0].note).toContain('not linked to its Stripe charge and refund ids (฿20.00 recorded');
   await link();
   expect((await h.read(mine)).amountRefunded).toBe(5000);
   expect(await h.issues()).toEqual({ waiting: [], review: [] });
@@ -467,4 +466,101 @@ it('updates a failed card refund\'s note when a late charge.refunded counts it a
   const [row] = (await h.issues()).review;
   expect(row).toMatchObject({ objectId: 're_late', countedInLedger: 3000 });
   expect(row.note).toContain('already counts ฿30.00 as refunded');
+});
+
+it('keeps a returned and failed Thai QR refund counted when a later refund on the charge succeeds, whether staff closed it or not', async () => {
+  const h = await setup();
+  for (const [n, close] of [[1, true], [2, false]] as const) {
+    const mine = await h.stay('Owner@Example.com');
+    const session = await h.payQr(mine, `cs_back${n}`, `pi_back${n}`);
+    await deliver(h.t, event('checkout.session.completed', { ...session, payment_status: 'paid' }));
+    const t0 = Math.floor(Date.now() / 1000);
+    const step = (id: string, amount: number, status: string, offset: number) =>
+      deliver(h.t, event('refund.updated', refund(`pyr_${id}${n}`, `pi_back${n}`, `py_back${n}`, amount, status), { created: t0 + offset }));
+    expect(await step('a', 2000, 'succeeded', 1)).toBe(200);
+    expect((await h.read(mine)).amountRefunded).toBe(2000);
+    // The guest's bank sends it back, then Stripe gives up: staff are told to send the ฿20 another way.
+    expect(await step('a', 2000, 'requires_action', 2)).toBe(200);
+    expect(await step('a', 2000, 'failed', 3)).toBe(200);
+    const [failed] = (await h.issues()).review;
+    expect(failed).toMatchObject({ objectId: `pyr_a${n}`, countedInLedger: 2000 });
+    expect(failed.note).toContain('already counts ฿20.00 as refunded');
+    if (close) await h.owner.mutation(api.bookings.payments.stripe.resolveHostedPaymentIssue, { id: failed.id, note: 'Sent ฿20.00 by bank transfer.' });
+    expect(await step('b', 3000, 'succeeded', 4)).toBe(200);
+    // ฿30 through Stripe plus the ฿20 the stay kept for the failed refund: the guest got ฿50 back.
+    expect((await h.read(mine)).amountRefunded).toBe(5000);
+    const ledger = await h.t.run(ctx => ctx.db.query('bookingRefunds').collect());
+    expect(ledger.filter(row => row.bookingId === mine.bookingId).map(row => row.amount)).toEqual([2000, 3000]);
+    const row = (await h.rows()).find(r => r._id === failed.id)!;
+    expect(row).toMatchObject({ state: close ? 'done' : 'review', countedMinor: 2000 });
+    if (close) {
+      expect(row.note).toBe('Sent ฿20.00 by bank transfer.');
+      expect(await h.issues()).toEqual({ waiting: [], review: [] });
+    } else {
+      expect(row.note).toBe(failed.note);
+      expect(row.note).not.toContain('does not count it');
+    }
+  }
+});
+
+it('sends a failed card refund back to staff, not counted twice, when a later card refund raises Stripe\'s total', async () => {
+  const h = await setup({ switchOn: false });
+  const mine = await h.stay('guest@example.com');
+  const paid = await h.payCard(mine, 'cs_cardfail', 'pi_cardfail');
+  await deliver(h.t, event('checkout.session.completed', paid));
+  const t0 = Math.floor(Date.now() / 1000);
+  const charge = (refunded: number, created: number) => deliver(h.t, event('charge.refunded', {
+    id: 'ch_cardfail', payment_intent: 'pi_cardfail', amount: paid.amount_total, amount_refunded: refunded, currency: 'thb',
+  }, { created }));
+  await deliver(h.t, event('refund.created', refund('re_fa', 'pi_cardfail', 'ch_cardfail', 2000, 'pending'), { created: t0 }));
+  expect(await charge(2000, t0)).toBe(200);
+  await deliver(h.t, event('refund.failed', refund('re_fa', 'pi_cardfail', 'ch_cardfail', 2000, 'failed'), { created: t0 + 1 }));
+  const [failed] = (await h.issues()).review;
+  expect(failed).toMatchObject({ objectId: 're_fa', countedInLedger: 2000 });
+  await h.owner.mutation(api.bookings.payments.stripe.resolveHostedPaymentIssue, { id: failed.id, note: 'Sent ฿20.00 by bank transfer.' });
+  // Stripe does not say whether amount_refunded still includes a failed refund. Here it does not.
+  await deliver(h.t, event('refund.created', refund('re_fb', 'pi_cardfail', 'ch_cardfail', 3000, 'pending'), { created: t0 + 2 }));
+  expect(await charge(3000, t0 + 2)).toBe(200);
+  expect((await h.read(mine)).amountRefunded).toBe(3000);
+  const [back] = (await h.issues()).review;
+  expect(back).toMatchObject({ id: failed.id, objectId: 're_fa', countedInLedger: 2000 });
+  expect(back.note).toContain('Sent ฿20.00 by bank transfer. Stripe has since reported ฿30.00 refunded in total on charge ch_cardfail');
+  expect(back.note).toContain('record that as a refund on the stay');
+});
+
+it('catches a Thai QR charge up when staff link a hand-entered refund that belongs to another charge', async () => {
+  const h = await setup();
+  const mine = await h.stay('Owner@Example.com');
+  const session = await h.payQr(mine, 'cs_other', 'pi_other_link');
+  await deliver(h.t, event('checkout.session.completed', { ...session, payment_status: 'paid' }));
+  const { link } = await handEnteredRefund(h, mine);
+  expect(await deliver(h.t, event('refund.updated', refund('pyr_qr', 'pi_other_link', 'py_qr', 3000, 'succeeded')))).toBe(200);
+  expect((await h.read(mine)).amountRefunded).toBe(2000);
+  const [behind] = (await h.issues()).review;
+  expect(behind.note).toMatch(/not linked to its Stripe charge and refund ids \(฿20\.00 recorded \d{1,2} \w{3} \d{4}\)/);
+  await link('ch_other', 're_other');
+  expect((await h.read(mine)).amountRefunded).toBe(5000);
+  expect(await h.issues()).toEqual({ waiting: [], review: [] });
+});
+
+it('puts early refunds in front of staff when their payment lands: a waiting one, and one the ledger cannot count', async () => {
+  const h = await setup();
+  const mine = await h.stay('Owner@Example.com');
+  const session = await h.payQr(mine, 'cs_early_staff', 'pi_early_staff');
+  // A Stripe refund typed in by hand on this stay that nobody linked holds back every provider refund.
+  await h.t.run(ctx => ctx.db.insert('bookingRefunds', {
+    bookingId: mine.bookingId, amount: 1000, currency: 'THB', method: 'stripe', reason: 'Refunded in dashboard', context: 'credit',
+    effectiveAt: Date.now(), recordedAt: Date.now(), recordedBy: 'owner@example.com', idempotencyKey: 'manual-early', netBefore: 0, netAfter: 0,
+  }));
+  const t0 = Math.floor(Date.now() / 1000);
+  expect(await deliver(h.t, event('refund.created', refund('pyr_wait', 'pi_early_staff', 'py_earlystaff', 1000, 'requires_action'), { created: t0 }))).toBe(200);
+  expect(await deliver(h.t, event('refund.updated', refund('pyr_sent', 'pi_early_staff', 'py_earlystaff', 2000, 'succeeded'), { created: t0 }))).toBe(200);
+  expect(await h.issues()).toEqual({ waiting: [], review: [] });
+  expect(await deliver(h.t, event('checkout.session.completed', { ...session, payment_status: 'paid' }))).toBe(200);
+  expect(await h.read(mine)).toMatchObject({ paymentStatus: 'paid', amountRefunded: 0 });
+  const { waiting, review } = await h.issues();
+  expect(waiting).toMatchObject([{ objectId: 'pyr_wait', bookingId: mine.bookingId, tender: 'promptpay', nextCheckAt: t0 * 1000 + 46 * 24 * HOUR }]);
+  expect(waiting[0].note).toBe('Arrived before its payment was recorded. Stripe has emailed the guest for the bank account to send this refund of ฿10.00 to.');
+  expect(review).toMatchObject([{ objectId: 'pyr_sent', bookingId: mine.bookingId }]);
+  expect(review[0].note).toContain('not linked to its Stripe charge and refund ids');
 });

@@ -12,7 +12,7 @@ import { StripePaymentIssues } from "@/components/admin/StripePaymentIssues";
 
 const row = (patch: Record<string, unknown>) => ({
   id: "row", kind: "refund_failed", state: "review", bookingId: "b1", objectId: "pyr_1", paymentIntentId: "pi_1", amountMinor: 5000, currency: "thb",
-  tender: "promptpay", receivedAt: Date.parse("2026-12-07T03:00:00Z"), nextCheckAt: null, note: null, countedInLedger: null, closable: true, ...patch,
+  tender: "promptpay", receivedAt: Date.parse("2026-12-07T03:00:00Z"), nextCheckAt: null, note: null, countedInLedger: null, ...patch,
 });
 
 let root: Root;
@@ -37,12 +37,13 @@ afterEach(async () => {
 });
 
 describe("StripePaymentIssues (W1a-2)", () => {
-  it("splits what needs staff from what Stripe is still working on, and says when a refund is already counted", async () => {
+  it("splits what needs staff from what Stripe is still working on, and says once when a refund is already counted", async () => {
+    const counted = "Stripe could not send this refund of ฿50.00; the money is back in the Stripe balance, but the stay already counts ฿50.00 as refunded.";
     state.issues = {
-      review: [row({ id: "failed", countedInLedger: 5000, note: "Stripe could not send this refund." })],
+      review: [row({ id: "failed", countedInLedger: 5000, note: counted })],
       waiting: [
-        row({ id: "pending", kind: "refund_pending", state: "waiting", objectId: "pyr_2", amountMinor: 2000, closable: false }),
-        row({ id: "stale", kind: "refund_requires_action", state: "waiting", objectId: "pyr_3", amountMinor: 1000, closable: true }),
+        row({ id: "pending", kind: "refund_pending", state: "waiting", objectId: "pyr_2", amountMinor: 2000, nextCheckAt: Date.now() + 86_400_000 }),
+        row({ id: "stale", kind: "refund_requires_action", state: "waiting", objectId: "pyr_3", amountMinor: 1000, nextCheckAt: Date.now() - 1000 }),
       ],
     };
     await render();
@@ -50,7 +51,8 @@ describe("StripePaymentIssues (W1a-2)", () => {
     expect(needs.textContent).toContain("Refund failed");
     expect(needs.textContent).toContain("Thai QR");
     expect(needs.textContent).toContain("฿50.00");
-    expect(needs.querySelector('[data-testid="counted-in-ledger"]')?.textContent).toBe("The stay already counts ฿50.00 of this as refunded. Do not record another refund for it.");
+    // The note says it; the row does not repeat it.
+    expect(needs.textContent?.split("already counts")).toHaveLength(2);
     const waiting = section("Waiting for Stripe");
     expect(waiting.querySelectorAll("li")).toHaveLength(2);
     // Only the one past its check date can be closed.

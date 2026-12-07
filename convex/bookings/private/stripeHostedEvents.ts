@@ -103,21 +103,21 @@ export function versionHoldNote(seen: string | undefined, proven: string) {
 }
 
 /**
- * Stores one signed event once. A redelivery finds the first row and replays its result instead.
  * With Thai QR on, any stay event at a webhook version other than the proven one puts Thai QR back
  * in trial; a Thai QR event also goes to staff, since its payload may not read the way the proof
- * did. Card events read the same fields at any version and carry on. Money is always handled.
+ * did. Card events read the same fields at any version and carry on. Returns the hold, or null.
  */
+export async function versionHold(ctx: MutationCtx, apiVersion: string | undefined, tender: HostedMethod | undefined, note: string | undefined) {
+  const proven = await checkPromptPayEventVersion(ctx, apiVersion);
+  if (proven === null || tender !== 'promptpay') return null;
+  return { state: 'review' as const, apiVersionExpected: proven, note: `${versionHoldNote(apiVersion, proven)}${note ? ` ${note}` : ''}` };
+}
+
+/** Stores one signed event once (a redelivery finds the first row and replays its result). Money is always handled. */
 export async function recordGatewayEvent(ctx: MutationCtx, event: StripeEventRef, facts: EventFacts) {
-  const proven = await checkPromptPayEventVersion(ctx, event.apiVersion);
-  const row: EventFacts = { ...facts };
-  if (proven !== null && facts.tender === 'promptpay') {
-    delete row.nextCheckAt;
-    Object.assign(row, {
-      state: 'review', apiVersionExpected: proven,
-      note: `${versionHoldNote(event.apiVersion, proven)}${facts.note ? ` ${facts.note}` : ''}`,
-    });
-  }
+  const hold = await versionHold(ctx, event.apiVersion, facts.tender, facts.note);
+  const row: EventFacts = { ...facts, ...hold };
+  if (hold) delete row.nextCheckAt;
   return await ctx.db.insert('stayGatewayEvents', {
     provider: 'stripe', eventId: event.eventId, type: event.type, eventCreated: event.created, receivedAt: Date.now(),
     ...(event.apiVersion ? { apiVersion: event.apiVersion } : {}), ...row,
@@ -152,11 +152,16 @@ export async function latestRefunds(ctx: QueryCtx, paymentIntentId: string) {
   return [...latest.values()];
 }
 
-/** PromptPay refunds succeed only after the guest gives Stripe their bank account: count only those. */
-export async function succeededRefundTotal(ctx: QueryCtx, paymentIntentId: string, chargeId: string) {
+/**
+ * What a PromptPay charge's ledger should count as refunded: the refunds Stripe reports succeeded
+ * (one still waiting for the guest's bank account has not left), plus what the ledger already kept
+ * for a refund that came back or failed after it counted (`countedMinor`; staff send that money
+ * another way). Without the kept part, the next refund on the charge would absorb it.
+ */
+export async function promptPayRefundTarget(ctx: QueryCtx, paymentIntentId: string, chargeId: string) {
   return (await latestRefunds(ctx, paymentIntentId))
-    .filter(row => row.kind === 'refund_succeeded' && (!row.chargeId || row.chargeId === chargeId))
-    .reduce((sum, row) => sum + (row.amountMinor ?? 0), 0);
+    .filter(row => !row.chargeId || row.chargeId === chargeId)
+    .reduce((sum, row) => sum + (row.kind === 'refund_succeeded' ? row.amountMinor ?? 0 : row.countedMinor ?? 0), 0);
 }
 
 /** Older rows of the same refund no longer need staff once a newer status arrived. */

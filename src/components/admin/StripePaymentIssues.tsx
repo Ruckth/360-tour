@@ -31,10 +31,12 @@ const money = (minor: number, currency: string | null) =>
  * W1a-2 Stripe payments and refunds for stays that staff should know about (mount is WIRE-1).
  * Waiting rows close by themselves when Stripe reports back, or by staff once their check date
  * passed without news; failed refunds need a person. Sales totals only drop when a refund succeeds,
- * and a refund the stay already counts says so, so nobody records it twice.
+ * and a refund the stay already counts says so in its note, so nobody records it twice.
  */
 export function StripePaymentIssues() {
   const issues = useQuery(api.bookings.payments.stripe.hostedPaymentIssues, {});
+  // When the list opened: a waiting row past its check date can be closed (the server checks again).
+  const [openedAt] = useState(() => Date.now());
   if (issues === undefined) return <div className="flex justify-center p-6"><Spinner /></div>;
   return (
     <section className="space-y-4">
@@ -47,13 +49,13 @@ export function StripePaymentIssues() {
       <div className="space-y-2">
         <h3 className="text-sm font-medium">Waiting for Stripe</h3>
         {issues.waiting.length === 0 ? <p className="text-sm text-muted-foreground">Nothing waiting.</p>
-          : <ul className="space-y-2">{issues.waiting.map(row => row.closable ? <ReviewRow key={row.id} row={row} /> : <li key={row.id} className="rounded-md border p-3 text-sm"><Summary row={row} /></li>)}</ul>}
+          : <ul className="space-y-2">{issues.waiting.map(row => row.nextCheckAt !== null && row.nextCheckAt <= openedAt ? <ReviewRow key={row.id} row={row} overdue /> : <li key={row.id} className="rounded-md border p-3 text-sm"><Summary row={row} /></li>)}</ul>}
       </div>
     </section>
   );
 }
 
-function Summary({ row }: { row: Issue }) {
+function Summary({ row, overdue = false }: { row: Issue; overdue?: boolean }) {
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
@@ -62,16 +64,13 @@ function Summary({ row }: { row: Issue }) {
         {row.amountMinor !== null && <span className="font-medium tabular-nums">{money(row.amountMinor, row.currency)}</span>}
       </div>
       <p className="text-muted-foreground">{row.objectId} · {staffDateTime(row.receivedAt)}</p>
-      {row.countedInLedger !== null && (
-        <p className="font-medium" data-testid="counted-in-ledger">The stay already counts {money(row.countedInLedger, row.currency)} of this as refunded. Do not record another refund for it.</p>
-      )}
       {row.note && <p>{row.note}</p>}
-      {row.state === "waiting" && row.closable && <p className="text-muted-foreground">Stripe has not reported back by its expected date. Check it in Stripe, then close it.</p>}
+      {overdue && <p className="text-muted-foreground">Stripe has not reported back by its expected date. Check it in Stripe, then close it.</p>}
     </div>
   );
 }
 
-function ReviewRow({ row }: { row: Issue }) {
+function ReviewRow({ row, overdue = false }: { row: Issue; overdue?: boolean }) {
   const resolve = useMutation(api.bookings.payments.stripe.resolveHostedPaymentIssue);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -89,7 +88,7 @@ function ReviewRow({ row }: { row: Issue }) {
   }
   return (
     <li className="space-y-2 rounded-md border p-3 text-sm">
-      <Summary row={row} />
+      <Summary row={row} overdue={overdue} />
       <div className="flex flex-col gap-2 sm:flex-row">
         <Input value={note} onChange={e => setNote(e.target.value)} maxLength={500} placeholder="What you did (for example: refunded by bank transfer)" aria-label="What you did" />
         <Button type="button" variant="outline" disabled={busy || !note.trim()} onClick={done}>Mark done</Button>
