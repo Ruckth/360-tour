@@ -8,6 +8,7 @@ import schema from '../schema';
 import { api, internal } from '../_generated/api';
 import { hashGuestToken } from '../messaging/guestToken';
 import { sha256 } from '../shared/displayTokens';
+import { issueTripLink } from '../bookings/private/tripAccess';
 import {
   publicQuery, publicMutation, publicAction,
   guestQuery, guestMutation, deviceQuery, deviceMutation,
@@ -164,6 +165,13 @@ it('preserves public booking record capabilities without granting nonstaff fallb
   await expect(signed('visitor').query(api.bookings.bookings.getById, { id: first.bookingId })).rejects.toThrow('Not authorized');
   expect(await signed('visitor').query(api.bookings.bookings.getById, { id: first.bookingId, accessToken: first.accessToken })).toMatchObject({ total: 200000 });
   expect(await (await asTestOwner(t, { email: 'owner@example.com', emailVerified: true, tokenIdentifier: 'issuer|owner' })).query(api.bookings.bookings.getById, { id: first.bookingId })).toMatchObject({ total: 200000 });
+
+  // My trip links (W2a-1) and the pay-page token are separate capabilities: neither opens the other.
+  vi.stubEnv('GUEST_TRIP_VIEW_ENABLED', 'true');
+  const trip = (await t.run(ctx => issueTripLink(ctx, { bookingId: first.bookingId, scope: 'trip_view', actor: 'test' }, Date.now())))!;
+  expect(await t.query(api.bookings.trip.view, { token: trip.token })).toMatchObject({ state: 'trip', checkIn: '2099-01-10' });
+  expect(await t.query(api.bookings.trip.view, { token: first.accessToken })).toEqual({ state: 'unavailable' });
+  await expect(t.query(api.bookings.bookings.getById, { id: first.bookingId, accessToken: trip.token })).rejects.toThrow('Booking access denied');
 });
 
 // Exercise the real action -> internal query identity hop after the path cutover.

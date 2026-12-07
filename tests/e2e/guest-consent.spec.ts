@@ -41,7 +41,8 @@ test("every answer for a secret link is private, including Start's own redirects
     [`//booking/pay?token=${SECRET}`, 308, "GET"],
     [`/trip/${SECRET}%`, 400, "GET"],
     [`/%74rip/${SECRET}%`, 400, "GET"],
-    [`/th/trip/${SECRET}`, 404, "GET"], // no route yet: the private not-found page
+    [`/th/trip/${SECRET}`, 200, "GET"], // My trip (W2a-1): the page answers, and says the link does not work
+    [`/th/receipt/${SECRET}`, 404, "GET"], // no route yet: the private not-found page
     [`/admin/booking/pay?token=${SECRET}`, 404, "GET"], // the staff splat would answer: a bare 404
     [`/booking%2Fpay?token=${SECRET}`, 404, "GET"],
   ] as const) {

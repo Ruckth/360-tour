@@ -1,7 +1,7 @@
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
-import { orderTitle } from '../../shared/orderMath';
+import { formatReceiptNumber, orderTitle } from '../../shared/orderMath';
 
 import { sourceLineLinks } from './lineLinks';
 
@@ -77,6 +77,12 @@ export async function linkedOpenOrder(ctx: ReadCtx, source: OrderSource) {
 /** Where checkout continues for this source: the open order charging it, else its linked open order. */
 export async function activeOrderFor(ctx: ReadCtx, source: OrderSource) {
 	return (await openOrderCharging(ctx, source)) ?? (await linkedOpenOrder(ctx, source));
+}
+
+/** The printed receipt number (`R-000123`) of a paid order; null while open, once voided, or with none. */
+export async function paidReceiptNumber(ctx: ReadCtx, orderId: Id<'orders'>): Promise<string | null> {
+	const order = await ctx.db.get(orderId);
+	return order?.status === 'paid' && order.receiptNumber !== undefined ? formatReceiptNumber(order.receiptNumber) : null;
 }
 
 /**

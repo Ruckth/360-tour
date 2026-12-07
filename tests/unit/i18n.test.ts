@@ -72,7 +72,7 @@ const sameSpellingByLocale: Record<string, readonly string[]> = {
   de: ["Nav.services", "A11y.themeSystem", "Account.sections.wallet", "Account.tabs.wallet", "Account.walletTitle", "Account.state"],
   es: ["Account.referenceShort", "Account.total"],
   fr: ["Nav.services", "Account.tabs.points", "Account.points", "Account.pointsBalance", "Account.total"],
-  it: ["Tour.emailLabel", "Account.tabs.overview", "Account.email"],
+  it: ["Tour.emailLabel", "Account.tabs.overview", "Account.email", "Trip.checkInLabel", "Trip.checkOutLabel"],
 };
 
 function isAllowedSameAsEnglish(key: string, locale: string) {
@@ -92,6 +92,7 @@ function isAllowedSameAsEnglish(key: string, locale: string) {
     /^BookingDocuments\.(email|total)$/,
     /^ServicePayment\.(stripe|promptpay)$/, // Payment provider and network brands.
     /^ServiceCatalog\.minutes$/, // "min" is the same unit abbreviation in several languages.
+    /^Trip\.(stayDates|email|whatsapp|line|methods\.promptpay)$/, // A date range of placeholders, and channel and payment brands.
   ].some((pattern) => pattern.test(key));
 }
 

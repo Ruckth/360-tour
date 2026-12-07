@@ -40,6 +40,7 @@ async function installAppStart() {
       loader: ({ deps }: { deps: { fail?: unknown } }) => { if (deps.fail) throw new Error("loader failed"); },
     }),
     page("/{-$locale}/booking/success", { beforeLoad: () => { throw redirect({ href: "/booking/pay?bookingId=b1&token=s3cret", statusCode: 307 }); } }),
+    page("/{-$locale}/trip/$token"),
     page("/{-$locale}/rooms/$id"),
     page("/{-$locale}/chat"),
     page("/admin/$"),
@@ -107,7 +108,8 @@ describe("request boundary (real Start pipeline)", () => {
     clerk.calls.length = 0;
     for (const path of [
       "/booking/pay?token=s3cret", "/ZH-cn/Booking/Pay/?token=s3cret", "/booking/pay//?token=s3cret", // the pay route
-      "/th/trip/s3cret", "/booking%2Fpay?token=s3cret", // no route: the not-found page
+      "/th/trip/s3cret", "/TRIP/s3cret/", // My trip (W2a-1)
+      "/th/receipt/s3cret", "/booking%2Fpay?token=s3cret", // no route: the not-found page
     ]) {
       const { response, privacy } = await serve(path);
       expect(response.status, path).not.toBe(500);
