@@ -1,0 +1,106 @@
+"use client";
+
+import { api } from "convex/_generated/api";
+import type { FunctionReturnType } from "convex/server";
+import { useMutation, useQuery } from "convex/react";
+import { useState, type FormEvent } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+import { errorText } from "@/lib/staff-bookings";
+
+type Settings = FunctionReturnType<typeof api.settings.guestPayments.get>;
+
+const READINESS: Record<Settings["readiness"]["transfer"], string> = {
+  needs_account: "Add the bank account to offer bank transfer.",
+  off: "Guests are not offered bank transfer.",
+  on: "Guests can pay stays by bank transfer. Staff confirm each one under Transfers.",
+};
+
+/**
+ * W1a owner settings for how guests pay (Settings mount is WIRE-1). Every new way to pay is off
+ * until saved on; turning one off stops new attempts, and transfers already sent still get checked.
+ */
+export function GuestPaymentsSettings() {
+  const settings = useQuery(api.settings.guestPayments.get, {});
+  if (settings === undefined) return <div className="flex justify-center p-6"><Spinner /></div>;
+  return <GuestPaymentsForm key={settings.revision} settings={settings} />;
+}
+
+function GuestPaymentsForm({ settings }: { settings: Settings }) {
+  const update = useMutation(api.settings.guestPayments.update);
+  const account = settings.transferAccount;
+  const [bankName, setBankName] = useState(account?.bankName ?? "");
+  const [accountName, setAccountName] = useState(account?.accountName ?? "");
+  const [accountNumber, setAccountNumber] = useState(account?.accountNumber ?? "");
+  const [promptPayId, setPromptPayId] = useState(account?.promptPayId ?? "");
+  const [hours, setHours] = useState(String(settings.transferCheckHours));
+  const [transfer, setTransfer] = useState(settings.stayGuestTransfer);
+  const [remember, setRemember] = useState(settings.rememberGuestDetails);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const hasAccount = Boolean(bankName.trim() || accountName.trim() || accountNumber.trim());
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage(null);
+    try {
+      await update({
+        expectedRevision: settings.revision,
+        stayGuestTransfer: transfer,
+        rememberGuestDetails: remember,
+        transferAccount: hasAccount ? { bankName, accountName, accountNumber, ...(promptPayId.trim() ? { promptPayId } : {}) } : null,
+        transferCheckHours: Number(hours),
+      });
+      setMessage("Saved.");
+    } catch (error) {
+      setMessage(errorText(error, "Could not save payment settings."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save} className="max-w-2xl space-y-6">
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold">Bank transfer for stays</h2>
+        <Alert><AlertDescription>{READINESS[settings.readiness.transfer]}{settings.readiness.card ? " Card checkout stays on." : " Card checkout is not configured on this server."}</AlertDescription></Alert>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1"><Label htmlFor="gp-bank">Bank</Label>
+            <Input id="gp-bank" value={bankName} onChange={e => setBankName(e.target.value)} maxLength={80} /></div>
+          <div className="space-y-1"><Label htmlFor="gp-name">Account name</Label>
+            <Input id="gp-name" value={accountName} onChange={e => setAccountName(e.target.value)} maxLength={120} /></div>
+          <div className="space-y-1"><Label htmlFor="gp-number">Account number</Label>
+            <Input id="gp-number" value={accountNumber} onChange={e => setAccountNumber(e.target.value)} inputMode="numeric" maxLength={30} /></div>
+          <div className="space-y-1"><Label htmlFor="gp-promptpay">PromptPay company tax ID (optional)</Label>
+            <Input id="gp-promptpay" value={promptPayId} onChange={e => setPromptPayId(e.target.value)} inputMode="numeric" maxLength={17} /></div>
+          <div className="space-y-1"><Label htmlFor="gp-hours">Hours staff have to check a sent transfer</Label>
+            <Input id="gp-hours" type="number" min={1} max={24} step={1} value={hours} onChange={e => setHours(e.target.value)} /></div>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Guests see these details and a PromptPay QR with the exact amount. Staff confirm each transfer in the till, which issues the receipt.
+          Keep this off until your accountant approves that receipt for transfers.
+        </p>
+        <label className="flex items-center justify-between gap-4">
+          <span className="text-sm font-medium">Offer bank transfer to guests</span>
+          <Switch checked={transfer} onCheckedChange={setTransfer} aria-label="Offer bank transfer to guests" />
+        </label>
+      </section>
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold">Remember guest details</h2>
+        <label className="flex items-center justify-between gap-4">
+          <span className="text-sm">Let guests choose to keep their name, email and phone on their device for 90 days. Never card or link details.</span>
+          <Switch checked={remember} onCheckedChange={setRemember} aria-label="Let guests remember their details" />
+        </label>
+      </section>
+      <div className="flex items-center gap-3">
+        <Button type="submit" disabled={busy}>Save</Button>
+        {message && <p role="status" className="text-sm">{message}</p>}
+      </div>
+    </form>
+  );
+}

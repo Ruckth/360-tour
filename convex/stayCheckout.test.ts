@@ -50,6 +50,20 @@ async function setup() {
 }
 
 describe('stay checkout', () => {
+	it('refuses the stay while a guest bank transfer check holds it (W1a)', async () => {
+		const { t, bookingId, open } = await setup();
+		await t.run(async (ctx) => {
+			const branchId = await seedTestBranch(ctx);
+			const checkId = await ctx.db.insert('guestTransferChecks', {
+				bookingId, branchId, attemptKey: '1', reference: 'STAY', amountMinor: 2000000, currency: 'THB', bookingRevision: 0,
+				account: { version: 1, bankName: 'Bank', accountName: 'Resort', accountNumber: '1234567890' }, accountKey: '1234567890',
+				subjectHash: 'test', state: 'submitted', createdAt: now, submittedAt: now, deadlineAt: now + 3600000, dueAt: now + 3600000,
+			});
+			await ctx.db.patch(bookingId, { activeTransferCheckId: checkId });
+		});
+		await expect(open()).rejects.toThrow('A guest bank transfer is waiting for staff to check');
+	});
+
 	it('uses operations permission for the read and checkout permission for the write', async () => {
 		const { t, owner, bookingId } = await setup();
 		const outsider = t.withIdentity({ emailVerified: true, email: 'other@example.com', tokenIdentifier: 'other' });

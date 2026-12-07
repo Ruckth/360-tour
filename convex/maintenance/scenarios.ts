@@ -67,7 +67,13 @@ export async function seedScenario(ctx: MutationCtx, name: ScenarioName, demoAcc
   await seedStaffServicesData(ctx);
   const { revision, ...rules } = DEFAULT_CASHIER_RULES;
   await ctx.db.insert('cashierRules', { key: 'default', ...rules, revision, updatedAt: now, updatedByEmail: 'system:seed' });
-  await ctx.db.insert('siteSettings', { key: 'default', revision: 0, businessName: 'Auralis Cove Retreat', updatedAt: now, updatedByEmail: 'system:seed' });
+  // W1a: the demo resort has a placeholder transfer account saved but switched off; other scenarios have none.
+  // Never real bank details, and no PromptPay ID, so a seeded QR can never pay a real account.
+  const guestPaymentConfig = name === 'demo-resort' ? {
+    revision: 1, stayGuestTransfer: false, rememberGuestDetails: false, transferCheckHours: 24, updatedAt: now, updatedByEmail: 'system:seed',
+    transferAccount: { bankName: 'Demo Bank (not real)', accountName: 'Auralis Cove Retreat demo', accountNumber: '000-0-00000-0', version: 1 },
+  } : undefined;
+  await ctx.db.insert('siteSettings', { key: 'default', revision: 0, businessName: 'Auralis Cove Retreat', updatedAt: now, updatedByEmail: 'system:seed', ...(guestPaymentConfig ? { guestPaymentConfig } : {}) });
   await ctx.db.insert('businessFacts', { title: 'Demo resort', body: 'This is a preview resort. Ask staff to verify special requests.', searchText: 'demo preview resort staff special requests', source: 'Seed scenario', status: 'approved', revision: 1, createdAt: now, updatedAt: now, createdByAdminEmail: 'system:seed', updatedByAdminEmail: 'system:seed' });
   const bookings: Array<{ bookingId: Id<'bookings'>; accessToken: string }> = [];
   const slugs = ['pool-villa', 'garden-suite', 'penthouse'];
