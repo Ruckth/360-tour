@@ -1,5 +1,6 @@
 import type { Doc } from '../_generated/dataModel';
 import { bookingBalance, roundMoney } from './orderMath';
+import { stayDepositDue } from './stayRange';
 
 export type Booking = Doc<'bookings'>;
 
@@ -21,4 +22,12 @@ export function stayMoney(booking: Booking) {
 		refundable,
 		refundContext: cancelled ? ('cancellation' as const) : ('credit' as const)
 	};
+}
+
+/** What online checkout may collect now. Returned provider money is waived, never silently presented for collection again. */
+export function checkoutBalance(booking: Booking) {
+	if (booking.rangeOffer && !booking.rangeFinal) {
+		return stayDepositDue(booking.rangeOffer, bookingBalance(booking).paid, booking.providerRefundWaived);
+	}
+	return Math.max(0, bookingBalance(booking).owed);
 }

@@ -203,6 +203,29 @@ describe('guest bank transfer', () => {
     expect(await get(bookingId)).toMatchObject({ paymentStatus: 'paid' });
   });
 
+  it('adds a later stay’s extras to the Shop & spa bill an earlier transfer split off', async () => {
+    const { t, owner, stay, get, turnOn, sentCheck, confirm } = await setup();
+    await turnOn();
+    const bookingId = await stay({ status: 'confirmed', confirmationCode: 'CONF-2' });
+    const { orderId } = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
+    await owner.mutation(api.pos.commands.addItem.addItem, { orderId, item: { kind: 'extra', name: 'Water', price: 5_000 } });
+    await confirm(await sentCheck(bookingId));
+    const line = (name: string) => t.run(ctx => ctx.db.query('orderLines').collect()).then(rows => rows.find(row => row.name === name)!);
+    const shopId = (await line('Water')).orderId;
+    // The stay grows by a night; its next till bill also sells a towel.
+    await t.run(ctx => ctx.db.patch(bookingId, { checkOut: '2026-12-04', nights: 3, subtotal: 3_000_000, total: 3_000_000 }));
+    const next = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId });
+    expect(next.orderId).not.toBe(orderId);
+    await owner.mutation(api.pos.commands.addItem.addItem, { orderId: next.orderId, item: { kind: 'extra', name: 'Towel', price: 30_000 } });
+    now += HOUR;
+    await confirm(await sentCheck(bookingId), { creditReference: 'FT 2611-1403-0002' });
+    expect((await line('Towel')).orderId).toBe(shopId);
+    expect(await get(shopId)).toMatchObject({ status: 'draft', total: 35_000 });
+    expect(await get(next.orderId)).toMatchObject({ status: 'paid' });
+    expect(await get(bookingId)).toMatchObject({ amountPaid: 3_000_000, paymentStatus: 'paid' });
+    expect(await t.run(ctx => ctx.db.query('orders').collect())).toHaveLength(3);
+  });
+
   it('refuses a till bill that also charges another stay, and changes nothing', async () => {
     const { t, owner, stay, get, turnOn, sentCheck, confirm } = await setup();
     await turnOn();
@@ -301,6 +324,44 @@ describe('card money, expiry and other writers while a check holds the stay', ()
     expect(await t.run(ctx => ctx.db.query('bookingPayments').collect())).toEqual([]);
   });
 
+  it('records a Stripe refund of card money already on the stay once, and the transfer still confirms', async () => {
+    const { t, stay, get, turnOn, sentCheck, confirm } = await setup();
+    await turnOn();
+    // ฿10,000 of ฿21,675 was paid by card earlier; the guest sends the remaining ฿11,675 by transfer.
+    const bookingId = await stay({ status: 'confirmed', amountPaid: 1_000_000, stripePaymentIntentId: 'pi_1' });
+    await t.run(ctx => ctx.db.insert('bookingPayments', {
+      bookingId, providerPaymentIntentId: 'pi_1', origin: 'online', amount: 1_000_000, currency: 'THB', method: 'stripe',
+      effectiveAt: now, recordedAt: now, recordedBy: 'system:stripe', refunded: 0, status: 'recorded',
+    }));
+    const checkId = await sentCheck(bookingId);
+    expect(await get(checkId)).toMatchObject({ amountMinor: 1_167_500 });
+    const refund = {
+      paymentIntentId: 'pi_1', chargeId: 'ch_1', eventId: 'evt_1', eventCreated: Math.floor(now / 1000),
+      amountRefunded: 100_000, amount: 1_000_000, currency: 'thb', refunds: [],
+    };
+    await t.mutation(internal.bookings.payments.stripe.recordRefund, refund);
+    await t.mutation(internal.bookings.payments.stripe.recordRefund, refund);
+    expect(await t.run(ctx => ctx.db.query('bookingRefunds').collect())).toMatchObject([{ amount: 100_000, method: 'stripe', providerChargeId: 'ch_1' }]);
+    // A provider refund waives that charge, so the stay still owes exactly what the check expects.
+    expect(await get(bookingId)).toMatchObject({ amountRefunded: 100_000, providerRefundWaived: 100_000, activeTransferCheckId: checkId });
+    expect(await confirm(checkId)).toMatchObject({ status: 'confirmed' });
+    expect(await get(bookingId)).toMatchObject({ amountPaid: 2_167_500, amountRefunded: 100_000, paymentStatus: 'paid' });
+  });
+
+  it('tells a guest whose transfer is being checked that it is being checked, also after the date hold', async () => {
+    const { t, stay, turnOn, sentCheck } = await setup();
+    await turnOn();
+    const bookingId = await stay();
+    await sentCheck(bookingId);
+    const card = () => t.mutation(internal.bookings.payments.stripe.beginCheckout, { bookingId, accessToken: TOKEN, siteUrl: 'https://example.com' });
+    const page = () => t.query(api.bookings.bookings.getById, { id: bookingId, accessToken: TOKEN });
+    for (const at of [start + HOUR, start + 3 * HOUR]) {
+      now = at;
+      expect(await page()).toMatchObject({ payState: 'payable' });
+      await expect(card()).rejects.toThrow('We are checking your bank transfer');
+    }
+  });
+
   it('keeps the dates when the card session or the date hold expires during the check', async () => {
     const { t, stay, get, turnOn, sentCheck } = await setup();
     await turnOn();
@@ -397,13 +458,15 @@ describe('transfer clocks and exceptions', () => {
   });
 
   it('lets staff release a transfer they cannot find, once', async () => {
-    const { owner, stay, get, turnOn, sentCheck, begin } = await setup();
+    const { t, owner, stay, get, turnOn, sentCheck, begin } = await setup();
     await turnOn();
     const bookingId = await stay({ status: 'confirmed' });
     const checkId = await sentCheck(bookingId);
-    expect((await owner.query(api.bookings.transferChecks.queue, {})).waiting).toMatchObject([{ checkId, stayStillHeld: true, bookingRevision: 0 }]);
-    expect(await owner.mutation(api.bookings.transferChecks.release, { checkId, note: 'Not on the statement' })).toEqual({ released: true });
-    expect(await owner.mutation(api.bookings.transferChecks.release, { checkId })).toEqual({ released: false });
+    expect((await owner.query(api.bookings.transferChecks.queue, {})).waiting).toMatchObject([{ checkId, stayStillHeld: true, bookingRevision: 0, releasesStayAt: null, owedMinor: 2_167_500 }]);
+    expect(await owner.mutation(api.bookings.transferChecks.release, { checkId, note: 'Not on the statement' })).toEqual({ released: true, stayCancelled: false });
+    expect(await owner.mutation(api.bookings.transferChecks.release, { checkId })).toEqual({ released: false, stayCancelled: false });
+    const history = await t.run(ctx => ctx.db.query('recordChanges').collect());
+    expect(history.find(row => row.entityId === checkId && row.kind === 'closed')).toMatchObject({ reason: 'Not on the statement', actor: 'owner@example.com' });
     expect(await get(checkId)).toMatchObject({ state: 'closed', closeReason: 'not_found', closedBy: 'owner@example.com' });
     expect(await get(bookingId)).toMatchObject({ status: 'confirmed' });
     expect((await get(bookingId)).activeTransferCheckId).toBeUndefined();

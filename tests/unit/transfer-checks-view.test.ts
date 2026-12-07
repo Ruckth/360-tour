@@ -34,7 +34,7 @@ const NOW = Date.parse("2026-11-14T03:00:00Z"); // 10:00 at the resort (UTC+7)
 const row = (patch: Record<string, unknown> = {}) => ({
   checkId: "check1", bookingId: "booking1", reference: "MIA-2611", state: "submitted", amountMinor: 2_167_500, currency: "THB",
   bank: "Kasikornbank · 123-4-56789-0", guestName: "Mia", propertyName: "Villa", checkIn: "2026-12-01", checkOut: "2026-12-03",
-  bookingRevision: 4, stayChanged: false, stayStillHeld: true, closingReleasesStay: false, createdAt: NOW - 3_600_000,
+  bookingRevision: 4, stayChanged: false, stayStillHeld: true, releasesStayAt: null, owedMinor: 2_167_500, createdAt: NOW - 3_600_000,
   submittedAt: NOW - 1_800_000, deadlineAt: NOW + 7_200_000, dueAt: NOW + 7_200_000, closedAt: null, closeReason: null, credit: null,
   receiptNumber: null, ...patch,
 });
@@ -65,7 +65,7 @@ beforeEach(() => {
   vi.spyOn(Date, "now").mockReturnValue(NOW);
   for (const fn of [state.confirm, state.release, state.settle, state.record, state.resolve]) fn.mockReset();
   state.confirm.mockResolvedValue(true);
-  state.release.mockResolvedValue({ released: true });
+  state.release.mockResolvedValue({ released: true, stayCancelled: false });
   state.settle.mockResolvedValue({ status: "confirmed", orderId: "order1", receiptNumber: 42, replayed: false });
   state.record.mockResolvedValue({ recorded: true, creditId: "credit9" });
   state.resolve.mockResolvedValue({ resolved: true });
@@ -84,26 +84,51 @@ afterEach(async () => {
 });
 
 describe("staff guest transfers (W1a)", () => {
-  it("asks before Not found, naming the guest and amount, and releases only when confirmed", async () => {
+  it("asks before Not found, naming the guest and amount, and releases with what staff checked", async () => {
     state.queue = queue({ waiting: [row()] });
     await render();
-    state.confirm.mockResolvedValueOnce(false);
     await click(button("Not found"));
+    const searched = host.querySelector<HTMLInputElement>("#searched-check1")!;
+    await setInput(searched, "KBank statement 09:00–14:00");
+    state.confirm.mockResolvedValueOnce(false);
+    await submit(searched.form!);
     expect(state.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "No ฿21,675.00 from Mia on the statement?", destructive: false }));
     expect(state.release).not.toHaveBeenCalled();
-    await click(button("Not found"));
-    expect(state.release).toHaveBeenCalledWith({ checkId: "check1" });
+    await submit(searched.form!);
+    expect(state.release).toHaveBeenCalledWith({ checkId: "check1", note: "KBank statement 09:00–14:00" });
+    expect(host.textContent).toContain("Closed. Mia’s stay keeps its dates.");
   });
 
-  it("warns that closing also cancels the stay once its date hold has ended", async () => {
-    state.queue = queue({ notSent: [row({ state: "reserved", submittedAt: null, deadlineAt: null, closingReleasesStay: true })] });
-    state.release.mockRejectedValue(Object.assign(new Error("refused"), { data: "Transfer check not found." }));
+  it("decides at the click whether closing cancels the stay, and reports what the server did", async () => {
+    // The hold ends an hour after the list loaded; nothing re-renders the list before the click.
+    state.queue = queue({ notSent: [row({ state: "reserved", submittedAt: null, deadlineAt: null, releasesStayAt: NOW + 3_600_000 })] });
     await render();
+    vi.mocked(Date.now).mockReturnValue(NOW + 2 * 3_600_000);
+    state.release.mockResolvedValueOnce({ released: true, stayCancelled: true });
     await click(button("Close"));
     expect(state.confirm).toHaveBeenCalledWith(expect.objectContaining({
       title: "Close Mia’s unsent transfer?", destructive: true, description: expect.stringContaining("cancels the stay and frees its dates"),
     }));
+    expect(state.release).toHaveBeenCalledWith({ checkId: "check1" });
+    expect(host.textContent).toContain("Closed. Mia’s date hold had ended, so the stay was cancelled and its dates freed.");
+  });
+
+  it("shows the server outcome when it differs from the warning, and shows refusals", async () => {
+    state.queue = queue({ notSent: [row({ state: "reserved", submittedAt: null, deadlineAt: null, releasesStayAt: NOW + 3_600_000 })] });
+    await render();
+    state.release.mockResolvedValueOnce({ released: true, stayCancelled: true });
+    await click(button("Close"));
+    expect(state.confirm).toHaveBeenLastCalledWith(expect.objectContaining({ destructive: false, description: expect.stringContaining("keeps its dates") }));
+    expect(host.textContent).toContain("so the stay was cancelled and its dates freed");
+    state.release.mockRejectedValueOnce(Object.assign(new Error("refused"), { data: "Transfer check not found." }));
+    await click(button("Close"));
     expect(host.textContent).toContain("Transfer check not found.");
+  });
+
+  it("warns when a card refund changed what the stay owes", async () => {
+    state.queue = queue({ waiting: [row({ owedMinor: 2_067_500 })] });
+    await render();
+    expect(host.textContent).toContain("The stay now owes ฿20,675.00 after a card refund");
   });
 
   it("takes the arrival time in resort time and shows the till receipt", async () => {

@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
+import { Toast, useToast } from "@/components/ui/toast";
 import { parseMoneyInput } from "@/lib/money-input";
 import { errorText } from "@/lib/staff-bookings";
 import { staffDateTime } from "@/lib/staff-time";
@@ -41,6 +42,7 @@ const CLOSED: Record<NonNullable<Row["closeReason"]>, string> = {
 export function TransferChecksView() {
   const queue = useQuery(api.bookings.transferChecks.queue, {});
   const canRecord = useStaffAccess().capabilities.bookings;
+  const toast = useToast();
   if (queue === undefined) return <div className="flex justify-center p-8"><Spinner /></div>;
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6 p-4 md:p-6">
@@ -56,10 +58,10 @@ export function TransferChecksView() {
         </AlertDescription></Alert>
       )}
       <Section title="To check" empty="No transfers waiting." count={queue.waiting.length}>
-        {queue.waiting.map(row => <WaitingRow key={row.checkId} row={row} tillReady={queue.tillReady} />)}
+        {queue.waiting.map(row => <WaitingRow key={row.checkId} row={row} tillReady={queue.tillReady} report={toast.show} />)}
       </Section>
       <Section title="Not sent yet" empty="No guest has transfer details open." count={queue.notSent.length}>
-        {queue.notSent.map(row => <NotSentRow key={row.checkId} row={row} />)}
+        {queue.notSent.map(row => <NotSentRow key={row.checkId} row={row} report={toast.show} />)}
       </Section>
       <Section title="Money to resolve" empty="Nothing to resolve." count={queue.exceptions.length} action={canRecord && <UnmatchedMoney />}>
         {queue.exceptions.map(credit => <CreditRow key={credit.creditId} credit={credit} canResolve={canRecord} />)}
@@ -67,6 +69,7 @@ export function TransferChecksView() {
       <Section title="Recent" empty="No recent outcomes." count={queue.recent.length}>
         {queue.recent.map(row => <RecentRow key={row.checkId} row={row} canRecord={canRecord} />)}
       </Section>
+      <Toast {...toast} />
     </div>
   );
 }
@@ -96,32 +99,47 @@ function Summary({ row }: { row: Row }) {
           : <span className="text-muted-foreground">opened {staffDateTime(row.createdAt)} · closes {staffDateTime(row.dueAt)}</span>}
       </p>
       {open && row.stayChanged && <p className="text-sm text-muted-foreground">The stay was edited after the guest opened this transfer.</p>}
+      {open && row.owedMinor !== null && row.owedMinor !== row.amountMinor && (
+        <p className="text-sm text-destructive">The stay now owes {baht(row.owedMinor)} after a card refund, so this transfer cannot be confirmed as it is. Close it and record the money to resolve.</p>
+      )}
     </div>
   );
 }
 
-/** Asks before releasing a check, naming the guest and amount, and says when it also frees the dates. */
-function useConfirmRelease() {
+/**
+ * Releases a check after asking, naming the guest and amount. Whether closing also cancels the stay is
+ * decided from the clock when the button is pressed (a query does not re-run as time passes), and the
+ * page then reports what the server actually did.
+ */
+function useReleaseCheck(report: (text: string) => void) {
   const confirm = useConfirm();
-  return (row: Row) => {
+  const release = useMutation(api.bookings.transferChecks.release);
+  return async (row: Row, note = "") => {
     const sent = row.state === "submitted";
-    return confirm({
+    const cancelsStay = row.releasesStayAt !== null && Date.now() >= row.releasesStayAt;
+    const confirmed = await confirm({
       title: sent ? `No ${baht(row.amountMinor)} from ${row.guestName} on the statement?` : `Close ${row.guestName}’s unsent transfer?`,
-      description: row.closingReleasesStay
+      description: cancelsStay
         ? "The stay’s date hold has ended, so this also cancels the stay and frees its dates."
         : sent ? "The guest is told the transfer was not found and can pay another way. The stay keeps its dates."
           : "The guest can still pay by card or open the transfer again. The stay keeps its dates.",
       confirmLabel: sent ? "Not found" : "Close",
-      destructive: row.closingReleasesStay,
+      destructive: cancelsStay,
     });
+    if (!confirmed) return false;
+    const result = await release({ checkId: row.checkId, ...(note.trim() ? { note: note.trim() } : {}) });
+    report(!result.released ? `${row.guestName}’s transfer was already closed.`
+      : result.stayCancelled ? `Closed. ${row.guestName}’s date hold had ended, so the stay was cancelled and its dates freed.`
+        : `Closed. ${row.guestName}’s stay keeps its dates.`);
+    return true;
   };
 }
 
-function WaitingRow({ row, tillReady }: { row: Row; tillReady: boolean }) {
+function WaitingRow({ row, tillReady, report }: { row: Row; tillReady: boolean; report: (text: string) => void }) {
   const settle = useMutation(api.pos.commands.settleOrder.settleTransferCheck);
-  const release = useMutation(api.bookings.transferChecks.release);
-  const confirmRelease = useConfirmRelease();
-  const [open, setOpen] = useState(false);
+  const releaseCheck = useReleaseCheck(report);
+  const [panel, setPanel] = useState<"found" | "notFound" | null>(null);
+  const [searched, setSearched] = useState("");
   const [credit, setCredit] = useState("");
   const [amount, setAmount] = useState((row.amountMinor / 100).toFixed(2));
   const [receivedAt, setReceivedAt] = useState(() => paymentDateInput(Date.now()));
@@ -149,12 +167,12 @@ function WaitingRow({ row, tillReady }: { row: Row; tillReady: boolean }) {
     }
   }
 
-  async function notFound() {
-    if (!(await confirmRelease(row))) return;
+  async function notFound(event: FormEvent) {
+    event.preventDefault();
     setBusy(true);
     setMessage(null);
     try {
-      await release({ checkId: row.checkId });
+      await releaseCheck(row, searched);
     } catch (error) {
       setMessage(errorText(error, "Could not release this check."));
     } finally {
@@ -167,11 +185,18 @@ function WaitingRow({ row, tillReady }: { row: Row; tillReady: boolean }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Summary row={row} />
         <div className="flex gap-2">
-          <Button size="sm" disabled={busy || !tillReady || !row.stayStillHeld} onClick={() => setOpen(!open)}>Money found</Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={notFound}>Not found</Button>
+          <Button size="sm" disabled={busy || !tillReady || !row.stayStillHeld} onClick={() => setPanel(panel === "found" ? null : "found")}>Money found</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setPanel(panel === "notFound" ? null : "notFound")}>Not found</Button>
         </div>
       </div>
-      {open && (
+      {panel === "notFound" && (
+        <form onSubmit={notFound} className="flex flex-wrap items-end gap-2 rounded-md bg-muted/40 p-3">
+          <div className="min-w-0 flex-1 space-y-1"><Label htmlFor={`searched-${row.checkId}`}>What you checked (optional)</Label>
+            <Input id={`searched-${row.checkId}`} value={searched} onChange={e => setSearched(e.target.value)} maxLength={500} placeholder="Statement and time range" /></div>
+          <Button type="submit" variant="outline" disabled={busy}>Release this transfer</Button>
+        </form>
+      )}
+      {panel === "found" && (
         <form onSubmit={confirm} className="grid gap-3 rounded-md bg-muted/40 p-3 sm:grid-cols-2">
           <div className="space-y-1"><Label htmlFor={`credit-${row.checkId}`}>Bank reference of the credit</Label>
             <Input id={`credit-${row.checkId}`} value={credit} onChange={e => setCredit(e.target.value)} required autoComplete="off" /></div>
@@ -190,9 +215,8 @@ function WaitingRow({ row, tillReady }: { row: Row; tillReady: boolean }) {
   );
 }
 
-function NotSentRow({ row }: { row: Row }) {
-  const release = useMutation(api.bookings.transferChecks.release);
-  const confirmRelease = useConfirmRelease();
+function NotSentRow({ row, report }: { row: Row; report: (text: string) => void }) {
+  const releaseCheck = useReleaseCheck(report);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   return (
@@ -200,11 +224,10 @@ function NotSentRow({ row }: { row: Row }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Summary row={row} />
         <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
-          if (!(await confirmRelease(row))) return;
           setBusy(true);
           setMessage(null);
           try {
-            await release({ checkId: row.checkId });
+            await releaseCheck(row);
           } catch (error) {
             setMessage(errorText(error, "Could not close this transfer."));
           } finally {

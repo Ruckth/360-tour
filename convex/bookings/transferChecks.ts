@@ -183,9 +183,15 @@ async function staffRow(ctx: QueryCtx, check: TransferCheck) {
     /** The stay changed after the guest opened the transfer (the check keeps the revision it started from). */
     stayChanged: !booking || bookingRevision(booking) !== check.bookingRevision,
     stayStillHeld: booking?.activeTransferCheckId === check._id,
-    /** A pending stay whose date hold has ended: closing the check cancels it and frees its dates. */
-    closingReleasesStay: !!booking && booking.status === 'pending' && booking.source !== 'admin' && booking.paymentStatus !== 'paid'
-      && Date.now() >= bookingHoldExpiresAt(booking),
+    /**
+     * When the stay's date hold ends (a pending guest stay), else null: closing the check after this
+     * cancels the stay and frees its dates. The page compares it with the clock when staff press the
+     * button, since a query does not re-run as time passes.
+     */
+    releasesStayAt: booking && booking.status === 'pending' && booking.source !== 'admin' && booking.paymentStatus !== 'paid'
+      ? bookingHoldExpiresAt(booking) : null,
+    /** What the stay owes online now; differs from the check only if refunded card money changed it. */
+    owedMinor: booking ? checkoutBalance(booking) : null,
     createdAt: check.createdAt,
     submittedAt: check.submittedAt ?? null,
     deadlineAt: check.deadlineAt ?? null,
@@ -256,8 +262,11 @@ export const release = staffMutation({
     const check = await ctx.db.get(args.checkId);
     if (!check || !canUseTransferCheck(ctx.staff, check)) throw new ConvexError('Transfer check not found.');
     const note = args.note?.trim().slice(0, 500) || undefined;
+    const before = await ctx.db.get(check.bookingId);
     const released = await closeTransferCheck(ctx, check, check.state === 'reserved' ? 'not_sent' : 'not_found', ctx.staff.email, note);
-    return { released };
+    const after = await ctx.db.get(check.bookingId);
+    // What closing actually did to the stay, so the page reports the outcome rather than its warning.
+    return { released, stayCancelled: before?.status !== 'cancelled' && after?.status === 'cancelled' };
   },
 });
 

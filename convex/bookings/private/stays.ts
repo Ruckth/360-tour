@@ -12,9 +12,9 @@ import { demoCode } from '../../shared/codes';
 import { resortTodayIso } from '../../shared/time';
 import { refundMethod } from '../../shared/financeValidators';
 import { deletePlaceholderOrders, orderDeleteBlocker, schedulePointsSource } from '../../pos/model';
-import { bookingBalance, roundMoney } from '../../shared/orderMath';
+import { roundMoney } from '../../shared/orderMath';
 import { calculateDirectQuote } from '../../shared/pricing';
-import { stayMoney } from '../../shared/stayMoney';
+import { checkoutBalance, stayMoney } from '../../shared/stayMoney';
 import { quoteCouponBooking } from '../../marketing/model';
 import { appendRecordHistory } from '../../settings/model';
 import { assertMoney, satangToBaht } from '../../shared/money';
@@ -29,13 +29,7 @@ function assertNotCancelled(booking: Doc<'bookings'>): void {
 	}
 }
 
-/** Returned provider money is waived, never silently presented for collection again. */
-export function checkoutBalance(booking: Doc<'bookings'>) {
-	if (booking.rangeOffer && !booking.rangeFinal) {
-		return stayDepositDue(booking.rangeOffer, bookingBalance(booking).paid, booking.providerRefundWaived);
-	}
-	return Math.max(0, bookingBalance(booking).owed);
-}
+export { checkoutBalance };
 
 /** Pending or confirmed stays may pay their remaining, unwaived balance online (card or guest transfer). */
 export function isPayable(booking: Doc<'bookings'>) {

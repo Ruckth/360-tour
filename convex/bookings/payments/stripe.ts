@@ -35,14 +35,16 @@ export const beginCheckout = internalMutation({
     if (!booking || !booking.accessToken || booking.accessToken !== args.accessToken) {
       throw new Error('Booking access denied');
     }
+    // W1a, before the hold rule (as `guestPayState` does): a sent guest transfer keeps the stay until
+    // staff decide, past the date hold too, so the guest hears it is being checked, not that the booking
+    // expired. An unsent one gives way to the card; closing it re-runs hold expiry, so read the stay again.
+    booking = await yieldTransferToCard(ctx, booking);
     const reviewOnly = booking.status === 'confirmed' && booking.rangeOffer?.previousVersion && !booking.rangeReview && checkoutBalance(booking) === 0;
     if (!isPayable(booking) && !reviewOnly) throw new Error('Booking is no longer payable');
     const now = Date.now();
     if (booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && now >= bookingHoldExpiresAt(booking)) {
       throw new Error('Booking expired. Please create a new booking.');
     }
-    // W1a: an unsent guest transfer gives way to the card; a sent one keeps the stay until staff decide.
-    booking = await yieldTransferToCard(ctx, booking);
     await assertDeskStayReleased(ctx, booking);
     const property = await ctx.db.get(booking.propertyId);
     if (!property) throw new Error('Property not found');
@@ -496,7 +498,8 @@ export const recordRefund = internalMutation({
       amountRefunded: roundMoney(money.refunded + applied),
       providerRefundWaived: roundMoney((booking.providerRefundWaived ?? 0) + delta + linkedAmount),
       ...statusPatch
-    }, { actor: 'system:stripe', kind: 'provider_refund', effectiveAt, details: { chargeId: args.chargeId, eventId: args.eventId, cumulativeMinor: args.amountRefunded, amount: delta, applied } });
+    }, { actor: 'system:stripe', kind: 'provider_refund', effectiveAt, details: { chargeId: args.chargeId, eventId: args.eventId, cumulativeMinor: args.amountRefunded, amount: delta, applied } },
+    { providerRefund: true });
     const state = { bookingId: booking._id, chargeId: args.chargeId, paymentIntentId: args.paymentIntentId, amount: args.amount, currency: args.currency.toLowerCase(), cumulative: args.amountRefunded, eventId: args.eventId };
     if (checkpoint) await ctx.db.patch(checkpoint._id, state);
     else await ctx.db.insert('stripeRefundCharges', state);
