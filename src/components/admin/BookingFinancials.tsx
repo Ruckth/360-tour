@@ -30,13 +30,12 @@ import { bookingPromotion, discountLines } from "@/lib/booking/coupon";
 import { DisabledReason } from "./DisabledReason";
 import { EffectiveTimeFields, MethodPicker, NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
 import { BookingHistory } from "./BookingHistory";
-import { bookingRefundSources, BookingRefundSourcePicker } from "./BookingRefundSource";
+import { bookingRefundSources, BookingRefundSourcePicker, paidByThaiQr, refundMethodsFor, THAI_QR_REFUND_NOTE } from "./BookingRefundSource";
 import { formatMoney } from "./labels";
 import {
   DESK_PAYMENT_METHODS,
   MONEY_METHOD_LABELS,
   PAYMENT_ORIGIN_LABELS,
-  REFUND_METHODS,
   newAttemptKey,
   parseAmount,
   staffLabel,
@@ -455,7 +454,8 @@ function RefundDialog({ booking, data, initialTarget, onClose }: { booking: Book
   const chosen = targets.find((t) => t.value === target);
   const cap = Math.min(money.refundable, chosen?.left ?? money.refundable);
   const [amountText, setAmountText] = useState(String(satangToBaht(cap)));
-  const [method, setMethod] = useState<RefundMethod>(chosen?.stripe ? "stripe" : "cash");
+  const thaiQr = paidByThaiQr(data);
+  const [method, setMethod] = useState<RefundMethod>(chosen?.stripe && !thaiQr ? "stripe" : "cash");
   const [reason, setReason] = useState("");
   const when = useEffectiveTime();
   const amount = parseAmount(amountText);
@@ -505,7 +505,8 @@ function RefundDialog({ booking, data, initialTarget, onClose }: { booking: Book
           {amountProblem ?? `Up to ${formatMoney(cap, money.currency)} can be refunded.`}
         </p>
       </div>
-      <MethodPicker label="Given back by" methods={REFUND_METHODS} value={method} onChange={setMethod} />
+      <MethodPicker label="Given back by" methods={refundMethodsFor(thaiQr)} value={method} onChange={setMethod} />
+      {thaiQr ? <p className="text-xs text-muted-foreground">{THAI_QR_REFUND_NOTE}</p> : null}
       <EffectiveTimeFields id="refund-when" label="Refunded on" value={when} />
       <div className="grid gap-2">
         <Label htmlFor="refund-reason">Reason (required)</Label>

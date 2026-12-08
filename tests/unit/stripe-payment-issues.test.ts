@@ -73,10 +73,18 @@ describe("StripePaymentIssues (W1a-2)", () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toBe("This issue was already closed.");
   });
 
-  it("shows empty lists plainly", async () => {
+  it("stays off the Hotel bookings page while loading or with nothing to show, and says plainly when one list is empty", async () => {
+    state.issues = undefined;
+    await render();
+    expect(host.innerHTML).toBe("");
     state.issues = { review: [], waiting: [] };
     await render();
-    expect(host.textContent).toContain("Nothing to check.");
+    expect(host.innerHTML).toBe("");
+    state.issues = { review: [row({})], waiting: [] };
+    await render();
     expect(host.textContent).toContain("Nothing waiting.");
+    state.issues = { review: [], waiting: [row({ kind: "refund_pending", state: "waiting", nextCheckAt: Date.now() + 86_400_000 })] };
+    await render();
+    expect(host.textContent).toContain("Nothing to check.");
   });
 });

@@ -13,10 +13,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { MethodPicker, NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
-import { bookingRefundSources, BookingRefundSourcePicker } from "./BookingRefundSource";
+import { bookingRefundSources, BookingRefundSourcePicker, paidByThaiQr, refundMethodsFor, THAI_QR_REFUND_NOTE } from "./BookingRefundSource";
 import { formatMoney, STATUS_LABELS } from "./labels";
 import { governingPolicy } from "./BookingTermsAccepted";
-import { REFUND_METHODS, displayDate, newAttemptKey, parseAmount, type RefundMethod } from "./admin-bookings-shared";
+import { displayDate, newAttemptKey, parseAmount, type RefundMethod } from "./admin-bookings-shared";
 
 type BookingDetail = NonNullable<FunctionReturnType<typeof api.bookings.admin.getForAdmin>>;
 const hotelLabels: Record<string, string> = STATUS_LABELS.hotelBooking;
@@ -52,7 +52,10 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
   const source = sources.find(s => s.value === selected);
   const [attempt, setAttempt] = useState<Parameters<typeof cancelStay>[0] | null>(null);
   const [amountText, setAmountText] = useState(String(satangToBaht(money.net)));
-  const [method, setMethod] = useState<RefundMethod>(booking.hasStripePayment ? "stripe" : "cash");
+  const thaiQr = paidByThaiQr(data);
+  // Decided once the payments load: a Thai QR stay never defaults to (or keeps) "Stripe".
+  const [picked, setMethod] = useState<RefundMethod | null>(null);
+  const method: RefundMethod = picked && !(thaiQr && picked === "stripe") ? picked : booking.hasStripePayment && !thaiQr ? "stripe" : "cash";
   const [refundReason, setRefundReason] = useState("");
   const [reason, setReason] = useState("");
   const [notify, setNotify] = useState(booking.notifyByDefault);
@@ -128,7 +131,8 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
               {amountProblem ?? (kept > 0 ? `${formatMoney(kept, money.currency)} stays kept (for example a cancellation fee).` : "The whole payment is refunded.")}
             </p>
           </div>
-          <MethodPicker label="Given back by" methods={REFUND_METHODS} value={method} onChange={setMethod} />
+          <MethodPicker label="Given back by" methods={refundMethodsFor(thaiQr)} value={method} onChange={setMethod} />
+          {thaiQr ? <p className="text-xs text-muted-foreground">{THAI_QR_REFUND_NOTE}</p> : null}
           <div className="grid gap-2">
             <Label htmlFor="cancel-refund-reason">Refund reason (required)</Label>
             <Textarea id="cancel-refund-reason" required maxLength={500} value={refundReason} onChange={(event) => setRefundReason(event.target.value)} />

@@ -247,6 +247,28 @@ describe("booking payments and refunds", () => {
     expect(document.body.textContent).toContain("Refund recorded");
   });
 
+  it("never offers Stripe to record a refund on a Thai QR stay, whose refunds Stripe records (W1a-2 r5 NIT 1)", async () => {
+    const pressed = (label: string) => button(label)?.getAttribute("data-state");
+    queries.bookingFinancials.mockReturnValue({ ...financials, payments: [{ ...onlinePayment, tender: "card" }] });
+    await render(createElement(BookingFinancials, { booking }));
+    await click(button("Record refund"));
+    expect(pressed("Stripe")).toBe("on");
+    expect(document.body.textContent).not.toContain("Thai QR refunds are made in Stripe");
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+
+    queries.bookingFinancials.mockReturnValue({ ...financials, payments: [{ ...onlinePayment, tender: "promptpay" }] });
+    await render(createElement(BookingFinancials, { booking }));
+    await click(button("Record refund"));
+    expect(button("Stripe")).toBeUndefined();
+    expect(pressed("Cash")).toBe("on");
+    expect(document.body.textContent).toContain("Thai QR refunds are made in Stripe and recorded here by themselves.");
+    await type("refund-reason", "Returned by bank transfer");
+    await click(button("Transfer"));
+    await click([...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent?.trim().startsWith("Record refund")));
+    expect(mutations.recordRefund).toHaveBeenCalledWith(expect.objectContaining({ method: "transfer", paymentId: onlinePayment._id }));
+  });
+
   it("records a desk payment with its method and the date it was received, without emailing for a past stay", async () => {
     const owing = { ...booking, money: { ...money, credit: 0, refundable: 0, owed: 400000, net: 1300000 }, confirmationEmailed: false } as BookingDetail;
     queries.bookingFinancials.mockReturnValue({ ...financials, money: owing.money, payments: [] });
@@ -369,6 +391,19 @@ describe("cancel and reopen", () => {
     const [first, retry] = mutations.cancelStay.mock.calls.map(([args]) => args);
     expect(retry).toEqual(first);
     expect(first.refund).toMatchObject({ paymentId: onlinePayment._id, amount: 50000, reason: "Returned from selected payment" });
+  });
+
+  it("cancels a Thai QR stay with a refund recorded another way, never as Stripe (W1a-2 r5 NIT 1)", async () => {
+    const thaiQr = { ...paidFuture, hasStripePayment: true } as BookingDetail;
+    queries.bookingFinancials.mockReturnValue({ ...financials, payments: [{ ...onlinePayment, tender: "promptpay", refundable: 2550000, amount: 2550000 }] });
+    await render(createElement(CancelStayDialog, { booking: thaiQr, onClose: vi.fn() }));
+    await click(button("Record a refund"));
+    expect(button("Stripe")).toBeUndefined();
+    expect(button("Cash")?.getAttribute("data-state")).toBe("on");
+    expect(document.body.textContent).toContain("Thai QR refunds are made in Stripe and recorded here by themselves.");
+    await type("cancel-refund-reason", "Cash back at the desk");
+    await click(button("Cancel & record refund"));
+    expect(mutations.cancelStay).toHaveBeenCalledWith(expect.objectContaining({ refund: expect.objectContaining({ method: "cash", paymentId: onlinePayment._id }) }));
   });
 
   it("waits for recorded payment history before allowing a cancellation refund", async () => {
