@@ -151,6 +151,8 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
     discardedOrders: [],
     refunds: [],
   };
+  // W1a-2: no Stripe payment issues, so Hotel bookings shows no issues card.
+  if (name === "bookings/payments/stripe:hostedPaymentIssues") return { review: [], waiting: [] };
   if (name === "bookings/admin:bookingFinancials") return {
     revision: 0, money, payments: [], refunds: [],
     hasStripePayment: false, complete: true,
