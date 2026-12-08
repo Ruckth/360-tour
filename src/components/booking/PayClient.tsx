@@ -113,6 +113,13 @@ export function PayClient({
     setCheckRun((current) => current + 1);
   }
 
+  function handleTermsChanged() {
+    setAgreedVersion(null);
+    setTermsChanged(true);
+    setError("");
+    rereadStay();
+  }
+
   async function confirmPayment() {
     // Checkout starts only for a verified stay with a balance still due online.
     if (!payable || !agreementReady || loading || checking || needsStatusCheck) return;
@@ -123,9 +130,7 @@ export function PayClient({
       window.location.assign(checkout.url);
     } catch (err) {
       if (err instanceof ConvexError && (err.data?.code === "terms_changed" || err.data?.code === "stay_range_changed")) {
-        setAgreedVersion(null);
-        setTermsChanged(true);
-        rereadStay();
+        handleTermsChanged();
         return;
       }
       // A sent bank transfer holds the stay: show its check again, not "could not confirm" and Pay.
@@ -295,7 +300,8 @@ export function PayClient({
             ) : payButton(false)}>
               <StayPayMethods bookingId={booking._id} accessToken={accessToken} locale={locale} amountDue={booking.amountDue}
                 acceptedTerms={pendingTerms && agreementReady ? { version: pendingTerms.version, locale } : undefined}
-                onPayByCard={confirmPayment} cardBusy={loading || checking || !agreementReady} payButton={payButton} onStayChanged={rereadStay} />
+                onPayByCard={confirmPayment} cardBusy={loading || checking || !agreementReady} payButton={payButton}
+                onStayChanged={rereadStay} onTermsChanged={handleTermsChanged} />
             </InlineErrorBoundary>
           ) : payButton(false)}
           <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm font-medium text-muted-foreground">

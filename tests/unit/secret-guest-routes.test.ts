@@ -96,12 +96,19 @@ describe("request boundary (real Start pipeline)", () => {
     for (const [path, privacy] of [
       ["/trip/s3cret%", PRIVATE],
       ["/%74rip/s3cret%", PRIVATE],
-      ["/rooms/pool-villa%", { "cache-control": null, "referrer-policy": null, "x-robots-tag": null }], // public: Nitro's own answer
+      ["/rooms/pool-villa%", { "cache-control": null, "referrer-policy": null, "x-robots-tag": null }], // public: falls through (no private headers)
     ] as const) {
       const response = await nitro.fetch(new Request(`https://resort.example${path}`));
       expect(response.status, path).toBe(400);
       expect(Object.fromEntries(Object.keys(PRIVATE).map((name) => [name, response.headers.get(name)])), path).toEqual(privacy);
     }
+
+    // Malformed Host port (e.g. `:99999`): URL parsing throws, so nitro-errors fails closed with private headers.
+    const badPortEvent = { req: { url: "http://resort.example:99999/trip/s3cret%" } } as Parameters<typeof nitroErrors>[1];
+    const badPortResponse = await nitroErrors({ status: 400 } as never, badPortEvent, { defaultHandler: defaultHandler as never });
+    expect(badPortResponse).toBeInstanceOf(Response);
+    expect(badPortResponse!.status).toBe(400);
+    expect(Object.fromEntries(Object.keys(PRIVATE).map((name) => [name, badPortResponse!.headers.get(name)]))).toEqual(PRIVATE);
   });
 
   it("keeps Clerk away from every secret URL, by the router's own match, and on every other page", async () => {
@@ -202,6 +209,18 @@ describe("secret route policy", () => {
     expect(redactSecretPath("/rooms/pool-villa?checkin=2026-12-01")).toBe("/rooms/pool-villa?checkin=2026-12-01");
     expect(redactSecretText("from /th/gift/s3cret to /booking/success?bookingId=b1&token=t1"))
       .toBe("from /gift/$token to /booking/success");
+    // Colon-prefixed paths, schemeless hosts, fragment paths, and invalid-port URLs still redact.
+    expect(redactSecretText("url:/trip/s3cret and href:/th/pay/s3cret?x=1"))
+      .toBe("url:/trip/$token and href:/pay/$token");
+    expect(redactSecretText("opened resort.example/trip/s3cret and sub.resort.example:3000/th/booking/pay?token=s3cret"))
+      .toBe("opened resort.example/trip/$token and sub.resort.example:3000/booking/pay");
+    expect(redactSecretText("at https://r.example/#/trip/s3cret and https://r.example/en#/th/pay/s3cret?x=1"))
+      .toBe("at https://r.example/#/trip/$token and https://r.example/en#/pay/$token");
+    expect(redactSecretText("bad port http://resort.example:99999/trip/s3cret%"))
+      .toBe("bad port http://resort.example:99999/trip/$token");
+    // Public schemeless paths, file paths and non-secret fragments stay intact.
+    expect(redactSecretText("resort.example/rooms/pool-villa and src/components/pay/StayPayMethods.tsx and https://r.example/#top"))
+      .toBe("resort.example/rooms/pool-villa and src/components/pay/StayPayMethods.tsx and https://r.example/#top");
   });
 });
 

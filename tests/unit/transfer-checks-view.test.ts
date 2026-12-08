@@ -155,10 +155,18 @@ describe("staff guest transfers (W1a)", () => {
     expect(host.textContent).toContain("Transfer check not found.");
   });
 
-  it("warns when a card refund changed what the stay owes", async () => {
-    state.queue = queue({ waiting: [row({ owedMinor: 2_067_500 })] });
+  it("warns when a card refund changed what the stay owes, and drops 'record the money' on unsent rows", async () => {
+    state.queue = queue({
+      waiting: [row({ owedMinor: 2_067_500 })],
+      notSent: [row({ checkId: "check2", state: "reserved", submittedAt: null, deadlineAt: null, owedMinor: 2_067_500 })],
+    });
     await render();
-    expect(host.textContent).toContain("The stay now owes ฿20,675.00 after a card refund");
+    const lists = host.querySelectorAll("ul");
+    expect(lists[0]!.textContent).toContain("The stay now owes ฿20,675.00 after a card refund");
+    expect(lists[0]!.textContent).toContain("Close it and record the money to resolve.");
+    expect(lists[1]!.textContent).toContain("The stay now owes ฿20,675.00 after a card refund");
+    expect(lists[1]!.textContent).not.toContain("record the money");
+    expect(lists[1]!.textContent).toContain("I've sent it");
   });
 
   it("takes the arrival time in resort time and shows the till receipt", async () => {

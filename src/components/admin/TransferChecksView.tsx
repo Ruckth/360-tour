@@ -108,7 +108,11 @@ function Summary({ row }: { row: Row }) {
       </p>
       {open && row.stayChanged && <p className="text-sm text-muted-foreground">The stay was edited after the guest opened this transfer.</p>}
       {open && row.owedMinor !== null && row.owedMinor !== row.amountMinor && (
-        <p className="text-sm text-destructive">The stay now owes {baht(row.owedMinor)} after a card refund, so this transfer cannot be confirmed as it is. Close it and record the money to resolve.</p>
+        <p className="text-sm text-destructive">
+          {row.state === "submitted"
+            ? `The stay now owes ${baht(row.owedMinor)} after a card refund, so this transfer cannot be confirmed as it is. Close it and record the money to resolve.`
+            : `The stay now owes ${baht(row.owedMinor)} after a card refund, so this transfer cannot be confirmed as it is. Close it, or it will close when the guest taps "I've sent it".`}
+        </p>
       )}
     </div>
   );
@@ -124,14 +128,18 @@ function useReleaseCheck(report: (text: string) => void) {
   const release = useMutation(api.bookings.transferChecks.release);
   return async (row: Row, note = "") => {
     const sent = row.state === "submitted";
+    const amountChanged = row.owedMinor !== null && row.owedMinor !== row.amountMinor;
     const cancelsStay = row.releasesStayAt !== null && Date.now() >= row.releasesStayAt;
     const confirmed = await confirm({
       title: sent ? `No ${baht(row.amountMinor)} from ${row.guestName} on the statement?` : `Close ${row.guestName}’s unsent transfer?`,
       description: cancelsStay
         ? "The stay’s date hold has ended, so this also cancels the stay and frees its dates."
-        : sent ? "The guest is told the transfer was not found and can pay another way. The stay keeps its dates."
+        : sent
+          ? amountChanged
+            ? "The guest is told the stay changed and can pay another way. The stay keeps its dates."
+            : "The guest is told the transfer was not found and can pay another way. The stay keeps its dates."
           : "The guest can still pay by card or open the transfer again. The stay keeps its dates.",
-      confirmLabel: sent ? "Not found" : "Close",
+      confirmLabel: sent ? (amountChanged ? "Close" : "Not found") : "Close",
       destructive: cancelsStay,
     });
     if (!confirmed) return false;

@@ -105,8 +105,9 @@ export function privateResponses<A extends unknown[]>(entry: { fetch: Fetch<A> }
 // ---------------------------------------------------------------- free text (error reports)
 
 const SECRET_KEYS = new Set<string>(SECRET_QUERY_KEYS);
-// A URL, or a path starting at a slash that does not follow a word, dot, colon or another slash.
-const URL_CANDIDATE = /https?:\/\/[^\s"'<>`()]+|(?<![\w.:/\\%])\/[^\s"'<>`()]*/gi;
+// A URL, a schemeless host+path (`resort.example/trip/…`), or a path starting at a slash that does not
+// follow a word, dot, slash, backslash or percent (still matching `url:/trip/…` after a colon).
+const URL_CANDIDATE = /https?:\/\/[^\s"'<>`()]+|(?<![\w./\\@-])(?:(?:[a-z0-9-]+\.)+[a-z]{2,}|localhost)(?::\d+)?\/[^\s"'<>`()]*|(?<![\w./\\%])\/[^\s"'<>`()]*/gi;
 const PARAM = /([?#&;])([^=&#;]*)=([^&#;]*)/g;
 // A secret parameter outside any URL (`#pair=…` on its own, `token=…` in a message).
 const LOOSE_PARAM = new RegExp(`(^|[\\s?#&;,(])(${SECRET_QUERY_KEYS.join("|")})=[^&#;\\s"'<>,)]*`, "gi");
@@ -116,14 +117,49 @@ function decoded(value: string) {
   return decodeEscapes(value.replace(/\+/g, " "));
 }
 
+function isHashSecretPath(body: string): boolean {
+  return (body.startsWith("/") || /^[^=?&#]+\//.test(body)) && isSecretPath(body);
+}
+
 function pointsAtSecret(value: string) {
   const text = decoded(value).trim();
-  if (!text.startsWith("/") && !/^https?:\/\//i.test(text)) return false;
+  let target: string | null = null;
+  if (text.startsWith("/") || /^https?:\/\//i.test(text)) {
+    target = text;
+  } else {
+    const schemeless = /^(?:(?:[a-z0-9-]+\.)+[a-z]{2,}|localhost)(?::\d+)?(\/.*)$/i.exec(text);
+    if (schemeless) target = schemeless[1]!;
+  }
+  if (!target) return false;
   try {
-    return isSecretPath(new URL(text, BASE).pathname);
+    const url = new URL(target, BASE);
+    return isSecretPath(url.pathname) || (url.hash.length > 1 && isHashSecretPath(url.hash.slice(1)));
   } catch {
     return false;
   }
+}
+
+function redactParam(whole: string, separator: string, key: string, value: string) {
+  return SECRET_KEYS.has(decoded(key).toLowerCase()) || pointsAtSecret(value) ? `${separator}${key}=[redacted]` : whole;
+}
+
+function redactFragment(hash: string): string {
+  if (!hash) return "";
+  const body = hash.slice(1);
+  if (/^https?:\/\//i.test(body)) return `#${redactCandidate(body)}`;
+  if (body.startsWith("/") || /^[^=?&#]+\//.test(body)) {
+    const template = secretRouteTemplate(body);
+    if (template) return `#${template}`;
+  }
+  return hash.replace(PARAM, redactParam);
+}
+
+function redactTail(tail: string): string {
+  if (!tail) return "";
+  const hashIndex = tail.indexOf("#");
+  const query = hashIndex < 0 ? tail : tail.slice(0, hashIndex);
+  const hash = hashIndex < 0 ? "" : tail.slice(hashIndex);
+  return query.replace(PARAM, redactParam) + redactFragment(hash);
 }
 
 function redactCandidate(candidate: string) {
@@ -139,14 +175,20 @@ function redactCandidate(candidate: string) {
       origin = url.origin;
       pathname = url.pathname;
     } catch {
-      return candidate;
+      // Malformed host/port (e.g. `:99999`): split authority from path so secret segments still redact.
+      const slash = head.indexOf("/", head.indexOf("://") + 3);
+      origin = slash < 0 ? head : head.slice(0, slash);
+      pathname = slash < 0 ? "/" : head.slice(slash);
     }
+  } else if (!head.startsWith("/")) {
+    const slash = head.indexOf("/");
+    origin = slash < 0 ? head : head.slice(0, slash);
+    pathname = slash < 0 ? "/" : head.slice(slash);
   }
   const routeTemplate = secretRouteTemplate(pathname);
   // A secret page keeps only its template: no query, no fragment.
   if (routeTemplate) return `${origin}${routeTemplate}`;
-  return head + tail.replace(PARAM, (whole, separator: string, key: string, value: string) =>
-    SECRET_KEYS.has(decoded(key).toLowerCase()) || pointsAtSecret(value) ? `${separator}${key}=[redacted]` : whole);
+  return head + redactTail(tail);
 }
 
 /** For free text that may hold URLs (error reports): every URL or path in it, with its secrets removed. */
