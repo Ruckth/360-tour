@@ -4,14 +4,39 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
 import { CreditCard, Landmark } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Button } from "@/components/ui/button";
-import { useTranslations } from "@/platform/intl";
+import { useLocale, useTranslations } from "@/platform/intl";
 import { HostedPayChoice } from "./HostedPayChoice";
 import { TrustRow } from "./TrustRow";
 
 // The transfer screen and its QR libraries load only once a guest has a transfer to show.
 const TransferInstructions = lazy(() => import("./TransferInstructions").then(module => ({ default: module.TransferInstructions })));
+
+/**
+ * The lazy transfer screen. If its code can't load (a deploy replaced the chunk, the connection
+ * dropped), say where the transfer stands and offer a reload: never a card button, because the
+ * guest may already have sent the money. A failed lazy import stays failed until the page reloads.
+ */
+function TransferScreen(props: ComponentProps<typeof TransferInstructions>) {
+  const t = useTranslations("Pay");
+  const locale = useLocale();
+  const { check } = props;
+  const message = check.state === "submitted"
+    ? t("checking", { time: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(check.holdUntil) })
+    : check.state === "confirmed" ? t("confirmed", { receipt: check.receiptNumber ?? "" }) : t("loadError");
+  return (
+    <InlineErrorBoundary message="" renderFallback={() => (
+      <div role="alert" className="space-y-2 text-sm">
+        <p>{message}</p>
+        {check.state !== "confirmed" && <Button type="button" variant="outline" onClick={() => window.location.reload()}>{t("reload")}</Button>}
+      </div>
+    )}>
+      <Suspense fallback={null}><TransferInstructions {...props} /></Suspense>
+    </InlineErrorBoundary>
+  );
+}
 
 export type PayRail = "card" | "transfer" | "promptpay";
 
@@ -29,8 +54,9 @@ export function payRailOrder(locale: string): PayRail[] {
  * while the server offers it. With card the only way, the page's own Pay button (`payButton`) shows
  * alone, as before the switches existed; `payButton(true)` is its waiting state while the ways to pay
  * load. `initialRail` is the rail the guest picked on the details step, so it opens in one tap.
+ * `onStayChanged` runs once Stripe stops confirming a payment, so the page reads the stay again.
  */
-export function StayPayMethods({ bookingId, accessToken, locale, initialRail, acceptedTerms, onPayByCard, cardBusy, payButton }: {
+export function StayPayMethods({ bookingId, accessToken, locale, initialRail, acceptedTerms, onPayByCard, cardBusy, payButton, onStayChanged }: {
   bookingId: Id<"bookings">;
   accessToken: string;
   locale: string;
@@ -40,6 +66,7 @@ export function StayPayMethods({ bookingId, accessToken, locale, initialRail, ac
   /** Card checkout is starting, or Pay is not ready yet: no way to pay can start. */
   cardBusy?: boolean;
   payButton: (waiting: boolean) => ReactNode;
+  onStayChanged?: () => void;
 }) {
   const t = useTranslations("Pay");
   const hosted = useTranslations("HostedPay");
@@ -57,12 +84,22 @@ export function StayPayMethods({ bookingId, accessToken, locale, initialRail, ac
     staged.current = true;
     void startTransfer({ bookingId, accessToken, ...(acceptedTerms ? { acceptedTerms } : {}) }).catch(() => setError(true));
   }, [stagedTransfer, startTransfer, bookingId, accessToken, acceptedTerms]);
+  // Stripe has decided (Thai QR): the stay may be paid now, so Pay must not come back on stale data.
+  const processing = options?.hosted.processing;
+  const wasProcessing = useRef(false);
+  useEffect(() => {
+    if (processing) wasProcessing.current = true;
+    else if (processing === false && wasProcessing.current) {
+      wasProcessing.current = false;
+      onStayChanged?.();
+    }
+  }, [processing, onStayChanged]);
   if (options === undefined) return <>{payButton(true)}<TrustRow methods={["card"]} /></>;
 
   const { offered, check } = options.transfer;
   // A sent or settled transfer is the stay's payment now; card returns only if staff release it.
   if (check && (check.state === "submitted" || check.state === "confirmed")) {
-    return <Suspense fallback={null}><TransferInstructions bookingId={bookingId} accessToken={accessToken} check={check} /></Suspense>;
+    return <TransferScreen bookingId={bookingId} accessToken={accessToken} check={check} />;
   }
   // Stripe is still confirming a payment: nothing new starts until it succeeds or fails.
   if (options.hosted.processing) return <p role="status" className="text-sm">{hosted("processing")}</p>;
@@ -104,14 +141,12 @@ export function StayPayMethods({ bookingId, accessToken, locale, initialRail, ac
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{t("error")}</p>}
       <TrustRow methods={rails} />
-      <Suspense fallback={null}>
-        {rail === "transfer" && openCheck && (
-          <TransferInstructions bookingId={bookingId} accessToken={accessToken} check={openCheck} onPayByCard={onPayByCard} />
-        )}
-        {rail === "transfer" && check?.state === "closed" && !openCheck && offered && (
-          <TransferInstructions bookingId={bookingId} accessToken={accessToken} check={check} onRetry={chooseTransfer} onPayByCard={onPayByCard} />
-        )}
-      </Suspense>
+      {rail === "transfer" && openCheck && (
+        <TransferScreen bookingId={bookingId} accessToken={accessToken} check={openCheck} onPayByCard={onPayByCard} />
+      )}
+      {rail === "transfer" && check?.state === "closed" && !openCheck && offered && (
+        <TransferScreen bookingId={bookingId} accessToken={accessToken} check={check} onRetry={chooseTransfer} onPayByCard={onPayByCard} />
+      )}
     </div>
   );
 }

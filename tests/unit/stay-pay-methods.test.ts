@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import type { Id } from "convex/_generated/dataModel";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { act, createElement } from "react";
@@ -50,6 +51,33 @@ const offer = (current: GuestTransferCheck | null, offered = true, processing = 
     guestLocale: null,
   };
 };
+
+/** Files and packages reached by static, non-type imports (dynamic import() is not followed). */
+function staticImports(entry: string) {
+  const project = process.cwd();
+  const local = (from: string, spec: string) => {
+    const base = spec.startsWith("@/") ? join(project, "src", spec.slice(2))
+      : /^convex\/(?!(server|values|browser|react|react-clerk)$)/.test(spec) ? join(project, spec)
+        : spec.startsWith(".") ? resolve(dirname(from), spec) : null;
+    if (!base) return null;
+    return [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, join(base, "index.ts"), join(base, "index.tsx")]
+      .find(candidate => existsSync(candidate) && statSync(candidate).isFile()) ?? null;
+  };
+  const files = new Set<string>();
+  const packages = new Set<string>();
+  const queue = [join(project, entry)];
+  while (queue.length) {
+    const file = queue.pop()!;
+    if (files.has(file)) continue;
+    files.add(file);
+    for (const [, spec] of readFileSync(file, "utf8").matchAll(/^\s*(?:import|export)\s+(?!type\s)(?:[^"';]*?\sfrom\s+)?["']([^"']+)["']/gm)) {
+      const next = local(file, spec!);
+      if (next) queue.push(next);
+      else if (!spec!.startsWith(".")) packages.add(spec!.startsWith("@") ? spec!.split("/").slice(0, 2).join("/") : spec!.split("/")[0]!);
+    }
+  }
+  return { files: [...files].map(file => file.slice(project.length + 1)), packages: [...packages] };
+}
 
 let root: Root;
 let host: HTMLDivElement;
@@ -121,11 +149,15 @@ describe("ways to pay a stay (W1a)", () => {
     expect([...host.querySelectorAll('[data-testid="pay-trust-row"] li')].map(item => item.textContent)).toEqual(["transfer", "card"]);
   });
 
-  it("loads the transfer screen and its QR libraries only on demand", () => {
-    const source = readFileSync("src/components/pay/StayPayMethods.tsx", "utf8");
-    expect(source).not.toMatch(/^import [^;]*["']\.\/TransferInstructions["']/m);
-    expect(source).toContain('import("./TransferInstructions")');
-    expect(source).not.toMatch(/qrcode-generator|thai-qr/);
+  it("keeps the transfer screen and its QR libraries out of everything the pay page loads up front", () => {
+    const upFront = staticImports("src/start-app/routes/{-$locale}.booking.pay.tsx");
+    expect(upFront.files).toContain("src/components/pay/StayPayMethods.tsx");
+    expect(upFront.files.filter(file => /\/(TransferInstructions\.tsx|thai-qr\.ts)$/.test(file))).toEqual([]);
+    expect(upFront.packages).not.toContain("qrcode-generator");
+    // The walk does find them behind the lazy import, so a static import anywhere above would fail this.
+    const lazy = staticImports("src/components/pay/TransferInstructions.tsx");
+    expect(lazy.files).toContain("src/lib/booking/thai-qr.ts");
+    expect(lazy.packages).toContain("qrcode-generator");
   });
 
   it("starts nothing new while Stripe is still confirming a payment", async () => {
@@ -163,6 +195,14 @@ describe("ways to pay a stay (W1a)", () => {
     expect(state.markSent).toHaveBeenCalledWith({ bookingId, accessToken, checkId: "check1" });
     // Card stays open until the guest sends.
     expect(button("payByCard")).toBeDefined();
+  });
+
+  it("never steers a guest to card when recording a sent transfer fails", async () => {
+    offer(check());
+    state.markSent.mockRejectedValue(new Error("offline"));
+    await render({ initialRail: "transfer" });
+    await click(button("sent"));
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("sentError");
   });
 
   it("shows no QR without a PromptPay ID", async () => {

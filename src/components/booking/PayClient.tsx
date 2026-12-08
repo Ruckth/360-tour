@@ -101,6 +101,12 @@ export function PayClient({
     ? depositOffer && booking.status === "confirmed" ? t("stayDepositHeld") : t(booking.payState === "settled" ? "paySettled" : booking.payState === "expired" ? "payHoldExpired" : "payClosed")
     : "";
 
+  // Read the stay again (and let the ways to pay load again) before offering Pay.
+  function rereadStay() {
+    setChecking(true);
+    setCheckRun((current) => current + 1);
+  }
+
   async function confirmPayment() {
     // Checkout starts only for a verified stay with a balance still due online.
     if (!payable || !agreementReady || loading || checking || needsStatusCheck) return;
@@ -113,8 +119,12 @@ export function PayClient({
       if (err instanceof ConvexError && (err.data?.code === "terms_changed" || err.data?.code === "stay_range_changed")) {
         setAgreedVersion(null);
         setTermsChanged(true);
-        setChecking(true);
-        setCheckRun((current) => current + 1);
+        rereadStay();
+        return;
+      }
+      // A sent bank transfer holds the stay: show its check again, not "could not confirm" and Pay.
+      if (err instanceof ConvexError && err.data?.code === "transfer_waiting") {
+        rereadStay();
         return;
       }
       if (err instanceof ConvexError && err.data?.code === "stay_range_provider_amount") {
@@ -262,10 +272,10 @@ export function PayClient({
           ) : booking && !payable ? null : payable && !booking.rangeOffer ? (
             // Ranged stays keep the single Pay button: transfer and Thai QR refuse them. If the ways to
             // pay cannot load, the page falls back to that button, as before they existed.
-            <InlineErrorBoundary message="" resetKey={link} renderFallback={() => payButton(false)}>
+            <InlineErrorBoundary message="" resetKey={`${link}:${checkRun}`} renderFallback={() => payButton(false)}>
               <StayPayMethods bookingId={booking._id} accessToken={accessToken} locale={locale}
                 acceptedTerms={pendingTerms && agreementReady ? { version: pendingTerms.version, locale } : undefined}
-                onPayByCard={confirmPayment} cardBusy={loading || checking || !agreementReady} payButton={payButton} />
+                onPayByCard={confirmPayment} cardBusy={loading || checking || !agreementReady} payButton={payButton} onStayChanged={rereadStay} />
             </InlineErrorBoundary>
           ) : payButton(false)}
           <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm font-medium text-muted-foreground">

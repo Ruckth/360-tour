@@ -147,7 +147,8 @@ export function TransferInstructions({ bookingId, accessToken, check, onPayByCar
             }
           }}>{t("sent")}</Button>
           {onPayByCard && <Button type="button" variant="outline" className="w-full" onClick={onPayByCard}>{t("payByCard")}</Button>}
-          {error && <p role="alert" className="text-sm text-destructive">{t("error")}</p>}
+          {/* They have usually sent the money already: never steer them to card here. */}
+          {error && <p role="alert" className="text-sm text-destructive">{t("sentError")}</p>}
         </div>
       ) : (
         <Alert><AlertDescription>{t("checking", { time: time(check.holdUntil) })}</AlertDescription></Alert>
