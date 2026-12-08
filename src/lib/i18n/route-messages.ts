@@ -31,7 +31,8 @@ export const SHARED_GUEST_NAMESPACES = [
  * `BookingDocuments` is server-only.
  */
 export const ROUTE_SCOPED_NAMESPACES = {
-  home: ["Home"],
+  // Home opens the villa 360 tour overlay in place (VillaCard → TourViewer), so it needs the tour text too.
+  home: ["Home", "Rooms", "Tour", "TourConclusions", "TourSnippets"],
   room: ["Rooms", "Tour", "TourConclusions", "TourSnippets"],
   pay: ["HostedPay", "Pay", "PayTrust", "ServiceCatalog", "ServicePayment"],
   success: ["HostedPay"],

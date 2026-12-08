@@ -24,9 +24,14 @@ import { GLOBAL_NOT_FOUND_MESSAGE, withRootNotFoundHead } from "../not-found";
 import { pathLocale } from "../request-locale";
 import cssUrl from "../start.css?url";
 
-const LazyPublicSiteShell = lazy(() =>
-  import("@/components/global/SiteShell").then((module) => ({ default: module.PublicSiteShell })),
-);
+const importPublicShell = () => import("@/components/global/SiteShell");
+const LazyPublicSiteShell = lazy(() => importPublicShell().then((module) => ({ default: module.PublicSiteShell })));
+// Guest pages: start fetching the shell chunk as soon as the entry runs, not when React first renders it,
+// so the header, footer and chat button hydrate as early as they did when the shell was in the entry chunk.
+if (typeof window !== "undefined") {
+  const shell = shellRequestForPath(window.location.pathname);
+  if (shell.guest || shell.auth) void importPublicShell();
+}
 
 const loadShell = createServerFn({ method: "GET" })
   .validator(validateShellInput)
