@@ -55,8 +55,8 @@ export function payRailOrder(locale: string): PayRail[] {
  * while the server offers it. With card the only way, the page's own Pay button (`payButton`) shows
  * alone, as before the switches existed; `payButton(true)` is its waiting state while the ways to pay
  * load. `initialRail` is the rail the guest picked on the details step, so it opens in one tap.
- * `onStayChanged` runs once a payment we were waiting on is decided (Stripe stops confirming, or staff
- * confirm or release a sent transfer), so the page reads the stay again.
+ * `onStayChanged` runs once a payment we were waiting on is decided (Stripe stops confirming, staff
+ * confirm or release a sent transfer, or open bank details close), so the page reads the stay again.
  */
 export function StayPayMethods({ bookingId, accessToken, locale, amountDue, initialRail, acceptedTerms, onPayByCard, cardBusy, payButton, onStayChanged }: {
   bookingId: Id<"bookings">;
@@ -88,9 +88,11 @@ export function StayPayMethods({ bookingId, accessToken, locale, amountDue, init
     staged.current = true;
     void startTransfer({ bookingId, accessToken, ...(acceptedTerms ? { acceptedTerms } : {}) }).catch(() => setError(true));
   }, [stagedTransfer, startTransfer, bookingId, accessToken, acceptedTerms]);
-  // A payment we were waiting on is decided (Stripe for Thai QR, staff for a sent transfer): the stay
-  // may be paid, or due again with a new hold, so the page must not keep its old amount or Pay.
-  const waiting = options && (options.hosted.processing || options.transfer.check?.state === "submitted");
+  // A payment we were waiting on is decided (Stripe for Thai QR, staff for a sent transfer), or open
+  // bank details closed (the clock ends an unsent one with the date hold): the stay may be paid, due
+  // again with a new hold, or ended, so the page must not keep its old amount or Pay.
+  const transferState = options?.transfer.check?.state;
+  const waiting = options && (options.hosted.processing || transferState === "reserved" || transferState === "submitted");
   const wasWaiting = useRef(false);
   useEffect(() => {
     if (waiting) wasWaiting.current = true;
@@ -110,8 +112,8 @@ export function StayPayMethods({ bookingId, accessToken, locale, amountDue, init
   if (options.hosted.processing) return <p role="status" className="text-sm">{hosted("processing")}</p>;
   const rails = payRailOrder(locale).filter(item => item === "card"
     || (item === "promptpay" ? options.hosted.promptpay.offered : offered || check?.state === "reserved"));
-  // A transfer the guest sent was closed without the money: say why, whatever they choose next.
-  // Unsent closed checks show on tapping Bank transfer.
+  // A transfer closed without the money that the guest may have sent: say why, whatever they choose
+  // next. A check closed because they chose card shows only on tapping Bank transfer.
   const releasedCheck = releasedTransfer(check, amountDue);
   const released = releasedCheck ? <ReleasedTransferNotice check={releasedCheck} /> : null;
   if (rails.length === 1) return <>{released}{payButton(false)}<TrustRow methods={rails} /></>;

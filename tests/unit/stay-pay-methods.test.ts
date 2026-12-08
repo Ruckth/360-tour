@@ -226,7 +226,7 @@ describe("ways to pay a stay (W1a)", () => {
     expect(host.textContent).toBe('confirmed:{"receipt":"R-000042"}');
   });
 
-  it("explains a closed transfer up front only if it was sent and still concerns what the stay owes", () => {
+  it("explains a closed transfer up front unless the guest chose card, while it still concerns what the stay owes", () => {
     const due = 2_167_500;
     const sent = { submittedAt: Date.parse("2026-11-14T04:00:00Z") };
     const shown = (patch: Partial<GuestTransferCheck>, amountDue = due) => releasedTransfer(check(patch), amountDue) !== null;
@@ -236,17 +236,20 @@ describe("ways to pay a stay (W1a)", () => {
     expect(shown({ state: "closed", closeReason: "not_found", ...sent }, 300_000)).toBe(false);
     // Closed at "I've sent it" itself, before `submittedAt` is written, because the amount changed.
     expect(shown({ state: "closed", closeReason: "stay_changed" }, 1_800_000)).toBe(true);
+    // The clock closed bank details the guest never marked sent: they may have paid in their banking app.
+    expect(shown({ state: "closed", closeReason: "not_sent" })).toBe(true);
+    expect(shown({ state: "closed", closeReason: "not_sent" }, 300_000)).toBe(false);
+    // They chose card on purpose.
     expect(shown({ state: "closed", closeReason: "card_chosen" })).toBe(false);
-    expect(shown({ state: "closed", closeReason: "not_sent" })).toBe(false);
     expect(shown({ state: "submitted", ...sent })).toBe(false);
     expect(releasedTransfer(null, due)).toBeNull();
   });
 
-  it("explains a released transfer and lets the guest try again or pay by card", async () => {
-    offer(check({ state: "closed", closeReason: "not_found" }));
+  it("on Bank transfer, explains details closed for card and lets the guest try again or pay by card", async () => {
+    offer(check({ state: "closed", closeReason: "card_chosen" }));
     await render({ initialRail: "transfer" });
     expect(state.startTransfer).not.toHaveBeenCalled();
-    expect(host.textContent).toContain("closed.not_found");
+    expect(host.textContent).toContain("closed.card_chosen");
     await click(button("tryAgain"));
     expect(state.startTransfer).toHaveBeenCalledTimes(1);
   });

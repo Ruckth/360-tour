@@ -359,19 +359,23 @@ describe("WIRE-1 ways to pay on the pay page", () => {
     expect(document.body.textContent!.split(en.Pay.closed.not_found)).toHaveLength(2);
   });
 
-  it("leaves an unsent, closed transfer's reason behind Bank transfer", async () => {
+  it("leaves the reason behind Bank transfer when the guest chose card instead", async () => {
     live.payOptions = { ...cardOnly, transfer: { offered: true, blocker: null, check: { ...submittedCheck, state: "closed", closeReason: "card_chosen", submittedAt: null } } };
     client.query.mockResolvedValue(booking);
     await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
     expect(document.body.textContent).not.toContain(en.Pay.closed.card_chosen);
   });
 
-  it("on a later visit, says a transfer was cancelled because the stay changed at \"I've sent it\"", async () => {
-    // Closed before `submittedAt` is written, and for an amount the stay no longer owes.
-    live.payOptions = { ...cardOnly, transfer: { offered: true, blocker: null, check: { ...submittedCheck, state: "closed", closeReason: "stay_changed", submittedAt: null, amountMinor: 1800000 } } };
+  it.each([
+    // Closed at "I've sent it" before `submittedAt` is written, for an amount the stay no longer owes.
+    ["stay_changed", 1800000],
+    // The clock closed details never marked sent; the guest may have paid in their banking app.
+    ["not_sent", 2000000],
+  ] as const)("on a later visit to a payable stay, says why unmarked bank details closed (%s)", async (closeReason, amountMinor) => {
+    live.payOptions = { ...cardOnly, transfer: { offered: true, blocker: null, check: { ...submittedCheck, state: "closed", closeReason, submittedAt: null, amountMinor } } };
     client.query.mockResolvedValue(booking);
     await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
-    expect([...document.querySelectorAll('[role="status"]')].map((item) => item.textContent)).toContain(en.Pay.closed.stay_changed);
+    expect([...document.querySelectorAll('[role="status"]')].map((item) => item.textContent)).toContain(en.Pay.closed[closeReason]);
     expect(buttons().map(label)).toEqual([en.Pay.card, en.Pay.transfer]);
   });
 
@@ -406,21 +410,39 @@ describe("WIRE-1 ways to pay on the pay page", () => {
     reasonThenHold(en.Pay.closed.not_found, en.Booking.payHoldExpired);
   });
 
+  it("says why open bank details closed when the hold ran out before \"I've sent it\", while the page is open", async () => {
+    const reserved = { ...submittedCheck, state: "reserved", submittedAt: null };
+    live.payOptions = { ...cardOnly, transfer: { offered: true, blocker: null, check: reserved } };
+    client.query.mockResolvedValueOnce(booking).mockResolvedValue(endedStay);
+    const page = () => createElement(PayClient, { bookingId: "b1", accessToken: "secret" });
+    await show(page());
+    await act(async () => buttons().find((button) => label(button) === en.Pay.transfer)!.click());
+    await settle();
+    expect(buttons().some((button) => button.textContent === en.Pay.sent)).toBe(true);
+    // The clock closes the unsent check at the hold's end, which cancels the stay.
+    live.payOptions = { ...cardOnly, transfer: { offered: false, blocker: "not_payable", check: { ...reserved, state: "closed", closeReason: "not_sent" } } };
+    await show(page());
+    await settle();
+    expect(client.query).toHaveBeenCalledTimes(2);
+    reasonThenHold(en.Pay.closed.not_sent, en.Booking.payHoldExpired);
+  });
+
   it.each([
     ["deadline", "expired", en.Booking.payHoldExpired],
     ["not_found", "closed", en.Booking.payClosed],
     ["stay_changed", "expired", en.Booking.payHoldExpired],
-  ] as const)("says why a sent transfer closed (%s) on a later visit to a %s stay", async (closeReason, payState, hold) => {
-    const sent = closeReason === "stay_changed" ? { submittedAt: null, amountMinor: 1800000 } : {};
+    ["not_sent", "expired", en.Booking.payHoldExpired],
+  ] as const)("says why a transfer closed (%s) on a later visit to a %s stay", async (closeReason, payState, hold) => {
+    const sent = closeReason === "stay_changed" ? { submittedAt: null, amountMinor: 1800000 } : closeReason === "not_sent" ? { submittedAt: null } : {};
     live.payOptions = { ...cardOnly, transfer: { offered: false, blocker: "not_payable", check: { ...submittedCheck, state: "closed", closeReason, ...sent } } };
     client.query.mockResolvedValue({ ...endedStay, payState });
     await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
     reasonThenHold(en.Pay.closed[closeReason], hold);
   });
 
-  it("adds nothing to an ended stay whose transfer was never sent, or that has none", async () => {
+  it("adds nothing to an ended stay whose guest chose card over the transfer, or that has none", async () => {
     client.query.mockResolvedValue(endedStay);
-    for (const check of [null, { ...submittedCheck, state: "closed", closeReason: "not_sent", submittedAt: null }]) {
+    for (const check of [null, { ...submittedCheck, state: "closed", closeReason: "card_chosen", submittedAt: null }]) {
       live.payOptions = { ...cardOnly, transfer: { offered: false, blocker: "not_payable", check } };
       await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
       reasonThenHold(null, en.Booking.payHoldExpired);

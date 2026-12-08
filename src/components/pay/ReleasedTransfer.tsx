@@ -8,16 +8,17 @@ import { useTranslations } from "@/platform/intl";
 import type { GuestTransferCheck } from "./TransferInstructions";
 
 /**
- * The stay's latest transfer (the server sends no other), if the guest sent it and it was closed
- * without the money, and it still concerns what the stay owes. `stay_changed` is set at "I've sent
- * it" itself, before `submittedAt` is written, so it counts as sent; it closes because the amount
- * changed, so it shows whatever is due now. Any other closed check shows only while its amount is
- * still the amount due: once the guest has paid another way, a later balance is a new matter.
+ * The stay's latest transfer (the server sends no other), if it closed without the money and the
+ * guest may have sent some, and it still concerns what the stay owes. Only `card_chosen` stays quiet:
+ * the guest picked card on purpose. `not_sent` shows too, because paying happens in a banking app and
+ * a guest who paid may never come back to tap "I've sent it"; its text is conditional ("if you did
+ * send money"). `stay_changed` closes because the amount changed, so it shows whatever is due now.
+ * Any other check shows only while its amount is still the amount due: once the guest has paid
+ * another way, a later balance is a new matter.
  */
 export function releasedTransfer(check: GuestTransferCheck | null, amountDue: number) {
-  if (check?.state !== "closed") return null;
-  if (check.closeReason === "stay_changed") return check;
-  return check.submittedAt !== null && check.amountMinor === amountDue ? check : null;
+  if (check?.state !== "closed" || check.closeReason === "card_chosen") return null;
+  return check.closeReason === "stay_changed" || check.amountMinor === amountDue ? check : null;
 }
 
 /** Why the transfer was closed: this page is the only place the guest learns it (no email goes out). */
