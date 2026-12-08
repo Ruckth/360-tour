@@ -124,3 +124,168 @@ it('retries one unfinished attempt with the same Stripe key and request body', a
   expect(calls).toHaveLength(2);
   expect(calls[1]).toEqual(calls[0]);
 });
+
+// ── W1a-2: Thai QR (PromptPay) and card on Stripe's hosted page ─────────────────────────────────
+
+const STRIPE_VERSION = '2026-11-18.endive';
+type StripeCall = { url: string; method: string; headers: Record<string, string>; body: URLSearchParams | null };
+
+async function hostedSetup({ guestEmail = 'Owner@Example.com', switchOn = true } = {}) {
+  vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_hosted');
+  vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_test_hosted');
+  vi.stubEnv('SITE_URL', 'https://example.com');
+  const t = convexTest(schema, modules);
+  const owner = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'owner' });
+  await t.run(ctx => ctx.db.insert('properties', { slug: 'villa', name: 'Villa', tagline: '', description: '', pricePerNight: 10000, currency: 'THB', maxGuests: 2, bedrooms: 1, bathrooms: 1, area: 40, images: [], amenities: [], tourRoomIds: [], directDiscountPercent: 0, status: 'active' }));
+  const { bookingId, accessToken } = await t.mutation(api.bookings.bookings.create, { propertySlug: 'villa', guestName: 'Guest', guestEmail, guestPhone: '+66123456789', checkIn: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10), checkOut: new Date(Date.now() + 32 * 86_400_000).toISOString().slice(0, 10), guests: 2 });
+  // The owner set a two-hour unpaid hold: Thai QR needs 32 minutes of it left.
+  const holdEnd = Date.now() + 2 * 60 * 60_000;
+  await t.run(ctx => ctx.db.patch(bookingId, { unpaidHoldExpiresAt: holdEnd }));
+  if (switchOn) await owner.mutation(api.settings.guestPayments.update, { expectedRevision: 0, stripeHostedPromptPay: true });
+  const calls: StripeCall[] = [];
+  const replies: Array<(call: StripeCall) => Response | Promise<Response>> = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const call = { url, method: init?.method ?? 'GET', headers: { ...(init?.headers as Record<string, string>) }, body: (init?.body as URLSearchParams | undefined) ?? null };
+    calls.push(call);
+    const reply = replies.shift();
+    if (!reply) throw new Error(`Unexpected Stripe call ${url}`);
+    return await reply(call);
+  }));
+  const session = (id: string) => () => new Response(JSON.stringify({ id, url: `https://checkout.stripe.com/${id}`, expires_at: Math.floor(Date.now() / 1000) + 1800 }));
+  const pay = (method?: 'card' | 'promptpay', locale?: string) => t.action(api.bookings.payments.stripe.createCheckout, { bookingId, accessToken, ...(method ? { method } : {}), ...(locale ? { locale } : {}) });
+  const read = () => t.run(ctx => ctx.db.get(bookingId)).then(b => b!);
+  return { t, owner, bookingId, accessToken, holdEnd, calls, replies, session, pay, read };
+}
+
+it('offers Thai QR only with its switch on, and only to the owner\'s own stay until the test is confirmed', async () => {
+  const off = await hostedSetup({ switchOn: false });
+  await expect(off.pay('promptpay')).rejects.toThrow('Thai QR is not available');
+  expect(off.calls).toHaveLength(0);
+  expect((await off.t.query(api.bookings.transferChecks.stayPayOptions, { bookingId: off.bookingId, accessToken: off.accessToken })).hosted)
+    .toEqual({ card: true, promptpay: { offered: false, blocker: 'off' }, processing: false });
+  expect((await off.owner.query(api.settings.guestPayments.get, {})).readiness).toMatchObject({ card: true, promptpay: 'off', newStayHoldMinutes: 30 });
+
+  const guest = await hostedSetup({ guestEmail: 'guest@example.com' });
+  expect((await guest.owner.query(api.settings.guestPayments.get, {})).readiness.promptpay).toBe('trial');
+  await expect(guest.pay('promptpay')).rejects.toThrow('Thai QR is not available');
+
+  const own = await hostedSetup();
+  expect((await own.t.query(api.bookings.transferChecks.stayPayOptions, { bookingId: own.bookingId, accessToken: own.accessToken })).hosted.promptpay)
+    .toEqual({ offered: true, blocker: null });
+  // A Stripe account without its keys can't be switched on.
+  vi.stubEnv('STRIPE_SECRET_KEY', '');
+  const bare = convexTest(schema, modules);
+  const bareOwner = await asTestOwner(bare, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'owner' });
+  await expect(bareOwner.mutation(api.settings.guestPayments.update, { expectedRevision: 0, stripeHostedPromptPay: true })).rejects.toThrow('Connect Stripe');
+});
+
+it('freezes Thai QR into the request, key and localized links, and never extends the date hold', async () => {
+  const { pay, calls, replies, session, read, bookingId, holdEnd } = await hostedSetup();
+  replies.push(session('cs_qr'));
+  expect((await pay('promptpay', 'th')).url).toBe('https://checkout.stripe.com/cs_qr');
+  const [create] = calls;
+  expect(create.headers['Idempotency-Key']).toBe(`booking-${bookingId}-1-promptpay`);
+  expect(create.headers['Stripe-Version']).toBe(STRIPE_VERSION);
+  expect(Object.fromEntries(create.body!)).toMatchObject({
+    'payment_method_types[0]': 'promptpay', locale: 'th', 'metadata[attempt]': '1', 'metadata[method]': 'promptpay',
+    'line_items[0][price_data][unit_amount]': '20000', 'line_items[0][price_data][currency]': 'thb',
+  });
+  expect(create.body!.get('success_url')).toMatch(/^https:\/\/example\.com\/th\/booking\/success\?bookingId=/);
+  expect(create.body!.get('cancel_url')).toMatch(/^https:\/\/example\.com\/th\/booking\/pay\?bookingId=/);
+  // One hour, but never past the stay's own date hold.
+  expect(Number(create.body!.get('expires_at')) * 1000).toBeLessThanOrEqual(Math.min(holdEnd, Date.now() + 60 * 60_000));
+  expect(await read()).toMatchObject({ stripeCheckoutSessionId: 'cs_qr', stripeCheckoutMethod: 'promptpay' });
+  // Reopening the same way to pay reuses the session; nothing new is created.
+  expect((await pay('promptpay', 'th')).url).toBe('https://checkout.stripe.com/cs_qr');
+  expect(calls).toHaveLength(1);
+});
+
+it('expires the open session at Stripe before another way to pay, and refuses when it already completed', async () => {
+  const { pay, calls, replies, session, read, bookingId, t } = await hostedSetup();
+  replies.push(session('cs_qr'));
+  await pay('promptpay', 'en');
+  replies.push(() => new Response(JSON.stringify({ id: 'cs_qr', status: 'expired' })), session('cs_card'));
+  expect((await pay('card', 'en')).url).toBe('https://checkout.stripe.com/cs_card');
+  expect(calls.slice(1).map(c => `${c.method} ${c.url}`)).toEqual([
+    'POST https://api.stripe.com/v1/checkout/sessions/cs_qr/expire', 'POST https://api.stripe.com/v1/checkout/sessions',
+  ]);
+  expect(calls[2].headers['Idempotency-Key']).toBe(`booking-${bookingId}-2`);
+  expect(calls[2].body!.get('payment_method_types[0]')).toBe('card');
+  expect(await read()).toMatchObject({ stripeCheckoutSessionId: 'cs_card', stripeCheckoutMethod: 'card', status: 'pending' });
+  const switched = await t.run(ctx => ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', 'cs_qr')).unique());
+  expect(switched?.expiredRevision).toBeTypeOf('number');
+  // The card page was already paid (or is being paid): Thai QR does not open over it.
+  replies.push(() => new Response(JSON.stringify({ error: { message: 'not expirable' } }), { status: 400 }), () => new Response(JSON.stringify({ id: 'cs_card', status: 'complete' })));
+  await expect(pay('promptpay')).rejects.toThrow('checking your payment');
+  expect(await read()).toMatchObject({ stripeCheckoutSessionId: 'cs_card' });
+});
+
+it('retries a lost Thai QR create reply with the same key and body, and adopts money that arrives before the reply is saved', async () => {
+  const { pay, calls, replies, session } = await hostedSetup();
+  replies.push(() => { throw new Error('Connection lost'); }, session('cs_retry'));
+  await expect(pay('promptpay')).rejects.toThrow('Connection lost');
+  expect((await pay('promptpay')).url).toBe('https://checkout.stripe.com/cs_retry');
+  expect(calls).toHaveLength(2);
+  expect(calls[1].headers).toEqual(calls[0].headers);
+  expect(String(calls[1].body)).toBe(String(calls[0].body));
+
+  // The pinned version is frozen with the request: a deploy that moves the pin still replays the old one.
+  const frozen = await hostedSetup();
+  frozen.replies.push(() => { throw new Error('Connection lost'); }, frozen.session('cs_frozen'));
+  await expect(frozen.pay('promptpay')).rejects.toThrow('Connection lost');
+  expect((await frozen.read()).checkoutRequest?.apiVersion).toBe(STRIPE_VERSION);
+  await frozen.t.run(async ctx => {
+    const booking = (await ctx.db.get(frozen.bookingId))!;
+    await ctx.db.patch(frozen.bookingId, { checkoutRequest: { ...booking.checkoutRequest!, apiVersion: '2026-01-28.clover' } });
+  });
+  await frozen.pay('promptpay');
+  expect(frozen.calls.map(call => call.headers['Stripe-Version'])).toEqual([STRIPE_VERSION, '2026-01-28.clover']);
+  expect(frozen.calls[1].headers['Idempotency-Key']).toBe(frozen.calls[0].headers['Idempotency-Key']);
+
+  // A second stay: its reply is lost, and Stripe's signed payment arrives first.
+  const other = await hostedSetup();
+  const { request } = await other.t.mutation(internal.bookings.payments.stripe.beginCheckout, { bookingId: other.bookingId, accessToken: other.accessToken, siteUrl: 'https://example.com', method: 'promptpay' });
+  if (!request) throw new Error('Expected a reserved request');
+  const capture = { bookingId: other.bookingId, sessionId: 'cs_early', amountTotal: 20000, currency: 'thb', paymentIntentId: 'pi_early', methodTypes: ['promptpay'] };
+  // Without our attempt in its metadata a session is not ours to adopt: staff review it.
+  await other.t.mutation(internal.bookings.payments.stripe.receiveCheckout, { ...capture, priorToCutover: false });
+  expect(await other.t.run(ctx => ctx.db.query('stripeCaptureReviews').collect())).toMatchObject([{ sessionId: 'cs_early', reason: 'Checkout session mismatch' }]);
+  await other.t.run(async ctx => { for (const row of await ctx.db.query('stripeCaptureReviews').collect()) await ctx.db.delete(row._id); });
+  await other.t.mutation(internal.bookings.payments.stripe.receiveCheckout, { ...capture, attempt: request.attempt, priorToCutover: false, event: { eventId: 'evt_early', type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000), apiVersion: STRIPE_VERSION } });
+  expect(await other.read()).toMatchObject({ status: 'confirmed', paymentStatus: 'paid', stripeCheckoutSessionId: 'cs_early' });
+  expect(await other.t.run(ctx => ctx.db.query('bookingPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', 'pi_early')).unique()))
+    .toMatchObject({ amount: 20000, provider: 'stripe', tender: 'promptpay' });
+  // The late reply then finds the session paid instead of failing the guest.
+  expect(await other.t.mutation(internal.bookings.payments.stripe.saveCheckoutSession, {
+    bookingId: other.bookingId, accessToken: other.accessToken, sessionId: 'cs_early', url: 'https://checkout.stripe.com/cs_early', expiresAt: request.expiresAt,
+    attempt: request.attempt, total: request.total, currency: request.currency, checkIn: request.checkIn, checkOut: request.checkOut, method: 'promptpay',
+  })).toBe('paid');
+  // A redelivered event replays; another session's method never matches the attempt's.
+  await other.t.mutation(internal.bookings.payments.stripe.receiveCheckout, { ...capture, attempt: request.attempt, priorToCutover: false, event: { eventId: 'evt_early', type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000) } });
+  expect(await other.t.run(ctx => ctx.db.query('stayGatewayEvents').collect())).toMatchObject([{ eventId: 'evt_early', kind: 'captured', tender: 'promptpay', apiVersion: STRIPE_VERSION }]);
+});
+
+it('replays a legacy card request reserved before Thai QR with its original body, key and API version', async () => {
+  const { t, pay, calls, replies, session, bookingId, accessToken, read } = await hostedSetup();
+  const { request } = await t.mutation(internal.bookings.payments.stripe.beginCheckout, { bookingId, accessToken, siteUrl: 'https://example.com' });
+  // As reserved by the previous deploy: no method or language.
+  await t.run(ctx => ctx.db.patch(bookingId, { checkoutRequest: { ...request!, method: undefined, locale: undefined } }));
+  replies.push(session('cs_legacy'));
+  expect((await pay('card', 'th')).url).toBe('https://checkout.stripe.com/cs_legacy');
+  expect(calls[0].headers['Idempotency-Key']).toBe(`booking-${bookingId}-1`);
+  expect(calls[0].headers['Stripe-Version']).toBeUndefined();
+  expect(calls[0].body!.get('locale')).toBeNull();
+  expect(calls[0].body!.get('metadata[attempt]')).toBeNull();
+  expect(calls[0].body!.get('success_url')).toMatch(/^https:\/\/example\.com\/booking\/success\?/);
+  // A legacy completion (no attempt, no method types) is a card payment.
+  await t.mutation(internal.bookings.payments.stripe.receiveCheckout, { bookingId, sessionId: 'cs_legacy', amountTotal: 20000, currency: 'thb', paymentIntentId: 'pi_legacy', priorToCutover: false });
+  expect(await read()).toMatchObject({ paymentStatus: 'paid' });
+  expect((await read()).stripeCheckoutMethod).toBeUndefined();
+  expect(await t.run(ctx => ctx.db.query('bookingPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', 'pi_legacy')).unique()))
+    .toMatchObject({ tender: 'card', provider: 'stripe' });
+  // Thai QR can't pay a request that was reserved for card.
+  await expect(t.mutation(internal.bookings.payments.stripe.saveCheckoutSession, {
+    bookingId, accessToken, sessionId: 'cs_other', url: 'https://checkout.stripe.com/other', expiresAt: Date.now() + 3_600_000,
+    attempt: 1, total: 20000, currency: 'THB', checkIn: request!.checkIn, checkOut: request!.checkOut, method: 'promptpay',
+  })).rejects.toThrow();
+});

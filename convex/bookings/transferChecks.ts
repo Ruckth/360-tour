@@ -15,6 +15,8 @@ import {
   stayTransferBlocker, TRANSFER_CREDIT_HISTORY, transferAccountForCredits, transferError, transferSetup, transferSubject, transferTillReady, type TransferCheck,
 } from './private/transferCheck';
 import { transferCheckState, transferCloseReason } from './transferTables';
+import { promptPayBlocker } from './private/stripeHostedEvents';
+import { stripeConfigured } from '../settings/model';
 import { acceptedTermsInput } from './validators';
 
 /**
@@ -61,21 +63,38 @@ async function otherWaiting(ctx: QueryCtx, subjectHash: string, bookingId: Id<'b
 
 const ANOTHER_WAITING = 'We are still checking another bank transfer from you. Pay this stay by card, or wait until that check finishes.';
 
+const promptPayBlockerValidator = v.union(
+  v.literal('off'), v.literal('currency'), v.literal('ranged'), v.literal('not_payable'), v.literal('amount'), v.literal('hold_short'), v.literal('processing'),
+);
+
 /** What the pay page may offer, and the open or last transfer check. Bank details only for the link holder. */
 export const stayPayOptions = publicQuery({
   reason: 'Booking access-token capability; returns only this stay’s transfer state and the account it was told to pay.',
   args: { bookingId: v.id('bookings'), accessToken: v.string() },
   returns: v.object({
     transfer: v.object({ offered: v.boolean(), blocker: v.union(blocker, v.null()), check: v.union(guestCheck, v.null()) }),
+    /**
+     * W1a-2: Stripe's own page. Card is offered whenever Stripe is set up (the pay page's existing
+     * checkout); Thai QR only while its switch, proof and the stay allow it. `processing`: Stripe is
+     * still confirming a payment on this stay.
+     */
+    hosted: v.object({
+      card: v.boolean(),
+      promptpay: v.object({ offered: v.boolean(), blocker: v.union(promptPayBlockerValidator, v.null()) }),
+      processing: v.boolean(),
+    }),
     guestLocale: v.union(v.string(), v.null()),
   }),
   handler: async (ctx, args) => {
     const booking = guestBooking(await ctx.db.get(args.bookingId), args.accessToken);
     const latest = await latestGuestCheck(ctx, booking);
     const setup = await transferSetup(ctx);
-    const reason = 'blocker' in setup ? setup.blocker : stayTransferBlocker(booking, Date.now());
+    const now = Date.now();
+    const reason = 'blocker' in setup ? setup.blocker : stayTransferBlocker(booking, now);
+    const qr = await promptPayBlocker(ctx, booking, now);
     return {
       transfer: { offered: reason === null, blocker: reason, check: latest ? await guestCheckView(ctx, latest) : null },
+      hosted: { card: stripeConfigured(), promptpay: { offered: qr === null, blocker: qr }, processing: Boolean(booking.stripeCheckoutProcessingAt) },
       guestLocale: booking.guestLocale ?? null,
     };
   },

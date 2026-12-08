@@ -45,6 +45,8 @@ import type * as bookings_maintenance from "../bookings/maintenance.js";
 import type * as bookings_model from "../bookings/model.js";
 import type * as bookings_occupantRegistration from "../bookings/occupantRegistration.js";
 import type * as bookings_payments_stripe from "../bookings/payments/stripe.js";
+import type * as bookings_payments_stripeRefundLedger from "../bookings/payments/stripeRefundLedger.js";
+import type * as bookings_payments_stripeSessions from "../bookings/payments/stripeSessions.js";
 import type * as bookings_private_availabilityWrites from "../bookings/private/availabilityWrites.js";
 import type * as bookings_private_bookingPhone from "../bookings/private/bookingPhone.js";
 import type * as bookings_private_bookingTerms from "../bookings/private/bookingTerms.js";
@@ -63,6 +65,7 @@ import type * as bookings_private_stayCorrections from "../bookings/private/stay
 import type * as bookings_private_stayOverlap from "../bookings/private/stayOverlap.js";
 import type * as bookings_private_stayRange from "../bookings/private/stayRange.js";
 import type * as bookings_private_stays from "../bookings/private/stays.js";
+import type * as bookings_private_stripeHostedEvents from "../bookings/private/stripeHostedEvents.js";
 import type * as bookings_private_transferCheck from "../bookings/private/transferCheck.js";
 import type * as bookings_private_tripAccess from "../bookings/private/tripAccess.js";
 import type * as bookings_private_tripDelivery from "../bookings/private/tripDelivery.js";
@@ -584,6 +587,8 @@ declare const fullApi: ApiFromModules<{
   "bookings/model": typeof bookings_model;
   "bookings/occupantRegistration": typeof bookings_occupantRegistration;
   "bookings/payments/stripe": typeof bookings_payments_stripe;
+  "bookings/payments/stripeRefundLedger": typeof bookings_payments_stripeRefundLedger;
+  "bookings/payments/stripeSessions": typeof bookings_payments_stripeSessions;
   "bookings/private/availabilityWrites": typeof bookings_private_availabilityWrites;
   "bookings/private/bookingPhone": typeof bookings_private_bookingPhone;
   "bookings/private/bookingTerms": typeof bookings_private_bookingTerms;
@@ -602,6 +607,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/private/stayOverlap": typeof bookings_private_stayOverlap;
   "bookings/private/stayRange": typeof bookings_private_stayRange;
   "bookings/private/stays": typeof bookings_private_stays;
+  "bookings/private/stripeHostedEvents": typeof bookings_private_stripeHostedEvents;
   "bookings/private/transferCheck": typeof bookings_private_transferCheck;
   "bookings/private/tripAccess": typeof bookings_private_tripAccess;
   "bookings/private/tripDelivery": typeof bookings_private_tripDelivery;

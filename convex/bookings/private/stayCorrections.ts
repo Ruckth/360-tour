@@ -84,6 +84,9 @@ export async function orderStayPayment(ctx: ReadCtx, orderId: Id<'orders'>, book
 	return rows.find((row) => row.bookingId === bookingId && row.status === 'recorded') ?? rows.find((row) => row.bookingId === bookingId) ?? null;
 }
 
+/** Why a Stripe refund cannot be typed in by hand on a stay paid by Thai QR (cancelling without a refund still works). */
+export const THAI_QR_STRIPE_REFUND = 'Thai QR refunds are made in Stripe and are recorded here automatically when Stripe confirms them. On a stay with a Thai QR payment, record only money returned another way, or cancel without a refund.';
+
 /**
  * Records a refund of money kept on the stay. Validates the amount (whole satang, at most what is
  * refundable now), currency and any payment or order it refers to, then adds it to the booking's
@@ -95,6 +98,13 @@ export async function recordStayRefund(ctx: MutationCtx, booking: Booking, input
 	const requestFingerprint = refundFingerprint(booking._id, input, actor);
 	if (input.method === 'stripe' && await ctx.db.query('stripeRefundCharges').withIndex('by_bookingId', q => q.eq('bookingId', booking._id)).first()) {
 		throw new Error('Stripe refunds on this booking are reconciled automatically. Replay the provider event instead of recording the same returned money by hand.');
+	}
+	if (input.method === 'stripe') {
+		// W1a-2: every Thai QR refund reaches the stay from Stripe's refund events. A hand entry would be
+		// counted again, and one Stripe never sends would hold back every later refund on the stay.
+		const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(201);
+		if (payments.length > 200) throw new Error('Review the complete payment history before recording this refund.');
+		if (payments.some(p => p.tender === 'promptpay')) throw new ConvexError(THAI_QR_STRIPE_REFUND);
 	}
 	if (input.currency !== booking.currency) throw new Error(`This booking is in ${booking.currency}; refund it in ${booking.currency}.`);
 	assertMoney(input.amount, 'Refund');

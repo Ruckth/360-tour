@@ -1,10 +1,11 @@
 import type { Infer } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
-import type { QueryCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
 import type { transferAccountValidator } from './validators';
 import type { EffectiveSettings } from '../shared/siteSettings';
 import { mergeSiteSettings } from '../shared/siteSettings';
 import { guestPolicyFrom, type GuestPolicy } from '../shared/guestPolicy';
+import { appendRecordHistory } from './recordWriter';
 
 export async function getSiteSettingsRow(ctx: QueryCtx) {
 	return await ctx.db
@@ -33,7 +34,101 @@ export type GuestPaymentSettings = {
   transferAccount: TransferAccount | null;
   /** How long staff have to find a transfer after the guest says it was sent. */
   transferCheckHours: number;
+  /** W1a-2: Thai QR (PromptPay) on Stripe's hosted page. See promptPayReadiness. */
+  stripeHostedPromptPay: boolean;
+  stripePromptPayTrialEmail: string | null;
+  stripePromptPayProof: PromptPayProof | null;
 };
+export type PromptPayProof = NonNullable<NonNullable<Doc<'siteSettings'>['guestPaymentConfig']>['stripePromptPayProof']>;
+
+/**
+ * The Stripe API version our own requests pin (new hosted sessions). The webhook endpoint keeps its
+ * own version: the Thai QR proof records the one its events carried, see promptPayReadiness.
+ */
+export const STRIPE_API_VERSION = '2026-11-18.endive';
+
+/** The server can talk to Stripe and verify its webhooks. */
+export function stripeConfigured() {
+  return Boolean(process.env.STRIPE_SECRET_KEY?.trim() && process.env.STRIPE_WEBHOOK_SECRET?.trim());
+}
+
+/**
+ * A one-way fingerprint of the Stripe secret key: a new account, mode or rolled key needs its own
+ * proof (a rolled key on the same account fails closed into trial; Settings says so).
+ */
+export async function stripeConfigKey(): Promise<string | null> {
+  const key = process.env.STRIPE_SECRET_KEY?.trim();
+  if (!key || !stripeConfigured()) return null;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`stripe-config:v1:${key}`));
+  return Array.from(new Uint8Array(digest).slice(0, 8), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Hosted Thai QR for guests:
+ * - `needs_stripe`: no Stripe keys on the server.
+ * - `off`: the owner's switch is off (the default).
+ * - `trial`: switched on but not proven on this key and webhook version; only the owner's own test
+ *   stay sees it. A stay event at a webhook version other than the proven one also returns here.
+ * - `on`: one real bank-app payment and its full refund were recorded and the owner confirmed them.
+ * Switching off keeps the proof: switching on again with a proof still valid for this key and
+ * webhook version goes straight back to `on`.
+ */
+export type PromptPayReadiness = 'needs_stripe' | 'off' | 'trial' | 'on';
+
+/** The proof for the current Stripe key, if any (a proof for another key counts as none). */
+export function currentPromptPayProof(settings: GuestPaymentSettings, configKey: string | null) {
+  const proof = settings.stripePromptPayProof;
+  return proof && configKey && proof.configKey === configKey ? proof : null;
+}
+
+export function promptPayReadiness(settings: GuestPaymentSettings, configKey: string | null): PromptPayReadiness {
+  if (!configKey) return 'needs_stripe';
+  if (!settings.stripeHostedPromptPay) return 'off';
+  const proof = currentPromptPayProof(settings, configKey);
+  return proof?.confirmedAt && !proof.staleVersion ? 'on' : 'trial';
+}
+
+/**
+ * Called by the bookings domain when a trial stay's PromptPay payment was refunded in full. Keeps
+ * proof only for the current key and the webhook version its events came with; the owner still
+ * confirms it (the closed-browser check is theirs). A proof already valid for both is kept.
+ */
+export async function notePromptPayProof(ctx: MutationCtx, evidence: {
+  guestEmail: string | undefined; paymentIntentId: string; apiVersion: string | undefined; paidMinor: number; refundedMinor: number;
+}) {
+  const row = await getSiteSettingsRow(ctx);
+  const settings = resolveGuestPayments(row);
+  const configKey = await stripeConfigKey();
+  if (!row?.guestPaymentConfig || !configKey || promptPayReadiness(settings, configKey) !== 'trial') return false;
+  if (!evidence.guestEmail || evidence.guestEmail !== settings.stripePromptPayTrialEmail) return false;
+  if (!evidence.apiVersion || evidence.paidMinor <= 0 || evidence.refundedMinor !== evidence.paidMinor) return false;
+  const current = currentPromptPayProof(settings, configKey);
+  if (current && !current.staleVersion && current.apiVersion === evidence.apiVersion) return false;
+  const proof = { configKey, paymentIntentId: evidence.paymentIntentId, apiVersion: evidence.apiVersion, amountMinor: evidence.paidMinor, provedAt: Date.now() };
+  const guestPaymentConfig = { ...row.guestPaymentConfig, revision: settings.revision + 1, stripePromptPayProof: proof };
+  await ctx.db.patch(row._id, { guestPaymentConfig });
+  await appendRecordHistory(ctx, { entityType: 'guestPayments', entityId: 'default', actor: 'system:stripe', kind: 'promptpay_proof_recorded', before: settings, after: resolveGuestPayments({ guestPaymentConfig }) });
+  return true;
+}
+
+/**
+ * Every signed stay event checks the webhook version Thai QR was proven with. Another version fails
+ * closed: Thai QR goes back to trial (once, with history) and the caller sends the event to review.
+ * Returns the proven version when this event differs from it, else null. Off or unproven: null.
+ */
+export async function checkPromptPayEventVersion(ctx: MutationCtx, apiVersion: string | undefined) {
+  if (!apiVersion) return null;
+  const row = await getSiteSettingsRow(ctx);
+  const settings = resolveGuestPayments(row);
+  const proof = currentPromptPayProof(settings, await stripeConfigKey());
+  if (!row?.guestPaymentConfig || !settings.stripeHostedPromptPay || !proof || proof.apiVersion === apiVersion) return null;
+  if (proof.staleVersion !== apiVersion) {
+    const guestPaymentConfig = { ...row.guestPaymentConfig, revision: settings.revision + 1, stripePromptPayProof: { ...proof, staleVersion: apiVersion, staleAt: Date.now() } };
+    await ctx.db.patch(row._id, { guestPaymentConfig });
+    await appendRecordHistory(ctx, { entityType: 'guestPayments', entityId: 'default', actor: 'system:stripe', kind: 'promptpay_webhook_version_changed', before: settings, after: resolveGuestPayments({ guestPaymentConfig }) });
+  }
+  return proof.apiVersion;
+}
 
 export const TRANSFER_CHECK_HOURS = { min: 1, max: 24, fallback: 24 } as const;
 
@@ -47,6 +142,9 @@ export function resolveGuestPayments(row: Pick<Doc<'siteSettings'>, 'guestPaymen
     transferAccount: config?.transferAccount ?? null,
     transferCheckHours: typeof hours === 'number' && Number.isInteger(hours) && hours >= TRANSFER_CHECK_HOURS.min && hours <= TRANSFER_CHECK_HOURS.max
       ? hours : TRANSFER_CHECK_HOURS.fallback,
+    stripeHostedPromptPay: config?.stripeHostedPromptPay === true,
+    stripePromptPayTrialEmail: config?.stripePromptPayTrialEmail ?? null,
+    stripePromptPayProof: config?.stripePromptPayProof ?? null,
   };
 }
 

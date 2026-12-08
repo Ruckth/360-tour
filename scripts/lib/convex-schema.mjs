@@ -17,7 +17,8 @@ export const COMMERCE_TABLE_NAMES = [
   'voucherTemplates', 'vouchers', 'voucherCodes', 'voucherEntries', 'commerceAdjustments', 'commerceSettings',
   'frequentPins', 'paymentAttempts', 'directPaymentPanels', 'orderReturns', 'returnPayouts',
 ];
-export const BOOKING_DELIVERY_TABLES = ['bookingConfirmationDeliveries', 'stripeCheckoutAttempts', 'stripeCaptureReviews']
+/** Stay confirmations and hosted Stripe checkout, with W1a-2's signed gateway events (Thai QR and card). */
+export const BOOKING_DELIVERY_TABLES = ['bookingConfirmationDeliveries', 'stripeCheckoutAttempts', 'stripeCaptureReviews', 'stayGatewayEvents']
   .map(name => ({ name, source: 'convex/bookings/tables.ts' }));
 /** W1a guest bank transfer checks (bookings). */
 export const TRANSFER_CHECK_TABLES = [

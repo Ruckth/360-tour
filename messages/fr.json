@@ -1407,5 +1407,14 @@
     "chat": "Discuter avec nous",
     "email": "Nous écrire",
     "loading": "Chargement…"
+  },
+  "HostedPay": {
+    "promptpay": "QR thaïlandais (PromptPay)",
+    "promptpayHint": "Scannez avec n'importe quelle application bancaire thaïlandaise sur la page sécurisée de Stripe.",
+    "opening": "Ouverture du QR thaïlandais…",
+    "refundNote": "Si ce paiement est remboursé, Stripe vous demande par e-mail le compte bancaire utilisé pour payer, puis y verse l'argent.",
+    "processing": "Nous vérifions votre paiement. Cette page se met à jour une fois terminé.",
+    "unavailable": "Le QR thaïlandais n'est pas disponible pour cette réservation. Payez par carte ou par virement bancaire.",
+    "error": "Impossible d'ouvrir le QR thaïlandais. Réessayez ou payez par carte ou par virement bancaire."
   }
 }

@@ -362,7 +362,8 @@ describe("PaymentsCutover open direct panel outcomes (M27)", () => {
 describe("GuestPaymentsSettings (W1a)", () => {
   const saved = {
     revision: 3, stayGuestTransfer: false, rememberGuestDetails: false, transferAccount: null, transferCheckHours: 24,
-    updatedAt: null, updatedByEmail: null, readiness: { transfer: "needs_account", card: true },
+    stripeHostedPromptPay: false, stripePromptPayTrialEmail: null, stripePromptPayProof: null, updatedAt: null, updatedByEmail: null,
+    readiness: { transfer: "needs_account", card: true, promptpay: "off", promptPayProof: null, newStayHoldMinutes: 30 },
   };
   const field = (id: string) => host.querySelector<HTMLInputElement>(`#${id}`)!;
   const save = () => act(async () => { host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(); });
@@ -377,7 +378,8 @@ describe("GuestPaymentsSettings (W1a)", () => {
     expect(host.textContent).toContain("Add the bank account to offer bank transfer.");
     expect(host.textContent).toContain("Card checkout stays on.");
     const switches = [...host.querySelectorAll<HTMLInputElement>('input[role="switch"], input[type="checkbox"]')];
-    expect(switches.length).toBe(2);
+    expect(switches.length).toBe(3);
+    expect(host.textContent).toContain("Guests are not offered Thai QR.");
     expect(switches.every((input) => !input.checked)).toBe(true);
     await setInput(field("gp-bank"), "Kasikornbank");
     await setInput(field("gp-name"), "Resort Co., Ltd.");
@@ -385,7 +387,7 @@ describe("GuestPaymentsSettings (W1a)", () => {
     await setInput(field("gp-hours"), "12");
     await save();
     expect(state.updateGuestPayments).toHaveBeenCalledWith({
-      expectedRevision: 3, stayGuestTransfer: false, rememberGuestDetails: false, transferCheckHours: 12,
+      expectedRevision: 3, stayGuestTransfer: false, rememberGuestDetails: false, transferCheckHours: 12, stripeHostedPromptPay: false,
       transferAccount: { bankName: "Kasikornbank", accountName: "Resort Co., Ltd.", accountNumber: "123-4-56789-0" },
     });
     expect(host.textContent).toContain("Saved.");
@@ -412,5 +414,35 @@ describe("GuestPaymentsSettings (W1a)", () => {
     expect(state.updateGuestPayments).toHaveBeenCalledWith(expect.objectContaining({ stayGuestTransfer: true, transferAccount: null }));
     expect(host.textContent).toContain("Save the bank account before turning on bank transfer.");
     expect(host.textContent).not.toContain("Saved.");
+  });
+
+  it("asks for a longer hold when Thai QR goes on, and confirms only a test payment still valid for the webhook version (W1a-2)", async () => {
+    await render(createElement(GuestPaymentsSettings));
+    await act(async () => { host.querySelector<HTMLInputElement>('input[aria-label="Offer Thai QR through Stripe"]')!.click(); });
+    expect(host.textContent).toContain("set the unpaid booking hold to 60 minutes or more");
+    await save();
+    expect(state.updateGuestPayments).toHaveBeenCalledWith(expect.objectContaining({ stripeHostedPromptPay: true }));
+    expect(state.updateGuestPayments.mock.calls[0][0]).not.toHaveProperty("confirmPromptPayProof");
+
+    const proof = { paymentIntentId: "pi_trial", apiVersion: "2025-06-30.basil", amountMinor: 20000, provedAt: 1, confirmedAt: null, staleVersion: null };
+    const trial = { ...saved, revision: 5, stripeHostedPromptPay: true, stripePromptPayTrialEmail: "owner@example.com",
+      readiness: { ...saved.readiness, promptpay: "trial", promptPayProof: proof, newStayHoldMinutes: 60 } };
+    state.guestPayments = trial;
+    await render(createElement(GuestPaymentsSettings));
+    expect(host.querySelector('[data-testid="promptpay-trial"]')?.textContent).toContain("owner@example.com");
+    expect(host.querySelector('[data-testid="promptpay-proof"]')?.textContent).toBe("Test payment pi_trial of ฿200.00, refunded in full. Its Stripe webhook events came with API version 2025-06-30.basil.");
+    expect(host.textContent).toContain("A new Stripe secret key, even on the same account, needs a new test payment");
+    expect(host.textContent).not.toContain("set the unpaid booking hold");
+    const confirm = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((input) => input.closest("label")?.textContent?.includes("pi_trial"))!;
+    await act(async () => { confirm.click(); });
+    await save();
+    expect(state.updateGuestPayments).toHaveBeenLastCalledWith(expect.objectContaining({ expectedRevision: 5, stripeHostedPromptPay: true, confirmPromptPayProof: true }));
+
+    // A later stay event came with another webhook version: back to test, and nothing asks to change the endpoint.
+    state.guestPayments = { ...trial, revision: 6, readiness: { ...trial.readiness, promptPayProof: { ...proof, staleVersion: "2026-11-18.endive" } } };
+    await render(createElement(GuestPaymentsSettings));
+    expect(host.textContent).toContain("Stripe now sends webhooks for this site with API version 2026-11-18.endive, not 2025-06-30.basil");
+    expect(host.textContent).not.toMatch(/set the (stripe )?webhook endpoint/i);
+    expect([...host.querySelectorAll("label")].some((label) => label.textContent?.includes("pi_trial"))).toBe(false);
   });
 });

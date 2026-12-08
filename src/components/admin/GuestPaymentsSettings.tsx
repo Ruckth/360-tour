@@ -22,6 +22,15 @@ const READINESS: Record<Settings["readiness"]["transfer"], string> = {
   no_branch: "Guests are not offered bank transfer until the resort’s main branch is set up for the till.",
 };
 
+const baht = (minor: number) => `฿${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+const PROMPTPAY: Record<Settings["readiness"]["promptpay"], string> = {
+  needs_stripe: "Stripe is not set up on this server, so Thai QR cannot be offered.",
+  off: "Guests are not offered Thai QR.",
+  trial: "Thai QR is in test. Only stays booked with your email see it until you confirm the test below.",
+  on: "Guests in Thailand can pay stays by Thai QR on Stripe's page. Stays confirm by themselves.",
+};
+
 /**
  * W1a owner settings for how guests pay (Settings mount is WIRE-1). Every new way to pay is off
  * until saved on; turning one off stops new attempts, and transfers already sent still get checked.
@@ -42,6 +51,9 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
   const [hours, setHours] = useState(String(settings.transferCheckHours));
   const [transfer, setTransfer] = useState(settings.stayGuestTransfer);
   const [remember, setRemember] = useState(settings.rememberGuestDetails);
+  const [promptPay, setPromptPay] = useState(settings.stripeHostedPromptPay);
+  const [confirmProof, setConfirmProof] = useState(false);
+  const proof = settings.readiness.promptPayProof;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const hasAccount = Boolean(bankName.trim() || accountName.trim() || accountNumber.trim());
@@ -57,6 +69,8 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
         rememberGuestDetails: remember,
         transferAccount: hasAccount ? { bankName, accountName, accountNumber, ...(promptPayId.trim() ? { promptPayId } : {}) } : null,
         transferCheckHours: Number(hours),
+        stripeHostedPromptPay: promptPay,
+        ...(confirmProof ? { confirmPromptPayProof: true as const } : {}),
       });
       setMessage("Saved.");
     } catch (error) {
@@ -92,6 +106,50 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
           <span className="text-sm font-medium">Offer bank transfer to guests</span>
           <Switch checked={transfer} onCheckedChange={setTransfer} aria-label="Offer bank transfer to guests" />
         </label>
+      </section>
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold">Thai QR (PromptPay) through Stripe</h2>
+        <Alert><AlertDescription>{PROMPTPAY[settings.readiness.promptpay]}</AlertDescription></Alert>
+        <p className="text-sm text-muted-foreground">
+          Needs a Stripe account registered in Thailand with PromptPay turned on. Guests pay ฿10 to ฿999,999.99 from a Thai banking app.
+          Refunds wait until Stripe emails the guest for the bank account they paid from.
+        </p>
+        <label className="flex items-center justify-between gap-4">
+          <span className="text-sm font-medium">Offer Thai QR through Stripe</span>
+          <Switch checked={promptPay} onCheckedChange={setPromptPay} disabled={settings.readiness.promptpay === "needs_stripe" && !promptPay} aria-label="Offer Thai QR through Stripe" />
+        </label>
+        {promptPay && settings.readiness.newStayHoldMinutes < 60 && (
+          <Alert variant="warning"><AlertDescription>
+            New bookings hold their dates for {settings.readiness.newStayHoldMinutes} minutes. Thai QR needs at least 32 of them left when the guest opens it,
+            so set the unpaid booking hold to 60 minutes or more under Booking rules. Card and bank transfer are not affected.
+          </AlertDescription></Alert>
+        )}
+        {settings.readiness.promptpay === "trial" && (
+          <p className="text-sm" data-testid="promptpay-trial">
+            To test it, book a stay on the website with {settings.stripePromptPayTrialEmail ?? "your staff email"}. Pay it by Thai QR in a real banking app and
+            close the browser before Stripe sends you back. Check the stay shows paid, then refund the whole payment in Stripe. When the refund arrives, confirm it here.
+          </p>
+        )}
+        {proof && (
+          <p className="text-sm text-muted-foreground" data-testid="promptpay-proof">
+            Test payment {proof.paymentIntentId}{proof.amountMinor !== null ? ` of ${baht(proof.amountMinor)}` : ""}, refunded in full. Its Stripe webhook events came with API version {proof.apiVersion}.
+          </p>
+        )}
+        {proof?.staleVersion && (
+          <Alert variant="warning"><AlertDescription>
+            Stripe now sends webhooks for this site with API version {proof.staleVersion}, not {proof.apiVersion} as on the test payment, so Thai QR is back in test.
+            Repeat the test payment and refund to offer it again. Stripe payments with the new version wait for staff under Stripe payments and refunds.
+          </AlertDescription></Alert>
+        )}
+        {settings.readiness.promptpay === "trial" && proof && !proof.staleVersion && !proof.confirmedAt && (
+          <label className="flex items-start gap-3 text-sm">
+            <input type="checkbox" className="mt-1" checked={confirmProof} onChange={e => setConfirmProof(e.target.checked)} />
+            <span>I paid {proof.paymentIntentId} in a real banking app with the browser closed, the stay confirmed by itself and the refund reached my bank account. Offer Thai QR to all guests.</span>
+          </label>
+        )}
+        {settings.readiness.promptpay !== "needs_stripe" && (
+          <p className="text-xs text-muted-foreground">A new Stripe secret key, even on the same account, needs a new test payment before guests see Thai QR again.</p>
+        )}
       </section>
       <section className="space-y-2">
         <h2 className="text-base font-semibold">Remember guest details</h2>

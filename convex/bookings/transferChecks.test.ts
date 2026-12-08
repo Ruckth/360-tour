@@ -93,6 +93,8 @@ describe('guest payment settings', () => {
     const bookingId = await stay();
     expect(await t.query(api.bookings.transferChecks.stayPayOptions, { bookingId, accessToken: TOKEN })).toEqual({
       transfer: { offered: false, blocker: 'off', check: null }, guestLocale: null,
+      // W1a-2: no Stripe keys on this server, so neither card nor Thai QR is offered by Stripe.
+      hosted: { card: false, promptpay: { offered: false, blocker: 'off' }, processing: false },
     });
     await expect(begin(bookingId)).rejects.toThrow('not available');
     await expect(t.query(api.bookings.transferChecks.stayPayOptions, { bookingId, accessToken: 'wrong' })).rejects.toThrow('Booking access denied');

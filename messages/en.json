@@ -1407,5 +1407,14 @@
     "chat": "Chat with us",
     "email": "Email us",
     "loading": "Loading…"
+  },
+  "HostedPay": {
+    "promptpay": "Thai QR (PromptPay)",
+    "promptpayHint": "Scan with any Thai banking app on Stripe's secure page.",
+    "opening": "Opening Thai QR…",
+    "refundNote": "If this payment is refunded, Stripe emails you to ask for the bank account you paid from, then sends the money there.",
+    "processing": "We're checking your payment. This page updates when it's done.",
+    "unavailable": "Thai QR isn't available for this booking. Pay by card or bank transfer.",
+    "error": "We couldn't open Thai QR. Try again, or pay by card or bank transfer."
   }
 }

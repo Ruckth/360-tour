@@ -8,7 +8,11 @@ import type { GuestTransferCheck } from "@/components/pay/TransferInstructions";
 
 const state = vi.hoisted(() => ({
   locale: "en",
-  options: undefined as undefined | { transfer: { offered: boolean; blocker: string | null; check: unknown }; guestLocale: string | null },
+  options: undefined as undefined | {
+    transfer: { offered: boolean; blocker: string | null; check: unknown };
+    hosted: { card: boolean; promptpay: { offered: boolean; blocker: string | null }; processing: boolean };
+    guestLocale: string | null;
+  },
   startTransfer: vi.fn(),
   markSent: vi.fn(),
 }));
@@ -37,8 +41,13 @@ const check = (patch: Partial<GuestTransferCheck> = {}): GuestTransferCheck => (
   account: { bankName: "Kasikornbank", accountName: "Resort Co., Ltd.", accountNumber: "123-4-56789-0", promptPayId: "0105555123450" },
   holdUntil: Date.parse("2026-11-14T05:00:00Z"), submittedAt: null, closeReason: null, receiptNumber: null, ...patch,
 });
-const offer = (current: GuestTransferCheck | null, offered = true) => {
-  state.options = { transfer: { offered, blocker: offered ? null : "off", check: current }, guestLocale: null };
+// Thai QR on Stripe's page (W1a-2) stays off here; its own tests cover it.
+const offer = (current: GuestTransferCheck | null, offered = true, processing = false) => {
+  state.options = {
+    transfer: { offered, blocker: offered ? null : "off", check: current },
+    hosted: { card: true, promptpay: { offered: false, blocker: "off" }, processing },
+    guestLocale: null,
+  };
 };
 
 let root: Root;
@@ -72,8 +81,8 @@ afterEach(async () => {
 
 describe("ways to pay a stay (W1a)", () => {
   it("puts bank transfer first for Thai guests and card first otherwise", async () => {
-    expect(payRailOrder("th")).toEqual(["transfer", "card"]);
-    expect(payRailOrder("en")).toEqual(["card", "transfer"]);
+    expect(payRailOrder("th")).toEqual(["promptpay", "transfer", "card"]);
+    expect(payRailOrder("en")).toEqual(["card", "promptpay", "transfer"]);
     offer(null);
     state.locale = "th";
     await render();
@@ -89,6 +98,13 @@ describe("ways to pay a stay (W1a)", () => {
     expect(buttons().map(item => item.textContent)).toEqual(["cardcardHint"]);
     await click(button("card"));
     expect(onPayByCard).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts nothing new while Stripe is still confirming a payment", async () => {
+    offer(null, true, true);
+    await render();
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("processing");
+    expect(buttons()).toHaveLength(0);
   });
 
   it("opens the transfer the guest chose on the details step once, without another tap", async () => {

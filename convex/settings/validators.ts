@@ -69,6 +69,27 @@ export const guestPaymentConfigValidator = v.object({
   rememberGuestDetails: v.optional(v.boolean()),
   transferAccount: v.optional(transferAccountValidator),
   transferCheckHours: v.optional(v.number()),
+  /** W1a-2: Thai QR (PromptPay) on Stripe's own checkout page. Off when missing. */
+  stripeHostedPromptPay: v.optional(v.boolean()),
+  /** W1a-2: while PromptPay is unproven, only stays booked with this (normalized) email are offered it. */
+  stripePromptPayTrialEmail: v.optional(v.string()),
+  /**
+   * W1a-2: the live bank-app payment and full refund that prove PromptPay on this Stripe account.
+   * Recorded when the trial payment's refund succeeds; guests see PromptPay only after the owner
+   * confirms it. `apiVersion` is the webhook endpoint's version on the trial payment's events; a stay
+   * event at another version sets `staleVersion`, which puts Thai QR back in trial.
+   */
+  stripePromptPayProof: v.optional(v.object({
+    configKey: v.string(),
+    paymentIntentId: v.string(),
+    apiVersion: v.string(),
+    amountMinor: v.optional(v.number()),
+    provedAt: v.number(),
+    confirmedAt: v.optional(v.number()),
+    confirmedBy: v.optional(v.string()),
+    staleVersion: v.optional(v.string()),
+    staleAt: v.optional(v.number()),
+  })),
   updatedAt: v.number(),
   updatedByEmail: v.string(),
 });

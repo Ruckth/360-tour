@@ -7,11 +7,21 @@ import { ConvexError } from "convex/values";
 import { IntlProvider } from "@/platform/intl";
 import { PayClient } from "@/components/booking/PayClient";
 import { BookingSuccessClient, SUCCESS_POLL_ATTEMPTS, SUCCESS_POLL_INTERVAL_MS } from "@/components/booking/BookingSuccessClient";
+import { hostedPayProblem } from "@/components/pay/HostedPayChoice";
+import { StayPayMethods } from "@/components/pay/StayPayMethods";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 
 const client = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), action: vi.fn() }));
-vi.mock("convex/react", async (importOriginal) => ({ ...await importOriginal<typeof import("convex/react")>(), useConvex: () => client }));
+// The W1a pay methods read their options live; their actions go through the same client mock.
+const live = vi.hoisted(() => ({ payOptions: undefined as unknown }));
+vi.mock("convex/react", async (importOriginal) => ({
+  ...await importOriginal<typeof import("convex/react")>(),
+  useConvex: () => client,
+  useQuery: () => live.payOptions,
+  useMutation: (ref: unknown) => (args: unknown) => client.mutation(ref, args),
+  useAction: (ref: unknown) => (args: unknown) => client.action(ref, args),
+}));
 vi.mock("@/platform/navigation", () => ({ useRouter: () => ({ prefetch: () => {}, push: () => {} }) }));
 
 const booking = {
@@ -309,5 +319,66 @@ describe("G31 confirmation verification states", () => {
     expect(phase()).toBe("pending");
     await act(async () => checkAgain()!.click());
     expect(phase()).toBe("confirmed");
+  });
+});
+
+describe("W1a-2 Thai QR on Stripe's page", () => {
+  const payOptions = (promptpay: boolean, processing = false) => ({
+    transfer: { offered: true, check: null },
+    hosted: { card: true, promptpay: { offered: promptpay, blocker: promptpay ? null : "off" }, processing },
+  });
+  // W1a-1 left the `Pay` strings to WIRE-1; these stand in for them here.
+  const Pay = { methodsTitle: "Ways to pay", card: "Card", cardHint: "Card", transfer: "Bank transfer", transferHint: "Transfer", error: "Error" };
+  const methods = (locale: "en" | "th") => {
+    const node = createElement(StayPayMethods, { bookingId: "b1" as never, accessToken: "secret", locale, onPayByCard: () => {} });
+    // eslint-disable-next-line react/no-children-prop -- use-intl requires children in createElement props.
+    return act(async () => root.render(createElement(IntlProvider, { locale, messages: { ...(locale === "th" ? th : en), Pay }, timeZone: "Asia/Bangkok", children: node })));
+  };
+  const labels = () => [...document.querySelectorAll("button")].map((button) => button.querySelector("span > span")?.textContent);
+  let assign: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    client.mutation.mockReset();
+    assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+  });
+
+  it("puts Thai QR first for Thai guests and opens Stripe's page in their language, once the server offers it", async () => {
+    live.payOptions = payOptions(true);
+    client.action.mockResolvedValue({ url: "https://checkout.stripe.com/qr" });
+    await methods("th");
+    expect(labels()).toEqual([th.HostedPay.promptpay, Pay.transfer, Pay.card]);
+    // The refund notice is there before the tap that leaves for Stripe's page.
+    expect(document.body.textContent).toContain(th.HostedPay.refundNote);
+    await act(async () => { document.querySelector("button")!.click(); });
+    const [ref, args] = client.action.mock.calls[0];
+    expect(getFunctionName(ref)).toBe("bookings/payments/stripe:createCheckout");
+    expect(args).toEqual({ bookingId: "b1", accessToken: "secret", method: "promptpay", locale: "th" });
+    expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/qr");
+  });
+
+  it("keeps card first elsewhere and shows no Thai QR the server does not offer", async () => {
+    live.payOptions = payOptions(true);
+    await methods("en");
+    expect(labels()).toEqual([Pay.card, en.HostedPay.promptpay, Pay.transfer]);
+    live.payOptions = payOptions(false);
+    await methods("en");
+    expect(labels()).toEqual([Pay.card, Pay.transfer]);
+  });
+
+  it("shows only a status while Stripe confirms a payment, and explains a refused start", async () => {
+    live.payOptions = payOptions(true, true);
+    await methods("en");
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(en.HostedPay.processing);
+    expect(document.querySelectorAll("button")).toHaveLength(0);
+
+    live.payOptions = payOptions(true);
+    client.action.mockRejectedValue(new ConvexError({ code: "promptpay_unavailable", blocker: "hold_short", message: "server text" }));
+    await methods("en");
+    await act(async () => { [...document.querySelectorAll("button")][1].click(); });
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(en.HostedPay.unavailable);
+    expect(assign).not.toHaveBeenCalled();
+    expect(hostedPayProblem(new ConvexError({ code: "checkout_processing" }))).toBe("processing");
+    expect(hostedPayProblem(new ConvexError({ code: "transfer_waiting" }))).toBe("processing");
+    expect(hostedPayProblem(new Error("network"))).toBe("error");
   });
 });

@@ -28,6 +28,16 @@ export const storedRefundMethod = v.union(
 /** Where a stay payment came from: entered on the booking, settled on an order, or confirmed by the online provider. */
 export const stayPaymentOrigin = v.union(v.literal('manual'), v.literal('pos'), v.literal('online'));
 
+/**
+ * W1a-2: how a guest paid through a gateway's own page (normalized across providers). Older Stripe
+ * stay payments have none; every Stripe session before hosted PromptPay was card-only.
+ */
+export const GATEWAY_TENDERS = ['card', 'promptpay'] as const;
+export type GatewayTender = (typeof GATEWAY_TENDERS)[number];
+export const gatewayTender = v.union(v.literal('card'), v.literal('promptpay'));
+/** The gateway that took a stay payment. Only Stripe exists today. */
+export const paymentProvider = v.literal('stripe');
+
 export const tenderMethod = v.union(v.literal('cash'), v.literal('promptpay'), v.literal('card'), v.literal('transfer'));
 export const correctedTender = v.object({ method: tenderMethod, amount: v.number(), received: v.optional(v.number()) });
 export const receiptCustomer = v.object({ name: v.string(), phone: v.optional(v.string()), email: v.optional(v.string()) });
