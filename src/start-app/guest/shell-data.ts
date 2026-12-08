@@ -1,0 +1,115 @@
+import { isLocale, type Locale } from "@/i18n/routing";
+import { bypassesI18n } from "@/lib/i18n-exempt";
+import {
+  isSecretMessageScope,
+  type SecretMessageScope,
+  type ShellMessages,
+} from "@/lib/i18n/route-messages";
+import { secretRouteTemplate } from "./secret-route";
+import { pathLocale } from "../request-locale";
+
+export type ShellRequest = {
+  locale: Locale;
+  guest: boolean;
+  auth?: boolean;
+  secretScope?: SecretMessageScope;
+};
+
+export type ShellLoaderData = {
+  locale: Locale;
+  guest: boolean;
+  publicShell: boolean;
+  messages: ShellMessages;
+  resort: string;
+  site: string;
+};
+
+const SECRET_ROUTE_SCOPES: Readonly<Record<string, SecretMessageScope>> = {
+  "/booking/pay": "pay",
+  "/booking/success": "success",
+  "/trip/$token": "trip",
+};
+
+/** Maps a secret-link pathname to its closed message scope enum (never returns a token). */
+export function secretMessageScopeForPath(pathname: string): SecretMessageScope | undefined {
+  const template = secretRouteTemplate(pathname);
+  return template ? SECRET_ROUTE_SCOPES[template] : undefined;
+}
+
+export function shellRequestForPath(pathname: string): ShellRequest {
+  const guest = !bypassesI18n(pathname);
+  const auth = pathname.startsWith("/sign-in") || pathname.startsWith("/sign-up");
+  const secretScope = guest ? secretMessageScopeForPath(pathname) : undefined;
+  return {
+    locale: pathLocale(pathname),
+    guest,
+    auth,
+    ...(secretScope ? { secretScope } : {}),
+  };
+}
+
+export function validateShellInput(value: unknown): ShellRequest {
+  if (!value || typeof value !== "object") {
+    throw new Error("Invalid shell request");
+  }
+  const { locale, guest, auth, secretScope } = value as Record<string, unknown>;
+  if (
+    typeof locale !== "string" ||
+    !isLocale(locale) ||
+    typeof guest !== "boolean" ||
+    (auth !== undefined && typeof auth !== "boolean") ||
+    (secretScope !== undefined && !isSecretMessageScope(secretScope))
+  ) {
+    throw new Error("Invalid shell request");
+  }
+  return {
+    locale,
+    guest,
+    ...(auth !== undefined ? { auth } : {}),
+    ...(secretScope !== undefined ? { secretScope } : {}),
+  };
+}
+
+export type ShellLoaderDeps = {
+  getCookie: (name: string) => string | undefined;
+  getSharedGuestMessages: (locale?: string, secretScope?: SecretMessageScope) => ShellMessages;
+  getResortName: (locale?: string) => string;
+  siteUrl: () => string;
+};
+
+/**
+ * Pure server logic for `__root.tsx`'s `loadShell`.
+ * Admin, display, dev and service-fulfillment routes receive an empty message dictionary and
+ * `publicShell: false`; guest and auth routes receive only the shared shell namespaces (plus the
+ * active secret document's namespaces when serving a secret-link page).
+ */
+export function loadShellData(data: ShellRequest, deps: ShellLoaderDeps): ShellLoaderData {
+  const publicShell = data.guest || Boolean(data.auth);
+  if (!publicShell) {
+    return {
+      locale: data.locale,
+      guest: false,
+      publicShell: false,
+      messages: {},
+      resort: "",
+      site: "",
+    };
+  }
+
+  let resolvedLocale: Locale = data.locale;
+  if (data.auth) {
+    const cookieLocale = deps.getCookie("NEXT_LOCALE");
+    if (cookieLocale && isLocale(cookieLocale)) {
+      resolvedLocale = cookieLocale;
+    }
+  }
+
+  return {
+    locale: resolvedLocale,
+    guest: data.guest,
+    publicShell: true,
+    messages: deps.getSharedGuestMessages(resolvedLocale, data.guest ? data.secretScope : undefined),
+    resort: deps.getResortName(resolvedLocale),
+    site: deps.siteUrl(),
+  };
+}

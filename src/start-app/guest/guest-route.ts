@@ -48,8 +48,22 @@ export function guestShell(matches: readonly { routeId: string; loaderData?: unk
   return matches.find((match) => match.routeId === rootRouteId)?.loaderData as GuestShell | undefined;
 }
 
+/** Merges messages from the root shell and any matched child route loaders (outermost to innermost). */
+export function mergedMatchMessages(
+  matches: readonly { routeId: string; loaderData?: unknown }[],
+): Partial<PublicMessages> {
+  const merged: Record<string, unknown> = {};
+  for (const match of matches) {
+    const data = match.loaderData as { messages?: Record<string, unknown> } | undefined;
+    if (data?.messages && typeof data.messages === "object") {
+      Object.assign(merged, data.messages);
+    }
+  }
+  return merged as Partial<PublicMessages>;
+}
+
 export type GuestHeadInput = {
-  title: string;
+  title?: string;
   description?: string;
   /** Open Graph/Twitter card for pages that override the root card (relative image resolved against the site). */
   social?: { title: string; description: string; image: string };
@@ -62,8 +76,9 @@ export function guestHead(
 ): StartRouteHead {
   const shell = guestShell(matches);
   if (!shell) return { meta: [] };
-  const { title, description, social } = pick(shell.messages);
-  const meta: StartHeadMetaTag[] = [{ title }];
+  const merged = mergedMatchMessages(matches) as PublicMessages;
+  const { title, description, social } = pick(merged);
+  const meta: StartHeadMetaTag[] = title ? [{ title }] : [];
   if (description) meta.push({ name: "description", content: description });
   if (social) {
     const image = new URL(social.image, shell.site).href;
@@ -186,4 +201,9 @@ export function validateServicesInput(input: unknown): ServicesQuery {
     cursor: text(record.cursor),
     categoryAfter: text(record.categoryAfter),
   });
+}
+
+export function validateStartServicesInput(input: unknown): ServicesQuery & { locale: Locale } {
+  const { locale } = validateGuestLocaleInput(input);
+  return { locale, ...validateServicesInput(input) };
 }

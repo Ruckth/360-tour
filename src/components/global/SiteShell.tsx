@@ -145,25 +145,9 @@ function IntentionalChatWidget() {
 }
 
 /**
- * Root chrome. Public pages are served from the [locale] segment, whose layout renders
- * PublicSiteShell (with the data it needs), so admin and auth pages never load villa data.
+ * Header, footer and chat launcher for public guest and auth pages.
+ * Lazy-loaded from `__root.tsx` so admin and display routes never pull guest chrome into their entry chunk.
  */
-export function SiteShell({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
-
-  if (pathname.startsWith("/admin")) {
-    return <div className="min-h-dvh bg-background text-foreground">{children}</div>;
-  }
-
-  // Sign-in and sign-up live outside [locale] (see src/proxy.ts) but keep the public header and footer.
-  if (pathname.startsWith("/sign-in") || pathname.startsWith("/sign-up")) {
-    return <PublicSiteShell>{children}</PublicSiteShell>;
-  }
-
-  return children;
-}
-
-/** Header, footer and chat widget for public pages. */
 export function PublicSiteShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const normalizedPath = stripLocalePrefix(pathname);
