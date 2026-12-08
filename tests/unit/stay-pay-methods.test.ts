@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
 import type { Id } from "convex/_generated/dataModel";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { act, createElement } from "react";
@@ -26,7 +27,7 @@ vi.mock("convex/react", () => ({
     throw new Error(`Unexpected mutation ${name}`);
   },
 }));
-// Pay strings arrive with WIRE-1, so the screens are checked by their message keys.
+// The screens are checked by their message keys; booking-pay-success.test.ts renders the real Pay strings.
 vi.mock("@/platform/intl", () => ({
   useLocale: () => state.locale,
   useTranslations: () => (key: string, values?: Record<string, unknown>) => (values ? `${key}:${JSON.stringify(values)}` : key),
@@ -54,8 +55,13 @@ let root: Root;
 let host: HTMLDivElement;
 const writeText = vi.fn();
 const onPayByCard = vi.fn();
-const render = (props: Partial<Parameters<typeof StayPayMethods>[0]> = {}) =>
-  act(async () => root.render(createElement(StayPayMethods, { bookingId, accessToken, locale: state.locale, onPayByCard, ...props })));
+// The pay page's own Pay button: alone while card is the only way to pay.
+const payButton = (waiting: boolean) => createElement("button", { type: "button", disabled: waiting, onClick: onPayByCard }, waiting ? "verifying" : "pay");
+// The transfer screen is lazy: let its chunk load and React show it.
+const render = async (props: Partial<Parameters<typeof StayPayMethods>[0]> = {}) => {
+  await act(async () => root.render(createElement(StayPayMethods, { bookingId, accessToken, locale: state.locale, onPayByCard, payButton, ...props })));
+  await act(async () => { await vi.dynamicImportSettled(); });
+};
 const buttons = () => [...host.querySelectorAll("button")];
 const button = (text: string) => buttons().find(item => item.textContent?.startsWith(text));
 const click = (element: Element | undefined) => act(async () => { (element as HTMLElement).click(); });
@@ -92,12 +98,34 @@ describe("ways to pay a stay (W1a)", () => {
     expect(buttons().map(item => item.textContent)).toEqual(["cardcardHint", "transfertransferHint"]);
   });
 
-  it("offers only the card while transfer is off", async () => {
+  it("shows only the page's own Pay button and a card trust row while transfer is off", async () => {
     offer(null, false);
     await render();
-    expect(buttons().map(item => item.textContent)).toEqual(["cardcardHint"]);
-    await click(button("card"));
+    expect(buttons().map(item => item.textContent)).toEqual(["pay"]);
+    expect(host.querySelector("h2")).toBeNull();
+    expect([...host.querySelectorAll('[data-testid="pay-trust-row"] li')].map(item => item.textContent)).toEqual(["card"]);
+    await click(button("pay"));
     expect(onPayByCard).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Pay waiting while the ways to pay load, so nothing starts before a sent transfer is known", async () => {
+    state.options = undefined;
+    await render();
+    expect(buttons().map(item => [item.textContent, item.disabled])).toEqual([["verifying", true]]);
+    expect(state.startTransfer).not.toHaveBeenCalled();
+  });
+
+  it("names every offered way to pay in the trust row", async () => {
+    offer(null);
+    await render();
+    expect([...host.querySelectorAll('[data-testid="pay-trust-row"] li')].map(item => item.textContent)).toEqual(["transfer", "card"]);
+  });
+
+  it("loads the transfer screen and its QR libraries only on demand", () => {
+    const source = readFileSync("src/components/pay/StayPayMethods.tsx", "utf8");
+    expect(source).not.toMatch(/^import [^;]*["']\.\/TransferInstructions["']/m);
+    expect(source).toContain('import("./TransferInstructions")');
+    expect(source).not.toMatch(/qrcode-generator|thai-qr/);
   });
 
   it("starts nothing new while Stripe is still confirming a payment", async () => {
@@ -148,7 +176,9 @@ describe("ways to pay a stay (W1a)", () => {
     offer(check({ state: "submitted", submittedAt: Date.parse("2026-11-14T04:00:00Z") }));
     await render();
     expect(host.textContent).toContain("checking:");
+    // No second way to pay by card while staff check the transfer (the page's own Pay button included).
     expect(button("card")).toBeUndefined();
+    expect(button("pay")).toBeUndefined();
     expect(button("sent")).toBeUndefined();
     offer(check({ state: "confirmed", receiptNumber: "R-000042" }));
     await render();

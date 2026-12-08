@@ -63,6 +63,7 @@ export const bookingsGetByIdResult = v.union(v.null(), v.object({
 "payState": v.union(v.literal("payable"), v.literal("settled"), v.literal("expired"), v.literal("closed")),
 "amountDue": v.number(),
 "holdExpiresAt": v.optional(v.number()),
+"paymentProcessing": v.optional(v.boolean()),
 "terms": stayTermsValidator,
 }));
 

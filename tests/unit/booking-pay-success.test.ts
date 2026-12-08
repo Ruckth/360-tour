@@ -13,12 +13,18 @@ import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 
 const client = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), action: vi.fn() }));
-// The W1a pay methods read their options live; their actions go through the same client mock.
-const live = vi.hoisted(() => ({ payOptions: undefined as unknown }));
+// The W1a pay methods read their options live, and the success page watches a stay Stripe is still
+// confirming; their actions go through the same client mock. `subscribed` lists every live query.
+const live = vi.hoisted(() => ({ payOptions: undefined as unknown, stay: undefined as unknown, subscribed: [] as string[] }));
 vi.mock("convex/react", async (importOriginal) => ({
   ...await importOriginal<typeof import("convex/react")>(),
   useConvex: () => client,
-  useQuery: () => live.payOptions,
+  useQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
+    const name = getFunctionName(ref);
+    live.subscribed.push(name);
+    if (live.payOptions instanceof Error && name === "bookings/transferChecks:stayPayOptions") throw live.payOptions;
+    return name === "bookings/bookings:getById" ? live.stay : live.payOptions;
+  },
   useMutation: (ref: unknown) => (args: unknown) => client.mutation(ref, args),
   useAction: (ref: unknown) => (args: unknown) => client.action(ref, args),
 }));
@@ -30,11 +36,20 @@ const booking = {
   payState: "payable", amountDue: 2000000, terms: { saved: false },
 };
 const never = () => new Promise<never>(() => {});
+// Every switch off (the production default): card is the only way to pay.
+const cardOnly = {
+  transfer: { offered: false, blocker: "off", check: null },
+  hosted: { card: true, promptpay: { offered: false, blocker: "off" }, processing: false },
+  guestLocale: null,
+};
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   client.query.mockReset();
   client.action.mockReset();
+  live.payOptions = cardOnly;
+  live.stay = undefined;
+  live.subscribed = [];
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => {
@@ -106,7 +121,7 @@ describe("G30 pay screen follows the link and the backend payment rules", () => 
     expect(document.body.textContent).toContain(updated.cancellationPolicy);
     await agree();
     await act(async () => payButton()!.click());
-    expect(client.action.mock.calls[1][1]).toEqual({ bookingId: "b1", accessToken: "secret", acceptedTerms: { version: "v2", locale: "en" } });
+    expect(client.action.mock.calls[1][1]).toEqual({ bookingId: "b1", accessToken: "secret", method: "card", locale: "en", acceptedTerms: { version: "v2", locale: "en" } });
   });
 
   it("never keeps the previous stay on screen after a link change or a refusal", async () => {
@@ -149,7 +164,7 @@ describe("G30 pay screen follows the link and the backend payment rules", () => 
     await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
     expect(document.querySelector('[data-testid="pay-amount-due"]')?.textContent).toBe(en.Booking.amountDueNow.replace("{amount}", "฿5,000"));
     await act(async () => payButton()!.click());
-    expect(client.action.mock.calls[0][1]).toEqual({ bookingId: "b1", accessToken: "secret" });
+    expect(client.action.mock.calls[0][1]).toEqual({ bookingId: "b1", accessToken: "secret", method: "card", locale: "en" });
   });
 
   it("retries a temporary verification failure without starting payment", async () => {
@@ -174,6 +189,8 @@ describe("G30 pay screen follows the link and the backend payment rules", () => 
     expect(document.body.textContent).toContain("Deposit: ฿500 × 2 = ฿1,000");
     expect(document.body.textContent).toContain("Rate depends on the meal plan");
     expect(text("pay-amount-due")).toContain("฿1,000");
+    // Transfer and Thai QR refuse ranged stays, so their single Pay button stays and nothing else loads.
+    expect(live.subscribed).toEqual([]);
   });
 
   it("does not label the full settled stay payment as a deposit credit", async () => {
@@ -203,6 +220,78 @@ describe("G30 pay screen follows the link and the backend payment rules", () => 
     expect(client.action).toHaveBeenCalledTimes(1);
     expect(payButton()).toBeUndefined();
     expect(document.body.textContent).toContain(en.Booking.viewConfirmation);
+  });
+});
+
+describe("WIRE-1 ways to pay on the pay page", () => {
+  const buttons = () => [...document.querySelectorAll("button")];
+  const trustRow = () => [...document.querySelectorAll('[data-testid="pay-trust-row"] li')].map((item) => item.textContent);
+  const settle = () => act(async () => { await vi.dynamicImportSettled(); });
+
+  it("with every switch off, looks and acts as before: one Pay button, card only, no new calls", async () => {
+    client.query.mockResolvedValue(booking);
+    client.action.mockResolvedValue({ url: "https://checkout.stripe.com/test" });
+    vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    expect(buttons().map((button) => [button.textContent, button.disabled])).toEqual([[en.Booking.pay, false]]);
+    expect(document.body.textContent).not.toContain(en.Pay.methodsTitle);
+    expect(trustRow()).toEqual([en.PayTrust.card]);
+    // The only additions: the stayPayOptions subscription and the trust row.
+    expect([...new Set(live.subscribed)]).toEqual(["bookings/transferChecks:stayPayOptions"]);
+    expect(client.query.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(["bookings/bookings:getById"]);
+    expect(client.mutation).not.toHaveBeenCalled();
+    await act(async () => buttons()[0]!.click());
+    expect(getFunctionName(client.action.mock.calls[0][0])).toBe("bookings/payments/stripe:createCheckout");
+    expect(client.action.mock.calls[0][1]).toEqual({ bookingId: "b1", accessToken: "secret", method: "card", locale: "en" });
+  });
+
+  it("keeps Pay waiting until the ways to pay load", async () => {
+    live.payOptions = undefined;
+    client.query.mockResolvedValue(booking);
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    expect(buttons().map((button) => [button.textContent, button.disabled])).toEqual([[en.Booking.verifying, true]]);
+  });
+
+  it("falls back to the single Pay button if the ways to pay cannot load", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    live.payOptions = new Error("stayPayOptions unavailable");
+    client.query.mockResolvedValue(booking);
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    expect(buttons().map((button) => [button.textContent, button.disabled])).toEqual([[en.Booking.pay, false]]);
+  });
+
+  it("offers bank transfer next to card when the server does, and names both in the trust row", async () => {
+    live.payOptions = { ...cardOnly, transfer: { offered: true, blocker: null, check: null } };
+    client.query.mockResolvedValue(booking);
+    client.action.mockResolvedValue({ url: "https://checkout.stripe.com/test" });
+    vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    expect([...document.querySelectorAll("h2")].map((heading) => heading.textContent)).toContain(en.Pay.methodsTitle);
+    expect(buttons().map((button) => button.querySelector("span > span")?.textContent)).toEqual([en.Pay.card, en.Pay.transfer]);
+    expect(trustRow()).toEqual([en.PayTrust.transfer, en.PayTrust.card]);
+    expect(buttons().some((button) => button.textContent === en.Booking.pay)).toBe(false);
+    await act(async () => buttons()[0]!.click());
+    expect(client.action.mock.calls[0][1]).toEqual({ bookingId: "b1", accessToken: "secret", method: "card", locale: "en" });
+  });
+
+  it("shows no card button at all while staff check a sent transfer", async () => {
+    live.payOptions = {
+      ...cardOnly,
+      transfer: {
+        offered: false, blocker: "off",
+        check: {
+          checkId: "c1", state: "submitted", amountMinor: 2000000, currency: "THB", reference: "MIA-2611",
+          account: { bankName: "Kasikornbank", accountName: "Resort Co., Ltd.", accountNumber: "123-4-56789-0", promptPayId: null },
+          holdUntil: Date.parse("2030-01-01T05:00:00Z"), submittedAt: Date.parse("2030-01-01T04:00:00Z"), closeReason: null, receiptNumber: null,
+        },
+      },
+    };
+    client.query.mockResolvedValue(booking);
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    await settle();
+    expect(document.body.textContent).toContain(en.Pay.checking.split(".")[0]);
+    expect(buttons().some((button) => [en.Booking.pay, en.Pay.card, en.Pay.payByCard].includes(button.textContent ?? ""))).toBe(false);
+    expect(document.querySelector('[data-testid="pay-trust-row"]')).toBeNull();
   });
 });
 
@@ -260,12 +349,41 @@ describe("G31 confirmation verification states", () => {
     expect(phase()).toBe("pending");
     expect(client.query).toHaveBeenCalledTimes(SUCCESS_POLL_ATTEMPTS);
     expect(document.body.textContent).toContain(en.Booking.paymentPendingCopy);
+    expect(live.subscribed).toEqual([]);
     client.query.mockClear().mockResolvedValue({ ...booking, paymentStatus: "paid", status: "confirmed" });
     await act(async () => checkAgain()!.click());
     expect(phase()).toBe("confirmed");
     expect(client.query).toHaveBeenCalledTimes(1);
     expect(client.query.mock.calls.every(([ref]) => getFunctionName(ref) === "bookings/bookings:getById")).toBe(true);
     expect(client.mutation).not.toHaveBeenCalled();
+    expect(client.action).not.toHaveBeenCalled();
+  });
+
+  it("says Stripe is still confirming a Thai QR payment, and verifies again by itself once it has", async () => {
+    vi.useFakeTimers();
+    const processing = { ...booking, paymentProcessing: true };
+    client.query.mockResolvedValue(processing);
+    // A new element each time, so the page renders again and reads the live stay (the mock is not reactive).
+    const page = () => createElement(BookingSuccessClient, { bookingId: "b1", accessToken: "secret" });
+    await show(page());
+    expect(phase()).toBe("verifying");
+    expect(document.body.textContent).toContain(en.HostedPay.processing);
+    expect(live.subscribed).toEqual([]);
+    await advance(SUCCESS_POLL_INTERVAL_MS * SUCCESS_POLL_ATTEMPTS);
+    expect(phase()).toBe("pending");
+    expect(document.body.textContent).toContain(en.HostedPay.processing);
+    expect(document.body.textContent).not.toContain(en.Booking.paymentPendingCopy);
+    // Polling has stopped; the page now watches the stay live instead.
+    live.stay = processing;
+    await show(page());
+    expect(live.subscribed).toContain("bookings/bookings:getById");
+    expect(phase()).toBe("pending");
+    const paid = { ...booking, paymentStatus: "paid", status: "confirmed" };
+    client.query.mockClear().mockResolvedValue(paid);
+    live.stay = paid;
+    await show(page());
+    expect(phase()).toBe("confirmed");
+    expect(client.query).toHaveBeenCalledTimes(1);
     expect(client.action).not.toHaveBeenCalled();
   });
 
@@ -327,12 +445,10 @@ describe("W1a-2 Thai QR on Stripe's page", () => {
     transfer: { offered: true, check: null },
     hosted: { card: true, promptpay: { offered: promptpay, blocker: promptpay ? null : "off" }, processing },
   });
-  // W1a-1 left the `Pay` strings to WIRE-1; these stand in for them here.
-  const Pay = { methodsTitle: "Ways to pay", card: "Card", cardHint: "Card", transfer: "Bank transfer", transferHint: "Transfer", error: "Error" };
   const methods = (locale: "en" | "th") => {
-    const node = createElement(StayPayMethods, { bookingId: "b1" as never, accessToken: "secret", locale, onPayByCard: () => {} });
+    const node = createElement(StayPayMethods, { bookingId: "b1" as never, accessToken: "secret", locale, onPayByCard: () => {}, payButton: () => null });
     // eslint-disable-next-line react/no-children-prop -- use-intl requires children in createElement props.
-    return act(async () => root.render(createElement(IntlProvider, { locale, messages: { ...(locale === "th" ? th : en), Pay }, timeZone: "Asia/Bangkok", children: node })));
+    return act(async () => root.render(createElement(IntlProvider, { locale, messages: locale === "th" ? th : en, timeZone: "Asia/Bangkok", children: node })));
   };
   const labels = () => [...document.querySelectorAll("button")].map((button) => button.querySelector("span > span")?.textContent);
   let assign: ReturnType<typeof vi.fn>;
@@ -346,7 +462,7 @@ describe("W1a-2 Thai QR on Stripe's page", () => {
     live.payOptions = payOptions(true);
     client.action.mockResolvedValue({ url: "https://checkout.stripe.com/qr" });
     await methods("th");
-    expect(labels()).toEqual([th.HostedPay.promptpay, Pay.transfer, Pay.card]);
+    expect(labels()).toEqual([th.HostedPay.promptpay, th.Pay.transfer, th.Pay.card]);
     // The refund notice is there before the tap that leaves for Stripe's page.
     expect(document.body.textContent).toContain(th.HostedPay.refundNote);
     await act(async () => { document.querySelector("button")!.click(); });
@@ -359,10 +475,10 @@ describe("W1a-2 Thai QR on Stripe's page", () => {
   it("keeps card first elsewhere and shows no Thai QR the server does not offer", async () => {
     live.payOptions = payOptions(true);
     await methods("en");
-    expect(labels()).toEqual([Pay.card, en.HostedPay.promptpay, Pay.transfer]);
+    expect(labels()).toEqual([en.Pay.card, en.HostedPay.promptpay, en.Pay.transfer]);
     live.payOptions = payOptions(false);
     await methods("en");
-    expect(labels()).toEqual([Pay.card, Pay.transfer]);
+    expect(labels()).toEqual([en.Pay.card, en.Pay.transfer]);
   });
 
   it("shows only a status while Stripe confirms a payment, and explains a refused start", async () => {

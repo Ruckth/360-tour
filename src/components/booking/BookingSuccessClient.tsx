@@ -8,6 +8,7 @@ import { useLocale, useTranslations } from "@/platform/intl";
 import { useEffect, useState } from "react";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { BookedPrice } from "@/components/booking/BookedPrice";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,7 @@ import { currencyPrefix } from "@/lib/villas";
 import { satangToBaht } from "convex/shared/money";
 import { formatPickerDate } from "@/lib/dates/format";
 
-import { useConvex } from 'convex/react';
+import { useConvex, useQuery } from 'convex/react';
 
 /** How long one verification run polls before handing control back to the guest. */
 export const SUCCESS_POLL_ATTEMPTS = 10;
@@ -38,6 +39,19 @@ function accessDenied(err: unknown) {
   return err instanceof Error && /access denied/i.test(err.message);
 }
 
+/**
+ * Stripe can take a while to confirm a Thai QR payment (W1a-2). Once polling runs out, watch the stay
+ * live and verify it again when Stripe has decided, so "this page updates" stays true.
+ */
+function ProcessingWatch({ bookingId, accessToken, onDone }: { bookingId: string; accessToken: string; onDone: () => void }) {
+  const stay = useQuery(api.bookings.bookings.getById, { id: bookingId, accessToken });
+  const done = Boolean(stay && !stay.paymentProcessing);
+  useEffect(() => {
+    if (done) onDone();
+  }, [done, onDone]);
+  return null;
+}
+
 export function BookingSuccessClient({
   bookingId,
   accessToken,
@@ -47,6 +61,7 @@ export function BookingSuccessClient({
 }) {
   const locale = useLocale();
   const t = useTranslations("Booking");
+  const hostedT = useTranslations("HostedPay");
   const navT = useTranslations("Nav");
   const convex = useConvex();
   const [booking, setBooking] = useState<PublicBooking | null>(null);
@@ -114,6 +129,8 @@ export function BookingSuccessClient({
 
   const confirmed = phase === "confirmed";
   const verifying = phase === "verifying";
+  // Stripe has the payment but is still confirming it (Thai QR).
+  const processing = (verifying || phase === "pending") && Boolean(booking?.paymentProcessing);
   const currentRange = booking?.rangeOffer;
   const showCurrentRange = currentRange && !booking?.rangeFinal &&
     !booking?.rangeDeposits?.some(payment => payment.offer?.version === currentRange.version);
@@ -124,13 +141,15 @@ export function BookingSuccessClient({
       : phase === "pending"
         ? t("paymentPendingTitle")
         : t("bookingNotConfirmed");
-  const copy = verifying
-    ? t("verifyingCopy")
-    : confirmed
-      ? t(booking?.rangeOffer && !booking.rangeFinal ? "stayDepositHeld" : "confirmedCopy")
-      : phase === "pending"
-        ? t("paymentPendingCopy")
-        : t("notConfirmedCopy");
+  const copy = processing
+    ? hostedT("processing")
+    : verifying
+      ? t("verifyingCopy")
+      : confirmed
+        ? t(booking?.rangeOffer && !booking.rangeFinal ? "stayDepositHeld" : "confirmedCopy")
+        : phase === "pending"
+          ? t("paymentPendingCopy")
+          : t("notConfirmedCopy");
 
   return (
     <div className="mx-auto flex min-h-screen max-w-lg items-center px-5 py-24">
@@ -174,6 +193,11 @@ export function BookingSuccessClient({
           </div>
         ))}
         {!verifying && booking?.rangeDepositsTruncated && <p className="mt-4 text-sm">{t("stayDepositHistoryTruncated")}</p>}
+        {processing && phase === "pending" ? (
+          <InlineErrorBoundary message="" renderFallback={() => null}>
+            <ProcessingWatch bookingId={bookingId} accessToken={accessToken} onDone={checkAgain} />
+          </InlineErrorBoundary>
+        ) : null}
         {error ? (
           <Alert variant="destructive" className="mt-4 text-left">
             <AlertDescription>{error}</AlertDescription>

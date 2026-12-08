@@ -8,6 +8,8 @@ import { CalendarDays, CreditCard, Home, ShieldCheck, Users } from "lucide-react
 import { useLocale, useTranslations } from "@/platform/intl";
 import { useEffect, useState } from "react";
 import { BookingTermsAgreement } from "./BookingTermsAgreement";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import { StayPayMethods } from "@/components/pay/StayPayMethods";
 import { ConvexError } from "convex/values";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { BookedPrice } from "@/components/booking/BookedPrice";
@@ -105,7 +107,7 @@ export function PayClient({
     setLoading(true);
     setError("");
     try {
-      const checkout = await convex.action(api.bookings.payments.stripe.createCheckout, { bookingId: booking._id, accessToken, ...(pendingTerms ? { acceptedTerms: { version: pendingTerms.version, locale } } : {}), ...(depositOffer ? { rangeReview: { version: depositOffer.version, locale } } : {}), ...(booking.rangeRevision === undefined ? {} : { rangeRevision: booking.rangeRevision }) });
+      const checkout = await convex.action(api.bookings.payments.stripe.createCheckout, { bookingId: booking._id, accessToken, method: "card", locale, ...(pendingTerms ? { acceptedTerms: { version: pendingTerms.version, locale } } : {}), ...(depositOffer ? { rangeReview: { version: depositOffer.version, locale } } : {}), ...(booking.rangeRevision === undefined ? {} : { rangeRevision: booking.rangeRevision }) });
       window.location.assign(checkout.url);
     } catch (err) {
       if (err instanceof ConvexError && (err.data?.code === "terms_changed" || err.data?.code === "stay_range_changed")) {
@@ -126,6 +128,20 @@ export function PayClient({
       setLoading(false);
     }
   }
+
+  // `waiting`: the ways to pay are still loading, so nothing starts yet.
+  const payButton = (waiting: boolean) => (
+    <Button
+      onClick={confirmPayment}
+      disabled={waiting || loading || checking || !payable || !agreementReady}
+    >
+      {checking || waiting
+        ? t("verifying")
+        : loading
+          ? t("confirming")
+          : depositOffer && booking?.amountDue === 0 ? t("stayAcceptUpdatedOffer") : booking?.rangeOffer ? t(depositOffer ? "stayPayDeposit" : "stayPayBalance", { amount: amount(booking.amountDue) }) : t("pay")}
+    </Button>
+  );
 
   return (
     <div className="mx-auto flex min-h-screen max-w-lg items-center px-5 py-24">
@@ -243,18 +259,15 @@ export function PayClient({
             >
               {checking ? t("verifying") : t("checkAgain")}
             </Button>
-          ) : booking && !payable ? null : (
-            <Button
-              onClick={confirmPayment}
-              disabled={loading || checking || !payable || !agreementReady}
-            >
-              {checking
-                ? t("verifying")
-                : loading
-                  ? t("confirming")
-                  : depositOffer && booking?.amountDue === 0 ? t("stayAcceptUpdatedOffer") : booking?.rangeOffer ? t(depositOffer ? "stayPayDeposit" : "stayPayBalance", { amount: amount(booking.amountDue) }) : t("pay")}
-            </Button>
-          )}
+          ) : booking && !payable ? null : payable && !booking.rangeOffer ? (
+            // Ranged stays keep the single Pay button: transfer and Thai QR refuse them. If the ways to
+            // pay cannot load, the page falls back to that button, as before they existed.
+            <InlineErrorBoundary message="" resetKey={link} renderFallback={() => payButton(false)}>
+              <StayPayMethods bookingId={booking._id} accessToken={accessToken} locale={locale}
+                acceptedTerms={pendingTerms && agreementReady ? { version: pendingTerms.version, locale } : undefined}
+                onPayByCard={confirmPayment} cardBusy={loading || checking || !agreementReady} payButton={payButton} />
+            </InlineErrorBoundary>
+          ) : payButton(false)}
           <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm font-medium text-muted-foreground">
             <Link href={localizeHref("/booking", locale)} className="inline-flex min-h-11 items-center hover:text-foreground">
               {t("backToBooking")}

@@ -151,6 +151,9 @@ it('holds a stay while Stripe confirms a completed but unpaid checkout, replays 
   // Nothing new starts on the stay while the money is on its way.
   await expect(t.action(api.bookings.payments.stripe.createCheckout, stay)).rejects.toThrow('checking your payment');
   expect((await t.query(api.bookings.transferChecks.stayPayOptions, stay)).hosted.processing).toBe(true);
+  // The success page says Stripe is still confirming (WIRE-1 M13).
+  const guestView = () => t.query(api.bookings.bookings.getById, { id: stay.bookingId, accessToken: stay.accessToken });
+  expect((await guestView())?.paymentProcessing).toBe(true);
   expect(await t.run(ctx => ctx.db.query('stayGatewayEvents').collect())).toMatchObject([{ eventId: 'evt_processing', kind: 'processing', state: 'waiting', apiVersion: '2026-11-18.endive' }]);
   // A failed payment closes the session at once; the confirmed stay can pay again.
   const failed = { id: 'evt_failed', created, type: 'checkout.session.async_payment_failed', data: { object: { ...session, payment_status: 'unpaid' } } };
@@ -158,6 +161,7 @@ it('holds a stay while Stripe confirms a completed but unpaid checkout, replays 
   const freed = (await t.run(ctx => ctx.db.get(stay.bookingId)))!;
   expect(freed.stripeCheckoutSessionId).toBeUndefined();
   expect(freed.stripeCheckoutProcessingAt).toBeUndefined();
+  expect(await guestView()).not.toHaveProperty('paymentProcessing');
   expect((await t.run(ctx => ctx.db.query('stayGatewayEvents').collect())).map(row => [row.kind, row.state])).toEqual([['processing', 'done'], ['closed_unpaid', 'done']]);
   // A refund status for money that is not (yet) a stay's is acknowledged and kept without a stay, for no one to act on.
   const refund = { id: 'evt_refund_other', created, type: 'refund.updated', data: { object: { id: 're_other', payment_intent: 'pi_other', amount: 100, currency: 'thb', status: 'pending' } } };

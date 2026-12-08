@@ -1,9 +1,10 @@
 import { CreditCard, Landmark, LockKeyhole, QrCode } from "lucide-react";
 import { useTranslations } from "@/platform/intl";
+import type { GuestPayMethod } from "@/lib/marketing/guest-events";
 import { cn } from "@/lib/utils";
 
-/** The guest ways to pay (contract A's GuestPayMethod). */
-export type TrustRowMethod = "transfer" | "promptpay" | "card";
+/** The guest ways to pay: the one list in contract A (guest-events.ts). */
+export type TrustRowMethod = GuestPayMethod;
 
 const METHODS = [
   { method: "transfer", Icon: Landmark },

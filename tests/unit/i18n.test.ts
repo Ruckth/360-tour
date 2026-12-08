@@ -69,7 +69,7 @@ function placeholders(value: string) {
 
 // Valid local spellings that happen to match English.
 const sameSpellingByLocale: Record<string, readonly string[]> = {
-  de: ["Nav.services", "A11y.themeSystem", "Account.sections.wallet", "Account.tabs.wallet", "Account.walletTitle", "Account.state"],
+  de: ["Nav.services", "A11y.themeSystem", "Account.sections.wallet", "Account.tabs.wallet", "Account.walletTitle", "Account.state", "Pay.bank"],
   es: ["Account.referenceShort", "Account.total"],
   fr: ["Nav.services", "Account.tabs.points", "Account.points", "Account.pointsBalance", "Account.total"],
   it: ["Tour.emailLabel", "Account.tabs.overview", "Account.email", "Trip.checkInLabel", "Trip.checkOutLabel"],

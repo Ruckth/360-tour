@@ -74,6 +74,10 @@ test("@smoke booking flow validates steps and persists the booking and reaches p
   await expect(page.getByTestId("pay-stay-guests")).toHaveText("2 guests");
   await expect(page.getByTestId("pay-amount-due")).toHaveText(`Amount due now: ${shownTotal}`);
   await expect(page.getByRole("button", { name: "Pay", exact: true })).toBeEnabled();
+  // Every guest-payment switch is off by default: card is the only way to pay, under the one Pay button.
+  await expect(page.getByTestId("pay-trust-row").getByRole("listitem")).toHaveText(["Card"]);
+  await expect(page.getByRole("heading", { name: "Choose how to pay" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Bank transfer|Thai QR/ })).toHaveCount(0);
 
   // The stored booking carries exactly the stay, contact and amount shown, and no coupon.
   const bookingId = new URL(page.url()).searchParams.get("bookingId")!;

@@ -4,11 +4,14 @@ import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
 import { CreditCard, Landmark } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { useTranslations } from "@/platform/intl";
 import { HostedPayChoice } from "./HostedPayChoice";
-import { TransferInstructions } from "./TransferInstructions";
+import { TrustRow } from "./TrustRow";
+
+// The transfer screen and its QR libraries load only once a guest has a transfer to show.
+const TransferInstructions = lazy(() => import("./TransferInstructions").then(module => ({ default: module.TransferInstructions })));
 
 export type PayRail = "card" | "transfer" | "promptpay";
 
@@ -21,19 +24,22 @@ export function payRailOrder(locale: string): PayRail[] {
 }
 
 /**
- * W1a ways to pay a stay (mounted on the pay page by WIRE-1). Card checkout always stays; bank
- * transfer appears only while the owner's switch is on and the stay can take it, and Thai QR on
- * Stripe's page (W1a-2) only while the server offers it. `initialRail` is the rail the guest picked
- * on the details step, so it opens in one tap.
+ * W1a ways to pay a stay, on the pay page. Card checkout always stays; bank transfer appears only
+ * while the owner's switch is on and the stay can take it, and Thai QR on Stripe's page (W1a-2) only
+ * while the server offers it. With card the only way, the page's own Pay button (`payButton`) shows
+ * alone, as before the switches existed; `payButton(true)` is its waiting state while the ways to pay
+ * load. `initialRail` is the rail the guest picked on the details step, so it opens in one tap.
  */
-export function StayPayMethods({ bookingId, accessToken, locale, initialRail, acceptedTerms, onPayByCard, cardBusy }: {
+export function StayPayMethods({ bookingId, accessToken, locale, initialRail, acceptedTerms, onPayByCard, cardBusy, payButton }: {
   bookingId: Id<"bookings">;
   accessToken: string;
   locale: string;
   initialRail?: PayRail;
   acceptedTerms?: { version: string; locale: string };
   onPayByCard: () => void;
+  /** Card checkout is starting, or Pay is not ready yet: no way to pay can start. */
   cardBusy?: boolean;
+  payButton: (waiting: boolean) => ReactNode;
 }) {
   const t = useTranslations("Pay");
   const hosted = useTranslations("HostedPay");
@@ -51,17 +57,18 @@ export function StayPayMethods({ bookingId, accessToken, locale, initialRail, ac
     staged.current = true;
     void startTransfer({ bookingId, accessToken, ...(acceptedTerms ? { acceptedTerms } : {}) }).catch(() => setError(true));
   }, [stagedTransfer, startTransfer, bookingId, accessToken, acceptedTerms]);
-  if (options === undefined) return null;
+  if (options === undefined) return <>{payButton(true)}<TrustRow methods={["card"]} /></>;
 
   const { offered, check } = options.transfer;
   // A sent or settled transfer is the stay's payment now; card returns only if staff release it.
   if (check && (check.state === "submitted" || check.state === "confirmed")) {
-    return <TransferInstructions bookingId={bookingId} accessToken={accessToken} check={check} />;
+    return <Suspense fallback={null}><TransferInstructions bookingId={bookingId} accessToken={accessToken} check={check} /></Suspense>;
   }
   // Stripe is still confirming a payment: nothing new starts until it succeeds or fails.
   if (options.hosted.processing) return <p role="status" className="text-sm">{hosted("processing")}</p>;
   const rails = payRailOrder(locale).filter(item => item === "card"
     || (item === "promptpay" ? options.hosted.promptpay.offered : offered || check?.state === "reserved"));
+  if (rails.length === 1) return <>{payButton(false)}<TrustRow methods={rails} /></>;
   const openCheck = check?.state === "reserved" ? check : null;
 
   async function chooseTransfer() {
@@ -90,18 +97,21 @@ export function StayPayMethods({ bookingId, accessToken, locale, initialRail, ac
             <CreditCard aria-hidden /><span className="text-left"><span className="block">{t("card")}</span><span className="block text-xs font-normal opacity-80">{t("cardHint")}</span></span>
           </Button>
         ) : (
-          <Button key="transfer" type="button" variant={rail === "transfer" ? "default" : "outline"} className="h-auto justify-start py-3" disabled={starting} onClick={chooseTransfer}>
+          <Button key="transfer" type="button" variant={rail === "transfer" ? "default" : "outline"} className="h-auto justify-start py-3" disabled={cardBusy || starting} onClick={chooseTransfer}>
             <Landmark aria-hidden /><span className="text-left"><span className="block">{t("transfer")}</span><span className="block text-xs font-normal opacity-80">{t("transferHint")}</span></span>
           </Button>
         ))}
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{t("error")}</p>}
-      {rail === "transfer" && openCheck && (
-        <TransferInstructions bookingId={bookingId} accessToken={accessToken} check={openCheck} onPayByCard={onPayByCard} />
-      )}
-      {rail === "transfer" && check?.state === "closed" && !openCheck && offered && (
-        <TransferInstructions bookingId={bookingId} accessToken={accessToken} check={check} onRetry={chooseTransfer} onPayByCard={onPayByCard} />
-      )}
+      <TrustRow methods={rails} />
+      <Suspense fallback={null}>
+        {rail === "transfer" && openCheck && (
+          <TransferInstructions bookingId={bookingId} accessToken={accessToken} check={openCheck} onPayByCard={onPayByCard} />
+        )}
+        {rail === "transfer" && check?.state === "closed" && !openCheck && offered && (
+          <TransferInstructions bookingId={bookingId} accessToken={accessToken} check={check} onRetry={chooseTransfer} onPayByCard={onPayByCard} />
+        )}
+      </Suspense>
     </div>
   );
 }
