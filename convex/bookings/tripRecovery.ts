@@ -54,14 +54,23 @@ const REQUEST_BREAKER = 5000;
 /** The browser's random session key (crypto.randomUUID or similar). */
 const CLIENT_KEY = /^[A-Za-z0-9-]{16,64}$/;
 
+const encoder = new TextEncoder();
+
+/** Server-only HMAC key for address hashes; recovery stays off whenever it is unset or blank. */
+function recoveryHashSecret(): string | null {
+	const secret = process.env.TRIP_RECOVERY_HASH_SECRET?.trim();
+	return secret ? secret : null;
+}
+
 /**
- * Purpose-labelled, so neither the rate-limit key nor the dispatch argument holds the address itself. It
- * has no secret, so someone who can read the database could still test a list of addresses against it
- * (rate-limit rows last an hour or a day, scheduled arguments a little longer). That is accepted while
- * the switch is off. ENABLEMENT GATE: replace it with an HMAC under a server-only secret before setting
- * `GUEST_TRIP_RECOVERY_ENABLED`.
+ * Purpose-labelled HMAC-SHA256 keyed by `TRIP_RECOVERY_HASH_SECRET`, so neither rate-limit keys nor
+ * scheduled dispatch arguments hold the address or allow an offline dictionary attack against DB rows.
  */
-const addressHash = (email: string) => sha256(`trip-recovery-to:v1:${email}`);
+async function addressHash(email: string, secret: string): Promise<string> {
+	const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+	const digest = await crypto.subtle.sign('HMAC', key, encoder.encode(`trip-recovery-to:v2:${email}`));
+	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
 
 function plausibleEmail(email: string) {
 	if (email.length > 254) return false;
@@ -81,15 +90,15 @@ const requestResult = v.union(
 );
 
 /**
- * Whether Find my trip can email a link: the `guestTripRecovery` switch is on and email can be sent. The
- * Find page offers its form on it, the site footer shows My trip, and My trip's "link no longer works"
- * screen offers Find my trip first.
+ * Whether Find my trip can email a link: the `guestTripRecovery` switch is on, email can be sent, and
+ * `TRIP_RECOVERY_HASH_SECRET` is configured. The Find page offers its form on it, the site footer shows
+ * My trip, and My trip's "link no longer works" screen offers Find my trip first.
  */
 export const status = publicQuery({
 	reason: "Find my trip: whether the form is offered, and the footer's My trip link and My trip's fresh-link button; reads only the switch and whether email is configured, no data.",
 	args: {},
 	returns: v.object({ available: v.boolean() }),
-	handler: async () => ({ available: tripRecoveryEnabled() && tripMailConfigured() }),
+	handler: async () => ({ available: tripRecoveryEnabled() && tripMailConfigured() && Boolean(recoveryHashSecret()) }),
 });
 
 /**
@@ -101,10 +110,11 @@ export const request = publicMutation({
 	args: { email: v.string(), locale: v.string(), client: v.string() },
 	returns: requestResult,
 	handler: async (ctx, args) => {
-		if (!tripRecoveryEnabled() || !tripMailConfigured()) return { state: 'off' as const };
+		const secret = recoveryHashSecret();
+		if (!tripRecoveryEnabled() || !tripMailConfigured() || !secret) return { state: 'off' as const };
 		const email = normalizeEmail(args.email);
 		if (!plausibleEmail(email) || !CLIENT_KEY.test(args.client)) return { state: 'invalid' as const };
-		const emailHash = await addressHash(email);
+		const emailHash = await addressHash(email, secret);
 		const limits = [
 			[`trip-recovery:to:${emailHash}`, ADDRESS_LIMIT, HOUR_MS],
 			[`trip-recovery:to-day:${emailHash}`, ADDRESS_DAILY_LIMIT, DAY_MS],
@@ -166,15 +176,16 @@ export const dispatch = internalMutation({
 	args: { bookingIds: v.array(v.id('bookings')), emailHash: v.string(), locale: messageLanguage },
 	returns: v.null(),
 	handler: async (ctx, args) => {
-		// Switching recovery off stops requests that have not become a dispatch yet.
-		if (!tripRecoveryEnabled()) return null;
+		const secret = recoveryHashSecret();
+		// Switching recovery off (or unsetting the hash secret) stops requests that have not become a dispatch yet.
+		if (!tripRecoveryEnabled() || !secret) return null;
 		const now = Date.now();
 		const ranked: { bookingId: Id<'bookings'>; recipient: string; locale: MessageLanguage; rank: number }[] = [];
 		// `bookingIds` come newest first; the sort below is stable, so each rank keeps that order.
 		for (const bookingId of args.bookingIds.slice(0, LOOKUP_ROWS)) {
 			const booking = await ctx.db.get(bookingId);
 			if (!booking?.guestEmail || booking.guestEmailsOff) continue;
-			if (await addressHash(normalizeEmail(booking.guestEmail)) !== args.emailHash) continue;
+			if (await addressHash(normalizeEmail(booking.guestEmail), secret) !== args.emailHash) continue;
 			const rank = stayRank(booking, now);
 			// The stay's own language (T14); the asking page's only for a stay that saved none.
 			if (rank !== null) ranked.push({ bookingId, recipient: booking.guestEmail.trim(), locale: booking.guestLocale ?? args.locale, rank });

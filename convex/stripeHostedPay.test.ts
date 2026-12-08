@@ -561,6 +561,16 @@ it('catches a Thai QR charge up when staff link a hand-entered refund that belon
   expect(await h.issues()).toEqual({ waiting: [], review: [] });
 });
 
+it('refuses linking a manual Stripe refund to a Thai QR refund stored with non-py_/pyr_ IDs', async () => {
+  const h = await setup();
+  const mine = await h.stay('Owner@Example.com');
+  const session = await h.payQr(mine, 'cs_stored_tender', 'pi_stored_tender');
+  await deliver(h.t, event('checkout.session.completed', { ...session, payment_status: 'paid' }));
+  const { link } = await olderHandRefund(h, mine);
+  expect(await deliver(h.t, event('refund.updated', refund('re_qrstored', 'pi_stored_tender', 'ch_qrstored', 2000, 'succeeded')))).toBe(200);
+  await expect(link('ch_qrstored', 're_qrstored')).rejects.toThrow(REFUSED);
+});
+
 it('puts early refunds in front of staff when their payment lands: a waiting one, and one the ledger cannot count', async () => {
   const h = await setup();
   const mine = await h.stay('Owner@Example.com');

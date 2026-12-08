@@ -44,8 +44,8 @@ export function tripLinksEnabled(): boolean {
  * accepted still finish, and links already issued keep working.
  *
  * ENABLEMENT GATES, besides `guestTripView`'s: click tracking and open tracking must be off for the Resend
- * sending domain (otherwise Resend rewrites the secret link through its tracking redirect), and the address
- * hash in `bookings/tripRecovery.ts` must become an HMAC under a server-only secret.
+ * sending domain (otherwise Resend rewrites the secret link through its tracking redirect), and
+ * `TRIP_RECOVERY_HASH_SECRET` must be set on the Convex deployment.
  */
 export function tripRecoveryEnabled(): boolean {
 	return process.env.GUEST_TRIP_RECOVERY_ENABLED === 'true' && tripLinksEnabled();

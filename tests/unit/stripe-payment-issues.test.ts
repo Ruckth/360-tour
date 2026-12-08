@@ -33,6 +33,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = "";
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -86,5 +87,23 @@ describe("StripePaymentIssues (W1a-2)", () => {
     state.issues = { review: [], waiting: [row({ kind: "refund_pending", state: "waiting", nextCheckAt: Date.now() + 86_400_000 })] };
     await render();
     expect(host.textContent).toContain("Nothing to check.");
+  });
+
+  it("promotes a waiting row to overdue once useNow() ticks past nextCheckAt", async () => {
+    vi.useFakeTimers();
+    const start = Date.parse("2026-12-07T04:00:00Z");
+    vi.setSystemTime(start);
+    state.issues = {
+      review: [],
+      waiting: [row({ id: "soon", kind: "refund_pending", state: "waiting", objectId: "pyr_soon", nextCheckAt: start + 30_000 })],
+    };
+    await render();
+    const waiting = () => section("Waiting for Stripe");
+    expect(waiting().querySelectorAll("button")).toHaveLength(0);
+    expect(waiting().textContent).not.toContain("Stripe has not reported back by its expected date");
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(waiting().querySelectorAll("button")).toHaveLength(1);
+    expect(waiting().textContent).toContain("Stripe has not reported back by its expected date");
   });
 });

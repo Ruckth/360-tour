@@ -5,6 +5,7 @@ import { api, internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import schema from '../schema';
 import { asTestOwner } from '../testing/staff.test-support';
+import { sha256 } from '../shared/displayTokens';
 import { DAY_MS, resortDateTime } from '../shared/time';
 import { escapeHtml } from '../settings/model';
 import { issueTripLink, tripWindows, type TripLinkScope } from './private/tripAccess';
@@ -143,6 +144,24 @@ it('a ranged stay the guest has not reviewed owes what the pay page charges, aft
 	await owner.mutation(api.catalog.properties.update, { propertyId, rangedPrice: { ...range, deposit: 80000 } });
 	expect(await payPage()).toMatchObject({ payState: 'payable', amountDue: 240000 });
 	expect(await view(link.token)).toMatchObject({ money: { owed: 240000 } });
+});
+
+it('a finalized ranged stay skips re-pricing on trip.view even if the villa maximum later exceeds MAX_MONEY over its nights', async () => {
+	const { t, issue, view, patch } = await setup();
+	const owner = await asTestOwner(t, { emailVerified: true, email: 'owner@example.com', tokenIdentifier: 'owner' });
+	const propertyId = (await t.run((ctx) => ctx.db.query('properties').first()))!._id;
+	const range = { minimum: 300000, maximum: 450000, deposit: 50000, conditions: 'Pool access changes the nightly rate.' };
+	await owner.mutation(api.catalog.properties.update, { propertyId, rangedPrice: range });
+	const booking = await t.mutation(api.bookings.bookings.create, { propertySlug: 'villa', checkIn: day(10), checkOut: day(21), guests: 2, ...guest });
+	const link = (await issue(booking.bookingId))!;
+	// Finalized at the desk (no online rangeReview) with a remaining balance of ฿5,000.
+	await patch(booking.bookingId, {
+		status: 'confirmed', total: 3_500_000, subtotal: 3_500_000, amountPaid: 3_000_000,
+		rangeFinal: { rate: 318182, condition: 'Standard', at: now, by: 'owner@example.com' },
+	});
+	// Raising the villa maximum to MAX_PRICE (100,000,000) makes 11 * maximum > MAX_MONEY (1,000,000,000).
+	await owner.mutation(api.catalog.properties.update, { propertyId, rangedPrice: { ...range, minimum: 50_000_000, maximum: 100_000_000 } });
+	expect(await view(link.token)).toMatchObject({ state: 'trip', money: { total: 3_500_000, paid: 3_000_000, owed: 500_000 } });
 });
 
 it('the stage follows the resort clock and the recorded stay, and the calendar fields stay stable', async () => {
@@ -308,10 +327,40 @@ it('the operator lever closes one stay\'s links, or every live link, and they an
 	expect(await issue(b.bookingId)).toMatchObject({ version: 2 });
 });
 
+it('revokeTripLinks chains across cursor pages when more than 200 live grants exist, leaving expired and replaced rows intact', async () => {
+	const { t, book } = await setup();
+	const { bookingId } = await book(day(10), day(12));
+	const liveTotal = 205;
+	await t.run(async (ctx) => {
+		for (let i = 0; i < liveTotal; i += 1) {
+			await ctx.db.insert('tripLinkGrants', {
+				tokenHash: `live-hash-${String(i).padStart(4, '0')}`, bookingId, scope: 'trip_view', version: i + 1,
+				issuedAt: now, issuedBy: 'test', expiresAt: now + (i + 1) * DAY_MS,
+			});
+		}
+		await ctx.db.insert('tripLinkGrants', {
+			tokenHash: 'expired-hash', bookingId, scope: 'trip_view', version: 999,
+			issuedAt: now - 10 * DAY_MS, issuedBy: 'test', expiresAt: now - DAY_MS,
+		});
+		await ctx.db.insert('tripLinkGrants', {
+			tokenHash: 'replaced-hash', bookingId, scope: 'trip_view', version: 1000,
+			issuedAt: now, issuedBy: 'test', expiresAt: now + 300 * DAY_MS, revokedAt: now - 1000, revokedReason: 'replaced',
+		});
+	});
+	const first = await t.mutation(internal.bookings.trip.revokeTripLinks, {});
+	expect(first).toEqual({ revoked: 200 });
+	await t.finishAllScheduledFunctions(vi.runAllTimers);
+	const all = await t.run((ctx) => ctx.db.query('tripLinkGrants').collect());
+	expect(all.filter((grant) => grant.tokenHash.startsWith('live-hash-')).every((grant) => grant.revokedReason === 'revoked')).toBe(true);
+	expect(all.find((grant) => grant.tokenHash === 'expired-hash')!.revokedAt).toBeUndefined();
+	expect(all.find((grant) => grant.tokenHash === 'replaced-hash')!.revokedReason).toBe('replaced');
+});
+
 // ---------------------------------------------------------------- Find my trip (W2a-2)
 
 const RECOVERY_ENV = {
 	GUEST_TRIP_RECOVERY_ENABLED: 'true', RESEND_API_KEY: 're_test_only', EMAIL_FROM: 'stay@example.com', SITE_URL: 'https://resort.example',
+	TRIP_RECOVERY_HASH_SECRET: 'test-recovery-hash-secret',
 } as const;
 const CLIENT = 'c0ffee00-0000-4000-8000-000000000001';
 type Mail = { from: string; to: string; subject: string; html: string; text: string; key: string | null };
@@ -480,6 +529,8 @@ it('the guestTripRecovery switch: off offers no form and starts nothing, while a
 		['GUEST_TRIP_RECOVERY_ENABLED', '', 'true'], ['GUEST_TRIP_VIEW_ENABLED', 'false', 'true'],
 		['SITE_URL', 'http://resort.example', RECOVERY_ENV.SITE_URL], ['RESEND_API_KEY', '', RECOVERY_ENV.RESEND_API_KEY],
 		['EMAIL_FROM', '', RECOVERY_ENV.EMAIL_FROM],
+		['TRIP_RECOVERY_HASH_SECRET', '', RECOVERY_ENV.TRIP_RECOVERY_HASH_SECRET],
+		['TRIP_RECOVERY_HASH_SECRET', '   ', RECOVERY_ENV.TRIP_RECOVERY_HASH_SECRET],
 	];
 	for (const [name, value, restore] of off) {
 		vi.stubEnv(name, value);
@@ -505,6 +556,35 @@ it('the guestTripRecovery switch: off offers no form and starts nothing, while a
 	await settle();
 	expect(await deliveries()).toHaveLength(1);
 	expect(mail.trips).toHaveLength(1);
+
+	// Asked, but hash secret removed before dispatch runs: dispatch refuses safely and queues nothing.
+	vi.stubEnv('GUEST_TRIP_RECOVERY_ENABLED', 'true');
+	await wait(15 * 60_000);
+	await ask('trip-guest@example.com', { client: 'c0ffee00-0000-4000-8000-000000000009' });
+	vi.stubEnv('TRIP_RECOVERY_HASH_SECRET', '');
+	await settle();
+	expect(await deliveries()).toHaveLength(1);
+	expect(mail.trips).toHaveLength(1);
+});
+
+it('keys addressHash with TRIP_RECOVERY_HASH_SECRET HMAC rather than unkeyed sha256', async () => {
+	stubMail();
+	const { t, ask } = await recovery();
+	const email = 'trip-guest@example.com';
+	const unkeyed = await sha256(`trip-recovery-to:v1:${email}`);
+	expect(await ask(email, { client: 'c0ffee00-0000-4000-8000-000000000010' })).toEqual({ state: 'sent' });
+	const keyFor = async () => (await t.run((ctx) => ctx.db.query('rateLimits').collect()))
+		.map((row) => row.key)
+		.filter((key) => key.startsWith('trip-recovery:to:'));
+	const [firstKey] = await keyFor();
+	expect(firstKey).toMatch(/^trip-recovery:to:[0-9a-f]{64}$/);
+	expect(firstKey).not.toBe(`trip-recovery:to:${unkeyed}`);
+
+	vi.stubEnv('TRIP_RECOVERY_HASH_SECRET', 'rotated-recovery-hash-secret');
+	expect(await ask(email, { client: 'c0ffee00-0000-4000-8000-000000000011' })).toEqual({ state: 'sent' });
+	const keys = await keyFor();
+	expect(keys).toHaveLength(2);
+	expect(keys[1]).not.toBe(firstKey);
 });
 
 it('the old link keeps working until the provider accepts the email, and every retry sends the same email under the same key', async () => {
