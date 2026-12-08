@@ -17,7 +17,7 @@ type Settings = FunctionReturnType<typeof api.settings.guestPayments.get>;
 const READINESS: Record<Settings["readiness"]["transfer"], string> = {
   needs_account: "Add the bank account to offer bank transfer.",
   off: "Guests are not offered bank transfer.",
-  on: "Guests can pay stays by bank transfer. Staff confirm each one under Transfers.",
+  on: "Guests can pay stays by bank transfer. Staff confirm each one under Guest transfers.",
   till_mode: "Guests are not offered bank transfer while this till takes payments through the new payments panel, which cannot confirm transfers yet.",
   no_branch: "Guests are not offered bank transfer until the resort’s main branch is set up for the till.",
 };

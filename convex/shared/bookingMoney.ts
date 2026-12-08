@@ -8,7 +8,7 @@ import type { Booking } from './stayMoney';
 export const STALE_BOOKING = 'This booking changed since you opened it. Review the latest details and try again.';
 export const LIVE_CHECKOUT = 'The guest has a Stripe checkout open. Wait for it to finish or expire before changing this booking.';
 /** W1a: a guest bank transfer check holds the stay until staff confirm or close it. */
-export const TRANSFER_CHECK_OPEN = 'A guest bank transfer is waiting for staff to check. Confirm or close it under Transfers first.';
+export const TRANSFER_CHECK_OPEN = 'A guest bank transfer is waiting for staff to check. Confirm or close it under Guest transfers first.';
 export const REASON_MAX = 500;
 /** A business date may be a few minutes ahead of the server clock (device clocks drift), never more. */
 const FUTURE_SKEW_MS = 5 * 60_000;

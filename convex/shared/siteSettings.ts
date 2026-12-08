@@ -142,7 +142,7 @@ export function hasOwnCancellationPolicy(policy: string): boolean {
 	return text !== '' && text !== SITE_DEFAULTS.cancellationPolicy;
 }
 
-export const LIVE_POLICY_ERROR = 'Save your own cancellation policy under Business before going live. It cannot be blank or the demo text.';
+export const LIVE_POLICY_ERROR = 'A live website needs your own cancellation policy, not a blank one or the demo text. Save one under Business, or set the website to Demo first.';
 
 export type EffectiveSettings = BusinessSettings & GuestSwitches & {
 	/** Bumped only when a guest policy fact changes (shared/guestPolicy `policyChanged`); 0 until then. */
