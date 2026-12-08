@@ -228,6 +228,53 @@ describe('guest bank transfer', () => {
     expect(await t.run(ctx => ctx.db.query('orders').collect())).toHaveLength(3);
   });
 
+  it('opens a fresh Shop & spa bill when joining the earlier one would exceed MAX_ORDER or is unreadable by the cashier', async () => {
+    const { t, owner, branchId, stay, get, turnOn, sentCheck, confirm } = await setup();
+    await turnOn();
+    // Case 1: joined subtotal exceeds MAX_ORDER (1,000,000,000 satang).
+    const bigStay = await stay({ status: 'confirmed', confirmationCode: 'CONF-MAX' });
+    const first = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: bigStay });
+    // Put ฿9,900,000 (990,000,000 satang) on the bill before the first split.
+    for (let i = 0; i < 10; i += 1) {
+      await owner.mutation(api.pos.commands.addItem.addItem, { orderId: first.orderId, item: { kind: 'extra', name: 'Charter', price: 99_000_000 } });
+    }
+    await confirm(await sentCheck(bigStay), { creditReference: 'FT 2611-1403-0101' });
+    const lineByName = (name: string) => t.run(ctx => ctx.db.query('orderLines').collect()).then(rows => rows.find(row => row.name === name)!);
+    const shop1 = (await lineByName('Charter')).orderId;
+    await t.run(ctx => ctx.db.patch(bigStay, { checkOut: '2026-12-04', nights: 3, subtotal: 3_000_000, total: 3_000_000 }));
+    const second = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: bigStay });
+    await owner.mutation(api.pos.commands.addItem.addItem, { orderId: second.orderId, item: { kind: 'extra', name: 'Upgrade', price: 20_000_000 } });
+    now += HOUR;
+    await confirm(await sentCheck(bigStay), { creditReference: 'FT 2611-1403-0102' });
+    const shop2 = (await lineByName('Upgrade')).orderId;
+    expect(shop2).not.toBe(shop1);
+    expect(await get(shop1)).toMatchObject({ status: 'draft', total: 990_000_000 });
+    expect(await get(shop2)).toMatchObject({ status: 'draft', total: 20_000_000 });
+
+    // Case 2: earlier shop bill belongs to a branch the cashier cannot read.
+    const otherBranch = await t.run(ctx => seedTestBranch(ctx, 'north'));
+    await owner.mutation(api.auth.staffAccess.setGrant, { expectedGrant: null, email: 'cashier-join@example.com', role: 'cashier', branchIds: [branchId] });
+    const cashier = t.withIdentity({ emailVerified: true, email: 'cashier-join@example.com', tokenIdentifier: 'cashier-join' });
+    await cashier.mutation(api.auth.staffAccess.claimInvite, {});
+    const branchStay = await stay({
+      status: 'confirmed', confirmationCode: 'CONF-BR', guestPhone: '0844444444', guestPhoneDigits: '0844444444', checkIn: '2026-12-15', checkOut: '2026-12-17',
+    });
+    const b1 = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: branchStay });
+    await owner.mutation(api.pos.commands.addItem.addItem, { orderId: b1.orderId, item: { kind: 'extra', name: 'Spa', price: 10_000 } });
+    await confirm(await sentCheck(branchStay), { creditReference: 'FT 2611-1403-0103' });
+    const otherBranchShop = (await lineByName('Spa')).orderId;
+    await t.run(ctx => ctx.db.patch(otherBranchShop, { stockBranchId: otherBranch }));
+    await t.run(ctx => ctx.db.patch(branchStay, { checkOut: '2026-12-18', nights: 3, subtotal: 3_000_000, total: 3_000_000 }));
+    const b2 = await owner.mutation(api.pos.commands.openOrderForLink.openOrderForLink, { bookingId: branchStay });
+    await owner.mutation(api.pos.commands.addItem.addItem, { orderId: b2.orderId, item: { kind: 'extra', name: 'Juice', price: 5_000 } });
+    now += HOUR;
+    await confirm(await sentCheck(branchStay), { creditReference: 'FT 2611-1403-0104' }, cashier);
+    const cashierShop = (await lineByName('Juice')).orderId;
+    expect(cashierShop).not.toBe(otherBranchShop);
+    expect(await get(cashierShop)).toMatchObject({ status: 'draft', total: 5_000 });
+    expect(await get(otherBranchShop)).toMatchObject({ status: 'draft', total: 10_000 });
+  });
+
   it('refuses a till bill that also charges another stay, and changes nothing', async () => {
     const { t, owner, stay, get, turnOn, sentCheck, confirm } = await setup();
     await turnOn();
@@ -478,6 +525,35 @@ describe('transfer clocks and exceptions', () => {
     // The guest can try again; the stay keeps its reference.
     const again = await begin(bookingId);
     expect(again.reference).toBe((await get(checkId)).reference);
+  });
+
+  it('closes as stay_changed when staff release a check whose stay balance changed after a linked Stripe refund', async () => {
+    const { t, owner, stay, get, turnOn, sentCheck, confirm } = await setup();
+    await turnOn();
+    // ฿10,000 paid by card plus a linked hand-entered ฿1,000 Stripe refund: stay owes ฿12,675.
+    const bookingId = await stay({ status: 'confirmed', amountPaid: 1_000_000, amountRefunded: 100_000, stripePaymentIntentId: 'pi_linked' });
+    await t.run(async ctx => {
+      await ctx.db.insert('bookingPayments', {
+        bookingId, providerPaymentIntentId: 'pi_linked', origin: 'online', amount: 1_000_000, currency: 'THB', method: 'stripe',
+        effectiveAt: now, recordedAt: now, recordedBy: 'system:stripe', refunded: 100_000, status: 'recorded',
+      });
+      await ctx.db.insert('bookingRefunds', {
+        bookingId, amount: 100_000, currency: 'THB', method: 'stripe', reason: 'Manual refund', context: 'credit',
+        effectiveAt: now, recordedAt: now, recordedBy: 'owner@example.com', idempotencyKey: 'manual-linked-1',
+        netBefore: 1_000_000, netAfter: 900_000, providerChargeId: 'ch_linked', providerRefundId: 're_linked',
+      });
+    });
+    const checkId = await sentCheck(bookingId);
+    expect(await get(checkId)).toMatchObject({ amountMinor: 1_267_500 });
+    // Stripe's signed refund webhook lands and waives the linked ฿1,000, lowering the stay's balance to ฿11,675.
+    await t.mutation(internal.bookings.payments.stripe.recordRefund, {
+      paymentIntentId: 'pi_linked', chargeId: 'ch_linked', eventId: 'evt_linked', eventCreated: Math.floor(now / 1000),
+      amountRefunded: 100_000, amount: 1_000_000, currency: 'thb', refunds: [{ id: 're_linked', amount: 100_000, currency: 'thb' }],
+    });
+    await expect(confirm(checkId)).rejects.toThrow();
+    expect(await owner.mutation(api.bookings.transferChecks.release, { checkId, note: 'Linked refund lowered balance' })).toEqual({ released: true, stayCancelled: false });
+    expect(await get(checkId)).toMatchObject({ state: 'closed', closeReason: 'stay_changed' });
+    expect(await get(bookingId)).toMatchObject({ status: 'confirmed' });
   });
 
   it('stops new transfers when the switch goes off but still checks one already sent', async () => {

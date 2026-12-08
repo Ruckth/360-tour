@@ -286,7 +286,7 @@ export const settleTransferCheck = staffMutation({
     // Other items on the stay's bill move to their own Shop & spa bill, so they never share this receipt.
     const others = lines.filter(line => !isRoomPaymentLine(line));
     if (others.length) {
-      await splitRoomCharge(ctx, order, others, booking._id, ctx.staff.email);
+      await splitRoomCharge(ctx, order, others, booking._id, ctx.staff);
       order = (await ctx.db.get(order._id))!;
       lines = await orderLines(ctx, order._id);
     }
