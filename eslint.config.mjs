@@ -2,6 +2,7 @@ import reactApp from "./scripts/eslint-react-app.mjs";
 import formControls from "./scripts/eslint-form-controls.mjs";
 import architecture from "./scripts/eslint-architecture.mjs";
 import navigation from "./scripts/eslint-navigation.mjs";
+import convexReact from "./scripts/eslint-convex-react.mjs";
 
 const config = [
   ...reactApp,
@@ -44,9 +45,10 @@ const config = [
   },
   {
     files: ["src/**/*.{ts,tsx,js,mjs,cjs,mts,cts,jsx}"],
-    plugins: { forms: formControls, navigation },
+    plugins: { forms: formControls, navigation, "convex-react": convexReact },
     rules: {
       "forms/no-native-select": "error",
+      "convex-react/stable-use-queries": "error",
       // updateParams/updateSearch: the pages' own URL helpers, which write through router.replace.
       "navigation/no-effect-url-writes": ["error", { helpers: ["updateParams", "updateSearch"] }],
       "no-restricted-imports": ["error", {

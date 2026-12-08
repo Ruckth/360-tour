@@ -1,9 +1,9 @@
 "use client";
 
-import { useMutation, useQueries } from "convex/react";
+import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { OrderLine } from "./backend";
@@ -12,6 +12,7 @@ type PackingOptions = FunctionReturnType<typeof api.pos.orders.packedLotOptions>
 type PackedParts = FunctionArgs<typeof api.pos.orders.savePackedLots>["parts"];
 type DraftOptions = NonNullable<PackingOptions>;
 const fieldKey = (contentKey: string, lotId: string) => JSON.stringify([contentKey, lotId]);
+const EMPTY_QUERIES: RequestForQueries = {};
 
 function savedQuantities(parts: PackedParts) {
   return Object.fromEntries(parts.flatMap(part => part.allocations.map(lot =>
@@ -25,9 +26,11 @@ export function PackedLotEditor({ line, disabled }: { line: Pick<OrderLine, "_id
   const [edits, setEdits] = useState<Record<string, number>>({});
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
-  const result: PackingOptions | Error | undefined = useQueries(open ? {
-    packing: { query: api.pos.orders.packedLotOptions, args: { lineId: line._id } },
-  } : {}).packing;
+  const packingQueries = useMemo<RequestForQueries>(
+    () => (open ? { packing: { query: api.pos.orders.packedLotOptions, args: { lineId: line._id } } } : EMPTY_QUERIES),
+    [open, line._id],
+  );
+  const result: PackingOptions | Error | undefined = useQueries(packingQueries).packing;
   const latest = result instanceof Error ? null : result;
   if (open && latest && !baseline) setBaseline(latest);
   const options = baseline;
