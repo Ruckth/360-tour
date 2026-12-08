@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import type { Id } from "convex/_generated/dataModel";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { act, createElement } from "react";
@@ -26,13 +28,14 @@ vi.mock("convex/react", () => ({
     throw new Error(`Unexpected mutation ${name}`);
   },
 }));
-// Pay strings arrive with WIRE-1, so the screens are checked by their message keys.
+// The screens are checked by their message keys; booking-pay-success.test.ts renders the real Pay strings.
 vi.mock("@/platform/intl", () => ({
   useLocale: () => state.locale,
   useTranslations: () => (key: string, values?: Record<string, unknown>) => (values ? `${key}:${JSON.stringify(values)}` : key),
 }));
 
 import { StayPayMethods, payRailOrder } from "@/components/pay/StayPayMethods";
+import { releasedTransfer } from "@/components/pay/ReleasedTransfer";
 
 const bookingId = "booking1" as Id<"bookings">;
 const accessToken = "guest-link-token";
@@ -50,12 +53,44 @@ const offer = (current: GuestTransferCheck | null, offered = true, processing = 
   };
 };
 
+/** Files and packages reached by static, non-type imports (dynamic import() is not followed). */
+function staticImports(entry: string) {
+  const project = process.cwd();
+  const local = (from: string, spec: string) => {
+    const base = spec.startsWith("@/") ? join(project, "src", spec.slice(2))
+      : /^convex\/(?!(server|values|browser|react|react-clerk)$)/.test(spec) ? join(project, spec)
+        : spec.startsWith(".") ? resolve(dirname(from), spec) : null;
+    if (!base) return null;
+    return [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, join(base, "index.ts"), join(base, "index.tsx")]
+      .find(candidate => existsSync(candidate) && statSync(candidate).isFile()) ?? null;
+  };
+  const files = new Set<string>();
+  const packages = new Set<string>();
+  const queue = [join(project, entry)];
+  while (queue.length) {
+    const file = queue.pop()!;
+    if (files.has(file)) continue;
+    files.add(file);
+    for (const [, spec] of readFileSync(file, "utf8").matchAll(/^\s*(?:import|export)\s+(?!type\s)(?:[^"';]*?\sfrom\s+)?["']([^"']+)["']/gm)) {
+      const next = local(file, spec!);
+      if (next) queue.push(next);
+      else if (!spec!.startsWith(".")) packages.add(spec!.startsWith("@") ? spec!.split("/").slice(0, 2).join("/") : spec!.split("/")[0]!);
+    }
+  }
+  return { files: [...files].map(file => file.slice(project.length + 1)), packages: [...packages] };
+}
+
 let root: Root;
 let host: HTMLDivElement;
 const writeText = vi.fn();
 const onPayByCard = vi.fn();
-const render = (props: Partial<Parameters<typeof StayPayMethods>[0]> = {}) =>
-  act(async () => root.render(createElement(StayPayMethods, { bookingId, accessToken, locale: state.locale, onPayByCard, ...props })));
+// The pay page's own Pay button: alone while card is the only way to pay.
+const payButton = (waiting: boolean) => createElement("button", { type: "button", disabled: waiting, onClick: onPayByCard }, waiting ? "verifying" : "pay");
+// The transfer screen is lazy: let its chunk load and React show it.
+const render = async (props: Partial<Parameters<typeof StayPayMethods>[0]> = {}) => {
+  await act(async () => root.render(createElement(StayPayMethods, { bookingId, accessToken, locale: state.locale, amountDue: 2_167_500, onPayByCard, payButton, ...props })));
+  await act(async () => { await vi.dynamicImportSettled(); });
+};
 const buttons = () => [...host.querySelectorAll("button")];
 const button = (text: string) => buttons().find(item => item.textContent?.startsWith(text));
 const click = (element: Element | undefined) => act(async () => { (element as HTMLElement).click(); });
@@ -92,12 +127,38 @@ describe("ways to pay a stay (W1a)", () => {
     expect(buttons().map(item => item.textContent)).toEqual(["cardcardHint", "transfertransferHint"]);
   });
 
-  it("offers only the card while transfer is off", async () => {
+  it("shows only the page's own Pay button and a card trust row while transfer is off", async () => {
     offer(null, false);
     await render();
-    expect(buttons().map(item => item.textContent)).toEqual(["cardcardHint"]);
-    await click(button("card"));
+    expect(buttons().map(item => item.textContent)).toEqual(["pay"]);
+    expect(host.querySelector("h2")).toBeNull();
+    expect([...host.querySelectorAll('[data-testid="pay-trust-row"] li')].map(item => item.textContent)).toEqual(["card"]);
+    await click(button("pay"));
     expect(onPayByCard).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Pay waiting while the ways to pay load, so nothing starts before a sent transfer is known", async () => {
+    state.options = undefined;
+    await render();
+    expect(buttons().map(item => [item.textContent, item.disabled])).toEqual([["verifying", true]]);
+    expect(state.startTransfer).not.toHaveBeenCalled();
+  });
+
+  it("names every offered way to pay in the trust row", async () => {
+    offer(null);
+    await render();
+    expect([...host.querySelectorAll('[data-testid="pay-trust-row"] li')].map(item => item.textContent)).toEqual(["transfer", "card"]);
+  });
+
+  it("keeps the transfer screen and its QR libraries out of everything the pay page loads up front", () => {
+    const upFront = staticImports("src/start-app/routes/{-$locale}.booking.pay.tsx");
+    expect(upFront.files).toContain("src/components/pay/StayPayMethods.tsx");
+    expect(upFront.files.filter(file => /\/(TransferInstructions\.tsx|thai-qr\.ts)$/.test(file))).toEqual([]);
+    expect(upFront.packages).not.toContain("qrcode-generator");
+    // The walk does find them behind the lazy import, so a static import anywhere above would fail this.
+    const lazy = staticImports("src/components/pay/TransferInstructions.tsx");
+    expect(lazy.files).toContain("src/lib/booking/thai-qr.ts");
+    expect(lazy.packages).toContain("qrcode-generator");
   });
 
   it("starts nothing new while Stripe is still confirming a payment", async () => {
@@ -137,6 +198,14 @@ describe("ways to pay a stay (W1a)", () => {
     expect(button("payByCard")).toBeDefined();
   });
 
+  it("never steers a guest to card when recording a sent transfer fails", async () => {
+    offer(check());
+    state.markSent.mockRejectedValue(new Error("offline"));
+    await render({ initialRail: "transfer" });
+    await click(button("sent"));
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("sentError");
+  });
+
   it("shows no QR without a PromptPay ID", async () => {
     offer(check({ account: { ...check().account, promptPayId: null } }));
     await render({ initialRail: "transfer" });
@@ -148,18 +217,39 @@ describe("ways to pay a stay (W1a)", () => {
     offer(check({ state: "submitted", submittedAt: Date.parse("2026-11-14T04:00:00Z") }));
     await render();
     expect(host.textContent).toContain("checking:");
+    // No second way to pay by card while staff check the transfer (the page's own Pay button included).
     expect(button("card")).toBeUndefined();
+    expect(button("pay")).toBeUndefined();
     expect(button("sent")).toBeUndefined();
     offer(check({ state: "confirmed", receiptNumber: "R-000042" }));
     await render();
     expect(host.textContent).toBe('confirmed:{"receipt":"R-000042"}');
   });
 
-  it("explains a released transfer and lets the guest try again or pay by card", async () => {
-    offer(check({ state: "closed", closeReason: "not_found" }));
+  it("explains a closed transfer up front unless the guest chose card, while it still concerns what the stay owes", () => {
+    const due = 2_167_500;
+    const sent = { submittedAt: Date.parse("2026-11-14T04:00:00Z") };
+    const shown = (patch: Partial<GuestTransferCheck>, amountDue = due) => releasedTransfer(check(patch), amountDue) !== null;
+    expect(shown({ state: "closed", closeReason: "not_found", ...sent })).toBe(true);
+    expect(shown({ state: "closed", closeReason: "deadline", ...sent })).toBe(true);
+    // Paid another way since, then owing again: an old matter.
+    expect(shown({ state: "closed", closeReason: "not_found", ...sent }, 300_000)).toBe(false);
+    // Closed at "I've sent it" itself, before `submittedAt` is written, because the amount changed.
+    expect(shown({ state: "closed", closeReason: "stay_changed" }, 1_800_000)).toBe(true);
+    // The clock closed bank details the guest never marked sent: they may have paid in their banking app.
+    expect(shown({ state: "closed", closeReason: "not_sent" })).toBe(true);
+    expect(shown({ state: "closed", closeReason: "not_sent" }, 300_000)).toBe(false);
+    // They chose card on purpose.
+    expect(shown({ state: "closed", closeReason: "card_chosen" })).toBe(false);
+    expect(shown({ state: "submitted", ...sent })).toBe(false);
+    expect(releasedTransfer(null, due)).toBeNull();
+  });
+
+  it("on Bank transfer, explains details closed for card and lets the guest try again or pay by card", async () => {
+    offer(check({ state: "closed", closeReason: "card_chosen" }));
     await render({ initialRail: "transfer" });
     expect(state.startTransfer).not.toHaveBeenCalled();
-    expect(host.textContent).toContain("closed.not_found");
+    expect(host.textContent).toContain("closed.card_chosen");
     await click(button("tryAgain"));
     expect(state.startTransfer).toHaveBeenCalledTimes(1);
   });

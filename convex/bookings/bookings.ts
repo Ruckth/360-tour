@@ -214,7 +214,8 @@ export const getById = publicQuery({
 			id: _id, amount, currency, offer: depositOffer,
 		}));
 		// `terms`: the cancellation terms this stay keeps (W11); never today's Settings presented as the guest's.
-		return { ...toPublicBooking(booking), ...(transferReceipt ? { receiptNumber: transferReceipt } : {}), pendingTerms, terms: stayTerms(booking), rangeDeposits,
+		// `paymentProcessing`: Stripe is still confirming a payment (W1a-2 Thai QR); the success page says so.
+		return { ...toPublicBooking(booking), ...(transferReceipt ? { receiptNumber: transferReceipt } : {}), ...(booking.stripeCheckoutProcessingAt ? { paymentProcessing: true } : {}), pendingTerms, terms: stayTerms(booking), rangeDeposits,
       rangeDepositsTruncated: deposits ? deposits.length > depositLimit : undefined, propertyName: rangeOffer?.propertyName ?? property?.name, payState,
       amountDue, holdExpiresAt,
       rangeOffer, rangeFinal: booking.rangeFinal ? { rate: booking.rangeFinal.rate, condition: booking.rangeFinal.condition } : undefined,

@@ -8,6 +8,9 @@ import { CalendarDays, CreditCard, Home, ShieldCheck, Users } from "lucide-react
 import { useLocale, useTranslations } from "@/platform/intl";
 import { useEffect, useState } from "react";
 import { BookingTermsAgreement } from "./BookingTermsAgreement";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import { StayPayMethods } from "@/components/pay/StayPayMethods";
+import { ReleasedTransferOnClosedStay } from "@/components/pay/ReleasedTransfer";
 import { ConvexError } from "convex/values";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { BookedPrice } from "@/components/booking/BookedPrice";
@@ -37,6 +40,8 @@ export function PayClient({
   const villaT = useTranslations("Villa");
   const policyT = useTranslations("GuestPolicy");
   const navT = useTranslations("Nav");
+  const hostedT = useTranslations("HostedPay");
+  const payT = useTranslations("Pay");
   const convex = useConvex();
   const successHref = localizeHref(
     `/booking/success?bookingId=${encodeURIComponent(bookingId)}${accessToken ? `&token=${encodeURIComponent(accessToken)}` : ""}`,
@@ -49,6 +54,8 @@ export function PayClient({
   const [termsChanged, setTermsChanged] = useState(false);
   const [needsStatusCheck, setNeedsStatusCheck] = useState(false);
   const [checkRun, setCheckRun] = useState(0);
+  // The server refused card because a sent transfer is being checked.
+  const [transferWaiting, setTransferWaiting] = useState(false);
   const [error, setError] = useState(accessToken ? "" : t("missingToken"));
   // A different payment link never shows the previous stay while its own access is checked.
   const link = `${bookingId}:${accessToken}`;
@@ -60,6 +67,7 @@ export function PayClient({
     setBooking(null);
     setChecking(Boolean(accessToken));
     setNeedsStatusCheck(false);
+    setTransferWaiting(false);
     setError(accessToken ? "" : t("missingToken"));
   }
 
@@ -99,20 +107,31 @@ export function PayClient({
     ? depositOffer && booking.status === "confirmed" ? t("stayDepositHeld") : t(booking.payState === "settled" ? "paySettled" : booking.payState === "expired" ? "payHoldExpired" : "payClosed")
     : "";
 
+  // Read the stay again (and let the ways to pay load again) before offering Pay.
+  function rereadStay() {
+    setChecking(true);
+    setCheckRun((current) => current + 1);
+  }
+
   async function confirmPayment() {
     // Checkout starts only for a verified stay with a balance still due online.
     if (!payable || !agreementReady || loading || checking || needsStatusCheck) return;
     setLoading(true);
     setError("");
     try {
-      const checkout = await convex.action(api.bookings.payments.stripe.createCheckout, { bookingId: booking._id, accessToken, ...(pendingTerms ? { acceptedTerms: { version: pendingTerms.version, locale } } : {}), ...(depositOffer ? { rangeReview: { version: depositOffer.version, locale } } : {}), ...(booking.rangeRevision === undefined ? {} : { rangeRevision: booking.rangeRevision }) });
+      const checkout = await convex.action(api.bookings.payments.stripe.createCheckout, { bookingId: booking._id, accessToken, method: "card", locale, ...(pendingTerms ? { acceptedTerms: { version: pendingTerms.version, locale } } : {}), ...(depositOffer ? { rangeReview: { version: depositOffer.version, locale } } : {}), ...(booking.rangeRevision === undefined ? {} : { rangeRevision: booking.rangeRevision }) });
       window.location.assign(checkout.url);
     } catch (err) {
       if (err instanceof ConvexError && (err.data?.code === "terms_changed" || err.data?.code === "stay_range_changed")) {
         setAgreedVersion(null);
         setTermsChanged(true);
-        setChecking(true);
-        setCheckRun((current) => current + 1);
+        rereadStay();
+        return;
+      }
+      // A sent bank transfer holds the stay: show its check again, not "could not confirm" and Pay.
+      if (err instanceof ConvexError && err.data?.code === "transfer_waiting") {
+        setTransferWaiting(true);
+        rereadStay();
         return;
       }
       if (err instanceof ConvexError && err.data?.code === "stay_range_provider_amount") {
@@ -126,6 +145,20 @@ export function PayClient({
       setLoading(false);
     }
   }
+
+  // `waiting`: the ways to pay are still loading, so nothing starts yet.
+  const payButton = (waiting: boolean) => (
+    <Button
+      onClick={confirmPayment}
+      disabled={waiting || loading || checking || !payable || !agreementReady}
+    >
+      {checking || waiting
+        ? t("verifying")
+        : loading
+          ? t("confirming")
+          : depositOffer && booking?.amountDue === 0 ? t("stayAcceptUpdatedOffer") : booking?.rangeOffer ? t(depositOffer ? "stayPayDeposit" : "stayPayBalance", { amount: amount(booking.amountDue) }) : t("pay")}
+    </Button>
+  );
 
   return (
     <div className="mx-auto flex min-h-screen max-w-lg items-center px-5 py-24">
@@ -221,6 +254,12 @@ export function PayClient({
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         ) : null}
+        {(booking?.payState === "expired" || booking?.payState === "closed") && !booking.rangeOffer ? (
+          // A sent transfer closed without the money usually ends the stay too: say why before the hold.
+          <InlineErrorBoundary message="" resetKey={`${link}:${checkRun}`} renderFallback={() => null}>
+            <ReleasedTransferOnClosedStay bookingId={booking._id} accessToken={accessToken} amountDue={booking.amountDue} className="mt-4" />
+          </InlineErrorBoundary>
+        ) : null}
         {payStateNotice ? (
           <Alert data-testid="pay-state" data-state={booking?.payState} className="mt-4">
             <AlertDescription>{payStateNotice}</AlertDescription>
@@ -243,18 +282,22 @@ export function PayClient({
             >
               {checking ? t("verifying") : t("checkAgain")}
             </Button>
-          ) : booking && !payable ? null : (
-            <Button
-              onClick={confirmPayment}
-              disabled={loading || checking || !payable || !agreementReady}
-            >
-              {checking
-                ? t("verifying")
-                : loading
-                  ? t("confirming")
-                  : depositOffer && booking?.amountDue === 0 ? t("stayAcceptUpdatedOffer") : booking?.rangeOffer ? t(depositOffer ? "stayPayDeposit" : "stayPayBalance", { amount: amount(booking.amountDue) }) : t("pay")}
-            </Button>
-          )}
+          ) : booking && !payable ? null : payable && !booking.rangeOffer ? (
+            // Ranged stays keep the single Pay button: transfer and Thai QR refuse them. If the ways to
+            // pay cannot load, the page falls back to that button, as before they existed, unless the
+            // server has said a sent transfer is being checked: then it says so, with no card button.
+            // A reload retries the ways to pay with a fresh subscription; re-reading the stay can't.
+            <InlineErrorBoundary message="" resetKey={`${link}:${checkRun}`} renderFallback={() => transferWaiting ? (
+              <>
+                <Alert role="status"><AlertDescription>{hostedT("processing")}</AlertDescription></Alert>
+                <Button type="button" variant="outline" onClick={() => window.location.reload()}>{payT("reload")}</Button>
+              </>
+            ) : payButton(false)}>
+              <StayPayMethods bookingId={booking._id} accessToken={accessToken} locale={locale} amountDue={booking.amountDue}
+                acceptedTerms={pendingTerms && agreementReady ? { version: pendingTerms.version, locale } : undefined}
+                onPayByCard={confirmPayment} cardBusy={loading || checking || !agreementReady} payButton={payButton} onStayChanged={rereadStay} />
+            </InlineErrorBoundary>
+          ) : payButton(false)}
           <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm font-medium text-muted-foreground">
             <Link href={localizeHref("/booking", locale)} className="inline-flex min-h-11 items-center hover:text-foreground">
               {t("backToBooking")}
