@@ -14,7 +14,6 @@
     "villas": "别墅",
     "experiences": "体验",
     "amenities": "设施",
-    "reviews": "评价",
     "contact": "联系",
     "book": "预订",
     "language": "语言",
@@ -30,14 +29,10 @@
     "experience": "体验",
     "amenitiesTitle": "度假村设施",
     "amenitiesIntro": "每间别墅都包含难忘假期所需的一切。",
-    "testimonials": "住客评价",
-    "reviewsTitle": "住客怎么说",
-    "reviewsIntro": "来自入住过 {resortName} 的真实住客评价。",
     "location": "位置",
     "locationCopy": "{resortName} 坐落在俯瞰泰国湾的山坡上，距离纯净海滩、世界级潜水点和热闹本地市场仅数分钟路程。进入我们的院落后，喧嚣便自然退去。",
     "beginStay": "开启您的入住",
     "readyTitle": "准备体验 {resortName} 吗？",
-    "readyCopy": "直接预订相比在线旅行平台节省 15%。包含免费机场接送和欢迎礼遇。",
     "contactUs": "联系我们",
     "viewVillas": "查看别墅",
     "openInMaps": "在 Google 地图中打开",
@@ -129,7 +124,6 @@
     "viewDetails": "查看详情",
     "ourVillas": "我们的别墅",
     "amenities": "设施",
-    "whatGuestsSay": "住客评价",
     "propertyNotFound": "未找到房源",
     "backHome": "返回首页",
     "loadingVilla": "正在加载别墅...",
@@ -140,7 +134,6 @@
     "explore360First": "先看 360°",
     "directBenefits": "直接预订礼遇",
     "verifiedVillas": "已验证别墅",
-    "secureCheckout": "安全演示结账",
     "hostSupport": "房东直接支持",
     "unavailableTitle": "暂时无法加载别墅详情",
     "unavailableDetail": "目前无法连接别墅目录，请稍后重试。",
@@ -163,9 +156,6 @@
     "directBooking": "直接预订",
     "reserveTitle": "预订您的别墅",
     "liveInventoryNotice": "正在检查实时房源和可订日期...",
-    "demoReadyNotice": "演示预订模式已就绪。连接 Convex 后可检查实时可订情况。",
-    "demoSeedNotice": "实时房源尚未初始化，因此当前使用演示预订模式。",
-    "demoUnavailableNotice": "实时可订情况暂时不可用，因此当前使用演示预订模式。",
     "checkingAvailability": "正在检查可订情况",
     "availabilityLoadFailed": "部分日期的可订情况加载失败。加载成功前，这些日期暂不可选。",
     "retryAvailability": "重试",
@@ -212,7 +202,6 @@
     "phoneError": "请输入所选国家的有效电话或 WhatsApp 号码，或加上 + 和国家代码。",
     "livePaymentNote": "接下来，我们会为您保留日期，并在付款前显示应付金额。",
     "payLinkReady": "您的预订已保存，日期已为您保留。请继续付款以完成预订。",
-    "demoPaymentNote": "演示付款不会创建真实预订。",
     "datesBlocked": "日期不可订",
     "notAvailable": "{propertyName} 在此入住时段的部分日期不可订。请选择其他别墅或日期。",
     "notAvailableShort": "{propertyName} 在这些日期不可订。请选择其他别墅或更改日期。",
@@ -239,15 +228,12 @@
     "reviewSummary": "{propertyName}，{guests} 位住客，{nights} 晚，{checkIn} 至 {checkOut}。",
     "backToTour": "返回导览",
     "saveThisDream": "保存这个梦想",
-    "confirmDemoPayment": "确认演示付款",
     "confirmPayment": "确认付款",
-    "demoPaymentCopy": "演示结账可用于本地测试预订流程。不会扣除真实银行卡费用。",
     "livePaymentCopy": "真实付款由可信支付 webhook 确认，不会由此浏览器页面确认。",
     "bookingId": "预订编号：{bookingId}",
     "bookingTotalStatus": "总计：{currency} {total} · 状态：{status}",
     "verifying": "正在验证...",
     "confirming": "正在确认...",
-    "confirmDemoPaymentCta": "确认演示付款",
     "awaitSecureCheckout": "等待安全结账",
     "backToBooking": "返回预订",
     "liveVerificationUnavailable": "实时预订验证不可用。请在预订服务连接后重试。",
@@ -261,7 +247,7 @@
     "verifyingBooking": "正在验证预订",
     "bookingConfirmed": "预订已确认",
     "bookingNotConfirmed": "预订未确认",
-    "confirmedCopy": "您的预订请求已确认。房东会跟进抵达详情、机场接送和特殊需求。",
+    "confirmedCopy": "我们已收到您的付款，您的入住已确认。关于抵达安排或任何特殊需求，欢迎随时联系我们。",
     "notConfirmedCopy": "我们无法通过此链接验证已付款预订。",
     "reference": "参考：{reference}",
     "returnHome": "返回首页",
@@ -446,13 +432,8 @@
   "Footer": {
     "bookDirect": "直接预订",
     "enquirySubject": "住宿咨询 — {resortName}",
-    "enquiryBody": "您好，我想咨询入住 {resortName} 的相关事宜。"
-  },
-  "DemoDisclaimer": {
-    "title": "仅为演示网站",
-    "body": "此网站是产品演示。这里显示的预订、付款、发票和消息仅用于演示，不会创建真实预订或产生真实扣款。",
-    "confirm": "我已了解",
-    "close": "关闭演示网站提示"
+    "enquiryBody": "您好，我想咨询入住 {resortName} 的相关事宜。",
+    "myTrip": "我的行程"
   },
   "SEO": {
     "rootTitle": "Auralis Cove Retreat - Koh Samui, Thailand 豪华别墅",
@@ -484,7 +465,6 @@
     "themeSystem": "跟随系统",
     "themeLight": "浅色",
     "themeDark": "深色",
-    "ratingOutOfFive": "{rating} / 5 星",
     "galleryThumbnails": "房间照片"
   },
   "Resort": {
@@ -504,15 +484,12 @@
     },
     "highlights": {
       "villaTypes": "别墅类型",
-      "guestRating": "住客评分",
-      "reviews": "评价",
       "directSavings": "直接预订优惠"
     },
     "locationBullets": {
       "bophut": "距 Bophut Beach 5 分钟",
       "airport": "距 Samui Airport 15 分钟",
-      "fisherman": "距 Fisherman's Village 10 分钟",
-      "transfer": "包含私人机场接送"
+      "fisherman": "距 Fisherman's Village 10 分钟"
     }
   },
   "Properties": {
@@ -653,14 +630,6 @@
     }
   },
   "Pricing": {
-    "benefits": {
-      "freeAirportPickup": "免费机场接机",
-      "welcomeBasket": "欢迎礼篮",
-      "lateCheckout": "延迟退房（下午2点）",
-      "noServiceFees": "无服务费",
-      "freeCancellation": "48小时免费取消",
-      "directWhatsappSupport": "WhatsApp 直接支持"
-    },
     "compareTitle": "直接预订 vs OTA 平台",
     "perNight": "每晚",
     "forNights": "共 {count} 晚总价",
@@ -758,16 +727,10 @@
     "directBookingDiscount": "直接预订折扣",
     "total": "总计",
     "invoiceNumber": "发票编号",
-    "demoInvoice": "演示发票",
     "issueDate": "开具日期",
-    "demoInvoiceNotice": "此演示发票仅由 Auralis Cove Retreat 用于产品展示。",
     "receiptNumber": "收据编号",
-    "demoReceipt": "演示收据",
     "confirmationCode": "确认码",
-    "demoConfirmation": "演示确认",
-    "paidDate": "付款日期",
-    "paymentMethodDemo": "付款方式：尾号 4242 的演示卡",
-    "paidNotice": "已全额支付。此收据仅用于演示，未扣除真实银行卡。"
+    "paidDate": "付款日期"
   },
   "ServiceCatalog": {
     "title": "探索我们的服务",
@@ -842,7 +805,7 @@
     "accept": "允许"
   },
   "Legal": {
-    "lastUpdated": "最后更新：2026 年 12 月 7 日",
+    "lastUpdated": "最后更新：2026 年 12 月 8 日",
     "returnHome": "返回首页",
     "contactTitle": "联系我们",
     "privacy": {
@@ -865,10 +828,6 @@
       "title": "使用与预订条款",
       "statusTitle": "网站当前状态",
       "statusBody": "本网站包含一个演示度假村和示例房源内容。付款前，请向房东确认任何真实住宿的身份、空房情况、价格和预订条款。真实预订仅在付款经过验证或房东明确确认后才算确认。",
-      "bookingTitle": "预订与付款",
-      "bookingBody": "预订请求最初为待处理状态，不会锁定日期。未付款的待处理请求将在 24 小时后失效。如果可以进行真实付款，付款将通过 Stripe 完成。在您依赖某项预订之前，预订页面必须显示已确认状态。",
-      "changesTitle": "变更与取消",
-      "changesBody": "如需变更、取消、退款或了解抵达详情，请联系房东。任何房源特定的取消或退款条款应在收取真实付款之前提供。",
       "contact": "如有预订问题，请发送电子邮件至 <link>{email}</link>。"
     },
     "choice": {

@@ -14,7 +14,6 @@
     "villas": "Villas",
     "experiences": "Experiencias",
     "amenities": "Servicios",
-    "reviews": "Reseñas",
     "contact": "Contacto",
     "book": "Reservar",
     "language": "Idioma",
@@ -30,14 +29,10 @@
     "experience": "Experiencia",
     "amenitiesTitle": "Servicios del resort",
     "amenitiesIntro": "Todo lo necesario para una estancia inolvidable, incluido en cada villa.",
-    "testimonials": "Testimonios",
-    "reviewsTitle": "Lo que dicen nuestros huéspedes",
-    "reviewsIntro": "Reseñas reales de huéspedes que vivieron {resortName}.",
     "location": "Ubicación",
     "locationCopy": "Situado en la ladera con vistas al golfo de Tailandia, {resortName} está a minutos de playas vírgenes, buceo de clase mundial y mercados locales vibrantes. Al entrar por nuestras puertas, el mundo queda atrás.",
     "beginStay": "Comience su estancia",
     "readyTitle": "¿Listo para vivir {resortName}?",
-    "readyCopy": "Reserve directo y ahorre 15% frente a agencias de viaje online. Incluye traslado gratuito desde el aeropuerto y detalles de bienvenida.",
     "contactUs": "Contáctenos",
     "viewVillas": "Ver villas",
     "openInMaps": "Abrir en Google Maps",
@@ -129,7 +124,6 @@
     "viewDetails": "Ver detalles",
     "ourVillas": "Nuestras villas",
     "amenities": "Servicios",
-    "whatGuestsSay": "Opiniones de huéspedes",
     "propertyNotFound": "Propiedad no encontrada",
     "backHome": "Volver al inicio",
     "loadingVilla": "Cargando villa...",
@@ -140,7 +134,6 @@
     "explore360First": "Ver 360° primero",
     "directBenefits": "Ventajas de reservar directo",
     "verifiedVillas": "Villas verificadas",
-    "secureCheckout": "Pago demo seguro",
     "hostSupport": "Soporte directo del anfitrión",
     "unavailableTitle": "Los detalles de la villa no están disponibles temporalmente",
     "unavailableDetail": "No pudimos conectar con el catálogo de villas en este momento. Inténtalo de nuevo en unos instantes.",
@@ -163,9 +156,6 @@
     "directBooking": "Reserva directa",
     "reserveTitle": "Reserve su villa",
     "liveInventoryNotice": "Comprobando inventario y disponibilidad en vivo...",
-    "demoReadyNotice": "El modo de reserva demo está listo. Conecte Convex para comprobar disponibilidad en vivo.",
-    "demoSeedNotice": "El inventario en vivo aún no está cargado, así que el modo demo está activo.",
-    "demoUnavailableNotice": "La disponibilidad en vivo no está disponible temporalmente, así que el modo demo está activo.",
     "checkingAvailability": "Comprobando disponibilidad",
     "availabilityLoadFailed": "No pudimos cargar la disponibilidad de algunas fechas. Esos días no estarán disponibles hasta que se carguen.",
     "retryAvailability": "Reintentar",
@@ -212,7 +202,6 @@
     "phoneError": "Introduzca un número de teléfono o WhatsApp válido para el país elegido, o incluya su prefijo con +.",
     "livePaymentNote": "A continuación, reservamos tus fechas y mostramos el importe a pagar antes del pago.",
     "payLinkReady": "Tu reserva está guardada y tus fechas están retenidas. Continúa al pago para terminar.",
-    "demoPaymentNote": "El pago demo no creará una reserva real.",
     "datesBlocked": "Fechas bloqueadas",
     "notAvailable": "{propertyName} no está disponible durante parte de esta estancia. Elija otra villa o fechas.",
     "notAvailableShort": "{propertyName} no está disponible en esas fechas. Elija otra villa o cambie las fechas.",
@@ -239,15 +228,12 @@
     "reviewSummary": "{propertyName}, {guests} huéspedes, {nights} noches, de {checkIn} a {checkOut}.",
     "backToTour": "Volver al tour",
     "saveThisDream": "Guardar este sueño",
-    "confirmDemoPayment": "Confirmar pago demo",
     "confirmPayment": "Confirmar pago",
-    "demoPaymentCopy": "El pago demo mantiene el flujo de reserva testeable localmente. No se cobra ninguna tarjeta real.",
     "livePaymentCopy": "El pago real se confirma mediante un webhook de pago confiable, no desde esta página del navegador.",
     "bookingId": "ID de reserva: {bookingId}",
     "bookingTotalStatus": "Total: {currency} {total} · Estado: {status}",
     "verifying": "Verificando...",
     "confirming": "Confirmando...",
-    "confirmDemoPaymentCta": "Confirmar pago demo",
     "awaitSecureCheckout": "Esperar pago seguro",
     "backToBooking": "Volver a la reserva",
     "liveVerificationUnavailable": "La verificación de reserva en vivo no está disponible. Inténtelo cuando el servicio esté conectado.",
@@ -261,7 +247,7 @@
     "verifyingBooking": "Verificando reserva",
     "bookingConfirmed": "Reserva confirmada",
     "bookingNotConfirmed": "Reserva no confirmada",
-    "confirmedCopy": "Su solicitud de reserva está confirmada. El anfitrión puede enviar detalles de llegada, traslado desde el aeropuerto y solicitudes especiales.",
+    "confirmedCopy": "Hemos recibido tu pago y tu estancia está confirmada. Contáctanos cuando quieras sobre tu llegada o cualquier petición especial.",
     "notConfirmedCopy": "No pudimos verificar una reserva pagada desde este enlace.",
     "reference": "Referencia: {reference}",
     "returnHome": "Volver al inicio",
@@ -446,13 +432,8 @@
   "Footer": {
     "bookDirect": "Reservar directo",
     "enquirySubject": "Consulta de estancia — {resortName}",
-    "enquiryBody": "Hola, tengo una consulta sobre una estancia en {resortName}."
-  },
-  "DemoDisclaimer": {
-    "title": "Sitio web demo solamente",
-    "body": "Este sitio web es una demo del producto. Las reservas, pagos, facturas y mensajes que se muestran aquí son solo para demostración y no crean reservas reales ni cargos reales.",
-    "confirm": "Entendido",
-    "close": "Cerrar aviso de sitio demo"
+    "enquiryBody": "Hola, tengo una consulta sobre una estancia en {resortName}.",
+    "myTrip": "Mi viaje"
   },
   "SEO": {
     "rootTitle": "Auralis Cove Retreat - Villas de lujo en Koh Samui, Thailand",
@@ -484,7 +465,6 @@
     "themeSystem": "Sistema",
     "themeLight": "Claro",
     "themeDark": "Oscuro",
-    "ratingOutOfFive": "{rating} de 5 estrellas",
     "galleryThumbnails": "Fotos de la villa"
   },
   "Resort": {
@@ -504,15 +484,12 @@
     },
     "highlights": {
       "villaTypes": "Tipos de villa",
-      "guestRating": "Valoración de huéspedes",
-      "reviews": "Reseñas",
       "directSavings": "Ahorro directo"
     },
     "locationBullets": {
       "bophut": "5 min a Bophut Beach",
       "airport": "15 min desde Samui Airport",
-      "fisherman": "10 min a Fisherman's Village",
-      "transfer": "Traslado privado al aeropuerto incluido"
+      "fisherman": "10 min a Fisherman's Village"
     }
   },
   "Properties": {
@@ -653,14 +630,6 @@
     }
   },
   "Pricing": {
-    "benefits": {
-      "freeAirportPickup": "Recogida gratis en el aeropuerto",
-      "welcomeBasket": "Cesta de bienvenida",
-      "lateCheckout": "Salida tardía (14:00)",
-      "noServiceFees": "Sin cargos de servicio",
-      "freeCancellation": "Cancelación gratis (48h)",
-      "directWhatsappSupport": "Soporte directo por WhatsApp"
-    },
     "compareTitle": "Reserva directa vs OTAs",
     "perNight": "Por noche",
     "forNights": "Total por {count} noches",
@@ -758,16 +727,10 @@
     "directBookingDiscount": "Descuento por reserva directa",
     "total": "Total",
     "invoiceNumber": "Número de factura",
-    "demoInvoice": "Factura demo",
     "issueDate": "Fecha de emisión",
-    "demoInvoiceNotice": "Esta factura demo fue generada por Auralis Cove Retreat solo para demostración del producto.",
     "receiptNumber": "Número de recibo",
-    "demoReceipt": "Recibo demo",
     "confirmationCode": "Código de confirmación",
-    "demoConfirmation": "Confirmación demo",
-    "paidDate": "Fecha de pago",
-    "paymentMethodDemo": "Método de pago: tarjeta demo terminada en 4242",
-    "paidNotice": "Pagado por completo. Este recibo es solo de demostración y no se cargó ninguna tarjeta real."
+    "paidDate": "Fecha de pago"
   },
   "ServiceCatalog": {
     "title": "Explora nuestros servicios",
@@ -842,7 +805,7 @@
     "accept": "Permitir"
   },
   "Legal": {
-    "lastUpdated": "Última actualización: 7 de diciembre de 2026",
+    "lastUpdated": "Última actualización: 8 de diciembre de 2026",
     "returnHome": "Volver al inicio",
     "contactTitle": "Contacto",
     "privacy": {
@@ -865,10 +828,6 @@
       "title": "Condiciones de uso y de reserva",
       "statusTitle": "Estado actual del sitio",
       "statusBody": "Este sitio incluye un resort de demostración y contenido de alojamientos de ejemplo. Antes de pagar, confirma con el anfitrión la identidad, la disponibilidad, el precio y las condiciones de reserva de cualquier alojamiento real. Una reserva real solo se confirma tras un pago verificado o una confirmación explícita del anfitrión.",
-      "bookingTitle": "Reservas y pago",
-      "bookingBody": "Una solicitud de reserva empieza como pendiente y no reserva fechas. Las solicitudes pendientes sin pagar caducan a las 24 horas. Si el pago en línea está disponible, el pago se realiza a través de Stripe. La página de la reserva debe mostrar el estado confirmado antes de que cuentes con una reserva.",
-      "changesTitle": "Cambios y cancelación",
-      "changesBody": "Contacta con el anfitrión para cambios, cancelaciones, reembolsos y detalles de llegada. Cualquier condición de cancelación o reembolso específica del alojamiento debe facilitarse antes de que se cobre un pago real.",
       "contact": "Escribe a <link>{email}</link> si tienes preguntas sobre reservas."
     },
     "choice": {

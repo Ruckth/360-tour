@@ -60,10 +60,14 @@ test("no guest page requests Google while the review link is on, before or after
   const header = page.getByRole("banner");
 
   await page.goto("/rooms/pool-villa");
-  const link = page.getByRole("link", { name: new RegExp(en.GoogleReviews.read) });
-  await expect(link).toHaveAttribute("href", READ);
-  await expect(link).toHaveAttribute("target", "_blank");
-  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  // The villa page's own link; the site footer carries the same link on every guest page (WIRE-1c).
+  const link = page.getByRole("main").getByRole("link", { name: new RegExp(en.GoogleReviews.read) });
+  const footerLink = page.getByRole("contentinfo").getByRole("link", { name: new RegExp(en.GoogleReviews.read) });
+  for (const each of [link, footerLink]) {
+    await expect(each).toHaveAttribute("href", READ);
+    await expect(each).toHaveAttribute("target", "_blank");
+    await expect(each).toHaveAttribute("rel", "noopener noreferrer");
+  }
   await page.waitForLoadState("networkidle");
   expect(google, "direct villa visit").toEqual([]);
 
@@ -92,6 +96,7 @@ test("no guest page requests Google while the review link is on, before or after
   await expect(link).toBeVisible();
   await page.goto(`/booking/pay?bookingId=${bookingId}&token=${accessToken}`);
   await expect(page.getByTestId("pay-stay-summary")).toBeVisible();
+  await expect(footerLink).toHaveAttribute("href", READ);
   await page.waitForLoadState("networkidle");
   expect(google, "villa → pay link").toEqual([]);
 });

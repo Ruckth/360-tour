@@ -12,6 +12,23 @@ export function useGoogleReviewLinks() {
   return useQuery(api.settings.googleReviews.publicLinks, {});
 }
 
+const STYLES = {
+  button: "min-h-11 gap-2 rounded-lg border border-border bg-card px-4 py-2 font-semibold text-foreground hover:bg-muted",
+  // The site footer's link list.
+  text: "gap-1.5 rounded-sm hover:text-foreground",
+} as const;
+
+/**
+ * N4: `review_link_opened`, with no URL. The tracker loads on the tap instead of being imported here,
+ * so the footer (in the entry chunk admin pages share) adds no tracker import of its own. It sends
+ * nothing unless the guest said Yes to measurement and the owner's `guestCommerceAnalytics` switch is on.
+ */
+function trackReviewLinkOpened() {
+  void import("@/lib/marketing/analytics")
+    .then(({ trackGuestEvent }) => trackGuestEvent("review_link_opened", { surface: "public" }))
+    .catch(() => undefined);
+}
+
 /**
  * "Read our reviews on Google" (or "Review us on Google") as a plain link to our own listing.
  * No Google script and no request to Google until the guest taps it. Renders nothing without a
@@ -20,10 +37,12 @@ export function useGoogleReviewLinks() {
 export function GoogleReviewLink({
   href,
   kind = "read",
+  variant = "button",
   className,
 }: {
   href: string | null | undefined;
   kind?: "read" | "write";
+  variant?: keyof typeof STYLES;
   className?: string;
 }) {
   const t = useTranslations("GoogleReviews");
@@ -34,13 +53,15 @@ export function GoogleReviewLink({
       href={url}
       target="_blank"
       rel="noopener noreferrer"
+      onClick={trackReviewLinkOpened}
       className={cn(
-        "inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+        "inline-flex items-center text-sm transition focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+        STYLES[variant],
         className,
       )}
     >
       {t(kind)}
-      <ExternalLink className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <ExternalLink className={cn("shrink-0 text-muted-foreground", variant === "text" ? "size-3.5" : "size-4")} aria-hidden="true" />
       <span className="sr-only"> {t("newTab")}</span>
     </a>
   );

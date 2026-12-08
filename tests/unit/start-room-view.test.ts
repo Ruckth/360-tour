@@ -180,7 +180,8 @@ describe("RoomDetailClient SSR and client-only WebGL island", () => {
       const html = render();
       expect(html).not.toContain(enMessages.GoogleReviews.read);
       expect(html).not.toMatch(/>4\.9</);
-      expect(html).not.toContain(enMessages.Villa.whatGuestsSay);
+      // The retired villa reviews heading (its key is gone from the message files).
+      expect(html).not.toContain("What Guests Say");
     }
     mockGoogleLinks.current = { readUrl: "https://maps.app.goo.gl/abc123", writeUrl: null };
     const html = render();

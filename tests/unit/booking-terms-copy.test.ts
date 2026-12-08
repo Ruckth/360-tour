@@ -4,7 +4,7 @@ import path from "node:path";
 import { createElement, type ComponentProps, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { expect, it, vi } from "vitest";
-import { BOOKING_TERMS_FINGERPRINT, textFingerprint } from "../../convex/bookings/private/bookingTerms";
+import { BOOKING_TERMS_FINGERPRINT, BOOKING_TERMS_VERSION, textFingerprint } from "../../convex/bookings/private/bookingTerms";
 import { DIRECT_LATE_CHECKOUT_LOCAL, FREE_ARRIVAL_PICKUP_MIN_NIGHTS } from "../../convex/shared/guestPolicy";
 import { LegalPage } from "@/components/legal/LegalPage";
 import type { GuestFacts } from "@/lib/booking/use-guest-facts";
@@ -40,6 +40,12 @@ it("the guest terms copy matches its pinned booking terms version", () => {
     [file, termsCopy(JSON.parse(readFileSync(path.join(dir, file), "utf8")) as Messages)]
   )));
   expect(textFingerprint(JSON.stringify({ code: termsCodeValues, copy }))).toBe(BOOKING_TERMS_FINGERPRINT);
+});
+
+// The version date names the wording guests agreed to, so it must be the Terms page's "Last updated" date.
+it("the booking terms version is the Terms page's Last updated date", () => {
+  const date = new Date(`${BOOKING_TERMS_VERSION}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  expect(en.Legal.lastUpdated).toBe(`Last updated ${date}`);
 });
 
 // So the fingerprint can't miss new copy: with every pinned message masked, the Terms page shows no

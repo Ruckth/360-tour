@@ -8,14 +8,20 @@ import th from "../../messages/th.json";
 
 const state = vi.hoisted(() => ({
   status: undefined as { available: boolean } | undefined,
+  view: undefined as unknown,
   request: vi.fn(),
 }));
-vi.mock("convex/react", () => ({
-  useQuery: () => state.status,
-  useMutation: () => (args: unknown) => state.request(args),
-}));
+vi.mock("convex/react", async () => {
+  const { getFunctionName } = await import("convex/server");
+  return {
+    // My trip's own read, or Find my trip's switch.
+    useQuery: (query: Parameters<typeof getFunctionName>[0]) => getFunctionName(query) === "bookings/trip:view" ? state.view : state.status,
+    useMutation: () => (args: unknown) => state.request(args),
+  };
+});
 
 const { FindMyTrip, findTripClientKey } = await import("@/components/trip/FindMyTrip");
+const { TripPage } = await import("@/components/trip/TripPage");
 
 let root: Root;
 beforeEach(() => {
@@ -151,6 +157,29 @@ describe("Find my trip page", () => {
     await show();
     expect(page().dataset.state).toBe("loading");
     expect(document.querySelector("form")).toBeNull();
+  });
+});
+
+describe("My trip, when the link no longer works (R6)", () => {
+  it("offers Find my trip first while it can email a link, with mail second; until then, mail", async () => {
+    state.view = { state: "unavailable" };
+    const shown = async (status: { available: boolean } | undefined) => {
+      state.status = status;
+      // eslint-disable-next-line react/no-children-prop -- use-intl requires children in createElement props.
+      await act(async () => root.render(createElement(IntlProvider, { locale: "th", messages: th, children: createElement(TripPage, { token: "x" }) })));
+      return [...document.querySelectorAll<HTMLAnchorElement>("[data-testid=trip-unavailable] a")]
+        .map((link) => [link.getAttribute("href")!.replace(/^mailto:.*$/, "mailto"), link.textContent]);
+    };
+    const mail = "mailto";
+    expect(await shown({ available: true })).toEqual([
+      ["/th/trip", th.Trip.askFreshLink], [mail, th.Trip.email], ["/th/chat", th.Trip.chat],
+    ]);
+    // Switched off, or not answered yet: no link to a page that could only say "ask us".
+    for (const status of [{ available: false }, undefined]) {
+      expect(await shown(status)).toEqual([[mail, th.Trip.askFreshLink], ["/th/chat", th.Trip.chat]]);
+    }
+    const subject = new URL(document.querySelector<HTMLAnchorElement>("a[href^='mailto:']")!.href).searchParams.get("subject");
+    expect(subject).toBe(th.Trip.freshLinkSubject);
   });
 });
 

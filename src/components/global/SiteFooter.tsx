@@ -1,17 +1,41 @@
 "use client";
 
+import { api } from "convex/_generated/api";
+import { useQuery } from "convex/react";
 import Link from "@/platform/link";
 import { useLocale, useTranslations } from "@/platform/intl";
 import { localizeHref } from "@/i18n/routing";
+import { usePathname } from "@/platform/navigation";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import { GoogleReviewLink, useGoogleReviewLinks } from "@/components/social/GoogleReviewLink";
 import { buildEmailHref } from "@/lib/contact-links";
 import { getLocalizedResort } from "@/lib/i18n/public-content";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 
+/** "My trip" opens Find my trip only while it can email a link (`guestTripRecovery`, which needs `guestTripView`). */
+function MyTripLink({ href, label }: { href: string; label: string }) {
+  const findTrip = useQuery(api.bookings.tripRecovery.status, {});
+  return findTrip?.available === true ? <Link className="transition hover:text-foreground" href={href}>{label}</Link> : null;
+}
+
+/** "Read our reviews on Google" only while the owner's `googleReviewLink` switch is on. */
+function ReviewsLink() {
+  const reviews = useGoogleReviewLinks();
+  return <GoogleReviewLink href={reviews?.readUrl} variant="text" className="md:justify-end" />;
+}
+
+/**
+ * On every guest page, and in the entry chunk admin pages share: keep its imports small.
+ * The two switch-gated links stay hidden until their live setting answers, and a failed read just
+ * leaves that link out: an optional link never takes a guest page down. The footer stays mounted
+ * across client navigation, so each new page lets a failed link try again.
+ */
 export function SiteFooter() {
   const nav = useTranslations("Nav");
   const footer = useTranslations("Footer");
   const legal = useTranslations("Legal");
   const locale = useLocale();
+  const pathname = usePathname();
   const resort = getLocalizedResort(usePublicMessages());
   const enquirySubject = footer("enquirySubject", { resortName: resort.name });
   const enquiryBody = footer("enquiryBody", { resortName: resort.name });
@@ -53,12 +77,18 @@ export function SiteFooter() {
           >
             {footer("bookDirect")}
           </Link>
+          <InlineErrorBoundary message="" resetKey={pathname} renderFallback={() => null}>
+            <MyTripLink href={localizeHref("/trip", locale)} label={footer("myTrip")} />
+          </InlineErrorBoundary>
           <Link className="transition hover:text-foreground" href={localizeHref("/privacy", locale)}>
             {legal("privacy.title")}
           </Link>
           <Link className="transition hover:text-foreground" href={localizeHref("/terms", locale)}>
             {legal("terms.title")}
           </Link>
+          <InlineErrorBoundary message="" resetKey={pathname} renderFallback={() => null}>
+            <ReviewsLink />
+          </InlineErrorBoundary>
           <a
             className="transition hover:text-foreground"
             href={buildEmailHref(resort.contactEmail, enquiryBody, enquirySubject)}

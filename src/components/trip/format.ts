@@ -1,6 +1,6 @@
+import { calendarIntlLocale } from "convex/shared/dates";
 import { satangToBaht } from "convex/shared/money";
 import { RESORT_TIME_ZONE } from "convex/shared/time";
-import { calendarIntlLocale } from "@/lib/dates/format";
 import { isoToDate } from "@/lib/dates/values";
 import { currencyPrefix } from "@/lib/villas";
 

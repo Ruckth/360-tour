@@ -33,10 +33,9 @@ const resortAmenityKeys = [
   "waterSports",
 ] as const;
 
+// Mapped by index to resort.highlights. No rating or review count: guest reviews live on Google (W9).
 const resortHighlightKeys = [
   "villaTypes",
-  "guestRating",
-  "reviews",
   "directSavings",
 ] as const;
 

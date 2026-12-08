@@ -82,8 +82,10 @@ describe("shared guest views", () => {
     } as PublicVilla;
     const html = intl(React.createElement(HomeView, { locale: "en", messages: en, villas: [villa] }));
     expect(html).not.toContain('id="reviews"');
-    expect(html).not.toContain(en.Home.reviewsTitle);
-    expect(html).not.toContain(en.Resort.highlights.guestRating);
+    // The retired review section and rating stat (their keys are gone from the message files).
+    expect(html).not.toContain("What Our Guests Say");
+    expect(html).not.toContain("Guest Rating");
+    expect(Object.keys(en.Resort.highlights)).toEqual(["villaTypes", "directSavings"]);
     expect(html).not.toMatch(/>4\.9</);
     expect(html).not.toMatch(/Koh Tao/i);
   });

@@ -1,6 +1,18 @@
 /** Maximum length of a stay accepted by the booking service. */
 export const MAX_STAY_NIGHTS = 365;
 
+/**
+ * The `Intl` locale for dates shown to a guest in a site language: Thai on the Buddhist calendar,
+ * US-style English. Shared by the guest pages and the guest emails, so both show a stay the same way.
+ */
+export function calendarIntlLocale(locale: string) {
+	return locale === 'th'
+		? 'th-TH-u-ca-buddhist'
+		: locale === 'en'
+			? 'en-US'
+			: locale;
+}
+
 export function isIsoDate(s: string): boolean {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
 	const [y, m, d] = s.split('-').map((n) => Number(n));

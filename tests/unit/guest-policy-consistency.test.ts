@@ -247,7 +247,7 @@ describe("frozen consent wording", () => {
 });
 
 describe("retired demo wording", () => {
-  // These keys still sit in the message files (WIRE-1 removes them); no screen may render them.
+  // WIRE-1 removed these keys from the message files; no screen may render them.
   const RETIRED = /\b(secureCheckout|demoReadyNotice|demoSeedNotice|demoUnavailableNotice|demoPaymentNote|confirmDemoPayment(Cta)?|demoPaymentCopy|demoInvoice(Notice)?|demoReceipt|demoConfirmation|paymentMethodDemo|paidNotice|DemoDisclaimer|readyCopy|freeAirportPickup|noServiceFees|freeCancellation)\b/;
   function sources(dir: string): string[] {
     return readdirSync(dir, { recursive: true, encoding: "utf8" })
@@ -257,5 +257,22 @@ describe("retired demo wording", () => {
   it("is referenced by no app source", () => {
     const offenders = sources(join(process.cwd(), "src")).filter((file) => RETIRED.test(readFileSync(file, "utf8")));
     expect(offenders).toEqual([]);
+  });
+  it("is gone from every message file, with the review and rating keys W9 retired", () => {
+    const RETIRED_KEYS = [
+      "Home.readyCopy", "Villa.secureCheckout", "DemoDisclaimer", "Pricing.benefits", "Resort.locationBullets.transfer",
+      "Booking.demoReadyNotice", "Booking.demoSeedNotice", "Booking.demoUnavailableNotice", "Booking.demoPaymentNote",
+      "Booking.confirmDemoPayment", "Booking.confirmDemoPaymentCta", "Booking.demoPaymentCopy",
+      "BookingDocuments.demoInvoice", "BookingDocuments.demoInvoiceNotice", "BookingDocuments.demoReceipt",
+      "BookingDocuments.demoConfirmation", "BookingDocuments.paymentMethodDemo", "BookingDocuments.paidNotice",
+      "Nav.reviews", "Home.testimonials", "Home.reviewsTitle", "Home.reviewsIntro", "Villa.whatGuestsSay",
+      "A11y.ratingOutOfFive", "Resort.highlights.guestRating", "Resort.highlights.reviews",
+    ];
+    for (const locale of locales) {
+      const messages: unknown = JSON.parse(readFileSync(join(process.cwd(), "messages", `${locale}.json`), "utf8"));
+      const present = RETIRED_KEYS.filter((path) =>
+        path.split(".").reduce<unknown>((node, key) => (node as Record<string, unknown> | undefined)?.[key], messages) !== undefined);
+      expect(present, locale).toEqual([]);
+    }
   });
 });

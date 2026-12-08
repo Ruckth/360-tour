@@ -5,7 +5,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { internalAction, internalMutation, publicMutation, publicQuery } from '../auth/model';
 import { enforceRateLimit, rateLimitReached } from '../messaging/model';
 import { sha256 } from '../shared/displayTokens';
-import { messageLanguage } from '../shared/guestProfileOptions';
+import { messageLanguage, type MessageLanguage } from '../shared/guestProfileOptions';
 import { DAY_MS } from '../shared/time';
 import { assertValidEmail, normalizeEmail } from '../shared/validation';
 import { holdExpired } from './private/guestPay';
@@ -80,9 +80,13 @@ const requestResult = v.union(
 	v.object({ state: v.literal('off') }),
 );
 
-/** Whether the Find page offers the form: the `guestTripRecovery` switch is on and email can be sent. */
+/**
+ * Whether Find my trip can email a link: the `guestTripRecovery` switch is on and email can be sent. The
+ * Find page offers its form on it, the site footer shows My trip, and My trip's "link no longer works"
+ * screen offers Find my trip first.
+ */
 export const status = publicQuery({
-	reason: 'Find my trip: whether the form is offered; reads only the switch and whether email is configured, no data.',
+	reason: "Find my trip: whether the form is offered, and the footer's My trip link and My trip's fresh-link button; reads only the switch and whether email is configured, no data.",
 	args: {},
 	returns: v.object({ available: v.boolean() }),
 	handler: async () => ({ available: tripRecoveryEnabled() && tripMailConfigured() }),
@@ -156,7 +160,7 @@ function stayRank(booking: Doc<'bookings'>, now: number): number | null {
 /**
  * Queues one email per eligible stay, at most three: the stay still has the typed address, staff did not
  * mark it as one that gets no guest email, and `stayRank` keeps it. Best rank first, newest first within
- * a rank.
+ * a rank. Each email is in the stay's saved language, else the asking page's.
  */
 export const dispatch = internalMutation({
 	args: { bookingIds: v.array(v.id('bookings')), emailHash: v.string(), locale: messageLanguage },
@@ -165,18 +169,19 @@ export const dispatch = internalMutation({
 		// Switching recovery off stops requests that have not become a dispatch yet.
 		if (!tripRecoveryEnabled()) return null;
 		const now = Date.now();
-		const ranked: { bookingId: Id<'bookings'>; recipient: string; rank: number }[] = [];
+		const ranked: { bookingId: Id<'bookings'>; recipient: string; locale: MessageLanguage; rank: number }[] = [];
 		// `bookingIds` come newest first; the sort below is stable, so each rank keeps that order.
 		for (const bookingId of args.bookingIds.slice(0, LOOKUP_ROWS)) {
 			const booking = await ctx.db.get(bookingId);
 			if (!booking?.guestEmail || booking.guestEmailsOff) continue;
 			if (await addressHash(normalizeEmail(booking.guestEmail)) !== args.emailHash) continue;
 			const rank = stayRank(booking, now);
-			if (rank !== null) ranked.push({ bookingId, recipient: booking.guestEmail.trim(), rank });
+			// The stay's own language (T14); the asking page's only for a stay that saved none.
+			if (rank !== null) ranked.push({ bookingId, recipient: booking.guestEmail.trim(), locale: booking.guestLocale ?? args.locale, rank });
 		}
 		ranked.sort((a, b) => a.rank - b.rank);
-		for (const { bookingId, recipient } of ranked.slice(0, MAX_STAYS)) {
-			await queueTripDelivery(ctx, { bookingId, recipient, locale: args.locale }, now);
+		for (const { bookingId, recipient, locale } of ranked.slice(0, MAX_STAYS)) {
+			await queueTripDelivery(ctx, { bookingId, recipient, locale }, now);
 		}
 		return null;
 	},

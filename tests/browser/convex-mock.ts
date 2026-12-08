@@ -127,6 +127,9 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
   if (args === "skip") return undefined;
   const name = getFunctionName(query);
   if (name === "bookings/bookings:getBookingTerms") return { version: "fixture-terms", cancellationPolicy: "Free cancellation." };
+  // WIRE-1c: the guest switches stay off in fixtures (the footer's My trip and Google review links, My trip's Find offer).
+  if (name === "bookings/tripRecovery:status") return { available: false };
+  if (name === "settings/googleReviews:publicLinks") return null;
   // Picker fixtures supply their catalog through the real component's initial props.
   if (name === "services/admin:listServices" || name === "services/admin:listStaff") return undefined;
   // Unpublished intake profiles keep fixtures contact-only and the arrival register disabled.

@@ -27,8 +27,6 @@ export const resort = {
 	],
 	highlights: [
 		{ stat: '3', label: 'Villa Types' },
-		{ stat: '4.9', label: 'Guest Rating' },
-		{ stat: '280', label: 'Reviews' },
 		{ stat: '15%', label: 'Direct Savings' }
 	]
 };

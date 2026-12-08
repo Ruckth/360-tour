@@ -14,7 +14,6 @@
     "villas": "विला",
     "experiences": "अनुभव",
     "amenities": "सुविधाएँ",
-    "reviews": "समीक्षाएँ",
     "contact": "संपर्क",
     "book": "बुक करें",
     "language": "भाषा",
@@ -30,14 +29,10 @@
     "experience": "अनुभव",
     "amenitiesTitle": "रिसॉर्ट सुविधाएँ",
     "amenitiesIntro": "यादगार ठहराव के लिए जो कुछ चाहिए, वह हर विला में शामिल है।",
-    "testimonials": "मेहमानों की राय",
-    "reviewsTitle": "हमारे मेहमान क्या कहते हैं",
-    "reviewsIntro": "{resortName} का अनुभव कर चुके असली मेहमानों की समीक्षाएँ।",
     "location": "स्थान",
     "locationCopy": "{resortName} थाईलैंड की खाड़ी को देखने वाली पहाड़ी पर स्थित है, जहाँ से सुंदर समुद्र तट, विश्वस्तरीय डाइविंग और जीवंत स्थानीय बाज़ार कुछ ही मिनट दूर हैं। हमारे गेट के अंदर आते ही बाहरी दुनिया पीछे छूट जाती है।",
     "beginStay": "अपना ठहराव शुरू करें",
     "readyTitle": "{resortName} का अनुभव करने के लिए तैयार हैं?",
-    "readyCopy": "सीधे बुक करें और ऑनलाइन ट्रैवल एजेंसियों की तुलना में 15% बचाएँ। निःशुल्क एयरपोर्ट ट्रांसफर और स्वागत सुविधाएँ शामिल हैं।",
     "contactUs": "संपर्क करें",
     "viewVillas": "विला देखें",
     "openInMaps": "Google मैप्स में खोलें",
@@ -129,7 +124,6 @@
     "viewDetails": "विवरण देखें",
     "ourVillas": "हमारे विला",
     "amenities": "सुविधाएँ",
-    "whatGuestsSay": "मेहमानों की राय",
     "propertyNotFound": "प्रॉपर्टी नहीं मिली",
     "backHome": "होम पर लौटें",
     "loadingVilla": "विला लोड हो रहा है...",
@@ -140,7 +134,6 @@
     "explore360First": "पहले 360° देखें",
     "directBenefits": "सीधी बुकिंग के लाभ",
     "verifiedVillas": "सत्यापित विला",
-    "secureCheckout": "सुरक्षित डेमो चेकआउट",
     "hostSupport": "होस्ट से सीधा सपोर्ट",
     "unavailableTitle": "विला का विवरण अस्थायी रूप से उपलब्ध नहीं है",
     "unavailableDetail": "हम अभी विला सूची से जुड़ नहीं सके। कृपया कुछ क्षण बाद पुनः प्रयास करें।",
@@ -163,9 +156,6 @@
     "directBooking": "सीधी बुकिंग",
     "reserveTitle": "अपना विला रिज़र्व करें",
     "liveInventoryNotice": "लाइव इन्वेंटरी और उपलब्धता जाँची जा रही है...",
-    "demoReadyNotice": "डेमो बुकिंग मोड तैयार है। लाइव उपलब्धता जाँचने के लिए Convex कनेक्ट करें।",
-    "demoSeedNotice": "लाइव इन्वेंटरी अभी सीड नहीं हुई है, इसलिए डेमो बुकिंग मोड सक्रिय है।",
-    "demoUnavailableNotice": "लाइव उपलब्धता फिलहाल उपलब्ध नहीं है, इसलिए डेमो बुकिंग मोड सक्रिय है।",
     "checkingAvailability": "उपलब्धता जाँची जा रही है",
     "availabilityLoadFailed": "कुछ तारीखों की उपलब्धता लोड नहीं हो सकी। लोड होने तक वे दिन उपलब्ध नहीं रहेंगे।",
     "retryAvailability": "फिर से कोशिश करें",
@@ -212,7 +202,6 @@
     "phoneError": "चुने गए देश के लिए मान्य फ़ोन या WhatsApp नंबर दर्ज करें, या + के साथ देश कोड जोड़ें।",
     "livePaymentNote": "आगे, हम आपकी तारीखें होल्ड करेंगे और भुगतान से पहले देय राशि दिखाएंगे।",
     "payLinkReady": "आपकी बुकिंग सहेज ली गई है और तारीखें होल्ड हैं। पूरा करने के लिए भुगतान पर जाएँ।",
-    "demoPaymentNote": "डेमो भुगतान वास्तविक बुकिंग नहीं बनाएगा।",
     "datesBlocked": "तारीखें ब्लॉक हैं",
     "notAvailable": "{propertyName} इस ठहराव के कुछ हिस्से में उपलब्ध नहीं है। कृपया दूसरा विला या तारीखें चुनें।",
     "notAvailableShort": "{propertyName} उन तारीखों पर उपलब्ध नहीं है। दूसरा विला चुनें या तारीखें बदलें।",
@@ -239,15 +228,12 @@
     "reviewSummary": "{propertyName}, {guests} मेहमान, {nights} रातें, {checkIn} से {checkOut} तक।",
     "backToTour": "टूर पर लौटें",
     "saveThisDream": "इस सपने को सेव करें",
-    "confirmDemoPayment": "डेमो भुगतान पुष्टि करें",
     "confirmPayment": "भुगतान पुष्टि करें",
-    "demoPaymentCopy": "डेमो चेकआउट स्थानीय रूप से बुकिंग फ्लो टेस्ट करने के लिए है। कोई वास्तविक कार्ड चार्ज नहीं होता।",
     "livePaymentCopy": "लाइव भुगतान भरोसेमंद payment webhook से पुष्टि होता है, इस ब्राउज़र पेज से नहीं।",
     "bookingId": "बुकिंग ID: {bookingId}",
     "bookingTotalStatus": "कुल: {currency} {total} · स्थिति: {status}",
     "verifying": "सत्यापित कर रहे हैं...",
     "confirming": "पुष्टि कर रहे हैं...",
-    "confirmDemoPaymentCta": "डेमो भुगतान पुष्टि करें",
     "awaitSecureCheckout": "सुरक्षित चेकआउट की प्रतीक्षा",
     "backToBooking": "बुकिंग पर लौटें",
     "liveVerificationUnavailable": "लाइव बुकिंग सत्यापन उपलब्ध नहीं है। बुकिंग सेवा कनेक्ट होने पर फिर कोशिश करें।",
@@ -261,7 +247,7 @@
     "verifyingBooking": "बुकिंग सत्यापित हो रही है",
     "bookingConfirmed": "बुकिंग पुष्टि हुई",
     "bookingNotConfirmed": "बुकिंग पुष्टि नहीं हुई",
-    "confirmedCopy": "आपका रिज़र्वेशन अनुरोध पुष्टि हो गया है। होस्ट आगमन विवरण, एयरपोर्ट पिकअप और विशेष अनुरोधों के लिए संपर्क कर सकता है।",
+    "confirmedCopy": "आपका भुगतान मिल गया है और आपके ठहरने की पुष्टि हो गई है। अपने आगमन या किसी भी विशेष अनुरोध के लिए कभी भी हमसे संपर्क करें।",
     "notConfirmedCopy": "हम इस लिंक से भुगतान की गई बुकिंग सत्यापित नहीं कर सके।",
     "reference": "संदर्भ: {reference}",
     "returnHome": "होम पर लौटें",
@@ -446,13 +432,8 @@
   "Footer": {
     "bookDirect": "सीधे बुक करें",
     "enquirySubject": "प्रवास पूछताछ — {resortName}",
-    "enquiryBody": "नमस्ते, मुझे {resortName} में ठहरने के बारे में एक प्रश्न है।"
-  },
-  "DemoDisclaimer": {
-    "title": "केवल डेमो वेबसाइट",
-    "body": "यह वेबसाइट एक product demo है। यहां दिखाई गई bookings, payments, invoices और messages सिर्फ demo के लिए हैं और कोई real reservation या charge नहीं बनाते।",
-    "confirm": "मैं समझ गया",
-    "close": "डेमो वेबसाइट सूचना बंद करें"
+    "enquiryBody": "नमस्ते, मुझे {resortName} में ठहरने के बारे में एक प्रश्न है।",
+    "myTrip": "मेरी यात्रा"
   },
   "SEO": {
     "rootTitle": "Auralis Cove Retreat - Koh Samui, Thailand में लक्जरी विला",
@@ -484,7 +465,6 @@
     "themeSystem": "सिस्टम",
     "themeLight": "हल्का",
     "themeDark": "गहरा",
-    "ratingOutOfFive": "5 में से {rating} स्टार",
     "galleryThumbnails": "कमरे की तस्वीरें"
   },
   "Resort": {
@@ -504,15 +484,12 @@
     },
     "highlights": {
       "villaTypes": "विला प्रकार",
-      "guestRating": "मेहमान रेटिंग",
-      "reviews": "समीक्षाएँ",
       "directSavings": "सीधी बचत"
     },
     "locationBullets": {
       "bophut": "Bophut Beach तक 5 मिनट",
       "airport": "Samui Airport से 15 मिनट",
-      "fisherman": "Fisherman's Village तक 10 मिनट",
-      "transfer": "private airport transfer शामिल"
+      "fisherman": "Fisherman's Village तक 10 मिनट"
     }
   },
   "Properties": {
@@ -653,14 +630,6 @@
     }
   },
   "Pricing": {
-    "benefits": {
-      "freeAirportPickup": "मुफ्त एयरपोर्ट पिकअप",
-      "welcomeBasket": "वेलकम बास्केट",
-      "lateCheckout": "लेट checkout (2pm)",
-      "noServiceFees": "कोई service fee नहीं",
-      "freeCancellation": "मुफ्त cancellation (48h)",
-      "directWhatsappSupport": "सीधा WhatsApp support"
-    },
     "compareTitle": "सीधी बुकिंग बनाम OTA",
     "perNight": "प्रति रात",
     "forNights": "{count} रातों का कुल",
@@ -758,16 +727,10 @@
     "directBookingDiscount": "सीधी बुकिंग छूट",
     "total": "कुल",
     "invoiceNumber": "इनवॉइस नंबर",
-    "demoInvoice": "डेमो इनवॉइस",
     "issueDate": "जारी तारीख",
-    "demoInvoiceNotice": "यह demo invoice Auralis Cove Retreat ने product demo के लिए बनाया है।",
     "receiptNumber": "रसीद नंबर",
-    "demoReceipt": "डेमो रसीद",
     "confirmationCode": "confirmation code",
-    "demoConfirmation": "demo confirmation",
-    "paidDate": "paid date",
-    "paymentMethodDemo": "Payment method: demo card ending in 4242",
-    "paidNotice": "पूरा भुगतान हो गया। यह receipt demo purpose के लिए है और कोई real card charge नहीं हुआ।"
+    "paidDate": "paid date"
   },
   "ServiceCatalog": {
     "title": "हमारी सेवाएँ देखें",
@@ -842,7 +805,7 @@
     "accept": "अनुमति दें"
   },
   "Legal": {
-    "lastUpdated": "अंतिम अपडेट: 7 दिसंबर 2026",
+    "lastUpdated": "अंतिम अपडेट: 8 दिसंबर 2026",
     "returnHome": "होम पर लौटें",
     "contactTitle": "संपर्क",
     "privacy": {
@@ -865,10 +828,6 @@
       "title": "उपयोग और बुकिंग की शर्तें",
       "statusTitle": "साइट की मौजूदा स्थिति",
       "statusBody": "इस साइट में एक डेमो रिज़ॉर्ट और उदाहरण के तौर पर संपत्ति की सामग्री शामिल है। भुगतान करने से पहले किसी भी असली आवास की पहचान, उपलब्धता, कीमत और बुकिंग शर्तों की पुष्टि होस्ट से करें। असली बुकिंग की पुष्टि केवल सत्यापित भुगतान या होस्ट की स्पष्ट पुष्टि के बाद ही होती है।",
-      "bookingTitle": "बुकिंग और भुगतान",
-      "bookingBody": "बुकिंग अनुरोध लंबित स्थिति से शुरू होता है और तारीखें आरक्षित नहीं करता। बिना भुगतान वाले लंबित अनुरोध 24 घंटे बाद समाप्त हो जाते हैं। अगर लाइव चेकआउट उपलब्ध है, तो भुगतान Stripe के ज़रिए होता है। किसी आरक्षण पर भरोसा करने से पहले बुकिंग पेज पर पुष्ट स्थिति दिखनी चाहिए।",
-      "changesTitle": "बदलाव और रद्दीकरण",
-      "changesBody": "बदलाव, रद्दीकरण, रिफ़ंड और आगमन विवरण के बारे में होस्ट से संपर्क करें। किसी संपत्ति की विशेष रद्दीकरण या रिफ़ंड शर्तें असली भुगतान लिए जाने से पहले दी जानी चाहिए।",
       "contact": "बुकिंग से जुड़े सवालों के लिए <link>{email}</link> पर ईमेल करें।"
     },
     "choice": {

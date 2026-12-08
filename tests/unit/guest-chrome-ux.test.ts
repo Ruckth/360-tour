@@ -25,6 +25,22 @@ vi.mock("@/platform/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }));
 
+// The footer's switch-gated links read two live settings; each test sets their answers by function name.
+// An Error answer is thrown, as useQuery throws a failed query's error.
+const convexQueries = vi.hoisted(() => ({ answers: {} as Record<string, unknown> }));
+vi.mock("convex/react", async () => {
+  const { getFunctionName } = await import("convex/server");
+  return {
+    useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
+      const answer = convexQueries.answers[getFunctionName(query)];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  };
+});
+const analytics = vi.hoisted(() => ({ trackGuestEvent: vi.fn() }));
+vi.mock("@/lib/marketing/analytics", () => analytics);
+
 // The legal pages read live guest facts from Convex; these tests render without a client, so they use the route's initial facts.
 vi.mock("@/lib/booking/use-guest-facts", () => ({ useGuestFacts: (initial?: unknown) => initial ?? undefined }));
 
@@ -58,6 +74,8 @@ describe("Slice 1 guest chrome, navigation, legal, auth, theme, and error UX", (
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     navState.pathname = "/";
     navState.searchParams = new URLSearchParams();
+    convexQueries.answers = {};
+    analytics.trackGuestEvent.mockReset();
     window.localStorage.clear();
     document.documentElement.classList.remove("dark");
     document.documentElement.style.removeProperty("--guest-bottom-clearance");
@@ -142,6 +160,79 @@ describe("Slice 1 guest chrome, navigation, legal, auth, theme, and error UX", (
     expect(ja.Legal.privacy.title).not.toBe("Privacy policy");
     expect(fr.Legal.terms.title).not.toBe("Terms");
     expect(buildEmailHref("guest@example.com", "Stay question", "Stay enquiry")).toContain("subject=Stay%20enquiry");
+  });
+
+  it("WIRE-1c: the footer shows My trip and our Google reviews only once their switches answer on, and measures a review tap without its URL", async () => {
+    const { SiteFooter } = await import("@/components/global/SiteFooter");
+    const hrefs = (container: HTMLElement) => [...container.querySelectorAll("footer a")].map((link) => link.getAttribute("href"));
+    // Still loading, then both switches off: neither link, and nothing to a page that cannot help.
+    for (const answers of [{}, { "bookings/tripRecovery:status": { available: false }, "settings/googleReviews:publicLinks": null }]) {
+      convexQueries.answers = answers;
+      const container = await renderWithIntl("th", th, React.createElement(SiteFooter));
+      expect(hrefs(container)).not.toContain("/th/trip");
+      expect(hrefs(container).some((href) => href?.startsWith("https://"))).toBe(false);
+      expect(container.textContent).not.toContain(th.GoogleReviews.read);
+      await act(async () => root!.unmount());
+      root = null;
+    }
+
+    convexQueries.answers = {
+      "bookings/tripRecovery:status": { available: true },
+      "settings/googleReviews:publicLinks": { readUrl: "https://maps.app.goo.gl/abc123", writeUrl: null },
+    };
+    const container = await renderWithIntl("th", th, React.createElement(SiteFooter));
+    const order = hrefs(container);
+    // My trip goes with the booking links; the review link follows Terms.
+    expect(order.indexOf("/th/trip")).toBe(order.indexOf("/th/booking") + 1);
+    expect(order.indexOf("https://maps.app.goo.gl/abc123")).toBe(order.indexOf("/th/terms") + 1);
+    const links = [...container.querySelectorAll<HTMLAnchorElement>("footer a")];
+    expect(links.find((link) => link.getAttribute("href") === "/th/trip")?.textContent?.trim()).toBe(th.Footer.myTrip);
+    const review = links.find((link) => link.getAttribute("href") === "https://maps.app.goo.gl/abc123")!;
+    expect(review.getAttribute("target")).toBe("_blank");
+    expect(review.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(review.textContent).toContain(th.GoogleReviews.read);
+    expect(review.textContent).toContain(th.GoogleReviews.newTab);
+
+    // The tracker loads on the tap and gets the surface only; the browser's new tab is not opened here.
+    document.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    await act(async () => {
+      review.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    await vi.waitFor(() => expect(analytics.trackGuestEvent).toHaveBeenCalledWith("review_link_opened", { surface: "public" }));
+    expect(analytics.trackGuestEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("WIRE-1c: a failed live read only leaves its own link out of the footer", async () => {
+    // React reports the caught error; the point here is what still renders.
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { SiteFooter } = await import("@/components/global/SiteFooter");
+    const on = {
+      "bookings/tripRecovery:status": { available: true },
+      "settings/googleReviews:publicLinks": { readUrl: "https://maps.app.goo.gl/abc123", writeUrl: null },
+    };
+    for (const [failing, lost, kept] of [
+      ["settings/googleReviews:publicLinks", "https://maps.app.goo.gl/abc123", "/th/trip"],
+      ["bookings/tripRecovery:status", "/th/trip", "https://maps.app.goo.gl/abc123"],
+    ] as const) {
+      convexQueries.answers = { ...on, [failing]: new Error("Server Error") };
+      const container = await renderWithIntl("th", th, React.createElement(SiteFooter));
+      const hrefs = [...container.querySelectorAll("footer a")].map((link) => link.getAttribute("href"));
+      expect(hrefs, failing).not.toContain(lost);
+      expect(hrefs, failing).toEqual(expect.arrayContaining(["/th/services", "/th/booking", "/th/privacy", "/th/terms", kept]));
+      expect(hrefs.some((href) => href?.startsWith("mailto:")), failing).toBe(true);
+      expect(container.querySelector("footer")?.textContent).toContain("Auralis Cove Retreat");
+
+      // Once the read recovers, the next page brings the link back without a full reload.
+      convexQueries.answers = on;
+      navState.pathname = "/th/villas";
+      await act(async () => {
+        root!.render(React.createElement(IntlProvider, { locale: "th", messages: th, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>, React.createElement(SiteFooter)));
+      });
+      expect([...container.querySelectorAll("footer a")].map((link) => link.getAttribute("href")), failing).toContain(lost);
+      navState.pathname = "/";
+      await act(async () => root!.unmount());
+      root = null;
+    }
   });
 
   it("N03: ThemeToggle offers System, Light and Dark, clears override for System, and follows device scheme changes", async () => {
