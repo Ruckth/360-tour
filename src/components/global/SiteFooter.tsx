@@ -5,17 +5,28 @@ import { useQuery } from "convex/react";
 import Link from "@/platform/link";
 import { useLocale, useTranslations } from "@/platform/intl";
 import { localizeHref } from "@/i18n/routing";
+import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { GoogleReviewLink, useGoogleReviewLinks } from "@/components/social/GoogleReviewLink";
 import { buildEmailHref } from "@/lib/contact-links";
 import { getLocalizedResort } from "@/lib/i18n/public-content";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 
+/** "My trip" opens Find my trip only while it can email a link (`guestTripRecovery`, which needs `guestTripView`). */
+function MyTripLink({ href, label }: { href: string; label: string }) {
+  const findTrip = useQuery(api.bookings.tripRecovery.status, {});
+  return findTrip?.available === true ? <Link className="transition hover:text-foreground" href={href}>{label}</Link> : null;
+}
+
+/** "Read our reviews on Google" only while the owner's `googleReviewLink` switch is on. */
+function ReviewsLink() {
+  const reviews = useGoogleReviewLinks();
+  return <GoogleReviewLink href={reviews?.readUrl} variant="text" className="md:justify-end" />;
+}
+
 /**
  * On every guest page, and in the entry chunk admin pages share: keep its imports small.
- * Two switch-gated links, both hidden until their live setting answers:
- * - "My trip" opens Find my trip only while it can email a link (`guestTripRecovery`, which needs
- *   `guestTripView`); until then that page could only offer to ask us, and no one can issue a link.
- * - "Read our reviews on Google" only while the owner's `googleReviewLink` switch is on.
+ * The two switch-gated links stay hidden until their live setting answers, and a failed read just
+ * leaves that link out: an optional link never takes a guest page down.
  */
 export function SiteFooter() {
   const nav = useTranslations("Nav");
@@ -23,8 +34,6 @@ export function SiteFooter() {
   const legal = useTranslations("Legal");
   const locale = useLocale();
   const resort = getLocalizedResort(usePublicMessages());
-  const findTrip = useQuery(api.bookings.tripRecovery.status, {});
-  const reviews = useGoogleReviewLinks();
   const enquirySubject = footer("enquirySubject", { resortName: resort.name });
   const enquiryBody = footer("enquiryBody", { resortName: resort.name });
 
@@ -65,18 +74,18 @@ export function SiteFooter() {
           >
             {footer("bookDirect")}
           </Link>
-          {findTrip?.available === true ? (
-            <Link className="transition hover:text-foreground" href={localizeHref("/trip", locale)}>
-              {footer("myTrip")}
-            </Link>
-          ) : null}
+          <InlineErrorBoundary message="" renderFallback={() => null}>
+            <MyTripLink href={localizeHref("/trip", locale)} label={footer("myTrip")} />
+          </InlineErrorBoundary>
           <Link className="transition hover:text-foreground" href={localizeHref("/privacy", locale)}>
             {legal("privacy.title")}
           </Link>
           <Link className="transition hover:text-foreground" href={localizeHref("/terms", locale)}>
             {legal("terms.title")}
           </Link>
-          <GoogleReviewLink href={reviews?.readUrl} variant="text" className="md:justify-end" />
+          <InlineErrorBoundary message="" renderFallback={() => null}>
+            <ReviewsLink />
+          </InlineErrorBoundary>
           <a
             className="transition hover:text-foreground"
             href={buildEmailHref(resort.contactEmail, enquiryBody, enquirySubject)}

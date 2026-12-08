@@ -3,6 +3,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { enforceRateLimit, rateLimitReached } from '../../messaging/model';
 import { escapeHtml, footerHtml, fromHeader, getEffectiveSettings } from '../../settings/model';
+import { calendarIntlLocale } from '../../shared/dates';
 import { MESSAGE_LANGUAGES, type MessageLanguage } from '../../shared/guestProfileOptions';
 import { DAY_MS } from '../../shared/time';
 import { normalizeEmail } from '../../shared/validation';
@@ -317,15 +318,14 @@ const COPY: Record<MessageLanguage, RecoveryCopy> = {
 };
 
 /**
- * A stay date (`2027-01-12`) the way the guest's pages show it (src/components/trip/format.ts): Thai on
- * the Buddhist calendar, US-style English. The date as given if the runtime cannot format it.
+ * A stay date (`2027-01-12`) the way the guest's pages show it (src/components/trip/format.ts). The date
+ * as given if the runtime cannot format it.
  */
 function stayDate(iso: string, locale: MessageLanguage): string {
-	const intlLocale = locale === 'th' ? 'th-TH-u-ca-buddhist' : locale === 'en' ? 'en-US' : locale;
 	const date = new Date(`${iso}T00:00:00Z`);
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(date.getTime())) return iso;
 	try {
-		return new Intl.DateTimeFormat(intlLocale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date);
+		return new Intl.DateTimeFormat(calendarIntlLocale(locale), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date);
 	} catch {
 		return iso;
 	}

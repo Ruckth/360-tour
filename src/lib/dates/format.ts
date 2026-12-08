@@ -1,13 +1,6 @@
 import type { DayPickerProps } from "react-day-picker";
+import { calendarIntlLocale } from "convex/shared/dates";
 import { isoToDate } from "./values";
-
-export function calendarIntlLocale(locale: string) {
-  return locale === "th"
-    ? "th-TH-u-ca-buddhist"
-    : locale === "en"
-      ? "en-US"
-      : locale;
-}
 
 // Keep repeated calendar renders cheap without retaining every possible locale forever.
 const formatterCache = new Map<string, {

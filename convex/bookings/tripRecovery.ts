@@ -80,9 +80,13 @@ const requestResult = v.union(
 	v.object({ state: v.literal('off') }),
 );
 
-/** Whether the Find page offers the form: the `guestTripRecovery` switch is on and email can be sent. */
+/**
+ * Whether Find my trip can email a link: the `guestTripRecovery` switch is on and email can be sent. The
+ * Find page offers its form on it, the site footer shows My trip, and My trip's "link no longer works"
+ * screen offers Find my trip first.
+ */
 export const status = publicQuery({
-	reason: 'Find my trip: whether the form is offered; reads only the switch and whether email is configured, no data.',
+	reason: "Find my trip: whether the form is offered, and the footer's My trip link and My trip's fresh-link button; reads only the switch and whether email is configured, no data.",
 	args: {},
 	returns: v.object({ available: v.boolean() }),
 	handler: async () => ({ available: tripRecoveryEnabled() && tripMailConfigured() }),
@@ -156,7 +160,7 @@ function stayRank(booking: Doc<'bookings'>, now: number): number | null {
 /**
  * Queues one email per eligible stay, at most three: the stay still has the typed address, staff did not
  * mark it as one that gets no guest email, and `stayRank` keeps it. Best rank first, newest first within
- * a rank.
+ * a rank. Each email is in the stay's saved language, else the asking page's.
  */
 export const dispatch = internalMutation({
 	args: { bookingIds: v.array(v.id('bookings')), emailHash: v.string(), locale: messageLanguage },

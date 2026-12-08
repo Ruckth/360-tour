@@ -26,10 +26,17 @@ vi.mock("@/platform/navigation", () => ({
 }));
 
 // The footer's switch-gated links read two live settings; each test sets their answers by function name.
+// An Error answer is thrown, as useQuery throws a failed query's error.
 const convexQueries = vi.hoisted(() => ({ answers: {} as Record<string, unknown> }));
 vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
-  return { useQuery: (query: Parameters<typeof getFunctionName>[0]) => convexQueries.answers[getFunctionName(query)] };
+  return {
+    useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
+      const answer = convexQueries.answers[getFunctionName(query)];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  };
 });
 const analytics = vi.hoisted(() => ({ trackGuestEvent: vi.fn() }));
 vi.mock("@/lib/marketing/analytics", () => analytics);
@@ -193,6 +200,30 @@ describe("Slice 1 guest chrome, navigation, legal, auth, theme, and error UX", (
     });
     await vi.waitFor(() => expect(analytics.trackGuestEvent).toHaveBeenCalledWith("review_link_opened", { surface: "public" }));
     expect(analytics.trackGuestEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("WIRE-1c: a failed live read only leaves its own link out of the footer", async () => {
+    // React reports the caught error; the point here is what still renders.
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { SiteFooter } = await import("@/components/global/SiteFooter");
+    const on = {
+      "bookings/tripRecovery:status": { available: true },
+      "settings/googleReviews:publicLinks": { readUrl: "https://maps.app.goo.gl/abc123", writeUrl: null },
+    };
+    for (const [failing, lost, kept] of [
+      ["settings/googleReviews:publicLinks", "https://maps.app.goo.gl/abc123", "/th/trip"],
+      ["bookings/tripRecovery:status", "/th/trip", "https://maps.app.goo.gl/abc123"],
+    ] as const) {
+      convexQueries.answers = { ...on, [failing]: new Error("Server Error") };
+      const container = await renderWithIntl("th", th, React.createElement(SiteFooter));
+      const hrefs = [...container.querySelectorAll("footer a")].map((link) => link.getAttribute("href"));
+      expect(hrefs, failing).not.toContain(lost);
+      expect(hrefs, failing).toEqual(expect.arrayContaining(["/th/services", "/th/booking", "/th/privacy", "/th/terms", kept]));
+      expect(hrefs.some((href) => href?.startsWith("mailto:")), failing).toBe(true);
+      expect(container.querySelector("footer")?.textContent).toContain("Auralis Cove Retreat");
+      await act(async () => root!.unmount());
+      root = null;
+    }
   });
 
   it("N03: ThemeToggle offers System, Light and Dark, clears override for System, and follows device scheme changes", async () => {
