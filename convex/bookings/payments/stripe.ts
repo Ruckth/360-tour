@@ -1,42 +1,32 @@
-import { assertStayRangeReviewed, payableStayRangeOffer } from '../private/stayRange';
 import { stayRangeReviewValidator } from '../../shared/stayRange';
-import { acceptedTermsSnapshot, recordFirstTermsAcceptance, stayPolicyText } from '../private/bookingTerms';
 import { acceptedTermsInput, stripeCreateCheckoutResult } from '../validators';
 import { ConvexError, v } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import { STAY_BLOCKED_ERROR, STAY_TAKEN_ERROR, OVERLAP_INCOMPLETE_ERROR, NIGHT_ROWS_ERROR } from '../private/stayOverlap';
 import { internal } from '../../_generated/api';
-import { adminQuery, adminMutation, canAccessResortDesk, internalAction, internalQuery, internalMutation, type MutationCtx, publicAction } from '../../auth/model';
+import { adminQuery, adminMutation, canAccessResortDesk, internalAction, internalQuery, internalMutation, publicAction } from '../../auth/model';
 import { releaseBookingDates } from '../private/availabilityWrites';
-import { assertBookingRevision, bookingRevision } from '../../shared/bookingMoney';
+import { bookingRevision } from '../../shared/bookingMoney';
 import { writeBooking } from '../private/money';
-import { onlineRangeMinimum } from '../../shared/rangedPrice';
 import { stayMoney } from '../../shared/stayMoney';
-import { roundMoney } from '../../shared/orderMath';
-import { assertDeskStayReleased } from '../../pos/model';
-import { requestStayStripeRefund } from '../private/rangeRefunds';
-import { THAI_QR_STRIPE_REFUND } from '../private/stayCorrections';
-import { appendRecordHistory, notePromptPayProof, STRIPE_API_VERSION } from '../../settings/model';
-import { bookingHoldExpiresAt, checkoutExpiresAt } from '../../shared/siteSettings';
-import { checkoutBalance, isPayable, recordStayPayment } from '../private/stays';
-import { yieldTransferToCard } from '../private/transferCheck';
+import { bookingHoldExpiresAt } from '../../shared/siteSettings';
+import { checkoutBalance, isPayable } from '../private/stays';
 import { gatewayTender } from '../../shared/financeValidators';
 import type { Doc } from '../../_generated/dataModel';
 import {
-  attemptKeyOf, checkoutLocale, findGatewayEvent, hostedSessionExpiry, latestRefunds, localizedUrl, newerRefundStatus, PROCESSING_CLAIM_MS,
-  promptPayBlocker, recordGatewayEvent, refundKind, stripeLocale, promptPayRefundTarget, supersedeRefundRows, type GatewayEvent, type HostedMethod,
-  type StripeEventRef,
+  attemptKeyOf, findGatewayEvent, PROCESSING_CLAIM_MS, recordGatewayEvent,
 } from '../private/stripeHostedEvents';
 import {
-  adoptInFlightSession, attachSession, checkoutProcessing, closeSession, expireAtStripe, reviewProcessing, sessionCaptured, sessionOutcome, sessionTender, settleProcessing,
+  adoptInFlightSession, attachSession, closeSession, createStripeCheckoutSession, expireAtStripe, recordOrphan,
+  reviewProcessing, runBeginCheckout, sessionCaptured, sessionOutcome, sessionTender, settleProcessing,
 } from './stripeSessions';
-import { adoptEarlyRefunds, closableAt, EARLY_NOTE, gatewayIssue, reconcilePromptPayLedger, refreshRefundNotes, refundStatusFacts } from './stripeRefundLedger';
+import {
+  applyLinkRecordedStripeRefund, applyRecordRefund, applyRecordRefundState, closableAt, gatewayIssue,
+} from './stripeRefundLedger';
+import { applyCapture, needsCaptureReview, receiveCapture, recordCaptureEvent } from './stripeCapture';
 
 /** A signed Stripe event, as the webhook passes it to the stay handlers (W1a-2). */
 const stripeEventArg = v.object({ eventId: v.string(), type: v.string(), created: v.number(), apiVersion: v.optional(v.string()) });
-/** Stripe ids: cards use `ch_`/`re_`; local methods such as PromptPay may use `py_`/`pyr_`. */
-const CHARGE_ID = /^(ch|py)_[A-Za-z0-9]+$/;
-const REFUND_ID = /^(re|pyr)_[A-Za-z0-9]+$/;
 
 // The online balance rules live with the stay ledger (private/stays.ts); transfer checks share them.
 export { checkoutBalance, isPayable };
@@ -48,121 +38,8 @@ export const beginCheckout = internalMutation({
     method: v.optional(gatewayTender),
     locale: v.optional(v.string()),
   },
-  handler: async (ctx, args): Promise<{ checkoutUrl: string | null; request: Doc<'bookings'>['checkoutRequest'] | null; expireSessionId?: string }> => {
-    let booking = await ctx.db.get(args.bookingId);
-    if (!booking || !booking.accessToken || booking.accessToken !== args.accessToken) {
-      throw new Error('Booking access denied');
-    }
-    // W1a, before the hold rule (as `guestPayState` does): a sent guest transfer keeps the stay until
-    // staff decide, past the date hold too, so the guest hears it is being checked, not that the booking
-    // expired. An unsent one gives way to the card; closing it re-runs hold expiry, so read the stay again.
-    booking = await yieldTransferToCard(ctx, booking);
-    const reviewOnly = booking.status === 'confirmed' && booking.rangeOffer?.previousVersion && !booking.rangeReview && checkoutBalance(booking) === 0;
-    if (!isPayable(booking) && !reviewOnly) throw new Error('Booking is no longer payable');
-    const now = Date.now();
-    if (booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && now >= bookingHoldExpiresAt(booking)) {
-      throw new Error('Booking expired. Please create a new booking.');
-    }
-    const method: HostedMethod = args.method ?? 'card';
-    // W1a-2: a payment Stripe is still confirming keeps the stay; nothing new starts on it.
-    if (booking.stripeCheckoutProcessingAt) checkoutProcessing();
-    // A refused Thai QR start throws, which also undoes the unsent transfer's release above.
-    if (method === 'promptpay') {
-      const blocker = await promptPayBlocker(ctx, booking, now);
-      if (blocker) throw new ConvexError({ code: 'promptpay_unavailable', blocker, message: 'Thai QR is not available for this booking. Pay by card or bank transfer.' });
-    }
-    await assertDeskStayReleased(ctx, booking);
-    const property = await ctx.db.get(booking.propertyId);
-    if (!property) throw new Error('Property not found');
-    if (booking.rangeOffer) {
-      if (booking.rangeFinal) {
-        assertBookingRevision(booking, args.rangeRevision);
-      } else {
-        const offer = await payableStayRangeOffer(ctx, booking, property);
-        const review = assertStayRangeReviewed(offer, args.rangeReview);
-        if (!booking.rangeReview) {
-          const terms = booking.termsAcceptance?.version === offer!.termsVersion ? booking.termsAcceptance
-            : await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'payment_link', offer!.cancellationPolicy);
-          if (terms?.version !== offer!.termsVersion) {
-            throw new ConvexError({ code: 'terms_changed', message: 'Agree to the current booking terms before payment.' });
-          }
-          booking = await writeBooking(ctx, booking, { rangeOffer: offer, rangeReview: review, termsAcceptance: terms },
-            { actor: 'system:guest', kind: 'range_reviewed' });
-        }
-      }
-    } else if (booking.status === 'pending' && booking.source !== 'admin' && checkoutExpiresAt(booking) <= now && property.rangedPrice) {
-      throw new ConvexError({ code: 'stay_range_changed', message: 'The villa now has ranged pricing. Start a new booking to review it.' });
-    }
-    if (args.acceptedTerms && !booking.termsAcceptance) {
-      // The terms the pay page showed: the policy this stay was booked under (W11), else today's.
-      await recordFirstTermsAcceptance(ctx, booking, await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'payment_link', stayPolicyText(booking)));
-    }
-    if (reviewOnly) {
-      const success = new URL('/booking/success', args.siteUrl);
-      success.searchParams.set('bookingId', booking._id);
-      success.searchParams.set('token', args.accessToken);
-      return { checkoutUrl: success.toString(), request: null };
-    }
-    if (booking.rangeOffer) {
-      const minimum = onlineRangeMinimum(booking.currency);
-      if (minimum === undefined || checkoutBalance(booking) < minimum || checkoutBalance(booking) > 99_999_999) {
-        throw new ConvexError({ code: 'stay_range_provider_amount', message: 'The online provider cannot collect this amount. Contact the resort to arrange payment.' });
-      }
-    }
-    if (booking.stripeCheckoutUrl && (booking.stripeCheckoutExpiresAt ?? 0) > now) {
-      // W1a-2: a session offers one way to pay. Another way first expires this one at Stripe.
-      if ((booking.stripeCheckoutMethod ?? 'card') !== method && booking.stripeCheckoutSessionId) {
-        return { checkoutUrl: null, request: null, expireSessionId: booking.stripeCheckoutSessionId };
-      }
-      if ((booking.stripeCheckoutAmount ?? booking.total) !== checkoutBalance(booking)) throw new Error('Checkout balance changed. Wait for the current checkout to expire.');
-      return { checkoutUrl: booking.stripeCheckoutUrl, request: null };
-    }
-    const locale = checkoutLocale(args.locale, booking);
-    // Reserve the Stripe request body along with its key. Concurrent clicks and retries
-    // use identical parameters; a stale or expired reservation starts a new attempt.
-    // A request from before W1a-2 has no method: only card replays it, with its original body.
-    const reserved = booking.checkoutRequest;
-    if (reserved && reserved.expiresAt > now + 30 * 60 * 1000 &&
-      (reserved.method === undefined ? method === 'card' : reserved.method === method && reserved.locale === locale) &&
-      reserved.total === checkoutBalance(booking) && reserved.currency === booking.currency &&
-      reserved.checkIn === booking.checkIn && reserved.checkOut === booking.checkOut &&
-      reserved.propertyName === property.name && reserved.guestEmail === booking.guestEmail &&
-      reserved.siteUrl === args.siteUrl) {
-      return { checkoutUrl: null, request: reserved };
-    }
-    const request = {
-      attempt: (booking.checkoutAttempt ?? 0) + 1,
-      // Card: one hour. Thai QR: one hour, but never past a pending stay's own date hold.
-      expiresAt: hostedSessionExpiry(booking, method, now),
-      total: checkoutBalance(booking),
-      currency: booking.currency,
-      checkIn: booking.checkIn,
-      checkOut: booking.checkOut,
-      propertyName: property.name,
-      siteUrl: args.siteUrl,
-      guestEmail: booking.guestEmail,
-      method,
-      locale,
-      apiVersion: STRIPE_API_VERSION,
-    };
-    await ctx.db.insert('stripeCheckoutAttempts', {
-      bookingId: booking._id, attempt: request.attempt, amount: request.total, currency: request.currency,
-      propertyId: booking.propertyId, checkIn: request.checkIn, checkOut: request.checkOut, expiresAt: request.expiresAt,
-      rangeOfferVersion: booking.rangeOffer?.version, method,
-    });
-    // Stripe requires at least 30 minutes. Starting card checkout extends the hold to this
-    // one-hour session expiry, including an in-flight request whose response is lost.
-    await ctx.scheduler.runAt(request.expiresAt, internal.bookings.maintenance.expireBookingHold, { bookingId: booking._id, expectedRevision: booking.revision ?? 0 });
-    await ctx.db.patch(booking._id, {
-      checkoutAttempt: request.attempt,
-      checkoutRequest: request,
-      stripeCheckoutSessionId: undefined,
-      stripeCheckoutUrl: undefined,
-      stripeCheckoutExpiresAt: undefined,
-      stripeCheckoutMethod: undefined,
-    });
-    return { checkoutUrl: null, request };
-  },
+  handler: async (ctx, args): Promise<{ checkoutUrl: string | null; request: Doc<'bookings'>['checkoutRequest'] | null; expireSessionId?: string }> =>
+    runBeginCheckout(ctx, args),
 });
 
 export const saveCheckoutSession = internalMutation({
@@ -350,58 +227,13 @@ export const createCheckout = publicAction({
         continue;
       }
       if (!request) throw new Error('Could not start checkout');
-      const amount = request.total;
-      if (!Number.isSafeInteger(amount) || amount < 1) throw new Error('Invalid booking amount');
-      const currency = request.currency.toLowerCase();
-      if (!/^[a-z]{3}$/.test(currency)) throw new Error('Invalid booking currency');
-      // A request reserved before W1a-2 has no method: it replays its original body, key and API version.
-      const preW1a2Request = request.method === undefined;
-      const successUrl = localizedUrl(request.siteUrl, request.locale, '/booking/success');
-      successUrl.searchParams.set('bookingId', args.bookingId);
-      successUrl.searchParams.set('token', args.accessToken);
-      const cancelUrl = localizedUrl(request.siteUrl, request.locale, '/booking/pay');
-      cancelUrl.searchParams.set('bookingId', args.bookingId);
-      cancelUrl.searchParams.set('token', args.accessToken);
-      const body = new URLSearchParams({
-        mode: 'payment',
-        'payment_method_types[0]': request.method ?? 'card',
-        success_url: successUrl.toString(),
-        cancel_url: cancelUrl.toString(),
-        client_reference_id: args.bookingId,
-        'metadata[bookingId]': args.bookingId,
-        'line_items[0][price_data][currency]': currency,
-        'line_items[0][price_data][unit_amount]': String(amount),
-        'line_items[0][price_data][product_data][name]': `${request.propertyName} · ${request.checkIn}–${request.checkOut}`,
-        'line_items[0][quantity]': '1',
-        expires_at: String(request.expiresAt / 1000),
-      });
-      if (!preW1a2Request) {
-        body.set('metadata[attempt]', String(request.attempt));
-        body.set('metadata[method]', request.method!);
-        body.set('locale', stripeLocale(request.locale ?? 'en'));
-      }
-      if (request.guestEmail) body.set('customer_email', request.guestEmail);
-      const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${key}`,
-          'Content-Type': 'application/x-www-form-urlencoded',
-          // The card key keeps its original shape; a Thai QR attempt has its own.
-          'Idempotency-Key': request.method === 'promptpay' ? `booking-${args.bookingId}-${request.attempt}-promptpay` : `booking-${args.bookingId}-${request.attempt}`,
-          ...(preW1a2Request ? {} : { 'Stripe-Version': request.apiVersion ?? STRIPE_API_VERSION }),
-        },
-        body,
-      });
-      const session = await response.json() as { id?: string; url?: string; expires_at?: number; error?: { message?: string } };
-      if (!response.ok || !session.id || !session.url || !session.expires_at) {
-        throw new Error(session.error?.message ?? 'Could not start checkout');
-      }
+      const session = await createStripeCheckoutSession(key, args.bookingId, args.accessToken, request);
       const saved = await ctx.runMutation(internal.bookings.payments.stripe.saveCheckoutSession, {
         bookingId: args.bookingId,
         accessToken: args.accessToken,
         sessionId: session.id,
         url: session.url,
-        expiresAt: session.expires_at * 1000,
+        expiresAt: session.expiresAt,
         attempt: request.attempt,
         total: request.total,
         currency: request.currency,
@@ -409,7 +241,7 @@ export const createCheckout = publicAction({
         checkOut: request.checkOut,
         ...(request.method ? { method: request.method } : {}),
       });
-      return { url: saved === 'paid' ? successUrl.toString() : session.url };
+      return { url: saved === 'paid' ? session.successUrl : session.url };
     }
     throw new Error('Could not start checkout');
   },
@@ -420,73 +252,7 @@ const captureArgs = {
   /** W1a-2: the session's `metadata.attempt` and `payment_method_types` (new sessions offer exactly one). */
   attempt: v.optional(v.number()), methodTypes: v.optional(v.array(v.string())),
 };
-type Capture = { bookingId: string; sessionId: string; amountTotal: number; currency: string; paymentIntentId: string; attempt?: number; methodTypes?: string[] };
-function needsCaptureReview(message: string): never {
-  throw new ConvexError({ code: 'STRIPE_CAPTURE_REVIEW', message });
-}
 
-async function applyCapture(ctx: MutationCtx, args: Capture) {
-    const bookingId = ctx.db.normalizeId('bookings', args.bookingId);
-    let booking = bookingId ? await ctx.db.get(bookingId) : null;
-    if (!booking) {
-      if (!Number.isSafeInteger(args.amountTotal) || args.amountTotal <= 0) throw new Error('Checkout amount mismatch');
-      await recordOrphan(ctx, `checkout:${args.sessionId}`, { bookingId: args.bookingId, type: 'checkout', amount: args.amountTotal, currency: args.currency, paymentIntentId: args.paymentIntentId });
-      return { orphaned: true as const };
-    }
-    if (!Number.isSafeInteger(args.amountTotal) || args.amountTotal <= 0) throw new Error('Checkout amount mismatch');
-    if (booking.currency.toLowerCase() !== args.currency.toLowerCase()) needsCaptureReview('Checkout amount mismatch');
-    const key = `stripe-checkout:${args.sessionId}`;
-    const replay = await ctx.db.query('bookingPayments').withIndex('by_idempotencyKey', q => q.eq('idempotencyKey', key)).unique();
-    if (replay) {
-      if (replay.bookingId !== booking._id || replay.amount !== args.amountTotal || replay.providerPaymentIntentId !== args.paymentIntentId) needsCaptureReview('Checkout replay mismatch');
-      return;
-    }
-    // A PaymentIntent is recorded at most once, whichever session delivers it.
-    if (await ctx.db.query('bookingPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', args.paymentIntentId)).first()) needsCaptureReview('Checkout replay mismatch');
-    let saved = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
-    if (!saved) {
-      // W1a-2: paid before its create reply was saved. Save it as the reply would have, then check it like any other.
-      const adopted = await adoptInFlightSession(ctx, booking, args.sessionId, args.attempt);
-      if (adopted) {
-        booking = adopted;
-        saved = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
-      }
-    }
-    const currentSession = booking.stripeCheckoutSessionId === args.sessionId;
-    if (saved) {
-      if (saved.bookingId !== booking._id || saved.attempt !== (booking.checkoutAttempt ?? 0)
-        || saved.propertyId !== booking.propertyId || saved.checkIn !== booking.checkIn
-        || saved.checkOut !== booking.checkOut || saved.currency !== booking.currency
-        || saved.rangeOfferVersion !== booking.rangeOffer?.version
-        || (!currentSession && saved.expiredRevision !== bookingRevision(booking))) {
-        needsCaptureReview('Checkout session mismatch');
-      }
-    } else if (!currentSession || (booking.stripeCheckoutExpiresAt ?? 0) <= Date.now()) {
-      // Older sessions have no original stay snapshot. Only a still-live, edit-locked session is provable.
-      needsCaptureReview('Checkout session mismatch');
-    }
-    // Every session before W1a-2 offered card only; a new session offers the one way the guest chose.
-    const tender: HostedMethod = saved?.method ?? 'card';
-    if (args.methodTypes && (args.methodTypes.length !== 1 || args.methodTypes[0] !== tender)) needsCaptureReview('Checkout payment method mismatch');
-    // W1a: a guest transfer check holds this stay; staff reconcile any card money that still arrives.
-    if (booking.activeTransferCheckId) needsCaptureReview('A guest bank transfer check is open on this stay');
-    const expected = saved?.amount ?? booking.stripeCheckoutAmount ?? booking.total;
-    // An expiry can win the race with a delayed signed completion. Recover only an
-    // automatically expired stay, with the original session and amount. The payment
-    // writer rechecks occupancy atomically; a sold night fails for host reconciliation.
-    if (booking.status === 'cancelled' && (booking.cancelledBy === 'system:expiry' || booking.cancelledBy === 'system:stripe') &&
-      expected === args.amountTotal &&
-      checkoutBalance(booking) === args.amountTotal) {
-      booking = await writeBooking(ctx, booking, { status: 'pending', paymentStatus: 'pending', cancelledAt: undefined, cancelledBy: undefined },
-        { actor: 'system:stripe', kind: 'checkout_recovered' }, { deferCouponSync: true });
-    }
-    // The payment writer checks the reviewed deposit or finalized balance again before booking money.
-    if (!isPayable(booking) || expected !== args.amountTotal || checkoutBalance(booking) !== args.amountTotal) needsCaptureReview('Checkout amount mismatch');
-    const { paymentId } = await recordStayPayment(ctx, booking._id, { origin: 'online', method: 'stripe', actor: 'system:stripe', paymentLabel: 'stripe', expectedAmount: args.amountTotal, idempotencyKey: key, rangeDeposit: booking.rangeOffer && !booking.rangeFinal ? expected : undefined });
-    if (!paymentId) throw new Error('No checkout balance remaining');
-    await ctx.db.patch(paymentId, { providerPaymentIntentId: args.paymentIntentId, provider: 'stripe', tender });
-    await ctx.db.patch(booking._id, { stripePaymentIntentId: args.paymentIntentId, stripeCheckoutUrl: undefined, stripeCheckoutExpiresAt: undefined, stripeCheckoutProcessingAt: undefined, checkoutRequest: undefined });
-}
 export const completeCheckout = internalMutation({
   args: captureArgs,
   handler: async (ctx, args) => {
@@ -512,63 +278,6 @@ export const receiveCheckout = internalMutation({
     return result.orphaned ? { orphaned: true } : null;
   },
 });
-
-/** One row per signed capture; money held for capture review says so (it is handled in that queue). */
-async function recordCaptureEvent(ctx: MutationCtx, event: StripeEventRef, args: Capture, orphaned: boolean, review: string | undefined) {
-  const bookingId = ctx.db.normalizeId('bookings', args.bookingId);
-  const saved = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
-  await recordGatewayEvent(ctx, event, {
-    kind: 'captured', objectId: args.sessionId, state: 'done', paymentIntentId: args.paymentIntentId, amountMinor: args.amountTotal, currency: args.currency.toLowerCase(),
-    // No saved attempt: the session's own method list says (one that offered Thai QR counts as Thai QR).
-    tender: saved?.method ?? (args.methodTypes?.includes('promptpay') ? 'promptpay' : 'card'),
-    ...(bookingId ? { bookingId } : {}), ...(args.attempt !== undefined ? { attemptKey: attemptKeyOf(args.bookingId, args.attempt) } : {}),
-    ...(orphaned ? { orphaned: true } : {}), ...(review ? { note: `Sent to capture review: ${review}` } : {}),
-  });
-  await settleProcessing(ctx, args.sessionId, review ? 'review' : 'paid');
-  if (!review && !orphaned) await adoptEarlyRefunds(ctx, args.paymentIntentId);
-}
-
-async function receiveCapture(ctx: MutationCtx, priorToCutover: boolean, args: Capture): Promise<{ orphaned?: boolean; review?: string }> {
-    const previous = await ctx.db.query('stripeCaptureReviews').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
-    if (previous) {
-      if (previous.amount !== args.amountTotal || previous.currency !== args.currency || previous.paymentIntentId !== args.paymentIntentId
-        || previous.bookingReference !== args.bookingId) throw new Error('Checkout review evidence mismatch');
-      return { review: previous.reason, ...(previous.reason === 'Booking missing' && previous.status === 'open' ? { orphaned: true } : {}) };
-    }
-    let reason: string;
-    try {
-      const result = await ctx.runMutation(internal.bookings.payments.stripe.completeCheckout, args);
-      if (!result?.orphaned || priorToCutover) return result ?? {};
-      reason = 'Booking missing';
-    } catch (error) {
-      if (!(error instanceof ConvexError) || error.data?.code !== 'STRIPE_CAPTURE_REVIEW') throw error;
-      reason = error.data.message;
-    }
-    if (reason === STAY_TAKEN_ERROR || reason === STAY_BLOCKED_ERROR) {
-      const id = ctx.db.normalizeId('bookings', args.bookingId);
-      const stay = id ? await ctx.db.get(id) : null;
-      if (stay?.status === 'cancelled' && stay.rangeOffer && !stay.rangeFinal && stay.rangeReview) {
-        const now = Date.now();
-        const attempt = await ctx.db.query('stripeCheckoutAttempts').withIndex('by_sessionId', q => q.eq('sessionId', args.sessionId)).unique();
-        const paymentId = await ctx.db.insert('bookingPayments', {
-          bookingId: stay._id, providerPaymentIntentId: args.paymentIntentId, amount: args.amountTotal, currency: stay.currency,
-          origin: 'online', method: 'stripe', effectiveAt: now, recordedAt: now, recordedBy: 'system:stripe',
-          idempotencyKey: `stripe-checkout:${args.sessionId}`, refunded: 0, status: 'recorded', priceStage: 'deposit',
-          depositOffer: stay.rangeOffer, provider: 'stripe', tender: attempt?.method ?? 'card',
-        });
-        const payment = (await ctx.db.get(paymentId))!;
-        await writeBooking(ctx, stay, { amountPaid: roundMoney(stay.amountPaid + args.amountTotal) },
-          { actor: 'system:stripe', kind: 'unavailable_deposit_received', reason, details: { paymentId } });
-        await requestStayStripeRefund(ctx, payment, payment.amount, 'Nights unavailable after deposit hold expired');
-        return {};
-      }
-    }
-    await ctx.db.insert('stripeCaptureReviews', {
-      sessionId: args.sessionId, bookingReference: args.bookingId, paymentIntentId: args.paymentIntentId, amount: args.amountTotal,
-      currency: args.currency, status: 'open', reason,
-    });
-    return { review: reason, ...(reason === 'Booking missing' ? { orphaned: true } : {}) };
-}
 
 export const pendingCaptureReviews = adminQuery({
   args: { paginationOpts: paginationOptsValidator },
@@ -612,91 +321,8 @@ export const recordRefund = internalMutation({
     amountRefunded: v.number(), amount: v.number(), currency: v.string(),
     refunds: v.array(v.object({ id: v.string(), amount: v.number(), currency: v.string(), status: v.optional(v.string()) }))
   },
-  handler: async (ctx, snapshot) => {
-    if (!CHARGE_ID.test(snapshot.chargeId)) throw new Error('Invalid provider refund amount or identifiers');
-    const source = await ctx.db.query('bookingPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', snapshot.paymentIntentId)).unique();
-    const args = source?.tender === 'promptpay' && Number.isSafeInteger(snapshot.amountRefunded)
-      ? { ...snapshot, amountRefunded: Math.min(snapshot.amountRefunded, await promptPayRefundTarget(ctx, snapshot.paymentIntentId, snapshot.chargeId)) }
-      : snapshot;
-    if (!args.eventId.startsWith('evt_') || !Number.isSafeInteger(args.eventCreated * 1000) || args.eventCreated <= 0 || args.eventCreated * 1000 > Date.now() + 5 * 60_000 ||
-      !Number.isSafeInteger(args.amount) || args.amount <= 0 || !Number.isSafeInteger(args.amountRefunded) || args.amountRefunded < 0 || args.amountRefunded > args.amount) throw new Error('Invalid provider refund amount or identifiers');
-    const booking = source ? await ctx.db.get(source.bookingId)
-      : await ctx.db.query('bookings').withIndex('by_stripePaymentIntentId', q => q.eq('stripePaymentIntentId', args.paymentIntentId)).unique();
-    if (!booking) { await recordOrphan(ctx, args.eventId, { paymentIntentId: args.paymentIntentId, type: 'refund', amount: args.amountRefunded, currency: args.currency }); return { orphaned: true as const }; }
-    if (booking.currency.toLowerCase() !== args.currency.toLowerCase()) throw new Error('Refund currency mismatch');
-    const checkpoint = await ctx.db.query('stripeRefundCharges').withIndex('by_chargeId', q => q.eq('chargeId', args.chargeId)).unique();
-    if (checkpoint && (checkpoint.bookingId !== booking._id || checkpoint.amount !== args.amount || checkpoint.paymentIntentId !== args.paymentIntentId || checkpoint.currency !== args.currency.toLowerCase())) throw new Error('Charge identity mismatch');
-    if (checkpoint && checkpoint.cumulative >= args.amountRefunded) return;
-    if (source?.tender === 'promptpay' && args.amountRefunded === 0) return; // nothing succeeded yet
-    const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(201);
-    const refunds = await ctx.db.query('bookingRefunds').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(201);
-    if (payments.length > 200 || refunds.length > 200) throw new Error('Financial entries need a complete reconciliation');
-    const payment = payments.find(p => p.providerPaymentIntentId === args.paymentIntentId && p.origin === 'online' && p.status === 'recorded');
-    const money = stayMoney(booking);
-    const providerGross = payment?.amount ?? 0;
-    if (providerGross !== args.amount) throw new Error('Provider charge does not match recorded provider money');
-    if (payment && !payment.providerPaymentIntentId) await ctx.db.patch(payment._id, { providerPaymentIntentId: args.paymentIntentId });
-    // Never guess that a hand-entered refund is this provider refund because the amounts match.
-    const manual = refunds.filter(r => r.method === 'stripe' && !r.providerEventId);
-    if (manual.some(r => !r.providerChargeId || !r.providerRefundId)) throw new Error('Link manually recorded Stripe refunds to their actual charge/refund IDs before replaying this event');
-    const linked = manual.filter(r => r.providerChargeId === args.chargeId);
-    if (!checkpoint) for (const recorded of linked) {
-      const evidence = args.refunds.find(r => r.id === recorded.providerRefundId);
-      if (!evidence) throw new Error('Snapshot lacks the linked manual refund ID; reconcile using a complete later charge snapshot');
-      if (!Number.isSafeInteger(evidence.amount) || evidence.amount !== recorded.amount || evidence.currency.toLowerCase() !== recorded.currency.toLowerCase() || (evidence.status && evidence.status !== 'succeeded')) throw new Error('Linked manual refund differs from actual provider refund evidence');
-    }
-    const linkedAmount = checkpoint ? 0 : linked.reduce((sum, r) => sum + r.amount, 0);
-    const deltaMinor = args.amountRefunded - (checkpoint?.cumulative ?? 0) - linkedAmount;
-    if (deltaMinor < 0) throw new Error('Provider cumulative amount is less than explicitly linked manual refunds');
-    const delta = deltaMinor;
-
-    const applied = delta;
-    const linkedSourceAmount = checkpoint || !payment ? 0 : roundMoney(linked.filter(r => r.paymentId !== payment._id).reduce((sum, r) => sum + r.amount, 0));
-    if (payment && roundMoney(payment.refunded + applied + linkedSourceAmount) > payment.amount) throw new Error('Provider refund exceeds remaining source payment money');
-    if (applied > money.net) throw new Error('Provider refund exceeds remaining recorded money');
-    const effectiveAt = args.eventCreated * 1000;
-    if (delta > 0) await ctx.db.insert('bookingRefunds', {
-      bookingId: booking._id, amount: delta, currency: booking.currency, method: 'stripe',
-      reason: `Refund confirmed by Stripe ${args.eventType ?? 'charge.refunded'}`,
-      context: booking.status === 'cancelled' ? 'cancellation' : 'credit', ...(payment ? { paymentId: payment._id } : {}),
-      providerChargeId: args.chargeId, providerEventId: args.eventId, providerCumulative: args.amountRefunded,
-      effectiveAt, recordedAt: Date.now(), recordedBy: 'system:stripe', idempotencyKey: `stripe:${args.chargeId}:${args.amountRefunded}`,
-      netBefore: money.net, netAfter: roundMoney(money.net - applied)
-    });
-    if (payment && (applied || linkedSourceAmount)) {
-      const refunded = roundMoney(payment.refunded + applied + linkedSourceAmount);
-      const refund = payment.rangeRefund;
-      const rangeRefund = refund && refunded >= refund.refundedBefore + refund.amount ? { ...refund, status: 'succeeded' as const } : refund;
-      await ctx.db.patch(payment._id, { refunded, rangeRefund });
-      if (booking.status === 'cancelled' && (booking.cancelledBy === 'system:expiry' || booking.cancelledBy === 'system:stripe') && booking.guestEmail && !booking.cancellationEmailQueuedAt && rangeRefund?.status === 'succeeded') {
-        await ctx.db.patch(booking._id, { cancellationEmailQueuedAt: Date.now() });
-        await ctx.scheduler.runAfter(0, internal.bookings.emails.sendCancellation, { bookingId: booking._id });
-      }
-    }
-    const netAfter = roundMoney(money.net - applied);
-    // A cancelled stay with nothing left becomes refunded. A live stay keeps an ordinary money state
-    // (as reopen and payment reversal do: paid while money is held, otherwise pending), so it stays
-    // editable and can still collect any unwaived balance, such as a later extension.
-    const emptied = netAfter === 0 && money.gross > 0;
-    const statusPatch = !emptied ? {}
-      : booking.status === 'cancelled' ? { paymentStatus: 'refunded' as const, refundedAt: booking.refundedAt ?? effectiveAt }
-      : booking.paymentStatus === 'paid' ? { paymentStatus: 'pending' as const } : {};
-    await writeBooking(ctx, booking, {
-      amountRefunded: roundMoney(money.refunded + applied),
-      providerRefundWaived: roundMoney((booking.providerRefundWaived ?? 0) + delta + linkedAmount),
-      ...statusPatch
-    }, { actor: 'system:stripe', kind: 'provider_refund', effectiveAt, details: { chargeId: args.chargeId, eventId: args.eventId, cumulativeMinor: args.amountRefunded, amount: delta, applied } },
-    { providerRefund: true });
-    const state = { bookingId: booking._id, chargeId: args.chargeId, paymentIntentId: args.paymentIntentId, amount: args.amount, currency: args.currency.toLowerCase(), cumulative: args.amountRefunded, eventId: args.eventId };
-    if (checkpoint) await ctx.db.patch(checkpoint._id, state);
-    else await ctx.db.insert('stripeRefundCharges', state);
-    // W1a-2: a failed or returned refund this count now covers tells staff so (Stripe sends events in any order).
-    await refreshRefundNotes(ctx, source?.tender, args.paymentIntentId, args.chargeId, args.amountRefunded);
-  }
+  handler: async (ctx, snapshot) => applyRecordRefund(ctx, snapshot),
 });
-
-/** Stripe retries a webhook for up to three days: an early refund row waits a week for its payment. */
-const UNCLAIMED_REFUND_MS = 7 * 24 * 60 * 60_000;
 
 /** An early refund row whose payment never became a stay's (often another product's) is dropped. */
 export const dropUnclaimedRefund = internalMutation({
@@ -721,55 +347,7 @@ export const recordRefundState = internalMutation({
     event: stripeEventArg, refundId: v.string(), paymentIntentId: v.string(), chargeId: v.optional(v.string()),
     amount: v.number(), currency: v.string(), status: v.string(),
   },
-  handler: async (ctx, { event, ...refund }): Promise<boolean> => {
-    if (await findGatewayEvent(ctx, event.eventId)) return true;
-    const kind = refundKind(refund.status);
-    const valid = REFUND_ID.test(refund.refundId) && (refund.chargeId === undefined || CHARGE_ID.test(refund.chargeId)) && Number.isSafeInteger(refund.amount) && refund.amount > 0;
-    const currency = refund.currency.toLowerCase();
-    const payment = await ctx.db.query('bookingPayments').withIndex('by_providerPaymentIntentId', q => q.eq('providerPaymentIntentId', refund.paymentIntentId)).unique();
-    if (!payment) {
-      // Possibly a stay payment Stripe's capture event has not reached us for yet: keep the status
-      // without a stay, so the capture picks it up (a Thai QR refund's ledger count comes from these rows).
-      if (kind && valid) {
-        const id = await recordGatewayEvent(ctx, event, {
-          kind, objectId: refund.refundId, paymentIntentId: refund.paymentIntentId, amountMinor: refund.amount, currency, state: 'done',
-          ...(refund.chargeId ? { chargeId: refund.chargeId } : {}), note: `${EARLY_NOTE} It joins the stay when the payment does.`,
-        });
-        await ctx.scheduler.runAfter(UNCLAIMED_REFUND_MS, internal.bookings.payments.stripe.dropUnclaimedRefund, { id });
-      }
-      return false;
-    }
-    if (!kind) return true; // a status Stripe added later: charge.refunded still carries the money
-    if (!valid) throw new Error('Invalid provider refund');
-    const before = (await latestRefunds(ctx, refund.paymentIntentId)).find(row => row.objectId === refund.refundId);
-    const current = !before || newerRefundStatus({ kind, eventCreated: event.created }, before);
-    // Events can arrive out of order: only the newest status of a refund stays open for staff.
-    if (!current) {
-      await recordGatewayEvent(ctx, event, {
-        kind, objectId: refund.refundId, bookingId: payment.bookingId, paymentIntentId: refund.paymentIntentId, amountMinor: refund.amount, currency,
-        ...(refund.chargeId ? { chargeId: refund.chargeId } : {}), ...(payment.tender ? { tender: payment.tender } : {}), state: 'done', note: 'Older than a status already recorded.',
-      });
-      return true;
-    }
-    const facts = await refundStatusFacts(ctx, { ...refund, currency }, kind, payment.tender, before, event.created);
-    const rowId = await recordGatewayEvent(ctx, event, {
-      kind, objectId: refund.refundId, bookingId: payment.bookingId, paymentIntentId: refund.paymentIntentId, amountMinor: refund.amount, currency,
-      ...(refund.chargeId ? { chargeId: refund.chargeId } : {}), ...(payment.tender ? { tender: payment.tender } : {}), ...facts,
-    });
-    await supersedeRefundRows(ctx, refund.refundId, rowId);
-    if (kind !== 'refund_succeeded' || payment.tender !== 'promptpay' || !refund.chargeId) return true;
-    const { sent } = await reconcilePromptPayLedger(ctx, payment, refund.chargeId, event, rowId);
-    // The owner's Thai QR trial: its full refund arriving completes the proof they confirm in Settings.
-    // The proof keeps the webhook version the trial payment's own events came with.
-    const booking = await ctx.db.get(payment.bookingId);
-    const captured = (await ctx.db.query('stayGatewayEvents').withIndex('by_paymentIntentId', q => q.eq('paymentIntentId', refund.paymentIntentId)).take(50))
-      .find(row => row.kind === 'captured');
-    await notePromptPayProof(ctx, {
-      guestEmail: booking?.guestEmailNormalized, paymentIntentId: refund.paymentIntentId, paidMinor: payment.amount, refundedMinor: sent,
-      apiVersion: captured?.apiVersion && captured.apiVersion === event.apiVersion ? captured.apiVersion : undefined,
-    });
-    return true;
-  },
+  handler: async (ctx, args): Promise<boolean> => applyRecordRefundState(ctx, args),
 });
 
 /** W1a-2: Stripe payments still being confirmed, refunds waiting for the guest's bank, and what needs staff. */
@@ -857,48 +435,5 @@ export const refundRangedPayment = internalAction({
 /** Staff supply exact provider evidence, never an amount-based match. This moves no money. */
 export const linkRecordedStripeRefund = adminMutation({
   args: { bookingId: v.id('bookings'), refundId: v.id('bookingRefunds'), expectedRevision: v.number(), chargeId: v.string(), providerRefundId: v.string() },
-  handler: async (ctx, args) => {
-    const admin = ctx.admin;
-    const booking = await ctx.db.get(args.bookingId);
-    if (!booking) throw new Error('Booking not found');
-    const refund = await ctx.db.get(args.refundId);
-    if (!refund || refund.bookingId !== booking._id || refund.method !== 'stripe' || refund.providerEventId) throw new Error('Choose a manually recorded Stripe refund');
-    if (!CHARGE_ID.test(args.chargeId) || !REFUND_ID.test(args.providerRefundId)) throw new Error('Use actual Stripe charge and refund identifiers');
-    // W1a-2: a Thai QR refund reaches the stay from Stripe's refund events, so no hand entry stands for one.
-    const promptPayRefund = (await ctx.db.query('stayGatewayEvents').withIndex('by_objectId', q => q.eq('objectId', args.providerRefundId)).first())?.tender === 'promptpay';
-    if (args.chargeId.startsWith('py_') || args.providerRefundId.startsWith('pyr_') || promptPayRefund) throw new ConvexError(THAI_QR_STRIPE_REFUND);
-    if (refund.providerChargeId === args.chargeId && refund.providerRefundId === args.providerRefundId) return;
-    assertBookingRevision(booking, args.expectedRevision);
-    if (refund.providerRefundId) throw new Error('This refund is already linked');
-    if (refund.orderId) throw new Error('This refund references POS money; review its source before linking a Stripe refund');
-    if (refund.paymentId) {
-      const payment = await ctx.db.get(refund.paymentId);
-      if (!payment || payment.origin !== 'online') throw new Error('This refund references a manual or POS payment, not a provider payment');
-    }
-    if (await ctx.db.query('stripeRefundCharges').withIndex('by_chargeId', q => q.eq('chargeId', args.chargeId)).first()) throw new Error('This charge was already reconciled; ask support to reconcile its manual entries');
-    const duplicates = await ctx.db.query('bookingRefunds').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(201);
-    const duplicateId = await ctx.db.query('bookingRefunds').withIndex('by_providerRefundId', q => q.eq('providerRefundId', args.providerRefundId)).first();
-    if (duplicates.length > 200 || duplicateId) throw new Error('Refund identifier already linked or full review required');
-    await ctx.db.patch(refund._id, { providerChargeId: args.chargeId, providerRefundId: args.providerRefundId });
-    await writeBooking(ctx, booking, {}, { actor: admin.email, kind: 'stripe_refund_linked', details: { refundId: refund._id, chargeId: args.chargeId, providerRefundId: args.providerRefundId } });
-    // W1a-2: a hand-entered Stripe refund from before the stay's Thai QR payment (another charge) holds
-    // back every Thai QR refund on the stay until linked. Each Thai QR charge with a refund Stripe
-    // reported succeeded counts now.
-    const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(200);
-    for (const payment of payments) {
-      if (payment.tender !== 'promptpay' || !payment.providerPaymentIntentId) continue;
-      const newest = new Map<string, GatewayEvent>();
-      for (const row of await latestRefunds(ctx, payment.providerPaymentIntentId)) {
-        if (row.kind !== 'refund_succeeded' || !row.chargeId) continue;
-        const seen = newest.get(row.chargeId);
-        if (!seen || row.eventCreated > seen.eventCreated) newest.set(row.chargeId, row);
-      }
-      for (const [chargeId, source] of newest) await reconcilePromptPayLedger(ctx, payment, chargeId, { eventId: source.eventId, created: source.eventCreated, type: source.type });
-    }
-  }
+  handler: async (ctx, args) => applyLinkRecordedStripeRefund(ctx, ctx.admin.email, args),
 });
-
-async function recordOrphan(ctx: MutationCtx, eventId: string, details: Record<string, string | number>) {
- const existing = await ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'stripe_orphan').eq('entityId', eventId)).first();
- if (!existing) await appendRecordHistory(ctx, { entityType: 'stripe_orphan', entityId: eventId, actor: 'system:stripe', kind: 'orphaned', after: details });
-}

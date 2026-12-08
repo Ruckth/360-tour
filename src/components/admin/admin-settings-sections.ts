@@ -1,0 +1,171 @@
+import {
+  BOOKING_RULE_RANGES,
+  CHAT_REPLY_LIMIT_RANGES,
+  MAX_WORDS_RANGE,
+  type EffectiveSettings,
+  type SettingsInput,
+} from "convex/shared/siteSettings";
+
+export type FieldDef = {
+  name: string;
+  label: string;
+  type?: "text" | "email" | "time" | "number" | "url" | "textarea";
+  placeholder?: string;
+  hint?: string;
+  unit?: string;
+  wide?: boolean;
+  required?: boolean;
+  min?: number;
+  max?: number;
+};
+
+export type Section = "business" | "ai" | "email" | "bookingRules";
+
+export type SettingsRecord = EffectiveSettings & {
+  revision: number;
+  defaultOwnerNotificationEmail?: string | null;
+  defaultOwnerNotificationConfigured?: boolean;
+};
+
+export const FAST_REPLIES_COST = "OpenAI charges 2× its standard token rates for fast replies. In our tests, the first replies after switching cost up to 5× as the prompt cache warmed up.";
+
+export const SECTIONS: Record<
+  Section,
+  { title: string; description: string; fields: (s: EffectiveSettings) => FieldDef[]; values: (s: EffectiveSettings) => Record<string, string> }
+> = {
+  bookingRules: {
+    title: "Booking rules",
+    description: "Online booking rules across the resort, with stay limits and unpaid expiry applying to guest bookings only.",
+    fields: () => [
+      { name: "unpaidHoldMinutes", label: "Reservation held while awaiting payment", type: "number", unit: "min", hint: "Minutes the dates stay reserved while the guest pays. Opening the payment page extends this until that page expires." },
+      { name: "chatQuoteValidityMinutes", label: "Guest confirmation window for chat quotes", type: "number", unit: "min", hint: "Minutes a guest has to confirm a booking summary sent in chat before the quote expires." },
+      { name: "preArrivalDaysBefore", label: "Pre-arrival email", type: "number", unit: "days before", hint: "Includes late bookings up to the day before arrival." },
+      { name: "reviewDaysAfter", label: "Review request email", type: "number", unit: "days after", hint: "Catches up through 7 days after check-out." },
+      { name: "minNights", label: "Minimum stay", type: "number", unit: "nights" },
+      { name: "maxAdvanceDays", label: "Book up to", type: "number", unit: "days ahead" },
+      { name: "sameDayCutoff", label: "Same-day booking cutoff", type: "time", hint: "Resort time (Asia/Bangkok). Leave blank for no cutoff." },
+    ],
+    values: (s) => Object.fromEntries(Object.entries(s.bookingRules).map(([key, value]) => [key, String(value)])),
+  },
+  business: {
+    title: "Business profile",
+    description: "Resort profile used by the AI concierge, guest emails and the admin.",
+    fields: () => [
+      { name: "businessName", label: "Business name", required: true },
+      { name: "tagline", label: "Tagline" },
+      { name: "contactEmail", label: "Contact email", type: "email" },
+      { name: "contactPhone", label: "Contact phone" },
+      { name: "whatsapp", label: "WhatsApp number" },
+      { name: "lineId", label: "LINE ID", placeholder: "@yourline" },
+      { name: "lineUrl", label: "LINE URL", type: "url", placeholder: "https://line.me/R/ti/p/@yourline", wide: true },
+      { name: "address", label: "Address", wide: true },
+      { name: "currency", label: "Currency", placeholder: "THB", required: true },
+      { name: "timezone", label: "Time zone", placeholder: "Asia/Bangkok", required: true },
+      { name: "checkInTime", label: "Check-in time", type: "time", required: true },
+      { name: "checkOutTime", label: "Check-out time", type: "time", required: true },
+      {
+        name: "cancellationPolicy",
+        label: "Cancellation policy",
+        type: "textarea",
+        hint: "The AI concierge quotes this to guests. Leave blank to not mention a policy.",
+        wide: true,
+      },
+    ],
+    values: (s) => ({
+      businessName: s.businessName,
+      tagline: s.tagline,
+      contactEmail: s.contactEmail,
+      contactPhone: s.contactPhone,
+      whatsapp: s.whatsapp,
+      lineId: s.lineId,
+      lineUrl: s.lineUrl,
+      address: s.address,
+      currency: s.currency,
+      timezone: s.timezone,
+      checkInTime: s.checkInTime,
+      checkOutTime: s.checkOutTime,
+      cancellationPolicy: s.cancellationPolicy,
+    }),
+  },
+  ai: {
+    title: "AI assistant",
+    description: "How the concierge talks to guests on the website, LINE, WhatsApp, Messenger and Instagram.",
+    fields: () => [
+      { name: "tone", label: "Tone", placeholder: "warm, concise, and helpful", hint: "A few words describing the voice." },
+      {
+        name: "maxWords",
+        label: "Max words per reply",
+        type: "number",
+        hint: `${MAX_WORDS_RANGE.min}–${MAX_WORDS_RANGE.max}. Longer replies are allowed when a guest asks for detail.`,
+      },
+      {
+        name: "extraInstructions",
+        label: "Extra instructions",
+        type: "textarea",
+        hint: "Added to the end of the concierge prompt, e.g. house rules or things to always mention.",
+        wide: true,
+      },
+    ],
+    values: (s) => ({ tone: s.ai.tone, maxWords: String(s.ai.maxWords), extraInstructions: s.ai.extraInstructions, fastReplies: String(s.ai.fastReplies),
+      ...Object.fromEntries(Object.entries(s.chatReplyLimits).map(([key, value]) => [`chatReplyLimits.${key}`, String(value)])),
+    }),
+  },
+  email: {
+    title: "Email",
+    description: "Resort-wide sender identity, guest emails and staff alerts",
+    fields: () => [
+      {
+        name: "fromName",
+        label: "Sender name",
+        placeholder: "Same as business name",
+        hint: "Name shown on guest emails; the sender address is managed separately.",
+      },
+      {
+        name: "ownerNotificationEmail",
+        label: "Owner notification email",
+        type: "email",
+        placeholder: "Override default recipient",
+        hint: "Receives new-booking notifications and staff alerts; leave blank to use the server default.",
+      },
+      { name: "footer", label: "Footer", type: "textarea", hint: "Shown at the bottom of guest emails. Leave blank for none.", wide: true },
+    ],
+    values: (s) => ({ fromName: s.email.fromName, ownerNotificationEmail: s.email.ownerNotificationEmail, footer: s.email.footer }),
+  },
+};
+
+export function toInput(section: Section, values: Record<string, string>, changedOnlyFrom?: Record<string, string>): SettingsInput {
+  if (section === "bookingRules") {
+    const keys = Object.keys(BOOKING_RULE_RANGES) as (keyof typeof BOOKING_RULE_RANGES)[];
+    const bookingRules: Partial<EffectiveSettings["bookingRules"]> = {};
+    for (const key of keys) {
+      if (!changedOnlyFrom || values[key] !== changedOnlyFrom[key]) {
+        bookingRules[key] = values[key].trim() === "" ? NaN : Number(values[key]);
+      }
+    }
+    if (!changedOnlyFrom || values.sameDayCutoff !== changedOnlyFrom.sameDayCutoff) {
+      bookingRules.sameDayCutoff = values.sameDayCutoff;
+    }
+    return { bookingRules };
+  }
+  if (section === "ai") {
+    const maxWords = values.maxWords.trim() === "" ? NaN : Number(values.maxWords);
+    return { ai: { tone: values.tone, extraInstructions: values.extraInstructions, maxWords, fastReplies: values.fastReplies === "true" },
+      chatReplyLimits: Object.fromEntries(Object.keys(CHAT_REPLY_LIMIT_RANGES).map(key => {
+        const value = values[`chatReplyLimits.${key}`];
+        return [key, value.trim() === "" ? NaN : Number(value)];
+      })),
+    };
+  }
+  return { [section]: values };
+}
+
+export function formatCompareValue(name: string, value: string | undefined): string {
+  if (name === "fastReplies") return value === "true" ? "On" : "Off";
+  const trimmed = (value ?? "").trim();
+  return trimmed ? trimmed : "(blank)";
+}
+
+export function formatTimerMinutes(value: string | undefined): string {
+  const parsed = Number(value);
+  return value?.trim() && Number.isInteger(parsed) && parsed > 0 ? `${parsed} min` : "not set";
+}

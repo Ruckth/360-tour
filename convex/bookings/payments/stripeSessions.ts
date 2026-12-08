@@ -1,18 +1,216 @@
-/** W1a-2 stay checkout sessions on Stripe's page: attach, adopt, close and settle (stripe.ts registers the endpoints). */
+/** W1a-2 stay checkout sessions on Stripe's page: begin, create, attach, adopt, close and settle (stripe.ts registers the endpoints). */
 import { ConvexError } from 'convex/values';
 import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../auth/model';
-import { bookingRevision } from '../../shared/bookingMoney';
-import { STRIPE_API_VERSION } from '../../settings/model';
+import { assertBookingRevision, bookingRevision } from '../../shared/bookingMoney';
+import { onlineRangeMinimum } from '../../shared/rangedPrice';
+import { bookingHoldExpiresAt, checkoutExpiresAt } from '../../shared/siteSettings';
+import { assertDeskStayReleased } from '../../pos/model';
+import { appendRecordHistory, STRIPE_API_VERSION } from '../../settings/model';
 import { blockBookingDates, releaseBookingDates } from '../private/availabilityWrites';
+import { acceptedTermsSnapshot, recordFirstTermsAcceptance, stayPolicyText } from '../private/bookingTerms';
 import { expireHold } from '../private/maintenance';
 import { writeBooking } from '../private/money';
-import { isPayable } from '../private/stays';
-import { closesByItself, type HostedMethod } from '../private/stripeHostedEvents';
+import { assertStayRangeReviewed, payableStayRangeOffer } from '../private/stayRange';
+import { checkoutBalance, isPayable } from '../private/stays';
+import {
+  checkoutLocale, closesByItself, hostedSessionExpiry, localizedUrl, promptPayBlocker, stripeLocale, type HostedMethod,
+} from '../private/stripeHostedEvents';
+import { yieldTransferToCard } from '../private/transferCheck';
 
 export function checkoutProcessing(): never {
   throw new ConvexError({ code: 'checkout_processing', message: 'We are checking your payment. This page updates when it is done.' });
+}
+
+export async function recordOrphan(ctx: MutationCtx, eventId: string, details: Record<string, string | number>) {
+  const existing = await ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'stripe_orphan').eq('entityId', eventId)).first();
+  if (!existing) await appendRecordHistory(ctx, { entityType: 'stripe_orphan', entityId: eventId, actor: 'system:stripe', kind: 'orphaned', after: details });
+}
+
+export type BeginCheckoutArgs = {
+  bookingId: Id<'bookings'>;
+  accessToken: string;
+  acceptedTerms?: { version: string; locale: string };
+  rangeReview?: { version: string; locale: string };
+  rangeRevision?: number;
+  siteUrl: string;
+  method?: HostedMethod;
+  locale?: string;
+};
+
+export async function runBeginCheckout(
+  ctx: MutationCtx,
+  args: BeginCheckoutArgs,
+): Promise<{ checkoutUrl: string | null; request: Doc<'bookings'>['checkoutRequest'] | null; expireSessionId?: string }> {
+  let booking = await ctx.db.get(args.bookingId);
+  if (!booking || !booking.accessToken || booking.accessToken !== args.accessToken) {
+    throw new Error('Booking access denied');
+  }
+  // W1a, before the hold rule (as `guestPayState` does): a sent guest transfer keeps the stay until
+  // staff decide, past the date hold too, so the guest hears it is being checked, not that the booking
+  // expired. An unsent one gives way to the card; closing it re-runs hold expiry, so read the stay again.
+  booking = await yieldTransferToCard(ctx, booking);
+  const reviewOnly = booking.status === 'confirmed' && booking.rangeOffer?.previousVersion && !booking.rangeReview && checkoutBalance(booking) === 0;
+  if (!isPayable(booking) && !reviewOnly) throw new Error('Booking is no longer payable');
+  const now = Date.now();
+  if (booking.status === 'pending' && (booking.source !== 'admin' || booking.rangeOffer) && now >= bookingHoldExpiresAt(booking)) {
+    throw new Error('Booking expired. Please create a new booking.');
+  }
+  const method: HostedMethod = args.method ?? 'card';
+  // W1a-2: a payment Stripe is still confirming keeps the stay; nothing new starts on it.
+  if (booking.stripeCheckoutProcessingAt) checkoutProcessing();
+  // A refused Thai QR start throws, which also undoes the unsent transfer's release above.
+  if (method === 'promptpay') {
+    const blocker = await promptPayBlocker(ctx, booking, now);
+    if (blocker) throw new ConvexError({ code: 'promptpay_unavailable', blocker, message: 'Thai QR is not available for this booking. Pay by card or bank transfer.' });
+  }
+  await assertDeskStayReleased(ctx, booking);
+  const property = await ctx.db.get(booking.propertyId);
+  if (!property) throw new Error('Property not found');
+  if (booking.rangeOffer) {
+    if (booking.rangeFinal) {
+      assertBookingRevision(booking, args.rangeRevision);
+    } else {
+      const offer = await payableStayRangeOffer(ctx, booking, property);
+      const review = assertStayRangeReviewed(offer, args.rangeReview);
+      if (!booking.rangeReview) {
+        const terms = booking.termsAcceptance?.version === offer!.termsVersion ? booking.termsAcceptance
+          : await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'payment_link', offer!.cancellationPolicy);
+        if (terms?.version !== offer!.termsVersion) {
+          throw new ConvexError({ code: 'terms_changed', message: 'Agree to the current booking terms before payment.' });
+        }
+        booking = await writeBooking(ctx, booking, { rangeOffer: offer, rangeReview: review, termsAcceptance: terms },
+          { actor: 'system:guest', kind: 'range_reviewed' });
+      }
+    }
+  } else if (booking.status === 'pending' && booking.source !== 'admin' && checkoutExpiresAt(booking) <= now && property.rangedPrice) {
+    throw new ConvexError({ code: 'stay_range_changed', message: 'The villa now has ranged pricing. Start a new booking to review it.' });
+  }
+  if (args.acceptedTerms && !booking.termsAcceptance) {
+    // The terms the pay page showed: the policy this stay was booked under (W11), else today's.
+    await recordFirstTermsAcceptance(ctx, booking, await acceptedTermsSnapshot(ctx, args.acceptedTerms, 'payment_link', stayPolicyText(booking)));
+  }
+  if (reviewOnly) {
+    const success = new URL('/booking/success', args.siteUrl);
+    success.searchParams.set('bookingId', booking._id);
+    success.searchParams.set('token', args.accessToken);
+    return { checkoutUrl: success.toString(), request: null };
+  }
+  if (booking.rangeOffer) {
+    const minimum = onlineRangeMinimum(booking.currency);
+    if (minimum === undefined || checkoutBalance(booking) < minimum || checkoutBalance(booking) > 99_999_999) {
+      throw new ConvexError({ code: 'stay_range_provider_amount', message: 'The online provider cannot collect this amount. Contact the resort to arrange payment.' });
+    }
+  }
+  if (booking.stripeCheckoutUrl && (booking.stripeCheckoutExpiresAt ?? 0) > now) {
+    // W1a-2: a session offers one way to pay. Another way first expires this one at Stripe.
+    if ((booking.stripeCheckoutMethod ?? 'card') !== method && booking.stripeCheckoutSessionId) {
+      return { checkoutUrl: null, request: null, expireSessionId: booking.stripeCheckoutSessionId };
+    }
+    if ((booking.stripeCheckoutAmount ?? booking.total) !== checkoutBalance(booking)) throw new Error('Checkout balance changed. Wait for the current checkout to expire.');
+    return { checkoutUrl: booking.stripeCheckoutUrl, request: null };
+  }
+  const locale = checkoutLocale(args.locale, booking);
+  // Reserve the Stripe request body along with its key. Concurrent clicks and retries
+  // use identical parameters; a stale or expired reservation starts a new attempt.
+  // A request from before W1a-2 has no method: only card replays it, with its original body.
+  const reserved = booking.checkoutRequest;
+  if (reserved && reserved.expiresAt > now + 30 * 60 * 1000 &&
+    (reserved.method === undefined ? method === 'card' : reserved.method === method && reserved.locale === locale) &&
+    reserved.total === checkoutBalance(booking) && reserved.currency === booking.currency &&
+    reserved.checkIn === booking.checkIn && reserved.checkOut === booking.checkOut &&
+    reserved.propertyName === property.name && reserved.guestEmail === booking.guestEmail &&
+    reserved.siteUrl === args.siteUrl) {
+    return { checkoutUrl: null, request: reserved };
+  }
+  const request = {
+    attempt: (booking.checkoutAttempt ?? 0) + 1,
+    // Card: one hour. Thai QR: one hour, but never past a pending stay's own date hold.
+    expiresAt: hostedSessionExpiry(booking, method, now),
+    total: checkoutBalance(booking),
+    currency: booking.currency,
+    checkIn: booking.checkIn,
+    checkOut: booking.checkOut,
+    propertyName: property.name,
+    siteUrl: args.siteUrl,
+    guestEmail: booking.guestEmail,
+    method,
+    locale,
+    apiVersion: STRIPE_API_VERSION,
+  };
+  await ctx.db.insert('stripeCheckoutAttempts', {
+    bookingId: booking._id, attempt: request.attempt, amount: request.total, currency: request.currency,
+    propertyId: booking.propertyId, checkIn: request.checkIn, checkOut: request.checkOut, expiresAt: request.expiresAt,
+    rangeOfferVersion: booking.rangeOffer?.version, method,
+  });
+  // Stripe requires at least 30 minutes. Starting card checkout extends the hold to this
+  // one-hour session expiry, including an in-flight request whose response is lost.
+  await ctx.scheduler.runAt(request.expiresAt, internal.bookings.maintenance.expireBookingHold, { bookingId: booking._id, expectedRevision: booking.revision ?? 0 });
+  await ctx.db.patch(booking._id, {
+    checkoutAttempt: request.attempt,
+    checkoutRequest: request,
+    stripeCheckoutSessionId: undefined,
+    stripeCheckoutUrl: undefined,
+    stripeCheckoutExpiresAt: undefined,
+    stripeCheckoutMethod: undefined,
+  });
+  return { checkoutUrl: null, request };
+}
+
+export async function createStripeCheckoutSession(
+  key: string,
+  bookingId: Id<'bookings'>,
+  accessToken: string,
+  request: NonNullable<Doc<'bookings'>['checkoutRequest']>,
+): Promise<{ id: string; url: string; expiresAt: number; successUrl: string }> {
+  const amount = request.total;
+  if (!Number.isSafeInteger(amount) || amount < 1) throw new Error('Invalid booking amount');
+  const currency = request.currency.toLowerCase();
+  if (!/^[a-z]{3}$/.test(currency)) throw new Error('Invalid booking currency');
+  // A request reserved before W1a-2 has no method: it replays its original body, key and API version.
+  const preW1a2Request = request.method === undefined;
+  const successUrl = localizedUrl(request.siteUrl, request.locale, '/booking/success');
+  successUrl.searchParams.set('bookingId', bookingId);
+  successUrl.searchParams.set('token', accessToken);
+  const cancelUrl = localizedUrl(request.siteUrl, request.locale, '/booking/pay');
+  cancelUrl.searchParams.set('bookingId', bookingId);
+  cancelUrl.searchParams.set('token', accessToken);
+  const body = new URLSearchParams({
+    mode: 'payment',
+    'payment_method_types[0]': request.method ?? 'card',
+    success_url: successUrl.toString(),
+    cancel_url: cancelUrl.toString(),
+    client_reference_id: bookingId,
+    'metadata[bookingId]': bookingId,
+    'line_items[0][price_data][currency]': currency,
+    'line_items[0][price_data][unit_amount]': String(amount),
+    'line_items[0][price_data][product_data][name]': `${request.propertyName} · ${request.checkIn}–${request.checkOut}`,
+    'line_items[0][quantity]': '1',
+    expires_at: String(request.expiresAt / 1000),
+  });
+  if (!preW1a2Request) {
+    body.set('metadata[attempt]', String(request.attempt));
+    body.set('metadata[method]', request.method!);
+    body.set('locale', stripeLocale(request.locale ?? 'en'));
+  }
+  if (request.guestEmail) body.set('customer_email', request.guestEmail);
+  const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      // The card key keeps its original shape; a Thai QR attempt has its own.
+      'Idempotency-Key': request.method === 'promptpay' ? `booking-${bookingId}-${request.attempt}-promptpay` : `booking-${bookingId}-${request.attempt}`,
+      ...(preW1a2Request ? {} : { 'Stripe-Version': request.apiVersion ?? STRIPE_API_VERSION }),
+    },
+    body,
+  });
+  const session = await response.json() as { id?: string; url?: string; expires_at?: number; error?: { message?: string } };
+  if (!response.ok || !session.id || !session.url || !session.expires_at) {
+    throw new Error(session.error?.message ?? 'Could not start checkout');
+  }
+  return { id: session.id, url: session.url, expiresAt: session.expires_at * 1000, successUrl: successUrl.toString() };
 }
 
 export async function sessionCaptured(ctx: MutationCtx, bookingId: Id<'bookings'>, sessionId: string) {
