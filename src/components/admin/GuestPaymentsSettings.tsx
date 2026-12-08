@@ -32,7 +32,7 @@ const PROMPTPAY: Record<Settings["readiness"]["promptpay"], string> = {
 };
 
 /**
- * W1a owner settings for how guests pay (Settings mount is WIRE-1). Every new way to pay is off
+ * W1a owner settings for how guests pay (Settings › Guest payments, owners only). Every new way to pay is off
  * until saved on; turning one off stops new attempts, and transfers already sent still get checked.
  */
 export function GuestPaymentsSettings() {

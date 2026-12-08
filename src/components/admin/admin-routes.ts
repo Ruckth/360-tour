@@ -1,4 +1,4 @@
-import { BedDouble, Boxes, Building2, CalendarClock, HelpCircle, House, Mail, Megaphone, MessageCircle, Settings, ShoppingBag, UsersRound, type LucideIcon } from "lucide-react";
+import { BedDouble, Boxes, Building2, CalendarClock, HelpCircle, House, Landmark, Mail, Megaphone, MessageCircle, Settings, ShoppingBag, UsersRound, type LucideIcon } from "lucide-react";
 import type { RegisteredRouter } from "@tanstack/react-router";
 import type { AppHref } from "@/platform/navigation";
 
@@ -48,6 +48,8 @@ export const ADMIN_SETTINGS_TABS = [
   { id: "business", label: "Business", keywords: ["profile", "contact"] },
   { id: "bookingRules", label: "Booking rules", keywords: ["holds", "minimum nights", "cutoff"] },
   { id: "checkoutRules", label: "Checkout rules", keywords: ["refunds", "VAT", "vouchers", "packages", "sale switches", "new payments"] },
+  { id: "guestPayments", label: "Guest payments", keywords: ["bank transfer", "PromptPay", "Stripe", "remember guest details"] },
+  { id: "website", label: "Website", keywords: ["demo", "live", "launch", "all-in rates", "service charge", "Google reviews"] },
   { id: "ai", label: "AI assistant", keywords: ["model", "concierge"] },
   { id: "email", label: "Email", keywords: ["notifications"] },
   { id: "channels", label: "Channels", keywords: ["LINE", "Facebook", "Messenger", "Instagram", "WhatsApp"] },
@@ -56,8 +58,9 @@ export const ADMIN_SETTINGS_TABS = [
 ] as const;
 export type AdminSettingsTab = (typeof ADMIN_SETTINGS_TABS)[number]["id"];
 
+/** Tabs whose saves need the owner (the server's manageTeam or settings capability). */
 export function isOwnerOnlySettingsTab(tab: AdminSettingsTab): boolean {
-  return tab === "team" || tab === "branches";
+  return tab === "team" || tab === "branches" || tab === "guestPayments" || tab === "website";
 }
 
 export function adminSettingsTabPath(tab: AdminSettingsTab): AdminHref {
@@ -146,6 +149,8 @@ export const ADMIN_NAV: readonly AdminNavItem[] = [
     })),
   },
   { href: "/admin/checkout", label: "Checkout", icon: ShoppingBag, tabBar: true, keywords: ["POS", "pay", "orders", "receipt", "till", "bill"] },
+  // W1a guest bank transfers staff check; for staff with Checkout (admin-access.ts).
+  { href: "/admin/transfers", label: "Transfers", icon: Landmark, keywords: ["bank transfer", "PromptPay", "payment checks", "money arrived"] },
   { href: "/admin/customers", label: "Customers", icon: UsersRound, keywords: ["guests", "payers", "profiles", "contacts", "duplicates", "merge"] },
   {
     href: adminStockPath(ADMIN_STOCK_DEFAULT),

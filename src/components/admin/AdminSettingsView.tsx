@@ -44,6 +44,8 @@ import { StatusBadge } from "./StatusBadge";
 import { useStaffAccess } from "./staff-access";
 import { NumberField } from "./marketing/MarketingBits";
 import { TeamSettings } from "./TeamSettings";
+import { GuestPaymentsSettings } from "./GuestPaymentsSettings";
+import { WebsiteSettings } from "./WebsiteSettings";
 import { BranchesSettings } from "./branch/BranchesSettings";
 import { sourceLabel } from "./labels";
 import { personLabel } from "./person-label";
@@ -68,7 +70,7 @@ export function AdminSettingsView() {
   // This page's own URL: while another page loads, the open tab stays (not Business, the default).
   const searchParams = usePageSearchParams();
   const access = useStaffAccess();
-  // Changing settings needs the settings capability; Team and Branches need manageTeam (owners).
+  // Changing settings needs the settings capability; the owner-only tabs (isOwnerOnlySettingsTab) need manageTeam.
   const readOnly = !access.capabilities.settings;
   // Team and Branches sit near the front so on a phone they start on screen instead of past the edge.
   const tabs = [...TABS]
@@ -125,8 +127,12 @@ export function AdminSettingsView() {
           <TeamSettings key={searchParams.get("people") === "marketing" ? "marketing" : "team"} filterMarketing={searchParams.get("people") === "marketing"} onDirtyChange={setDirty} confirmDiscard={confirmDiscard} />
         ) : tab === "branches" ? (
           <BranchesSettings />
+        ) : tab === "guestPayments" ? (
+          <GuestPaymentsSettings />
         ) : settings === undefined ? (
           <PanelSpinner label="Loading settings" />
+        ) : tab === "website" ? (
+          <WebsiteSettings settings={settings} />
         ) : tab === "business" ? (
           <SettingsForm key={tab} section="business" settings={settings} readOnly={readOnly} onDirtyChange={setDirty} />
         ) : tab === "bookingRules" ? (

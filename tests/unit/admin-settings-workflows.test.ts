@@ -446,3 +446,56 @@ describe("GuestPaymentsSettings (W1a)", () => {
     expect([...host.querySelectorAll("label")].some((label) => label.textContent?.includes("pi_trial"))).toBe(false);
   });
 });
+
+describe("Settings › Guest payments and Website, for owners only (WIRE-1a)", () => {
+  const view = (role: "owner" | "manager") =>
+    render(createElement(StaffAccessProvider, { access: staffAccessFor(role, `${role}@example.com`) }, createElement(AdminSettingsView)));
+  const tabs = () => [...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent?.trim());
+  const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+
+  it("shows the owner both tabs and mounts the guest payment settings; a manager gets neither, even by address", async () => {
+    state.tab = "guestPayments";
+    state.guestPayments = {
+      revision: 3, stayGuestTransfer: false, rememberGuestDetails: false, transferAccount: null, transferCheckHours: 24,
+      stripeHostedPromptPay: false, stripePromptPayTrialEmail: null, stripePromptPayProof: null, updatedAt: null, updatedByEmail: null,
+      readiness: { transfer: "needs_account", card: true, promptpay: "off", promptPayProof: null, newStayHoldMinutes: 30 },
+    };
+    await view("owner");
+    expect(tabs()).toEqual(expect.arrayContaining(["Guest payments", "Website"]));
+    expect(host.textContent).toContain("Bank transfer for stays");
+
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await view("manager");
+    expect(tabs()).not.toContain("Guest payments");
+    expect(tabs()).not.toContain("Website");
+    expect(host.textContent).not.toContain("Bank transfer for stays");
+    expect(host.querySelector("#settings-business-businessName")).not.toBeNull();
+  });
+
+  it("starts in demo with no all-in claim, and goes live only with a cancellation policy and the owner's confirmation", async () => {
+    state.tab = "website";
+    state.settings = { ...state.settings, cancellationPolicy: "  " };
+    await view("owner");
+    expect(host.textContent).toContain("Google reviews");
+    expect(button("Demo")?.getAttribute("data-state")).toBe("on");
+    expect(host.querySelector<HTMLInputElement>("#website-all-in")?.checked).toBe(false);
+    await act(async () => button("Live")!.click());
+    expect(host.textContent).toContain("Add a cancellation policy under Business before going live.");
+    expect(button("Save")?.disabled).toBe(true);
+
+    state.settings = { ...state.settings, cancellationPolicy: "Free cancellation up to 7 days before check-in." };
+    await view("owner");
+    expect(button("Save")?.disabled).toBe(false);
+    state.confirm.mockResolvedValueOnce(false);
+    await act(async () => button("Save")!.click());
+    expect(state.confirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Switch the website to live?", description: expect.stringContaining("Free cancellation up to 7 days before check-in."),
+    }));
+    expect(state.update).not.toHaveBeenCalled();
+    await act(async () => host.querySelector<HTMLInputElement>("#website-all-in")!.click());
+    await act(async () => button("Save")!.click());
+    expect(state.update).toHaveBeenCalledWith({ expectedRevision: 4, switches: { siteMode: "live", allInRates: true } });
+    expect(host.textContent).toContain("Saved.");
+  });
+});
