@@ -324,18 +324,18 @@ test.describe("Settings › Team", () => {
 });
 
 test.describe("navigation by role", () => {
-  test("a cashier's sidebar and rail show only Checkout", async ({ page }) => {
+  test("a cashier's sidebar and rail show only Checkout and Guest transfers", async ({ page }) => {
     // The shell shows a cashier no navigation at all (admin-shell.spec.ts); the lists still filter.
     await page.setViewportSize({ width: 1360, height: 900 });
     await open(page, "?view=nav&role=cashier");
     const sidebar = page.locator('[data-sidebar="sidebar"]').getByRole("navigation", { name: "Admin sections" });
-    await expect(sidebar.getByRole("link")).toHaveText(["Checkout"]);
+    await expect(sidebar.getByRole("link")).toHaveText(["Checkout", "Guest transfers"]);
     await page.getByRole("searchbox", { name: "Search admin pages" }).fill("settings");
     await expect(page.getByText("No pages match “settings”.")).toBeVisible();
 
     await page.setViewportSize({ width: 1024, height: 900 });
     const rail = page.locator("nav.xl\\:hidden:not(.md\\:hidden)");
-    await expect(rail.getByRole("link")).toHaveText(["Checkout"]);
+    await expect(rail.getByRole("link")).toHaveText(["Checkout", "Guest transfers"]);
   });
 
   test("a manager sees every section but Team, with no approvals badge, and Checkout on the phone tab bar", async ({ page }) => {

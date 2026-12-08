@@ -30,13 +30,12 @@ import { bookingPromotion, discountLines } from "@/lib/booking/coupon";
 import { DisabledReason } from "./DisabledReason";
 import { EffectiveTimeFields, MethodPicker, NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
 import { BookingHistory } from "./BookingHistory";
-import { bookingRefundSources, BookingRefundSourcePicker } from "./BookingRefundSource";
+import { bookingRefundSources, BookingRefundSourcePicker, paidByThaiQr, PICK_REFUND_METHOD, refundMethodsFor, THAI_QR_REFUND_NOTE } from "./BookingRefundSource";
 import { formatMoney } from "./labels";
 import {
   DESK_PAYMENT_METHODS,
   MONEY_METHOD_LABELS,
   PAYMENT_ORIGIN_LABELS,
-  REFUND_METHODS,
   newAttemptKey,
   parseAmount,
   staffLabel,
@@ -455,7 +454,10 @@ function RefundDialog({ booking, data, initialTarget, onClose }: { booking: Book
   const chosen = targets.find((t) => t.value === target);
   const cap = Math.min(money.refundable, chosen?.left ?? money.refundable);
   const [amountText, setAmountText] = useState(String(satangToBaht(cap)));
-  const [method, setMethod] = useState<RefundMethod>(chosen?.stripe ? "stripe" : "cash");
+  const thaiQr = paidByThaiQr(data);
+  // A Thai QR stay starts with no method, so staff say how the money went back; never "Stripe".
+  const [method, setMethod] = useState<RefundMethod | null>(thaiQr ? null : chosen?.stripe ? "stripe" : "cash");
+  const giveBack = thaiQr ? THAI_QR_REFUND_NOTE : "Recording does not return money: give it back first (for Stripe payments, refund in the Stripe dashboard).";
   const [reason, setReason] = useState("");
   const when = useEffectiveTime();
   const amount = parseAmount(amountText);
@@ -470,8 +472,8 @@ function RefundDialog({ booking, data, initialTarget, onClose }: { booking: Book
       dirty={target !== opening.target || amountText !== opening.amountText || method !== opening.method || when.edited || reason !== ""}
       description={
         money.refundContext === "credit"
-          ? "Record money given back for what the guest paid above the price of the stay. Recording does not return money: give it back first (for Stripe payments, refund in the Stripe dashboard)."
-          : "Record money given back on this cancelled stay. Recording does not return money: give it back first (for Stripe payments, refund in the Stripe dashboard). Any amount not refunded stays kept."
+          ? `Record money given back for what the guest paid above the price of the stay. ${giveBack}`
+          : `Record money given back on this cancelled stay. ${giveBack} Any amount not refunded stays kept.`
       }
       rows={[
         { label: "Paid", before: formatMoney(money.net, money.currency), after: formatMoney(after, money.currency) },
@@ -480,10 +482,10 @@ function RefundDialog({ booking, data, initialTarget, onClose }: { booking: Book
       confirmLabel={amount !== null && !amountProblem ? `Record refund ${formatMoney(amount, money.currency)}` : "Record refund"}
       keepLabel={null}
       destructive
-      confirmDisabled={!attempt && (Boolean(amountProblem) || !reason.trim() || when.at === null)}
+      confirmDisabled={!attempt && (Boolean(amountProblem) || !reason.trim() || when.at === null || method === null)}
       onConfirm={async () => {
         const args = attempt ?? {
-          bookingId: booking._id, expectedRevision: reviewed.revision, amount: amount!, currency: money.currency, method,
+          bookingId: booking._id, expectedRevision: reviewed.revision, amount: amount!, currency: money.currency, method: method!,
           reason, effectiveAt: when.at!, idempotencyKey: reviewed.key,
           ...chosen?.reference,
         };
@@ -505,7 +507,8 @@ function RefundDialog({ booking, data, initialTarget, onClose }: { booking: Book
           {amountProblem ?? `Up to ${formatMoney(cap, money.currency)} can be refunded.`}
         </p>
       </div>
-      <MethodPicker label="Given back by" methods={REFUND_METHODS} value={method} onChange={setMethod} />
+      <MethodPicker label="Given back by" methods={refundMethodsFor(thaiQr)} value={method} onChange={setMethod} />
+      {method === null ? <p className="text-xs text-muted-foreground">{PICK_REFUND_METHOD}</p> : null}
       <EffectiveTimeFields id="refund-when" label="Refunded on" value={when} />
       <div className="grid gap-2">
         <Label htmlFor="refund-reason">Reason (required)</Label>

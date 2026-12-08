@@ -25,4 +25,9 @@ crons.cron('outreach audiences', '30 17 * * *', internal.pos.customerOutreach.au
 crons.interval('purge expired property upload receipts', { minutes: 15 }, internal.catalog.propertyMedia.purgeExpired, {});
 // Guest points: earn for finished stays and services (last 30 days), then end balances past their last day.
 crons.interval('guest points', { hours: 1 }, internal.pos.loyalty.sweep, { phase: 'stays', cursor: null });
+// Safety nets for schedules each row already sets (W1a, W2a). Each reads only rows its switch let in.
+crons.interval('close due transfer checks', { minutes: 15 }, internal.bookings.transferChecks.closeDueChecks, {});
+// 10:30 Asia/Bangkok.
+crons.cron('purge expired trip links', '30 3 * * *', internal.bookings.trip.purgeExpiredTripLinks, {});
+crons.interval('sweep trip link deliveries', { minutes: 30 }, internal.bookings.tripRecovery.sweepDeliveries, {});
 export default crons;

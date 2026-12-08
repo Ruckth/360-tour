@@ -30,14 +30,15 @@ function restricted(access: Access | null | undefined): access is Access {
 }
 
 /**
- * Whether these capabilities open a page: its section's area, and Settings › Team for owners only.
+ * Whether these capabilities open a page: its section's area (Guest transfers with Checkout), and Settings' owner
+ * tabs (Team, Branches, Guest payments, Website) for owners only.
  * Customers is company-wide data until customers carry a branch, so it also needs company scope.
  */
 export function adminPageAllowed(pathname: string, tab: string | null, caps: StaffCapabilities, companyScope = false): boolean {
   const section = adminNavItem(pathname)?.href;
   // Unknown paths are redirected by the proxy before they render.
   if (!section) return true;
-  if (section === "/admin/checkout") return caps.checkout;
+  if (section === "/admin/checkout" || section === "/admin/transfers") return caps.checkout;
   if (section === "/admin/customers") return caps.customers && companyScope;
   if (section === "/admin/chats") return caps.chats;
   if (section === "/admin/hotel") return caps.bookings;
@@ -73,11 +74,12 @@ export function adminNavFor(access: (Access & Partial<Pick<StaffAccessView, "bra
 
 /**
  * Whether this person gets the till alone: no navigation, their account in the till's bar. That is a
- * cashier whose only section is Checkout. A cashier with Stock or Marketing access keeps navigation.
+ * cashier whose only section is Checkout (and its Guest transfers list). A cashier with Stock or Marketing access keeps navigation.
  */
 export function adminTillOnly(access: Access | null | undefined): boolean {
   if (access?.role !== "cashier") return false;
-  return adminNavFor(access).every((item) => item.href === CASHIER_HOME);
+  // Guest transfers comes with Checkout, so it alone doesn't give a cashier navigation.
+  return adminNavFor(access).every((item) => item.href === CASHIER_HOME || item.href === "/admin/transfers");
 }
 
 /** The phone tab bar's sections, besides Menu: the daily ones this person has, else their first sections. */

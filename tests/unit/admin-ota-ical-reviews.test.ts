@@ -167,7 +167,7 @@ describe("Google review settings replace the staff-typed review editor (W9)", ()
   const checkbox = (name: string) => [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((box) => box.closest("label")?.textContent?.includes(name))!;
   const alertText = () => host.querySelector('[role="alert"]')?.textContent ?? "";
 
-  it("needs a read link and the owner's check before showing it, and saves with the draft's Settings revision", async () => {
+  it("needs a read link and the owner's check before showing it, and saves with the current Settings revision", async () => {
     await render(createElement(GoogleReviewSettingsCard));
     expect(saveButton().disabled).toBe(true);
 
@@ -224,6 +224,20 @@ describe("Google review settings replace the staff-typed review editor (W9)", ()
     expect(checkbox("Read our reviews on Google").checked).toBe(false);
     expect(field("writeUrl").value).toBe("");
     await setInput(field("writeUrl"), "https://g.page/r/CTEST/review");
+    await act(async () => saveButton().click());
+    expect(state.mutations).toEqual([[
+      "settings/googleReviews:save",
+      { expectedRevision: 5, placeId: "", readUrl: "https://maps.app.goo.gl/abc123", writeUrl: "https://g.page/r/CTEST/review", showLink: false },
+    ]]);
+  });
+
+  it("keeps a draft when only other Settings changed, such as the guest website switches", async () => {
+    state.google = { placeId: "", readUrl: "https://maps.app.goo.gl/abc123", writeUrl: "", showLink: false, revision: 4 };
+    await render(createElement(GoogleReviewSettingsCard));
+    await setInput(field("writeUrl"), "https://g.page/r/CTEST/review");
+    state.google = { ...state.google, revision: 5 };
+    await render(createElement(GoogleReviewSettingsCard));
+    expect(alertText()).toBe("");
     await act(async () => saveButton().click());
     expect(state.mutations).toEqual([[
       "settings/googleReviews:save",

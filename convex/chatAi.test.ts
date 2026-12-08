@@ -133,7 +133,8 @@ describe("site mode (W11)", () => {
   async function replies(mode?: "live") {
     vi.stubEnv("AI_API_KEY", "");
     const t = convexTest(schema, modules);
-    if (mode) await (await adminTest(t)).mutation(api.settings.settings.update, { switches: { siteMode: mode } });
+    // Going live needs the owner's own cancellation policy (settings.update).
+    if (mode) await (await adminTest(t)).mutation(api.settings.settings.update, { business: { cancellationPolicy: "Full refund up to 7 days before check-in." }, switches: { siteMode: mode } });
     const sessionId = await createWebSession(t);
     return {
       reality: (await generateTestReply(t, { sessionId, userMessage: reality })).response,

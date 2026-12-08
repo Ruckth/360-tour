@@ -263,6 +263,8 @@ export async function stayFinancials(ctx: ReadCtx, booking: Booking) {
 	for (const payment of payments) {
 		paymentRows.push({
 			_id: payment._id, origin: payment.origin, amount: payment.amount, currency: payment.currency, method: payment.method,
+			/** W1a-2: `promptpay` for Thai QR on Stripe, whose refunds only Stripe's refund events record. */
+			tender: payment.tender,
 			effectiveAt: payment.effectiveAt, recordedAt: payment.recordedAt, recordedBy: payment.recordedBy, note: payment.note,
 			rangeRefund: payment.rangeRefund, priceStage: payment.priceStage,
 			refunded: payment.refunded, refundable: payment.status === 'recorded' ? roundMoney(payment.amount - payment.refunded) : 0,

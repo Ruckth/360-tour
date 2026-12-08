@@ -23,6 +23,7 @@ const PAGES = [
   { label: "Hotel bookings", path: "/admin/hotel", chunk: "admin.hotel" },
   { label: "Staff bookings", path: "/admin/staff/calendar", chunk: "admin.staff.$tab" },
   { label: "Checkout", path: "/admin/checkout", chunk: "admin.checkout.index" },
+  { label: "Guest transfers", path: "/admin/transfers", chunk: "admin.transfers" },
   { label: "Customers", path: "/admin/customers", chunk: "admin.customers.index" },
   { label: "Stock", title: "Balances · Stock", path: "/admin/stock/balances", chunk: "admin.stock.balances" },
   { label: "Business facts", path: "/admin/questions", chunk: "admin.questions" },

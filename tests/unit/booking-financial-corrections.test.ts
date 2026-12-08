@@ -11,6 +11,7 @@ import { BookingQuickActions } from "@/components/admin/BookingQuickActions";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BookingFinancials, RecordPaymentDialog } from "@/components/admin/BookingFinancials";
 import { CancelStayDialog, ReopenBookingDialog } from "@/components/admin/BookingCorrectionDialogs";
+import { PICK_REFUND_METHOD, THAI_QR_REFUND_NOTE } from "@/components/admin/BookingRefundSource";
 import { BookingTermsAccepted, governingPolicy } from "@/components/admin/BookingTermsAccepted";
 import { BookingHistory } from "@/components/admin/BookingHistory";
 import { BookingSheet, EditBookingDialog } from "@/components/admin/BookingSheet";
@@ -247,6 +248,34 @@ describe("booking payments and refunds", () => {
     expect(document.body.textContent).toContain("Refund recorded");
   });
 
+  it("never offers or preselects a method on a Thai QR stay, whose refunds Stripe records (W1a-2 r5 NIT 1)", async () => {
+    const pressed = (label: string) => button(label)?.getAttribute("data-state");
+    const confirm = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.trim().startsWith("Record refund"));
+    queries.bookingFinancials.mockReturnValue({ ...financials, payments: [{ ...onlinePayment, tender: "card" }] });
+    await render(createElement(BookingFinancials, { booking }));
+    await click(button("Record refund"));
+    expect(pressed("Stripe")).toBe("on");
+    expect(document.body.textContent).toContain("for Stripe payments, refund in the Stripe dashboard");
+    expect(document.body.textContent).not.toContain(THAI_QR_REFUND_NOTE);
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+
+    queries.bookingFinancials.mockReturnValue({ ...financials, payments: [{ ...onlinePayment, tender: "promptpay" }] });
+    await render(createElement(BookingFinancials, { booking }));
+    await click(button("Record refund"));
+    expect(button("Stripe")).toBeUndefined();
+    expect(["Cash", "PromptPay", "Card", "Transfer", "Other"].map(pressed)).toEqual(["off", "off", "off", "off", "off"]);
+    expect(document.body.textContent).toContain(THAI_QR_REFUND_NOTE);
+    expect(document.body.textContent).not.toContain("Stripe dashboard");
+    expect(document.body.textContent).toContain(PICK_REFUND_METHOD);
+    await type("refund-reason", "Returned by bank transfer");
+    expect(confirm()?.disabled).toBe(true);
+    await click(button("Transfer"));
+    expect(document.body.textContent).not.toContain(PICK_REFUND_METHOD);
+    await click(confirm());
+    expect(mutations.recordRefund).toHaveBeenCalledWith(expect.objectContaining({ method: "transfer", paymentId: onlinePayment._id }));
+  });
+
   it("records a desk payment with its method and the date it was received, without emailing for a past stay", async () => {
     const owing = { ...booking, money: { ...money, credit: 0, refundable: 0, owed: 400000, net: 1300000 }, confirmationEmailed: false } as BookingDetail;
     queries.bookingFinancials.mockReturnValue({ ...financials, money: owing.money, payments: [] });
@@ -369,6 +398,33 @@ describe("cancel and reopen", () => {
     const [first, retry] = mutations.cancelStay.mock.calls.map(([args]) => args);
     expect(retry).toEqual(first);
     expect(first.refund).toMatchObject({ paymentId: onlinePayment._id, amount: 50000, reason: "Returned from selected payment" });
+  });
+
+  it("cancels a Thai QR stay only with a refund method staff chose, never Stripe; a card stay keeps Stripe (W1a-2 r5 NIT 1)", async () => {
+    const online = { ...paidFuture, hasStripePayment: true } as BookingDetail;
+    const pressed = (label: string) => button(label)?.getAttribute("data-state");
+    queries.bookingFinancials.mockReturnValue({ ...financials, payments: [{ ...onlinePayment, tender: "card", refundable: 2550000, amount: 2550000 }] });
+    await render(createElement(CancelStayDialog, { booking: online, onClose: vi.fn() }));
+    await click(button("Record a refund"));
+    expect(pressed("Stripe")).toBe("on");
+    expect(document.body.textContent).toContain("For Stripe payments, refund in the Stripe dashboard first.");
+    expect(document.body.textContent).not.toContain(THAI_QR_REFUND_NOTE);
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+
+    queries.bookingFinancials.mockReturnValue({ ...financials, payments: [{ ...onlinePayment, tender: "promptpay", refundable: 2550000, amount: 2550000 }] });
+    await render(createElement(CancelStayDialog, { booking: online, onClose: vi.fn() }));
+    await click(button("Record a refund"));
+    expect(button("Stripe")).toBeUndefined();
+    expect(["Cash", "PromptPay", "Card", "Transfer", "Other"].map(pressed)).toEqual(["off", "off", "off", "off", "off"]);
+    expect(document.body.textContent).toContain(THAI_QR_REFUND_NOTE);
+    expect(document.body.textContent).not.toContain("Stripe dashboard");
+    expect(document.body.textContent).toContain(PICK_REFUND_METHOD);
+    await type("cancel-refund-reason", "Cash back at the desk");
+    expect(button("Cancel & record refund")?.disabled).toBe(true);
+    await click(button("Cash"));
+    await click(button("Cancel & record refund"));
+    expect(mutations.cancelStay).toHaveBeenCalledWith(expect.objectContaining({ refund: expect.objectContaining({ method: "cash", paymentId: onlinePayment._id }) }));
   });
 
   it("waits for recorded payment history before allowing a cancellation refund", async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { Menu } from "@base-ui/react/menu";
-import { CalendarCheck, LogOut } from "lucide-react";
+import { CalendarCheck, Landmark, LogOut } from "lucide-react";
 import { SignOutButton } from "@/platform/auth";
 import Link from "@/platform/link";
 import { useStaffAccess } from "@/components/admin/staff-access";
@@ -14,7 +14,8 @@ const initials = (email: string) =>
 
 /**
  * A till-only cashier's account, in the till's own bar (the admin has no top bar and gives them no
- * navigation): who is signed in, as Cashier, with My services and Sign out.
+ * navigation): who is signed in, as Cashier, with Guest transfers (a till task, W1a), My services and
+ * Sign out.
  */
 export function CashierAccountMenu() {
   const email = useStaffAccess().email ?? "Staff";
@@ -32,6 +33,9 @@ export function CashierAccountMenu() {
             </div>
             <Menu.Separator className="mx-1 my-1 h-px bg-border" />
             {/* A router link, so unsaved work gets the app's question rather than the browser's. */}
+            <Menu.Item render={<Link href="/admin/transfers" />} className={ITEM}>
+              <Landmark aria-hidden className="size-4" /> Guest transfers
+            </Menu.Item>
             <Menu.Item render={<Link href="/service-fulfillment" />} className={ITEM}>
               <CalendarCheck aria-hidden className="size-4" /> My services
             </Menu.Item>

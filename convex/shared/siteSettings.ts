@@ -136,6 +136,14 @@ export type SiteMode = 'demo' | 'live';
 export type GuestSwitches = { siteMode: SiteMode; allInRates: boolean };
 export const GUEST_SWITCH_DEFAULTS: GuestSwitches = { siteMode: 'demo', allInRates: false };
 
+/** Live mode holds guests to the cancellation policy, so it must be the owner's own: not blank, not the demo text. */
+export function hasOwnCancellationPolicy(policy: string): boolean {
+	const text = policy.trim();
+	return text !== '' && text !== SITE_DEFAULTS.cancellationPolicy;
+}
+
+export const LIVE_POLICY_ERROR = 'A live website needs your own cancellation policy, not a blank one or the demo text. Save one under Business, or set the website to Demo first.';
+
 export type EffectiveSettings = BusinessSettings & GuestSwitches & {
 	/** Bumped only when a guest policy fact changes (shared/guestPolicy `policyChanged`); 0 until then. */
 	policyRevision: number;

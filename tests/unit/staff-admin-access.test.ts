@@ -43,22 +43,22 @@ describe("navigation by staff role", () => {
     expect(adminNoAccess({ ...staffAccessFor("owner"), branches: [] })).toBe(false);
   });
 
-  it("gives a cashier only Checkout, in the sidebar, its search and the phone tab bar", () => {
+  it("gives a cashier only Checkout and its Transfers list, in the sidebar, its search and the phone tab bar", () => {
     const items = nav("cashier");
-    expect(hrefs(items)).toEqual(["/admin/checkout"]);
+    expect(hrefs(items)).toEqual(["/admin/checkout", "/admin/transfers"]);
     expect(searchAdminNav("settings", items)).toEqual([]);
     expect(searchAdminNav("receipt", items).map((item) => item.href)).toEqual(["/admin/checkout"]);
     expect(adminTabBarFor(items).map((item) => item.href)).toEqual(["/admin/checkout"]);
   });
 
   it("adds Marketing for a cashier who also has a Marketing grant", () => {
-    expect(hrefs(nav("cashier", { marketing: true }))).toEqual(["/admin/checkout", "/admin/marketing/dashboard"]);
+    expect(hrefs(nav("cashier", { marketing: true }))).toEqual(["/admin/checkout", "/admin/transfers", "/admin/marketing/dashboard"]);
   });
 
   it("opens Stock for a cashier with a branch stock grant", () => {
     const cashier = staffAccessFor("cashier");
     const granted = { ...cashier, capabilities: { ...cashier.capabilities, stock: true } };
-    expect(hrefs(adminNavFor(granted))).toEqual(["/admin/checkout", "/admin/stock/balances"]);
+    expect(hrefs(adminNavFor(granted))).toEqual(["/admin/checkout", "/admin/transfers", "/admin/stock/balances"]);
     expect(adminTillOnly(granted)).toBe(false);
     expect(adminAccessRedirect("/admin/stock/purchasing", null, granted)).toBeNull();
     expect(adminAccessRedirect("/admin/stock/balances", null, cashier)).toBe("/admin/checkout");
@@ -72,6 +72,45 @@ describe("navigation by staff role", () => {
     expect(searchAdminNav("cashier", items)).toEqual([]);
     expect(hrefs(nav("manager", { marketing: true }))).toContain("/admin/marketing/dashboard");
     expect(adminTabBarFor(items).map((item) => item.href)).toEqual(["/admin/chats", "/admin/hotel", "/admin/staff/calendar", "/admin/checkout"]);
+  });
+});
+
+describe("Transfers, for staff with Checkout (W1a, WIRE-1a)", () => {
+  const owner = staffAccessFor("owner");
+  const manager = staffAccessFor("manager");
+  const cashier = staffAccessFor("cashier");
+  const marketer = { ...staffAccessFor(null), capabilities: { ...staffAccessFor(null).capabilities, marketing: true } };
+
+  it("lists the link only for staff with the checkout capability", () => {
+    for (const access of [owner, manager, cashier]) expect(hrefs(adminNavFor(access))).toContain("/admin/transfers");
+    expect(hrefs(adminNavFor(marketer))).not.toContain("/admin/transfers");
+    // Owners see everything; any other role without checkout loses the link.
+    expect(hrefs(nav("manager", { checkout: false }))).not.toContain("/admin/transfers");
+    expect(hrefs(nav("manager", { checkout: false }))).toContain("/admin/today");
+    expect(hrefs(nav("manager"))).toEqual(expect.arrayContaining(["/admin/checkout", "/admin/transfers"]));
+  });
+
+  it("opens the page by address only for them, and no longer sends it to Chats", () => {
+    expect(adminRedirectPath("/admin/transfers")).toBeNull();
+    expect(adminNavItem("/admin/transfers")?.label).toBe("Guest transfers");
+    expect(adminPageAllowed("/admin/transfers", null, manager.capabilities)).toBe(true);
+    expect(adminPageAllowed("/admin/transfers", null, { ...manager.capabilities, checkout: false })).toBe(false);
+    expect(adminAccessRedirect("/admin/transfers", null, cashier)).toBeNull();
+    expect(adminAccessRedirect("/admin/transfers", null, marketer)).toBe("/admin/marketing/dashboard");
+  });
+
+  it("keeps a cashier's till-only screen: Transfers comes with Checkout", () => {
+    expect(adminTillOnly(cashier)).toBe(true);
+    expect(adminTillOnly({ ...cashier, capabilities: { ...cashier.capabilities, marketing: true } })).toBe(false);
+  });
+
+  it("keeps Guest payments and Website, like Team and Branches, for owners", () => {
+    expect(settingsLinks(nav("owner"))).toEqual(expect.arrayContaining(["Guest payments", "Website"]));
+    for (const tab of ["guestPayments", "website"]) {
+      expect(adminPageAllowed("/admin/settings", tab, owner.capabilities)).toBe(true);
+      expect(adminPageAllowed("/admin/settings", tab, manager.capabilities)).toBe(false);
+      expect(adminAccessRedirect("/admin/settings", tab, manager)).toBe("/admin/settings");
+    }
   });
 });
 

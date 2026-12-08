@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { Id } from "convex/_generated/dataModel";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { mergeSiteSettings } from "convex/shared/siteSettings";
+import { LIVE_POLICY_ERROR, mergeSiteSettings, SITE_DEFAULTS } from "convex/shared/siteSettings";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -444,5 +444,79 @@ describe("GuestPaymentsSettings (W1a)", () => {
     expect(host.textContent).toContain("Stripe now sends webhooks for this site with API version 2026-11-18.endive, not 2025-06-30.basil");
     expect(host.textContent).not.toMatch(/set the (stripe )?webhook endpoint/i);
     expect([...host.querySelectorAll("label")].some((label) => label.textContent?.includes("pi_trial"))).toBe(false);
+  });
+});
+
+describe("Settings › Guest payments and Website, for owners only (WIRE-1a)", () => {
+  const view = (role: "owner" | "manager") =>
+    render(createElement(StaffAccessProvider, { access: staffAccessFor(role, `${role}@example.com`) }, createElement(AdminSettingsView)));
+  const tabs = () => [...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent?.trim());
+  const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+
+  it("shows the owner both tabs and mounts the guest payment settings; a manager gets neither, even by address", async () => {
+    state.tab = "guestPayments";
+    state.guestPayments = {
+      revision: 3, stayGuestTransfer: false, rememberGuestDetails: false, transferAccount: null, transferCheckHours: 24,
+      stripeHostedPromptPay: false, stripePromptPayTrialEmail: null, stripePromptPayProof: null, updatedAt: null, updatedByEmail: null,
+      readiness: { transfer: "needs_account", card: true, promptpay: "off", promptPayProof: null, newStayHoldMinutes: 30 },
+    };
+    await view("owner");
+    expect(tabs()).toEqual(expect.arrayContaining(["Guest payments", "Website"]));
+    expect(host.textContent).toContain("Bank transfer for stays");
+
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await view("manager");
+    expect(tabs()).not.toContain("Guest payments");
+    expect(tabs()).not.toContain("Website");
+    expect(host.textContent).not.toContain("Bank transfer for stays");
+    expect(host.querySelector("#settings-business-businessName")).not.toBeNull();
+  });
+
+  it("starts in demo with no all-in claim, and goes live only with the owner's own cancellation policy and confirmation", async () => {
+    state.tab = "website";
+    state.settings = { ...state.settings, cancellationPolicy: "  " };
+    await view("owner");
+    expect(host.textContent).toContain("Google reviews");
+    expect(button("Demo")?.getAttribute("data-state")).toBe("on");
+    expect(host.querySelector<HTMLInputElement>("#website-all-in")?.checked).toBe(false);
+    await act(async () => button("Live")!.click());
+    expect(host.textContent).toContain(LIVE_POLICY_ERROR);
+    expect(button("Save")?.disabled).toBe(true);
+    // The built-in demo text, which Settings shows until the owner saves a policy, isn't theirs.
+    state.settings = { ...state.settings, cancellationPolicy: SITE_DEFAULTS.cancellationPolicy, demoDefaultFields: ["cancellationPolicy"] };
+    await view("owner");
+    expect(host.textContent).toContain(LIVE_POLICY_ERROR);
+    expect(button("Save")?.disabled).toBe(true);
+
+    // Saving the policy (revision 5) changes no switch, so the draft stays and carries the new revision.
+    state.settings = { ...state.settings, cancellationPolicy: "Free cancellation up to 7 days before check-in.", demoDefaultFields: [], revision: 5 };
+    await view("owner");
+    expect(host.textContent).not.toContain(LIVE_POLICY_ERROR);
+    expect(host.textContent).not.toContain("changed while you were editing");
+    expect(button("Save")?.disabled).toBe(false);
+    state.confirm.mockResolvedValueOnce(false);
+    await act(async () => button("Save")!.click());
+    expect(state.confirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Switch the website to live?", description: expect.stringContaining("Free cancellation up to 7 days before check-in."),
+    }));
+    expect(state.update).not.toHaveBeenCalled();
+    await act(async () => host.querySelector<HTMLInputElement>("#website-all-in")!.click());
+    await act(async () => button("Save")!.click());
+    expect(state.update).toHaveBeenCalledWith({ expectedRevision: 5, switches: { siteMode: "live", allInRates: true } });
+    expect(host.textContent).toContain("Saved.");
+  });
+
+  it("asks for the latest values only when someone else changed the switches", async () => {
+    state.tab = "website";
+    await view("owner");
+    await act(async () => host.querySelector<HTMLInputElement>("#website-all-in")!.click());
+    state.settings = { ...state.settings, allInRates: true, revision: 5 };
+    await view("owner");
+    expect(host.textContent).toContain("These switches changed while you were editing.");
+    expect(button("Save")?.disabled).toBe(true);
+    await act(async () => button("Load latest")!.click());
+    expect(host.querySelector<HTMLInputElement>("#website-all-in")?.checked).toBe(true);
+    expect(state.update).not.toHaveBeenCalled();
   });
 });

@@ -6,8 +6,8 @@ import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
 import { errorText, useNow } from "@/lib/staff-bookings";
 import { staffDateTime } from "@/lib/staff-time";
 
@@ -28,18 +28,19 @@ const money = (minor: number, currency: string | null) =>
   `${currency?.toUpperCase() === "THB" ? "฿" : `${currency?.toUpperCase() ?? ""} `}${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /**
- * W1a-2 Stripe payments and refunds for stays that staff should know about (mount is WIRE-1).
+ * W1a-2 Stripe payments and refunds for stays that staff should know about, on Hotel bookings.
  * Waiting rows close by themselves when Stripe reports back, or by staff once their check date
  * passed without news; failed refunds need a person. Sales totals only drop when a refund succeeds,
  * and a refund the stay already counts says so in its note, so nobody records it twice.
+ * Like the capture reviews above it, it shows nothing until there is something to show.
  */
 export function StripePaymentIssues() {
   const issues = useQuery(api.bookings.payments.stripe.hostedPaymentIssues, {});
   // A waiting row past its check date can be closed (the server checks again).
   const now = useNow();
-  if (issues === undefined) return <div className="flex justify-center p-6"><Spinner /></div>;
+  if (issues === undefined || (issues.review.length === 0 && issues.waiting.length === 0)) return null;
   return (
-    <section className="space-y-4">
+    <Card className="space-y-4 p-4">
       <h2 className="text-base font-semibold">Stripe payments and refunds</h2>
       <div className="space-y-2">
         <h3 className="text-sm font-medium">Needs you</h3>
@@ -51,7 +52,7 @@ export function StripePaymentIssues() {
         {issues.waiting.length === 0 ? <p className="text-sm text-muted-foreground">Nothing waiting.</p>
           : <ul className="space-y-2">{issues.waiting.map(row => row.nextCheckAt !== null && row.nextCheckAt <= now ? <ReviewRow key={row.id} row={row} overdue /> : <li key={row.id} className="rounded-md border p-3 text-sm"><Summary row={row} /></li>)}</ul>}
       </div>
-    </section>
+    </Card>
   );
 }
 
