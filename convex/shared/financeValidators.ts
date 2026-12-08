@@ -29,7 +29,7 @@ export const storedRefundMethod = v.union(
 export const stayPaymentOrigin = v.union(v.literal('manual'), v.literal('pos'), v.literal('online'));
 
 /**
- * W1a-2: how a guest paid through a gateway's own page (normalized across providers). Legacy Stripe
+ * W1a-2: how a guest paid through a gateway's own page (normalized across providers). Older Stripe
  * stay payments have none; every Stripe session before hosted PromptPay was card-only.
  */
 export const GATEWAY_TENDERS = ['card', 'promptpay'] as const;
