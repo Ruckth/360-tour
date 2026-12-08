@@ -2,7 +2,7 @@
 	"framework": null,
 	"git": {
 		"deploymentEnabled": {
-			"main": false
+			"main": true
 		}
 	},
 	"buildCommand": "npx --yes bun@1.4.5 run vercel-build",
