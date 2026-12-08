@@ -15,6 +15,7 @@ import { stayMoney } from '../../shared/stayMoney';
 import { roundMoney } from '../../shared/orderMath';
 import { assertDeskStayReleased } from '../../pos/model';
 import { requestStayStripeRefund } from '../private/rangeRefunds';
+import { THAI_QR_STRIPE_REFUND } from '../private/stayCorrections';
 import { appendRecordHistory, notePromptPayProof, STRIPE_API_VERSION } from '../../settings/model';
 import { bookingHoldExpiresAt, checkoutExpiresAt } from '../../shared/siteSettings';
 import { checkoutBalance, isPayable, recordStayPayment } from '../private/stays';
@@ -887,7 +888,7 @@ function refundNote(kind: GatewayEvent['kind'], amount: number, counted: number,
       : `${what} and never sent; the stay does not count it as refunded. Close this once you have checked that was intended.`;
   }
   const rest = amount - counted;
-  return `${what}; the money is back in the Stripe balance, but the stay already counts ${money(counted, currency)} as refunded. Send that to the guest another way and do not record another refund for it.`
+  return `${what}; the money is back in the Stripe balance, but the stay already counts ${money(counted, currency)} as refunded. Send that to the guest another way, not through a new Stripe refund, and do not record another refund for it.`
     + (rest > 0 ? ` Record a refund only for the other ${money(rest, currency)}, if you send it.` : '');
 }
 
@@ -906,7 +907,7 @@ async function ledgerBehindNote(ctx: MutationCtx, bookingId: Id<'bookings'>, err
     return `Stripe refunded this, but the stay has a Stripe refund typed in by hand that is not linked to its Stripe charge and refund ids (${named}). Link it on the stay's refunds; the stay counts this refund by itself when you do.`;
   }
   if (message.startsWith('Snapshot lacks the linked manual refund ID')) {
-    return `Stripe refunded this, but a Stripe refund typed in by hand on this stay is linked to a refund on charge ${chargeId} that Stripe has not reported as succeeded yet. The stay counts this refund by itself when Stripe does.`;
+    return `Stripe refunded this, but a Stripe refund typed in by hand on this stay is linked to a refund on charge ${chargeId} that Stripe has not reported as succeeded. Thai QR refunds are never typed in by hand: check the stay's refunds against Stripe before recording anything, and ask a developer to correct the hand-entered refund.`;
   }
   if (message.startsWith('Linked manual refund differs')) {
     return `Stripe refunded this, but a Stripe refund typed in by hand on this stay is linked to a refund on charge ${chargeId} that Stripe reports with a different amount or status. A link cannot be changed here, so the stay will not count Stripe's refunds on this charge by itself. Check the stay's refunds against Stripe before recording anything, and ask a developer to correct the link.`;
@@ -948,7 +949,11 @@ async function reconcilePromptPayLedger(ctx: MutationCtx, payment: Doc<'bookingP
  * (`countedMinor`), that count stays: a Thai QR charge's target keeps it, so its note never changes.
  * A card charge's count comes from Stripe's `amount_refunded`, and Stripe does not say whether that
  * still includes a refund that failed after it was counted. Rather than guess, the row goes (back)
- * to staff with what to check.
+ * to staff with what to check, in one paragraph that later raises update.
+ * Known card gap, accepted for Wave 1: a later card refund that leaves Stripe's total at or below the
+ * ledger's high-water mark never gets here (recordRefund returns first), so if Stripe drops a failed
+ * refund from `amount_refunded`, a smaller later refund is absorbed without a note. Whether it does
+ * is the owner's test-mode check with `pm_card_refundFail`.
  */
 async function refreshRefundNotes(ctx: MutationCtx, tender: HostedMethod | undefined, paymentIntentId: string, chargeId: string, cumulative: number) {
   const rows = (await latestRefunds(ctx, paymentIntentId))
@@ -958,10 +963,11 @@ async function refreshRefundNotes(ctx: MutationCtx, tender: HostedMethod | undef
     const amount = row.amountMinor ?? 0, currency = row.currency ?? 'thb', kept = row.countedMinor ?? 0;
     if (kept > 0) {
       if (tender !== 'promptpay') {
-        await ctx.db.patch(row._id, { state: 'review', nextCheckAt: undefined, note: appendNote(row.note,
-          `Stripe has since reported ${money(cumulative, currency)} refunded in total on charge ${chargeId}, and does not say whether that total still includes this failed refund.`
-          + ` If the charge's refunded total in Stripe leaves it out, the stay no longer counts the ${money(kept, currency)} you were told to send another way: record that as a refund on the stay.`
-          + ' If the total still includes it, there is nothing to record.') });
+        const paragraph = `${CARD_TOTAL_NOTE}${money(cumulative, currency)} refunded in total on charge ${chargeId}, and does not say whether that total still includes this failed refund.`
+          + ` If the charge's refunded total in Stripe leaves it out, the stay no longer counts the ${money(kept, currency)} you were told to send another way:`
+          + ' record that as a refund on the stay, by the way you sent it and not as a Stripe refund. If the total still includes it, there is nothing to record.';
+        const at = row.note?.indexOf(CARD_TOTAL_NOTE) ?? -1;
+        await ctx.db.patch(row._id, { state: 'review', nextCheckAt: undefined, note: at >= 0 ? `${row.note!.slice(0, at)}${paragraph}` : appendNote(row.note, paragraph) });
       }
       continue;
     }
@@ -973,6 +979,8 @@ async function refreshRefundNotes(ctx: MutationCtx, tender: HostedMethod | undef
     await ctx.db.patch(row._id, { countedMinor: counted, note: held ? appendNote(held, note ?? '') : note });
   }
 }
+
+const CARD_TOTAL_NOTE = 'Stripe has since reported ';
 
 /** The state, check date, kept count and note a refund status gets (see recordRefundState). */
 async function refundStatusFacts(ctx: MutationCtx, refund: { refundId: string; paymentIntentId: string; chargeId?: string; amount: number; currency: string },
@@ -989,6 +997,18 @@ async function refundStatusFacts(ctx: MutationCtx, refund: { refundId: string; p
     ...(counted > 0 ? { countedMinor: counted } : {}), ...(note ? { note } : {}),
   };
 }
+
+/** Stripe retries a webhook for up to three days: an early refund row waits a week for its payment. */
+const UNCLAIMED_REFUND_MS = 7 * 24 * 60 * 60_000;
+
+/** An early refund row whose payment never became a stay's (often another product's) is dropped. */
+export const dropUnclaimedRefund = internalMutation({
+  args: { id: v.id('stayGatewayEvents') },
+  handler: async (ctx, { id }) => {
+    const row = await ctx.db.get(id);
+    if (row && !row.bookingId) await ctx.db.delete(id);
+  },
+});
 
 /**
  * W1a-2: `refund.created` / `refund.updated` / `refund.failed` for a stay payment. Stripe asks a
@@ -1014,10 +1034,11 @@ export const recordRefundState = internalMutation({
       // Possibly a stay payment Stripe's capture event has not reached us for yet: keep the status
       // without a stay, so the capture picks it up (a Thai QR refund's ledger count comes from these rows).
       if (kind && valid) {
-        await recordGatewayEvent(ctx, event, {
+        const id = await recordGatewayEvent(ctx, event, {
           kind, objectId: refund.refundId, paymentIntentId: refund.paymentIntentId, amountMinor: refund.amount, currency, state: 'done',
           ...(refund.chargeId ? { chargeId: refund.chargeId } : {}), note: `${EARLY_NOTE} It joins the stay when the payment does.`,
         });
+        await ctx.scheduler.runAfter(UNCLAIMED_REFUND_MS, internal.bookings.payments.stripe.dropUnclaimedRefund, { id });
       }
       return false;
     }
@@ -1158,6 +1179,9 @@ export const linkRecordedStripeRefund = adminMutation({
     const refund = await ctx.db.get(args.refundId);
     if (!refund || refund.bookingId !== booking._id || refund.method !== 'stripe' || refund.providerEventId) throw new Error('Choose a manually recorded Stripe refund');
     if (!CHARGE_ID.test(args.chargeId) || !REFUND_ID.test(args.providerRefundId)) throw new Error('Use actual Stripe charge and refund identifiers');
+    // W1a-2: a Thai QR refund reaches the stay from Stripe's refund events, so no hand entry stands for one.
+    const promptPayRefund = (await ctx.db.query('stayGatewayEvents').withIndex('by_objectId', q => q.eq('objectId', args.providerRefundId)).first())?.tender === 'promptpay';
+    if (args.chargeId.startsWith('py_') || args.providerRefundId.startsWith('pyr_') || promptPayRefund) throw new ConvexError(THAI_QR_STRIPE_REFUND);
     if (refund.providerChargeId === args.chargeId && refund.providerRefundId === args.providerRefundId) return;
     assertBookingRevision(booking, args.expectedRevision);
     if (refund.providerRefundId) throw new Error('This refund is already linked');
@@ -1172,8 +1196,9 @@ export const linkRecordedStripeRefund = adminMutation({
     if (duplicates.length > 200 || duplicateId) throw new Error('Refund identifier already linked or full review required');
     await ctx.db.patch(refund._id, { providerChargeId: args.chargeId, providerRefundId: args.providerRefundId });
     await writeBooking(ctx, booking, {}, { actor: admin.email, kind: 'stripe_refund_linked', details: { refundId: refund._id, chargeId: args.chargeId, providerRefundId: args.providerRefundId } });
-    // W1a-2: any unlinked hand-entered Stripe refund holds back every Thai QR refund on the stay,
-    // whatever its charge. Each Thai QR charge with a refund Stripe reported succeeded counts now.
+    // W1a-2: a hand-entered Stripe refund from before the stay's Thai QR payment (another charge) holds
+    // back every Thai QR refund on the stay until linked. Each Thai QR charge with a refund Stripe
+    // reported succeeded counts now.
     const payments = await ctx.db.query('bookingPayments').withIndex('by_bookingId_and_recordedAt', q => q.eq('bookingId', booking._id)).take(200);
     for (const payment of payments) {
       if (payment.tender !== 'promptpay' || !payment.providerPaymentIntentId) continue;

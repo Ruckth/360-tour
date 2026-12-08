@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { errorText } from "@/lib/staff-bookings";
+import { errorText, useNow } from "@/lib/staff-bookings";
 import { staffDateTime } from "@/lib/staff-time";
 
 type Issue = FunctionReturnType<typeof api.bookings.payments.stripe.hostedPaymentIssues>["review"][number];
@@ -35,8 +35,8 @@ const money = (minor: number, currency: string | null) =>
  */
 export function StripePaymentIssues() {
   const issues = useQuery(api.bookings.payments.stripe.hostedPaymentIssues, {});
-  // When the list opened: a waiting row past its check date can be closed (the server checks again).
-  const [openedAt] = useState(() => Date.now());
+  // A waiting row past its check date can be closed (the server checks again).
+  const now = useNow();
   if (issues === undefined) return <div className="flex justify-center p-6"><Spinner /></div>;
   return (
     <section className="space-y-4">
@@ -49,7 +49,7 @@ export function StripePaymentIssues() {
       <div className="space-y-2">
         <h3 className="text-sm font-medium">Waiting for Stripe</h3>
         {issues.waiting.length === 0 ? <p className="text-sm text-muted-foreground">Nothing waiting.</p>
-          : <ul className="space-y-2">{issues.waiting.map(row => row.nextCheckAt !== null && row.nextCheckAt <= openedAt ? <ReviewRow key={row.id} row={row} overdue /> : <li key={row.id} className="rounded-md border p-3 text-sm"><Summary row={row} /></li>)}</ul>}
+          : <ul className="space-y-2">{issues.waiting.map(row => row.nextCheckAt !== null && row.nextCheckAt <= now ? <ReviewRow key={row.id} row={row} overdue /> : <li key={row.id} className="rounded-md border p-3 text-sm"><Summary row={row} /></li>)}</ul>}
       </div>
     </section>
   );
