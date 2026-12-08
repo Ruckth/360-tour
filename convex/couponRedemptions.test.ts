@@ -402,7 +402,7 @@ it('the Stripe refund webhook reverses a consumed coupon without restoring its c
   const args = await s.checkout(bookingId);
   await s.t.mutation(internal.bookings.payments.stripe.completeCheckout, args);
   const before = await s.coupon();
-  const event = { paymentIntentId: args.paymentIntentId, chargeId: 'ch_coupon_refund', eventId: 'evt_coupon_refund', eventCreated: NOW / 1000,
+  const event = { paymentIntentId: args.paymentIntentId, chargeId: 'ch_couponrefund', eventId: 'evt_coupon_refund', eventCreated: NOW / 1000,
     amount: args.amountTotal, amountRefunded: args.amountTotal, currency: 'thb', refunds: [{ id: 're_coupon_refund', amount: args.amountTotal, currency: 'thb', status: 'succeeded' }] };
   await s.t.mutation(internal.bookings.payments.stripe.recordRefund, event);
   expect(await s.row(bookingId)).toMatchObject({ state: 'reversed' });
