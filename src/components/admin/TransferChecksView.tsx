@@ -6,12 +6,13 @@ import { formatReceiptNumber } from "convex/shared/orderMath";
 import type { FunctionReturnType } from "convex/server";
 import { useMutation, useQuery } from "convex/react";
 import { useState, type FormEvent } from "react";
+import { adminTillOnly, CASHIER_HOME } from "@/components/admin/admin-access";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import { useStaffAccess } from "@/components/admin/staff-access";
 import { paymentDateInput, paymentDateValue } from "@/components/checkout/payment-time";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
@@ -41,12 +42,15 @@ const CLOSED: Record<NonNullable<Row["closeReason"]>, string> = {
  */
 export function TransferChecksView() {
   const queue = useQuery(api.bookings.transferChecks.queue, {});
-  const canRecord = useStaffAccess().capabilities.bookings;
+  const access = useStaffAccess();
+  const canRecord = access.capabilities.bookings;
   const toast = useToast();
   if (queue === undefined) return <div className="flex justify-center p-8"><Spinner /></div>;
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6 p-4 md:p-6">
       <header className="space-y-1">
+        {/* A till-only cashier has no navigation: this is their way back. */}
+        {adminTillOnly(access) ? <ButtonLink href={CASHIER_HOME} variant="outline" size="sm" className="mb-2">Back to the till</ButtonLink> : null}
         <h1 className="text-xl font-semibold">Guest transfers</h1>
         <p className="text-sm text-muted-foreground">
           Find each credit on the bank statement. Match by booking reference, exact amount and time; the QR carries no reference.

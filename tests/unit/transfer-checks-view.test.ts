@@ -84,6 +84,14 @@ afterEach(async () => {
 });
 
 describe("staff guest transfers (W1a)", () => {
+  it("gives a till-only cashier a way back to the till; others have the sidebar (WIRE-1a)", async () => {
+    state.queue = queue();
+    await render("cashier");
+    expect(host.querySelector('a[href="/admin/checkout"]')?.textContent).toBe("Back to the till");
+    await render("owner");
+    expect(host.querySelector('a[href="/admin/checkout"]')).toBeNull();
+  });
+
   it("asks before Not found, naming the guest and amount, and releases with what staff checked", async () => {
     state.queue = queue({ waiting: [row()] });
     await render();

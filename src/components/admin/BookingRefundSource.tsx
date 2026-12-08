@@ -30,7 +30,10 @@ export function bookingRefundSources(data: Financials): BookingRefundSource[] {
 }
 
 /** W1a-2: Thai QR money goes back only in Stripe, and Stripe's refund events record it on the stay. */
-export const THAI_QR_REFUND_NOTE = "Thai QR refunds are made in Stripe and recorded here by themselves. Record only money given back another way.";
+export const THAI_QR_REFUND_NOTE = "Thai QR refunds are made in Stripe and recorded here automatically. Record only money you gave back another way, such as cash or a bank transfer.";
+
+/** Shown while a Thai QR refund has no method yet: staff must say how the money went back. */
+export const PICK_REFUND_METHOD = "Choose how you gave the money back.";
 
 /** Whether the stay has a Thai QR payment, on which the server refuses a hand-recorded Stripe refund. */
 export function paidByThaiQr(data: Pick<Financials, "payments"> | null | undefined): boolean {

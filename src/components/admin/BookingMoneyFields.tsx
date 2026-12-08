@@ -116,14 +116,15 @@ export function MethodPicker<T extends string>({
 }: {
   label: string;
   methods: readonly T[];
-  value: T;
+  /** `null` selects nothing until staff pick one. */
+  value: T | null;
   onChange: (value: T) => void;
 }) {
   const labelId = useId();
   return (
     <div className="grid gap-2">
       <span className="text-sm font-medium" id={labelId}>{label}</span>
-      <ToggleGroup variant="segmented" tone="subtle" value={value} onValueChange={onChange} aria-labelledby={labelId} className={cn("flex-wrap gap-1 rounded-full bg-muted p-1", methods.length > 5 && "grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] rounded-2xl sm:flex sm:rounded-full")}>
+      <ToggleGroup<T | ""> variant="segmented" tone="subtle" value={value ?? ""} onValueChange={(next) => { if (next) onChange(next); }} aria-labelledby={labelId} className={cn("flex-wrap gap-1 rounded-full bg-muted p-1", methods.length > 5 && "grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] rounded-2xl sm:flex sm:rounded-full")}>
         {methods.map((method) => (
           <ToggleGroupItem key={method} value={method} className="min-h-11 min-w-11 rounded-full px-1 group-data-[variant=segmented]/toggle:flex-auto max-sm:group-data-[variant=segmented]/toggle:text-[13px] sm:px-3">
             {MONEY_METHOD_LABELS[method] ?? method}

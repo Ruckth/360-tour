@@ -149,6 +149,17 @@ it("keeps a cashier's account on receipts, where the till's bar is gone", async 
   expect(document.querySelector('[aria-label="Account menu"]')).not.toBeNull();
 });
 
+it("lets a till-only cashier open Guest transfers from their account menu, with no navigation there (WIRE-1a)", async () => {
+  as('cashier');
+  state.pathname = '/admin/transfers';
+  await render();
+  expect(state.replace).not.toHaveBeenCalled();
+  expect(navs()).toHaveLength(0);
+  const menu = document.querySelector<HTMLElement>('[aria-label="Account menu"]')!;
+  await act(async () => menu.click());
+  expect(document.querySelector('a[href="/admin/transfers"]')?.textContent?.trim()).toBe('Guest transfers');
+});
+
 it('sends a manager from Settings › Team to Settings, with Approvals and the count in the sidebar', async () => {
   as('manager');
   state.pending = 3;
@@ -189,7 +200,7 @@ it('shows owners every section and Approvals without a count when nothing waits'
   as('owner');
   await render();
   expect(state.replace).not.toHaveBeenCalled();
-  expect(sidebarLinks()).toEqual(['Today', 'Chats', 'Hotel bookings', 'Staff bookings', 'Checkout', 'Customers', 'Stock', 'Business facts', 'Properties', 'Leads', 'Marketing', 'Settings', 'My services']);
+  expect(sidebarLinks()).toEqual(['Today', 'Chats', 'Hotel bookings', 'Staff bookings', 'Checkout', 'Transfers', 'Customers', 'Stock', 'Business facts', 'Properties', 'Leads', 'Marketing', 'Settings', 'My services']);
   expect(document.querySelector('[data-sidebar="sidebar"] a[href="/service-fulfillment"]')?.textContent?.trim()).toBe('My services');
   expect(approvals()?.textContent).toBe('Approvals');
   expect(document.querySelector('[data-approval-count]')).toBeNull();

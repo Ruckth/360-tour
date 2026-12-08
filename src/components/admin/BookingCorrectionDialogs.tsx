@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { MethodPicker, NotifyGuestField, ReceivedAtField, useEffectiveTime } from "./BookingMoneyFields";
-import { bookingRefundSources, BookingRefundSourcePicker, paidByThaiQr, refundMethodsFor, THAI_QR_REFUND_NOTE } from "./BookingRefundSource";
+import { bookingRefundSources, BookingRefundSourcePicker, paidByThaiQr, PICK_REFUND_METHOD, refundMethodsFor, THAI_QR_REFUND_NOTE } from "./BookingRefundSource";
 import { formatMoney, STATUS_LABELS } from "./labels";
 import { governingPolicy } from "./BookingTermsAccepted";
 import { displayDate, newAttemptKey, parseAmount, type RefundMethod } from "./admin-bookings-shared";
@@ -53,9 +53,9 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
   const [attempt, setAttempt] = useState<Parameters<typeof cancelStay>[0] | null>(null);
   const [amountText, setAmountText] = useState(String(satangToBaht(money.net)));
   const thaiQr = paidByThaiQr(data);
-  // Decided once the payments load: a Thai QR stay never defaults to (or keeps) "Stripe".
+  // Once the payments load, a Thai QR stay has no method until staff pick one, and never "Stripe".
   const [picked, setMethod] = useState<RefundMethod | null>(null);
-  const method: RefundMethod = picked && !(thaiQr && picked === "stripe") ? picked : booking.hasStripePayment && !thaiQr ? "stripe" : "cash";
+  const method = thaiQr ? (picked === "stripe" ? null : picked) : picked ?? (booking.hasStripePayment ? "stripe" : "cash");
   const [refundReason, setRefundReason] = useState("");
   const [reason, setReason] = useState("");
   const [notify, setNotify] = useState(booking.notifyByDefault);
@@ -87,14 +87,14 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
       confirmLabel={refunding ? booking.rangeOffer && method === "stripe" ? "Cancel & request Stripe refund" : "Cancel & record refund" : fullRefund ? "Cancel & start full refund" : "Cancel stay"}
       keepLabel="Keep stay"
       destructive
-      confirmDisabled={!attempt && (when.at === null || Boolean(amountProblem) || (exception && !exceptionReason.trim()) || (refunding && (!refundReason.trim() || !source || !data?.complete)))}
-      footnote={refunding ? booking.rangeOffer && method === "stripe" ? "The refund is pending until Stripe confirms the return." : "Recording does not return money. For Stripe payments, refund in the Stripe dashboard first." : undefined}
+      confirmDisabled={!attempt && (when.at === null || Boolean(amountProblem) || (exception && !exceptionReason.trim()) || (refunding && (!refundReason.trim() || !source || !data?.complete || !method)))}
+      footnote={refunding ? booking.rangeOffer && method === "stripe" ? "The refund is pending until Stripe confirms the return." : thaiQr ? THAI_QR_REFUND_NOTE : "Recording does not return money. For Stripe payments, refund in the Stripe dashboard first." : undefined}
       onConfirm={async () => {
         const args = attempt ?? {
           bookingId: booking._id, expectedRevision: reviewed.revision, reason: reason.trim() || undefined, effectiveAt: when.at!, notifyGuest: notify,
           ...(booking.rangeOffer && paid ? { rangeCancellation } : {}),
           ...(exception ? { policyExceptionReason: exceptionReason } : {}),
-          ...(refunding ? { refund: { amount: amount!, currency: money.currency, method, reason: refundReason, effectiveAt: when.at!, idempotencyKey: reviewed.key, ...source!.reference } } : {}),
+          ...(refunding ? { refund: { amount: amount!, currency: money.currency, method: method!, reason: refundReason, effectiveAt: when.at!, idempotencyKey: reviewed.key, ...source!.reference } } : {}),
         };
         if (refunding) setAttempt(args);
         await cancelStay(args);
@@ -132,7 +132,7 @@ export function CancelStayDialog({ booking, onClose }: { booking: BookingDetail;
             </p>
           </div>
           <MethodPicker label="Given back by" methods={refundMethodsFor(thaiQr)} value={method} onChange={setMethod} />
-          {thaiQr ? <p className="text-xs text-muted-foreground">{THAI_QR_REFUND_NOTE}</p> : null}
+          {method === null ? <p className="text-xs text-muted-foreground">{PICK_REFUND_METHOD}</p> : null}
           <div className="grid gap-2">
             <Label htmlFor="cancel-refund-reason">Refund reason (required)</Label>
             <Textarea id="cancel-refund-reason" required maxLength={500} value={refundReason} onChange={(event) => setRefundReason(event.target.value)} />
