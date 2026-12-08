@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { GuestChatPage } from "@/components/chat/GuestChatPage";
+import { RouteMessages } from "@/components/global/RouteMessages";
 import { ChatLoading } from "@/components/loading/RouteLoading";
-import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 import { resort } from "@/lib/data/resort-config";
 import {
   chatQuery,
@@ -16,11 +16,13 @@ import {
 export const loadStartChatServerFn = createServerFn({ method: "GET" })
   .validator(validateChatInput)
   .handler(async ({ data }) => {
-    const [{ getPublicService }, { getStartVilla }] = await Promise.all([
+    const [{ getPublicService }, { getStartVilla }, { getRouteScopedMessages }] = await Promise.all([
       import("@/lib/server/services"),
       import("../villas.server"),
+      import("@/lib/i18n/messages-loader"),
     ]);
-    return loadStartChatData(data, { getPublicService, getVilla: getStartVilla });
+    const chat = await loadStartChatData(data, { getPublicService, getVilla: getStartVilla });
+    return { ...chat, messages: getRouteScopedMessages(data.locale, "chat") };
   });
 
 export const Route = createFileRoute("/{-$locale}/chat")({
@@ -36,7 +38,11 @@ export const Route = createFileRoute("/{-$locale}/chat")({
 });
 
 function StartChat() {
-  const { service, property } = Route.useLoaderData();
-  const { draft, minutes } = usePublicMessages().ServiceCatalog;
-  return <GuestChatPage service={service} property={property} draftTemplate={draft} minutesLabel={minutes} />;
+  const { service, property, messages } = Route.useLoaderData();
+  const { draft, minutes } = messages.ServiceCatalog;
+  return (
+    <RouteMessages messages={messages}>
+      <GuestChatPage service={service} property={property} draftTemplate={draft} minutesLabel={minutes} />
+    </RouteMessages>
+  );
 }

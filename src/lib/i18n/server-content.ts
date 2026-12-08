@@ -1,5 +1,11 @@
 import type { Room } from "@/lib/data/rooms";
-import { getPublicMessages, normalizePublicLocale } from "@/lib/i18n/messages-loader";
+import {
+  getPublicMessages,
+  getRouteScopedMessages,
+  getSharedGuestMessages,
+  normalizePublicLocale,
+  pickPublicMessages,
+} from "@/lib/i18n/messages-loader";
 import {
   getBookingDocumentMessages as getBookingDocumentMessagesPure,
   getLocalizedProperties as getLocalizedPropertiesPure,
@@ -20,7 +26,13 @@ import {
   getLocalizedPricingByPropertyId as getLocalizedPricingByPropertyIdPure,
 } from "@/lib/i18n/direct-benefits";
 
-export { normalizePublicLocale, getPublicMessages };
+export {
+  getPublicMessages,
+  getRouteScopedMessages,
+  getSharedGuestMessages,
+  normalizePublicLocale,
+  pickPublicMessages,
+};
 export type { PublicMessages } from "@/lib/i18n/public-content";
 
 /**

@@ -1,25 +1,34 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
+import { RouteMessages } from "@/components/global/RouteMessages";
 import { HomeView } from "@/components/home/HomeView";
 import { HomeLoading } from "@/components/loading/RouteLoading";
+import type { Locale } from "@/i18n/routing";
 import { usePublicMessages } from "@/lib/i18n/use-public-messages";
+import type { PublicVilla } from "@/lib/villas";
 import { guestLocaleContext, loadStartHomeData, validateGuestLocaleInput } from "../guest/guest-route";
 
 export const loadStartHomeServerFn = createServerFn({ method: "GET" })
   .validator(validateGuestLocaleInput)
   .handler(async ({ data }) => {
-    // Dynamic imports keep Convex reads and response helpers on the server.
-    const [villas, { setResponseHeader, setResponseStatus }] = await Promise.all([
+    // Dynamic imports keep Convex reads, response helpers and locale dictionaries on the server.
+    const [villas, { setResponseHeader, setResponseStatus }, { getRouteScopedMessages }] = await Promise.all([
       import("../villas.server"),
       import("@tanstack/react-start/server"),
+      import("@/lib/i18n/messages-loader"),
     ]);
-    return loadStartHomeData(data.locale, {
+    const result = await loadStartHomeData(data.locale, {
       getCatalog: villas.getStartVillaCatalog,
       isVillaUnavailableError: (error): error is InstanceType<typeof villas.VillaUnavailableError> =>
         error instanceof villas.VillaUnavailableError,
       setResponseHeader,
       setResponseStatus,
     });
+    if (result.status !== "ok") return result;
+    return {
+      status: "ok" as const,
+      data: { ...result.data, messages: getRouteScopedMessages(data.locale, "home") },
+    };
   });
 
 export const Route = createFileRoute("/{-$locale}/")({
@@ -34,8 +43,16 @@ export const Route = createFileRoute("/{-$locale}/")({
   component: StartHome,
 });
 
+function StartHomeContent({ locale, villas }: { locale: Locale; villas: PublicVilla[] }) {
+  return <HomeView locale={locale} messages={usePublicMessages()} villas={villas} />;
+}
+
 function StartHome() {
-  const { villas } = Route.useLoaderData();
+  const { villas, messages } = Route.useLoaderData();
   const { guestLocale } = Route.useRouteContext();
-  return <HomeView locale={guestLocale} messages={usePublicMessages()} villas={villas} />;
+  return (
+    <RouteMessages messages={messages}>
+      <StartHomeContent locale={guestLocale} villas={villas} />
+    </RouteMessages>
+  );
 }

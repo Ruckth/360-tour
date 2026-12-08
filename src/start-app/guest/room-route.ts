@@ -1,4 +1,5 @@
 import { defaultLocale, isLocale, localizeHref, type Locale } from "@/i18n/routing";
+import type { ShellMessages } from "@/lib/i18n/route-messages";
 import type { PublicMessages } from "@/lib/i18n/public-content";
 import type { PublicVilla } from "@/lib/villas";
 import type { TourRenderer } from "@/lib/tour/renderer";
@@ -47,6 +48,8 @@ export type StartRoomLoaderData = {
   villa: PublicVilla;
   meta: StartRoomMetadata;
   loadingLabel: string;
+  /** Route-scoped namespaces (`Rooms`, `Tour*`) loaded for this villa page. */
+  messages?: ShellMessages;
   tourModulePreloads?: readonly string[];
   tourModulePreloadRenderer?: "pannellum";
   pannellumAvailable?: true;

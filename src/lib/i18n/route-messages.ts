@@ -1,0 +1,72 @@
+import type { PublicMessages } from "@/lib/i18n/public-content";
+
+export type MessageNamespace = keyof PublicMessages;
+
+/**
+ * Shared namespaces shipped by `__root.tsx` on every guest/auth page (header/footer chrome,
+ * analytics consent, SEO head, and the global concierge chat launcher/overlay).
+ *
+ * Keep new Wave 2+ page namespaces out of this list so home and villa payloads stay lean.
+ */
+export const SHARED_GUEST_NAMESPACES = [
+  "A11y",
+  "Booking",
+  "Chat",
+  "Consent",
+  "Coupon",
+  "Footer",
+  "GoogleReviews",
+  "GuestPolicy",
+  "Nav",
+  "Pricing",
+  "Properties",
+  "Resort",
+  "SEO",
+  "Villa",
+] as const satisfies readonly MessageNamespace[];
+
+/**
+ * Route-scoped namespaces omitted from the default root shell payload and loaded only on their
+ * owning routes. `PosCouponScan` is admin-only (loaded via `admin-layout.server.ts`) and
+ * `BookingDocuments` is server-only.
+ */
+export const ROUTE_SCOPED_NAMESPACES = {
+  // Home opens the villa 360 tour overlay in place (VillaCard → TourViewer), so it needs the tour text too.
+  home: ["Home", "Rooms", "Tour", "TourConclusions", "TourSnippets"],
+  room: ["Rooms", "Tour", "TourConclusions", "TourSnippets"],
+  pay: ["HostedPay", "Pay", "PayTrust", "ServiceCatalog", "ServicePayment"],
+  success: ["HostedPay"],
+  trip: ["Trip"],
+  findTrip: ["FindTrip"],
+  account: ["Account", "AccountBookingActions", "AccountContacts", "AccountSelfService"],
+  experiences: ["Experiences", "ServiceCatalog"],
+  services: ["ServiceCatalog", "ServicePayment"],
+  chat: ["ServiceCatalog"],
+  legal: ["Legal"],
+} as const satisfies Record<string, readonly MessageNamespace[]>;
+
+export type RouteMessageGroup = keyof typeof ROUTE_SCOPED_NAMESPACES;
+
+/**
+ * Secret-link routes keep no route loader (W13a-1); `__root.tsx` passes only this closed scope
+ * enum (never a token or raw path) so those documents receive their own namespaces during SSR.
+ */
+export type SecretMessageScope = "pay" | "success" | "trip";
+
+export function isSecretMessageScope(value: unknown): value is SecretMessageScope {
+  return value === "pay" || value === "success" || value === "trip";
+}
+
+export function isRouteMessageGroup(value: unknown): value is RouteMessageGroup {
+  return typeof value === "string" && Object.hasOwn(ROUTE_SCOPED_NAMESPACES, value);
+}
+
+/** Minimal Legal titles needed by SiteFooter on every guest page without shipping full legal text. */
+export type SharedLegalMessages = {
+  privacy: { title: string };
+  terms: { title: string };
+};
+
+export type ShellMessages = Partial<Omit<PublicMessages, "Legal">> & {
+  Legal?: PublicMessages["Legal"] | SharedLegalMessages;
+};

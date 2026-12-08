@@ -1,41 +1,46 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
+import { RouteMessages } from "@/components/global/RouteMessages";
 import { ServicesView } from "@/components/services/ServicesView";
 import { servicesQuery } from "@/lib/services-query";
-import { usePublicMessages } from "@/lib/i18n/use-public-messages";
-import { guestHead, guestLocaleContext, guestSearch, validateServicesInput } from "../guest/guest-route";
+import { guestHead, guestLocaleContext, guestSearch, validateStartServicesInput } from "../guest/guest-route";
 
 export const loadStartServicesServerFn = createServerFn({ method: "GET" })
-  .validator(validateServicesInput)
+  .validator(validateStartServicesInput)
   .handler(async ({ data }) => {
     // Each read resolves to null on failure or timeout; the view shows the unavailable state.
-    const { getServiceCatalog } = await import("@/lib/server/services");
+    const [{ getServiceCatalog }, { getRouteScopedMessages }] = await Promise.all([
+      import("@/lib/server/services"),
+      import("@/lib/i18n/messages-loader"),
+    ]);
     const [directory, result] = await getServiceCatalog(data);
-    return { directory, result };
+    return { directory, result, messages: getRouteScopedMessages(data.locale, "services") };
   });
 
 export const Route = createFileRoute("/{-$locale}/services")({
   validateSearch: guestSearch,
   beforeLoad: guestLocaleContext,
   loaderDeps: ({ search }) => servicesQuery(search),
-  loader: ({ deps }) => loadStartServicesServerFn({ data: deps }),
+  loader: ({ context, deps }) => loadStartServicesServerFn({ data: { locale: context.guestLocale, ...deps } }),
   head: ({ matches }) => guestHead(matches, (messages) => ({
-    title: messages.ServiceCatalog.title,
-    description: messages.ServiceCatalog.intro,
+    title: messages.ServiceCatalog?.title,
+    description: messages.ServiceCatalog?.intro,
   })),
   component: StartServices,
 });
 
 function StartServices() {
-  const { directory, result } = Route.useLoaderData();
+  const { directory, result, messages } = Route.useLoaderData();
   const { guestLocale } = Route.useRouteContext();
   return (
-    <ServicesView
-      locale={guestLocale}
-      t={usePublicMessages().ServiceCatalog}
-      query={Route.useLoaderDeps()}
-      directory={directory}
-      result={result}
-    />
+    <RouteMessages messages={messages}>
+      <ServicesView
+        locale={guestLocale}
+        t={messages.ServiceCatalog}
+        query={Route.useLoaderDeps()}
+        directory={directory}
+        result={result}
+      />
+    </RouteMessages>
   );
 }

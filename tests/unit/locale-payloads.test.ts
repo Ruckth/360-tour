@@ -1,6 +1,19 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { rootRouteId } from "@tanstack/react-router";
 import { describe, expect, it } from "vitest";
+import { locales } from "@/i18n/routing";
+import {
+  getPublicMessages,
+  getRouteScopedMessages,
+  getSharedGuestMessages,
+} from "@/lib/i18n/messages-loader";
+import {
+  ROUTE_SCOPED_NAMESPACES,
+  SHARED_GUEST_NAMESPACES,
+} from "@/lib/i18n/route-messages";
+import { guestHead } from "@/start-app/guest/guest-route";
+import { loadShellData, shellRequestForPath } from "@/start-app/guest/shell-data";
 
 /**
  * Guards the public-route bundle size regression fixed by splitting locale loading out of the
@@ -175,5 +188,200 @@ describe("client locale payloads", () => {
         ? `Only src/lib/i18n/messages-loader.ts may import every locale dictionary; also: ${offenders.join(", ")}`
         : undefined,
     ).toEqual([]);
+  });
+
+  it("keeps PublicSiteShell and guest chrome out of __root.tsx static imports", () => {
+    const rootSource = readSource(resolve(SRC, "start-app/routes/__root.tsx"));
+    const staticImports = rootSource
+      .split("\n")
+      .filter((line) => /^\s*import\s+/.test(line) && !/^\s*import\s+type\s+/.test(line))
+      .join("\n");
+
+    for (const guestOnly of [
+      "SiteShell",
+      "SiteHeader",
+      "SiteFooter",
+      "GoogleReviewLink",
+      "ChatContext",
+      "public-content",
+      "resort-config",
+      "server-content",
+      "messages-loader",
+    ]) {
+      expect(staticImports, `__root.tsx must not statically import ${guestOnly}`).not.toContain(guestOnly);
+    }
+    expect(rootSource).toContain('import("@/components/global/SiteShell")');
+  });
+});
+
+describe("route-scoped loader message payloads", () => {
+  const shellDeps = {
+    getCookie: (name: string) => (name === "NEXT_LOCALE" ? "th" : undefined),
+    getSharedGuestMessages,
+    getResortName: () => "Auralis Cove Retreat",
+    siteUrl: () => "https://resort.example",
+  };
+
+  const OMITTED_FROM_DEFAULT_GUEST_SHELL = [
+    "Account",
+    "AccountBookingActions",
+    "AccountContacts",
+    "AccountSelfService",
+    "BookingDocuments",
+    "Experiences",
+    "FindTrip",
+    "Home",
+    "HostedPay",
+    "Pay",
+    "PayTrust",
+    "PosCouponScan",
+    "Rooms",
+    "ServiceCatalog",
+    "ServicePayment",
+    "Tour",
+    "TourConclusions",
+    "TourSnippets",
+    "Trip",
+  ] as const;
+
+  it("ships zero guest messages and disables PublicSiteShell on admin, display, dev, and service-fulfillment routes", () => {
+    for (const pathname of [
+      "/admin",
+      "/admin/checkout",
+      "/admin/properties/pool-villa",
+      "/admin/transfers",
+      "/display",
+      "/service-fulfillment",
+      "/service-fulfillment/appt-1",
+      "/dev/checkout-preview",
+    ]) {
+      const data = loadShellData(shellRequestForPath(pathname), shellDeps);
+      expect(data.publicShell, pathname).toBe(false);
+      expect(data.guest, pathname).toBe(false);
+      expect(data.messages, pathname).toEqual({});
+      expect(data.resort, pathname).toBe("");
+      expect(data.site, pathname).toBe("");
+    }
+  });
+
+  it("ships only shared guest namespaces (plus minimal Legal titles) on home, villa, booking, and non-secret routes", () => {
+    for (const pathname of [
+      "/",
+      "/th",
+      "/rooms/pool-villa",
+      "/ja/rooms/pool-villa",
+      "/booking",
+      "/experiences",
+      "/services",
+      "/chat",
+      "/privacy",
+      "/terms",
+      "/trip",
+      "/th/trip/",
+      "/account",
+      "/account/bookings",
+      "/sign-in",
+      "/sign-up",
+    ]) {
+      const data = loadShellData(shellRequestForPath(pathname), shellDeps);
+      expect(data.publicShell, pathname).toBe(true);
+      const keys = Object.keys(data.messages).sort();
+      expect(keys, pathname).toEqual([...SHARED_GUEST_NAMESPACES, "Legal"].sort());
+      for (const omitted of OMITTED_FROM_DEFAULT_GUEST_SHELL) {
+        expect(data.messages, `${pathname} must omit ${omitted}`).not.toHaveProperty(omitted);
+      }
+      // SiteFooter only needs privacy.title and terms.title, never full legal body copy.
+      expect(Object.keys(data.messages.Legal ?? {}).sort()).toEqual(["privacy", "terms"]);
+      expect(Object.keys(data.messages.Legal?.privacy ?? {})).toEqual(["title"]);
+      expect(Object.keys(data.messages.Legal?.terms ?? {})).toEqual(["title"]);
+    }
+    // Auth pages honor NEXT_LOCALE cookie for PublicSiteShell copy.
+    expect(loadShellData(shellRequestForPath("/sign-in"), shellDeps).locale).toBe("th");
+  });
+
+  it("scopes secret-link namespaces only to their matching secret document paths across locales", () => {
+    const pay = loadShellData(shellRequestForPath("/th/booking/pay"), shellDeps);
+    expect(pay.locale).toBe("th");
+    expect(Object.keys(pay.messages)).toEqual(
+      expect.arrayContaining([...ROUTE_SCOPED_NAMESPACES.pay]),
+    );
+    expect(pay.messages).not.toHaveProperty("Trip");
+    expect(pay.messages).not.toHaveProperty("FindTrip");
+    expect(pay.messages).not.toHaveProperty("Account");
+
+    const success = loadShellData(shellRequestForPath("/booking/success"), shellDeps);
+    expect(success.messages).toHaveProperty("HostedPay");
+    expect(success.messages).not.toHaveProperty("Pay");
+    expect(success.messages).not.toHaveProperty("PayTrust");
+    expect(success.messages).not.toHaveProperty("Trip");
+
+    const trip = loadShellData(shellRequestForPath("/ja/trip/secret-token-123"), shellDeps);
+    expect(trip.locale).toBe("ja");
+    expect(trip.messages).toHaveProperty("Trip");
+    expect(trip.messages).not.toHaveProperty("Pay");
+    expect(trip.messages).not.toHaveProperty("FindTrip");
+    expect(trip.messages).not.toHaveProperty("Account");
+  });
+
+  it("loads every route-scoped group cleanly across all 11 locales and accounts for all namespaces", () => {
+    const enFull = getPublicMessages("en");
+    const accounted = new Set<string>([
+      ...SHARED_GUEST_NAMESPACES,
+      ...Object.values(ROUTE_SCOPED_NAMESPACES).flat(),
+      "BookingDocuments",
+      "PosCouponScan",
+    ]);
+    expect(Object.keys(enFull).sort()).toEqual([...accounted].sort());
+
+    for (const locale of locales) {
+      const full = getPublicMessages(locale);
+      for (const [group, namespaces] of Object.entries(ROUTE_SCOPED_NAMESPACES) as [
+        keyof typeof ROUTE_SCOPED_NAMESPACES,
+        readonly (keyof typeof enFull)[],
+      ][]) {
+        const scoped = getRouteScopedMessages(locale, group);
+        expect(Object.keys(scoped).sort(), `${locale}:${group}`).toEqual([...namespaces].sort());
+        for (const ns of namespaces) {
+          expect(scoped[ns as keyof typeof scoped], `${locale}:${group}:${ns}`).toEqual(full[ns]);
+        }
+      }
+      // Home and villa payloads stay substantially smaller than the full dictionary.
+      const fullBytes = Buffer.byteLength(JSON.stringify(full));
+      const homeBytes = Buffer.byteLength(
+        JSON.stringify({ ...getSharedGuestMessages(locale), ...getRouteScopedMessages(locale, "home") }),
+      );
+      const roomBytes = Buffer.byteLength(
+        JSON.stringify({ ...getSharedGuestMessages(locale), ...getRouteScopedMessages(locale, "room") }),
+      );
+      expect(homeBytes, `${locale} home payload`).toBeLessThan(fullBytes * 0.55);
+      expect(roomBytes, `${locale} room payload`).toBeLessThan(fullBytes * 0.55);
+    }
+  });
+
+  it("merges route-scoped loader messages in guestHead for FindTrip, Account, Services, and Trip", () => {
+    const shell = loadShellData(shellRequestForPath("/th/trip"), shellDeps);
+    const findTrip = getRouteScopedMessages("th", "findTrip");
+    const head = guestHead(
+      [
+        { routeId: rootRouteId, loaderData: shell },
+        { routeId: "/{-$locale}/trip/", loaderData: { messages: findTrip } },
+      ],
+      (messages) => ({ title: messages.FindTrip?.pageTitle, description: messages.FindTrip?.intro }),
+    );
+    expect(head.meta).toEqual([
+      { title: findTrip.FindTrip.pageTitle },
+      { name: "description", content: findTrip.FindTrip.intro },
+    ]);
+
+    const account = getRouteScopedMessages("ja", "account");
+    const accountHead = guestHead(
+      [
+        { routeId: rootRouteId, loaderData: loadShellData(shellRequestForPath("/ja/account/wallet"), shellDeps) },
+        { routeId: "/{-$locale}/account", loaderData: { messages: account } },
+        { routeId: "/{-$locale}/account/wallet" },
+      ],
+      (messages) => ({ title: messages.Account?.walletTitle }),
+    );
+    expect(accountHead.meta).toEqual([{ title: account.Account.walletTitle }]);
   });
 });

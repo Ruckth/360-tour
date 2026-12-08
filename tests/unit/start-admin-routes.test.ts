@@ -203,6 +203,7 @@ describe("start admin route helpers and server logic", () => {
 
     const thCommerce = await loadCommerceMessages("th");
     expect(thCommerce).toHaveProperty("Commerce");
+    expect(thCommerce).toHaveProperty("PosCouponScan");
   });
 
   it("serves commerce copy only to a request with a trusted Clerk user and session", async () => {

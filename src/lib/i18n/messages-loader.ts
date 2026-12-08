@@ -11,6 +11,14 @@ import th from "../../../messages/th.json";
 import zhCN from "../../../messages/zh-CN.json";
 import { defaultLocale, isLocale, type Locale } from "@/i18n/routing";
 import { withGuestPolicyFallback, type PublicMessages } from "@/lib/i18n/public-content";
+import {
+  ROUTE_SCOPED_NAMESPACES,
+  SHARED_GUEST_NAMESPACES,
+  type MessageNamespace,
+  type RouteMessageGroup,
+  type SecretMessageScope,
+  type ShellMessages,
+} from "@/lib/i18n/route-messages";
 
 /**
  * The ONLY module that statically imports every locale dictionary. Nothing with a
@@ -54,4 +62,66 @@ export function getPublicMessages(locale?: string): PublicMessages {
     resolved.set(key, messages);
   }
   return messages;
+}
+
+/** Pick a specific subset of top-level namespaces from the resolved locale dictionary. */
+export function pickPublicMessages<K extends MessageNamespace>(
+  locale: string | undefined,
+  namespaces: readonly K[],
+): Pick<PublicMessages, K> {
+  const full = getPublicMessages(locale);
+  const picked = {} as Pick<PublicMessages, K>;
+  for (const namespace of namespaces) {
+    picked[namespace] = full[namespace];
+  }
+  return picked;
+}
+
+const sharedShellCache = new Map<string, ShellMessages>();
+
+/**
+ * Shared guest shell messages shipped by `__root.tsx`: shared namespaces plus minimal `Legal`
+ * titles for `SiteFooter` links. For secret-link documents (which keep no route loader), appends
+ * that document's own route-scoped namespaces.
+ */
+export function getSharedGuestMessages(
+  locale?: string,
+  secretScope?: SecretMessageScope,
+): ShellMessages {
+  const key = normalizePublicLocale(locale);
+  const cacheKey = secretScope ? `${key}:${secretScope}` : key;
+  let cached = sharedShellCache.get(cacheKey);
+  if (!cached) {
+    const full = getPublicMessages(key);
+    const shared: ShellMessages = {
+      ...pickPublicMessages(key, SHARED_GUEST_NAMESPACES),
+      Legal: {
+        privacy: { title: full.Legal.privacy.title },
+        terms: { title: full.Legal.terms.title },
+      },
+    };
+    if (secretScope) {
+      Object.assign(shared, pickPublicMessages(key, ROUTE_SCOPED_NAMESPACES[secretScope]));
+    }
+    cached = shared;
+    sharedShellCache.set(cacheKey, cached);
+  }
+  return cached;
+}
+
+const routeScopedCache = new Map<string, Record<string, unknown>>();
+
+/** Route-scoped namespaces for a single guest route group, resolved and cached per locale. */
+export function getRouteScopedMessages<G extends RouteMessageGroup>(
+  locale: string | undefined,
+  group: G,
+): Pick<PublicMessages, (typeof ROUTE_SCOPED_NAMESPACES)[G][number]> {
+  const key = normalizePublicLocale(locale);
+  const cacheKey = `${key}:${group}`;
+  let cached = routeScopedCache.get(cacheKey);
+  if (!cached) {
+    cached = pickPublicMessages(key, ROUTE_SCOPED_NAMESPACES[group]);
+    routeScopedCache.set(cacheKey, cached);
+  }
+  return cached as Pick<PublicMessages, (typeof ROUTE_SCOPED_NAMESPACES)[G][number]>;
 }

@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { Suspense } from "react";
+import { RouteMessages } from "@/components/global/RouteMessages";
 import { RoomDetailClient } from "@/components/rooms/RoomDetailClient";
 import { globalNotFound, isRouteNotFound, NOINDEX_META } from "../not-found";
 import { StartRoomError, StartRoomNotFound } from "../guest/StartRoomBoundaries";
@@ -31,7 +32,7 @@ export const loadStartRoomServerFn = createServerFn({ method: "GET" })
     // dictionary loader inside the server boundary and out of browser bundles.
     const [
       { getStartVilla, villaCacheScope, villaCacheHeader, VillaUnavailableError },
-      { getLocalizedResort, getPublicMessages },
+      { getLocalizedResort, getPublicMessages, getRouteScopedMessages },
       { siteUrl },
       { getRequest, setResponseHeader, setResponseStatus },
     ] = await Promise.all([
@@ -41,7 +42,7 @@ export const loadStartRoomServerFn = createServerFn({ method: "GET" })
       import("@tanstack/react-start/server"),
     ]);
 
-    return loadStartRoomData(data, {
+    const result = await loadStartRoomData(data, {
       getStartVilla,
       villaCacheHeader,
       hasSharedVillaCache: () => villaCacheScope() === "shared",
@@ -56,6 +57,11 @@ export const loadStartRoomServerFn = createServerFn({ method: "GET" })
       setResponseStatus,
       env: process.env,
     });
+    if (result.status !== "ok") return result;
+    return {
+      ...result,
+      data: { ...result.data, messages: getRouteScopedMessages(data.locale, "room") },
+    };
   });
 
 export const Route = createFileRoute("/{-$locale}/rooms/$id")({
@@ -103,9 +109,11 @@ function StartRoomRouteComponent() {
   const data = Route.useLoaderData();
   const renderer = roomTourRenderer(data.pannellumAvailable, Route.useSearch());
   return (
-    <Suspense fallback={<div className="min-h-screen px-5 py-24">{data.loadingLabel}</div>}>
-      <RoomDetailClient property={data.villa} renderer={renderer} />
-    </Suspense>
+    <RouteMessages messages={data.messages ?? {}}>
+      <Suspense fallback={<div className="min-h-screen px-5 py-24">{data.loadingLabel}</div>}>
+        <RoomDetailClient property={data.villa} renderer={renderer} />
+      </Suspense>
+    </RouteMessages>
   );
 }
 
