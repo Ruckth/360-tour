@@ -1,7 +1,9 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
+import { canReadCheckoutOrder, type StaffActor } from '../../auth/model';
 import { appendRecordHistory } from '../../settings/model';
 import { COMMERCE_LIMITS } from '../../shared/commerce';
+import { MAX_ORDER, orderTotals } from '../../shared/orderMath';
 import { reserveWrites } from '../../lib/readBudget';
 import { paymentError, paymentGet, paymentRange, type PaymentCtx } from './paymentAttempt';
 import { insertOrder } from './orderLinks';
@@ -78,19 +80,21 @@ export async function moveRoomHandovers(ctx: MutationCtx, handovers: Doc<'handov
 
 /**
  * The stay's Shop & spa bill from an earlier split, when these rows can join it unchanged: still an
- * unpaid draft with no payment in progress or manager request, the same guest and branch, no coupon
- * on the room bill to carry over, and room for the rows. Otherwise null, and a new bill is made.
+ * unpaid draft the staff member can read, with no payment in progress or manager request, the same
+ * guest and branch, no coupon on the room bill to carry over, and room for the rows within both row
+ * and order-size limits. Otherwise null, and a new bill is made.
  */
-async function joinableShopOrder(ctx: MutationCtx, order: Doc<'orders'>, moved: Doc<'orderLines'>[], bookingId: Id<'bookings'>) {
+async function joinableShopOrder(ctx: MutationCtx, order: Doc<'orders'>, moved: Doc<'orderLines'>[], bookingId: Id<'bookings'>, actor: StaffActor) {
   const route = await readRoomRoute(ctx, bookingId);
   const shop = route && route.shopOrderId !== order._id ? await paymentGet(ctx, route.shopOrderId) : null;
-  if (!shop || shop.status !== 'draft' || shop.activeAttemptId || order.promotion || shop.customerId !== order.customerId) return null;
+  if (!shop || !canReadCheckoutOrder(actor, shop) || shop.status !== 'draft' || shop.activeAttemptId || order.promotion || shop.customerId !== order.customerId) return null;
   const roomBranch = orderSellingBranch(order);
   const shopBranch = orderSellingBranch(shop);
   if (roomBranch && shopBranch && roomBranch !== shopBranch) return null;
   if (await pendingApproval(ctx, shop._id)) return null;
   const rows = await paymentRange(ctx, () => ctx.db.query('orderLines').withIndex('by_orderId', q => q.eq('orderId', shop._id)).take(101));
-  return rows.length + moved.length <= COMMERCE_LIMITS.sale.rows ? shop : null;
+  if (rows.length + moved.length > COMMERCE_LIMITS.sale.rows) return null;
+  return orderTotals([...rows, ...moved]).subtotal <= MAX_ORDER ? shop : null;
 }
 
 /**
@@ -99,11 +103,11 @@ async function joinableShopOrder(ctx: MutationCtx, order: Doc<'orders'>, moved: 
  * stays on this order, and the stay's room route records both. The caller checks the order (draft,
  * no attempt, approvals) and that `moved` are exactly its non-room rows.
  */
-export async function splitRoomCharge(ctx: MutationCtx, order: Doc<'orders'>, moved: Doc<'orderLines'>[], bookingId: Id<'bookings'>, actor: string) {
+export async function splitRoomCharge(ctx: MutationCtx, order: Doc<'orders'>, moved: Doc<'orderLines'>[], bookingId: Id<'bookings'>, actor: StaffActor) {
   const handovers = await readRoomHandovers(ctx, order._id, new Set(moved.map(line => line._id)));
   await assertStayRowsRemovable(ctx, order._id, moved);
-  const joined = await joinableShopOrder(ctx, order, moved, bookingId);
-  const shop = joined ?? await insertOrder(ctx, actor, { parentOrderId: order._id, bookingId, customerId: order.customerId });
+  const joined = await joinableShopOrder(ctx, order, moved, bookingId, actor);
+  const shop = joined ?? await insertOrder(ctx, actor.email, { parentOrderId: order._id, bookingId, customerId: order.customerId });
   await moveRoomHandovers(ctx, handovers, order._id, shop._id);
   for (const line of moved) {
     reserveWrites(ctx, 1);
@@ -121,6 +125,6 @@ export async function splitRoomCharge(ctx: MutationCtx, order: Doc<'orders'>, mo
   await refreshOrder(ctx, order._id, bookingId);
   await refreshOrder(ctx, shop._id, bookingId);
   const route = { roomOrderId: order._id, shopOrderId: shop._id };
-  await updateRoomRoute(ctx, bookingId, actor, route, false);
+  await updateRoomRoute(ctx, bookingId, actor.email, route, false);
   return route;
 }

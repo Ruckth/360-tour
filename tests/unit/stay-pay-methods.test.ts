@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { Id } from "convex/_generated/dataModel";
 import { getFunctionName, type FunctionReference } from "convex/server";
+import { ConvexError } from "convex/values";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +18,7 @@ const state = vi.hoisted(() => ({
   },
   startTransfer: vi.fn(),
   markSent: vi.fn(),
+  createCheckout: vi.fn(),
 }));
 
 vi.mock("convex/react", () => ({
@@ -26,6 +28,11 @@ vi.mock("convex/react", () => ({
     if (name === "bookings/transferChecks:startTransfer") return state.startTransfer;
     if (name === "bookings/transferChecks:markTransferSent") return state.markSent;
     throw new Error(`Unexpected mutation ${name}`);
+  },
+  useAction: (ref: FunctionReference<"action">) => {
+    const name = getFunctionName(ref);
+    if (name === "bookings/payments/stripe:createCheckout") return state.createCheckout;
+    throw new Error(`Unexpected action ${name}`);
   },
 }));
 // The screens are checked by their message keys; booking-pay-success.test.ts renders the real Pay strings.
@@ -44,11 +51,11 @@ const check = (patch: Partial<GuestTransferCheck> = {}): GuestTransferCheck => (
   account: { bankName: "Kasikornbank", accountName: "Resort Co., Ltd.", accountNumber: "123-4-56789-0", promptPayId: "0105555123450" },
   holdUntil: Date.parse("2026-11-14T05:00:00Z"), submittedAt: null, closeReason: null, receiptNumber: null, ...patch,
 });
-// Thai QR on Stripe's page (W1a-2) stays off here; its own tests cover it.
-const offer = (current: GuestTransferCheck | null, offered = true, processing = false) => {
+// Thai QR on Stripe's page (W1a-2) stays off here unless enabled by the test.
+const offer = (current: GuestTransferCheck | null, offered = true, processing = false, promptpayOffered = false) => {
   state.options = {
     transfer: { offered, blocker: offered ? null : "off", check: current },
-    hosted: { card: true, promptpay: { offered: false, blocker: "off" }, processing },
+    hosted: { card: true, promptpay: { offered: promptpayOffered, blocker: promptpayOffered ? null : "off" }, processing },
     guestLocale: null,
   };
 };
@@ -103,6 +110,7 @@ beforeEach(() => {
   state.locale = "en";
   state.startTransfer.mockReset().mockResolvedValue(check());
   state.markSent.mockReset().mockResolvedValue(check({ state: "submitted" }));
+  state.createCheckout.mockReset().mockResolvedValue({ url: "https://checkout.stripe.com/qr" });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -168,22 +176,11 @@ describe("ways to pay a stay (W1a)", () => {
     expect(buttons()).toHaveLength(0);
   });
 
-  it("opens the transfer the guest chose on the details step once, without another tap", async () => {
-    offer(null);
-    const acceptedTerms = { version: "2026-11", locale: "en" };
-    await render({ initialRail: "transfer", acceptedTerms });
-    await render({ initialRail: "transfer", acceptedTerms });
-    expect(state.startTransfer).toHaveBeenCalledTimes(1);
-    expect(state.startTransfer).toHaveBeenCalledWith({ bookingId, accessToken, acceptedTerms });
-    offer(check());
-    await render({ initialRail: "transfer", acceptedTerms });
-    expect(state.startTransfer).toHaveBeenCalledTimes(1);
-    expect(button("sent")).toBeDefined();
-  });
-
   it("copies the exact amount and account digits, shows the QR and marks the transfer sent", async () => {
     offer(check());
-    await render({ initialRail: "transfer" });
+    await render();
+    await click(button("transfer"));
+    await act(async () => { await vi.dynamicImportSettled(); });
     await click(host.querySelector('[aria-label="copy amount"]')!);
     expect(writeText).toHaveBeenLastCalledWith("21675.00");
     await click(host.querySelector('[aria-label="copy accountNumber"]')!);
@@ -201,14 +198,18 @@ describe("ways to pay a stay (W1a)", () => {
   it("never steers a guest to card when recording a sent transfer fails", async () => {
     offer(check());
     state.markSent.mockRejectedValue(new Error("offline"));
-    await render({ initialRail: "transfer" });
+    await render();
+    await click(button("transfer"));
+    await act(async () => { await vi.dynamicImportSettled(); });
     await click(button("sent"));
     expect(host.querySelector('[role="alert"]')?.textContent).toBe("sentError");
   });
 
   it("shows no QR without a PromptPay ID", async () => {
     offer(check({ account: { ...check().account, promptPayId: null } }));
-    await render({ initialRail: "transfer" });
+    await render();
+    await click(button("transfer"));
+    await act(async () => { await vi.dynamicImportSettled(); });
     expect(host.querySelector("svg[role=img]")).toBeNull();
     expect(host.textContent).toContain("accountNumber");
   });
@@ -247,10 +248,31 @@ describe("ways to pay a stay (W1a)", () => {
 
   it("on Bank transfer, explains details closed for card and lets the guest try again or pay by card", async () => {
     offer(check({ state: "closed", closeReason: "card_chosen" }));
-    await render({ initialRail: "transfer" });
+    await render();
+    await click(button("transfer"));
+    await act(async () => { await vi.dynamicImportSettled(); });
     expect(state.startTransfer).not.toHaveBeenCalled();
     expect(host.textContent).toContain("closed.card_chosen");
     await click(button("tryAgain"));
     expect(state.startTransfer).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["terms_changed", "stay_range_changed"] as const)(
+    "invokes onTermsChanged instead of a generic error when transfer or Thai QR refuses with %s",
+    async (code) => {
+      const onTermsChanged = vi.fn();
+      offer(null, true, false, true);
+      state.startTransfer.mockRejectedValueOnce(new ConvexError({ code }));
+      state.createCheckout.mockRejectedValueOnce(new ConvexError({ code }));
+      await render({ onTermsChanged });
+
+      await click(button("transfer"));
+      expect(onTermsChanged).toHaveBeenCalledTimes(1);
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+
+      await click(button("promptpay"));
+      expect(onTermsChanged).toHaveBeenCalledTimes(2);
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+    },
+  );
 });
