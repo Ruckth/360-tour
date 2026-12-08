@@ -202,7 +202,7 @@ export const view = publicQuery({
 	},
 });
 
-/** Deletes grants whose last day has passed (they already answer like any wrong link). WIRE-1 schedules it daily. */
+/** Deletes grants whose last day has passed (they already answer like any wrong link). crons.ts runs it daily. */
 export const purgeExpiredTripLinks = internalMutation({
 	args: {},
 	returns: v.object({ deleted: v.number() }),

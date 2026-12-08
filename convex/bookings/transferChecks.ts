@@ -368,7 +368,7 @@ export const closeIfDue = internalMutation({
 
 const SWEEP_BATCH = 50;
 
-/** Fallback sweep for a lost schedule (its cron is wired in WIRE-1). Bounded; continues itself. */
+/** Fallback sweep for a lost schedule (crons.ts, every 15 minutes). Bounded; continues itself. */
 export const closeDueChecks = internalMutation({
   args: {},
   handler: async (ctx) => {

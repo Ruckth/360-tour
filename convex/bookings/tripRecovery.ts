@@ -235,7 +235,7 @@ export const send = internalAction({
 
 /**
  * Deletes ended rows past their retention and restarts any step the scheduler lost. Each ended dispatch
- * schedules a run for its deletion time; WIRE-1 also runs it from a cron. Chains while batches are full.
+ * schedules a run for its deletion time; crons.ts also runs it every 30 minutes. Chains while batches are full.
  */
 export const sweepDeliveries = internalMutation({
 	args: {},
