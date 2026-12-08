@@ -17,6 +17,9 @@ vi.mock("@/lib/booking/use-guest-facts", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/booking/use-guest-facts")>(),
   useGuestFacts: (initial?: Facts | null) => live.facts ?? initial ?? undefined,
 }));
+// The live remember-me switch (Settings, publicSwitches): unanswered (false) unless a test turns it on.
+const switches = vi.hoisted(() => ({ rememberMe: false }));
+vi.mock("@/lib/booking/guest-switches", () => ({ useRememberMeOffered: () => switches.rememberMe }));
 const policy = (fields: Partial<Facts["policy"]> = {}): Facts["policy"] => ({ checkInLocal: "14:00", checkOutLocal: "11:00", cancellationText: null, newStayHoldMinutes: 30, policyRevision: 1, ...fields });
 const facts = (fields: Partial<Facts> = {}): Facts => ({ policy: policy(), siteMode: "demo", allInRates: false, ...fields });
 vi.mock("@/platform/link", async () => {
@@ -69,6 +72,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   live.facts = undefined;
+  switches.rememberMe = false;
   if (root) await act(async () => root!.unmount());
   root = null;
   document.body.innerHTML = "";
@@ -101,14 +105,18 @@ describe("privacy page", () => {
     expect(document.querySelector('a[href="/"]')?.textContent).toBe("Return home");
   });
 
-  it("describes remembered details once the booking form offers them", async () => {
-    vi.doMock("convex/shared/guestPolicy", async (importOriginal) => ({ ...await importOriginal<typeof import("convex/shared/guestPolicy")>(), REMEMBER_ME_OFFERED: true }));
-    onTestFinished(() => void vi.doUnmock("convex/shared/guestPolicy"));
+  it("describes remembered details exactly while the booking form's switch offers them", async () => {
     live.facts = facts();
     capture.setConsent("no");
     await legalPage("en", en, "privacy");
+    expect(document.getElementById("remembered")).toBeNull();
+    await act(async () => root!.unmount());
+    document.body.innerHTML = "";
+    switches.rememberMe = true;
+    await legalPage("en", en, "privacy");
     const remembered = document.getElementById("remembered")?.parentElement?.textContent ?? "";
-    expect(remembered).toContain("If you tick “Remember me on this device” when booking, your name, email and phone are saved in this browser for 180 days");
+    // The days come from REMEMBER_ME_DAYS, the same constant the browser store and the form's notice use.
+    expect(remembered).toContain("If you tick “Remember me on this device” when booking, your name, email and phone are saved in this browser for 90 days");
     expect(remembered).toContain("Payment details and booking links are never saved.");
     expect(remembered).toContain("tap “Forget me” on the booking form");
     await act(async () => root!.unmount());

@@ -406,6 +406,23 @@ describe("booking detail", () => {
     expect(document.body.textContent).toContain("Aroma massage");
     expect(backend.queried.find((q) => q.name === "pos/guestAccount:booking")?.args).toEqual({ key: "stay:1" });
   });
+
+  it("T13: says no policy was set for a saved blank policy, and 'not recorded' only when none was saved", async () => {
+    const detail = (cancellationPolicy: string | null) => ({
+      row: row({ status: "upcoming" }), nights: 3, money: { currency: "THB", total: 4500000, paid: 0, refunded: 0, owed: 4500000 },
+      cancellationPolicy, points: [], services: [], stayKey: null,
+    });
+    backend.results.set("pos/guestBookingActions:bookingActions", null);
+    backend.results.set("pos/guestAccount:booking", detail(""));
+    await show(createElement(AccountBookingDetail, { bookingKey: "stay:1" }));
+    expect(document.body.textContent).toContain(en.GuestPolicy.pay.noPolicySet);
+    expect(document.body.textContent).not.toContain(A.policyNotRecorded);
+    expect($('[data-testid="booking-policy"]')).toBeNull();
+    backend.results.set("pos/guestAccount:booking", detail(null));
+    await show(createElement(AccountBookingDetail, { bookingKey: "stay:2" }));
+    expect(document.body.textContent).toContain(A.policyNotRecorded);
+    expect(document.body.textContent).not.toContain(en.GuestPolicy.pay.noPolicySet);
+  });
 });
 
 describe("offers consent", () => {

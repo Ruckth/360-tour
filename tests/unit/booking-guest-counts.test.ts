@@ -22,6 +22,8 @@ vi.mock("@/platform/dynamic", () => ({ default: () => (props: typeof fixture.dat
 vi.mock('convex/react', () => ({
   useConvex: () => fixture.client,
   useMutation: () => async () => null,
+  // The remember-me switch stays unanswered here.
+  useQueries: () => ({}),
   useQuery: (ref: FunctionReference<"query">) => getFunctionName(ref) === "bookings/bookings:getBookingTerms"
     ? { version: "test-version", cancellationPolicy: "Free cancellation." }
     : [{ _id: 'p1', slug: 'garden-suite', name: 'Garden suite', tagline: '', description: '', pricePerNight: 500000, maxGuests: 8, bedrooms: 1, bathrooms: 1, area: 50, images: [], amenities: [], tourRoomIds: [], currency: 'THB', directDiscountPercent: 1500 }],

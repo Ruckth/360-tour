@@ -114,6 +114,7 @@ export function GuestDetailsPanel({
   onGuestNameChange,
   onGuestEmailChange,
   onGuestPhoneChange,
+  children,
 }: {
   guestName: string;
   guestEmail: string;
@@ -121,6 +122,8 @@ export function GuestDetailsPanel({
   onGuestNameChange: (value: string) => void;
   onGuestEmailChange: (value: string) => void;
   onGuestPhoneChange: (value: GuestPhoneDraft) => void;
+  /** Shown under the phone field (the remember-me tick). */
+  children?: ReactNode;
 }) {
   const t = useTranslations("Booking");
   const a11y = useTranslations("A11y");
@@ -323,6 +326,7 @@ export function GuestDetailsPanel({
           </p>
         ) : null}
       </div>
+      {children}
     </div>
   );
 }

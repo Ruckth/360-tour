@@ -100,7 +100,7 @@ const requestView = v.union(v.null(), v.object({ at: v.number(), state: v.union(
 const actionsView = v.object({
 	key: v.string(), kind: v.union(v.literal('stay'), v.literal('service')), revision: v.number(),
 	cancel: mode, change: mode, blocker: v.union(v.null(), blocker),
-	/** The cancellation policy text recorded with the booking (null: none recorded; the resort's general terms apply). */
+	/** The cancellation policy text recorded with the booking ('': a blank policy was saved; null: none recorded; the resort's general terms apply). */
 	policy: v.union(v.string(), v.null()),
 	requests: v.object({ cancel: requestView, change: requestView }),
 });

@@ -65,10 +65,13 @@ export function serviceEligibility(appointment: Doc<'appointments'>, facts: Serv
 	return { cancel: 'self', change: 'request', blocker: null };
 }
 
-/** The cancellation policy saved on this stay, in the order the pay page, chat and staff use (`stayTerms`); null when none was saved or it was blank. */
+/**
+ * The cancellation policy saved on this stay, in the order the pay page, chat and staff use (`stayTerms`):
+ * '' when the saved policy was blank (none was set), null when none was saved (stays from before snapshots).
+ */
 export function stayPolicy(stay: Doc<'bookings'>) {
 	const terms = stayTerms(stay);
-	return terms.saved ? terms.cancellationText : null;
+	return terms.saved ? terms.cancellationText ?? '' : null;
 }
 export function servicePolicy(appointment: Doc<'appointments'>) {
 	return appointment.rangeOffer?.cancellationPolicy ?? null;

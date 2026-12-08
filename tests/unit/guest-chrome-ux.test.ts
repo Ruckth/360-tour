@@ -43,6 +43,8 @@ vi.mock("@/lib/marketing/analytics", () => analytics);
 
 // The legal pages read live guest facts from Convex; these tests render without a client, so they use the route's initial facts.
 vi.mock("@/lib/booking/use-guest-facts", () => ({ useGuestFacts: (initial?: unknown) => initial ?? undefined }));
+// The privacy page's remembered-details section follows the live remember-me switch, which stays off here.
+vi.mock("@/lib/booking/guest-switches", () => ({ useRememberMeOffered: () => false }));
 
 vi.mock("@/platform/link", () => ({
   default: ({

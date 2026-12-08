@@ -99,6 +99,16 @@ describe("W11 the cancellation terms saved with the stay", () => {
     const pay = [...document.querySelectorAll("button")].find((button) => button.textContent === en.Booking.pay)!;
     expect(document.querySelector('[data-testid="pay-cancellation-terms"]')!.compareDocumentPosition(pay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  it("T13: an agreement due on a stay saved with a blank policy says none was set, instead of an empty policy", async () => {
+    client.query.mockResolvedValue({ ...booking, pendingTerms: { cancellationPolicy: "", version: "v1" } });
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    const agreement = document.querySelector('[data-testid="booking-terms"]')?.textContent ?? "";
+    expect(agreement).toContain(`${en.Booking.cancellationPolicy}${en.GuestPolicy.pay.noPolicySet}`);
+    client.query.mockResolvedValue({ ...booking, pendingTerms: { cancellationPolicy: "Full refund up to 7 days before arrival.", version: "v2" } });
+    await show(createElement(PayClient, { bookingId: "b2", accessToken: "secret" }));
+    expect(document.querySelector('[data-testid="booking-terms"]')?.textContent).not.toContain(en.GuestPolicy.pay.noPolicySet);
+  });
 });
 
 describe("G30 pay screen follows the link and the backend payment rules", () => {

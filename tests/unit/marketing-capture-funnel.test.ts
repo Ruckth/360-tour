@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement, useEffect, type ComponentProps } from "react";
+import { act, createElement, useEffect, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { BookingFunnel } from "@/components/booking/BookingFunnel";
@@ -8,11 +8,20 @@ import { guestSearch } from "@/start-app/guest/guest-route";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { BOOKING_RULE_DEFAULTS } from "convex/shared/siteSettings";
+import { GUEST_MEMORY_KEY, rememberGuest } from "@/lib/booking/guest-memory";
 
 // The booking funnel in live mode with its panels stubbed: what reaches CouponField and bookings.create.
 const fixture = vi.hoisted(() => ({
-  // Stable across renders, like the real hooks, so the funnel's effects don't loop.
-  t: Object.assign((key: string) => key, { rich: (key: string) => key }),
+  // Stable across renders, like the real hooks, so the funnel's effects don't loop. Guest policy
+  // sentences (the hold and times, the remember-me notice) show their values, so a test can read them.
+  t: Object.assign((key: string, values?: Record<string, unknown>) => /^(terms|consent)\./.test(key) && values ? `${key}(${Object.values(values).join(",")})` : key, { rich: (key: string) => key }),
+  // Settings' live answers: the remember-me switch (undefined = not answered yet, an Error = the read
+  // failed; useQueries returns it rather than throwing) and the guest policy.
+  switches: undefined as undefined | Error | { rememberGuestDetails: boolean },
+  profile: undefined as undefined | { guestPolicy: { checkInLocal: string; checkOutLocal: string; cancellationText: string | null; newStayHoldMinutes: number; policyRevision: number } },
+  // Whether the stubbed contact fields type Anna's details on mount, and the values they last showed.
+  typeDetails: true,
+  details: null as null | { name: string; email: string; phone: { country: string; text: string } },
   coupon: null as null | { code: string | null; source: string },
   phone: { country: "TH", text: "+66812345678" } as { country: string; text: string },
   review: null as null | { onChangeStay: () => void },
@@ -48,8 +57,19 @@ vi.mock("convex/react", () => {
     if (getFunctionName(ref) === "bookings/bookings:resumeGuestBooking") return fixture.resume(args);
     return fixture.createBooking(ref, args);
   } };
-  return { useConvex: () => client, useQuery: (ref: unknown, args: { includeSlug?: string }) =>
-    getFunctionName(ref as never) === "bookings/bookings:getBookingTerms" ? fixture.terms : fixture.queryInventory(args) };
+  const answer = (ref: unknown, args: { includeSlug?: string }) => {
+    const name = getFunctionName(ref as never);
+    if (name === "bookings/bookings:getBookingTerms") return fixture.terms;
+    if (name === "settings/guestPayments:publicSwitches") return fixture.switches;
+    if (name === "settings/settings:publicProfile") return fixture.profile;
+    return fixture.queryInventory(args);
+  };
+  return {
+    useConvex: () => client,
+    useQuery: answer,
+    useQueries: (requests: Record<string, { query: unknown; args: { includeSlug?: string } }>) =>
+      Object.fromEntries(Object.entries(requests).map(([key, request]) => [key, answer(request.query, request.args)])),
+  };
 });
 vi.mock("@/components/booking/useCouponPreview", () => {
   const state = { preview: { status: "idle" }, retry: () => {} };
@@ -70,14 +90,19 @@ vi.mock("@/components/booking/BookingStepNav", () => ({ BookingStepNav: () => nu
 vi.mock("@/components/booking/BookingPanels", () => ({
   DateStatus: () => null,
   GuestCountsPanel: () => null,
-  GuestDetailsPanel: (props: { onGuestNameChange: (v: string) => void; onGuestEmailChange: (v: string) => void; onGuestPhoneChange: (v: { country: string; text: string }) => void }) => {
+  GuestDetailsPanel: (props: {
+    guestName: string; guestEmail: string; guestPhone: { country: string; text: string }; children?: ReactNode;
+    onGuestNameChange: (v: string) => void; onGuestEmailChange: (v: string) => void; onGuestPhoneChange: (v: { country: string; text: string }) => void;
+  }) => {
     fixture.editName = props.onGuestNameChange;
+    fixture.details = { name: props.guestName, email: props.guestEmail, phone: props.guestPhone };
     useEffect(() => {
+      if (!fixture.typeDetails) return;
       props.onGuestNameChange("Anna Lee");
       props.onGuestEmailChange("anna@example.com");
       props.onGuestPhoneChange(fixture.phone);
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
-    return null;
+    return props.children ?? null;
   },
   ReviewPanel: ({ coupon, ...props }: { coupon: unknown; onChangeStay: () => void }) => {
     fixture.review = props;
@@ -113,6 +138,10 @@ beforeEach(() => {
   fixture.coupon = null;
   fixture.phone = { country: "TH", text: "+66812345678" };
   fixture.review = null;
+  fixture.switches = undefined;
+  fixture.profile = undefined;
+  fixture.typeDetails = true;
+  fixture.details = null;
   fixture.resume.mockReset().mockResolvedValue(null);
   fixture.queryInventory.mockClear();
   fixture.createBooking = vi.fn().mockResolvedValue({ bookingId: "b1", accessToken: "t" });
@@ -227,6 +256,190 @@ describe("booking terms", () => {
     expect(document.body.textContent).toContain("termsChanged");
     expect(document.querySelector<HTMLInputElement>("#booking-terms-agree")!.checked).toBe(false);
     expect(button("continueToPay").disabled).toBe(true);
+  });
+});
+
+// B3: the terms version covers the cancellation text only; the policy revision also covers the hold and times.
+describe("the reviewed policy revision", () => {
+  const profileAt = (policyRevision: number, fields: Partial<NonNullable<typeof fixture.profile>["guestPolicy"]> = {}) => ({
+    guestPolicy: { checkInLocal: "14:00", checkOutLocal: "11:00", cancellationText: fixture.terms.cancellationPolicy, newStayHoldMinutes: 30, policyRevision, ...fields },
+  });
+  const policyLines = () => document.querySelector('[data-testid="booking-terms-policy"]')?.textContent ?? null;
+
+  it("sends the revision the guest agreed under, and none (as before) while Settings haven't answered", async () => {
+    await book();
+    expect(fixture.createBooking.mock.calls[0][1]).toMatchObject({ acceptedTerms: { version: "2026-11-12.abc", locale: "en" } });
+    expect((fixture.createBooking.mock.calls[0][1] as { policyRevision?: number }).policyRevision).toBeUndefined();
+
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    window.history.pushState(null, "", "/booking");
+    fixture.profile = profileAt(4);
+    await book();
+    expect(fixture.createBooking.mock.calls[1][1]).toMatchObject({ policyRevision: 4 });
+    // Nothing changed, so the form looks as before: no hold or times block.
+    expect(policyLines()).toBeNull();
+  });
+
+  it("a hold or times change while the page is open clears the agreement and shows the new hold and times", async () => {
+    fixture.profile = profileAt(4);
+    await openBookingLink("pool-villa");
+    await act(async () => button("continue").click());
+    await agree();
+    expect(button("continueToPay").disabled).toBe(false);
+    fixture.profile = profileAt(5, { newStayHoldMinutes: 45, checkInLocal: "15:00", checkOutLocal: "10:00" });
+    await openBookingLink("pool-villa");
+    expect(document.querySelector<HTMLInputElement>("#booking-terms-agree")!.checked).toBe(false);
+    expect(button("continueToPay").disabled).toBe(true);
+    expect(document.body.textContent).toContain("termsChanged");
+    expect(policyLines()).toBe("terms.holdMinutes(45)terms.arrivalTimes(15:00,10:00)");
+    await agree();
+    await act(async () => button("continueToPay").click());
+    expect(fixture.createBooking).toHaveBeenCalledTimes(1);
+    expect(fixture.createBooking.mock.calls[0][1]).toMatchObject({ policyRevision: 5 });
+  });
+
+  it("a policy_changed refusal books nothing, clears the agreement and re-shows the hold and times before the guest can confirm", async () => {
+    fixture.profile = profileAt(4, { newStayHoldMinutes: 45 });
+    fixture.createBooking = vi.fn()
+      .mockRejectedValueOnce(new ConvexError({ code: "policy_changed", message: "changed" }))
+      .mockResolvedValue({ bookingId: "b1", accessToken: "t" });
+    await book();
+    expect(document.body.textContent).toContain("termsChanged");
+    expect(document.querySelector<HTMLInputElement>("#booking-terms-agree")!.checked).toBe(false);
+    expect(button("continueToPay").disabled).toBe(true);
+    expect(policyLines()).toBe("terms.holdMinutes(45)terms.arrivalTimes(14:00,11:00)");
+    // A coded refusal writes nothing: the retry credential is dropped and no earlier booking is looked up.
+    expect(window.history.state.guestBookingRetry).toBeNull();
+    expect(fixture.resume).not.toHaveBeenCalled();
+    await agree();
+    await act(async () => button("continueToPay").click());
+    expect(fixture.createBooking).toHaveBeenCalledTimes(2);
+  });
+
+  it("a terms_changed refusal also re-shows the hold and times once the live policy arrives", async () => {
+    fixture.profile = profileAt(4);
+    fixture.createBooking = vi.fn().mockRejectedValueOnce(new ConvexError({ code: "terms_changed", message: "changed" }));
+    await book();
+    expect(document.querySelector<HTMLInputElement>("#booking-terms-agree")!.checked).toBe(false);
+    // One Settings save changed the text and the hold; the live answer lands after the refusal.
+    fixture.profile = profileAt(5, { newStayHoldMinutes: 45 });
+    await openBookingLink("pool-villa");
+    expect(policyLines()).toBe("terms.holdMinutes(45)terms.arrivalTimes(14:00,11:00)");
+    expect(button("continueToPay").disabled).toBe(true);
+  });
+});
+
+// M10: Settings' rememberGuestDetails switch is off in production; these tests answer it both ways.
+describe("remember me on this device", () => {
+  const mia = { name: "Mia Chen", email: "mia@example.com", phone: "+66812345678" };
+  const tick = () => document.querySelector<HTMLInputElement>("#booking-remember-me");
+  const remount = async () => {
+    await act(async () => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    window.history.pushState(null, "", "/booking");
+  };
+
+  it("shows no tick, never prefills and keeps the device as it was while the switch is unanswered or its read failed", async () => {
+    rememberGuest(mia);
+    const kept = window.localStorage.getItem(GUEST_MEMORY_KEY);
+    fixture.typeDetails = false;
+    for (const answer of [undefined, new Error("publicSwitches failed")]) {
+      fixture.switches = answer;
+      await openBookingLink("pool-villa");
+      await act(async () => button("continue").click());
+      expect(document.querySelector('[data-testid="booking-remember-me"]')).toBeNull();
+      expect(tick()).toBeNull();
+      expect(fixture.details).toMatchObject({ name: "", email: "", phone: { text: "" } });
+      expect(window.localStorage.getItem(GUEST_MEMORY_KEY)).toBe(kept);
+      await remount();
+    }
+    fixture.typeDetails = true;
+    await book();
+    expect(fixture.createBooking).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem(GUEST_MEMORY_KEY)).toBe(kept);
+  });
+
+  it("a switch answered off clears details an earlier 'on' period left on this device, and shows nothing", async () => {
+    rememberGuest(mia);
+    fixture.typeDetails = false;
+    fixture.switches = { rememberGuestDetails: false };
+    await openBookingLink("pool-villa");
+    expect(window.localStorage.getItem(GUEST_MEMORY_KEY)).toBeNull();
+    await act(async () => button("continue").click());
+    expect(tick()).toBeNull();
+    expect(fixture.details).toMatchObject({ name: "", email: "", phone: { text: "" } });
+    // A booking made with the switch off saves nothing.
+    await remount();
+    fixture.typeDetails = true;
+    await book();
+    expect(fixture.createBooking).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem(GUEST_MEMORY_KEY)).toBeNull();
+  });
+
+  it("fills nothing once the guest has typed any contact field, so two people's details never mix", async () => {
+    rememberGuest(mia);
+    fixture.typeDetails = false;
+    await openBookingLink("pool-villa");
+    await act(async () => button("continue").click());
+    await act(async () => fixture.editName!("Ann"));
+    fixture.switches = { rememberGuestDetails: true };
+    await openBookingLink("pool-villa");
+    expect(fixture.details).toEqual({ name: "Ann", email: "", phone: { country: "TH", text: "" } });
+    expect(tick()).not.toBeNull();
+    expect(button("consent.forgetMe")).toBeUndefined();
+  });
+
+  it("when on, fills the empty contact fields from this device, unticked, and Forget me clears the device and the form", async () => {
+    rememberGuest(mia);
+    fixture.typeDetails = false;
+    fixture.switches = { rememberGuestDetails: true };
+    await openBookingLink("pool-villa");
+    await act(async () => button("continue").click());
+    expect(fixture.details).toEqual({ name: "Mia Chen", email: "mia@example.com", phone: { country: "TH", text: "+66 81 234 5678" } });
+    expect(tick()!.checked).toBe(false);
+    expect(document.querySelector('[data-testid="booking-remember-me"]')?.textContent).toContain("consent.rememberMeNotice(90)");
+    await act(async () => button("consent.forgetMe").click());
+    expect(window.localStorage.getItem(GUEST_MEMORY_KEY)).toBeNull();
+    expect(fixture.details).toMatchObject({ name: "", email: "", phone: { text: "" } });
+    expect(button("consent.forgetMe")).toBeUndefined();
+    expect(tick()).not.toBeNull();
+  });
+
+  it("never overwrites what the guest typed, and saves only the name, email and phone when ticked and the booking is created", async () => {
+    rememberGuest(mia);
+    const kept = window.localStorage.getItem(GUEST_MEMORY_KEY);
+    // The guest types before the switch answers; its late answer fills nothing over their details.
+    await openBookingLink("pool-villa");
+    await act(async () => button("continue").click());
+    fixture.switches = { rememberGuestDetails: true };
+    await openBookingLink("pool-villa");
+    expect(fixture.details).toMatchObject({ name: "Anna Lee", email: "anna@example.com", phone: { text: "+66812345678" } });
+    expect(tick()!.checked).toBe(false);
+    expect(button("consent.forgetMe")).toBeUndefined();
+    // Not ticked: the device keeps what it had.
+    await agree();
+    await act(async () => button("continueToPay").click());
+    expect(fixture.createBooking).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem(GUEST_MEMORY_KEY)).toBe(kept);
+
+    await remount();
+    window.localStorage.clear();
+    fixture.createBooking = vi.fn()
+      .mockRejectedValueOnce(new ConvexError({ code: "terms_changed", message: "changed" }))
+      .mockResolvedValue({ bookingId: "b2", accessToken: "t2" });
+    await openBookingLink("pool-villa");
+    await act(async () => button("continue").click());
+    await act(async () => tick()!.click());
+    await agree();
+    await act(async () => button("continueToPay").click());
+    // Ticked but refused: no booking, so still nothing.
+    expect(window.localStorage.getItem(GUEST_MEMORY_KEY)).toBeNull();
+    await agree();
+    await act(async () => button("continueToPay").click());
+    expect(fixture.createBooking).toHaveBeenCalledTimes(2);
+    expect(fixture.createBooking.mock.calls[1][1]).toMatchObject({ guestName: "Anna Lee" });
+    expect(JSON.parse(window.localStorage.getItem(GUEST_MEMORY_KEY)!)).toEqual({ name: "Anna Lee", email: "anna@example.com", phone: "+66812345678", savedAt: Date.now() });
   });
 });
 

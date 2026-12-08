@@ -691,7 +691,8 @@
     "pay": {
       "title": "Vos conditions d’annulation",
       "none": "Aucune condition d’annulation n’était définie lors de votre réservation. Interrogez notre équipe avant de payer.",
-      "unavailable": "Les conditions d’annulation enregistrées avec cette réservation ne peuvent pas être affichées ici. Interrogez notre équipe."
+      "unavailable": "Les conditions d’annulation enregistrées avec cette réservation ne peuvent pas être affichées ici. Interrogez notre équipe.",
+      "noPolicySet": "Aucune condition d’annulation n’a été définie pour cette réservation."
     }
   },
   "TourSnippets": {

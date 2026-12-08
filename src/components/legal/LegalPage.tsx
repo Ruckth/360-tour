@@ -1,8 +1,9 @@
 import Link from '@/platform/link';
 import { useLocale, useTranslations } from '@/platform/intl';
 import type { ReactNode } from 'react';
-import { directLateCheckout, FREE_ARRIVAL_PICKUP_MIN_NIGHTS, REMEMBER_ME_DAYS, REMEMBER_ME_OFFERED } from 'convex/shared/guestPolicy';
+import { directLateCheckout, FREE_ARRIVAL_PICKUP_MIN_NIGHTS, REMEMBER_ME_DAYS } from 'convex/shared/guestPolicy';
 import { localizeHref } from '@/i18n/routing';
+import { useRememberMeOffered } from '@/lib/booking/guest-switches';
 import { useGuestFacts, type GuestFacts } from '@/lib/booking/use-guest-facts';
 import { resort } from '@/lib/data/resort-config';
 import { AnalyticsChoice } from './AnalyticsChoice';
@@ -46,8 +47,7 @@ export function LegalPage({ kind, initialFacts }: { kind: 'privacy' | 'terms'; i
         <section><h2 id="information" tabIndex={-1} className={heading}>{t('privacy.collectTitle')}</h2><p>{t('privacy.collectBody')}</p></section>
         <section><h2 className={heading}>{t('privacy.useTitle')}</h2><p>{t('privacy.useBody')}</p></section>
         <section><h2 id="offers" tabIndex={-1} className={heading}>{g('privacy.offersTitle')}</h2><p>{g('privacy.offersBody')}</p></section>
-        {REMEMBER_ME_OFFERED ? <section><h2 id="remembered" tabIndex={-1} className={heading}>{g('privacy.rememberTitle')}</h2>
-          <p>{g('privacy.rememberBody', { rememberMe: g('consent.rememberMe'), forgetMe: g('consent.forgetMe'), days: REMEMBER_ME_DAYS })}</p></section> : null}
+        <RememberedDetails heading={heading} />
         <section><h2 id="measurement" tabIndex={-1} className={heading}>{t('privacy.measurementTitle')}</h2><p>{t('privacy.measurementTab')}</p><p className="mt-3">{t('privacy.measurementConsent')}</p></section>
         <section><h2 className={heading}>{t('privacy.sharingTitle')}</h2><p>{t('privacy.sharingBody')}</p></section>
         <section><h2 id="your-choices" tabIndex={-1} className={heading}>{t('privacy.choicesTitle')}</h2><p>{t('privacy.choicesRequests')}</p><p className="mt-3">{t('privacy.choicesMeasurement')}</p><AnalyticsChoice /></section>
@@ -62,6 +62,19 @@ export function LegalPage({ kind, initialFacts }: { kind: 'privacy' | 'terms'; i
     </div>
     <p className="mt-10"><Link className="underline" href={localizeHref('/', locale)}>{t('returnHome')}</Link></p>
   </article>;
+}
+
+/**
+ * The remember-me section: shown exactly while the booking form offers the tick (the same live
+ * `rememberGuestDetails` switch), so the owner has one switch. Hidden until it answers, so the
+ * server-rendered page leaves it out and it appears once the switch answers on.
+ */
+function RememberedDetails({ heading }: { heading: string }) {
+  const g = useTranslations('GuestPolicy');
+  const offered = useRememberMeOffered();
+  if (!offered) return null;
+  return <section><h2 id="remembered" tabIndex={-1} className={heading}>{g('privacy.rememberTitle')}</h2>
+    <p>{g('privacy.rememberBody', { rememberMe: g('consent.rememberMe'), forgetMe: g('consent.forgetMe'), days: REMEMBER_ME_DAYS })}</p></section>;
 }
 
 /**

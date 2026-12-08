@@ -691,7 +691,8 @@
     "pay": {
       "title": "Tus condiciones de cancelación",
       "none": "No había condiciones de cancelación cuando reservaste. Consulta a nuestro equipo antes de pagar.",
-      "unavailable": "Las condiciones de cancelación guardadas con esta reserva no se pueden mostrar aquí. Consulta a nuestro equipo."
+      "unavailable": "Las condiciones de cancelación guardadas con esta reserva no se pueden mostrar aquí. Consulta a nuestro equipo.",
+      "noPolicySet": "No se estableció ninguna política de cancelación para esta reserva."
     }
   },
   "TourSnippets": {

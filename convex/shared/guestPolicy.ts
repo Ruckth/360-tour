@@ -90,9 +90,10 @@ export function maxDirectDiscount(villas: readonly { directDiscountPercent: numb
 }
 
 /**
- * "Remember me on this device" (client-only, W1a-1): the privacy page describes it once offered.
+ * "Remember me on this device" (client-only, W1a-1): days remembered booking details stay on the
+ * device before they are dropped. The booking form's notice, the privacy page and the browser store
+ * (src/lib/booking/guest-memory.ts) all read this. Guests are offered it, and the privacy page
+ * describes it, only while Settings' `rememberGuestDetails` switch is on (`publicSwitches`).
  * Remembered details are name, email and phone only: never payment data or link grants.
  */
-export const REMEMBER_ME_OFFERED: boolean = false;
-/** Days remembered booking details stay on the device before they are dropped. */
-export const REMEMBER_ME_DAYS = 180;
+export const REMEMBER_ME_DAYS = 90;

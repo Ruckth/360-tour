@@ -4,6 +4,7 @@ import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { useMutation, useQuery } from "convex/react";
 import { useState, type FormEvent } from "react";
+import { REMEMBER_ME_DAYS } from "convex/shared/guestPolicy";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -154,7 +155,7 @@ function GuestPaymentsForm({ settings }: { settings: Settings }) {
       <section className="space-y-2">
         <h2 className="text-base font-semibold">Remember guest details</h2>
         <label className="flex items-center justify-between gap-4">
-          <span className="text-sm">Let guests choose to keep their name, email and phone on their device for 90 days. Never card or link details.</span>
+          <span className="text-sm">Let guests choose to keep their name, email and phone on their device for {REMEMBER_ME_DAYS} days. Never card or link details. Turning this off removes them from a device the next time it opens the booking form or privacy page.</span>
           <Switch checked={remember} onCheckedChange={setRemember} aria-label="Let guests remember their details" />
         </label>
       </section>

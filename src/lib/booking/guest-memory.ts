@@ -5,9 +5,11 @@
  * booking links or access tokens. Storage can be missing or blocked, so every access is guarded.
  */
 
+import { REMEMBER_ME_DAYS } from "convex/shared/guestPolicy";
+
 export const GUEST_MEMORY_KEY = "guest-details:v1";
-/** Remembered details are dropped this long after the guest last chose to save them. */
-export const GUEST_MEMORY_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+/** Remembered details are dropped this long after the guest last chose to save them (the notice and privacy page say the same days). */
+export const GUEST_MEMORY_RETENTION_MS = REMEMBER_ME_DAYS * 24 * 60 * 60 * 1000;
 
 export type RememberedGuest = { name: string; email: string; phone: string };
 
