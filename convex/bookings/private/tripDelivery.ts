@@ -316,12 +316,27 @@ const COPY: Record<MessageLanguage, RecoveryCopy> = {
 	},
 };
 
-/** The recovery email in the requester's language: the link, what it replaces, and nothing else. */
+/**
+ * A stay date (`2027-01-12`) the way the guest's pages show it (src/components/trip/format.ts): Thai on
+ * the Buddhist calendar, US-style English. The date as given if the runtime cannot format it.
+ */
+function stayDate(iso: string, locale: MessageLanguage): string {
+	const intlLocale = locale === 'th' ? 'th-TH-u-ca-buddhist' : locale === 'en' ? 'en-US' : locale;
+	const date = new Date(`${iso}T00:00:00Z`);
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(date.getTime())) return iso;
+	try {
+		return new Intl.DateTimeFormat(intlLocale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date);
+	} catch {
+		return iso;
+	}
+}
+
+/** The recovery email in the stay's language (else the requester's): the link, what it replaces, and nothing else. */
 export function tripRecoveryEmail(input: {
 	locale: MessageLanguage; link: string; villa: string; checkIn: string; checkOut: string; businessName: string; footer: string;
 }): { subject: string; html: string; text: string } {
 	const copy = COPY[input.locale];
-	const values = { villa: input.villa, checkIn: input.checkIn, checkOut: input.checkOut };
+	const values = { villa: input.villa, checkIn: stayDate(input.checkIn, input.locale), checkOut: stayDate(input.checkOut, input.locale) };
 	// One pass with a replacer function: a villa name is never read as a pattern (`$&`) or as a placeholder.
 	const fill = (escape: (value: string) => string) =>
 		copy.intro.replace(/\{(villa|checkIn|checkOut)\}/g, (_match, name: keyof typeof values) => escape(values[name]));

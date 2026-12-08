@@ -5,7 +5,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { internalAction, internalMutation, publicMutation, publicQuery } from '../auth/model';
 import { enforceRateLimit, rateLimitReached } from '../messaging/model';
 import { sha256 } from '../shared/displayTokens';
-import { messageLanguage } from '../shared/guestProfileOptions';
+import { messageLanguage, type MessageLanguage } from '../shared/guestProfileOptions';
 import { DAY_MS } from '../shared/time';
 import { assertValidEmail, normalizeEmail } from '../shared/validation';
 import { holdExpired } from './private/guestPay';
@@ -165,18 +165,19 @@ export const dispatch = internalMutation({
 		// Switching recovery off stops requests that have not become a dispatch yet.
 		if (!tripRecoveryEnabled()) return null;
 		const now = Date.now();
-		const ranked: { bookingId: Id<'bookings'>; recipient: string; rank: number }[] = [];
+		const ranked: { bookingId: Id<'bookings'>; recipient: string; locale: MessageLanguage; rank: number }[] = [];
 		// `bookingIds` come newest first; the sort below is stable, so each rank keeps that order.
 		for (const bookingId of args.bookingIds.slice(0, LOOKUP_ROWS)) {
 			const booking = await ctx.db.get(bookingId);
 			if (!booking?.guestEmail || booking.guestEmailsOff) continue;
 			if (await addressHash(normalizeEmail(booking.guestEmail)) !== args.emailHash) continue;
 			const rank = stayRank(booking, now);
-			if (rank !== null) ranked.push({ bookingId, recipient: booking.guestEmail.trim(), rank });
+			// The stay's own language (T14); the asking page's only for a stay that saved none.
+			if (rank !== null) ranked.push({ bookingId, recipient: booking.guestEmail.trim(), locale: booking.guestLocale ?? args.locale, rank });
 		}
 		ranked.sort((a, b) => a.rank - b.rank);
-		for (const { bookingId, recipient } of ranked.slice(0, MAX_STAYS)) {
-			await queueTripDelivery(ctx, { bookingId, recipient, locale: args.locale }, now);
+		for (const { bookingId, recipient, locale } of ranked.slice(0, MAX_STAYS)) {
+			await queueTripDelivery(ctx, { bookingId, recipient, locale }, now);
 		}
 		return null;
 	},

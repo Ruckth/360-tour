@@ -13,6 +13,9 @@ import { tripRecoveryEmail } from './private/tripDelivery';
 const modules = import.meta.glob('/convex/**/*.ts');
 const now = Date.UTC(2026, 10, 3, 5);
 const day = (offset: number) => new Date(now + offset * DAY_MS).toISOString().slice(0, 10);
+/** A stay date as the English email shows it ("Fri, Nov 13, 2026"), as on the guest's pages. */
+const shown = (iso: string) =>
+	new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
 const guest = { guestName: 'Trip Guest', guestEmail: 'trip-guest@example.com', guestPhone: '+66812345678' };
 
 beforeEach(() => {
@@ -312,6 +315,8 @@ const RECOVERY_ENV = {
 } as const;
 const CLIENT = 'c0ffee00-0000-4000-8000-000000000001';
 type Mail = { from: string; to: string; subject: string; html: string; text: string; key: string | null };
+/** The stay's check-in as the English email's intro shows it. */
+const checkInOf = (mail: Mail) => /your stay at .+?, (.+?) to /.exec(mail.text)![1];
 
 /**
  * Stubs the email provider: each send answers with an id, except the first `failures` My trip sends,
@@ -370,7 +375,8 @@ it('Find my trip answers the same for any email, and emails a fresh link only to
 	expect(mail.trips).toHaveLength(1);
 	const [sent] = mail.trips;
 	expect(sent).toMatchObject({ to: 'trip-guest@example.com', from: '"Auralis Cove Retreat" <stay@example.com>', subject: 'Your My trip link' });
-	expect(sent.text).toContain(`Pool Villa, ${day(10)} to ${day(12)}`);
+	expect(sent.text).toContain(`Pool Villa, ${shown(day(10))} to ${shown(day(12))}`);
+	expect(sent.text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
 	expect(sent.html).toContain(`href="https://resort.example/trip/${tokenIn(sent)}"`);
 	expect(sent.html).not.toMatch(/offer|unsubscribe|discount/i); // transactional only
 
@@ -394,24 +400,37 @@ it('Find my trip answers the same for any email, and emails a fresh link only to
 	expect(recoveryKeys.join(' ')).not.toMatch(/@|example|c0ffee/i);
 });
 
-it('the email is in the language of the page that asked, links to that language and escapes the villa name', async () => {
+it('the email is in the language the stay was booked in, else the asking page\'s; it links to that language, dates the stay for it and escapes the villa name', async () => {
 	const mail = stubMail();
-	const { t, book, ask, wait, settle, tokenIn } = await recovery();
+	const { t, book, patch, ask, wait, settle, tokenIn } = await recovery();
 	const { bookingId } = await book();
+	await patch(bookingId, { status: 'confirmed' }); // an unpaid hold lapses after 30 minutes
 	const propertyId = (await t.run((ctx) => ctx.db.get(bookingId)))!.propertyId;
 	await t.run((ctx) => ctx.db.patch(propertyId, { name: 'Pool <Villa> & "Spa"' }));
+	// A stay with no saved language (staff and older stays): the page that asked.
 	await ask('trip-guest@example.com', { locale: 'th' });
 	await settle();
 	await wait(15 * 60_000); // past the stay's cooldown
 	await ask('trip-guest@example.com', { locale: 'xx' });
 	await settle();
-	const [thai, fallback] = mail.trips;
+	// A stay booked in German gets German, whichever page asks.
+	await patch(bookingId, { guestLocale: 'de' });
+	await wait(15 * 60_000);
+	await ask('trip-guest@example.com', { locale: 'th' });
+	await settle();
+	const [thai, fallback, german] = mail.trips;
 	expect(thai.subject).toBe('ลิงก์ ทริปของฉัน ของคุณ');
 	expect(thai.html).toContain(`href="https://resort.example/th/trip/${tokenIn(thai)}"`);
 	expect(thai.html).toContain('Pool &lt;Villa&gt; &amp; &quot;Spa&quot;');
 	expect(thai.html).not.toContain('<Villa>');
+	// The Buddhist-calendar year, as the Thai pages show it.
+	expect(thai.text).toContain('13 พ.ย. 2569');
 	expect(fallback.subject).toBe('Your My trip link');
 	expect(fallback.text).toContain(`https://resort.example/trip/${tokenIn(fallback)}`);
+	expect(german.subject).toBe('Ihr Link zu „Meine Reise“');
+	expect(german.html).toContain(`href="https://resort.example/de/trip/${tokenIn(german)}"`);
+	expect(german.text).toContain('13. Nov. 2026');
+	expect((await t.run((ctx) => ctx.db.query('tripRecoveryDeliveries').collect())).map((row) => row.locale)).toEqual(['th', 'en', 'de']);
 });
 
 it('tries are limited per address (an hour and a day), per browser session and by a site breaker, the same whether or not a stay uses the email', async () => {
@@ -583,7 +602,7 @@ it('emails at most three stays, newest first, only while their receipts are open
 	await patch(stays[4], { checkIn: day(-400), checkOut: day(-398) }); // receipts closed
 	await ask('trip-guest@example.com');
 	await settle();
-	expect(mail.trips.map((sent) => sent.text.match(/\d{4}-\d{2}-\d{2}/)![0])).toEqual([day(29), day(26), day(23)]);
+	expect(mail.trips.map(checkInOf)).toEqual([day(29), day(26), day(23)].map(shown));
 	expect(mail.trips.every((sent) => sent.to === 'trip-guest@example.com')).toBe(true);
 });
 
@@ -610,8 +629,6 @@ it('ended sends are deleted a week after the request, and a step the scheduler l
 	expect(mail.trips).toHaveLength(2);
 });
 
-const checkInOf = (mail: Mail) => mail.text.match(/\d{4}-\d{2}-\d{2}/)![0];
-
 it('holds that lapsed unpaid get no email, and live stays come before cancelled and past ones', async () => {
 	const mail = stubMail();
 	const { t, book, patch, ask, wait, settle } = await recovery();
@@ -624,7 +641,7 @@ it('holds that lapsed unpaid get no email, and live stays come before cancelled 
 	expect(await t.run(async (ctx) => Promise.all(holds.map(async (id) => (await ctx.db.get(id))!.cancelledBy)))).toEqual(Array(3).fill('system:expiry'));
 	await ask('trip-guest@example.com');
 	await settle();
-	expect(mail.trips.map(checkInOf)).toEqual([day(10)]);
+	expect(mail.trips.map(checkInOf)).toEqual([day(10)].map(shown));
 
 	// Newer, one of each: a cancelled stay that was paid, a past stay, and an unpaid hold still open.
 	const cancelledPaid = (await book(day(50), day(52))).bookingId;
@@ -636,7 +653,7 @@ it('holds that lapsed unpaid get no email, and live stays come before cancelled 
 	await ask('trip-guest@example.com');
 	await settle();
 	// The confirmed stay before the newer unpaid hold, then the paid cancellation; the past stay misses out.
-	expect(mail.trips.slice(1).map(checkInOf)).toEqual([day(10), day(60), day(50)]);
+	expect(mail.trips.slice(1).map(checkInOf)).toEqual([day(10), day(60), day(50)].map(shown));
 });
 
 it('the site budget counts emails, not requests: requests for unknown addresses never lock a guest out', async () => {
@@ -751,7 +768,7 @@ it('lapsed holds fill only their own part of the lookup, so ten of them never hi
 	await wait(2 * DAY_MS); // all ten lapse
 	await ask('trip-guest@example.com');
 	await settle();
-	expect(mail.trips.map(checkInOf)).toEqual([day(10)]);
+	expect(mail.trips.map(checkInOf)).toEqual([day(10)].map(shown));
 });
 
 it('a dispatch that sent nothing does not use up a stay\'s three emails a day', async () => {
@@ -776,8 +793,8 @@ it('the email takes a villa name as it is, never as a pattern or a placeholder',
 	const email = tripRecoveryEmail({
 		locale: 'en', link: 'https://resort.example/trip/x', villa, checkIn: '2026-11-13', checkOut: '2026-11-15', businessName: 'Resort', footer: '',
 	});
-	expect(email.text).toContain(`Here is a fresh link to your stay at ${villa}, 2026-11-13 to 2026-11-15.`);
-	expect(email.html).toContain(`your stay at ${escapeHtml(villa)}, 2026-11-13 to 2026-11-15.`);
+	expect(email.text).toContain(`Here is a fresh link to your stay at ${villa}, Fri, Nov 13, 2026 to Sun, Nov 15, 2026.`);
+	expect(email.html).toContain(`your stay at ${escapeHtml(villa)}, Fri, Nov 13, 2026 to Sun, Nov 15, 2026.`);
 });
 
 it('lapsed holds never hide a stay that was paid and then cancelled, even one that lapsed itself', async () => {
@@ -797,7 +814,7 @@ it('lapsed holds never hide a stay that was paid and then cancelled, even one th
 	expect((await t.run((ctx) => ctx.db.get(holds[0])))!.cancelledBy).toBe('system:expiry');
 	await ask('trip-guest@example.com');
 	await settle();
-	expect(mail.trips.map(checkInOf)).toEqual([day(30), day(10)]);
+	expect(mail.trips.map(checkInOf)).toEqual([day(30), day(10)].map(shown));
 });
 
 it('the cooldown runs from when the email was accepted, not from the request', async () => {

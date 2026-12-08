@@ -14,7 +14,6 @@
     "villas": "วิลล่า",
     "experiences": "ประสบการณ์",
     "amenities": "สิ่งอำนวยความสะดวก",
-    "reviews": "รีวิว",
     "contact": "ติดต่อ",
     "book": "จอง",
     "language": "ภาษา",
@@ -30,14 +29,10 @@
     "experience": "ประสบการณ์",
     "amenitiesTitle": "สิ่งอำนวยความสะดวกของรีสอร์ต",
     "amenitiesIntro": "ทุกอย่างที่คุณต้องการสำหรับการพักผ่อนที่น่าจดจำ รวมอยู่ในทุกวิลล่า",
-    "testimonials": "เสียงจากผู้เข้าพัก",
-    "reviewsTitle": "ผู้เข้าพักพูดถึงเราอย่างไร",
-    "reviewsIntro": "รีวิวจริงจากผู้เข้าพักที่ได้สัมผัส {resortName}",
     "location": "ทำเลที่ตั้ง",
     "locationCopy": "{resortName} ตั้งอยู่บนเนินเขาที่มองเห็นอ่าวไทย อยู่ห่างจากชายหาด จุดดำน้ำระดับโลก และตลาดท้องถิ่นเพียงไม่กี่นาที แต่เมื่อเข้ามาในพื้นที่ของเรา คุณจะได้พักผ่อนอย่างเป็นส่วนตัว",
     "beginStay": "เริ่มต้นการพักผ่อนของคุณ",
     "readyTitle": "พร้อมสัมผัส {resortName} แล้วหรือยัง?",
-    "readyCopy": "จองตรงประหยัด 15% เมื่อเทียบกับแพลตฟอร์มออนไลน์ พร้อมบริการรับส่งสนามบินและของต้อนรับ",
     "contactUs": "ติดต่อเรา",
     "viewVillas": "ดูวิลล่า",
     "openInMaps": "เปิดใน Google Maps",
@@ -129,7 +124,6 @@
     "viewDetails": "ดูรายละเอียด",
     "ourVillas": "วิลล่าของเรา",
     "amenities": "สิ่งอำนวยความสะดวก",
-    "whatGuestsSay": "รีวิวจากผู้เข้าพัก",
     "propertyNotFound": "ไม่พบที่พัก",
     "backHome": "กลับหน้าแรก",
     "loadingVilla": "กำลังโหลดวิลล่า...",
@@ -140,7 +134,6 @@
     "explore360First": "ชม 360° ก่อน",
     "directBenefits": "สิทธิประโยชน์จองตรง",
     "verifiedVillas": "วิลล่าที่ตรวจสอบแล้ว",
-    "secureCheckout": "ชำระเงินตัวอย่างอย่างปลอดภัย",
     "hostSupport": "ติดต่อเจ้าของที่พักโดยตรง",
     "unavailableTitle": "ยังโหลดข้อมูลวิลล่าไม่ได้ชั่วคราว",
     "unavailableDetail": "ไม่สามารถเชื่อมต่อรายการวิลล่าได้ในขณะนี้ กรุณาลองอีกครั้งในอีกสักครู่",
@@ -163,9 +156,6 @@
     "directBooking": "จองตรง",
     "reserveTitle": "จองวิลล่าของคุณ",
     "liveInventoryNotice": "กำลังตรวจสอบวิลล่าและห้องว่างจริง...",
-    "demoReadyNotice": "โหมดจองตัวอย่างพร้อมใช้งาน เชื่อมต่อ Convex เพื่อตรวจสอบห้องว่างจริง",
-    "demoSeedNotice": "ยังไม่มีข้อมูลวิลล่าจริงในระบบ จึงใช้โหมดจองตัวอย่าง",
-    "demoUnavailableNotice": "ตอนนี้ตรวจสอบห้องว่างจริงไม่ได้ จึงใช้โหมดจองตัวอย่าง",
     "checkingAvailability": "กำลังตรวจสอบห้องว่าง",
     "availabilityLoadFailed": "โหลดข้อมูลวันว่างบางวันไม่สำเร็จ วันเหล่านั้นจะเลือกไม่ได้จนกว่าจะโหลดสำเร็จ",
     "retryAvailability": "ลองอีกครั้ง",
@@ -212,7 +202,6 @@
     "phoneError": "กรอกหมายเลขโทรศัพท์หรือ WhatsApp ที่ถูกต้องของประเทศที่เลือก หรือใส่ + และรหัสประเทศ",
     "livePaymentNote": "ขั้นต่อไป ระบบจะกันวันที่ไว้ให้และแสดงยอดที่ต้องชำระก่อนคุณจ่ายเงิน",
     "payLinkReady": "บันทึกการจองแล้วและกันวันที่ไว้ให้แล้ว ไปชำระเงินเพื่อจองให้เสร็จ",
-    "demoPaymentNote": "การชำระเงินตัวอย่างจะไม่สร้างการจองจริง",
     "datesBlocked": "วันที่ไม่ว่าง",
     "notAvailable": "{propertyName} ไม่ว่างบางช่วงของการเข้าพักนี้ โปรดเลือกวิลล่าหรือวันที่อื่น",
     "notAvailableShort": "{propertyName} ไม่ว่างในวันที่เลือก โปรดเลือกวิลล่าหรือวันที่อื่น",
@@ -239,15 +228,12 @@
     "reviewSummary": "{propertyName}, ผู้เข้าพัก {guests} คน, {nights} คืน, {checkIn} ถึง {checkOut}",
     "backToTour": "กลับไปที่ทัวร์",
     "saveThisDream": "บันทึกความฝันนี้",
-    "confirmDemoPayment": "ยืนยันการชำระเงินตัวอย่าง",
     "confirmPayment": "ยืนยันการชำระเงิน",
-    "demoPaymentCopy": "เช็กเอาต์ตัวอย่างช่วยให้ทดสอบขั้นตอนจองในเครื่องได้ ไม่มีการตัดบัตรจริง",
     "livePaymentCopy": "การชำระเงินจริงจะยืนยันผ่าน webhook ที่เชื่อถือได้ ไม่ใช่จากหน้าเบราว์เซอร์นี้",
     "bookingId": "รหัสการจอง: {bookingId}",
     "bookingTotalStatus": "รวม: {currency} {total} · สถานะ: {status}",
     "verifying": "กำลังตรวจสอบ...",
     "confirming": "กำลังยืนยัน...",
-    "confirmDemoPaymentCta": "ยืนยันการชำระเงินตัวอย่าง",
     "awaitSecureCheckout": "รอเช็กเอาต์ปลอดภัย",
     "backToBooking": "กลับไปหน้าจอง",
     "liveVerificationUnavailable": "ยังตรวจสอบการจองจริงไม่ได้ โปรดลองอีกครั้งเมื่อเชื่อมต่อบริการจองแล้ว",
@@ -446,13 +432,8 @@
   "Footer": {
     "bookDirect": "จองตรง",
     "enquirySubject": "สอบถามการเข้าพัก — {resortName}",
-    "enquiryBody": "สวัสดีครับ/ค่ะ ต้องการสอบถามรายละเอียดการเข้าพักที่ {resortName}"
-  },
-  "DemoDisclaimer": {
-    "title": "เว็บไซต์ตัวอย่างเท่านั้น",
-    "body": "เว็บไซต์นี้เป็นเดโมสำหรับสาธิตสินค้า การจอง การชำระเงิน ใบแจ้งหนี้ และข้อความที่แสดงเป็นเพียงตัวอย่างเท่านั้น และจะไม่สร้างการจองจริงหรือเรียกเก็บเงินจริง",
-    "confirm": "เข้าใจแล้ว",
-    "close": "ปิดประกาศเว็บไซต์ตัวอย่าง"
+    "enquiryBody": "สวัสดีครับ/ค่ะ ต้องการสอบถามรายละเอียดการเข้าพักที่ {resortName}",
+    "myTrip": "ทริปของฉัน"
   },
   "SEO": {
     "rootTitle": "Auralis Cove Retreat - วิลล่าหรูใน Koh Samui, Thailand",
@@ -484,7 +465,6 @@
     "themeSystem": "ตามระบบ",
     "themeLight": "สว่าง",
     "themeDark": "มืด",
-    "ratingOutOfFive": "{rating} จาก 5 ดาว",
     "galleryThumbnails": "รูปภาพห้องพัก"
   },
   "Resort": {
@@ -504,15 +484,12 @@
     },
     "highlights": {
       "villaTypes": "ประเภทวิลล่า",
-      "guestRating": "คะแนนผู้เข้าพัก",
-      "reviews": "รีวิว",
       "directSavings": "ประหยัดเมื่อจองตรง"
     },
     "locationBullets": {
       "bophut": "5 นาทีถึง Bophut Beach",
       "airport": "15 นาทีจาก Samui Airport",
-      "fisherman": "10 นาทีถึง Fisherman's Village",
-      "transfer": "รวมบริการรับส่งสนามบินส่วนตัว"
+      "fisherman": "10 นาทีถึง Fisherman's Village"
     }
   },
   "Properties": {
@@ -653,14 +630,6 @@
     }
   },
   "Pricing": {
-    "benefits": {
-      "freeAirportPickup": "รับสนามบินฟรี",
-      "welcomeBasket": "ของต้อนรับ",
-      "lateCheckout": "เช็กเอาต์สาย (14:00)",
-      "noServiceFees": "ไม่มีค่าบริการ",
-      "freeCancellation": "ยกเลิกฟรี (48 ชม.)",
-      "directWhatsappSupport": "ช่วยเหลือผ่าน WhatsApp โดยตรง"
-    },
     "compareTitle": "จองตรง เทียบกับ OTA",
     "perNight": "ต่อคืน",
     "forNights": "รวม {count} คืน",
@@ -758,16 +727,10 @@
     "directBookingDiscount": "ส่วนลดจองตรง",
     "total": "รวม",
     "invoiceNumber": "เลขที่ใบแจ้งหนี้",
-    "demoInvoice": "ใบแจ้งหนี้ตัวอย่าง",
     "issueDate": "วันที่ออก",
-    "demoInvoiceNotice": "ใบแจ้งหนี้ตัวอย่างนี้สร้างโดย Auralis Cove Retreat เพื่อสาธิตผลิตภัณฑ์เท่านั้น",
     "receiptNumber": "เลขที่ใบเสร็จ",
-    "demoReceipt": "ใบเสร็จตัวอย่าง",
     "confirmationCode": "รหัสยืนยัน",
-    "demoConfirmation": "การยืนยันตัวอย่าง",
-    "paidDate": "วันที่ชำระเงิน",
-    "paymentMethodDemo": "วิธีชำระเงิน: บัตรตัวอย่างลงท้าย 4242",
-    "paidNotice": "ชำระเต็มจำนวนแล้ว ใบเสร็จนี้ใช้เพื่อสาธิตเท่านั้นและไม่มีการตัดบัตรจริง"
+    "paidDate": "วันที่ชำระเงิน"
   },
   "ServiceCatalog": {
     "title": "สำรวจบริการของเรา",

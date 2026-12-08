@@ -14,7 +14,6 @@
     "villas": "빌라",
     "experiences": "경험",
     "amenities": "편의시설",
-    "reviews": "후기",
     "contact": "문의",
     "book": "예약",
     "language": "언어",
@@ -30,14 +29,10 @@
     "experience": "경험",
     "amenitiesTitle": "리조트 편의시설",
     "amenitiesIntro": "잊지 못할 숙박을 위해 필요한 모든 것이 모든 빌라에 포함되어 있습니다.",
-    "testimonials": "고객 후기",
-    "reviewsTitle": "게스트 후기",
-    "reviewsIntro": "{resortName} 을 경험한 실제 게스트의 후기입니다.",
     "location": "위치",
     "locationCopy": "{resortName} 은 태국만을 내려다보는 언덕에 자리하며, 깨끗한 해변, 세계적인 다이빙 포인트, 활기찬 현지 시장까지 몇 분 거리입니다. 리조트 안으로 들어오면 바깥세상은 자연스럽게 멀어집니다.",
     "beginStay": "숙박 시작하기",
     "readyTitle": "{resortName} 을 경험할 준비가 되셨나요?",
-    "readyCopy": "직접 예약하면 온라인 여행사 대비 15% 절약됩니다. 무료 공항 픽업과 웰컴 어메니티가 포함됩니다.",
     "contactUs": "문의하기",
     "viewVillas": "빌라 보기",
     "openInMaps": "Google 지도에서 열기",
@@ -129,7 +124,6 @@
     "viewDetails": "자세히 보기",
     "ourVillas": "우리 빌라",
     "amenities": "편의시설",
-    "whatGuestsSay": "게스트 후기",
     "propertyNotFound": "숙소를 찾을 수 없습니다",
     "backHome": "홈으로 돌아가기",
     "loadingVilla": "빌라를 불러오는 중...",
@@ -140,7 +134,6 @@
     "explore360First": "먼저 360° 보기",
     "directBenefits": "직접 예약 혜택",
     "verifiedVillas": "검증된 빌라",
-    "secureCheckout": "안전한 데모 결제",
     "hostSupport": "호스트 직접 지원",
     "unavailableTitle": "빌라 정보를 일시적으로 불러올 수 없습니다",
     "unavailableDetail": "지금은 빌라 목록에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.",
@@ -163,9 +156,6 @@
     "directBooking": "직접 예약",
     "reserveTitle": "빌라 예약하기",
     "liveInventoryNotice": "실시간 객실 및 예약 가능 여부를 확인하는 중...",
-    "demoReadyNotice": "데모 예약 모드가 준비되었습니다. Convex 를 연결하면 실시간 가능 여부를 확인할 수 있습니다.",
-    "demoSeedNotice": "실시간 객실 데이터가 아직 준비되지 않아 데모 예약 모드가 활성화되었습니다.",
-    "demoUnavailableNotice": "실시간 예약 가능 여부를 일시적으로 확인할 수 없어 데모 예약 모드가 활성화되었습니다.",
     "checkingAvailability": "예약 가능 여부 확인 중",
     "availabilityLoadFailed": "일부 날짜의 예약 가능 여부를 불러오지 못했습니다. 불러올 때까지 해당 날짜는 선택할 수 없습니다.",
     "retryAvailability": "다시 시도",
@@ -212,7 +202,6 @@
     "phoneError": "선택한 국가의 올바른 전화 또는 WhatsApp 번호를 입력하거나 +와 국가 번호를 포함하세요.",
     "livePaymentNote": "다음 단계에서 날짜를 임시로 확보하고 결제 전에 결제 금액을 보여 드립니다.",
     "payLinkReady": "예약이 저장되었고 날짜가 확보되었습니다. 결제를 진행해 완료하세요.",
-    "demoPaymentNote": "데모 결제는 실제 예약을 생성하지 않습니다.",
     "datesBlocked": "예약 불가 날짜",
     "notAvailable": "{propertyName} 은 이 숙박 기간 중 일부 날짜에 이용할 수 없습니다. 다른 빌라나 날짜를 선택하세요.",
     "notAvailableShort": "{propertyName} 은 해당 날짜에 이용할 수 없습니다. 다른 빌라나 날짜를 선택하세요.",
@@ -239,15 +228,12 @@
     "reviewSummary": "{propertyName}, 게스트 {guests}명, {nights}박, {checkIn}부터 {checkOut}까지.",
     "backToTour": "투어로 돌아가기",
     "saveThisDream": "이 꿈 저장하기",
-    "confirmDemoPayment": "데모 결제 확인",
     "confirmPayment": "결제 확인",
-    "demoPaymentCopy": "데모 결제는 로컬에서 예약 흐름을 테스트하기 위한 것입니다. 실제 카드 결제는 없습니다.",
     "livePaymentCopy": "실제 결제는 신뢰된 결제 webhook 으로 확인되며, 이 브라우저 페이지에서 확인되지 않습니다.",
     "bookingId": "예약 ID: {bookingId}",
     "bookingTotalStatus": "합계: {currency} {total} · 상태: {status}",
     "verifying": "확인 중...",
     "confirming": "확정 중...",
-    "confirmDemoPaymentCta": "데모 결제 확인",
     "awaitSecureCheckout": "안전 결제 대기",
     "backToBooking": "예약으로 돌아가기",
     "liveVerificationUnavailable": "실시간 예약 확인을 사용할 수 없습니다. 예약 서비스가 연결되면 다시 시도하세요.",
@@ -446,13 +432,8 @@
   "Footer": {
     "bookDirect": "직접 예약",
     "enquirySubject": "숙박 문의 — {resortName}",
-    "enquiryBody": "안녕하세요, {resortName} 숙박에 대해 문의드립니다."
-  },
-  "DemoDisclaimer": {
-    "title": "데모 웹사이트입니다",
-    "body": "이 웹사이트는 제품 데모입니다. 여기에 표시되는 예약, 결제, 청구서, 메시지는 데모용이며 실제 예약이나 결제가 생성되지 않습니다.",
-    "confirm": "확인했습니다",
-    "close": "데모 웹사이트 안내 닫기"
+    "enquiryBody": "안녕하세요, {resortName} 숙박에 대해 문의드립니다.",
+    "myTrip": "내 여행"
   },
   "SEO": {
     "rootTitle": "Auralis Cove Retreat - Koh Samui, Thailand 럭셔리 빌라",
@@ -484,7 +465,6 @@
     "themeSystem": "시스템",
     "themeLight": "라이트",
     "themeDark": "다크",
-    "ratingOutOfFive": "5점 만점에 {rating}점",
     "galleryThumbnails": "객실 사진"
   },
   "Resort": {
@@ -504,15 +484,12 @@
     },
     "highlights": {
       "villaTypes": "빌라 유형",
-      "guestRating": "게스트 평점",
-      "reviews": "리뷰",
       "directSavings": "직접 예약 절약"
     },
     "locationBullets": {
       "bophut": "Bophut Beach까지 5분",
       "airport": "Samui Airport에서 15분",
-      "fisherman": "Fisherman's Village까지 10분",
-      "transfer": "프라이빗 공항 이동 포함"
+      "fisherman": "Fisherman's Village까지 10분"
     }
   },
   "Properties": {
@@ -653,14 +630,6 @@
     }
   },
   "Pricing": {
-    "benefits": {
-      "freeAirportPickup": "무료 공항 픽업",
-      "welcomeBasket": "웰컴 바스켓",
-      "lateCheckout": "레이트 체크아웃(오후 2시)",
-      "noServiceFees": "서비스 수수료 없음",
-      "freeCancellation": "무료 취소(48시간)",
-      "directWhatsappSupport": "WhatsApp 직접 지원"
-    },
     "compareTitle": "직접 예약 vs OTA",
     "perNight": "1박 기준",
     "forNights": "{count}박 총액",
@@ -758,16 +727,10 @@
     "directBookingDiscount": "직접 예약 할인",
     "total": "합계",
     "invoiceNumber": "청구서 번호",
-    "demoInvoice": "데모 청구서",
     "issueDate": "발행일",
-    "demoInvoiceNotice": "이 데모 청구서는 Auralis Cove Retreat 제품 시연용으로만 생성되었습니다.",
     "receiptNumber": "영수증 번호",
-    "demoReceipt": "데모 영수증",
     "confirmationCode": "확인 코드",
-    "demoConfirmation": "데모 확인",
-    "paidDate": "결제일",
-    "paymentMethodDemo": "결제 수단: 4242로 끝나는 데모 카드",
-    "paidNotice": "전액 결제됨. 이 영수증은 데모용이며 실제 카드가 청구되지 않았습니다."
+    "paidDate": "결제일"
   },
   "ServiceCatalog": {
     "title": "서비스 둘러보기",

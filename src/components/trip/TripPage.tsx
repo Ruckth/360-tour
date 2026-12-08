@@ -4,7 +4,7 @@ import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { nightsBetween } from "convex/shared/dates";
 import { resortTodayIso } from "convex/shared/time";
-import { Link2Off, MessageCircle } from "lucide-react";
+import { Link2Off, Mail, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localizeHref } from "@/i18n/routing";
@@ -102,20 +102,28 @@ function TripLoading() {
   );
 }
 
-/** Wrong, changed, expired and replaced links all land here, with the same words. */
+/**
+ * Wrong, changed, expired and replaced links all land here, with the same words. While Find my trip can
+ * email a link, asking for a fresh one goes there first, with mail as the second choice; otherwise it is
+ * an email to us. Leaving this secret page loads a new document (plain links).
+ */
 function TripUnavailable() {
   const t = useTranslations("Trip");
   const locale = useLocale();
+  const findTrip = useQuery(api.bookings.tripRecovery.status, {});
   const mail = `mailto:${resort.contactEmail}?subject=${encodeURIComponent(t("freshLinkSubject"))}`;
   return (
-    <section className="mx-auto max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
+    <section data-testid="trip-unavailable" className="mx-auto max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
       <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-gold/10">
         <Link2Off aria-hidden className="size-7 text-gold" />
       </span>
       <h1 className="mt-5 font-serif text-2xl font-semibold text-foreground">{t("unavailableTitle")}</h1>
       <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{t("unavailableCopy")}</p>
       <div className="mt-6 grid gap-3">
-        <Button asChild className="min-h-11"><a href={mail}>{t("askFreshLink")}</a></Button>
+        {findTrip?.available === true ? <>
+          <Button asChild className="min-h-11"><a href={localizeHref("/trip", locale)}>{t("askFreshLink")}</a></Button>
+          <Button asChild variant="outline" className="min-h-11"><a href={mail}><Mail aria-hidden className="size-4" />{t("email")}</a></Button>
+        </> : <Button asChild className="min-h-11"><a href={mail}>{t("askFreshLink")}</a></Button>}
         <Button asChild variant="outline" className="min-h-11">
           <a href={localizeHref("/chat", locale)}><MessageCircle aria-hidden className="size-4" />{t("chat")}</a>
         </Button>

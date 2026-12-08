@@ -14,7 +14,6 @@
     "villas": "ヴィラ",
     "experiences": "体験",
     "amenities": "設備",
-    "reviews": "レビュー",
     "contact": "お問い合わせ",
     "book": "予約",
     "language": "言語",
@@ -30,14 +29,10 @@
     "experience": "体験",
     "amenitiesTitle": "リゾート設備",
     "amenitiesIntro": "思い出に残る滞在に必要なものを、すべてのヴィラにご用意しています。",
-    "testimonials": "お客様の声",
-    "reviewsTitle": "ゲストの声",
-    "reviewsIntro": "{resortName} に滞在した実際のゲストからのレビューです。",
     "location": "ロケーション",
     "locationCopy": "{resortName} はタイ湾を見渡す丘の上にあり、美しいビーチ、世界級のダイビングスポット、活気あるローカルマーケットまで数分です。敷地に入ると、日常の喧騒は自然と遠ざかります。",
     "beginStay": "滞在を始める",
     "readyTitle": "{resortName} を体験する準備はできましたか？",
-    "readyCopy": "直接予約ならオンライン旅行会社より 15% お得です。無料空港送迎とウェルカムアメニティ付き。",
     "contactUs": "お問い合わせ",
     "viewVillas": "ヴィラを見る",
     "openInMaps": "Google マップで開く",
@@ -129,7 +124,6 @@
     "viewDetails": "詳細を見る",
     "ourVillas": "ヴィラ一覧",
     "amenities": "設備",
-    "whatGuestsSay": "ゲストの声",
     "propertyNotFound": "宿泊施設が見つかりません",
     "backHome": "ホームへ戻る",
     "loadingVilla": "ヴィラを読み込み中...",
@@ -140,7 +134,6 @@
     "explore360First": "先に 360°を見る",
     "directBenefits": "直接予約の特典",
     "verifiedVillas": "確認済みヴィラ",
-    "secureCheckout": "安全なデモ決済",
     "hostSupport": "ホスト直接サポート",
     "unavailableTitle": "ヴィラの詳細を一時的に読み込めません",
     "unavailableDetail": "現在ヴィラカタログに接続できません。しばらくしてからもう一度お試しください。",
@@ -163,9 +156,6 @@
     "directBooking": "直接予約",
     "reserveTitle": "ヴィラを予約",
     "liveInventoryNotice": "リアルタイム在庫と空室状況を確認しています...",
-    "demoReadyNotice": "デモ予約モードの準備ができました。Convex を接続するとリアルタイム空室確認ができます。",
-    "demoSeedNotice": "リアルタイム在庫がまだ登録されていないため、デモ予約モードが有効です。",
-    "demoUnavailableNotice": "リアルタイム空室確認が一時的に利用できないため、デモ予約モードが有効です。",
     "checkingAvailability": "空室状況を確認中",
     "availabilityLoadFailed": "一部の日付の空室状況を読み込めませんでした。読み込みが完了するまで、その日は選択できません。",
     "retryAvailability": "再試行",
@@ -212,7 +202,6 @@
     "phoneError": "選択した国の有効な電話番号またはWhatsApp番号を入力するか、+と国番号を付けてください。",
     "livePaymentNote": "次に日程を仮押さえし、お支払い前にお支払い金額を表示します。",
     "payLinkReady": "予約は保存され、日程は仮押さえ済みです。お支払いに進んで完了してください。",
-    "demoPaymentNote": "デモ決済では実際の予約は作成されません。",
     "datesBlocked": "予約不可の日程",
     "notAvailable": "{propertyName} はこの滞在期間の一部で利用できません。別のヴィラまたは日程を選択してください。",
     "notAvailableShort": "{propertyName} はその日程では利用できません。別のヴィラまたは日程を選んでください。",
@@ -239,15 +228,12 @@
     "reviewSummary": "{propertyName}、{guests} 名、{nights} 泊、{checkIn} から {checkOut} まで。",
     "backToTour": "ツアーに戻る",
     "saveThisDream": "この夢を保存",
-    "confirmDemoPayment": "デモ決済を確認",
     "confirmPayment": "支払いを確認",
-    "demoPaymentCopy": "デモ決済はローカルで予約フローをテストするためのものです。実際のカード請求はありません。",
     "livePaymentCopy": "実際の支払いは信頼された決済 webhook により確認され、このブラウザページでは確認されません。",
     "bookingId": "予約ID: {bookingId}",
     "bookingTotalStatus": "合計: {currency} {total} · 状態: {status}",
     "verifying": "確認中...",
     "confirming": "確定中...",
-    "confirmDemoPaymentCta": "デモ決済を確認",
     "awaitSecureCheckout": "安全な決済を待機",
     "backToBooking": "予約へ戻る",
     "liveVerificationUnavailable": "ライブ予約確認を利用できません。予約サービス接続後に再度お試しください。",
@@ -446,13 +432,8 @@
   "Footer": {
     "bookDirect": "直接予約",
     "enquirySubject": "ご宿泊に関するお問い合わせ — {resortName}",
-    "enquiryBody": "こんにちは。{resortName} でのご宿泊について質問があります。"
-  },
-  "DemoDisclaimer": {
-    "title": "デモサイトです",
-    "body": "このウェブサイトは製品デモです。ここに表示される予約、支払い、請求書、メッセージはデモ用であり、実際の予約や請求は発生しません。",
-    "confirm": "理解しました",
-    "close": "デモサイトのお知らせを閉じる"
+    "enquiryBody": "こんにちは。{resortName} でのご宿泊について質問があります。",
+    "myTrip": "マイトリップ"
   },
   "SEO": {
     "rootTitle": "Auralis Cove Retreat - Koh Samui, Thailand のラグジュアリーヴィラ",
@@ -484,7 +465,6 @@
     "themeSystem": "システム",
     "themeLight": "ライト",
     "themeDark": "ダーク",
-    "ratingOutOfFive": "5つ星中 {rating}",
     "galleryThumbnails": "客室の写真"
   },
   "Resort": {
@@ -504,15 +484,12 @@
     },
     "highlights": {
       "villaTypes": "ヴィラタイプ",
-      "guestRating": "ゲスト評価",
-      "reviews": "レビュー",
       "directSavings": "直接予約の割引"
     },
     "locationBullets": {
       "bophut": "Bophut Beach まで5分",
       "airport": "Samui Airport から15分",
-      "fisherman": "Fisherman's Village まで10分",
-      "transfer": "専用空港送迎込み"
+      "fisherman": "Fisherman's Village まで10分"
     }
   },
   "Properties": {
@@ -653,14 +630,6 @@
     }
   },
   "Pricing": {
-    "benefits": {
-      "freeAirportPickup": "無料空港送迎",
-      "welcomeBasket": "ウェルカムバスケット",
-      "lateCheckout": "レイトチェックアウト（14:00）",
-      "noServiceFees": "サービス料なし",
-      "freeCancellation": "無料キャンセル（48時間）",
-      "directWhatsappSupport": "WhatsApp 直接サポート"
-    },
     "compareTitle": "直接予約 vs OTA",
     "perNight": "1泊あたり",
     "forNights": "{count}泊の合計",
@@ -758,16 +727,10 @@
     "directBookingDiscount": "直接予約割引",
     "total": "合計",
     "invoiceNumber": "請求書番号",
-    "demoInvoice": "デモ請求書",
     "issueDate": "発行日",
-    "demoInvoiceNotice": "このデモ請求書は Auralis Cove Retreat の製品デモ用に生成されました。",
     "receiptNumber": "領収書番号",
-    "demoReceipt": "デモ領収書",
     "confirmationCode": "確認コード",
-    "demoConfirmation": "デモ確認",
-    "paidDate": "支払日",
-    "paymentMethodDemo": "支払い方法: 4242 で終わるデモカード",
-    "paidNotice": "全額支払い済み。この領収書はデモ用であり、実際のカード請求はありません。"
+    "paidDate": "支払日"
   },
   "ServiceCatalog": {
     "title": "サービスを探す",
