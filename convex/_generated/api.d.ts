@@ -45,6 +45,7 @@ import type * as bookings_maintenance from "../bookings/maintenance.js";
 import type * as bookings_model from "../bookings/model.js";
 import type * as bookings_occupantRegistration from "../bookings/occupantRegistration.js";
 import type * as bookings_payments_stripe from "../bookings/payments/stripe.js";
+import type * as bookings_payments_stripeCapture from "../bookings/payments/stripeCapture.js";
 import type * as bookings_payments_stripeRefundLedger from "../bookings/payments/stripeRefundLedger.js";
 import type * as bookings_payments_stripeSessions from "../bookings/payments/stripeSessions.js";
 import type * as bookings_private_availabilityWrites from "../bookings/private/availabilityWrites.js";
@@ -589,6 +590,7 @@ declare const fullApi: ApiFromModules<{
   "bookings/model": typeof bookings_model;
   "bookings/occupantRegistration": typeof bookings_occupantRegistration;
   "bookings/payments/stripe": typeof bookings_payments_stripe;
+  "bookings/payments/stripeCapture": typeof bookings_payments_stripeCapture;
   "bookings/payments/stripeRefundLedger": typeof bookings_payments_stripeRefundLedger;
   "bookings/payments/stripeSessions": typeof bookings_payments_stripeSessions;
   "bookings/private/availabilityWrites": typeof bookings_private_availabilityWrites;
