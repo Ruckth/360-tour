@@ -247,7 +247,7 @@
     "verifyingBooking": "Buchung wird geprüft",
     "bookingConfirmed": "Buchung bestätigt",
     "bookingNotConfirmed": "Buchung nicht bestätigt",
-    "confirmedCopy": "Ihre Reservierungsanfrage ist bestätigt. Der Host kann Details zur Anreise, zum Flughafentransfer und zu besonderen Wünschen nachreichen.",
+    "confirmedCopy": "Ihre Zahlung ist eingegangen und Ihr Aufenthalt ist bestätigt. Kontaktieren Sie uns jederzeit zu Ihrer Anreise oder zu besonderen Wünschen.",
     "notConfirmedCopy": "Wir konnten über diesen Link keine bezahlte Buchung bestätigen.",
     "reference": "Referenz: {reference}",
     "returnHome": "Zur Startseite",
@@ -805,7 +805,7 @@
     "accept": "Erlauben"
   },
   "Legal": {
-    "lastUpdated": "Zuletzt aktualisiert am 7. Dezember 2026",
+    "lastUpdated": "Zuletzt aktualisiert am 8. Dezember 2026",
     "returnHome": "Zur Startseite",
     "contactTitle": "Kontakt",
     "privacy": {
@@ -828,10 +828,6 @@
       "title": "Nutzungs- und Buchungsbedingungen",
       "statusTitle": "Aktueller Stand der Website",
       "statusBody": "Diese Website enthält ein Demonstrations-Resort und Beispielinhalte zu Unterkünften. Bestätigen Sie Identität, Verfügbarkeit, Preis und Buchungsbedingungen jeder echten Unterkunft mit dem Gastgeber, bevor Sie bezahlen. Eine echte Buchung ist erst nach verifizierter Zahlung oder ausdrücklicher Bestätigung durch den Gastgeber bestätigt.",
-      "bookingTitle": "Buchungen und Zahlung",
-      "bookingBody": "Eine Buchungsanfrage beginnt als ausstehend und reserviert keine Daten. Unbezahlte ausstehende Anfragen verfallen nach 24 Stunden. Wenn die Live-Zahlung verfügbar ist, erfolgt die Zahlung über Stripe. Die Buchungsseite muss den Status „bestätigt“ anzeigen, bevor Sie sich auf eine Reservierung verlassen.",
-      "changesTitle": "Änderungen und Stornierung",
-      "changesBody": "Wenden Sie sich bei Änderungen, Stornierungen, Erstattungen und Anreisedetails an den Gastgeber. Unterkunftsspezifische Stornierungs- oder Erstattungsbedingungen sollten mitgeteilt werden, bevor eine echte Zahlung entgegengenommen wird.",
       "contact": "Bei Fragen zur Buchung schreiben Sie an <link>{email}</link>."
     },
     "choice": {

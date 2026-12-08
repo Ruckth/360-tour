@@ -247,7 +247,7 @@
     "verifyingBooking": "Verifying booking",
     "bookingConfirmed": "Booking confirmed",
     "bookingNotConfirmed": "Booking not confirmed",
-    "confirmedCopy": "Your reservation request is confirmed. The host can follow up with arrival details, airport pickup, and any special requests.",
+    "confirmedCopy": "Your payment is received and your stay is confirmed. Contact us any time about your arrival or any special requests.",
     "notConfirmedCopy": "We could not verify a paid booking from this link.",
     "reference": "Reference: {reference}",
     "returnHome": "Return Home",
@@ -805,7 +805,7 @@
     "accept": "Allow"
   },
   "Legal": {
-    "lastUpdated": "Last updated 7 December 2026",
+    "lastUpdated": "Last updated 8 December 2026",
     "returnHome": "Return home",
     "contactTitle": "Contact",
     "privacy": {
@@ -828,10 +828,6 @@
       "title": "Terms of use and booking",
       "statusTitle": "Current site status",
       "statusBody": "This site includes a demonstration resort and example property content. Confirm the identity, availability, price, and booking terms of any real accommodation with the host before paying. A live booking is confirmed only after verified payment or explicit host confirmation.",
-      "bookingTitle": "Bookings and payment",
-      "bookingBody": "A booking request starts as pending and does not reserve dates. Unpaid pending requests expire after 24 hours. If live checkout is available, payment takes place through Stripe. The booking page must show confirmed status before you rely on a reservation.",
-      "changesTitle": "Changes and cancellation",
-      "changesBody": "Contact the host about changes, cancellations, refunds, and arrival details. Any property-specific cancellation or refund terms should be provided before a real payment is taken.",
       "contact": "Email <link>{email}</link> with booking questions."
     },
     "choice": {

@@ -247,7 +247,7 @@
     "verifyingBooking": "正在验证预订",
     "bookingConfirmed": "预订已确认",
     "bookingNotConfirmed": "预订未确认",
-    "confirmedCopy": "您的预订请求已确认。房东会跟进抵达详情、机场接送和特殊需求。",
+    "confirmedCopy": "我们已收到您的付款，您的入住已确认。如对抵达或任何特殊需求有疑问，请随时联系我们。",
     "notConfirmedCopy": "我们无法通过此链接验证已付款预订。",
     "reference": "参考：{reference}",
     "returnHome": "返回首页",
@@ -805,7 +805,7 @@
     "accept": "允许"
   },
   "Legal": {
-    "lastUpdated": "最后更新：2026 年 12 月 7 日",
+    "lastUpdated": "最后更新：2026 年 12 月 8 日",
     "returnHome": "返回首页",
     "contactTitle": "联系我们",
     "privacy": {
@@ -828,10 +828,6 @@
       "title": "使用与预订条款",
       "statusTitle": "网站当前状态",
       "statusBody": "本网站包含一个演示度假村和示例房源内容。付款前，请向房东确认任何真实住宿的身份、空房情况、价格和预订条款。真实预订仅在付款经过验证或房东明确确认后才算确认。",
-      "bookingTitle": "预订与付款",
-      "bookingBody": "预订请求最初为待处理状态，不会锁定日期。未付款的待处理请求将在 24 小时后失效。如果可以进行真实付款，付款将通过 Stripe 完成。在您依赖某项预订之前，预订页面必须显示已确认状态。",
-      "changesTitle": "变更与取消",
-      "changesBody": "如需变更、取消、退款或了解抵达详情，请联系房东。任何房源特定的取消或退款条款应在收取真实付款之前提供。",
       "contact": "如有预订问题，请发送电子邮件至 <link>{email}</link>。"
     },
     "choice": {

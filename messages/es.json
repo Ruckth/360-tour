@@ -247,7 +247,7 @@
     "verifyingBooking": "Verificando reserva",
     "bookingConfirmed": "Reserva confirmada",
     "bookingNotConfirmed": "Reserva no confirmada",
-    "confirmedCopy": "Su solicitud de reserva está confirmada. El anfitrión puede enviar detalles de llegada, traslado desde el aeropuerto y solicitudes especiales.",
+    "confirmedCopy": "Hemos recibido tu pago y tu estancia está confirmada. Contáctanos cuando quieras sobre tu llegada o cualquier petición especial.",
     "notConfirmedCopy": "No pudimos verificar una reserva pagada desde este enlace.",
     "reference": "Referencia: {reference}",
     "returnHome": "Volver al inicio",
@@ -805,7 +805,7 @@
     "accept": "Permitir"
   },
   "Legal": {
-    "lastUpdated": "Última actualización: 7 de diciembre de 2026",
+    "lastUpdated": "Última actualización: 8 de diciembre de 2026",
     "returnHome": "Volver al inicio",
     "contactTitle": "Contacto",
     "privacy": {
@@ -828,10 +828,6 @@
       "title": "Condiciones de uso y de reserva",
       "statusTitle": "Estado actual del sitio",
       "statusBody": "Este sitio incluye un resort de demostración y contenido de alojamientos de ejemplo. Antes de pagar, confirma con el anfitrión la identidad, la disponibilidad, el precio y las condiciones de reserva de cualquier alojamiento real. Una reserva real solo se confirma tras un pago verificado o una confirmación explícita del anfitrión.",
-      "bookingTitle": "Reservas y pago",
-      "bookingBody": "Una solicitud de reserva empieza como pendiente y no reserva fechas. Las solicitudes pendientes sin pagar caducan a las 24 horas. Si el pago en línea está disponible, el pago se realiza a través de Stripe. La página de la reserva debe mostrar el estado confirmado antes de que cuentes con una reserva.",
-      "changesTitle": "Cambios y cancelación",
-      "changesBody": "Contacta con el anfitrión para cambios, cancelaciones, reembolsos y detalles de llegada. Cualquier condición de cancelación o reembolso específica del alojamiento debe facilitarse antes de que se cobre un pago real.",
       "contact": "Escribe a <link>{email}</link> si tienes preguntas sobre reservas."
     },
     "choice": {

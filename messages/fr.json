@@ -247,7 +247,7 @@
     "verifyingBooking": "Vérification de la réservation",
     "bookingConfirmed": "Réservation confirmée",
     "bookingNotConfirmed": "Réservation non confirmée",
-    "confirmedCopy": "Votre demande de réservation est confirmée. L’hôte pourra vous transmettre les détails d’arrivée, le transfert aéroport et les demandes spéciales.",
+    "confirmedCopy": "Votre paiement est reçu et votre séjour est confirmé. Contactez-nous à tout moment au sujet de votre arrivée ou de toute demande particulière.",
     "notConfirmedCopy": "Nous n’avons pas pu vérifier une réservation payée depuis ce lien.",
     "reference": "Référence : {reference}",
     "returnHome": "Retour à l’accueil",
@@ -805,7 +805,7 @@
     "accept": "Autoriser"
   },
   "Legal": {
-    "lastUpdated": "Dernière mise à jour : 7 décembre 2026",
+    "lastUpdated": "Dernière mise à jour : 8 décembre 2026",
     "returnHome": "Retour à l’accueil",
     "contactTitle": "Nous contacter",
     "privacy": {
@@ -828,10 +828,6 @@
       "title": "Conditions d’utilisation et de réservation",
       "statusTitle": "État actuel du site",
       "statusBody": "Ce site comprend un complexe de démonstration et des contenus d’hébergement d’exemple. Avant de payer, confirmez auprès de l’hôte l’identité, la disponibilité, le prix et les conditions de réservation de tout hébergement réel. Une réservation réelle n’est confirmée qu’après un paiement vérifié ou une confirmation explicite de l’hôte.",
-      "bookingTitle": "Réservations et paiement",
-      "bookingBody": "Une demande de réservation commence en attente et ne bloque pas de dates. Les demandes en attente non payées expirent au bout de 24 heures. Si le paiement en ligne est disponible, il s’effectue via Stripe. La page de réservation doit afficher le statut confirmé avant que vous ne comptiez sur une réservation.",
-      "changesTitle": "Modifications et annulation",
-      "changesBody": "Contactez l’hôte pour les modifications, annulations, remboursements et détails d’arrivée. Les conditions d’annulation ou de remboursement propres à un hébergement doivent être communiquées avant tout paiement réel.",
       "contact": "Écrivez à <link>{email}</link> pour toute question sur les réservations."
     },
     "choice": {

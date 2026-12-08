@@ -247,7 +247,7 @@
     "verifyingBooking": "Verifica prenotazione",
     "bookingConfirmed": "Prenotazione confermata",
     "bookingNotConfirmed": "Prenotazione non confermata",
-    "confirmedCopy": "La tua richiesta di prenotazione è confermata. L’host potrà seguire con dettagli di arrivo, transfer aeroportuale e richieste speciali.",
+    "confirmedCopy": "Il tuo pagamento è stato ricevuto e il tuo soggiorno è confermato. Contattaci in qualsiasi momento per il tuo arrivo o per richieste speciali.",
     "notConfirmedCopy": "Non siamo riusciti a verificare una prenotazione pagata da questo link.",
     "reference": "Riferimento: {reference}",
     "returnHome": "Torna alla home",
@@ -805,7 +805,7 @@
     "accept": "Consenti"
   },
   "Legal": {
-    "lastUpdated": "Ultimo aggiornamento: 7 dicembre 2026",
+    "lastUpdated": "Ultimo aggiornamento: 8 dicembre 2026",
     "returnHome": "Torna alla home",
     "contactTitle": "Contatti",
     "privacy": {
@@ -828,10 +828,6 @@
       "title": "Condizioni d’uso e di prenotazione",
       "statusTitle": "Stato attuale del sito",
       "statusBody": "Questo sito include un resort dimostrativo e contenuti di esempio sugli alloggi. Prima di pagare, conferma con l’host l’identità, la disponibilità, il prezzo e le condizioni di prenotazione di qualsiasi alloggio reale. Una prenotazione reale è confermata solo dopo un pagamento verificato o una conferma esplicita dell’host.",
-      "bookingTitle": "Prenotazioni e pagamento",
-      "bookingBody": "Una richiesta di prenotazione parte come in attesa e non blocca le date. Le richieste in attesa non pagate scadono dopo 24 ore. Se il pagamento online è disponibile, avviene tramite Stripe. La pagina della prenotazione deve mostrare lo stato confermato prima che tu faccia affidamento su una prenotazione.",
-      "changesTitle": "Modifiche e cancellazione",
-      "changesBody": "Contatta l’host per modifiche, cancellazioni, rimborsi e dettagli sull’arrivo. Eventuali condizioni di cancellazione o rimborso specifiche dell’alloggio dovrebbero essere fornite prima che venga effettuato un pagamento reale.",
       "contact": "Scrivi a <link>{email}</link> per domande sulle prenotazioni."
     },
     "choice": {
