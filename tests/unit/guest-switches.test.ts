@@ -97,5 +97,10 @@ describe("guest switches under the real Convex provider", () => {
     await mount(useRememberMeOffered);
     await answer({ value: { rememberGuestDetails: false } });
     expect(kept()).toBe(true);
+    // A later change to off, after an on period, clears again.
+    await answer(ON);
+    rememberGuest(mia);
+    await answer(OFF);
+    expect(kept()).toBe(false);
   });
 });
