@@ -123,3 +123,27 @@ it('flags URL writes in app effects that could abort a navigation, and honours a
   // Tests drive routers from effects freely; the rule covers app code.
   expect(await ids(write, 'tests/unit/fixture.tsx')).not.toContain(rule);
 });
+
+it('rejects fresh object literals passed to useQueries while allowing memoized and module-constant requests', async () => {
+  const eslint = new ESLint();
+  const filePath = 'src/components/checkout/guard-fixture.tsx';
+  const rule = 'convex-react/stable-use-queries';
+  const ids = async (source: string, path = filePath) => (await eslint.lintText(source, { filePath: path }))[0].messages.map(m => m.ruleId);
+  expect((await eslint.calculateConfigForFile(filePath)).rules[rule]).toEqual([2]);
+  for (const bad of [
+    'import { useQueries } from "convex/react"; export function A() { return useQueries({ a: { query: q, args: {} } }); }',
+    'import { useQueries } from "convex/react"; export function A(open: boolean) { return useQueries(open ? { a: { query: q, args: {} } } : {}); }',
+    'import { useQueries } from "convex/react"; const EMPTY = {}; export function A(open: boolean) { return useQueries(open ? { a: { query: q, args: {} } } : EMPTY); }',
+    'import { useQueries as readMany } from "convex/react"; export function A() { const req = {}; return readMany(req); }',
+    'import { useQueries } from "convex/react"; export function A() { return useQueries(Object.fromEntries([])); }',
+  ]) {
+    expect(await ids(bad), bad).toContain(rule);
+  }
+  for (const good of [
+    'import { useMemo } from "react"; import { useQueries } from "convex/react"; const EMPTY = {}; export function A(open: boolean) { const req = useMemo(() => (open ? { a: { query: q, args: {} } } : EMPTY), [open]); return useQueries(req); }',
+    'import { useQueries } from "convex/react"; const ON = { a: { query: q, args: {} } }; const OFF = {}; export function A(open: boolean) { return useQueries(open ? ON : OFF); }',
+  ]) {
+    expect(await ids(good), good).not.toContain(rule);
+  }
+  expect(await ids('useQueries({}); export {};', 'tests/unit/fixture.ts')).not.toContain(rule);
+});
