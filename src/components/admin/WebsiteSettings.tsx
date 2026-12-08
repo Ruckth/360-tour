@@ -26,6 +26,15 @@ export function WebsiteSettings({ settings }: { settings: Saved }) {
   );
 }
 
+/** For the Settings history Restore question: how restoring `snapshot` changes the guest switches, if at all. */
+export function restoredSwitchesNote(snapshot: unknown, current: GuestSwitches): string {
+  const { siteMode, allInRates } = (typeof snapshot === "object" && snapshot !== null ? snapshot : {}) as Partial<Record<keyof GuestSwitches, unknown>>;
+  return [
+    (siteMode === "demo" || siteMode === "live") && siteMode !== current.siteMode ? ` This also sets the guest website to ${siteMode === "live" ? "Live" : "Demo"}.` : "",
+    typeof allInRates === "boolean" && allInRates !== current.allInRates ? ` It also turns ${allInRates ? "on" : "off"} “Nightly rates include VAT and service charge”.` : "",
+  ].join("");
+}
+
 const MODE_HINT: Record<GuestSwitches["siteMode"], string> = {
   demo: "Guests are told this is a demonstration resort, on the Terms and by the AI concierge.",
   live: "The Terms and the AI concierge present your Settings, such as check-in times and the cancellation policy, as the resort's policy.",

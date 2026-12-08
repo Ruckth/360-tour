@@ -46,6 +46,8 @@ export function TransferChecksView() {
   const canRecord = access.capabilities.bookings;
   const toast = useToast();
   if (queue === undefined) return <div className="flex justify-center p-8"><Spinner /></div>;
+  // Switched off with nothing left over: say so, rather than show only empty lists.
+  const idle = !queue.offered && !queue.waiting.length && !queue.notSent.length && !queue.exceptions.length;
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6 p-4 md:p-6">
       <header className="space-y-1">
@@ -56,9 +58,11 @@ export function TransferChecksView() {
           Find each credit on the bank statement. Match by booking reference, exact amount and time; the QR carries no reference.
         </p>
       </header>
-      {!queue.tillReady && (
+      {idle ? (
+        <p role="status" className="text-sm font-medium">Guest bank transfer is off. Nothing to check.</p>
+      ) : !queue.tillReady && (
         <Alert><AlertDescription>
-          This till takes payments through the new payments panel, which cannot confirm guest transfers yet. Close open checks and record any money to resolve.
+          This till takes payments through the new payments panel, which cannot confirm guest transfers yet. Close open checks{canRecord ? " and record any money to resolve" : ""}.
         </AlertDescription></Alert>
       )}
       <Section title="To check" empty="No transfers waiting." count={queue.waiting.length}>

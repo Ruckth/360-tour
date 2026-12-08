@@ -200,7 +200,7 @@ it('shows owners every section and Approvals without a count when nothing waits'
   as('owner');
   await render();
   expect(state.replace).not.toHaveBeenCalled();
-  expect(sidebarLinks()).toEqual(['Today', 'Chats', 'Hotel bookings', 'Staff bookings', 'Checkout', 'Transfers', 'Customers', 'Stock', 'Business facts', 'Properties', 'Leads', 'Marketing', 'Settings', 'My services']);
+  expect(sidebarLinks()).toEqual(['Today', 'Chats', 'Hotel bookings', 'Staff bookings', 'Checkout', 'Guest transfers', 'Customers', 'Stock', 'Business facts', 'Properties', 'Leads', 'Marketing', 'Settings', 'My services']);
   expect(document.querySelector('[data-sidebar="sidebar"] a[href="/service-fulfillment"]')?.textContent?.trim()).toBe('My services');
   expect(approvals()?.textContent).toBe('Approvals');
   expect(document.querySelector('[data-approval-count]')).toBeNull();

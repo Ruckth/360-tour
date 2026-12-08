@@ -3,7 +3,8 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Doc, Id } from "convex/_generated/dataModel";
-import { mergeSiteSettings } from "convex/shared/siteSettings";
+import { LIVE_POLICY_ERROR, mergeSiteSettings } from "convex/shared/siteSettings";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConfigurationHistoryRecords, RecordHistoryPanel } from "@/components/admin/RecordHistoryPanel";
 import { AdminSettingsView } from "@/components/admin/AdminSettingsView";
@@ -189,6 +190,41 @@ it("refreshes the edited fields from a successful restoration without overwritin
   expect(button(RESTORE).disabled).toBe(false);
   expect(button("Save")).toBeUndefined();
 });
+it("says when restoring also changes the guest website switches (WIRE-1a)", async () => {
+  state.settings = { ...state.settings, siteMode: "live", allInRates: false };
+  state.history = [{ ...event, before: { ...event.before, siteMode: "demo", allInRates: true } }];
+  state.confirm.mockResolvedValue(false);
+  await render(createElement(AdminSettingsView));
+  await openHistory();
+  await click(RESTORE);
+  expect(state.confirm).toHaveBeenCalledWith(expect.objectContaining({
+    description: expect.stringContaining("This also sets the guest website to Demo. It also turns on “Nightly rates include VAT and service charge”."),
+  }));
+  // A snapshot from before the switches existed keeps them, so nothing is said.
+  state.history = [event];
+  await render(createElement(AdminSettingsView));
+  await click(RESTORE);
+  expect(state.confirm).toHaveBeenLastCalledWith(expect.objectContaining({ description: expect.not.stringContaining("guest website") }));
+});
+
+it("shows the owner the server's go-live refusal on a Business save and a restore, as production sends it (WIRE-1a)", async () => {
+  // Production hides an error's message but keeps a ConvexError's data.
+  const refusal = () => Object.assign(new ConvexError(LIVE_POLICY_ERROR), { message: "[CONVEX M(settings/settings:update)] [Request ID: 1] Server Error" });
+  state.settings = { ...state.settings, siteMode: "live" };
+  state.update.mockRejectedValue(refusal());
+  state.restore.mockRejectedValue(refusal());
+  await render(createElement(AdminSettingsView));
+  await change("New name");
+  await click("Save");
+  expect(document.body.textContent).toContain(LIVE_POLICY_ERROR);
+  expect(document.body.textContent).not.toContain("Server Error");
+  await click("Discard");
+  await openHistory();
+  await click(RESTORE);
+  expect(document.body.textContent).toContain(LIVE_POLICY_ERROR);
+  expect(document.body.textContent).not.toContain("Server Error");
+});
+
 it("does not restore when the confirm is cancelled", async () => {
   state.confirm.mockResolvedValue(false);
   await render(createElement(AdminSettingsView));

@@ -291,7 +291,10 @@ describe('guest bank transfer', () => {
 
   it("closes the check instead of starting the staff window when the stay can no longer take the payment", async () => {
     const { t, owner, stay, get, turnOn, begin, sent } = await setup();
+    // The staff page says when guests aren't offered transfer (WIRE-1a).
+    expect((await owner.query(api.bookings.transferChecks.queue, {})).offered).toBe(false);
     await turnOn();
+    expect((await owner.query(api.bookings.transferChecks.queue, {})).offered).toBe(true);
     const bookingId = await stay();
     const { checkId } = await begin(bookingId);
     // A stay cancelled by a path outside the lock (data repair, an older writer) never gets a "we're checking" promise.

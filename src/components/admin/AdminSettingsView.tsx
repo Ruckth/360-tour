@@ -45,7 +45,7 @@ import { useStaffAccess } from "./staff-access";
 import { NumberField } from "./marketing/MarketingBits";
 import { TeamSettings } from "./TeamSettings";
 import { GuestPaymentsSettings } from "./GuestPaymentsSettings";
-import { WebsiteSettings } from "./WebsiteSettings";
+import { restoredSwitchesNote, WebsiteSettings } from "./WebsiteSettings";
 import { BranchesSettings } from "./branch/BranchesSettings";
 import { sourceLabel } from "./labels";
 import { personLabel } from "./person-label";
@@ -450,7 +450,7 @@ function SettingsForm({ section, settings, readOnly = false, onDirtyChange }: { 
       && (snapshot as { ai?: { fastReplies?: unknown } }).ai?.fastReplies === true;
     const ok = await confirm({
       title: "Restore settings to before this change?",
-      description: `This puts every settings tab back as it was before this change: business, booking rules, AI assistant and email, not just this tab. Extra AI instructions stay as they are.${restoresFast ? ` This turns fast replies back on. ${FAST_REPLIES_COST}` : ""}`,
+      description: `This puts every settings tab back as it was before this change: business, booking rules, AI assistant and email, not just this tab. Extra AI instructions stay as they are.${restoredSwitchesNote(snapshot, settings)}${restoresFast ? ` This turns fast replies back on. ${FAST_REPLIES_COST}` : ""}`,
       confirmLabel: "Restore settings",
     });
     if (!ok || pending.current) return;

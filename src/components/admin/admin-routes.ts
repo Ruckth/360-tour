@@ -150,7 +150,7 @@ export const ADMIN_NAV: readonly AdminNavItem[] = [
   },
   { href: "/admin/checkout", label: "Checkout", icon: ShoppingBag, tabBar: true, keywords: ["POS", "pay", "orders", "receipt", "till", "bill"] },
   // W1a guest bank transfers staff check; for staff with Checkout (admin-access.ts).
-  { href: "/admin/transfers", label: "Transfers", icon: Landmark, keywords: ["bank transfer", "PromptPay", "payment checks", "money arrived"] },
+  { href: "/admin/transfers", label: "Guest transfers", icon: Landmark, keywords: ["bank transfer", "PromptPay", "payment checks", "money arrived"] },
   { href: "/admin/customers", label: "Customers", icon: UsersRound, keywords: ["guests", "payers", "profiles", "contacts", "duplicates", "merge"] },
   {
     href: adminStockPath(ADMIN_STOCK_DEFAULT),

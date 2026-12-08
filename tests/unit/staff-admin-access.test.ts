@@ -92,7 +92,7 @@ describe("Transfers, for staff with Checkout (W1a, WIRE-1a)", () => {
 
   it("opens the page by address only for them, and no longer sends it to Chats", () => {
     expect(adminRedirectPath("/admin/transfers")).toBeNull();
-    expect(adminNavItem("/admin/transfers")?.label).toBe("Transfers");
+    expect(adminNavItem("/admin/transfers")?.label).toBe("Guest transfers");
     expect(adminPageAllowed("/admin/transfers", null, manager.capabilities)).toBe(true);
     expect(adminPageAllowed("/admin/transfers", null, { ...manager.capabilities, checkout: false })).toBe(false);
     expect(adminAccessRedirect("/admin/transfers", null, cashier)).toBeNull();

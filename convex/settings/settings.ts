@@ -1,5 +1,5 @@
 import { settingsPublicProfileResult } from './validators';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import { adminQuery, internalQuery, publicQuery, staffAccess, staffMutation, type MutationCtx, type QueryCtx } from '../auth/model';
 import { BOOKING_RULE_RANGES, bookingRulesValidator, BUSINESS_FIELDS, hasOwnCancellationPolicy, LIVE_POLICY_ERROR, mergeSiteSettings, resolveBookingRules, siteModeValidator, validateSettingsInput, type BookingRules, type EffectiveSettings, type GuestSwitches, type SettingsInput, type SiteMode } from '../shared/siteSettings';
 import { settingsSnapshot } from './configurationWriter';
@@ -226,9 +226,9 @@ export const restore = staffMutation({
 	}
 });
 
-/** Refuses a write that would leave the site live without the owner's own cancellation policy. */
+/** Refuses a write that would leave the site live without the owner's own cancellation policy. A ConvexError, so production shows owners the reason. */
 function assertLivePolicy(siteMode: SiteMode, policy: string) {
-	if (siteMode === 'live' && !hasOwnCancellationPolicy(policy)) throw new Error(LIVE_POLICY_ERROR);
+	if (siteMode === 'live' && !hasOwnCancellationPolicy(policy)) throw new ConvexError(LIVE_POLICY_ERROR);
 }
 
 /** Only the switches given; an omitted one keeps its saved value. */

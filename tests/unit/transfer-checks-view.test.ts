@@ -42,7 +42,7 @@ const credit = {
   creditId: "credit1", checkId: "check2", checkReference: "ANN-2611", checkState: "closed", checkAmountMinor: 500_000, guestName: "Ann",
   reference: "FT 2611-0001", amountMinor: 400_000, receivedAt: NOW, note: "Arrived after the window", recordedAt: NOW, recordedBy: "desk@example.com",
 };
-const queue = (patch: Record<string, unknown> = {}) => ({ waiting: [], notSent: [], recent: [], exceptions: [], tillReady: true, ...patch });
+const queue = (patch: Record<string, unknown> = {}) => ({ waiting: [], notSent: [], recent: [], exceptions: [], tillReady: true, offered: true, ...patch });
 
 let root: Root;
 let host: HTMLDivElement;
@@ -84,6 +84,28 @@ afterEach(async () => {
 });
 
 describe("staff guest transfers (W1a)", () => {
+  it("says guest bank transfer is off when it is and nothing is left to check (WIRE-1a)", async () => {
+    const OFF = "Guest bank transfer is off. Nothing to check.";
+    state.queue = queue({ offered: false, tillReady: false });
+    await render("cashier");
+    expect(host.textContent).toContain(OFF);
+    expect(host.textContent).not.toContain("new payments panel");
+    // Checks made before it was switched off still show, with the till notice.
+    state.queue = queue({ offered: false, tillReady: false, waiting: [row()] });
+    await render("cashier");
+    expect(host.textContent).not.toContain(OFF);
+    expect(host.textContent).toContain("new payments panel");
+  });
+
+  it("asks only staff who can record money to resolve it, on a till that can't confirm transfers (WIRE-1a)", async () => {
+    state.queue = queue({ tillReady: false });
+    await render("cashier");
+    expect(host.textContent).toContain("cannot confirm guest transfers yet. Close open checks.");
+    expect(host.textContent).not.toContain("record any money");
+    await render("owner");
+    expect(host.textContent).toContain("Close open checks and record any money to resolve.");
+  });
+
   it("gives a till-only cashier a way back to the till; others have the sidebar (WIRE-1a)", async () => {
     state.queue = queue();
     await render("cashier");
