@@ -965,8 +965,9 @@ async function refreshRefundNotes(ctx: MutationCtx, tender: HostedMethod | undef
       if (tender !== 'promptpay') {
         const paragraph = `${CARD_TOTAL_NOTE}${money(cumulative, currency)} refunded in total on charge ${chargeId}, and does not say whether that total still includes this failed refund.`
           + ` If the charge's refunded total in Stripe leaves it out, the stay no longer counts the ${money(kept, currency)} you were told to send another way:`
-          + ' record that as a refund on the stay, by the way you sent it and not as a Stripe refund. If the total still includes it, there is nothing to record.';
-        const at = row.note?.indexOf(CARD_TOTAL_NOTE) ?? -1;
+          + ` record that as a refund on the stay, by the way you sent it and not as a Stripe refund.${CARD_TOTAL_END}`;
+        // Replace only our own paragraph at the end; a staff note that quotes it stays whole.
+        const at = row.note?.endsWith(CARD_TOTAL_END) ? row.note.lastIndexOf(CARD_TOTAL_NOTE) : -1;
         await ctx.db.patch(row._id, { state: 'review', nextCheckAt: undefined, note: at >= 0 ? `${row.note!.slice(0, at)}${paragraph}` : appendNote(row.note, paragraph) });
       }
       continue;
@@ -981,6 +982,7 @@ async function refreshRefundNotes(ctx: MutationCtx, tender: HostedMethod | undef
 }
 
 const CARD_TOTAL_NOTE = 'Stripe has since reported ';
+const CARD_TOTAL_END = ' If the total still includes it, there is nothing to record.';
 
 /** The state, check date, kept count and note a refund status gets (see recordRefundState). */
 async function refundStatusFacts(ctx: MutationCtx, refund: { refundId: string; paymentIntentId: string; chargeId?: string; amount: number; currency: string },

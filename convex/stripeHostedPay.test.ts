@@ -524,21 +524,22 @@ it('sends a failed card refund back to staff, not counted twice, when a later ca
   await deliver(h.t, event('refund.failed', refund('re_fa', 'pi_cardfail', 'ch_cardfail', 2000, 'failed'), { created: t0 + 1 }));
   const [failed] = (await h.issues()).review;
   expect(failed).toMatchObject({ objectId: 're_fa', countedInLedger: 2000 });
-  await h.owner.mutation(api.bookings.payments.stripe.resolveHostedPaymentIssue, { id: failed.id, note: 'Sent ฿20.00 by bank transfer.' });
+  // The staff note quotes the system's opening words; it must survive the reopen whole.
+  await h.owner.mutation(api.bookings.payments.stripe.resolveHostedPaymentIssue, { id: failed.id, note: 'Stripe has since reported it failed. Sent ฿20.00 by bank transfer.' });
   // Stripe does not say whether amount_refunded still includes a failed refund. Here it does not.
   await deliver(h.t, event('refund.created', refund('re_fb', 'pi_cardfail', 'ch_cardfail', 3000, 'pending'), { created: t0 + 2 }));
   expect(await charge(3000, t0 + 2)).toBe(200);
   expect((await h.read(mine)).amountRefunded).toBe(3000);
   const [back] = (await h.issues()).review;
   expect(back).toMatchObject({ id: failed.id, objectId: 're_fa', countedInLedger: 2000 });
-  expect(back.note).toContain('Sent ฿20.00 by bank transfer. Stripe has since reported ฿30.00 refunded in total on charge ch_cardfail');
+  expect(back.note).toContain('Stripe has since reported it failed. Sent ฿20.00 by bank transfer. Stripe has since reported ฿30.00 refunded in total on charge ch_cardfail');
   expect(back.note).toContain('record that as a refund on the stay, by the way you sent it and not as a Stripe refund');
   // Another raise updates the same paragraph instead of adding one.
   await deliver(h.t, event('refund.created', refund('re_fc', 'pi_cardfail', 'ch_cardfail', 1000, 'pending'), { created: t0 + 3 }));
   expect(await charge(4000, t0 + 3)).toBe(200);
   const [again] = (await h.issues()).review;
-  expect(again.note).toContain('Sent ฿20.00 by bank transfer. Stripe has since reported ฿40.00 refunded in total');
-  expect(again.note!.split('Stripe has since reported')).toHaveLength(2);
+  expect(again.note).toContain('Stripe has since reported it failed. Sent ฿20.00 by bank transfer. Stripe has since reported ฿40.00 refunded in total');
+  expect(again.note!.split('Stripe has since reported')).toHaveLength(3);
 });
 
 it('catches a Thai QR charge up when staff link a hand-entered refund that belongs to another charge', async () => {
