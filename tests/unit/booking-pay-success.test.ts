@@ -317,6 +317,41 @@ describe("WIRE-1 ways to pay on the pay page", () => {
     expect(client.action.mock.calls[0][1]).toEqual({ bookingId: "b1", accessToken: "secret", method: "promptpay", locale: "en", acceptedTerms: { version: "v1", locale: "en" } });
   });
 
+  it.each([
+    ["transfer", en.Pay.transfer, "terms_changed"],
+    ["transfer", en.Pay.transfer, "stay_range_changed"],
+    ["promptpay", en.HostedPay.promptpay, "terms_changed"],
+    ["promptpay", en.HostedPay.promptpay, "stay_range_changed"],
+  ] as const)("clears the terms tick, shows termsChanged and re-reads the stay when %s refuses with %s", async (railKind, railLabel, code) => {
+    const first = { cancellationPolicy: "Original policy", version: "v1" };
+    const updated = { cancellationPolicy: "Updated policy", version: "v2" };
+    live.payOptions = {
+      ...cardOnly,
+      transfer: { offered: true, blocker: null, check: null },
+      hosted: { card: true, promptpay: { offered: true, blocker: null }, processing: false },
+    };
+    client.query.mockResolvedValueOnce({ ...booking, pendingTerms: first })
+      .mockResolvedValue({ ...booking, pendingTerms: updated });
+    if (railKind === "transfer") {
+      client.mutation.mockRejectedValueOnce(new ConvexError({ code }));
+    } else {
+      client.action.mockRejectedValueOnce(new ConvexError({ code }));
+    }
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    const checkbox = () => document.querySelector<HTMLInputElement>("#payment-terms-agree")!;
+    const rail = () => buttons().find((button) => button.querySelector("span > span")?.textContent === railLabel)!;
+    await act(async () => checkbox().click());
+    expect(checkbox().checked).toBe(true);
+    await act(async () => rail().click());
+    expect(client.query).toHaveBeenCalledTimes(2);
+    expect(checkbox().checked).toBe(false);
+    expect(rail().disabled).toBe(true);
+    expect(document.body.textContent).toContain(en.Booking.termsChanged);
+    expect(document.body.textContent).toContain(updated.cancellationPolicy);
+    expect(document.body.textContent).not.toContain(en.Pay.error);
+    expect(document.body.textContent).not.toContain(en.HostedPay.error);
+  });
+
   it("re-reads the stay when card is refused because a sent transfer is waiting, so Pay does not come back", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     // The ways to pay failed to load, so the page fell back to the single Pay button.

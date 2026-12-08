@@ -11,6 +11,12 @@ import { useTranslations } from "@/platform/intl";
 
 type Problem = "processing" | "unavailable" | "error";
 
+/** Whether the server refused because the booking terms or stay range changed since the page loaded. */
+export function isTermsChangedError(error: unknown): boolean {
+  const code = error instanceof ConvexError ? (error.data as { code?: string } | undefined)?.code : undefined;
+  return code === "terms_changed" || code === "stay_range_changed";
+}
+
 /** Which message a refused Thai QR start shows. Showing or leaving Stripe's page never marks anything paid. */
 export function hostedPayProblem(error: unknown): Problem {
   const code = error instanceof ConvexError ? (error.data as { code?: string } | undefined)?.code : undefined;
@@ -23,13 +29,14 @@ export function hostedPayProblem(error: unknown): Problem {
  * the amount and our date hold again before it opens a session. The guest scans on Stripe's page and
  * the stay confirms from Stripe's signed message, even if they close the browser.
  */
-export function HostedPayChoice({ bookingId, accessToken, locale, acceptedTerms, selected, onChoose, disabled }: {
+export function HostedPayChoice({ bookingId, accessToken, locale, acceptedTerms, selected, onChoose, onTermsChanged, disabled }: {
   bookingId: Id<"bookings">;
   accessToken: string;
   locale: string;
   acceptedTerms?: { version: string; locale: string };
   selected?: boolean;
   onChoose?: () => void;
+  onTermsChanged?: () => void;
   disabled?: boolean;
 }) {
   const t = useTranslations("HostedPay");
@@ -45,7 +52,11 @@ export function HostedPayChoice({ bookingId, accessToken, locale, acceptedTerms,
       const { url } = await createCheckout({ bookingId, accessToken, method: "promptpay", locale, ...(acceptedTerms ? { acceptedTerms } : {}) });
       window.location.assign(url);
     } catch (error) {
-      setProblem(hostedPayProblem(error));
+      if (isTermsChangedError(error) && onTermsChanged) {
+        onTermsChanged();
+      } else {
+        setProblem(hostedPayProblem(error));
+      }
       setOpening(false);
     }
   }
