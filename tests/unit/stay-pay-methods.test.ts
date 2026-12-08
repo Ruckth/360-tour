@@ -35,6 +35,7 @@ vi.mock("@/platform/intl", () => ({
 }));
 
 import { StayPayMethods, payRailOrder } from "@/components/pay/StayPayMethods";
+import { releasedTransfer } from "@/components/pay/ReleasedTransfer";
 
 const bookingId = "booking1" as Id<"bookings">;
 const accessToken = "guest-link-token";
@@ -87,7 +88,7 @@ const onPayByCard = vi.fn();
 const payButton = (waiting: boolean) => createElement("button", { type: "button", disabled: waiting, onClick: onPayByCard }, waiting ? "verifying" : "pay");
 // The transfer screen is lazy: let its chunk load and React show it.
 const render = async (props: Partial<Parameters<typeof StayPayMethods>[0]> = {}) => {
-  await act(async () => root.render(createElement(StayPayMethods, { bookingId, accessToken, locale: state.locale, onPayByCard, payButton, ...props })));
+  await act(async () => root.render(createElement(StayPayMethods, { bookingId, accessToken, locale: state.locale, amountDue: 2_167_500, onPayByCard, payButton, ...props })));
   await act(async () => { await vi.dynamicImportSettled(); });
 };
 const buttons = () => [...host.querySelectorAll("button")];
@@ -223,6 +224,22 @@ describe("ways to pay a stay (W1a)", () => {
     offer(check({ state: "confirmed", receiptNumber: "R-000042" }));
     await render();
     expect(host.textContent).toBe('confirmed:{"receipt":"R-000042"}');
+  });
+
+  it("explains a closed transfer up front only if it was sent and still concerns what the stay owes", () => {
+    const due = 2_167_500;
+    const sent = { submittedAt: Date.parse("2026-11-14T04:00:00Z") };
+    const shown = (patch: Partial<GuestTransferCheck>, amountDue = due) => releasedTransfer(check(patch), amountDue) !== null;
+    expect(shown({ state: "closed", closeReason: "not_found", ...sent })).toBe(true);
+    expect(shown({ state: "closed", closeReason: "deadline", ...sent })).toBe(true);
+    // Paid another way since, then owing again: an old matter.
+    expect(shown({ state: "closed", closeReason: "not_found", ...sent }, 300_000)).toBe(false);
+    // Closed at "I've sent it" itself, before `submittedAt` is written, because the amount changed.
+    expect(shown({ state: "closed", closeReason: "stay_changed" }, 1_800_000)).toBe(true);
+    expect(shown({ state: "closed", closeReason: "card_chosen" })).toBe(false);
+    expect(shown({ state: "closed", closeReason: "not_sent" })).toBe(false);
+    expect(shown({ state: "submitted", ...sent })).toBe(false);
+    expect(releasedTransfer(null, due)).toBeNull();
   });
 
   it("explains a released transfer and lets the guest try again or pay by card", async () => {

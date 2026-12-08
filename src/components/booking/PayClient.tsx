@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { BookingTermsAgreement } from "./BookingTermsAgreement";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { StayPayMethods } from "@/components/pay/StayPayMethods";
+import { ReleasedTransferOnClosedStay } from "@/components/pay/ReleasedTransfer";
 import { ConvexError } from "convex/values";
 import { StayRangeSummary } from "@/components/booking/StayRangeSummary";
 import { BookedPrice } from "@/components/booking/BookedPrice";
@@ -40,6 +41,7 @@ export function PayClient({
   const policyT = useTranslations("GuestPolicy");
   const navT = useTranslations("Nav");
   const hostedT = useTranslations("HostedPay");
+  const payT = useTranslations("Pay");
   const convex = useConvex();
   const successHref = localizeHref(
     `/booking/success?bookingId=${encodeURIComponent(bookingId)}${accessToken ? `&token=${encodeURIComponent(accessToken)}` : ""}`,
@@ -252,6 +254,12 @@ export function PayClient({
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         ) : null}
+        {(booking?.payState === "expired" || booking?.payState === "closed") && !booking.rangeOffer ? (
+          // A sent transfer closed without the money usually ends the stay too: say why before the hold.
+          <InlineErrorBoundary message="" resetKey={`${link}:${checkRun}`} renderFallback={() => null}>
+            <ReleasedTransferOnClosedStay bookingId={booking._id} accessToken={accessToken} amountDue={booking.amountDue} className="mt-4" />
+          </InlineErrorBoundary>
+        ) : null}
         {payStateNotice ? (
           <Alert data-testid="pay-state" data-state={booking?.payState} className="mt-4">
             <AlertDescription>{payStateNotice}</AlertDescription>
@@ -278,13 +286,14 @@ export function PayClient({
             // Ranged stays keep the single Pay button: transfer and Thai QR refuse them. If the ways to
             // pay cannot load, the page falls back to that button, as before they existed, unless the
             // server has said a sent transfer is being checked: then it says so, with no card button.
+            // A reload retries the ways to pay with a fresh subscription; re-reading the stay can't.
             <InlineErrorBoundary message="" resetKey={`${link}:${checkRun}`} renderFallback={() => transferWaiting ? (
               <>
                 <Alert role="status"><AlertDescription>{hostedT("processing")}</AlertDescription></Alert>
-                <Button type="button" variant="outline" disabled={checking} onClick={rereadStay}>{checking ? t("verifying") : t("checkAgain")}</Button>
+                <Button type="button" variant="outline" onClick={() => window.location.reload()}>{payT("reload")}</Button>
               </>
             ) : payButton(false)}>
-              <StayPayMethods bookingId={booking._id} accessToken={accessToken} locale={locale}
+              <StayPayMethods bookingId={booking._id} accessToken={accessToken} locale={locale} amountDue={booking.amountDue}
                 acceptedTerms={pendingTerms && agreementReady ? { version: pendingTerms.version, locale } : undefined}
                 onPayByCard={confirmPayment} cardBusy={loading || checking || !agreementReady} payButton={payButton} onStayChanged={rereadStay} />
             </InlineErrorBoundary>

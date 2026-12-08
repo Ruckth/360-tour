@@ -6,10 +6,10 @@ import { useMutation, useQuery } from "convex/react";
 import { CreditCard, Landmark } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useLocale, useTranslations } from "@/platform/intl";
 import { HostedPayChoice } from "./HostedPayChoice";
+import { releasedTransfer, ReleasedTransferNotice } from "./ReleasedTransfer";
 import { TrustRow } from "./TrustRow";
 
 // The transfer screen and its QR libraries load only once a guest has a transfer to show.
@@ -58,10 +58,12 @@ export function payRailOrder(locale: string): PayRail[] {
  * `onStayChanged` runs once a payment we were waiting on is decided (Stripe stops confirming, or staff
  * confirm or release a sent transfer), so the page reads the stay again.
  */
-export function StayPayMethods({ bookingId, accessToken, locale, initialRail, acceptedTerms, onPayByCard, cardBusy, payButton, onStayChanged }: {
+export function StayPayMethods({ bookingId, accessToken, locale, amountDue, initialRail, acceptedTerms, onPayByCard, cardBusy, payButton, onStayChanged }: {
   bookingId: Id<"bookings">;
   accessToken: string;
   locale: string;
+  /** What the stay owes now, in minor units, as `bookings.getById` reports it. */
+  amountDue: number;
   initialRail?: PayRail;
   acceptedTerms?: { version: string; locale: string };
   onPayByCard: () => void;
@@ -108,11 +110,10 @@ export function StayPayMethods({ bookingId, accessToken, locale, initialRail, ac
   if (options.hosted.processing) return <p role="status" className="text-sm">{hosted("processing")}</p>;
   const rails = payRailOrder(locale).filter(item => item === "card"
     || (item === "promptpay" ? options.hosted.promptpay.offered : offered || check?.state === "reserved"));
-  // Staff released a transfer the guest sent: say why, whatever they choose next. This page is the
-  // only place they learn it (no email goes out). Unsent closed checks show on tapping Bank transfer.
-  const released = check?.state === "closed" && check.submittedAt !== null ? (
-    <Alert role="status"><AlertDescription>{t(`closed.${check.closeReason ?? "not_found"}`)}</AlertDescription></Alert>
-  ) : null;
+  // A transfer the guest sent was closed without the money: say why, whatever they choose next.
+  // Unsent closed checks show on tapping Bank transfer.
+  const releasedCheck = releasedTransfer(check, amountDue);
+  const released = releasedCheck ? <ReleasedTransferNotice check={releasedCheck} /> : null;
   if (rails.length === 1) return <>{released}{payButton(false)}<TrustRow methods={rails} /></>;
   const openCheck = check?.state === "reserved" ? check : null;
 

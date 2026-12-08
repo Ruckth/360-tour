@@ -330,12 +330,14 @@ describe("WIRE-1 ways to pay on the pay page", () => {
     client.query.mockResolvedValue(booking);
     client.action.mockRejectedValue(new ConvexError({ code: "transfer_waiting", message: "We are checking your bank transfer." }));
     await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
     await act(async () => buttons().find((button) => button.textContent === en.Booking.pay)!.click());
     expect(document.querySelector('[role="status"]')?.textContent).toBe(en.HostedPay.processing);
-    expect(buttons().map((button) => button.textContent)).toEqual([en.Booking.checkAgain]);
+    // Re-reading the stay can't bring the ways to pay back; a reload retries them from scratch.
+    expect(buttons().map((button) => button.textContent)).toEqual([en.Pay.reload]);
     await act(async () => buttons()[0]!.click());
-    expect(client.query).toHaveBeenCalledTimes(3);
-    expect(buttons().map((button) => button.textContent)).toEqual([en.Booking.checkAgain]);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   const label = (button: HTMLButtonElement) => button.querySelector("span > span")?.textContent ?? button.textContent;
@@ -362,6 +364,67 @@ describe("WIRE-1 ways to pay on the pay page", () => {
     client.query.mockResolvedValue(booking);
     await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
     expect(document.body.textContent).not.toContain(en.Pay.closed.card_chosen);
+  });
+
+  it("on a later visit, says a transfer was cancelled because the stay changed at \"I've sent it\"", async () => {
+    // Closed before `submittedAt` is written, and for an amount the stay no longer owes.
+    live.payOptions = { ...cardOnly, transfer: { offered: true, blocker: null, check: { ...submittedCheck, state: "closed", closeReason: "stay_changed", submittedAt: null, amountMinor: 1800000 } } };
+    client.query.mockResolvedValue(booking);
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    expect([...document.querySelectorAll('[role="status"]')].map((item) => item.textContent)).toContain(en.Pay.closed.stay_changed);
+    expect(buttons().map(label)).toEqual([en.Pay.card, en.Pay.transfer]);
+  });
+
+  it("forgets a released transfer once the stay owes a different amount (paid another way since)", async () => {
+    live.payOptions = { ...cardOnly, transfer: { offered: true, blocker: null, check: { ...submittedCheck, state: "closed", closeReason: "not_found" } } };
+    client.query.mockResolvedValue({ ...booking, status: "confirmed", amountDue: 300000 });
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    expect(document.body.textContent).not.toContain(en.Pay.closed.not_found);
+    expect(buttons().map(label)).toEqual([en.Pay.card, en.Pay.transfer]);
+  });
+
+  // A sent check is decided after the date hold has run out, so closing it cancels the stay.
+  const endedStay = { ...booking, status: "cancelled", payState: "expired" };
+  const reasonThenHold = (reason: string | null, hold: string) => {
+    const notices = [...document.querySelectorAll('[role="status"], [data-testid="pay-state"]')].map((item) => item.textContent);
+    expect(notices).toEqual(reason ? [reason, hold] : [hold]);
+    expect(buttons()).toEqual([]);
+    expect([...document.querySelectorAll("a")].some((link) => link.textContent === en.Nav.contact)).toBe(true);
+  };
+
+  it("says why a sent transfer was released when the release also ended the stay, while the page is open", async () => {
+    live.payOptions = { ...cardOnly, transfer: { offered: false, blocker: "off", check: submittedCheck } };
+    client.query.mockResolvedValueOnce(booking).mockResolvedValue(endedStay);
+    const page = () => createElement(PayClient, { bookingId: "b1", accessToken: "secret" });
+    await show(page());
+    await settle();
+    expect(document.body.textContent).toContain(en.Pay.checking.split(".")[0]);
+    live.payOptions = { ...cardOnly, transfer: { offered: false, blocker: "hold_ended", check: { ...submittedCheck, state: "closed", closeReason: "not_found" } } };
+    await show(page());
+    await settle();
+    expect(client.query).toHaveBeenCalledTimes(2);
+    reasonThenHold(en.Pay.closed.not_found, en.Booking.payHoldExpired);
+  });
+
+  it.each([
+    ["deadline", "expired", en.Booking.payHoldExpired],
+    ["not_found", "closed", en.Booking.payClosed],
+    ["stay_changed", "expired", en.Booking.payHoldExpired],
+  ] as const)("says why a sent transfer closed (%s) on a later visit to a %s stay", async (closeReason, payState, hold) => {
+    const sent = closeReason === "stay_changed" ? { submittedAt: null, amountMinor: 1800000 } : {};
+    live.payOptions = { ...cardOnly, transfer: { offered: false, blocker: "not_payable", check: { ...submittedCheck, state: "closed", closeReason, ...sent } } };
+    client.query.mockResolvedValue({ ...endedStay, payState });
+    await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+    reasonThenHold(en.Pay.closed[closeReason], hold);
+  });
+
+  it("adds nothing to an ended stay whose transfer was never sent, or that has none", async () => {
+    client.query.mockResolvedValue(endedStay);
+    for (const check of [null, { ...submittedCheck, state: "closed", closeReason: "not_sent", submittedAt: null }]) {
+      live.payOptions = { ...cardOnly, transfer: { offered: false, blocker: "not_payable", check } };
+      await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+      reasonThenHold(null, en.Booking.payHoldExpired);
+    }
   });
 
   it.each([
@@ -569,7 +632,7 @@ describe("W1a-2 Thai QR on Stripe's page", () => {
     hosted: { card: true, promptpay: { offered: promptpay, blocker: promptpay ? null : "off" }, processing },
   });
   const methods = (locale: "en" | "th") => {
-    const node = createElement(StayPayMethods, { bookingId: "b1" as never, accessToken: "secret", locale, onPayByCard: () => {}, payButton: () => null });
+    const node = createElement(StayPayMethods, { bookingId: "b1" as never, accessToken: "secret", locale, amountDue: 2000000, onPayByCard: () => {}, payButton: () => null });
     // eslint-disable-next-line react/no-children-prop -- use-intl requires children in createElement props.
     return act(async () => root.render(createElement(IntlProvider, { locale, messages: locale === "th" ? th : en, timeZone: "Asia/Bangkok", children: node })));
   };
