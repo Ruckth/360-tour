@@ -39,7 +39,11 @@ export function isStartClerkConfigured(env: AdminClerkEnv = process.env): boolea
 }
 
 export async function loadCommerceMessages(locale: Locale): Promise<AbstractIntlMessages> {
-  return (await COMMERCE_MESSAGES[locale]()).default;
+  const [{ default: commerce }, { pickPublicMessages }] = await Promise.all([
+    COMMERCE_MESSAGES[locale](),
+    import("@/lib/i18n/messages-loader"),
+  ]);
+  return { ...commerce, ...pickPublicMessages(locale, ["PosCouponScan"]) };
 }
 
 export function loadStartAdminLayoutData(

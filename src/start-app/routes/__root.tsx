@@ -9,67 +9,65 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { IntlProvider } from "use-intl";
 import { Providers } from "@/components/global/Providers";
-import { PublicSiteShell, SiteShell } from "@/components/global/SiteShell";
-import { defaultLocale, isLocale, localizeHref, type Locale } from "@/i18n/routing";
-import { bypassesI18n } from "@/lib/i18n-exempt";
+import { defaultLocale, localizeHref } from "@/i18n/routing";
 import { themeInitScript } from "@/lib/theme";
 import { isSecretPath } from "../guest/secret-route";
+import {
+  loadShellData,
+  shellRequestForPath,
+  validateShellInput,
+} from "../guest/shell-data";
 import { GLOBAL_NOT_FOUND_MESSAGE, withRootNotFoundHead } from "../not-found";
 import { pathLocale } from "../request-locale";
 import cssUrl from "../start.css?url";
 
+const LazyPublicSiteShell = lazy(() =>
+  import("@/components/global/SiteShell").then((module) => ({ default: module.PublicSiteShell })),
+);
+
 const loadShell = createServerFn({ method: "GET" })
-  .validator((value: { locale: Locale; guest: boolean; auth?: boolean }) => {
-    if (
-      !value ||
-      !isLocale(value.locale) ||
-      typeof value.guest !== "boolean" ||
-      (value.auth !== undefined && typeof value.auth !== "boolean")
-    ) {
-      throw new Error("Invalid shell request");
-    }
-    return value;
-  })
+  .validator(validateShellInput)
   .handler(async ({ data }) => {
-    const [content, { siteUrl }] = await Promise.all([
+    if (!data.guest && !data.auth) {
+      return loadShellData(data, {
+        getCookie: () => undefined,
+        getSharedGuestMessages: () => ({}),
+        getResortName: () => "",
+        siteUrl: () => "",
+      });
+    }
+    const [content, { siteUrl }, startServer] = await Promise.all([
       import("@/lib/i18n/server-content"),
       import("@/lib/site-url"),
+      data.auth ? import("@tanstack/react-start/server") : Promise.resolve(null),
     ]);
-    let resolvedLocale: Locale = data.locale;
-    if (data.auth) {
-      const { getCookie } = await import("@tanstack/react-start/server");
-      const cookieLocale = getCookie("NEXT_LOCALE");
-      if (cookieLocale && isLocale(cookieLocale)) {
-        resolvedLocale = cookieLocale;
-      }
-    }
-    return {
-      locale: resolvedLocale, guest: data.guest, messages: content.getPublicMessages(resolvedLocale),
-      resort: content.getLocalizedResort(resolvedLocale).name, site: siteUrl(),
-    };
+    return loadShellData(data, {
+      getCookie: (name) => startServer?.getCookie(name),
+      getSharedGuestMessages: content.getSharedGuestMessages,
+      getResortName: (locale) => content.getLocalizedResort(locale).name,
+      siteUrl,
+    });
   });
 
 export const Route = createRootRoute({
-  loader: ({ location }) => loadShell({ data: {
-    locale: pathLocale(location.pathname),
-    guest: !bypassesI18n(location.pathname),
-    auth: location.pathname.startsWith("/sign-in") || location.pathname.startsWith("/sign-up"),
-  } }),
+  loader: ({ location }) => loadShell({ data: shellRequestForPath(location.pathname) }),
   head: ({ loaderData, match }) => {
     const seo = loaderData?.messages.SEO;
-    const photo = loaderData ? new URL("/garden-image.webp", loaderData.site).href : undefined;
+    const photo = loaderData?.site ? new URL("/garden-image.webp", loaderData.site).href : undefined;
     return {
       meta: withRootNotFoundHead([
         { charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" },
-        { title: seo?.rootTitle }, { name: "description", content: seo?.rootDescription },
-        { property: "og:type", content: "website" }, { property: "og:site_name", content: loaderData?.resort },
-        { property: "og:title", content: seo?.rootOgTitle }, { property: "og:description", content: seo?.rootDescription },
-        { property: "og:image", content: photo }, { name: "twitter:card", content: "summary_large_image" },
-        { name: "twitter:title", content: seo?.rootOgTitle }, { name: "twitter:description", content: seo?.rootDescription },
-        { name: "twitter:image", content: photo },
+        ...(seo ? [
+          { title: seo.rootTitle }, { name: "description", content: seo.rootDescription },
+          { property: "og:type", content: "website" }, { property: "og:site_name", content: loaderData?.resort },
+          { property: "og:title", content: seo.rootOgTitle }, { property: "og:description", content: seo.rootDescription },
+          { property: "og:image", content: photo }, { name: "twitter:card", content: "summary_large_image" },
+          { name: "twitter:title", content: seo.rootOgTitle }, { name: "twitter:description", content: seo.rootDescription },
+          { name: "twitter:image", content: photo },
+        ] : []),
       ], match),
       links: [
         { rel: "stylesheet", href: cssUrl },
@@ -165,14 +163,24 @@ function RootError({ reset }: ErrorComponentProps) {
 }
 
 function Site() {
-  const { locale, messages, guest } = Route.useLoaderData();
+  const { locale, messages, publicShell } = Route.useLoaderData();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const convexUrl = import.meta.env.VITE_CONVEX_URL;
   if (!convexUrl) throw new Error("VITE_CONVEX_URL is required");
+  const content = publicShell ? (
+    <Suspense fallback={null}>
+      <LazyPublicSiteShell><Outlet /></LazyPublicSiteShell>
+    </Suspense>
+  ) : pathname.startsWith("/admin") ? (
+    <div className="min-h-dvh bg-background text-foreground"><Outlet /></div>
+  ) : (
+    <Outlet />
+  );
   return (
     <IntlProvider locale={locale} messages={messages} timeZone="Asia/Bangkok">
       <ClerkProvider publishableKey={import.meta.env.VITE_CLERK_PUBLISHABLE_KEY}>
         <Providers convexUrl={convexUrl}>
-          <SiteShell>{guest ? <PublicSiteShell><Outlet /></PublicSiteShell> : <Outlet />}</SiteShell>
+          {content}
         </Providers>
       </ClerkProvider>
     </IntlProvider>
@@ -192,7 +200,7 @@ function Document({ children }: { children: ReactNode }) {
         {/* nosemgrep: raw-html-sink -- themeInitScript is a build-time constant */}
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         {/* nosemgrep: raw-html-sink -- JSON with "<" escaped, so it cannot close the script */}
-        {data && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+        {data?.site && data.resort && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
           "@context": "https://schema.org", "@type": "WebSite", name: data.resort, url: data.site,
         }).replace(/</g, "\\u003c") }} />}
         <HeadContent />

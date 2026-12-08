@@ -11,7 +11,7 @@ import { guestHead, guestLocaleContext } from "../guest/guest-route";
  */
 export const Route = createFileRoute("/{-$locale}/trip/$token")({
   beforeLoad: ({ params, location }) => guestLocaleContext({ params, location }),
-  head: ({ matches }) => guestHead(matches, (messages) => ({ title: messages.Trip.pageTitle })),
+  head: ({ matches }) => guestHead(matches, (messages) => ({ title: messages.Trip?.pageTitle })),
   component: StartTrip,
 });
 

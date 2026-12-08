@@ -3,12 +3,20 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ExperiencesView } from "@/components/experiences/ExperiencesView";
+import { RouteMessages } from "@/components/global/RouteMessages";
+import { SiteFooter } from "@/components/global/SiteFooter";
 import { HomeView } from "@/components/home/HomeView";
 import { TrustRow, type TrustRowMethod } from "@/components/pay/TrustRow";
 import { GoogleReviewLink } from "@/components/social/GoogleReviewLink";
+import { FindMyTrip } from "@/components/trip/FindMyTrip";
 import { IntlProvider } from "@/platform/intl";
 import { ServicesView, type ServiceResults } from "@/components/services/ServicesView";
-import { getPublicMessages } from "@/lib/i18n/server-content";
+import {
+  getPublicMessages,
+  getRouteScopedMessages,
+  getSharedGuestMessages,
+} from "@/lib/i18n/server-content";
+import { usePublicMessages } from "@/lib/i18n/use-public-messages";
 import type { PublicVilla } from "@/lib/villas";
 
 vi.mock("@/platform/link", () => ({
@@ -25,7 +33,7 @@ vi.mock("@/platform/navigation", () => ({
   usePathname: () => "/",
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock("convex/react", () => ({ useQuery: () => undefined, useConvex: () => ({}) }));
+vi.mock("convex/react", () => ({ useQuery: () => undefined, useMutation: () => vi.fn(), useConvex: () => ({}) }));
 
 const th = getPublicMessages("th");
 const thaiIntl = { locale: "th", messages: th, children: null };
@@ -123,5 +131,41 @@ describe("shared guest views", () => {
     expect(all.querySelector("ul")?.getAttribute("aria-label")).toBe(th.PayTrust.waysToPay);
     expect([...all.querySelectorAll("li")].map((li) => li.textContent)).toEqual([th.PayTrust.transfer, th.PayTrust.promptpay, th.PayTrust.card]);
     expect(all.textContent).toContain(th.PayTrust.cardNote);
+  });
+
+  it("renders SiteFooter from shared guest messages and merges route-scoped namespaces via RouteMessages", () => {
+    const errors: unknown[] = [];
+    const sharedTh = getSharedGuestMessages("th");
+    const HomeConsumer = () => React.createElement(HomeView, { locale: "th", messages: usePublicMessages(), villas: [] });
+    const html = renderToStaticMarkup(
+      React.createElement(
+        IntlProvider,
+        {
+          locale: "th",
+          messages: sharedTh,
+          timeZone: "Asia/Bangkok",
+          onError: (err: unknown) => errors.push(err),
+        } as unknown as React.ComponentProps<typeof IntlProvider>,
+        React.createElement(
+          React.Fragment,
+          null,
+          React.createElement(SiteFooter),
+          React.createElement(
+            RouteMessages,
+            { messages: getRouteScopedMessages("th", "home") },
+            React.createElement(HomeConsumer),
+          ),
+          React.createElement(
+            RouteMessages,
+            { messages: getRouteScopedMessages("th", "findTrip") },
+            React.createElement(FindMyTrip),
+          ),
+        ),
+      ),
+    );
+    expect(errors).toEqual([]);
+    expect(html).toContain(th.Legal.privacy.title);
+    expect(html).toContain(th.Legal.terms.title);
+    expect(html).toContain(th.FindTrip.title);
   });
 });

@@ -3,7 +3,7 @@ import { AccountBookingDetail } from "@/components/account/AccountBookings";
 import { guestHead } from "../guest/guest-route";
 
 export const Route = createFileRoute("/{-$locale}/account/bookings/$bookingKey")({
-  head: ({ matches }) => guestHead(matches, (messages) => ({ title: messages.Account.bookingTitle })),
+  head: ({ matches }) => guestHead(matches, (messages) => ({ title: messages.Account?.bookingTitle })),
   component: BookingDetailRoute,
 });
 
