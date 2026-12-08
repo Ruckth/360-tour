@@ -27,13 +27,14 @@ const booking = {
   payState: "payable", amountDue: 2000000, terms: { saved: false },
 };
 const holdUntil = Date.parse("2030-01-01T05:00:00Z");
-const options = (state: "reserved" | "submitted") => ({
+const options = (state: "reserved" | "submitted" | "confirmed") => ({
   transfer: {
     offered: true, blocker: null,
     check: {
       checkId: "c1", state, amountMinor: 2000000, currency: "THB", reference: "MIA-2611",
       account: { bankName: "Kasikornbank", accountName: "Resort Co., Ltd.", accountNumber: "123-4-56789-0", promptPayId: null },
-      holdUntil, submittedAt: state === "submitted" ? holdUntil - 3_600_000 : null, closeReason: null, receiptNumber: null,
+      holdUntil, submittedAt: state === "reserved" ? null : holdUntil - 3_600_000, closeReason: null,
+      receiptNumber: state === "confirmed" ? "R-000042" : null,
     },
   },
   hosted: { card: true, promptpay: { offered: false, blocker: "off" }, processing: false },
@@ -73,6 +74,13 @@ it("still says a sent transfer is being checked, with a reload and no way to pay
   await act(async () => (document.querySelector("button") as HTMLButtonElement).click());
   expect(reload).toHaveBeenCalledTimes(1);
   expect(client.action).not.toHaveBeenCalled();
+});
+
+it("still shows the receipt for a confirmed transfer, with no button at all", async () => {
+  live.payOptions = options("confirmed");
+  await show(createElement(PayClient, { bookingId: "b1", accessToken: "secret" }));
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe(en.Pay.confirmed.replace("{receipt}", "R-000042"));
+  expect(buttons()).toEqual([]);
 });
 
 it("asks for a reload when unsent transfer details can't load; card stays, since nothing was sent", async () => {

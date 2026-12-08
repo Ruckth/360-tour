@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { CreditCard, Landmark } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useLocale, useTranslations } from "@/platform/intl";
 import { HostedPayChoice } from "./HostedPayChoice";
@@ -54,7 +55,8 @@ export function payRailOrder(locale: string): PayRail[] {
  * while the server offers it. With card the only way, the page's own Pay button (`payButton`) shows
  * alone, as before the switches existed; `payButton(true)` is its waiting state while the ways to pay
  * load. `initialRail` is the rail the guest picked on the details step, so it opens in one tap.
- * `onStayChanged` runs once Stripe stops confirming a payment, so the page reads the stay again.
+ * `onStayChanged` runs once a payment we were waiting on is decided (Stripe stops confirming, or staff
+ * confirm or release a sent transfer), so the page reads the stay again.
  */
 export function StayPayMethods({ bookingId, accessToken, locale, initialRail, acceptedTerms, onPayByCard, cardBusy, payButton, onStayChanged }: {
   bookingId: Id<"bookings">;
@@ -84,16 +86,17 @@ export function StayPayMethods({ bookingId, accessToken, locale, initialRail, ac
     staged.current = true;
     void startTransfer({ bookingId, accessToken, ...(acceptedTerms ? { acceptedTerms } : {}) }).catch(() => setError(true));
   }, [stagedTransfer, startTransfer, bookingId, accessToken, acceptedTerms]);
-  // Stripe has decided (Thai QR): the stay may be paid now, so Pay must not come back on stale data.
-  const processing = options?.hosted.processing;
-  const wasProcessing = useRef(false);
+  // A payment we were waiting on is decided (Stripe for Thai QR, staff for a sent transfer): the stay
+  // may be paid, or due again with a new hold, so the page must not keep its old amount or Pay.
+  const waiting = options && (options.hosted.processing || options.transfer.check?.state === "submitted");
+  const wasWaiting = useRef(false);
   useEffect(() => {
-    if (processing) wasProcessing.current = true;
-    else if (processing === false && wasProcessing.current) {
-      wasProcessing.current = false;
+    if (waiting) wasWaiting.current = true;
+    else if (waiting === false && wasWaiting.current) {
+      wasWaiting.current = false;
       onStayChanged?.();
     }
-  }, [processing, onStayChanged]);
+  }, [waiting, onStayChanged]);
   if (options === undefined) return <>{payButton(true)}<TrustRow methods={["card"]} /></>;
 
   const { offered, check } = options.transfer;
@@ -105,7 +108,12 @@ export function StayPayMethods({ bookingId, accessToken, locale, initialRail, ac
   if (options.hosted.processing) return <p role="status" className="text-sm">{hosted("processing")}</p>;
   const rails = payRailOrder(locale).filter(item => item === "card"
     || (item === "promptpay" ? options.hosted.promptpay.offered : offered || check?.state === "reserved"));
-  if (rails.length === 1) return <>{payButton(false)}<TrustRow methods={rails} /></>;
+  // Staff released a transfer the guest sent: say why, whatever they choose next. This page is the
+  // only place they learn it (no email goes out). Unsent closed checks show on tapping Bank transfer.
+  const released = check?.state === "closed" && check.submittedAt !== null ? (
+    <Alert role="status"><AlertDescription>{t(`closed.${check.closeReason ?? "not_found"}`)}</AlertDescription></Alert>
+  ) : null;
+  if (rails.length === 1) return <>{released}{payButton(false)}<TrustRow methods={rails} /></>;
   const openCheck = check?.state === "reserved" ? check : null;
 
   async function chooseTransfer() {
@@ -124,6 +132,7 @@ export function StayPayMethods({ bookingId, accessToken, locale, initialRail, ac
 
   return (
     <div className="space-y-3">
+      {released}
       <h2 className="text-base font-semibold">{t("methodsTitle")}</h2>
       <div className="grid gap-2">
         {rails.map(item => item === "promptpay" ? (
@@ -144,7 +153,7 @@ export function StayPayMethods({ bookingId, accessToken, locale, initialRail, ac
       {rail === "transfer" && openCheck && (
         <TransferScreen bookingId={bookingId} accessToken={accessToken} check={openCheck} onPayByCard={onPayByCard} />
       )}
-      {rail === "transfer" && check?.state === "closed" && !openCheck && offered && (
+      {rail === "transfer" && check?.state === "closed" && !released && offered && (
         <TransferScreen bookingId={bookingId} accessToken={accessToken} check={check} onRetry={chooseTransfer} onPayByCard={onPayByCard} />
       )}
     </div>

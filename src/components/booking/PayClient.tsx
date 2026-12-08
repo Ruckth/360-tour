@@ -39,6 +39,7 @@ export function PayClient({
   const villaT = useTranslations("Villa");
   const policyT = useTranslations("GuestPolicy");
   const navT = useTranslations("Nav");
+  const hostedT = useTranslations("HostedPay");
   const convex = useConvex();
   const successHref = localizeHref(
     `/booking/success?bookingId=${encodeURIComponent(bookingId)}${accessToken ? `&token=${encodeURIComponent(accessToken)}` : ""}`,
@@ -51,6 +52,8 @@ export function PayClient({
   const [termsChanged, setTermsChanged] = useState(false);
   const [needsStatusCheck, setNeedsStatusCheck] = useState(false);
   const [checkRun, setCheckRun] = useState(0);
+  // The server refused card because a sent transfer is being checked.
+  const [transferWaiting, setTransferWaiting] = useState(false);
   const [error, setError] = useState(accessToken ? "" : t("missingToken"));
   // A different payment link never shows the previous stay while its own access is checked.
   const link = `${bookingId}:${accessToken}`;
@@ -62,6 +65,7 @@ export function PayClient({
     setBooking(null);
     setChecking(Boolean(accessToken));
     setNeedsStatusCheck(false);
+    setTransferWaiting(false);
     setError(accessToken ? "" : t("missingToken"));
   }
 
@@ -124,6 +128,7 @@ export function PayClient({
       }
       // A sent bank transfer holds the stay: show its check again, not "could not confirm" and Pay.
       if (err instanceof ConvexError && err.data?.code === "transfer_waiting") {
+        setTransferWaiting(true);
         rereadStay();
         return;
       }
@@ -271,8 +276,14 @@ export function PayClient({
             </Button>
           ) : booking && !payable ? null : payable && !booking.rangeOffer ? (
             // Ranged stays keep the single Pay button: transfer and Thai QR refuse them. If the ways to
-            // pay cannot load, the page falls back to that button, as before they existed.
-            <InlineErrorBoundary message="" resetKey={`${link}:${checkRun}`} renderFallback={() => payButton(false)}>
+            // pay cannot load, the page falls back to that button, as before they existed, unless the
+            // server has said a sent transfer is being checked: then it says so, with no card button.
+            <InlineErrorBoundary message="" resetKey={`${link}:${checkRun}`} renderFallback={() => transferWaiting ? (
+              <>
+                <Alert role="status"><AlertDescription>{hostedT("processing")}</AlertDescription></Alert>
+                <Button type="button" variant="outline" disabled={checking} onClick={rereadStay}>{checking ? t("verifying") : t("checkAgain")}</Button>
+              </>
+            ) : payButton(false)}>
               <StayPayMethods bookingId={booking._id} accessToken={accessToken} locale={locale}
                 acceptedTerms={pendingTerms && agreementReady ? { version: pendingTerms.version, locale } : undefined}
                 onPayByCard={confirmPayment} cardBusy={loading || checking || !agreementReady} payButton={payButton} onStayChanged={rereadStay} />
