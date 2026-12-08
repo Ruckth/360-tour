@@ -20,6 +20,7 @@ import {
 } from "@/components/booking/BookingPanels";
 import { BookingStepNav } from "@/components/booking/BookingStepNav";
 import { BookingTermsAgreement } from "@/components/booking/BookingTermsAgreement";
+import { RememberMeChoice, useRememberMe } from "@/components/booking/RememberMeChoice";
 import { VillaSelector } from "@/components/booking/VillaSelector";
 import { AnalyticsConsentChoice } from "@/components/global/AnalyticsConsent";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -36,6 +37,7 @@ import {
   type BookingStep,
 } from "@/lib/booking/booking";
 import { emptyGuestPhone, guestPhoneE164, type GuestPhoneDraft } from "@/lib/booking/guest-phone";
+import { useGuestFacts } from "@/lib/booking/use-guest-facts";
 import { addDaysIso, dateToIso, isDateInIsoList, nightsBetweenIso, rangeIntersectsDates } from '@/lib/booking/dates';
 import { isCalendarDate, MAX_STAY_NIGHTS } from 'convex/shared/dates';
 import { BOOKING_RULE_DEFAULTS, type BookingRules } from 'convex/shared/siteSettings';
@@ -331,15 +333,21 @@ function LiveBookingFunnel({
   const [guestEmail, setGuestEmail] = useState("");
   const [guestPhone, setGuestPhone] = useState<GuestPhoneDraft>(emptyGuestPhone);
   const guestPhoneValue = guestPhoneE164(guestPhone);
+  const rememberMe = useRememberMe({ setName: setGuestName, setEmail: setGuestEmail, setPhone: setGuestPhone });
   const [visibleMonth, setVisibleMonth] = useState(() =>
     monthOf(startingCheckOut || startingCheckIn || todayIso),
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  // The guest agrees to one version; if the policy changes while the page is open, the box clears.
+  // The guest agrees to one terms version and policy revision (hold and times, from Settings); if
+  // either changes while the page is open, the box clears and the new hold and times are shown.
   const terms = useQuery(api.bookings.bookings.getBookingTerms, {});
-  const [agreedVersion, setAgreedVersion] = useState<string | null>(null);
-  const termsAgreed = Boolean(terms) && agreedVersion === terms?.version;
+  const policy = useGuestFacts()?.policy;
+  const [agreed, setAgreed] = useState<{ version: string; revision?: number } | null>(null);
+  const policyMoved = agreed?.revision !== undefined && policy !== undefined && agreed.revision !== policy.policyRevision;
+  const termsAgreed = Boolean(terms) && agreed?.version === terms?.version && !policyMoved;
+  const [policyReview, setPolicyReview] = useState(false);
+  if (policyMoved && !policyReview) setPolicyReview(true);
   // A refused coupon raised the price at submit: shown beside Pay until the guest pays the new total.
   const [priceRaise, setPriceRaise] = useState<{ code: string; detail: string } | null>(null);
   const [dateWarning, setDateWarning] = useState("");
@@ -606,7 +614,9 @@ function LiveBookingFunnel({
         couponCode: couponSent,
         marketing: captureForBooking(),
         acceptedTerms: { version: terms.version, locale },
+        policyRevision: agreed?.revision,
       });
+      rememberMe.save({ name: guestName.trim(), email: guestEmail.trim(), phone: guestPhoneValue ?? "" });
 
       // `quoted` lets the pay page say so if the booked total isn't the one shown here. The step stays
       // locked (no `setSubmitting(false)`) until the pay page replaces it.
@@ -615,21 +625,23 @@ function LiveBookingFunnel({
       onSaved(href);
       router.push(href);
     } catch (err) {
-      const termsCode = err instanceof ConvexError ? (err.data as { code?: string } | undefined)?.code : undefined;
+      const code = err instanceof ConvexError ? (err.data as { code?: string } | undefined)?.code : undefined;
+      const termsCode = code === "terms_changed" || code === "policy_changed" ? code : undefined;
       const refused = couponSent ? couponUnavailableError(err) : null;
       const refusal = stayRefusal(err);
       if (retry) {
         // These coded refusals abort before a booking is written. Other failures may have lost a committed response.
-        if (termsCode === "terms_changed" || refused || refusal) forgetRetry(retry);
+        if (termsCode || refused || refusal) forgetRetry(retry);
         else if (await checkPreviousSubmission(retry)) {
           setSubmitting(false);
           return;
         }
       }
       setSubmitting(false);
-      if (termsCode === "terms_changed") {
-        // The live query already shows the new wording; the guest agrees to it again.
-        setAgreedVersion(null);
+      if (termsCode) {
+        // The live queries show the new wording, hold and times; the guest agrees to them again.
+        setAgreed(null);
+        if (termsCode === "policy_changed") setPolicyReview(true);
         setError(t("termsChanged"));
         return;
       }
@@ -744,7 +756,9 @@ function LiveBookingFunnel({
                 onGuestNameChange={setGuestName}
                 onGuestEmailChange={setGuestEmail}
                 onGuestPhoneChange={setGuestPhone}
-              />
+              >
+                <RememberMeChoice memory={rememberMe} />
+              </GuestDetailsPanel>
               <ReviewPanel
                 property={property}
                 guests={guests}
@@ -791,13 +805,14 @@ function LiveBookingFunnel({
                   />
                 }
               />
-              {terms && agreedVersion && !termsAgreed ? <p role="status">{t("termsChanged")}</p> : null}
+              {terms && agreed && !termsAgreed ? <p role="status">{t("termsChanged")}</p> : null}
               {terms ? (
                 <BookingTermsAgreement
                   id="booking-terms-agree"
                   cancellationPolicy={terms.cancellationPolicy}
+                  changedPolicy={policyReview ? policy : undefined}
                   checked={termsAgreed}
-                  onChange={(agreed) => setAgreedVersion(agreed ? terms.version : null)}
+                  onChange={(ok) => setAgreed(ok ? { version: terms.version, revision: policy?.policyRevision } : null)}
                 />
               ) : <p role="status">{t("loadingTerms")}</p>}
             </fieldset>

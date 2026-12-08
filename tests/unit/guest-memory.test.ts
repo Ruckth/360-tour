@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetGuest, GUEST_MEMORY_KEY, GUEST_MEMORY_RETENTION_MS, recallGuest, rememberGuest } from "@/lib/booking/guest-memory";
+import { REMEMBER_ME_DAYS } from "convex/shared/guestPolicy";
 
 const mia = { name: "Mia Chen", email: "mia@example.com", phone: "+66 81 234 5678" };
 const now = Date.parse("2026-12-07T03:00:00Z");
@@ -11,6 +12,14 @@ afterEach(() => {
 });
 
 describe("guest memory", () => {
+  it("keeps details for the shared REMEMBER_ME_DAYS (90, owner decision) that the notice and privacy page state", () => {
+    expect(REMEMBER_ME_DAYS).toBe(90);
+    expect(GUEST_MEMORY_RETENTION_MS).toBe(REMEMBER_ME_DAYS * 86_400_000);
+    rememberGuest(mia, now);
+    expect(recallGuest(now + 89 * 86_400_000)).toEqual(mia);
+    expect(recallGuest(now + 90 * 86_400_000)).toBeNull();
+  });
+
   it("keeps only the contact fields and recalls them within the retention", () => {
     expect(rememberGuest({ ...mia, accessToken: "secret", card: "4242" } as typeof mia, now)).toBe(true);
     expect(JSON.parse(window.localStorage.getItem(GUEST_MEMORY_KEY)!)).toEqual({ ...mia, savedAt: now });

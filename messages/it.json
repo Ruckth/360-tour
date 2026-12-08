@@ -691,7 +691,8 @@
     "pay": {
       "title": "Le tue condizioni di cancellazione",
       "none": "Al momento della prenotazione non erano previste condizioni di cancellazione. Chiedi al nostro team prima di pagare.",
-      "unavailable": "Le condizioni di cancellazione salvate con questa prenotazione non possono essere mostrate qui. Chiedi al nostro team."
+      "unavailable": "Le condizioni di cancellazione salvate con questa prenotazione non possono essere mostrate qui. Chiedi al nostro team.",
+      "noPolicySet": "Per questa prenotazione non sono state stabilite condizioni di cancellazione."
     }
   },
   "TourSnippets": {

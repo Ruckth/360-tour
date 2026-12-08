@@ -104,9 +104,15 @@ export const create = publicMutation({
 		/** Release 3a: the link this tab arrived through and, after consent, the visitor key. Untrusted. */
 		marketing: v.optional(marketingCaptureValidator),
 		/** The terms version the form showed and the guest agreed to; without it nothing is recorded. */
-		acceptedTerms: v.optional(acceptedTermsInput)
+		acceptedTerms: v.optional(acceptedTermsInput),
+		/**
+		 * The guest policy revision (Settings `policyRevision`: hold minutes, times, cancellation text) the
+		 * form showed when the guest agreed. When sent, the stay is written only under that same revision;
+		 * otherwise `policy_changed`. Older pages send none and are not checked.
+		 */
+		policyRevision: v.optional(v.number())
 	},
-	handler: async (ctx, { acceptedTerms, retryCredential, quotedTotal, ...args }) => {
+	handler: async (ctx, { acceptedTerms, policyRevision, retryCredential, quotedTotal, ...args }) => {
     if (quotedTotal !== undefined && (!Number.isSafeInteger(quotedTotal) || quotedTotal < 0)) throw new ConvexError('Invalid displayed price.');
     const key = retryCredential === undefined ? undefined : await guestRetryKey(retryCredential);
     // Attribution is captured at first submission. Only material reservation inputs identify a retry.
@@ -127,6 +133,10 @@ export const create = publicMutation({
 		await enforceRateLimit(ctx, `booking-phone:${args.guestPhone.trim()}`, 5, 60 * 60 * 1000);
 		await enforceRateLimit(ctx, 'booking:global', 100, 60 * 60 * 1000);
 		const termsAcceptance = await acceptedTermsSnapshot(ctx, acceptedTerms, 'booking_form');
+		// The terms version covers the cancellation text; the revision also covers the hold and times.
+		if (policyRevision !== undefined && policyRevision !== (await getGuestPolicy(ctx)).policyRevision) {
+			throw new ConvexError({ code: 'policy_changed', message: 'The booking terms changed. Review them and agree again.' });
+		}
 		try {
 			const result = await createBookingRecord(ctx, { ...args, source: 'web', termsAcceptance });
       if (key) await ctx.db.insert('bookingCreateAttempts', { key, actor: 'guest:web', bookingId: result.bookingId, fingerprint, recordedAt: Date.now(), quotedTotal });

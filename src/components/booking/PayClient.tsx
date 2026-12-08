@@ -244,7 +244,7 @@ export function PayClient({
         {payable && pendingTerms && (
           <div className="mt-4">
             {termsChanged && <p role="alert" className="mb-2 text-sm">{t("termsChanged")}</p>}
-            <BookingTermsAgreement id="payment-terms-agree" cancellationPolicy={pendingTerms.cancellationPolicy}
+            <BookingTermsAgreement id="payment-terms-agree" cancellationPolicy={pendingTerms.cancellationPolicy} noPolicyText={policyT("pay.noPolicySet")}
               checked={agreementReady} disabled={loading || checking || needsStatusCheck}
               onChange={(agreed) => { setAgreedVersion(agreed ? pendingTerms.version : null); setTermsChanged(false); }} />
           </div>

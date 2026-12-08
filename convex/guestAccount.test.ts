@@ -195,6 +195,7 @@ describe('guest data', () => {
 		const saved = await stay(a, { checkIn: day(8), checkOut: day(10) });
 		const blank = await stay(a, { checkIn: day(12), checkOut: day(14) });
 		const ranged = await stay(a, { checkIn: day(16), checkOut: day(18) });
+		const unsaved = await stay(a, { checkIn: day(20), checkOut: day(22) });
 		const snapshot = (cancellationText: string | null) => ({ policyRevision: 1, cancellationText, checkInLocal: '14:00', checkOutLocal: '11:00', at: 1 });
 		await t.run(async ctx => {
 			await ctx.db.patch(saved, { policySnapshot: snapshot('Full refund up to 7 days before arrival.') });
@@ -210,7 +211,9 @@ describe('guest data', () => {
 		});
 		const policy = async (id: Id<'bookings'>) => (await nicha.query(api.pos.guestAccount.booking, { key: `stay:${id}` }))?.cancellationPolicy;
 		expect(await policy(saved)).toBe('Full refund up to 7 days before arrival.');
-		expect(await policy(blank)).toBeNull();
+		// A saved blank policy ('': none was set) differs from a stay saved before snapshots (null: not recorded).
+		expect(await policy(blank)).toBe('');
+		expect(await policy(unsaved)).toBeNull();
 		expect(await policy(ranged)).toBe('Re-quoted offer policy');
 	});
 

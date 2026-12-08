@@ -216,7 +216,6 @@ const functionReferenceAllowlist: Record<string, string> = {
   "marketing/profitViews:drainPreparedViews": "Operator rollback command documented in profitability-snapshot-rollback.md.",
   "commerce/stock:backfillMovementFilters": "Optional operator command to refresh historical staff search keys without altering movement evidence.",
   "commerce/paymentCutover:closeDirectPanel": "Compatibility for open direct-pay tabs from the prior bundle. The RPC refuses unresolved panels; remove it after cutover reloads those tills.",
-  "settings/guestPayments:publicSwitches": "Staged (W1a): the booking details step reads the remember-details switch once WIRE-1 mounts the funnel; remove this entry in WIRE-1.",
 };
 
 it('gives every exported Convex function a non-test caller or a documented exception', () => {

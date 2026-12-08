@@ -121,6 +121,7 @@ function DetailBody({ bookingKey }: { bookingKey: string }) {
 
 function DetailView({ booking, backLink }: { booking: BookingDetail; backLink: ReactNode }) {
   const t = useTranslations("Account");
+  const policyT = useTranslations("GuestPolicy");
   const locale = useLocale();
   const from = useAccountFrom();
   const { money, row } = booking;
@@ -190,7 +191,7 @@ function DetailView({ booking, backLink }: { booking: BookingDetail; backLink: R
         <SectionTitle id="bd-policy">{t("changesAndCancellation")}</SectionTitle>
         {booking.cancellationPolicy ? (
           <p className="whitespace-pre-line py-2 text-sm leading-relaxed text-foreground" data-testid="booking-policy">{booking.cancellationPolicy}</p>
-        ) : <p className="py-2 text-sm text-muted-foreground">{t("policyNotRecorded")}</p>}
+        ) : <p className="py-2 text-sm text-muted-foreground">{booking.cancellationPolicy === "" ? policyT("pay.noPolicySet") : t("policyNotRecorded")}</p>}
       </section>
 
       <GuestBookingActions bookingKey={row.key} />

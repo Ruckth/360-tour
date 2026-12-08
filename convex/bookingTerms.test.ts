@@ -72,6 +72,27 @@ describe('booking form', () => {
 		expect(await t.run((ctx) => ctx.db.query('bookings').take(5))).toHaveLength(0);
 	});
 
+	it('B3: the terms version ignores the hold and times, so the form sends the policy revision; a moved revision books nothing', async () => {
+		const { t, owner, booking } = await setup();
+		const shown = await t.query(api.bookings.bookings.getBookingTerms, {});
+		const before = (await t.query(api.settings.settings.publicProfile, {})).guestPolicy;
+		await owner.mutation(api.settings.settings.update, { bookingRules: { unpaidHoldMinutes: 45 } });
+		await owner.mutation(api.settings.settings.update, { business: { checkInTime: '15:00' } });
+		// The version names the terms wording and the cancellation text only: unchanged by the hold and times.
+		expect((await t.query(api.bookings.bookings.getBookingTerms, {})).version).toBe(shown.version);
+		const after = (await t.query(api.settings.settings.publicProfile, {})).guestPolicy;
+		expect(after).toMatchObject({ newStayHoldMinutes: 45, checkInLocal: '15:00', policyRevision: before.policyRevision + 2 });
+		const agreed = { ...stay, guestEmail: 'g@example.com', acceptedTerms: { version: shown.version, locale: 'en' } };
+		expect(await code(t.mutation(api.bookings.bookings.create, { ...agreed, policyRevision: before.policyRevision }))).toBe('policy_changed');
+		expect(await t.run((ctx) => ctx.db.query('bookings').take(5))).toHaveLength(0);
+		// Agreeing again under the current revision books; the stay keeps that revision and its times.
+		const { bookingId } = await t.mutation(api.bookings.bookings.create, { ...agreed, policyRevision: after.policyRevision });
+		expect((await booking(bookingId)).policySnapshot).toMatchObject({ policyRevision: after.policyRevision, checkInLocal: '15:00' });
+		// An older page sends no revision and still books, as before.
+		const older = await t.mutation(api.bookings.bookings.create, { ...agreed, checkIn: day(20), checkOut: day(22), guestEmail: 'h@example.com', guestPhone: '+66812345679' });
+		expect((await booking(older.bookingId)).termsAcceptance?.version).toBe(shown.version);
+	});
+
 	it('records nothing when no agreement was sent, and never claims one for an unknown locale', async () => {
 		const { t, booking } = await setup();
 		const { bookingId } = await t.mutation(api.bookings.bookings.create, { ...stay, guestEmail: 'g@example.com' });

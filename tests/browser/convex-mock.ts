@@ -186,6 +186,8 @@ function fixtureQuery(query: Parameters<typeof getFunctionName>[0], args: unknow
       first: { linkId: "l2", slug: "q1", campaignId: "c2", campaignName: "Lobby QR", source: "print", medium: "qr", entry: "qr", sessionId: "s1", touchedAt: 1737964800000 },
     } } : {}),
   };
+  // WIRE-1d: the remember-me switch stays off in fixtures (the booking form's tick, the privacy page's section).
+  if (name === "settings/guestPayments:publicSwitches") return { rememberGuestDetails: false };
   return [];
 }
 export function useConvexAuth() { return { isLoading: false, isAuthenticated: true }; }

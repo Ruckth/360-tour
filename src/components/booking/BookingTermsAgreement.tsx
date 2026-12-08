@@ -1,32 +1,45 @@
 "use client";
 
 import type { ReactNode } from "react";
+import type { GuestPolicy } from "convex/shared/guestPolicy";
 import { useLocale, useTranslations } from "@/platform/intl";
 import { localizeHref } from "@/i18n/routing";
 
 /**
  * The cancellation policy and the guest's agreement to it and the booking terms, shown before a
  * booking is written. The server records the version only when the guest agreed here.
+ * `changedPolicy`: the hold length and times to read again after they changed (the Terms page's own
+ * sentences). `noPolicyText`: shown when the saved policy is blank, instead of nothing.
  */
-export function BookingTermsAgreement({ id, cancellationPolicy, checked, onChange, disabled }: {
+export function BookingTermsAgreement({ id, cancellationPolicy, checked, onChange, disabled, changedPolicy, noPolicyText }: {
   id: string;
   cancellationPolicy: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  changedPolicy?: Pick<GuestPolicy, "newStayHoldMinutes" | "checkInLocal" | "checkOutLocal">;
+  noPolicyText?: string;
 }) {
   const t = useTranslations("Booking");
+  const g = useTranslations("GuestPolicy");
   const locale = useLocale();
+  const policyText = noPolicyText !== undefined && !cancellationPolicy.trim() ? noPolicyText : cancellationPolicy;
   // A new tab keeps the guest's details on this page.
   const link = (chunks: ReactNode) => (
     <a className="underline underline-offset-4" href={localizeHref("/terms", locale)} target="_blank" rel="noopener">{chunks}</a>
   );
   return (
     <div className="space-y-3 text-sm" data-testid="booking-terms">
-      {cancellationPolicy ? (
+      {policyText ? (
         <div>
           <h3 className="font-semibold">{t("cancellationPolicy")}</h3>
-          <p className="whitespace-pre-line text-muted-foreground">{cancellationPolicy}</p>
+          <p className="whitespace-pre-line text-muted-foreground">{policyText}</p>
+        </div>
+      ) : null}
+      {changedPolicy ? (
+        <div data-testid="booking-terms-policy" className="space-y-1 text-muted-foreground">
+          <p>{g("terms.holdMinutes", { minutes: changedPolicy.newStayHoldMinutes })}</p>
+          <p>{g("terms.arrivalTimes", { checkIn: changedPolicy.checkInLocal, checkOut: changedPolicy.checkOutLocal })}</p>
         </div>
       ) : null}
       <div className="flex items-start gap-3">
