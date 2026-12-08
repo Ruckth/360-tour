@@ -1,5 +1,5 @@
 import { clerk, setupClerkTestingToken } from "@clerk/testing/playwright";
-import type { Page } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { signedInBackend } from "./backend";
 import { api } from "../../convex/_generated/api";
@@ -33,12 +33,45 @@ function decodedText(text: string) {
  */
 function recordRequests(page: Page, appOrigin: string, entryPaths: string[]) {
   const pending: Promise<Seen>[] = [];
+  const abortWaiters = new Map<Request, () => void>();
+  const abort = (request: Request) => {
+    const settle = abortWaiters.get(request);
+    if (!settle) return;
+    abortWaiters.delete(request);
+    settle();
+  };
+  page.on("requestfailed", abort);
+  page.on("close", () => {
+    for (const settle of abortWaiters.values()) settle();
+    abortWaiters.clear();
+  });
   page.on("request", (request) => {
     const url = new URL(request.url());
     const entry = request.isNavigationRequest() && request.frame() === page.mainFrame() &&
       url.origin === appOrigin && entryPaths.includes(url.pathname);
-    pending.push(request.allHeaders().then((headers) => ({
-      url: request.url(), headers: JSON.stringify(headers), body: request.postData() ?? "", entry,
+    // Snapshot initial headers/body synchronously so aborted requests stay inspectable.
+    const fallbackHeaders = request.headers();
+    const body = request.postData() ?? "";
+    const headersPromise = new Promise<Record<string, string>>((resolve) => {
+      let settled = false;
+      const finish = (headers: Record<string, string>) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        abortWaiters.delete(request);
+        resolve(headers);
+      };
+      // Full-document navigations abort in-flight subresource requests before CDP sends extra
+      // headers, causing request.allHeaders() to hang until test timeout.
+      const timer = setTimeout(() => finish(fallbackHeaders), 5_000);
+      abortWaiters.set(request, () => finish(fallbackHeaders));
+      void request.allHeaders().then(
+        (headers) => finish(headers),
+        () => finish(fallbackHeaders),
+      );
+    });
+    pending.push(headersPromise.then((headers) => ({
+      url: request.url(), headers: JSON.stringify(headers), body, entry,
     })));
   });
   return {

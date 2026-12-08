@@ -180,7 +180,7 @@ it('checks every current deployed source and actual emitted backend graph withou
   const sources = Object.fromEntries([...walk('src'), ...walk('convex')].map(path => [path, readFileSync(path, 'utf8')]));
   for (const [path, source] of Object.entries(sources)) expect(issues(path, source), path).toEqual([]);
   expect(inspectRuntimeGraph(sources)).toEqual([]);
-}, 30_000);
+});
 
 it.each([
   "import { read as registeredRead } from './orders'; export const forwarded = registeredRead;",

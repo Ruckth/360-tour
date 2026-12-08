@@ -1,7 +1,7 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
-import { useMutation, useQueries } from "convex/react";
+import { useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -20,6 +20,7 @@ type Request = FunctionArgs<typeof api.pos.commands.adjust.adjust>;
 type LotResult = FunctionReturnType<typeof api.pos.commands.adjust.takeBackLots>;
 
 const available = (item: NonNullable<Handover["contents"]>[number]) => Math.min(item.unpaid, item.withGuest);
+const EMPTY_QUERIES: RequestForQueries = {};
 
 export function RecollectionTakeBack({ handover, line, disabled }: { handover: Handover; line: OrderLine; disabled: boolean }) {
   const [open, setOpen] = useState(false);
@@ -53,9 +54,12 @@ function TakeBackForm({ handover, line, disabled, saving, onSaving, onClose }: {
   const max = item ? available(item) : 0;
   const stale = handover.revision !== revision;
   const sellable = choice.condition === "sellable";
-  const lots: LotResult | Error | undefined = useQueries(sellable && item && !stale && !disabled
-    ? { options: { query: api.pos.commands.adjust.takeBackLots, args: { handoverId: handover._id, contentKey } } }
-    : {}).options;
+  const loadLots = Boolean(sellable && item && !stale && !disabled);
+  const lotQueries = useMemo<RequestForQueries>(
+    () => (loadLots ? { options: { query: api.pos.commands.adjust.takeBackLots, args: { handoverId: handover._id, contentKey } } } : EMPTY_QUERIES),
+    [loadLots, handover._id, contentKey],
+  );
+  const lots: LotResult | Error | undefined = useQueries(lotQueries).options;
   const options = lots && !(lots instanceof Error) ? lots : null;
   const lotAllocations = options?.tracked ? confirmedReturnLots(options.lots, choice) : undefined;
   const validLots = !sellable || (options !== null && lotAllocations !== null);

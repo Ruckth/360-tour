@@ -411,11 +411,18 @@ test.describe('Stock touch layouts', () => {
       await expect(product).toHaveCSS('display', compact ? 'grid' : 'table-row');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       if (compact) {
-        const title = await product.getByRole('button', { name, exact: true }).boundingBox();
-        const action = await menu.boundingBox();
-        expect(action!.height).toBeGreaterThanOrEqual(44);
-        expect(title!.height).toBeGreaterThanOrEqual(44);
-        expect(Math.min(title!.y + title!.height, action!.y + action!.height)).toBeGreaterThan(Math.max(title!.y, action!.y));
+        const titleButton = product.getByRole('button', { name, exact: true });
+        await expect(titleButton).toBeVisible();
+        await expect(menu).toBeVisible();
+        await expect.poll(async () => {
+          const [title, action] = await Promise.all([titleButton.boundingBox(), menu.boundingBox()]);
+          if (!title || !action) return null;
+          return {
+            actionOk: action.height >= 44,
+            titleOk: title.height >= 44,
+            sameRow: Math.min(title.y + title.height, action.y + action.height) > Math.max(title.y, action.y),
+          };
+        }).toEqual({ actionOk: true, titleOk: true, sameRow: true });
       }
       if (process.env.CAPTURE_SCREENSHOTS) {
         await page.screenshot({ path: test.info().outputPath(`product-list-${width}.png`) });
