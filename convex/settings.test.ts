@@ -3,14 +3,16 @@ import { respondTest } from './testing/turn.test-support';
 // @vitest-environment edge-runtime
 
 import { convexTest } from 'convex-test';
+import type { FunctionArgs } from 'convex/server';
 import { fixtureGuestToken, fixtureGuestTokenHash } from "./testing/fixtures.test-support";
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import schema from './schema';
-import { RETIRED_EMAIL_FOOTER, SITE_DEFAULTS } from './shared/siteSettings';
+import { LIVE_POLICY_ERROR, RETIRED_EMAIL_FOOTER, SITE_DEFAULTS } from './shared/siteSettings';
 
 const modules = import.meta.glob('./**/*.ts');
 const DAY = 86_400_000;
+const OWN_POLICY = 'Full refund up to 7 days before check-in.';
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -91,7 +93,7 @@ describe('settings get/update', () => {
 	it('keeps the guest switches off (demo mode) until the owner turns them on, with history and restore', async () => {
 		const { t, admin } = await setup();
 		expect(await t.query(api.settings.settings.publicProfile, {})).toMatchObject({ siteMode: 'demo', allInRates: false });
-		await admin.mutation(api.settings.settings.update, { switches: { siteMode: 'live', allInRates: true } });
+		await admin.mutation(api.settings.settings.update, { business: { cancellationPolicy: OWN_POLICY }, switches: { siteMode: 'live', allInRates: true } });
 		expect(await t.query(api.settings.settings.publicProfile, {})).toMatchObject({ siteMode: 'live', allInRates: true });
 		const changes = await t.run(ctx => ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'settings').eq('entityId', 'default')).collect());
 		const latest = changes[changes.length - 1];
@@ -109,6 +111,35 @@ describe('settings get/update', () => {
 		}));
 		await admin.mutation(api.settings.settings.restore, { historyId: legacy, expectedRevision: 3, side: 'after' });
 		expect(await t.query(api.settings.settings.publicProfile, {})).toMatchObject({ siteMode: 'demo', allInRates: true });
+	});
+
+	it("refuses to go live, or stay live, without the owner's own cancellation policy (WIRE-1a)", async () => {
+		const { t, admin } = await setup();
+		const update = (args: FunctionArgs<typeof api.settings.settings.update>) => admin.mutation(api.settings.settings.update, args);
+		const goLive = { switches: { siteMode: 'live' as const } };
+		// Never saved: the merged settings carry the demo text.
+		await expect(update(goLive)).rejects.toThrow(LIVE_POLICY_ERROR);
+		await update({ business: { cancellationPolicy: ` ${SITE_DEFAULTS.cancellationPolicy} ` } });
+		await expect(update(goLive)).rejects.toThrow(LIVE_POLICY_ERROR);
+		await update({ business: { cancellationPolicy: '' } });
+		await expect(update({ ...goLive, business: { cancellationPolicy: '  ' } })).rejects.toThrow(LIVE_POLICY_ERROR);
+		expect(await t.query(api.settings.settings.publicProfile, {})).toMatchObject({ siteMode: 'demo' });
+
+		await update({ business: { cancellationPolicy: OWN_POLICY }, ...goLive });
+		expect(await t.query(api.settings.settings.publicProfile, {})).toMatchObject({ siteMode: 'live' });
+		// While live, the policy can't go back to blank or the demo text, by Business or by a restore.
+		await expect(update({ business: { cancellationPolicy: SITE_DEFAULTS.cancellationPolicy } })).rejects.toThrow(LIVE_POLICY_ERROR);
+		await update({ switches: { allInRates: true } });
+		const changes = await t.run(ctx => ctx.db.query('recordChanges').withIndex('by_entityType_and_entityId_and_recordedAt', q => q.eq('entityType', 'settings').eq('entityId', 'default')).collect());
+		const latest = changes[changes.length - 1];
+		const demoText = await t.run(ctx => ctx.db.insert('recordChanges', {
+			entityType: latest.entityType, entityId: latest.entityId, recordedAt: latest.recordedAt, effectiveAt: latest.effectiveAt,
+			actor: latest.actor, kind: latest.kind, before: latest.before, after: { ...(latest.after as object), cancellationPolicy: SITE_DEFAULTS.cancellationPolicy },
+		}));
+		await expect(admin.mutation(api.settings.settings.restore, { historyId: demoText, expectedRevision: 4, side: 'after' })).rejects.toThrow(LIVE_POLICY_ERROR);
+		expect((await t.query(api.settings.settings.publicProfile, {})).guestPolicy).toMatchObject({ cancellationText: OWN_POLICY });
+		// Back to demo is always allowed.
+		await update({ switches: { siteMode: 'demo' } });
 	});
 
 	it('sends no retired brand footer, even one saved from the old prefilled form', async () => {

@@ -18,8 +18,8 @@ const FIELDS = [
   { key: "placeId", label: "Place ID", hint: "Optional. Saved for a later Google reviews box; never shown to guests." },
 ] as const;
 
-/** The owner's edits, pinned to the Settings revision they started from. */
-type Draft = { values: GoogleReviewSettings; revision: number; linksChecked: boolean };
+/** The owner's edits, with the saved values they started from. */
+type Draft = { values: GoogleReviewSettings; base: GoogleReviewSettings; linksChecked: boolean };
 
 /**
  * Our Google listing for guests: the review links and the switch that shows "Read our reviews on
@@ -41,12 +41,13 @@ export function GoogleReviewSettingsCard({ readOnly = false }: { readOnly?: bool
   }
   const { revision, ...values } = saved;
   const form = draft?.values ?? values;
-  // Someone saved Settings after this draft began: never send it over their change.
-  const stale = draft !== null && !pending && draft.revision !== revision;
+  // Someone changed these settings after this draft began: never send it over their change. Other
+  // Settings saves, such as the guest website switches, leave the draft alone.
+  const stale = draft !== null && !pending && (Object.keys(values) as (keyof GoogleReviewSettings)[]).some((key) => draft.base[key] !== values[key]);
   // Share links are opaque, so the owner opens them before guests see them.
   const needsCheck = form.showLink && (!values.showLink || form.readUrl.trim() !== values.readUrl || form.writeUrl.trim() !== values.writeUrl);
   const edit = (change: Partial<GoogleReviewSettings>, linksChecked = false) => {
-    setDraft({ values: { ...form, ...change }, revision: draft?.revision ?? revision, linksChecked });
+    setDraft({ values: { ...form, ...change }, base: draft?.base ?? values, linksChecked });
     setMessage(null);
   };
   const reload = () => {
@@ -64,7 +65,7 @@ export function GoogleReviewSettingsCard({ readOnly = false }: { readOnly?: bool
     }
     setPending(true);
     try {
-      await save({ expectedRevision: draft.revision, ...checked.value });
+      await save({ expectedRevision: revision, ...checked.value });
       setDraft(null);
       setMessage({ error: false, text: "Google review settings saved." });
     } catch (error) {

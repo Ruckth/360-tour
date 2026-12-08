@@ -2,7 +2,7 @@
 
 import { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
-import type { GuestSwitches } from "convex/shared/siteSettings";
+import { hasOwnCancellationPolicy, LIVE_POLICY_ERROR, type GuestSwitches } from "convex/shared/siteSettings";
 import { useMutation } from "convex/react";
 import { useState, type FormEvent } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -31,12 +31,13 @@ const MODE_HINT: Record<GuestSwitches["siteMode"], string> = {
   live: "The Terms and the AI concierge present your Settings, such as check-in times and the cancellation policy, as the resort's policy.",
 };
 
-/** The owner's edits, pinned to the Settings revision they started from. */
-type Draft = GuestSwitches & { revision: number };
+/** The owner's edits, with the saved switches they started from. */
+type Draft = { values: GuestSwitches; base: GuestSwitches };
 
 /**
  * W11 guest switches (settings.update `switches`, owners only). Both start off: demo mode, and no
- * all-in price claim. Going live needs a cancellation policy, because guests are then held to it.
+ * all-in price claim. Going live needs the owner's own cancellation policy, because guests are then
+ * held to it; settings.update refuses it too.
  */
 function GuestSiteSwitches({ settings }: { settings: Saved }) {
   const update = useMutation(api.settings.settings.update);
@@ -44,20 +45,23 @@ function GuestSiteSwitches({ settings }: { settings: Saved }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
-  const form: GuestSwitches = draft ?? { siteMode: settings.siteMode, allInRates: settings.allInRates };
-  const changed = form.siteMode !== settings.siteMode || form.allInRates !== settings.allInRates;
-  // Someone saved Settings after this draft began: never send it over their change.
-  const stale = draft !== null && !pending && draft.revision !== settings.revision;
+  const saved: GuestSwitches = { siteMode: settings.siteMode, allInRates: settings.allInRates };
+  const form = draft?.values ?? saved;
+  const changed = form.siteMode !== saved.siteMode || form.allInRates !== saved.allInRates;
+  // Someone changed the switches after this draft began: never send it over their change. Other
+  // Settings saves, such as the Google links below, leave the draft alone.
+  const stale = draft !== null && !pending && (draft.base.siteMode !== saved.siteMode || draft.base.allInRates !== saved.allInRates);
   const policy = settings.cancellationPolicy.trim();
-  const goingLive = form.siteMode === "live" && settings.siteMode !== "live";
+  const goingLive = form.siteMode === "live" && saved.siteMode !== "live";
+  const needsPolicy = goingLive && !hasOwnCancellationPolicy(policy);
   const edit = (change: Partial<GuestSwitches>) => {
-    setDraft({ ...form, ...change, revision: draft?.revision ?? settings.revision });
+    setDraft({ values: { ...form, ...change }, base: draft?.base ?? saved });
     setMessage(null);
   };
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || !changed || stale || pending || (goingLive && !policy)) return;
+    if (!draft || !changed || stale || pending || needsPolicy) return;
     if (goingLive && !(await confirm({
       title: "Switch the website to live?",
       description: `Guests stop seeing the demonstration notice. The Terms and the AI concierge present your Settings as the resort's policy, including this cancellation policy: “${policy}”`,
@@ -65,7 +69,7 @@ function GuestSiteSwitches({ settings }: { settings: Saved }) {
     }))) return;
     setPending(true);
     try {
-      await update({ expectedRevision: draft.revision, switches: { siteMode: draft.siteMode, allInRates: draft.allInRates } });
+      await update({ expectedRevision: settings.revision, switches: draft.values });
       setDraft(null);
       setMessage({ error: false, text: "Saved." });
     } catch (error) {
@@ -85,8 +89,8 @@ function GuestSiteSwitches({ settings }: { settings: Saved }) {
             <ToggleGroupItem value="live" className="min-h-11 px-4">Live</ToggleGroupItem>
           </ToggleGroup>
           <p id="website-mode-hint" className="text-xs text-muted-foreground">{MODE_HINT[form.siteMode]}</p>
-          {goingLive && !policy ? (
-            <Alert variant="warning"><AlertDescription>Add a cancellation policy under Business before going live.</AlertDescription></Alert>
+          {needsPolicy ? (
+            <Alert variant="warning"><AlertDescription>{LIVE_POLICY_ERROR}</AlertDescription></Alert>
           ) : null}
         </div>
         <label htmlFor="website-all-in" className="flex min-h-11 items-center justify-between gap-4">
@@ -99,7 +103,7 @@ function GuestSiteSwitches({ settings }: { settings: Saved }) {
         {stale ? (
           <Alert variant="destructive">
             <AlertDescription className="grid gap-2">
-              <span>Settings changed while you were editing. Load the latest values, then make your change again.</span>
+              <span>These switches changed while you were editing. Load the latest values, then make your change again.</span>
               <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => { setDraft(null); setMessage(null); }}>Load latest</Button>
             </AlertDescription>
           </Alert>
@@ -109,7 +113,7 @@ function GuestSiteSwitches({ settings }: { settings: Saved }) {
             : <p role="status" className="text-sm text-muted-foreground">{message.text}</p>
         ) : null}
         <div>
-          <Button type="submit" disabled={pending || !changed || stale || (goingLive && !policy)}>{pending ? "Saving…" : "Save"}</Button>
+          <Button type="submit" disabled={pending || !changed || stale || needsPolicy}>{pending ? "Saving…" : "Save"}</Button>
         </div>
       </form>
     </Section>

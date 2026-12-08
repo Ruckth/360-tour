@@ -1,7 +1,7 @@
 import { settingsPublicProfileResult } from './validators';
 import { v } from 'convex/values';
 import { adminQuery, internalQuery, publicQuery, staffAccess, staffMutation, type MutationCtx, type QueryCtx } from '../auth/model';
-import { BOOKING_RULE_RANGES, bookingRulesValidator, BUSINESS_FIELDS, mergeSiteSettings, resolveBookingRules, siteModeValidator, validateSettingsInput, type BookingRules, type EffectiveSettings, type GuestSwitches, type SettingsInput } from '../shared/siteSettings';
+import { BOOKING_RULE_RANGES, bookingRulesValidator, BUSINESS_FIELDS, hasOwnCancellationPolicy, LIVE_POLICY_ERROR, mergeSiteSettings, resolveBookingRules, siteModeValidator, validateSettingsInput, type BookingRules, type EffectiveSettings, type GuestSwitches, type SettingsInput, type SiteMode } from '../shared/siteSettings';
 import { settingsSnapshot } from './configurationWriter';
 import { guestPolicyFrom, policyChanged } from '../shared/guestPolicy';
 import { getEffectiveSettings, getSiteSettingsRow } from './model';
@@ -103,6 +103,8 @@ export const update = staffMutation({
 		const row = await getSiteSettingsRow(ctx);
 		if (args.expectedRevision !== undefined && args.expectedRevision !== (row?.revision ?? 0)) throw new Error('Settings changed. Review the latest configuration and try again.');
 		const before = mergeSiteSettings(row);
+		if (args.switches?.siteMode !== undefined || business?.cancellationPolicy !== undefined)
+			assertLivePolicy(args.switches?.siteMode ?? before.siteMode, business?.cancellationPolicy ?? before.cancellationPolicy);
 		const fields = {
 			revision: (row?.revision ?? 0) + 1,
 			...business,
@@ -194,6 +196,7 @@ export const restore = staffMutation({
 		const problem = Object.values(clean.errors)[0];
 		if (problem) throw new Error(problem);
 		const current = mergeSiteSettings(row);
+		assertLivePolicy(savedSwitches(source).siteMode ?? current.siteMode, clean.business?.cancellationPolicy ?? current.cancellationPolicy);
 		const before = settingsSnapshot(current);
 		const fields = {
 			...clean.business,
@@ -222,6 +225,11 @@ export const restore = staffMutation({
 		return { ...(await getEffectiveSettings(ctx)), revision: fields.revision };
 	}
 });
+
+/** Refuses a write that would leave the site live without the owner's own cancellation policy. */
+function assertLivePolicy(siteMode: SiteMode, policy: string) {
+	if (siteMode === 'live' && !hasOwnCancellationPolicy(policy)) throw new Error(LIVE_POLICY_ERROR);
+}
 
 /** Only the switches given; an omitted one keeps its saved value. */
 function definedSwitches(input: Partial<GuestSwitches> | undefined): Partial<GuestSwitches> {
