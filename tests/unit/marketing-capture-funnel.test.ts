@@ -15,8 +15,9 @@ const fixture = vi.hoisted(() => ({
   // Stable across renders, like the real hooks, so the funnel's effects don't loop. Guest policy
   // sentences (the hold and times, the remember-me notice) show their values, so a test can read them.
   t: Object.assign((key: string, values?: Record<string, unknown>) => /^(terms|consent)\./.test(key) && values ? `${key}(${Object.values(values).join(",")})` : key, { rich: (key: string) => key }),
-  // Settings' live answers: the remember-me switch (undefined = not answered yet) and the guest policy.
-  switches: undefined as undefined | { rememberGuestDetails: boolean },
+  // Settings' live answers: the remember-me switch (undefined = not answered yet, an Error = the read
+  // failed; useQueries returns it rather than throwing) and the guest policy.
+  switches: undefined as undefined | Error | { rememberGuestDetails: boolean },
   profile: undefined as undefined | { guestPolicy: { checkInLocal: string; checkOutLocal: string; cancellationText: string | null; newStayHoldMinutes: number; policyRevision: number } },
   // Whether the stubbed contact fields type Anna's details on mount, and the values they last showed.
   typeDetails: true,
@@ -56,13 +57,19 @@ vi.mock("convex/react", () => {
     if (getFunctionName(ref) === "bookings/bookings:resumeGuestBooking") return fixture.resume(args);
     return fixture.createBooking(ref, args);
   } };
-  return { useConvex: () => client, useQuery: (ref: unknown, args: { includeSlug?: string }) => {
+  const answer = (ref: unknown, args: { includeSlug?: string }) => {
     const name = getFunctionName(ref as never);
     if (name === "bookings/bookings:getBookingTerms") return fixture.terms;
     if (name === "settings/guestPayments:publicSwitches") return fixture.switches;
     if (name === "settings/settings:publicProfile") return fixture.profile;
     return fixture.queryInventory(args);
-  } };
+  };
+  return {
+    useConvex: () => client,
+    useQuery: answer,
+    useQueries: (requests: Record<string, { query: unknown; args: { includeSlug?: string } }>) =>
+      Object.fromEntries(Object.entries(requests).map(([key, request]) => [key, answer(request.query, request.args)])),
+  };
 });
 vi.mock("@/components/booking/useCouponPreview", () => {
   const state = { preview: { status: "idle" }, retry: () => {} };
@@ -309,6 +316,18 @@ describe("the reviewed policy revision", () => {
     await act(async () => button("continueToPay").click());
     expect(fixture.createBooking).toHaveBeenCalledTimes(2);
   });
+
+  it("a terms_changed refusal also re-shows the hold and times once the live policy arrives", async () => {
+    fixture.profile = profileAt(4);
+    fixture.createBooking = vi.fn().mockRejectedValueOnce(new ConvexError({ code: "terms_changed", message: "changed" }));
+    await book();
+    expect(document.querySelector<HTMLInputElement>("#booking-terms-agree")!.checked).toBe(false);
+    // One Settings save changed the text and the hold; the live answer lands after the refusal.
+    fixture.profile = profileAt(5, { newStayHoldMinutes: 45 });
+    await openBookingLink("pool-villa");
+    expect(policyLines()).toBe("terms.holdMinutes(45)terms.arrivalTimes(14:00,11:00)");
+    expect(button("continueToPay").disabled).toBe(true);
+  });
 });
 
 // M10: Settings' rememberGuestDetails switch is off in production; these tests answer it both ways.
@@ -321,23 +340,54 @@ describe("remember me on this device", () => {
     window.history.pushState(null, "", "/booking");
   };
 
-  it("shows no tick, never prefills and saves nothing while the switch is unanswered or off", async () => {
+  it("shows no tick, never prefills and keeps the device as it was while the switch is unanswered or its read failed", async () => {
     rememberGuest(mia);
     const kept = window.localStorage.getItem(GUEST_MEMORY_KEY);
     fixture.typeDetails = false;
-    for (const answer of [undefined, { rememberGuestDetails: false }]) {
+    for (const answer of [undefined, new Error("publicSwitches failed")]) {
       fixture.switches = answer;
       await openBookingLink("pool-villa");
       await act(async () => button("continue").click());
       expect(document.querySelector('[data-testid="booking-remember-me"]')).toBeNull();
       expect(tick()).toBeNull();
       expect(fixture.details).toMatchObject({ name: "", email: "", phone: { text: "" } });
+      expect(window.localStorage.getItem(GUEST_MEMORY_KEY)).toBe(kept);
       await remount();
     }
     fixture.typeDetails = true;
     await book();
     expect(fixture.createBooking).toHaveBeenCalledTimes(1);
     expect(window.localStorage.getItem(GUEST_MEMORY_KEY)).toBe(kept);
+  });
+
+  it("a switch answered off clears details an earlier 'on' period left on this device, and shows nothing", async () => {
+    rememberGuest(mia);
+    fixture.typeDetails = false;
+    fixture.switches = { rememberGuestDetails: false };
+    await openBookingLink("pool-villa");
+    expect(window.localStorage.getItem(GUEST_MEMORY_KEY)).toBeNull();
+    await act(async () => button("continue").click());
+    expect(tick()).toBeNull();
+    expect(fixture.details).toMatchObject({ name: "", email: "", phone: { text: "" } });
+    // A booking made with the switch off saves nothing.
+    await remount();
+    fixture.typeDetails = true;
+    await book();
+    expect(fixture.createBooking).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem(GUEST_MEMORY_KEY)).toBeNull();
+  });
+
+  it("fills nothing once the guest has typed any contact field, so two people's details never mix", async () => {
+    rememberGuest(mia);
+    fixture.typeDetails = false;
+    await openBookingLink("pool-villa");
+    await act(async () => button("continue").click());
+    await act(async () => fixture.editName!("Ann"));
+    fixture.switches = { rememberGuestDetails: true };
+    await openBookingLink("pool-villa");
+    expect(fixture.details).toEqual({ name: "Ann", email: "", phone: { country: "TH", text: "" } });
+    expect(tick()).not.toBeNull();
+    expect(button("consent.forgetMe")).toBeUndefined();
   });
 
   it("when on, fills the empty contact fields from this device, unticked, and Forget me clears the device and the form", async () => {
@@ -366,6 +416,7 @@ describe("remember me on this device", () => {
     await openBookingLink("pool-villa");
     expect(fixture.details).toMatchObject({ name: "Anna Lee", email: "anna@example.com", phone: { text: "+66812345678" } });
     expect(tick()!.checked).toBe(false);
+    expect(button("consent.forgetMe")).toBeUndefined();
     // Not ticked: the device keeps what it had.
     await agree();
     await act(async () => button("continueToPay").click());

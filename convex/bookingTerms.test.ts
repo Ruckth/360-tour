@@ -93,6 +93,43 @@ describe('booking form', () => {
 		expect((await booking(older.bookingId)).termsAcceptance?.version).toBe(shown.version);
 	});
 
+	it('B3: terms_changed still wins when the cancellation text and the hold changed in one save', async () => {
+		const { t, owner } = await setup();
+		const shown = await t.query(api.bookings.bookings.getBookingTerms, {});
+		const before = (await t.query(api.settings.settings.publicProfile, {})).guestPolicy.policyRevision;
+		await owner.mutation(api.settings.settings.update, { business: { cancellationPolicy: 'No refunds.' }, bookingRules: { unpaidHoldMinutes: 45 } });
+		expect((await t.query(api.settings.settings.publicProfile, {})).guestPolicy.policyRevision).toBe(before + 1);
+		expect(await code(t.mutation(api.bookings.bookings.create, { ...stay, guestEmail: 'g@example.com', acceptedTerms: { version: shown.version, locale: 'en' }, policyRevision: before }))).toBe('terms_changed');
+		expect(await t.run((ctx) => ctx.db.query('bookings').take(5))).toHaveLength(0);
+	});
+
+	it('B3: a stale revision leaves no retry record, and replays of a booked credential return the same single stay', async () => {
+		const { t, owner } = await setup();
+		const shown = await t.query(api.bookings.bookings.getBookingTerms, {});
+		const stale = (await t.query(api.settings.settings.publicProfile, {})).guestPolicy.policyRevision;
+		await owner.mutation(api.settings.settings.update, { bookingRules: { unpaidHoldMinutes: 45 } });
+		const current = (await t.query(api.settings.settings.publicProfile, {})).guestPolicy.policyRevision;
+		const counts = () => t.run(async (ctx) => ({
+			bookings: (await ctx.db.query('bookings').take(5)).length,
+			attempts: (await ctx.db.query('bookingCreateAttempts').take(5)).length,
+		}));
+		const args = { ...stay, guestEmail: 'g@example.com', retryCredential: 'A'.repeat(43), acceptedTerms: { version: shown.version, locale: 'en' } };
+		expect(await code(t.mutation(api.bookings.bookings.create, { ...args, policyRevision: stale }))).toBe('policy_changed');
+		expect(await counts()).toEqual({ bookings: 0, attempts: 0 });
+		const first = await t.mutation(api.bookings.bookings.create, { ...args, policyRevision: current });
+		// The response is lost and the tab replays after the policy moved again: the same stay comes back,
+		// whatever revision the replay carries, and nothing is booked twice.
+		await owner.mutation(api.settings.settings.update, { bookingRules: { unpaidHoldMinutes: 60 } });
+		for (const policyRevision of [current, stale, undefined]) {
+			expect((await t.mutation(api.bookings.bookings.create, { ...args, policyRevision })).bookingId).toBe(first.bookingId);
+		}
+		expect(await counts()).toEqual({ bookings: 1, attempts: 1 });
+		// A new credential with the now-stale revision is refused.
+		const fresh = { ...args, retryCredential: 'B'.repeat(43), checkIn: day(20), checkOut: day(22), guestEmail: 'h@example.com', guestPhone: '+66812345679' };
+		expect(await code(t.mutation(api.bookings.bookings.create, { ...fresh, policyRevision: current }))).toBe('policy_changed');
+		expect(await counts()).toEqual({ bookings: 1, attempts: 1 });
+	});
+
 	it('records nothing when no agreement was sent, and never claims one for an unknown locale', async () => {
 		const { t, booking } = await setup();
 		const { bookingId } = await t.mutation(api.bookings.bookings.create, { ...stay, guestEmail: 'g@example.com' });

@@ -333,7 +333,7 @@ function LiveBookingFunnel({
   const [guestEmail, setGuestEmail] = useState("");
   const [guestPhone, setGuestPhone] = useState<GuestPhoneDraft>(emptyGuestPhone);
   const guestPhoneValue = guestPhoneE164(guestPhone);
-  const rememberMe = useRememberMe({ setName: setGuestName, setEmail: setGuestEmail, setPhone: setGuestPhone });
+  const rememberMe = useRememberMe({ name: guestName, email: guestEmail, phone: guestPhone, setName: setGuestName, setEmail: setGuestEmail, setPhone: setGuestPhone });
   const [visibleMonth, setVisibleMonth] = useState(() =>
     monthOf(startingCheckOut || startingCheckIn || todayIso),
   );
@@ -641,7 +641,7 @@ function LiveBookingFunnel({
       if (termsCode) {
         // The live queries show the new wording, hold and times; the guest agrees to them again.
         setAgreed(null);
-        if (termsCode === "policy_changed") setPolicyReview(true);
+        setPolicyReview(true);
         setError(t("termsChanged"));
         return;
       }

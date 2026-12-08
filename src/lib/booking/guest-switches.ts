@@ -1,13 +1,37 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useEffect } from "react";
+import { useQueries } from "convex/react";
 import { api } from "convex/_generated/api";
+import type { FunctionReturnType } from "convex/server";
+import { forgetGuest } from "@/lib/booking/guest-memory";
+
+type GuestSwitches = FunctionReturnType<typeof api.settings.guestPayments.publicSwitches>;
 
 /**
- * Whether guests are offered "Remember me on this device" (Settings › Guest payments,
- * `rememberGuestDetails`). False until the switch answers, so nothing is shown or prefilled before
- * then. The booking form's tick and the privacy page's section both follow this one switch.
+ * The guest-side switches (Settings › Guest payments, `publicSwitches`), or undefined until they
+ * answer. A failed read also counts as unanswered (`useQueries` returns the error rather than
+ * throwing), so it never breaks the page and nothing acts on it.
+ */
+export function useGuestSwitches(): GuestSwitches | undefined {
+  const answer: GuestSwitches | Error | undefined = useQueries({
+    switches: { query: api.settings.guestPayments.publicSwitches, args: {} },
+  }).switches;
+  return answer instanceof Error ? undefined : answer;
+}
+
+/**
+ * Whether guests are offered "Remember me on this device" (`rememberGuestDetails`). False until the
+ * switch answers, so nothing is shown or prefilled before then. The booking form's tick and the
+ * privacy page's section both follow this one switch. Once the switch really answers off (not while
+ * loading, not on a failed read), details an earlier "on" period left on this device are removed,
+ * because the form no longer offers Forget me and the privacy page no longer describes them.
  */
 export function useRememberMeOffered() {
-  return useQuery(api.settings.guestPayments.publicSwitches, {})?.rememberGuestDetails === true;
+  const remember = useGuestSwitches()?.rememberGuestDetails;
+  const answeredOff = remember === false;
+  useEffect(() => {
+    if (answeredOff) forgetGuest();
+  }, [answeredOff]);
+  return remember === true;
 }

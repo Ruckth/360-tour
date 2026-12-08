@@ -8,7 +8,10 @@ import { emptyGuestPhone, formatGuestPhone, type GuestPhoneDraft } from "@/lib/b
 import { useRememberMeOffered } from "@/lib/booking/guest-switches";
 import { useTranslations } from "@/platform/intl";
 
-type ContactSetters = {
+type ContactFields = {
+  name: string;
+  email: string;
+  phone: GuestPhoneDraft;
   setName: Dispatch<SetStateAction<string>>;
   setEmail: Dispatch<SetStateAction<string>>;
   setPhone: Dispatch<SetStateAction<GuestPhoneDraft>>;
@@ -16,11 +19,13 @@ type ContactSetters = {
 
 /**
  * "Remember me on this device" for the booking form's contact fields (W1a-1, mounted in WIRE-1d).
- * Nothing happens until the `rememberGuestDetails` switch answers on. Then details this device kept
- * fill the empty contact fields once. Ticking saves the name, email and phone only after the booking is
- * created (`save`). Forget me removes them from the device and from the form.
+ * Nothing happens until the `rememberGuestDetails` switch answers on. Then, if the contact fields are
+ * all still empty, details this device kept fill them once (never mixed with what the guest typed).
+ * Ticking saves the name, email and phone only after the booking is created (`save`). Forget me
+ * removes them from the device and from the form. A switch answered off clears the device
+ * (`useRememberMeOffered`).
  */
-export function useRememberMe({ setName, setEmail, setPhone }: ContactSetters) {
+export function useRememberMe({ name, email, phone, setName, setEmail, setPhone }: ContactFields) {
   const offered = useRememberMeOffered();
   const [ticked, setTicked] = useState(false);
   const [recalled, setRecalled] = useState(false);
@@ -28,15 +33,16 @@ export function useRememberMe({ setName, setEmail, setPhone }: ContactSetters) {
   useEffect(() => {
     if (!offered || tried.current) return;
     tried.current = true;
+    // Anything typed already: the form is left alone, so two people's details never mix.
+    if (name || email || phone.text) return;
     const guest = recallGuest();
     if (!guest) return;
-    // Only empty fields: anything the guest already typed stays.
-    setName((name) => name || guest.name);
-    setEmail((email) => email || guest.email);
-    setPhone((phone) => (phone.text || !guest.phone ? phone : { ...phone, text: formatGuestPhone(guest.phone) }));
+    setName(guest.name);
+    setEmail(guest.email);
+    setPhone(guest.phone ? { ...phone, text: formatGuestPhone(guest.phone) } : phone);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- device storage is client-only and is read once, after the switch answers on
     setRecalled(true);
-  }, [offered, setName, setEmail, setPhone]);
+  }, [offered, name, email, phone, setName, setEmail, setPhone]);
   return {
     offered,
     ticked,
