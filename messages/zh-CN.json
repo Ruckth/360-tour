@@ -247,7 +247,7 @@
     "verifyingBooking": "正在验证预订",
     "bookingConfirmed": "预订已确认",
     "bookingNotConfirmed": "预订未确认",
-    "confirmedCopy": "我们已收到您的付款，您的入住已确认。如对抵达或任何特殊需求有疑问，请随时联系我们。",
+    "confirmedCopy": "我们已收到您的付款，您的入住已确认。关于抵达安排或任何特殊需求，欢迎随时联系我们。",
     "notConfirmedCopy": "我们无法通过此链接验证已付款预订。",
     "reference": "参考：{reference}",
     "returnHome": "返回首页",

@@ -5,6 +5,7 @@ import { useQuery } from "convex/react";
 import Link from "@/platform/link";
 import { useLocale, useTranslations } from "@/platform/intl";
 import { localizeHref } from "@/i18n/routing";
+import { usePathname } from "@/platform/navigation";
 import { InlineErrorBoundary } from "@/components/checkout/ErrorBoundary";
 import { GoogleReviewLink, useGoogleReviewLinks } from "@/components/social/GoogleReviewLink";
 import { buildEmailHref } from "@/lib/contact-links";
@@ -26,13 +27,15 @@ function ReviewsLink() {
 /**
  * On every guest page, and in the entry chunk admin pages share: keep its imports small.
  * The two switch-gated links stay hidden until their live setting answers, and a failed read just
- * leaves that link out: an optional link never takes a guest page down.
+ * leaves that link out: an optional link never takes a guest page down. The footer stays mounted
+ * across client navigation, so each new page lets a failed link try again.
  */
 export function SiteFooter() {
   const nav = useTranslations("Nav");
   const footer = useTranslations("Footer");
   const legal = useTranslations("Legal");
   const locale = useLocale();
+  const pathname = usePathname();
   const resort = getLocalizedResort(usePublicMessages());
   const enquirySubject = footer("enquirySubject", { resortName: resort.name });
   const enquiryBody = footer("enquiryBody", { resortName: resort.name });
@@ -74,7 +77,7 @@ export function SiteFooter() {
           >
             {footer("bookDirect")}
           </Link>
-          <InlineErrorBoundary message="" renderFallback={() => null}>
+          <InlineErrorBoundary message="" resetKey={pathname} renderFallback={() => null}>
             <MyTripLink href={localizeHref("/trip", locale)} label={footer("myTrip")} />
           </InlineErrorBoundary>
           <Link className="transition hover:text-foreground" href={localizeHref("/privacy", locale)}>
@@ -83,7 +86,7 @@ export function SiteFooter() {
           <Link className="transition hover:text-foreground" href={localizeHref("/terms", locale)}>
             {legal("terms.title")}
           </Link>
-          <InlineErrorBoundary message="" renderFallback={() => null}>
+          <InlineErrorBoundary message="" resetKey={pathname} renderFallback={() => null}>
             <ReviewsLink />
           </InlineErrorBoundary>
           <a

@@ -221,6 +221,15 @@ describe("Slice 1 guest chrome, navigation, legal, auth, theme, and error UX", (
       expect(hrefs, failing).toEqual(expect.arrayContaining(["/th/services", "/th/booking", "/th/privacy", "/th/terms", kept]));
       expect(hrefs.some((href) => href?.startsWith("mailto:")), failing).toBe(true);
       expect(container.querySelector("footer")?.textContent).toContain("Auralis Cove Retreat");
+
+      // Once the read recovers, the next page brings the link back without a full reload.
+      convexQueries.answers = on;
+      navState.pathname = "/th/villas";
+      await act(async () => {
+        root!.render(React.createElement(IntlProvider, { locale: "th", messages: th, timeZone: "Asia/Bangkok" } as unknown as ComponentProps<typeof IntlProvider>, React.createElement(SiteFooter)));
+      });
+      expect([...container.querySelectorAll("footer a")].map((link) => link.getAttribute("href")), failing).toContain(lost);
+      navState.pathname = "/";
       await act(async () => root!.unmount());
       root = null;
     }

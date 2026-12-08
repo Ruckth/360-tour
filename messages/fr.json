@@ -247,7 +247,7 @@
     "verifyingBooking": "Vérification de la réservation",
     "bookingConfirmed": "Réservation confirmée",
     "bookingNotConfirmed": "Réservation non confirmée",
-    "confirmedCopy": "Votre paiement est reçu et votre séjour est confirmé. Contactez-nous à tout moment au sujet de votre arrivée ou de toute demande particulière.",
+    "confirmedCopy": "Nous avons bien reçu votre paiement et votre séjour est confirmé. Contactez-nous à tout moment au sujet de votre arrivée ou de toute demande particulière.",
     "notConfirmedCopy": "Nous n’avons pas pu vérifier une réservation payée depuis ce lien.",
     "reference": "Référence : {reference}",
     "returnHome": "Retour à l’accueil",
