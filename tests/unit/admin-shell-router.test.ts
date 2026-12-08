@@ -48,8 +48,28 @@ vi.mock('convex/react', async (importOriginal) => {
   };
 });
 
-const SLOW_MS = 300;
-const slow = () => new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+type LoaderGate = { promise: Promise<void>; release: () => void };
+/** Test-controlled loader barrier: when held, route loaders stay pending until release(). */
+let loaderGate: LoaderGate | null = null;
+function releaseLoaders() {
+  const gate = loaderGate;
+  loaderGate = null;
+  gate?.release();
+}
+function holdLoaders() {
+  releaseLoaders();
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => { release = resolve; });
+  loaderGate = { promise, release };
+  return async () => {
+    if (loaderGate?.promise === promise) loaderGate = null;
+    await act(async () => {
+      release();
+      await promise;
+    });
+  };
+}
+const slow = () => loaderGate?.promise ?? Promise.resolve();
 
 /** Chats, where staff may be halfway through a reply: a remount would lose it. */
 let chatsMounts = 0;
@@ -104,6 +124,7 @@ let root: Root;
 const initialViewport = { width: window.innerWidth, height: window.innerHeight };
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  releaseLoaders();
   chatsMounts = 0;
   access.branches = null;
   stock.receiver = false;
@@ -116,6 +137,7 @@ beforeEach(() => {
   root = createRoot(document.body.appendChild(document.createElement('div')));
 });
 afterEach(async () => {
+  releaseLoaders();
   await act(async () => root.unmount());
   document.body.innerHTML = '';
   (window as unknown as HappyDOMWindow).happyDOM.setWindowSize(initialViewport);
@@ -126,6 +148,17 @@ async function wait(ms: number) {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, ms));
   });
+}
+
+/** Flush React work and microtasks until the router (and any post-settle replace effect) is idle. */
+async function settle(router: ReturnType<typeof shellRouter>) {
+  for (let pass = 0; pass < 20; pass++) {
+    await wait(0);
+    if (router.state.status === 'idle') {
+      await wait(0);
+      if (router.state.status === 'idle') return;
+    }
+  }
 }
 
 const hasText = (text: string) => document.body.textContent?.includes(text) ?? false;
@@ -168,8 +201,9 @@ it('keeps the page on screen mounted, unsent reply and all, while Back to a page
   const reply = typeReply('Unsent reply');
   expect(chatsMounts).toBe(1);
 
+  const release = holdLoaders();
   await act(async () => router.history.back());
-  await wait(SLOW_MS / 2);
+  await wait(0);
   // The shell has sent the router on from Team to Settings, which is still loading.
   expect(router.state.status).toBe('pending');
   expect(router.state.location.pathname).toBe('/admin/settings');
@@ -178,7 +212,8 @@ it('keeps the page on screen mounted, unsent reply and all, while Back to a page
   expect(reply.value).toBe('Unsent reply');
   expect(chatsMounts).toBe(1);
 
-  await wait(SLOW_MS + 100);
+  await release();
+  await settle(router);
   expect(hasText('Settings page')).toBe(true);
 });
 
@@ -186,16 +221,18 @@ it('keeps the page on screen mounted while a page of another branch scope loads'
   const router = await open(['/admin/chats']);
   const reply = typeReply('Unsent reply');
   // Chats shows the resort's data; Stock, the working branch's.
+  const release = holdLoaders();
   await act(async () => {
     void router.navigate({ href: '/admin/stock/balances' });
   });
-  await wait(SLOW_MS / 2);
+  await wait(0);
   expect(router.state.status).toBe('pending');
   expect(document.querySelector('#reply')).toBe(reply);
   expect(reply.value).toBe('Unsent reply');
   expect(chatsMounts).toBe(1);
 
-  await wait(SLOW_MS + 100);
+  await release();
+  await settle(router);
   expect(hasText('Balances page')).toBe(true);
 });
 
@@ -204,9 +241,10 @@ it.each([['by keyboard', true], ['by a click that focuses nothing (Safari)', fal
   async (_how, focused) => {
     const router = await open(['/admin/chats']);
     const hotel = [...document.querySelectorAll<HTMLAnchorElement>('[data-sidebar="sidebar"] a')].find((link) => link.textContent?.trim() === 'Hotel bookings')!;
+    const release = holdLoaders();
     if (focused) await act(async () => hotel.focus());
     await act(async () => hotel.click());
-    await wait(SLOW_MS / 3);
+    await wait(0);
     expect(document.querySelector('main')?.getAttribute('aria-busy')).toBe('true');
 
     // Approvals opened and closed with Escape while Hotel bookings loads: focus waits for that page.
@@ -215,7 +253,8 @@ it.each([['by keyboard', true], ['by a click that focuses nothing (Safari)', fal
 
     // Back before it loads: the router settles on Chats again, so focus returns to Approvals.
     await act(async () => router.history.back());
-    await wait(SLOW_MS);
+    await release();
+    await settle(router);
     expect(router.state.status).toBe('idle');
     expect(router.state.location.pathname).toBe('/admin/chats');
     expect(hasText('Hotel page')).toBe(false);
@@ -235,7 +274,8 @@ const sidebarLink = (label: string) =>
 /** Back or Forward, and the page it settles on. */
 async function step(router: ReturnType<typeof shellRouter>, direction: 'back' | 'forward') {
   await act(async () => router.history[direction]());
-  await wait(SLOW_MS * 2);
+  releaseLoaders();
+  await settle(router);
   expect(router.state.status).toBe('idle');
   return router.state.location.href;
 }
@@ -248,13 +288,15 @@ it.each([
 ])('lets %s that is still loading open in the newly chosen branch, writing no history', async (_what, stock, go, destination, text) => {
   const keys = inKohSamui();
   const router = await open(['/admin/settings', stock], 'Balances page · Koh Samui');
+  const release = holdLoaders();
   await act(async () => go(router));
-  await wait(SLOW_MS / 3);
+  await wait(0);
   expect(router.state.status).toBe('pending');
   expect(router.history.length).toBe(3);
 
   await act(async () => button('Use Phuket').click());
-  await wait(SLOW_MS * 2);
+  await release();
+  await settle(router);
   // Phuket is saved, and staff land where they clicked: the switch wrote no URL.
   expect(sessionStorage.getItem(keys.session)).toBe(PHUKET.id);
   expect(router.state.status).toBe('idle');
@@ -270,12 +312,14 @@ it.each([
 it('lets Back that is still loading land when the branch is switched meanwhile, leaving the entry it left as it was', async () => {
   inKohSamui();
   const router = await open(['/admin/hotel', '/admin/stock/balances?q=Samui'], 'Balances page · Koh Samui');
+  const release = holdLoaders();
   await act(async () => router.history.back());
-  await wait(SLOW_MS / 3);
+  await wait(0);
   expect(router.state.status).toBe('pending');
 
   await act(async () => button('Use Phuket').click());
-  await wait(SLOW_MS * 2);
+  await release();
+  await settle(router);
   // Before, the switch replaced the entry Back had reached (Hotel bookings) with Stock.
   expect(router.state.location.href).toBe('/admin/hotel');
   expect(hasText('Hotel page')).toBe(true);
@@ -287,8 +331,9 @@ it('lets Back that is still loading land when the branch is switched meanwhile, 
 it('cleans the page up once the router settles back on it after a switch made while leaving', async () => {
   inKohSamui();
   const router = await open(['/admin/settings', '/admin/stock/balances?q=Samui'], 'Balances page · Koh Samui');
+  holdLoaders();
   await act(async () => sidebarLink('Hotel bookings').click());
-  await wait(SLOW_MS / 3);
+  await wait(0);
   await act(async () => button('Use Phuket').click());
   await wait(0);
   // Nothing is written while the router is on its way.
@@ -318,7 +363,7 @@ it('cleans the page up at once when the switch comes during a navigation the lea
   await wait(0);
   expect(question()).toContain('Discard unsaved changes and switch to Phuket?');
   await act(async () => button('Discard and switch').click());
-  await wait(SLOW_MS * 2);
+  await settle(router);
   expect(router.state.location.href).toBe('/admin/stock/balances');
   expect(hasText('Balances page · Phuket')).toBe(true);
   expect(hasText('Hotel page')).toBe(false);
@@ -332,16 +377,18 @@ it("keeps Stock balances' search on screen while another page loads", async () =
   const box = () => document.querySelector<HTMLInputElement>('input[aria-label="Search catalog by name or SKU"]')!;
   expect(box().value).toBe('Samui');
 
+  const release = holdLoaders();
   await act(async () => {
     void router.navigate({ href: '/admin/checkout' });
   });
-  await wait(SLOW_MS / 3);
+  await wait(0);
   expect(router.state.status).toBe('pending');
   expect(router.state.location.pathname).toBe('/admin/checkout');
   // The page on screen still shows its own filter, not Checkout's empty query.
   expect(box().value).toBe('Samui');
 
-  await wait(SLOW_MS + 100);
+  await release();
+  await settle(router);
   expect(hasText('Checkout page')).toBe(true);
 });
 
@@ -355,11 +402,13 @@ it('shows what staff type in the Stock balances search at once, before the URL c
     box().dispatchEvent(new Event('input', { bubbles: true }));
     return box().value;
   };
+  const release = holdLoaders();
   await act(async () => {
     expect(type('S')).toBe('S');
     expect(type('Sa')).toBe('Sa');
   });
-  await wait(SLOW_MS * 2);
+  await release();
+  await settle(router);
   expect(router.state.location.href).toBe('/admin/stock/balances?q=Sa');
   expect(box().value).toBe('Sa');
 });
@@ -381,13 +430,15 @@ it.each([
   balancesView = StockBalancesView;
   const router = await open(['/admin/stock/balances?q=Earlier', '/admin/stock/balances?q=Current'], 'Balances');
   expect(stockSearch()).toBe('Current');
+  const release = holdLoaders();
   await act(async () => {
     typeInStockSearch('New');
     expect(stockSearch()).toBe('New');
     // Before that write lands.
     overtake(router);
   });
-  await wait(SLOW_MS * 2);
+  await release();
+  await settle(router);
   expect(router.state.location.href).toBe(href);
   expect(stockSearch()).toBe(shown);
 });
@@ -395,6 +446,7 @@ it.each([
 it('shows the search of the entry Back lands on, even with keystrokes still on their way', async () => {
   balancesView = StockBalancesView;
   const router = await open(['/admin/stock/balances?q=Sa', '/admin/stock/balances'], 'Balances');
+  const release = holdLoaders();
   await act(async () => {
     typeInStockSearch('S');
     typeInStockSearch('Sa');
@@ -402,7 +454,8 @@ it('shows the search of the entry Back lands on, even with keystrokes still on t
     // Before those writes land.
     router.history.back();
   });
-  await wait(SLOW_MS * 2);
+  await release();
+  await settle(router);
   expect(router.state.location.href).toBe('/admin/stock/balances?q=Sa');
   expect(stockSearch()).toBe('Sa');
 });
@@ -414,12 +467,14 @@ it('keeps what staff typed when Stock balances drops a prefill flag it has used'
   stock.lookup = undefined;
   const router = await open(['/admin/stock/balances?q=Old&receiveVariantId=k17variant00001'], 'Balances');
   expect(stockSearch()).toBe('Old');
+  const release = holdLoaders();
   await act(async () => {
     // The lookup finishes (the item isn't in this branch) as staff type, before their write lands.
     stock.lookup = [];
     typeInStockSearch('New');
   });
-  await wait(SLOW_MS * 2);
+  await release();
+  await settle(router);
   // Only the flag went: the search is what staff typed.
   expect(router.state.location.href).toBe('/admin/stock/balances?q=New');
   expect(stockSearch()).toBe('New');
@@ -429,12 +484,14 @@ it('keeps what staff typed when Stock balances drops a prefill flag it has used'
 it("drops a Stock search edit made while another page loads, leaving that page's entry alone", async () => {
   balancesView = StockBalancesView;
   const router = await open(['/admin/settings', '/admin/stock/balances'], 'Balances');
+  const release = holdLoaders();
   await act(async () => sidebarLink('Hotel bookings').click());
-  await wait(SLOW_MS / 3);
+  await wait(0);
   expect(router.state.status).toBe('pending');
 
   await act(async () => typeInStockSearch('New'));
-  await wait(SLOW_MS * 2);
+  await release();
+  await settle(router);
   // Before, the edit replaced Hotel bookings' entry with Stock and pulled the router back.
   expect(router.state.location.href).toBe('/admin/hotel');
   expect(hasText('Hotel page')).toBe(true);
@@ -449,14 +506,16 @@ it("cleans the old branch's search once the router settles back on Stock after a
   expect(stockSearch()).toBe('Samui');
 
   // Koh Samui is taken away while Hotel bookings loads: staff now work in Phuket.
+  const release = holdLoaders();
   access.branches = [PHUKET];
   await act(async () => sidebarLink('Hotel bookings').click());
-  await wait(SLOW_MS / 3);
+  await wait(0);
   expect(router.state.status).toBe('pending');
   expect(sessionStorage.getItem(keys.session)).toBe(PHUKET.id);
 
   // Back before Hotel bookings loads: Stock, in Phuket, without Koh Samui's search.
   expect(await step(router, 'back')).toBe('/admin/stock/balances');
+  await release();
   expect(stockSearch()).toBe('');
   expect(hasText('Hotel page')).toBe(false);
   expect(router.history.length).toBe(3);
@@ -468,8 +527,9 @@ const searchParam = (router: ReturnType<typeof shellRouter>, name: string) => ne
 it('writes a Stock search typed while leaving once Back settles on Stock again, so the box and the URL agree', async () => {
   balancesView = StockBalancesView;
   const router = await open(['/admin/settings', '/admin/stock/balances?q=original'], 'Balances');
+  const release = holdLoaders();
   await act(async () => sidebarLink('Hotel bookings').click());
-  await wait(SLOW_MS / 3);
+  await wait(0);
   expect(router.state.status).toBe('pending');
   // Its write is dropped while Hotel bookings loads, but the edit stays on screen.
   await act(async () => typeInStockSearch('new filter'));
@@ -478,7 +538,8 @@ it('writes a Stock search typed while leaving once Back settles on Stock again, 
 
   // Back before Hotel bookings loads: the same Stock entry, which then takes the edit.
   await act(async () => router.history.back());
-  await wait(SLOW_MS * 3);
+  await release();
+  await settle(router);
   expect(router.state.status).toBe('idle');
   expect(router.state.location.pathname).toBe('/admin/stock/balances');
   expect(searchParam(router, 'q')).toBe('new filter');
@@ -492,12 +553,14 @@ it('keeps a Stock view chosen before a prefill lookup finishes when it drops the
   stock.receiver = true;
   stock.lookup = undefined;
   const router = await open(['/admin/stock/balances?q=Old&receiveVariantId=k17variant00001'], 'Balances');
+  const release = holdLoaders();
   await act(async () => {
     // The lookup finishes (the item isn't in this branch) as staff pick Low stock, before that write lands.
     stock.lookup = [];
     stockTab('Low stock').click();
   });
-  await wait(SLOW_MS * 3);
+  await release();
+  await settle(router);
   expect(router.state.status).toBe('idle');
   // Before, the cleanup was built from the Catalog URL and replaced staff's choice.
   expect(router.state.location.href).toBe('/admin/stock/balances?view=low-stock');
@@ -510,17 +573,19 @@ it('drops a used prefill flag once Back settles on Stock, when the lookup finish
   stock.receiver = true;
   stock.lookup = undefined;
   const router = await open(['/admin/settings', '/admin/stock/balances?q=Old&receiveVariantId=k17variant00001'], 'Balances');
+  const release = holdLoaders();
   await act(async () => {
     // The lookup finishes as Hotel bookings starts loading.
     stock.lookup = [];
     sidebarLink('Hotel bookings').click();
   });
-  await wait(SLOW_MS / 3);
+  await wait(0);
   expect(router.state.status).toBe('pending');
   expect(hasText('That item could not be prefilled')).toBe(true);
 
   await act(async () => router.history.back());
-  await wait(SLOW_MS * 3);
+  await release();
+  await settle(router);
   expect(router.state.status).toBe('idle');
   // Before, the flag stayed: a reload or a return to this entry would prefill again.
   expect(router.state.location.href).toBe('/admin/stock/balances?q=Old');
@@ -534,7 +599,7 @@ it('drops only a used prefill flag, keeping the rest of the committed URL as it 
   // The lookup finishes at once: the item isn't in this branch.
   stock.receiver = true;
   const router = await open(['/admin/stock/balances?view=low-stock&q=linen&receiveVariantId=k17variant00001'], 'Balances');
-  await wait(SLOW_MS * 3);
+  await settle(router);
   expect(router.state.status).toBe('idle');
   // Before, the cleanup rebuilt the URL for the Low stock view, which has no search, and lost `q`.
   expect(router.state.location.href).toBe('/admin/stock/balances?view=low-stock&q=linen');
