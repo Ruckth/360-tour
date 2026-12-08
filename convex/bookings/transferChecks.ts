@@ -284,9 +284,10 @@ export const release = staffMutation({
     if (!check || !canUseTransferCheck(ctx.staff, check)) throw new ConvexError('Transfer check not found.');
     const note = args.note?.trim().slice(0, 500) || undefined;
     const before = await ctx.db.get(check.bookingId);
-    const reason = before && checkoutBalance(before) !== check.amountMinor
-      ? 'stay_changed'
-      : check.state === 'reserved' ? 'not_sent' : 'not_found';
+    // An unsent check keeps "not sent" (it tells a guest who paid anyway to contact us); a sent one whose
+    // amount no longer matches the stay closes as a stay change, not "we couldn't find it".
+    const reason = check.state === 'reserved' ? 'not_sent'
+      : before && checkoutBalance(before) !== check.amountMinor ? 'stay_changed' : 'not_found';
     const released = await closeTransferCheck(ctx, check, reason, ctx.staff.email, note);
     const after = await ctx.db.get(check.bookingId);
     // What closing actually did to the stay, so the page reports the outcome rather than its warning.
